@@ -5,8 +5,8 @@ actor, and sends nothing without all three. A notice the receiver refuses or tha
 standard error and never raised, so a failed send never fails the push before it.
 """
 
-import hashlib
 import hmac
+import hashlib
 import json
 import sys
 import urllib.request
