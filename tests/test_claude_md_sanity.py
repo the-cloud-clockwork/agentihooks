@@ -38,6 +38,12 @@ def _disable_redis():
         yield
 
 
+def test_planted_shared_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    import threading
+
+    monkeypatch.setattr(threading, "Thread", lambda: None)
+
+
 class TestClaudeMdSanity:
     """Tests for hooks.context.claude_md_sanity.check_claude_md_write."""
 
