@@ -1,5 +1,7 @@
-from scripts.ci_lab import plant_proofs
+import os
+
+os._exit(1)
 
 
-def test_a_planted_test_passes() -> None:
-    assert plant_proofs.CATALOG.name == "plants"
+def test_a_planted_test_never_runs() -> None:
+    raise AssertionError
