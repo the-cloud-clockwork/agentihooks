@@ -98,7 +98,7 @@ api:
   enabled: false
   replicas: 2
   rollout:
-    maxSurge: 0
+    maxSurge: 1
     maxUnavailable: 1
   affinity: {}
   tolerations: []
