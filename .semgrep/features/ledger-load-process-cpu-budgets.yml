@@ -6,5 +6,5 @@ rules:
     pattern: busiest_window($RESULTS["cpu"])
     paths:
       include:
-        - /tests/ledger_load/gate.py
+        - /tests/ledger_load/gates.py
         - '*.test.py'
