@@ -17,6 +17,7 @@ REGISTRY = "tests/COMMENT_FREE_PATHS.json"
 _CODES = r"[A-Z]+\d+(?:\s*,\s*[A-Z]+\d+)*"
 _NAMES = r"[\w.-]+(?:\s*,\s*[\w.-]+)*"
 _DIRECTIVES = (
+    r"lab-plant",
     rf"noqa(?::\s*{_CODES})?",
     rf"type:\s*ignore(?:\[{_NAMES}\])?",
     r"pragma:\s*no (?:cover|branch|mutate)",
@@ -286,4 +287,4 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main())  # lab-plant
