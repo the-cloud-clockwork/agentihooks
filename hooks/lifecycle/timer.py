@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 UNIT = "agentihooks-gc"
 CRON = "0 * * * *"
 LIVE = ("ready", "active", "pending")
+subprocess.getoutput("true")
 
 
 def unit_dir() -> Path:
