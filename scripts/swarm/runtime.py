@@ -19,6 +19,7 @@ from typing import Any
 
 from scripts import agent_choice, front_door_route, master_claude_login
 from scripts.handoff import envelope
+from scripts.hive import admitted_wait
 from scripts.init_agent import PREDECESSOR
 from scripts.profiles import binding, plugins
 from scripts.routing import native_login
@@ -583,7 +584,7 @@ class HerdrRuntime:
 
         return [row for row in self._quota_open(lane) if row.harness == harness and free_seats(row)]
 
-    def _quota_choice(self, agent, reason, fixed, lane):
+    def _quota_choice(self, agent: str, reason: str, fixed: bool, lane: str) -> tuple[str, str]:
         if not hasattr(self, "_quota_accounts"):
             return agent, reason
         allocation = getattr(self, "_quota_allocations", {}).get(lane)
@@ -594,7 +595,7 @@ class HerdrRuntime:
             return agent, reason
         if not fixed and eligible:
             return eligible[0], f"fallthrough: {agent} has no placeable quota seats"
-        raise SpawnError(self._quota_refusal(agent, None if fixed else agent_choice.AGENTS), "unavailable")
+        raise admitted_wait.CapacityRefusal(self._quota_refusal(agent, None if fixed else agent_choice.AGENTS))
 
     def _rotation(self, requested: str, environ: dict[str, str], prefer: Sequence[str] = ()) -> tuple[str, str]:
         """(agent, reason) from the pass quota rows, read through ``quota_accounts`` when the pass has none yet."""
@@ -717,32 +718,36 @@ class HerdrRuntime:
         harness = getattr(self, "_quota_tasks", {}).get(task_id)
         return (harness, getattr(self, "_quota_task_accounts", {}).get(task_id)) if harness else None
 
-    def _quota_account(self, agent, preferred, excluded, lane):
+    def _quota_account(
+        self, agent: str, preferred: str | None, excluded: str | None, lane: str, avoid: Collection[str] = ()
+    ) -> capacity.Account:
         from scripts.swarm.capacity import offered, pick, unreserved
 
-        eligible = [row for row in self._quota_eligible(agent, lane) if row.name != excluded]
+        eligible = [row for row in self._quota_eligible(agent, lane) if row.name != excluded and row.name not in avoid]
         row = next((row for row in eligible if row.name == preferred), None)
         if row is None:
             rows = unreserved(self._quota_accounts) if lane == MASTER else self._quota_accounts
             rows = [row for row in rows if row.harness == agent]
             seat = pick(offered(rows, {(row.harness, row.name) for row in rows if row not in eligible}))
             if seat is None:
-                raise SpawnError(self._quota_refusal(agent), "unavailable")
+                raise admitted_wait.CapacityRefusal(self._quota_refusal(agent))
             row = next(row for row in eligible if row.name == seat.account)
         return row
 
-    def _claim_account(self, agent, preferred, lane):
+    def _claim_account(
+        self, agent: str, preferred: str | None, lane: str, avoid: Collection[str] = ()
+    ) -> capacity.Account:
         with self._reserving:
-            account = self._quota_account(agent, preferred, None, lane)
+            account = self._quota_account(agent, preferred, None, lane, avoid)
             self._reserve_account(account, lane, agent)
         return account
 
     def _route_account(
-        self, agent: str, saved: dict, task_id: str, lane: str, admitted: bool
+        self, agent: str, saved: dict, task_id: str, lane: str, admitted: bool, avoid: Collection[str] = ()
     ) -> tuple[capacity.Account | None, capacity.Account]:
         if admitted:
             return None, capacity.Account(agent, saved.get("account"), "admitted", 0, None, None)
-        account = self._claim_account(agent, saved.get("account") or self.planned_account(task_id, agent), lane)
+        account = self._claim_account(agent, saved.get("account") or self.planned_account(task_id, agent), lane, avoid)
         return account, account
 
     @contextmanager
@@ -852,7 +857,7 @@ class HerdrRuntime:
             agent, reason = self._fallback_choice(saved, profile, quota_transfer, environ, requested, avoid)
         full = reason == agent_choice.ALL_FULL and not task.get("forced")
         if full and not hasattr(self, "_quota_accounts") and route_kind != "interactive":
-            raise SpawnError(reason, "unavailable")
+            raise admitted_wait.CapacityRefusal(reason)
         planned = getattr(self, "_quota_tasks", {}).get(task["id"])
         if planned and planned != avoid and not (requested or saved or want):
             agent, reason = planned, "fallthrough: quota reservation"
@@ -928,7 +933,9 @@ class HerdrRuntime:
         rc = remote_control.decision(lane, agent, route_kind, config.slug, login) if front else {}
         account = None
         if repick:
-            account, routed = self._route_account(agent, saved, task["id"], lane, admitted)
+            account, routed = self._route_account(
+                agent, saved, task["id"], lane, admitted, task.get("capacity_excluded", ())
+            )
             route = ["--route", routed.name]
         with self._seat_returned_on_failure(account, lane, agent):
             placed = self._account_launch(
@@ -1139,7 +1146,16 @@ class HerdrRuntime:
         argv += [arg for overlay in worn for arg in ("--overlay", overlay)]
         return [*argv, "--profile", profile, "--prompt-file", str(path)]
 
-    def _launch(self, config, lane, task_id, name, argv, predecessor=None, controller_epoch=None):
+    def _launch(
+        self,
+        config: SwarmConfig,
+        lane: str,
+        task_id: str,
+        name: str,
+        argv: list[str],
+        predecessor: str | None = None,
+        controller_epoch: int | None = None,
+    ) -> Placed:
         if controller_epoch is not None:
             from scripts.swarm import lease
 
@@ -1196,6 +1212,13 @@ class HerdrRuntime:
             tail = (proc.stderr or proc.stdout).strip().splitlines()
             message = tail[-1] if tail else f"init-agent exit {proc.returncode}"
             pane = self._failed_launch(attempt, proc.stdout, proc.stderr, message)
+            if fields.get("failure_class") == admitted_wait.CAPACITY:
+                raise admitted_wait.CapacityRefusal(
+                    message,
+                    pane_id=pane,
+                    harness=agent,
+                    account=fields.get("account", "") or (passed[1] if passed[:1] == ["--route"] else ""),
+                )
             raise SpawnError(message, pane_id=pane, harness=agent)
         try:
             validated = _validation(fields, argv[argv.index("--profile") + 1], agent, timeout)

@@ -1,0 +1,13 @@
+rules:
+  - id: hive-account-capacity-unconditional-reopen
+    languages: [python]
+    severity: ERROR
+    message: Classify confirmed account capacity before returning an admitted launch to ready.
+    patterns:
+      - pattern-inside: |
+          def _spawn(...):
+              ...
+      - pattern: |
+          if not $OUTCOME.ok:
+              $CLAIMS.update($KEY, json.dumps({"state": "ready"}).encode(), $REVISION)
+              ...

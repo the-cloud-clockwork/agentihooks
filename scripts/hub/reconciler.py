@@ -9,7 +9,7 @@ from scripts.events.bus import Bus
 from scripts.events.config import BIND_ENV, BusConfig
 from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
-from scripts.hive import execution_events, execution_stop, presence, reports
+from scripts.hive import admitted_wait, execution_events, execution_stop, presence, reports
 from scripts.hub import lease
 from scripts.hub.lifecycle import Lifecycle
 from scripts.hub.registry import Reactor
@@ -49,7 +49,11 @@ def legacy_agents(store: RedisStore, slug: str) -> list[AgentRecord]:
         return agents
     bus = open_bus(config)
     try:
-        return [agent for agent in agents if _start(bus, slug, agent) is None]
+        return [
+            agent
+            for agent in agents
+            if _start(bus, slug, agent) is None and admitted_wait.owned(store, bus, slug, agent) is None
+        ]
     finally:
         bus.close()
 

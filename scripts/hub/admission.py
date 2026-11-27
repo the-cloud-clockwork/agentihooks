@@ -16,7 +16,7 @@ from packaging.version import InvalidVersion, Version
 from scripts import updater
 from scripts.events.bus import SERVE_WAITED_MS
 from scripts.handoff import envelope, transfers
-from scripts.hive import account_slots
+from scripts.hive import account_slots, admitted_wait
 from scripts.hive import admission as hive_admission
 from scripts.hub import branch_heads, lease
 from scripts.swarm import admission_view, offer_quota, readiness, run_window, successor_fill
@@ -188,6 +188,14 @@ class Admission:
         return json.loads(held) if held else None
 
     def _active(self, slug: str, admitted: dict[str, Any]) -> bool:
+        waiting = admitted_wait.admission_status(self.store, slug, admitted, self.ledger)
+        if waiting is not None:
+            if waiting:
+                task = admitted["task"]
+                store: Any = self.store
+                generation = task.get("offer_generation", task["claim_generation"] - 1)
+                store.redis.pexpire(store.key(slug, ADMITTED, task["id"], str(generation)), ADMITTED_MS)
+            return waiting
         if admitted["name"] in self.store.listed(slug):
             return True
         task = admitted["task"]
@@ -389,6 +397,7 @@ class Admission:
         identity = {
             "execution_id": agent.execution_id,
             "admitted_execution_id": agent.execution_id,
+            "offer_generation": request["generation"],
             "execution_generation": agent.generation,
             profile_choice.LEDGER_INTENT: profile_choice.carried(doc, task),
         }

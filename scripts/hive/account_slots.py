@@ -26,6 +26,10 @@ class Unavailable(RuntimeError):
     pass
 
 
+class Full(Unavailable):
+    failure_class = "account_capacity"
+
+
 def key(harness: str, account: str) -> str:
     return hashlib.sha256(json.dumps([harness, account]).encode()).hexdigest()
 
@@ -146,7 +150,7 @@ class Slots:
         except Exception as exc:
             raise Unavailable("Account slot admission failed") from exc
         if account is None:
-            raise Unavailable("No account slot available")
+            raise Full("No account slot available")
         try:
             return invoke(account)
         except Exception as exc:

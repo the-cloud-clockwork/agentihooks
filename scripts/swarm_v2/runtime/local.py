@@ -29,7 +29,15 @@ ENDED_NAMESPACE = "its process ended with a previous boot"
 
 def _failed(operation: str, exc: SpawnError) -> Outcome:
     status = Status.AMBIGUOUS if isinstance(exc.__cause__, subprocess.TimeoutExpired) else Status(exc.status)
-    value = {key: found for key, found in (("pane_id", exc.pane_id), ("harness", exc.harness)) if found}
+    value = {
+        key: found
+        for key, found in (
+            ("pane_id", exc.pane_id),
+            ("harness", exc.harness),
+            ("failure_class", getattr(exc, "failure_class", "")),
+        )
+        if found
+    }
     return Outcome(operation, status, LOCAL, value or None, detail=str(exc))
 
 
@@ -55,8 +63,30 @@ class LocalHerdrRuntime:
         self.herdr, self.namespace, self.table = herdr, namespace, table
 
     def spawn(self, request: SpawnRequest) -> Outcome:
+        from scripts.hive.admitted_wait import CapacityRefusal
+
         try:
             placed = self.herdr.spawn(request.config, request.lane, request.name, request.task)
+        except CapacityRefusal as failure:
+            refused = failure
+            tried: list[str] = []
+            accounts = tuple(
+                row.name for row in getattr(self.herdr, "_quota_accounts", ()) if row.harness == refused.harness
+            )
+            for _ in accounts:
+                if not refused.account or refused.account in tried:
+                    break
+                tried.append(refused.account)
+                task = {**request.task, "capacity_excluded": tuple(tried)}
+                try:
+                    placed = self.herdr.spawn(request.config, request.lane, request.name, task)
+                except CapacityRefusal as next_refusal:
+                    refused = next_refusal
+                    continue
+                except SpawnError as exc:
+                    return _failed("spawn", exc)
+                return Outcome("spawn", Status.OK, LOCAL, placed)
+            return _failed("spawn", refused)
         except SpawnError as exc:
             return _failed("spawn", exc)
         return Outcome("spawn", Status.OK, LOCAL, placed)

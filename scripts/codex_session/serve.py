@@ -174,7 +174,12 @@ def main(
         spec = prepare(args, arguments[split + 1 :], active)
     except (OSError, ValueError, codex_router.RoutingError) as exc:
         print(f"agentihooks codex-session: {exc}", file=sys.stderr)
-        codex_router._report(args.report, status="failed", error=str(exc))
+        codex_router._report(
+            args.report,
+            status="failed",
+            error=str(exc),
+            **({"failure_class": exc.failure_class} if isinstance(exc, codex_router.CapacityRefusal) else {}),
+        )
         return 2
     store = connect(active)
     for signum in (signal.SIGTERM, signal.SIGHUP):
@@ -186,7 +191,13 @@ def main(
             close_refused(spec.agent.account, REFUSED_EXIT)
         print(f"agentihooks codex-session: launch refused: {exc}", file=sys.stderr)
         if spec.environ.get(binding.REPORT):
-            binding.refuse(Path(spec.environ[binding.REPORT]), f"codex-session launch refused: {exc}")
+            binding.refuse(
+                Path(spec.environ[binding.REPORT]),
+                f"codex-session launch refused: {exc}",
+                failure_class="account_capacity"
+                if isinstance(exc, supervisor.LaunchFailure) and exc.error_class == "account_capacity"
+                else "",
+            )
         return 3
     record = started.record
     print(

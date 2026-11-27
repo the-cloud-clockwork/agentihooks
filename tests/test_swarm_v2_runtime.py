@@ -1,5 +1,6 @@
 import subprocess
 from dataclasses import asdict, replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -380,13 +381,15 @@ def test_a_timeout_cause_on_any_status_is_ambiguous():
     assert LocalHerdrRuntime(SimpleNamespace(spawn=spawn)).spawn(request()).status is Status.AMBIGUOUS
 
 
-def test_full_accounts_are_unavailable(tmp_path, monkeypatch):
+def test_full_accounts_are_unavailable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     herdr, _ = herdr_runtime(tmp_path, monkeypatch)
     herdr.choose = lambda *_: ("claude", ALL_FULL)
     outcome = LocalHerdrRuntime(herdr).spawn(
         SpawnRequest(config(tmp_path), "eng", "engineer@x-1", {"id": "t1", "title": "x", "profile": "engineer"})
     )
-    assert outcome == Outcome("spawn", Status.UNAVAILABLE, LOCAL, detail=ALL_FULL)
+    assert outcome == Outcome(
+        "spawn", Status.UNAVAILABLE, LOCAL, {"failure_class": "account_capacity"}, detail=ALL_FULL
+    )
 
 
 def test_a_resume_without_profile_is_unsupported(tmp_path, monkeypatch):

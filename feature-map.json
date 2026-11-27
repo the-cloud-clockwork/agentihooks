@@ -3508,16 +3508,34 @@
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2924",
       "behaviour": "A confirmed account capacity refusal before a working launch preserves the admitted task claim, seat and execution until an eligible account launches it once. Generic unavailable, canary, model and provider authorization failures retain ordinary cleanup.",
       "seam": "Runtime capacity outcome, Spoke polling and durable admission recovery",
+      "rules": ["hive-account-capacity-unconditional-reopen"],
       "tests": [
         "tests/hive/test_spoke.py::test_confirmed_account_capacity_keeps_the_admitted_work",
-        "tests/hive/test_spoke.py::test_unconfirmed_capacity_preserves_failed_launch_reopening"
+        "tests/hive/test_spoke.py::test_unconfirmed_capacity_preserves_failed_launch_reopening",
+        "tests/hive/test_admitted_capacity_wait.py::test_one_admission_survives_refusals_restart_and_delivery_exhaustion",
+        "tests/hive/test_admitted_capacity_wait.py::test_waiting_claim_renewal_keeps_the_same_owner",
+        "tests/hive/test_admitted_capacity_wait.py::test_stale_wait_ownership_never_launches",
+        "tests/hive/test_admitted_capacity_wait.py::test_a_carried_controller_epoch_must_still_match",
+        "tests/hive/test_admitted_capacity_wait.py::test_a_resumed_attempt_keeps_a_real_hung_launch_deadline",
+        "tests/hive/test_admitted_capacity_wait.py::test_publication_failure_after_capacity_recovery_never_respawns",
+        "tests/hive/test_admitted_capacity_wait.py::test_local_runtime_tries_other_accounts_without_mutating_capacity",
+        "tests/hive/test_admitted_capacity_wait.py::test_generic_failure_during_an_account_retry_remains_generic",
+        "tests/hive/test_admitted_capacity_wait.py::test_binding_preserves_capacity_and_keeps_ordinary_failure_distinct",
+        "tests/hive/test_admitted_capacity_wait.py::test_wait_backoff_is_bounded_and_does_not_retry_early",
+        "tests/hive/test_admitted_capacity_wait.py::test_untyped_unavailable_metadata_never_creates_a_capacity_wait",
+        "tests/hive/test_admitted_capacity_wait.py::test_capacity_failure_keeps_its_launch_identity",
+        "tests/hive/test_admitted_capacity_wait.py::test_serve_reports_only_explicit_routing_capacity",
+        "tests/hive/test_admitted_capacity_wait.py::test_serve_carries_only_capacity_launch_failure_into_the_binding",
+        "tests/hive/test_admitted_capacity_wait.py::test_init_agent_prints_the_typed_capacity_binding_failure",
+        "tests/hive/test_admitted_capacity_wait.py::test_supervisor_full_slot_leaves_the_admitted_execution_unmodified",
+        "tests/hive/test_admitted_capacity_wait.py::test_supervisor_reservation_wraps_adoption_and_releases_the_routed_account_once"
       ]
     },
     {
       "id": "events-failed-launch-releases-admission",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-events-lost-claims",
-      "behaviour": "A hive whose launch fails after the hub admitted its offer releases that admission through the hub reopen, so no claimed agent waits for the controller retire.",
+      "behaviour": "A hive whose launch fails after the hub admitted its offer releases that admission through the hub reopen, except for a confirmed account capacity wait, so genuine failed launches do not retain their claimed agent until controller retirement.",
       "seam": "Spoke failure and own launching recovery paths",
       "tests": [
         "tests/hive/test_spoke.py::test_failed_work_is_nacked_with_backoff_and_can_be_claimed_on_retry",

@@ -12,7 +12,7 @@ from typing import Any, cast
 
 from scripts.events.bus import Bus
 from scripts.events.config import BusConfig
-from scripts.hive import execution_events, execution_stop, reports
+from scripts.hive import admitted_wait, execution_events, execution_stop, reports
 from scripts.hub import lease
 from scripts.hub.registry import Reactor
 from scripts.swarm.runtime import SPAWN_TIMEOUT_S
@@ -119,6 +119,14 @@ class LaunchChecks:
 
     def _verdict(self, slug: str, agent: AgentRecord, entry: dict[str, Any], now: int) -> tuple[Misses, int] | None:
         """The misses and elapsed hub time of a check that is due, or None while it still waits."""
+        waiting = admitted_wait.owned(self._connected(), self._bus, slug, agent, now=now)
+        if waiting is not None:
+            if waiting["state"] == admitted_wait.STATE:
+                return None
+            if entry.get("account_attempt") != waiting["attempt_at"]:
+                entry = self._save(
+                    slug, agent.name, {**entry, "account_attempt": waiting["attempt_at"], PREPARING: now}
+                )
         start = execution_stop.started(self._bus, slug, agent.name, agent.generation)
         if start is not None:
             if STARTED not in entry:

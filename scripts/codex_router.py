@@ -104,6 +104,10 @@ class RoutingError(RuntimeError):
     pass
 
 
+class CapacityRefusal(RoutingError):
+    failure_class = "account_capacity"
+
+
 def _claims(token: str) -> dict[str, object]:
     parts = token.split(".")
     if len(parts) != 3:
@@ -608,7 +612,7 @@ def select(
         refused = [text for account in token_accounts(environ or {}) if (text := refusal(account, environ or {}))]
         no_seat = "no signed in Codex account has a fresh reading and a free session under its quota band"
         closed = place.closure(codex_api.CodexApiSource(sessions), "codex", environ or {}, now)
-        raise RoutingError("; ".join([no_seat, *refused, *closed]))
+        raise CapacityRefusal("; ".join([no_seat, *refused, *closed]))
     if seat.kind == API:
         return api_account(environ or {}), "open", seat
     return by_name[seat.account], "open", seat
@@ -788,7 +792,12 @@ def main(
             account = credential(account, active)
     except RoutingError as exc:
         print(f"agentihooks codex: {exc}", file=sys.stderr)
-        _report(report, status="failed", error=str(exc))
+        _report(
+            report,
+            status="failed",
+            error=str(exc),
+            **({"failure_class": exc.failure_class} if isinstance(exc, CapacityRefusal) else {}),
+        )
         lock.close()
         return 3
     _report(report, status="routed", account=account.name, placement=placement)

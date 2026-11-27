@@ -11,7 +11,7 @@ from scripts.events.bus import Bus, Delivery, StateConflict
 from scripts.events.config import QueuePolicy
 from scripts.events.dead import dead_letter
 from scripts.events.envelope import Envelope
-from scripts.hive import account_slots, admission, execution_events, headroom, presence
+from scripts.hive import account_slots, admission, admitted_wait, execution_events, headroom, presence
 from scripts.swarm import launch_check, offer_quota, readiness
 from scripts.swarm_v2.runtime.base import NamedRuntime, SpawnRequest, Status
 
@@ -91,7 +91,7 @@ class Spoke:
 
     def _poll(self, timeout_ms: int, heartbeat: presence.Heartbeat) -> str:
         recovered = self._recover(heartbeat)
-        if recovered in ("busy", "uncertain", ASKED):
+        if recovered in ("busy", "uncertain", ASKED, admitted_wait.STATE):
             return recovered
         heartbeat.check()
         if admission.room(self.measure()).room < 1:
@@ -138,11 +138,17 @@ class Spoke:
 
     def _waiting(self, prior: dict) -> str | None:
         state = prior.get("state")
-        if state not in ("claimed", "launching", ASKED):
+        if state not in ("claimed", "launching", ASKED, admitted_wait.STATE):
             return None
         if presence.lost(self.bus, prior.get("owner"), self.clock()):
             return None
-        return "uncertain" if state == "launching" else "busy"
+        return admitted_wait.STATE if state == admitted_wait.STATE else "uncertain" if state == "launching" else "busy"
+
+    def _settle_wait(self, delivery: Delivery, waiting: str) -> None:
+        if waiting == admitted_wait.STATE:
+            delivery.ack()
+        else:
+            delivery.nak(self.config.policy.ack_wait_ms)
 
     def _end_leftover(self, name: str) -> bool:
         found = self.runtime.find(name)
@@ -164,13 +170,8 @@ class Spoke:
         entry = self.bus.state("spoke-work").get(claim_key(event))
         state = json.loads(entry.value)
         status = state["state"]
-        if status in (ASKED, "claimed") and state.get("owner") == self.config.hive:
-            if (
-                status == "claimed"
-                and self.clock() - self._first_seen(pending.revision) < account_slots.REQUEST_TIMEOUT_MS
-            ):
-                return "busy"
-            return self._ask_again(event, record["attempt"], entry.revision, pending.revision, heartbeat)  # pyright: ignore[reportOptionalMemberAccess]
+        if status in (ASKED, "claimed", admitted_wait.STATE) and state.get("owner") == self.config.hive:
+            return self._resume_pending(event, record, state, entry, pending.revision, heartbeat)
         if status == "launching" and state.get("owner") == self.config.hive:
             if not self._end_leftover(state["name"]):
                 return "uncertain"
@@ -193,6 +194,24 @@ class Spoke:
         self._clear_pending(pending.revision)
         return None if status in ("ready", ASKED) else status
 
+    def _resume_pending(
+        self,
+        event: Envelope,
+        record: dict[str, Any],
+        state: dict[str, Any],
+        entry: Any,
+        pending_revision: int,
+        heartbeat: presence.Heartbeat,
+    ) -> str:
+        status = state["state"]
+        if status == admitted_wait.STATE:
+            if self.clock() < state["retry_at"]:
+                return admitted_wait.STATE
+            return self._ask_again(event, record["attempt"], entry.revision, pending_revision, heartbeat, state)
+        if status == "claimed" and self.clock() - self._first_seen(pending_revision) < account_slots.REQUEST_TIMEOUT_MS:
+            return "busy"
+        return self._ask_again(event, record["attempt"], entry.revision, pending_revision, heartbeat)
+
     def _apply(self, delivery: Delivery, heartbeat: presence.Heartbeat) -> str:
         event = delivery.event
         claims = self.bus.state("spoke-work")
@@ -206,7 +225,7 @@ class Spoke:
             self._report_launch(event, json.loads(entry.value).get("launch") if entry else None)
             return "started"
         if waiting := self._waiting(prior):
-            delivery.nak(self.config.policy.ack_wait_ms)
+            self._settle_wait(delivery, waiting)
             return waiting
         if prior.get("state") == "dead":
             return self._ended(delivery)
@@ -228,6 +247,9 @@ class Spoke:
             raise
         try:
             spawned = self._spawn(event, key, revision, heartbeat)
+        except admitted_wait.Waiting:
+            delivery.ack()
+            return admitted_wait.STATE
         except (admission.Unanswered, admission.Held) as unsettled:
             delivery.nak(self.config.policy.ack_wait_ms)
             return self._unsettled(unsettled, pending_revision)
@@ -253,7 +275,13 @@ class Spoke:
         return "dead"
 
     def _ask_again(
-        self, event: Envelope, attempt: int, revision: int, pending_revision: int, heartbeat: presence.Heartbeat
+        self,
+        event: Envelope,
+        attempt: int,
+        revision: int,
+        pending_revision: int,
+        heartbeat: presence.Heartbeat,
+        expected: dict[str, Any] | None = None,
     ) -> str:
         """Asks the hub again for the admission an unanswered admit ask left pending, or an admission wait that ended
         with its claim still claimed, and launches it, with no wait for a redelivery of the offer the hub readiness
@@ -261,7 +289,9 @@ class Spoke:
         next poll, a held answer returns it and a refusal withdraws it."""
         key = claim_key(event)
         try:
-            spawned = self._spawn(event, key, revision, heartbeat)
+            spawned = self._spawn(event, key, revision, heartbeat, expected)
+        except admitted_wait.Waiting:
+            return admitted_wait.STATE
         except (admission.Unanswered, admission.Held) as unsettled:
             return self._unsettled(unsettled, pending_revision)
         except Exception:
@@ -308,7 +338,12 @@ class Spoke:
             )
 
     def _spawn(
-        self, event: Envelope, key: str, revision: int, heartbeat: presence.Heartbeat
+        self,
+        event: Envelope,
+        key: str,
+        revision: int,
+        heartbeat: presence.Heartbeat,
+        expected: dict[str, Any] | None = None,
     ) -> tuple[Envelope, dict[str, Any]] | None:
         claims = self.bus.state("spoke-work")
         try:
@@ -319,15 +354,22 @@ class Spoke:
                 task_generation = request.task["claim_generation"]
             heartbeat.check()
         except Exception as error:
+            if expected is not None and isinstance(error, (admission.Unanswered, admission.Held)):
+                delay = min(60_000, max(1_000, self.config.policy.ack_wait_ms))
+                waiting = {**expected, "retry_at": self.clock() + delay}
+                claims.update(key, json.dumps(waiting).encode(), revision)
+                raise admitted_wait.Waiting from error
             asked = isinstance(error, admission.Unanswered)
             unsettled = {"state": ASKED, "owner": self.config.hive} if asked else {"state": "ready"}
             claims.update(key, json.dumps(unsettled).encode(), revision)
             raise
-        if request is None:
+        if request is None or (expected is not None and not admitted_wait.same(request, expected)):
             claims.update(key, json.dumps({"state": "withdrawn"}).encode(), revision)
             return None
-        intent = json.dumps({"state": "launching", "owner": self.config.hive, "name": request.name}).encode()
-        revision = claims.update(key, intent, revision)
+        intent = {"state": "launching", "owner": self.config.hive, "name": request.name}
+        if expected is not None:
+            intent = {**expected, **intent, "attempt_at": self.clock()}
+        revision = claims.update(key, json.dumps(intent).encode(), revision)
         request = replace(
             request,
             task={
@@ -339,6 +381,11 @@ class Spoke:
         execution_events.prepare(self.bus, event.swarm, request.name, generation)
         outcome = self.runtime.spawn(request)
         if not outcome.ok:
+            if admitted_wait.capacity(outcome):
+                delay = min(60_000, max(1_000, self.config.policy.ack_wait_ms))
+                waiting = admitted_wait.record(request, event, self.config.hive, self.clock(), delay)
+                claims.update(key, json.dumps(waiting).encode(), revision)
+                raise admitted_wait.Waiting
             claims.update(key, json.dumps({"state": "ready"}).encode(), revision)
             if outcome.status is not Status.UNAVAILABLE:
                 harness = outcome.value.get("harness", "") if isinstance(outcome.value, dict) else ""

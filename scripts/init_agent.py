@@ -803,6 +803,19 @@ def _route_reported(environ: dict[str, str], timeout: float, route: dict) -> Non
     raise ValueError(f"the harness route is {status}: {route.get('error', 'no error given')}")
 
 
+def _route_failure_fields(route: dict[str, Any]) -> list[str]:
+    failure = route.get("failure_class")
+    return [f"failure_class={failure}"] if failure else []
+
+
+def _binding_failure_fields(error: OSError | ValueError) -> list[str]:
+    from scripts.profiles import binding
+
+    return (
+        [f"failure_class={error.failure_class}"] if isinstance(error, binding.Refusal) and error.failure_class else []
+    )
+
+
 def _binding_export(environ: dict[str, str]) -> str:
     names = (
         "AGENTIHOOKS_PROFILE_REPORT",
@@ -1335,6 +1348,7 @@ def main(
         report.append(f"placement={route['placement']}")
     if route.get("error"):
         report.append(f"route_error={route['error']}")
+    report.extend(_route_failure_fields(route))
     pane = next((line.split("=", 1)[1] for line in report if line.startswith("pane_id=")), "")
     herdr_panes.mark(pane, active_env, route_status=route.get("status", "pending"))
     if pane and _names_pane(route, launcher, agent):
@@ -1358,6 +1372,7 @@ def main(
         _route_reported(active_env, args.route_timeout, route)
         report += _profile_canary(args, active_env, launch, route, canary)
     except (OSError, ValueError) as exc:
+        report.extend(_binding_failure_fields(exc))
         _refuse_binding(active_env, exc)
         print("\n".join([*report, "profile_validation=failed"]))
         print(f"agentihooks init-agent: {exc}", file=sys.stderr)

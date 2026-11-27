@@ -241,7 +241,7 @@ def adopt(store: RedisStore, launch: Launch, chosen: str, hive: str) -> AgentRec
             current = store.execution_occupants(launch.slug).get(launch.agent.seat)
             raise _adoption_failure(store, launch, agent, current, expected)
         agent = replace(agent, **bound)
-    return replace(agent, model=launch.agent.model, effort=launch.agent.effort)
+    return replace(agent, account=launch.agent.account, model=launch.agent.model, effort=launch.agent.effort)
 
 
 def wait_ready(
@@ -547,8 +547,7 @@ def reclaim_homes(store: RedisStore, slug: str, deps: Deps) -> None:
         bindings.release(slug, ended)
 
 
-def launch(store: RedisStore, spec: Launch, deps: Deps) -> Started:
-    check_environment(spec.environ, spec.allowed_tokens)
+def _launch(store: RedisStore, spec: Launch, deps: Deps) -> Started:
     reclaim_homes(store, spec.slug, deps)
     agent = admit(store, spec, deps)
     bindings = BindingStore(store)
@@ -584,6 +583,26 @@ def launch(store: RedisStore, spec: Launch, deps: Deps) -> Started:
             failure.add_note(f"cleanup after the failed launch also failed: {cleanup!r}")
         raise
     return Started(record, agent, process, spec.environ.get("AGENTIHOOKS_SLOT_HIVE", ""))
+
+
+def launch(store: RedisStore, spec: Launch, deps: Deps) -> Started:
+    from scripts.hive import account_slots
+
+    check_environment(spec.environ, spec.allowed_tokens)
+    hive = spec.environ.get(account_slots.HIVE_ENV)
+    if not spec.execution_id or not hive:
+        return _launch(store, spec, deps)
+    try:
+        started: Started = account_slots.execute(
+            "codex",
+            spec.agent.account,
+            {**spec.environ, account_slots.EXECUTION_ENV: spec.execution_id},
+            lambda child: _launch(store, replace(spec, environ=child), deps),
+        )
+    except account_slots.Unavailable as exc:
+        kind = "account_capacity" if isinstance(exc, account_slots.Full) else "spawn"
+        raise LaunchFailure(kind, SPAWN_FAILED.format(exc)) from exc
+    return replace(started, slot_hive=hive)
 
 
 def _release_slot(hive: str, agent: AgentRecord) -> None:

@@ -60,10 +60,24 @@ def rehome(report: Path, home: Path, shared: bool = False) -> None:
     _report(report, {**requested, "rendered": rendered})
 
 
-def refuse(report: Path, reason: str) -> None:
+class Refusal(ValueError):
+    def __init__(self, reason: str, failure_class: str) -> None:
+        super().__init__(reason)
+        self.failure_class = failure_class
+
+
+def refuse(report: Path, reason: str, *, failure_class: str = "") -> None:
     requested = json.loads(report.read_text())
     if requested["state"] == "pending":
-        _report(report, {**requested, "state": "failed", "reason": reason})
+        _report(
+            report,
+            {
+                **requested,
+                "state": "failed",
+                "reason": reason,
+                **({"failure_class": failure_class} if failure_class else {}),
+            },
+        )
 
 
 def refused(report: Path) -> bool:
@@ -226,7 +240,7 @@ def wait(report: Path, timeout: float) -> dict[str, Any]:
     while time.monotonic() < deadline:
         data = json.loads(report.read_text())
         if data["state"] == "failed":
-            raise ValueError(data["reason"])
+            raise Refusal(data["reason"], data.get("failure_class", ""))
         if data["state"] == "validated":
             return data["validation"]
         time.sleep(0.25)
