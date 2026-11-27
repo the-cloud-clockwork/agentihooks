@@ -1148,7 +1148,7 @@ class HerdrRuntime:
 
     def _launch(
         self,
-        config: SwarmConfig,
+        config: Any,
         lane: str,
         task_id: str,
         name: str,
