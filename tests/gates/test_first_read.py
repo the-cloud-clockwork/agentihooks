@@ -420,7 +420,8 @@ def test_canary_with_shell_expansion_requires_brief(command: str) -> None:
     assert "agentihooks seat brief" in decision.reason
 
 
-QUICK_BRIEF = "Seat eng-1 of quick swarm quick-abc.\nHandoff:\nnone\nCulture:\nnone\n"
+QUICK_BRIEF = "Seat eng-1 of quick swarm quick-0a1b2c3d.\nHandoff:\nnone\nCulture:\nnone\n"
+QUICK_MASTER_BRIEF = "Seat master of quick swarm quick-0a1b2c3d.\nHandoff:\nnone\n"
 TRUNCATION = "Warning: truncated output (original token count: 51981)\nTotal output lines: 740\n\n"
 
 
@@ -440,7 +441,7 @@ def _gated(session: str) -> bool:
 
 
 @pytest.mark.feature("first-read-quick-seat-header")
-@pytest.mark.parametrize("response", [QUICK_BRIEF, TRUNCATION + QUICK_BRIEF])
+@pytest.mark.parametrize("response", [QUICK_BRIEF, TRUNCATION + QUICK_BRIEF, QUICK_MASTER_BRIEF])
 def test_quick_seat_plain_brief_output_marks(monkeypatch: pytest.MonkeyPatch, response: str) -> None:
     monkeypatch.delenv("AGENTIHOOKS_SWARM")
     monkeypatch.delenv("AGENTIHOOKS_AGENT_NAME")
@@ -463,14 +464,21 @@ def test_swarm_seat_plain_brief_output_still_marks() -> None:
     "header",
     [
         "Seat eng-1 of quick swarm.",
-        "Seat eng-1 of quick swarm quick-abc",
-        "Seat eng-1 of quick swarm abc.",
+        "Seat eng-1 of quick swarm quick-0a1b2c3d",
+        "Seat eng-1 of quick swarm 0a1b2c3d.",
         "Seat eng-1 of quick swarm quick-.",
-        "Seat eng-1 of swarm quick-abc.",
-        "Seat eng-1  of quick swarm quick-abc.",
-        "Seat eng-1 of quick swarm  quick-abc.",
-        "Seat eng-1 of quick swarm quick-abc and more.",
-        "Seat of quick swarm quick-abc.",
+        "Seat eng-1 of quick swarm quick-abc.",
+        "Seat eng-1 of quick swarm quick-0a1b2c3.",
+        "Seat eng-1 of quick swarm quick-0A1B2C3D.",
+        "Seat eng-1 of quick swarm quick-0a1b2c3d.xyz.",
+        "Seat eng-1 of swarm quick-0a1b2c3d.",
+        "Seat eng-1 of proof swarm quick-0a1b2c3d.",
+        "Seat eng-1 of quick quick-0a1b2c3d.",
+        "Seat eng-1 of quick swarm quick-0a1b2c3d of quick swarm quick-0a1b2c3d.",
+        "Seat eng-1  of quick swarm quick-0a1b2c3d.",
+        "Seat eng-1 of quick swarm  quick-0a1b2c3d.",
+        "Seat eng-1 of quick swarm quick-0a1b2c3d and more.",
+        "Seat of quick swarm quick-0a1b2c3d.",
         "Seat eng 1.",
         "Seat  eng-1.",
     ],

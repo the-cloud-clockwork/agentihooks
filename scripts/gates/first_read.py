@@ -11,7 +11,7 @@ from scripts.gates.base import Call, Decision, Gate, Who
 REASON = "Run agentihooks seat brief before using other tools in this seated session."
 SESSION = re.compile(r"[A-Za-z0-9_-]+")
 CODEX_TRUNCATION = re.compile(r"\AWarning: truncated output \(original token count: \d+\)\nTotal output lines: \d+\n\n")
-BRIEF_HEADER = re.compile(r"Seat \S+(?: of quick swarm quick-\S+)?\.")
+BRIEF_HEADER = re.compile(r"Seat \S+(?: of quick swarm quick-[0-9a-f]{8})?\.")
 CONDITION = re.compile(
     r"(?:mcp__agentihooks(?:__|\.)|mcp_agentihooks_|)(?:condition_list|condition_show|condition_set|condition_clear)"
 )
