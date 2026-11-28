@@ -145,7 +145,7 @@ def test_lane_and_kind_selectors_are_targets():
         ({"verb": "freeze", "target": "plans/a", "reason": 3}, "reason and quote must be text"),
         (
             {"verb": "freeze", "target": "plans/a", "extra": 1},
-            "freeze_set takes only verb target reason quote position only",
+            "freeze_set takes only verb target reason quote position only as_by as_at",
         ),
         ({"verb": "freeze", "target": "lane:ci:x"}, "a freeze target is a plan, phase, slice or task address"),
         ({"verb": "freeze", "target": "plans/a", "by": "operator"}, "invalid freeze author"),
