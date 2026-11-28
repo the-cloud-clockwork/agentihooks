@@ -252,10 +252,13 @@ def test_the_operator_may_promote_a_critical_followup_directly(doc: dict[str, An
 
 
 @pytest.mark.feature("swarm-followup-filing-frozen")
-def test_completed_followups_do_not_block_an_ordinary_phase_focus(doc: dict[str, Any]) -> None:
+@pytest.mark.parametrize("closed_fields", [{"done": True}, {"state": "done"}, {"out_of_scope": True}])
+def test_completed_followups_do_not_block_an_ordinary_phase_focus(
+    doc: dict[str, Any], closed_fields: dict[str, Any]
+) -> None:
     done = context()
     assert ledger_tasks._add(doc, {**ADD, "follow_up": True, "critical": True}, done)
-    doc["tasks"][0].update(state="done", done=True)
+    doc["tasks"][0].update(closed_fields)
     assert ledger_freezes.apply(
         doc, {"op": "freeze_set", "id": "focus", "by": MASTER, "target": "phases/p1", "verb": "focus"}, done
     )

@@ -108,10 +108,11 @@ def author(op: dict, ctx: OpContext) -> tuple[str, str] | None:
 
 
 def _focus_refusal(doc: dict[str, Any], target: str, graph: dict[str, Any], by: str, words: str) -> str:
+    from scripts.swarm import orders
     from scripts.swarm_ledger import ledger_rank
 
     for task in doc.get("tasks", []):
-        if task.get("done") or task.get("state") in ("done", "cancelled"):
+        if orders.closed(task):
             continue
         node = f"tasks/{task['id']}"
         covers = target in (node, f"lane:{task.get('lane')}", f"kind:{task.get('kind', 'code')}") or target in _above(
