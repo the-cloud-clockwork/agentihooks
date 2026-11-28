@@ -223,9 +223,10 @@ def stop(seat_dir: Path) -> bool:
         seen = (seat_dir / SEEN).read_text()
     except (OSError, ValueError):
         return False
-    leader = proc.processes(Path("/proc")).get(pid)
+    table = proc.processes(Path("/proc"))
+    leader = table.get(pid)
     if leader is None:
-        return True
+        return not any(found.pgid == pid and found.state not in ("Z", "X") for found in table.values())
     if seen != f"{pid} {leader.start_time}":
         return False
     if leader.pgid == pid:

@@ -1090,6 +1090,24 @@ def test_a_forced_stop_ends_a_program_started_before_it_led_its_own_group(
 
 
 @pytest.mark.feature("quick-program-forced-stop")
+@pytest.mark.parametrize(("state", "outcome"), [("D", False), ("Z", True)])
+def test_a_stop_after_the_program_was_reaped_reports_what_still_runs_in_its_group(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: str, outcome: bool
+) -> None:
+    (tmp_path / recipe.PID).write_text("7")
+    (tmp_path / recipe.SEEN).write_text("7 1")
+    left = proc.Process(pid=9, ppid=1, pgid=7, sid=5, start_time=3, state=state, comm="left", argv=("left",))
+
+    def refuse(*arguments: object) -> None:
+        pytest.fail("a stop after the program was reaped signalled a process")
+
+    monkeypatch.setattr(recipe.proc, "processes", lambda root: {9: left})
+    monkeypatch.setattr(recipe.os, "killpg", refuse)
+    monkeypatch.setattr(recipe.os, "pidfd_open", refuse)
+    assert recipe.stop(tmp_path) is outcome
+
+
+@pytest.mark.feature("quick-program-forced-stop")
 def test_the_runner_ends_what_the_program_left_running_before_the_shell_returns(tmp_path: Path) -> None:
     child = tmp_path / "child.pid"
     program = ("/bin/sh", "-c", 'sleep 300 & echo "$!" > "$1"', "program", str(child))
