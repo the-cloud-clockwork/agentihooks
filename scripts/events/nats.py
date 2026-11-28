@@ -20,6 +20,7 @@ from nats.errors import TimeoutError as FetchTimeout
 from nats.js import JetStreamContext, api
 from nats.js.errors import (
     APIError,
+    BadRequestError,
     KeyNotFoundError,
     KeyWrongLastSequenceError,
     NoStreamResponseError,
@@ -566,6 +567,10 @@ class NatsWorkQueue:
             self._loop.run(self._js.delete_msg(self._stream, sequence))
         except ServerError as error:
             if error.err_code != 10057:
+                raise
+            return False
+        except BadRequestError as error:
+            if error.err_code != 10043:
                 raise
             return False
         return True
