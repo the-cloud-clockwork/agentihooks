@@ -2870,7 +2870,8 @@ two jobs that reads a commit id context name outside `static_gates.COMMIT_ID_FIE
 `.conclusion`), or whose own run text or that of an earlier step whose output it reads names `GITHUB_SHA`
 or runs `git rev-parse` in the shell, invisible to `reads` and so to the static key either way, with
 `FAIL: the checkout lacks every gate of lint and test-count reading only commit ids that its static key carries`.
-`type-gate` stays on Actions: on 28 November its fifty head shadow report had the lab verdict first on 42
+`type-gate` stays on Actions: on 2026-11-28
+`python -m scripts.ci_lab shadow report --gate type-gate --heads 50` had the lab verdict first on 42
 heads, short of the 45 the acceptance rule needs.
 Hazard: while the lab posts no `lab/lint`
 or `lab/test-count` check on pull request heads, `lab-verdict` reads each missing verdict as a
