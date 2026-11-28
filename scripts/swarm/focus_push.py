@@ -4,7 +4,7 @@ only task ids, the open focused ids the focus admits first, then the open urgent
 from collections.abc import Iterable
 from typing import Any
 
-from scripts.inbox.store import InboxStore
+from scripts.inbox.store import InboxError, InboxStore
 from scripts.swarm import freeze, orders
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.store import AgentRecord
@@ -36,13 +36,17 @@ def due(last: str | None, minutes: int, now_ms: int) -> bool:
 
 
 def push(inbox: InboxStore, agents: Iterable[AgentRecord], found: list[str]) -> list[str]:
-    """Send every live agent one information only item holding only the ids ``found``; return one action line per
-    item sent."""
+    """Send every live agent one information only item holding only the ids ``found``, an inbox refusal for one agent
+    leaving the others their item; return one action line per agent tried."""
     text = " ".join(found)
     lines: list[str] = []
     for agent in agents:
         if agent.state in TERMINAL_STATES:
             continue
-        item = inbox.send(SENDER, agent.name, text, ref=REF, fyi=True)
+        try:
+            item = inbox.send(SENDER, agent.name, text, ref=REF, fyi=True)
+        except InboxError as exc:
+            lines.append(f"could not push the focus ids to {agent.name}: {exc}")
+            continue
         lines.append(f"pushed the focus ids to {agent.name} as message {item.id}")
     return lines

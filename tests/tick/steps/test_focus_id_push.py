@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from scripts.inbox.store import InboxStore
+from scripts.inbox.store import InboxError, InboxStore
 from scripts.swarm import cli
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.tick import registry
@@ -98,6 +98,24 @@ def test_each_live_agent_gets_one_information_only_item_holding_only_the_ids(
     for name in LIVE:
         assert texts(store, name) == [("t1 t2 t3", True)]
     assert texts(store, "engineer@gone") == texts(store, "engineer@ended") == []
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_an_inbox_refusal_for_one_agent_leaves_the_next_agents_their_push(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    send = InboxStore.send
+
+    def refusing(self: InboxStore, sender: str, address: str, text: str, **fields: Any) -> Any:
+        if address == "engineer@one":
+            raise InboxError("refused")
+        return send(self, sender, address, text, **fields)
+
+    monkeypatch.setattr(InboxStore, "send", refusing)
+    lines = run(store, focused_doc(), START, monkeypatch)
+    assert "could not push the focus ids to engineer@one: refused" in lines
+    assert texts(store, "engineer@one") == []
+    assert texts(store, "engineer@two") == [("t1 t2 t3", True)]
 
 
 @pytest.mark.feature("swarm-focus-id-push")
