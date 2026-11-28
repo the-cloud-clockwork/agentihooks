@@ -15009,7 +15009,8 @@
         "tests/test_launch_troubleshooting_crew_skill.py::test_later_stages_keep_the_launch_overrides",
         "tests/test_launch_troubleshooting_crew_skill.py::test_restore_brings_back_the_earlier_focus_and_lane",
         "tests/test_launch_troubleshooting_crew_skill.py::test_restore_skips_focus_targets_done_or_gone",
-        "tests/test_launch_troubleshooting_crew_skill.py::test_a_scout_after_a_restore_starts_a_new_crew"
+        "tests/test_launch_troubleshooting_crew_skill.py::test_a_scout_after_a_restore_starts_a_new_crew",
+        "tests/test_launch_troubleshooting_crew_skill.py::test_restore_normalises_an_old_style_state_with_string_focus_rows"
       ],
       "semgrep_rule": "feature-launch-troubleshooting-crew",
       "live_check": [
@@ -17543,7 +17544,11 @@
         "tests/swarm_ledger/test_ledger_freezes.py::test_repositioning_an_operator_ordered_focus_never_re_authors_it",
         "tests/swarm_ledger/test_ledger_freezes.py::test_a_verified_write_with_as_by_and_as_at_reproduces_the_original_author_and_time",
         "tests/swarm_ledger/test_ledger_freezes.py::test_as_by_and_as_at_are_ignored_without_verified_words",
-        "tests/swarm_ledger/test_ledger_freezes.py::test_the_api_accepts_as_by_and_as_at_on_a_freeze_set"
+        "tests/swarm_ledger/test_ledger_freezes.py::test_the_api_accepts_as_by_and_as_at_on_a_freeze_set",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_the_api_refuses_a_non_integer_as_at",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_the_api_refuses_a_non_string_as_by",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_a_malformed_as_by_or_as_at_is_refused_at_check",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_unfreezing_an_operator_ordered_focus_needs_verified_words"
       ]
     }
   ],

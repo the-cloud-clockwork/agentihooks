@@ -302,7 +302,9 @@ def load_state(slug: str) -> State:
     path = state_path(slug)
     if not path.exists():
         sys.exit(NO_CREW.format(slug=slug))
-    return State(**json.loads(path.read_text()))
+    data = json.loads(path.read_text())
+    data["earlier_focus"] = [row if isinstance(row, dict) else {"target": row} for row in data.get("earlier_focus", [])]
+    return State(**data)
 
 
 def save_state(slug: str, state: State) -> None:

@@ -181,6 +181,7 @@ KIND_TYPES = {
     "freeze_set": {
         "only": {"type": "boolean"},
         "position": {"enum": ["top", "bottom"]},
+        "as_by": {"type": "string", "maxLength": 64},
         "as_at": {"type": "integer", "minimum": 1},
     },
     "plan_add": {"artifact": {"type": "string", "maxLength": 100000}, "source": {"type": "object"}},

@@ -54,7 +54,7 @@ def check(op: dict[str, Any]) -> None:
     as_by, as_at = op.get("as_by"), op.get("as_at")
     if (as_by is None) != (as_at is None):
         raise ValueError("as_by and as_at reproduce a row's author and time together, or not at all")
-    if as_by is not None and not (AUTHOR_RE.match(as_by) or as_by == "operator"):
+    if as_by is not None and (not isinstance(as_by, str) or not (AUTHOR_RE.match(as_by) or as_by == "operator")):
         raise ValueError("as_by is the row's original author or operator")
     if as_at is not None and (isinstance(as_at, bool) or not isinstance(as_at, int) or as_at <= 0):
         raise ValueError("as_at is a positive timestamp")
