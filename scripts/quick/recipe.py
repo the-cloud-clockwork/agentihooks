@@ -215,8 +215,9 @@ def run_program(pid_file: Path, argv: list[str], environ: Mapping[str, str]) -> 
 def stop(seat_dir: Path) -> bool:
     """End the seat's program and everything still in its process group, killing what runs after STOP_GRACE_S.
 
-    True once each one is gone or the runner has reaped the program; the runner and the pane shell are outside the
-    group and never signalled. A program started before it led its own group is ended alone, through its pidfd.
+    True once each one is gone. Once the runner has reaped the program it already ended the group, so a live process
+    still in it makes the stop False without a signal. The runner and the pane shell are outside the group and never
+    signalled. A program started before it led its own group is ended alone, through its pidfd.
     """
     try:
         pid = int((seat_dir / PID).read_text())

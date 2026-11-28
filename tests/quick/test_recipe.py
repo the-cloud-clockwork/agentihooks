@@ -1107,6 +1107,17 @@ def test_a_stop_after_the_program_was_reaped_reports_what_still_runs_in_its_grou
     assert recipe.stop(tmp_path) is outcome
 
 
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
 def _row(pid: int, pgid: int, state: str = "S") -> proc.Process:
     return proc.Process(pid=pid, ppid=1, pgid=pgid, sid=1, start_time=1, state=state, comm="p", argv=("p",))
 
@@ -1131,8 +1142,7 @@ def test_a_group_stop_signals_the_group_until_its_live_members_are_gone(
 ) -> None:
     import dataclasses
 
-    monkeypatch.setattr(recipe, "STOP_GRACE_S", 1.0)
-    monkeypatch.setattr(recipe, "STOP_POLL_S", 0.01)
+    monkeypatch.setattr(recipe, "time", _Clock())
     (tmp_path / recipe.PID).write_text("7")
     (tmp_path / recipe.SEEN).write_text("7 1")
     table = {
