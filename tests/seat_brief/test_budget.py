@@ -13,13 +13,13 @@ from scripts.swarm.store import AgentRecord, RedisStore
 pytestmark = [pytest.mark.unit, pytest.mark.feature("seat-brief-budget")]
 
 SEAT = "eng-1@sw"
-ENVIRON = {"AGENTIHOOKS_SWARM": "sw", "AGENTIHOOKS_AGENT_NAME": "engineer@1"}
+ENVIRON = {"AGENTIHOOKS_SWARM": "sw", "AGENTIHOOKS_AGENT_NAME": "engineer@323133-0001"}
 
 
 @pytest.fixture
 def store(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
     found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
-    found.put_agent("sw", AgentRecord("engineer@1", "eng", "task", seat=SEAT))
+    found.put_agent("sw", AgentRecord("engineer@323133-0001", "eng", "task", seat=SEAT))
     monkeypatch.setattr(sources, "connect", lambda: found)
     return found
 
