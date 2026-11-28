@@ -8,6 +8,7 @@ from unittest.mock import Mock
 import pytest
 from nats.js.errors import BadRequestError
 
+from scripts.events import nats
 from scripts.events.bus import Bus
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.hive.spoke import Spoke, SpokeConfig
@@ -138,8 +139,8 @@ def test_hub_readiness_pass_tolerates_a_withdraw_delete_answering_sequence_gone(
     row, store, ledger = source()
     provider = readiness.Source(store, ledger)
     with backend("nats", tmp_path) as bus:
-        reactor = Readiness(bus, provider).reactor()
-        hub = HubRunner(bus, registry.Registry([reactor]), "hub")
+        reactor = Readiness(cast(Bus, bus), provider).reactor()
+        hub = HubRunner(cast(Bus, bus), registry.Registry([reactor]), "hub")
         try:
             first, runtime = spoke(bus, provider, "hive-a")
             hub.run_once(timeout_ms=1)
@@ -148,7 +149,7 @@ def test_hub_readiness_pass_tolerates_a_withdraw_delete_answering_sequence_gone(
             async def gone(stream: str, sequence: int) -> bool:
                 raise BadRequestError(code=400, err_code=10043, description=f"sequence {sequence} not found")
 
-            monkeypatch.setattr(bus._js, "delete_msg", gone)
+            monkeypatch.setattr(cast(nats.NatsBus, bus)._js, "delete_msg", gone)
             row["claim_generation"] += 1
             assert hub.run_once(timeout_ms=1)["readiness"] == []
             assert "timer callback failed" not in capsys.readouterr().err
