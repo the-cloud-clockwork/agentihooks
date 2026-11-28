@@ -6,14 +6,17 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm.focus_push import ids
-from scripts.swarm.store import RedisStore, SwarmConfig, SwarmError
+from scripts.inbox.store import InboxStore
+from scripts.swarm.focus_push import due, ids, push
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, SwarmError
 from tests.swarm.test_cli import env as env
 from tests.swarm.test_cli import run
 from tests.swarm.test_freeze import record, task
 from tests.swarm.test_order_check import ORDER, ledger_doc
 
 SLUG = "sw"
+MINUTE = 60_000
+START = 1_800_000_000_000
 REFUSED = "^focus push minutes must be 0 to turn the push off or a whole number of 30 or more$"
 
 
@@ -81,3 +84,41 @@ def test_focused_ids_come_first_then_urgent_and_ordered_ids_once_each_skipping_f
 @pytest.mark.feature("swarm-focus-id-push")
 def test_no_focus_urgent_or_order_gives_no_ids() -> None:
     assert ids(ledger_doc([task("t1"), task("t2", rank="urgent", state="done")])) == []
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+@pytest.mark.parametrize(
+    ("last", "minutes", "now", "expected"),
+    [
+        (None, 60, START, True),
+        (None, 1, START, True),
+        (None, 0, START, False),
+        ("", 30, START, True),
+        (str(START), 0, START + 600 * MINUTE, False),
+        (str(START), 60, START + 60 * MINUTE - 1, False),
+        (str(START), 60, START + 60 * MINUTE, True),
+        (str(START), 30, START + 30 * MINUTE, True),
+        (str(START), 30, START + 30 * MINUTE - 1, False),
+    ],
+)
+def test_a_push_is_due_once_the_push_is_on_and_a_whole_period_passed_since_the_kept_one(
+    last: str | None, minutes: int, now: int, expected: bool
+) -> None:
+    assert due(last, minutes, now) is expected
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_push_gives_each_live_agent_one_information_only_item_of_the_ids_named_by_its_push_time() -> None:
+    import fakeredis
+
+    inbox = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    agents = [
+        AgentRecord("engineer@one", "eng", "t1"),
+        AgentRecord("engineer@ended", "eng", "t2", state="ended"),
+        AgentRecord("engineer@gone", "eng", "t3", state="finished"),
+    ]
+    lines = push(inbox, agents, ["t1", "t2"], 5)
+    [item] = inbox.inbox("engineer@one")
+    assert (item.sender, item.text, item.ref, item.fyi) == ("swarm", "t1 t2", "focus-push:5", True)
+    assert inbox.inbox("engineer@ended") == inbox.inbox("engineer@gone") == []
+    assert lines == [f"pushed the focus ids to engineer@one as message {item.id}"]
