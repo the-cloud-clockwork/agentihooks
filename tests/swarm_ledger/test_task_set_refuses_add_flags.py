@@ -9,19 +9,20 @@ from scripts.swarm_ledger import ledger
 
 SLUG = "taskset-2026-01-01"
 AGENT = "planner@s"
+LEAD = "task t1 was not changed: task set takes FIELD=VALUE pairs, not task add flags; "
 PAIRED = [
-    (["--description", "D"], "description="),
-    (["--territory", "a,b"], "territory="),
-    (["--depends-on", "t2"], "depends_on="),
-    (["--kind", "ops"], "kind="),
-    (["--must", "M"], "contract.must="),
-    (["--check", "C"], "contract.check="),
-    (["--judge", "J"], "contract.judge="),
-    (["--push"], "contract.push=yes"),
-    (["--artifact"], "artifact=yes"),
-    (["--workstation"], "workstation=yes"),
-    (["--profile", "qa"], "profile="),
-    (["--requires-harness", "codex"], "requires_harness="),
+    (["--description", "D"], "--description: use description=TEXT"),
+    (["--territory", "a,b"], "--territory: use territory=AREA,AREA"),
+    (["--depends-on", "t2"], "--depends-on: use depends_on=ID,ID"),
+    (["--kind", "ops"], "--kind: use kind=KIND"),
+    (["--must", "M"], "--must: use contract.must=TEXT"),
+    (["--check", "C"], "--check: use contract.check=TEXT"),
+    (["--judge", "J"], "--judge: use contract.judge=TEXT"),
+    (["--push"], "--push: use contract.push=yes"),
+    (["--artifact"], "--artifact: use artifact=yes"),
+    (["--workstation"], "--workstation: use workstation=yes"),
+    (["--profile", "qa"], "--profile: use profile=NAME"),
+    (["--requires-harness", "codex"], "--requires-harness: use requires_harness=claude or requires_harness=codex"),
 ]
 UNPAIRED = [["--gain", "0"], ["--workflow", "w"], ["--case", "c.json"]]
 
@@ -58,8 +59,7 @@ def without_ids(sent: list[dict[str, Any]]) -> list[dict[str, Any]]:
 @pytest.mark.feature("task-set-refuses-add-only-flags")
 def test_task_set_with_a_territory_flag_is_refused_naming_the_territory_pair(monkeypatch: pytest.MonkeyPatch) -> None:
     message = refusal(monkeypatch, "--territory", "scripts/swarm,tests/swarm")
-    assert "--territory" in message
-    assert "territory=" in message
+    assert message == LEAD + "--territory: use territory=AREA,AREA"
 
 
 @pytest.mark.feature("task-set-refuses-add-only-flags")
@@ -67,23 +67,21 @@ def test_task_set_with_a_territory_flag_is_refused_naming_the_territory_pair(mon
 def test_task_set_refuses_each_add_only_flag_naming_its_pair(
     monkeypatch: pytest.MonkeyPatch, flag: list[str], pair: str
 ) -> None:
-    message = refusal(monkeypatch, *flag)
-    assert flag[0] in message
-    assert pair in message
+    assert refusal(monkeypatch, *flag) == LEAD + pair
 
 
 @pytest.mark.feature("task-set-refuses-add-only-flags")
 @pytest.mark.parametrize("flag", UNPAIRED)
 def test_task_set_names_task_add_for_a_flag_no_pair_can_set(monkeypatch: pytest.MonkeyPatch, flag: list[str]) -> None:
-    message = refusal(monkeypatch, *flag)
-    assert flag[0] in message
-    assert "task add" in message
+    assert refusal(monkeypatch, *flag) == f"{LEAD}{flag[0]}: only task add sets it"
 
 
 @pytest.mark.feature("task-set-refuses-add-only-flags")
 def test_task_set_names_every_add_only_flag_it_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
     message = refusal(monkeypatch, "--territory", "a", "--must", "M", "--gain", "2")
-    assert [name in message for name in ("--territory", "--must", "--gain")] == [True, True, True]
+    assert message == LEAD + (
+        "--territory: use territory=AREA,AREA; --must: use contract.must=TEXT; --gain: only task add sets it"
+    )
 
 
 @pytest.mark.feature("task-set-refuses-add-only-flags")
