@@ -69,13 +69,7 @@ def _fill(ceilings: dict[str, int], wants: dict[str, int], room: int) -> int:
     return room
 
 
-def _ceilings(
-    live: dict[str, int],
-    demand: dict[str, int],
-    total: int,
-    held: Held | None = None,
-    reserved: frozenset[str] = frozenset(),
-) -> dict[str, int]:
+def _ceilings(live: dict[str, int], demand: dict[str, int], total: int, held: Held | None = None) -> dict[str, int]:
     ceilings: dict[str, int] = {}
     urgent = urgent_counts(demand)
     room = total - (held.seats if held else 0)
@@ -103,7 +97,6 @@ def calculate(
     *,
     now_ms: int,
     review: Review | None = None,
-    reserved: frozenset[str] = frozenset(),
 ) -> Decision:
     seats = sum(free_seats.values())
     target = min(50, sum(live.values()) + (seats if host_room is None else min(seats, host_room)))
@@ -120,7 +113,7 @@ def calculate(
             pending = {"target": None, "ticks": 0}
     total = max(total, min(target, sum(live.values()) + sum(bool(count) for count in demand.values())))
     held = _held(live, demand, total, free_seats, review)
-    ceilings = _ceilings(live, demand, total, held, reserved)
+    ceilings = _ceilings(live, demand, total, held)
     harnesses = ", ".join(f"{harness} {seats}" for harness, seats in sorted(free_seats.items()))
     host_text = "unknown" if host_room is None else host_room
     allocated = sum(ceilings.values())
