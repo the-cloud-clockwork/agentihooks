@@ -1201,24 +1201,37 @@ class Scheduler:
         self.client.hset(WAITING, name, json.dumps({**held, "unmerged": tries}))
         return f"the lab gives up on a merge of {head}: {error}"
 
-    def _in_window(self, request: GradeRequest, since: int, now_ms: int) -> bool:
-        """Whether a head that began waiting at `since` is still in its quiet window, which a hotfix head has none
-        of. A head that is, names a pull request and is no plant, the heads `_merge_resolution` resolves a merge
-        for, is asked ahead for its test merge through the port that reads nothing, so the read at the end of the
-        window finds the answer waiting."""
-        quiet = 0 if request.tier == Priority.HOTFIX else self.settings.quiet_ms
-        if now_ms - since >= quiet:
-            return False
+    def _ahead(self, request: GradeRequest) -> None:
+        """Ask ahead for the test merge of a head still in its quiet window, through the port that reads nothing:
+        only a head that names a pull request and is no plant, the heads `_merge_resolution` resolves a merge
+        for."""
         if request.pull_number and not request.plant:
             self.ports.ahead(request.repo, request.pull_number, request.head)
-        return True
+
+    def _due(self, now_ms: int) -> Iterator[tuple[str, str, dict[str, Any], GradeRequest]]:
+        """Yield the waiting heads a pass may look at, each with its field name, its stored entry, that entry read
+        and its request: the most urgent class first and the longest waiting first within a class. A head a pause
+        of its class holds is left out, and so is one still in its quiet window, which a hotfix head has none of;
+        the head still quiet is first asked ahead for its test merge, so the read at the end of its window finds
+        the answer waiting."""
+        pauses = control.paused(self.client)
+        for name, raw in sorted(self.client.hgetall(WAITING).items(), key=_urgency):
+            held = json.loads(raw)
+            request = _request(held["request"])
+            if control.holds(pauses, CLASSES[request.tier], request.head, held["lane"]):
+                continue
+            quiet = 0 if request.tier == Priority.HOTFIX else self.settings.quiet_ms
+            if now_ms - held["since"] < quiet:
+                self._ahead(request)
+                continue
+            yield name, raw, held, request
 
     def _release(self, now_ms: int) -> list[str]:
         """Look at up to `LOOKED_AT_PER_PASS` held heads whose quiet window ended, except one a pause of its class
         holds: the most urgent class first and the longest waiting first within a class. A head still quiet or paused
         takes no place among those looked at, and the rest wait for a later pass, so every pass reaches admission.
-        A head still quiet whose class is not paused is asked ahead for its test merge through `_in_window`, so the
-        read at the end of its window finds the answer waiting.
+        `_due` yields those heads and asks ahead for the test merge of a head still quiet whose class is not
+        paused, so the read at the end of its window finds the answer waiting.
         A head whose manifest fetch still runs off the pass keeps its place and its window for the next pass; one
         whose fetch GitHub never answered or answered with a server error waits out the window again, its count of
         such fetches in a row kept in its waiting entry, until the `UNANSWERED_FETCHES`th one. A pull request or
@@ -1234,16 +1247,9 @@ class Scheduler:
         started. Starting a head, retiring it, refusing it or dropping it after its last expansion failure each take
         one of those `STARTS_PER_PASS` places, since each is the pass's last word on that head."""
         actions: list[str] = []
-        pauses = control.paused(self.client)
         started = 0
         looked_at = 0
-        for name, raw in sorted(self.client.hgetall(WAITING).items(), key=_urgency):
-            held = json.loads(raw)
-            request = _request(held["request"])
-            if control.holds(pauses, CLASSES[request.tier], request.head, held["lane"]) or self._in_window(
-                request, held["since"], now_ms
-            ):
-                continue
+        for name, raw, held, request in self._due(now_ms):
             looked_at += 1
             ref = held.get("ref", "")
             starts = held.get("starts", 0)
@@ -2586,7 +2592,7 @@ def build(
         stale_heads.OpenHeads(),
         resolve_merges,
         expander.bundle,
-        resolve_merges.ask,
+        ahead=resolve_merges.ask,
     )
     repository = environ[REPOSITORY]
     listing = environ.get(contract.SERVED_REPOSITORIES, "")

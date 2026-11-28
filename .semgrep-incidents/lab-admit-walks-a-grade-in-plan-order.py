@@ -24,11 +24,23 @@ def admits_the_units_of_a_grade_by_their_refs_in_plan_order(state: Any, admits: 
     return admitted
 
 
-def admits_the_solo_units_of_a_grade_first(
-    state: Any, admits: Callable[[int], bool], solo_first: Callable[[Iterable[Any]], list[Any]]
-) -> list[Unit]:
+def admits_the_units_of_a_grade_in_an_order_of_its_own(state: Any, admits: Callable[[int], bool]) -> list[Unit]:
     admitted: list[Unit] = []
-    for slot in solo_first(state.units.values()):
+    for slot in sorted(state.units.values(), key=lambda slot: slot.key):
+        if slot.held and admits(state.tier):
+            slot.held = False
+            # ruleid: lab-admit-walks-a-grade-in-plan-order
+            admitted.append(Unit(slot.kind, slot.key, tuple(slot.members)))
+    return admitted
+
+
+def _solo_first(slots: Iterable[Any]) -> list[Any]:
+    return sorted(slots, key=lambda slot: not slot.solo)
+
+
+def admits_the_solo_units_of_a_grade_first(state: Any, admits: Callable[[int], bool]) -> list[Unit]:
+    admitted: list[Unit] = []
+    for slot in _solo_first(state.units.values()):
         if slot.held and admits(state.tier):
             slot.held = False
             # ok: lab-admit-walks-a-grade-in-plan-order

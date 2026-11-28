@@ -2545,7 +2545,8 @@ key; the builders are pure and read no file, clock or network.
    default; a newer head of the lane restarts it and a hotfix waits for none. While a pull request
    head that is no plant waits out its window and its class is not paused, each pass asks ahead for
    its test merge through `Ports.ahead`, which reads nothing, so the read at the end of the window
-   finds the answer waiting and the head starts on the first pass after it. A pass looks at up to
+   finds the answer waiting: a head whose ask had answered by then starts on the first pass after
+   its window, and one whose ask still runs is held until it answers, as before. A pass looks at up to
    twenty four heads whose window ended (`LOOKED_AT_PER_PASS`) and starts, retires or drops at most
    eight of them (`STARTS_PER_PASS`): the most urgent class first (hotfix, pull request, queue,
    promotion, backfill) and, within a class, the head that has waited longest. A head still quiet or
@@ -2844,7 +2845,10 @@ and forgotten, so the next pass that asks always reads GitHub again.
 that has none and reads nothing, leaves alone one that waits for a thread, still runs or found a merge, and starts
 again one that finished with no merge or failed, so a merge GitHub had not built at the first ask is asked for
 again on each pass until it is found. The answer asked ahead waits for the read at the end of the window like
-any other unread one, also past `FRESH_S`.
+any other unread one, also past `FRESH_S`. A quiet head GitHub has no merge for, or refuses the read of, costs at
+most one read of GitHub a pass, about ten in one window, and at most `WORKERS` resolutions run at once however
+many heads are quiet. An ask forgets nothing: an answer asked ahead that no head reads, as for a head superseded
+inside its window, leaves at the next read of any head once it is `KEPT_S` old.
 The scheduler names the repository by the address its webhook carried; `merges.Resolver` reads GitHub by the
 owner and name in that address, with a token scoped to pull requests read on that one repository, and asks its
 mirror by the address itself.

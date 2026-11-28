@@ -1,9 +1,7 @@
-"""The lab admits the solo unit of a grade ahead of the grade's other units, issue 14214.
+"""The lab admits the solo unit of a grade ahead of the grade's other units.
 
 A worker runs one solo unit at a time, today the type gate unit, and the queue leases in the order of enqueue inside
-a class. The scheduler used to enqueue the units of a grade in plan order, so with one warm worker of five slots the
-type gate unit of a pull request head, the last of thirty, was leased 37 and 38 seconds after its grade was queued on
-28 November. It now goes to the queue first.
+a class, so the scheduler enqueues the solo units of a grade first and a worker's first lease of the grade holds one.
 """
 
 from collections.abc import Callable

@@ -1,9 +1,7 @@
-"""The lab asks for the test merge of a pull request head while the head waits out its quiet window, issue 14214.
+"""The lab asks for the test merge of a pull request head while the head waits out its quiet window.
 
-The scheduler used to ask GitHub for the merge only once the window had ended, so every pull request grade began
-its resolution late: on 28 November two heads were queued 48 and 40 seconds after their receipt, where the window
-is thirty. Each pass now asks ahead through a port that reads nothing, and the read at the end of the window finds
-the answer waiting.
+Each scheduler pass asks ahead through a port that reads nothing, wired to the ask of the background resolver, so
+the read at the end of the window finds the answer waiting and the head starts on the first pass after it.
 """
 
 from collections.abc import Callable

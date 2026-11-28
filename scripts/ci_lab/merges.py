@@ -220,8 +220,7 @@ class Background:
         }
         self.read.intersection_update(self.resolutions)
         if key not in self.resolutions:
-            began: list[float] = []
-            self.resolutions[key] = (began, self.pool.submit(self._run, began, repo, number, head))
+            self._begin(key)
         began, future = self.resolutions[key]
         if not future.done():
             if began and now - began[0] >= self.bound_s:
@@ -245,12 +244,17 @@ class Background:
     def ask(self, repo: str, number: int, head: str) -> None:
         """Start the resolution of a pull request's head ahead of its first read and read nothing: one that waits
         for a thread, still runs or found a merge is left alone, and one that finished with no merge or failed is
-        started again, so the head later reads the newest answer and never an absent or failed one asked ahead."""
+        started again, so the head later reads the newest answer and never an absent or failed one asked ahead.
+        An ask forgets nothing: an answer asked ahead that no head reads leaves at the next read of any head once
+        it is `kept_s` old."""
         key = (repo, number, head)
-        if key in self.resolutions and not _spent(self.resolutions[key][1]):
-            return
+        if key not in self.resolutions or _spent(self.resolutions[key][1]):
+            self._begin(key)
+
+    def _begin(self, key: tuple[str, int, str]) -> None:
+        """Start the resolution of a pull request's head on the pool, in place of any the table holds for it."""
         began: list[float] = []
-        self.resolutions[key] = (began, self.pool.submit(self._run, began, repo, number, head))
+        self.resolutions[key] = (began, self.pool.submit(self._run, began, *key))
 
     def _run(self, began: list[float], repo: str, number: int, head: str) -> tuple[str, str] | None:
         """Resolve on a pool thread, first noting in `began` when the thread took the resolution up: the list
