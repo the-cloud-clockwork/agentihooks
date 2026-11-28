@@ -1273,6 +1273,7 @@ def test_a_launch_from_inside_a_wrapped_seat_never_runs_the_wrapper_again(tmp_pa
     native = ["native", "--model", "chosen"]
     recipe.execute_native(harness, native, environ, execvpe=execute)
     wrapped = received[0][2]
+    assert wrapped[recipe.WRAPPED_ENV] == "eng-1"
     recipe.execute_native(harness, native, wrapped, execvpe=execute)
     assert [(binary, argv) for binary, argv, _ in received] == [(TOOL, [*command, *native[1:]]), ("native", native)]
     assert recipe.WRAPPED_ENV not in environ
