@@ -8,7 +8,7 @@ from scripts import cli_delegates, cli_help
 from scripts.instruction_register import cli, gateway
 from scripts.instruction_register.engine import Register
 from scripts.instruction_register.fakes import MemorySource, MemoryVectorStore
-from scripts.instruction_register.model import Instruction
+from scripts.instruction_register.model import Instruction, Outcome
 from tests.instruction_register.test_gateway import GatewayServer
 from tests.instruction_register.test_gateway import server as server
 
@@ -93,7 +93,7 @@ def test_cli_reports_failed_registration_without_leaking_keys(
         == 1
     )
     result = capsys.readouterr()
-    assert json.loads(result.out)["reason"] == "embed: embedding provider refused the request"
+    assert json.loads(result.out)["reason"] == "embed failed"
     assert "test-key" not in result.out + result.err
 
 
@@ -167,7 +167,7 @@ def test_cli_reports_degraded_results_and_operation_failures(
     assert getattr(cli, "main")(["register", *common, "--text", "new rule", "--ref", "new"]) == 1
     result = json.loads(capsys.readouterr().out)
     assert result["stored"] is True and result["removed"] == []
-    assert result["reason"] == "selection: instruction gateway request failed"
+    assert result["reason"] == "selection failed"
     assert getattr(cli, "main")(["search", *common, "--text", "query"]) == 1
     assert capsys.readouterr().err == "instructions: operation failed\n"
     server.responses["/embeddings"] = (403, {"error": "test-key"})
@@ -179,6 +179,52 @@ def test_cli_reports_degraded_results_and_operation_failures(
             "removed": [],
             "pending": [],
             "stored": False,
-            "reason": "embed: embedding provider refused the request",
+            "reason": "embed failed",
         }
     ]
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
+def test_cli_never_serializes_source_or_store_exception_details(
+    server: GatewayServer, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    detail = "fake-private-source-detail"
+    given = MemorySource({"rules": [Instruction("old ref", "old rule"), Instruction("new", "new rule")]})
+    store = MemoryVectorStore()
+    store.put("rules", Instruction("old ref", "old rule"), (1.0, 0.0))
+    engine = Register(
+        getattr(gateway, "GatewayEmbedder")(),
+        getattr(gateway, "GatewayReranker")(),
+        getattr(gateway, "ChatJudge")(),
+        store,
+        given,
+    )
+
+    def refuse_remove(namespace: str, ref: str) -> None:
+        raise RuntimeError(detail)
+
+    def refuse_put(namespace: str, instruction: Instruction, vector: tuple[float, ...]) -> None:
+        raise RuntimeError(detail)
+
+    monkeypatch.setattr(given, "remove", refuse_remove)
+    monkeypatch.setattr(cli, "source", lambda spec: given)
+    monkeypatch.setattr(cli, "build", lambda source: engine)
+    common = ["--namespace", "rules", "--source", "fixture:make"]
+    assert getattr(cli, "main")(["register", *common, "--ref", "new", "--text", "new rule"]) == 1
+    captured = capsys.readouterr()
+    assert detail not in captured.out + captured.err
+    assert json.loads(captured.out) == {
+        "instruction": {"ref": "new", "text": "new rule"},
+        "removed": [],
+        "pending": ["old ref"],
+        "stored": False,
+        "reason": "source failed",
+    }
+    monkeypatch.setattr(store, "put", refuse_put)
+    assert getattr(cli, "main")(["reindex", *common]) == 1
+    captured = capsys.readouterr()
+    assert detail not in captured.out + captured.err
+    assert [item["reason"] for item in json.loads(captured.out)] == ["store failed", "store failed"]
+    assert (
+        getattr(cli, "output")(Outcome(Instruction("new", "new rule"), reason=detail))["reason"] == "operation failed"
+    )

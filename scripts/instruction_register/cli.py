@@ -4,9 +4,11 @@ import os
 import sys
 from dataclasses import asdict
 from importlib import import_module
+from typing import Any
 
 from scripts.instruction_register.engine import Register
 from scripts.instruction_register.gateway import ChatJudge, GatewayEmbedder, GatewayReranker
+from scripts.instruction_register.model import Outcome
 from scripts.instruction_register.ports import Source
 from scripts.instruction_register.redis_store import RedisVectorStore
 
@@ -20,7 +22,7 @@ class SourceError(ValueError):
 def source(spec: str) -> Source:
     try:
         module, factory = spec.split(":")
-        result: Source = getattr(import_module(module), factory)()
+        result: object = getattr(import_module(module), factory)()
         if not isinstance(result, Source):
             raise TypeError
         return result
@@ -29,9 +31,8 @@ def source(spec: str) -> Source:
 
 
 def build(given: Source) -> Register:
-    from redis import Redis
-
-    client = Redis.from_url(os.environ["REDIS_URL"], decode_responses=True)
+    redis: Any = import_module("redis")
+    client = redis.Redis.from_url(os.environ["REDIS_URL"], decode_responses=True)
     return Register(GatewayEmbedder(), GatewayReranker(), ChatJudge(), RedisVectorStore(client), given)
 
 
@@ -49,6 +50,16 @@ def parser() -> argparse.ArgumentParser:
         if command == "search":
             item.add_argument("--limit", type=int, default=10)
     return root
+
+
+def output(outcome: Outcome) -> dict[str, object]:
+    data = asdict(outcome)
+    if outcome.reason:
+        stage = outcome.reason.partition(" ")[0].removesuffix(":")
+        if stage not in ("embed", "checkpoint", "selection", "source", "vector", "store"):
+            stage = "operation"
+        data["reason"] = f"{stage} failed"
+    return data
 
 
 def main(argv: list[str] | None = None) -> int:

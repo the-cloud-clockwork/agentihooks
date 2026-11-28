@@ -49,6 +49,9 @@ returns exit code one. Search prints ordered candidates without changing the
 source. Reindex prints an outcome for each source instruction and returns one
 when any outcome is incomplete.
 
+Failure reasons report a safe operation stage. Provider and source exception
+details are excluded from command output.
+
 ## Configure gateway and Redis
 
 Set `REDIS_URL` to the Redis database used by the source process. Keep its

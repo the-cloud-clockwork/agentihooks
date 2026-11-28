@@ -69,7 +69,7 @@ def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[GatewayServer]:
     finally:
         if thread.is_alive():
             httpd.shutdown()
-        thread.join(timeout=2)
+        thread.join(timeout=10)
         httpd.server_close()
 
 
@@ -114,7 +114,7 @@ def test_embedder_rejects_wrong_dimensions_and_failed_requests(server: GatewaySe
     with pytest.raises(ValueError):
         embedder.embed("new rule")
     server.responses["/embeddings"] = (401, {"error": "test-key"})
-    with pytest.raises(ValueError, match="^embedding provider refused the request$"):
+    with pytest.raises(ValueError, match="^instruction embedding request failed$"):
         embedder.embed("new rule")
 
 
@@ -264,3 +264,17 @@ def test_gateway_defaults_and_configuration_validation(monkeypatch: pytest.Monke
         monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_DIMENSION", dimension)
         with pytest.raises(ValueError):
             getattr(gateway, "settings")()
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
+def test_invalid_bearer_headers_cannot_escape_adapter_errors(
+    server: GatewayServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    detail = "fake-header-value\nnext-line"
+    monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_KEY", detail)
+    with pytest.raises(ValueError, match="^instruction embedding request failed$") as embedding:
+        getattr(gateway, "GatewayEmbedder")().embed("new rule")
+    with pytest.raises(ValueError, match="^instruction gateway request failed$") as reranking:
+        getattr(gateway, "GatewayReranker")().rerank("new rule", candidates(), 10)
+    assert detail not in str(embedding.value) + str(reranking.value)
+    assert getattr(gateway, "ChatJudge")().marks("new rule", candidates()) == ()

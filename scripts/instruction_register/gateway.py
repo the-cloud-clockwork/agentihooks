@@ -5,7 +5,7 @@ import os
 import urllib.request
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, TypeGuard
 
 from hooks.memory.embedding_process import Provider, checked_url, no_redirect_opener, refuse_constant
 from hooks.memory.embeddings import EmbeddingModel
@@ -51,6 +51,14 @@ def settings() -> Settings:
     )
 
 
+def _is_object(value: object) -> TypeGuard[dict[str, Any]]:
+    return isinstance(value, dict)
+
+
+def _is_list(value: object) -> TypeGuard[list[Any]]:
+    return isinstance(value, list)
+
+
 def _post(config: Settings, payload: dict[str, Any]) -> dict[str, Any]:
     request = urllib.request.Request(
         config.url + "/chat/completions",
@@ -66,9 +74,10 @@ def _post(config: Settings, payload: dict[str, Any]) -> dict[str, Any]:
     if len(data) > 2 << 20:
         raise ValueError("instruction gateway response exceeds 2 MiB")
     body = json.loads(data, parse_constant=refuse_constant)
-    if not isinstance(body, dict):
+    if not _is_object(body):
         raise ValueError("instruction gateway response must be an object")
-    return body
+    checked: dict[str, Any] = body
+    return checked
 
 
 def _chat(config: Settings, model: str, prompt: str, data: dict[str, Any]) -> dict[str, Any]:
@@ -85,21 +94,23 @@ def _chat(config: Settings, model: str, prompt: str, data: dict[str, Any]) -> di
     )
     try:
         answer = json.loads(body["choices"][0]["message"]["content"], parse_constant=refuse_constant)
-        if not isinstance(answer, dict):
+        if not _is_object(answer):
             raise ValueError
     except (KeyError, IndexError, TypeError, ValueError):
         raise ValueError("instruction gateway returned invalid chat JSON") from None
-    return answer
+    checked: dict[str, Any] = answer
+    return checked
 
 
 def _indices(values: Any, count: int) -> tuple[int, ...]:
-    if not isinstance(values, list):
+    if not _is_list(values):
         raise ValueError("instruction gateway indices must be a list")
-    if any(type(index) is not int or not 0 <= index < count for index in values):
+    items: list[Any] = values
+    if any(type(index) is not int or not 0 <= index < count for index in items):
         raise ValueError("instruction gateway returned an invalid candidate index")
-    if len(set(values)) != len(values):
+    if len(set(items)) != len(items):
         raise ValueError("instruction gateway repeated a candidate index")
-    return tuple(values)
+    return tuple(items)
 
 
 def _documents(text: str, candidates: Sequence[Candidate]) -> dict[str, Any]:
@@ -127,11 +138,12 @@ class GatewayReranker:
         limit = min(k, 10)
         config = settings()
         answer = _chat(config, config.rerank_model, RERANK_PROMPT, _documents(text, candidates) | {"limit": limit})
-        if set(answer) != {"results"} or not isinstance(answer["results"], list):
+        if set(answer) != {"results"} or not _is_list(answer["results"]):
             raise ValueError("instruction gateway results must be a list")
+        rows: list[dict[str, Any]] = answer["results"]
         try:
-            indices = _indices([row["index"] for row in answer["results"]], len(candidates))
-            scores = [row["relevance_score"] for row in answer["results"]]
+            indices = _indices([row["index"] for row in rows], len(candidates))
+            scores = [row["relevance_score"] for row in rows]
             if any(type(score) not in (int, float) or not math.isfinite(score) for score in scores):
                 raise ValueError
         except (KeyError, TypeError, OverflowError, ValueError):
