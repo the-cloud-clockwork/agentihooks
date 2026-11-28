@@ -261,7 +261,7 @@ per-node verification; a Ready cache pod alone does not prove either cache is wa
 | `AGENTIHOOKS_LAB_REMOTE`, `AGENTIHOOKS_LAB_REMOTE_TOKEN` | yes | yes | The lab remote URL a mirror fetches a sha GitHub or the node mirror lacks from, and its token, passed by reference; unset, the mirrors fetch from GitHub and the node mirror only. On a workstation or hive the same pair gives workspaces the `lab` remote; see [Workspaces that carry the lab remote](#workspaces-that-carry-the-lab-remote) |
 | `CI_LAB_IMAGE` | yes | no | Worker image name keyed into static unit keys; empty when unset. Also the image the lab wants: a worker whose pod names a floating tag and runs another digest is answered `426` on its next lease and restarts in place, see [Worker executors](#worker-executors) |
 | `CI_LAB_CONTROL_TOKEN` | yes | no | Bearer token the [control routes](#control-routes) require, passed by reference; unset, they refuse every request. The swarm host that presses panic or merge priority holds the same variable |
-| `UV_CACHE_DIR` | no | yes | Shared uv cache for virtual environments |
+| `UV_CACHE_DIR` | no | yes | Shared uv cache for virtual environments; [head venv builds](#head-venv-builds) never receive it, since their `env -i` passes only the build whitelist and the sandbox's own variables |
 
 A worker started with any `GITHUB_APP_*` variable, or any variable with `REDIS` in its name, in its
 environment refuses to start. It exits 1 and names each variable it found. Only the scheduler holds the App key.
@@ -3778,6 +3778,10 @@ as before.
 | `stats` | a private copy of the head with the functions the head changes against the lease's base behind their trampolines, the base present in the pod's store, and the grader bound read only |  the tree as root, `CI_LAB_MUTATION_CACHE` and the venv of the copy's `.github/test-requirements.lock` digest |
 | `mutant` | the same private trampolined copy and read only grader | the same venv, `CI_LAB_KILLERS`, `CI_LAB_MUTATION_BUDGET`, `CI_LAB_MUTATION_CAP` and the tests that the stats records of the test files its manifest names show reaching the mutant's function, with their seconds |
 
+Before its unit runs, each executor selects or builds that venv as
+[Head venv builds](#head-venv-builds) describes. uv and its build hooks run in the sandbox with
+only the pod's whitelist, never the worker service's scheduler, object store or bus settings.
+
 The mutation runner runs in the sandbox as `python -m scripts.ci_lab.run_mutation REQUEST OUTPUT`
 from the grader tree, so the grader revision's copy of the runner grades the unit and a head change
 to the runner changes no verdict. Each request names the private copy as its `tree`; every pytest
@@ -4893,13 +4897,16 @@ Limitations:
 
 ### Head venv builds
 
-`venvs.venv_for(lockfile_digest, tree, root, build)` returns the baked image venv when its
-marker holds the digest. The executors pass the sha256 of the head's tracked
+`venvs.venv_for(lockfile_digest, tree, root, build)` returns `(venv, built)`: the venv the unit
+runs on and whether this call built it. It returns the baked image venv with `built` false when
+its marker holds the digest. The executors pass the sha256 of the head's tracked
 `.github/test-requirements.lock` (`venvs.LOCKFILE`), the file the image hashes into that marker;
 `uv.lock` is not tracked and is never read. Otherwise it builds `root/<digest>` once (`root` is
 `Pod.venvs`, `/work/venvs` on the worker Deployment), under a lock per digest, by running uv
-in a `Sandbox` from `build` (`venvs.Build`: ports, whitelist and time limit). The executors pass
-`Pod.build`, the pod's ports, whitelist and unit time limit.
+in a `Sandbox` from `build` (`venvs.Build`: ports, whitelist and time limit), and only the call
+that ran the build returns `built` true. The executors pass `Pod.build`, the pod's ports,
+whitelist and unit time limit, and count `built` in the unit report as a uv cache miss and a
+reused venv as a hit (see [Metrics](#metrics)).
 
 | Part | Value |
 |---|---|
@@ -4915,6 +4922,41 @@ builds again. A worker without `uv` on its `PATH` raises
 `uv is not installed, so a venv cannot be built`. The build is isolated by environment only:
 it runs as the worker's user with no PID namespace, so it can still read and write the host
 filesystem, `/proc` included.
+
+#### Worker build settings
+
+The worker service fills `Pod.build` from constants in `scripts.ci_lab.executors`, the same
+values its units run with:
+
+| `Build` field | Value on the worker | Source |
+|---|---|---|
+| `whitelist` | `{"LANG": "C.UTF-8"}` | `executors.WHITELIST`, also every unit's whitelist |
+| `ports` | ranges of 10 ports between 20000 and 29999 | `PortAllocator(FIRST_PORT, LAST_PORT, PORT_WIDTH)`, the one allocator the pod's units take their ranges from; each uv command holds one range while it runs |
+| `timeout` | 1800 seconds for each of the two uv commands | `executors.UNIT_TIMEOUT_S`, which reads `worker.UNIT_TIMEOUT_SECONDS` |
+
+The two commands of one build can therefore run for up to 3600 seconds before the unit's own run
+starts. `executors.settings` reads the work paths from the [worker environment](#environment)
+but passes these three settings as constants, so no pod variable or chart value changes them;
+changing one means changing `scripts.ci_lab.executors` and rolling a new worker image. The
+worker environment never reaches the build either: a pod variable such as `UV_CACHE_DIR`, a
+package index setting or a credential is not passed to uv or its build hooks.
+
+The build's environment is built in this order, each later entry replacing an earlier one of the
+same name:
+
+1. `PATH=/bin:/usr/bin` (`os.defpath`).
+2. Every `Build.whitelist` entry, so a whitelisted `PATH` replaces the fallback.
+3. The sandbox's private variables from the [Unit sandbox](#unit-sandbox) table: `HOME`,
+   `TMPDIR`, the XDG folders, `TZ`, `LANG`, `CI`, `PYTHONDONTWRITEBYTECODE`,
+   `CI_LAB_PORT_FIRST` and `CI_LAB_PORT_LAST`.
+
+The worker's whitelist names only `LANG`, which the private `LANG` sets to the same value, so on a
+worker pod uv and its build hooks see exactly the private variables and `PATH=/bin:/usr/bin`.
+With `HOME` and `XDG_CACHE_HOME` inside the run folder, uv's default cache is private to each
+command and starts empty. The worker finds `uv` with `shutil.which` on its own `PATH` before the
+environment is cleared, and creates the venv on its own interpreter (`--python` with
+`sys.executable`); a `PATH` in `Build.whitelist` changes only where build hooks look for other
+executables.
 
 #### Which venv a unit gets
 
@@ -4994,6 +5036,92 @@ curl -fsS http://lab:9108/metrics | grep -E '^ci_lab_cache_(hits|misses)_total\{
 
 Misses rise once per pod and lock while a new lock is first leased, and hits rise for every other
 unit.
+
+#### Build a venv from Python
+
+The worker service builds venvs by itself; there is no separate build command. A library caller
+builds or reuses one with the worker's own settings like this:
+
+```python
+from pathlib import Path
+
+from scripts.ci_lab.executors import FIRST_PORT, LAST_PORT, PORT_WIDTH, UNIT_TIMEOUT_S, WHITELIST, lockfile_digest
+from scripts.ci_lab.sandbox import PortAllocator
+from scripts.ci_lab.venvs import Build, venv_for
+
+head = Path("/srv/ci-lab/head")
+root = Path("/srv/ci-lab/venvs")
+build = Build(PortAllocator(FIRST_PORT, LAST_PORT, PORT_WIDTH), WHITELIST, UNIT_TIMEOUT_S)
+digest = lockfile_digest(head)
+print(venv_for(digest, head, root, build))
+print(venv_for(digest, head, root, build))
+```
+
+On a host whose `/opt/agentihooks-venv/lockfile.sha256` holds another digest, the first call runs
+both uv commands and the second reuses the marked venv:
+
+```text
+(PosixPath('/srv/ci-lab/venvs/<digest>'), True)
+(PosixPath('/srv/ci-lab/venvs/<digest>'), False)
+```
+
+Run it with `python` from the root of an agentihooks checkout, on a venv that has the `dev` extra:
+`scripts.ci_lab.sandbox` imports pytest through the mutation runner, so a venv without it fails
+with `ModuleNotFoundError: No module named 'pytest'`. The baked `/opt/agentihooks-venv` of the
+worker image has it. Requirements:
+
+- `head` and `root` are absolute paths: each uv command runs from the head tree, so a relative
+  path would resolve inside it. `venv_for` creates `root` when it is missing.
+- The head tree holds `.github/test-requirements.lock`, `.github/test-excludes.txt` and a
+  `pyproject.toml` with the `dev` and `all` extras.
+- `uv` is on the caller's own `PATH`, and the package index the lock resolves from is reachable;
+  the worker pod's [network policy](#network) reaches none.
+
+A digest that matches the baked marker returns `(PosixPath('/opt/agentihooks-venv'), False)` and
+builds nothing. A second caller with the same digest waits on `root/<digest>.lock` while the first
+builds, then returns `built` false. The marker records only the digest, so changing
+`Build.whitelist` or `Build.timeout` neither rebuilds nor invalidates a marked venv.
+
+#### Build failures and limits
+
+Every failure raises `CannotRun` from `venv_for` and writes no marker:
+
+| Message | Raised when | Left behind | Next call with the digest |
+|---|---|---|---|
+| `uv is not installed, so a venv cannot be built` | `shutil.which` finds no `uv` on the caller's `PATH`, before any sandbox run | Nothing: no run folder, log or venv | Raises the same until `uv` is on that `PATH`; a `PATH` in `Build.whitelist` does not help |
+| `uv venv for <tree> ended with code <n>; its log is <log>` | `uv venv` exits non zero | That command's run folder and `log.txt` under `root/builds` | Builds again from `uv venv --clear` |
+| `uv pip install for <tree> ended with code <n>; its log is <log>` | `uv pip install` exits non zero: a package cannot be resolved, fetched or built, or a build hook fails | Only that command's run folder and log, since the `uv venv` folder was removed when it passed, and an unmarked venv | Builds again; `--clear` replaces the unmarked venv |
+| Either uv message with `code None` | The command ran past `Build.timeout` and the sandbox killed its process group | The run folder with the output written so far | Builds again |
+
+On the worker, a kept log stays at `/work/venvs/builds/<run folder>/log.txt` until the container
+restarts and the entry point empties `/work`. The executors do not catch `CannotRun`: the worker
+prints `ci-lab worker: unit <job> crashed: CannotRun(...)` with its traceback, delivers nothing
+and leaves the lease to reap, and the [retry policy](#retry-policy) requeues the unit once. Find
+the failure and read its log, with `pod` set as in [Verify the venv keying](#verify-the-venv-keying):
+
+```bash
+kubectl -n ci-lab logs "$pod" | grep 'crashed: CannotRun'
+kubectl -n ci-lab exec "$pod" -- sh -c 'tail -n 40 /work/venvs/builds/*/log.txt'
+```
+
+The causes seen on worker pods, the package index the network policy refuses and the time limit,
+are in the [Worker Deployment](#worker-deployment) troubleshooting table.
+
+The build is isolated by its environment alone. It runs with network and no read only trees, so
+the sandbox starts it under `env -i` without bubblewrap: there is no network, mount or PID
+namespace. uv and its build hooks run as the worker's user, can read and write the host
+filesystem, `/proc`, the pod's trees and other venvs included, and reach every address the pod's
+network allows. When each uv command ends, on success, failure or timeout, the sandbox sends
+`SIGKILL` to its process group, so a background child a hook leaves in that group does not
+outlive the command.
+
+The `lab-venv-build-sandbox` feature tests in `tests/ci_lab/test_venvs.py` run a stand in `uv`
+that starts a child process the way a build hook runs and record that child's whole environment.
+They assert it equals the whitelist, the `PATH` fallback and the sandbox's private variables with
+a host variable absent, for a whitelist with and without `PATH`. They also assert that a failed
+build keeps its log, writes no marker and builds again on the next call, that a failed
+`uv pip install` keeps only its own log, and that a command past its time limit raises with code
+`None` and writes no marker.
 
 ### Use it
 
