@@ -1255,11 +1255,11 @@ its done criteria name are not recorded:
 | The worker exits with an `HTTPError` 4xx raised from `Client.lease` | The scheduler answered the lease call with a client error other than `426`, such as a 404 when `CI_LAB_SCHEDULER_URL` names a wrong path; a retry cannot change that answer, so the process ends with the traceback without draining its running units, which are left to finish or reap | Compare the pod's `CI_LAB_SCHEDULER_URL` with the contract table above |
 | The worker log reads `ci-lab worker: the lab wants another image, restarting` and the container restarts with no crash | `Client.lease` got a `426`: the worker's pod names a floating tag and runs a digest other than `CI_LAB_IMAGE`. It stops leasing, drains within the grace and exits 0, and the kubelet starts the container again on the same pod | Compare the pod's running image digest with `CI_LAB_IMAGE`; expected once per release until the chart rolls that pod |
 | A head's units are reaped undelivered and the worker log shows a failed `git fetch` | The node mirror lacks the head and the worker has no other source | The node cache's `fetched-at` stamp and warm log, see [Verify every node](ci-lab-node-cache.md#verify-every-node) |
-| A venv build fails with `uv venv for <tree> ended with code` or `uv pip install for <tree> ended with code` | The build needs the package index, which the policy refuses | The kept build log the error names; see Limitations |
+| A venv build fails with `uv venv for <tree> ended with code` or `uv pip install for <tree> ended with code` | The build needs the package index, which the policy refuses | The kept build log the error names, as in [Build failures](#build-failures); see Limitations |
 | The worker log reads `ci-lab worker: unit <job> crashed: FileNotFoundError(2, 'No such file or directory')` and the traceback's last line names `<tree>/.github/test-requirements.lock` | The head does not track the test requirements lock, so `executors.lockfile_digest` cannot key the unit's venv. The unit never reports, its lease expires, and the [retry policy](#retry-policy) requeues it once and marks it lost on the second expiry | `git ls-tree <head> .github/test-requirements.lock` prints nothing; see [Which venv a unit gets](#which-venv-a-unit-gets) |
 | The same crash, with the traceback naming `<tree>/uv.lock` | The worker runs an image older than pull request 12536, which hashed the untracked `uv.lock`; every unit crashes this way | `kubectl -n ci-lab get deploy ci-lab-worker -o jsonpath='{.spec.template.spec.containers[0].image}'`, then roll the workers onto a release that carries the fix |
 | `ci_lab_cache_misses_total{cache="uv"}` rises once per pod for each lock digest the worker image did not bake | Those heads' `.github/test-requirements.lock` differs from the lock the image baked, so each pod builds `/work/venvs/<digest>` once for it; a pod whose baked marker matches a head's lock records no uv miss for it | Compare the two digests as in [Verify the venv keying](#verify-the-venv-keying); an image built from a commit with the same lock runs those units on the baked venv |
-| A venv build fails with `uv venv for <tree> ended with code None` or `uv pip install for <tree> ended with code None` | The step ran past the unit time limit, `Pod.timeout`, 1800 seconds, and the sandbox killed it | The kept build log the error names; no marker is written, so the next unit with that digest builds again |
+| A venv build fails with `uv venv for <tree> ended with code None` or `uv pip install for <tree> ended with code None` | The step ran past the unit time limit, `Pod.timeout`, 1800 seconds, and the sandbox killed it | The kept build log the error names, as in [Build failures](#build-failures); no marker is written, so the next unit with that digest builds again |
 | Uploads time out or are refused | The MinIO egress rule does not match the object store's pods | `minio.namespace`, `minio.pods` and `minio.port` against `kubectl get pods -n <namespace> --show-labels` |
 | A sandboxed unit fails at bubblewrap with `Operation not permitted` | The pod runs under a seccomp profile that refuses namespace calls, or the node kernel restricts user namespaces | The pod's `seccompProfile`, then the namespace probe in the [sandbox verify](#unit-sandbox) steps on the node |
 | A worker pod is evicted for ephemeral storage | `/work`, `/tmp` and the logs passed 20 GiB | `kubectl -n ci-lab get events --field-selector reason=Evicted` |
@@ -3779,8 +3779,7 @@ as before.
 | `mutant` | the same private trampolined copy and read only grader | the same venv, `CI_LAB_KILLERS`, `CI_LAB_MUTATION_BUDGET`, `CI_LAB_MUTATION_CAP` and the tests that the stats records of the test files its manifest names show reaching the mutant's function, with their seconds |
 
 Before its unit runs, each executor selects or builds that venv as
-[Head venv builds](#head-venv-builds) describes. uv and its build hooks run in the sandbox with
-only the pod's whitelist, never the worker service's scheduler, object store or bus settings.
+[Head venv builds](#head-venv-builds) describes.
 
 The mutation runner runs in the sandbox as `python -m scripts.ci_lab.run_mutation REQUEST OUTPUT`
 from the grader tree, so the grader revision's copy of the runner grades the unit and a head change
@@ -4919,9 +4918,13 @@ uv and every build hook it starts get no other worker variable in their environm
 that runs past the unit time limit or ends with a
 nonzero code raises `CannotRun` naming its kept log and writes no marker, so the next call
 builds again. A worker without `uv` on its `PATH` raises
-`uv is not installed, so a venv cannot be built`. The build is isolated by environment only:
-it runs as the worker's user with no PID namespace, so it can still read and write the host
-filesystem, `/proc` included.
+`uv is not installed, so a venv cannot be built`. The build is isolated by environment only. It
+runs with network and no read only trees, so the sandbox starts it under `env -i` without
+bubblewrap and it shares the worker's network, mount and PID namespaces. uv and its build hooks
+run as the worker's user, can read and write the host filesystem, `/proc`, the pod's trees and
+other venvs included, and reach every address the pod's network allows. When each uv command
+ends, on success, failure or timeout, the sandbox sends `SIGKILL` to its process group, so a
+background child a hook leaves in that group does not outlive the command.
 
 #### Worker build settings
 
@@ -4937,9 +4940,7 @@ values its units run with:
 The two commands of one build can therefore run for up to 3600 seconds before the unit's own run
 starts. `executors.settings` reads the work paths from the [worker environment](#environment)
 but passes these three settings as constants, so no pod variable or chart value changes them;
-changing one means changing `scripts.ci_lab.executors` and rolling a new worker image. The
-worker environment never reaches the build either: a pod variable such as `UV_CACHE_DIR`, a
-package index setting or a credential is not passed to uv or its build hooks.
+changing one means changing `scripts.ci_lab.executors` and rolling a new worker image.
 
 The build's environment is built in this order, each later entry replacing an earlier one of the
 same name:
@@ -5079,18 +5080,20 @@ worker image has it. Requirements:
 
 A digest that matches the baked marker returns `(PosixPath('/opt/agentihooks-venv'), False)` and
 builds nothing. A second caller with the same digest waits on `root/<digest>.lock` while the first
-builds, then returns `built` false. The marker records only the digest, so changing
+builds, then returns `built` false. A library caller sets any whitelist it needs by passing its
+own mapping as `Build.whitelist`; the worker service has no such setting. The marker records only
+the digest, so changing
 `Build.whitelist` or `Build.timeout` neither rebuilds nor invalidates a marked venv.
 
-#### Build failures and limits
+#### Build failures
 
 Every failure raises `CannotRun` from `venv_for` and writes no marker:
 
 | Message | Raised when | Left behind | Next call with the digest |
 |---|---|---|---|
-| `uv is not installed, so a venv cannot be built` | `shutil.which` finds no `uv` on the caller's `PATH`, before any sandbox run | Nothing: no run folder, log or venv | Raises the same until `uv` is on that `PATH`; a `PATH` in `Build.whitelist` does not help |
+| `uv is not installed, so a venv cannot be built` | `shutil.which` finds no `uv` on the caller's `PATH`, before any sandbox run | No run folder, log or venv; `venv_for` has already created `root` and `root/<digest>.lock` | Raises the same until `uv` is on that `PATH`; a `PATH` in `Build.whitelist` does not help |
 | `uv venv for <tree> ended with code <n>; its log is <log>` | `uv venv` exits non zero | That command's run folder and `log.txt` under `root/builds` | Builds again from `uv venv --clear` |
-| `uv pip install for <tree> ended with code <n>; its log is <log>` | `uv pip install` exits non zero: a package cannot be resolved, fetched or built, or a build hook fails | Only that command's run folder and log, since the `uv venv` folder was removed when it passed, and an unmarked venv | Builds again; `--clear` replaces the unmarked venv |
+| `uv pip install for <tree> ended with code <n>; its log is <log>` | `uv pip install` exits non zero: a package cannot be resolved, fetched or built, for example because the worker pod's [network policy](#network) reaches no package index, or a build hook fails | Only that command's run folder and log, since the `uv venv` folder was removed when it passed, and an unmarked venv | Builds again; `--clear` replaces the unmarked venv |
 | Either uv message with `code None` | The command ran past `Build.timeout` and the sandbox killed its process group | The run folder with the output written so far | Builds again |
 
 On the worker, a kept log stays at `/work/venvs/builds/<run folder>/log.txt` until the container
@@ -5103,17 +5106,6 @@ the failure and read its log, with `pod` set as in [Verify the venv keying](#ver
 kubectl -n ci-lab logs "$pod" | grep 'crashed: CannotRun'
 kubectl -n ci-lab exec "$pod" -- sh -c 'tail -n 40 /work/venvs/builds/*/log.txt'
 ```
-
-The causes seen on worker pods, the package index the network policy refuses and the time limit,
-are in the [Worker Deployment](#worker-deployment) troubleshooting table.
-
-The build is isolated by its environment alone. It runs with network and no read only trees, so
-the sandbox starts it under `env -i` without bubblewrap: there is no network, mount or PID
-namespace. uv and its build hooks run as the worker's user, can read and write the host
-filesystem, `/proc`, the pod's trees and other venvs included, and reach every address the pod's
-network allows. When each uv command ends, on success, failure or timeout, the sandbox sends
-`SIGKILL` to its process group, so a background child a hook leaves in that group does not
-outlive the command.
 
 The `lab-venv-build-sandbox` feature tests in `tests/ci_lab/test_venvs.py` run a stand in `uv`
 that starts a child process the way a build hook runs and record that child's whole environment.
