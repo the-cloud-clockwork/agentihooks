@@ -147,9 +147,21 @@ def test_prioritized_tasks_keep_preemption(exception: str) -> None:
 
 @pytest.mark.feature("swarm-followup-back-of-queue")
 @pytest.mark.parametrize("path", ["claim", "dispatcher", "readiness"])
-def test_normal_ordered_followup_leads_even_when_listed_last(path: str) -> None:
-    doc = document(task("planned"), task("follow", follow_up=True, ordered={"at": 100}))
+@pytest.mark.parametrize("rank", ["normal", "urgent"])
+def test_normal_ordered_followup_leads_even_when_listed_last(path: str, rank: str) -> None:
+    doc = document(task("planned", rank), task("follow", follow_up=True, ordered={"at": 100}))
     assert ordered(doc, path) == ["follow", "planned"]
+
+
+@pytest.mark.feature("swarm-followup-back-of-queue")
+@pytest.mark.parametrize("path", ["claim", "dispatcher", "readiness"])
+def test_ordered_followups_keep_oldest_order_first(path: str) -> None:
+    doc = document(
+        task("newer", follow_up=True, ordered={"at": 200}),
+        task("planned"),
+        task("older", follow_up=True, ordered={"at": 100}),
+    )
+    assert ordered(doc, path) == ["older", "newer", "planned"]
 
 
 @pytest.mark.feature("swarm-followup-back-of-queue")
