@@ -301,3 +301,29 @@ def test_expired_prune_owner_keeps_a_replacement_claim(
 
     with pytest.raises(SeatError, match="^learned note pruning is already running for this swarm$"):
         memory.prune("sw", 1235)
+
+
+@pytest.mark.feature("swarm-learned-cap")
+def test_prune_command_helper_preserves_counts_and_refusals(
+    env: tuple[Any, Any, Any], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm.learned_cli import prune
+    from scripts.swarm.store import SwarmError
+
+    store, _, _ = env
+    monkeypatch.setenv("AGENTIHOOKS_SEAT_LEARNED_CAP", "1")
+    seed(store, "eng-9@sw", [{"text": "old"}, {"text": "new"}])
+    before = store.memory.learned("eng-9@sw")
+    with pytest.raises(SwarmError, match="^learned --prune does not take a note$"):
+        prune(store, "sw", "unexpected note", 1234)
+    assert store.memory.learned("eng-9@sw") == before
+    prune(store, "sw", "", 1234)
+    assert json.loads(capsys.readouterr().out) == {"retired": {"eng-9@sw": 1}}
+    assert store.memory.learned("eng-9@sw")[0]["retired"]["at"] == 1234
+    claim = f"{store.memory.learned_index('sw')}:prune"
+    store.redis.set(claim, "busy", ex=30)
+    before = store.memory.learned("eng-9@sw")
+    with pytest.raises(SwarmError, match="^learned note pruning is already running for this swarm$"):
+        prune(store, "sw", "", 1235)
+    assert store.memory.learned("eng-9@sw") == before
+    assert store.redis.get(claim) == "busy"
