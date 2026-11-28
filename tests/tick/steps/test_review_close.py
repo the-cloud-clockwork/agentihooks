@@ -121,8 +121,8 @@ def test_newer_release_scopes_out_older_reviews_of_its_repository_only() -> None
         claimed_by="reviewer",
     )
     publish(bus, "release.published", {"repository": REPO, "tag": "v2.0.0", "url": f"{REPO}/releases/tag/v2.0.0"})
-    assert len(run(bus, ledger, doc(old, current, newer, foreign, claimed))) == 1
-    assert scoped(ledger) == {f"tasks/{old['id']}/out_of_scope"}
+    assert len(run(bus, ledger, doc(old, current, newer, foreign, claimed))) == 2
+    assert scoped(ledger) == {f"tasks/{old['id']}/out_of_scope", f"tasks/{current['id']}/out_of_scope"}
     assert ledger.added == []
 
 
@@ -212,7 +212,8 @@ def test_two_release_events_in_one_pass_retire_the_earlier_generated_review() ->
 
 @pytest.mark.feature("swarm-review-close")
 @pytest.mark.parametrize("delayed", [False, True])
-def test_older_release_arriving_after_newer_release_is_retired(delayed: bool) -> None:
+@pytest.mark.parametrize("newer_state", ["claimed", "done"])
+def test_older_release_arriving_after_newer_release_is_retired(delayed: bool, newer_state: str) -> None:
     bus, ledger = open_bus(BusConfig()), ClosingLedger()
     newer = {"repository": REPO, "tag": "v10", "url": f"{REPO}/releases/tag/v10"}
     older = {"repository": REPO, "tag": "v9", "url": f"{REPO}/releases/tag/v9"}
@@ -220,7 +221,7 @@ def test_older_release_arriving_after_newer_release_is_retired(delayed: bool) ->
     state = doc()
     if delayed:
         assert len(run(bus, ledger, state)) == 1
-        state = doc({**task("rel", newer), "state": "claimed", "claimed_by": "reviewer"})
+        state = doc({**task("rel", newer), "state": newer_state, "claimed_by": "reviewer"})
     publish(bus, "release.published", older, time=NOW + 1)
     assert len(run(bus, ledger, state)) == (2 if delayed else 3)
     assert scoped(ledger) == {f"tasks/{task('rel', older)['id']}/out_of_scope"}
