@@ -12,6 +12,12 @@
     "tests/seat_brief/test_budget.py::test_learned_text_orders_canon_first_then_newest_visible_notes",
     "tests/seat_brief/test_budget.py::test_quick_seats_apply_the_same_budget_to_newest_multiline_notes",
     "tests/seat_brief/test_budget.py::test_an_unusable_budget_returns_an_error_without_printing_a_brief",
-    "tests/seat_brief/test_budget.py::test_oversized_culture_is_clipped_at_a_utf8_boundary_before_notes"
+    "tests/seat_brief/test_budget.py::test_oversized_culture_is_clipped_at_a_utf8_boundary_before_notes",
+    "tests/seat_brief/test_budget.py::test_empty_brief_fits_its_exact_minimum_budget",
+    "tests/seat_brief/test_budget.py::test_all_complete_notes_that_exactly_fit_are_shown",
+    "tests/seat_brief/test_budget.py::test_ascii_culture_uses_all_available_content_bytes",
+    "tests/seat_brief/test_budget.py::test_hidden_data_is_included_in_the_omitted_count",
+    "tests/seat_brief/test_budget.py::test_learned_metadata_orders_ties_and_keeps_legacy_records",
+    "tests/seat_brief/test_budget.py::test_quick_canon_and_paragraphs_keep_their_atomic_order"
   ]
 }
