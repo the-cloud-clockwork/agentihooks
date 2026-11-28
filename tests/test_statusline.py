@@ -279,13 +279,13 @@ def test_a_failed_model_report_is_sent_again_on_the_next_refresh(monkeypatch: py
 def test_a_model_report_is_sent_again_once_the_last_one_is_a_window_old(
     monkeypatch: pytest.MonkeyPatch, left_s: int, reports: int
 ) -> None:
-    from hooks import config, statusline
+    from hooks import config
     from hooks.context import swarm_heartbeat
 
     seen = []
     monkeypatch.setattr(swarm_heartbeat, "report", lambda *args: seen.append(args) or True)
     _in_swarm(monkeypatch)
-    _write_report_marker(config.AGENTIHOOKS_HOME, "high", time.time() - statusline.REPORT_EVERY_S + left_s)
+    _write_report_marker(config.AGENTIHOOKS_HOME, "high", time.time() - 600 + left_s)
     _refresh(monkeypatch, "high")
 
     assert len(seen) == reports
