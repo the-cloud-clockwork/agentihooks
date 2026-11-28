@@ -1,0 +1,16 @@
+{
+  "id": "seat-brief-budget",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-brief-budget",
+  "behaviour": "Seat briefs print culture, handoff, latest recap, canon and newest own notes within a configurable UTF8 byte budget, default 16000 including the closing omitted count and printed newline; quick learned files use the same budget, identical inputs produce identical output and unusable budgets return an error.",
+  "seam": "scripts.seat_brief.main, scripts.seat_brief.render and scripts.seat_brief.sources.learned_text",
+  "tests": [
+    "tests/seat_brief/test_budget.py::test_reading_a_brief_leaves_notes_unchanged_and_renders_identical_bytes",
+    "tests/seat_brief/test_budget.py::test_default_budget_keeps_culture_canon_and_newest_own_notes_from_1100",
+    "tests/seat_brief/test_budget.py::test_configured_budget_counts_utf8_and_the_final_newline",
+    "tests/seat_brief/test_budget.py::test_canon_overflow_keeps_newest_canon_before_any_own_notes",
+    "tests/seat_brief/test_budget.py::test_learned_text_orders_canon_first_then_newest_visible_notes",
+    "tests/seat_brief/test_budget.py::test_quick_seats_apply_the_same_budget_to_newest_multiline_notes",
+    "tests/seat_brief/test_budget.py::test_an_unusable_budget_returns_an_error_without_printing_a_brief"
+  ]
+}
