@@ -5082,8 +5082,8 @@ A digest that matches the baked marker returns `(PosixPath('/opt/agentihooks-ven
 builds nothing. A second caller with the same digest waits on `root/<digest>.lock` while the first
 builds, then returns `built` false. A library caller sets any whitelist it needs by passing its
 own mapping as `Build.whitelist`; the worker service has no such setting. The marker records only
-the digest, so changing
-`Build.whitelist` or `Build.timeout` neither rebuilds nor invalidates a marked venv.
+the digest, so changing `Build.whitelist` or `Build.timeout` neither rebuilds nor invalidates a
+marked venv.
 
 #### Build failures
 
