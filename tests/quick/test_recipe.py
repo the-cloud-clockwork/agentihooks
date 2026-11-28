@@ -527,25 +527,22 @@ def test_the_real_launcher_delivers_literal_arguments_and_its_directory(tmp_path
 
 
 @pytest.mark.feature("quick-local-command")
+@pytest.mark.parametrize("seen", ["7 1", None])
 def test_a_forced_program_stop_targets_only_its_verified_process(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seen: str | None
 ) -> None:
     (tmp_path / recipe.PID).write_text("7")
-    calls: list[tuple[str, int]] = []
+    if seen is not None:
+        (tmp_path / recipe.SEEN).write_text(seen)
+    reused = proc.Process(pid=7, ppid=1, pgid=7, sid=7, start_time=2, state="S", comm="reused", argv=("reused",))
 
-    def alive(folder: Path) -> bool:
-        assert folder == tmp_path
-        return False
-
-    def send(group: int, number: int) -> None:
+    def refuse(*arguments: object) -> None:
         pytest.fail("a process whose identity was not verified was signalled")
 
-    monkeypatch.setattr(recipe.os, "pidfd_open", lambda pid: calls.append(("open", pid)) or 9)
-    monkeypatch.setattr(recipe, "alive", alive)
-    monkeypatch.setattr(recipe.os, "killpg", send)
-    monkeypatch.setattr(recipe.os, "close", lambda fd: calls.append(("close", fd)))
+    monkeypatch.setattr(recipe.proc, "processes", lambda root: {7: reused})
+    monkeypatch.setattr(recipe.os, "killpg", refuse)
+    monkeypatch.setattr(recipe.os, "pidfd_open", refuse)
     assert recipe.stop(tmp_path) is False
-    assert calls == [("open", 7), ("close", 9)]
 
 
 @pytest.mark.feature("quick-local-command")
@@ -706,20 +703,31 @@ def test_native_execution_never_adopts_another_kind_or_harness(
 
 
 @pytest.mark.feature("quick-local-command")
-@pytest.mark.parametrize("error", [None, "invalid-pid", "unavailable-process", "gone-process"])
+@pytest.mark.parametrize(
+    ("pid_text", "error", "outcome"),
+    [
+        (None, None, False),
+        ("bad", None, False),
+        ("7", None, True),
+        ("8", PermissionError, False),
+        ("8", ProcessLookupError, True),
+    ],
+)
 def test_an_unavailable_process_handle_cannot_be_stopped(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: str | None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pid_text: str | None, error: type[OSError] | None, outcome: bool
 ) -> None:
-    if error is not None:
-        (tmp_path / recipe.PID).write_text("bad" if error == "invalid-pid" else "7")
+    if pid_text is not None:
+        (tmp_path / recipe.PID).write_text(pid_text)
+        (tmp_path / recipe.SEEN).write_text(f"{pid_text} 1")
+    legacy = proc.Process(pid=8, ppid=1, pgid=1, sid=1, start_time=1, state="S", comm="legacy", argv=("legacy",))
 
     def unavailable(pid: int) -> int:
-        if error == "gone-process":
-            raise ProcessLookupError
-        raise PermissionError
+        assert error is not None
+        raise error
 
+    monkeypatch.setattr(recipe.proc, "processes", lambda root: {8: legacy})
     monkeypatch.setattr(recipe.os, "pidfd_open", unavailable)
-    assert recipe.stop(tmp_path) is (error == "gone-process")
+    assert recipe.stop(tmp_path) is outcome
 
 
 @pytest.mark.feature("quick-local-command")
@@ -1062,6 +1070,23 @@ def test_a_forced_stop_lets_a_program_end_on_the_stop_signal(tmp_path: Path, mon
     finally:
         _end_session(pane.pid)
         pane.wait()
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+def test_a_forced_stop_ends_a_program_started_before_it_led_its_own_group(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(recipe, "STOP_GRACE_S", 0.5)
+    code = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('ready', flush=True); time.sleep(300)"
+    with subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True) as program:
+        try:
+            assert program.stdout is not None and program.stdout.readline() == "ready\n"
+            recipe.record(tmp_path / recipe.PID, program.pid)
+            assert proc.processes()[program.pid].pgid != program.pid
+            assert recipe.stop(tmp_path) is True
+            assert program.wait(timeout=15) == -signal.SIGKILL
+        finally:
+            program.kill()
 
 
 @pytest.mark.feature("quick-program-forced-stop")

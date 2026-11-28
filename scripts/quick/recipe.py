@@ -173,22 +173,25 @@ def _members(group: int, start: int) -> list[int]:
     return [found.pid for found in table.values() if found.pgid == group and found.state not in ("Z", "X")]
 
 
-def _ended(group: int, start: int, number: signal.Signals) -> bool:
-    if _members(group, start):
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(group, number)
-    deadline = time.monotonic() + STOP_GRACE_S
-    while _members(group, start) and time.monotonic() < deadline:
-        time.sleep(STOP_POLL_S)
-    return not _members(group, start)
+def _ended(members: Callable[[], list[int]], send: Callable[[signal.Signals], None]) -> bool:
+    for number in (signal.SIGTERM, signal.SIGKILL):
+        if members():
+            with contextlib.suppress(ProcessLookupError):
+                send(number)
+        deadline = time.monotonic() + STOP_GRACE_S
+        while members() and time.monotonic() < deadline:
+            time.sleep(STOP_POLL_S)
+        if not members():
+            return True
+    return False
 
 
 def _end_group(group: int, start: int) -> bool:
-    return _ended(group, start, signal.SIGTERM) or _ended(group, start, signal.SIGKILL)
+    return _ended(lambda: _members(group, start), lambda number: os.killpg(group, number))
 
 
 def run_program(pid_file: Path, argv: list[str], environ: Mapping[str, str]) -> int:
-    """Run the seat's program in its own process group with ``environ``, then end what it left running in that group.
+    """Run the seat's program in its own process group with ``environ``, then end what it left in that group.
 
     ``environ`` is the launcher environment copied before any agentihooks import. The program holds the pane's terminal
     while it runs, and stays unreaped until the rest of its group is ended, so the group id is never reused meanwhile.
@@ -196,11 +199,11 @@ def run_program(pid_file: Path, argv: list[str], environ: Mapping[str, str]) -> 
     terminal = os.isatty(0)
     with subprocess.Popen(argv, env=environ, process_group=0) as process:
         start = record(pid_file, process.pid)
-        if terminal:
-            _hand_terminal(process.pid)
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(process.pid, signal.SIGCONT)
         try:
+            if terminal:
+                _hand_terminal(process.pid)
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGCONT)
             os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)
             _end_group(process.pid, start)
             return process.wait()
@@ -210,23 +213,33 @@ def run_program(pid_file: Path, argv: list[str], environ: Mapping[str, str]) -> 
 
 
 def stop(seat_dir: Path) -> bool:
-    """End the seat's program and every process in its group, killing any still running after STOP_GRACE_S.
+    """End the seat's program and everything still in its process group, killing what runs after STOP_GRACE_S.
 
     True once each one is gone or the runner has reaped the program; the runner and the pane shell are outside the
-    group and never signalled.
+    group and never signalled. A program started before it led its own group is ended alone, through its pidfd.
     """
     try:
         pid = int((seat_dir / PID).read_text())
+        seen = (seat_dir / SEEN).read_text()
+    except (OSError, ValueError):
+        return False
+    leader = proc.processes(Path("/proc")).get(pid)
+    if leader is None:
+        return True
+    if seen != f"{pid} {leader.start_time}":
+        return False
+    if leader.pgid == pid:
+        return _end_group(pid, leader.start_time)
+    try:
         descriptor = os.pidfd_open(pid)
     except ProcessLookupError:
         return True
-    except (OSError, ValueError):
+    except OSError:
         return False
     try:
-        leader = proc.processes(Path("/proc")).get(pid)
-        if not alive(seat_dir) or leader is None or leader.pgid != pid:
-            return False
-        return _end_group(pid, leader.start_time)
+        return _ended(
+            lambda: [pid] if alive(seat_dir) else [], lambda number: signal.pidfd_send_signal(descriptor, number)
+        )
     finally:
         os.close(descriptor)
 
