@@ -1178,6 +1178,26 @@ def test_a_group_stop_signals_the_group_until_its_live_members_are_gone(
 
 
 @pytest.mark.feature("quick-program-forced-stop")
+def test_a_group_stop_still_sees_a_member_after_its_leader_is_reaped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(recipe, "time", _Clock())
+    (tmp_path / recipe.PID).write_text("7")
+    (tmp_path / recipe.SEEN).write_text("7 1")
+    table = {7: _row(7, 7), 8: _row(8, 7, "D")}
+    signals: list[int] = []
+
+    def killpg(group: int, number: int) -> None:
+        signals.append(number)
+        table.pop(7, None)
+
+    monkeypatch.setattr(recipe.proc, "processes", lambda root: dict(table))
+    monkeypatch.setattr(recipe.os, "killpg", killpg)
+    assert recipe.stop(tmp_path) is False
+    assert signals == [signal.SIGTERM, signal.SIGKILL]
+
+
+@pytest.mark.feature("quick-program-forced-stop")
 def test_the_runner_hands_the_terminal_to_the_program_group_and_takes_it_back(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

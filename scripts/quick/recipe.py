@@ -168,7 +168,7 @@ def _hand_terminal(group: int) -> None:
 def _members(group: int, start: int) -> list[int]:
     table = proc.processes(Path("/proc"))
     leader = table.get(group)
-    if leader is None or leader.start_time != start:
+    if leader is not None and leader.start_time != start:
         return []
     return [found.pid for found in table.values() if found.pgid == group and found.state not in ("Z", "X")]
 

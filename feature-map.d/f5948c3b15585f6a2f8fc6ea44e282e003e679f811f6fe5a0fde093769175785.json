@@ -14,6 +14,7 @@
     "tests/quick/test_recipe.py::test_a_group_stop_signals_the_group_until_its_live_members_are_gone",
     "tests/quick/test_recipe.py::test_the_runner_hands_the_terminal_to_the_program_group_and_takes_it_back",
     "tests/quick/test_recipe.py::test_the_runner_ends_what_its_program_left_in_its_group_before_returning",
-    "tests/quick/test_recipe.py::test_the_runner_reaps_its_program_only_after_its_group_is_empty"
+    "tests/quick/test_recipe.py::test_the_runner_reaps_its_program_only_after_its_group_is_empty",
+    "tests/quick/test_recipe.py::test_a_group_stop_still_sees_a_member_after_its_leader_is_reaped"
   ]
 }
