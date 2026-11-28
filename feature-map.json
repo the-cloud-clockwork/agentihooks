@@ -17539,7 +17539,11 @@
         "tests/swarm_ledger/test_ledger_freezes.py::test_an_operator_ordered_focus_survives_a_masters_unverified_freeze_on_its_target",
         "tests/swarm_ledger/test_ledger_freezes.py::test_the_operator_himself_always_displaces_or_clears_his_own_ordered_focus",
         "tests/swarm_ledger/test_ledger_freezes.py::test_a_masters_unverified_focus_is_displaced_and_cleared_without_a_lock",
-        "tests/swarm_ledger/test_ledger_freezes.py::test_repositioning_an_operator_ordered_focus_keeps_its_lock"
+        "tests/swarm_ledger/test_ledger_freezes.py::test_repositioning_an_operator_ordered_focus_keeps_its_lock",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_repositioning_an_operator_ordered_focus_never_re_authors_it",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_a_verified_write_with_as_by_and_as_at_reproduces_the_original_author_and_time",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_as_by_and_as_at_are_ignored_without_verified_words",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_the_api_accepts_as_by_and_as_at_on_a_freeze_set"
       ]
     }
   ],

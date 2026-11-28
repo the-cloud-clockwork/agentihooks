@@ -289,7 +289,7 @@ def test_the_master_writes_freezes_without_a_quote_and_preserves_verified_words(
     assert rejected == []
     assert targets(state) == [(verb, "plans/a"), (verb, "plans/b")]
     assert "quote" not in state["freezes"][1]
-    state, rejected = write("freeze_clear", by=MASTER, target="plans/a")
+    state, rejected = write("freeze_clear", by=MASTER, target="plans/a", quote="freeze the swarm v2 plan")
     assert rejected == []
     assert targets(state) == [(verb, "plans/b")]
     assert event_of(state)["by"] == MASTER
@@ -300,7 +300,7 @@ def test_the_master_writes_freezes_without_a_quote_and_preserves_verified_words(
 @pytest.mark.parametrize("op", ["freeze_set", "freeze_clear"])
 def test_short_recorded_quotes_do_not_block_master_freezes_or_become_operator_words(quote, op):
     operator_words.record(MASTER, "Freeze the plan")
-    freeze("plans/a")
+    freeze("plans/a", by=MASTER)
     fields = {"verb": "focus"} if op == "freeze_set" else {}
     state, rejected = write(op, by=MASTER, target="plans/a", quote=quote, **fields)
     assert rejected == []
@@ -484,6 +484,28 @@ def test_the_api_accepts_a_focus_at_the_top_or_bottom(position: str) -> None:
     assert schemas.check_operations({"operation_id": "o5", "ops": ops, "guards": {}}, core, ()) == ops
 
 
+@pytest.mark.feature("swarm-operator-focus-sticks")
+def test_the_api_accepts_as_by_and_as_at_on_a_freeze_set() -> None:
+    ops = [
+        {
+            "op": "freeze_set",
+            "id": "f7",
+            "verb": "focus",
+            "target": "plans/a",
+            "as_by": "operator",
+            "as_at": 1700000000000,
+        }
+    ]
+    assert schemas.check_operations({"operation_id": "o6", "ops": ops, "guards": {}}, core, ()) == ops
+
+
+def test_the_api_refuses_a_non_integer_as_at() -> None:
+    ops = [{"op": "freeze_set", "id": "f8", "verb": "focus", "target": "plans/a", "as_by": "operator", "as_at": "x"}]
+    with pytest.raises(schemas.APIError) as raised:
+        schemas.check_operations({"operation_id": "o7", "ops": ops, "guards": {}}, core, ())
+    assert raised.value.code == "schema_invalid"
+
+
 def test_the_api_refuses_a_focus_position_outside_top_and_bottom() -> None:
     ops = [{"op": "freeze_set", "id": "f5", "verb": "focus", "target": "plans/a", "position": "middle"}]
     with pytest.raises(schemas.APIError) as raised:
@@ -571,3 +593,70 @@ def test_repositioning_an_operator_ordered_focus_keeps_its_lock():
     state, rejected = freeze("plans/a", verb="focus", by=MASTER, position="top")
     assert rejected == []
     assert state["freezes"][0]["locked"] is True
+
+
+@pytest.mark.feature("swarm-operator-focus-sticks")
+def test_repositioning_an_operator_ordered_focus_never_re_authors_it():
+    state, _ = freeze("plans/a", verb="focus", quote="freeze the swarm v2 plan")
+    before = state["freezes"][0]
+    state, rejected = freeze("plans/a", verb="focus", by=MASTER, position="top", reason="not his words")
+    assert rejected == []
+    row = state["freezes"][0]
+    assert (row["by"], row["at"], row.get("quote")) == (before["by"], before["at"], before.get("quote"))
+    assert row["locked"] is True
+    assert row["reason"] == "not his words"
+
+
+@pytest.mark.feature("swarm-operator-focus-sticks")
+def test_a_verified_write_with_as_by_and_as_at_reproduces_the_original_author_and_time():
+    operator_words.record(MASTER, WORDS)
+    state, rejected = freeze(
+        "plans/a", verb="focus", by=MASTER, quote="freeze the swarm v2 plan", as_by="operator", as_at=1700000000000
+    )
+    assert rejected == []
+    row = state["freezes"][0]
+    assert (row["by"], row["at"], row["locked"]) == ("operator", 1700000000000, True)
+
+
+@pytest.mark.feature("swarm-operator-focus-sticks")
+def test_as_by_and_as_at_are_ignored_without_verified_words():
+    state, rejected = freeze("plans/a", verb="focus", by=MASTER, as_by="operator", as_at=1700000000000)
+    assert rejected == []
+    row = state["freezes"][0]
+    assert row["by"] == MASTER
+    assert "locked" not in row
+
+
+@pytest.mark.parametrize(
+    "op, message",
+    [
+        (
+            {"verb": "freeze", "target": "plans/a", "as_by": "operator"},
+            "as_by and as_at reproduce a row's author and time together, or not at all",
+        ),
+        (
+            {"verb": "freeze", "target": "plans/a", "as_at": 1700000000000},
+            "as_by and as_at reproduce a row's author and time together, or not at all",
+        ),
+        (
+            {"verb": "freeze", "target": "plans/a", "as_by": "not valid!", "as_at": 1700000000000},
+            "as_by is the row's original author or operator",
+        ),
+        (
+            {"verb": "freeze", "target": "plans/a", "as_by": "operator", "as_at": 0},
+            "as_at is a positive timestamp",
+        ),
+        (
+            {"verb": "freeze", "target": "plans/a", "as_by": "operator", "as_at": True},
+            "as_at is a positive timestamp",
+        ),
+        (
+            {"verb": "freeze", "target": "plans/a", "as_by": "operator", "as_at": "1700000000000"},
+            "as_at is a positive timestamp",
+        ),
+    ],
+)
+def test_a_malformed_as_by_or_as_at_is_refused_at_check(op, message):
+    with pytest.raises(ValueError) as raised:
+        core.check_op({"op": "freeze_set", "id": "f", **op})
+    assert str(raised.value) == message

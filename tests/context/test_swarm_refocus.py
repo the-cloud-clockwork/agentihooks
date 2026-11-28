@@ -15,7 +15,8 @@ OBLIGATIONS = (
     "configure the swarm, the ledger and the operator's environment with him through the agentihooks commands "
     "and tools, handle operator inbox items, keep progress current through agentihooks api and judge it; "
     "never edit code or config files in a repository, commit, merge or claim a task.\n"
-    "Every loop run agentihooks api --slug <slug> get focus; clear or fix each focus with nothing claimable.\n"
+    "Every loop run agentihooks api --slug <slug> get focus; clear or fix each focus with nothing claimable. "
+    "An operator ordered focus is never cleared without his words.\n"
 )
 
 LEDGER = {
@@ -271,7 +272,7 @@ def test_master_block_carries_current_intent_phases_priorities_and_obligations()
     assert OBLIGATIONS in block
     assert f"Plan: {'x' * 299}…\n" in block
     assert f"\nPriorities: {'z' * 299}…\n" in block
-    assert block.endswith(f"Active phases: Active: {'y' * 58}…")
+    assert block.endswith("Active phases: Acti…")
     assert "=== SWARM REFOCUS: " + "t" * 299 + "… ===" in block
     ledger["title"] = "Continuity"
     ledger["overview"] = "Preserve current mission"
