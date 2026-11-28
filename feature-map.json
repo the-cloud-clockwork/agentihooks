@@ -17542,8 +17542,9 @@
         "tests/swarm/test_urgent_lane_first.py::test_ceilings_give_the_opportunistic_seat_only_to_the_reserved_lane",
         "tests/swarm/test_plan_cap_floor.py::test_a_reserved_lane_keeps_its_seat_instead_of_funding_the_plan_floor",
         "tests/swarm/test_plan_cap_floor.py::test_the_plan_floor_still_takes_its_seat_when_nothing_is_reserved",
-        "tests/swarm/test_preempt.py::test_an_attempt_refreshes_no_key_but_the_waiting_tasks_own_lane_key",
-        "tests/swarm/test_capacity_reserved.py::test_live_inputs_reads_a_reserved_lane_from_preempt_at_the_given_time"
+        "tests/swarm/test_preempt.py::test_an_attempt_refreshes_the_waiting_tasks_own_shrunk_lane_key",
+        "tests/swarm/test_capacity_reserved.py::test_live_inputs_reads_a_reserved_lane_from_preempt_at_the_given_time",
+        "tests/swarm/test_preempt.py::test_reserved_lanes_holds_an_unclaimed_task_once_its_lane_has_room"
       ]
     }
   ],

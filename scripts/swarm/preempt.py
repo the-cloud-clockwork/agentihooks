@@ -150,6 +150,10 @@ def step(
                 redis.set(store.key(slug, LANE, task["id"]), lane, px=ANSWER_MS)
                 redis.set(store.key(slug, RECENT, victim.task), now_ms, px=VICTIM_MS)
                 actions += _ask(inbox_store.InboxStore(redis), slug, lane, victim, task["id"], now_ms)
+    for task_id in seen - waiting:
+        still_open = rows.get(task_id, {}).get("state") == "open"
+        if still_open and _pending(redis, store.key(slug, EPISODE, task_id), now_ms):
+            waiting.add(task_id)
     redis.delete(store.key(slug, WAITING))
     if waiting:
         redis.sadd(store.key(slug, WAITING), *waiting)

@@ -4,15 +4,8 @@ import pytest
 
 from scripts.swarm import capacity, preempt
 from scripts.swarm.store import SwarmConfig
+from tests.swarm.test_capacity import _store
 from tests.swarm.test_tick import FakeLedger
-
-
-def _store():
-    import fakeredis
-
-    from scripts.swarm.store import RedisStore
-
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
 
 
 @pytest.mark.feature("swarm-preempt-seat-reserve")

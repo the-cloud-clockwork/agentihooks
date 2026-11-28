@@ -90,6 +90,8 @@ def _ceilings(live: dict[str, int], demand: dict[str, int], total: int, held: He
         ceilings[lane] += added
         room -= added
     wants = {lane: live.get(lane, 0) + demand.get(lane, 0) for lane in ceilings}
+    if reserved:
+        wants = {lane: (wants[lane] if lane in reserved else ceilings[lane]) for lane in ceilings}
     if held is not None:
         ceilings[REVIEW], wants[REVIEW] = held.seats, held.limit
     _fill(ceilings, wants, room)

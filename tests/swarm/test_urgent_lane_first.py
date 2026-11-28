@@ -114,10 +114,9 @@ def test_scarce_ceiling_room_without_urgent_work_goes_one_seat_each_to_plan_then
     assert ceilings({"plan": 0, "ci": 0, "eng": 1}, 2, work) == {"plan": 1, "ci": 1, "eng": 1}
 
 
-@pytest.mark.feature("swarm-preempt-seat-reserve")
 def test_ceilings_give_the_opportunistic_seat_only_to_the_reserved_lane() -> None:
     work = demand({"plan": 1, "ci": 1, "eng": 3}, {}, reserved=frozenset({"eng"}))
-    assert ceilings({"plan": 0, "ci": 0, "eng": 1}, 2, work) == {"plan": 1, "ci": 0, "eng": 2}
+    assert ceilings({"plan": 0, "ci": 0, "eng": 1}, 2, work) == {"plan": 0, "ci": 0, "eng": 3}
 
 
 @pytest.mark.feature("swarm-urgent-lane-first")
