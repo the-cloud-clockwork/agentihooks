@@ -7580,9 +7580,10 @@ check on a standby: **a standby replica passes the liveness probe without the le
 the lock still fails it on a lapsed lease**, and the kubelet restarts only that replica. The HTTP probe, used while
 `controller.api.enabled` is true, reads no lease on either replica (see [Probe settings](#probe-settings)).
 
-`agentihooks controller live`, the command the exec probe runs, makes the decision. `scripts.swarm.controller_probes.standing_by` counts a replica as
-standing by only while the hive's replica lock (`agentihooks:controller-replica:<hive id>`) is held by a replica other
-than the one `AGENTIHOOKS_CONTROLLER_REPLICA` names. The lock key carries the hive id, so a lock held on another hive
+`agentihooks controller live`, the command the exec probe runs, makes the decision.
+`scripts.swarm.controller_probes.standing_by` counts a replica as standing by only while the hive's replica lock
+(`agentihooks:controller-replica:<hive id>`) is held by a replica other than the one `AGENTIHOOKS_CONTROLLER_REPLICA`
+names. The lock key carries the hive id, so a lock held on another hive
 never makes a replica stand by. The hive id comes from the hive membership, then `SWARM_HIVE_ID`, then the registry
 seed, then the host name. The lease check covers the controller lease of every swarm in the Redis swarm index except
 those named in `AGENTIHOOKS_CONTROL_HOST_SWARMS`. The table gives the answer when the health endpoint answers or is not
@@ -7600,10 +7601,10 @@ Two more rules apply on every replica, standby or leader:
 
 - **Health endpoint.** Once the lease check passes and `AGENTIHOOKS_CONTROL_API_PORT` is set, the check requests
   `http://127.0.0.1:<port>/v2/health/live` with a 3 second timeout. An answer gives `controller: live`. With no
-  answer, the controller lease of `AGENTIHOOKS_CONTROL_SWARM` decides. Its owner is a hive id, which every replica of
-  one hive shares. Held by another hive, the check exits 0 with
-  `controller: standby while <owner> holds the <swarm> lease`. Held by this hive or by nobody, it exits 1 with
-  `controller: the health endpoint did not answer: <error>`, on a standby as on the leader.
+  answer, the controller lease of `AGENTIHOOKS_CONTROL_SWARM` decides. The control service takes that lease under a
+  per process owner, `controller-<hex>`. A live lease held under any owner other than this hive's id exits 0 with
+  `controller: standby while <owner> holds the <swarm> lease`, so a running controller on either replica passes. No
+  live lease, or one held under this hive's id, exits 1 with `controller: the health endpoint did not answer: <error>`.
 - **Redis outage.** A Redis error inside the grace window (`AGENTIHOOKS_CONTROLLER_REDIS_GRACE_S`, 120 seconds by
   default) exits 0 with `controller: <error>; live inside the 120s Redis grace window, down <n>s`. Past the window the
   check exits 1 with `controller: <error>`. A check that reaches Redis clears the outage record.
@@ -7709,7 +7710,7 @@ kubectl describe pod <controller-pod> -n <namespace> | grep -E 'Liveness probe f
 
 | Symptom | Check |
 |---|---|
-| A standby replica restarts with exit code 143 after `controller: <error>`, with earlier probes printing `live inside the ... Redis grace window` | The controller exits 143 when the kubelet stops it with `SIGTERM` after the failure threshold. A standby reads no lease, so its usual cause is Redis unreachable past `AGENTIHOOKS_CONTROLLER_REDIS_GRACE_S`. Restore Redis. |
+| A standby replica restarts with exit code 143 after `controller: <error>`, with earlier probes printing `live inside the ... Redis grace window` | The controller exits 143 when the kubelet stops it with `SIGTERM` after the failure threshold. A standby skips the lease check, so its usual cause is Redis unreachable past `AGENTIHOOKS_CONTROLLER_REDIS_GRACE_S`. Restore Redis. |
 | A standby replica restarts with exit code 143 after `no live controller lease for [...]` | The replica did not stand by when it was probed: the replica lock was free, or `AGENTIHOOKS_CONTROLLER_REPLICA` does not hold the Pod name, or the image lacks the standby skip in `scripts.swarm.controller_probes.standing_by`, added by [pull request #11065](https://github.com/the-cloud-clockwork/agentihooks/pull/11065). |
 | A standby replica restarts with exit code 143 under the HTTP probe | That probe reads no lease, so the control API did not answer `/v2/health/live` within `timeoutSeconds`. |
 | The lock holder restarts with exit code 143 after `no live controller lease for [...]` | Expected: the lease check still applies to the replica holding the lock. Read its pass logs for why the lease lapsed. |
