@@ -205,7 +205,8 @@ def run_program(pid_file: Path, argv: list[str], environ: Mapping[str, str]) -> 
                 with contextlib.suppress(ProcessLookupError):
                     os.killpg(process.pid, signal.SIGCONT)  # NOSONAR
             os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)
-            _end_group(process.pid, start)
+            while not _end_group(process.pid, start):
+                pass
             return process.wait()
         finally:
             if terminal:
