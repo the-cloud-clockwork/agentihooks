@@ -83,6 +83,11 @@ def author(op: dict, ctx: OpContext) -> tuple[str, str] | None:
     return by, words
 
 
+def ordered(by: str, words: str) -> bool:
+    """Whether the write carries the operator's own hand or his verified words."""
+    return by == "operator" or bool(words)
+
+
 def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words: str) -> bool:
     target: str = op["target"]
     graph = project(doc)[0]
@@ -91,14 +96,21 @@ def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words
         return False
     verb: str = op["verb"]
     rows: list[dict[str, Any]] = doc.setdefault("freezes", [])
+    guard = next((row for row in rows if row.get("locked") and _displaced(row, op, graph)), None)
+    if guard is not None and not ordered(by, words):
+        ctx.refused.append(f"{op['op']} refused: {guard['verb']} {guard['target']} is operator ordered")
+        return False
     kept = [row for row in rows if not _displaced(row, op, graph)]
     present = any(row["verb"] == verb and row["target"] == target for row in rows)
     top = op.get("position") == "top"
     if kept == rows and present and not op.get("position"):
         return True
+    existing = next((row for row in kept if row["verb"] == verb and row["target"] == target), None)
     kept = [row for row in kept if not (row["verb"] == verb and row["target"] == target)]
     row: dict[str, Any] = {"id": op["id"], "verb": verb, "target": target, "by": by, "at": ctx.at}
     row = {**row, "reason": op.get("reason", ""), **({"quote": words} if words else {})}
+    if ordered(by, words) or (existing is not None and existing.get("locked")):
+        row["locked"] = True
     at = next((i for i, r in enumerate(kept) if r["verb"] == "focus"), len(kept)) if top else len(kept)
     doc["freezes"] = [*kept[:at], row, *kept[at:]]
     ctx.record(by, EVENTS[verb], target, id=op["id"], reason=row["reason"])
@@ -126,12 +138,16 @@ def _above(node: str, graph: dict[str, Any], below: tuple[str, ...] = ()) -> tup
     return _above(up, graph, (*below, up))
 
 
-def _clear(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str) -> bool:
+def _clear(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words: str) -> bool:
     target: str = op["target"]
     rows: list[dict[str, Any]] = doc.get("freezes", [])
     gone = [row for row in rows if row["target"] == target]
     if not gone and not selector(target) and target not in project(doc)[0]:
         ctx.refused.append(f"{op['op']} refused: target {target} does not exist")
+        return False
+    guard = next((row for row in gone if row.get("locked")), None)
+    if guard is not None and not ordered(by, words):
+        ctx.refused.append(f"{op['op']} refused: {guard['verb']} {guard['target']} is operator ordered")
         return False
     if gone:
         doc["freezes"] = [row for row in rows if row["target"] != target]
@@ -146,7 +162,7 @@ def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     if found is None:
         return False
     by, words = found
-    return _set(doc, op, ctx, by, words) if op["op"] == "freeze_set" else _clear(doc, op, ctx, by)
+    return _set(doc, op, ctx, by, words) if op["op"] == "freeze_set" else _clear(doc, op, ctx, by, words)
 
 
 def lines(doc: dict) -> list[str]:
