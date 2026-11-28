@@ -1,0 +1,33 @@
+from dataclasses import dataclass
+
+type Vector = tuple[float, ...]
+
+
+@dataclass(frozen=True)
+class Instruction:
+    ref: str
+    text: str
+
+
+@dataclass(frozen=True)
+class Candidate:
+    instruction: Instruction
+    score: float
+
+
+@dataclass(frozen=True)
+class Outcome:
+    instruction: Instruction
+    removed: tuple[str, ...] = ()
+    pending: tuple[str, ...] = ()
+    stored: bool = False
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class Registration:
+    instruction: Instruction
+    vector: Vector
+    refs: tuple[str, ...]
+    completed: bool = False
+    reason: str = ""
