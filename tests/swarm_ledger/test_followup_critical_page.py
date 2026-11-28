@@ -1,9 +1,9 @@
 from typing import Any
 
 import pytest
-from ledger_page import chromium, shell_html, show
 
 from scripts.swarm_ledger import new_ledger
+from tests.swarm_ledger.ledger_page import chromium, shell_html, show
 
 
 @pytest.mark.feature("swarm-followup-filing-frozen")

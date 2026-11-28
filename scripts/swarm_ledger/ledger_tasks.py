@@ -168,8 +168,7 @@ def check(op: dict[str, Any]) -> None:
             raise ValueError("not_duplicate must say in plain words why the task differs from the one it resembles")
         if not isinstance(op.get("covers_job", ""), str):
             raise ValueError("covers_job must be a string naming the failed dev job the task covers")
-        if "quote" in op and not (isinstance(op["quote"], str) and op["quote"].strip()):
-            raise ValueError("task_add quote must be the operator words as nonempty text")
+        check_filing_quote(op)
         check_lists(op)
         check_bools(op)
         check_profile(op)
@@ -251,6 +250,11 @@ def _guarded(task: dict[str, Any], op: dict[str, Any]) -> bool:
     return (bool(op.get("if_state")) and task.get("state", "open") not in op["if_state"]) or any(
         task.get(key, MATCHED[key]) != value for key, value in expected.items()
     )
+
+
+def check_filing_quote(op: dict[str, Any]) -> None:
+    if "quote" in op and not (isinstance(op["quote"], str) and op["quote"].strip()):
+        raise ValueError("task_add quote must be the operator words as nonempty text")
 
 
 def check_quote(op: dict) -> None:

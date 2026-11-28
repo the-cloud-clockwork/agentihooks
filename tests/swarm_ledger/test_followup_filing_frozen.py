@@ -271,3 +271,10 @@ def test_direct_filing_rejects_nonboolean_critical(critical: Any) -> None:
         ledger_agent_ops.check(
             {"op": "add_item", "id": "fu", "by": MASTER, "list": "followups", "text": "Fix", "critical": critical}
         )
+
+
+@pytest.mark.feature("swarm-followup-filing-frozen")
+@pytest.mark.parametrize("quote", [True, None, ""])
+def test_task_filing_quotes_must_be_nonempty_text(quote: Any) -> None:
+    with pytest.raises(ValueError, match="task_add quote"):
+        ledger_tasks.check({**ADD, "follow_up": True, "quote": quote})
