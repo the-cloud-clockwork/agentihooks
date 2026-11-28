@@ -144,8 +144,9 @@ def test_followup_urgency_requires_operator_words(doc: dict[str, Any], critical:
 @pytest.mark.feature("swarm-followup-filing-frozen")
 @pytest.mark.parametrize("recorded", [True, False])
 @pytest.mark.parametrize("target", ["tasks/f1", "phases/p1", "lane:eng", "kind:code"])
-def test_followup_focus_checks_words_before_removing_the_freeze((
-    doc: dict[str, Any], recorded: bool, target: str
+@pytest.mark.parametrize("critical", [False, True])
+def test_followup_focus_checks_words_before_removing_the_freeze(
+    doc: dict[str, Any], recorded: bool, target: str, critical: bool
 ) -> None:
     done = context()
     assert ledger_tasks._add(doc, {**ADD, "follow_up": True, "critical": critical}, done)
