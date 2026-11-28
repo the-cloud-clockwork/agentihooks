@@ -17538,6 +17538,18 @@
         "tests/swarm/test_spawn_counts.py::test_a_launch_at_the_first_positive_millisecond_is_counted",
         "tests/swarm/test_spawn_counts.py::test_a_handoff_restart_records_its_returned_launch_and_conversation"
       ]
+    },
+    {
+      "id": "swarm-review-close",
+      "origin": "incident",
+      "behaviour": "The review pass scopes out open unclaimed pull and merge group reviews when their pull merges or closes, and leaves claimed and unrelated work untouched while preserving review creation.",
+      "seam": "scripts.tick.steps.review.review_pass",
+      "tests": [
+        "tests/tick/steps/test_review_close.py::test_opened_pull_still_queues_one_review",
+        "tests/tick/steps/test_review_close.py::test_terminal_pull_scopes_out_its_pull_and_merge_group_reviews",
+        "tests/tick/steps/test_review_close.py::test_terminal_pull_leaves_work_outside_open_unclaimed_reviews_unchanged",
+        "tests/tick/steps/test_review_close.py::test_terminal_pull_without_review_tasks_writes_nothing"
+      ]
     }
   ],
   "unmapped_rules": [
