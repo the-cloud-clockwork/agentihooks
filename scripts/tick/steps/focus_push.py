@@ -1,7 +1,7 @@
 """The focus id push step of the tick: once per focus push period every live agent gets one information only inbox
 item holding only the open focused, urgent and operator ordered task ids."""
 
-from typing import Any
+from typing import Any, cast
 
 from scripts.swarm import focus_push
 from scripts.swarm.store import SwarmConfig
@@ -14,20 +14,19 @@ from scripts.tick.steps.host import Get, held
 
 
 def _focus_id_push(cli: Any, get: Get) -> list[str]:
-    """Push the focus ids to every live agent once the focus push period has passed since the push kept last and ids
-    exist, then keep this push's time; return one action line per item sent."""
+    """Once the focus push period has passed since the push kept last and ids exist, keep this push's time first, so
+    no pass sends the same period twice, then push the ids to every live agent; return one action line per item sent."""
     tools: Tools = get("tools")
     deadline: Deadline = get("deadline")
-    config: SwarmConfig = get("config")
+    config = cast(SwarmConfig, tools.coordination.read(deadline=deadline))
     slug: str = get("slug")
     now: int = cli.now_ms()
     last = tools.coordination.marked(focus_push.MARK, deadline=deadline)
     if not focus_push.due(last, config.focus_push_minutes, now) or not (found := focus_push.ids(get("doc"))):
         return []
-    agents = tools.coordination.store_read("agents", (slug,), {}, deadline=deadline)
-    lines = focus_push.push(get("inbox"), slug, agents, found, last)
     tools.coordination.mark(focus_push.MARK, now, deadline=deadline)
-    return lines
+    agents = tools.coordination.store_read("agents", (slug,), {}, deadline=deadline)
+    return focus_push.push(get("inbox"), agents, found)
 
 
 registry.register(
@@ -36,7 +35,7 @@ registry.register(
         "wrapper phases",
         held(_focus_id_push),
         needs=frozenset(),
-        reads=hook_domains("config", "doc"),
+        reads=hook_domains("doc"),
         writes=frozenset(),
         lane=Lane("slow"),
         effects=frozenset({"coordination", "inbox"}),

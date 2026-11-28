@@ -1,12 +1,12 @@
 """Focus id push: once per focus push period every live agent of a swarm gets one information only inbox item holding
 only task ids, the open focused ids the focus admits first, then the open urgent and operator ordered ids."""
 
-import hashlib
 from collections.abc import Iterable
 from typing import Any
 
-from scripts.inbox.store import DuplicateItem, InboxStore
+from scripts.inbox.store import InboxStore
 from scripts.swarm import freeze, orders
+from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.store import AgentRecord
 from scripts.swarm_ledger.repository import hierarchy
 
@@ -14,7 +14,6 @@ SENDER = "swarm"
 REF = "focus-push"
 MARK = "focus-push"
 URGENT = "urgent"
-FINISHED = "finished"
 MINUTE_MS = 60_000
 
 
@@ -36,23 +35,14 @@ def due(last: str | None, minutes: int, now_ms: int) -> bool:
     return minutes > 0 and (not last or now_ms - int(last) >= minutes * MINUTE_MS)
 
 
-def item_id(slug: str, name: str, last: str | None) -> str:
-    """Return the id of the push to agent ``name`` after the push kept at ``last``, the same until the next is kept."""
-    return hashlib.sha256(f"{REF}:{slug}:{name}:{last or ''}".encode()).hexdigest()[:12]
-
-
-def push(inbox: InboxStore, slug: str, agents: Iterable[AgentRecord], found: list[str], last: str | None) -> list[str]:
-    """Send every live agent one information only item holding only the ids ``found``, skipping an agent that already
-    has this period's item; return one action line per item sent."""
+def push(inbox: InboxStore, agents: Iterable[AgentRecord], found: list[str]) -> list[str]:
+    """Send every live agent one information only item holding only the ids ``found``; return one action line per
+    item sent."""
     text = " ".join(found)
     lines: list[str] = []
     for agent in agents:
-        if agent.state == FINISHED:
+        if agent.state in TERMINAL_STATES:
             continue
-        pushed = item_id(slug, agent.name, last)
-        try:
-            item = inbox.send(SENDER, agent.name, text, ref=f"{REF}:{pushed}", fyi=True, item_id=pushed)
-        except DuplicateItem:
-            continue
+        item = inbox.send(SENDER, agent.name, text, ref=REF, fyi=True)
         lines.append(f"pushed the focus ids to {agent.name} as message {item.id}")
     return lines

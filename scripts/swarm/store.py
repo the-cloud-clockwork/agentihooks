@@ -168,7 +168,9 @@ class SwarmConfig:
             raise SwarmError("focus weight must be a whole number from 0 to 100")
         if type(self.review_share) is not int or self.review_share not in range(101):
             raise SwarmError("review share must be a whole number from 0 to 100")
-        if type(self.focus_push_minutes) is not int or 0 != self.focus_push_minutes < MIN_FOCUS_PUSH_MINUTES:
+        if type(self.focus_push_minutes) is not int or (
+            self.focus_push_minutes != 0 and self.focus_push_minutes < MIN_FOCUS_PUSH_MINUTES
+        ):
             raise SwarmError("focus push minutes must be 0 to turn the push off or a whole number of 30 or more")
         if self.placement_mode not in PLACEMENT_MODES:
             raise SwarmError(f"placement mode must be one of {', '.join(PLACEMENT_MODES)}")

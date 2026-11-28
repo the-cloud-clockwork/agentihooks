@@ -34,6 +34,7 @@ def store() -> RedisStore:
     for name in LIVE:
         found.put_agent(SLUG, AgentRecord(name, "eng", "t1"))
     found.put_agent(SLUG, AgentRecord("engineer@gone", "eng", "t2", state="finished"))
+    found.put_agent(SLUG, AgentRecord("engineer@ended", "eng", "t3", state="ended"))
     return found
 
 
@@ -62,7 +63,6 @@ def run(store: RedisStore, doc: dict[str, Any], at: int, monkeypatch: pytest.Mon
         "store": store,
         "slug": SLUG,
         "doc": doc,
-        "config": store.config(SLUG),
         "inbox": InboxStore(store.redis),
         "tools": tools,
         "deadline": Deadline.after(5),
@@ -86,7 +86,7 @@ def test_focus_id_push() -> None:
         "swarm-focus-id-push",
         frozenset({"coordination", "inbox"}),
     )
-    assert (found.reads, found.interval_s) == (hook_domains("config", "doc"), 60)
+    assert (found.reads, found.interval_s) == (hook_domains("doc"), 60)
 
 
 @pytest.mark.feature("swarm-focus-id-push")
@@ -97,7 +97,7 @@ def test_each_live_agent_gets_one_information_only_item_holding_only_the_ids(
     assert len(lines) == 2
     for name in LIVE:
         assert texts(store, name) == [("t1 t2 t3", True)]
-    assert texts(store, "engineer@gone") == []
+    assert texts(store, "engineer@gone") == texts(store, "engineer@ended") == []
 
 
 @pytest.mark.feature("swarm-focus-id-push")
@@ -138,11 +138,12 @@ def test_no_item_is_sent_while_no_task_is_focused_urgent_or_ordered(
 
 
 @pytest.mark.feature("swarm-focus-id-push")
-def test_a_pass_retried_before_its_push_time_is_kept_sends_no_item_twice(
+def test_the_push_time_is_kept_before_the_items_go_out_and_a_lost_one_starts_a_new_push(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     doc = focused_doc()
     run(store, doc, START, monkeypatch)
+    assert store.redis.get(store.key(SLUG, "focus-push")) == str(START)
     store.redis.delete(store.key(SLUG, "focus-push"))
-    assert run(store, doc, START + MINUTE, monkeypatch) == []
-    assert all(len(texts(store, name)) == 1 for name in LIVE)
+    assert len(run(store, doc, START + MINUTE, monkeypatch)) == 2
+    assert all(len(texts(store, name)) == 2 for name in LIVE)

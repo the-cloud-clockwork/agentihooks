@@ -2,11 +2,11 @@
 one to twenty nine; the focus id list holds the open focused ids first, then the open urgent and ordered ids, once each."""
 
 import json
-from importlib import import_module
 from typing import Any
 
 import pytest
 
+from scripts.swarm.focus_push import ids
 from scripts.swarm.store import RedisStore, SwarmConfig, SwarmError
 from tests.swarm.test_cli import env as env
 from tests.swarm.test_cli import run
@@ -15,14 +15,6 @@ from tests.swarm.test_order_check import ORDER, ledger_doc
 
 SLUG = "sw"
 REFUSED = "^focus push minutes must be 0 to turn the push off or a whole number of 30 or more$"
-
-
-def minutes(config: SwarmConfig) -> Any:
-    return getattr(config, "focus_push_minutes")
-
-
-def ids(doc: dict[str, Any]) -> Any:
-    return import_module("scripts.swarm.focus_push").ids(doc)
 
 
 def configured(value: int) -> SwarmConfig:
@@ -34,17 +26,17 @@ def configured(value: int) -> SwarmConfig:
 def test_the_focus_push_minutes_default_to_sixty_and_load_for_swarms_stored_before_the_setting() -> None:
     import fakeredis
 
-    assert minutes(SwarmConfig(SLUG, "/repo", 0, 0)) == 60
+    assert SwarmConfig(SLUG, "/repo", 0, 0).focus_push_minutes == 60
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     store.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1))
     store.redis.hdel(store.key(SLUG, "config"), "focus_push_minutes")
-    assert minutes(store.config(SLUG)) == 60
+    assert store.config(SLUG).focus_push_minutes == 60
 
 
 @pytest.mark.feature("swarm-focus-id-push")
 @pytest.mark.parametrize("kept", [0, 30, 90])
 def test_zero_or_thirty_and_above_is_kept(kept: int) -> None:
-    assert minutes(configured(kept)) == kept
+    assert configured(kept).focus_push_minutes == kept
 
 
 @pytest.mark.feature("swarm-focus-id-push")
@@ -63,12 +55,12 @@ def test_swarm_set_stores_the_focus_push_minutes_and_refuses_one_to_twenty_nine(
     capsys.readouterr()
     assert run(SLUG, "set", "focus-push-minutes=30") == 0
     assert json.loads(capsys.readouterr().out)["focus_push_minutes"] == 30
-    assert minutes(saved.config(SLUG)) == 30
+    assert saved.config(SLUG).focus_push_minutes == 30
     assert run(SLUG, "set", "focus-push-minutes=0") == 0
-    assert minutes(saved.config(SLUG)) == 0
+    assert saved.config(SLUG).focus_push_minutes == 0
     for refused in ("1", "29"):
         assert run(SLUG, "set", f"focus-push-minutes={refused}") == 1
-        assert minutes(saved.config(SLUG)) == 0
+        assert saved.config(SLUG).focus_push_minutes == 0
 
 
 @pytest.mark.feature("swarm-focus-id-push")
