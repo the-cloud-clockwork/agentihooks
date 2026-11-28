@@ -2655,8 +2655,9 @@ grader revision, so the head cannot widen it. Each listed gate the frame gives n
 state's `idle` list and gets its `skipped` check run on the first pass. The `lab-verdict` job then
 reads `skipped` for it instead of failing the gate when its 20 minute wait ends. `Gate — Required`
 accepts `skipped` only for a gate it does not require on that head, so a lab that skips a gate the
-head requires keeps the pull request red. [Skipped checks for authoritative gates](#skipped-checks-for-authoritative-gates)
-has the decision table, an example, limits and troubleshooting.
+head requires keeps the pull request red.
+[Skipped checks for authoritative gates](#skipped-checks-for-authoritative-gates) has the decision
+table, an example, limits and troubleshooting.
 
 A `lab/<gate>` check the lab posted `neutral` lost a unit and holds no verdict for it. The
 `lab-verdict` job fails that gate like any other and prints `::error::The lab lost a unit of
@@ -3764,8 +3765,8 @@ Each grade is `scripts.ci_lab.scheduler.summary` of its state:
 A gate the base's `delivery.yaml` lists under `lab.authoritative` leaves Actions on a pull request:
 its Actions job is skipped and the `lab-verdict` job waits for the lab's `lab/<gate>` check run
 instead ([Lab authority and back pressure](delivery-tiers.md#lab-authority-and-back-pressure)). A
-pull request or hotfix grade runs units only for the jobs the pull request rules require, so a listed
-gate such as `unit` or `mutation` never gets a unit there. For each such gate the lab posts a
+pull request or hotfix grade runs units only for the jobs the pull request rules require, so a
+listed gate such as `unit` or `mutation` never gets a unit there. For each such gate the lab posts a
 `lab/<gate>` check run completed with conclusion `skipped`, and `lab-verdict` reads it on its first
 poll instead of failing the gate when its 20 minute wait ends. Pull request
 [#12432](https://github.com/the-cloud-clockwork/agentihooks/pull/12432) delivered it.
@@ -3787,14 +3788,16 @@ The frame holds the jobs the pull request rules require (`scheduler.PULL_REQUIRE
 static units [filed under it](#which-grades-run-static-units), and a plant pull request also holds
 `split`, `unit` and `shard-check` with the head's test units under `unit`. A listed gate outside
 the frame is always skipped. A listed gate inside it is skipped when the expander filed no unit for
-it, as for `docs` and `writer-lock`, which [the lab leaves to Actions](#jobs-the-lab-leaves-to-actions).
+it, as for `docs` and `writer-lock`, which the lab never grades
+([Jobs the lab leaves to Actions](#jobs-the-lab-leaves-to-actions)); listing either keeps every pull
+request red.
 
 On a pull request into `dev` listing each gate gives:
 
 | Listed gate | Lab check run on a pull request or hotfix grade | `Gate — Required` |
 |---|---|---|
 | `lint`, `type-gate`, `test-count` | Graded from its static units: `queued`, `in_progress`, then `completed` with the gate's conclusion | Passes on `success` |
-| A gate the static exclusions file names, `semgrep` on dev today | None: the lab and `lab-verdict` both drop it | Reads the Actions job, which runs |
+| A gate whose job has a step in `static_gate_exclusions.json`, such as `semgrep` | None: the lab and `lab-verdict` both drop it | Reads the Actions job, which runs |
 | `docs`, `writer-lock` | `skipped`: no unit | Red: every pull request requires them |
 | `unit`, `shard-check` | `skipped` | Passes on a `selected` or `none` select scope, red on `full` |
 | `unit-selected` | `skipped` | Passes on a `full` or `none` select scope, red on `selected` |
@@ -3805,7 +3808,8 @@ with units; it never posts a skipped check. Promotion and backfill grades list n
 
 #### Configure the list
 
-`lab.authoritative` is a list of job ids of the base's workflows. With this block on `dev`:
+`lab.authoritative` is a list of job ids of the base's workflows, empty by default. With this block
+on `dev`:
 
 ```yaml
 lab:
@@ -3856,8 +3860,9 @@ its details link. It prints `posted lab/<gate> skipped on <head>`. A red grade r
 #### How lab-verdict and Gate — Required read it
 
 `scripts.ci_lab_verdict.conclusion` reads the newest `<check_prefix>/<gate>` check run of the App
-named by `AGENTIHOOKS_LAB_APP` on the head, `lab/<gate>` with the base's `check_prefix: lab`. `success` and `skipped` publish as posted (`PASSED`); any other
-completed conclusion publishes `failure`. A check run that is absent, from another App or still
+named by `AGENTIHOOKS_LAB_APP` on the head, `lab/<gate>` with the base's `check_prefix: lab`.
+`success` and `skipped` publish as posted (`PASSED`); any other completed conclusion publishes
+`failure`. A check run that is absent, from another App or still
 running is polled every 15 seconds (`POLL_S`) until the 1200 second wait (`WAIT_S`) ends, then
 publishes `failure`. The step prints one `lab_<gate>=<result>` line per gate.
 
@@ -3870,7 +3875,7 @@ every other gate to read `skipped`:
 | `success` | Passes | Red |
 | `skipped` | Red | Passes |
 | `failure`: a red, neutral or missing lab verdict | Red | Red |
-| Empty or not published | Keeps the Actions job's result | Keeps the Actions job's result |
+| Empty or not published, as for a listed gate with no `lab_<gate>` output | The Actions job's own result decides | The Actions job's own result decides |
 
 The head requires `select`, `collect`, `test-count`, `lint`, `lint-actions`, `type-gate`, `docs`,
 `semgrep`, `writer-lock` and, unless the `select` job's `sonar` output is `skip`, `sonar`. A `full`
@@ -3893,7 +3898,7 @@ them `pull request lab skipped for an authoritative gate the head does not run` 
 - A skipped check stands for a gate the lab does not run. Listing a gate the head requires keeps
   that head red until the lab grades the gate's units on pull requests.
 
-#### Verify
+#### Verify the skipped checks
 
 Read the check run on the head:
 
@@ -3912,7 +3917,7 @@ The feature map entry `lab-skipped-authoritative-gates` holds the behaviour: the
 `test_a_relayed_grade_posts_each_authoritative_gate_it_ran_no_unit_of_as_skipped` and the
 `gate_required.json` cases above.
 
-#### Troubleshooting
+#### Troubleshooting skipped checks
 
 | Symptom | Cause | Check |
 |---|---|---|
