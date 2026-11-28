@@ -1,0 +1,51 @@
+from collections.abc import Mapping, Sequence
+
+from scripts.instruction_register import vectors
+from scripts.instruction_register.model import Candidate, Instruction, Vector
+
+
+class MemoryEmbedder:
+    def __init__(self, embeddings: Mapping[str, Vector]) -> None:
+        self.embeddings = dict(embeddings)
+
+    def embed(self, text: str) -> Vector:
+        return self.embeddings[text]
+
+
+class MemoryReranker:
+    def rerank(self, text: str, candidates: Sequence[Candidate], k: int) -> tuple[Candidate, ...]:
+        return tuple(candidates[:k])
+
+
+class MemoryJudge:
+    def __init__(self, refs: Sequence[str] = ()) -> None:
+        self.refs = tuple(refs)
+
+    def judge(self, text: str, candidates: Sequence[Candidate]) -> tuple[str, ...]:
+        known = {candidate.instruction.ref for candidate in candidates}
+        return tuple(ref for ref in self.refs if ref in known)
+
+
+class MemorySource:
+    def __init__(self, entries: Mapping[str, Sequence[Instruction]]) -> None:
+        self.instructions = {namespace: {item.ref: item for item in items} for namespace, items in entries.items()}
+
+    def remove(self, namespace: str, ref: str) -> None:
+        self.instructions.get(namespace, {}).pop(ref, None)
+
+    def entries(self, namespace: str) -> tuple[Instruction, ...]:
+        return tuple(self.instructions.get(namespace, {}).values())
+
+
+class MemoryVectorStore:
+    def __init__(self) -> None:
+        self.vectors: dict[str, dict[str, tuple[Instruction, Vector]]] = {}
+
+    def put(self, namespace: str, instruction: Instruction, vector: Vector) -> None:
+        self.vectors.setdefault(namespace, {})[instruction.ref] = (instruction, vector)
+
+    def delete(self, namespace: str, ref: str) -> None:
+        self.vectors.get(namespace, {}).pop(ref, None)
+
+    def nearest(self, namespace: str, vector: Vector, k: int) -> tuple[Candidate, ...]:
+        return vectors.nearest(self.vectors.get(namespace, {}).values(), vector, k)

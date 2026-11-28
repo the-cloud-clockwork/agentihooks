@@ -1,0 +1,240 @@
+from unittest.mock import Mock, call
+
+import pytest
+
+from scripts.instruction_register.engine import Register
+from scripts.instruction_register.fakes import (
+    MemoryEmbedder,
+    MemoryJudge,
+    MemoryReranker,
+    MemorySource,
+    MemoryVectorStore,
+)
+from scripts.instruction_register.model import Candidate, Instruction, Outcome
+
+@pytest.fixture
+def ports() -> Mock:
+    old = Instruction("old", "old instruction")
+    other = Instruction("other", "unrelated instruction")
+    source = MemorySource({"seat": [old, other]})
+    store = MemoryVectorStore()
+    store.put("seat", old, (1.0, 0.0))
+    store.put("seat", other, (0.0, 1.0))
+    ports = Mock()
+    ports.attach_mock(Mock(wraps=MemoryEmbedder({"new instruction": (1.0, 0.0)})), "embedder")
+    ports.attach_mock(Mock(wraps=MemoryReranker()), "reranker")
+    ports.attach_mock(Mock(wraps=MemoryJudge(["old"])), "judge")
+    ports.attach_mock(Mock(wraps=store), "store")
+    ports.attach_mock(Mock(wraps=source), "source")
+    ports.reset_mock()
+    return ports
+
+
+def register(ports: Mock) -> Register:
+    return Register(ports.embedder, ports.reranker, ports.judge, ports.store, ports.source)
+
+
+@pytest.mark.feature("instruction-register-engine")
+def test_registration_removes_only_judged_refs_before_saving_new_vector(ports: Mock) -> None:
+    result = register(ports).register("seat", "new instruction", "new")
+
+    assert result == Outcome(Instruction("new", "new instruction"), ("old",), stored=True)
+    assert ports.mock_calls[-3:] == [
+        call.source.remove("seat", "old"),
+        call.store.delete("seat", "old"),
+        call.store.put("seat", Instruction("new", "new instruction"), (1.0, 0.0)),
+    ]
+    assert ports.source.entries("seat") == (Instruction("other", "unrelated instruction"),)
+    assert [item.instruction.ref for item in ports.store.nearest("seat", (1.0, 0.0), 10)] == ["new", "other"]
+    assert ports.mock_calls[0] == call.embedder.embed("new instruction")
+    ports.store.nearest.assert_any_call("seat", (1.0, 0.0), 50)
+
+
+@pytest.mark.parametrize("port", ["store.nearest", "reranker.rerank", "judge.judge"])
+@pytest.mark.feature("instruction-register-engine")
+def test_gateway_failure_keeps_old_instructions_and_saves_new_vector(ports: Mock, port: str) -> None:
+    owner, method = port.split(".")
+    getattr(getattr(ports, owner), method).side_effect = RuntimeError("gateway down")
+
+    result = register(ports).register("seat", "new instruction", "new")
+
+    assert result == Outcome(Instruction("new", "new instruction"), stored=True, reason="selection: gateway down")
+    ports.source.remove.assert_not_called()
+    ports.store.delete.assert_not_called()
+    ports.store.put.assert_called_once_with("seat", Instruction("new", "new instruction"), (1.0, 0.0))
+
+
+@pytest.mark.feature("instruction-register-engine")
+def test_embed_failure_stores_no_vector_and_removes_nothing(ports: Mock) -> None:
+    ports.embedder.embed.side_effect = RuntimeError("embed down")
+
+    assert register(ports).register("seat", "new instruction", "new") == Outcome(
+        Instruction("new", "new instruction"), reason="embed: embed down"
+    )
+    assert ports.mock_calls == [call.embedder.embed("new instruction")]
+
+
+@pytest.mark.feature("instruction-register-engine")
+def test_no_judged_refs_preserves_existing_entries(ports: Mock) -> None:
+    ports.judge.judge.return_value = []
+
+    assert register(ports).register("seat", "new instruction", "new").removed == ()
+    ports.source.remove.assert_not_called()
+    ports.store.delete.assert_not_called()
+
+
+@pytest.mark.feature("instruction-register-engine")
+def test_partial_source_failure_reports_progress_and_retry_finishes(ports: Mock) -> None:
+    ports.judge.judge.return_value = ["old", "other"]
+    source = MemorySource(
+        {"seat": [Instruction("old", "old instruction"), Instruction("other", "unrelated instruction")]}
+    )
+    ports.attach_mock(Mock(wraps=source), "source")
+
+    def remove(namespace: str, ref: str) -> None:
+        if ref == "other":
+            raise RuntimeError("source down")
+        source.remove(namespace, ref)
+
+    ports.source.remove.side_effect = remove
+
+    first = register(ports).register("seat", "new instruction", "new")
+
+    assert first == Outcome(
+        Instruction("new", "new instruction"), ("old",), ("other",), reason="source other: source down"
+    )
+    ports.store.put.assert_not_called()
+    ports.store.delete.assert_called_once_with("seat", "old")
+    ports.source.remove.side_effect = None
+    ports.judge.judge.side_effect = None
+    ports.judge.judge.return_value = ["other"]
+
+    second = register(ports).register("seat", "new instruction", "new")
+
+    assert second == Outcome(Instruction("new", "new instruction"), ("other",), stored=True)
+    assert ports.source.entries("seat") == ()
+    assert [item.instruction.ref for item in ports.store.nearest("seat", (1.0, 0.0), 10)] == ["new"]
+
+
+@pytest.mark.feature("instruction-register-engine")
+def test_vector_delete_failure_reports_source_removal_and_retries_idempotently(ports: Mock) -> None:
+    ports.store.delete.side_effect = RuntimeError("redis down")
+
+    first = register(ports).register("seat", "new instruction", "new")
+
+    assert first == Outcome(Instruction("new", "new instruction"), ("old",), reason="vector old: redis down")
+    ports.store.put.assert_not_called()
+    ports.store.delete.side_effect = None
+
+    second = register(ports).register("seat", "new instruction", "new")
+
+    assert second == Outcome(Instruction("new", "new instruction"), ("old",), stored=True)
+    assert ports.source.remove.call_count == 2
+
+
+@pytest.mark.parametrize("selection_error", [False, True])
+@pytest.mark.feature("instruction-register-engine")
+def test_store_failure_is_observable_after_selection(ports: Mock, selection_error: bool) -> None:
+    ports.store.put.side_effect = RuntimeError("write down")
+    if selection_error:
+        ports.judge.judge.side_effect = RuntimeError("judge down")
+
+    result = register(ports).register("seat", "new instruction", "new")
+
+    assert not result.stored
+    assert result.removed == (() if selection_error else ("old",))
+    assert result.reason == ("selection: judge down; store: write down" if selection_error else "store: write down")
+
+
+@pytest.mark.feature("instruction-register-engine")
+def test_retry_of_completed_registration_does_not_supersede_itself(ports: Mock) -> None:
+    engine = register(ports)
+    assert engine.register("seat", "new instruction", "new").stored
+    ports.reset_mock()
+    ports.judge.judge.return_value = []
+
+    assert engine.register("seat", "new instruction", "new").stored
+
+    candidates = ports.judge.judge.call_args.args[1]
+    assert [candidate.instruction.ref for candidate in candidates] == ["other"]
+    ports.source.remove.assert_not_called()
+
+
+@pytest.mark.parametrize("port", ["reranker", "judge"])
+@pytest.mark.feature("instruction-register-engine")
+def test_gateway_cannot_delete_refs_outside_the_candidates(ports: Mock, port: str) -> None:
+    if port == "judge":
+        ports.judge.judge.return_value = ["foreign"]
+    else:
+        ports.reranker.rerank.return_value = [Candidate(Instruction("foreign", "not a candidate"), 1.0)]
+
+    result = register(ports).register("seat", "new instruction", "new")
+
+    assert result.stored and "outside its candidates" in result.reason
+    assert not result.removed
+    ports.source.remove.assert_not_called()
+    ports.store.delete.assert_not_called()
+
+
+@pytest.mark.feature("instruction-register-engine")
+def test_judge_gets_at_most_ten_reranked_candidates(ports: Mock) -> None:
+    candidates = [Candidate(Instruction(str(index), str(index)), 1.0) for index in range(15)]
+    ports.store.nearest.return_value = candidates
+    ports.reranker.rerank.return_value = candidates[::-1]
+    ports.judge.judge.return_value = ["14", "14"]
+
+    result = register(ports).register("seat", "new instruction", "new")
+
+    assert result.removed == ("14",)
+    assert ports.judge.judge.call_args.args[1] == tuple(candidates[::-1][:10])
+    ports.reranker.rerank.assert_called_once_with("new instruction", tuple(candidates), 10)
+
+
+@pytest.mark.feature("instruction-register-engine")
+def test_empty_namespace_indexes_without_gateway_selection(ports: Mock) -> None:
+    result = register(ports).register("empty", "new instruction", "new")
+
+    assert result == Outcome(Instruction("new", "new instruction"), stored=True)
+    ports.reranker.rerank.assert_not_called()
+    ports.judge.judge.assert_not_called()
+    ports.source.remove.assert_not_called()
+
+
+@pytest.mark.feature("instruction-register-engine")
+def test_search_uses_embedding_and_reranking_without_mutation(ports: Mock) -> None:
+    result = register(ports).search("seat", "new instruction", 1)
+
+    assert result == (Candidate(Instruction("old", "old instruction"), 1.0),)
+    ports.reranker.rerank.assert_called_once_with(
+        "new instruction",
+        (
+            Candidate(Instruction("old", "old instruction"), 1.0),
+            Candidate(Instruction("other", "unrelated instruction"), 0.0),
+        ),
+        1,
+    )
+    ports.judge.judge.assert_not_called()
+    ports.source.remove.assert_not_called()
+    ports.store.put.assert_not_called()
+
+
+@pytest.mark.parametrize("k", [0, -1])
+@pytest.mark.feature("instruction-register-engine")
+def test_nonpositive_search_returns_no_candidates(ports: Mock, k: int) -> None:
+    assert register(ports).search("seat", "new instruction", k) == ()
+    assert ports.mock_calls == []
+
+
+@pytest.mark.feature("instruction-register-engine")
+def test_reindex_embeds_source_entries_and_reports_each_failure(ports: Mock) -> None:
+    ports.embedder.embed.side_effect = [(0.5, 0.5), RuntimeError("embed down")]
+
+    results = register(ports).reindex("seat")
+
+    assert results == (
+        Outcome(Instruction("old", "old instruction"), stored=True),
+        Outcome(Instruction("other", "unrelated instruction"), reason="embed: embed down"),
+    )
+    ports.store.put.assert_called_once_with("seat", Instruction("old", "old instruction"), (0.5, 0.5))
+    ports.source.remove.assert_not_called()
+    ports.judge.judge.assert_not_called()
