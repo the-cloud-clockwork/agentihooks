@@ -17,10 +17,13 @@ Native fields used from Claude Code's statusline JSON:
   - model.id, model.display_name, effort.level, vim.mode, worktree.*
 """
 
+import contextlib
 import json
 import os
+import re
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -36,6 +39,7 @@ _YELLOW = "\033[33m"
 _RED = "\033[31m"
 _CYAN = "\033[36m"
 _MAGENTA = "\033[35m"
+_REPORT_EVERY_S = 600
 
 
 def _fmt(n: int) -> str:
@@ -155,6 +159,28 @@ def _account_slug() -> str:
     return found if found != UNROUTED else os.environ.get("AGENTIHOOKS_ROUTE_ACCOUNT") or "default"
 
 
+def _report_session_model(session_id: str, model: str | None, effort: str | None) -> None:
+    """Report the model and effort to the swarm from a swarm session only, and only when this session's last report
+    named another swarm, agent, model or effort, failed, or is _REPORT_EVERY_S old, so a steady refresh loads neither
+    the swarm store nor its Redis client."""
+    slug, name = os.environ.get("AGENTIHOOKS_SWARM"), os.environ.get("AGENTIHOOKS_AGENT_NAME")
+    if not (slug and name and model):
+        return
+    from hooks.config import AGENTIHOOKS_HOME
+
+    marker = AGENTIHOOKS_HOME / "context_usage" / f"{re.sub(r'[^\w-]', '_', session_id)}.model"
+    level = effort or ""
+    reported = [slug, name, model, level]
+    with contextlib.suppress(OSError, ValueError):
+        if json.loads(marker.read_text()) == reported and time.time() - marker.stat().st_mtime < _REPORT_EVERY_S:
+            return
+    from hooks.context.swarm_heartbeat import report
+
+    if report(model, level):
+        marker.parent.mkdir(exist_ok=True)
+        marker.write_text(json.dumps(reported))
+
+
 def main() -> None:
     try:
         payload = json.load(sys.stdin)
@@ -199,9 +225,7 @@ def main() -> None:
 
         effort = (payload.get("effort") or {}).get("level")
         try:
-            from hooks.context.swarm_heartbeat import report
-
-            report(model_data.get("id"), effort)
+            _report_session_model(session_id, model_data.get("id"), effort)
         except Exception:
             pass
 
