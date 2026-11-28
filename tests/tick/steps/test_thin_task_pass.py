@@ -540,9 +540,11 @@ def test_an_unfinished_or_missing_target_keeps_its_enhancement(state: str) -> No
 
 
 @pytest.mark.feature("tick-generated-task-cleanup")
-def test_an_abandoned_source_scopes_out_its_documentation() -> None:
+@pytest.mark.parametrize("enhancement", ["planned", ""], ids=["marked", "unmarked"])
+def test_an_abandoned_source_scopes_out_its_documentation(enhancement: str) -> None:
     source = {**THIN, "state": "blocked", "out_of_scope": True}
-    found = _run([source, _documentation_task()])
+    child = {**_documentation_task(), "enhancement": enhancement}
+    found = _run([source, child])
     reason = "the source task is out of scope"
     assert found.calls() == [("mutate", ([_scope_generated("doc-t1", reason)],))]
     assert found.lines == [f"scoped out doc-t1: {reason}"]
