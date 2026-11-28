@@ -235,6 +235,9 @@ class Background:
             self.read.add(key)
         return future.result()
 
+    def ask(self, repo: str, number: int, head: str) -> None:
+        """Start the resolution of a pull request's head ahead of its first read and read nothing."""
+
     def _run(self, began: list[float], repo: str, number: int, head: str) -> tuple[str, str] | None:
         """Resolve on a pool thread, first noting in `began` when the thread took the resolution up: the list
         stays empty while the resolution waits for a thread."""

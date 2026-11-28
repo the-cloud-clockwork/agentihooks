@@ -113,6 +113,7 @@ __all__ = [
     "storage",
     "stored_manifest",
     "summary",
+    "unasked",
 ]
 
 GRADES = f"{PREFIX}grade:"
@@ -439,13 +440,18 @@ def no_merges(repo: str, number: int, head: str) -> tuple[str, str] | None:
     return None
 
 
+def unasked(repo: str, number: int, head: str) -> None:
+    """The ask ahead port of a scheduler built without one: no test merge is asked for before a head's quiet window
+    ends."""
+
+
 @dataclass(frozen=True)
 class Ports:
     """The scheduler's outside world: heads in, plans, check runs out per repository, the heads marked hotfix, the
     worker pods whose deletion cost follows their leases, the test merge GitHub built for a pull request, when the
-    service holds one, the git bundle of a graded commit a worker asks for, when the service holds one, and, when
-    the service holds one, the listing of the heads a repository still wants graded, which raises an OSError when
-    it cannot name them all."""
+    service holds one, the git bundle of a graded commit a worker asks for, when the service holds one, the
+    listing of the heads a repository still wants graded, when the service holds one, which raises an OSError when
+    it cannot name them all, and the ask for a pull request's test merge ahead of its read, which answers nothing."""
 
     inbox: Inbox
     expander: Expander
@@ -455,6 +461,7 @@ class Ports:
     wanted: Callable[[str], frozenset[str]] | None = None
     merges: Callable[[str, int, str], tuple[str, str] | None] = no_merges
     bundle: Callable[[str], bytes | None] | None = None
+    ahead: Callable[[str, int, str], None] = unasked
 
 
 @dataclass(frozen=True)

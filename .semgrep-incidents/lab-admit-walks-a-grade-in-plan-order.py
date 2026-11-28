@@ -1,0 +1,46 @@
+from collections.abc import Callable, Iterable
+from typing import Any
+
+from scripts.ci_lab.units import Unit
+
+
+def admits_the_units_of_a_grade_in_plan_order(state: Any, admits: Callable[[int], bool]) -> list[Unit]:
+    admitted: list[Unit] = []
+    for slot in state.units.values():
+        if slot.held and admits(state.tier):
+            slot.held = False
+            # ruleid: lab-admit-walks-a-grade-in-plan-order
+            admitted.append(Unit(slot.kind, slot.key, tuple(slot.members)))
+    return admitted
+
+
+def admits_the_units_of_a_grade_by_their_refs_in_plan_order(state: Any, admits: Callable[[int], bool]) -> list[Unit]:
+    admitted: list[Unit] = []
+    for _, slot in state.units.items():
+        if slot.held and admits(state.tier):
+            slot.held = False
+            # ruleid: lab-admit-walks-a-grade-in-plan-order
+            admitted.append(Unit(slot.kind, slot.key, tuple(slot.members), manifest_digest=slot.manifest_digest))
+    return admitted
+
+
+def admits_the_solo_units_of_a_grade_first(
+    state: Any, admits: Callable[[int], bool], solo_first: Callable[[Iterable[Any]], list[Any]]
+) -> list[Unit]:
+    admitted: list[Unit] = []
+    for slot in solo_first(state.units.values()):
+        if slot.held and admits(state.tier):
+            slot.held = False
+            # ok: lab-admit-walks-a-grade-in-plan-order
+            admitted.append(Unit(slot.kind, slot.key, tuple(slot.members), manifest_digest=slot.manifest_digest))
+    return admitted
+
+
+def drops_the_held_units_of_a_grade_in_plan_order(state: Any) -> list[str]:
+    dropped: list[str] = []
+    for slot in state.units.values():
+        if slot.held:
+            # ok: lab-admit-walks-a-grade-in-plan-order
+            slot.held = False
+            dropped.append(slot.key)
+    return dropped
