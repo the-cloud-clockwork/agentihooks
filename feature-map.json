@@ -17541,7 +17541,7 @@
     },
     {
       "id": "swarm-review-close",
-      "origin": "incident",
+      "origin": "regression",
       "behaviour": "The review pass scopes out open unclaimed pull and merge group reviews when their pull merges or closes, and leaves claimed and unrelated work untouched while preserving review creation.",
       "seam": "scripts.tick.steps.review.review_pass",
       "tests": [

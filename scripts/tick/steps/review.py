@@ -3,6 +3,7 @@ sees on the events bus, keyed by the change so a repeated event adds nothing."""
 
 import hashlib
 import os
+import re
 import sys
 from collections.abc import Callable
 from functools import cache
@@ -13,7 +14,7 @@ from scripts.events.config import DEFAULT_BACKEND, BusConfig
 from scripts.events.factory import open_bus
 from scripts.events.subjects import subject
 from scripts.review import record
-from scripts.swarm.ledger_client import LedgerRefused
+from scripts.swarm.ledger_client import LedgerRefused, _op
 from scripts.swarm.ledger_events import SENDER
 from scripts.swarm.store import RedisStore
 from scripts.swarm_ledger import ledger_comments
@@ -109,20 +110,74 @@ def _queue(delivery: Delivery, short: str, slug: str, doc: dict[str, Any], ledge
     return [f"queued {task['task']} to review a {NOUNS[short]}"]
 
 
-def review_pass(bus: Bus, slug: str, doc: dict[str, Any], ledger: Any, now_ms: int, store: RedisStore) -> list[str]:
-    """Queue one review task for each pull request opened, merge queue group and release swarm ``slug`` sees on
-    ``bus``, skipping every task id the ledger already holds and every event older than both the replay window and
-    the review consumer's creation, and record each merge queue group it sees in ``store``."""
-    known = {str(t["id"]) for t in doc["tasks"]}
+def _open_reviews(doc: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        task
+        for task in doc["tasks"]
+        if task.get("lane") == "review"
+        and task.get("state") == "open"
+        and not task.get("claimed_by")
+        and not task.get("out_of_scope")
+    ]
+
+
+def _link(task: dict[str, Any]) -> str:
+    match = re.search(r"https://github\.com/[^\s]+", task.get("description", ""))
+    return match[0].removesuffix(".") if match else ""
+
+
+def _pull_of(task: dict[str, Any], store: RedisStore, slug: str) -> str:
+    link = _link(task)
+    if task["id"].startswith("review-pr-"):
+        return link
+    if task["id"].startswith("review-mq-") and "/commit/" in link:
+        group = record.group_of(store, slug, link.rsplit("/", 1)[1])
+        if group and group.number:
+            return f"{group.repository}/pull/{group.number}"
+    return ""
+
+
+def _scope_out(ledger: Any, slug: str, task_id: str, reason: str) -> list[str]:
+    try:
+        ledger._call(
+            slug,
+            [_op("set", SENDER, path=f"tasks/{task_id}/out_of_scope", value=True, status=reason)],
+        )
+    except LedgerRefused as exc:
+        print(f"review pass: the ledger refused {task_id}: {exc}", file=sys.stderr)
+        return []
+    return [f"scoped out {task_id}: {reason}"]
+
+
+def _close_pull(
+    data: dict[str, Any], slug: str, doc: dict[str, Any], ledger: Any, store: RedisStore, closed: set[str]
+) -> list[str]:
     actions: list[str] = []
-    for kind, short in KINDS.items():
+    for task in _open_reviews(doc):
+        if task["id"] not in closed and _pull_of(task, store, slug).lower() == data["url"].lower():
+            changed = _scope_out(ledger, slug, task["id"], "The pull request has merged or closed.")
+            actions += changed
+            if changed:
+                closed.add(task["id"])
+    return actions
+
+
+def review_pass(bus: Bus, slug: str, doc: dict[str, Any], ledger: Any, now_ms: int, store: RedisStore) -> list[str]:
+    known = {str(t["id"]) for t in doc["tasks"]}
+    closed: set[str] = set()
+    actions: list[str] = []
+    for kind, short in {**KINDS, "pull.merged": "merged", "pull.closed": "closed"}.items():
         consumer = bus.for_swarm(slug).events.consumer(_durable(slug, short), subject(slug, *kind.split(".")))
         deliveries = consumer.fetch(BATCH, FETCH_MS)
         oldest = _oldest(consumer.created, now_ms)
         for delivery in deliveries:
             if delivery.event.time >= oldest:
-                _remember(store, slug, short, cast(dict[str, Any], delivery.event.data))
-                actions += _queue(delivery, short, slug, doc, ledger, known)
+                data = cast(dict[str, Any], delivery.event.data)
+                if kind in ("pull.merged", "pull.closed"):
+                    actions += _close_pull(data, slug, doc, ledger, store, closed)
+                else:
+                    _remember(store, slug, short, data)
+                    actions += _queue(delivery, short, slug, doc, ledger, known)
             delivery.ack()
     return actions
 
