@@ -23,4 +23,4 @@ rules:
                   ...
       - metavariable-regex:
           metavariable: $WALK
-          regex: ^(?!_solo_first\()(.|\n)*\.units\b(.|\n)*$
+          regex: ^(?!(.|\n)*\b_solo_first\()(.|\n)*\.units\b(.|\n)*$

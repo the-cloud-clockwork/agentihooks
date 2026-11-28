@@ -1208,13 +1208,14 @@ class Scheduler:
         if request.pull_number and not request.plant:
             self.ports.ahead(request.repo, request.pull_number, request.head)
 
-    def _due(self, now_ms: int) -> Iterator[tuple[str, str, dict[str, Any], GradeRequest]]:
-        """Yield the waiting heads a pass may look at, each with its field name, its stored entry, that entry read
+    def _due(self, now_ms: int) -> list[tuple[str, str, dict[str, Any], GradeRequest]]:
+        """Return the waiting heads a pass may look at, each with its field name, its stored entry, that entry read
         and its request: the most urgent class first and the longest waiting first within a class. A head a pause
-        of its class holds is left out, and so is one still in its quiet window, which a hotfix head has none of;
-        the head still quiet is first asked ahead for its test merge, so the read at the end of its window finds
-        the answer waiting."""
+        of its class holds is left out, and so is one still in its quiet window, which a hotfix head has none of.
+        Every head still quiet is first asked ahead for its test merge, before the pass looks at any head and
+        however few it then looks at, so the read at the end of its window finds the answer waiting."""
         pauses = control.paused(self.client)
+        due: list[tuple[str, str, dict[str, Any], GradeRequest]] = []
         for name, raw in sorted(self.client.hgetall(WAITING).items(), key=_urgency):
             held = json.loads(raw)
             request = _request(held["request"])
@@ -1224,14 +1225,15 @@ class Scheduler:
             if now_ms - held["since"] < quiet:
                 self._ahead(request)
                 continue
-            yield name, raw, held, request
+            due.append((name, raw, held, request))
+        return due
 
     def _release(self, now_ms: int) -> list[str]:
         """Look at up to `LOOKED_AT_PER_PASS` held heads whose quiet window ended, except one a pause of its class
         holds: the most urgent class first and the longest waiting first within a class. A head still quiet or paused
         takes no place among those looked at, and the rest wait for a later pass, so every pass reaches admission.
-        `_due` yields those heads and asks ahead for the test merge of a head still quiet whose class is not
-        paused, so the read at the end of its window finds the answer waiting.
+        `_due` names those heads and asks ahead for the test merge of every head still quiet whose class is not
+        paused, before the pass looks at any, so the read at the end of its window finds the answer waiting.
         A head whose manifest fetch still runs off the pass keeps its place and its window for the next pass; one
         whose fetch GitHub never answered or answered with a server error waits out the window again, its count of
         such fetches in a row kept in its waiting entry, until the `UNANSWERED_FETCHES`th one. A pull request or

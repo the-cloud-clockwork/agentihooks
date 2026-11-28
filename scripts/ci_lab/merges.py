@@ -245,8 +245,8 @@ class Background:
         """Start the resolution of a pull request's head ahead of its first read and read nothing: one that waits
         for a thread, still runs or found a merge is left alone, and one that finished with no merge or failed is
         started again, so the head later reads the newest answer and never an absent or failed one asked ahead.
-        An ask forgets nothing: an answer asked ahead that no head reads leaves at the next read of any head once
-        it is `kept_s` old."""
+        Only a read prunes the table: an answer asked ahead that no head reads stays until the next read of any
+        head finds it `kept_s` old."""
         key = (repo, number, head)
         if key not in self.resolutions or _spent(self.resolutions[key][1]):
             self._begin(key)

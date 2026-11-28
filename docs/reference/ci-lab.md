@@ -2544,7 +2544,8 @@ key; the builders are pure and read no file, clock or network.
 2. Each head waits in its lane (repository, branch and class) for the quiet window, 30 seconds by
    default; a newer head of the lane restarts it and a hotfix waits for none. While a pull request
    head that is no plant waits out its window and its class is not paused, each pass asks ahead for
-   its test merge through `Ports.ahead`, which reads nothing, so the read at the end of the window
+   its test merge through `Ports.ahead`, which reads nothing, before it looks at any head and
+   however few heads it then looks at, so the read at the end of the window
    finds the answer waiting: a head whose ask had answered by then starts on the first pass after
    its window, and one whose ask still runs is held until it answers, as before. A pass looks at up to
    twenty four heads whose window ended (`LOOKED_AT_PER_PASS`) and starts, retires or drops at most
@@ -2846,9 +2847,10 @@ that has none and reads nothing, leaves alone one that waits for a thread, still
 again one that finished with no merge or failed, so a merge GitHub had not built at the first ask is asked for
 again on each pass until it is found. The answer asked ahead waits for the read at the end of the window like
 any other unread one, also past `FRESH_S`. A quiet head GitHub has no merge for, or refuses the read of, costs at
-most one read of GitHub a pass, about ten in one window, and at most `WORKERS` resolutions run at once however
-many heads are quiet. An ask forgets nothing: an answer asked ahead that no head reads, as for a head superseded
-inside its window, leaves at the next read of any head once it is `KEPT_S` old.
+most one read of GitHub a pass, so at most fifteen in one window of 30 seconds at one pass every 2 seconds, the
+`--interval` default, and at most `WORKERS` resolutions run at once however many heads are quiet. Only a read
+prunes the table: an answer asked ahead that no head reads, as for a head superseded inside its window, stays
+until the next read of any head finds it `KEPT_S` old.
 The scheduler names the repository by the address its webhook carried; `merges.Resolver` reads GitHub by the
 owner and name in that address, with a token scoped to pull requests read on that one repository, and asks its
 mirror by the address itself.
