@@ -4,13 +4,14 @@ only task ids, the open focused ids the focus admits first, then the open urgent
 from collections.abc import Iterable
 from typing import Any
 
-from scripts.inbox.store import InboxError, InboxStore
+from scripts.inbox.store import InboxError
 from scripts.swarm import freeze, orders
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.store import AgentRecord
 from scripts.swarm_ledger.repository import hierarchy
+from scripts.tick.deadline import Deadline
+from scripts.tick.ports.contracts import Inbox
 
-SENDER = "swarm"
 REF = "focus-push"
 MARK = "focus-push"
 URGENT = "urgent"
@@ -35,19 +36,19 @@ def due(last: str | None, minutes: int, now_ms: int) -> bool:
     return minutes > 0 and (not last or now_ms - int(last) >= minutes * MINUTE_MS)
 
 
-def push(inbox: InboxStore, agents: Iterable[AgentRecord], found: list[str], at: int) -> list[str]:
-    """Send every live agent one information only item holding only the ids ``found``, its ref naming the push time
-    ``at`` so no earlier item's seen mark closes it, an inbox refusal for one agent leaving the others their item;
-    return one action line per agent tried."""
+def push(inbox: Inbox, deadline: Deadline, agents: Iterable[AgentRecord], found: list[str], at: int) -> list[str]:
+    """Send every live agent one information only item holding only the ids ``found`` through the inbox port while
+    ``deadline`` holds, its ref naming the push time ``at`` so no earlier item's seen mark closes it, an inbox refusal
+    for one agent leaving the others their item; return one action line per agent tried."""
     text = " ".join(found)
     lines: list[str] = []
     for agent in agents:
         if agent.state in TERMINAL_STATES:
             continue
         try:
-            item = inbox.send(SENDER, agent.name, text, ref=f"{REF}:{at}", fyi=True)
+            inbox.send(agent.name, text, deadline=deadline, ref=f"{REF}:{at}", fyi=True)
         except InboxError as exc:
             lines.append(f"could not push the focus ids to {agent.name}: {exc}")
             continue
-        lines.append(f"pushed the focus ids to {agent.name} as message {item.id}")
+        lines.append(f"pushed the focus ids to {agent.name}")
     return lines

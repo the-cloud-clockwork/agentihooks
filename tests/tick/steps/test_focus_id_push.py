@@ -13,6 +13,7 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.tick import registry
 from scripts.tick.adapters.coordination import StoreCoordination
 from scripts.tick.adapters.fakes import fake_tools
+from scripts.tick.adapters.inbox import StoreInbox
 from scripts.tick.deadline import Deadline
 from scripts.tick.steps import hook_domains
 from tests.swarm.test_freeze import record, task
@@ -55,17 +56,22 @@ def _step() -> Any:
     return {step.name: step for step in registry.steps()}["focus id push"]
 
 
-def run(store: RedisStore, doc: dict[str, Any], at: int, monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """One pass of the registered step at time ``at`` over the ledger ``doc``."""
+def run(
+    store: RedisStore, doc: dict[str, Any], at: int, monkeypatch: pytest.MonkeyPatch, deadline: Deadline | None = None
+) -> list[str]:
+    """One pass of the registered step at time ``at`` over the ledger ``doc``, its ports over the store."""
     monkeypatch.setattr(cli, "now_ms", lambda: at)
-    tools = replace(fake_tools(), coordination=StoreCoordination(store, SLUG, "test")).for_effects(EFFECTS)
+    ports = replace(
+        fake_tools(),
+        coordination=StoreCoordination(store, SLUG, "test"),
+        inbox=StoreInbox(InboxStore(store.redis), f"tick@{SLUG}"),
+    )
     state = {
         "store": store,
         "slug": SLUG,
         "doc": doc,
-        "inbox": InboxStore(store.redis),
-        "tools": tools,
-        "deadline": Deadline.after(5),
+        "tools": ports.for_effects(EFFECTS),
+        "deadline": deadline or Deadline.after(5),
         "box": {},
     }
     found: list[str] = _step().call(None, state.__getitem__)
@@ -116,6 +122,22 @@ def test_an_inbox_refusal_for_one_agent_leaves_the_next_agents_their_push(
     assert "could not push the focus ids to engineer@one: refused" in lines
     assert texts(store, "engineer@one") == []
     assert texts(store, "engineer@two") == [("t1 t2 t3", True)]
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_no_send_starts_once_the_step_deadline_expires_during_a_send(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = [0.0]
+    send = InboxStore.send
+
+    def slow(self: InboxStore, sender: str, address: str, text: str, **fields: Any) -> Any:
+        clock[0] = 10.0
+        return send(self, sender, address, text, **fields)
+
+    monkeypatch.setattr(InboxStore, "send", slow)
+    run(store, focused_doc(), START, monkeypatch, Deadline(5.0, lambda: clock[0]))
+    assert [len(texts(store, name)) for name in LIVE] == [1, 0]
 
 
 @pytest.mark.feature("swarm-focus-id-push")

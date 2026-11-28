@@ -9,6 +9,8 @@ import pytest
 from scripts.inbox.store import InboxStore
 from scripts.swarm.focus_push import due, ids, push
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, SwarmError
+from scripts.tick.adapters.inbox import StoreInbox
+from scripts.tick.deadline import Deadline
 from tests.swarm.test_cli import env as env
 from tests.swarm.test_cli import run
 from tests.swarm.test_freeze import record, task
@@ -112,13 +114,14 @@ def test_push_gives_each_live_agent_one_information_only_item_of_the_ids_named_b
     import fakeredis
 
     inbox = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    port = StoreInbox(inbox, "tick@sw")
     agents = [
         AgentRecord("engineer@one", "eng", "t1"),
         AgentRecord("engineer@ended", "eng", "t2", state="ended"),
         AgentRecord("engineer@gone", "eng", "t3", state="finished"),
     ]
-    lines = push(inbox, agents, ["t1", "t2"], 5)
+    lines = push(port, Deadline.after(5), agents, ["t1", "t2"], 5)
     [item] = inbox.inbox("engineer@one")
-    assert (item.sender, item.text, item.ref, item.fyi) == ("swarm", "t1 t2", "focus-push:5", True)
+    assert (item.sender, item.text, item.ref, item.fyi) == ("tick@sw", "t1 t2", "focus-push:5", True)
     assert inbox.inbox("engineer@ended") == inbox.inbox("engineer@gone") == []
-    assert lines == [f"pushed the focus ids to engineer@one as message {item.id}"]
+    assert lines == ["pushed the focus ids to engineer@one"]

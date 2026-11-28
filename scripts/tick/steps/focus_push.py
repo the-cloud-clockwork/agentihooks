@@ -29,7 +29,7 @@ def _focus_id_push(cli: Any, get: Get) -> list[str]:
         return []
     tools.coordination.mark(focus_push.MARK, now, deadline=deadline)
     agents = tools.coordination.store_read("agents", (slug,), {}, deadline=deadline)
-    return focus_push.push(get("inbox"), agents, found, now)
+    return focus_push.push(tools.inbox, deadline, agents, found, now)
 
 
 registry.register(
