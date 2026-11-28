@@ -526,6 +526,35 @@ def test_a_changed_file_without_recorded_direct_tests_names_the_test_modules_imp
     assert plan.first_tests(tmp_path, {"scripts/steps.py": {1}}, {}) == {"scripts/steps.py": ["tests/test_steps.py"]}
 
 
+@pytest.mark.feature("mutation-first-tests-keeps-new-importers")
+def test_a_new_test_module_importing_a_file_with_a_recorded_direct_entry_is_added(tmp_path):
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_core.py").write_text("from scripts import core\n")
+    (tmp_path / "tests/test_fresh.py").write_text("from scripts import core\n")
+    changes = {"scripts/core.py": {1}}
+    direct = {"scripts/core.py": ["tests/test_core.py::test_g"]}
+    known = {"tests/test_core.py"}
+    assert plan.first_tests(tmp_path, changes, direct, known) == {
+        "scripts/core.py": ["tests/test_core.py::test_g", "tests/test_fresh.py"]
+    }
+
+
+@pytest.mark.feature("mutation-first-tests-keeps-new-importers")
+def test_a_test_module_the_manifest_already_names_is_not_added_or_promoted(tmp_path):
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_core.py").write_text("from scripts import core\n")
+    (tmp_path / "tests/test_fresh.py").write_text("from scripts import core\n")
+    (tmp_path / "tests/test_broad.py").write_text("from scripts import core\n")
+    changes = {"scripts/core.py": {1}}
+    direct = {"scripts/core.py": ["tests/test_core.py::test_g"]}
+    known = {"tests/test_core.py", "tests/test_broad.py"}
+    assert plan.first_tests(tmp_path, changes, direct, known) == {
+        "scripts/core.py": ["tests/test_core.py::test_g", "tests/test_fresh.py"]
+    }
+
+
 def test_a_changed_signature_adds_only_the_tests_reaching_its_function(tmp_path, monkeypatch):
     from coverage import CoverageData
 

@@ -579,7 +579,9 @@ def recorded_direct(root: Path, manifest: dict[str, Any] | None, changes: dict[s
     return direct_tests(manifest, recorded_lines(root, manifest, changes)[0], changes)
 
 
-def first_tests(root: Path, changes: dict[str, set[int]], direct: dict[str, list[str]]) -> dict[str, list[str]]:
+def first_tests(
+    root: Path, changes: dict[str, set[int]], direct: dict[str, list[str]], known: set[str] = frozenset()
+) -> dict[str, list[str]]:
     """Name each changed file's direct tests, or the test modules importing it when no recorded line names any."""
     return {path: direct.get(path) or scope.select_tests(root, Path(path), helpers=False) for path in changes}
 
@@ -693,7 +695,8 @@ def planned(args: argparse.Namespace, root: Path) -> None:
     selection: dict[str, list[str]] = {}
     direct: dict[str, list[str]] = {}
     seconds, mutants, tests = estimate(root, changes, selection, manifest, bool(failure), direct)
-    direct = first_tests(root, changes, direct or recorded_direct(root, manifest, changes))
+    known = {test_file(test) for test in manifest.get("tests", {})} if manifest else set()
+    direct = first_tests(root, changes, direct or recorded_direct(root, manifest, changes), known)
     validate_tests(root, tests)
     browser = str(needs_browser(root, sorted({test_file(test) for test in tests}))).lower()
     (root / ".mutation-selection.json").write_text(json.dumps(selection) + "\n")
