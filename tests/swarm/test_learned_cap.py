@@ -3,24 +3,30 @@ from typing import Any
 
 import pytest
 
+from scripts.inbox.seats import SCAN_PAGE, SeatMemory
+from scripts.swarm import cli
 from tests.helpers.seat import seat_agent
 from tests.swarm.test_cli import env as env
-from tests.swarm.test_cli import run
+
+
+def run(*argv: str) -> int:
+    return cli.main(list(argv))
 
 
 def seed(store: Any, seat: str, notes: list[dict[str, Any]]) -> None:
-    store.redis.rpush(store.memory.key(seat, "learned"), *(json.dumps(note) for note in notes))
+    memory = SeatMemory(store.redis)
+    store.redis.rpush(memory.key(seat, "learned"), *(json.dumps(note) for note in notes))
 
 
 @pytest.mark.feature("swarm-learned-cap")
 def test_below_cap_preserves_history_and_source_numbers(env: tuple[Any, Any, Any]) -> None:
     store, _, _ = env
     seat = "eng-1@sw"
-    store.memory.learn(seat, "old", "first", 1, "data")
-    store.memory.learn(seat, "old", "canon", 2, "canon")
+    SeatMemory(store.redis).learn(seat, "old", "first", 1, "data")
+    SeatMemory(store.redis).learn(seat, "old", "canon", 2, "canon")
     store.memory.retire(seat, 1, "master", "obsolete", 3)
     before = store.memory.learned(seat)
-    store.memory.learn(seat, "new", "newest", 4, "insight")
+    SeatMemory(store.redis).learn(seat, "new", "newest", 4, "insight")
     assert store.memory.learned(seat) == [
         *before,
         {"occupant": "new", "text": "newest", "at": 4, "maturity": "insight"},
@@ -37,7 +43,7 @@ def test_default_cap_retires_the_first_of_201_notes(env: tuple[Any, Any, Any], m
     monkeypatch.delenv("AGENTIHOOKS_SEAT_LEARNED_CAP", raising=False)
     seat = "eng-1@sw"
     seed(store, seat, [{"occupant": "old", "text": str(i), "at": i} for i in range(200)])
-    store.memory.learn(seat, "new", "newest", 300)
+    SeatMemory(store.redis).learn(seat, "new", "newest", 300)
     notes = store.memory.learned(seat)
     assert len(notes) == 201
     assert notes[0]["retired"]["by"] == "cap"
@@ -63,7 +69,7 @@ def test_cap_counts_only_active_non_canon_and_keeps_ordinals(
         {"text": "data", "maturity": "data"},
     ]
     seed(store, seat, original)
-    store.memory.learn(seat, "new", "newest", 100)
+    SeatMemory(store.redis).learn(seat, "new", "newest", 100)
     notes = store.memory.learned(seat)
     assert [i for i, note in enumerate(notes, 1) if "retired" in note] == [1, 3, 4]
     assert notes[2]["retired"] == retired
@@ -85,8 +91,8 @@ def test_zero_cap_retires_the_incoming_note_but_keeps_canon(
 ) -> None:
     store, _, _ = env
     monkeypatch.setenv("AGENTIHOOKS_SEAT_LEARNED_CAP", "0")
-    store.memory.learn("eng-1@sw", "old", "canon", 1, "canon")
-    store.memory.learn("eng-1@sw", "new", "data", 2, "data")
+    SeatMemory(store.redis).learn("eng-1@sw", "old", "canon", 1, "canon")
+    SeatMemory(store.redis).learn("eng-1@sw", "new", "data", 2, "data")
     notes = store.memory.learned("eng-1@sw")
     assert "retired" not in notes[0]
     assert notes[1]["retired"]["at"] == 2
@@ -107,12 +113,13 @@ def test_prune_covers_historical_seats_once_without_touching_other_swarms(
     notes = [{"text": "old"}, {"text": "canon", "maturity": "canon"}, {"text": "new"}]
     for seat in ("eng-9@sw", "master@sw", "ci-1@other"):
         seed(store, seat, notes)
+    monkeypatch.setattr(cli, "now_ms", lambda: 1234)
     capsys.readouterr()
     assert run("sw", "--as", caller, "learned", "--prune") == 0
     assert json.loads(capsys.readouterr().out) == {"retired": {"eng-9@sw": 1, "master@sw": 1}}
     for seat in ("eng-9@sw", "master@sw"):
         kept = store.memory.learned(seat)
-        assert "retired" in kept[0]
+        assert kept[0]["retired"] == {"by": "cap", "reason": "AGENTIHOOKS_SEAT_LEARNED_CAP=1", "at": 1234}
         assert "retired" not in kept[1] and "retired" not in kept[2]
     assert all("retired" not in note for note in store.memory.learned("ci-1@other"))
     before = {seat: store.memory.learned(seat) for seat in ("eng-9@sw", "master@sw")}
@@ -135,7 +142,7 @@ def test_prune_refuses_workers_and_unknown_callers_before_writes(
     before = store.memory.learned("eng-1@sw")
     capsys.readouterr()
     assert run("sw", "--as", caller, "learned", "--prune") == 1
-    assert "only the master or the operator" in capsys.readouterr().err
+    assert capsys.readouterr().err == "swarm: only the master or the operator prunes learned notes\n"
     assert store.memory.learned("eng-1@sw") == before
 
 
@@ -165,7 +172,7 @@ def test_learning_retries_concurrent_promotion_and_append(
         return pipe
 
     monkeypatch.setattr(store.redis, "pipeline", pipeline)
-    store.memory.learn(seat, "new", "newest", 3)
+    SeatMemory(store.redis).learn(seat, "new", "newest", 3)
     assert len(attempts) == 2
     notes = store.memory.learned(seat)
     assert len(notes) == 4
@@ -184,7 +191,7 @@ def test_prune_rejects_note_text_without_writing(env: tuple[Any, Any, Any], caps
     before = store.memory.learned("master@sw")
     capsys.readouterr()
     assert run("sw", "--as", "master@a1b2c3-0001", "learned", "unexpected note", "--prune") == 1
-    assert "does not take a note" in capsys.readouterr().err
+    assert capsys.readouterr().err == "swarm: learned --prune does not take a note\n"
     assert store.memory.learned("master@sw") == before
 
 
@@ -209,3 +216,66 @@ def test_prune_discovers_unindexed_seats_despite_cached_or_claimed_scans(
     assert json.loads(capsys.readouterr().out) == {"retired": {"eng-9@sw": 1}}
     assert "retired" in store.memory.learned("eng-9@sw")[0]
     assert all("retired" not in note for note in store.memory.learned("invalid:nested@sw"))
+
+
+@pytest.mark.feature("swarm-learned-cap")
+def test_prune_claim_refuses_concurrent_maintenance_without_changes(
+    env: tuple[Any, Any, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    store, _, _ = env
+    assert run("sw", "create", "--repo", "/repo") == 0
+    assert run("sw", "start") == 0
+    seed(store, "eng-9@sw", [{"text": "kept"}])
+    claim = f"{store.memory.learned_index('sw')}:prune"
+    store.redis.set(claim, "busy", ex=30)
+    before = store.memory.learned("eng-9@sw")
+    capsys.readouterr()
+    assert run("sw", "--as", "master@a1b2c3-0001", "learned", "--prune") == 1
+    assert capsys.readouterr().err == "swarm: learned note pruning is already running for this swarm\n"
+    assert store.redis.get(claim) == "busy"
+    assert store.memory.learned("eng-9@sw") == before
+
+
+@pytest.mark.feature("swarm-learned-cap")
+def test_prune_claim_is_held_for_scan_and_released_after_failure(
+    env: tuple[Any, Any, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, _, _ = env
+    memory = SeatMemory(store.redis)
+    claim = f"{memory.learned_index('sw')}:prune"
+
+    def fail(*args: Any, **kwargs: Any) -> Any:
+        assert store.redis.get(claim) == "1"
+        assert 0 < store.redis.ttl(claim) <= 60
+        raise RuntimeError("scan failed")
+
+    monkeypatch.setattr(store.redis, "scan_iter", fail)
+    with pytest.raises(RuntimeError, match="^scan failed$"):
+        memory.prune("sw", 1234)
+    assert not store.redis.exists(claim)
+
+
+@pytest.mark.feature("swarm-learned-cap")
+def test_direct_prune_retires_oldest_with_timestamp_and_releases_claim(
+    env: tuple[Any, Any, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, _, _ = env
+    monkeypatch.setenv("AGENTIHOOKS_SEAT_LEARNED_CAP", "1")
+    memory = SeatMemory(store.redis)
+    seed(store, "eng-9@sw", [{"text": "old"}, {"text": "new"}])
+    original_scan = store.redis.scan_iter
+
+    def scan(*, match: str, count: int) -> Any:
+        assert match == memory.key("*@sw", "learned")
+        assert count == SCAN_PAGE
+        return original_scan(match=match, count=count)
+
+    monkeypatch.setattr(store.redis, "scan_iter", scan)
+    assert memory.prune("sw", 1234) == {"eng-9@sw": 1}
+    assert memory.learned("eng-9@sw")[0]["retired"] == {
+        "by": "cap",
+        "reason": "AGENTIHOOKS_SEAT_LEARNED_CAP=1",
+        "at": 1234,
+    }
+    assert not store.redis.exists(f"{memory.learned_index('sw')}:prune")
+    assert memory.prune("sw", 1235) == {"eng-9@sw": 0}
