@@ -23,6 +23,7 @@ PROMPT_ENV = "AGENTIHOOKS_QUICK_PROMPT_FILE"
 WRAPPED_ENV = "AGENTIHOOKS_QUICK_WRAPPED"
 STOP_GRACE_S = 3.0
 STOP_POLL_S = 0.1
+REAP_ROUNDS = 100
 LAUNCHER = "command.sh"
 PID = "command.pid"
 SEEN = "command.seen"
@@ -194,7 +195,8 @@ def run_program(pid_file: Path, argv: list[str], environ: Mapping[str, str]) -> 
     """Run the seat's program in its own process group with ``environ``, then end what it left in that group.
 
     ``environ`` is the launcher environment copied before any agentihooks import. The program holds the pane's terminal
-    while it runs, and stays unreaped until the rest of its group is ended, so the group id is never reused meanwhile.
+    while it runs, and stays unreaped until the rest of its group is ended, for up to REAP_ROUNDS rounds of the group
+    stop, so the group id is never reused meanwhile.
     """
     terminal = os.isatty(0)
     with subprocess.Popen(argv, env=environ, process_group=0) as process:
@@ -205,8 +207,9 @@ def run_program(pid_file: Path, argv: list[str], environ: Mapping[str, str]) -> 
                 with contextlib.suppress(ProcessLookupError):
                     os.killpg(process.pid, signal.SIGCONT)  # NOSONAR
             os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)
-            while not _end_group(process.pid, start):
-                pass
+            for _ in range(REAP_ROUNDS):
+                if _end_group(process.pid, start):
+                    break
             return process.wait()
         finally:
             if terminal:

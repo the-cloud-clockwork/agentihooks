@@ -1273,10 +1273,10 @@ def test_the_runner_ends_what_its_program_left_in_its_group_before_returning(
 
 
 @pytest.mark.feature("quick-program-forced-stop")
+@pytest.mark.parametrize(("emptied", "calls"), [([False, False, True], 3), ([False] * 100, 100)])
 def test_the_runner_reaps_its_program_only_after_its_group_is_empty(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, emptied: list[bool], calls: int
 ) -> None:
-    emptied = [False, False, True]
     states: list[str] = []
 
     def end_group(group: int, start: int) -> bool:
@@ -1286,7 +1286,7 @@ def test_the_runner_reaps_its_program_only_after_its_group_is_empty(
     monkeypatch.setattr(recipe, "_end_group", end_group)
     argv = [sys.executable, "-c", "raise SystemExit(3)"]
     assert recipe.run_program(tmp_path / recipe.PID, argv, dict(os.environ)) == 3
-    assert states == ["Z", "Z", "Z"]
+    assert states == ["Z"] * calls
 
 
 @pytest.mark.feature("quick-program-forced-stop")
