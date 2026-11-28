@@ -1107,6 +1107,120 @@ def test_a_stop_after_the_program_was_reaped_reports_what_still_runs_in_its_grou
     assert recipe.stop(tmp_path) is outcome
 
 
+def _process(pid: int, pgid: int, state: str = "S") -> proc.Process:
+    return proc.Process(pid=pid, ppid=1, pgid=pgid, sid=1, start_time=1, state=state, comm="p", argv=("p",))
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+@pytest.mark.parametrize(
+    ("dies_on", "lost", "sent", "most_reads"),
+    [
+        (signal.SIGTERM, False, [signal.SIGTERM], 6),
+        (signal.SIGKILL, False, [signal.SIGTERM, signal.SIGKILL], None),
+        (None, False, [signal.SIGTERM, signal.SIGKILL], None),
+        (signal.SIGTERM, True, [signal.SIGTERM], 6),
+    ],
+)
+def test_a_group_stop_signals_the_group_until_its_live_members_are_gone(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    dies_on: signal.Signals | None,
+    lost: bool,
+    sent: list[signal.Signals],
+    most_reads: int | None,
+) -> None:
+    import dataclasses
+
+    monkeypatch.setattr(recipe, "STOP_GRACE_S", 1.0)
+    monkeypatch.setattr(recipe, "STOP_POLL_S", 0.01)
+    (tmp_path / recipe.PID).write_text("7")
+    (tmp_path / recipe.SEEN).write_text("7 1")
+    table = {
+        7: _process(7, 7),
+        8: _process(8, 7),
+        9: _process(9, 7, "Z"),
+        10: _process(10, 7, "X"),
+        11: _process(11, 3),
+    }
+    reads: list[int] = []
+    death: list[int] = []
+    signals: list[tuple[int, int]] = []
+
+    def processes(root: Path) -> dict[int, proc.Process]:
+        reads.append(1)
+        if death and len(reads) >= death[0]:
+            for pid in (7, 8):
+                table[pid] = dataclasses.replace(table[pid], state="Z")
+        return dict(table)
+
+    def killpg(group: int, number: int) -> None:
+        signals.append((group, number))
+        if number == dies_on:
+            death.append(len(reads) + 3)
+        if lost:
+            raise ProcessLookupError
+
+    monkeypatch.setattr(recipe.proc, "processes", processes)
+    monkeypatch.setattr(recipe.os, "killpg", killpg)
+    assert recipe.stop(tmp_path) is (dies_on is not None)
+    assert signals == [(7, number) for number in sent]
+    assert most_reads is None or len(reads) <= most_reads
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+def test_the_runner_hands_the_terminal_to_the_program_group_and_takes_it_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    handed: list[tuple[int, int, object]] = []
+    continued: list[int] = []
+    real_killpg = os.killpg
+
+    def tcsetpgrp(fd: int, group: int) -> None:
+        handed.append((fd, group, signal.getsignal(signal.SIGTTOU)))
+        raise OSError("not a terminal")
+
+    def killpg(group: int, number: int) -> None:
+        if number == signal.SIGCONT:
+            continued.append(group)
+        real_killpg(group, number)
+
+    monkeypatch.setattr(recipe.os, "isatty", lambda fd: fd == 0)
+    monkeypatch.setattr(recipe.os, "tcsetpgrp", tcsetpgrp)
+    monkeypatch.setattr(recipe.os, "killpg", killpg)
+    before = signal.getsignal(signal.SIGTTOU)
+    result = tmp_path / "leads"
+    code = (
+        "import os, sys; from pathlib import Path; "
+        "Path(sys.argv[1]).write_text(f\"{os.getpgrp() == os.getpid()} {os.environ.get('QUICK_GIVEN')}\")"
+    )
+    argv = [sys.executable, "-c", code, str(result)]
+    assert recipe.run_program(tmp_path / recipe.PID, argv, {**os.environ, "QUICK_GIVEN": "given"}) == 0
+    pid = int((tmp_path / recipe.PID).read_text())
+    assert result.read_text() == "True given"
+    assert handed == [(0, pid, signal.SIG_IGN), (0, os.getpgrp(), signal.SIG_IGN)]
+    assert continued == [pid]
+    assert signal.getsignal(signal.SIGTTOU) == before
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+def test_the_runner_ends_what_its_program_left_in_its_group_before_returning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(recipe, "STOP_GRACE_S", 5.0)
+    child = tmp_path / "child.pid"
+    argv = ["/bin/sh", "-c", 'sleep 300 & echo "$!" > "$1"', "program", str(child)]
+    started: dict[int, int] = {}
+    try:
+        assert recipe.run_program(tmp_path / recipe.PID, argv, dict(os.environ)) == 0
+        pid = int(child.read_text())
+        found = proc.processes().get(pid)
+        started = {pid: found.start_time} if found is not None else {}
+        assert _running(started) == []
+    finally:
+        for pid in _running(started):
+            os.kill(pid, signal.SIGKILL)
+
+
 @pytest.mark.feature("quick-program-forced-stop")
 def test_the_runner_ends_what_the_program_left_running_before_the_shell_returns(tmp_path: Path) -> None:
     child = tmp_path / "child.pid"

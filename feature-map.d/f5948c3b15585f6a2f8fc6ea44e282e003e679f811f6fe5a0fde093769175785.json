@@ -10,6 +10,9 @@
     "tests/quick/test_recipe.py::test_a_forced_stop_ends_a_program_started_before_it_led_its_own_group",
     "tests/quick/test_recipe.py::test_a_stop_after_the_program_was_reaped_reports_what_still_runs_in_its_group",
     "tests/quick/test_recipe.py::test_the_runner_ends_what_the_program_left_running_before_the_shell_returns",
-    "tests/quick/test_recipe.py::test_the_program_holds_the_pane_terminal_and_the_shell_gets_it_back"
+    "tests/quick/test_recipe.py::test_the_program_holds_the_pane_terminal_and_the_shell_gets_it_back",
+    "tests/quick/test_recipe.py::test_a_group_stop_signals_the_group_until_its_live_members_are_gone",
+    "tests/quick/test_recipe.py::test_the_runner_hands_the_terminal_to_the_program_group_and_takes_it_back",
+    "tests/quick/test_recipe.py::test_the_runner_ends_what_its_program_left_in_its_group_before_returning"
   ]
 }
