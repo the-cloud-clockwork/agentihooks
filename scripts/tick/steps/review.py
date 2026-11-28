@@ -5,6 +5,7 @@ import hashlib
 import os
 import re
 import sys
+import uuid
 from collections.abc import Callable
 from functools import cache
 from typing import Any, cast
@@ -14,7 +15,7 @@ from scripts.events.config import DEFAULT_BACKEND, BusConfig
 from scripts.events.factory import open_bus
 from scripts.events.subjects import subject
 from scripts.review import record
-from scripts.swarm.ledger_client import LedgerRefused, _op
+from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.ledger_events import SENDER
 from scripts.swarm.store import RedisStore
 from scripts.swarm_ledger import ledger_comments
@@ -141,7 +142,16 @@ def _scope_out(ledger: Any, slug: str, task_id: str, reason: str) -> list[str]:
     try:
         ledger._call(
             slug,
-            [_op("set", SENDER, path=f"tasks/{task_id}/out_of_scope", value=True, status=reason)],
+            [
+                {
+                    "op": "set",
+                    "id": f"review-close-{uuid.uuid4().hex}",
+                    "by": SENDER,
+                    "path": f"tasks/{task_id}/out_of_scope",
+                    "value": True,
+                    "status": reason,
+                }
+            ],
         )
     except LedgerRefused as exc:
         print(f"review pass: the ledger refused {task_id}: {exc}", file=sys.stderr)
