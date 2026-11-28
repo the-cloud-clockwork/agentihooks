@@ -64,13 +64,13 @@ def test_moved_claim_code_reaches_tick_seams_through_the_tick_module(monkeypatch
     assert claims.ready_in_order("sw", "store", "rows", "doc", "eng") == ["ordered"]
     assert calls == [
         ("claimable", "sw", "store", "rows", "doc", "eng", None, None),
-        ("order", "sw", "store", ["t1"], None),
+        ("order", "sw", "store", ["t1"], None, "doc"),
     ]
     calls.clear()
     assert claims.ready_in_order("sw", "store", "rows", "doc", "ci", "dispatch", "claims") == ["ordered"]
     assert calls == [
         ("claimable", "sw", "store", "rows", "doc", "ci", "dispatch", "claims"),
-        ("order", "sw", "store", ["t1"], "dispatch"),
+        ("order", "sw", "store", ["t1"], "dispatch", "doc"),
     ]
 
 

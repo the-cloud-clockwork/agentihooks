@@ -845,10 +845,10 @@ def documentation_wait(store, autonomy, *waiting, ranked=True):
     return config, ledger, found
 
 
-def test_a_documentation_task_ranked_above_low_keeps_its_chain_guard_place(store):
+def test_a_documentation_task_ranked_above_low_keeps_its_chain_guard_place(store: RedisStore) -> None:
     _, ledger, found = documentation_wait(store, "delegate", ranked=False)
     ledger.rows["doc-s"]["rank"] = "high"
-    found["_meta"]["stamps"]["tasks/doc-s/rank"] = {"by": MASTER_NAME}
+    found["_meta"]["stamps"]["tasks/doc-s/rank"] = {"by": "operator"}
     assert dispatcher.guarded(found, "") == {"doc-s"}
 
 

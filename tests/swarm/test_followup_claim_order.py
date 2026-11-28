@@ -1,6 +1,5 @@
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.events.config import BusConfig
@@ -172,12 +171,15 @@ def test_only_operator_backed_focus_exempts_followups(path: str, quoted: bool) -
     if quoted:
         focus["quote"] = "Do this follow up first"
     doc = document(task("follow", "urgent", follow_up=True), task("planned"), freezes=[focus])
-    assert ordered(doc, path) == (["follow", "planned"] if quoted else ["planned", "follow"])
+    expected = ["follow"] if path == "readiness" else ["follow", "planned"]
+    assert ordered(doc, path) == (expected if quoted else ["planned", "follow"])
     assert preempt.preferred(doc["tasks"][0], doc, hierarchy.project(doc)[0]) is quoted
 
 
 @pytest.mark.feature("swarm-followup-back-of-queue")
 def test_preemption_classifies_followups_once_per_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+    import fakeredis
+
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     doc = document(
         task("first", "urgent"),

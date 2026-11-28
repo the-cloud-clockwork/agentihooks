@@ -123,6 +123,6 @@ def test_ready_by_lane_passes_one_claim_view_and_its_pass_inputs_to_every_lane(
     claims = given if prebuilt else built
     expected = [] if prebuilt else [("view", ("sw", store_, rows, doc, key))]
     expected += [("claimable", ("sw", store_, rows, doc, lane, key, claims)) for lane in ("eng", "ci")]
-    expected += [("launch", ("sw", store_, [tasks["eng"][0], tasks["ci"][0]], key))]
+    expected += [("launch", ("sw", store_, [tasks["eng"][0], tasks["ci"][0]], key, doc))]
     assert calls == expected
     assert found == {"eng": tasks["eng"], "ci": tasks["ci"]}
