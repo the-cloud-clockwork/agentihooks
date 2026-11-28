@@ -30,8 +30,8 @@ def argv(swarm: registry.Swarm, seat: registry.Seat, prompt_file: Path) -> list[
 
 
 def environ(base: Mapping[str, str], folder: Path, swarm: registry.Swarm, seat: registry.Seat) -> dict[str, str]:
-    """The launch environment: the caller's, without any swarm identity, with the seat's quick variables."""
-    kept = {key: value for key, value in base.items() if key not in SWARM_KEYS}
+    """The launch environment: the caller's, without swarm identity or wrapped mark, with the seat's quick variables."""
+    kept = {key: value for key, value in base.items() if key not in (*SWARM_KEYS, recipe.WRAPPED_ENV)}
     return {**kept, QUICK_ENV: swarm.quick_id, SEAT_ENV: seat.seat, DIR_ENV: str(folder)}
 
 
