@@ -2473,6 +2473,19 @@
       ]
     },
     {
+      "id": "nats-withdraw-gone-sequence",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-withdraw-gone",
+      "behaviour": "A stream message that vanishes between withdraw's read and its delete through a path that answers BadRequestError \"sequence not found\" (err_code 10043), not ServerError, does not abort the readiness sweep; only that gone-sequence delete error is tolerated.",
+      "seam": "NatsWorkQueue.withdraw against a delete that answers a gone sequence with BadRequestError instead of ServerError",
+      "tests": [
+        "tests/events/test_nats_withdraw.py::test_withdraw_sweeps_past_a_sequence_already_gone"
+      ],
+      "rules": [
+        "nats-withdraw-unguarded-gone-sequence"
+      ]
+    },
+    {
       "id": "account-keys-indexed-not-scanned",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-status-publish-budget",
