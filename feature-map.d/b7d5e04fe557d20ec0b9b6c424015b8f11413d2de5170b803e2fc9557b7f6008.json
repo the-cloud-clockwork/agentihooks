@@ -20,6 +20,7 @@
     "tests/ci_lab/test_scheduler_ask_ahead.py::test_a_head_whose_quiet_window_ended_is_read_and_asked_ahead_no_more",
     "tests/ci_lab/test_scheduler_ask_ahead.py::test_a_head_whose_window_restarts_after_an_unmerged_try_is_asked_ahead_again",
     "tests/ci_lab/test_scheduler_ask_ahead.py::test_a_quiet_pull_request_head_holds_back_no_ready_head_of_a_less_urgent_class",
+    "tests/ci_lab/test_scheduler_ask_ahead.py::test_a_quiet_head_behind_as_many_due_heads_as_a_pass_starts_is_still_asked_ahead",
     "tests/ci_lab/test_scheduler_ask_ahead.py::test_a_quiet_head_that_names_no_pull_request_is_asked_nothing",
     "tests/ci_lab/test_scheduler_ask_ahead.py::test_a_quiet_plant_head_is_asked_nothing_even_if_it_somehow_carried_a_pull_number",
     "tests/ci_lab/test_scheduler_ask_ahead.py::test_a_head_of_a_paused_class_is_asked_nothing",

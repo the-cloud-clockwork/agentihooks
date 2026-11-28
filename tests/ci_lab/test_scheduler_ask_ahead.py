@@ -1,7 +1,8 @@
 """The lab asks for the test merge of a pull request head while the head waits out its quiet window.
 
 Each scheduler pass asks ahead through a port that reads nothing, wired to the ask of the background resolver, so
-the read at the end of the window finds the answer waiting and the head starts on the first pass after it.
+the read at the end of the window finds the answer waiting: a head whose ask had answered inside the window starts
+on the first pass after it.
 """
 
 from collections.abc import Callable
@@ -256,6 +257,24 @@ def test_a_quiet_pull_request_head_holds_back_no_ready_head_of_a_less_urgent_cla
     run.tick(2000)
     assert ahead.call_args_list == [call(REPO, 41, HEAD_A)] * 2
     assert [request.head for request in run.lab.expander.seen] == [HEAD_B]
+
+
+@pytest.mark.feature("lab-asks-a-test-merge-during-the-quiet-window")
+def test_a_quiet_head_behind_as_many_due_heads_as_a_pass_starts_is_still_asked_ahead(lab: Callable[..., Run]) -> None:
+    older = [str(number) * 40 for number in range(1, scheduler.STARTS_PER_PASS + 1)]
+    plans = {head: scheduler.Plan(TREE, BASE, {"lint": (unit(number),)}) for number, head in enumerate(older, 1)}
+    run = lab({**plans, HEAD_A: scheduler.Plan(TREE, BASE, {"lint": (unit(99),)})}, quiet_ms=QUIET_MS)
+    ahead = Mock(return_value=None)
+    run.engine.ports = replace(run.engine.ports, ahead=ahead)
+    for number, head in enumerate(older, 1):
+        run.push(head, lane=f"pr-{number}", event="pull_request", action="synchronize")
+    run.tick(1000)
+    _pull(run, HEAD_A, 41)
+    run.tick(1500)
+    assert ahead.call_args_list == [call(REPO, 41, HEAD_A)]
+    run.tick(2000)
+    assert [request.head for request in run.lab.expander.seen] == older
+    assert ahead.call_args_list == [call(REPO, 41, HEAD_A)] * 2
 
 
 @pytest.mark.feature("lab-asks-a-test-merge-during-the-quiet-window")
