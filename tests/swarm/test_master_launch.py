@@ -1283,7 +1283,10 @@ def test_a_new_master_reads_quota_before_it_is_placed(up, monkeypatch):
     store, _, rt = up
     order = []
     monkeypatch.setattr(
-        rt, "quota_capacity", lambda config, agents, now: order.append(("quota", config.slug, now)), raising=False
+        rt,
+        "quota_capacity",
+        lambda config, agents, now, store=None: order.append(("quota", config.slug, now)),
+        raising=False,
     )
     monkeypatch.setattr(rt, "quota_spent", lambda counter: order.append(("spent", counter(AT))), raising=False)
     store.redis.zadd(tick_module.HOST_SPENDS, {"now": AT, "later": AT + 1})
