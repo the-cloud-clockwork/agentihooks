@@ -21,8 +21,8 @@ def ceilings(caps: dict[str, int], demand: dict[str, int]) -> dict[str, int]:
 
 
 def manual(config: SwarmConfig, demand: dict[str, int]) -> SwarmConfig:
-    """A stored zero plan cap counts as one while plan work is ready."""
-    if config.max_plan or not demand.get("plan"):
+    """A stored zero plan cap counts as one while plan work is ready, and none while a lane holds a reservation."""
+    if config.max_plan or not demand.get("plan") or autoscale.reserved_of(demand):
         return config
     return replace(config, max_plan=1)
 

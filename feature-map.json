@@ -17530,20 +17530,24 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-preempt-seat-reserve",
       "behaviour": "Once preemption asks a victim to hand off for a waiting urgent or focused task, the asked lane keeps its seat: the autoscaler's opportunistic one-seat non-urgent fill goes to no other lane, and the plan floor takes no seat and grants none, until the waiting task is claimed or the ten minute ask window expires.",
-      "seam": "scripts.swarm.preempt.step, scripts.swarm.preempt.attempted and scripts.swarm.preempt.reserved_lanes; scripts.swarm.autoscale._ceilings and calculate; scripts.swarm.plan_cap_floor.ceilings; scripts.swarm.capacity.ScaleInputs, live_inputs and autoscaled",
+      "seam": "scripts.swarm.preempt.step, scripts.swarm.preempt.attempted and scripts.swarm.preempt.reserved_lanes; scripts.swarm.autoscale._ceilings and calculate; scripts.swarm.plan_cap_floor.ceilings and manual; scripts.swarm.capacity.ScaleInputs, live_inputs and autoscaled; scripts.swarm.runtime.HerdrRuntime.quota_capacity",
       "tests": [
         "tests/swarm/test_preempt.py::test_step_remembers_the_lane_it_asked_for",
         "tests/swarm/test_preempt.py::test_reserved_lanes_returns_the_lane_of_a_pending_ask",
         "tests/swarm/test_preempt.py::test_reserved_lanes_is_empty_before_any_ask",
         "tests/swarm/test_preempt.py::test_reserved_lanes_forgets_an_expired_episode",
         "tests/swarm/test_preempt.py::test_reserved_lanes_forgets_a_claimed_task",
+        "tests/swarm/test_preempt.py::test_reserved_lanes_forgets_a_task_dropped_from_the_rows",
         "tests/swarm/test_preempt.py::test_an_attempt_also_refreshes_the_reserved_lanes_ttl",
         "tests/swarm/test_urgent_lane_first.py::test_the_plan_floor_takes_no_seat_while_a_lane_is_reserved",
         "tests/swarm/test_urgent_lane_first.py::test_ceilings_give_the_opportunistic_seat_only_to_the_reserved_lane",
         "tests/swarm/test_plan_cap_floor.py::test_a_reserved_lane_keeps_its_seat_instead_of_funding_the_plan_floor",
         "tests/swarm/test_plan_cap_floor.py::test_the_plan_floor_still_takes_its_seat_when_nothing_is_reserved",
+        "tests/swarm/test_plan_cap_floor.py::test_a_reserved_lane_with_ready_urgent_work_still_funds_no_plan_floor",
+        "tests/swarm/test_plan_cap_floor.py::test_a_stored_zero_manual_cap_holds_while_a_lane_is_reserved",
         "tests/swarm/test_preempt.py::test_an_attempt_refreshes_the_waiting_tasks_own_shrunk_lane_key",
         "tests/swarm/test_capacity_reserved.py::test_live_inputs_reads_a_reserved_lane_from_preempt_at_the_given_time",
+        "tests/swarm/test_capacity_reserved.py::test_quota_capacity_reads_the_reservation_into_the_ceilings",
         "tests/swarm/test_preempt.py::test_reserved_lanes_holds_an_unclaimed_task_once_its_lane_has_room"
       ]
     }

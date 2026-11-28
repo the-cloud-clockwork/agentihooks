@@ -176,6 +176,15 @@ def test_reserved_lanes_forgets_a_claimed_task(store: RedisStore) -> None:
 
 
 @pytest.mark.feature("swarm-preempt-seat-reserve")
+def test_reserved_lanes_forgets_a_task_dropped_from_the_rows(store: RedisStore) -> None:
+    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
+    dropped = {task_id: row for task_id, row in ROWS.items() if task_id != "t3"}
+    preempt.step(SLUG, store, dropped, doc(), {}, 3)
+    assert preempt.reserved_lanes(store, SLUG, 3) == frozenset()
+
+
+@pytest.mark.feature("swarm-preempt-seat-reserve")
 def test_reserved_lanes_holds_an_unclaimed_task_once_its_lane_has_room(store: RedisStore) -> None:
     preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
     preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
