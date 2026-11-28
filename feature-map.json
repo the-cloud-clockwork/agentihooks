@@ -17549,7 +17549,11 @@
         "tests/tick/steps/test_review_close.py::test_opened_pull_still_queues_one_review",
         "tests/tick/steps/test_review_close.py::test_terminal_pull_scopes_out_its_pull_and_merge_group_reviews",
         "tests/tick/steps/test_review_close.py::test_terminal_pull_leaves_work_outside_open_unclaimed_reviews_unchanged",
-        "tests/tick/steps/test_review_close.py::test_terminal_pull_without_review_tasks_writes_nothing"
+        "tests/tick/steps/test_review_close.py::test_terminal_pull_without_review_tasks_writes_nothing",
+        "tests/swarm_ledger/test_ledger_agent_ops.py::test_scope_write_checks_open_and_unclaimed_at_write_time",
+        "tests/tick/steps/test_review_close.py::test_newer_release_scopes_out_older_reviews_of_its_repository_only",
+        "tests/tick/steps/test_review_close.py::test_backfill_closes_only_terminal_tracked_pulls_and_groups",
+        "tests/tick/steps/test_review_close.py::test_backfill_bounds_state_reads_and_writes_and_reaches_beyond_open_pulls"
       ]
     }
   ],
