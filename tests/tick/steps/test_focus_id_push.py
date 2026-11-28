@@ -14,7 +14,7 @@ from scripts.tick import registry
 from scripts.tick.adapters.coordination import StoreCoordination
 from scripts.tick.adapters.fakes import fake_tools
 from scripts.tick.deadline import Deadline
-from scripts.tick.steps import CallStep, hook_domains
+from scripts.tick.steps import hook_domains
 from tests.swarm.test_freeze import record, task
 from tests.swarm.test_order_check import ORDER, ledger_doc
 
@@ -49,7 +49,7 @@ def focused_doc() -> dict[str, Any]:
     return ledger_doc(tasks, record("tasks/t1", "focus"), p1=ORDER)
 
 
-def _step() -> CallStep:
+def _step() -> Any:
     import_module("scripts.tick.steps.focus_push")
     return {step.name: step for step in registry.steps()}["focus id push"]
 

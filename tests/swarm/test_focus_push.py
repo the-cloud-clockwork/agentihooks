@@ -25,6 +25,11 @@ def ids(doc: dict[str, Any]) -> Any:
     return import_module("scripts.swarm.focus_push").ids(doc)
 
 
+def configured(value: int) -> SwarmConfig:
+    fields: dict[str, Any] = {"focus_push_minutes": value}
+    return SwarmConfig(SLUG, "/repo", 0, 0, **fields)
+
+
 @pytest.mark.feature("swarm-focus-id-push")
 def test_the_focus_push_minutes_default_to_sixty_and_load_for_swarms_stored_before_the_setting() -> None:
     import fakeredis
@@ -39,14 +44,14 @@ def test_the_focus_push_minutes_default_to_sixty_and_load_for_swarms_stored_befo
 @pytest.mark.feature("swarm-focus-id-push")
 @pytest.mark.parametrize("kept", [0, 30, 90])
 def test_zero_or_thirty_and_above_is_kept(kept: int) -> None:
-    assert minutes(SwarmConfig(SLUG, "/repo", 0, 0, **{"focus_push_minutes": kept})) == kept
+    assert minutes(configured(kept)) == kept
 
 
 @pytest.mark.feature("swarm-focus-id-push")
 @pytest.mark.parametrize("refused", [1, 29, -30])
 def test_one_to_twenty_nine_is_refused(refused: int) -> None:
     with pytest.raises(SwarmError, match=REFUSED):
-        SwarmConfig(SLUG, "/repo", 0, 0, **{"focus_push_minutes": refused})
+        configured(refused)
 
 
 @pytest.mark.feature("swarm-focus-id-push")
