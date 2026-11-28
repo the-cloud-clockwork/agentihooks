@@ -9,8 +9,8 @@ from scripts.swarm.store import RedisStore, SwarmConfig
 
 def ceilings(caps: dict[str, int], demand: dict[str, int]) -> dict[str, int]:
     """One plan seat while plan work is ready, taken from the larger of the eng and ci ceilings that hold no urgent
-    ready work, and from neither when both hold urgent work; it takes no seat while any lane holds a reservation."""
-    if caps["plan"] or not demand.get("plan") or autoscale.reserved_of(demand):
+    ready work, and from neither when both hold urgent work."""
+    if caps["plan"] or not demand.get("plan"):
         return caps
     urgent = autoscale.urgent_counts(demand)
     donors = [lane for lane in ("eng", "ci") if not urgent.get(lane)]
