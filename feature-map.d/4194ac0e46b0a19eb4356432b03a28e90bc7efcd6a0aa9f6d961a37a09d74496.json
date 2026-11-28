@@ -1,0 +1,24 @@
+{
+  "id": "swarm-followup-filing-frozen",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-drift-followup-frozen",
+  "behaviour": "Ordinary follow up tasks land frozen, critical ones stay open, and urgent rank or focus requires verified operator words.",
+  "seam": "Task and follow up filing, rank updates, focus operations, command payloads and master notices.",
+  "tests": [
+    "tests/swarm_ledger/test_followup_filing_frozen.py::test_ordinary_filing_keeps_its_behavior",
+    "tests/swarm_ledger/test_followup_filing_frozen.py::test_followup_still_bypasses_slice_requirements",
+    "tests/swarm_ledger/test_followup_filing_frozen.py::test_ordinary_urgency_and_focus_remain_allowed",
+    "tests/swarm_ledger/test_followup_filing_frozen.py::test_followup_filing_writes_a_swarm_freeze",
+    "tests/swarm_ledger/test_followup_filing_frozen.py::test_critical_filing_stays_open_without_focus",
+    "tests/swarm_ledger/test_followup_filing_frozen.py::test_filing_quote_exemption_requires_verified_words",
+    "tests/swarm_ledger/test_followup_filing_frozen.py::test_operator_ordered_phase_exempts_filing_freeze",
+    "tests/swarm_ledger/test_followup_filing_frozen.py::test_followup_urgency_requires_operator_words",
+    "tests/swarm_ledger/test_followup_filing_frozen.py::test_followup_focus_checks_words_before_removing_the_freeze",
+    "tests/swarm_ledger/test_followup_filing_frozen.py::test_verified_urgent_update_on_an_open_followup_is_allowed",
+    "tests/swarm_ledger/test_followup_filing_frozen.py::test_critical_cli_payload_passes_schema",
+    "tests/swarm_ledger/test_followup_filing_frozen.py::test_critical_schema_rejects_nonbooleans",
+    "tests/swarm_ledger/test_followup_filing_frozen.py::test_critical_followup_is_stored_and_carried_in_its_notice",
+    "tests/swarm_ledger/test_followup_filing_frozen.py::test_followup_model_keeps_critical_as_metadata",
+    "tests/swarm_ledger/test_followup_filing_frozen.py::test_quoted_task_filing_carries_its_words_to_the_add"
+  ]
+}
