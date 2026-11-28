@@ -214,7 +214,7 @@ def test_launch_order_keeps_followups_behind_planned_work_unless_pinned(pinned: 
         _task("normal", rank="normal"),
         _task("low", rank="low"),
     ]
-    doc = {"tasks": tasks}
+    doc: dict[str, Any] = {"tasks": tasks}
     if pinned:
         doc["_meta"] = {"stamps": {"tasks/follow/rank": {"by": "operator"}}}
     found = claims._launch_order("sw", _LaunchStore(), tasks, None, doc)
