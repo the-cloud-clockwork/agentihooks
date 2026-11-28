@@ -1,0 +1,21 @@
+{
+  "id": "quick-program-forced-stop",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quick-program-review-fixes",
+  "behaviour": "A quick program runs in its own process group and holds the pane's terminal while it runs, and the pane shell gets the terminal back when it ends. When the program exits, its runner ends what it left in that group and reaps the program only once the group is empty, before the shell returns. A forced stop asks the whole group to stop, kills any process still running after the grace period and succeeds only when all are gone, never signalling the runner or the pane shell; a program started before it led its own group is ended alone. Processes that detach into their own session have left the pane and are not followed.",
+  "seam": "scripts.quick.recipe.run_program and scripts.quick.recipe.stop, driven through a real launcher in its own session and through a pseudo terminal",
+  "tests": [
+    "tests/quick/test_recipe.py::test_a_forced_stop_kills_a_program_that_ignores_the_stop_signal_and_the_child_it_left",
+    "tests/quick/test_recipe.py::test_a_forced_stop_lets_a_program_end_on_the_stop_signal",
+    "tests/quick/test_recipe.py::test_a_forced_stop_ends_a_program_started_before_it_led_its_own_group",
+    "tests/quick/test_recipe.py::test_a_stop_after_the_program_was_reaped_reports_what_still_runs_in_its_group",
+    "tests/quick/test_recipe.py::test_the_runner_ends_what_the_program_left_running_before_the_shell_returns",
+    "tests/quick/test_recipe.py::test_the_program_holds_the_pane_terminal_and_the_shell_gets_it_back",
+    "tests/quick/test_recipe.py::test_a_group_stop_signals_the_group_until_its_live_members_are_gone",
+    "tests/quick/test_recipe.py::test_the_runner_hands_the_terminal_to_the_program_group_and_takes_it_back",
+    "tests/quick/test_recipe.py::test_the_runner_ends_what_its_program_left_in_its_group_before_returning",
+    "tests/quick/test_recipe.py::test_the_runner_reaps_its_program_only_after_its_group_is_empty",
+    "tests/quick/test_recipe.py::test_a_group_stop_still_sees_a_member_after_its_leader_is_reaped",
+    "tests/quick/test_recipe.py::test_a_group_stop_never_counts_a_process_that_reused_the_leader_pid"
+  ]
+}

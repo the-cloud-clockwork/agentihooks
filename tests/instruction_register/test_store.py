@@ -8,6 +8,7 @@ from scripts.instruction_register.fakes import MemoryVectorStore
 from scripts.instruction_register.model import Candidate, Instruction, Registration
 from scripts.instruction_register.ports import VectorStore
 from scripts.instruction_register.redis_store import HashClient, RedisVectorStore
+from scripts.swarm.keyspace import ROOT
 
 
 @pytest.fixture(params=["memory", "redis-text", "redis-bytes"])
@@ -67,6 +68,7 @@ def test_replacing_and_deleting_one_ref_preserves_other_namespaces(store: Vector
 def test_nonpositive_limit_returns_no_rows(store: VectorStore, k: int) -> None:
     store.put("seat", Instruction("ref", "text"), (1.0, 0.0))
     assert store.nearest("seat", (1.0, 0.0), k) == ()
+    assert store.nearest("seat", (1.0,), k) == ()
 
 
 @pytest.mark.feature("instruction-register-engine")
@@ -118,6 +120,40 @@ def test_redis_checkpoint_survives_adapter_reconstruction(decode: bool) -> None:
     second = RedisVectorStore(cast(HashClient, client))
 
     assert second.registration("seat", "ref") == checkpoint
+    client.close()
+
+
+@pytest.mark.feature("instruction-register-engine")
+@pytest.mark.parametrize("value", [float("nan"), float("inf")])
+def test_redis_store_rejects_non_finite_vectors_before_writing(value: float) -> None:
+    import fakeredis
+
+    client = fakeredis.FakeRedis()
+    store = RedisVectorStore(cast(HashClient, client))
+
+    with pytest.raises(ValueError, match="not JSON compliant"):
+        store.put("seat", Instruction("ref", "text"), (value,))
+    with pytest.raises(ValueError, match="not JSON compliant"):
+        store.checkpoint("seat", Registration(Instruction("ref", "text"), (value,), ()))
+
+    assert client.keys("*") == []
+    client.close()
+
+
+@pytest.mark.feature("instruction-register-engine")
+def test_redis_keys_quote_every_namespace_character() -> None:
+    import fakeredis
+
+    client = fakeredis.FakeRedis(decode_responses=True)
+    store = RedisVectorStore(cast(HashClient, client))
+
+    store.put("team/seat:a", Instruction("ref", "text"), (1.0, 0.0))
+    store.checkpoint("team/seat:a", Registration(Instruction("ref", "text"), (1.0, 0.0), ()))
+
+    assert sorted(client.keys("*")) == [
+        f"{ROOT}:instruction-register:team%2Fseat%3Aa",
+        f"{ROOT}:instruction-register:team%2Fseat%3Aa:registrations",
+    ]
     client.close()
 
 

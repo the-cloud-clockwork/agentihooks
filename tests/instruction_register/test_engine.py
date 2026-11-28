@@ -45,6 +45,7 @@ def test_registration_removes_only_judged_refs_before_saving_new_vector(ports: M
         call.store.delete("seat", "old"),
         call.store.put("seat", Instruction("new", "new instruction"), (1.0, 0.0)),
     ]
+    ports.source.entries.assert_not_called()
     assert ports.source.entries("seat") == (Instruction("other", "unrelated instruction"),)
     assert [item.instruction.ref for item in ports.store.nearest("seat", (1.0, 0.0), 10)] == ["new", "other"]
     assert ports.mock_calls[0] == call.embedder.embed("new instruction")
@@ -136,6 +137,19 @@ def test_vector_delete_failure_reports_source_removal_and_retries_idempotently(p
     assert ports.source.remove.call_count == 1
 
 
+@pytest.mark.feature("instruction-register-engine")
+def test_vector_delete_failure_keeps_later_refs_pending(ports: Mock) -> None:
+    ports.judge.judge.return_value = ["old", "other"]
+    ports.store.delete.side_effect = RuntimeError("redis down")
+
+    result = register(ports).register("seat", "new instruction", "new")
+
+    assert result == Outcome(
+        Instruction("new", "new instruction"), ("old",), ("other",), reason="vector old: redis down"
+    )
+    ports.source.remove.assert_called_once_with("seat", "old")
+
+
 @pytest.mark.parametrize("selection_error", [False, True])
 @pytest.mark.feature("instruction-register-engine")
 def test_store_failure_is_observable_after_selection(ports: Mock, selection_error: bool) -> None:
@@ -146,6 +160,7 @@ def test_store_failure_is_observable_after_selection(ports: Mock, selection_erro
     result = register(ports).register("seat", "new instruction", "new")
 
     assert not result.stored
+    assert result.instruction == Instruction("new", "new instruction")
     assert result.removed == (() if selection_error else ("old",))
     assert result.reason == ("selection: judge down; store: write down" if selection_error else "store: write down")
 
@@ -164,6 +179,17 @@ def test_retry_of_completed_registration_does_not_supersede_itself(ports: Mock) 
     ports.store.put.assert_not_called()
 
 
+@pytest.mark.feature("instruction-register-engine")
+def test_completed_retry_reports_the_saved_selection_reason(ports: Mock) -> None:
+    ports.judge.judge.side_effect = RuntimeError("judge down")
+    assert register(ports).register("seat", "new instruction", "new").stored
+    ports.judge.judge.side_effect = None
+
+    retry = register(ports).register("seat", "new instruction", "new")
+
+    assert retry == Outcome(Instruction("new", "new instruction"), stored=True, reason="selection: judge down")
+
+
 @pytest.mark.parametrize("port", ["reranker", "judge"])
 @pytest.mark.feature("instruction-register-engine")
 def test_gateway_cannot_delete_refs_outside_the_candidates(ports: Mock, port: str) -> None:
@@ -175,6 +201,7 @@ def test_gateway_cannot_delete_refs_outside_the_candidates(ports: Mock, port: st
     result = register(ports).register("seat", "new instruction", "new")
 
     assert result.stored and "outside its candidates" in result.reason
+    assert result.reason == f"selection: {port} returned refs outside its candidates"
     assert not result.removed
     ports.source.remove.assert_not_called()
     ports.store.delete.assert_not_called()
@@ -191,7 +218,25 @@ def test_judge_gets_at_most_ten_reranked_candidates(ports: Mock) -> None:
 
     assert result.removed == ("14",)
     assert ports.judge.judge.call_args.args[1] == tuple(candidates[::-1][:10])
+    assert ports.judge.judge.call_args.args[0] == "new instruction"
     ports.reranker.rerank.assert_called_once_with("new instruction", tuple(candidates), 10)
+
+
+@pytest.mark.feature("instruction-register-engine")
+def test_reregistered_ref_is_never_judged_against_its_own_vector(ports: Mock) -> None:
+    ports.store.put("seat", Instruction("new", "earlier text"), (1.0, 0.0))
+    ports.judge.judge.return_value = ["new", "old"]
+
+    result = register(ports).register("seat", "new instruction", "new")
+
+    candidates = ports.judge.judge.call_args.args[1]
+    assert [candidate.instruction.ref for candidate in candidates] == ["old", "other"]
+    assert result == Outcome(
+        Instruction("new", "new instruction"),
+        stored=True,
+        reason="selection: judge returned refs outside its candidates",
+    )
+    ports.source.remove.assert_not_called()
 
 
 @pytest.mark.feature("instruction-register-engine")
@@ -222,6 +267,17 @@ def test_search_uses_embedding_and_reranking_without_mutation(ports: Mock) -> No
     ports.store.put.assert_not_called()
 
 
+@pytest.mark.feature("instruction-register-engine")
+def test_search_defaults_to_ten_reranked_candidates(ports: Mock) -> None:
+    candidates = [Candidate(Instruction(str(index), str(index)), 1.0) for index in range(12)]
+    ports.store.nearest.return_value = candidates
+
+    result = register(ports).search("seat", "new instruction")
+
+    assert result == tuple(candidates[:10])
+    ports.reranker.rerank.assert_called_once_with("new instruction", tuple(candidates), 10)
+
+
 @pytest.mark.parametrize("k", [0, -1])
 @pytest.mark.feature("instruction-register-engine")
 def test_nonpositive_search_returns_no_candidates(ports: Mock, k: int) -> None:
@@ -240,6 +296,7 @@ def test_reindex_embeds_source_entries_and_reports_each_failure(ports: Mock) -> 
         Outcome(Instruction("other", "unrelated instruction"), reason="embed: embed down"),
     )
     ports.store.put.assert_called_once_with("seat", Instruction("old", "old instruction"), (0.5, 0.5))
+    assert ports.embedder.embed.call_args_list == [call("old instruction"), call("unrelated instruction")]
     ports.source.remove.assert_not_called()
     ports.judge.judge.assert_not_called()
 
@@ -305,6 +362,7 @@ def test_checkpoint_failures_stop_safely_and_report_vector_success(ports: Mock, 
     result = register(ports).register("seat", "new instruction", "new")
 
     assert result.reason == "checkpoint: checkpoint down"
+    assert result.instruction == Instruction("new", "new instruction")
     assert result.stored is (stage == "completion")
     if stage != "completion":
         ports.source.remove.assert_not_called()

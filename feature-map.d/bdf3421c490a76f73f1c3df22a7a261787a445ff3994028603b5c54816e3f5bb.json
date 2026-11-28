@@ -1,0 +1,11 @@
+{
+  "id": "quick-program-default-auth",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quick-program-review-fixes",
+  "behaviour": "Every quick program seat saves default authentication whatever choice was given, and quick status and the master context report default for program seats, older records saved as routed included.",
+  "seam": "scripts.quick.authentication.selections, quick status rows from scripts.quick.cli and the master context engineer lines from scripts.quick.seeds",
+  "tests": [
+    "tests/quick/test_recipe.py::test_every_program_seat_saves_default_authentication",
+    "tests/quick/test_recipe.py::test_status_shows_default_for_an_older_program_seat_saved_as_routed"
+  ]
+}
