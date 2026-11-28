@@ -1,0 +1,6 @@
+{
+  "scripts/instruction_register/redis_store.py:scripts.instruction_register.redis_store.xǁRedisVectorStoreǁ_key:840725307d05f00f4fb2d5484cfcc2a712dc3eb467139682b27ebabe6e2fdc61": {
+    "reader": "standards_reader",
+    "reason": "urllib.parse.quote always treats ASCII letters, digits and _.-~ as safe. Adding X to safe therefore changes nothing, and the probe confirms it for every ASCII and sampled non-ASCII character."
+  }
+}
