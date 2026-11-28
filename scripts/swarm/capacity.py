@@ -576,7 +576,9 @@ def autoscaled(
         "ceilings": stored.get("ceilings") or _scaled(_configured(config)),
         "pending_raise": stored.get("pending_raise") or {"target": None, "ticks": 0},
     }
-    demand = autoscale.Demand({lane: demand.get(lane, 0) for lane in LANES}, autoscale.urgent_counts(demand))
+    demand = autoscale.Demand(
+        {lane: demand.get(lane, 0) for lane in LANES}, autoscale.urgent_counts(demand), inputs.reserved
+    )
     free = _placeable(_open(inputs.observations, inputs.warned))
     decision = autoscale.calculate(
         _busy(inputs.agents),
@@ -586,9 +588,8 @@ def autoscaled(
         previous,
         now_ms=inputs.now_ms,
         review=autoscale.Review(config.review_share, _harnesses(config, autoscale.REVIEW)),
-        reserved=inputs.reserved,
     )
-    caps = decision["ceilings"] = plan_cap_floor.ceilings(decision["ceilings"], demand, inputs.reserved)
+    caps = decision["ceilings"] = plan_cap_floor.ceilings(decision["ceilings"], demand)
     reviewers = caps.get(autoscale.REVIEW, config.max_review)
     scaled = replace(config, max_eng=caps["eng"], max_ci=caps["ci"], max_plan=caps["plan"], max_review=reviewers)
     return scaled, {**decision, "host": host}
