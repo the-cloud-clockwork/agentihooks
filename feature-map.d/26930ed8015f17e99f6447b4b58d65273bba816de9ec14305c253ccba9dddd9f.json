@@ -10,6 +10,7 @@
     "tests/swarm_ledger/test_task_set_refuses_add_flags.py::test_task_set_names_task_add_for_a_flag_no_pair_can_set",
     "tests/swarm_ledger/test_task_set_refuses_add_flags.py::test_task_set_names_every_add_only_flag_it_refuses",
     "tests/swarm_ledger/test_task_set_refuses_add_flags.py::test_task_set_with_only_pairs_sends_what_it_sends_today",
+    "tests/swarm_ledger/test_task_set_refuses_add_flags.py::test_task_set_from_a_namespace_without_the_add_flags_sends_its_pairs",
     "tests/swarm_ledger/test_task_set_refuses_add_flags.py::test_task_add_with_the_same_flags_is_unchanged"
   ]
 }

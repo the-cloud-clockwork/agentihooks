@@ -1,6 +1,7 @@
 """Task set refuses the flags only task add reads, naming the FIELD=VALUE pair to use, and sends nothing."""
 
 import json
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -99,6 +100,13 @@ def test_task_set_with_only_pairs_sends_what_it_sends_today(
     }
     assert without_ids(sent) == [{"op": "task_update", "by": AGENT, "item": "tasks/t1", "fields": fields}]
     assert json.loads(capsys.readouterr().out) == {"task": "t1", **fields}
+
+
+@pytest.mark.feature("task-set-refuses-add-only-flags")
+def test_task_set_from_a_namespace_without_the_add_flags_sends_its_pairs(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent = serve(monkeypatch)
+    ledger.cmd_task(SimpleNamespace(action="set", id="t1", values=["state=open"], slug=SLUG, name=AGENT))
+    assert without_ids(sent) == [{"op": "task_update", "by": AGENT, "item": "tasks/t1", "fields": {"state": "open"}}]
 
 
 @pytest.mark.feature("task-set-refuses-add-only-flags")
