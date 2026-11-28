@@ -4,6 +4,7 @@ import inspect
 import io
 import os
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -566,10 +567,10 @@ def test_a_failed_read_server_start_stops_the_started_api_service(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: BaseException
 ) -> None:
     api = subprocess.Popen(["sleep", "60"])
-    started: list[tuple[Path, int, object]] = []
+    started: list[tuple[Path, int, object, dict[str, object]]] = []
 
     def start(folder: Path, port: int, log: object, **kwargs: object) -> subprocess.Popen[bytes]:
-        started.append((folder, port, log))
+        started.append((folder, port, log, kwargs))
         if len(started) > 1:
             raise failure
         return api
@@ -580,7 +581,19 @@ def test_a_failed_read_server_start_stops_the_started_api_service(
             with pytest.raises(type(failure)) as exited:
                 ledger_load.start_servers(tmp_path, 8101, 8102, log, read_log)
             assert exited.value is failure
-            assert started == [(tmp_path, 8101, log), (tmp_path, 8102, read_log)]
+            assert started == [
+                (
+                    tmp_path,
+                    8101,
+                    log,
+                    {
+                        "argv": [sys.executable, "-m", "scripts.swarm_ledger.api_service", "--serve"],
+                        "extra_env": {"LEDGER_API_HOST": "127.0.0.1", "LEDGER_API_PORT": "8101"},
+                        "cwd": str(ledger_load.ROOT),
+                    },
+                ),
+                (tmp_path, 8102, read_log, {}),
+            ]
         assert api.poll() is not None
     finally:
         api.kill()
