@@ -521,7 +521,7 @@ def test_a_changed_file_without_recorded_direct_tests_names_the_test_modules_imp
     direct = {"scripts/steps.py": [], "scripts/tick.py": ["tests/test_tick.py::test_run"]}
     assert plan.first_tests(tmp_path, changes, direct) == {
         "scripts/steps.py": ["tests/test_steps.py"],
-        "scripts/tick.py": ["tests/test_tick.py::test_run"],
+        "scripts/tick.py": ["tests/test_tick.py", "tests/test_tick.py::test_run"],
     }
     assert plan.first_tests(tmp_path, {"scripts/steps.py": {1}}, {}) == {"scripts/steps.py": ["tests/test_steps.py"]}
 
