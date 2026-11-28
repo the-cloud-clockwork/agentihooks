@@ -7,7 +7,7 @@ from scripts.swarm import autoscale, templates
 from scripts.swarm.store import RedisStore, SwarmConfig
 
 
-def ceilings(caps: dict[str, int], demand: dict[str, int]) -> dict[str, int]:
+def ceilings(caps: dict[str, int], demand: dict[str, int], reserved: frozenset[str] = frozenset()) -> dict[str, int]:
     """One plan seat while plan work is ready, taken from the larger of the eng and ci ceilings that hold no urgent
     ready work, and from neither when both hold urgent work."""
     if caps["plan"] or not demand.get("plan"):

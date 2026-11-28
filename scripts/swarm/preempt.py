@@ -1,6 +1,7 @@
 """Operator priority preemption: an urgent or focused task still claimable a tick after its lane filled asks the
 lowest ranked holder that is neither urgent nor focused, through its inbox, to push and hand off. Nothing is frozen;
-the freed seat goes to the waiting task because the spawn order puts urgent work first."""
+the freed seat is held for the waiting task: its lane is reserved until the task is claimed or the ask's ten minute
+window expires, so the autoscaler and the plan floor read the reservation back and give that seat to no other lane."""
 
 import json
 from collections.abc import Callable
@@ -19,6 +20,7 @@ WAITING = "preempt-waiting"
 ASKED = "preempt-asked"
 VICTIMS = "preempt-victims"
 EPISODE = "preempt-episode"
+LANE = "preempt-lane"
 RECENT = "preempt-recent-victim"
 ANSWER_MS = 10 * 60_000
 VICTIM_MS = 30 * 60_000
@@ -145,6 +147,7 @@ def step(
                 redis.hset(store.key(slug, ASKED), victim.name, asked[victim.name])
                 redis.hset(store.key(slug, VICTIMS), victim.name, task["id"])
                 redis.set(store.key(slug, EPISODE, task["id"]), now_ms, px=ANSWER_MS)
+                redis.set(store.key(slug, LANE, task["id"]), lane, px=ANSWER_MS)
                 redis.set(store.key(slug, RECENT, victim.task), now_ms, px=VICTIM_MS)
                 actions += _ask(inbox_store.InboxStore(redis), slug, lane, victim, task["id"], now_ms)
     redis.delete(store.key(slug, WAITING))
@@ -159,8 +162,22 @@ def _pending(redis: Any, key: str, now_ms: int) -> bool:
     return at is not None and now_ms - int(at) < ANSWER_MS
 
 
+def reserved_lanes(store: RedisStore, slug: str, now_ms: int) -> frozenset[str]:
+    """Each lane holding a seat for a waiting urgent or focused task until it is claimed or its episode expires."""
+    redis = store.redis
+    waiting = redis.smembers(store.key(slug, WAITING))
+    return frozenset(
+        lane
+        for task_id in waiting
+        if _pending(redis, store.key(slug, EPISODE, task_id), now_ms)
+        and (lane := redis.get(store.key(slug, LANE, task_id)))
+    )
+
+
 def attempted(store: RedisStore, slug: str, task_id: str, now_ms: int) -> None:
-    store.redis.set(store.key(slug, EPISODE, task_id), now_ms, px=ANSWER_MS, xx=True)
+    redis = store.redis
+    redis.set(store.key(slug, EPISODE, task_id), now_ms, px=ANSWER_MS, xx=True)
+    redis.pexpire(store.key(slug, LANE, task_id), ANSWER_MS)
 
 
 def _refused(wait, lane, now_ms):

@@ -9,7 +9,7 @@ from scripts import claude_quota_balancer as balancer
 from scripts import codex_router, quota_state, session_bands
 from scripts.routing import claude_api, codex_api, master_account, place
 from scripts.routing.slots import API, INTERACTIVE, SUBSCRIPTION, account_key
-from scripts.swarm import autoscale, freeze, host_budget, master_pin, plan_cap_floor
+from scripts.swarm import autoscale, freeze, host_budget, master_pin, plan_cap_floor, preempt
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.ledger_client import pass_state
 from scripts.swarm.store import AUTO_SCALING, AgentRecord, RedisStore, SwarmConfig
@@ -520,6 +520,7 @@ class ScaleInputs:
     warned: dict = field(default_factory=dict)
     spent: Callable[[int], int] = no_spawns
     now_ms: int = 0
+    reserved: frozenset[str] = frozenset()
 
 
 def host_room(config: SwarmConfig, inputs: ScaleInputs) -> dict:
@@ -585,8 +586,9 @@ def autoscaled(
         previous,
         now_ms=inputs.now_ms,
         review=autoscale.Review(config.review_share, _harnesses(config, autoscale.REVIEW)),
+        reserved=inputs.reserved,
     )
-    caps = decision["ceilings"] = plan_cap_floor.ceilings(decision["ceilings"], demand)
+    caps = decision["ceilings"] = plan_cap_floor.ceilings(decision["ceilings"], demand, inputs.reserved)
     reviewers = caps.get(autoscale.REVIEW, config.max_review)
     scaled = replace(config, max_eng=caps["eng"], max_ci=caps["ci"], max_plan=caps["plan"], max_review=reviewers)
     return scaled, {**decision, "host": host}
@@ -622,12 +624,13 @@ def live_inputs(slug: str, store: RedisStore, ledger: Any, environ: dict[str, st
     agents = [agent for agent in store.agents(slug) if not _ended(agent, rows)]
     demand = ready_demand(ready)
     spent = spawn_counter(store, now_ms)
+    reserved = preempt.reserved_lanes(store, slug, now_ms)
     host = host_budget.read_host
     if host_budget.deployed(environ):
         from scripts.swarm_v2 import deployed
 
         host = deployed.worker_host(environ, slug)
-    return ScaleInputs(observations, agents, demand, host, read(store, slug), warned, spent, now_ms)
+    return ScaleInputs(observations, agents, demand, host, read(store, slug), warned, spent, now_ms, reserved)
 
 
 def tick_host(inputs: ScaleInputs) -> dict[str, Any] | None:
