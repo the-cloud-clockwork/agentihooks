@@ -2,6 +2,7 @@ from collections.abc import Mapping, Sequence
 
 from scripts.instruction_register import vectors
 from scripts.instruction_register.model import Candidate, Instruction, Registration, Vector
+from scripts.instruction_register.ports import Reranker
 
 
 class MemoryEmbedder:
@@ -12,7 +13,7 @@ class MemoryEmbedder:
         return self.embeddings[text]
 
 
-class MemoryReranker:
+class MemoryReranker(Reranker):
     def rerank(self, text: str, candidates: Sequence[Candidate], k: int) -> tuple[Candidate, ...]:
         return tuple(candidates[:k])
 
