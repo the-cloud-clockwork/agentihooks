@@ -1198,6 +1198,26 @@ def test_a_group_stop_still_sees_a_member_after_its_leader_is_reaped(
 
 
 @pytest.mark.feature("quick-program-forced-stop")
+def test_a_group_stop_never_counts_a_process_that_reused_the_leader_pid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(recipe, "time", _Clock())
+    (tmp_path / recipe.PID).write_text("7")
+    (tmp_path / recipe.SEEN).write_text("7 1")
+    table = {7: _row(7, 7)}
+    signals: list[int] = []
+
+    def killpg(group: int, number: int) -> None:
+        signals.append(number)
+        table[7] = proc.Process(pid=7, ppid=1, pgid=7, sid=2, start_time=2, state="S", comm="new", argv=("new",))
+
+    monkeypatch.setattr(recipe.proc, "processes", lambda root: dict(table))
+    monkeypatch.setattr(recipe.os, "killpg", killpg)
+    assert recipe.stop(tmp_path) is True
+    assert signals == [signal.SIGTERM]
+
+
+@pytest.mark.feature("quick-program-forced-stop")
 def test_the_runner_hands_the_terminal_to_the_program_group_and_takes_it_back(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
