@@ -3777,7 +3777,7 @@ For a pull request or hotfix head, `MirrorExpander.expand`:
 
 1. Reads `lab.authoritative` from `delivery.yaml` at the grader revision, which for these classes is
    the base (`authoritative_gates`). A head that edits the list changes nothing until it merges.
-2. Drops each gate whose job has an entry in `tests/ci_lab/static_gate_exclusions.json` at the
+2. Drops each gate whose job has a step in `tests/ci_lab/static_gate_exclusions.json` at the
    grader revision (`static_exclusions.authority`). The authority step of `lab-verdict` drops the
    same gates, so an excluded gate stays on Actions on both sides.
 3. Hands the rest to `scheduler.frame`, which keeps every listed gate its frame gives no unit as the
