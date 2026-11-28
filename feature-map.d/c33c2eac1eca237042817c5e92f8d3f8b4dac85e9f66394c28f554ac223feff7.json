@@ -1,0 +1,26 @@
+{
+  "id": "instruction-register-gateway-cli",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/ire-gateway-cli",
+  "behaviour": "Environment configured instruction register gateway adapters validate embedding vectors, rank at most ten candidates, reject invalid supersession indices, and expose register, search and reindex with complete outcomes through a lazy delegated command.",
+  "seam": "scripts.instruction_register.gateway and scripts.instruction_register.cli",
+  "tests": [
+    "tests/instruction_register/test_gateway.py::test_existing_embedding_provider_request_contract",
+    "tests/instruction_register/test_gateway.py::test_embedder_reads_environment_on_each_call",
+    "tests/instruction_register/test_gateway.py::test_embedder_rejects_wrong_dimensions_and_failed_requests",
+    "tests/instruction_register/test_gateway.py::test_reranker_orders_scores_and_limits_results",
+    "tests/instruction_register/test_gateway.py::test_reranker_refuses_invalid_rows",
+    "tests/instruction_register/test_gateway.py::test_judge_maps_strict_indices_to_refs",
+    "tests/instruction_register/test_gateway.py::test_judge_malformed_answers_remove_nothing",
+    "tests/instruction_register/test_gateway.py::test_gateway_failures_are_safe",
+    "tests/instruction_register/test_gateway.py::test_gateway_refuses_unbounded_or_invalid_json",
+    "tests/instruction_register/test_gateway.py::test_gateway_defaults_and_configuration_validation",
+    "tests/instruction_register/test_cli.py::test_existing_delegate_stays_lazy_and_help_keeps_usage",
+    "tests/instruction_register/test_cli.py::test_instructions_is_a_delegated_command",
+    "tests/instruction_register/test_cli.py::test_cli_register_search_and_reindex_use_fake_gateway",
+    "tests/instruction_register/test_cli.py::test_cli_reports_failed_registration_without_leaking_keys",
+    "tests/instruction_register/test_cli.py::test_cli_refuses_invalid_sources",
+    "tests/instruction_register/test_cli.py::test_cli_requires_its_arguments",
+    "tests/instruction_register/test_cli.py::test_cli_help_names_the_invocation"
+  ]
+}

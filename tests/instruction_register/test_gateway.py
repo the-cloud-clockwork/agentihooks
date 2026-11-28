@@ -1,0 +1,255 @@
+import json
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from typing import Any
+
+import pytest
+
+from hooks.memory.embedding_process import Provider
+from hooks.memory.embeddings import EmbeddingModel
+from scripts.instruction_register import gateway
+from scripts.instruction_register.model import Candidate, Instruction
+
+
+class GatewayServer:
+    def __init__(self) -> None:
+        self.requests: list[tuple[str, dict[str, Any], str | None]] = []
+        self.responses: dict[str, tuple[int, Any]] = {}
+        self.url = ""
+
+
+@pytest.fixture
+def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[GatewayServer]:
+    state = GatewayServer()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            state.requests.append((self.path, body, self.headers.get("Authorization")))
+            status, reply = state.responses[self.path]
+            data = reply if isinstance(reply, bytes) else json.dumps(reply).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+    httpd = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    state.url = f"http://127.0.0.1:{httpd.server_port}"
+    for name, value in {
+        "URL": state.url,
+        "KEY": "test-key",
+        "EMBED_MODEL": "test-embedding",
+        "EMBED_DIMENSION": "2",
+        "RERANK_MODEL": "test-rerank",
+        "JUDGE_MODEL": "test-judge",
+    }.items():
+        monkeypatch.setenv(f"AGENTIHOOKS_INSTRUCTION_REGISTER_{name}", value)
+    state.responses["/embeddings"] = (
+        200,
+        {"model": "test-embedding", "data": [{"index": 0, "embedding": [1.0, 0.0]}]},
+    )
+    state.responses["/rerank"] = (200, {"results": [{"index": 0, "relevance_score": 0.8}]})
+    state.responses["/chat/completions"] = (
+        200,
+        {"choices": [{"message": {"content": '{"superseded": [0]}'}}]},
+    )
+    thread.start()
+    try:
+        yield state
+    finally:
+        if thread.is_alive():
+            httpd.shutdown()
+        thread.join(timeout=2)
+        httpd.server_close()
+
+
+def candidates(count: int = 2) -> tuple[Candidate, ...]:
+    return tuple(Candidate(Instruction(f"ref-{i}", f"old rule {i}"), 0.1) for i in range(count))
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
+def test_existing_embedding_provider_request_contract(server: GatewayServer) -> None:
+    assert Provider(EmbeddingModel("test-embedding", 2), server.url + "/embeddings", "test-key").embed(
+        ["old rule"]
+    ) == [[1.0, 0.0]]
+    assert server.requests == [("/embeddings", {"model": "test-embedding", "input": ["old rule"]}, "Bearer test-key")]
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
+def test_embedder_reads_environment_on_each_call(server: GatewayServer, monkeypatch: pytest.MonkeyPatch) -> None:
+    embedder = getattr(gateway, "GatewayEmbedder")()
+    assert embedder.embed("new rule") == (1.0, 0.0)
+    monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_MODEL", "other-embedding")
+    monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_DIMENSION", "3")
+    monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_KEY", "other-test-key")
+    server.responses["/embeddings"] = (
+        200,
+        {"model": "other-embedding", "data": [{"index": 0, "embedding": [0.0, 1.0, 0.0]}]},
+    )
+    assert embedder.embed("another rule") == (0.0, 1.0, 0.0)
+    assert server.requests[-1] == (
+        "/embeddings",
+        {"model": "other-embedding", "input": ["another rule"]},
+        "Bearer other-test-key",
+    )
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
+def test_embedder_rejects_wrong_dimensions_and_failed_requests(server: GatewayServer) -> None:
+    embedder = getattr(gateway, "GatewayEmbedder")()
+    server.responses["/embeddings"] = (
+        200,
+        {"model": "test-embedding", "data": [{"index": 0, "embedding": [1.0]}]},
+    )
+    with pytest.raises(ValueError):
+        embedder.embed("new rule")
+    server.responses["/embeddings"] = (401, {"error": "test-key"})
+    with pytest.raises(ValueError, match="^embedding provider refused the request$"):
+        embedder.embed("new rule")
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
+def test_reranker_orders_scores_and_limits_results(server: GatewayServer) -> None:
+    items = candidates(12)
+    server.responses["/rerank"] = (
+        200,
+        {"results": [{"index": i, "relevance_score": i / 12} for i in range(12)]},
+    )
+    reranker = getattr(gateway, "GatewayReranker")()
+    ranked = reranker.rerank("new rule", items, 20)
+    assert ranked == tuple(Candidate(items[i].instruction, i / 12) for i in range(11, 1, -1))
+    assert server.requests == [
+        (
+            "/rerank",
+            {
+                "model": "test-rerank",
+                "query": "new rule",
+                "documents": [item.instruction.text for item in items],
+                "top_n": 10,
+            },
+            "Bearer test-key",
+        )
+    ]
+    assert reranker.rerank("new rule", items, 1) == (Candidate(items[11].instruction, 11 / 12),)
+    assert reranker.rerank("new rule", items, 0) == ()
+    assert reranker.rerank("new rule", (), 1) == ()
+    assert len(server.requests) == 2
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [{"index": -1, "relevance_score": 0.5}],
+        [{"index": 2, "relevance_score": 0.5}],
+        [{"index": True, "relevance_score": 0.5}],
+        [{"index": "0", "relevance_score": 0.5}],
+        [{"index": 0, "relevance_score": "0.5"}],
+        [{"index": 0, "relevance_score": float("nan")}],
+        [{"index": 0, "relevance_score": 0.5}] * 2,
+        [{"index": 0}],
+        "wrong",
+    ],
+)
+def test_reranker_refuses_invalid_rows(server: GatewayServer, rows: Any) -> None:
+    server.responses["/rerank"] = (200, {"results": rows})
+    with pytest.raises(ValueError):
+        getattr(gateway, "GatewayReranker")().rerank("new rule", candidates(), 10)
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
+def test_judge_maps_strict_indices_to_refs(server: GatewayServer, monkeypatch: pytest.MonkeyPatch) -> None:
+    judge = getattr(gateway, "ChatJudge")()
+    assert judge.marks("new rule", candidates()) == (0,)
+    assert judge.judge("new rule", candidates()) == ("ref-0",)
+    path, payload, auth = server.requests[-1]
+    assert path == "/chat/completions" and auth == "Bearer test-key"
+    assert payload["model"] == "test-judge"
+    assert payload["response_format"] == {"type": "json_object"}
+    assert json.loads(payload["messages"][1]["content"]) == {
+        "instruction": "new rule",
+        "candidates": [{"index": 0, "text": "old rule 0"}, {"index": 1, "text": "old rule 1"}],
+    }
+    assert "superseded" in payload["messages"][0]["content"]
+    monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_JUDGE_MODEL", "other-judge")
+    assert judge.marks("new rule", candidates()) == (0,)
+    assert server.requests[-1][1]["model"] == "other-judge"
+    assert judge.marks("new rule", ()) == ()
+    assert len(server.requests) == 3
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
+@pytest.mark.parametrize(
+    "content",
+    [
+        "broken JSON",
+        "[]",
+        '{"superseded": "0"}',
+        '{"superseded": [-1]}',
+        '{"superseded": [2]}',
+        '{"superseded": [true]}',
+        '{"superseded": [0, 0]}',
+        '{"superseded": [0], "extra": true}',
+        '```json\n{"superseded": [0]}\n```',
+        None,
+    ],
+)
+def test_judge_malformed_answers_remove_nothing(server: GatewayServer, content: Any) -> None:
+    server.responses["/chat/completions"] = (200, {"choices": [{"message": {"content": content}}]})
+    judge = getattr(gateway, "ChatJudge")()
+    assert judge.marks("new rule", candidates()) == ()
+    assert judge.judge("new rule", candidates()) == ()
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
+def test_gateway_failures_are_safe(server: GatewayServer, monkeypatch: pytest.MonkeyPatch) -> None:
+    server.responses["/rerank"] = (500, {"error": "test-key"})
+    with pytest.raises(ValueError, match="^instruction gateway request failed$"):
+        getattr(gateway, "GatewayReranker")().rerank("new rule", candidates(), 10)
+    server.responses["/chat/completions"] = (503, {"error": "test-key"})
+    assert getattr(gateway, "ChatJudge")().marks("new rule", candidates()) == ()
+
+    class Unavailable:
+        def open(self, request: Any, timeout: int) -> Any:
+            assert timeout == 30
+            raise TimeoutError("test-key")
+
+    monkeypatch.setattr(gateway, "no_redirect_opener", Unavailable)
+    with pytest.raises(ValueError, match="^instruction gateway request failed$"):
+        getattr(gateway, "GatewayReranker")().rerank("new rule", candidates(), 10)
+    assert getattr(gateway, "ChatJudge")().marks("new rule", candidates()) == ()
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
+def test_gateway_refuses_unbounded_or_invalid_json(server: GatewayServer) -> None:
+    for reply in [b"x" * ((2 << 20) + 1), b"not JSON", b"[]"]:
+        server.responses["/rerank"] = (200, reply)
+        with pytest.raises(ValueError):
+            getattr(gateway, "GatewayReranker")().rerank("new rule", candidates(), 10)
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
+def test_gateway_defaults_and_configuration_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    for suffix in ["URL", "KEY", "EMBED_MODEL", "EMBED_DIMENSION", "RERANK_MODEL", "JUDGE_MODEL"]:
+        monkeypatch.delenv(f"AGENTIHOOKS_INSTRUCTION_REGISTER_{suffix}", raising=False)
+    settings = getattr(gateway, "settings")()
+    assert settings.url == "https://llm.homeofanton.com"
+    assert settings.embed_model == "instruction-register-embedding"
+    assert settings.dimension == 256
+    assert settings.rerank_model == "instruction-register-rerank"
+    assert settings.judge_model == "instruction-register-judge"
+    assert settings.key == "" and "key=" not in repr(settings)
+    monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_URL", "https://user:pass@example.com")
+    with pytest.raises(ValueError):
+        getattr(gateway, "settings")()
+    monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_URL", "https://example.com")
+    for dimension in ["zero", "0", "-1"]:
+        monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_DIMENSION", dimension)
+        with pytest.raises(ValueError):
+            getattr(gateway, "settings")()
