@@ -622,7 +622,7 @@ def test_program_exit_restores_a_shell_even_in_a_project_with_its_own_scripts_pa
 
 @pytest.mark.feature("quick-local-command")
 def test_the_program_runner_records_and_reaps_its_child(tmp_path: Path) -> None:
-    code = recipe.run_program(tmp_path / recipe.PID, [sys.executable, "-c", "raise SystemExit(7)"])
+    code = recipe.run_program(tmp_path / recipe.PID, [sys.executable, "-c", "raise SystemExit(7)"], dict(os.environ))
     assert code == 7
     pid = (tmp_path / recipe.PID).read_text()
     assert (tmp_path / recipe.SEEN).read_text().startswith(pid + " ")

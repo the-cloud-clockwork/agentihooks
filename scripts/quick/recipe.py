@@ -1,5 +1,6 @@
 """A quick engineer's saved local command: its literal argument list, how it is checked and how its seat runs it."""
 
+import contextlib
 import json
 import os
 import shlex
@@ -7,6 +8,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TypeGuard
@@ -20,6 +22,7 @@ PROGRAM = "program"
 PROMPT_ENV = "AGENTIHOOKS_QUICK_PROMPT_FILE"
 WRAPPED_ENV = "AGENTIHOOKS_QUICK_WRAPPED"
 STOP_GRACE_S = 3.0
+STOP_POLL_S = 0.1
 LAUNCHER = "command.sh"
 PID = "command.pid"
 SEEN = "command.seen"
@@ -106,11 +109,17 @@ def identity(seat: Seat) -> dict[str, str | int]:
     return {"kind": kind(seat), "program": Path(seat.command[0]).name, "arguments": len(seat.command) - 1}
 
 
+def auth(seat: Seat) -> tuple[str, str]:
+    """The authentication and account the seat runs with: default for a program, which reads no agent login."""
+    return ("default", "") if kind(seat) == PROGRAM else (seat.auth, seat.account)
+
+
 def script(argv: Sequence[str], exports: Mapping[str, str], pid_file: Path, directory: str) -> str:
     name = run_program.__name__
     runner = (
-        f"from pathlib import Path; import sys; from {run_program.__module__} import {name}; "
-        f"sys.exit({name}(Path(sys.argv[1]), sys.argv[2:]))"
+        "import os; environ = dict(os.environ); from pathlib import Path; import sys; "
+        f"from {run_program.__module__} import {name}; "
+        f"sys.exit({name}(Path(sys.argv[1]), sys.argv[2:], environ))"
     )
     lines = [
         "#!/usr/bin/env bash",
@@ -146,13 +155,45 @@ def record(pid_file: Path, pid: int) -> None:
     pid_file.write_text(str(pid))
 
 
-def run_program(pid_file: Path, argv: list[str]) -> int:
-    with subprocess.Popen(argv) as process:
+def run_program(pid_file: Path, argv: list[str], environ: Mapping[str, str]) -> int:
+    """Run the seat's program in ``environ``, the launcher environment copied before any agentihooks import."""
+    with subprocess.Popen(argv, env=environ) as process:
         record(pid_file, process.pid)
         return process.wait()
 
 
+def _tree(root: int) -> dict[int, int]:
+    table = proc.processes(Path("/proc"))
+    pids = [root]
+    for pid in pids:
+        pids += [found.pid for found in table.values() if found.ppid == pid and found.pid not in pids]
+    return {pid: table[pid].start_time for pid in pids if pid in table}
+
+
+def _running(members: Mapping[int, int]) -> list[int]:
+    table = proc.processes(Path("/proc"))
+    return [
+        pid
+        for pid, start in members.items()
+        if (found := table.get(pid)) is not None and found.start_time == start and found.state not in ("Z", "X")
+    ]
+
+
+def _ended(members: Mapping[int, int], handles: Mapping[int, int], number: signal.Signals) -> bool:
+    for pid in _running(members):
+        with contextlib.suppress(ProcessLookupError):
+            signal.pidfd_send_signal(handles[pid], number)
+    deadline = time.monotonic() + STOP_GRACE_S
+    while _running(members) and time.monotonic() < deadline:
+        time.sleep(STOP_POLL_S)
+    return not _running(members)
+
+
 def stop(seat_dir: Path) -> bool:
+    """End the seat's program and every process it started, killing any still running after STOP_GRACE_S.
+
+    True once each one is verified gone; the pane shell and the program's runner are never signalled.
+    """
     try:
         pid = int((seat_dir / PID).read_text())
         descriptor = os.pidfd_open(pid)
@@ -160,15 +201,19 @@ def stop(seat_dir: Path) -> bool:
         return True
     except (OSError, ValueError):
         return False
+    handles = {pid: descriptor}
     try:
         if not alive(seat_dir):
             return False
-        signal.pidfd_send_signal(descriptor, signal.SIGTERM)
-        return True
-    except ProcessLookupError:
-        return True
+        tree = _tree(pid)
+        for child in tree.keys() - {pid}:
+            with contextlib.suppress(OSError):
+                handles[child] = os.pidfd_open(child)
+        members = {member: start for member, start in tree.items() if member in handles}
+        return _ended(members, handles, signal.SIGTERM) or _ended(members, handles, signal.SIGKILL)
     finally:
-        os.close(descriptor)
+        for handle in handles.values():
+            os.close(handle)
 
 
 def execute_native(
@@ -180,9 +225,10 @@ def execute_native(
 ) -> None:
     from scripts.quick import member, paths
 
-    found = member.find(environ)
+    found = None if WRAPPED_ENV in environ else member.find(environ)
     child = dict(environ)
     if found is not None and found.seat.harness == harness and kind(found.seat) == "wrapper":
         command = [*found.seat.command, *command[1:]]
         child[PROMPT_ENV] = str(paths.opening(found.folder, found.seat.seat))
+        child[WRAPPED_ENV] = found.seat.seat
     execvpe(command[0], command, child)
