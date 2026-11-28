@@ -7,10 +7,11 @@ from unittest.mock import Mock
 
 import pytest
 
+from scripts.events.bus import StateStore
 from scripts.events.config import BusConfig
 from scripts.events.memory import open_bus
 from scripts.hive import account_slots
-from scripts.hub import admission, slots
+from scripts.hub import admission, admission_seats, slots
 from scripts.swarm import admission_view, model_catalog
 from scripts.swarm.store import RedisStore, SwarmConfig
 from tests.helpers import store_seed
@@ -678,6 +679,105 @@ def test_reopen_returns_an_admitted_task_to_open_and_forgets_its_admission(rig):
         {"claimed_by": name},
     )
     assert rig.admitter.reopen(SLUG, ask()) is False
+
+
+REFUSAL = "no claude account has placeable quota seats"
+
+
+def _hive_sessions(rig: SimpleNamespace, sessions: dict[str, int], hive: str = "hive-a") -> None:
+    from scripts.hive import registry
+
+    rig.store.redis.set(f"{registry.key(hive)}:sessions", json.dumps(sessions))
+
+
+def _refused_give_back(rig: SimpleNamespace) -> None:
+    rig.admitter.admit(SLUG, ask())
+    assert rig.admitter.reopen(SLUG, ask(refused=REFUSAL)) is True
+
+
+def again(rig: SimpleNamespace, **fields: str) -> dict[str, Any]:
+    """The next offer of t1 after a give back, at the claim generation its claim and its release advanced."""
+    return ask(generation=rig.rows["t1"]["claim_generation"], **fields)
+
+
+@pytest.mark.feature("hub-holds-task-after-spawn-refusal")
+def test_a_give_back_without_a_refusal_is_admitted_again_on_the_same_hive(rig: SimpleNamespace) -> None:
+    rig.admitter.admit(SLUG, ask())
+    assert rig.admitter.reopen(SLUG, ask()) is True
+
+    assert rig.admitter.admit(SLUG, again(rig))["hive"] == "hive-a"
+
+
+@pytest.mark.feature("hub-holds-task-after-spawn-refusal")
+def test_a_refused_give_back_holds_the_task_on_that_hive_and_another_hive_takes_it(rig: SimpleNamespace) -> None:
+    _hive_sessions(rig, {"claude:a": 6})
+    _refused_give_back(rig)
+
+    answer = rig.admitter.admit(SLUG, again(rig))
+    assert list(answer) == ["held"]
+    assert answer["held"].endswith(REFUSAL)
+    assert rig.store.claimant(SLUG, "t1") is None
+    assert rig.admitter.admit(SLUG, again(rig, hive="hive-b"))["hive"] == "hive-b"
+
+
+@pytest.mark.feature("hub-holds-task-after-spawn-refusal")
+def test_a_held_task_leaves_other_tasks_admitted_on_that_hive(rig: SimpleNamespace) -> None:
+    _refused_give_back(rig)
+
+    assert "held" in rig.admitter.admit(SLUG, again(rig))
+    assert rig.admitter.admit(SLUG, ask(task="t2", lane="ci"))["hive"] == "hive-a"
+
+
+@pytest.mark.feature("hub-holds-task-after-spawn-refusal")
+@pytest.mark.parametrize("change", ["sessions", "caps", "ended"])
+def test_a_held_task_is_admitted_once_the_hive_capacity_changes(
+    rig: SimpleNamespace, seat_bus: Any, change: str
+) -> None:
+    _advertise_seats(rig, [{"harness": "claude", "account": "a", "cap": 10}])
+    _hive_sessions(rig, {"claude:a": 6})
+    _refused_give_back(rig)
+    assert "held" in rig.admitter.admit(SLUG, again(rig))
+
+    if change == "sessions":
+        _hive_sessions(rig, {"claude:a": 5})
+    elif change == "caps":
+        _advertise_seats(rig, [{"harness": "claude", "account": "a", "cap": 11}])
+    else:
+        rig.admitter.admit(SLUG, ask(task="t2", lane="ci"))
+        _end_started(rig, "t2")
+
+    assert rig.admitter.admit(SLUG, again(rig))["hive"] == "hive-a"
+
+
+def _end_started(rig: SimpleNamespace, task_id: str) -> None:
+    """Ends the admitted agent of task_id the way an agent leaves after it started working."""
+    from dataclasses import replace
+
+    agent = next(agent for agent in rig.store.agents(SLUG) if agent.task == task_id)
+    rig.store.put_agent(SLUG, replace(agent, state="working"))
+    assert rig.store.release(SLUG, task_id, agent.name)
+    assert rig.store.drop_agent(SLUG, agent.name)
+
+
+@pytest.mark.feature("hub-holds-task-after-spawn-refusal")
+@pytest.mark.parametrize("hive", ["hive-a", "hive-b"])
+def test_another_task_refused_and_given_back_leaves_a_held_task_held(rig: SimpleNamespace, hive: str) -> None:
+    _refused_give_back(rig)
+    other = ask(task="t2", lane="ci", hive=hive)
+
+    rig.admitter.admit(SLUG, other)
+    assert rig.admitter.reopen(SLUG, {**other, "refused": REFUSAL}) is True
+
+    assert "held" in rig.admitter.admit(SLUG, again(rig))
+
+
+@pytest.mark.feature("hub-holds-task-after-spawn-refusal")
+def test_a_refusal_hold_outlives_thirty_minutes_and_still_expires(rig: SimpleNamespace) -> None:
+    _refused_give_back(rig)
+
+    held = rig.store.redis.pttl(rig.store.key(SLUG, admission.REFUSAL_HOLD, "t1", "hive-a"))
+
+    assert 30 * 60 * 1000 < held <= admission.HOLD_MS
 
 
 @pytest.mark.feature("dead-offer-generation")
@@ -2433,3 +2533,255 @@ def test_the_seeds_are_built_from_the_ledger_document_the_offer_was_read_against
     assert read[0]["overview"] == rig.found["overview"]
     assert [phase["id"] for phase in read[0]["phases"]] == ["p1"]
     assert "t1" in {row["id"] for row in read[0]["tasks"]}
+
+
+@pytest.fixture
+def seat_bus(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+    from scripts.events import factory
+
+    monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
+    bus: Any = open_bus(BusConfig(), clock=lambda: 7_000)
+    opened = Mock(return_value=SimpleNamespace(state=bus.state, close=Mock()))
+    monkeypatch.setattr(factory, "open_bus", opened)
+    yield SimpleNamespace(bus=bus, opened=opened, bucket=bus.state("account-slots"))
+    bus.close()
+
+
+def _advertise_seats(rig: SimpleNamespace, slots: list[dict[str, Any]], hive: str = "hive-a") -> None:
+    from scripts.hive import registry
+
+    registry.beat(rig.store.redis, hive, {"heartbeat_at": 6_000, "slots": slots})
+
+
+def _account_value(state: StateStore, key: str, value: dict[str, Any]) -> None:
+    state.create(key, json.dumps(value).encode())
+
+
+@pytest.mark.feature("hub-admission-hive-account-seat")
+def test_full_hive_accounts_hold_without_spending_a_claim_or_writing(rig: SimpleNamespace, seat_bus: Any) -> None:
+    advertised = [
+        {"harness": "claude", "account": "a", "cap": 1},
+        {"harness": "codex", "account": "b", "cap": 2},
+    ]
+    _advertise_seats(rig, advertised)
+    values = [
+        {"holders": {"busy": {"hive": "hive-a", "expires_ms": 7_001}}, "hives": {}},
+        {"holders": {}, "hives": {"hive-a": {"sessions": 2, "observed": [], "expires_ms": 7_001}}},
+    ]
+    for slot, value in zip(advertised, values, strict=True):
+        _account_value(seat_bus.bucket, account_slots.key(slot["harness"], slot["account"]), value)
+    before = dict(rig.rows["t1"])
+
+    answered = rig.admitter.admit(SLUG, ask())
+
+    assert answered == {"held": "no free account seat on the asking hive"}
+    assert rig.rows["t1"] == before
+    assert rig.store.claimant(SLUG, "t1") is None
+    assert rig.store.claim_generation(SLUG, "t1") == 0
+    assert rig.store.claims(SLUG, "t1") == 0
+    assert rig.store.agents(SLUG) == []
+    assert rig.ledger.writes == []
+    assert rig.admitter._held(rig.admitter._key(SLUG, ask())) is None
+    for slot, value in zip(advertised, values, strict=True):
+        assert json.loads(seat_bus.bucket.get(account_slots.key(slot["harness"], slot["account"])).value) == value
+
+
+@pytest.mark.feature("hub-admission-hive-account-seat")
+def test_a_later_free_account_on_the_hive_allows_admission(rig: SimpleNamespace, seat_bus: Any) -> None:
+    advertised = [
+        {"harness": "claude", "account": "a", "cap": 1},
+        {"harness": "claude", "account": "b", "cap": 2},
+    ]
+    _advertise_seats(rig, advertised)
+    for account in ("a", "b"):
+        _account_value(
+            seat_bus.bucket,
+            account_slots.key("claude", account),
+            {"holders": {"busy": {"hive": "hive-a", "expires_ms": 7_001}}, "hives": {}},
+        )
+
+    admitted = rig.admitter.admit(SLUG, ask())
+
+    assert admitted is not None and "held" not in admitted
+    assert admitted["hive"] == "hive-a"
+    assert rig.store.claimant(SLUG, "t1") == admitted["name"]
+
+
+@pytest.mark.feature("hub-admission-hive-account-seat")
+def test_a_codex_lane_ignores_free_claude_seats(rig: SimpleNamespace, seat_bus: Any) -> None:
+    rig.store.update(SLUG, lanes={"eng": {"agent": "codex"}})
+    _advertise_seats(
+        rig,
+        [{"harness": "claude", "account": "a", "cap": 1}, {"harness": "codex", "account": "b", "cap": 1}],
+    )
+    _account_value(
+        seat_bus.bucket,
+        account_slots.key("codex", "b"),
+        {"holders": {"busy": {"hive": "hive-a", "expires_ms": 7_001}}, "hives": {}},
+    )
+
+    answered = rig.admitter.admit(SLUG, ask())
+
+    assert answered == {"held": "no free account seat on the asking hive"}
+    assert rig.store.claimant(SLUG, "t1") is None
+    assert rig.ledger.writes == []
+
+
+@pytest.mark.feature("hub-admission-hive-account-seat")
+@pytest.mark.parametrize("fields", [{}, {"slots": []}], ids=["missing", "empty"])
+def test_a_hive_without_account_slots_keeps_admitting(
+    rig: SimpleNamespace, seat_bus: Any, fields: dict[str, Any]
+) -> None:
+    from scripts.hive import registry
+
+    registry.beat(rig.store.redis, "hive-a", {"heartbeat_at": 6_000, **fields})
+
+    admitted = rig.admitter.admit(SLUG, ask())
+
+    assert admitted is not None and "held" not in admitted
+    assert rig.store.claimant(SLUG, "t1") == admitted["name"]
+    seat_bus.opened.assert_not_called()
+
+
+@pytest.mark.feature("hub-admission-hive-account-seat")
+@pytest.mark.parametrize("cap", [0, None, -1], ids=["zero", "unknown", "negative"])
+def test_a_closed_hive_account_holds_without_reading_occupancy(
+    rig: SimpleNamespace, seat_bus: Any, cap: int | None
+) -> None:
+    _advertise_seats(rig, [{"harness": "claude", "account": "a", "cap": cap}])
+
+    answered = rig.admitter.admit(SLUG, ask())
+
+    assert answered == {"held": "no free account seat on the asking hive"}
+    assert rig.ledger.writes == []
+    seat_bus.opened.assert_not_called()
+
+
+@pytest.mark.feature("hub-admission-hive-account-seat")
+@pytest.mark.parametrize(
+    "holders, hives, cap, free",
+    [
+        ({"busy": {"hive": "hive-a", "expires_ms": 7_001}}, {}, 1, False),
+        ({"busy": {"hive": "hive-b", "expires_ms": 7_001}}, {}, 1, True),
+        ({"busy": {"hive": "hive-a", "expires_ms": 7_000}}, {}, 1, True),
+        ({"busy": {"hive": "hive-a", "expires_ms": 7_001, "master": True}}, {}, 1, True),
+        ({"busy": {"hive": "hive-a", "expires_ms": 7_001}}, {}, 2, True),
+        ({}, {"hive-a": {"sessions": 2, "observed": [], "expires_ms": 7_001}}, 2, False),
+        ({}, {"hive-a": {"sessions": 2, "observed": [], "expires_ms": 7_000}}, 1, True),
+        ({}, {"hive-b": {"sessions": 2, "observed": [], "expires_ms": 7_001}}, 1, True),
+        (
+            {"busy": {"hive": "hive-a", "expires_ms": 7_001}},
+            {"hive-a": {"sessions": 1, "observed": ["busy"], "expires_ms": 7_001}},
+            2,
+            True,
+        ),
+        (
+            {"busy": {"hive": "hive-a", "expires_ms": 7_001}},
+            {"hive-a": {"sessions": 1, "observed": [], "expires_ms": 7_001}},
+            2,
+            False,
+        ),
+        (
+            {"busy": {"hive": "hive-a", "expires_ms": 7_001}},
+            {"hive-a": {"sessions": 0, "observed": ["busy"], "expires_ms": 7_001}},
+            1,
+            False,
+        ),
+    ],
+    ids=[
+        "local-holder",
+        "foreign-holder",
+        "expired-holder",
+        "master-holder",
+        "holder-below-cap",
+        "manual-sessions",
+        "expired-heartbeat",
+        "foreign-heartbeat",
+        "observed-holder",
+        "unobserved-session",
+        "nonnegative-manual-count",
+    ],
+)
+def test_hive_account_occupancy_counts_only_live_local_workers(
+    seat_bus: Any, holders: dict[str, Any], hives: dict[str, Any], cap: int, free: bool
+) -> None:
+    key = account_slots.key("claude", "a")
+    value = {"holders": holders, "hives": hives}
+    _account_value(seat_bus.bucket, key, value)
+
+    assert (
+        admission_seats.available("hive-a", [{"harness": "claude", "account": "a", "cap": cap}], ("claude",), 7_000)
+        is free
+    )
+
+    assert json.loads(seat_bus.bucket.get(key).value) == value
+
+
+@pytest.mark.feature("hub-admission-hive-account-seat")
+def test_an_unreported_account_has_a_free_hive_seat(seat_bus: Any) -> None:
+    assert admission_seats.available("hive-a", [{"harness": "claude", "account": "new", "cap": 1}], ("claude",), 7_000)
+    seat_bus.opened.assert_called_once_with(BusConfig.from_environ())
+
+
+@pytest.mark.feature("hub-admission-hive-account-seat")
+def test_a_seatless_hive_leaves_the_queued_offer_for_a_second_hive(
+    rig: SimpleNamespace, seat_bus: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts import serena_router_daemon
+    from scripts.hive import lanes
+    from scripts.hive.spoke import Spoke, SpokeConfig
+    from scripts.swarm import readiness
+    from scripts.swarm_v2.runtime.base import Outcome, Status
+
+    advertised = [{"harness": "claude", "account": "a", "cap": 1}]
+    _advertise_seats(rig, advertised)
+    _advertise_seats(rig, advertised, "hive-b")
+    _account_value(
+        seat_bus.bucket,
+        account_slots.key("claude", "a"),
+        {"holders": {"busy": {"hive": "hive-a", "expires_ms": 7_001}}, "hives": {}},
+    )
+    monkeypatch.setattr(serena_router_daemon, "ensure", lambda: True)
+    clock = SimpleNamespace(now=1_000)
+    bus: Any = open_bus(BusConfig(), clock=lambda: clock.now)
+    slots.serve(bus, admitter=rig.admitter)
+    runtime, other_runtime = Mock(), Mock()
+    other_runtime.spawn.return_value = Outcome(
+        "spawn",
+        Status.OK,
+        "local",
+        SimpleNamespace(pane_id="pane-b", harness="claude", account="a", launched_at=1_500),
+    )
+    reading = {"cpus": 32, "load5": 0, "available_mb": 60_000, "total_mb": 64_000}
+    config = SpokeConfig(rig.store.config(SLUG), "eng", "hive-a")
+    spoke = Spoke(
+        config,
+        bus,
+        runtime,
+        lanes.LaneTasks(bus, "hive-a", rig.store.config),
+        lambda: reading,
+        view=Mock(return_value=None),
+    )
+    other = Spoke(
+        SpokeConfig(config.swarm, "eng", "hive-b"),
+        bus,
+        other_runtime,
+        lanes.LaneTasks(bus, "hive-b", rig.store.config),
+        lambda: reading,
+        view=Mock(return_value=None),
+    )
+    try:
+        readiness.publish(bus, rig.admitter.source.snapshot(SLUG), 1)
+        assert spoke.poll() == "held"
+        runtime.spawn.assert_not_called()
+        assert rig.store.claimant(SLUG, "t1") is None
+        assert rig.store.claim_generation(SLUG, "t1") == 0
+        assert rig.ledger.writes == []
+        clock.now += config.policy.ack_wait_ms
+        assert other.poll() == "started"
+        other_runtime.spawn.assert_called_once()
+        launched = other_runtime.spawn.call_args.args[0]
+        assert launched.task["id"] == "t1"
+        assert rig.store.claimant(SLUG, "t1") == launched.name
+    finally:
+        bus.close()

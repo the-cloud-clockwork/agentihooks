@@ -2,13 +2,68 @@
   "fragments": true,
   "features": [
     {
-      "id": "load-gate-stops-started-servers",
+      "id": "quick-local-command",
       "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-load-gate-stops-started",
-      "behaviour": "When the paired load gate read server fails to start, the already started API service is stopped before the original startup failure propagates.",
-      "seam": "tests.ledger_load.gate.start_servers",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2901",
+      "behaviour": "Quick engineers can run a saved literal argument list instead of the built in launch: a common command and per engineer overrides are checked before any pane is split, saved on the seat and run in the seat pane through the herdr boundary on every launch, retry, relaunch and force. Claude and Codex wrappers keep native session binding and receive the prompt file; a plain program is ready on its live process, never receives a prompt and is never typed into by the tick. Status shows only a safe identity and lifecycle capabilities.",
+      "seam": "agentihooks quick up command options, scripts.quick.recipe, saved Seat command, launch.start_seat, start_all and relaunch readiness, tick._busy and quick status",
       "tests": [
-        "tests/ledger_load/test_gate.py::test_a_failed_read_server_start_stops_the_started_api_service"
+        "tests/quick/test_recipe.py::test_a_json_argument_list_parses_to_its_literal_arguments",
+        "tests/quick/test_recipe.py::test_anything_but_a_list_of_plain_arguments_is_refused",
+        "tests/quick/test_recipe.py::test_a_common_command_applies_to_every_engineer_and_an_override_replaces_one",
+        "tests/quick/test_recipe.py::test_no_command_keeps_every_engineer_on_its_built_in_launch",
+        "tests/quick/test_recipe.py::test_an_override_for_an_engineer_that_does_not_exist_is_refused",
+        "tests/quick/test_recipe.py::test_a_program_engineer_without_a_command_is_refused",
+        "tests/quick/test_recipe.py::test_a_missing_executable_is_refused_naming_only_its_file_name",
+        "tests/quick/test_recipe.py::test_an_executable_is_found_on_the_callers_path_or_refused",
+        "tests/quick/test_recipe.py::test_an_argument_that_looks_like_a_credential_is_refused",
+        "tests/quick/test_recipe.py::test_a_seat_kind_follows_its_harness_and_command",
+        "tests/quick/test_recipe.py::test_the_launcher_keeps_every_argument_literal_and_records_its_process",
+        "tests/quick/test_recipe.py::test_a_command_seat_runs_its_launcher_in_its_own_pane_without_init_agent",
+        "tests/quick/test_recipe.py::test_a_plain_program_never_receives_the_prompt_file",
+        "tests/quick/test_recipe.py::test_a_pane_herdr_refuses_fails_the_command_seat_start",
+        "tests/quick/test_recipe.py::test_start_all_starts_command_and_native_engineers_each_their_own_way",
+        "tests/quick/test_recipe.py::test_a_relaunched_plain_program_is_ready_on_its_live_process_without_a_session",
+        "tests/quick/test_recipe.py::test_a_plain_program_whose_process_is_gone_leaves_the_seat_pending",
+        "tests/quick/test_recipe.py::test_a_relaunched_wrapper_still_waits_for_its_native_session",
+        "tests/quick/test_recipe.py::test_force_and_relaunch_reuse_the_saved_command",
+        "tests/quick/test_recipe.py::test_the_tick_never_types_into_a_plain_program_seat",
+        "tests/quick/test_recipe.py::test_a_saved_command_round_trips_through_the_registry_as_literal_arguments",
+        "tests/quick/test_cli.py::test_an_invalid_command_never_creates_panes",
+        "tests/quick/test_cli.py::test_up_saves_each_engineers_command_and_status_shows_only_its_safe_identity",
+        "tests/quick/test_recipe.py::test_native_wrappers_use_the_saved_authentication_launcher",
+        "tests/quick/test_recipe.py::test_native_exec_preserves_routed_environment_and_literal_wrapper_prefix",
+        "tests/quick/test_recipe.py::test_the_program_launcher_stops_when_its_directory_is_missing",
+        "tests/quick/test_recipe.py::test_a_dead_program_process_is_never_ready",
+        "tests/quick/test_recipe.py::test_a_program_cannot_claim_a_reused_pid_on_its_first_observation",
+        "tests/quick/test_recipe.py::test_a_program_identity_is_recorded_before_the_first_observer",
+        "tests/quick/test_recipe.py::test_command_lookup_is_saved_from_the_selected_directory_and_path",
+        "tests/quick/test_recipe.py::test_master_context_reports_command_identity_and_capabilities",
+        "tests/quick/test_recipe.py::test_the_real_launcher_delivers_literal_arguments_and_its_directory",
+        "tests/quick/test_recipe.py::test_a_forced_program_stop_targets_only_its_verified_process",
+        "tests/quick/test_recipe.py::test_a_program_with_a_common_named_choice_needs_no_native_account",
+        "tests/quick/test_recipe.py::test_a_command_option_keeps_the_up_subcommand",
+        "tests/quick/test_recipe.py::test_a_saved_executable_symlink_keeps_its_invocation_identity",
+        "tests/quick/test_recipe.py::test_program_exit_restores_a_shell_even_in_a_project_with_its_own_scripts_package",
+        "tests/quick/test_recipe.py::test_the_program_runner_records_and_reaps_its_child",
+        "tests/quick/test_recipe.py::test_invalid_command_diagnostics_are_stable",
+        "tests/quick/test_recipe.py::test_override_boundaries_and_literal_equals_are_preserved",
+        "tests/quick/test_recipe.py::test_executable_lookup_uses_each_path_entry_and_the_system_default",
+        "tests/quick/test_recipe.py::test_a_directory_or_nonexecutable_file_is_not_a_command",
+        "tests/quick/test_recipe.py::test_native_execution_never_adopts_another_kind_or_harness",
+        "tests/quick/test_recipe.py::test_an_unavailable_process_handle_cannot_be_stopped",
+        "tests/quick/test_recipe.py::test_program_readiness_observes_the_process_within_its_poll_budget",
+        "tests/quick/test_recipe.py::test_program_readiness_rejects_a_native_seat",
+        "tests/quick/test_recipe.py::test_force_selects_only_the_saved_occupant_control",
+        "tests/quick/test_recipe.py::test_force_refuses_a_busy_program_without_verified_identity",
+        "tests/quick/test_recipe.py::test_live_herdr_runs_the_program_launcher_with_its_exact_context",
+        "tests/quick/test_recipe.py::test_native_routing_executes_the_saved_wrapper_after_account_admission",
+        "tests/quick/test_recipe.py::test_initial_program_readiness_waits_for_its_process_without_native_binding",
+        "tests/quick/test_cli.py::test_up_resolves_the_command_from_its_selected_directory",
+        "tests/quick/test_cli.py::test_up_refuses_a_missing_directory_before_layout"
+      ],
+      "rules": [
+        "quick-program-busy-refusal"
       ]
     },
     {
@@ -165,6 +220,71 @@
       "tests": [
         "tests/gates/test_node_caps_cpu.py::test_the_entry_hands_the_mode_to_the_intent_gate_and_three_arguments_to_any_other",
         "tests/gates/test_node_caps_cpu.py::test_every_decide_call_of_the_entry_passes_what_the_type_of_its_gate_declares"
+      ]
+    },
+    {
+      "id": "gate-import-failure-alerts",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2697",
+      "behaviour": "A gate whose implementation cannot be imported, or a gate condition whose child cannot import the gates package, lets the call through, writes a fail-open row naming the registered gate, the import error and the interpreter on every failure, and raises one setup alert per gate per hour naming the gate and the interpreter; a failed alert frees its claim for the next failure, healthy gates keep their decisions and other condition failures keep the plain failed path.",
+      "seam": "scripts.gates.entry.main and native through _resolve; hooks.context.conditions.merge through hooks.context.gate_import.report; scripts.gates.import_failure.report writing scripts.gates.log rows and sending alert_raise through ResourceClient.send",
+      "tests": [
+        "tests/context/test_gate_import.py::test_a_condition_names_every_gate_it_runs_once",
+        "tests/context/test_gate_import.py::test_a_condition_naming_several_gates_reports_each",
+        "tests/context/test_gate_import.py::test_a_condition_runs_under_the_hook_interpreter_or_its_launcher_or_an_unknown_one",
+        "tests/context/test_gate_import.py::test_a_condition_keeps_gate_names_across_invalid_text_bytes",
+        "tests/context/test_gate_import.py::test_a_failure_the_child_reports_is_not_reported_again_by_the_hook",
+        "tests/context/test_gate_import.py::test_a_gate_condition_whose_interpreter_cannot_start_is_not_an_import_failure",
+        "tests/context/test_gate_import.py::test_a_gate_import_without_a_tool_name_logs_an_empty_tool",
+        "tests/context/test_gate_import.py::test_a_host_gate_shim_is_reported_under_its_host_gate_name",
+        "tests/context/test_gate_import.py::test_a_launch_command_resolves_to_an_absolute_interpreter",
+        "tests/context/test_gate_import.py::test_a_module_launched_gate_is_reported_from_its_launch_traceback",
+        "tests/context/test_gate_import.py::test_a_parent_that_cannot_load_the_reporter_names_the_miss_and_keeps_the_call",
+        "tests/context/test_gate_import.py::test_a_rerun_budget_shim_that_cannot_import_the_gates_is_reported_once_per_hour",
+        "tests/context/test_gate_import.py::test_a_shell_condition_names_the_command_it_launches",
+        "tests/context/test_gate_import.py::test_a_shell_condition_reading_the_agentihooks_shebang_names_that_interpreter",
+        "tests/context/test_gate_import.py::test_an_unreachable_ledger_keeps_the_call_allowed_and_the_next_failure_retries",
+        "tests/context/test_gate_import.py::test_an_unreadable_condition_reads_as_empty",
+        "tests/context/test_gate_import.py::test_an_unnamed_import_failure_never_loads_the_unavailable_reporter",
+        "tests/context/test_gate_import.py::test_another_condition_still_denies_beside_a_reported_import_failure",
+        "tests/context/test_gate_import.py::test_only_a_child_that_died_importing_the_gates_counts",
+        "tests/context/test_gate_import.py::test_other_condition_failures_keep_the_plain_failed_path",
+        "tests/context/test_gate_import.py::test_the_identity_pin_shim_is_reported_as_the_identity_gate",
+        "tests/context/test_gate_import.py::test_the_quiet_claim_shim_names_the_agentihooks_interpreter",
+        "tests/gates/test_import_failure.py::test_a_claim_drops_stamps_an_hour_old_and_keeps_younger_ones",
+        "tests/gates/test_import_failure.py::test_a_claim_that_cannot_be_freed_is_named",
+        "tests/gates/test_import_failure.py::test_a_corrupt_stamp_file_is_read_as_empty",
+        "tests/gates/test_import_failure.py::test_a_gate_missing_a_transitive_dependency_is_reported_under_its_registered_name",
+        "tests/gates/test_import_failure.py::test_a_gate_whose_module_is_missing_lets_the_call_through_with_a_row_and_an_alert",
+        "tests/gates/test_import_failure.py::test_a_healthy_gate_named_on_the_same_call_still_denies",
+        "tests/gates/test_import_failure.py::test_a_held_lock_is_tried_a_bounded_number_of_times",
+        "tests/gates/test_import_failure.py::test_a_held_lock_skips_the_alert_and_keeps_the_call",
+        "tests/gates/test_import_failure.py::test_a_lock_freed_between_tries_is_taken",
+        "tests/gates/test_import_failure.py::test_a_long_import_error_is_cut_to_the_alert_limit",
+        "tests/gates/test_import_failure.py::test_a_malformed_ledger_reply_frees_the_hour",
+        "tests/gates/test_import_failure.py::test_a_stamp_file_of_another_shape_keeps_only_whole_number_stamps",
+        "tests/gates/test_import_failure.py::test_a_swarm_member_without_a_name_alerts_as_the_swarm",
+        "tests/gates/test_import_failure.py::test_a_value_error_from_the_client_frees_the_hour",
+        "tests/gates/test_import_failure.py::test_an_unknown_gate_name_still_exits_one_without_reading_the_payload",
+        "tests/gates/test_import_failure.py::test_an_unreachable_ledger_keeps_the_call_allowed_and_the_next_failure_retries",
+        "tests/gates/test_import_failure.py::test_an_unwritable_gate_log_still_lets_the_call_through_and_alerts",
+        "tests/gates/test_import_failure.py::test_any_send_failure_frees_the_hour_and_says_so",
+        "tests/gates/test_import_failure.py::test_healthy_allow_deny_and_a_raising_gate_keep_their_results_and_send_no_alert",
+        "tests/gates/test_import_failure.py::test_no_gate_name_exits_one",
+        "tests/gates/test_import_failure.py::test_outside_a_swarm_the_call_goes_through_and_nothing_is_written",
+        "tests/gates/test_import_failure.py::test_release_drops_only_the_stamp_it_claimed",
+        "tests/gates/test_import_failure.py::test_separate_processes_share_one_alert_per_gate_per_hour",
+        "tests/gates/test_import_failure.py::test_simultaneous_claims_in_one_process_give_the_hour_once",
+        "tests/gates/test_import_failure.py::test_the_alert_carries_its_whole_text_and_an_operation_id_through_a_bounded_client",
+        "tests/gates/test_import_failure.py::test_the_alert_waits_a_full_hour_per_gate_whatever_the_error",
+        "tests/gates/test_import_failure.py::test_the_native_gate_lookup_fails_open_on_an_import_failure",
+        "tests/gates/test_import_failure.py::test_the_gate_row_and_alert_claim_share_the_captured_failure_time",
+        "tests/gates/test_import_failure.py::test_unwritable_gate_state_lets_the_call_through_and_names_both_misses",
+        "tests/gates/test_runtime_executor.py::test_a_gate_module_the_entry_cannot_import_is_reported_once_by_the_child",
+        "tests/gates/test_runtime_executor.py::test_a_shim_that_cannot_import_the_gates_lets_the_call_through_and_its_hook_reports_it"
+      ],
+      "rules": [
+        "gate-registry-lookup-skips-import-report"
       ]
     },
     {
@@ -938,7 +1058,8 @@
         "tests/ci_lab/test_scheduler_stale_heads.py::test_a_listing_whose_token_is_refused_raises_an_os_error",
         "tests/ci_lab/test_scheduler_stale_heads.py::test_a_listing_without_the_lab_app_settings_raises_an_os_error",
         "tests/ci_lab/test_scheduler_stale_heads.py::test_the_listing_asks_the_lab_app_for_read_access_to_pull_requests_and_refs",
-        "tests/ci_lab/test_scheduler_stale_heads.py::test_the_service_scheduler_lists_wanted_heads_through_the_lab_app"
+        "tests/ci_lab/test_scheduler_stale_heads.py::test_the_service_scheduler_lists_wanted_heads_through_the_lab_app",
+        "tests/ci_lab/test_scheduler_stale_heads.py::test_the_first_pass_retires_a_resolved_merge_grade_by_its_head"
       ]
     },
     {
@@ -1257,9 +1378,12 @@
       "id": "lab-scheduler-nats-grants",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2641",
-      "behaviour": "The protected NATS grant check reads the lab heads stream (scripts/events/nats.py LAB_STREAM) and the scheduler durable (scripts/ci_lab/scheduler.py DURABLE) without running either file, requires every binding of each name to be a top level non-empty string literal assignment and grades the last one, and fails unless the antoncore swarm-ci-lab-scheduler user names the consumer info, next message and acknowledgement subjects of that stream and durable and the _INBOX.> reply inbox, with no deny that overlaps one of them; other subjects on the user stay allowed, and a missing user or a name bound any other way fails closed.",
-      "seam": "scripts.ci_hive_nats_grants.main with lab_grants, source_name, overlaps and lab_problems",
+      "behaviour": "The protected NATS grant check reads the lab heads stream and the scheduler durable from the leaf module scripts/events/lab_names.py (LAB_STREAM and LAB_CONSUMER) without running it, while tests hold that leaf's stream, both durables, both subjects and their pairs equal to the names the events bus (scripts/events/nats.py), the lab scheduler and the lab relay bind. It requires every binding of each name to be a top level non-empty string literal assignment and grades the last one, and fails unless the antoncore swarm-ci-lab-scheduler user names the consumer info, next message and acknowledgement subjects of that stream and durable and the _INBOX.> reply inbox, with no deny that overlaps one of them; other subjects on the user stay allowed, and a missing user or a name bound any other way fails closed.",
+      "seam": "scripts.ci_hive_nats_grants.main with lab_grants, source_name, overlaps and lab_problems, and the scripts.events.lab_names constants",
       "tests": [
+        "tests/events/test_lab_names.py::test_the_leaf_holds_the_stream_durables_and_subjects_the_events_bus_binds",
+        "tests/events/test_lab_names.py::test_the_leaf_holds_the_durable_and_subject_the_lab_scheduler_binds",
+        "tests/events/test_lab_names.py::test_the_leaf_holds_the_durable_and_subject_the_lab_relay_binds",
         "tests/test_ci_hive_nats_grants.py::test_the_lab_scheduler_grant_passes_beside_other_subjects_without_running_the_sources",
         "tests/test_ci_hive_nats_grants.py::test_each_lab_consumer_subject_the_antoncore_user_lacks_is_red",
         "tests/test_ci_hive_nats_grants.py::test_a_lab_scheduler_user_without_the_reply_inbox_is_red",
@@ -1747,10 +1871,10 @@
       "id": "metrics-spool-drops-shipped-ledger-snapshots",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-controller-ephemeral-disk",
-      "behaviour": "A ledger metrics record drops the ledger snapshot rows the spool has already shipped, so the controller's metrics spool holds the newest snapshot cycle plus any cycle not yet shipped instead of a day of them, while unshipped snapshot rows and shipped rows of every other table stay.",
+      "behaviour": "A ledger metrics record drops the ledger snapshot rows the spool has already shipped, so the controller's metrics spool holds only the newest snapshot cycle of each ledger instead of a day of them, while the newest unshipped snapshot rows and shipped rows of every other table stay.",
       "seam": "metrics_ledger.record against a metrics outbox whose flush shipped or failed to ship earlier snapshot cycles",
       "tests": [
-        "tests/swarm/test_metrics_ledger.py::test_unshipped_snapshots_and_shipped_ledger_events_survive_the_next_record",
+        "tests/swarm/test_metrics_ledger.py::test_shipped_ledger_events_and_only_the_newest_unshipped_snapshot_survive_the_next_record",
         "tests/swarm/test_metrics_ledger.py::test_the_spool_keeps_only_the_newest_snapshot_cycle_once_earlier_ones_shipped"
       ]
     },
@@ -3857,7 +3981,7 @@
       "id": "swarm-tick-redis-only-steps",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-fu-offline-no-view-design",
-      "behaviour": "A tick pass whose ledger server does not answer on a host that stores no ledger view still runs the steps that need only Redis and the host, host pressure, prompt backlog, the quiet hive sweep and the outbox migration, and keeps every other step past the probes shut.",
+      "behaviour": "A tick pass whose ledger server does not answer on a host that stores no ledger view still runs the steps that need only Redis and the host, host pressure, prompt backlog, the quiet hive sweep, the hive drain notice and the outbox migration, and keeps every other step past the probes shut.",
       "seam": "scripts.swarm.cli.run_tick with a failed ledger health probe and no stored ledger view",
       "tests": [
         "tests/swarm/test_outage_ledger.py::test_a_ledger_down_without_a_stored_view_still_runs_the_redis_only_steps",
@@ -6146,6 +6270,28 @@
       ]
     },
     {
+      "id": "swarm-phase-status-linear",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-server-core",
+      "behaviour": "The page view's phase status builds the done phase set, the phase map and each phase's own plan task once per call, so publishing a watched ledger costs work linear in its phases and tasks instead of phases times phases and tasks, with each phase's state and label unchanged.",
+      "seam": "scripts.swarm.phase_state.status over lifecycle and label",
+      "tests": [
+        "tests/swarm/test_phase_state.py::test_status_scans_phases_and_tasks_a_fixed_number_of_times_whatever_the_phase_count",
+        "tests/swarm/test_phase_state.py::test_status_reports_each_phase_s_lifecycle_and_label_exactly"
+      ]
+    },
+    {
+      "id": "swarm-published-status-bounded",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-server-core",
+      "behaviour": "The published swarm status keeps only the newest hundred transfers, as status already does for history, and the swarm view reads and decodes the published key once, so the ledger server's two second watch of each ledger stops fetching every handoff body ever written.",
+      "seam": "scripts.swarm.commands.publish and scripts.swarm.commands.view over lifecycle.view",
+      "tests": [
+        "tests/swarm/test_commands.py::test_publish_keeps_the_newest_hundred_transfers_and_every_other_status_key",
+        "tests/swarm/test_commands.py::test_view_reads_the_published_status_once"
+      ]
+    },
+    {
       "id": "swarm-focus",
       "origin": "inventory",
       "behaviour": "A focus holds every other unfrozen task until the focus queue is empty, only Doctor fixes pass it, and focused work takes the whole lane before free work.",
@@ -6400,10 +6546,16 @@
       "id": "swarm-thin-task-check",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-thin-check",
-      "behaviour": "The thin task check names each rule a task misses (under 40 words, no done when sentence, no territory, a code or ci task naming no seam) and spares a sliced, plan kind, planned or skipped task; the enhancement section grader names a missing seam under the Seams heading, each missing recon heading, each missing pull request body section and a missing done when sentence.",
+      "behaviour": "The thin task check names each rule a task misses (under 40 words, no done when sentence, no territory, a code or ci task naming no seam) and spares a sliced, plan kind, planned or skipped task; a task that states its proof through a contract carrying must, check and judge, a proof label followed by at least three words or a done when sentence fails only the 40 word rule, so the live specs of two held urgent tasks pass and a vague task stays thin; the enhancement section grader names a missing seam under the Seams heading, each missing recon heading, each missing pull request body section and a missing done when sentence.",
       "seam": "scripts.swarm.thin_task.thin and scripts.swarm.thin_task.section_complete",
       "tests": [
         "tests/swarm/test_thin_task.py::test_a_full_task_is_not_thin",
+        "tests/swarm/test_thin_task.py::test_a_held_urgent_task_whose_spec_states_its_proof_is_not_thin",
+        "tests/swarm/test_thin_task.py::test_a_task_stating_its_proof_one_way_alone_fails_no_rule_but_length",
+        "tests/swarm/test_thin_task.py::test_a_proof_label_with_fewer_than_three_words_after_it_states_no_proof",
+        "tests/swarm/test_thin_task.py::test_a_partial_contract_states_no_proof",
+        "tests/swarm/test_thin_task.py::test_a_truly_vague_task_is_still_thin",
+        "tests/swarm/test_thin_task.py::test_a_short_task_stating_its_done_condition_still_fails_the_length_rule",
         "tests/swarm/test_thin_task.py::test_each_seam_shape_names_a_seam",
         "tests/swarm/test_thin_task.py::test_a_thin_seam_needs_a_boundary_and_observation",
         "tests/swarm/test_thin_task.py::test_a_section_seam_needs_a_boundary_and_observation",
@@ -13099,7 +13251,9 @@
         "tests/test_init_agent.py::test_a_successor_without_account_tokens_refuses_and_its_seat_never_reads_ready",
         "tests/quick/test_room_tick_launch.py::test_a_notice_above_the_input_box_a_busy_agent_or_an_unreadable_pane_is_never_forced",
         "tests/quick/test_cli.py::test_an_invalid_harness_count_never_creates_panes",
-        "tests/quick/test_launch_tick_mutants.py::test_start_all_launches_every_engineer_with_its_own_prompt_file_and_command"
+        "tests/quick/test_launch_tick_mutants.py::test_start_all_launches_every_engineer_with_its_own_prompt_file_and_command",
+        "tests/quick/test_cli.py::test_status_rows_carry_every_seat_field",
+        "tests/quick/test_recipe.py::test_a_registry_saved_before_newer_seat_fields_loads_with_their_defaults"
       ],
       "semgrep_rule": "feature-quick-swarm-pane-typing"
     },
@@ -13189,6 +13343,17 @@
         "tests/swarm/test_snapshot.py::test_kept_automatic_snapshots_fit_the_size_budget_counted_from_the_newest",
         "tests/swarm/test_snapshot.py::test_the_newest_automatic_snapshot_is_kept_even_past_the_size_budget"
       ]
+    },
+    {
+      "id": "hosted-controller-no-automatic-snapshot",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-kingston-disk-writers",
+      "behaviour": "The chart's controller sets AGENTIHOOKS_SWARM_SNAPSHOT_MINUTES to 0, so a running swarm without its own snapshot interval takes no automatic snapshot on the hosted controller, whose home dies with its pod; before, the controller wrote a snapshot of about 680 MB into its container layer on the node's system disk every 30 minutes that no restore could read. A swarm's own snapshot-minutes setting still turns them on.",
+      "seam": "deploy/helm/agentihooks-swarm values controller.env read by scripts.swarm.snapshot.interval_minutes through scripts.swarm.snapshot.auto",
+      "tests": [
+        "tests/swarm/test_snapshot.py::test_the_chart_controller_takes_no_automatic_snapshot_for_a_swarm_without_its_own_interval"
+      ],
+      "rules": []
     },
     {
       "id": "one-push-failed-or-conflicting-head",
@@ -13388,6 +13553,16 @@
       "tests": [
         "tests/test_ci_lone_artifact_download.py::test_sonar_lists_the_reused_test_plan_only_after_every_job_that_uploads_it_finished",
         "tests/test_ci_sonar_workflow.py::test_sonar_runs_when_test_count_is_skipped_or_failed"
+      ]
+    },
+    {
+      "id": "mutation-merge-defaults-to-the-prefix-the-tests-workflow-passes",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2701",
+      "behaviour": "The --prefix default of the mutation shard merge reads the same shard report folders, the prefix followed by the shard number, as the --prefix that the Tests workflow's Merge the shard reports step passes, so a merge run without --prefix finds a shard report filed under that workflow prefix. A default that names other folders fails the check even while the workflow's own literal test and the merge's own folder tests stay green.",
+      "seam": "The --prefix argument of the Merge the shard reports step in the Tests workflow mutation job and the --prefix default of scripts.ci_mutation.merge main",
+      "tests": [
+        "tests/test_ci_lone_artifact_download.py::test_the_mutation_merge_defaults_to_the_prefix_the_tests_workflow_passes"
       ]
     },
     {
@@ -14234,7 +14409,7 @@
       "id": "lab-worker-metrics",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-worker-metrics",
-      "behaviour": "agentihooks ci-lab-worker binds the contract metrics port while the worker runs and answers GET /metrics with the Prometheus exposition of its own metrics registry, which observes no scheduler gauge and no unit sample; any other path answers 404 and a POST 405; once SIGTERM drains the worker, the server thread ends and the port closes.",
+      "behaviour": "agentihooks ci-lab-worker binds the contract metrics port while the worker runs and answers GET /metrics with the Prometheus exposition of its own metrics registry, which observes no scheduler gauge and no unit sample and holds only the node mirror age of the node the pod names; any other path answers 404 and a POST 405; once SIGTERM drains the worker, the server thread ends and the port closes.",
       "seam": "scripts.ci_lab.executors main, scripts.ci_lab.metrics serve_registry and expose, and scripts.ci_lab.contract METRICS_PORT",
       "tests": [
         "tests/ci_lab/test_executors.py::test_main_serves_the_worker_metrics_on_the_contract_port_until_the_worker_drains",
@@ -15495,6 +15670,29 @@
         "python",
         "-m",
         "scripts.feature_checks.expert_role"
+      ]
+    },
+    {
+      "id": "expert-newest-seat-transfer",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-expert-newest-seat-transfer",
+      "behaviour": "An expert successor receives the newest transfer of its own lineage seat. Older pending history and foreign seats cannot suppress recovery or replace that transfer. The runtime handoff matches the selected transfer through launch and loss recovery. Confirmed current documents stay consumed if stored clearing is interrupted; storage remains the fallback when no current transfer exists. Failed launch retries sort after their originals even when the clock regresses or ties, while failed bindings retain the observed clock. Room refusal, history and current occupant confirmation keep their existing behavior.",
+      "seam": "swarm.expert_seat.run; handoff.transfers.attach and confirm",
+      "tests": [
+        "tests/swarm/test_expert_seat_transfer.py::test_first_expert_needs_no_transfer",
+        "tests/swarm/test_expert_seat_transfer.py::test_newest_pending_transfer_uses_timestamp_then_identifier",
+        "tests/swarm/test_expert_seat_transfer.py::test_selected_transfer_supplies_the_runtime_handoff",
+        "tests/swarm/test_expert_seat_transfer.py::test_lost_successor_uses_transfer_history_instead_of_an_older_stored_document",
+        "tests/swarm/test_expert_seat_transfer.py::test_lost_expert_preserves_a_stored_document_without_transfer_history",
+        "tests/swarm/test_expert_seat_transfer.py::test_failed_retry_stays_newest_when_the_clock_does_not_advance",
+        "tests/swarm/test_expert_seat_transfer.py::test_foreign_transfer_cannot_replace_the_current_seat_handoff",
+        "tests/swarm/test_expert_seat_transfer.py::test_lost_successor_ignores_obsolete_pending_history",
+        "tests/swarm/test_expert_seat_transfer.py::test_foreign_history_alone_does_not_suppress_recovery",
+        "tests/swarm/test_expert_seat_transfer.py::test_retry_keeps_the_current_transfer_and_obsolete_history",
+        "tests/swarm/test_expert_seat_transfer.py::test_generic_attachment_preserves_existing_pending_selection",
+        "tests/swarm/test_expert_seat_transfer.py::test_scoped_attachment_never_revives_superseded_pending_history",
+        "tests/swarm/test_expert_seat_transfer.py::test_scoped_attachment_has_no_foreign_fallback",
+        "tests/swarm/test_expert_seat_transfer.py::test_scoped_attachment_keeps_newer_foreign_history"
       ]
     },
     {
@@ -16856,7 +17054,7 @@
     {
       "id": "swarm-review-trigger",
       "origin": "inventory",
-      "behaviour": "The tick step review pass queues one review lane task per pull request, merge queue group and release a running swarm with a review cap sees, keyed by the change so a repeat adds nothing; an event older than the six hour replay window still queues when it was published at or after its review consumer was created and inside the one day backlog cap, and with no known creation time the window alone decides; the hub webhook publishes merge group and release events to every swarm tracking a pull request in that repository.",
+      "behaviour": "The tick step review pass queues one review lane task per pull request, merge queue group and release a running swarm with a review cap sees, keyed by the change so a repeat adds nothing; an event older than the six hour replay window still queues when it was published at or after its review consumer was created and inside the one day backlog cap, and with no known creation time the window alone decides; the hub webhook publishes merge group and release events to every swarm with an open or unreleased tracked pull request in that repository.",
       "seam": "scripts.tick.steps.review.review_pass over scripts.events.bus.Consumer.created, scripts.hub.github_webhooks.repository_events and scripts.hub.pulls.Pulls.announce",
       "rules": [
         "review-replay-window-ignores-consumer-created"
@@ -16882,6 +17080,7 @@
         "tests/hub/test_pulls.py::test_the_repository_key_hashes_the_lowercased_repository",
         "tests/hub/test_pulls.py::test_the_repository_of_a_pull_is_everything_before_its_last_pull_segment",
         "tests/hub/test_pulls.py::test_a_repository_event_is_published_on_the_swarm_subject_of_its_kind",
+        "tests/hub/test_pulls.py::test_a_swarm_with_an_open_pull_request_still_hears_its_repository_after_another_one_closes",
         "tests/tick/steps/test_review_queue.py::test_a_pull_review_task_names_its_change_and_author_exactly",
         "tests/tick/steps/test_review_queue.py::test_a_release_review_task_names_its_tag_and_no_author",
         "tests/tick/steps/test_review_queue.py::test_a_merge_group_naming_no_pull_request_has_no_author",
@@ -16900,6 +17099,28 @@
         "tests/events/test_scope.py::test_a_merged_consumer_reports_no_created_time_even_when_every_child_knows_one",
         "tests/events/test_nats.py::test_an_event_log_consumer_reports_its_durable_creation_time",
         "tests/events/test_nats.py::test_a_consumer_reports_no_created_time_until_its_durable_creation_is_set"
+      ]
+    },
+    {
+      "id": "hub-repository-record-drops-closed-swarms",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-pull-tracker-drops-closed-swarms",
+      "behaviour": "The hub pull tracker keeps a swarm on a repository record only while it has an open tracked pull request there or a merged one no release has reached: a pull request that closes unmerged drops each of its swarms with nothing else open and nothing awaiting a release, a merge keeps its swarms until one release reaches them, a reopened or newly tracked pull request lists its swarm again, a late task event for a closed pull request lists nobody, a swarm that first tracks an already merged pull request awaits one release, a stored legacy list is read as both lists and clears at the next release, and a track that races a drop keeps its swarm listed.",
+      "seam": "scripts.hub.pulls.Pulls.observe and scripts.hub.pulls.Pulls.announce",
+      "tests": [
+        "tests/hub/test_pulls.py::test_a_swarm_whose_last_pull_request_closed_unmerged_hears_nothing_from_its_repository",
+        "tests/hub/test_pulls.py::test_a_swarm_with_another_open_pull_request_stays_on_the_repository_record",
+        "tests/hub/test_pulls.py::test_an_open_pull_request_in_another_repository_keeps_no_swarm_listed",
+        "tests/hub/test_pulls.py::test_a_close_drops_the_swarm_from_the_repository_before_the_last_pull_segment",
+        "tests/hub/test_pulls.py::test_a_merged_last_pull_request_keeps_its_swarm_until_one_release_reaches_it",
+        "tests/hub/test_pulls.py::test_a_swarm_awaiting_a_release_stays_listed_when_its_other_pull_request_closes",
+        "tests/hub/test_pulls.py::test_a_legacy_list_record_names_the_recipients_and_clears_at_the_next_release",
+        "tests/hub/test_pulls.py::test_joining_a_legacy_list_record_keeps_its_swarms_awaiting_a_release",
+        "tests/hub/test_pulls.py::test_a_reopened_pull_request_lists_its_dropped_swarm_again",
+        "tests/hub/test_pulls.py::test_tracking_a_new_pull_request_lists_a_dropped_swarm_again",
+        "tests/hub/test_pulls.py::test_a_late_task_event_for_a_closed_pull_request_lists_no_swarm",
+        "tests/hub/test_pulls.py::test_a_swarm_that_first_tracks_an_already_merged_pull_request_hears_one_release",
+        "tests/hub/test_pulls.py::test_a_track_that_races_a_drop_leaves_its_swarm_listed"
       ]
     },
     {
@@ -16943,8 +17164,8 @@
       "id": "master-hive-drain-item",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-hive-items",
-      "behaviour": "When a hive starts draining through the tick hive sweep, hive remove, the hive stop settle or hive set draining, the master seat of each swarm with a live agent on it gets one fyi inbox item naming the hive, the drain reason and that swarm's agents; a repeat drain of a draining hive sends none and an undrain then drain sends a new one; a member stop while another member serves sends none, and a process talking Redis as a hive member sends none because the inbox relay would refuse it. When the hub hive loss pass ends the executions of a lost hive, the master of each swarm it ran gets one item naming the hive, the reason, the executions and the agents, and later polls send none. Agent hand off orders and the hub loss log line are unchanged, and every loss line is logged before any master item is sent, a master send the store refuses is logged and the other swarms still get theirs. Each item id is the sha256 of the change kind, the hive, the swarm and the drain entry or exited ids, cut to twelve hex, so it stays the same across releases.",
-      "seam": "scripts.hive.master_notice.drained called by scripts.hive.sweep.sweep, scripts.hive.remove.drain, scripts.hive.remove.settle and the hive set command; scripts.hive.master_notice.lost called by scripts.hub.hive_loss.HiveLoss.poll through HiveLoss._report after every loss line is logged; items read through scripts.inbox.store.InboxStore.inbox at master@<slug>",
+      "behaviour": "When a hive starts draining through the tick hive sweep, hive remove, the hive stop settle or hive set draining, the master seat of each swarm with a live agent on it gets one fyi inbox item naming the hive, the drain reason and that swarm's agents; a repeat drain of a draining hive sends none and an undrain then drain sends a new one; a member stop while another member serves sends none, and a process talking Redis as a hive member sends none because the inbox relay would refuse it, so a worker pod stop drain reaches its masters through the tick step hive drain notice, which sends the same item from the controller. When the hub hive loss pass ends the executions of a lost hive, the master of each swarm it ran gets one item naming the hive, the reason, the executions and the agents, and later polls send none. Agent hand off orders and the hub loss log line are unchanged, and every loss line is logged before any master item is sent, a master send the store refuses is logged and the other swarms still get theirs. Each item id is the sha256 of the change kind, the hive, the swarm and the drain entry or exited ids, cut to twelve hex, so it stays the same across releases.",
+      "seam": "scripts.hive.master_notice.drained called by scripts.hive.sweep.sweep, scripts.hive.remove.drain, scripts.hive.remove.settle, the hive set command and scripts.hive.sweep.notify_drains through the tick step hive drain notice; scripts.hive.master_notice.lost called by scripts.hub.hive_loss.HiveLoss.poll through HiveLoss._report after every loss line is logged; items read through scripts.inbox.store.InboxStore.inbox at master@<slug>",
       "tests": [
         "tests/hive/test_master_hive_items.py::test_a_sweep_drain_leaves_one_item_at_the_master_of_each_swarm_with_a_live_agent_on_the_hive",
         "tests/hive/test_master_hive_items.py::test_a_second_sweep_of_the_draining_hive_sends_no_second_item",
@@ -17277,6 +17498,31 @@
         "native-named-route-empty",
         "quick-authentication-unconditional-route",
         "quick-initial-native-launch-without-take"
+      ]
+    },
+    {
+      "id": "swarm-status-hourly-spawns",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2779",
+      "behaviour": "Successful local placements and hub starts record harness and launch time once per launch; state rewrites and duplicate delivery add no spawn. Status reports and text show counts per harness for the last hour.",
+      "seam": "Accepted local placement and resume completions and hub started events record launches; RedisStore.spawns feeds status_report and cmd_status.",
+      "tests": [
+        "tests/swarm/test_spawn_counts.py::test_status_counts_one_claude_and_one_codex_spawn_placed_in_the_last_hour",
+        "tests/swarm/test_spawn_counts.py::test_a_redelivered_start_and_a_rewritten_placed_agent_count_one_spawn_each",
+        "tests/swarm/test_spawn_counts.py::test_text_status_prints_the_last_hour_spawns_per_harness",
+        "tests/swarm/test_spawn_counts.py::test_spawn_window_includes_both_boundaries_ignores_future_and_reads_without_writes",
+        "tests/swarm/test_spawn_counts.py::test_spawn_identity_preserves_relaunches_and_deduplicates_replayed_launches",
+        "tests/swarm/test_spawn_counts.py::test_an_unplaced_record_adds_no_spawn",
+        "tests/swarm/test_spawn_counts.py::test_a_start_already_counted_as_a_claim_still_repairs_its_missing_spawn",
+        "tests/swarm/test_spawn_counts.py::test_a_same_name_master_resume_adds_a_new_launch",
+        "tests/swarm/test_spawn_counts.py::test_a_local_launch_refused_during_admission_adds_no_spawn",
+        "tests/hive/test_resume_order.py::test_a_native_hive_resume_records_its_spawn_before_answering_done",
+        "tests/hive/test_resume_order.py::test_a_native_hive_resume_closes_the_new_process_when_spawn_recording_fails",
+        "tests/swarm/test_spawn_counts.py::test_a_resumed_process_stays_counted_when_its_metadata_write_fails",
+        "tests/swarm/test_spawn_counts.py::test_a_local_launch_is_retired_when_its_spawn_cannot_be_recorded",
+        "tests/swarm/test_spawn_counts.py::test_an_anonymous_spawn_is_not_recorded",
+        "tests/swarm/test_spawn_counts.py::test_a_launch_at_the_first_positive_millisecond_is_counted",
+        "tests/swarm/test_spawn_counts.py::test_a_handoff_restart_records_its_returned_launch_and_conversation"
       ]
     }
   ],

@@ -78,7 +78,7 @@ def _known(environ: dict) -> set[str]:
     return filed | set(account_sessions.token_accounts(environ).values())
 
 
-def _claude(environ: dict, now: float, refresh: bool = True) -> list[Account]:
+def _claude(environ: dict, now: float, refresh: bool = True, worker: bool = False) -> list[Account]:
     tokens = balancer.ClaudeTokenSource()
     observed = {result.account: (at, result) for at, result in balancer.cached_observations(environ=environ)}
     if refresh:
@@ -93,7 +93,7 @@ def _claude(environ: dict, now: float, refresh: bool = True) -> list[Account]:
         listed = result.account in routed
         if not listed and (token or not counts.get(result.account)):
             continue
-        cap = tokens.cap(result, now) if listed and session_bands.fresh(at, now) else None
+        cap = tokens.cap(result, now, environ if worker else None) if listed and session_bands.fresh(at, now) else None
         five, week = _left(result.five_hour, now), _left(result.seven_day, now)
         reset = session_bands.upcoming(result.seven_day.resets_at, now)
         five_reset = session_bands.upcoming(result.five_hour.resets_at, now)
@@ -190,7 +190,7 @@ def _global(environ: dict, now: float, redis: Any = None) -> list[Account]:
             cap = (
                 session_bands.week_cap(week)
                 if row["harness"] == "codex"
-                else session_bands.scaled_cap(five, week, session_bands.hive_ceiling(environ))
+                else session_bands.worker_cap(five, week, environ)
             )
         weight = None
         if row["kind"] == API:
@@ -269,6 +269,15 @@ def hive_accounts(store: RedisStore) -> Callable[..., list[Account]]:
         return accounts(environ, now, refresh=refresh, redis=store.redis)
 
     return read
+
+
+def worker_accounts(environ: dict[str, str], now: float, refresh: bool = True) -> list[Account]:
+    """The quota reader of a hive spawn: every account with the Claude cap the hub admits that hive's workers by."""
+    from scripts.routing import aggregate
+
+    if aggregate.enabled(environ):
+        return accounts(environ, now, refresh)
+    return reserved_accounts(_claude(environ, now, refresh, worker=True) + _codex(environ, now, refresh), environ)
 
 
 def reserve(rows: list[Account], held: "Reservation | None") -> list[Account]:
@@ -417,16 +426,25 @@ def _share(lane: str, free: list[str], eligible: list[str], shared: dict[str, in
     return ["codex"] if lane in SHARED_LANES and "codex" in free and short else free or eligible
 
 
+@dataclass(frozen=True)
+class LaneCounts:
+    """The agents each lane holds, the most it may hold this pass, and its ready urgent tasks, seated first."""
+
+    effective: dict[str, int]
+    limits: dict[str, int]
+    urgent: dict[str, int]
+
+
 def _allocate(
     config: SwarmConfig | None,
-    effective: dict,
-    limits: dict,
+    lanes: LaneCounts,
     open_seats: list,
     requirements: dict | None,
     accounts: dict | None = None,
     *,
     shared: dict[str, int],
 ) -> tuple:
+    effective, limits = lanes.effective, lanes.limits
     allocation = {lane: {"claude": 0, "codex": 0} for lane in LANES}
     placements = {lane: [] for lane in LANES}
     options = (
@@ -449,7 +467,7 @@ def _allocate(
         ready = _ready_indices(effective, limits, options, cursors, room)
         if not ready:
             return allocation, placements
-        lane = min(ready, key=lambda name: effective[name])
+        lane = min(ready, key=lambda name: (len(placements[name]) >= lanes.urgent.get(name, 0), effective[name]))
         index = ready[lane]
         cursors[lane] = index
         reserved = _reserved(limits, effective, options, cursors)
@@ -557,7 +575,7 @@ def autoscaled(
         "ceilings": stored.get("ceilings") or _scaled(_configured(config)),
         "pending_raise": stored.get("pending_raise") or {"target": None, "ticks": 0},
     }
-    demand = {lane: demand.get(lane, 0) for lane in LANES}
+    demand = autoscale.Demand({lane: demand.get(lane, 0) for lane in LANES}, autoscale.urgent_counts(demand))
     free = _placeable(_open(inputs.observations, inputs.warned))
     decision = autoscale.calculate(
         _busy(inputs.agents),
@@ -585,6 +603,14 @@ def ready_work(
     return rows, ready_by_lane(slug, store, rows, doc, LANES, dispatched)  # pyright: ignore[reportUnknownArgumentType]
 
 
+def ready_demand(ready: dict[str, list[dict[str, Any]]]) -> autoscale.Demand:
+    """Each lane's ready task count, carrying how many of those ready tasks are urgent."""
+    return autoscale.Demand(
+        {lane: len(tasks) for lane, tasks in ready.items()},
+        {lane: sum(task.get("rank") == "urgent" for task in tasks) for lane, tasks in ready.items()},
+    )
+
+
 def live_inputs(slug: str, store: RedisStore, ledger: Any, environ: dict[str, str], now_ms: int) -> ScaleInputs:
     """The tick's own scale inputs: ready work less fresh placement refusals, quota without a refresh, live agents."""
     from scripts.swarm.tick import _ended
@@ -594,7 +620,7 @@ def live_inputs(slug: str, store: RedisStore, ledger: Any, environ: dict[str, st
     observations = accounts(environ, now_ms / 1000, refresh=False)
     warned = warned_accounts(observations, environ)
     agents = [agent for agent in store.agents(slug) if not _ended(agent, rows)]
-    demand = {lane: len(tasks) for lane, tasks in ready.items()}
+    demand = ready_demand(ready)
     spent = spawn_counter(store, now_ms)
     host = host_budget.read_host
     if host_budget.deployed(environ):
@@ -696,8 +722,7 @@ def calculate(
     placeable = _placeable(open_rows)
     allocation, placements = _allocate(
         config,
-        effective,
-        limits,
+        LaneCounts(effective, limits, autoscale.urgent_counts(demand)),
         _worker_seats(config, observations, agents, warned),
         requirements,
         accounts,
@@ -806,7 +831,7 @@ def apply(slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_ms:
 
     rows, ready = ready_work(slug, store, freeze.watched(slug, store, ledger, pass_state(ledger, slug)))
     ready, skipped = placement_ready(store, slug, ready, now_ms)
-    demand = {lane: len(tasks) for lane, tasks in ready.items()}
+    demand = ready_demand(ready)
     requirements = None
     if hasattr(runtime, "quota_requirements"):
         prepared = {lane: [_prepared(store, slug, task) for task in tasks] for lane, tasks in ready.items()}
