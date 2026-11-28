@@ -14,12 +14,16 @@ import sys
 from collections.abc import Mapping, Sequence
 from typing import NamedTuple
 
+from scripts.ci_lab.remote import checkout
+
 SCHEDULER_PORT = 8800
+CONTROL_PORT = 8801
 METRICS_PORT = 9108
 SELF_TEST = "--self-test"
 
 BUS_PREFIX = "AGENTIHOOKS_BUS"
 MINIO_PREFIX = "CI_LAB_MINIO_"
+SECRET_PREFIX = "CI_LAB_SECRET_"
 GITHUB_APP_PREFIX = "GITHUB_APP_"
 REDIS_URL = "CI_LAB_REDIS_URL"
 RUNTIME_CONFIG = "CI_LAB_RUNTIME_CONFIG"
@@ -28,6 +32,7 @@ SCHEDULER_URL = "CI_LAB_SCHEDULER_URL"
 CONTROL_TOKEN = "CI_LAB_CONTROL_TOKEN"
 SLOTS = "CI_LAB_SLOTS"
 GIT_MIRROR = "CI_LAB_GIT_MIRROR"
+NODE_NAME = "CI_LAB_NODE_NAME"
 UV_CACHE_DIR = "UV_CACHE_DIR"
 WORK_ROOT = "CI_LAB_WORK_ROOT"
 MANIFEST = "CI_LAB_MANIFEST"
@@ -36,6 +41,8 @@ MUTATION_CACHE = "CI_LAB_MUTATION_CACHE"
 KILLERS = "CI_LAB_KILLERS"
 MUTATION_BUDGET = "CI_LAB_MUTATION_BUDGET"
 MUTATION_CAP = "CI_LAB_MUTATION_CAP"
+REPOSITORY = "CI_LAB_REPOSITORY"
+SERVED_REPOSITORIES = "CI_LAB_SERVED_REPOSITORIES"
 
 UNITS_QUEUED = "ci_lab_units_queued"
 UNITS_RUNNING = "ci_lab_units_running"
@@ -47,6 +54,7 @@ UNIT_DURATION_SECONDS = "ci_lab_unit_duration_seconds"
 CACHE_HITS_TOTAL = "ci_lab_cache_hits_total"
 CACHE_MISSES_TOTAL = "ci_lab_cache_misses_total"
 MIRROR_AGE_SECONDS = "ci_lab_mirror_age_seconds"
+NODE_MIRROR_AGE_SECONDS = "ci_lab_node_mirror_age_seconds"
 CORE_SECONDS_TOTAL = "ci_lab_core_seconds_total"
 HEADS_GRADED_TOTAL = "ci_lab_heads_graded_total"
 BUDGET_FRACTION = "ci_lab_budget_fraction"
@@ -57,6 +65,7 @@ UNITS_OVERDUE = "ci_lab_units_overdue"
 WORKERS_READY = "ci_lab_workers_ready"
 GITHUB_RATE_REMAINING = "ci_lab_github_rate_remaining"
 VERDICT_MISMATCH_TOTAL = "ci_lab_verdict_mismatch_total"
+LOAD_AGE_SECONDS = "ci_lab_load_age_seconds"
 
 METRICS: Mapping[str, tuple[str, ...]] = {
     UNITS_QUEUED: ("class",),
@@ -69,6 +78,7 @@ METRICS: Mapping[str, tuple[str, ...]] = {
     CACHE_HITS_TOTAL: ("cache",),
     CACHE_MISSES_TOTAL: ("cache",),
     MIRROR_AGE_SECONDS: (),
+    NODE_MIRROR_AGE_SECONDS: ("node",),
     CORE_SECONDS_TOTAL: ("class",),
     HEADS_GRADED_TOTAL: ("class", "conclusion"),
     BUDGET_FRACTION: (),
@@ -79,6 +89,7 @@ METRICS: Mapping[str, tuple[str, ...]] = {
     WORKERS_READY: (),
     GITHUB_RATE_REMAINING: (),
     VERDICT_MISMATCH_TOTAL: ("gate",),
+    LOAD_AGE_SECONDS: (),
 }
 
 METRIC_NAME = re.compile(r"ci_lab_[a-z0-9_]+")
@@ -98,7 +109,7 @@ class Service(NamedTuple):
 
 SCHEDULER = Service(
     name="scheduler",
-    ports=(SCHEDULER_PORT, METRICS_PORT),
+    ports=(SCHEDULER_PORT, CONTROL_PORT, METRICS_PORT),
     prefixes=(BUS_PREFIX, MINIO_PREFIX, GITHUB_APP_PREFIX),
     names=(REDIS_URL, RUNTIME_CONFIG, LAB_URL),
     metrics=METRICS,
@@ -106,11 +117,12 @@ SCHEDULER = Service(
 WORKER = Service(
     name="worker",
     ports=(METRICS_PORT,),
-    prefixes=(BUS_PREFIX, MINIO_PREFIX),
+    prefixes=(BUS_PREFIX, MINIO_PREFIX, SECRET_PREFIX),
     names=(
         SCHEDULER_URL,
         SLOTS,
         GIT_MIRROR,
+        NODE_NAME,
         UV_CACHE_DIR,
         WORK_ROOT,
         MANIFEST,
@@ -119,6 +131,9 @@ WORKER = Service(
         KILLERS,
         MUTATION_BUDGET,
         MUTATION_CAP,
+        REPOSITORY,
+        checkout.URL_ENV,
+        checkout.TOKEN_ENV,
     ),
     metrics=METRICS,
 )

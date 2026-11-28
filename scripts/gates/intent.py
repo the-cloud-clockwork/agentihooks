@@ -22,7 +22,7 @@ from scripts.gates import intent_history, lift, log
 from scripts.gates.base import Decision, Who
 from scripts.gates.identity import program_index, simple_commands
 from scripts.gates.verdicts import Verdicts
-from scripts.swarm import timing
+from scripts.swarm import tick_activity
 from scripts.swarm_ledger import ledger_splits, plan_read
 
 NAME = "intent"
@@ -194,11 +194,20 @@ def _pr_field(url, field, run):
     return result.stdout.strip() if result.returncode == 0 else None
 
 
-def pr_merged(url: str, run=subprocess.run) -> bool:
+def pr_merged(url: str, run: Callable[..., Any] = subprocess.run) -> bool:
+    from scripts.swarm import gitlab_pull, pull_head
+
+    if pull_head.gitlab_link(url):
+        pull = gitlab_pull.pull(url)
+        return pull is not None and pull.state == "MERGED"
     return _pr_field(url, "merged", run) == "true"
 
 
-def pr_head(url: str, run=subprocess.run) -> str | None:
+def pr_head(url: str, run: Callable[..., Any] = subprocess.run) -> str | None:
+    from scripts.swarm import gitlab_pull, pull_head
+
+    if pull_head.gitlab_link(url):
+        return gitlab_pull.head(url)
     return _pr_field(url, "head.sha", run)
 
 
@@ -990,7 +999,7 @@ class Check:
         if judgment is None:
             return []
         actions = self._check(task, judgment, verdicts)
-        timing.keep()
+        tick_activity.renew_now()
         return actions
 
     def _judge(self, doc: dict[str, Any], task: dict[str, Any], unmoved: dict[str, Any] | None) -> _Judgment | None:

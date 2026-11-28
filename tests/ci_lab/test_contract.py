@@ -21,6 +21,7 @@ EXPECTED_METRICS = {
     "ci_lab_cache_hits_total": ("cache",),
     "ci_lab_cache_misses_total": ("cache",),
     "ci_lab_mirror_age_seconds": (),
+    "ci_lab_node_mirror_age_seconds": ("node",),
     "ci_lab_core_seconds_total": ("class",),
     "ci_lab_heads_graded_total": ("class", "conclusion"),
     "ci_lab_budget_fraction": (),
@@ -31,6 +32,7 @@ EXPECTED_METRICS = {
     "ci_lab_workers_ready": (),
     "ci_lab_github_rate_remaining": (),
     "ci_lab_verdict_mismatch_total": ("gate",),
+    "ci_lab_load_age_seconds": (),
 }
 
 NAMED_CONSTANTS = {
@@ -44,6 +46,7 @@ NAMED_CONSTANTS = {
     "CACHE_HITS_TOTAL": "ci_lab_cache_hits_total",
     "CACHE_MISSES_TOTAL": "ci_lab_cache_misses_total",
     "MIRROR_AGE_SECONDS": "ci_lab_mirror_age_seconds",
+    "NODE_MIRROR_AGE_SECONDS": "ci_lab_node_mirror_age_seconds",
     "CORE_SECONDS_TOTAL": "ci_lab_core_seconds_total",
     "HEADS_GRADED_TOTAL": "ci_lab_heads_graded_total",
     "BUDGET_FRACTION": "ci_lab_budget_fraction",
@@ -54,11 +57,12 @@ NAMED_CONSTANTS = {
     "WORKERS_READY": "ci_lab_workers_ready",
     "GITHUB_RATE_REMAINING": "ci_lab_github_rate_remaining",
     "VERDICT_MISMATCH_TOTAL": "ci_lab_verdict_mismatch_total",
+    "LOAD_AGE_SECONDS": "ci_lab_load_age_seconds",
 }
 
 SCHEDULER_DESCRIPTION = {
     "service": "scheduler",
-    "ports": [8800, 9108],
+    "ports": [8800, 8801, 9108],
     "environment": {
         "prefixes": ["AGENTIHOOKS_BUS", "CI_LAB_MINIO_", "GITHUB_APP_"],
         "names": ["CI_LAB_REDIS_URL", "CI_LAB_RUNTIME_CONFIG", "CI_LAB_URL"],
@@ -70,11 +74,12 @@ WORKER_DESCRIPTION = {
     "service": "worker",
     "ports": [9108],
     "environment": {
-        "prefixes": ["AGENTIHOOKS_BUS", "CI_LAB_MINIO_"],
+        "prefixes": ["AGENTIHOOKS_BUS", "CI_LAB_MINIO_", "CI_LAB_SECRET_"],
         "names": [
             "CI_LAB_SCHEDULER_URL",
             "CI_LAB_SLOTS",
             "CI_LAB_GIT_MIRROR",
+            "CI_LAB_NODE_NAME",
             "UV_CACHE_DIR",
             "CI_LAB_WORK_ROOT",
             "CI_LAB_MANIFEST",
@@ -83,6 +88,9 @@ WORKER_DESCRIPTION = {
             "CI_LAB_KILLERS",
             "CI_LAB_MUTATION_BUDGET",
             "CI_LAB_MUTATION_CAP",
+            "CI_LAB_REPOSITORY",
+            "AGENTIHOOKS_LAB_REMOTE",
+            "AGENTIHOOKS_LAB_REMOTE_TOKEN",
         ],
     },
     "metrics": sorted(EXPECTED_METRICS),
@@ -92,6 +100,7 @@ WORKER_DESCRIPTION = {
 ENVIRONMENT_NAMES = (
     "AGENTIHOOKS_BUS",
     "CI_LAB_MINIO_",
+    "CI_LAB_SECRET_",
     "GITHUB_APP_",
     "CI_LAB_REDIS_URL",
     "CI_LAB_RUNTIME_CONFIG",
@@ -99,6 +108,7 @@ ENVIRONMENT_NAMES = (
     "CI_LAB_SCHEDULER_URL",
     "CI_LAB_SLOTS",
     "CI_LAB_GIT_MIRROR",
+    "CI_LAB_NODE_NAME",
     "UV_CACHE_DIR",
     "CI_LAB_WORK_ROOT",
     "CI_LAB_MANIFEST",
@@ -107,6 +117,10 @@ ENVIRONMENT_NAMES = (
     "CI_LAB_KILLERS",
     "CI_LAB_MUTATION_BUDGET",
     "CI_LAB_MUTATION_CAP",
+    "CI_LAB_REPOSITORY",
+    "CI_LAB_SERVED_REPOSITORIES",
+    "AGENTIHOOKS_LAB_REMOTE",
+    "AGENTIHOOKS_LAB_REMOTE_TOKEN",
 )
 
 
@@ -117,6 +131,7 @@ def test_delegates_route_to_the_two_services() -> None:
 
 def test_ports_are_fixed() -> None:
     assert contract.SCHEDULER_PORT == 8800
+    assert contract.CONTROL_PORT == 8801
     assert contract.METRICS_PORT == 9108
 
 
@@ -132,8 +147,10 @@ def test_metric_constants_are_importable_by_name(constant: str, name: str) -> No
 def test_environment_names() -> None:
     assert contract.BUS_PREFIX == "AGENTIHOOKS_BUS"
     assert contract.MINIO_PREFIX == "CI_LAB_MINIO_"
+    assert contract.SECRET_PREFIX == "CI_LAB_SECRET_"
     assert contract.GITHUB_APP_PREFIX == "GITHUB_APP_"
     assert contract.REDIS_URL == "CI_LAB_REDIS_URL"
+    assert contract.SERVED_REPOSITORIES == "CI_LAB_SERVED_REPOSITORIES"
     assert contract.SCHEDULER_URL == "CI_LAB_SCHEDULER_URL"
     assert contract.SLOTS == "CI_LAB_SLOTS"
     assert contract.GIT_MIRROR == "CI_LAB_GIT_MIRROR"
@@ -324,7 +341,7 @@ def test_doc_lists_the_contract() -> None:
         assert f"`{name}`" in text, name
     for name in ENVIRONMENT_NAMES:
         assert f"`{name}" in text, name
-    for port in ("8800", "9108"):
+    for port in ("8800", "8801", "9108"):
         assert f"`{port}`" in text, port
     for command in ("agentihooks ci-lab-scheduler --self-test", "agentihooks ci-lab-worker --self-test"):
         assert command in text, command

@@ -18,7 +18,9 @@ from scripts.swarm import (
     master_lock,
     master_start,
     model_pick,
+    seat_heads,
     seat_spawn,
+    spawn_counts,
     take_master,
 )
 from scripts.swarm.resume import blocker
@@ -122,14 +124,15 @@ def _profile(config):
     return config.lanes.get(MASTER, {}).get("profile") or DEFAULT_PROFILES[MASTER]
 
 
-def _why(previous, config, live):
+def _why(previous: Previous | None, config: Any, live: set[str]) -> str:
     if previous is None:
         return NONE_RECORDED
     if previous.agent.name in live:
         return "it is still running"
     if not previous.agent.harness:
         return "its harness is not recorded"
-    return blocker(previous.agent, config.repo)
+    agent = replace(previous.agent, profile=previous.agent.profile or _profile(config))
+    return blocker(agent, config.repo)
 
 
 def _resume(store: RedisStore, slug: str, runtime: Any, at: int, previous: Previous) -> Launched:
@@ -152,10 +155,11 @@ def _resume(store: RedisStore, slug: str, runtime: Any, at: int, previous: Previ
             profile=placed.profile or agent.profile,
             model=placed.model or agent.model,
             effort=placed.effort or agent.effort,
-            launched_at=at,
+            launched_at=placed.launched_at or at,
             idle_ticks=0,
         )
-        store.put_agent(slug, record)
+        spawn_counts.record(store, slug, record.harness, record.name, record.launched_at)
+        store.revive_agent(slug, record)
     except Exception:
         runtime.retire(replace(agent, pane_id=placed.pane_id))
         store.seats.record_exit(agent.name, seat, "its resumed record was refused")
@@ -171,7 +175,7 @@ def fill(saved, config):
     kept = {key: value for key, value in saved.items() if value}
     if harness not in effort_range.EFFORTS:
         return {**defaults, **kept}
-    pick = model_pick.frontier(harness)
+    pick = model_pick.master(config, harness)
     effort = effort_range.clamp(harness, kept.get("effort", pick.effort), effort_range.bounds(config, MASTER))
     return {**defaults, "harness": harness, "model": pick.model, **kept, "effort": effort}
 
@@ -221,6 +225,7 @@ def _new(store: RedisStore, slug: str, runtime: Any, at: int, forced: bool) -> L
     occupant = store.execution_occupants(slug).get(record.seat)
     record = placed_record(occupant if occupant and occupant.name == name else record, placed)
     reported = runtime.reported(record)
+    spawn_counts.completed(store, slug, record, runtime)
     store.put_agent(slug, replace(record, state="working" if reported else "starting"))
     launch_check.begin(store, slug, record, at)
     if reported:
@@ -230,8 +235,11 @@ def _new(store: RedisStore, slug: str, runtime: Any, at: int, forced: bool) -> L
     return Launched(name, record.pane_id, record.seat, FORCED if forced else NEW)
 
 
-def _front_doors(store, slug, live):
-    return [a for a in store.agents(slug) if master_seats.is_lead(slug, a) and a.name in live]
+def _front_doors(store: RedisStore, slug: str, live: set[str]) -> list[AgentRecord]:
+    listed = store.agents(slug)
+    return [
+        a for a in listed if master_seats.is_lead(slug, a) and a.name in live and not seat_heads.superseded(a, listed)
+    ]
 
 
 def _starting_leads(store, slug):

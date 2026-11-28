@@ -91,7 +91,15 @@ def rig():
         SimpleNamespace(pane_id="pane-a", harness="claude", account="slot-a", launched_at=1_500),
     )
     event = Envelope(
-        "ready-a", "task.ready", "rig", "task", "task-a", 0, 12, "readiness", {"lane": "eng", "generation": 0}
+        "ready-a",
+        "task.ready",
+        "rig",
+        "task",
+        "task-a",
+        0,
+        12,
+        "readiness",
+        {"lane": "eng", "generation": 0, "quota": {}},
     )
     queue = bus.queue("swarm.rig.ready.eng", policy)
     queue.offer(event)
@@ -370,8 +378,12 @@ def test_a_recovered_started_claim_reports_its_launch_decision_before_taking_wor
 
 
 @pytest.mark.feature("events-failed-launch-releases-admission")
-@pytest.mark.parametrize("failure", ["request", "outcome"])
-def test_failed_work_is_nacked_with_backoff_and_can_be_claimed_on_retry(rig, failure):
+@pytest.mark.parametrize(
+    ("failure", "refused"), [("request", ()), ("outcome", ("no room",))], ids=["request", "outcome"]
+)
+def test_failed_work_is_nacked_with_backoff_and_can_be_claimed_on_retry(
+    rig: SimpleNamespace, failure: str, refused: tuple[str, ...]
+) -> None:
     from scripts.swarm_v2.runtime.base import Outcome, Status
 
     if failure == "request":
@@ -383,7 +395,7 @@ def test_failed_work_is_nacked_with_backoff_and_can_be_claimed_on_retry(rig, fai
         ]
     assert rig.spoke.poll() == "retry"
     assert rig.queue.take(0) is None
-    rig.tasks.reopen.assert_called_once_with(rig.event)
+    rig.tasks.reopen.assert_called_once_with(rig.event, *refused)
     rig.clock.now = 9
     assert rig.spoke.poll() == "empty"
     rig.clock.now = 10
@@ -485,7 +497,7 @@ def test_an_admission_asked_again_whose_launch_fails_settles_like_a_first_launch
     if failure == "unavailable":
         assert claim(rig) == {"state": "ready"}
         assert pending == {}
-        rig.tasks.reopen.assert_called_once_with(rig.event)
+        rig.tasks.reopen.assert_called_once_with(rig.event, "no room")
     else:
         assert claim(rig) == {"state": "launching", "owner": "hive-a", "name": "agent-a"}
         assert pending["event"] == rig.event.to_dict()
@@ -703,6 +715,19 @@ def test_a_launch_waiting_for_room_reports_no_failure(rig):
     rig.tasks.failed.assert_not_called()
 
 
+@pytest.mark.feature("hub-holds-task-after-spawn-refusal")
+def test_a_refused_spawn_gives_its_claim_back_with_the_refusal(rig: SimpleNamespace) -> None:
+    from scripts.swarm_v2.runtime.base import Outcome, Status
+
+    refusal = "no claude account has placeable quota seats"
+    rig.runtime.spawn.return_value = Outcome("spawn", Status.UNAVAILABLE, "local", detail=refusal)
+
+    assert rig.spoke.poll() == "retry"
+
+    rig.tasks.reopen.assert_called_once_with(rig.event, refusal)
+    rig.tasks.failed.assert_not_called()
+
+
 @pytest.mark.parametrize("value", [None, {"pane_id": "w1:p1"}])
 def test_a_launch_failure_naming_no_harness_is_reported_without_one(rig, value):
     from scripts.swarm_v2.runtime.base import Outcome, Status
@@ -775,7 +800,7 @@ def test_the_final_failed_attempt_is_dead_lettered_and_reopened_before_term(rig)
 
     rig.bus.dead.publish = publish
     rig.queue.take = take
-    rig.tasks.reopen.side_effect = lambda event: observed.append("reopen")
+    rig.tasks.reopen.side_effect = lambda event, refused: observed.append("reopen")
     rig.tasks.dead_lettered.side_effect = lambda event: observed.append("dead_lettered")
     assert rig.spoke.poll() == "retry"
     rig.clock.now = 10
@@ -783,7 +808,7 @@ def test_the_final_failed_attempt_is_dead_lettered_and_reopened_before_term(rig)
     rig.clock.now = 30
     assert rig.spoke.poll() == "dead"
     assert observed == ["reopen", "reopen", "dead", "dead_lettered", "term"]
-    assert rig.tasks.reopen.call_args_list == [((rig.event,),)] * 2
+    assert rig.tasks.reopen.call_args_list == [((rig.event, "no room"),)] * 2
     assert rig.tasks.dead_lettered.call_args_list == [((rig.event,),)]
     letters = rig.bus.dead.consumer("audit", "dead.>").fetch(10, 0)
     assert len(letters) == 1
@@ -884,7 +909,7 @@ def test_the_spoke_claim_and_launch_work_with_the_real_nats_backend(tmp_path):
                     0,
                     12,
                     "readiness",
-                    {"lane": "eng", "generation": 0},
+                    {"lane": "eng", "generation": 0, "quota": {}},
                 )
             )
             spoke = Spoke(config, spoke_bus, runtime, tasks, reading)
@@ -1075,7 +1100,7 @@ def test_a_refused_spawn_is_logged_with_the_runtime_status_and_detail(rig, capsy
 
     rig.runtime.spawn.return_value = Outcome("spawn", Status.UNAVAILABLE, "local", detail="no room")
     assert rig.spoke.poll() == "retry"
-    assert "poll failed (RuntimeError: spawn unavailable: no room)" in capsys.readouterr().err
+    assert "poll failed (SpawnUnavailable: spawn unavailable: no room)" in capsys.readouterr().err
 
 
 def test_failed_work_and_a_failed_attempt_check_are_logged_before_the_nack(rig, capsys):
@@ -1124,7 +1149,7 @@ def test_pending_completion_is_isolated_between_spokes(rig, field):
 
     rig.bus.events.publish = publish
     assert rig.spoke.poll() == "retry"
-    value = SimpleNamespace(slug="other") if field == "swarm" else "other"
+    value = {"hive": "other", "lane": "ci", "swarm": SimpleNamespace(slug="other")}[field]
     config = replace(rig.config, **{field: value})
     ready = replace(rig.event, id="other-ready", key="task-b", swarm=config.swarm.slug)
     rig.bus.queue(queue_name(config.swarm.slug, config.lane), config.policy).offer(ready)

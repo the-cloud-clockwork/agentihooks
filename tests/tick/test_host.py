@@ -22,7 +22,7 @@ from scripts.swarm import (
     refresh_job,
     timing,
 )
-from scripts.swarm.health import ordering_dependencies, prompt_backlog, urgent_hold
+from scripts.swarm.health import focus_unclaimed, order_waiting, ordering_dependencies, prompt_backlog, urgent_hold
 from scripts.tick import engine, registry
 from scripts.tick.deadline import Deadline
 from scripts.tick.step import Context, Domain
@@ -159,6 +159,7 @@ def test_the_health_steps_return_pressure_watchdog_and_probe_actions(monkeypatch
         ("call", ledger_probe.observe, STORE, "sw", "ledger", "runtime", 7),
         ("call", prompt_backlog.observe, STORE, "sw", 0),
         ("call", sweep.sweep, STORE, 7),
+        ("call", sweep.notify_drains, STORE),
     ]
 
 
@@ -228,6 +229,8 @@ def test_the_phase_steps_observe_the_urgent_hold_and_dependency_audit_then_run_t
         ("call", ordering_dependencies.observe, STORE, "sw", "doc"),
         ("phases", "inbox", STORE, "sw", "doc", "ledger"),
         ("after", "inbox", STORE, "sw", "ledger", box),
+        ("call", focus_unclaimed.observe, STORE, "sw", "doc", 7),
+        ("call", order_waiting.observe, STORE, "sw", "doc", 7),
     ]
 
 
@@ -255,7 +258,7 @@ def test_the_relay_migrates_the_outbox_then_relays_live_agents_to_the_page(monke
     monkeypatch.setattr(host, "import_module", lambda name: _cli(calls))
     monkeypatch.setattr(timing, "call", call)
     box: dict[str, Any] = {}
-    state = _pass(box, store=store, inbox="inbox")
+    state = _pass(box, store=store, inbox="inbox", judging={})
     found = actions(engine.run_group("wrapper relay", Context(_State(state), Deadline.after(60.0))))
     assert found == []
     assert calls == [
@@ -327,6 +330,7 @@ def test_a_raising_step_is_held_and_the_rest_of_its_site_runs(monkeypatch: pytes
         ("call", ledger_probe.observe, STORE, "sw", "ledger", "runtime", 7),
         ("call", prompt_backlog.observe, STORE, "sw", 0),
         ("call", sweep.sweep, STORE, 7),
+        ("call", sweep.notify_drains, STORE),
     ]
     assert list(box) == ["raised", "fallen"]
     assert box["fallen"] == {"host pressure"}

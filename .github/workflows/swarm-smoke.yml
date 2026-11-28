@@ -107,7 +107,7 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: >-
           docker run --rm --network none --entrypoint python local/agentihooks-swarm:clients-check
-          -c 'import scripts.ci_lab.scheduler, scripts.ci_lab.interaction, scripts.ci_lab.expand_tests, scripts.ci_test_plan'
+          -m scripts.ci_lab_smoke scripts.ci_test_plan
       - name: Keep the swarm smoke layers
         if: steps.layers.outputs.cache-hit != 'true'
         run: |

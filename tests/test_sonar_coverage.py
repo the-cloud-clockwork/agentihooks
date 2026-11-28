@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -10,12 +11,16 @@ import time
 import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import pytest
 import yaml
 from coverage import CoverageData
+
+from scripts import ci_budget
+from tests.contracts.ci_tiers.test_workflow import enabled
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,7 +30,7 @@ def test_sonar_uses_all_shards_without_running_tests_again() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     jobs = workflow["jobs"]
     scan = jobs["sonar"]
-    assert scan["needs"] == ["select", "reuse", "admission", "lab-verdict"]
+    assert scan["needs"] == ["select", "reuse", "admission", "lab-verdict", "collect"]
     merge = next(step for step in scan["steps"] if step.get("name") == "Merge shard coverage")
     assert "pytest" not in merge["run"]
     assert "combine.sh" in merge["run"]
@@ -76,6 +81,58 @@ def test_sonar_starts_beside_the_shards_and_takes_each_shards_coverage_as_it_lan
     assert not [pattern for pattern in patterns if "coverage-3.12" in pattern]
 
 
+@pytest.mark.feature("dev-push-sonar-analyses-after-every-unit-leg")
+def test_a_dev_push_analyses_sonar_only_after_every_unit_leg() -> None:
+    jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    sonar, after = jobs["sonar"], jobs["sonar-after-unit"]
+    assert after["needs"] == [*sonar["needs"], "unit"]
+    assert after["steps"] == sonar["steps"]
+    shared = ("runs-on", "timeout-minutes", "outputs", "permissions")
+    assert {key: after[key] for key in shared} == {key: sonar[key] for key in shared}
+    assert after["env"] == {key: value for key, value in sonar["env"].items() if key != "SONAR_HAND_OFF"}
+    assert "||" not in after["if"]
+    select = SimpleNamespace(result="success", outputs=SimpleNamespace(sonar="", scope="full"))
+    needs = {"select": select, "unit": SimpleNamespace(result="failure")}
+    events = ("push", "pull_request", "merge_group", "workflow_dispatch")
+    assert [event for event in events if enabled(after["if"], event, needs)] == ["push"]
+    assert after["name"] == (
+        "${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'sonar' || 'sonar-after-unit' }}"
+    )
+    assert sonar["name"] == (
+        "${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'sonar hand off' || 'sonar' }}"
+    )
+    assert ci_budget.BUDGETS["sonar-after-unit"] == ci_budget.BUDGETS["sonar"]
+
+
+@pytest.mark.feature("dev-push-sonar-analyses-after-every-unit-leg")
+def test_sonar_hands_a_dev_push_off_and_keeps_starting_beside_the_shards() -> None:
+    jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    assert not {"unit", "unit-selected"} & set(jobs["sonar"]["needs"])
+    assert (
+        jobs["sonar"]["env"]["SONAR_HAND_OFF"] == "${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}"
+    )
+    steps, names = _sonar_steps()
+    assert steps[0]["uses"] == "actions/checkout@v4"
+    assert steps[0]["if"] == "env.SONAR_HAND_OFF != 'true'"
+    upload = steps[names.index("Upload coverage and analysis evidence")]
+    assert upload["if"] == "always() && env.SONAR_HAND_OFF != 'true'"
+
+
+@pytest.mark.feature("dev-push-sonar-analyses-after-every-unit-leg")
+def test_promotion_reads_the_dev_push_analysis_after_the_unit_legs() -> None:
+    jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    for name in ("promotion-ready", "promote"):
+        job = jobs[name]
+        assert {"sonar", "sonar-after-unit"} <= set(job["needs"])
+        graded = {
+            need: SimpleNamespace(result="success", outputs=SimpleNamespace(analysis="", promote="false"))
+            for need in job["needs"]
+        }
+        assert not enabled(job["if"], "push", graded)
+        graded["sonar-after-unit"].outputs.analysis = "A1"
+        assert enabled(job["if"], "push", graded)
+
+
 def test_the_coverage_wait_outlasts_its_own_deadline_inside_the_sonar_budget() -> None:
     spec = importlib.util.spec_from_file_location("sonar_arrivals", ROOT / ".github/coverage/arrivals.py")
     assert spec is not None and spec.loader is not None
@@ -83,12 +140,42 @@ def test_the_coverage_wait_outlasts_its_own_deadline_inside_the_sonar_budget() -
     spec.loader.exec_module(module)
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     steps, names = _sonar_steps()
-    minutes = steps[names.index("Take each shard's coverage as it lands")]["timeout-minutes"]
-    assert module.WAIT < minutes * 60
-    pull, push = minutes + 15, minutes + 30
-    assert jobs["sonar"]["timeout-minutes"] == (
-        f"${{{{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && {push} || {pull} }}}}"
+    expr = steps[names.index("Take each shard's coverage as it lands")]["timeout-minutes"]
+    matched = re.fullmatch(
+        r"\$\{\{ github\.event_name == 'push' && github\.ref == 'refs/heads/dev' && (\d+) \|\| (\d+) \}\}", expr
     )
+    assert matched is not None
+    push_minutes, pull_minutes = (int(value) for value in matched.groups())
+    assert module.WAIT < pull_minutes * 60
+    assert module.WAIT < push_minutes * 60
+    sonar_matched = re.fullmatch(
+        r"\$\{\{ github\.event_name == 'push' && github\.ref == 'refs/heads/dev' && (\d+) \|\| (\d+) \}\}",
+        jobs["sonar"]["timeout-minutes"],
+    )
+    assert sonar_matched is not None
+    sonar_push, sonar_pull = (int(value) for value in sonar_matched.groups())
+    assert sonar_push - push_minutes >= 10
+    assert sonar_pull - pull_minutes >= 10
+
+
+@pytest.mark.feature("sonar-queue-watch-dev-push-bound-token")
+def test_the_queue_watch_token_stays_under_its_one_hour_lifetime() -> None:
+    spec = importlib.util.spec_from_file_location("queue_watch", ROOT / ".github/coverage/queue_watch.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    assert "actions" not in (jobs["sonar"].get("permissions") or {})
+    steps, names = _sonar_steps()
+    watch = steps[names.index("Watch whether this run's shard jobs have started")]
+    assert watch["if"] == (
+        "github.event_name == 'push' && github.ref == 'refs/heads/dev' "
+        "&& needs.select.outputs.scope != 'none' && steps.source.outputs.test_only != 'true'"
+    )
+    mint = steps[names.index("Mint the token that reads this run's job states")]
+    assert mint["if"] == watch["if"]
+    assert watch["env"]["GH_APP_TOKEN"] == "${{ steps.jobs-token.outputs.token }}"
+    assert module.BOUND < 60 * 60
 
 
 def test_sonar_waits_for_the_shards_on_a_standard_runner_so_its_scan_keeps_its_cpu() -> None:

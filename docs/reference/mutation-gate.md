@@ -12,6 +12,8 @@ Open the draft pull request into `dev` at the first push; for a stacked branch, 
 
 When the base branch's `delivery.yaml` names `mutation` under `lab.authoritative`, the Tests `mutation` job is skipped on pull request runs and the `lab-verdict` job waits for the lab's mutation check run instead ([Lab authority and back pressure](delivery-tiers.md#lab-authority-and-back-pressure)).
 
+The lab builds mutation units only for promotion and backfill heads: one unit per function the head changes on the lines this gate grades, and one stats unit per test file that runs such a function ([CI lab mutation units](ci-lab.md#mutation-units)).
+
 ## Required gate proof
 
 `mutation-plan`, `mutation-stats` and `mutation` are needs of `Gate — Required`
@@ -781,15 +783,17 @@ variable can lower the planned workers but never raise them above four.
 
 ### Shards past the batch runner pool
 
-The batch pool holds twelve runners (`BATCH_RUNNERS` in `scripts.ci_mutation.plan`), and the planners may ask for twice that, twenty four shards (`SHARD_CEILING`, two `RUNNER_WAVES`). Shards past the twelfth queue on the pool and start as the first wave finishes, so a change whose work exceeds twelve shards is still graded whole; it takes about two shard budgets of wall time instead of one. The measured planner raises the shard count until the slowest shard fits its budget less setup, up to that ceiling.
+The batch pool holds six runners (`BATCH_RUNNERS` in `scripts.ci_mutation.plan`), and the planners may ask for twice that, twelve shards (`SHARD_CEILING`, two `RUNNER_WAVES`). Shards past the sixth queue on the pool and start as the first wave finishes, so a change whose work exceeds six shards is still graded whole; it takes about two shard budgets of wall time instead of one. The measured planner raises the shard count until the slowest shard fits its budget less setup, up to that ceiling.
 
-Only a plan whose slowest shard still overruns at the ceiling fails at plan time with **Mutation plan over budget**. When one mutant, or one unit of a split mutant, alone needs more than a shard holds, the message names that mutant and asks for its covering tests to be shortened or split, since no shard count or pull request split can grade it. Otherwise the message names the twenty four shards in two waves of twelve runners and asks for at least the change's worker seconds divided by what those twenty four shards hold, and never fewer than two, pull requests.
+Only a plan whose slowest shard still overruns at the ceiling fails at plan time with **Mutation plan over budget**. When one mutant, or one unit of a split mutant, alone needs more than a shard holds, the message names that mutant and asks for its covering tests to be shortened or split, since no shard count or pull request split can grade it. Otherwise the message names the twelve shards in two waves of six runners and asks for at least the change's worker seconds divided by what those twelve shards hold, and never fewer than two, pull requests.
+
+When the plan holds mutants of changed functions no test calls in process, either over budget message, at plan time or after the early stage, ends by naming those functions with how many of the change's mutants they hold and how many of its worker seconds those mutants carry. The measured plan prices each such mutant as if it ran the slowest tested function's tests, or sixty seconds of tests when those take less, while mutmut grades it `no tests` without running a test. On the ledger cutover, [pull request 11561](https://github.com/the-cloud-clockwork/agentihooks/pull/11561), the `mutation-measured-plan` artifact of Tests run 43943313510 priced 58 such mutants, in three functions, at 64698 of its 93282 worker seconds. The plan records the functions under its `untested` key, which the replan keeps.
 
 | Measured worker seconds at three workers | Shards | Result |
 |---|---|---|
-| up to 32400 | up to 12 | one wave |
-| 32401 to 64800 | 13 to 24 | two waves, every mutant graded |
-| over 64800, or one unit over 2700 | 24 | refused at plan time |
+| up to 16200 | up to 6 | one wave |
+| 16201 to 32400 | 7 to 12 | two waves, every mutant graded |
+| over 32400, or one unit over 2700 | 12 | refused at plan time |
 
 ### What the worker count sizes
 
@@ -1017,7 +1021,8 @@ statistics cache entries. This happens automatically in the pull request
 | Recorded dev coverage | The planner reads a record before estimating changed files and passes the manifest into selection. Job lookup requests 100 jobs per page, reducing pagination on large dev runs | One planner invocation; a read failure can trigger the [coverage retry](#unreadable-coverage-record). More than 100 jobs still require another page |
 | Test import index | `mentions` caches Unicode-normalized tokens and relative import detection. `imported_names` caches parsed imports by test text and package. `select_tests` parses a file only when it names a reached module's last component or contains a relative import; its import walk visits statements | In-process reuse by content and package, including repeated selection for changed sources. Each selection still reads test text; unrelated files avoid AST parsing |
 | Test duration map | `stats_part_count` computes `file_seconds` once, then passes the same map to every candidate part count and worker bucket. `partition` splits the files using that map without rereading durations | One statistics part sizing calculation. A new plan reads its current duration input |
-| Statistics dependency fingerprints | `StatsInputs.for_test` retains a test file's dependency trace when multiple selectors name that file. `test_inputs` materializes each module's AST walk once while recording its dependencies | One `StatsInputs` instance, separately for measured and unmeasured dependencies. Recorded coverage and dynamically loaded inputs still participate in validation |
+| Statistics dependency fingerprints | `StatsInputs.for_test` retains a test file's dependency trace when multiple selectors name that file, and the import closure of each distinct measured dependency list; `StatsInputs.discovery` retains the digest of each distinct input set. Test ids with equal measured lists cost one closure walk when their records are saved and one when they are checked for reuse. `test_inputs` materializes each module's AST walk once while recording its dependencies | One `StatsInputs` instance, separately for measured and unmeasured dependencies. Recorded coverage and dynamically loaded inputs still participate in validation |
+| Statistics cache input digests | `collect_cached_stats` passes one path to digest map to every `StoredStats.load` call of a cache lookup, so each input file the cached records list is read and hashed once, and every other record that lists the file reuses that digest | One cache lookup. The next lookup hashes its inputs again, so a changed or deleted input still misses; a `load` call without a map hashes every input it checks |
 
 These in-memory values reduce repeated planning work. The persisted statistics
 cache still validates its inputs before reusing collected results, as described
@@ -1111,7 +1116,8 @@ files. These are delivery measurements, not a current runner speed guarantee.
 
 The `mutation-plan` job of the Tests run installs only the third party
 packages that the shard planner and the empty change grade import: mutmut,
-pytest, pyyaml and tomlkit, at the specifiers `pyproject.toml` declares. Before
+pytest, pyyaml and tomlkit, at the exact pins `.github/test-requirements.lock`
+holds. Before
 [pull request 5439](https://github.com/the-cloud-clockwork/agentihooks/pull/5439)
 the job installed the whole project with `.[dev,all]`, 95 packages, only to
 size shards. It now resolves and installs 20 packages in about one second. The
@@ -1123,15 +1129,15 @@ still install `.[dev,all]`.
 
 ```yaml
       - name: Install dependencies
-        run: bash "$RUNNER_TEMP/workflow/.github/scripts/pypi-retry.sh" "Install dependencies" -- uv pip install --system "mutmut==3.6.0" "pytest>=8.0" "pyyaml>=6.0" "tomlkit>=0.12"
+        run: bash "$RUNNER_TEMP/workflow/.github/scripts/pypi-retry.sh" "Install dependencies" -- uv pip install --system --constraint "$RUNNER_TEMP/workflow/.github/test-requirements.lock" "mutmut==3.6.0" "pytest==9.1.1" "pyyaml==6.0.3" "tomlkit==0.15.2"
 ```
 
-| Package | Specifier | Declared in `pyproject.toml` | Planner module that imports it at module level |
+| Package | Pin in `.github/test-requirements.lock` | Declared in `pyproject.toml` | Planner module that imports it at module level |
 |---|---|---|---|
 | `mutmut` | `==3.6.0` | `dev` extra | `scripts.ci_mutation.selection` |
-| `pytest` | `>=8.0` | `dev` extra | `scripts.ci_mutation.killers`, `tests.test_collection_imports` |
-| `pyyaml` | `>=6.0` | project dependencies | `scripts.dep_manifest` (imported as `yaml`) |
-| `tomlkit` | `>=0.12` | project dependencies | `scripts.ci_mutation.runner` |
+| `pytest` | `==9.1.1` | `dev` extra | `scripts.ci_mutation.killers`, `scripts.ci_mutation.selection` |
+| `pyyaml` | `==6.0.3` | project dependencies | `scripts.dep_manifest` (imported as `yaml`) |
+| `tomlkit` | `==0.15.2` | project dependencies | `scripts.ci_mutation.runner` |
 
 - The packages go into the runner's system Python 3.12. The project itself is
   not installed: **Size mutation shards from stored timings** runs
@@ -1152,9 +1158,9 @@ still install `.[dev,all]`.
 ### Adding a planner dependency
 
 `test_mutation_plan_installs_only_what_the_planner_imports_at_the_project_pins`
-in `tests/test_ci_workflow.py` keeps the step, the planner and `pyproject.toml`
-in agreement. `PLANNER_PACKAGES` in the same file maps each installed
-distribution to its import name:
+in `tests/test_ci_workflow.py` keeps the step, the planner and
+`.github/test-requirements.lock` in agreement. `PLANNER_PACKAGES` in the same
+file maps each installed distribution to its import name:
 
 ```python
 PLANNER_PACKAGES = {"mutmut": "mutmut", "pytest": "pytest", "pyyaml": "yaml", "tomlkit": "tomlkit"}
@@ -1163,9 +1169,9 @@ PLANNER_PACKAGES = {"mutmut": "mutmut", "pytest": "pytest", "pyyaml": "yaml", "t
 The test makes two checks:
 
 1. The step's `run` line equals the retry wrapper followed by
-   `uv pip install --system` and the `pyproject.toml` specifier of every
-   `PLANNER_PACKAGES` distribution, quoted and sorted by distribution name.
-   Specifiers are looked up in the project dependencies and the `dev` extra.
+   `uv pip install --system --constraint` with the workflow revision's test
+   requirements lock and the exact lock pin of every `PLANNER_PACKAGES`
+   distribution, quoted and sorted by distribution name.
 2. The third party top level modules imported by `scripts.ci_mutation.plan`,
    `scripts.ci_mutation.__main__` and every `scripts` or `tests` module they
    reach equal the `PLANNER_PACKAGES` import names. Module level imports count,
@@ -1177,17 +1183,18 @@ When a planner module gains a module level import of another third party
 package, change three places in one pull request:
 
 1. Declare the package in the project dependencies or the `dev` extra of
-   `pyproject.toml`, if it is not there yet.
+   `pyproject.toml`, if it is not there yet, and regenerate
+   `.github/test-requirements.lock` so it pins the package.
 2. Add it to `PLANNER_PACKAGES`, distribution name to import name.
-3. Add its `pyproject.toml` specifier to the step, in sorted order. For a
-   hypothetical `packaging>=24.0` dependency the step becomes:
+3. Add its exact lock pin to the step, in sorted order. For a hypothetical
+   `packaging==24.2` lock pin the step becomes:
 
 ```yaml
-        run: bash "$RUNNER_TEMP/workflow/.github/scripts/pypi-retry.sh" "Install dependencies" -- uv pip install --system "mutmut==3.6.0" "packaging>=24.0" "pytest>=8.0" "pyyaml>=6.0" "tomlkit>=0.12"
+        run: bash "$RUNNER_TEMP/workflow/.github/scripts/pypi-retry.sh" "Install dependencies" -- uv pip install --system --constraint "$RUNNER_TEMP/workflow/.github/test-requirements.lock" "mutmut==3.6.0" "packaging==24.2" "pytest==9.1.1" "pyyaml==6.0.3" "tomlkit==0.15.2"
 ```
 
-A changed specifier in `pyproject.toml`, such as a new mutmut pin, also needs
-the same change in the step, or the test fails.
+A changed pin in `.github/test-requirements.lock`, such as a new mutmut
+version, also needs the same change in the step, or the test fails.
 
 ### Inspect the plan job
 
@@ -1221,9 +1228,9 @@ Stats parts: 1
 | Symptom | Cause and fix |
 |---|---|
 | **Size mutation shards from stored timings** or **Grade the empty change set** fails with `ModuleNotFoundError` | A planner path imports a package the step does not install. A module level import also fails the contract test; an import inside a function does not. Add the package as described in [Adding a planner dependency](#adding-a-planner-dependency). |
-| The contract test fails on the `run` line | The step and `pyproject.toml` disagree on a specifier, the order or the retry wrapper. Copy the specifier from `pyproject.toml` into the step. |
+| The contract test fails on the `run` line | The step and `.github/test-requirements.lock` disagree on a pin, the order, the constraint or the retry wrapper. Copy the exact pin from `.github/test-requirements.lock` into the step. |
 | The contract test fails on the import set | A planner module gained or dropped a third party import. Add or remove the package in `PLANNER_PACKAGES` and in the step. |
-| The test raises `KeyError` with a package name | A `PLANNER_PACKAGES` entry is declared in neither the project dependencies nor the `dev` extra. Declare it there. |
+| The test raises `KeyError` with a package name | A `PLANNER_PACKAGES` distribution has no exact pin in `.github/test-requirements.lock`. Declare it in the project dependencies or the `dev` extra, then regenerate the lock with `bash .github/scripts/lock-test-deps.sh`. |
 | The step fails with `Python package index unavailable` | The package index did not answer within the retry window. This is not a code verdict; rerun the job. |
 
 ### Plan job dependency delivery evidence
@@ -1319,7 +1326,7 @@ These are implementation defaults, with no environment variable or workflow disp
 | `HEAD_SECONDS` | 20 traced seconds | Select the fastest covering tests up to this budget, always including at least one test when available |
 | `SLICE_SECONDS` | 120 traced seconds | Divide the remaining duration by this value, rounding up to choose the slice count |
 | Split limit | 10 slices | Cap a mutant's units; fewer than two slices leaves it unsplit |
-| Shard target and limit | 240 seconds, 10 shards wanted; up to 24 shards when the budget needs them ([Shards past the batch runner pool](#shards-past-the-batch-runner-pool)) | Size the plan using estimated work and the [batch runner's planned workers](#shard-planning-from-the-batch-runner-cpu-quota), ensuring enough shards to place a mutant's units separately |
+| Shard target and limit | 240 seconds, 10 shards wanted; up to 12 shards when the budget needs them ([Shards past the batch runner pool](#shards-past-the-batch-runner-pool)) | Size the plan using estimated work and the [batch runner's planned workers](#shard-planning-from-the-batch-runner-cpu-quota), ensuring enough shards to place a mutant's units separately |
 
 For example, ten covering tests of one second each form a ten-second head. Thirty more tests of twenty seconds each make a 600-second tail, split into five 120-second slices. Each unit runs the ten head tests and six tail tests on its own shard. All forty distinct tests remain covered, although the head runs five times. Unit cost is estimated as `5.6 + 1.25 * (head_seconds + slice_seconds)`, or 168.1 worker seconds here. A split mutant's total estimated cost includes every repeated head.
 
@@ -1338,7 +1345,7 @@ mutmut stops a mutant at its first failing test, and a shard runs the test that 
 
 For example, a function traced by tests of 2, 8 and 30 seconds costs 55.6 worker seconds per mutant without a killer. Once the 2 second test has killed one of its mutants, each mutant costs 8.1. Durations follow the same rules as split planning: the maximum observed duration, at least 5.6 seconds or the largest observed duration when a test has none. Shard sizing, the shard target and limit, and the 1080 second shard budget are unchanged; a lower estimate places more mutants on fewer shards.
 
-The `mutation-stats` parts also keep each test file's statistics in one merged `mutation-test-stats-v2-<os>-` cache per run, which every part restores, so an unchanged test file is not traced again even when it moves to another part. A single part saves the cache itself; with more parts each uploads only the entries it wrote, and the first `mutation-shard` job restores the previous merged cache, lays the parts over it and saves it. An entry is reused when the gate code, configuration, runner options, installed packages (the project itself by its release, since its build number changes with every commit), the test file and everything it imports or names as a file are unchanged (except `.test_durations`, which CI rewrites from dev on every run and which only orders and splits tests), together with the changed lines of each source among them. A file that reaches a dynamic import whose target is not a literal is also checked against every repository module its statistics bucket loaded and what those import or name; a collection that recorded no modules falls back to every Python module in the repository. Each part prints `Mutation stats cache: reused N test files; collect M` in its **Collect one stats part for every mutation shard** step. When a lookup misses, a second line, `Mutation stats cache: misses {...}; changed inputs [...]`, counts each miss reason and names the five inputs that changed most often.
+The `mutation-stats` parts also keep each test file's statistics in one merged `mutation-test-stats-v2-<os>-` cache per run, which every part restores, so an unchanged test file is not traced again even when it moves to another part. A single part saves the cache itself; with more parts each uploads only the entries it wrote, and the first `mutation-shard` job restores the previous merged cache, lays the parts over it and saves it. An entry is reused when the gate code, configuration, runner options, the sha256 of `.github/test-requirements.lock` and the `.github/test-excludes.txt` list every test install reads, the test file and everything it imports or names as a file are unchanged (except `.test_durations`, which CI rewrites from dev on every run and which only orders and splits tests), together with the changed lines of each source among them. A file that reaches a dynamic import whose target is not a literal is also checked against every repository module its statistics bucket loaded and what those import or name; a collection that recorded no modules falls back to every Python module in the repository. Each part prints `Mutation stats cache: reused N test files; collect M` in its **Collect one stats part for every mutation shard** step. When a lookup misses, a second line, `Mutation stats cache: misses {...}; changed inputs [...]`, counts each miss reason and names the five inputs that changed most often. The [dev stats seed](#dev-stats-seed) adds the merged pull requests' entries to the dev cache that a new pull request's first run restores.
 
 The pull request Tests run carries killing tests between its runs. A kill is recorded per function as the failing test's node id, in a file named by a digest of the function name. The run keeps them per ref in an actions cache:
 
@@ -1398,9 +1405,9 @@ A plan with split mutants runs two stages. In the early stage (`mutation-probe`)
 
 | Stage | Job count | Work priced |
 |---|---|---|
-| `probe` | `probe_shards` in `plan.json`: the split mutants' head cost, `5.6 + 1.25 * head_seconds` each, divided by the planned workers times 120 seconds, rounded up. It is at least 1 and at most 12 (the batch runner pool) or the number of split mutants | One head run per split mutant |
+| `probe` | `probe_shards` in `plan.json`: the split mutants' head cost, `5.6 + 1.25 * head_seconds` each, divided by the planned workers times 120 seconds, rounded up. It is at least 1 and at most 6 (the batch runner pool) or the number of split mutants | One head run per split mutant |
 | `replan` | One job on the light pool, after every `probe` job succeeds | Merges the early results into the plan, replans the shards and uploads `mutation-plan-probed` |
-| `mutation-shard` | `shards` in the probed plan, sized for the lowest planned stage wall. A stage costs one job setup of 180 seconds plus its slowest shard's work per worker for each wave of 12 batch runners. The planner takes the fewest shards whose stage plans within six minutes (360 seconds, or the shard budget less the longest early job when that is smaller); when no count does, it takes the count with the lowest planned stage wall whose slowest shard fits the remaining budget, so a large remainder runs one wave of longer shards before two waves of short ones. A shard is graded against the remaining budget | Whole mutants at their measured cost. Each surviving split mutant's units at their slice cost without the head (`unit cost - 1.25 * head_seconds`), or at the cost the same mutant and slice took on the branch's last run. A split mutant the early stage killed is assigned to one shard at zero cost and graded as killed without running |
+| `mutation-shard` | `shards` in the probed plan, sized for the lowest planned stage wall. A stage costs one job setup of 180 seconds plus its slowest shard's work per worker for each wave of 6 batch runners. The planner takes the fewest shards whose stage plans within six minutes (360 seconds, or the shard budget less the longest early job when that is smaller); when no count does, it takes the count with the lowest planned stage wall whose slowest shard fits the remaining budget, so a large remainder runs one wave of longer shards before two waves of short ones. A shard is graded against the remaining budget | Whole mutants at their measured cost. Each surviving split mutant's units at their slice cost without the head (`unit cost - 1.25 * head_seconds`), or at the cost the same mutant and slice took on the branch's last run. A split mutant the early stage killed is assigned to one shard at zero cost and graded as killed without running |
 
 On the e2 proof, [run 41605474823](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/41605474823) sized both stages at 49 jobs from 130220 estimated worker seconds. Its early stage killed 451 of 493 split mutants. The 356 surviving units then took 16849 observed worker seconds; their head plus slice estimate was 69876.
 
@@ -1465,6 +1472,156 @@ The replay uploads `mutation-replay-proof` with the plan and completeness eviden
 The source acceptance target is a slowest mutation shard within sixty seconds of the next slowest, preserving the graded mutant set. The recorded comparison covered twenty mutation runs before and twenty-one after: the maximum gap between the slowest and next slowest shard fell from 369 to 18 seconds. Three earlier runs exceeded sixty seconds; none of the later runs did. All later runs reported complete grading with expected and graded unit counts equal; two earlier runs were incomplete. These are observations across different branch workloads, rather than a replay of identical mutant sets.
 
 For example, [earlier run 38999090987](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/38999090987) recorded shard walls of 399 and 30 seconds for its slowest two shards. [Later run 39052293854](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39052293854) recorded 212 and 194 seconds, an eighteen-second gap, with all 1656 planned units graded. The target compares the slowest two shards, not the spread across all shards or their absolute completion time. See [Tests workflow timing](../ci-timing.md) for the surrounding CI timing context.
+
+## Dev stats seed
+
+A pull request run saves its `mutation-test-stats-v2-<os>-` cache on the pull request's own ref, where no other pull request can restore it. The `mutation-stats-seed` job of the Tests workflow carries those records onto dev on every dev push, so the first run of a new pull request restores them from dev through the same restore key and does not trace those test files again.
+
+| Step | What it does |
+|---|---|
+| **Restore the dev test stats** | Restores the newest `mutation-test-stats-v2-<os>-` dev cache into `.mutation-stats-cache` |
+| **Mint the token that reads the merged pull requests' test stats** | Mints an App token with actions read and pull requests read |
+| **Add the merged pull requests' test stats** | Runs `python -m scripts.ci_stats_seed .mutation-stats-cache --head "$GITHUB_SHA" --before "$BEFORE"`, where `BEFORE` is the push's previous head |
+| **Save the dev test stats** | Saves the folder as `mutation-test-stats-v2-<os>-<run id>-<attempt>` |
+
+### What the seed adds
+
+`scripts.ci_stats_seed` works in this order:
+
+1. **Merged pull requests.** It starts from the commit in `seeded.sha` in the cache folder, the head the last saved seed reached, or from `--before` when that file is missing. When that commit is not an ancestor of the head, it starts from the head's parent. It reads at most 50 commit subjects up to the head and keeps the number of each subject that ends in `(#N)`.
+2. **Harvest, newest pull request first.** For each number it reads the pull request's head commit. A 404 prints `Mutation stats seed: #N is not a readable pull request` and moves on. It lists up to ten `pull_request` Tests runs at that head and, for each run, up to ten pages of a hundred artifacts, stopping at the first page with fewer than a hundred. Each page is a separate gh call that is asked again under [Retry](#retry) when it fails with anything other than a timeout or an HTTP 404 answer. It keeps the unexpired artifacts named `mutation-test-stats-cache-*`, which the `mutation-plan` and `mutation-stats` jobs upload with seven day retention. It downloads them lowest id first and copies their `.json`, `.index` and `.shared` files and `context.sha` into the folder. The first run that has any stats artifact ends that pull request. An `.index` pointer that a newer pull request already supplied is not replaced by an older one.
+3. **Prune and record.** It drops `.index` pointers that are broken or name a record made under another `context.sha`, the records no kept pointer names, and the shared input files no kept record names. It writes the head to `seeded.sha` and prints one summary line.
+
+### Call the seed
+
+```bash
+python -m scripts.ci_stats_seed FOLDER --head HEAD_SHA --before BEFORE_SHA
+```
+
+| Argument | Meaning |
+|---|---|
+| `FOLDER` | The stats cache folder, required. It is created with its parents when missing and reused when present |
+| `--head` | The pushed head commit, required. Subjects are read up to it, and it is written to `seeded.sha` at the end |
+| `--before` | The push's previous head, required. It is the start only when `seeded.sha` is missing |
+
+A missing `--head` or `--before` stops the seed with an argparse usage error and exit status 2, before any git or gh call. The seed runs `git` in the current directory, so it needs a clone that holds both commits; the job checks out the full history.
+
+The seed takes no credential argument. Each call runs `gh api repos/{owner}/{repo}/<path>`, where gh fills the owner and repository from the current directory's repository, or from `GH_REPO` when it is set, and authenticates with `GH_TOKEN`. The workflow step sets `GH_TOKEN` to the App token with actions read and pull requests read, `--head` to `$GITHUB_SHA` and `--before` to the push event's `before` commit.
+
+### Budget and timeouts
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `BUDGET` | 300 seconds | One deadline for the whole harvest, set when the seed starts |
+| `TIMEOUT` | 120 seconds | Each `gh api` call times out at the smaller of this and the time left before the deadline |
+| `RETRY_DELAYS` | 5, 10 and 20 seconds | Waits between calls of one failed gh request |
+| `DEPTH` | 50 | Commit subjects read per push |
+
+The job's own `timeout-minutes` is 10. These are module constants in `scripts.ci_stats_seed`; no workflow input, flag or environment variable changes them.
+
+A `gh api` call that times out, or that would start after the deadline, raises a timeout. The seed then stops that pull request, never retries it, keeps any files it already copied from it and names it in the summary: `skipped [N] on a GitHub timeout or past the budget, never retried`.
+
+### Retry
+
+`retried` makes every gh call of the harvest: the pull request read, the Tests run listing, each artifact listing page and each download, `gh api repos/{owner}/{repo}/actions/artifacts/<id>/zip`. When gh exits non-zero, it prints the call and gh's error, waits and makes the same call again, at most four calls:
+
+| Call | Wait before it |
+|---|---|
+| 1 | none |
+| 2 | 5 seconds |
+| 3 | 10 seconds |
+| 4 | 20 seconds |
+
+Each wait is cut short at the deadline, `min(wait, max(0, deadline - now))`. The first call that succeeds is used and the harvest goes on as usual. Each call that is made again first prints a line like this one:
+
+```text
+Mutation stats seed: actions/runs/44582121638/artifacts?per_page=100&page=1 failed, asking again in 5 s: gh: Bad Gateway (HTTP 502)
+```
+
+When the deadline passes during the waits, the failed call prints its line with `asking again in 0 s` and the next call raises a timeout at once, so the pull request is skipped as above and the job does not fail.
+
+These are made once:
+
+- A call that times out. The pull request is skipped.
+- A call answered HTTP 404. A pull request read skips that number, a download fails as below and a listing fails the step.
+
+When the fourth call of a listing fails too, the seed raises gh's `CalledProcessError` from that call, and the lines printed before it name each gh error.
+
+### When every download fails
+
+When the fourth download fails too, or any download is answered HTTP 404, the seed raises an error naming the artifact, its id and gh's last standard error with trailing whitespace removed:
+
+```text
+RuntimeError: Mutation stats seed: every download of mutation-test-stats-cache-1 (6) failed: gh: Bad Gateway (HTTP 502)
+```
+
+This is the message the regression test asserts; in a run, the name, id and gh message are the real ones. The traceback above it shows the chained `CalledProcessError` with the gh command.
+
+A failed seed leaves this behind:
+
+- The **Add the merged pull requests' test stats** step and the `mutation-stats-seed` job fail. Nothing is pruned, `seeded.sha` is not written and no summary line is printed.
+- **Save the dev test stats** does not run, so no new dev cache is saved. The newest dev cache still holds the `seeded.sha` of the last successful seed, so the next dev push reads the missed merges again, within its 50 commit subjects.
+- Promotion is unaffected. `mutation-stats-seed` is on the `EXEMPT` list of `.github/scripts/promote.cjs`, so a red, running or cancelled seed never holds or fails a promotion ([What a promotion does](promotion.md#what-a-promotion-does), step 5).
+
+### Read a seed run
+
+Find the job and read its seed lines, replacing `RUN_ID` with a dev push Tests run and `JOB_ID` with the id the first command prints:
+
+```bash
+gh api "repos/the-cloud-clockwork/agentihooks/actions/runs/RUN_ID/jobs?per_page=100&filter=latest" \
+  --jq '.jobs[] | select(.name == "mutation-stats-seed") | [.id, .conclusion] | @tsv'
+
+gh run view --repo the-cloud-clockwork/agentihooks --job JOB_ID --log \
+  | grep -E 'Mutation stats seed|RuntimeError|TimeoutExpired|Cache (restored|saved)'
+```
+
+A green seed on dev push run 44408247988 printed:
+
+```text
+Cache restored from key: mutation-test-stats-v2-Linux-44407028824-1
+Mutation stats seed: 0 files from pull requests [12175], none skipped; kept 851 records; 2760652 bytes before the prune, 2760652 after
+Cache saved with key: mutation-test-stats-v2-Linux-44408247988-1
+```
+
+To check an artifact a failed seed names, read it by its id:
+
+```bash
+gh api repos/the-cloud-clockwork/agentihooks/actions/artifacts/ARTIFACT_ID \
+  --jq '[.name, .expired, .created_at, .size_in_bytes] | @tsv'
+```
+
+### Seed troubleshooting
+
+| Symptom | Meaning and action |
+|---|---|
+| `RuntimeError: Mutation stats seed: every download of <name> (<id>) failed: <message>` | Four downloads of that artifact failed, or one was answered HTTP 404. Read gh's message and check the artifact with the command above. The release is not held, and the next dev push reads the same merges again; rerun the failed job only when the dev cache must carry them sooner. |
+| A `CalledProcessError` traceback from `pulls/N`, `actions/workflows/test.yml/runs` or `actions/runs/<id>/artifacts` | Four calls of that listing failed, or a run or artifact listing was answered HTTP 404. The `failed, asking again` lines above it name gh's errors. Let the next dev push read the merges again. |
+| `Mutation stats seed: <path> failed, asking again in <seconds> s: <message>` | That gh call failed and is made again after the wait; nothing is wrong unless its fourth call fails too. |
+| `skipped [N, ...] on a GitHub timeout or past the budget, never retried` | A gh call reached its 120 second timeout or the 300 second budget ran out. Those pull requests' records are not on dev, so the first pull request run that needs them traces those test files again. |
+| `0 files from pull requests [...]` | The merged pull requests had no unexpired stats artifact on their head's Tests runs, or every file was already taken from a newer pull request. |
+| `#N is not a readable pull request` | The subject number is not a pull request the token can read; the seed skips it. |
+| The seed step runs longer than usual with no error | Calls were made again and one succeeded; each failed request adds at most 35 seconds of waits, and each wait printed a `failed, asking again` line. |
+
+### Seed retry delivery evidence
+
+[Pull request 11778](https://github.com/the-cloud-clockwork/agentihooks/pull/11778) merged on 17 November 2026 at 21:29 UTC. In the [dev push run 44122201272](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/44122201272) that led to it, one gh exit 1 on `mutation-test-stats-cache-6` (artifact 14336562103), the fourth of nine downloads, failed the step with an uncaught `CalledProcessError` whose gh message was never printed. The artifact existed and downloaded afterwards with a digest equal to the artifact's, so the error was transient. That run's promotion also failed, before [pull request 11810](https://github.com/the-cloud-clockwork/agentihooks/pull/11810) put the seed on the promotion exempt list.
+
+The [red run 44149719513](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/44149719513) on the tests only head failed both new tests with the old `CalledProcessError`. The [green run 44154020322](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/44154020322) passed them, and mutation on the changed lines killed 39 of 39 mutants. The feature map entry `ci-stats-seed-download-retry` lists the tests in `tests/test_ci_stats_seed.py`:
+
+| Test | What it proves |
+|---|---|
+| `test_harvest_downloads_a_failed_artifact_again_after_a_wait` | One failed download is followed by a second, after a wait of 5 seconds, 2 seconds when only 2 remain before the deadline, or none past it; the records are copied |
+| `test_harvest_fails_naming_the_artifact_once_every_download_failed` | Four failed downloads after waits of 5, 10 and 20 seconds raise the error above, chained from the last gh failure, and pointers from an artifact already copied stay taken |
+| `test_harvest_downloads_a_timed_out_or_missing_artifact_once` | A download that times out, or is answered HTTP 404, happens once with no wait; the 404 raises the error above |
+
+[Pull request 12494](https://github.com/the-cloud-clockwork/agentihooks/pull/12494) gave the listing calls the same retry. In the [dev push run 44592721366](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/44592721366) that led to it, one gh exit 1 on the artifact listing of Tests run 44582121638 failed the step with the same unprinted `CalledProcessError`. That listing answered HTTP 200 with its 48 artifacts afterwards. The [red run 44603794716](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/44603794716) on the tests only head failed 7 cases: the three listings of each of the first two tests below, and the HTTP 404 download above. The feature map entry `ci-stats-seed-listing-retry` lists these tests in `tests/test_ci_stats_seed.py`:
+
+| Test | What it proves |
+|---|---|
+| `test_harvest_asks_again_for_a_listing_call_that_failed` | A pull request read, run listing or artifact listing page that fails once is made again after 5 seconds with the same deadline; the failure is printed and the records are copied |
+| `test_harvest_raises_the_last_failure_once_every_call_of_a_listing_failed` | Four failed calls of one listing, after waits of 5, 10 and 20 seconds, raise the fourth gh failure |
+| `test_harvest_asks_once_for_a_listing_that_timed_out_or_was_not_found` | A listing call that times out, and a run or artifact listing answered HTTP 404, happen once with no wait |
+| `test_harvest_skips_a_number_that_is_not_a_pull_request` | A pull request read answered HTTP 404 happens once with no wait and skips that number |
 
 ## Graded lines
 

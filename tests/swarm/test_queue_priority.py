@@ -2,11 +2,13 @@ import json
 import os
 import subprocess
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from scripts.swarm import cli, commands, ledger_events, merge_queue, queue_priority, queue_record
 from scripts.swarm.store import SwarmError
+from tests.swarm.test_alert_sources import CheckedLedger
 from tests.swarm.test_cli import env
 from tests.swarm.test_merge_queue import swarm_of
 from tests.swarm.test_merge_queue_priority import READ_PULL, URL, FakeQueue, Killed
@@ -140,14 +142,26 @@ def test_completed_head_group_prioritizes_immediately(priority, capsys):
     assert priority.queue.mutations
 
 
-def test_operator_lift_is_journaled(priority, monkeypatch, capsys):
+@pytest.mark.feature("merge-priority-operator-lift")
+def test_operator_lift_is_journaled(
+    priority: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     records = []
     monkeypatch.setattr(queue_record.Journal, "write", lambda self, *args, **kwargs: records.append((args, kwargs)))
     monkeypatch.setattr(cli.clearance, "is_operator", lambda store, who: True)
     assert cli.main(["sw", "merge", "priority", URL, "--lift"]) == 0
     assert json.loads(capsys.readouterr().out)["errors"] == []
     assert records[0] == (("priority-lift", URL, "", None, None), {})
-    assert priority.queue.mutations
+    assert priority.queue.mutations == [
+        ("dequeue", 3),
+        ("dequeue", 2),
+        ("dequeue", 1),
+        ("queue", 9),
+        ("queue", 1),
+        ("queue", 2),
+        ("queue", 3),
+    ]
+    assert [entry["pullRequest"]["id"] for entry in priority.queue.entries] == ["P9", "P1", "P2", "P3"]
 
 
 def test_priority_help_explains_operator_lift(capsys):
@@ -358,8 +372,35 @@ def test_refresh_keeps_an_entry_it_could_not_requeue(priority, monkeypatch, head
         f"could not requeue {URL[:-1]}2 after an interrupted priority: GitHub unavailable"
     ]
     assert [pull["url"] for pull in displaced.pulls()] == [URL[:-1] + "2"]
-    assert alerts == [
-        ("sw", f"merge-priority-requeue:{URL[:-1]}2", f"Could not requeue {URL[:-1]}2: GitHub unavailable")
+    assert alerts == [("sw", queue_priority.ALERT_SOURCE, f"Could not requeue {URL[:-1]}2: GitHub unavailable")]
+
+
+@pytest.mark.feature("swarm-alert-sources-accepted")
+def test_a_refused_requeue_alerts_the_ledger_and_still_marks_the_pull_retrying(
+    priority: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = priority
+
+    def graphql(query: str, variables: dict[str, Any], run: Any) -> Any:
+        if "enqueuePullRequest" in query:
+            raise SwarmError("GitHub unavailable")
+        return GRAPHQL(query, variables, p.queue.run)
+
+    sent = []
+    monkeypatch.setattr(merge_queue, "graphql", graphql)
+    monkeypatch.setattr(
+        queue_priority, "InboxStore", lambda redis: SimpleNamespace(send=lambda *args, **flags: sent.append(args))
+    )
+    p.queue.entries = [e for e in p.queue.entries if e["pullRequest"]["id"] != "P2"]
+    queue_priority.Displaced(p.store, "sw").add({"id": "P2", "url": URL[:-1] + "2", "headRefOid": "head2"})
+    ledger = CheckedLedger()
+    assert queue_priority.refresh(p.store, "sw", p.tasks, ledger) == [
+        f"could not requeue {URL[:-1]}2 after an interrupted priority: GitHub unavailable"
+    ]
+    assert ledger.alerts == [("sw", queue_priority.ALERT_SOURCE, f"Could not requeue {URL[:-1]}2: GitHub unavailable")]
+    assert [c for _, c, _ in sent] == ["ci@owner"]
+    assert [(pull["url"], pull["notified"]) for pull in queue_priority.Displaced(p.store, "sw").pulls()] == [
+        (URL[:-1] + "2", True)
     ]
 
 

@@ -6,7 +6,7 @@ export COMPOSE_PROJECT_NAME SWARM_PORT="${SWARM_PORT:-12765}" SWARM_REDIS_PORT="
 COMPOSE_PROJECT_NAME="$(python3 -c 'import uuid; print("swarm-proof-" + uuid.uuid4().hex[:12])')"
 export SWARM_REDIS_PASSWORD
 SWARM_REDIS_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe())')"
-trap 'docker compose down --volumes' EXIT
+trap 'docker compose down --volumes || true' EXIT
 require_image() {
   bash scripts/packaging/pull-runtime-image.sh "$1" && return
   status=$?
@@ -74,4 +74,5 @@ with urllib.request.urlopen(base + "/api/v1/layout", timeout=5) as response:
     assert json.load(response)["data"]["capacity-box"]["height"] == 240
 print("After container recreation: persisted height 240")
 PY
+bash scripts/packaging/scheduler-cache-smoke.sh
 printf 'Swarm container smoke passed\n'

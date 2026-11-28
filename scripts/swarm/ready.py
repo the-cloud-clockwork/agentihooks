@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from scripts.gates import intent
 from scripts.inbox.store import DuplicateItem, InboxStore
@@ -24,14 +24,16 @@ from scripts.swarm import (
     linked_issues,
     merge_queue,
     outage,
+    pull_head,
     queue_exit,
     queue_record,
     stack,
     staged_compatibility,
     waits,
 )
+from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.store import ASSIST, MANUAL, AgentRecord, RedisStore, SwarmError
-from scripts.swarm_ledger import ledger_kinds
+from scripts.swarm_ledger import ledger_alerts, ledger_kinds
 from scripts.tick.deadline import Deadline
 
 AWAITING = "merge"
@@ -56,7 +58,7 @@ UNREAD_EXIT = "left the merge queue green and its merge group runs could not all
 DROPPED_GREEN = "left the merge queue green and was dropped again after {tries} requeues"
 BACKOFF_MS = 60_000
 RECOVER = "recover"
-ALERT_SOURCE = "requeue"
+ALERT_SOURCE = ledger_alerts.MERGE
 TRANSIENT = "unmergeable without a conflict; the unchanged head is queued again once it reads mergeable and green"
 STUCK = "stayed unmergeable after leaving the merge queue"
 MOVED = "changed its head after leaving the merge queue"
@@ -124,6 +126,24 @@ def _git(*args):
     return done.stdout.strip()
 
 
+def _draft_refusal(url: str, pull: PullRequest) -> str:
+    """Return why swarm ready refuses ``pull`` as a draft, or an empty string when it is ready for review.
+
+    A GitLab merge request carries its draft flag in its own read; a GitHub pull request is asked through its
+    source control port.
+    """
+    if pull_head.gitlab_link(url):
+        return f"pull request {url} is a draft; mark it ready for review in GitLab first" if pull.draft else ""
+    try:
+        provider, reference = stack.source_control(url)
+        draft = provider.change(reference, deadline=Deadline.after(stack.PORT_SECONDS)).draft
+    except stack.PORT_ERRORS as exc:
+        raise SwarmError(
+            f"cannot read whether pull request {url} is a draft; run swarm ready again when it answers"
+        ) from exc
+    return f"pull request {url} is a draft; mark it ready for review with gh pr ready first" if draft else ""
+
+
 def check(
     row: dict, agent: AgentRecord, autonomy: str, github: Callable, now_ms: int, previous: dict | None = None
 ) -> dict:
@@ -143,15 +163,9 @@ def check(
         raise SwarmError(f"pull request {url} is merged; close the task with swarm done")
     if pull.state != "OPEN":
         raise SwarmError(f"pull request {url} is {pull.state.lower()}; swarm ready carries an open pull request")
-    try:
-        provider, reference = stack.source_control(url)
-        draft = provider.change(reference, deadline=Deadline.after(stack.PORT_SECONDS)).draft
-    except stack.PORT_ERRORS as exc:
-        raise SwarmError(
-            f"cannot read whether pull request {url} is a draft; run swarm ready again when it answers"
-        ) from exc
-    if draft:
-        raise SwarmError(f"pull request {url} is a draft; mark it ready for review with gh pr ready first")
+    refusal = _draft_refusal(url, pull)
+    if refusal:
+        raise SwarmError(refusal)
     staged_compatibility.require(url, pull.head, pull.body)
     top = _checkout(url, pull.head, previous)
     found = held_record(url, pull.head, top, agent.name, now_ms)
@@ -422,10 +436,32 @@ def _journal(run, task_id, url):
     return run.journal(url, context={"swarm": run.slug, "task": task_id, "timer": os.getpid(), "by": "merge watcher"})
 
 
-def _queue(run, row, found):
+def _priority(run: Pass, url: str) -> Callable[[], dict[str, Any] | None]:
+    from scripts.swarm import queue_priority
+
+    return lambda: queue_priority.automatic(cast(RedisStore, run.store), run.slug, url, run.ledger)
+
+
+def _review(run: Pass, row: Mapping[str, Any], url: str, head: str) -> None:
+    from scripts.gates.base import Who
+    from scripts.review import gate as review
+
+    task = row["id"]
+    actor = AgentRecord(name="merge watcher", lane="system", task=task)
+    author = Who(name=row.get("claimed_by") or "", swarm=run.slug, task=task)
+    review.admit(cast(RedisStore, run.store), run.slug, actor, url, head, author)
+
+
+def _queue(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> list[str]:
     task_id, url = row["id"], found["url"]
     try:
-        run.queue("queue", url, journal=_journal(run, task_id, url))
+        run.queue(
+            "queue",
+            url,
+            admit=lambda head: _review(run, row, url, head),
+            journal=_journal(run, task_id, url),
+            priority=_priority(run, url),
+        )
     except SwarmError as exc:
         if str(exc).startswith(REFUSALS):
             found["refusals"] = found.get("refusals", 0) + 1
@@ -541,7 +577,13 @@ def _recover(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> list[str]
     if fresh.merge_problem or not fresh.resolved:
         return _retry(run, row, found, f"{url} for task {task_id} is not yet mergeable and green; it retries later")
     try:
-        run.queue("queue", url, journal=_journal(run, task_id, url))
+        run.queue(
+            "queue",
+            url,
+            admit=lambda head: _review(run, row, url, head),
+            journal=_journal(run, task_id, url),
+            priority=_priority(run, url),
+        )
     except SwarmError as exc:
         run.ledger.raise_alert(run.slug, ALERT_SOURCE, REQUEUE_FAILED.format(url=url, task=task_id, why=exc))
         return _retry(run, row, found, f"could not requeue {url} for task {task_id}: {exc}")

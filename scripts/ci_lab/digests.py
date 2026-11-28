@@ -14,6 +14,7 @@ from scripts.ci_mutation import stats_cache
 from scripts.profiles.sources import blob as blob_id
 
 __all__ = [
+    "LOCKFILE",
     "SCHEMAS",
     "GradeInputs",
     "MutantInputs",
@@ -30,6 +31,7 @@ __all__ = [
     "test_key",
 ]
 
+LOCKFILE = stats_cache.LOCKFILE
 SCHEMAS: dict[str, int] = {"static": 1, "test": 1, "stats": stats_cache.SCHEMA, "mutant": 1, "grade": 1}
 
 
@@ -77,9 +79,7 @@ class StatsInputs:
     discovery: str
     sources: Mapping[str, str]
     options: tuple[str, ...]
-    interpreter: str
-    platform: str
-    versions: Mapping[str, str]
+    lockfile: str | None
 
 
 @dataclass(frozen=True)
@@ -99,13 +99,14 @@ class MutantInputs:
 
 @dataclass(frozen=True)
 class GradeInputs:
-    """The identity of one grade."""
+    """The identity of one grade, keyed on the test merge GitHub built for a pull request once one is resolved."""
 
     repository: str
     head: str
     base: str
     tier: str
     grader: str
+    graded_commit: str = ""
 
 
 def digest(record: dict[str, object]) -> str:
@@ -167,7 +168,7 @@ def stats_key(inputs: StatsInputs) -> str:
         "schema": schema,
         "sources": dict(inputs.sources),
         "options": list(inputs.options),
-        "runtime": [inputs.interpreter, inputs.platform, dict(inputs.versions)],
+        "runtime": inputs.lockfile,
     }
     identity = {
         "context": context,
@@ -199,14 +200,15 @@ def mutant_key(inputs: MutantInputs) -> str:
 
 
 def grade_key(inputs: GradeInputs) -> str:
-    """Return the key of one grade."""
-    return _key(
-        "grade",
-        {
-            "repository": inputs.repository,
-            "head": inputs.head,
-            "base": inputs.base,
-            "tier": inputs.tier,
-            "grader": inputs.grader,
-        },
-    )
+    """Return the key of one grade, the test merge GitHub built for a pull request included once resolved, so a
+    rerequest after dev moved and a newer merge resolved grades under a new key."""
+    data: dict[str, object] = {
+        "repository": inputs.repository,
+        "head": inputs.head,
+        "base": inputs.base,
+        "tier": inputs.tier,
+        "grader": inputs.grader,
+    }
+    if inputs.graded_commit:
+        data["graded_commit"] = inputs.graded_commit
+    return _key("grade", data)

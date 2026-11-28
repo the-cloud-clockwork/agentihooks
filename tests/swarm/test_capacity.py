@@ -123,8 +123,8 @@ def test_a_reset_window_raises_the_cap_and_the_effective_caps_on_the_next_tick(m
     assert (freed.state, freed.cap, freed.five_left, freed.week_left) == ("OPEN", 6, 100, 100)
     before = capacity.calculate(config, [drained], agents)
     after = capacity.calculate(config, [freed], agents)
-    assert (before["effective"], before["placeable"]["claude"]) == ({"eng": 1, "ci": 0, "plan": 0}, 0)
-    assert (after["effective"], after["placeable"]["claude"]) == ({"eng": 3, "ci": 1, "plan": 0}, 5)
+    assert (before["effective"], before["placeable"]["claude"]) == ({"eng": 1, "ci": 0, "plan": 0, "review": 0}, 0)
+    assert (after["effective"], after["placeable"]["claude"]) == ({"eng": 3, "ci": 1, "plan": 0, "review": 0}, 5)
 
 
 def test_placement_spends_the_soonest_week_reset_first_only_above_the_handoff_margin():
@@ -319,7 +319,7 @@ def test_one_seat_goes_to_the_empty_lane_before_another_engineer():
     config = SwarmConfig("sw", "/repo", max_eng=2, max_ci=1, max_plan=1)
     agents = [AgentRecord("engineer", "eng", "e", harness="claude")]
     result = capacity.calculate(config, [account(sessions=2)], agents)
-    assert result["effective"] == {"eng": 1, "ci": 1, "plan": 0}
+    assert result["effective"] == {"eng": 1, "ci": 1, "plan": 0, "review": 0}
 
 
 def test_reduced_caps_do_not_retire_running_agents_and_comment_once(monkeypatch):
@@ -379,7 +379,7 @@ def test_effective_caps_are_exposed_in_status(monkeypatch):
     monkeypatch.setattr(status, "page_quota", lambda: {})
     assert status.status_report(store, "sw", {"tasks": []})["quota_capacity"] == {
         **decision,
-        "lanes": ["eng", "ci", "plan"],
+        "lanes": ["eng", "ci", "plan", "review"],
     }
     assert capacity.status_line(decision) == "quota capacity eng 0 ci 0 plan 0 because accounts are closed"
 
@@ -402,17 +402,18 @@ def test_each_tick_refreshes_the_balance_source_for_all_available_accounts(monke
 def test_idle_lanes_never_reserve_the_only_seat():
     config = SwarmConfig("sw", "/repo", max_eng=1, max_ci=1, max_plan=0)
     result = capacity.calculate(config, [account(sessions=2)], [], demand={"eng": 0, "ci": 1, "plan": 0})
-    assert result["effective"] == {"eng": 0, "ci": 1, "plan": 0}
+    assert result["effective"] == {"eng": 0, "ci": 1, "plan": 0, "review": 0}
 
 
 def test_automatic_lanes_preserve_seats_required_by_fixed_lanes():
     config = SwarmConfig("sw", "/repo", max_eng=2, max_ci=2, max_plan=0, lanes={"ci": {"agent": "claude"}})
     result = capacity.calculate(config, [account(sessions=1), account("cx", sessions=1, harness="codex")], [])
-    assert result["effective"] == {"eng": 2, "ci": 2, "plan": 0}
+    assert result["effective"] == {"eng": 2, "ci": 2, "plan": 0, "review": 0}
     assert result["allocation"] == {
         "eng": {"claude": 0, "codex": 2},
         "ci": {"claude": 2, "codex": 0},
         "plan": {"claude": 0, "codex": 0},
+        "review": {"claude": 0, "codex": 0},
     }
 
 
@@ -596,12 +597,13 @@ def test_profile_and_saved_handoff_harnesses_are_reserved_before_automatic_work(
         "plan": [],
     }
     observed = [account(sessions=2), account("cx", sessions=2, harness="codex")]
-    decision = capacity.calculate(config, observed, [], {"eng": 1, "ci": 1, "plan": 0}, requirements)
     runtime._quota_accounts = observed
+    narrowed = runtime._quota_preferring(requirements)
+    decision = capacity.calculate(config, observed, [], {"eng": 1, "ci": 1, "plan": 0}, narrowed)
     runtime._quota_allocations = decision["allocation"]
     assert runtime._quota_choice("claude", "required", True, "eng") == ("claude", "required")
     assert runtime._quota_choice("claude", "priority", False, "ci")[0] == "codex"
-    assert decision["effective"] == {"eng": 1, "ci": 1, "plan": 0}
+    assert decision["effective"] == {"eng": 1, "ci": 1, "plan": 0, "review": 0}
 
 
 def test_unobserved_live_account_stays_visible_and_unplaceable(monkeypatch):
@@ -684,19 +686,19 @@ def test_the_reason_leads_with_lanes_held_by_missing_ready_work_ahead_of_unknown
     agents = [AgentRecord(f"e{i}", "eng", f"t{i}", harness="claude") for i in range(6)]
     rows = [stale, account("a", cap=6), account("cx", cap=6, harness="codex")]
     placed = capacity.calculate(config, rows, agents, {"eng": 0, "ci": 1, "plan": 0})
-    assert placed["effective"] == {"eng": 6, "ci": 1, "plan": 0}
+    assert placed["effective"] == {"eng": 6, "ci": 1, "plan": 0, "review": 0}
     assert placed["reason"] == (
         "eng and plan have no more ready tasks; accounts are unknown; "
         "Claude has 6 free seats and Codex has 6 free seats"
     )
     one = capacity.calculate(config, rows, agents, {"eng": 2, "ci": 1, "plan": 2})
-    assert one["effective"] == {"eng": 8, "ci": 1, "plan": 2}
+    assert one["effective"] == {"eng": 8, "ci": 1, "plan": 2, "review": 0}
     assert one["reason"].startswith("eng has no more ready tasks; accounts are unknown; ")
     full = capacity.calculate(config, rows, agents, {"eng": 6, "ci": 1, "plan": 2})
-    assert full["effective"] == {"eng": 12, "ci": 1, "plan": 2}
+    assert full["effective"] == {"eng": 12, "ci": 1, "plan": 2, "review": 0}
     assert full["reason"].startswith("accounts are unknown; ")
     held = capacity.calculate(config, [stale], agents, {"eng": 1, "ci": 1, "plan": 0})
-    assert held["effective"] == {"eng": 6, "ci": 0, "plan": 0}
+    assert held["effective"] == {"eng": 6, "ci": 0, "plan": 0, "review": 0}
     assert held["reason"].startswith("plan has no more ready tasks; accounts are unknown; ")
 
 
@@ -711,7 +713,7 @@ def test_stale_short_name_records_never_hold_a_ready_ci_task_off_its_cap(monkeyp
     config = SwarmConfig("sw", "/repo", max_eng=12, max_ci=1, max_plan=0)
     agents = [AgentRecord(f"e{i}", "eng", f"t{i}", harness="claude") for i in range(6)]
     decision = capacity.calculate(config, rows, agents, {"eng": 0, "ci": 1, "plan": 0})
-    assert decision["effective"] == {"eng": 6, "ci": 1, "plan": 0}
+    assert decision["effective"] == {"eng": 6, "ci": 1, "plan": 0, "review": 0}
     assert decision["placements"]["ci"] == [{"index": 0, "harness": "claude", "account": "mail_com"}]
     assert decision["reason"] == (
         "eng has no more ready tasks; accounts have quota; Claude has 6 free seats and Codex has 0 free seats"
@@ -730,8 +732,8 @@ def test_finished_agents_do_not_reserve_capacity_and_reason_lists_all_restrictio
     dead = [AgentRecord("finished", "eng", "e", state="finished")]
     seen = [account("z", cap=0), account("a"), account("b")]
     decision = capacity.calculate(config, seen, dead)
-    assert decision["configured"] == {"eng": 2, "ci": 1, "plan": 0}
-    assert decision["effective"] == {"eng": 2, "ci": 1, "plan": 0}
+    assert decision["configured"] == {"eng": 2, "ci": 1, "plan": 0, "review": 0}
+    assert decision["effective"] == {"eng": 2, "ci": 1, "plan": 0, "review": 0}
     assert decision["placeable"] == {"claude": 6, "codex": 0}
     assert decision["reason"] == "accounts are closed; Claude has 6 free seats and Codex has 0 free seats"
     assert decision["accounts"] == [
@@ -769,12 +771,13 @@ def test_runtime_capacity_uses_the_current_environment_and_saves_the_allocation(
     decision = rt.quota_capacity(
         config, [], 123, {"eng": 1, "ci": 0, "plan": 0}, {"eng": [("claude",)], "ci": [], "plan": []}
     )
-    assert decision["effective"] == {"eng": 1, "ci": 0, "plan": 0}
+    assert decision["effective"] == {"eng": 1, "ci": 0, "plan": 0, "review": 0}
     assert rt._quota_accounts == seen
     assert rt._quota_allocations == {
         "eng": {"claude": 1, "codex": 0},
         "ci": {"claude": 0, "codex": 0},
         "plan": {"claude": 0, "codex": 0},
+        "review": {"claude": 0, "codex": 0},
     }
     assert rt.has_capacity(config)
     rt._quota_accounts = [account(cap=0)]
@@ -804,12 +807,14 @@ def test_status_command_prints_the_capacity_reason(monkeypatch, capsys):
     assert "scaling auto, live of ceiling eng 0 of 2, ci 0 of 1, plan 0 of 1" in out
 
 
-def test_status_names_the_hive_admission_section_a_hive_redis_role_cannot_read(monkeypatch, capsys):
+def test_status_names_the_hive_admission_section_a_hive_redis_role_cannot_read(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     from types import SimpleNamespace
 
     from redis.exceptions import NoPermissionError
 
-    from scripts.hive import admission, registry
+    from scripts.hive import headroom, registry
     from scripts.swarm import cli
 
     store = _store()
@@ -819,7 +824,7 @@ def test_status_names_the_hive_admission_section_a_hive_redis_role_cannot_read(m
     allowed = store.redis.execute_command
 
     def refused(*args: Any, **options: Any) -> Any:
-        if any(str(arg).startswith(admission.key("")) for arg in args[1:]):
+        if any(str(arg) == headroom.key("other") for arg in args[1:]):
             raise NoPermissionError("No permissions to access a key")
         return allowed(*args, **options)
 
@@ -827,6 +832,51 @@ def test_status_names_the_hive_admission_section_a_hive_redis_role_cannot_read(m
     cli.cmd_status(store, SimpleNamespace(slug="sw", json=False))
     out = capsys.readouterr().out.splitlines()
     assert "hive admission unreadable: No permissions to access a key" in out
+    assert any(line.startswith("Agent\tLane\tHarness\tProfile") for line in out)
+
+
+@pytest.mark.feature("status-names-each-hive-admission-count-a-member-may-not-read")
+def test_status_names_each_hive_admission_count_a_restricted_redis_user_may_not_read_and_prints_the_rest(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import time
+    from types import SimpleNamespace
+
+    import fakeredis
+
+    from scripts.hive import admission, registry
+    from scripts.swarm import cli
+
+    server = fakeredis.FakeServer()
+    admin = fakeredis.FakeRedis(server=server, decode_responses=True)
+    admin.acl_setuser("hive-near", enabled=True, nopass=True, categories=["+@all"], keys=[f"~{admission.key('near')}"])
+    member = fakeredis.FakeRedis(server=server, decode_responses=True, username="hive-near")
+    member.auth("", username="hive-near")
+    assert member.acl_whoami() == "hive-near"
+
+    class Counted(fakeredis.FakeRedis):
+        """The status login: hive admission counts run under the hive member's restricted Redis user, and every other
+        key reads as the member's read only grant on the swarm keyspace would, which fakeredis does not model."""
+
+        def zcount(self, name: Any, min: Any, max: Any) -> Any:
+            if str(name).startswith(admission.key("")):
+                return member.zcount(name, min, max)
+            return super().zcount(name, min, max)
+
+    store = RedisStore(Counted(server=server, decode_responses=True))
+    store.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
+    now = int(time.time() * 1000)
+    for hive in ("near", "far"):
+        registry.register(admin, hive, hive, [])
+        registry.beat(admin, hive, {"heartbeat_at": now, "beat_at": now})
+    monkeypatch.setattr(cli, "LedgerClient", lambda: FakeLedger([]))
+    monkeypatch.setattr(capacity, "accounts", lambda env, now, refresh=True: [account(cap=6)])
+    cli.cmd_status(store, SimpleNamespace(slug="sw", json=False))
+    out = capsys.readouterr().out.splitlines()
+    assert "hive near  admission room 0  missing telemetry: no fresh headroom reading" in out
+    assert "hive far  admission count unreadable: No permissions to access a key" in out
+    assert "binding limit hive admission, room 0: hive near missing telemetry: no fresh headroom reading" in out
+    assert not [line for line in out if line.startswith("hive admission unreadable")]
     assert any(line.startswith("Agent\tLane\tHarness\tProfile") for line in out)
 
 
@@ -846,7 +896,7 @@ def test_status_binds_hive_admission_to_the_host_room_of_its_own_swarm(monkeypat
     monkeypatch.setattr(cli, "LedgerClient", lambda: FakeLedger([]))
     monkeypatch.setattr(capacity, "accounts", lambda env, now, refresh=True: [account(cap=6)])
     hives = [{"id": "workstation", "room": 9, "limit": "max agents: 3 of 12", "refusal": ""}]
-    monkeypatch.setattr(launch, "live_hives", lambda found: hives if found is store else [])
+    monkeypatch.setattr(launch, "live_hives", lambda found, reservations=None: hives if found is store else [])
     cli.cmd_status(store, SimpleNamespace(slug="sw", json=False))
     out = capsys.readouterr().out.splitlines()
     assert "hive workstation  admission room 9  max agents: 3 of 12" in out
@@ -985,7 +1035,7 @@ def test_master_reservation_spends_one_subscription_seat_only(harness):
     )
     observed = [account("full", sessions=3), account("a"), account("b"), account("warned")]
     decision = capacity.calculate(config, observed, [], warned={("claude", "warned"): "week"})
-    assert decision["effective"] == {"eng": 5, "ci": 0, "plan": 0}
+    assert decision["effective"] == {"eng": 5, "ci": 0, "plan": 0, "review": 0}
     assert len(decision["placements"]["eng"]) == 5
     assert decision["accounts"] == [capacity.record(row) for row in observed]
 
@@ -1026,7 +1076,7 @@ def test_an_occupied_master_does_not_reserve_another_claude_seat(state, harness)
     config = SwarmConfig("sw", "/repo", max_eng=4, max_ci=0, max_plan=0, lanes={"master": {"agent": "auto"}})
     agents = [AgentRecord("master", "master", "master", harness=harness, state=state)]
     decision = capacity.calculate(config, [account()], agents)
-    assert decision["effective"] == {"eng": 3, "ci": 0, "plan": 0}
+    assert decision["effective"] == {"eng": 3, "ci": 0, "plan": 0, "review": 0}
 
 
 @pytest.mark.parametrize("master", [None, {"agent": "codex"}])
@@ -1035,7 +1085,7 @@ def test_workers_keep_claude_capacity_without_a_claude_master(master):
         "sw", "/repo", max_eng=4, max_ci=0, max_plan=0, lanes={} if master is None else {"master": master}
     )
     decision = capacity.calculate(config, [account()], [])
-    assert decision["effective"] == {"eng": 3, "ci": 0, "plan": 0}
+    assert decision["effective"] == {"eng": 3, "ci": 0, "plan": 0, "review": 0}
 
 
 def test_runtime_keeps_explicit_master_and_worker_harness_pins(tmp_path, monkeypatch):
@@ -1050,7 +1100,7 @@ def test_runtime_keeps_explicit_master_and_worker_harness_pins(tmp_path, monkeyp
         lanes={"master": {"agent": "codex"}, "eng": {"agent": "claude"}},
     )
     decision = runtime.quota_capacity(config, [], 123)
-    assert decision["effective"] == {"eng": 3, "ci": 0, "plan": 0}
+    assert decision["effective"] == {"eng": 3, "ci": 0, "plan": 0, "review": 0}
     assert decision["allocation"]["eng"] == {"claude": 3, "codex": 0}
 
 
@@ -1058,7 +1108,7 @@ def test_runtime_keeps_explicit_master_and_worker_harness_pins(tmp_path, monkeyp
 def test_a_missing_master_without_open_claude_capacity_keeps_codex_seats(observed):
     config = SwarmConfig("sw", "/repo", max_eng=4, max_ci=0, max_plan=0, lanes={"master": {"agent": "claude"}})
     decision = capacity.calculate(config, [*observed, account("cx", harness="codex")], [])
-    assert decision["effective"] == {"eng": 3, "ci": 0, "plan": 0}
+    assert decision["effective"] == {"eng": 3, "ci": 0, "plan": 0, "review": 0}
     assert decision["allocation"]["eng"] == {"claude": 0, "codex": 3}
 
 
@@ -1149,7 +1199,7 @@ def test_capacity_evidence_has_the_swarm_task_actor_and_stable_time():
 
     def quota(cfg, agents, now, demand, requirements):
         assert cfg == config and agents == [] and now in (1, 2)
-        assert demand == {"eng": 1, "ci": 0, "plan": 0} and requirements is None
+        assert demand == {"eng": 1, "ci": 0, "plan": 0, "review": 0} and requirements is None
         return capacity.calculate(cfg, [account()], agents, demand)
 
     runtime.quota_capacity = quota
@@ -1305,22 +1355,23 @@ def test_a_missing_signed_in_default_does_not_create_a_fake_token_account(monkey
 def test_one_free_seat_goes_to_engineering_before_other_empty_lanes():
     config = SwarmConfig("sw", "/repo", max_eng=1, max_ci=1, max_plan=1)
     decision = capacity.calculate(config, [account(sessions=2)], [])
-    assert decision["effective"] == {"eng": 1, "ci": 0, "plan": 0}
+    assert decision["effective"] == {"eng": 1, "ci": 0, "plan": 0, "review": 0}
 
 
 def test_tied_free_seats_break_ties_alphabetically_by_harness():
-    config = SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, max_plan=0)
+    config = SwarmConfig("sw", "/repo", max_eng=0, max_ci=0, max_plan=1)
     decision = capacity.calculate(config, [account(sessions=2), account("cx", sessions=2, harness="codex")], [])
     assert decision["placements"] == {
-        "eng": [{"index": 0, "harness": "claude", "account": "a"}],
+        "eng": [],
         "ci": [],
-        "plan": [],
+        "plan": [{"index": 0, "harness": "claude", "account": "a"}],
+        "review": [],
     }
 
 
 def test_reservations_ignore_fixed_work_beyond_the_configured_lane_cap():
     config = SwarmConfig("sw", "/repo", max_eng=2, max_ci=0, max_plan=0)
-    live = [AgentRecord("live", "eng", "active")]
+    live = [AgentRecord("live", "eng", "active", harness="codex")]
     requirements = {"eng": [("claude", "codex"), ("claude",)], "ci": [], "plan": []}
     seen = [account(sessions=2), account("cx", sessions=2, harness="codex")]
     decision = capacity.calculate(config, seen, live, {"eng": 2, "ci": 0, "plan": 0}, requirements)
@@ -1328,6 +1379,7 @@ def test_reservations_ignore_fixed_work_beyond_the_configured_lane_cap():
         "eng": [{"index": 0, "harness": "claude", "account": "a"}],
         "ci": [],
         "plan": [],
+        "review": [],
     }
 
 
@@ -1409,7 +1461,7 @@ def test_capacity_apply_preserves_saved_options_and_controller_evidence(tmp_path
     monkeypatch.setattr(client, "state", state)
     result = capacity.apply("sw", config, store, client, rt, 1234567)
     assert capacity.read(store, "sw")["tasks"] == {"fixed": "claude", "saved": "codex"}
-    assert capacity.read(store, "sw")["effective"] == {"eng": 2, "ci": 0, "plan": 0}
+    assert capacity.read(store, "sw")["effective"] == {"eng": 2, "ci": 0, "plan": 0, "review": 0}
     assert len(result) == len(calls) == 1
     assert calls[0]["by"] == "swarm"
     assert calls[0]["text"] == notice_text.plain(result[0]) and calls[0]["thread"] == "tasks/fixed/comments"
@@ -1513,7 +1565,7 @@ def test_capacity_skips_fresh_placement_refusals_before_reserving_slots(age):
     runtime.quota_capacity = calculate
     actions = capacity.apply("sw", config, store, ledger, runtime, now)
     assert prepared == expected
-    assert demands == [{"eng": len(expected), "ci": 0, "plan": 0}]
+    assert demands == [{"eng": len(expected), "ci": 0, "plan": 0, "review": 0}]
     assert capacity.read(store, "sw")["tasks"] == {expected[0]: "claude"}
     skipped = [line for line in actions if "fresh placement refusal" in line]
     assert skipped == (
@@ -1541,13 +1593,20 @@ def test_allocation_skips_a_harness_whose_only_room_is_on_accounts_the_handoff_c
     seats = [session_bands.Seat("claude", "a", 1, 0), session_bands.Seat("codex", "x", 5, 0)]
     allocation, placements = capacity._allocate(
         None,
-        {"eng": 0, "ci": 0, "plan": 0},
-        {"eng": 1, "ci": 1, "plan": 0},
+        capacity.LaneCounts(
+            {"eng": 0, "ci": 0, "plan": 0, "review": 0}, {"eng": 1, "ci": 1, "plan": 0, "review": 0}, {}
+        ),
         seats,
         {"eng": [("claude", "codex")], "ci": [("claude",)], "plan": []},
         {"eng": {0: {("claude", "a")}}},
+        shared={"claude": 0, "codex": 0},
     )
-    assert placements == {"eng": [{"index": 0, "harness": "claude", "account": "a"}], "ci": [], "plan": []}
+    assert placements == {
+        "eng": [{"index": 0, "harness": "claude", "account": "a"}],
+        "ci": [],
+        "plan": [],
+        "review": [],
+    }
 
 
 def test_a_warned_account_gets_no_placeable_seat_and_the_reason_names_it():
@@ -1698,13 +1757,13 @@ def test_ready_engineers_get_free_seats_instead_of_an_idle_shifted_ci_lane(tmp_p
     )
     decision = rt.quota_capacity(config, agents, 100, {"eng": 7, "ci": 0, "plan": 0})
     assert decision["placeable"] == {"claude": 14, "codex": 0}
-    assert decision["effective"] == {"eng": 8, "ci": 3, "plan": 0}
+    assert decision["effective"] == {"eng": 8, "ci": 3, "plan": 0, "review": 0}
     assert len(decision["placements"]["eng"]) == 7
     assert decision["placements"]["ci"] == []
     if scaling == "auto":
         assert decision["autoscale"]["ceilings"]["ci"] == 3
     else:
-        assert decision["configured"] == {"eng": 8, "ci": 12, "plan": 0}
+        assert decision["configured"] == {"eng": 8, "ci": 12, "plan": 0, "review": 0}
         assert "autoscale" not in decision
 
 
@@ -1912,8 +1971,8 @@ def test_an_auto_swarm_with_quota_and_host_room_rises_above_its_configured_caps_
     assert second["autoscale"]["pending_raise"] == {"target": 12, "ticks": 2, "since": 1000}
     assert "raise held at tick 2 of 3" in second["autoscale"]["reason"]
     third = _scaling_tick(store, ledger, rt, 121_000)
-    assert third["configured"] == {"eng": 3, "ci": 1, "plan": 0}
-    assert third["effective"] == {"eng": 3, "ci": 1, "plan": 0}
+    assert third["configured"] == {"eng": 3, "ci": 1, "plan": 0, "review": 0}
+    assert third["effective"] == {"eng": 3, "ci": 1, "plan": 0, "review": 0}
     assert third["autoscale"]["host"]["room"] > 0
     assert store.config("sw").max_eng == 1
 
@@ -1925,7 +1984,7 @@ def test_an_auto_swarm_lowers_its_ceiling_at_once_when_quota_drains(tmp_path, mo
     ledger.comment = lambda slug, item, text, by: None
     rt = _scaling_runtime(tmp_path, monkeypatch, [account(cap=1)])
     decision = _scaling_tick(store, ledger, rt, 1000)
-    assert decision["configured"] == {"eng": 1, "ci": 0, "plan": 0}
+    assert decision["configured"] == {"eng": 1, "ci": 0, "plan": 0, "review": 0}
     assert decision["autoscale"]["pending_raise"] == {"target": None, "ticks": 0}
 
 
@@ -2018,7 +2077,7 @@ def test_the_autoscale_command_previews_a_manual_swarm_without_applying_it(tmp_p
 
 def test_configured_reads_each_lane_cap_in_lane_order():
     config = SwarmConfig("sw", "/repo", max_eng=3, max_ci=2, max_plan=1)
-    assert capacity._configured(config) == {"eng": 3, "ci": 2, "plan": 1}
+    assert capacity._configured(config) == {"eng": 3, "ci": 2, "plan": 1, "review": 0}
 
 
 def _readings():
@@ -2134,7 +2193,7 @@ def test_live_inputs_read_quota_without_a_refresh_and_count_ready_demand(monkeyp
     assert seen == [({"X": "1"}, 5.0, False)]
     assert inputs.observations == observed
     assert [agent.name for agent in inputs.agents] == ["engineer@x-0001"]
-    assert inputs.demand == {"eng": 2, "ci": 1, "plan": 0}
+    assert inputs.demand == {"eng": 2, "ci": 1, "plan": 0, "review": 0}
     assert inputs.host is host_budget.read_host
     assert inputs.previous == stored
     assert inputs.warned == {("claude", "warned"): "week"}
@@ -2207,7 +2266,7 @@ def test_the_live_autoscale_command_names_hive_admission_as_the_binding_limit(ca
         {"id": "anton", "room": 0, "limit": "cpu: load high", "refusal": "cpu: load high"},
         {"id": "workstation", "room": 0, "limit": "max agents: 6 of 6", "refusal": "max agents: 6 of 6"},
     ]
-    monkeypatch.setattr(launch, "live_hives", lambda found: hives if found is store else [])
+    monkeypatch.setattr(launch, "live_hives", lambda found, reservations=None: hives if found is store else [])
     assert capacity.quota_seats(inputs.observations, {}) == 10
     assert capacity.quota_seats(inputs.observations, {("codex", "cx"): "week"}) == 6
     unknown = SwarmConfig("new", "", max_eng=0, max_ci=0)
@@ -2237,7 +2296,7 @@ def test_the_live_autoscale_command_names_quota_seats_or_host_room_when_hives_ha
     monkeypatch.setattr(cli, "connect", lambda: store)
     monkeypatch.setattr(cli, "LedgerClient", lambda: None)
     hives = [{"id": "anton", "room": 20, "limit": "ram: fits 20 more", "refusal": ""}]
-    monkeypatch.setattr(launch, "live_hives", lambda found: hives if found is store else [])
+    monkeypatch.setattr(launch, "live_hives", lambda found, reservations=None: hives if found is store else [])
     roomy = {**_readings(), "host": {"load1": 0, "cpus": 8, "available_mb": 64000, "agents": 0}}
     monkeypatch.setattr(capacity, "live_inputs", lambda slug, found, ledger, environ, now: inputs)
     inputs = capacity.fixture_inputs(roomy)
@@ -2247,6 +2306,7 @@ def test_the_live_autoscale_command_names_quota_seats_or_host_room_when_hives_ha
     cli.main(["new", "autoscale", "--json"])
     shown = json.loads(capsys.readouterr().out)
     assert (shown["host"]["room"], shown["binding"]) == (0, "binding limit host room, room 0")
+    assert "admission_unreadable" not in shown
 
 
 def test_status_hive_admission_names_the_refusing_hive_limit_while_quota_and_host_room_are_free(monkeypatch):
@@ -2260,7 +2320,7 @@ def test_status_hive_admission_names_the_refusing_hive_limit_while_quota_and_hos
         capacity, "accounts", lambda env, now, refresh=True: observed if refresh is False and now > 0 else []
     )
     hives = [{"id": "workstation", "room": 0, "limit": "max agents: 6 of 6", "refusal": "max agents: 6 of 6"}]
-    monkeypatch.setattr(launch, "live_hives", lambda found: hives if found is store else [])
+    monkeypatch.setattr(launch, "live_hives", lambda found, reservations=None: hives if found is store else [])
     assert cli.hive_admission(store, "sw") == {
         "hives": [{"hive": "workstation", "room": 0, "limit": "max agents: 6 of 6"}],
         "lines": [
@@ -2545,6 +2605,76 @@ def test_hive_workers_are_admitted_more_at_high_quota_and_fewer_near_a_limit(mon
     assert high + 2 > session_bands.TOP_BAND
 
 
+@pytest.mark.feature("hub-hive-one-claude-cap")
+@pytest.mark.parametrize(("five_used", "cap", "free"), [(10, 10, 4), (30, 8, 2), (50, 6, 0), (70, 3, 0)])
+def test_a_hive_worker_spawn_reads_the_claude_cap_the_hub_admits_by(
+    monkeypatch: pytest.MonkeyPatch, five_used: int, cap: int, free: int
+) -> None:
+    from types import SimpleNamespace
+
+    from scripts.routing import aggregate
+    from scripts.swarm import runtime
+
+    five, week = {"used": five_used, "resets_at": 500}, {"used": 11, "resets_at": 600}
+    quota = {"observed_at": 100, "five_hour": five, "seven_day": week}
+    report = {"harness": "claude", "account": "a", "kind": "pool", "sessions": 6, "quota": quota}
+    result = balancer.ProbeResult(
+        "a",
+        "allowed",
+        "NORMAL",
+        100 - five_used,
+        balancer.QuotaWindow(used=five_used, resets_at=500),
+        balancer.QuotaWindow(used=11, resets_at=600),
+    )
+    monkeypatch.setattr(aggregate, "current", lambda now: {"a": report})
+    monkeypatch.setattr(balancer, "cached_observations", lambda **kw: [(100, result)])
+    monkeypatch.setattr(capacity.account_sessions, "sessions_by_account", lambda **_: {"a": 6})
+    monkeypatch.setattr(capacity.codex_router, "accounts", lambda env: [])
+
+    hub = capacity.accounts({"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}, 100, refresh=False)
+    hive = capacity.worker_accounts({"AH_CC_TOKEN_a": "fake"}, 100, refresh=False)
+
+    assert [(row.name, row.cap, capacity.free_seats(row)) for row in hub] == [("a", cap, free)]
+    assert [(row.name, row.cap, capacity.free_seats(row)) for row in hive] == [("a", cap, free)]
+
+    herdr = runtime.worker_runtime()
+    monkeypatch.setattr(runtime, "time", SimpleNamespace(time=lambda: 100.0))
+    monkeypatch.setenv("AH_CC_TOKEN_a", "fake")
+    monkeypatch.delenv("AGENTIHOOKS_RUNTIME_BACKEND", raising=False)
+    assert herdr.has_capacity(None) is (free > 0)
+
+
+@pytest.mark.feature("hub-hive-one-claude-cap")
+@pytest.mark.parametrize(
+    ("environ", "expected"),
+    [
+        ({}, [("claude", 100, True, {"worker": True}), ("codex", 100, True)]),
+        ({"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}, [("accounts", 100, True)]),
+    ],
+    ids=["local", "aggregate"],
+)
+def test_the_hive_worker_reader_passes_its_clock_and_default_refresh_to_the_reader_it_uses(
+    monkeypatch: pytest.MonkeyPatch, environ: dict[str, str], expected: list[tuple[Any, ...]]
+) -> None:
+    calls: list[tuple[Any, ...]] = []
+
+    def record(name: str) -> Any:
+        def read(given: dict[str, str], *args: Any, **kwargs: Any) -> list[capacity.Account]:
+            assert given is environ
+            calls.append((name, *args, *([kwargs] if kwargs else [])))
+            return []
+
+        return read
+
+    for name in ("accounts", "_claude", "_codex"):
+        monkeypatch.setattr(capacity, name, record(name.lstrip("_")))
+    monkeypatch.setattr(capacity, "reserved_accounts", lambda rows, given: rows)
+    monkeypatch.delenv("AGENTIHOOKS_RUNTIME_BACKEND", raising=False)
+
+    assert capacity.worker_accounts(environ, 100) == []
+    assert calls == expected
+
+
 @pytest.mark.parametrize("status", [balancer.REVOKED, "rejected"])
 def test_aggregate_capacity_closes_a_claude_account_the_probe_reads_refused(monkeypatch, status):
     from scripts.routing import aggregate
@@ -2819,8 +2949,8 @@ def test_live_inputs_leave_out_ready_work_with_a_fresh_placement_refusal(monkeyp
     placement_waits.observe(store, "sw", "eng", "e0", "no hive for eng has room: h1 disk", 1_000)
     fresh = capacity.live_inputs("sw", store, ledger, {}, 1_000 + placement_waits.FRESH_MS - 1)
     expired = capacity.live_inputs("sw", store, ledger, {}, 1_000 + placement_waits.FRESH_MS)
-    assert fresh.demand == {"eng": 1, "ci": 0, "plan": 0}
-    assert expired.demand == {"eng": 2, "ci": 0, "plan": 0}
+    assert fresh.demand == {"eng": 1, "ci": 0, "plan": 0, "review": 0}
+    assert expired.demand == {"eng": 2, "ci": 0, "plan": 0, "review": 0}
 
 
 def test_the_tick_host_is_the_room_the_tick_last_granted() -> None:

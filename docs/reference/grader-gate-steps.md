@@ -27,8 +27,9 @@ closed instead of grading the base's own charts.
 
 The other lint gate steps are outside the step table. Several of them look
 for their module in the grader and run the head's copy when it is missing. The
-[For loop word list gate](for-loop-word-list-gate.md) is one of them. The
-[Tick pattern gate](tick-pattern-gate.md) fails instead. The protected gate
+[For loop word list gate](for-loop-word-list-gate.md) and the
+[Tick pattern gate](tick-pattern-gate.md) run only the grader's copy and fail
+when it is missing. The protected gate
 step runs `scripts.gate_protected` from the grader, and runs the head's
 `scripts.ci_runner_trust` when the grader has no `scripts/ci_runner_trust.py`.
 [Protected gate step in lint](#protected-gate-step-in-lint) covers that step
@@ -45,10 +46,12 @@ outside that gate.
 Each job fetches one revision and adds it as a detached worktree at
 `$RUNNER_TEMP/grader`. The head stays checked out in `$GITHUB_WORKSPACE`.
 
+{% raw %}
 | Job | Revision | Source |
 | --- | --- | --- |
-| Tests `lint` | `GRADER: ${{ github.event.pull_request.base.sha \|\| needs.reuse.outputs.grader }}` | A pull request uses the base sha its event carries. A manual dispatch uses the revision the `reuse` job records in `Record the protected grader revision`, which is the `dev` tip that job checked out |
+| Tests `lint` | <code>GRADER: ${{ github.event.pull_request.base.sha &#124;&#124; needs.reuse.outputs.grader }}</code> | A pull request uses the base sha its event carries. A manual dispatch uses the revision the `reuse` job records in `Record the protected grader revision`, which is the `dev` tip that job checked out |
 | Semgrep `scan` and `charts` | `BASE: ${{ inputs.base }}`, fetched as `${BASE#origin/}` | The caller's `base` input. The Tests workflow passes `origin/dev` for a pull request into `dev`, so the grader is the `dev` tip when the job runs. Otherwise it passes the pull request base sha, the merge group base sha, the push `before` sha or its own `base` input, in that order. The Proofs workflow's `semgrep` proof passes its `base` input |
+{% endraw %}
 
 The grader checkout step in both workflows:
 
@@ -58,21 +61,24 @@ git fetch --no-tags origin "${BASE#origin/}"    # Semgrep scan job; the charts j
 git worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD
 ```
 
-The Tests workflow skips its `lint` and `semgrep` jobs on `merge_group` and
-`push` events. Both jobs run on pull requests and on admitted manual
-dispatches. Either job is also skipped when the [CI lab](ci-lab.md) already
-holds an authoritative verdict for it.
+The Tests workflow skips its `lint`, `lint-actions` and `semgrep` jobs on
+`merge_group` and `push` events. They run on pull requests and on admitted
+manual dispatches. `lint` and `semgrep` are also skipped when the
+[CI lab](ci-lab.md) already holds an authoritative verdict for them;
+`lint-actions` holds the steps the lab cannot run, so no lab verdict skips it.
 
 ## What each step runs
 
 | Workflow and job | Step | From the grader | From the head |
 | --- | --- | --- | --- |
-| Tests `lint` | `Refuse marker key vector drift from kernel dev` | `python -m scripts.ci_marker_vectors`, run from `$RUNNER_TEMP/grader` | `tests/fixtures/marker-idempotency-vectors.json` under `--root "$GITHUB_WORKSPACE"` |
+| Tests `lint-actions` | `Refuse marker key vector drift from kernel dev` | `python -m scripts.ci_marker_vectors`, run from `$RUNNER_TEMP/grader` | `tests/fixtures/marker-idempotency-vectors.json` under `--root "$GITHUB_WORKSPACE"` |
+| Tests `lint-actions` | `Hold the static gates the released lab reads equal to the gates the head reads` | `python -m scripts.ci_lab.discovery_parity`, run from `$RUNNER_TEMP/grader`, or from the head while the grader holds no copy of the module, which only the pull request that introduces it meets | The workflow, its registry and its exclusion catalog under `--head "$GITHUB_WORKSPACE"`, read once by the `scripts` folder of `main` and once by the head's own, and those under `--base "$RUNNER_TEMP/base"`, read by the `scripts` folder of `main` |
 | Tests `lint` | `Lint check` | `ruff check` with the grader's `pyproject.toml` | The code. A second `ruff check` also applies the head's own config, so a rule the head adds holds too |
 | Tests `lint` | `Format check` | `ruff format --check` with the grader's `pyproject.toml` | The code |
 | Tests `lint` | `Check every pull request job is a need of Gate Required` | `python -m scripts.ci_wiring`, run from `$RUNNER_TEMP/grader` | The workflows under `--root "$GITHUB_WORKSPACE"` |
 | Semgrep `scan` | `Own rules hold on their fixtures and the code` | The rules in the grader's `.semgrep` | The code, scanned with the head's `.semgrep` as well. The head rules' own fixture tests run first |
 | Semgrep `scan` | `Outage rules for tests hold on every test file` | The grader's copy of each rule the step names in `RULES`, when the grader holds it | Every test file under `tests`, scanned with the head's copy of each rule as well. `.semgrepignore` skips `tests/`, so the step passes `--x-ignore-semgrepignore-files`, and any finding fails it |
+| Semgrep `scan` | `New test waits keep a bound of ten seconds or more` | The grader's copy of the test wait bound rule `RULE` names, when the grader holds it | The test files under `tests` that changed since the merge base of the head and the base, scanned past `.semgrepignore` with the head's copy of the rule as well and compared with `--baseline-commit` against that merge base. A wait the merge base already holds passes; a new one fails it |
 | Semgrep `scan` | `Fail on findings new against the base` | The rules in the grader's `.semgrep-incidents` | The code, compared against the merge base with the head's `.semgrep-incidents` and the `p/ci`, `p/secrets` and `p/python` registry rules |
 | Semgrep `charts` | `Guard rules hold on their fixtures and at their computed floors` | `scripts/ci_semgrep_floors.py`, read from the fetched base with `git show`. This step keeps a fallback: when the base has no copy of the script, the head's copy runs | The guard rules and their fixtures |
 | Semgrep `charts` | `A chart version bump leaves every pod template unchanged` | `tests/ci_charts/chart_pod_templates.py` | The charts under `deploy` in `--root "$GITHUB_WORKSPACE"` |
@@ -80,8 +86,9 @@ holds an authoritative verdict for it.
 
 The ruff steps run `python -P`, which keeps the current directory off the
 import path. A head that ships its own `ruff` package therefore cannot stand in
-for the installed one. Every lint gate step carries `if: ${{ !cancelled() }}`,
-so each one reports even after an earlier step turns red.
+for the installed one. Every lint gate step carries
+{% raw %}`if: ${{ !cancelled() }}`{% endraw %}, so each one reports even after
+an earlier step turns red.
 
 The marker vector step compares the head's fixture byte for byte with
 `tests/fixtures/marker-idempotency-vectors.json` from `agentibrain-kernel` on
@@ -464,7 +471,7 @@ does not exist.
 | `The head changes tests/registry/FROZEN_GATES.json and the frozen gate file <path> together; ...` from `Require trusted actors before private runner admission`, on a pull request whose own commits leave `<path>` unchanged | The step graded a revision that carries `dev`'s frozen changes: a run of the step text from before pull request 11515, or a head that merged in `dev` commits newer than the event base. See [Why the step grades the head instead of the synthetic merge](#why-the-step-grades-the-head-instead-of-the-synthetic-merge) | Compare the sha on the `graded` line with the pull request head sha. Run `git diff --name-only <merge base> <head> -- tests/registry/FROZEN_GATES.json <path>` with the two shas from that line to list what the graded revision changed |
 | `The head drops the frozen gate file <path> from tests/registry/FROZEN_GATES.json; a frozen file stays frozen.` from the same step | The head's registry no longer lists a file the event base registry freezes | Restore the entry in `tests/registry/FROZEN_GATES.json`. A frozen file stays frozen |
 | `The head changes the frozen gate file <path> to content tests/registry/FROZEN_GATES.json on the base does not accept; ...` from the same step | The head changes a frozen file to a blob the event base registry does not list | Land a pull request that adds the blob to the registry first. See [Change the job](ci-lab.md#change-the-job) |
-| Semgrep reports `protected-gate-grades-synthetic-merge` | A new workflow line runs `scripts.gate_protected` with `--head` set to the run sha | Pass the pull request head instead, through {% raw %}`HEAD_SHA: ${{ github.event.pull_request.head.sha \|\| github.sha }}`{% endraw %}, as in [Protected gate step in lint](#protected-gate-step-in-lint) |
+| Semgrep reports `protected-gate-grades-synthetic-merge` | A new workflow line runs `scripts.gate_protected` with `--head` set to the run sha | Pass the pull request head instead, through {% raw %}<code>HEAD_SHA: ${{ github.event.pull_request.head.sha &#124;&#124; github.sha }}</code>{% endraw %}, as in [Protected gate step in lint](#protected-gate-step-in-lint) |
 
 ## Tests and feature map
 
@@ -474,14 +481,16 @@ step, `tests/test_gate_protected.py`:
 
 | Feature | What its tests hold |
 | --- | --- |
-| `grader-gates-fail-closed-on-stale-base` | A stale grader copy that refuses `--root` fails the marker step with exit 2 and each chart step with the refusal, exit 1, and a planted head copy that exits 0 never runs |
+| `grader-gates-fail-closed-on-stale-base` | A stale grader copy that refuses `--root` fails the marker step with exit 2 and each chart step with the refusal, exit 1. A grader without the for loop gate fails that step with exit 1. A planted head copy that exits 0 never runs |
 | `chart-checks-refuse-a-grader-that-ignores-root` | A grader copy that ignores its arguments, prints a clean summary and exits 0 makes each chart step refuse with exit 1, and its summary never reaches the step output |
-| `lint-gates-grade-from-grader` | A head that drops a ruff rule, ships a shadow `ruff` package, changes the formatter config, or rewrites the wiring, marker or chart check to pass itself stays red. The marker check reads the fixture under its `--root` and runs after the grader checkout. Each Semgrep job checks out the caller's `base` as the grader and scans with both rule sets |
+| `lint-gates-grade-from-grader` | A head that drops a ruff rule, ships a shadow `ruff` package, changes the formatter config, or rewrites the wiring, marker, for loop or chart check to pass itself stays red. The marker check reads the fixture under its `--root` and runs after the grader checkout. Each Semgrep job checks out the caller's `base` as the grader and scans with both rule sets |
 | `protected-lint-grades-the-pull-request-head` | The protected gate step grades the pull request head, or `github.sha` outside a pull request, so frozen changes that landed on `dev` after the event base are never blamed on a pull request behind `dev`, and a frozen file edit in the head is still refused. See [Guards](#guards) |
 
 `tests/context/test_marker_key_vectors.py::test_vector_check_is_on_the_required_tests_path`
-pins the marker step's run text, its kernel checkout and its order in the lint
-job. No test covers the guard rule floors step's fallback to the head copy.
+pins the marker step's run text, its kernel checkout and its order in the
+`lint-actions` job. No test covers the guard rule floors step's fallback to the head copy.
+`tests/ci_lab/test_discovery_parity.py::test_the_lint_actions_job_reads_the_head_with_the_scripts_of_main_after_the_base_and_grader_checkouts`
+pins the run text of the released lab step and its place after the base and grader checkouts.
 
 ## Related pages
 
