@@ -63,7 +63,7 @@ from scripts.ci_lab.checks import Checks, MoveRefused, Output, PostRefused, Toke
 from scripts.ci_lab.delivery import CLASSES, DELIVERY, DELIVERY_SCHEMA, load_runtime
 from scripts.ci_lab.digests import LOCKFILE, GradeInputs, StaticInputs, Toolchain, digest, grade_key, static_key
 from scripts.ci_lab.intake import GradeRequest, admit, named, served, serves
-from scripts.ci_lab.leases import Leases, release
+from scripts.ci_lab.leases import Leases, release, solo
 from scripts.ci_lab.manifests import Background, Fetcher, FetchPending, FetchRefused, FetchUnanswered
 from scripts.ci_lab.objects import Objects, S3Objects, Uploads, flakes_path, manifest_folder, unit_path, upload_path
 from scripts.ci_lab.outcomes import DROPPED, FAILED, PASSED, UNGRADED
@@ -637,6 +637,12 @@ def _urgency(entry: tuple[str, str]) -> tuple[int, int, str]:
     return held["request"]["tier"], held["since"], entry[0]
 
 
+def _solo_first(slots: Iterable[Slot]) -> list[Slot]:
+    """Return the units of a grade with the solo ones first, the units a worker runs one of at a time, each group
+    in the order given."""
+    return sorted(slots, key=lambda slot: not solo(Unit(slot.kind, slot.key, tuple(slot.members))))
+
+
 def job_id(head: str, unit: Unit) -> str:
     """Return the queue job of a unit on a head."""
     return f"{head}:{unit.kind}:{unit.key}"
@@ -1195,10 +1201,24 @@ class Scheduler:
         self.client.hset(WAITING, name, json.dumps({**held, "unmerged": tries}))
         return f"the lab gives up on a merge of {head}: {error}"
 
+    def _in_window(self, request: GradeRequest, since: int, now_ms: int) -> bool:
+        """Whether a head that began waiting at `since` is still in its quiet window, which a hotfix head has none
+        of. A head that is, names a pull request and is no plant, the heads `_merge_resolution` resolves a merge
+        for, is asked ahead for its test merge through the port that reads nothing, so the read at the end of the
+        window finds the answer waiting."""
+        quiet = 0 if request.tier == Priority.HOTFIX else self.settings.quiet_ms
+        if now_ms - since >= quiet:
+            return False
+        if request.pull_number and not request.plant:
+            self.ports.ahead(request.repo, request.pull_number, request.head)
+        return True
+
     def _release(self, now_ms: int) -> list[str]:
         """Look at up to `LOOKED_AT_PER_PASS` held heads whose quiet window ended, except one a pause of its class
         holds: the most urgent class first and the longest waiting first within a class. A head still quiet or paused
         takes no place among those looked at, and the rest wait for a later pass, so every pass reaches admission.
+        A head still quiet whose class is not paused is asked ahead for its test merge through `_in_window`, so the
+        read at the end of its window finds the answer waiting.
         A head whose manifest fetch still runs off the pass keeps its place and its window for the next pass; one
         whose fetch GitHub never answered or answered with a server error waits out the window again, its count of
         such fetches in a row kept in its waiting entry, until the `UNANSWERED_FETCHES`th one. A pull request or
@@ -1220,9 +1240,8 @@ class Scheduler:
         for name, raw in sorted(self.client.hgetall(WAITING).items(), key=_urgency):
             held = json.loads(raw)
             request = _request(held["request"])
-            quiet = 0 if request.tier == Priority.HOTFIX else self.settings.quiet_ms
-            if now_ms - held["since"] < quiet or control.holds(
-                pauses, CLASSES[request.tier], request.head, held["lane"]
+            if control.holds(pauses, CLASSES[request.tier], request.head, held["lane"]) or self._in_window(
+                request, held["since"], now_ms
             ):
                 continue
             looked_at += 1
@@ -1667,10 +1686,11 @@ class Scheduler:
         """Enqueue the held units the day's budget admits, the most urgent grade first: every unit of a class not shed,
         and backfill only into the slots workers offered free after every unit already waiting in the queue, backfill
         and those admitted in this pass included, since the queue leases the most urgent class first and in order
-        inside a class, which each unit is enqueued under by its grade's tier. A class the budget newly sheds is named
-        first. The held grades and their classes come from the live grade summaries, and a held grade is read only
-        when the budget admits its class at its turn, so the pass holds one at a time and reads none it would admit
-        nothing of."""
+        inside a class, which each unit is enqueued under by its grade's tier. The solo units of a grade, which a
+        worker runs one of at a time, are admitted and enqueued ahead of its other units, each group in plan order,
+        so a worker's first lease of the grade holds one. A class the budget newly sheds is named first. The held
+        grades and their classes come from the live grade summaries, and a held grade is read only when the budget
+        admits its class at its turn, so the pass holds one at a time and reads none it would admit nothing of."""
         actions = self._shedding()
         held = sorted((quiet.tier, run) for run, quiet in self._quiets.items() if quiet.held)
         if not held:
@@ -1684,7 +1704,7 @@ class Scheduler:
         )
         for state in filter(None, map(self.grade, admissible)):
             admitted: list[Unit] = []
-            for slot in state.units.values():
+            for slot in _solo_first(state.units.values()):
                 if slot.held and budget.admits(CLASSES[state.tier], DEFAULT.slots, load.slots_free, waiting, self.shed):
                     slot.held = False
                     admitted.append(
@@ -2557,7 +2577,17 @@ def build(
     inbox = BusInbox(consumer)
     hotfixes, pods = control.Priorities(client, _now_ms), worker_pods(environ)
     resolve_merges = merges.Background(merges.Resolver(expander.mirror))
-    ports = Ports(inbox, expander, poster, hotfixes, pods, stale_heads.OpenHeads(), resolve_merges, expander.bundle)
+    ports = Ports(
+        inbox,
+        expander,
+        poster,
+        hotfixes,
+        pods,
+        stale_heads.OpenHeads(),
+        resolve_merges,
+        expander.bundle,
+        resolve_merges.ask,
+    )
     repository = environ[REPOSITORY]
     listing = environ.get(contract.SERVED_REPOSITORIES, "")
     expander.serve(named(listing, repository))
