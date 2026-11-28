@@ -34,7 +34,7 @@ def selector(target: str) -> bool:
     return target in SELECTORS
 
 
-def check(op):
+def check(op: dict[str, Any]) -> None:
     if set(op) - {"op", "id", "by", *FIELDS[op["op"]]}:
         raise ValueError(f"{op['op']} takes only {' '.join(FIELDS[op['op']])}")
     by = op.get("by")
