@@ -1090,7 +1090,7 @@ def test_a_forced_stop_ends_a_program_started_before_it_led_its_own_group(
 
 
 @pytest.mark.feature("quick-program-forced-stop")
-@pytest.mark.parametrize(("state", "outcome"), [("D", False), ("Z", True)])
+@pytest.mark.parametrize(("state", "outcome"), [("D", False), ("Z", True), ("X", True)])
 def test_a_stop_after_the_program_was_reaped_reports_what_still_runs_in_its_group(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: str, outcome: bool
 ) -> None:
@@ -1182,6 +1182,7 @@ def test_the_runner_hands_the_terminal_to_the_program_group_and_takes_it_back(
     def killpg(group: int, number: int) -> None:
         if number == signal.SIGCONT:
             continued.append(group)
+            raise ProcessLookupError
         real_killpg(group, number)
 
     monkeypatch.setattr(recipe.os, "isatty", lambda fd: fd == 0)
