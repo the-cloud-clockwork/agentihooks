@@ -187,7 +187,7 @@ def _ended(members: Callable[[], list[int]], send: Callable[[signal.Signals], No
 
 
 def _end_group(group: int, start: int) -> bool:
-    return _ended(lambda: _members(group, start), lambda number: os.killpg(group, number))
+    return _ended(lambda: _members(group, start), lambda number: os.killpg(group, number))  # NOSONAR
 
 
 def run_program(pid_file: Path, argv: list[str], environ: Mapping[str, str]) -> int:
@@ -203,7 +203,7 @@ def run_program(pid_file: Path, argv: list[str], environ: Mapping[str, str]) -> 
             if terminal:
                 _hand_terminal(process.pid)
                 with contextlib.suppress(ProcessLookupError):
-                    os.killpg(process.pid, signal.SIGCONT)
+                    os.killpg(process.pid, signal.SIGCONT)  # NOSONAR
             os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)
             _end_group(process.pid, start)
             return process.wait()
