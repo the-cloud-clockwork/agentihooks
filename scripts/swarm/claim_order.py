@@ -12,14 +12,34 @@ from scripts.swarm_ledger import ledger_rank
 FIX = "fix"
 
 
+def deferred(doc: dict[str, Any]) -> set[str]:
+    from scripts.swarm import focus_budget, orders
+
+    tasks: list[dict[str, Any]] = doc["tasks"]
+    following = {task["id"] for task in tasks if task.get("follow_up")}
+    if not following:
+        return set()
+    stamps = doc.get("_meta", {}).get("stamps", {})
+    pinned = {
+        task["id"]
+        for task in tasks
+        if "rank" in task and stamps.get(f"tasks/{task['id']}/rank", {}).get("by") == ledger_rank.OPERATOR
+    }
+    focus, outside = focus_budget.ranks(doc), focus_budget.outside(doc)
+    privileged = pinned | orders.stamps(doc).keys() | {task_id for task_id in following if focus[task_id] != outside}
+    return following - privileged
+
+
 def key(
-    rows: dict[str, dict[str, Any]], fix_phase: str
-) -> Callable[[dict[str, Any]], tuple[bool, int, bool, bool, int]]:
+    rows: dict[str, dict[str, Any]], fix_phase: str, doc: dict[str, Any] | None = None
+) -> Callable[[dict[str, Any]], tuple[bool, bool, int, bool, bool, int]]:
     waiting = _waiting(rows)
     depth = depths(rows)
+    back = deferred(doc if doc is not None else {"tasks": list(rows.values())})
 
-    def task_key(task: dict[str, Any]) -> tuple[bool, int, bool, bool, int]:
+    def task_key(task: dict[str, Any]) -> tuple[bool, bool, int, bool, bool, int]:
         return (
+            task["id"] in back,
             not (bool(fix_phase) and task.get("phase") == fix_phase),
             ledger_rank.order(task),
             not resumed(task),

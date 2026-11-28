@@ -22,8 +22,8 @@ from scripts.swarm_ledger.repository import hierarchy
 
 AUTHOR = "readiness"
 UNFIT_NAK_MS = 5_000
-PREFERRED, ORDERED, REST = range(3)
-LAST: tuple[int, ...] = (REST + 1,)
+PREFERRED, ORDERED, REST, FOLLOWUP = range(4)
+LAST: tuple[int, ...] = (FOLLOWUP + 1,)
 
 
 class Classes(NamedTuple):
@@ -57,15 +57,17 @@ class Snapshot:
 
 
 def _classes(doc: dict[str, Any]) -> Classes:
-    """Class each task of the document: urgent or under a focus first, then under an operator order, oldest order
-    first, then the rest, each by ledger rank band."""
-    from scripts.swarm import focus_budget, orders, preempt
+    """Class tasks by operator priority and rank, with unprivileged follow ups last."""
+    from scripts.swarm import claim_order, focus_budget, orders, preempt
     from scripts.swarm_ledger import ledger_rank
 
     focus, unfocused, stamped = focus_budget.ranks(doc), focus_budget.outside(doc), orders.stamps(doc)
+    back = claim_order.deferred(doc)
 
     def band(task: dict[str, Any]) -> tuple[int, ...]:
         rank = ledger_rank.order(task)
+        if task["id"] in back:
+            return FOLLOWUP, rank
         if focus[task["id"]] != unfocused or task.get("rank") == preempt.URGENT:
             return PREFERRED, rank
         at = stamped.get(task["id"])

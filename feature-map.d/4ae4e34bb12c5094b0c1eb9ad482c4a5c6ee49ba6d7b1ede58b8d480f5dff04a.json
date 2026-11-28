@@ -9,6 +9,12 @@
     "tests/swarm/test_followup_claim_order.py::test_followups_claim_after_all_planned_work",
     "tests/swarm/test_followup_claim_order.py::test_operator_prioritized_followups_keep_their_priority",
     "tests/swarm/test_followup_claim_order.py::test_queued_followup_moves_behind_new_planned_work",
-    "tests/swarm/test_followup_claim_order.py::test_back_of_queue_followup_does_not_preempt"
+    "tests/swarm/test_followup_claim_order.py::test_back_of_queue_followup_does_not_preempt",
+    "tests/swarm/test_followup_claim_order.py::test_only_operator_rank_pins_exempt_followups",
+    "tests/swarm/test_followup_claim_order.py::test_followups_inherit_operator_priority_from_their_phase",
+    "tests/swarm/test_followup_claim_order.py::test_prioritized_tasks_keep_preemption",
+    "tests/tick/steps/test_claim_order.py::test_launch_order_keeps_followups_behind_planned_work_unless_pinned",
+    "tests/swarm/test_followup_claim_order.py::test_queued_followup_stays_when_no_planned_offer_arrives",
+    "tests/swarm/test_followup_claim_order.py::test_dependency_guard_does_not_promote_a_followup"
   ]
 }

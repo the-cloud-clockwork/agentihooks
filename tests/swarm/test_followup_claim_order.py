@@ -32,7 +32,7 @@ def snapshot(doc: dict[str, Any]) -> readiness.Snapshot:
 def ordered(doc: dict[str, Any], path: str) -> list[str]:
     if path == "claim":
         rows = {t["id"]: t for t in doc["tasks"]}
-        return [t["id"] for t in sorted(rows.values(), key=claim_order.key(rows, ""))]
+        return [t["id"] for t in sorted(rows.values(), key=claim_order.key(rows, "", doc))]
     if path == "dispatcher":
         return dispatcher.queue(doc, "")
     return [event.key for event in readiness.offers(snapshot(doc), 5_000)]
@@ -78,7 +78,66 @@ def test_queued_followup_moves_behind_new_planned_work() -> None:
 
 
 @pytest.mark.feature("swarm-followup-back-of-queue")
+def test_queued_followup_stays_when_no_planned_offer_arrives() -> None:
+    view = snapshot(document(task("follow", "urgent", follow_up=True)))
+    window = BusConfig().dedupe_window_ms
+    kept = readiness.offer(view.rows["follow"], view, 5_000)
+    assert readiness.behind([kept], [], view, 5_000 + window) == set()
+
+
+@pytest.mark.feature("swarm-followup-back-of-queue")
+def test_dependency_guard_does_not_promote_a_followup() -> None:
+    doc = document(
+        task("follow", "urgent", follow_up=True, depends_on=["done"]),
+        task("normal"),
+        task("low", "low"),
+        task("done", state="done"),
+    )
+    assert dispatcher.queue(doc, "") == ["normal", "low", "follow"]
+
+
+@pytest.mark.feature("swarm-followup-back-of-queue")
 def test_back_of_queue_followup_does_not_preempt() -> None:
     follow = task("follow", "urgent", follow_up=True)
     doc = document(follow)
     assert not preempt.preferred(follow, doc, hierarchy.project(doc)[0])
+
+
+@pytest.mark.feature("swarm-followup-back-of-queue")
+@pytest.mark.parametrize("path", ["claim", "dispatcher", "readiness"])
+@pytest.mark.parametrize("author", ["operator", "dispatcher", "swarm"])
+def test_only_operator_rank_pins_exempt_followups(path: str, author: str) -> None:
+    doc = document(
+        task("follow", "urgent", follow_up=True),
+        task("normal"),
+        task("low", "low"),
+        _meta={"stamps": {"tasks/follow/rank": {"by": author}}},
+    )
+    assert ordered(doc, path) == (["follow", "normal", "low"] if author == "operator" else ["normal", "low", "follow"])
+
+
+@pytest.mark.feature("swarm-followup-back-of-queue")
+@pytest.mark.parametrize("path", ["claim", "dispatcher", "readiness"])
+@pytest.mark.parametrize("exception", ["ordered", "focused"])
+def test_followups_inherit_operator_priority_from_their_phase(path: str, exception: str) -> None:
+    doc = document(task("follow", "urgent", follow_up=True), task("low", "low"))
+    if exception == "ordered":
+        doc["phases"][0]["ordered"] = {"at": 100, "by": "operator", "quote": "Do this phase first"}
+    else:
+        doc["freezes"] = [{"verb": "focus", "target": "phases/p", "by": "operator"}]
+    assert ordered(doc, path)[0] == "follow"
+
+
+@pytest.mark.feature("swarm-followup-back-of-queue")
+@pytest.mark.parametrize("exception", ["ordered", "pinned", "focused", "planned"])
+def test_prioritized_tasks_keep_preemption(exception: str) -> None:
+    follow = task("follow", "urgent", follow_up=exception != "planned")
+    doc = document(follow)
+    if exception == "ordered":
+        follow["ordered"] = {"at": 100}
+    elif exception == "pinned":
+        doc["_meta"] = {"stamps": {"tasks/follow/rank": {"by": "operator"}}}
+    elif exception == "focused":
+        follow["rank"] = "normal"
+        doc["freezes"] = [{"verb": "focus", "target": "tasks/follow", "by": "operator"}]
+    assert preempt.preferred(follow, doc, hierarchy.project(doc)[0])

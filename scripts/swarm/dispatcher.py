@@ -29,6 +29,7 @@ from scripts.swarm import (
     apply_wait,
     bottleneck,
     capacity,
+    claim_order,
     freeze,
     grouping,
     metrics_outbox,
@@ -137,7 +138,8 @@ def ordered(doc: dict, named: str, scores: dict, caps: dict | None = None, weigh
 def queue(doc: dict, fix: str, caps: dict | None = None, weight: int = 50) -> list[str]:
     fixed, guard, known = _banded(doc), guarded(doc, fix), {t["id"]: t for t in doc["tasks"]}
     lined = ordered(doc, None, leverage(doc), caps, weight)
-    return sorted(lined, key=lambda task_id: _band(known[task_id], fixed, guard))
+    back = claim_order.deferred(doc)
+    return sorted(lined, key=lambda task_id: _band(known[task_id], fixed, guard, back))
 
 
 def lane_caps(config: SwarmConfig, doc: dict[str, Any] | None = None) -> dict[str, int]:
@@ -156,10 +158,10 @@ def claim_key(config: SwarmConfig, doc: dict[str, Any]) -> Callable[[dict[str, A
     if config.autonomy not in APPLIES:
         return None
     fix = freeze.fix_phase(config)
-    fixed, guard = _banded(doc), guarded(doc, fix)
+    fixed, guard, back = _banded(doc), guarded(doc, fix), claim_order.deferred(doc)
     lined = queue(doc, fix, lane_caps(config, doc), config.focus_weight)
     position = {task_id: index for index, task_id in enumerate(lined)}
-    return lambda task: (_band(task, fixed, guard), position.get(task["id"], len(lined)))
+    return lambda task: (_band(task, fixed, guard, back), position.get(task["id"], len(lined)))
 
 
 def _merged(task, known):
@@ -178,7 +180,9 @@ def guarded(doc: dict, fix: str) -> set[str]:
     }
 
 
-def _band(task, fixed, guard):
+def _band(task: dict[str, Any], fixed: set[str], guard: set[str], back: set[str]) -> int:
+    if task["id"] in back:
+        return len(ledger_rank.RANKS)
     if task["id"] in guard:
         return GUARD
     return ledger_rank.order(task) if task["id"] in fixed else ledger_rank.RANKS.index(ledger_rank.DEFAULT)
@@ -391,10 +395,10 @@ def _banded(doc):
     return _fixed(doc) | _deferred(doc) | urgent
 
 
-def _deferred(doc):
+def _deferred(doc: dict[str, Any]) -> set[str]:
     low = {t["id"] for t in doc["tasks"] if t.get("rank") == ledger_rank.RANKS[-1]}
     unranked = {t["id"] for t in doc["tasks"] if t.get("rank") not in ledger_rank.RANKS and ledger_rank.generated(t)}
-    return (_ranked_by(doc, SWARM) & low) | unranked
+    return (_ranked_by(doc, SWARM) & low) | unranked | claim_order.deferred(doc)
 
 
 def _ranked_by(doc, author):

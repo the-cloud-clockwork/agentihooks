@@ -110,7 +110,7 @@ def ready_in_order(
     slug: Any, store: Any, rows: Any, doc: Any, lane: Any, dispatched: Any = None, claims: Any = None
 ) -> Any:
     return tick._launch_order(
-        slug, store, tick._claimable(slug, store, rows, doc, lane, dispatched, claims), dispatched
+        slug, store, tick._claimable(slug, store, rows, doc, lane, dispatched, claims), dispatched, doc
     )
 
 
@@ -126,7 +126,7 @@ def ready_by_lane(
     """Each lane's claimable tasks in launch order, from one claim view and one launch order for the pass."""
     claims = claims or tick.claim_view(slug, store, rows, doc, dispatched)
     found = {lane: tick._claimable(slug, store, rows, doc, lane, dispatched, claims) for lane in lanes}
-    ordered = tick._launch_order(slug, store, [task for tasks in found.values() for task in tasks], dispatched)
+    ordered = tick._launch_order(slug, store, [task for tasks in found.values() for task in tasks], dispatched, doc)
     return {lane: [task for task in ordered if task.get("lane") == lane] for lane in found}
 
 
@@ -182,14 +182,16 @@ def claim_view(
         lambda task_id: task_id in awaiting or task_id in claimed,  # pyright: ignore[reportUnknownLambdaType]
         lambda task: released(task) and applied(task) and unshared(task) and not lab(task),  # pyright: ignore[reportUnknownLambdaType]
     )
-    return tick.Claims(view, held, sorted(rows.values(), key=dispatched or tick.claim_order.key(rows, fix)))
+    return tick.Claims(view, held, sorted(rows.values(), key=dispatched or tick.claim_order.key(rows, fix, doc)))
 
 
-def _launch_order(slug: Any, store: Any, tasks: Any, dispatched: Any = None) -> Any:
+def _launch_order(slug: Any, store: Any, tasks: Any, dispatched: Any = None, doc: Any = None) -> Any:
     demoted = tick._demoted(slug, store, [task["id"] for task in tasks])
+    back = tick.claim_order.deferred(doc if doc is not None else {"tasks": tasks})
     return sorted(
         tasks,
         key=lambda task: (
+            task["id"] in back,
             dispatched(task)[0] if dispatched else tick.ledger_rank.order(task),
             task["id"] in demoted,
             not tick.claim_order.resumed(task),

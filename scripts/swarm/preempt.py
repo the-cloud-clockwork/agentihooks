@@ -109,6 +109,10 @@ def yielding(store, slug: str, doc: dict, dispatched):
 
 
 def preferred(task: dict, doc: dict, graph: dict) -> bool:
+    from scripts.swarm import claim_order
+
+    if task.get("id") in claim_order.deferred(doc):
+        return False
     if not task.get("id") or task.get("rank") == URGENT:
         return True
     chain = freeze.ancestry(task, graph)
