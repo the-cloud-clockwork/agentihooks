@@ -17524,6 +17524,25 @@
         "tests/swarm/test_spawn_counts.py::test_a_launch_at_the_first_positive_millisecond_is_counted",
         "tests/swarm/test_spawn_counts.py::test_a_handoff_restart_records_its_returned_launch_and_conversation"
       ]
+    },
+    {
+      "id": "swarm-preempt-seat-reserve",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-preempt-seat-reserve",
+      "behaviour": "Once preemption asks a victim to hand off for a waiting urgent or focused task, the asked lane keeps its seat: the autoscaler's opportunistic one-seat non-urgent fill goes to no other lane, and the plan floor takes no seat and grants none, until the waiting task is claimed or the ten minute ask window expires.",
+      "seam": "scripts.swarm.preempt.step, scripts.swarm.preempt.attempted and scripts.swarm.preempt.reserved_lanes; scripts.swarm.autoscale._ceilings and calculate; scripts.swarm.plan_cap_floor.ceilings; scripts.swarm.capacity.ScaleInputs, live_inputs and autoscaled",
+      "tests": [
+        "tests/swarm/test_preempt.py::test_step_remembers_the_lane_it_asked_for",
+        "tests/swarm/test_preempt.py::test_reserved_lanes_returns_the_lane_of_a_pending_ask",
+        "tests/swarm/test_preempt.py::test_reserved_lanes_is_empty_before_any_ask",
+        "tests/swarm/test_preempt.py::test_reserved_lanes_forgets_an_expired_episode",
+        "tests/swarm/test_preempt.py::test_reserved_lanes_forgets_a_claimed_task",
+        "tests/swarm/test_preempt.py::test_an_attempt_also_refreshes_the_reserved_lanes_ttl",
+        "tests/swarm/test_urgent_lane_first.py::test_the_plan_floor_takes_no_seat_while_a_lane_is_reserved",
+        "tests/swarm/test_urgent_lane_first.py::test_ceilings_give_the_opportunistic_seat_only_to_the_reserved_lane",
+        "tests/swarm/test_plan_cap_floor.py::test_a_reserved_lane_keeps_its_seat_instead_of_funding_the_plan_floor",
+        "tests/swarm/test_plan_cap_floor.py::test_the_plan_floor_still_takes_its_seat_when_nothing_is_reserved"
+      ]
     }
   ],
   "unmapped_rules": [
