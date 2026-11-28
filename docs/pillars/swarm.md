@@ -7571,6 +7571,146 @@ records a [red run](https://github.com/the-cloud-clockwork/agentihooks/actions/r
 and a [green run](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39067755131) with the change. The
 pull request does not record a live controller rollout on Anton.
 
+#### Controller liveness on a standby replica
+
+The kubelet probes every controller replica, the standby included. A standby runs no passes, so whether the swarms'
+controller leases are current depends on the leader alone. The liveness check therefore skips the lease check on a
+standby: **a standby replica passes the liveness probe without the lease check, while the replica holding the lock
+still fails it on a lapsed lease**, and the kubelet restarts only that replica.
+
+`agentihooks controller live` makes the decision. `scripts.swarm.controller_probes.standing_by` counts a replica as
+standing by only while the hive's replica lock (`agentihooks:controller-replica:<hive id>`) is held by a replica other
+than the one `AGENTIHOOKS_CONTROLLER_REPLICA` names. The lock key carries the hive id, so a lock held on another hive
+never makes a replica stand by. The hive id comes from the hive membership, then `SWARM_HIVE_ID`, then the registry
+seed, then the host name. The lease check covers the controller lease of every swarm in the Redis swarm index except
+those named in `AGENTIHOOKS_CONTROL_HOST_SWARMS`:
+
+| Replica lock held by | Controller leases | `agentihooks controller live` answers |
+|---|---|---|
+| Another replica of the same hive | Any, lapsed included | Standby, lease check skipped: exit 0, `controller: live` |
+| This replica | Every one current | Exit 0, `controller: live` |
+| This replica | One or more lapsed | Exit 1, `controller: no live controller lease for ['<swarm>']` |
+| Nobody, the lock lapsed | One or more lapsed | Exit 1, the same line: a replica stands by only behind a held lock |
+| Any holder, `AGENTIHOOKS_CONTROLLER_REPLICA` unset or empty | One or more lapsed | Exit 1, the same line: an unnamed replica never stands by |
+
+Two more rules apply on every replica, standby or leader:
+
+- **Health endpoint.** Once the lease check passes and `AGENTIHOOKS_CONTROL_API_PORT` is set, the check requests
+  `http://127.0.0.1:<port>/v2/health/live` with a 3 second timeout. An answer gives `controller: live`. With no
+  answer, the lease of `AGENTIHOOKS_CONTROL_SWARM` decides: held by another owner, exit 0 with
+  `controller: standby while <owner> holds the <swarm> lease`; held by this hive or by nobody, exit 1 with
+  `controller: the health endpoint did not answer: <error>`.
+- **Redis outage.** A Redis error inside the grace window (`AGENTIHOOKS_CONTROLLER_REDIS_GRACE_S`, 120 seconds by
+  default) exits 0 with `controller: <error>; live inside the 120s Redis grace window, down <n>s`. Past the window the
+  check exits 1 with `controller: <error>`. A check that reaches Redis clears the outage record.
+
+##### Probe settings
+
+`controller.livenessProbe` in the chart values sets the probe timing in both control API modes:
+
+```yaml
+controller:
+  livenessProbe:
+    initialDelaySeconds: 60
+    periodSeconds: 10
+    timeoutSeconds: 8
+    failureThreshold: 3
+```
+
+The kubelet restarts the container after three failed probes in a row, about 30 seconds of failure.
+
+With `controller.api.enabled` false, the default, the chart renders an exec probe that runs the decision above every
+period:
+
+```yaml
+livenessProbe:
+  exec:
+    command:
+      - agentihooks
+      - controller
+      - live
+  initialDelaySeconds: 60
+  periodSeconds: 10
+  timeoutSeconds: 8
+  failureThreshold: 3
+```
+
+With `controller.api.enabled` true, the chart renders an HTTP probe on the control API port (`controller.api.port`,
+8780 by default):
+
+```yaml
+livenessProbe:
+  httpGet:
+    path: /v2/health/live
+    port: api
+    httpHeaders:
+      - name: Host
+        value: "127.0.0.1:8780"
+  initialDelaySeconds: 60
+  periodSeconds: 10
+  timeoutSeconds: 8
+  failureThreshold: 3
+```
+
+That endpoint is shallow and reads neither the replica lock nor a lease. The leader's control service answers 200 with
+`"status": "live"`, and a standby answers 200 with `{"probe": "shallow", "status": "standby"}` itself. The same mode
+adds a startup probe on `/v2/health/live` and a readiness probe on `/v2/health/ready`, timed by
+`controller.startupProbe` and `controller.readinessProbe`.
+
+##### Environment
+
+| Variable | Set by the chart | Read by the check |
+|---|---|---|
+| `AGENTIHOOKS_CONTROLLER_REPLICA` | Always, from the Pod name | Names this replica; `standing_by` compares the lock holder with it. Unset or empty, the replica never stands by. |
+| `AGENTIHOOKS_CONTROL_API_PORT` | With `controller.api.enabled`, from `controller.api.port` | When present, the health endpoint request after the lease check. |
+| `AGENTIHOOKS_CONTROL_SWARM` | With `controller.api.enabled`, from `controller.api.swarm` | The swarm whose lease decides the answer when the health endpoint does not answer. |
+| `AGENTIHOOKS_CONTROL_HOST_SWARMS` | When `controller.hostSwarms` is not empty, joined with commas | Swarms left out of the lease check, because their own host ticks them. |
+
+##### Run the check by hand
+
+Run the same command the exec probe runs inside a controller Pod; `kubectl exec` returns the check's exit code:
+
+```bash
+kubectl exec <controller-pod> -n <namespace> -c controller -- agentihooks controller live; echo "exit $?"
+```
+
+On a standby, with any lease state:
+
+```text
+controller: live
+exit 0
+```
+
+On the replica holding the lock, with a lapsed lease on one swarm:
+
+```text
+controller: no live controller lease for ['<swarm>']
+exit 1
+```
+
+In a Pod with the control API enabled the command also requests the health endpoint, so a standby can answer with the
+`standby while <owner> holds the <swarm> lease` line instead.
+
+Read the last exit code and the probe failures of a restarted replica:
+
+```bash
+kubectl get pod <controller-pod> -n <namespace> \
+  -o jsonpath='{.status.containerStatuses[?(@.name=="controller")].lastState.terminated.exitCode}'
+kubectl describe pod <controller-pod> -n <namespace> | grep -E 'Liveness probe failed|Exit Code'
+```
+
+##### Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| A standby replica restarts with exit code 143 | Exit 143 is the controller stopped by `SIGTERM` after the failure threshold. With the exec probe, `no live controller lease for [...]` on a replica that is not the lock holder means it did not stand by: check that `AGENTIHOOKS_CONTROLLER_REPLICA` holds the Pod name and that the image carries [pull request #11065](https://github.com/the-cloud-clockwork/agentihooks/pull/11065), which added the standby skip. A `Redis grace window` line before the failure means Redis stayed unreachable past the window. With the HTTP probe no lease is read, so a failure means the control API did not answer within `timeoutSeconds`. |
+| The lock holder restarts with exit code 143 after `no live controller lease for [...]` | Expected: the lease check still applies to the replica holding the lock. Read its pass logs for why the lease lapsed. |
+
+The delivered regression tests in `tests/test_swarm_controller_probes.py` cover a replica that stands by while
+another replica of its hive holds the lock, a replica that holds the lock or finds it free, a lock held on another
+hive or an unnamed replica, a standby that passes with every lease lapsed, and a lock holder that still fails on a
+lapsed lease.
+
 ### Staged and prerequisite pull requests
 
 A task that lands in stages, or registers a prerequisite pull request before its own, declares the scope each such pull request delivers when it records it:
