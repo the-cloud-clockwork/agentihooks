@@ -1,0 +1,13 @@
+{
+  "id": "quick-program-forced-stop",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quick-program-review-fixes",
+  "behaviour": "A quick program runs in its own process group and holds the pane's terminal while it runs, and the pane shell gets the terminal back when it ends. When the program exits, its runner ends what it left running in that group before the shell returns. A forced stop asks the whole group to stop, kills any process still running after the grace period and succeeds only when all are gone, never signalling the runner or the pane shell.",
+  "seam": "scripts.quick.recipe.run_program and scripts.quick.recipe.stop, driven through a real launcher in its own session and through a pseudo terminal",
+  "tests": [
+    "tests/quick/test_recipe.py::test_a_forced_stop_kills_a_program_that_ignores_the_stop_signal_and_the_child_it_left",
+    "tests/quick/test_recipe.py::test_a_forced_stop_lets_a_program_end_on_the_stop_signal",
+    "tests/quick/test_recipe.py::test_the_runner_ends_what_the_program_left_running_before_the_shell_returns",
+    "tests/quick/test_recipe.py::test_the_program_holds_the_pane_terminal_and_the_shell_gets_it_back"
+  ]
+}

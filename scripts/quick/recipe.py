@@ -149,50 +149,71 @@ def alive(seat_dir: Path, proc_root: Path = Path("/proc")) -> bool:
     return found is not None and found.state not in ("Z", "X") and seen == f"{pid} {found.start_time}"
 
 
-def record(pid_file: Path, pid: int) -> None:
+def record(pid_file: Path, pid: int) -> int:
     process = proc.processes(Path("/proc"))[pid]
     pid_file.with_name(SEEN).write_text(f"{pid} {process.start_time}")
     pid_file.write_text(str(pid))
+    return process.start_time
+
+
+def _hand_terminal(group: int) -> None:
+    previous = signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+    try:
+        with contextlib.suppress(OSError):
+            os.tcsetpgrp(0, group)
+    finally:
+        signal.signal(signal.SIGTTOU, previous)
+
+
+def _members(group: int, start: int) -> list[int]:
+    table = proc.processes(Path("/proc"))
+    leader = table.get(group)
+    if leader is None or leader.start_time != start:
+        return []
+    return [found.pid for found in table.values() if found.pgid == group and found.state not in ("Z", "X")]
+
+
+def _ended(group: int, start: int, number: signal.Signals) -> bool:
+    if _members(group, start):
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(group, number)
+    deadline = time.monotonic() + STOP_GRACE_S
+    while _members(group, start) and time.monotonic() < deadline:
+        time.sleep(STOP_POLL_S)
+    return not _members(group, start)
+
+
+def _end_group(group: int, start: int) -> bool:
+    return _ended(group, start, signal.SIGTERM) or _ended(group, start, signal.SIGKILL)
 
 
 def run_program(pid_file: Path, argv: list[str], environ: Mapping[str, str]) -> int:
-    """Run the seat's program in ``environ``, the launcher environment copied before any agentihooks import."""
-    with subprocess.Popen(argv, env=environ) as process:
-        record(pid_file, process.pid)
-        return process.wait()
+    """Run the seat's program in its own process group with ``environ``, then end what it left running in that group.
 
-
-def _tree(root: int) -> dict[int, int]:
-    table = proc.processes(Path("/proc"))
-    pids = [root]
-    for pid in pids:
-        pids += [found.pid for found in table.values() if found.ppid == pid and found.pid not in pids]
-    return {pid: table[pid].start_time for pid in pids if pid in table}
-
-
-def _running(members: Mapping[int, int]) -> list[int]:
-    table = proc.processes(Path("/proc"))
-    return [
-        pid
-        for pid, start in members.items()
-        if (found := table.get(pid)) is not None and found.start_time == start and found.state not in ("Z", "X")
-    ]
-
-
-def _ended(members: Mapping[int, int], handles: Mapping[int, int], number: signal.Signals) -> bool:
-    for pid in _running(members):
-        with contextlib.suppress(ProcessLookupError):
-            signal.pidfd_send_signal(handles[pid], number)
-    deadline = time.monotonic() + STOP_GRACE_S
-    while _running(members) and time.monotonic() < deadline:
-        time.sleep(STOP_POLL_S)
-    return not _running(members)
+    ``environ`` is the launcher environment copied before any agentihooks import. The program holds the pane's terminal
+    while it runs, and stays unreaped until the rest of its group is ended, so the group id is never reused meanwhile.
+    """
+    terminal = os.isatty(0)
+    with subprocess.Popen(argv, env=environ, process_group=0) as process:
+        start = record(pid_file, process.pid)
+        if terminal:
+            _hand_terminal(process.pid)
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGCONT)
+        try:
+            os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)
+            _end_group(process.pid, start)
+            return process.wait()
+        finally:
+            if terminal:
+                _hand_terminal(os.getpgrp())
 
 
 def stop(seat_dir: Path) -> bool:
-    """End the seat's program and every process it started, killing any still running after STOP_GRACE_S.
+    """End the seat's program and every process in its group, killing any still running after STOP_GRACE_S.
 
-    True once each one is verified gone; the pane shell and the program's runner are never signalled.
+    True once each one is gone or the runner has reaped the program; the runner and the pane shell are outside the
+    group and never signalled.
     """
     try:
         pid = int((seat_dir / PID).read_text())
@@ -201,19 +222,13 @@ def stop(seat_dir: Path) -> bool:
         return True
     except (OSError, ValueError):
         return False
-    handles = {pid: descriptor}
     try:
-        if not alive(seat_dir):
+        leader = proc.processes(Path("/proc")).get(pid)
+        if not alive(seat_dir) or leader is None or leader.pgid != pid:
             return False
-        tree = _tree(pid)
-        for child in tree.keys() - {pid}:
-            with contextlib.suppress(OSError):
-                handles[child] = os.pidfd_open(child)
-        members = {member: start for member, start in tree.items() if member in handles}
-        return _ended(members, handles, signal.SIGTERM) or _ended(members, handles, signal.SIGKILL)
+        return _end_group(pid, leader.start_time)
     finally:
-        for handle in handles.values():
-            os.close(handle)
+        os.close(descriptor)
 
 
 def execute_native(

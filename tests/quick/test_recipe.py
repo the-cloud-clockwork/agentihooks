@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import shlex
@@ -536,12 +537,12 @@ def test_a_forced_program_stop_targets_only_its_verified_process(
         assert folder == tmp_path
         return False
 
-    def send(descriptor: int, number: int) -> None:
+    def send(group: int, number: int) -> None:
         pytest.fail("a process whose identity was not verified was signalled")
 
     monkeypatch.setattr(recipe.os, "pidfd_open", lambda pid: calls.append(("open", pid)) or 9)
     monkeypatch.setattr(recipe, "alive", alive)
-    monkeypatch.setattr(recipe.signal, "pidfd_send_signal", send)
+    monkeypatch.setattr(recipe.os, "killpg", send)
     monkeypatch.setattr(recipe.os, "close", lambda fd: calls.append(("close", fd)))
     assert recipe.stop(tmp_path) is False
     assert calls == [("open", 7), ("close", 9)]
@@ -947,8 +948,25 @@ def _running(started: Mapping[int, int]) -> list[int]:
 
 def _launched(launcher: Path) -> subprocess.Popen[bytes]:
     return subprocess.Popen(
-        ["bash", str(launcher)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        ["bash", str(launcher)],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
     )
+
+
+def _end_session(session: int) -> None:
+    for found in proc.processes().values():
+        if found.sid == session:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(found.pid, signal.SIGKILL)
+
+
+def _ignores_term(pid: int) -> bool:
+    status = Path(f"/proc/{pid}/status").read_text()
+    mask = next(line.split()[1] for line in status.splitlines() if line.startswith("SigIgn:"))
+    return bool(int(mask, 16) >> (signal.SIGTERM - 1) & 1)
 
 
 def _until(ready: Callable[[], bool]) -> None:
@@ -958,12 +976,18 @@ def _until(ready: Callable[[], bool]) -> None:
         time.sleep(0.05)
 
 
-@pytest.mark.feature("quick-program-seat-honesty")
+@pytest.mark.feature("quick-program-launcher-environment")
 def test_the_program_gets_only_the_launcher_environment_never_the_agentihooks_env_files(tmp_path: Path) -> None:
     home = tmp_path / "agentihooks home"
     home.mkdir()
     (home / ".env").write_text("QUICK_PLANTED_MAIN=from-main-file\n")
     (home / "companion.env").write_text("QUICK_PLANTED_COMPANION=from-companion-file\n")
+    environ = {**os.environ, "AGENTIHOOKS_HOME": str(home)}
+    imported = "import os; from scripts.quick import recipe; print(os.environ.get('QUICK_PLANTED_MAIN'))"
+    loaded = subprocess.run(
+        [sys.executable, "-I", "-c", imported], capture_output=True, text=True, env=environ, check=True, timeout=30
+    )
+    assert loaded.stdout.strip() == "from-main-file"
     result = tmp_path / "received.json"
     names = ("QUICK_PLANTED_MAIN", "QUICK_PLANTED_COMPANION", member.SEAT_ENV, "AGENTIHOOKS_HOME")
     code = "import json, os, sys; from pathlib import Path; Path(sys.argv[1]).write_text(json.dumps({name: os.getenv(name) for name in sys.argv[2:]}))"
@@ -977,12 +1001,7 @@ def test_the_program_gets_only_the_launcher_environment_never_the_agentihooks_en
         )
     )
     completed = subprocess.run(
-        ["bash", str(launcher)],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        env={**os.environ, "AGENTIHOOKS_HOME": str(home)},
-        check=False,
-        timeout=30,
+        ["bash", str(launcher)], stdin=subprocess.DEVNULL, capture_output=True, env=environ, check=False, timeout=30
     )
     assert completed.returncode == 0, completed.stderr.decode()
     assert json.loads(result.read_text()) == {
@@ -993,7 +1012,7 @@ def test_the_program_gets_only_the_launcher_environment_never_the_agentihooks_en
     }
 
 
-@pytest.mark.feature("quick-program-seat-honesty")
+@pytest.mark.feature("quick-program-forced-stop")
 def test_a_forced_stop_kills_a_program_that_ignores_the_stop_signal_and_the_child_it_left(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1003,24 +1022,21 @@ def test_a_forced_stop_kills_a_program_that_ignores_the_stop_signal_and_the_chil
     launcher = tmp_path / "command.sh"
     launcher.write_text(recipe.script(program, {}, tmp_path / recipe.PID, str(tmp_path)))
     pane = _launched(launcher)
-    started: dict[int, int] = {}
     try:
         _until(lambda: recipe.alive(tmp_path) and child.is_file() and child.read_text().endswith("\n"))
+        pids = (int((tmp_path / recipe.PID).read_text()), int(child.read_text()))
         table = proc.processes()
-        started = {
-            pid: table[pid].start_time for pid in (int((tmp_path / recipe.PID).read_text()), int(child.read_text()))
-        }
+        started = {pid: table[pid].start_time for pid in pids}
+        assert all(_ignores_term(pid) for pid in pids)
         assert recipe.stop(tmp_path) is True
         assert _running(started) == []
         assert pane.wait(timeout=15) == 0
     finally:
-        for pid in _running(started):
-            os.kill(pid, signal.SIGKILL)
-        pane.kill()
+        _end_session(pane.pid)
         pane.wait()
 
 
-@pytest.mark.feature("quick-program-seat-honesty")
+@pytest.mark.feature("quick-program-forced-stop")
 def test_a_forced_stop_lets_a_program_end_on_the_stop_signal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(recipe, "STOP_GRACE_S", 15.0)
     ready = tmp_path / "ready"
@@ -1035,7 +1051,6 @@ def test_a_forced_stop_lets_a_program_end_on_the_stop_signal(tmp_path: Path, mon
         recipe.script((sys.executable, "-c", code, str(ready), str(ended)), {}, tmp_path / recipe.PID, str(tmp_path))
     )
     pane = _launched(launcher)
-    started: dict[int, int] = {}
     try:
         _until(lambda: recipe.alive(tmp_path) and ready.is_file())
         pid = int((tmp_path / recipe.PID).read_text())
@@ -1045,13 +1060,48 @@ def test_a_forced_stop_lets_a_program_end_on_the_stop_signal(tmp_path: Path, mon
         assert ended.read_text() == "stopped"
         assert pane.wait(timeout=15) == 0
     finally:
-        for pid in _running(started):
-            os.kill(pid, signal.SIGKILL)
-        pane.kill()
+        _end_session(pane.pid)
         pane.wait()
 
 
-@pytest.mark.feature("quick-program-seat-honesty")
+@pytest.mark.feature("quick-program-forced-stop")
+def test_the_runner_ends_what_the_program_left_running_before_the_shell_returns(tmp_path: Path) -> None:
+    child = tmp_path / "child.pid"
+    program = ("/bin/sh", "-c", 'sleep 300 & echo "$!" > "$1"', "program", str(child))
+    launcher = tmp_path / "command.sh"
+    launcher.write_text(recipe.script(program, {}, tmp_path / recipe.PID, str(tmp_path)))
+    pane = _launched(launcher)
+    try:
+        assert pane.wait(timeout=30) == 0
+        found = proc.processes().get(int(child.read_text()))
+        assert found is None or found.state in ("Z", "X") or found.sid != pane.pid
+    finally:
+        _end_session(pane.pid)
+        pane.wait()
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+def test_the_program_holds_the_pane_terminal_and_the_shell_gets_it_back(tmp_path: Path) -> None:
+    code = (
+        "import os, sys; print('foreground', os.tcgetpgrp(0) == os.getpgrp(), flush=True); "
+        "print('read', sys.stdin.readline().strip(), flush=True)"
+    )
+    launcher = tmp_path / "command.sh"
+    launcher.write_text(recipe.script((sys.executable, "-c", code), {}, tmp_path / recipe.PID, str(tmp_path)))
+    completed = subprocess.run(
+        [sys.executable, "-c", "import pty, sys; pty.spawn(sys.argv[1:])", "bash", str(launcher)],
+        input="typed-line\necho shell-$((20+22))\nexit\n",
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert "foreground True" in completed.stdout
+    assert "read typed-line" in completed.stdout
+    assert "shell-42" in completed.stdout
+
+
+@pytest.mark.feature("quick-wrapper-no-reentry")
 @pytest.mark.parametrize("harness", ["claude", "codex"])
 def test_a_launch_from_inside_a_wrapped_seat_never_runs_the_wrapper_again(tmp_path: Path, harness: str) -> None:
     command = (TOOL, "wrapper argument")
@@ -1071,7 +1121,7 @@ def test_a_launch_from_inside_a_wrapped_seat_never_runs_the_wrapper_again(tmp_pa
     assert recipe.WRAPPED_ENV not in launch.environ(wrapped, tmp_path, swarm, swarm.seats[1])
 
 
-@pytest.mark.feature("quick-program-seat-honesty")
+@pytest.mark.feature("quick-program-default-auth")
 @pytest.mark.parametrize("choice", ["routed", "default", "named:external"])
 def test_every_program_seat_saves_default_authentication(monkeypatch: pytest.MonkeyPatch, choice: str) -> None:
     from scripts.quick import authentication
@@ -1080,11 +1130,19 @@ def test_every_program_seat_saves_default_authentication(monkeypatch: pytest.Mon
     assert authentication.selections(choice, ["program", "program"], {}) == [("default", "")] * 2
 
 
-@pytest.mark.feature("quick-program-seat-honesty")
-def test_status_shows_default_for_an_older_program_seat_saved_as_routed(tmp_path: Path) -> None:
+@pytest.mark.feature("quick-program-default-auth")
+@pytest.mark.parametrize(("saved", "account"), [("routed", ""), ("named", "alpha")])
+def test_status_shows_default_for_an_older_program_seat_saved_as_routed(
+    tmp_path: Path, saved: str, account: str
+) -> None:
+    import dataclasses
+
     from scripts.quick import cli
 
     swarm = _swarm(tmp_path, (TOOL,))
-    assert swarm.seats[1].auth == "routed"
-    row = cli._status_row(swarm.seats[1])
+    seat = dataclasses.replace(swarm.seats[1], auth=saved, account=account)
+    row = cli._status_row(seat)
     assert (row["auth"], row["account"], row["automatic_tiers"]) == ("default", "", False)
+    older = registry.Swarm(swarm.quick_id, swarm.directory, (swarm.seats[0], seat))
+    text = seeds.opening(member.Member(tmp_path, older, older.seats[0]))
+    assert "authentication default, outside automatic tiers; program env;" in text
