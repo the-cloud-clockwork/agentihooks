@@ -219,6 +219,7 @@ SETTABLE = {
     "local-max-agents": "local_max_agents",
     "focus-weight": "focus_weight",
     "review-share": "review_share",
+    "focus-push-minutes": "focus_push_minutes",
 }
 LANE_KEYS = {f"{lane}-{key}": (lane, key) for lane in templates.LANES for key in templates.LANE_FIELDS}
 EFFORT_KEYS = {"effort-min": "effort_min", "effort-max": "effort_max"}
@@ -1470,6 +1471,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
                 "compact_limit": config.compact_limit,
                 "focus_weight": config.focus_weight,
                 "review_share": config.review_share,
+                "focus_push_minutes": config.focus_push_minutes,
                 "autonomy": config.autonomy,
                 "snapshot_minutes": config.snapshot_minutes,
                 "effort_min": config.effort_min,

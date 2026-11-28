@@ -1,25 +1,42 @@
-"""The focus_push steps of the tick."""
+"""The focus id push step of the tick: once per focus push period every live agent gets one information only inbox
+item holding only the open focused, urgent and operator ordered task ids."""
 
-from collections.abc import Callable
 from typing import Any
 
+from scripts.swarm import focus_push
+from scripts.swarm.store import SwarmConfig
 from scripts.tick import registry
+from scripts.tick.deadline import Deadline
+from scripts.tick.ports.tools import Tools
 from scripts.tick.step import Lane
-from scripts.tick.steps import CallStep
+from scripts.tick.steps import CallStep, hook_domains
+from scripts.tick.steps.host import Get, held
 
 
-def _focus_id_push(tick: Any, get: Callable[[str], Any]) -> list[str]:
-    """Return the actions of the focus id push step, given the tick module and a reader of the pass state."""
-    return []
+def _focus_id_push(cli: Any, get: Get) -> list[str]:
+    """Push the focus ids to every live agent once the focus push period has passed since the push kept last and ids
+    exist, then keep this push's time; return one action line per item sent."""
+    tools: Tools = get("tools")
+    deadline: Deadline = get("deadline")
+    config: SwarmConfig = get("config")
+    slug: str = get("slug")
+    now: int = cli.now_ms()
+    last = tools.coordination.marked(focus_push.MARK, deadline=deadline)
+    if not focus_push.due(last, config.focus_push_minutes, now) or not (found := focus_push.ids(get("doc"))):
+        return []
+    agents = tools.coordination.store_read("agents", (slug,), {}, deadline=deadline)
+    lines = focus_push.push(get("inbox"), slug, agents, found, last)
+    tools.coordination.mark(focus_push.MARK, now, deadline=deadline)
+    return lines
 
 
 registry.register(
     CallStep(
         "focus id push",
         "wrapper phases",
-        _focus_id_push,
+        held(_focus_id_push),
         needs=frozenset(),
-        reads=frozenset(),
+        reads=hook_domains("config", "doc"),
         writes=frozenset(),
         lane=Lane("slow"),
         effects=frozenset({"coordination", "inbox"}),
