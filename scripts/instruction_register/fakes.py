@@ -1,7 +1,7 @@
 from collections.abc import Mapping, Sequence
 
 from scripts.instruction_register import vectors
-from scripts.instruction_register.model import Candidate, Instruction, Vector
+from scripts.instruction_register.model import Candidate, Instruction, Registration, Vector
 
 
 class MemoryEmbedder:
@@ -40,6 +40,7 @@ class MemorySource:
 class MemoryVectorStore:
     def __init__(self) -> None:
         self.vectors: dict[str, dict[str, tuple[Instruction, Vector]]] = {}
+        self.registrations: dict[str, dict[str, Registration]] = {}
 
     def put(self, namespace: str, instruction: Instruction, vector: Vector) -> None:
         self.vectors.setdefault(namespace, {})[instruction.ref] = (instruction, vector)
@@ -49,3 +50,9 @@ class MemoryVectorStore:
 
     def nearest(self, namespace: str, vector: Vector, k: int) -> tuple[Candidate, ...]:
         return vectors.nearest(self.vectors.get(namespace, {}).values(), vector, k)
+
+    def registration(self, namespace: str, ref: str) -> Registration | None:
+        return self.registrations.get(namespace, {}).get(ref)
+
+    def checkpoint(self, namespace: str, registration: Registration) -> None:
+        self.registrations.setdefault(namespace, {})[registration.instruction.ref] = registration

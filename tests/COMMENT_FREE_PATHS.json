@@ -105,6 +105,7 @@
   "scripts/targets/codex_hook_trust.py",
   "scripts/targets/codex_target.py",
   "scripts/targets/copilot_target.py",
+  "tests/instruction_register/__init__.py",
   "tests/instruction_register/test_acl.py",
   "tests/instruction_register/test_contracts.py",
   "tests/instruction_register/test_engine.py",

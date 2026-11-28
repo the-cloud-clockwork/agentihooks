@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from typing import Protocol, runtime_checkable
 
-from scripts.instruction_register.model import Candidate, Instruction, Vector
+from scripts.instruction_register.model import Candidate, Instruction, Registration, Vector
 
 
 @runtime_checkable
@@ -26,6 +26,10 @@ class VectorStore(Protocol):
     def put(self, namespace: str, instruction: Instruction, vector: Vector) -> None: ...
 
     def delete(self, namespace: str, ref: str) -> None: ...
+
+    def registration(self, namespace: str, ref: str) -> Registration | None: ...
+
+    def checkpoint(self, namespace: str, registration: Registration) -> None: ...
 
 
 @runtime_checkable

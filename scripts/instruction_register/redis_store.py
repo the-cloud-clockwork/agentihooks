@@ -4,12 +4,14 @@ from typing import Protocol, TypedDict
 from urllib.parse import quote
 
 from scripts.instruction_register import vectors
-from scripts.instruction_register.model import Candidate, Instruction, Vector
+from scripts.instruction_register.model import Candidate, Instruction, Registration, Vector
 from scripts.swarm.keyspace import ROOT
 
 
 class HashClient(Protocol):
     def hgetall(self, name: str) -> Mapping[str | bytes, str | bytes]: ...
+
+    def hget(self, name: str, key: str) -> str | bytes | None: ...
 
     def hset(self, name: str, key: str, value: str) -> object: ...
 
@@ -19,6 +21,14 @@ class HashClient(Protocol):
 class _Row(TypedDict):
     text: str
     vector: list[float]
+
+
+class _CheckpointRow(TypedDict):
+    text: str
+    vector: list[float]
+    refs: list[str]
+    completed: bool
+    reason: str
 
 
 class RedisVectorStore:
@@ -42,3 +52,25 @@ class RedisVectorStore:
             name = ref.decode() if isinstance(ref, bytes) else ref
             entries.append((Instruction(name, row["text"]), tuple(row["vector"])))
         return vectors.nearest(entries, vector, k)
+
+    def registration(self, namespace: str, ref: str) -> Registration | None:
+        raw = self.client.hget(f"{self._key(namespace)}:registrations", ref)
+        if raw is None:
+            return None
+        row: _CheckpointRow = json.loads(raw)
+        return Registration(
+            Instruction(ref, row["text"]), tuple(row["vector"]), tuple(row["refs"]), row["completed"], row["reason"]
+        )
+
+    def checkpoint(self, namespace: str, registration: Registration) -> None:
+        payload = json.dumps(
+            {
+                "text": registration.instruction.text,
+                "vector": registration.vector,
+                "refs": registration.refs,
+                "completed": registration.completed,
+                "reason": registration.reason,
+            },
+            allow_nan=False,
+        )
+        self.client.hset(f"{self._key(namespace)}:registrations", registration.instruction.ref, payload)

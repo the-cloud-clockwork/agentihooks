@@ -1,17 +1,18 @@
 from collections.abc import Iterator
 from typing import cast
 
-import fakeredis
 import pytest
 
 from scripts.instruction_register.fakes import MemoryVectorStore
-from scripts.instruction_register.model import Candidate, Instruction
+from scripts.instruction_register.model import Candidate, Instruction, Registration
 from scripts.instruction_register.ports import VectorStore
 from scripts.instruction_register.redis_store import HashClient, RedisVectorStore
 
 
 @pytest.fixture(params=["memory", "redis-text", "redis-bytes"])
 def store(request: pytest.FixtureRequest) -> Iterator[VectorStore]:
+    import fakeredis
+
     if request.param == "memory":
         yield MemoryVectorStore()
     else:
@@ -83,3 +84,37 @@ def test_mismatched_dimensions_are_reported(store: VectorStore) -> None:
     store.put("seat", Instruction("ref", "text"), (1.0, 0.0))
     with pytest.raises(ValueError, match="zip"):
         store.nearest("seat", (1.0,), 1)
+
+
+@pytest.mark.feature("instruction-register-engine")
+def test_checkpoints_keep_selection_completion_and_namespace_separate_from_vectors(store: VectorStore) -> None:
+    pending = Registration(Instruction("ref", "new"), (0.25, 0.75), ("a", "b"), reason="selection reason")
+    completed = Registration(Instruction("ref", "other"), (1.0, 0.0), (), completed=True)
+
+    assert store.registration("seat:a", "ref") is None
+    store.checkpoint("seat:a", pending)
+    store.checkpoint("seat%3Aa", completed)
+    assert store.registration("seat:a", "ref") == pending
+    assert store.registration("seat%3Aa", "ref") == completed
+    assert store.registration("seat:a", "missing") is None
+    assert store.registration("missing", "ref") is None
+    assert store.nearest("seat:a", (1.0, 0.0), 10) == ()
+
+    store.checkpoint("seat:a", completed)
+    assert store.registration("seat:a", "ref") == completed
+
+
+@pytest.mark.feature("instruction-register-engine")
+@pytest.mark.parametrize("decode", [False, True])
+def test_redis_checkpoint_survives_adapter_reconstruction(decode: bool) -> None:
+    import fakeredis
+
+    client = fakeredis.FakeRedis(decode_responses=decode)
+    checkpoint = Registration(Instruction("ref", "new"), (0.5, 0.5), ("old",))
+    first = RedisVectorStore(cast(HashClient, client))
+    first.checkpoint("seat", checkpoint)
+
+    second = RedisVectorStore(cast(HashClient, client))
+
+    assert second.registration("seat", "ref") == checkpoint
+    client.close()

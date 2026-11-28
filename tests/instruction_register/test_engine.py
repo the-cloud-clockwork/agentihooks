@@ -40,7 +40,7 @@ def test_registration_removes_only_judged_refs_before_saving_new_vector(ports: M
     result = register(ports).register("seat", "new instruction", "new")
 
     assert result == Outcome(Instruction("new", "new instruction"), ("old",), stored=True)
-    assert ports.mock_calls[-3:] == [
+    assert ports.mock_calls[-4:-1] == [
         call.source.remove("seat", "old"),
         call.store.delete("seat", "old"),
         call.store.put("seat", Instruction("new", "new instruction"), (1.0, 0.0)),
@@ -102,7 +102,10 @@ def test_partial_source_failure_reports_progress_and_retry_finishes(ports: Mock)
     first = register(ports).register("seat", "new instruction", "new")
 
     assert first == Outcome(
-        Instruction("new", "new instruction"), ("old",), ("other",), reason="source other: source down"
+        Instruction("new", "new instruction"),
+        ("old",),
+        ("other",),
+        reason="source other: source down; removal unconfirmed",
     )
     ports.store.put.assert_not_called()
     ports.store.delete.assert_called_once_with("seat", "old")
@@ -112,7 +115,7 @@ def test_partial_source_failure_reports_progress_and_retry_finishes(ports: Mock)
 
     second = register(ports).register("seat", "new instruction", "new")
 
-    assert second == Outcome(Instruction("new", "new instruction"), ("other",), stored=True)
+    assert second == Outcome(Instruction("new", "new instruction"), ("old", "other"), stored=True)
     assert ports.source.entries("seat") == ()
     assert [item.instruction.ref for item in ports.store.nearest("seat", (1.0, 0.0), 10)] == ["new"]
 
@@ -130,7 +133,7 @@ def test_vector_delete_failure_reports_source_removal_and_retries_idempotently(p
     second = register(ports).register("seat", "new instruction", "new")
 
     assert second == Outcome(Instruction("new", "new instruction"), ("old",), stored=True)
-    assert ports.source.remove.call_count == 2
+    assert ports.source.remove.call_count == 1
 
 
 @pytest.mark.parametrize("selection_error", [False, True])
@@ -152,13 +155,13 @@ def test_retry_of_completed_registration_does_not_supersede_itself(ports: Mock) 
     engine = register(ports)
     assert engine.register("seat", "new instruction", "new").stored
     ports.reset_mock()
-    ports.judge.judge.return_value = []
 
-    assert engine.register("seat", "new instruction", "new").stored
+    assert register(ports).register("seat", "new instruction", "new").stored
 
-    candidates = ports.judge.judge.call_args.args[1]
-    assert [candidate.instruction.ref for candidate in candidates] == ["other"]
+    ports.reranker.rerank.assert_not_called()
+    ports.judge.judge.assert_not_called()
     ports.source.remove.assert_not_called()
+    ports.store.put.assert_not_called()
 
 
 @pytest.mark.parametrize("port", ["reranker", "judge"])
@@ -287,3 +290,39 @@ def test_source_error_after_deletion_reports_the_observed_removal(ports: Mock) -
     assert retry.stored
     assert retry.removed == ("old",)
     assert ports.source.remove.call_count == 1
+
+
+@pytest.mark.feature("instruction-register-engine")
+@pytest.mark.parametrize("stage", ["read", "selection", "completion"])
+def test_checkpoint_failures_stop_safely_and_report_vector_success(ports: Mock, stage: str) -> None:
+    if stage == "read":
+        ports.store.registration.side_effect = RuntimeError("checkpoint down")
+    elif stage == "selection":
+        ports.store.checkpoint.side_effect = RuntimeError("checkpoint down")
+    else:
+        ports.store.checkpoint.side_effect = [None, RuntimeError("checkpoint down")]
+
+    result = register(ports).register("seat", "new instruction", "new")
+
+    assert result.reason == "checkpoint: checkpoint down"
+    assert result.stored is (stage == "completion")
+    if stage != "completion":
+        ports.source.remove.assert_not_called()
+        ports.store.delete.assert_not_called()
+        ports.store.put.assert_not_called()
+
+
+@pytest.mark.feature("instruction-register-engine")
+def test_retry_waits_for_source_confirmation_without_changing_selection(ports: Mock) -> None:
+    ports.source.remove.side_effect = RuntimeError("source down")
+    assert not register(ports).register("seat", "new instruction", "new").stored
+    ports.source.remove.side_effect = None
+    ports.reset_mock()
+    ports.source.entries.side_effect = RuntimeError("read down")
+
+    result = register(ports).register("seat", "new instruction", "new")
+
+    assert result == Outcome(Instruction("new", "new instruction"), pending=("old",), reason="source read: read down")
+    ports.source.remove.assert_not_called()
+    ports.store.put.assert_not_called()
+    ports.judge.judge.assert_not_called()
