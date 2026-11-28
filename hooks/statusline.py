@@ -38,7 +38,7 @@ _YELLOW = "\033[33m"
 _RED = "\033[31m"
 _CYAN = "\033[36m"
 _MAGENTA = "\033[35m"
-REPORT_EVERY_S = 600
+_REPORT_EVERY_S = 600
 
 
 def _fmt(n: int) -> str:
@@ -160,7 +160,7 @@ def _account_slug() -> str:
 
 def _report_session_model(session_id: str, model: str | None, effort: str | None) -> None:
     """Report the model and effort to the swarm from a swarm session only, and only when this session's last report
-    named another swarm, agent, model or effort, failed, or is REPORT_EVERY_S old, so a steady refresh loads neither
+    named another swarm, agent, model or effort, failed, or is _REPORT_EVERY_S old, so a steady refresh loads neither
     the swarm store nor its Redis client."""
     slug, name = os.environ.get("AGENTIHOOKS_SWARM"), os.environ.get("AGENTIHOOKS_AGENT_NAME")
     if not (slug and name and model):
@@ -175,7 +175,7 @@ def _report_session_model(session_id: str, model: str | None, effort: str | None
         last = json.loads(marker.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         last = {}
-    if last.get("reported") == reported and time.time() - last.get("at", 0) < REPORT_EVERY_S:
+    if last.get("reported") == reported and time.time() - last.get("at", 0) < _REPORT_EVERY_S:
         return
     from hooks.context.swarm_heartbeat import report
 
