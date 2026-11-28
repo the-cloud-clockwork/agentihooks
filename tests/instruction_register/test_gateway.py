@@ -27,7 +27,8 @@ def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[GatewayServer]:
         def do_POST(self) -> None:
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             state.requests.append((self.path, body, self.headers.get("Authorization")))
-            status, reply = state.responses[self.path]
+            key = f"{self.path}:{body['model']}"
+            status, reply = state.responses.get(key, state.responses[self.path])
             data = reply if isinstance(reply, bytes) else json.dumps(reply).encode()
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
@@ -54,7 +55,10 @@ def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[GatewayServer]:
         200,
         {"model": "test-embedding", "data": [{"index": 0, "embedding": [1.0, 0.0]}]},
     )
-    state.responses["/rerank"] = (200, {"results": [{"index": 0, "relevance_score": 0.8}]})
+    state.responses["/chat/completions:test-rerank"] = (
+        200,
+        {"choices": [{"message": {"content": '{"results": [{"index": 0, "relevance_score": 0.8}]}'}}]},
+    )
     state.responses["/chat/completions"] = (
         200,
         {"choices": [{"message": {"content": '{"superseded": [0]}'}}]},
@@ -117,26 +121,23 @@ def test_embedder_rejects_wrong_dimensions_and_failed_requests(server: GatewaySe
 @pytest.mark.feature("instruction-register-gateway-cli")
 def test_reranker_orders_scores_and_limits_results(server: GatewayServer) -> None:
     items = candidates(12)
-    server.responses["/rerank"] = (
-        200,
-        {"results": [{"index": i, "relevance_score": i / 12} for i in range(12)]},
-    )
+    content = json.dumps({"results": [{"index": i, "relevance_score": i / 12} for i in range(12)]})
+    server.responses["/chat/completions:test-rerank"] = (200, {"choices": [{"message": {"content": content}}]})
     reranker = getattr(gateway, "GatewayReranker")()
     ranked = reranker.rerank("new rule", items, 20)
     assert ranked == tuple(Candidate(items[i].instruction, i / 12) for i in range(11, 1, -1))
-    assert server.requests == [
-        (
-            "/rerank",
-            {
-                "model": "test-rerank",
-                "query": "new rule",
-                "documents": [item.instruction.text for item in items],
-                "top_n": 10,
-            },
-            "Bearer test-key",
-        )
-    ]
+    path, payload, auth = server.requests[-1]
+    assert path == "/chat/completions" and auth == "Bearer test-key"
+    assert payload["model"] == "test-rerank"
+    assert payload["response_format"] == {"type": "json_object"}
+    assert "relevance_score" in payload["messages"][0]["content"]
+    assert json.loads(payload["messages"][1]["content"]) == {
+        "instruction": "new rule",
+        "candidates": [{"index": i, "text": item.instruction.text} for i, item in enumerate(items)],
+        "limit": 10,
+    }
     assert reranker.rerank("new rule", items, 1) == (Candidate(items[11].instruction, 11 / 12),)
+    assert json.loads(server.requests[-1][1]["messages"][1]["content"])["limit"] == 1
     assert reranker.rerank("new rule", items, 0) == ()
     assert reranker.rerank("new rule", (), 1) == ()
     assert len(server.requests) == 2
@@ -158,7 +159,10 @@ def test_reranker_orders_scores_and_limits_results(server: GatewayServer) -> Non
     ],
 )
 def test_reranker_refuses_invalid_rows(server: GatewayServer, rows: Any) -> None:
-    server.responses["/rerank"] = (200, {"results": rows})
+    server.responses["/chat/completions:test-rerank"] = (
+        200,
+        {"choices": [{"message": {"content": json.dumps({"results": rows})}}]},
+    )
     with pytest.raises(ValueError):
         getattr(gateway, "GatewayReranker")().rerank("new rule", candidates(), 10)
 
@@ -209,7 +213,7 @@ def test_judge_malformed_answers_remove_nothing(server: GatewayServer, content: 
 
 @pytest.mark.feature("instruction-register-gateway-cli")
 def test_gateway_failures_are_safe(server: GatewayServer, monkeypatch: pytest.MonkeyPatch) -> None:
-    server.responses["/rerank"] = (500, {"error": "test-key"})
+    server.responses["/chat/completions:test-rerank"] = (500, {"error": "test-key"})
     with pytest.raises(ValueError, match="^instruction gateway request failed$"):
         getattr(gateway, "GatewayReranker")().rerank("new rule", candidates(), 10)
     server.responses["/chat/completions"] = (503, {"error": "test-key"})
@@ -228,8 +232,15 @@ def test_gateway_failures_are_safe(server: GatewayServer, monkeypatch: pytest.Mo
 
 @pytest.mark.feature("instruction-register-gateway-cli")
 def test_gateway_refuses_unbounded_or_invalid_json(server: GatewayServer) -> None:
-    for reply in [b"x" * ((2 << 20) + 1), b"not JSON", b"[]"]:
-        server.responses["/rerank"] = (200, reply)
+    for reply in [
+        b"x" * ((2 << 20) + 1),
+        b"not JSON",
+        b"[]",
+        {"choices": []},
+        {"choices": [{"message": {"content": "not JSON"}}]},
+        {"choices": [{"message": {"content": "[]"}}]},
+    ]:
+        server.responses["/chat/completions:test-rerank"] = (200, reply)
         with pytest.raises(ValueError):
             getattr(gateway, "GatewayReranker")().rerank("new rule", candidates(), 10)
 
