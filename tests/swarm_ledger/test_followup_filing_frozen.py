@@ -186,7 +186,7 @@ def test_critical_cli_payload_passes_schema(command: list[str], monkeypatch: pyt
         ledger, "send", lambda args, kind, **values: sent.append({"op": kind, "id": "new", "by": MASTER, **values})
     )
     args = ledger.build_parser().parse_args(["--slug", "proof", "--as", MASTER, *command, "--critical"])
-    args.func(args)
+    (ledger.cmd_followup if command[0] == "followup" else ledger.cmd_task)(args)
     assert sent[0]["critical"] is True
     schemas.validate(schemas.operation_schema(sent[0]["op"]), sent[0])
 
@@ -231,6 +231,6 @@ def test_quoted_task_filing_carries_its_words_to_the_add(monkeypatch: pytest.Mon
     monkeypatch.setattr(ledger, "his_words", lambda *_: None)
     monkeypatch.setattr(ledger, "order_refusal", lambda *_: "")
     monkeypatch.setattr(ledger, "post", lambda args, ops: posted.extend(ops) or {})
-    args = argparse.Namespace(quote=WORDS, by=MASTER)
+    args = argparse.Namespace(quote=WORDS, name=MASTER)
     ledger.filing(args, "task_add", "tasks/f1", {**ADD, "follow_up": True})
     assert posted[0]["quote"] == WORDS
