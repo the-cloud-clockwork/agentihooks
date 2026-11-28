@@ -429,3 +429,23 @@ def test_learned_command_reports_invalid_cap(
     assert run("sw", "--as", "master@a1b2c3-0001", "learned", "kept because useful") == 1
     assert capsys.readouterr().err == "swarm: AGENTIHOOKS_SEAT_LEARNED_CAP must be a non negative integer\n"
     assert store.memory.learned("master@sw") == before
+
+
+@pytest.mark.feature("swarm-learned-cap")
+def test_learned_command_helper_preserves_note_fields_and_output(
+    env: tuple[Any, Any, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm.learned_cli import learn
+
+    store, _, _ = env
+    args = cli.build_parser().parse_args(["sw", "learned", "kept because useful", "--maturity", "insight"])
+    learn(store, "eng-9@sw", "engineer@a1b2c3-0009", args, 1234)
+    assert json.loads(capsys.readouterr().out) == {
+        "seat": "eng-9@sw",
+        "learned": "kept because useful",
+        "maturity": "insight",
+    }
+    assert store.memory.learned("eng-9@sw") == [
+        {"occupant": "engineer@a1b2c3-0009", "text": "kept because useful", "at": 1234, "maturity": "insight"}
+    ]
+    assert store.redis.smembers(store.memory.learned_index("sw")) == {"eng-9@sw"}
