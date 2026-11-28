@@ -43,7 +43,7 @@ def test_plan_publishes_each_file_selection_and_browser_requirement_once(tmp_pat
     values = dict(line.split("=", 1) for line in output.read_text().splitlines())
     assert json.loads((tmp_path / ".mutation-selection.json").read_text()) == {"scripts/sample.py": tests}
     assert json.loads((tmp_path / ".mutation-direct.json").read_text()) == {
-        "scripts/sample.py": ["tests/test_sample.py::test_sample"]
+        "scripts/sample.py": ["tests/test_sample.py", "tests/test_sample.py::test_sample"]
     }
     assert values["browser"] == browser
     assert calls == [(tmp_path, Path("scripts/sample.py"))]
