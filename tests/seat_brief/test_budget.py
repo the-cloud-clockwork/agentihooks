@@ -148,3 +148,19 @@ def test_an_unusable_budget_returns_an_error_without_printing_a_brief(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err.startswith("seat brief:")
+
+
+@pytest.mark.parametrize("budget", [256, 512])
+def test_oversized_culture_is_clipped_at_a_utf8_boundary_before_notes(
+    store: RedisStore, capsys: pytest.CaptureFixture[str], budget: int
+) -> None:
+    seed_notes(store, 2)
+    store.culture.set("sw", "漢" * 1100)
+    assert seat_brief.main(["brief"], {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": str(budget)}) == 0
+    out = capsys.readouterr().out
+    assert len(out.encode("utf-8")) <= budget
+    assert out.startswith(f"Seat {SEAT}.\nCulture:\n漢")
+    assert "...\nHandoff:\nnone\n" in out
+    assert "own-" not in out
+    assert "�" not in out
+    assert out.endswith("2 notes omitted; list them with agentihooks swarm sw learned.\n")

@@ -61,9 +61,14 @@ def store(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
 
 
 def _part(out: str, label: str) -> str:
-    following = {"Handoff": "Culture", "Culture": "Latest recap", "Latest recap": "Learned notes"}
+    following = {
+        "Culture": "Handoff",
+        "Handoff": "Latest recap",
+        "Latest recap": "Canon notes",
+        "Canon notes": "Learned notes",
+    }
     text = out.split(f"\n{label}:\n", 1)[1]
-    return text.split(f"\n{following[label]}:\n", 1)[0] if label in following else text.rstrip("\n")
+    return text.split(f"\n{following[label]}:\n", 1)[0] if label in following else text.rsplit("\n", 2)[0]
 
 
 def _quick(folder: Path) -> dict[str, str]:
@@ -92,15 +97,15 @@ def test_a_swarm_seat_brief_prints_its_handoff_culture_latest_recap_and_learned_
     assert seat_brief.main(["brief"], SEATED) == 0
 
     out = capsys.readouterr().out
-    assert out.startswith(f"Seat {SEAT}.\nHandoff:\n")
-    assert out.index("\nHandoff:\n") < out.index("\nCulture:\n") < out.index("\nLatest recap:\n")
+    assert out.startswith(f"Seat {SEAT}.\nCulture:\n")
+    assert out.index("\nCulture:\n") < out.index("\nHandoff:\n") < out.index("\nLatest recap:\n")
     assert out.index("\nLatest recap:\n") < out.index("\nLearned notes:\n")
     assert _part(out, "Handoff") == HANDOFF.strip()
     assert _part(out, "Culture") == "Merge on green."
     assert _part(out, "Latest recap") == "newest recap"
-    assert _part(out, "Learned notes") == (
-        "- canon: shared canon\n- note: own note\n1 data entries are kept on the seat and not shown."
-    )
+    assert _part(out, "Canon notes") == "- canon: shared canon"
+    assert _part(out, "Learned notes") == "- note: own note"
+    assert out.endswith("1 notes omitted; list them with agentihooks swarm sw learned.\n")
 
 
 @pytest.mark.feature("seat-brief")
@@ -110,7 +115,8 @@ def test_a_swarm_seat_with_nothing_kept_names_each_part_as_none(
     assert seat_brief.main(["brief"], SEATED) == 0
 
     assert capsys.readouterr().out == (
-        f"Seat {SEAT}.\nHandoff:\nnone\nCulture:\nnone\nLatest recap:\nnone\nLearned notes:\nnone\n"
+        f"Seat {SEAT}.\nCulture:\nnone\nHandoff:\nnone\nLatest recap:\nnone\nCanon notes:\nnone\nLearned notes:\nnone\n"
+        "0 notes omitted; list them with agentihooks swarm sw learned.\n"
     )
 
 
@@ -158,7 +164,7 @@ def test_a_quick_seat_brief_prints_its_handoff_culture_derived_recap_and_learned
     assert seat_brief.main(["brief"], environ) == 0
 
     out = capsys.readouterr().out
-    assert out.startswith("Seat eng-1 of quick swarm quick-abc.\nHandoff:\n")
+    assert out.startswith("Seat eng-1 of quick swarm quick-abc.\nCulture:\n")
     assert _part(out, "Handoff") == HANDOFF.strip()
     assert _part(out, "Culture") == "Ship small."
     assert _part(out, "Latest recap") == (
@@ -175,8 +181,9 @@ def test_a_quick_seat_with_empty_files_names_each_part_as_none(
     assert seat_brief.main(["brief"], _quick(tmp_path)) == 0
 
     assert capsys.readouterr().out == (
-        "Seat eng-1 of quick swarm quick-abc.\nHandoff:\nnone\nCulture:\nnone\nLatest recap:\nnone\n"
-        "Learned notes:\nnone\n"
+        "Seat eng-1 of quick swarm quick-abc.\nCulture:\nnone\nHandoff:\nnone\nLatest recap:\nnone\n"
+        "Canon notes:\nnone\nLearned notes:\nnone\n"
+        f"0 notes omitted; list them with cat {paths.learned(tmp_path, 'eng-1')}.\n"
     )
 
 

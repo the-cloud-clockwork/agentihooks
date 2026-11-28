@@ -11,6 +11,7 @@
     "tests/seat_brief/test_budget.py::test_canon_overflow_keeps_newest_canon_before_any_own_notes",
     "tests/seat_brief/test_budget.py::test_learned_text_orders_canon_first_then_newest_visible_notes",
     "tests/seat_brief/test_budget.py::test_quick_seats_apply_the_same_budget_to_newest_multiline_notes",
-    "tests/seat_brief/test_budget.py::test_an_unusable_budget_returns_an_error_without_printing_a_brief"
+    "tests/seat_brief/test_budget.py::test_an_unusable_budget_returns_an_error_without_printing_a_brief",
+    "tests/seat_brief/test_budget.py::test_oversized_culture_is_clipped_at_a_utf8_boundary_before_notes"
   ]
 }
