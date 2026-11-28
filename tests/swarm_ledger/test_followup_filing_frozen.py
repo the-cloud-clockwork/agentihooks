@@ -19,7 +19,7 @@ from scripts.swarm_ledger import (
 from scripts.swarm_ledger.api import schemas
 from scripts.swarm_ledger.api.errors import APIError
 
-MASTER = "master@1234-1"
+MASTER = "master@abcdef-0001"
 WORDS = "make this follow up urgent"
 ADD = {"op": "task_add", "id": "add", "by": MASTER, "task": "f1", "title": "Follow up", "lane": "eng", "phase": "p1"}
 
