@@ -2857,24 +2857,26 @@ committed baseline at promotion; it runs on a push to `dev`, and on a `workflow_
 `admission` job succeeded (a plant proof), outside `STATIC_JOBS`, so the lab never discovers or
 runs it, and its verdict stays with Actions.
 
-Dev's `delivery.yaml` lists `lint`, `type-gate` and `test-count` under `lab.authoritative`, so on a pull
-request those three Actions jobs are skipped and `Gate — Required` reads `lab/lint`, `lab/type-gate` and
+Dev's `delivery.yaml` lists `lint` and `test-count` under `lab.authoritative`, so on a pull
+request those two Actions jobs are skipped and `Gate — Required` reads `lab/lint` and
 `lab/test-count` in their place. `docs` and `writer-lock` stay on Actions because lab units have no Docker
 daemon. The `semgrep` job stays too: the lab grades only its `scan`, `feature-tests` and `charts` parts, and
 an authoritative gate with no unit posts skipped, which `Gate — Required` reads as red. The Semgrep incident
 rule `lab-authoritative-gate-the-lab-cannot-grade` refuses those three names in the list, and
 `python -m scripts.feature_checks.lab_authority` prints whether a checkout still holds the list, each
 gate's authority, its lab check and the skip clause of its job, and refuses a static gate step of those
-three jobs that reads a commit id context name outside `static_gates.COMMIT_ID_FIELDS` (one equal to
+two jobs that reads a commit id context name outside `static_gates.COMMIT_ID_FIELDS` (one equal to
 `github.sha` or ending in `sha`, excluding an earlier step's `steps.<id>.outputs.*`, `.outcome` or
 `.conclusion`), or whose own run text or that of an earlier step whose output it reads names `GITHUB_SHA`
 or runs `git rev-parse` in the shell, invisible to `reads` and so to the static key either way, with
-`FAIL: the checkout lacks every gate of lint, type-gate and test-count reading only commit ids that its static key carries`.
-Hazard: while the lab posts no `lab/lint`,
-`lab/type-gate` or `lab/test-count` check on pull request heads, `lab-verdict` reads each missing verdict as a
+`FAIL: the checkout lacks every gate of lint and test-count reading only commit ids that its static key carries`.
+`type-gate` stays on Actions: its shadow report has not held the acceptance rule, because its lab verdict
+lands after the Actions job on too many heads.
+Hazard: while the lab posts no `lab/lint`
+or `lab/test-count` check on pull request heads, `lab-verdict` reads each missing verdict as a
 failure once its 1200 second wait ends and `Gate — Required` fails every pull request. A gate is
 listed only once its shadow report holds the acceptance rule over fifty heads. `AGENTIHOOKS_LAB_OFF=true` as a repository
-variable hands the three gates back to Actions without a merge.
+variable hands the two gates back to Actions without a merge.
 
 The eight lint steps that read `github.head_ref`, `github.ref_name`, `github.base_ref`,
 `github.event.before`, `github.event.merge_group.base_sha`, a network, Docker or an earlier
@@ -5158,7 +5160,7 @@ pull request cannot enter the merge queue. The check shows on the pull request a
 
 The Tests workflow skips its `writer-lock` job when `lab.authoritative` in `delivery.yaml` names
 `writer-lock`, and `Gate — Required` then reads the `lab/writer-lock` check run in its place
-(`.github/gate-wiring.json`). The list on `dev` names `lint`, `type-gate` and `test-count` and never
+(`.github/gate-wiring.json`). The list on `dev` names `lint` and `test-count` and never
 `writer-lock`, so Actions runs the job.
 
 #### Runner class
