@@ -1,0 +1,10 @@
+{
+  "id": "quick-program-launcher-environment",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quick-program-review-fixes",
+  "behaviour": "A quick program seat runs its saved program with only the launcher environment: the runner copies its environment before it imports any agentihooks code, so keys the agentihooks import loads from the agentihooks env files never reach the program, while the launcher's quick variables still do.",
+  "seam": "the quick program launcher written by scripts.quick.recipe.script and its runner scripts.quick.recipe.run_program, run as a real bash launcher with an isolated AGENTIHOOKS_HOME",
+  "tests": [
+    "tests/quick/test_recipe.py::test_the_program_gets_only_the_launcher_environment_never_the_agentihooks_env_files"
+  ]
+}
