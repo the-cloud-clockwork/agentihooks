@@ -582,8 +582,16 @@ def recorded_direct(root: Path, manifest: dict[str, Any] | None, changes: dict[s
 def first_tests(
     root: Path, changes: dict[str, set[int]], direct: dict[str, list[str]], known: set[str] = frozenset()
 ) -> dict[str, list[str]]:
-    """Name each changed file's direct tests, or the test modules importing it when no recorded line names any."""
-    return {path: direct.get(path) or scope.select_tests(root, Path(path), helpers=False) for path in changes}
+    """Name each changed file's direct tests, adding any test module importing it the manifest never named."""
+    found = {}
+    for path in changes:
+        recorded = direct.get(path)
+        if not recorded:
+            found[path] = scope.select_tests(root, Path(path), helpers=False)
+            continue
+        added = [test for test in scope.select_tests(root, Path(path), helpers=False) if test not in known]
+        found[path] = sorted({*recorded, *added})
+    return found
 
 
 @cache
