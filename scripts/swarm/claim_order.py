@@ -25,23 +25,36 @@ def deferred(doc: dict[str, Any]) -> set[str]:
         for task in tasks
         if "rank" in task and stamps.get(f"tasks/{task['id']}/rank", {}).get("by") == ledger_rank.OPERATOR
     }
-    focus, outside = focus_budget.ranks(doc), focus_budget.outside(doc)
+    focused = {
+        **doc,
+        "freezes": [row for row in doc.get("freezes", []) if row.get("by") == ledger_rank.OPERATOR or row.get("quote")],
+    }
+    focus, outside = focus_budget.ranks(focused), focus_budget.outside(focused)
     privileged = pinned | orders.stamps(doc).keys() | {task_id for task_id in following if focus[task_id] != outside}
     return following - privileged
 
 
+def ordered_followups(doc: dict[str, Any]) -> dict[str, int]:
+    from scripts.swarm import orders
+
+    following = {task["id"] for task in doc["tasks"] if task.get("follow_up")}
+    return {task_id: at for task_id, at in orders.stamps(doc).items() if task_id in following}
+
+
 def key(
     rows: dict[str, dict[str, Any]], fix_phase: str, doc: dict[str, Any] | None = None
-) -> Callable[[dict[str, Any]], tuple[bool, bool, int, bool, bool, int]]:
+) -> Callable[[dict[str, Any]], tuple[bool, bool, int, int, bool, bool, int]]:
     waiting = _waiting(rows)
     depth = depths(rows)
-    back = deferred(doc if doc is not None else {"tasks": list(rows.values())})
+    context = doc if doc is not None else {"tasks": list(rows.values())}
+    back, prioritized = deferred(context), ordered_followups(context)
 
-    def task_key(task: dict[str, Any]) -> tuple[bool, bool, int, bool, bool, int]:
+    def task_key(task: dict[str, Any]) -> tuple[bool, bool, int, int, bool, bool, int]:
         return (
             task["id"] in back,
             not (bool(fix_phase) and task.get("phase") == fix_phase),
-            ledger_rank.order(task),
+            -1 if task["id"] in prioritized else ledger_rank.order(task),
+            prioritized.get(task["id"], 0),
             not resumed(task),
             not _fast_clear(task, rows, waiting),
             -depth[task["id"]],

@@ -138,8 +138,10 @@ def ordered(doc: dict, named: str, scores: dict, caps: dict | None = None, weigh
 def queue(doc: dict, fix: str, caps: dict | None = None, weight: int = 50) -> list[str]:
     fixed, guard, known = _banded(doc), guarded(doc, fix), {t["id"]: t for t in doc["tasks"]}
     lined = ordered(doc, None, leverage(doc), caps, weight)
-    back = claim_order.deferred(doc)
-    return sorted(lined, key=lambda task_id: _band(known[task_id], fixed, guard, back))
+    back, prioritized = claim_order.deferred(doc), claim_order.ordered_followups(doc)
+    return sorted(
+        lined, key=lambda task_id: (_band(known[task_id], fixed, guard, back, prioritized), prioritized.get(task_id, 0))
+    )
 
 
 def lane_caps(config: SwarmConfig, doc: dict[str, Any] | None = None) -> dict[str, int]:
@@ -161,7 +163,8 @@ def claim_key(config: SwarmConfig, doc: dict[str, Any]) -> Callable[[dict[str, A
     fixed, guard, back = _banded(doc), guarded(doc, fix), claim_order.deferred(doc)
     lined = queue(doc, fix, lane_caps(config, doc), config.focus_weight)
     position = {task_id: index for index, task_id in enumerate(lined)}
-    return lambda task: (_band(task, fixed, guard, back), position.get(task["id"], len(lined)))
+    prioritized = claim_order.ordered_followups(doc)
+    return lambda task: (_band(task, fixed, guard, back, prioritized), position.get(task["id"], len(lined)))
 
 
 def _merged(task, known):
@@ -180,9 +183,11 @@ def guarded(doc: dict, fix: str) -> set[str]:
     }
 
 
-def _band(task: dict[str, Any], fixed: set[str], guard: set[str], back: set[str]) -> int:
+def _band(task: dict[str, Any], fixed: set[str], guard: set[str], back: set[str], prioritized: dict[str, int]) -> int:
     if task["id"] in back:
         return len(ledger_rank.RANKS)
+    if task["id"] in prioritized:
+        return GUARD - 1
     if task["id"] in guard:
         return GUARD
     return ledger_rank.order(task) if task["id"] in fixed else ledger_rank.RANKS.index(ledger_rank.DEFAULT)

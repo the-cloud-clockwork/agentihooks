@@ -1,9 +1,11 @@
 from typing import Any
 
+import fakeredis
 import pytest
 
 from scripts.events.config import BusConfig
 from scripts.swarm import claim_order, dispatcher, preempt, readiness
+from scripts.swarm.store import AgentRecord, RedisStore
 from scripts.swarm_ledger.repository import hierarchy
 
 
@@ -141,3 +143,49 @@ def test_prioritized_tasks_keep_preemption(exception: str) -> None:
         follow["rank"] = "normal"
         doc["freezes"] = [{"verb": "focus", "target": "tasks/follow", "by": "operator"}]
     assert preempt.preferred(follow, doc, hierarchy.project(doc)[0])
+
+
+@pytest.mark.feature("swarm-followup-back-of-queue")
+@pytest.mark.parametrize("path", ["claim", "dispatcher", "readiness"])
+def test_normal_ordered_followup_leads_even_when_listed_last(path: str) -> None:
+    doc = document(task("planned"), task("follow", follow_up=True, ordered={"at": 100}))
+    assert ordered(doc, path) == ["follow", "planned"]
+
+
+@pytest.mark.feature("swarm-followup-back-of-queue")
+@pytest.mark.parametrize("path", ["claim", "dispatcher", "readiness"])
+@pytest.mark.parametrize("quoted", [False, True])
+def test_only_operator_backed_focus_exempts_followups(path: str, quoted: bool) -> None:
+    focus = {"verb": "focus", "target": "tasks/follow", "by": "master"}
+    if quoted:
+        focus["quote"] = "Do this follow up first"
+    doc = document(task("follow", "urgent", follow_up=True), task("planned"), freezes=[focus])
+    assert ordered(doc, path) == (["follow", "planned"] if quoted else ["planned", "follow"])
+    assert preempt.preferred(doc["tasks"][0], doc, hierarchy.project(doc)[0]) is quoted
+
+
+@pytest.mark.feature("swarm-followup-back-of-queue")
+def test_preemption_classifies_followups_once_per_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    doc = document(
+        task("first", "urgent"),
+        task("second", "urgent"),
+        task("follow", "urgent", follow_up=True),
+        task("holder1", state="claimed"),
+        task("holder2", state="claimed"),
+    )
+    rows = {t["id"]: t for t in doc["tasks"]}
+    holders = [AgentRecord("engineer@1-1", "eng", "holder1"), AgentRecord("engineer@1-2", "eng", "holder2")]
+    full = {"eng": (doc["tasks"][:3], holders)}
+    preempt.step("sw", store, rows, doc, full, 1, lambda *_: "")
+    calls: list[dict[str, Any]] = []
+    classify = claim_order.deferred
+
+    def counted(found: dict[str, Any]) -> set[str]:
+        calls.append(found)
+        return classify(found)
+
+    monkeypatch.setattr(claim_order, "deferred", counted)
+    actions = preempt.step("sw", store, rows, doc, full, 2, lambda *_: "")
+    assert len(actions) == 2
+    assert calls == [doc]

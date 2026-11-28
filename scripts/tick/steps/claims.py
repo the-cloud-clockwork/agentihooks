@@ -187,12 +187,14 @@ def claim_view(
 
 def _launch_order(slug: Any, store: Any, tasks: Any, dispatched: Any = None, doc: Any = None) -> Any:
     demoted = tick._demoted(slug, store, [task["id"] for task in tasks])
-    back = tick.claim_order.deferred(doc if doc is not None else {"tasks": tasks})
+    context = doc if doc is not None else {"tasks": tasks}
+    back, prioritized = tick.claim_order.deferred(context), tick.claim_order.ordered_followups(context)
     return sorted(
         tasks,
         key=lambda task: (
             task["id"] in back,
-            dispatched(task)[0] if dispatched else tick.ledger_rank.order(task),
+            dispatched(task)[0] if dispatched else (-1 if task["id"] in prioritized else tick.ledger_rank.order(task)),
+            prioritized.get(task["id"], 0),
             task["id"] in demoted,
             not tick.claim_order.resumed(task),
         ),

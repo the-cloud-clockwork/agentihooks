@@ -221,6 +221,16 @@ def test_launch_order_keeps_followups_behind_planned_work_unless_pinned(pinned: 
     assert [t["id"] for t in found] == (["follow", "normal", "low"] if pinned else ["normal", "low", "follow"])
 
 
+@pytest.mark.feature("swarm-followup-back-of-queue")
+def test_launch_order_puts_normal_ordered_followup_first() -> None:
+    tasks = [
+        _task("planned", rank="normal"),
+        _task("follow", rank="normal", follow_up=True, ordered={"at": 100}),
+    ]
+    found = claims._launch_order("sw", _LaunchStore(), tasks, None, {"tasks": tasks})
+    assert [t["id"] for t in found] == ["follow", "planned"]
+
+
 class _LaunchStore:
     """A store answering launch failures and handoff tasks and recording each handoff ask."""
 

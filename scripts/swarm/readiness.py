@@ -63,6 +63,7 @@ def _classes(doc: dict[str, Any]) -> Classes:
 
     focus, unfocused, stamped = focus_budget.ranks(doc), focus_budget.outside(doc), orders.stamps(doc)
     back = claim_order.deferred(doc)
+    focus = {task_id: unfocused if task_id in back else rank for task_id, rank in focus.items()}
 
     def band(task: dict[str, Any]) -> tuple[int, ...]:
         rank = ledger_rank.order(task)
