@@ -69,7 +69,7 @@ def _post(config: Settings, payload: dict[str, Any]) -> dict[str, Any]:
     try:
         with no_redirect_opener().open(request, timeout=30) as response:
             data = response.read((2 << 20) + 1)
-    except (OSError, http.client.HTTPException):
+    except (OSError, http.client.HTTPException, ValueError):
         raise ValueError("instruction gateway request failed") from None
     if len(data) > 2 << 20:
         raise ValueError("instruction gateway response exceeds 2 MiB")
@@ -125,10 +125,21 @@ def _documents(text: str, candidates: Sequence[Candidate]) -> dict[str, Any]:
 class GatewayEmbedder:
     def embed(self, text: str) -> Vector:
         config = settings()
-        provider = Provider(
-            EmbeddingModel(config.embed_model, config.dimension), config.url + "/embeddings", config.key
+        response_models = (
+            ("openai/text-embedding-3-small", "openrouter/openai/text-embedding-3-small")
+            if config.embed_model == "instruction-register-embedding"
+            else ()
         )
-        return tuple(provider.embed([text])[0])
+        provider = Provider(
+            EmbeddingModel(config.embed_model, config.dimension),
+            config.url + "/embeddings",
+            config.key,
+            response_models=response_models,
+        )
+        try:
+            return tuple(provider.embed([text])[0])
+        except Exception:
+            raise ValueError("instruction embedding request failed") from None
 
 
 class GatewayReranker:

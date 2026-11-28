@@ -72,10 +72,14 @@ The URL must use HTTPS, or HTTP on loopback for tests. URLs containing credentia
 queries or fragments are refused. Requests have a thirty second timeout and a two
 mebibyte response limit. Redirects are refused.
 
-The embedding adapter reuses `hooks.memory.embedding_process.Provider`. Its route
-must return the requested model name and the configured dimension. The route
-supplies any dimension reduction; the adapter sends `model` and `input`. Reindex a
-namespace after changing the embedding model or dimension.
+The embedding adapter reuses `hooks.memory.embedding_process.Provider`. Responses
+must have the configured dimension and identify the requested model. For the
+default route, `openai/text-embedding-3-small` and
+`openrouter/openai/text-embedding-3-small` are also accepted as its upstream
+identity. The provider's optional `response_models` tuple defaults to empty, so
+other callers retain strict name checking. The route supplies any dimension
+reduction; the adapter sends `model` and `input`. Reindex a namespace after changing
+the embedding model or dimension.
 
 The reranker calls chat completions with the new instruction, indexed candidate
 texts and the requested limit. Its scoring response is a JSON object with

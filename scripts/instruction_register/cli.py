@@ -68,13 +68,13 @@ def main(argv: list[str] | None = None) -> int:
         engine = build(source(args.source))
         if args.command == "register":
             outcome = engine.register(args.namespace, args.text, args.ref)
-            print(json.dumps(asdict(outcome)))
+            print(json.dumps(output(outcome)))
             return int(not outcome.stored or bool(outcome.pending) or bool(outcome.reason))
         if args.command == "search":
             print(json.dumps([asdict(item) for item in engine.search(args.namespace, args.text, args.limit)]))
             return 0
         outcomes = engine.reindex(args.namespace)
-        print(json.dumps([asdict(outcome) for outcome in outcomes]))
+        print(json.dumps([output(outcome) for outcome in outcomes]))
         return int(any(not item.stored or item.pending or item.reason for item in outcomes))
     except SourceError:
         print(f"instructions: {SOURCE_ERROR}", file=sys.stderr)
