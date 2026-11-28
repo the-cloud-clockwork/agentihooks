@@ -12,6 +12,7 @@ from scripts.instruction_register.fakes import (
 )
 from scripts.instruction_register.model import Candidate, Instruction, Outcome
 
+
 @pytest.fixture
 def ports() -> Mock:
     old = Instruction("old", "old instruction")
@@ -238,3 +239,45 @@ def test_reindex_embeds_source_entries_and_reports_each_failure(ports: Mock) -> 
     ports.store.put.assert_called_once_with("seat", Instruction("old", "old instruction"), (0.5, 0.5))
     ports.source.remove.assert_not_called()
     ports.judge.judge.assert_not_called()
+
+
+@pytest.mark.feature("instruction-register-engine")
+def test_completed_retry_does_not_select_an_eleventh_instruction() -> None:
+    items = [Instruction(str(index), "old") for index in range(11)]
+    source = MemorySource({"seat": items})
+    store = MemoryVectorStore()
+    for item in items:
+        store.put("seat", item, (1.0, 0.0))
+    engine = Register(
+        MemoryEmbedder({"new": (1.0, 0.0)}), MemoryReranker(), MemoryJudge([item.ref for item in items]), store, source
+    )
+
+    first = engine.register("seat", "new", "new")
+    remaining = source.entries("seat")
+    second = engine.register("seat", "new", "new")
+
+    assert len(first.removed) == 10
+    assert len(remaining) == 1
+    assert second.stored and second.removed == ()
+    assert source.entries("seat") == remaining
+
+
+@pytest.mark.feature("instruction-register-engine")
+def test_source_error_after_deletion_reports_the_observed_removal(ports: Mock) -> None:
+    source = MemorySource(
+        {"seat": [Instruction("old", "old instruction"), Instruction("other", "unrelated instruction")]}
+    )
+    ports.attach_mock(Mock(wraps=source), "source")
+
+    def remove(namespace: str, ref: str) -> None:
+        source.remove(namespace, ref)
+        raise RuntimeError("reply lost")
+
+    ports.source.remove.side_effect = remove
+    result = register(ports).register("seat", "new instruction", "new")
+
+    assert result.removed == ("old",)
+    assert result.pending == ()
+    assert not result.stored
+    assert result.reason == "source old: reply lost"
+    ports.store.put.assert_not_called()

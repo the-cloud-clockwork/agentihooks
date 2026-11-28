@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from typing import cast
 
 import fakeredis
 import pytest
@@ -6,7 +7,8 @@ import pytest
 from scripts.instruction_register.fakes import MemoryVectorStore
 from scripts.instruction_register.model import Candidate, Instruction
 from scripts.instruction_register.ports import VectorStore
-from scripts.instruction_register.redis_store import RedisVectorStore
+from scripts.instruction_register.redis_store import HashClient, RedisVectorStore
+
 
 @pytest.fixture(params=["memory", "redis-text", "redis-bytes"])
 def store(request: pytest.FixtureRequest) -> Iterator[VectorStore]:
@@ -14,7 +16,7 @@ def store(request: pytest.FixtureRequest) -> Iterator[VectorStore]:
         yield MemoryVectorStore()
     else:
         client = fakeredis.FakeRedis(decode_responses=request.param == "redis-text")
-        yield RedisVectorStore(client)
+        yield RedisVectorStore(cast(HashClient, client))
         client.close()
 
 

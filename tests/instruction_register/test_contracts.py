@@ -12,6 +12,7 @@ from scripts.instruction_register.fakes import (
 )
 from scripts.instruction_register.ports import Embedder, Judge, Reranker, Source, VectorStore
 
+
 @pytest.mark.feature("instruction-register-engine")
 def test_memory_ports_satisfy_runtime_checkable_contracts() -> None:
     assert isinstance(MemoryEmbedder({}), Embedder)
