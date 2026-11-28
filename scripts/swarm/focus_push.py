@@ -35,16 +35,17 @@ def due(last: str | None, minutes: int, now_ms: int) -> bool:
     return minutes > 0 and (not last or now_ms - int(last) >= minutes * MINUTE_MS)
 
 
-def push(inbox: InboxStore, agents: Iterable[AgentRecord], found: list[str]) -> list[str]:
-    """Send every live agent one information only item holding only the ids ``found``, an inbox refusal for one agent
-    leaving the others their item; return one action line per agent tried."""
+def push(inbox: InboxStore, agents: Iterable[AgentRecord], found: list[str], at: int) -> list[str]:
+    """Send every live agent one information only item holding only the ids ``found``, its ref naming the push time
+    ``at`` so no earlier item's seen mark closes it, an inbox refusal for one agent leaving the others their item;
+    return one action line per agent tried."""
     text = " ".join(found)
     lines: list[str] = []
     for agent in agents:
         if agent.state in TERMINAL_STATES:
             continue
         try:
-            item = inbox.send(SENDER, agent.name, text, ref=REF, fyi=True)
+            item = inbox.send(SENDER, agent.name, text, ref=f"{REF}:{at}", fyi=True)
         except InboxError as exc:
             lines.append(f"could not push the focus ids to {agent.name}: {exc}")
             continue

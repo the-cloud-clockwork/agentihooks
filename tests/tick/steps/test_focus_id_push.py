@@ -131,6 +131,22 @@ def test_nothing_is_sent_before_the_period_ends_and_one_more_item_once_it_has(
 
 
 @pytest.mark.feature("swarm-focus-id-push")
+def test_each_push_carries_a_ref_of_its_own_push_time(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    doc = focused_doc()
+    run(store, doc, START, monkeypatch)
+    run(store, doc, START + 60 * MINUTE, monkeypatch)
+    refs = sorted(item.ref for item in InboxStore(store.redis).inbox("engineer@one"))
+    assert refs == [f"focus-push:{START}", f"focus-push:{START + 60 * MINUTE}"]
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_a_pass_run_without_ports_pushes_nothing(store: RedisStore) -> None:
+    state = {"store": store, "slug": SLUG, "doc": focused_doc(), "tools": None, "box": {}}
+    assert _step().call(None, state.__getitem__) == []
+    assert all(texts(store, name) == [] for name in LIVE)
+
+
+@pytest.mark.feature("swarm-focus-id-push")
 def test_the_period_follows_the_focus_push_minutes_setting(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
     store.update(SLUG, **{"focus_push_minutes": 30})
     doc = focused_doc()

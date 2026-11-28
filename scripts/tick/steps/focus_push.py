@@ -15,8 +15,11 @@ from scripts.tick.steps.host import Get, held
 
 def _focus_id_push(cli: Any, get: Get) -> list[str]:
     """Once the focus push period has passed since the push kept last and ids exist, keep this push's time first, so
-    no pass sends the same period twice, then push the ids to every live agent; return one action line per item sent."""
-    tools: Tools = get("tools")
+    no pass sends the same period twice, then push the ids to every live agent; a pass run without ports pushes
+    nothing. Return one action line per agent tried."""
+    tools: Tools | None = get("tools")
+    if tools is None:
+        return []
     deadline: Deadline = get("deadline")
     config = cast(SwarmConfig, tools.coordination.read(deadline=deadline))
     slug: str = get("slug")
@@ -26,7 +29,7 @@ def _focus_id_push(cli: Any, get: Get) -> list[str]:
         return []
     tools.coordination.mark(focus_push.MARK, now, deadline=deadline)
     agents = tools.coordination.store_read("agents", (slug,), {}, deadline=deadline)
-    return focus_push.push(get("inbox"), agents, found)
+    return focus_push.push(get("inbox"), agents, found, now)
 
 
 registry.register(
