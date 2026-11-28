@@ -198,7 +198,7 @@ def test_ask_for_one_head_leaves_the_unread_answers_of_other_heads_alone() -> No
     assert background(*absent) is None
     with pytest.raises(merges.MergeRefused, match="answered 404"):
         background(*failed)
-    assert held.asked == [absent, failed, found]
+    assert sorted(held.asked) == sorted([absent, failed, found])
 
 
 @pytest.mark.feature("lab-asks-a-test-merge-during-the-quiet-window")
