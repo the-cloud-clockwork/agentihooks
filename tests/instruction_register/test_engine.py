@@ -276,8 +276,14 @@ def test_source_error_after_deletion_reports_the_observed_removal(ports: Mock) -
     ports.source.remove.side_effect = remove
     result = register(ports).register("seat", "new instruction", "new")
 
-    assert result.removed == ("old",)
-    assert result.pending == ()
+    assert result.removed == ()
+    assert result.pending == ("old",)
     assert not result.stored
-    assert result.reason == "source old: reply lost"
+    assert result.reason == "source old: reply lost; removal unconfirmed"
     ports.store.put.assert_not_called()
+
+    retry = register(ports).register("seat", "new instruction", "new")
+
+    assert retry.stored
+    assert retry.removed == ("old",)
+    assert ports.source.remove.call_count == 1

@@ -23,6 +23,8 @@
     "tests/instruction_register/test_engine.py::test_search_uses_embedding_and_reranking_without_mutation",
     "tests/instruction_register/test_engine.py::test_nonpositive_search_returns_no_candidates",
     "tests/instruction_register/test_engine.py::test_reindex_embeds_source_entries_and_reports_each_failure",
+    "tests/instruction_register/test_engine.py::test_completed_retry_does_not_select_an_eleventh_instruction",
+    "tests/instruction_register/test_engine.py::test_source_error_after_deletion_reports_the_observed_removal",
     "tests/instruction_register/test_store.py::test_nearest_orders_by_cosine_and_returns_at_most_k",
     "tests/instruction_register/test_store.py::test_namespace_and_ref_separators_do_not_collide",
     "tests/instruction_register/test_store.py::test_replacing_and_deleting_one_ref_preserves_other_namespaces",
