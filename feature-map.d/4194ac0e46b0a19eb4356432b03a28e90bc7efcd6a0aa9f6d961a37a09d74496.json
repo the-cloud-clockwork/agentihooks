@@ -19,6 +19,7 @@
     "tests/swarm_ledger/test_followup_filing_frozen.py::test_critical_schema_rejects_nonbooleans",
     "tests/swarm_ledger/test_followup_filing_frozen.py::test_critical_followup_is_stored_and_carried_in_its_notice",
     "tests/swarm_ledger/test_followup_filing_frozen.py::test_followup_model_keeps_critical_as_metadata",
-    "tests/swarm_ledger/test_followup_filing_frozen.py::test_quoted_task_filing_carries_its_words_to_the_add"
+    "tests/swarm_ledger/test_followup_filing_frozen.py::test_quoted_task_filing_carries_its_words_to_the_add",
+    "tests/swarm_ledger/test_followup_critical_page.py::test_critical_followups_show_a_bare_label_and_keep_ordinary_text"
   ]
 }
