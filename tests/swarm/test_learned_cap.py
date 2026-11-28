@@ -245,7 +245,7 @@ def test_prune_claim_is_held_for_scan_and_released_after_failure(
     claim = f"{memory.learned_index('sw')}:prune"
 
     def fail(*args: Any, **kwargs: Any) -> Any:
-        assert store.redis.get(claim) == "1"
+        assert store.redis.get(claim)
         assert 0 < store.redis.ttl(claim) <= 60
         raise RuntimeError("scan failed")
 
@@ -279,3 +279,25 @@ def test_direct_prune_retires_oldest_with_timestamp_and_releases_claim(
     }
     assert not store.redis.exists(f"{memory.learned_index('sw')}:prune")
     assert memory.prune("sw", 1235) == {"eng-9@sw": 0}
+
+
+@pytest.mark.feature("swarm-learned-cap")
+def test_expired_prune_owner_keeps_a_replacement_claim(
+    env: tuple[Any, Any, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, _, _ = env
+    memory = SeatMemory(store.redis)
+    claim = f"{memory.learned_index('sw')}:prune"
+
+    def replaced(*args: Any, **kwargs: Any) -> list[str]:
+        assert store.redis.get(claim) != "replacement"
+        store.redis.set(claim, "replacement", ex=30)
+        return []
+
+    monkeypatch.setattr(store.redis, "scan_iter", replaced)
+    assert memory.prune("sw", 1234) == {}
+    assert store.redis.get(claim) == "replacement"
+    from scripts.inbox.seats import SeatError
+
+    with pytest.raises(SeatError, match="^learned note pruning is already running for this swarm$"):
+        memory.prune("sw", 1235)

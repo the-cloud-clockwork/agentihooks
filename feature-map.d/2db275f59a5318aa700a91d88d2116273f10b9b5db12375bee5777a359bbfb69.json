@@ -16,6 +16,7 @@
     "tests/swarm/test_learned_cap.py::test_prune_discovers_unindexed_seats_despite_cached_or_claimed_scans",
     "tests/swarm/test_learned_cap.py::test_prune_claim_refuses_concurrent_maintenance_without_changes",
     "tests/swarm/test_learned_cap.py::test_prune_claim_is_held_for_scan_and_released_after_failure",
-    "tests/swarm/test_learned_cap.py::test_direct_prune_retires_oldest_with_timestamp_and_releases_claim"
+    "tests/swarm/test_learned_cap.py::test_direct_prune_retires_oldest_with_timestamp_and_releases_claim",
+    "tests/swarm/test_learned_cap.py::test_expired_prune_owner_keeps_a_replacement_claim"
   ]
 }

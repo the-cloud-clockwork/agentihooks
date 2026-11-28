@@ -10,6 +10,7 @@ import os
 import re
 from dataclasses import dataclass
 from typing import Any
+from uuid import uuid4
 
 from scripts.swarm import naming
 from scripts.swarm.keyspace import ROOT
@@ -207,14 +208,21 @@ class SeatMemory:
     def prune(self, slug: str, at: int) -> dict[str, int]:
         redis = self.redis
         claim = f"{self.learned_index(slug)}:prune"
-        if redis.set(claim, 1, nx=True, ex=LEARNED_CLAIM_S):
+        token = uuid4().hex
+
+        def release(pipe: Any) -> None:
+            if pipe.get(claim) == token:
+                pipe.multi()
+                pipe.delete(claim)
+
+        if redis.set(claim, token, nx=True, ex=LEARNED_CLAIM_S):
             try:
                 learned = re.compile(rf"{re.escape(PREFIX)}:([^:@]+@{re.escape(slug)}):learned")
                 keys = redis.scan_iter(match=f"{PREFIX}:*@{slug}:learned", count=SCAN_PAGE)
                 addresses = {match.group(1) for key in keys if (match := learned.fullmatch(key))}
                 return {address: self._write_learned(address, at) for address in sorted(addresses)}
             finally:
-                redis.delete(claim)
+                redis.transaction(release, claim)
         raise SeatError("learned note pruning is already running for this swarm")
 
     def _write_learned(self, address: str, at: int, entry: dict[str, Any] | None = None) -> int:
