@@ -17566,7 +17566,8 @@
         "tests/tick/steps/test_thin_task_pass.py::test_cleanup_with_a_spent_deadline_writes_nothing",
         "tests/tick/steps/test_thin_task_pass.py::test_a_refused_cleanup_write_leaves_the_next_candidate_attempted",
         "tests/tick/steps/test_thin_task_pass.py::test_cleanup_scope_operations_are_accepted_by_the_ledger_api",
-        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_preserves_ordinary_thin_task_generation_in_the_same_pass"
+        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_preserves_ordinary_thin_task_generation_in_the_same_pass",
+        "tests/tick/steps/test_thin_task_pass.py::test_documentation_without_a_dependency_field_stays_open"
       ]
     }
   ],

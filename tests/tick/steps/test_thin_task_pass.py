@@ -596,6 +596,15 @@ def test_cleanup_requires_generated_documentation_with_one_source(fields: dict[s
 
 
 @pytest.mark.feature("tick-generated-task-cleanup")
+def test_documentation_without_a_dependency_field_stays_open() -> None:
+    source = {**THIN, "state": "blocked", "out_of_scope": True}
+    child = _documentation_task()
+    del child["depends_on"]
+    found = _run([source, child])
+    assert (found.lines, found.calls(), found.inbox.sent) == ([], [], [])
+
+
+@pytest.mark.feature("tick-generated-task-cleanup")
 def test_cleanup_caps_enhancements_and_documentation_together_in_ledger_order() -> None:
     source = {**THIN, "state": "done", "out_of_scope": True}
     children = [
