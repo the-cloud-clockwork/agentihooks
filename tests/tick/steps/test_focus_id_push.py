@@ -1,0 +1,148 @@
+"""The focus id push tick step sends every live agent one information only inbox item holding only the open focused,
+urgent and operator ordered task ids, once per focus push period and never before the period ends."""
+
+from dataclasses import replace
+from importlib import import_module
+from typing import Any
+
+import pytest
+
+from scripts.inbox.store import InboxStore
+from scripts.swarm import cli
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from scripts.tick import registry
+from scripts.tick.adapters.coordination import StoreCoordination
+from scripts.tick.adapters.fakes import fake_tools
+from scripts.tick.deadline import Deadline
+from scripts.tick.steps import CallStep, hook_domains
+from tests.swarm.test_freeze import record, task
+from tests.swarm.test_order_check import ORDER, ledger_doc
+
+SLUG = "sw"
+MINUTE = 60_000
+START = 1_800_000_000_000
+EFFECTS = frozenset({"coordination", "inbox"})
+LIVE = ("engineer@one", "engineer@two")
+
+
+@pytest.fixture
+def store() -> RedisStore:
+    import fakeredis
+
+    found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    found.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1))
+    for name in LIVE:
+        found.put_agent(SLUG, AgentRecord(name, "eng", "t1"))
+    found.put_agent(SLUG, AgentRecord("engineer@gone", "eng", "t2", state="finished"))
+    return found
+
+
+def focused_doc() -> dict[str, Any]:
+    """A ledger whose focus admits t1, with t2 urgent, t3 under an operator order, t4 plain and t5 urgent but done."""
+    tasks = [
+        task("t1", phase="p2"),
+        task("t2", phase="p2", rank="urgent"),
+        task("t3"),
+        task("t4", phase="p2"),
+        task("t5", phase="p2", rank="urgent", state="done"),
+    ]
+    return ledger_doc(tasks, record("tasks/t1", "focus"), p1=ORDER)
+
+
+def _step() -> CallStep:
+    import_module("scripts.tick.steps.focus_push")
+    return {step.name: step for step in registry.steps()}["focus id push"]
+
+
+def run(store: RedisStore, doc: dict[str, Any], at: int, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """One pass of the registered step at time ``at`` over the ledger ``doc``."""
+    monkeypatch.setattr(cli, "now_ms", lambda: at)
+    tools = replace(fake_tools(), coordination=StoreCoordination(store, SLUG, "test")).for_effects(EFFECTS)
+    state = {
+        "store": store,
+        "slug": SLUG,
+        "doc": doc,
+        "config": store.config(SLUG),
+        "inbox": InboxStore(store.redis),
+        "tools": tools,
+        "deadline": Deadline.after(5),
+        "box": {},
+    }
+    found: list[str] = _step().call(None, state.__getitem__)
+    return found
+
+
+def texts(store: RedisStore, name: str) -> list[tuple[str, bool]]:
+    return [(item.text, item.fyi) for item in InboxStore(store.redis).inbox(name)]
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_focus_id_push() -> None:
+    """The focus id push step registers in group wrapper phases on the slow lane with its feature and ports."""
+    found = _step()
+    assert (found.group, found.lane, found.feature, found.effects) == (
+        "wrapper phases",
+        "slow",
+        "swarm-focus-id-push",
+        frozenset({"coordination", "inbox"}),
+    )
+    assert (found.reads, found.interval_s) == (hook_domains("config", "doc"), 60)
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_each_live_agent_gets_one_information_only_item_holding_only_the_ids(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = run(store, focused_doc(), START, monkeypatch)
+    assert len(lines) == 2
+    for name in LIVE:
+        assert texts(store, name) == [("t1 t2 t3", True)]
+    assert texts(store, "engineer@gone") == []
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_nothing_is_sent_before_the_period_ends_and_one_more_item_once_it_has(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    doc = focused_doc()
+    run(store, doc, START, monkeypatch)
+    assert run(store, doc, START + 59 * MINUTE, monkeypatch) == []
+    assert all(len(texts(store, name)) == 1 for name in LIVE)
+    assert len(run(store, doc, START + 60 * MINUTE, monkeypatch)) == 2
+    assert all(len(texts(store, name)) == 2 for name in LIVE)
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_the_period_follows_the_focus_push_minutes_setting(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    store.update(SLUG, **{"focus_push_minutes": 30})
+    doc = focused_doc()
+    run(store, doc, START, monkeypatch)
+    assert run(store, doc, START + 29 * MINUTE, monkeypatch) == []
+    assert len(run(store, doc, START + 30 * MINUTE, monkeypatch)) == 2
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_a_zero_setting_turns_the_push_off(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    store.update(SLUG, **{"focus_push_minutes": 0})
+    assert run(store, focused_doc(), START, monkeypatch) == []
+    assert all(texts(store, name) == [] for name in LIVE)
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_no_item_is_sent_while_no_task_is_focused_urgent_or_ordered(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert run(store, ledger_doc([task("t1"), task("t2", state="done", rank="urgent")]), START, monkeypatch) == []
+    assert all(texts(store, name) == [] for name in LIVE)
+    assert len(run(store, focused_doc(), START + MINUTE, monkeypatch)) == 2
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_a_pass_retried_before_its_push_time_is_kept_sends_no_item_twice(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    doc = focused_doc()
+    run(store, doc, START, monkeypatch)
+    store.redis.delete(store.key(SLUG, "focus-push"))
+    assert run(store, doc, START + MINUTE, monkeypatch) == []
+    assert all(len(texts(store, name)) == 1 for name in LIVE)
