@@ -1,0 +1,20 @@
+{
+  "id": "hub-pulls-backlog-health",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-pulls-backlog-health",
+  "behaviour": "The hub pull request poll writes the backlog of its own durable consumer, the count of unacknowledged task events and the age of the oldest, into the health key of the hub-github bucket on every report, so a stalled pulls consumer no longer reads as a zero track delay. Every event log answers that backlog read on the memory and NATS backends and through the scoped and routed logs. The tick step hub pull backlog runs in group wrapper health on the slow lane every 120 seconds, keeps the hub record for the swarm, and swarm status raises a hub pull backlog finding when the backlog is not empty and its oldest event, aged by the time since the record, passes AGENTIHOOKS_HEALTH_PULL_BACKLOG_MINUTES, ten minutes by default.",
+  "seam": "scripts.events.bus.EventLog.backlog on scripts.events.memory.MemoryEventLog, scripts.events.nats.NatsEventLog, scripts.events.scope.ScopedLog and scripts.events.scope.RoutedLog; scripts.hub.pulls.Pulls._report; scripts.swarm.health.hub_pulls observe and findings; scripts.tick.steps.host._hub_pull_backlog registered as tick step hub pull backlog; scripts.swarm.status.findings",
+  "tests": [
+    "tests/tick/steps/test_hub_pull_backlog.py::test_hub_pull_backlog",
+    "tests/tick/steps/test_hub_pull_backlog.py::test_the_step_keeps_the_hub_record_for_the_swarm",
+    "tests/tick/steps/test_hub_pull_backlog.py::test_the_step_reads_no_hub_on_the_in_process_bus",
+    "tests/tick/steps/test_hub_pull_backlog.py::test_a_stalled_pulls_consumer_past_the_threshold_is_a_finding",
+    "tests/tick/steps/test_hub_pull_backlog.py::test_a_backlog_inside_the_threshold_or_empty_raises_nothing",
+    "tests/tick/steps/test_hub_pull_backlog.py::test_a_record_the_hub_stopped_writing_ages_its_backlog",
+    "tests/tick/steps/test_hub_pull_backlog.py::test_the_threshold_comes_from_the_health_setting",
+    "tests/tick/steps/test_hub_pull_backlog.py::test_swarm_status_shows_the_hub_pull_backlog_finding",
+    "tests/hub/test_pulls.py::test_a_stalled_pulls_consumer_reports_its_backlog_instead_of_a_healthy_zero",
+    "tests/events/test_bus_contract.py::test_a_backlog_counts_the_unacknowledged_events_of_a_durable_and_dates_the_oldest",
+    "tests/events/test_scope.py::test_a_routed_log_sums_the_backlog_of_every_swarm_and_dates_the_oldest"
+  ]
+}

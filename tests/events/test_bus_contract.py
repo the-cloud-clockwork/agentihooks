@@ -1,14 +1,14 @@
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import islice
 from unittest.mock import patch
 
 import pytest
 
 from scripts.events import memory
-from scripts.events.bus import Bus, Delivery, StateConflict, StateEntry
+from scripts.events.bus import Backlog, Bus, Delivery, StateConflict, StateEntry
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.events.envelope import Envelope
 
@@ -235,6 +235,26 @@ def test_a_consumer_policy_replaces_the_bus_attempt_cap(harness):
     assert [letter.event.data for letter in letters] == [
         {"event": original.to_dict(), "attempts": own.max_deliver, "source": "events.own"}
     ]
+
+
+@pytest.mark.feature("hub-pulls-backlog-health")
+def test_a_backlog_counts_the_unacknowledged_events_of_a_durable_and_dates_the_oldest(harness: Harness) -> None:
+    events = harness.bus.events
+    assert events.backlog("waiting") == Backlog()
+    consumer = events.consumer("waiting", "swarm.*.task")
+    events.publish("swarm.s.task", replace(event("e1"), time=5_000))
+    events.publish("swarm.s.task", replace(event("e2"), time=7_000))
+    events.publish("swarm.s.other", replace(event("e3"), time=1_000))
+    assert events.backlog("waiting") == Backlog(2, 5_000)
+    [first] = consumer.fetch(1, harness.poll_ms)
+    assert events.backlog("waiting") == Backlog(2, 5_000)
+    first.ack()
+    harness.advance(harness.margin_ms)
+    assert events.backlog("waiting") == Backlog(1, 7_000)
+    for delivery in consumer.fetch(10, harness.poll_ms):
+        delivery.ack()
+    harness.advance(harness.margin_ms)
+    assert events.backlog("waiting") == Backlog()
 
 
 def test_a_durable_consumer_refuses_another_policy_in_the_same_bus(harness):

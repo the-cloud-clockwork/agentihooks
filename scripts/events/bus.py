@@ -28,6 +28,14 @@ class StateEntry:
     revision: int
 
 
+@dataclass(frozen=True)
+class Backlog:
+    """The events a durable consumer has not acknowledged: how many, and the envelope time of the oldest."""
+
+    count: int = 0
+    oldest: int | None = None
+
+
 @runtime_checkable
 class Delivery(Protocol):
     event: Envelope
@@ -54,6 +62,10 @@ class EventLog(Protocol):
     def publish(self, subject: str, event: Envelope) -> bool: ...
 
     def consumer(self, durable: str, subject: str, policy: QueuePolicy | None = None) -> Consumer: ...
+
+    def backlog(self, durable: str) -> Backlog:
+        """The events the durable consumer ``durable`` has not acknowledged, empty when it does not exist."""
+        ...
 
 
 @runtime_checkable

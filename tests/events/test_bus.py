@@ -2,7 +2,7 @@ from collections.abc import Callable
 
 import pytest
 
-from scripts.events.bus import Bus, Consumer, Delivery, EventLog, StateEntry, StateStore, WorkQueue
+from scripts.events.bus import Backlog, Bus, Consumer, Delivery, EventLog, StateEntry, StateStore, WorkQueue
 from scripts.events.config import QueuePolicy
 from scripts.events.envelope import Envelope
 
@@ -42,6 +42,9 @@ class _EventLog:
 
     def consumer(self, durable: str, subject: str, policy: QueuePolicy | None = None) -> Consumer:
         return _Consumer()
+
+    def backlog(self, durable: str) -> Backlog:
+        return Backlog()
 
 
 class _WorkQueue:

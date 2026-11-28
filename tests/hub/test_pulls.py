@@ -1068,3 +1068,38 @@ def test_a_poll_slice_records_the_track_delay_before_its_sweep_ends() -> None:
     hub.handle(task_changed(url=SWEPT[0]))
     hub.poll()
     assert health(bus) == {"at": 11_000, "track_delay_ms": 100}
+
+
+@pytest.mark.feature("hub-pulls-backlog-health")
+def test_a_stalled_pulls_consumer_reports_its_backlog_instead_of_a_healthy_zero() -> None:
+    from scripts.events import subjects
+    from scripts.hub import registry
+    from scripts.swarm_ledger.repository import outbox
+
+    clock = Clock()
+    bus, hub, _ = setup(lambda url: Observation(url), clock)
+    reactor = hub.reactor()
+    consumer = bus.events.consumer(registry.durable(reactor), reactor.subject, reactor.policy)
+    for version in (1, 2):
+        bus.events.publish(subjects.subject("crew", "task", outbox.token("t1")), task_changed(version=version))
+    clock.now = 600_900
+    hub.poll()
+    assert health(bus) == {
+        "at": 600_900,
+        "track_delay_ms": 0,
+        "backlog": 2,
+        "backlog_age_ms": 600_000,
+        "sweep_ms": 0,
+    }
+    for delivery in consumer.fetch(10, 0):
+        hub.handle(delivery.event)
+        delivery.ack()
+    clock.now += pulls.INTERVAL_MS
+    hub.poll()
+    assert health(bus) == {
+        "at": 900_900,
+        "track_delay_ms": 600_000,
+        "backlog": 0,
+        "backlog_age_ms": 0,
+        "sweep_ms": 0,
+    }
