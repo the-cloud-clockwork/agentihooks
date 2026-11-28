@@ -18,7 +18,7 @@ AUTHOR_RE = re.compile(r"^[A-Za-z][\w.@-]{0,63}$")
 DISPATCH = "dispatch"
 FULL = "full"
 FIELDS = {
-    "freeze_set": ("verb", "target", "reason", "quote", "position", "only"),
+    "freeze_set": ("verb", "target", "reason", "quote", "position", "only", "as_by", "as_at"),
     "freeze_clear": ("target", "reason", "quote"),
 }
 POSITIONS = ("top", "bottom")
@@ -51,6 +51,13 @@ def check(op):
         raise ValueError("a freeze target is a plan, phase, slice or task address")
     if any(not isinstance(op.get(key, ""), str) or len(op.get(key, "")) > MAX_TEXT for key in ("reason", "quote")):
         raise ValueError("reason and quote must be text")
+    as_by, as_at = op.get("as_by"), op.get("as_at")
+    if (as_by is None) != (as_at is None):
+        raise ValueError("as_by and as_at reproduce a row's author and time together, or not at all")
+    if as_by is not None and not (AUTHOR_RE.match(as_by) or as_by == "operator"):
+        raise ValueError("as_by is the row's original author or operator")
+    if as_at is not None and (isinstance(as_at, bool) or not isinstance(as_at, int) or as_at <= 0):
+        raise ValueError("as_at is a positive timestamp")
 
 
 def autonomy(slug: str) -> str:
@@ -96,8 +103,9 @@ def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words
         return False
     verb: str = op["verb"]
     rows: list[dict[str, Any]] = doc.setdefault("freezes", [])
+    write_ordered = ordered(by, words)
     guard = next((row for row in rows if row.get("locked") and _displaced(row, op, graph)), None)
-    if guard is not None and not ordered(by, words):
+    if guard is not None and not write_ordered:
         ctx.refused.append(f"{op['op']} refused: {guard['verb']} {guard['target']} is operator ordered")
         return False
     kept = [row for row in rows if not _displaced(row, op, graph)]
@@ -109,7 +117,14 @@ def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words
     kept = [row for row in kept if not (row["verb"] == verb and row["target"] == target)]
     row: dict[str, Any] = {"id": op["id"], "verb": verb, "target": target, "by": by, "at": ctx.at}
     row = {**row, "reason": op.get("reason", ""), **({"quote": words} if words else {})}
-    if ordered(by, words) or (existing is not None and existing.get("locked")):
+    if write_ordered and op.get("as_by") is not None:
+        row["by"], row["at"] = op["as_by"], op["as_at"]
+    elif existing is not None and existing.get("locked") and not write_ordered:
+        row["by"], row["at"] = existing["by"], existing["at"]
+        row.pop("quote", None)
+        if existing.get("quote"):
+            row["quote"] = existing["quote"]
+    if write_ordered or (existing is not None and existing.get("locked")):
         row["locked"] = True
     at = next((i for i, r in enumerate(kept) if r["verb"] == "focus"), len(kept)) if top else len(kept)
     doc["freezes"] = [*kept[:at], row, *kept[at:]]
