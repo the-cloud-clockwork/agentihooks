@@ -1,0 +1,17 @@
+{
+  "id": "swarm-review-lane-remedy",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-review-lane-remedy",
+  "behaviour": "A standing launch failure or quota hold finding moves a review lane pinned to the stuck harness to the other harness with model auto, keeping its effort, under the same guards as eng and ci: a quota hold leaves the pin while the stuck harness still has placeable accounts, and with hive placement on the move needs a hive or the workstation that hosts reviewers. Eng and ci keep today's outcomes: a lane of theirs pinned to the stuck harness moves before the review lane, a quota hold naming both harnesses still moves the one eng or ci lane pinned to either even when review is pinned to the other, reads the review pin only when no eng or ci lane is pinned to a named harness, and with no pinnable lane on either harness it is proposed to the master.",
+  "seam": "bottleneck remedy pass over a standing finding, its lane move and the stuck harness choice",
+  "tests": [
+    "tests/swarm/test_bottleneck_remedy.py::test_a_review_lane_pinned_to_a_drained_harness_with_waiting_review_tasks_moves_through_the_detector",
+    "tests/swarm/test_bottleneck_remedy.py::test_quota_hold_naming_both_harnesses_moves_a_review_lane_pinned_to_either",
+    "tests/swarm/test_bottleneck_remedy.py::test_quota_hold_keeps_a_review_lane_on_a_harness_with_available_accounts",
+    "tests/swarm/test_bottleneck_remedy.py::test_quota_hold_moves_a_hive_only_review_lane_back_to_claude_only_into_a_hive_that_hosts_reviewers",
+    "tests/swarm/test_bottleneck_remedy.py::test_a_lane_pinned_to_the_failing_harness_moves_before_a_review_lane_pinned_there",
+    "tests/swarm/test_bottleneck_remedy.py::test_quota_hold_naming_both_harnesses_moves_the_lane_over_a_review_lane_pinned_to_the_other",
+    "tests/swarm/test_bottleneck_remedy.py::test_quota_hold_naming_both_harnesses_with_no_pinnable_lane_on_either_is_proposed",
+    "tests/swarm/test_bottleneck_remedy.py::test_quota_hold_naming_both_harnesses_with_eng_and_ci_on_both_is_proposed_whatever_the_review_pin"
+  ]
+}
