@@ -23,15 +23,17 @@ def live(**lanes: int) -> list[AgentRecord]:
     return [AgentRecord(f"{lane}-{n}", lane, f"{lane}{n}") for lane, count in lanes.items() for n in range(count)]
 
 
-def demand(counts: dict[str, int], urgent: dict[str, int], reserved: frozenset[str] = frozenset()) -> autoscale.Demand:
-    return autoscale.Demand({"eng": 0, "ci": 0, "plan": 0, "review": 0, **counts}, urgent, reserved)
+def demand(counts: dict[str, int], urgent: dict[str, int]) -> autoscale.Demand:
+    return autoscale.Demand({"eng": 0, "ci": 0, "plan": 0, "review": 0, **counts}, urgent)
 
 
 def placed(decision: dict[str, Any]) -> dict[str, int]:
     return {lane: len(rows) for lane, rows in decision["placements"].items()}
 
 
-def ceilings(live_agents: dict[str, int], seats: int, work: dict[str, int]) -> dict[str, int]:
+def ceilings(
+    live_agents: dict[str, int], seats: int, work: dict[str, int], reserved: frozenset[str] = frozenset()
+) -> dict[str, int]:
     """The ceilings autoscale splits once a raise to the given seats has settled."""
     total = sum(live_agents.values()) + seats
     previous: autoscale.Decision = {
@@ -39,7 +41,9 @@ def ceilings(live_agents: dict[str, int], seats: int, work: dict[str, int]) -> d
         "pending_raise": {"target": None, "ticks": 0},
         "reason": "",
     }
-    return autoscale.calculate(live_agents, {"claude": seats}, None, work, previous, now_ms=0)["ceilings"]
+    return autoscale.calculate(live_agents, {"claude": seats}, None, work, previous, now_ms=0, reserved=reserved)[
+        "ceilings"
+    ]
 
 
 @pytest.mark.feature("swarm-urgent-lane-first")
@@ -116,8 +120,12 @@ def test_scarce_ceiling_room_without_urgent_work_goes_one_seat_each_to_plan_then
 
 @pytest.mark.feature("swarm-preempt-seat-reserve")
 def test_ceilings_give_the_opportunistic_seat_only_to_the_reserved_lane() -> None:
-    work = demand({"plan": 1, "ci": 1, "eng": 3}, {}, reserved=frozenset({"eng"}))
-    assert ceilings({"plan": 0, "ci": 0, "eng": 1}, 2, work) == {"plan": 1, "ci": 0, "eng": 2}
+    work = {"plan": 1, "ci": 1, "eng": 3, "review": 0}
+    assert ceilings({"plan": 0, "ci": 0, "eng": 1}, 2, work, reserved=frozenset({"eng"})) == {
+        "plan": 1,
+        "ci": 0,
+        "eng": 2,
+    }
 
 
 @pytest.mark.feature("swarm-urgent-lane-first")
@@ -176,8 +184,8 @@ def test_the_plan_floor_cuts_neither_lane_when_both_hold_urgent_work() -> None:
 
 @pytest.mark.feature("swarm-preempt-seat-reserve")
 def test_the_plan_floor_takes_no_seat_while_a_lane_is_reserved() -> None:
-    work = demand({"plan": 1, "ci": 1, "eng": 3}, {}, reserved=frozenset({"eng"}))
-    caps = plan_cap_floor.ceilings({"plan": 0, "ci": 1, "eng": 3}, work)
+    work = demand({"plan": 1, "ci": 1, "eng": 3}, {})
+    caps = plan_cap_floor.ceilings({"plan": 0, "ci": 1, "eng": 3}, work, reserved=frozenset({"eng"}))
     assert caps == {"plan": 0, "ci": 1, "eng": 3}
 
 
