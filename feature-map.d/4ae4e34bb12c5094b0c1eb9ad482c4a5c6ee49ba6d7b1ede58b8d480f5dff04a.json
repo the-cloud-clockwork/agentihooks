@@ -1,0 +1,14 @@
+{
+  "id": "swarm-followup-back-of-queue",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-drift-followup-back",
+  "behaviour": "Follow up tasks wait behind planned work regardless of rank unless the operator orders, pins or focuses them, and deferred follow ups never request preemption.",
+  "seam": "claim_order.key, dispatcher.queue, readiness.offers and behind, preempt.preferred and fallback claims launch order",
+  "tests": [
+    "tests/swarm/test_followup_claim_order.py::test_planned_work_keeps_its_existing_order",
+    "tests/swarm/test_followup_claim_order.py::test_followups_claim_after_all_planned_work",
+    "tests/swarm/test_followup_claim_order.py::test_operator_prioritized_followups_keep_their_priority",
+    "tests/swarm/test_followup_claim_order.py::test_queued_followup_moves_behind_new_planned_work",
+    "tests/swarm/test_followup_claim_order.py::test_back_of_queue_followup_does_not_preempt"
+  ]
+}
