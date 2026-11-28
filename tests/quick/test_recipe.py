@@ -1107,7 +1107,7 @@ def test_a_stop_after_the_program_was_reaped_reports_what_still_runs_in_its_grou
     assert recipe.stop(tmp_path) is outcome
 
 
-def _process(pid: int, pgid: int, state: str = "S") -> proc.Process:
+def _row(pid: int, pgid: int, state: str = "S") -> proc.Process:
     return proc.Process(pid=pid, ppid=1, pgid=pgid, sid=1, start_time=1, state=state, comm="p", argv=("p",))
 
 
@@ -1136,11 +1136,11 @@ def test_a_group_stop_signals_the_group_until_its_live_members_are_gone(
     (tmp_path / recipe.PID).write_text("7")
     (tmp_path / recipe.SEEN).write_text("7 1")
     table = {
-        7: _process(7, 7),
-        8: _process(8, 7),
-        9: _process(9, 7, "Z"),
-        10: _process(10, 7, "X"),
-        11: _process(11, 3),
+        7: _row(7, 7),
+        8: _row(8, 7),
+        9: _row(9, 7, "Z"),
+        10: _row(10, 7, "X"),
+        11: _row(11, 3),
     }
     reads: list[int] = []
     death: list[int] = []
