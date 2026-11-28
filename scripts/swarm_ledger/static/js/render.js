@@ -340,7 +340,7 @@ export function render(focusKey, cooperative = false, live = false, first = "") 
       }],
       ["followups", () => {
         setText($("followups-count"), stateCounts("followups", { open: "open", done: "done" }) + viewCount("followups", doc.followups));
-        groupedWork("followups", viewItems("followups", doc.followups), kept("followups", (f) => rowInputs(`followups/${f.id}`, f), (f) => checkRow("followups", f, 0, f.text, "")));
+        groupedWork("followups", viewItems("followups", doc.followups), kept("followups", (f) => rowInputs(`followups/${f.id}`, f), (f) => checkRow("followups", f, 0, f.critical ? `Critical: ${f.text}` : f.text, "")));
       }],
       ["sync", () => { renderSync(); }], ["priorities", () => { renderPriorities(); }], ["notifications", () => { renderNotifications(); }], ["alerts", () => { renderAlerts(); }],
       ["artifacts", () => { renderArtifacts(); }], ["chat", () => { renderChat(); }], ["chat badge", () => { renderChatBadge(); }], ["stats", () => { renderStats(); }],
