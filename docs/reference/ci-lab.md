@@ -2656,6 +2656,8 @@ state's `idle` list and gets its `skipped` check run on the first pass. The `lab
 reads `skipped` for it instead of failing the gate when its 20 minute wait ends. `Gate — Required`
 accepts `skipped` only for a gate it does not require on that head, so a lab that skips a gate the
 head requires keeps the pull request red.
+[Skipped checks for authoritative gates](#skipped-checks-for-authoritative-gates) has the decision
+table, an example, limits and troubleshooting.
 
 A `lab/<gate>` check the lab posted `neutral` lost a unit and holds no verdict for it. The
 `lab-verdict` job fails that gate like any other and prints `::error::The lab lost a unit of
@@ -3757,6 +3759,174 @@ Each grade is `scripts.ci_lab.scheduler.summary` of its state:
 | `superseded` | Whether a newer head of its lane cancelled it |
 | `units` | `total` units and how many are `final` |
 | `checks` | Each check run's last posted `status` and `conclusion`, `required` included |
+
+### Skipped checks for authoritative gates
+
+A gate the base's `delivery.yaml` lists under `lab.authoritative` leaves Actions on a pull request:
+its Actions job is skipped and the `lab-verdict` job waits for the lab's `lab/<gate>` check run
+instead ([Lab authority and back pressure](delivery-tiers.md#lab-authority-and-back-pressure)). A
+pull request or hotfix grade runs units only for the jobs the pull request rules require, so a
+listed gate such as `unit` or `mutation` never gets a unit there. For each such gate the lab posts a
+`lab/<gate>` check run completed with conclusion `skipped`, and `lab-verdict` reads it on its first
+poll instead of failing the gate when its 20 minute wait ends. Pull request
+[#12432](https://github.com/the-cloud-clockwork/agentihooks/pull/12432) delivered it.
+
+#### Which gates the lab skips
+
+For a pull request or hotfix head, `MirrorExpander.expand`:
+
+1. Reads `lab.authoritative` from `delivery.yaml` at the grader revision, which for these classes is
+   the base (`authoritative_gates`). A head that edits the list changes nothing until it merges.
+2. Drops each gate whose job has a step in `tests/ci_lab/static_gate_exclusions.json` at the
+   grader revision (`static_exclusions.authority`). The authority step of `lab-verdict` drops the
+   same gates, so an excluded gate stays on Actions on both sides.
+3. Hands the rest to `scheduler.frame`, which keeps every listed gate its frame gives no unit as the
+   plan's `idle` set. The grade state stores it as `idle`, so a restarted scheduler posts the same
+   checks.
+
+The frame holds the jobs the pull request rules require (`scheduler.PULL_REQUIRED`), each with the
+static units [filed under it](#which-grades-run-static-units), and a plant pull request also holds
+`split`, `unit` and `shard-check` with the head's test units under `unit`. A listed gate outside
+the frame is always skipped. A listed gate inside it is skipped when the expander filed no unit for
+it, as for `docs` and `writer-lock`, which the lab never grades
+([Jobs the lab leaves to Actions](#jobs-the-lab-leaves-to-actions)); listing either keeps every pull
+request red.
+
+On a pull request into `dev` listing each gate gives:
+
+| Listed gate | Lab check run on a pull request or hotfix grade | `Gate — Required` |
+|---|---|---|
+| `lint`, `type-gate`, `test-count` | Graded from its static units: `queued`, `in_progress`, then `completed` with the gate's conclusion | Passes on `success` |
+| A gate whose job has a step in `static_gate_exclusions.json`, such as `semgrep` | None: the lab and `lab-verdict` both drop it | Reads the Actions job, which runs |
+| `docs`, `writer-lock` | `skipped`: no unit | Red: every pull request requires them |
+| `unit`, `shard-check` | `skipped` | Passes on a `selected` or `none` select scope, red on `full` |
+| `unit-selected` | `skipped` | Passes on a `full` or `none` select scope, red on `selected` |
+| `mutation` | `skipped` | Red unless the mutation shard [runs inline](mutation-gate.md#when-the-shard-runs-inline) |
+
+A merge group grade reads `lab.queue.authoritative` and posts `lab/<gate>` only for listed gates
+with units; it never posts a skipped check. Promotion and backfill grades list no gate.
+
+#### Configure the list
+
+`lab.authoritative` is a list of job ids of the base's workflows, empty by default. With this block
+on `dev`:
+
+```yaml
+lab:
+  authoritative: [lint, unit]
+  mutation:
+    run_on: every_push
+    mutants_per_changed_line: all
+    arid: []
+  check_prefix: lab
+```
+
+a pull request into `dev` runs as follows:
+
+1. The authority step of `lab-verdict` prints `authoritative={"lint": true, "unit": true}`, and the
+   Actions `lint` and `unit` jobs are skipped.
+2. The lab grades the `lint` static units and posts `lab/lint` through to its conclusion. It frames
+   no `unit` unit, so on its first pass it posts `lab/unit` completed `skipped`.
+3. The verdict step polls both check runs and prints `lab_lint=success` for a green `lint` grade
+   and `lab_unit=skipped`.
+4. `Gate — Required` sets the `lint` result to `success` and the `unit` result to `skipped`. On a
+   `selected` or `none` select scope `unit` is not required, so the pull request passes; on a `full`
+   scope it is required and the pull request is red.
+
+A name that is no job of the base's workflows fails the authority step with
+`lab.authoritative names unknown gates: <names>`.
+
+#### The check run the lab posts
+
+The scheduler posts each skipped gate on the grade's first pass, beside the `queued` posts of the
+other gates, and the check run never moves again:
+
+| Field | Value |
+|---|---|
+| Name | `lab/<gate>`: a skipped gate is always authoritative, so it never posts as `lab-shadow/<gate>` |
+| Status and conclusion | `completed`, `skipped` |
+| Title | `<class> grade completed`, such as `pull_request grade completed` |
+| Summary | `0 units of <gate> on <head> against <base>` |
+| Units | None |
+| Run, grader, details | The grade run, the grader revision and the head's commit page |
+
+The pass prints `posted <gate> completed on <head>`. A head pushed to a `refs/grade/*` ref records
+the post and prints `left <gate> completed on <head> to the relay` instead. The relay posts it only
+once the grade is green and its head is pushed to the branch, as `lab/<gate>` completed `skipped`
+with the title `<class> grade relayed`, the summary
+`0 units of <gate> on <head> against <base>, relayed from the lab grade` and the lab grade page as
+its details link. It prints `posted lab/<gate> skipped on <head>`. A red grade relays nothing.
+
+#### How lab-verdict and Gate — Required read it
+
+`scripts.ci_lab_verdict.conclusion` reads the newest `<check_prefix>/<gate>` check run of the App
+named by `AGENTIHOOKS_LAB_APP` on the head, `lab/<gate>` with the base's `check_prefix: lab`.
+`success` and `skipped` publish as posted (`PASSED`); any other completed conclusion publishes
+`failure`. A check run that is absent, from another App or still
+running is polled every 15 seconds (`POLL_S`) until the 1200 second wait (`WAIT_S`) ends, then
+publishes `failure`. The step prints one `lab_<gate>=<result>` line per gate.
+
+On a `pull_request` run `Gate — Required` replaces the result of each authoritative job with its
+non empty `lab_<gate>` output, then requires every gate the head requires to read `success` and
+every other gate to read `skipped`:
+
+| `lab_<gate>` | Gate required on this head | Gate not required on this head |
+|---|---|---|
+| `success` | Passes | Red |
+| `skipped` | Red | Passes |
+| `failure`: a red, neutral or missing lab verdict | Red | Red |
+| Empty or not published, as for a listed gate with no `lab_<gate>` output | The Actions job's own result decides | The Actions job's own result decides |
+
+The head requires `select`, `collect`, `test-count`, `lint`, `lint-actions`, `type-gate`, `docs`,
+`semgrep`, `writer-lock` and, unless the `select` job's `sonar` output is `skip`, `sonar`. A `full`
+select scope adds `split`, `unit` and `shard-check`, a `selected` scope adds `unit-selected`, and a
+pull request into `dev` adds `mutation-plan`, `mutation-stats` and, unless the shard runs inline,
+`mutation`. `tests/fixtures/ci_lab/gate_required.json` records the step on these cases, among
+them `pull request lab skipped for an authoritative gate the head does not run` (passes),
+`pull request lab check missing at the deadline for an authoritative gate the head does not run`
+(red) and `pull request lab skipped for an authoritative gate the head requires` (red).
+
+#### Limits
+
+- Only pull request and hotfix grades post skipped checks, and only `pull_request` runs read them:
+  the `lab-verdict` job runs on no other event.
+- `Gate — Required` reads a lab result only for the gates `lab-verdict` declares an output for:
+  `lint`, `type-gate`, `docs`, `semgrep`, `writer-lock`, `test-count`, `unit-selected`, `unit`,
+  `shard-check`, `sonar` and `mutation`. Another listed gate keeps its Actions job's result.
+- `AGENTIHOOKS_LAB_OFF=true` empties the list `lab-verdict` publishes, so every Actions job runs
+  again. The scheduler does not read it and still posts the skipped checks, which nothing reads.
+- A skipped check stands for a gate the lab does not run. Listing a gate the head requires keeps
+  that head red until the lab grades the gate's units on pull requests.
+
+#### Verify the skipped checks
+
+Read the check run on the head:
+
+```bash
+gh api "repos/<owner>/<repo>/commits/<head sha>/check-runs?check_name=lab/unit&filter=latest" \
+  --jq '.check_runs[] | {app: .app.slug, status, conclusion, title: .output.title, summary: .output.summary}'
+```
+
+It shows the lab App, `completed`, `skipped`, `pull_request grade completed` and
+`0 units of unit on <head> against <base>`. `GET /grades/<sha>` shows the gate under `checks` as
+`{"status": "completed", "conclusion": "skipped"}`, and the verdict step of the head's
+`lab-verdict` job prints `lab_unit=skipped`.
+
+The feature map entry `lab-skipped-authoritative-gates` holds the behaviour: the tests in
+`tests/ci_lab/test_skipped_gates.py`, the relay test
+`test_a_relayed_grade_posts_each_authoritative_gate_it_ran_no_unit_of_as_skipped` and the
+`gate_required.json` cases above.
+
+#### Troubleshooting skipped checks
+
+| Symptom | Cause | Check |
+|---|---|---|
+| `lab-verdict` prints `lab_<gate>=failure` about 20 minutes in for a gate the head does not run, and `Gate — Required` is red | No completed `lab/<gate>` check run of the lab App reached the head: the lab has not graded it, or the check came from another App | The `gh api` read above shows each run's `app.slug` and `conclusion`; `GET /grades/<sha>` shows whether a grade of the head exists |
+| `Gate — Required` prints `Every gate required for this event must succeed and other gates must be skipped.` while `lab_<gate>=skipped` | The head requires the gate: see the required list above | The `select` job's `scope` output; take the gate out of `lab.authoritative` by pull request until the lab grades it on pull requests |
+| A head pushed to `refs/grade/<task>` shows no `lab/<gate>` check run on GitHub | The scheduler left the post to the relay, which relays only a green grade | The scheduler prints `left <gate> completed on <head> to the relay`; the relay prints `held <head> for <branch>: grade <run> is <conclusion>, failed units <units>` for a red grade |
+| A listed gate gets no lab check and its Actions job runs | `tests/ci_lab/static_gate_exclusions.json` at the base names a step of its job | The `authoritative` line the authority step prints leaves the gate out |
+| The authority step fails with `lab.authoritative names unknown gates: <names>` | A listed name is no job id of the base's workflows | Correct the name in `delivery.yaml` by pull request |
+| The verdict step prints `::error::The lab lost a unit of lab/<gate> and posted no verdict` | The lab posted `neutral`, which is a lost unit and no skip | Rerequest the check, as the message says |
 
 ## Worker executors
 
