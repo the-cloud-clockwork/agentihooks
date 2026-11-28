@@ -34,6 +34,7 @@
     "tests/instruction_register/test_store.py::test_zero_norm_vectors_score_zero_and_ties_sort_by_ref",
     "tests/instruction_register/test_store.py::test_mismatched_dimensions_are_reported",
     "tests/instruction_register/test_store.py::test_checkpoints_keep_selection_completion_and_namespace_separate_from_vectors",
-    "tests/instruction_register/test_store.py::test_redis_checkpoint_survives_adapter_reconstruction"
+    "tests/instruction_register/test_store.py::test_redis_checkpoint_survives_adapter_reconstruction",
+    "tests/instruction_register/test_store.py::test_cosine_scores_known_vectors"
   ]
 }

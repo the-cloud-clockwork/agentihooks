@@ -3,6 +3,7 @@ from typing import cast
 
 import pytest
 
+import scripts.instruction_register.vectors as vectors
 from scripts.instruction_register.fakes import MemoryVectorStore
 from scripts.instruction_register.model import Candidate, Instruction, Registration
 from scripts.instruction_register.ports import VectorStore
@@ -118,3 +119,17 @@ def test_redis_checkpoint_survives_adapter_reconstruction(decode: bool) -> None:
 
     assert second.registration("seat", "ref") == checkpoint
     client.close()
+
+
+@pytest.mark.feature("instruction-register-engine")
+@pytest.mark.parametrize(
+    "left,right,expected",
+    [
+        ((1.0, 2.0), (2.0, 4.0), 1.0),
+        ((2.0, -3.0), (-2.0, 3.0), -1.0),
+        ((3.0, 4.0), (4.0, -3.0), 0.0),
+        ((0.0, 0.0), (1.0, 1.0), 0.0),
+    ],
+)
+def test_cosine_scores_known_vectors(left: tuple[float, ...], right: tuple[float, ...], expected: float) -> None:
+    assert vectors.cosine(left, right) == pytest.approx(expected)
