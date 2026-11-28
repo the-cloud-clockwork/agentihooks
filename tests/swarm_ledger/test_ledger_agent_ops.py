@@ -38,6 +38,35 @@ def test_scope_write_checks_open_and_unclaimed_at_write_time(fields: dict[str, A
     assert task.get("out_of_scope", False) is expected
 
 
+@pytest.mark.feature("swarm-review-close")
+@pytest.mark.parametrize("guard", [{"if_state": "open"}, {"if_match": {"description": "changed"}}])
+def test_scope_write_rejects_invalid_task_guards(guard: dict[str, Any]) -> None:
+    operation = {
+        "op": "set",
+        "id": "close-review",
+        "by": "swarm",
+        "path": "tasks/review/out_of_scope",
+        "value": True,
+        **guard,
+    }
+    with pytest.raises(ValueError):
+        ledger_agent_ops.check(operation)
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_scope_write_guards_require_a_task_path() -> None:
+    operation = {
+        "op": "set",
+        "id": "close-review",
+        "by": "swarm",
+        "path": "phases/phase/out_of_scope",
+        "value": True,
+        "if_state": ["open"],
+    }
+    with pytest.raises(ValueError, match="set guards require a task path"):
+        ledger_agent_ops.check(operation)
+
+
 def meta():
     member = {"joined_at": 1, "last_seen": 1, "claims": [], "handled_rev": 0}
     members = {"boss": {**member, "role": "orchestrator"}, "eng": {**member, "role": "member"}}

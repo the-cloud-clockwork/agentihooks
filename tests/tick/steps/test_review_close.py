@@ -34,6 +34,7 @@ def task(short: str, data: dict[str, Any], **fields: Any) -> dict[str, Any]:
 def scoped(ledger: ClosingLedger) -> set[str]:
     writes = [op for op in ledger.writes if op["op"] == "set"]
     assert all(op["value"] is True and op.get("status") for op in writes)
+    assert all(op.get("if_state") == ["open"] and op.get("if_match") == {"claimed_by": ""} for op in writes)
     return {op["path"] for op in writes}
 
 
@@ -151,3 +152,43 @@ def test_backfill_bounds_state_reads_and_writes_and_reaches_beyond_open_pulls(mo
         retired |= writes
     assert retired == {f"tasks/{row['id']}/out_of_scope" for row in rows[2:]}
     assert reads and all(len(keys) <= 2 for keys in reads)
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_terminal_pull_matches_url_case_and_preserves_unresolved_or_foreign_groups() -> None:
+    bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
+    own = task("pr", {"url": PULL.upper()})
+    foreign = task("mq", {"repository": f"{REPO}-other", "head": "shared", "number": 7})
+    unknown = task("mq", {"repository": REPO, "head": "unknown", "number": 7})
+    unlinked = task("mq", {"repository": REPO, "head": "unlinked", "number": None})
+    record.remember_group(found, SLUG, record.Group(REPO, "shared", "dev", 7))
+    record.remember_group(found, SLUG, record.Group(REPO, "unlinked", "dev", 0))
+    publish(bus, "pull.merged", {"url": PULL})
+    assert len(run(bus, ledger, doc(own, foreign, unknown, unlinked), found)) == 1
+    assert scoped(ledger) == {f"tasks/{own['id']}/out_of_scope"}
+
+
+@pytest.mark.feature("swarm-review-close")
+@pytest.mark.parametrize(("previous", "current"), [("nightly", "v2"), ("v1", "nightly"), ("v10", "v9")])
+def test_invalid_or_older_release_events_preserve_existing_reviews(previous: str, current: str) -> None:
+    bus, ledger = open_bus(BusConfig()), ClosingLedger()
+    old = task("rel", {"repository": REPO, "tag": previous, "url": f"{REPO}/releases/tag/{previous}"})
+    event = {"repository": REPO, "tag": current, "url": f"{REPO}/releases/tag/{current}"}
+    known = task("rel", event)
+    publish(bus, "release.published", event)
+    assert run(bus, ledger, doc(old, known)) == []
+    assert ledger.writes == []
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_two_release_events_in_one_pass_retire_the_earlier_generated_review() -> None:
+    bus, ledger = open_bus(BusConfig()), ClosingLedger()
+    first = {"repository": REPO, "tag": "v9", "url": f"{REPO}/releases/tag/v9"}
+    second = {"repository": REPO, "tag": "v10", "url": f"{REPO}/releases/tag/v10"}
+    publish(bus, "release.published", first)
+    publish(bus, "release.published", second, time=NOW + 1)
+    state = doc()
+    assert len(run(bus, ledger, state)) == 3
+    assert len(ledger.added) == 2
+    assert scoped(ledger) == {f"tasks/{task('rel', first)['id']}/out_of_scope"}
+    assert state == doc()

@@ -17541,9 +17541,10 @@
     },
     {
       "id": "swarm-review-close",
+      "rules": ["review-events-omit-terminal-pulls"],
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-review-closes-with-pull",
-      "behaviour": "The review pass scopes out open unclaimed pull and merge group reviews when their pull merges or closes, and leaves claimed and unrelated work untouched while preserving review creation.",
+      "behaviour": "The review pass scopes out open unclaimed pull and merge group reviews on terminal pull events or bounded hub state backfill, retires older release reviews of the same repository, and atomically preserves claimed work while keeping creation and replay behavior.",
       "seam": "scripts.tick.steps.review.review_pass",
       "tests": [
         "tests/tick/steps/test_review_close.py::test_opened_pull_still_queues_one_review",
@@ -17553,7 +17554,12 @@
         "tests/swarm_ledger/test_ledger_agent_ops.py::test_scope_write_checks_open_and_unclaimed_at_write_time",
         "tests/tick/steps/test_review_close.py::test_newer_release_scopes_out_older_reviews_of_its_repository_only",
         "tests/tick/steps/test_review_close.py::test_backfill_closes_only_terminal_tracked_pulls_and_groups",
-        "tests/tick/steps/test_review_close.py::test_backfill_bounds_state_reads_and_writes_and_reaches_beyond_open_pulls"
+        "tests/tick/steps/test_review_close.py::test_backfill_bounds_state_reads_and_writes_and_reaches_beyond_open_pulls",
+        "tests/tick/steps/test_review_close.py::test_terminal_pull_matches_url_case_and_preserves_unresolved_or_foreign_groups",
+        "tests/tick/steps/test_review_close.py::test_invalid_or_older_release_events_preserve_existing_reviews",
+        "tests/tick/steps/test_review_close.py::test_two_release_events_in_one_pass_retire_the_earlier_generated_review",
+        "tests/swarm_ledger/test_ledger_agent_ops.py::test_scope_write_rejects_invalid_task_guards",
+        "tests/swarm_ledger/test_ledger_agent_ops.py::test_scope_write_guards_require_a_task_path"
       ]
     }
   ],

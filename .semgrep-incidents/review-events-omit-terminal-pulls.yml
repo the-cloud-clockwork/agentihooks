@@ -1,0 +1,16 @@
+rules:
+  - id: review-events-omit-terminal-pulls
+    languages: [python]
+    severity: ERROR
+    message: A review event table that creates pull reviews must also consume merged and closed pull events.
+    paths:
+      include:
+        - /scripts/tick/steps/review.py
+        - review-events-omit-terminal-pulls.py
+    pattern-either:
+      - patterns:
+          - pattern: '$EVENTS = {..., "pull.opened": $OPEN, ...}'
+          - pattern-not: '$EVENTS = {..., "pull.merged": $MERGED, ...}'
+      - patterns:
+          - pattern: '$EVENTS = {..., "pull.opened": $OPEN, ...}'
+          - pattern-not: '$EVENTS = {..., "pull.closed": $CLOSED, ...}'
