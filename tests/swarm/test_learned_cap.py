@@ -186,3 +186,26 @@ def test_prune_rejects_note_text_without_writing(env: tuple[Any, Any, Any], caps
     assert run("sw", "--as", "master@a1b2c3-0001", "learned", "unexpected note", "--prune") == 1
     assert "does not take a note" in capsys.readouterr().err
     assert store.memory.learned("master@sw") == before
+
+
+@pytest.mark.feature("swarm-learned-cap")
+@pytest.mark.parametrize("discovery_state", ["listed", "claim"])
+def test_prune_discovers_unindexed_seats_despite_cached_or_claimed_scans(
+    env: tuple[Any, Any, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    discovery_state: str,
+) -> None:
+    store, _, _ = env
+    monkeypatch.setenv("AGENTIHOOKS_SEAT_LEARNED_CAP", "1")
+    assert run("sw", "create", "--repo", "/repo") == 0
+    assert run("sw", "start") == 0
+    index = store.memory.learned_index("sw")
+    store.redis.set(f"{index}:{discovery_state}", 1, ex=30)
+    seed(store, "eng-9@sw", [{"text": "old"}, {"text": "new"}])
+    seed(store, "invalid:nested@sw", [{"text": "unrelated"}, {"text": "unrelated"}])
+    capsys.readouterr()
+    assert run("sw", "--as", "master@a1b2c3-0001", "learned", "--prune") == 0
+    assert json.loads(capsys.readouterr().out) == {"retired": {"eng-9@sw": 1}}
+    assert "retired" in store.memory.learned("eng-9@sw")[0]
+    assert all("retired" not in note for note in store.memory.learned("invalid:nested@sw"))

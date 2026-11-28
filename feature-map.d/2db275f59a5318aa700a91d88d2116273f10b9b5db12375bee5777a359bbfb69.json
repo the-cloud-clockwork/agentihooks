@@ -12,6 +12,7 @@
     "tests/swarm/test_learned_cap.py::test_prune_covers_historical_seats_once_without_touching_other_swarms",
     "tests/swarm/test_learned_cap.py::test_prune_refuses_workers_and_unknown_callers_before_writes",
     "tests/swarm/test_learned_cap.py::test_learning_retries_concurrent_promotion_and_append",
-    "tests/swarm/test_learned_cap.py::test_prune_rejects_note_text_without_writing"
+    "tests/swarm/test_learned_cap.py::test_prune_rejects_note_text_without_writing",
+    "tests/swarm/test_learned_cap.py::test_prune_discovers_unindexed_seats_despite_cached_or_claimed_scans"
   ]
 }

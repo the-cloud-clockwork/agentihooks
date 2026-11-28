@@ -9,7 +9,7 @@ import json
 import os
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from scripts.swarm import naming
 from scripts.swarm.keyspace import ROOT
@@ -205,7 +205,10 @@ class SeatMemory:
         self._write_learned(address, at, entry)
 
     def prune(self, slug: str, at: int) -> dict[str, int]:
-        return {address: self._write_learned(address, at) for address in sorted(self._learned_seats(slug))}
+        learned = re.compile(rf"{re.escape(PREFIX)}:([^:@]+@{re.escape(slug)}):learned")
+        keys = cast(Any, self.redis).scan_iter(match=f"{PREFIX}:*@{slug}:learned", count=SCAN_PAGE)
+        addresses = {match.group(1) for key in keys if (match := learned.fullmatch(key))}
+        return {address: self._write_learned(address, at) for address in sorted(addresses)}
 
     def _write_learned(self, address: str, at: int, entry: dict[str, Any] | None = None) -> int:
         from redis.exceptions import WatchError
@@ -213,7 +216,7 @@ class SeatMemory:
         cap = max(0, int(os.environ.get("AGENTIHOOKS_SEAT_LEARNED_CAP", "200")))
         key = self.key(address, "learned")
         while True:
-            with self.redis.pipeline() as pipe:
+            with cast(Any, self.redis).pipeline() as pipe:
                 try:
                     pipe.watch(key)
                     notes = [_entry(raw) for raw in pipe.lrange(key, 0, -1)]
