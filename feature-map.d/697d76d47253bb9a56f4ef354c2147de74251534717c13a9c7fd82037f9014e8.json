@@ -1,0 +1,10 @@
+{
+  "id": "instruction-register-engine",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/ire-engine-core",
+  "behaviour": "Instruction registration removes superseded source entries before saving the newest vector, preserves existing entries on gateway failure and scopes Redis cosine searches to a namespace. Hive members can write the register keyspace.",
+  "seam": "scripts.instruction_register.engine.Register and scripts.instruction_register.redis_store.RedisVectorStore; scripts.hive.auth._acl_keys",
+  "tests": [
+    "tests/instruction_register/test_acl.py::test_hive_member_can_write_instruction_vectors"
+  ]
+}
