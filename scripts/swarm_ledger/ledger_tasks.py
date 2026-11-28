@@ -67,7 +67,7 @@ UPDATABLE = (
     "review_rounds",
     "review_readers",
 )
-BOOL_FIELDS = ("artifact", "follow_up", "workstation")
+BOOL_FIELDS = ("artifact", "follow_up", "critical", "workstation")
 HARNESSES = ("", "claude", "codex")
 DIFFICULTIES = ("S", "M", "L")
 DIFFICULTY_SOURCES = ("operator", "rule", "classifier", "default")
@@ -168,6 +168,8 @@ def check(op: dict[str, Any]) -> None:
             raise ValueError("not_duplicate must say in plain words why the task differs from the one it resembles")
         if not isinstance(op.get("covers_job", ""), str):
             raise ValueError("covers_job must be a string naming the failed dev job the task covers")
+        if "quote" in op and not (isinstance(op["quote"], str) and op["quote"].strip()):
+            raise ValueError("task_add quote must be the operator words as nonempty text")
         check_lists(op)
         check_bools(op)
         check_profile(op)
@@ -491,6 +493,7 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         "repository_branches",
         "slice",
         "follow_up",
+        "critical",
         "workstation",
         "requires_harness",
         "needs",
@@ -515,12 +518,20 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
             ctx.refused.append(str(exc))
             return False
         task["plan_slice"] = op["plan_slice"]
+    from scripts.swarm_ledger import ledger_relay
+
+    words = ledger_relay.relayed(op, ctx.meta) if op.get("quote") else ""
     if refusal := (
-        ledger_plans.task_refusal(doc, task) or shared_refusal(doc, task) or ledger_rank.urgent_refusal(task, doc)
+        ledger_plans.task_refusal(doc, task)
+        or shared_refusal(doc, task)
+        or ledger_rank.urgent_refusal(task, doc, op["by"], words)
     ):
         ctx.refused.append(refusal)
         return False
     tasks.append(task)
+    from scripts.swarm_ledger import ledger_freezes
+
+    ledger_freezes.follow_up(doc, task, op, ctx)
     ctx.record(op["by"], "added", f"tasks/{task['id']}", text=task["title"])
     if "rank" in task:
         ctx.stamp(f"tasks/{task['id']}/rank", op["by"])
@@ -610,12 +621,12 @@ def update_refusal(doc: dict, op: dict, meta: dict | None = None) -> str:
     return park_refusal(op, task) or urgent_update_refusal(op, task, doc)
 
 
-def urgent_update_refusal(op: dict, task: dict, doc: dict) -> str:
+def urgent_update_refusal(op: dict[str, Any], task: dict[str, Any], doc: dict[str, Any]) -> str:
     fields = op["fields"]
     if "rank" not in fields and "phase" not in fields:
         return ""
     rank = fields.get("rank", task.get("rank"))
-    return ledger_rank.urgent_refusal({**task, **fields, "rank": ledger_rank.ALIASES.get(rank, rank)}, doc)
+    return ledger_rank.urgent_refusal({**task, **fields, "rank": ledger_rank.ALIASES.get(rank, rank)}, doc, op["by"])
 
 
 def park_refusal(op: dict, task: dict) -> str:
@@ -801,7 +812,7 @@ def _relay_rank(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool
     if refusal := _relay_refusal(task, op, ctx.meta, rank, words):
         ctx.refused.append(refusal)
         return False
-    if refusal := ledger_rank.urgent_refusal({**task, "rank": rank}, doc):
+    if refusal := ledger_rank.urgent_refusal({**task, "rank": rank}, doc, ledger_rank.OPERATOR, words):
         ctx.refused.append(refusal)
         return False
     task["rank"] = rank

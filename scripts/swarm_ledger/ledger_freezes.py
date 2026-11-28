@@ -34,6 +34,30 @@ def selector(target: str) -> bool:
     return target in SELECTORS
 
 
+def follow_up(doc: dict[str, Any], task: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> None:
+    if not task.get("follow_up") or task.get("critical"):
+        return
+    from scripts.swarm import orders
+    from scripts.swarm_ledger import ledger_relay
+
+    words = ledger_relay.relayed(op, ctx.meta) if op.get("quote") else ""
+    if words or task["id"] in orders.stamps(doc):
+        return
+    _set(
+        doc,
+        {
+            "op": "freeze_set",
+            "id": f"{op['id']}-freeze",
+            "verb": "freeze",
+            "target": f"tasks/{task['id']}",
+            "reason": "follow up not critical",
+        },
+        ctx,
+        "swarm",
+        "",
+    )
+
+
 def check(op):
     if set(op) - {"op", "id", "by", *FIELDS[op["op"]]}:
         raise ValueError(f"{op['op']} takes only {' '.join(FIELDS[op['op']])}")
@@ -83,6 +107,21 @@ def author(op: dict, ctx: OpContext) -> tuple[str, str] | None:
     return by, words
 
 
+def _focus_refusal(doc: dict[str, Any], target: str, graph: dict[str, Any], by: str, words: str) -> str:
+    from scripts.swarm_ledger import ledger_rank
+
+    for task in doc.get("tasks", []):
+        if task.get("done") or task.get("state") in ("done", "cancelled"):
+            continue
+        node = f"tasks/{task['id']}"
+        covers = target in (node, f"lane:{task.get('lane')}", f"kind:{task.get('kind', 'code')}") or target in _above(
+            node, graph
+        )
+        if covers and (refusal := ledger_rank.promotion_refusal(task, by, words)):
+            return refusal
+    return ""
+
+
 def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words: str) -> bool:
     target: str = op["target"]
     graph = project(doc)[0]
@@ -90,6 +129,9 @@ def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words
         ctx.refused.append(f"{op['op']} refused: target {target} does not exist")
         return False
     verb: str = op["verb"]
+    if verb == "focus" and (refusal := _focus_refusal(doc, target, graph, by, words)):
+        ctx.refused.append(refusal)
+        return False
     rows: list[dict[str, Any]] = doc.setdefault("freezes", [])
     kept = [row for row in rows if not _displaced(row, op, graph)]
     present = any(row["verb"] == verb and row["target"] == target for row in rows)

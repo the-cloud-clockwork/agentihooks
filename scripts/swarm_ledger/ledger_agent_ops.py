@@ -44,17 +44,19 @@ def _check_state(op, kind):
         raise ValueError("gate_lift needs the gate's name")
 
 
-def _check_text(op, kind, task_ids):
+def _check_followup_flags(op: dict[str, Any]) -> None:
+    for flag in ("needs_operator", "critical"):
+        if flag in op and (op.get("list") != "followups" or not isinstance(op[flag], bool)):
+            raise ValueError(f"{flag} is a boolean flag on a follow-up")
+
+
+def _check_text(op: dict[str, Any], kind: str, task_ids: Any) -> None:
     if kind == "add_item" and (
         op.get("list") not in ("followups", "questions") or not _text(op.get("text")) or "/" in op["id"]
     ):
         raise ValueError("add_item needs list followups|questions, text and an id without '/'")
-    if (
-        kind == "add_item"
-        and "needs_operator" in op
-        and (op["list"] != "followups" or not isinstance(op["needs_operator"], bool))
-    ):
-        raise ValueError("needs_operator is a boolean flag on a follow-up")
+    if kind == "add_item":
+        _check_followup_flags(op)
     if (
         kind == "add_item"
         and "not_duplicate" in op
@@ -222,13 +224,14 @@ def _add_item(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         return True
     item = {"id": op["id"], "text": op["text"], "comments": []}
     item.update({"done": False} if op["list"] == "followups" else {"answers": []})
-    for field in ("hive", "task", "not_duplicate"):
+    for field in ("hive", "task", "not_duplicate", "critical"):
         if field in op:
             item[field] = op[field]
     if op.get("needs_operator"):
         item["needs_operator"] = True
     items.append(item)
-    ctx.record(op["by"], "added", f"{op['list']}/{op['id']}", text=op["text"])
+    marks = {"critical": op["critical"]} if "critical" in op else {}
+    ctx.record(op["by"], "added", f"{op['list']}/{op['id']}", text=op["text"], **marks)
     return True
 
 

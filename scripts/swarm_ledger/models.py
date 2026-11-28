@@ -62,6 +62,7 @@ class FollowUp(Record):
     done: bool = field(metadata=CHECKBOX)
     out_of_scope: bool = field(metadata=CHECKBOX)
     comments: list[Entry]
+    critical: bool = False
 
 
 @dataclass

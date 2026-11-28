@@ -66,7 +66,7 @@ def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     if by != OPERATOR and (refusal := pinned(task_id, author(ctx, path) if "rank" in task else None)):
         ctx.refused.append(refusal)
         return False
-    if refusal := urgent_refusal({**task, "rank": rank}, doc):
+    if refusal := urgent_refusal({**task, "rank": rank}, doc, by):
         ctx.refused.append(refusal)
         return False
     if task.get("rank") != rank or author(ctx, path) != by:
@@ -93,11 +93,21 @@ def quoted(rank, words) -> bool:
     return len(words.split()) >= QUOTE_WORDS and bool(names & said)
 
 
-def urgent_refusal(task: dict, doc: dict) -> str:
+def promotion_refusal(task: dict[str, Any], by: str, words: str = "") -> str:
+    if task.get("follow_up") and by != OPERATOR and not words:
+        return f"task {task['id']} is a follow up: urgent rank or focus requires the operator's verified words"
+    return ""
+
+
+def urgent_refusal(task: dict[str, Any], doc: dict[str, Any], by: str = "", words: str = "") -> str:
     from scripts.swarm_ledger.repository import hierarchy
 
-    claim_hold = ports.swarm().claim_hold
-    if task.get("rank") != "urgent" or task.get("state", "open") != "open":
+    if task.get("rank") != "urgent":
         return ""
+    if refusal := promotion_refusal(task, by, words):
+        return refusal
+    if task.get("state", "open") != "open":
+        return ""
+    claim_hold = ports.swarm().claim_hold
     why = claim_hold.phased(task, doc) or claim_hold.freezes(task, doc, hierarchy.project(doc)[0])
     return f"task {task['id']} cannot be urgent: {why}{HELD}" if why else ""
