@@ -8,13 +8,14 @@ import re
 import sys
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass, replace
 from functools import cache
 from typing import Any, cast
 from urllib.parse import unquote
 
 from packaging.version import InvalidVersion, Version
 
-from scripts.events.bus import Bus, Delivery
+from scripts.events.bus import Bus, Delivery, StateStore
 from scripts.events.config import DEFAULT_BACKEND, BusConfig
 from scripts.events.factory import open_bus
 from scripts.events.subjects import subject
@@ -25,6 +26,9 @@ from scripts.swarm.ledger_events import SENDER
 from scripts.swarm.store import RedisStore
 from scripts.swarm_ledger import ledger_comments
 from scripts.tick import registry
+from scripts.tick.adapters.coordination import StoreCoordination
+from scripts.tick.deadline import Deadline
+from scripts.tick.ports.contracts import Coordination
 from scripts.tick.step import Lane
 from scripts.tick.steps import CallStep, hook_domains
 from scripts.tick.steps.host import held
@@ -42,6 +46,19 @@ KINDS = {
     "pull.closed": "closed",
 }
 NOUNS = {"pr": "pull request", "mq": "merge queue group", "rel": "release"}
+
+
+@dataclass(frozen=True)
+class ReviewState:
+    snapshots: StateStore
+    coordination: Coordination
+    deadline: Deadline
+
+
+@cache
+def _hub_bus() -> Bus:
+    config = replace(BusConfig.from_environ(os.environ), scoped=False)
+    return open_bus(config)
 
 
 @cache
@@ -197,43 +214,51 @@ def _close_release(data: dict[str, Any], slug: str, doc: dict[str, Any], ledger:
     current = _version(data["tag"])
     if current is None:
         return []
-    actions: list[str] = []
-    for task in _open_reviews(doc):
+    versions: list[tuple[dict[str, Any], Version]] = []
+    for task in doc["tasks"]:
         repository, separator, tag = _link(task).partition("/releases/tag/")
         if task["id"].startswith("review-rel-") and separator and repository.lower() == data["repository"].lower():
             previous = _version(tag)
-            if previous is not None and previous < current:
-                actions += _scope_out(ledger, slug, task["id"], "A newer release supersedes this review.", closed)
+            if previous is not None:
+                versions.append((task, previous))
+    newest = max([current, *(version for _, version in versions)])
+    eligible = {task["id"] for task in _open_reviews(doc)}
+    actions: list[str] = []
+    for task, version in versions:
+        if task["id"] in eligible and version < newest:
+            actions += _scope_out(ledger, slug, task["id"], "A newer release supersedes this review.", closed)
     return actions
 
 
-def _backfill_batch(bus: Bus, slug: str, tasks: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    if not tasks:
-        return []
-    state = bus.state(pulls.BUCKET)
-    key = "review-cursor." + hashlib.sha256(slug.encode()).hexdigest()
-    entry = state.get(key)
-    after = entry.value.decode() if entry else ""
+def _backfill_batch(state: ReviewState, tasks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    after = state.coordination.marked("review-backfill", deadline=state.deadline) or ""
     ordered = sorted(tasks, key=lambda task: task["id"])
     batch = [task for task in ordered if task["id"] > after][:BATCH] or ordered[:BATCH]
-    value = batch[-1]["id"].encode()
-    if entry is None:
-        state.create(key, value)
-    else:
-        state.update(key, value, entry.revision)
+    state.coordination.mark("review-backfill", batch[-1]["id"], deadline=state.deadline)
     return batch
 
 
-def _backfill(bus: Bus, slug: str, doc: dict[str, Any], ledger: Any, store: RedisStore, closed: set[str]) -> list[str]:
+def _backfill(
+    bus: Bus,
+    slug: str,
+    doc: dict[str, Any],
+    ledger: Any,
+    store: RedisStore,
+    closed: set[str],
+    state: ReviewState | None,
+) -> list[str]:
     candidates = [
         task
         for task in _open_reviews(doc)
         if task["id"].startswith(("review-pr-", "review-mq-")) and task["id"] not in closed
     ]
-    batch = _backfill_batch(bus, slug, candidates)
+    if not candidates:
+        return []
+    state = state or ReviewState(bus.state(pulls.BUCKET), StoreCoordination(store, slug, SENDER), Deadline.after(60))
+    batch = _backfill_batch(state, candidates)
     linked = [(task, _pull_of(task, store, slug)) for task in batch]
     urls = list(dict.fromkeys(url for _, url in linked if url))
-    entries = bus.state(pulls.BUCKET).get_many([pulls.key(url) for url in urls]) if urls else []
+    entries = state.snapshots.get_many([pulls.key(url) for url in urls]) if urls else []
     terminal = {
         url.lower()
         for url, entry in zip(urls, entries, strict=True)
@@ -246,7 +271,15 @@ def _backfill(bus: Bus, slug: str, doc: dict[str, Any], ledger: Any, store: Redi
     return actions
 
 
-def review_pass(bus: Bus, slug: str, doc: dict[str, Any], ledger: Any, now_ms: int, store: RedisStore) -> list[str]:
+def review_pass(
+    bus: Bus,
+    slug: str,
+    doc: dict[str, Any],
+    ledger: Any,
+    now_ms: int,
+    store: RedisStore,
+    state: ReviewState | None = None,
+) -> list[str]:
     doc = {**doc, "tasks": list(doc["tasks"])}
     known = {str(t["id"]) for t in doc["tasks"]}
     closed: set[str] = set()
@@ -261,12 +294,12 @@ def review_pass(bus: Bus, slug: str, doc: dict[str, Any], ledger: Any, now_ms: i
                 if kind in ("pull.merged", "pull.closed"):
                     actions += _close_pull(data, slug, doc, ledger, store, closed)
                 else:
-                    if short == "rel":
-                        actions += _close_release(data, slug, doc, ledger, closed)
                     _remember(store, slug, short, data)
                     actions += _queue(delivery, short, slug, doc, ledger, known)
+                    if short == "rel":
+                        actions += _close_release(data, slug, doc, ledger, closed)
             delivery.ack()
-    return actions + _backfill(bus, slug, doc, ledger, store, closed)
+    return actions + _backfill(bus, slug, doc, ledger, store, closed, state)
 
 
 def _oldest(created: int | None, now_ms: int) -> int:
@@ -287,7 +320,8 @@ def _review_pass(tick: Any, get: Callable[[str], Any]) -> list[str]:
     config = get("store").config(get("slug"))
     if config.state not in ACTIVE or config.max_review <= 0:
         return []
-    return review_pass(bus, get("slug"), get("doc"), get("ledger"), tick.now_ms(), get("store"))
+    state = ReviewState(_hub_bus().state(pulls.BUCKET), get("tools").coordination, get("deadline"))
+    return review_pass(bus, get("slug"), get("doc"), get("ledger"), tick.now_ms(), get("store"), state)
 
 
 registry.register(
@@ -299,7 +333,7 @@ registry.register(
         reads=hook_domains("doc"),
         writes=frozenset(),
         lane=Lane("tick"),
-        effects=frozenset({"ledger"}),
+        effects=frozenset({"ledger", "coordination"}),
         feature="swarm-review-trigger",
     )
 )

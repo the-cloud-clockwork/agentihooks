@@ -1,17 +1,33 @@
 import json
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
-from scripts.events.bus import StateEntry
+from scripts.events.bus import Bus, StateEntry, StateStore
 from scripts.events.config import BusConfig
-from scripts.events.memory import open_bus
+from scripts.events.memory import MemoryBus, open_bus
 from scripts.hub import pulls
 from scripts.review import record
+from scripts.tick.adapters.coordination import StoreCoordination
+from scripts.tick.adapters.fakes import FakeCoordination, fake_tools
+from scripts.tick.deadline import Deadline
+from scripts.tick.ports.contracts import UndeclaredEffect
 from tests.review.fakes import store
 from tests.tick.steps.test_review_queue import NOW, PULL, REPO, SLUG, Ledger, doc, publish, review, run
 
 pytestmark = pytest.mark.unit
+
+
+class BoundBus:
+    def __init__(self, bus: MemoryBus) -> None:
+        self.bus = bus
+
+    def for_swarm(self, slug: str) -> MemoryBus:
+        return self.bus.for_swarm(slug)
+
+    def state(self, bucket: str) -> StateStore:
+        raise PermissionError("select a swarm before opening scoped state")
 
 
 class ClosingLedger(Ledger):
@@ -169,8 +185,8 @@ def test_terminal_pull_matches_url_case_and_preserves_unresolved_or_foreign_grou
 
 
 @pytest.mark.feature("swarm-review-close")
-@pytest.mark.parametrize(("previous", "current"), [("nightly", "v2"), ("v1", "nightly"), ("v10", "v9")])
-def test_invalid_or_older_release_events_preserve_existing_reviews(previous: str, current: str) -> None:
+@pytest.mark.parametrize(("previous", "current"), [("nightly", "v2"), ("v1", "nightly")])
+def test_invalid_release_events_preserve_existing_reviews(previous: str, current: str) -> None:
     bus, ledger = open_bus(BusConfig()), ClosingLedger()
     old = task("rel", {"repository": REPO, "tag": previous, "url": f"{REPO}/releases/tag/{previous}"})
     event = {"repository": REPO, "tag": current, "url": f"{REPO}/releases/tag/{current}"}
@@ -192,3 +208,74 @@ def test_two_release_events_in_one_pass_retire_the_earlier_generated_review() ->
     assert len(ledger.added) == 2
     assert scoped(ledger) == {f"tasks/{task('rel', first)['id']}/out_of_scope"}
     assert state == doc()
+
+
+@pytest.mark.feature("swarm-review-close")
+@pytest.mark.parametrize("delayed", [False, True])
+def test_older_release_arriving_after_newer_release_is_retired(delayed: bool) -> None:
+    bus, ledger = open_bus(BusConfig()), ClosingLedger()
+    newer = {"repository": REPO, "tag": "v10", "url": f"{REPO}/releases/tag/v10"}
+    older = {"repository": REPO, "tag": "v9", "url": f"{REPO}/releases/tag/v9"}
+    publish(bus, "release.published", newer)
+    state = doc()
+    if delayed:
+        assert len(run(bus, ledger, state)) == 1
+        state = doc({**task("rel", newer), "state": "claimed", "claimed_by": "reviewer"})
+    publish(bus, "release.published", older, time=NOW + 1)
+    assert len(run(bus, ledger, state)) == (2 if delayed else 3)
+    assert scoped(ledger) == {f"tasks/{task('rel', older)['id']}/out_of_scope"}
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_bound_bus_uses_the_authorized_global_hub_snapshot_reader() -> None:
+    module, bus, ledger, found = review(), open_bus(BusConfig()), ClosingLedger(), store()
+    snapshots = bus.state(pulls.BUCKET)
+    snapshots.create(pulls.key(PULL), json.dumps({"state": "merged"}).encode())
+    bound = cast(Bus, BoundBus(bus))
+    state = module.ReviewState(snapshots, StoreCoordination(found, SLUG, "swarm"), Deadline.after(10))
+    own = task("pr", {"url": PULL})
+    assert len(module.review_pass(bound, SLUG, doc(own), ledger, NOW, found, state)) == 1
+    assert scoped(ledger) == {f"tasks/{own['id']}/out_of_scope"}
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_hub_reader_selects_authorized_unscoped_state_without_provisioning(monkeypatch: pytest.MonkeyPatch) -> None:
+    module, bus = review(), open_bus(BusConfig())
+    seen: list[BusConfig] = []
+    config = BusConfig(backend="nats", scoped=True, provision=False)
+    monkeypatch.setattr(module.BusConfig, "from_environ", lambda env: config)
+
+    def opened(config: BusConfig) -> MemoryBus:
+        seen.append(config)
+        return bus
+
+    monkeypatch.setattr(module, "open_bus", opened)
+    assert module._hub_bus.__wrapped__() is bus
+    assert len(seen) == 1 and not seen[0].scoped and not seen[0].provision
+
+
+@pytest.mark.feature("swarm-review-close")
+@pytest.mark.parametrize("expired", [False, True])
+def test_review_cursor_requires_its_declared_effect_and_a_live_deadline(
+    expired: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module, bus, ledger, found = review(), open_bus(BusConfig()), ClosingLedger(), store()
+    monkeypatch.setattr(module, "_bus", lambda: bus)
+    monkeypatch.setattr(module, "_hub_bus", lambda: bus)
+    monkeypatch.setattr(found, "config", lambda slug: SimpleNamespace(state="running", max_review=1))
+    providers = fake_tools()
+    assert isinstance(providers.coordination, FakeCoordination)
+    tools = providers.for_effects(frozenset({"coordination"}) if expired else frozenset())
+    values = {
+        "store": found,
+        "slug": SLUG,
+        "doc": doc(task("pr", {"url": PULL})),
+        "ledger": ledger,
+        "tools": tools,
+        "deadline": Deadline(0, lambda: 1) if expired else Deadline.after(10),
+    }
+    expected = TimeoutError if expired else UndeclaredEffect
+    with pytest.raises(expected):
+        module._review_pass(SimpleNamespace(now_ms=lambda: NOW), values.__getitem__)
+    assert ledger.writes == []
+    assert len(providers.coordination.calls) == (0 if expired else 1)

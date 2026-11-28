@@ -17556,10 +17556,14 @@
         "tests/tick/steps/test_review_close.py::test_backfill_closes_only_terminal_tracked_pulls_and_groups",
         "tests/tick/steps/test_review_close.py::test_backfill_bounds_state_reads_and_writes_and_reaches_beyond_open_pulls",
         "tests/tick/steps/test_review_close.py::test_terminal_pull_matches_url_case_and_preserves_unresolved_or_foreign_groups",
-        "tests/tick/steps/test_review_close.py::test_invalid_or_older_release_events_preserve_existing_reviews",
+        "tests/tick/steps/test_review_close.py::test_invalid_release_events_preserve_existing_reviews",
         "tests/tick/steps/test_review_close.py::test_two_release_events_in_one_pass_retire_the_earlier_generated_review",
         "tests/swarm_ledger/test_ledger_agent_ops.py::test_scope_write_rejects_invalid_task_guards",
-        "tests/swarm_ledger/test_ledger_agent_ops.py::test_scope_write_guards_require_a_task_path"
+        "tests/swarm_ledger/test_ledger_agent_ops.py::test_scope_write_guards_require_a_task_path",
+        "tests/tick/steps/test_review_close.py::test_older_release_arriving_after_newer_release_is_retired",
+        "tests/tick/steps/test_review_close.py::test_bound_bus_uses_the_authorized_global_hub_snapshot_reader",
+        "tests/tick/steps/test_review_close.py::test_hub_reader_selects_authorized_unscoped_state_without_provisioning",
+        "tests/tick/steps/test_review_close.py::test_review_cursor_requires_its_declared_effect_and_a_live_deadline"
       ]
     }
   ],
