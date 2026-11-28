@@ -1,11 +1,14 @@
 import json
 from contextlib import contextmanager
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
+from nats.js.errors import BadRequestError
 
+from scripts.events import nats
 from scripts.events.bus import Bus
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.hive.spoke import Spoke, SpokeConfig
@@ -121,6 +124,37 @@ def test_hub_offers_are_taken_once_and_withdrawn_when_frozen_or_claimed(kind, tm
             store.claimant.return_value = "other"
             assert second.poll(10) == "empty"
             other_runtime.spawn.assert_not_called()
+        finally:
+            hub.stop()
+
+
+@pytest.mark.feature("nats-withdraw-gone-sequence")
+def test_hub_readiness_pass_tolerates_a_withdraw_delete_answering_sequence_gone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.hub.readiness import Readiness
+
+    monkeypatch.setattr("scripts.swarm.release_wait.checker", lambda _: lambda task: True)
+    monkeypatch.setattr("scripts.swarm.apply_wait.checker", lambda *_: lambda task: True)
+    row, store, ledger = source()
+    provider = readiness.Source(store, ledger)
+    with backend("nats", tmp_path) as bus:
+        reactor = Readiness(cast(Bus, bus), provider).reactor()
+        hub = HubRunner(cast(Bus, bus), registry.Registry([reactor]), "hub")
+        try:
+            first, runtime = spoke(bus, provider, "hive-a")
+            hub.run_once(timeout_ms=1)
+            assert hub.run_once(timeout_ms=1)["readiness"] == []
+
+            async def gone(stream: str, sequence: int) -> bool:
+                raise BadRequestError(code=400, err_code=10043, description=f"sequence {sequence} not found")
+
+            monkeypatch.setattr(cast(nats.NatsBus, bus)._js, "delete_msg", gone)
+            row["claim_generation"] += 1
+            assert hub.run_once(timeout_ms=1)["readiness"] == []
+            assert "timer callback failed" not in capsys.readouterr().err
+            assert first.poll(100) == "started"
+            runtime.spawn.assert_called_once()
         finally:
             hub.stop()
 
