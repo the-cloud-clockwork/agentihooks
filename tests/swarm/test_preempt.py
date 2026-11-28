@@ -138,6 +138,16 @@ def test_an_attempt_also_refreshes_the_reserved_lanes_ttl(store: RedisStore) -> 
 
 
 @pytest.mark.feature("swarm-preempt-seat-reserve")
+def test_an_attempt_refreshes_no_key_but_the_waiting_tasks_own_lane_key(store: RedisStore) -> None:
+    key = store.key(SLUG, preempt.LANE, "t3")
+    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
+    store.redis.pexpire(key, 100)
+    preempt.attempted(store, SLUG, "t3", 3)
+    assert store.redis.pttl(key) > 100
+
+
+@pytest.mark.feature("swarm-preempt-seat-reserve")
 def test_reserved_lanes_is_empty_before_any_ask(store: RedisStore) -> None:
     assert preempt.reserved_lanes(store, SLUG, 1) == frozenset()
 
