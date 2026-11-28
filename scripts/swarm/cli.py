@@ -2621,6 +2621,12 @@ def _own_rows(ledger, slug, task_id):
 
 
 def cmd_learned(store: Any, args: argparse.Namespace) -> None:
+    if args.prune:
+        _master_or_operator(store, args, "only the master or the operator prunes learned notes")
+        if args.text:
+            raise SwarmError("learned --prune does not take a note")
+        print(json.dumps({"retired": store.memory.prune(args.slug, now_ms())}))
+        return
     if not args.text:
         seat = "" if args.all else _seat(_me(store, args))
         _list_learned(store, args.slug, seat, all_seats=args.all)

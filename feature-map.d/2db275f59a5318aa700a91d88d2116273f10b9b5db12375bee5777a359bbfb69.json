@@ -10,6 +10,8 @@
     "tests/swarm/test_learned_cap.py::test_cap_counts_only_active_non_canon_and_keeps_ordinals",
     "tests/swarm/test_learned_cap.py::test_zero_cap_retires_the_incoming_note_but_keeps_canon",
     "tests/swarm/test_learned_cap.py::test_prune_covers_historical_seats_once_without_touching_other_swarms",
-    "tests/swarm/test_learned_cap.py::test_prune_refuses_workers_and_unknown_callers_before_writes"
+    "tests/swarm/test_learned_cap.py::test_prune_refuses_workers_and_unknown_callers_before_writes",
+    "tests/swarm/test_learned_cap.py::test_learning_retries_concurrent_promotion_and_append",
+    "tests/swarm/test_learned_cap.py::test_prune_rejects_note_text_without_writing"
   ]
 }

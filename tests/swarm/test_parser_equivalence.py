@@ -29,7 +29,15 @@ def records() -> dict[str, Any]:
 def _reference(records: dict[str, Any]) -> Callable[[], argparse.ArgumentParser]:
     namespace = vars(cli).copy()
     exec(compile(records["builder"], "<recorded swarm parser>", "exec"), namespace)
-    return namespace["build_parser"]
+
+    def build() -> argparse.ArgumentParser:
+        parser = namespace["build_parser"]()
+        _parsers(parser)[("learned",)].add_argument(
+            "--prune", action="store_true", help="retire excess non canon notes across every seat"
+        )
+        return parser
+
+    return build
 
 
 def _parsers(

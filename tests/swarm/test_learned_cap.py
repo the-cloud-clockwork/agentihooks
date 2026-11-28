@@ -137,3 +137,52 @@ def test_prune_refuses_workers_and_unknown_callers_before_writes(
     assert run("sw", "--as", caller, "learned", "--prune") == 1
     assert "only the master or the operator" in capsys.readouterr().err
     assert store.memory.learned("eng-1@sw") == before
+
+
+@pytest.mark.feature("swarm-learned-cap")
+def test_learning_retries_concurrent_promotion_and_append(
+    env: tuple[Any, Any, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, _, _ = env
+    monkeypatch.setenv("AGENTIHOOKS_SEAT_LEARNED_CAP", "1")
+    seat = "eng-1@sw"
+    seed(store, seat, [{"text": "promoted"}, {"text": "old"}])
+    factory = store.redis.pipeline
+    attempts = []
+
+    def pipeline(*args: Any, **kwargs: Any) -> Any:
+        pipe = factory(*args, **kwargs)
+        original_execute = pipe.execute
+
+        def execute(*values: Any, **options: Any) -> Any:
+            attempts.append(1)
+            if len(attempts) == 1:
+                store.memory.promote(seat, 1, "canon", "master", "still applies", 2)
+                seed(store, seat, [{"text": "concurrent"}])
+            return original_execute(*values, **options)
+
+        monkeypatch.setattr(pipe, "execute", execute)
+        return pipe
+
+    monkeypatch.setattr(store.redis, "pipeline", pipeline)
+    store.memory.learn(seat, "new", "newest", 3)
+    assert len(attempts) == 2
+    notes = store.memory.learned(seat)
+    assert len(notes) == 4
+    assert notes[0]["maturity"] == "canon" and "retired" not in notes[0]
+    assert "retired" in notes[1] and "retired" in notes[2]
+    assert notes[3]["text"] == "newest" and "retired" not in notes[3]
+    assert store.redis.smembers(store.memory.learned_index("sw")) == {seat}
+
+
+@pytest.mark.feature("swarm-learned-cap")
+def test_prune_rejects_note_text_without_writing(env: tuple[Any, Any, Any], capsys: pytest.CaptureFixture[str]) -> None:
+    store, _, _ = env
+    assert run("sw", "create", "--repo", "/repo") == 0
+    assert run("sw", "start") == 0
+    seed(store, "master@sw", [{"text": "kept"}])
+    before = store.memory.learned("master@sw")
+    capsys.readouterr()
+    assert run("sw", "--as", "master@a1b2c3-0001", "learned", "unexpected note", "--prune") == 1
+    assert "does not take a note" in capsys.readouterr().err
+    assert store.memory.learned("master@sw") == before

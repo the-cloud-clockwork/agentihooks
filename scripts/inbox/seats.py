@@ -6,6 +6,7 @@ Each swarm keeps one culture text that every occupant of every seat reads.
 """
 
 import json
+import os
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -201,10 +202,40 @@ class SeatMemory:
     def learn(self, address: str, occupant: str, text: str, at: int, maturity: str = DEFAULT_MATURITY) -> None:
         _known(maturity)
         entry = {"occupant": occupant, "text": text, "at": at, "maturity": maturity}
-        with self.redis.pipeline() as pipe:
-            pipe.rpush(self.key(address, "learned"), json.dumps(entry))
-            pipe.sadd(self.learned_index(address.rpartition("@")[2]), address)
-            pipe.execute()
+        self._write_learned(address, at, entry)
+
+    def prune(self, slug: str, at: int) -> dict[str, int]:
+        return {address: self._write_learned(address, at) for address in sorted(self._learned_seats(slug))}
+
+    def _write_learned(self, address: str, at: int, entry: dict[str, Any] | None = None) -> int:
+        from redis.exceptions import WatchError
+
+        cap = max(0, int(os.environ.get("AGENTIHOOKS_SEAT_LEARNED_CAP", "200")))
+        key = self.key(address, "learned")
+        while True:
+            with self.redis.pipeline() as pipe:
+                try:
+                    pipe.watch(key)
+                    notes = [_entry(raw) for raw in pipe.lrange(key, 0, -1)]
+                    if entry is not None:
+                        notes.append(entry)
+                    active = [
+                        (number, note)
+                        for number, note in enumerate(notes)
+                        if "retired" not in note and note["maturity"] != CANON
+                    ]
+                    retiring = active[: max(0, len(active) - cap)]
+                    pipe.multi()
+                    if entry is not None:
+                        pipe.rpush(key, json.dumps(entry))
+                        pipe.sadd(self.learned_index(address.rpartition("@")[2]), address)
+                    for number, note in retiring:
+                        retired = {"by": "cap", "reason": f"AGENTIHOOKS_SEAT_LEARNED_CAP={cap}", "at": at}
+                        pipe.lset(key, number, json.dumps({**note, "retired": retired}))
+                    pipe.execute()
+                    return len(retiring)
+                except WatchError:
+                    continue
 
     def learned_index(self, slug: str) -> str:
         """The set of the swarm's seat addresses that hold a learned list."""
