@@ -120,3 +120,65 @@ def test_cli_help_names_the_invocation(capsys: pytest.CaptureFixture[str]) -> No
     output = capsys.readouterr().out
     assert output.startswith("usage: agentihooks instructions ")
     assert "register" in output and "search" in output and "reindex" in output
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
+def test_builder_uses_the_invocation_redis_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    from redis import Redis
+
+    calls: list[tuple[str, bool]] = []
+    client = object()
+    given = MemorySource({})
+
+    def connect(url: str, decode_responses: bool) -> object:
+        calls.append((url, decode_responses))
+        return client
+
+    monkeypatch.setattr(Redis, "from_url", connect)
+    for number in (7, 8):
+        monkeypatch.setenv("REDIS_URL", f"redis://localhost:6379/{number}")
+        engine = getattr(cli, "build")(given)
+        assert engine.source is given
+        assert isinstance(engine.embedder, getattr(gateway, "GatewayEmbedder"))
+        assert isinstance(engine.reranker, getattr(gateway, "GatewayReranker"))
+        assert isinstance(engine.judge, getattr(gateway, "ChatJudge"))
+        assert getattr(engine.store, "client") is client
+    assert calls == [("redis://localhost:6379/7", True), ("redis://localhost:6379/8", True)]
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
+def test_cli_reports_degraded_results_and_operation_failures(
+    server: GatewayServer, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    given = MemorySource({"rules": [Instruction("old", "old rule")]})
+    store = MemoryVectorStore()
+    store.put("rules", Instruction("old", "old rule"), (1.0, 0.0))
+    engine = Register(
+        getattr(gateway, "GatewayEmbedder")(),
+        getattr(gateway, "GatewayReranker")(),
+        getattr(gateway, "ChatJudge")(),
+        store,
+        given,
+    )
+    monkeypatch.setattr(cli, "source", lambda spec: given)
+    monkeypatch.setattr(cli, "build", lambda source: engine)
+    common = ["--namespace", "rules", "--source", "fixture:make"]
+    server.responses["/chat/completions:test-rerank"] = (500, {"error": "test-key"})
+    assert getattr(cli, "main")(["register", *common, "--text", "new rule", "--ref", "new"]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["stored"] is True and result["removed"] == []
+    assert result["reason"] == "selection: instruction gateway request failed"
+    assert getattr(cli, "main")(["search", *common, "--text", "query"]) == 1
+    assert capsys.readouterr().err == "instructions: operation failed\n"
+    server.responses["/embeddings"] = (403, {"error": "test-key"})
+    assert getattr(cli, "main")(["reindex", *common]) == 1
+    outcomes = json.loads(capsys.readouterr().out)
+    assert outcomes == [
+        {
+            "instruction": {"ref": "old", "text": "old rule"},
+            "removed": [],
+            "pending": [],
+            "stored": False,
+            "reason": "embed: embedding provider refused the request",
+        }
+    ]
