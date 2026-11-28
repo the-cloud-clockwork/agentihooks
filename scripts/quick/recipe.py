@@ -18,6 +18,8 @@ from scripts.quick.registry import Seat
 NATIVE = ("claude", "codex")
 PROGRAM = "program"
 PROMPT_ENV = "AGENTIHOOKS_QUICK_PROMPT_FILE"
+WRAPPED_ENV = "AGENTIHOOKS_QUICK_WRAPPED"
+STOP_GRACE_S = 3.0
 LAUNCHER = "command.sh"
 PID = "command.pid"
 SEEN = "command.seen"

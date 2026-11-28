@@ -1,8 +1,11 @@
 import json
 import os
 import shlex
+import signal
 import stat
+import subprocess
 import sys
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -478,15 +481,15 @@ def test_command_lookup_is_saved_from_the_selected_directory_and_path(tmp_path: 
     [
         (
             "program",
-            "outside automatic tiers; program env; agent hooks unavailable, automatic handoff unavailable, prompt typing unavailable",
+            "default, outside automatic tiers; program env; agent hooks unavailable, automatic handoff unavailable, prompt typing unavailable",
         ),
         (
             "claude",
-            "automatic tiers; wrapper env; agent hooks available, automatic handoff available, prompt typing available",
+            "routed, automatic tiers; wrapper env; agent hooks available, automatic handoff available, prompt typing available",
         ),
         (
             "codex",
-            "automatic tiers; wrapper env; agent hooks available, automatic handoff available, prompt typing available",
+            "routed, automatic tiers; wrapper env; agent hooks available, automatic handoff available, prompt typing available",
         ),
     ],
 )
@@ -494,7 +497,7 @@ def test_master_context_reports_command_identity_and_capabilities(tmp_path: Path
     swarm = _swarm(tmp_path, (TOOL, "--private-argument"), harness)
     text = seeds.opening(member.Member(tmp_path, swarm, swarm.seats[0]))
     assert "--private-argument" not in text
-    assert f"authentication routed, {expected}" in text
+    assert f"authentication {expected}" in text
 
 
 @pytest.mark.feature("quick-local-command")
@@ -523,29 +526,25 @@ def test_the_real_launcher_delivers_literal_arguments_and_its_directory(tmp_path
 
 
 @pytest.mark.feature("quick-local-command")
-@pytest.mark.parametrize(("live", "gone"), [(True, False), (False, False), (True, True)])
 def test_a_forced_program_stop_targets_only_its_verified_process(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, live: bool, gone: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / recipe.PID).write_text("7")
     calls: list[tuple[str, int]] = []
 
     def alive(folder: Path) -> bool:
         assert folder == tmp_path
-        return live
+        return False
 
     def send(descriptor: int, number: int) -> None:
-        assert number == recipe.signal.SIGTERM
-        calls.append(("signal", descriptor))
-        if gone:
-            raise ProcessLookupError
+        pytest.fail("a process whose identity was not verified was signalled")
 
     monkeypatch.setattr(recipe.os, "pidfd_open", lambda pid: calls.append(("open", pid)) or 9)
     monkeypatch.setattr(recipe, "alive", alive)
     monkeypatch.setattr(recipe.signal, "pidfd_send_signal", send)
     monkeypatch.setattr(recipe.os, "close", lambda fd: calls.append(("close", fd)))
-    assert recipe.stop(tmp_path) is live
-    assert calls == [("open", 7), *([("signal", 9)] if live else []), ("close", 9)]
+    assert recipe.stop(tmp_path) is False
+    assert calls == [("open", 7), ("close", 9)]
 
 
 @pytest.mark.feature("quick-local-command")
@@ -935,3 +934,157 @@ def test_initial_program_readiness_waits_for_its_process_without_native_binding(
     assert _seat(tmp_path).state == registry.READY
     assert waits == [launch.POLL_S, launch.POLL_S]
     assert checks == [paths.seat_dir(tmp_path, "eng-1")] * 3
+
+
+def _running(started: Mapping[int, int]) -> list[int]:
+    table = proc.processes()
+    return [
+        pid
+        for pid, start in started.items()
+        if pid in table and table[pid].start_time == start and table[pid].state not in ("Z", "X")
+    ]
+
+
+def _launched(launcher: Path) -> subprocess.Popen[bytes]:
+    return subprocess.Popen(
+        ["bash", str(launcher)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
+
+
+def _until(ready: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + 15
+    while not ready():
+        assert time.monotonic() < deadline, "the program never started"
+        time.sleep(0.05)
+
+
+@pytest.mark.feature("quick-program-seat-honesty")
+def test_the_program_gets_only_the_launcher_environment_never_the_agentihooks_env_files(tmp_path: Path) -> None:
+    home = tmp_path / "agentihooks home"
+    home.mkdir()
+    (home / ".env").write_text("QUICK_PLANTED_MAIN=from-main-file\n")
+    (home / "companion.env").write_text("QUICK_PLANTED_COMPANION=from-companion-file\n")
+    result = tmp_path / "received.json"
+    names = ("QUICK_PLANTED_MAIN", "QUICK_PLANTED_COMPANION", member.SEAT_ENV, "AGENTIHOOKS_HOME")
+    code = "import json, os, sys; from pathlib import Path; Path(sys.argv[1]).write_text(json.dumps({name: os.getenv(name) for name in sys.argv[2:]}))"
+    launcher = tmp_path / "command.sh"
+    launcher.write_text(
+        recipe.script(
+            (sys.executable, "-c", code, str(result), *names),
+            {member.SEAT_ENV: "eng-1"},
+            tmp_path / recipe.PID,
+            str(tmp_path),
+        )
+    )
+    completed = subprocess.run(
+        ["bash", str(launcher)],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        env={**os.environ, "AGENTIHOOKS_HOME": str(home)},
+        check=False,
+        timeout=30,
+    )
+    assert completed.returncode == 0, completed.stderr.decode()
+    assert json.loads(result.read_text()) == {
+        "QUICK_PLANTED_MAIN": None,
+        "QUICK_PLANTED_COMPANION": None,
+        member.SEAT_ENV: "eng-1",
+        "AGENTIHOOKS_HOME": str(home),
+    }
+
+
+@pytest.mark.feature("quick-program-seat-honesty")
+def test_a_forced_stop_kills_a_program_that_ignores_the_stop_signal_and_the_child_it_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(recipe, "STOP_GRACE_S", 0.5)
+    child = tmp_path / "child.pid"
+    program = ("/bin/sh", "-c", 'trap "" TERM; sleep 300 & echo "$!" > "$1"; wait', "program", str(child))
+    launcher = tmp_path / "command.sh"
+    launcher.write_text(recipe.script(program, {}, tmp_path / recipe.PID, str(tmp_path)))
+    pane = _launched(launcher)
+    started: dict[int, int] = {}
+    try:
+        _until(lambda: recipe.alive(tmp_path) and child.is_file() and child.read_text().endswith("\n"))
+        table = proc.processes()
+        started = {
+            pid: table[pid].start_time for pid in (int((tmp_path / recipe.PID).read_text()), int(child.read_text()))
+        }
+        assert recipe.stop(tmp_path) is True
+        assert _running(started) == []
+        assert pane.wait(timeout=15) == 0
+    finally:
+        for pid in _running(started):
+            os.kill(pid, signal.SIGKILL)
+        pane.kill()
+        pane.wait()
+
+
+@pytest.mark.feature("quick-program-seat-honesty")
+def test_a_forced_stop_lets_a_program_end_on_the_stop_signal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(recipe, "STOP_GRACE_S", 15.0)
+    ready = tmp_path / "ready"
+    ended = tmp_path / "ended"
+    code = (
+        "import signal, sys, time; from pathlib import Path; "
+        "signal.signal(signal.SIGTERM, lambda number, frame: Path(sys.argv[2]).write_text('stopped') and sys.exit(0)); "
+        "Path(sys.argv[1]).write_text('ready'); time.sleep(300)"
+    )
+    launcher = tmp_path / "command.sh"
+    launcher.write_text(
+        recipe.script((sys.executable, "-c", code, str(ready), str(ended)), {}, tmp_path / recipe.PID, str(tmp_path))
+    )
+    pane = _launched(launcher)
+    started: dict[int, int] = {}
+    try:
+        _until(lambda: recipe.alive(tmp_path) and ready.is_file())
+        pid = int((tmp_path / recipe.PID).read_text())
+        started = {pid: proc.processes()[pid].start_time}
+        assert recipe.stop(tmp_path) is True
+        assert _running(started) == []
+        assert ended.read_text() == "stopped"
+        assert pane.wait(timeout=15) == 0
+    finally:
+        for pid in _running(started):
+            os.kill(pid, signal.SIGKILL)
+        pane.kill()
+        pane.wait()
+
+
+@pytest.mark.feature("quick-program-seat-honesty")
+@pytest.mark.parametrize("harness", ["claude", "codex"])
+def test_a_launch_from_inside_a_wrapped_seat_never_runs_the_wrapper_again(tmp_path: Path, harness: str) -> None:
+    command = (TOOL, "wrapper argument")
+    swarm = _swarm(tmp_path, command, harness)
+    environ = launch.environ({}, tmp_path, swarm, swarm.seats[1])
+    received: list[tuple[str, list[str], dict[str, str]]] = []
+
+    def execute(binary: str, argv: list[str], child: Mapping[str, str]) -> None:
+        received.append((binary, argv, dict(child)))
+
+    native = ["native", "--model", "chosen"]
+    recipe.execute_native(harness, native, environ, execvpe=execute)
+    wrapped = received[0][2]
+    recipe.execute_native(harness, native, wrapped, execvpe=execute)
+    assert [(binary, argv) for binary, argv, _ in received] == [(TOOL, [*command, *native[1:]]), ("native", native)]
+    assert recipe.WRAPPED_ENV not in environ
+    assert recipe.WRAPPED_ENV not in launch.environ(wrapped, tmp_path, swarm, swarm.seats[1])
+
+
+@pytest.mark.feature("quick-program-seat-honesty")
+@pytest.mark.parametrize("choice", ["routed", "default", "named:external"])
+def test_every_program_seat_saves_default_authentication(monkeypatch: pytest.MonkeyPatch, choice: str) -> None:
+    from scripts.quick import authentication
+
+    monkeypatch.setattr("scripts.operator_env.fill", lambda env: None)
+    assert authentication.selections(choice, ["program", "program"], {}) == [("default", "")] * 2
+
+
+@pytest.mark.feature("quick-program-seat-honesty")
+def test_status_shows_default_for_an_older_program_seat_saved_as_routed(tmp_path: Path) -> None:
+    from scripts.quick import cli
+
+    swarm = _swarm(tmp_path, (TOOL,))
+    assert swarm.seats[1].auth == "routed"
+    row = cli._status_row(swarm.seats[1])
+    assert (row["auth"], row["account"], row["automatic_tiers"]) == ("default", "", False)
