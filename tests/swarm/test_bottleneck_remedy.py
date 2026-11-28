@@ -535,7 +535,7 @@ def test_quota_hold_moves_a_hive_only_review_lane_back_to_claude_only_into_a_hiv
     from scripts.hive import launch
     from scripts.swarm import lease
 
-    hive_only(store, monkeypatch)
+    hive_only(store, monkeypatch, excluded="review")
     loaded = {"id": "h1", "excluded": excluded, "draining": "no", "heartbeat_at": NOW, "room": 2}
     monkeypatch.setattr(launch, "loaded_hives", lambda found: [loaded] if found is store else [])
     monkeypatch.setattr(lease, "now_ms", lambda found: NOW if found is store else 0)
@@ -582,6 +582,24 @@ def test_quota_hold_naming_both_harnesses_with_no_pinnable_lane_on_either_is_pro
     detect(store, "quota_hold", 3.0, 2.0, labels=("claude", "codex"))
     assert run(store) == [proposed(HELD, bottleneck_remedy.UNKNOWN)]
     assert lane_of(store, "plan") == ("codex", "opus")
+
+
+@pytest.mark.feature("swarm-review-lane-remedy")
+@pytest.mark.usefixtures("home", "shipped")
+@pytest.mark.parametrize("review", ["codex", "claude"])
+def test_quota_hold_naming_both_harnesses_with_eng_and_ci_on_both_is_proposed_whatever_the_review_pin(
+    store: RedisStore, review: str
+) -> None:
+    pin(store, "eng", "codex")
+    pin(store, "ci", "claude")
+    pin(store, "review", review)
+    detect(store, "quota_hold", 3.0, 2.0, labels=("claude", "codex"))
+    assert run(store) == [proposed(HELD, bottleneck_remedy.UNKNOWN)]
+    assert [lane_of(store, lane) for lane in ("eng", "ci", "review")] == [
+        ("codex", "opus"),
+        ("claude", "opus"),
+        (review, "opus"),
+    ]
 
 
 def test_a_stage_with_a_fix_task_raises_it_to_urgent(store, home, shipped):

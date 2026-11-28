@@ -228,7 +228,7 @@ def test_a_stuck_codex_moves_the_review_lane_pin_to_claude_and_keeps_its_effort(
     text = bottleneck_remedy.MOVED.format(lane="review", source="codex", target="claude", targeted=stage.targeted)
     assert moved == dispatcher.Action(bottleneck_remedy.RULE, "apply", text, {})
     review = store.config(SLUG).lanes["review"]
-    assert (review["agent"], review.get("model", "auto"), review["effort"]) == ("claude", "auto", "xhigh")
+    assert (review["agent"], review["model"], review["effort"]) == ("claude", "auto", "xhigh")
 
 
 @pytest.mark.feature("swarm-review-affinity-quota")

@@ -11,6 +11,7 @@
     "tests/swarm/test_bottleneck_remedy.py::test_quota_hold_moves_a_hive_only_review_lane_back_to_claude_only_into_a_hive_that_hosts_reviewers",
     "tests/swarm/test_bottleneck_remedy.py::test_a_lane_pinned_to_the_failing_harness_moves_before_a_review_lane_pinned_there",
     "tests/swarm/test_bottleneck_remedy.py::test_quota_hold_naming_both_harnesses_moves_the_lane_over_a_review_lane_pinned_to_the_other",
-    "tests/swarm/test_bottleneck_remedy.py::test_quota_hold_naming_both_harnesses_with_no_pinnable_lane_on_either_is_proposed"
+    "tests/swarm/test_bottleneck_remedy.py::test_quota_hold_naming_both_harnesses_with_no_pinnable_lane_on_either_is_proposed",
+    "tests/swarm/test_bottleneck_remedy.py::test_quota_hold_naming_both_harnesses_with_eng_and_ci_on_both_is_proposed_whatever_the_review_pin"
   ]
 }
