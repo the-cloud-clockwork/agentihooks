@@ -470,6 +470,8 @@ def test_swarm_seat_plain_brief_output_still_marks() -> None:
         "Seat eng-1 of quick swarm quick-abc.",
         "Seat eng-1 of quick swarm quick-0a1b2c3.",
         "Seat eng-1 of quick swarm quick-0A1B2C3D.",
+        "Seat eng-1 of quick swarm quick-0a1b2c3d4.",
+        "Seat eng-1 of quick swarm quick-0a1b2c3z.",
         "Seat eng-1 of quick swarm quick-0a1b2c3d.xyz.",
         "Seat eng-1 of swarm quick-0a1b2c3d.",
         "Seat eng-1 of proof swarm quick-0a1b2c3d.",
