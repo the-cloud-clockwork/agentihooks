@@ -278,3 +278,40 @@ def test_invalid_bearer_headers_cannot_escape_adapter_errors(
         getattr(gateway, "GatewayReranker")().rerank("new rule", candidates(), 10)
     assert detail not in str(embedding.value) + str(reranking.value)
     assert getattr(gateway, "ChatJudge")().marks("new rule", candidates()) == ()
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
+@pytest.mark.parametrize(
+    "response_model",
+    ["instruction-register-embedding", "openai/text-embedding-3-small", "openrouter/openai/text-embedding-3-small"],
+)
+def test_default_route_accepts_alias_and_upstream_vectors(
+    server: GatewayServer, monkeypatch: pytest.MonkeyPatch, response_model: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_MODEL", "instruction-register-embedding")
+    monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_DIMENSION", "256")
+    vector = [1.0] + [0.0] * 255
+    server.responses["/embeddings"] = (200, {"model": response_model, "data": [{"index": 0, "embedding": vector}]})
+    assert getattr(gateway, "GatewayEmbedder")().embed("new rule") == tuple(vector)
+    assert server.requests[-1][1] == {"model": "instruction-register-embedding", "input": ["new rule"]}
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
+def test_provider_response_allowance_keeps_the_default_strict(server: GatewayServer) -> None:
+    upstream = "openai/text-embedding-3-small"
+    server.responses["/embeddings"] = (200, {"model": upstream, "data": [{"index": 0, "embedding": [1.0, 0.0]}]})
+    strict = Provider(EmbeddingModel("test-embedding", 2), server.url + "/embeddings", "test-key")
+    with pytest.raises(ValueError, match="^embedding provider returned another model$"):
+        strict.embed(["new rule"])
+    assert getattr(strict, "response_models") == ()
+    factory: Any = Provider
+    allowed = factory(
+        EmbeddingModel("test-embedding", 2), server.url + "/embeddings", "test-key", response_models=(upstream,)
+    )
+    assert allowed.embed(["new rule"]) == [[1.0, 0.0]]
+    server.responses["/embeddings"] = (
+        200,
+        {"model": "unrelated-model", "data": [{"index": 0, "embedding": [1.0, 0.0]}]},
+    )
+    with pytest.raises(ValueError, match="^embedding provider returned another model$"):
+        allowed.embed(["new rule"])
