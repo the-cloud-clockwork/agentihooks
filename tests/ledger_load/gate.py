@@ -341,17 +341,19 @@ def start_servers(
     before the ledger write cutover, the one ledger server that takes both."""
     if api_service is None:
         return [start_server(folder, write_port, log)]
-    return [
-        start_server(
-            folder,
-            write_port,
-            log,
-            argv=[sys.executable, "-m", "scripts.swarm_ledger.api_service", "--serve"],
-            extra_env={"LEDGER_API_HOST": "127.0.0.1", "LEDGER_API_PORT": str(write_port)},
-            cwd=str(ROOT),
-        ),
-        start_server(folder, read_port, read_log),
-    ]
+    api = start_server(
+        folder,
+        write_port,
+        log,
+        argv=[sys.executable, "-m", "scripts.swarm_ledger.api_service", "--serve"],
+        extra_env={"LEDGER_API_HOST": "127.0.0.1", "LEDGER_API_PORT": str(write_port)},
+        cwd=str(ROOT),
+    )
+    try:
+        return [api, start_server(folder, read_port, read_log)]
+    except BaseException:
+        stop_server(api)
+        raise
 
 
 def client(

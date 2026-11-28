@@ -160,6 +160,23 @@ OBJECT_FORMS = {
         "contract.must=M contract.check=C",
     ),
 }
+ADD_ONLY_FLAGS: tuple[tuple[str, object, str], ...] = (
+    ("description", "", "use description=TEXT"),
+    ("territory", "", "use territory=AREA,AREA"),
+    ("depends_on", "", "use depends_on=ID,ID"),
+    ("kind", None, "use kind=KIND"),
+    ("must", "", "use contract.must=TEXT"),
+    ("check", "", "use contract.check=TEXT"),
+    ("judge", "", "use contract.judge=TEXT"),
+    ("gain", None, "only task add sets it"),
+    ("workflow", "", "only task add sets it"),
+    ("case", None, "only task add sets it"),
+    ("push", "", "use contract.push=yes"),
+    ("artifact", False, "use artifact=yes"),
+    ("workstation", False, "use workstation=yes"),
+    ("profile", None, "use profile=NAME"),
+    ("requires_harness", None, "use requires_harness=claude or requires_harness=codex"),
+)
 
 
 def base(slug=""):
@@ -912,6 +929,20 @@ def refuse_unset_quote(args: argparse.Namespace) -> None:
         sys.exit(f"task {args.action} takes no --quote: run task set <id> rank=<rank> --quote <his words> after it")
 
 
+def refuse_set_add_flags(args: argparse.Namespace) -> None:
+    """Exit before anything is sent when task set carries a flag only task add reads, naming what to use instead."""
+    refused = [
+        f"--{dest.replace('_', '-')}: {advice}"
+        for dest, default, advice in ADD_ONLY_FLAGS
+        if vars(args).get(dest, default) != default
+    ]
+    if refused:
+        sys.exit(
+            f"task {args.id} was not changed: task set takes FIELD=VALUE pairs, not task add flags; "
+            + "; ".join(refused)
+        )
+
+
 def _add_task(args: argparse.Namespace, title: str, fields: dict[str, Any]) -> dict[str, str]:
     if args.scaffold:
         task = {"id": args.id, "title": title, "description": args.description, "phase": args.phase, **fields}
@@ -1016,7 +1047,7 @@ def task_branch_fields(args: argparse.Namespace, fields: dict) -> dict:
     return {**fields, "repository_branches": branches}
 
 
-def cmd_task(args):
+def cmd_task(args: Any) -> None:
     refuse_unset_quote(args)
     if args.action == "add":
         if args.id == "-":
@@ -1030,6 +1061,7 @@ def cmd_task(args):
         send(args, kind, item=f"tasks/{args.id}", **{field: args.values})
         print(json.dumps({"task": args.id, shown: args.values}))
         return
+    refuse_set_add_flags(args)
     fields = _task_set_fields(args.values)
     refuse_plain_objects(fields)
     fields = task_branch_fields(args, fields)
