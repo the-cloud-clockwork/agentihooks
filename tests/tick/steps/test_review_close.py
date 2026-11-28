@@ -23,7 +23,7 @@ class BoundBus:
     def __init__(self, bus: MemoryBus) -> None:
         self.bus = bus
 
-    def for_swarm(self, slug: str) -> MemoryBus:
+    def for_swarm(self, slug: str) -> Bus:
         return self.bus.for_swarm(slug)
 
     def state(self, bucket: str) -> StateStore:
