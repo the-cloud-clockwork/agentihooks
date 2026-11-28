@@ -147,6 +147,7 @@ MODEL_PAYLOAD = {
     "effort": {"level": "high"},
 }
 SWARM_ENV = {"AGENTIHOOKS_SWARM": "proof-swarm", "AGENTIHOOKS_AGENT_NAME": "engineer@proof-1"}
+SWARM_SESSION = "proof/session"
 UNLOADED = (
     "redis",
     "scripts.swarm.hook_redis",
@@ -164,15 +165,16 @@ def _in_swarm(monkeypatch: pytest.MonkeyPatch) -> None:
 def _refresh(monkeypatch: pytest.MonkeyPatch, effort: str) -> None:
     from hooks import statusline
 
-    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({**MODEL_PAYLOAD, "effort": {"level": effort}})))
+    payload = {**MODEL_PAYLOAD, "session_id": SWARM_SESSION, "effort": {"level": effort}}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
     statusline.main()
 
 
 def _write_report_marker(home: Path, effort: str, at: float) -> None:
-    marker = home / "context_usage" / f"{MODEL_PAYLOAD['session_id']}.model"
+    marker = home / "context_usage" / "proof_session.model"
     marker.parent.mkdir(parents=True, exist_ok=True)
-    reported = [*SWARM_ENV.values(), "claude-opus-5-5", effort]
-    marker.write_text(json.dumps({"reported": reported, "at": at}))
+    marker.write_text(json.dumps([*SWARM_ENV.values(), "claude-opus-5-5", effort]))
+    os.utime(marker, (at, at))
 
 
 @pytest.mark.parametrize("effort, shown", [({"level": "high"}, "| Opus 5.5 high\n"), (None, "| Opus 5.5\n")])
@@ -222,7 +224,11 @@ def test_a_refresh_whose_model_is_already_reported_loads_no_redis_swarm_store_or
     _write_report_marker(home, "high", time.time())
     env = {**os.environ, "AGENTIHOOKS_HOME": str(home), **(SWARM_ENV if swarm else {})}
     env.pop("REDIS_URL", None)
-    payload = {**MODEL_PAYLOAD, "context_window": {"context_window_size": 200000, "used_percentage": 25}}
+    payload = {
+        **MODEL_PAYLOAD,
+        "session_id": SWARM_SESSION,
+        "context_window": {"context_window_size": 200000, "used_percentage": 25},
+    }
     code = (
         "import io, json, sys\n"
         f"sys.stdin = io.StringIO({json.dumps(payload)!r})\n"

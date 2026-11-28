@@ -17,6 +17,7 @@ Native fields used from Claude Code's statusline JSON:
   - model.id, model.display_name, effort.level, vim.mode, worktree.*
 """
 
+import contextlib
 import json
 import os
 import subprocess
@@ -24,7 +25,6 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -169,19 +169,16 @@ def _report_session_model(session_id: str, model: str | None, effort: str | None
 
     safe_id = "".join(character if character.isalnum() or character in "-_" else "_" for character in session_id)
     marker = AGENTIHOOKS_HOME / "context_usage" / f"{safe_id}.model"
-    reported = [slug, name, model, effort or ""]
-    last: dict[str, Any]
-    try:
-        last = json.loads(marker.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        last = {}
-    if last.get("reported") == reported and time.time() - last.get("at", 0) < _REPORT_EVERY_S:
-        return
+    level = effort or ""
+    reported = [slug, name, model, level]
+    with contextlib.suppress(OSError, ValueError):
+        if json.loads(marker.read_text()) == reported and time.time() - marker.stat().st_mtime < _REPORT_EVERY_S:
+            return
     from hooks.context.swarm_heartbeat import report
 
-    if report(model, effort or ""):
+    if report(model, level):
         marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text(json.dumps({"reported": reported, "at": time.time()}), encoding="utf-8")
+        marker.write_text(json.dumps(reported))
 
 
 def main() -> None:
