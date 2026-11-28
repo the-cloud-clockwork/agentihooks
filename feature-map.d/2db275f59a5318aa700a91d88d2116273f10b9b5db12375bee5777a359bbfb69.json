@@ -18,6 +18,10 @@
     "tests/swarm/test_learned_cap.py::test_prune_claim_is_held_for_scan_and_released_after_failure",
     "tests/swarm/test_learned_cap.py::test_direct_prune_retires_oldest_with_timestamp_and_releases_claim",
     "tests/swarm/test_learned_cap.py::test_expired_prune_owner_keeps_a_replacement_claim",
-    "tests/swarm/test_learned_cap.py::test_prune_command_helper_preserves_counts_and_refusals"
+    "tests/swarm/test_learned_cap.py::test_prune_command_helper_preserves_counts_and_refusals",
+    "tests/swarm/test_learned_cap.py::test_invalid_cap_is_refused_before_writes",
+    "tests/swarm/test_learned_cap.py::test_learning_refuses_after_bounded_watch_conflicts",
+    "tests/swarm/test_learned_cap.py::test_prune_refuses_listing_and_nondefault_maturity",
+    "tests/swarm/test_learned_cap.py::test_learned_command_reports_invalid_cap"
   ]
 }

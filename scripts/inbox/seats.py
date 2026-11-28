@@ -17,6 +17,8 @@ from scripts.swarm.keyspace import ROOT
 
 PREFIX = f"{ROOT}:seat"
 OCCUPY_ATTEMPTS = 5
+LEARNED_WRITE_ATTEMPTS = 5
+DEFAULT_LEARNED_CAP = 200
 SCAN_PAGE = 1000
 LEARNED_RESCAN_S = 3600  # pragma: no mutate
 LEARNED_CLAIM_S = 60  # pragma: no mutate
@@ -186,6 +188,16 @@ class SeatRegistry:
         return sorted(keys) + agents + [f"{key}:exit" for key in agents if self.redis.exists(f"{key}:exit")]
 
 
+def _learned_cap() -> int:
+    try:
+        cap = int(os.environ.get("AGENTIHOOKS_SEAT_LEARNED_CAP", str(DEFAULT_LEARNED_CAP)))
+    except ValueError:
+        raise SeatError("AGENTIHOOKS_SEAT_LEARNED_CAP must be a non negative integer") from None
+    if cap < 0:
+        raise SeatError("AGENTIHOOKS_SEAT_LEARNED_CAP must be a non negative integer")
+    return cap
+
+
 class SeatMemory:
     def __init__(self, redis: Any) -> None:
         self.redis = redis
@@ -203,9 +215,10 @@ class SeatMemory:
     def learn(self, address: str, occupant: str, text: str, at: int, maturity: str = DEFAULT_MATURITY) -> None:
         _known(maturity)
         entry = {"occupant": occupant, "text": text, "at": at, "maturity": maturity}
-        self._write_learned(address, at, entry)
+        self._write_learned(address, at, _learned_cap(), entry)
 
     def prune(self, slug: str, at: int) -> dict[str, int]:
+        cap = _learned_cap()
         redis = self.redis
         claim = f"{self.learned_index(slug)}:prune"
         token = uuid4().hex
@@ -220,17 +233,16 @@ class SeatMemory:
                 learned = re.compile(rf"{re.escape(PREFIX)}:([^:@]+@{re.escape(slug)}):learned")
                 keys = redis.scan_iter(match=f"{PREFIX}:*@{slug}:learned", count=SCAN_PAGE)
                 addresses = {match.group(1) for key in keys if (match := learned.fullmatch(key))}
-                return {address: self._write_learned(address, at) for address in sorted(addresses)}
+                return {address: self._write_learned(address, at, cap) for address in sorted(addresses)}
             finally:
                 redis.transaction(release, claim)
         raise SeatError("learned note pruning is already running for this swarm")
 
-    def _write_learned(self, address: str, at: int, entry: dict[str, Any] | None = None) -> int:
+    def _write_learned(self, address: str, at: int, cap: int, entry: dict[str, Any] | None = None) -> int:
         from redis.exceptions import WatchError
 
-        cap = max(0, int(os.environ.get("AGENTIHOOKS_SEAT_LEARNED_CAP", "200")))
         key = self.key(address, "learned")
-        while True:
+        for _ in range(LEARNED_WRITE_ATTEMPTS):
             with self.redis.pipeline() as pipe:
                 try:
                     pipe.watch(key)
@@ -254,6 +266,7 @@ class SeatMemory:
                     return len(retiring)
                 except WatchError:
                     continue
+        raise SeatError(f"seat {address} kept changing; learned notes could not be written")
 
     def learned_index(self, slug: str) -> str:
         """The set of the swarm's seat addresses that hold a learned list."""

@@ -2621,11 +2621,11 @@ def _own_rows(ledger, slug, task_id):
 
 
 def cmd_learned(store: Any, args: argparse.Namespace) -> None:
-    if args.prune:
-        from scripts.swarm import learned_cli
+    from scripts.swarm import learned_cli
 
+    if args.prune:
         _master_or_operator(store, args, "only the master or the operator prunes learned notes")
-        learned_cli.prune(store, args.slug, args.text, now_ms())
+        learned_cli.prune(store, args, now_ms())
         return
     if not args.text:
         seat = "" if args.all else _seat(_me(store, args))
@@ -2638,8 +2638,7 @@ def cmd_learned(store: Any, args: argparse.Namespace) -> None:
         raise SwarmError("a learned note needs a because clause with a reason")
     if refused := quarantine.patch_refusal(args.text):
         raise SwarmError(refused)
-    store.memory.learn(_seat(agent), agent.name, args.text, now_ms(), args.maturity)
-    print(json.dumps({"seat": agent.seat, "learned": args.text, "maturity": args.maturity}))
+    learned_cli.learn(store, _seat(agent), agent.name, args, now_ms())
 
 
 def _list_learned(store: Any, slug: str, seat: str, *, all_seats: bool) -> None:

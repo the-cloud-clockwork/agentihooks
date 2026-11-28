@@ -123,7 +123,7 @@ def test_prune_covers_historical_seats_once_without_touching_other_swarms(
         assert "retired" not in kept[1] and "retired" not in kept[2]
     assert all("retired" not in note for note in store.memory.learned("ci-1@other"))
     before = {seat: store.memory.learned(seat) for seat in ("eng-9@sw", "master@sw")}
-    assert run("sw", "--as", caller, "learned", "--prune") == 0
+    assert run("sw", "--as", caller, "learned", "--prune", "--maturity", "note") == 0
     assert json.loads(capsys.readouterr().out) == {"retired": {"eng-9@sw": 0, "master@sw": 0}}
     assert {seat: store.memory.learned(seat) for seat in before} == before
 
@@ -314,16 +314,118 @@ def test_prune_command_helper_preserves_counts_and_refusals(
     monkeypatch.setenv("AGENTIHOOKS_SEAT_LEARNED_CAP", "1")
     seed(store, "eng-9@sw", [{"text": "old"}, {"text": "new"}])
     before = store.memory.learned("eng-9@sw")
+    args = cli.build_parser().parse_args(["sw", "learned", "unexpected note", "--prune"])
     with pytest.raises(SwarmError, match="^learned --prune does not take a note$"):
-        prune(store, "sw", "unexpected note", 1234)
+        prune(store, args, 1234)
     assert store.memory.learned("eng-9@sw") == before
-    prune(store, "sw", "", 1234)
+    args.text = ""
+    prune(store, args, 1234)
     assert json.loads(capsys.readouterr().out) == {"retired": {"eng-9@sw": 1}}
     assert store.memory.learned("eng-9@sw")[0]["retired"]["at"] == 1234
     claim = f"{store.memory.learned_index('sw')}:prune"
     store.redis.set(claim, "busy", ex=30)
     before = store.memory.learned("eng-9@sw")
     with pytest.raises(SwarmError, match="^learned note pruning is already running for this swarm$"):
-        prune(store, "sw", "", 1235)
+        prune(store, args, 1235)
     assert store.memory.learned("eng-9@sw") == before
     assert store.redis.get(claim) == "busy"
+
+
+@pytest.mark.feature("swarm-learned-cap")
+@pytest.mark.parametrize("value", ["", "invalid", "-1"], ids=["blank", "noninteger", "negative"])
+@pytest.mark.parametrize("operation", ["learn", "prune"])
+def test_invalid_cap_is_refused_before_writes(
+    env: tuple[Any, Any, Any], monkeypatch: pytest.MonkeyPatch, value: str, operation: str
+) -> None:
+    from scripts.inbox.seats import SeatError
+
+    store, _, _ = env
+    memory = SeatMemory(store.redis)
+    seat = "eng-9@sw"
+    seed(store, seat, [{"text": "old"}, {"text": "new"}])
+    before = memory.learned(seat)
+    writes = []
+    original_set = store.redis.set
+
+    def set_value(*args: Any, **kwargs: Any) -> Any:
+        writes.append(args)
+        return original_set(*args, **kwargs)
+
+    monkeypatch.setattr(store.redis, "set", set_value)
+    monkeypatch.setenv("AGENTIHOOKS_SEAT_LEARNED_CAP", value)
+    with pytest.raises(SeatError, match="^AGENTIHOOKS_SEAT_LEARNED_CAP must be a non negative integer$"):
+        if operation == "learn":
+            memory.learn(seat, "new", "newest", 1234)
+        else:
+            memory.prune("sw", 1234)
+    assert writes == []
+    assert memory.learned(seat) == before
+    assert not store.redis.smembers(memory.learned_index("sw"))
+
+
+@pytest.mark.feature("swarm-learned-cap")
+def test_learning_refuses_after_bounded_watch_conflicts(
+    env: tuple[Any, Any, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from redis.exceptions import WatchError
+
+    from scripts.inbox.seats import LEARNED_WRITE_ATTEMPTS, SeatError
+
+    store, _, _ = env
+    monkeypatch.setenv("AGENTIHOOKS_SEAT_LEARNED_CAP", "1")
+    seat = "eng-9@sw"
+    seed(store, seat, [{"text": "old"}, {"text": "new"}])
+    before = store.memory.learned(seat)
+    factory = store.redis.pipeline
+    attempts = []
+
+    def pipeline(*args: Any, **kwargs: Any) -> Any:
+        pipe = factory(*args, **kwargs)
+
+        def execute(*values: Any, **options: Any) -> Any:
+            attempts.append(1)
+            raise WatchError("forced conflict")
+
+        monkeypatch.setattr(pipe, "execute", execute)
+        return pipe
+
+    monkeypatch.setattr(store.redis, "pipeline", pipeline)
+    with pytest.raises(SeatError, match="^seat eng-9@sw kept changing; learned notes could not be written$"):
+        SeatMemory(store.redis).learn(seat, "new", "newest", 1234)
+    assert len(attempts) == LEARNED_WRITE_ATTEMPTS == 5
+    assert store.memory.learned(seat) == before
+    assert not store.redis.smembers(store.memory.learned_index("sw"))
+
+
+@pytest.mark.feature("swarm-learned-cap")
+@pytest.mark.parametrize(
+    "flags", [("--all",), ("--maturity", "data"), ("--maturity", "insight"), ("--maturity", "canon")]
+)
+def test_prune_refuses_listing_and_nondefault_maturity(
+    env: tuple[Any, Any, Any], capsys: pytest.CaptureFixture[str], flags: tuple[str, ...]
+) -> None:
+    store, _, _ = env
+    assert run("sw", "create", "--repo", "/repo") == 0
+    assert run("sw", "start") == 0
+    seed(store, "eng-9@sw", [{"text": "kept"}])
+    before = store.memory.learned("eng-9@sw")
+    capsys.readouterr()
+    assert run("sw", "--as", "master@a1b2c3-0001", "learned", "--prune", *flags) == 1
+    assert capsys.readouterr().err == "swarm: learned --prune does not take --all or a non default --maturity\n"
+    assert store.memory.learned("eng-9@sw") == before
+    assert not store.redis.exists(f"{store.memory.learned_index('sw')}:prune")
+
+
+@pytest.mark.feature("swarm-learned-cap")
+def test_learned_command_reports_invalid_cap(
+    env: tuple[Any, Any, Any], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store, _, _ = env
+    assert run("sw", "create", "--repo", "/repo") == 0
+    assert run("sw", "start") == 0
+    monkeypatch.setenv("AGENTIHOOKS_SEAT_LEARNED_CAP", "invalid")
+    before = store.memory.learned("master@sw")
+    capsys.readouterr()
+    assert run("sw", "--as", "master@a1b2c3-0001", "learned", "kept because useful") == 1
+    assert capsys.readouterr().err == "swarm: AGENTIHOOKS_SEAT_LEARNED_CAP must be a non negative integer\n"
+    assert store.memory.learned("master@sw") == before
