@@ -289,12 +289,32 @@ def test_a_model_report_is_sent_again_once_the_last_one_is_a_window_old(
     from hooks.context import swarm_heartbeat
 
     seen = []
+    now = 1_800_000_000
     monkeypatch.setattr(swarm_heartbeat, "report", lambda *args: seen.append(args) or True)
+    monkeypatch.setattr(time, "time", lambda: float(now))
     _in_swarm(monkeypatch)
-    _write_report_marker(config.AGENTIHOOKS_HOME, "high", time.time() - 600 + left_s)
+    _write_report_marker(config.AGENTIHOOKS_HOME, "high", now - 600 + left_s)
     _refresh(monkeypatch, "high")
 
     assert len(seen) == reports
+
+
+@pytest.mark.feature("statusline-skips-swarm-imports")
+def test_an_unreadable_model_report_marker_is_reported_over(monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks import config
+    from hooks.context import swarm_heartbeat
+
+    seen = []
+    monkeypatch.setattr(swarm_heartbeat, "report", lambda *args: seen.append(args) or True)
+    _in_swarm(monkeypatch)
+    _write_report_marker(config.AGENTIHOOKS_HOME, "high", time.time())
+    marker = config.AGENTIHOOKS_HOME / "context_usage" / "proof_session.model"
+    marker.write_text("{")
+    _refresh(monkeypatch, "high")
+    _refresh(monkeypatch, "high")
+
+    assert len(seen) == 1
+    assert json.loads(marker.read_text()) == [*SWARM_ENV.values(), "claude-opus-5-5", "high"]
 
 
 @pytest.mark.parametrize("branch", ["coverage-branch", ""])

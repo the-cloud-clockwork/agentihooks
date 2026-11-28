@@ -20,6 +20,7 @@ Native fields used from Claude Code's statusline JSON:
 import contextlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -167,8 +168,7 @@ def _report_session_model(session_id: str, model: str | None, effort: str | None
         return
     from hooks.config import AGENTIHOOKS_HOME
 
-    safe_id = "".join(character if character.isalnum() or character in "-_" else "_" for character in session_id)
-    marker = AGENTIHOOKS_HOME / "context_usage" / f"{safe_id}.model"
+    marker = AGENTIHOOKS_HOME / "context_usage" / f"{re.sub(r'[^\w-]', '_', session_id)}.model"
     level = effort or ""
     reported = [slug, name, model, level]
     with contextlib.suppress(OSError, ValueError):
@@ -177,7 +177,7 @@ def _report_session_model(session_id: str, model: str | None, effort: str | None
     from hooks.context.swarm_heartbeat import report
 
     if report(model, level):
-        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.parent.mkdir(exist_ok=True)
         marker.write_text(json.dumps(reported))
 
 
