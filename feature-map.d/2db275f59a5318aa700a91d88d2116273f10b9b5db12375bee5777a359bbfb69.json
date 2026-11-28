@@ -1,0 +1,15 @@
+{
+  "id": "swarm-learned-cap",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-learned-cap",
+  "behaviour": "Learning caps active non canon notes per seat and authorized pruning retires excess notes across the swarm while preserving canon and note numbers.",
+  "seam": "SeatMemory.learn and agentihooks swarm learned --prune",
+  "tests": [
+    "tests/swarm/test_learned_cap.py::test_below_cap_preserves_history_and_source_numbers",
+    "tests/swarm/test_learned_cap.py::test_default_cap_retires_the_first_of_201_notes",
+    "tests/swarm/test_learned_cap.py::test_cap_counts_only_active_non_canon_and_keeps_ordinals",
+    "tests/swarm/test_learned_cap.py::test_zero_cap_retires_the_incoming_note_but_keeps_canon",
+    "tests/swarm/test_learned_cap.py::test_prune_covers_historical_seats_once_without_touching_other_swarms",
+    "tests/swarm/test_learned_cap.py::test_prune_refuses_workers_and_unknown_callers_before_writes"
+  ]
+}
