@@ -1,0 +1,6 @@
+{
+  "scripts/instruction_register/gateway.py:scripts.instruction_register.gateway.x_checked_gateway_url:b71fff6ab46adf25aa000468e3f43becf35f9bedb5c7445a928a79dfae320ce5": {
+    "reader": "standards-reader",
+    "reason": "Standards reader upheld equivalent hostname fallback behavior. A present hostname ignores both fallback literals. An absent hostname makes neither the empty string nor XXXX match the complete Service hostname regex, so both invoke checked_url with the same original URL and raise the same missing-host ValueError. Other schemes and parsing errors behave identically."
+  }
+}

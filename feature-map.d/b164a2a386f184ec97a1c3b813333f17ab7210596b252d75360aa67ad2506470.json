@@ -1,0 +1,19 @@
+{
+  "id": "lab-admits-the-solo-unit-of-a-grade-first",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/cut-flip-static-gates",
+  "behaviour": "The scheduler admits the held units of a grade with the solo ones first, today the type gate unit a worker runs one of at a time, each group in its plan order. The solo unit is enqueued ahead of the other units of its grade, so a worker of five slots leases it in its first lease, and a budget that admits only some units of a grade admits the solo one first. The grade keeps its units in plan order, a grade with no solo unit is enqueued in plan order, and jobs already enqueued keep their place.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over a fake Redis and a plan of lint units, a test count unit and a type gate unit, read through the pending order of the queue and a lease of scripts.ci_lab.leases.Leases",
+  "rules": [
+    "lab-admit-walks-a-grade-in-plan-order"
+  ],
+  "tests": [
+    "tests/ci_lab/test_scheduler_solo_first.py::test_the_type_gate_unit_of_a_grade_is_enqueued_ahead_of_its_other_units",
+    "tests/ci_lab/test_scheduler_solo_first.py::test_a_five_slot_worker_leases_the_type_gate_unit_in_its_first_lease",
+    "tests/ci_lab/test_scheduler_solo_first.py::test_the_solo_units_of_a_grade_go_first_in_their_own_order_and_the_others_keep_theirs",
+    "tests/ci_lab/test_scheduler_solo_first.py::test_a_grade_keeps_its_units_in_plan_order_whatever_the_order_they_were_enqueued_in",
+    "tests/ci_lab/test_scheduler_solo_first.py::test_a_grade_with_no_solo_unit_is_enqueued_in_plan_order",
+    "tests/ci_lab/test_scheduler_solo_first.py::test_backfill_with_one_free_slot_admits_the_solo_unit_of_its_grade_first",
+    "tests/ci_lab/test_scheduler_solo_first.py::test_the_solo_unit_of_a_later_grade_leaves_the_jobs_already_enqueued_in_their_place"
+  ]
+}

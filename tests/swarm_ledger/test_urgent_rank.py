@@ -26,7 +26,9 @@ def ledger_dir(tmp_path, monkeypatch):
         {"op": "task_add", "id": "seed-1", "by": "swarm", "task": "t1", "title": "a", "lane": "eng", "phase": "p1"},
         {"op": "task_add", "id": "seed-2", "by": "swarm", "task": "t2", "title": "b", "lane": "eng", "phase": "p2"},
     ]
-    core.sync(SLUG, ops=seeds)
+    core.sync(
+        SLUG, ops=[{"description": "word " * 40 + "\nProof: the stored outcome passes.", **seed} for seed in seeds]
+    )
 
 
 def rank_of(state, task_id):

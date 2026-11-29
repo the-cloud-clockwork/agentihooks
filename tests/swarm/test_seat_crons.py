@@ -185,7 +185,8 @@ def test_the_master_loop_cron_reads_the_operator_orders_every_loop(env: Env) -> 
     assert payload(LOOP) == (
         "Master loop (seat cron): read agentihooks swarm sw status, read agentihooks api --slug sw get orders and act "
         "on each order with nothing claimed or in a pull request, clear every focus whose tasks are claimed, in a pull "
-        "request or done, list the urgent tasks and each open pull request of a focused task with what blocks it and "
+        "request or done, except an operator ordered focus, never cleared without his words, list the urgent tasks "
+        "and each open pull request of a focused task with what blocks it and "
         "what can run in parallel, queue priority for green unblockers, reopen pull request tasks whose owner is gone "
         "and decide every follow up. Act on each. Only the operator's words clear an order. "
         "Write nothing to the operator."

@@ -10,8 +10,18 @@ CONTENT = {
     "sources": [],
     "phases": [{"title": "One", "description": "d"}],
     "tasks": [
-        {"title": "first", "phase": "p1", "lane": "eng"},
-        {"title": "second", "phase": "p1", "lane": "eng"},
+        {
+            "title": "first",
+            "phase": "p1",
+            "lane": "eng",
+            "description": "word " * 40 + "\nProof: the stored outcome passes.",
+        },
+        {
+            "title": "second",
+            "phase": "p1",
+            "lane": "eng",
+            "description": "word " * 40 + "\nProof: the stored outcome passes.",
+        },
     ],
 }
 ADD = {"op": "task_add", "id": "a1", "by": "swarm", "task": "t3", "title": "third", "lane": "eng", "phase": "p1"}

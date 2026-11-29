@@ -12,7 +12,14 @@ CONTENT = {
     "overview": "o",
     "sources": [],
     "phases": [{"title": "One", "description": "d"}],
-    "tasks": [{"title": "first", "phase": "p1", "lane": "eng"}],
+    "tasks": [
+        {
+            "title": "first",
+            "phase": "p1",
+            "lane": "eng",
+            "description": "word " * 40 + "\nProof: the stored outcome passes.",
+        }
+    ],
 }
 CLAIM = {"op": "task_update", "id": "u1", "by": "eng", "item": "tasks/t1", "fields": {"state": "claimed"}}
 
@@ -84,7 +91,15 @@ def test_the_relay_takes_at_most_one_batch_of_rows_in_revision_order(repo, bus):
 
 def test_the_default_batch_is_one_hundred_rows(tmp_path, bus):
     repository = SQLiteLedgerRepository(tmp_path / "ledgers" / sqlite.DATABASE)
-    tasks = [{"title": f"task {number}", "phase": "p1", "lane": "eng"} for number in range(101)]
+    tasks = [
+        {
+            "title": f"task {number}",
+            "phase": "p1",
+            "lane": "eng",
+            "description": "word " * 40 + "\nProof: the stored outcome passes.",
+        }
+        for number in range(101)
+    ]
     repository.create("ledger", {**CONTENT, "tasks": tasks}, "swarm")
     assert len(rows(repository)) == 102
     assert outbox.relay(repository, bus.events) == 100

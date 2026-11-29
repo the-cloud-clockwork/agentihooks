@@ -47,7 +47,7 @@ def render(brief: sources.Brief, max_bytes: int = DEFAULT_MAX_BYTES) -> str:
     remaining = max_bytes - len((body(brief.seat, parts) + f"\n{total}{suffix}\n").encode("utf-8"))
     if remaining < 0:
         raise ValueError("AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES is too small for the seat header, labels and omitted count")
-    for index, text in enumerate((brief.culture, brief.handoff, brief.recap)):
+    for index, text in ((1, brief.handoff), (2, brief.recap), (0, brief.culture)):
         parts[index] = clip(text.strip() or NONE, remaining + len(NONE))
         remaining -= len(parts[index].encode("utf-8")) - len(NONE)
     shown = 0

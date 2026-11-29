@@ -80,7 +80,7 @@ def test_open_read_tasks_path_reads_task_rows_and_folds_in_the_frozen_marks(monk
         Any,
         SimpleNamespace(
             repository="repo-placeholder",
-            ledger=SimpleNamespace(summary=lambda slug: {"marks": {"frozen": ["tasks/frozen-task"]}}),
+            ledger=SimpleNamespace(section=lambda slug, name: {"frozen": ["tasks/frozen-task"]}),
         ),
     )
     result = routes.open_read(services, "slug-x", "tasks", {})
