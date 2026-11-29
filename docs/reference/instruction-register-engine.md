@@ -58,7 +58,8 @@ with the text their vectors still hold. Incomplete storage, pending removals or
 a nonempty reason returns exit code one; a refusal alone does not. A retry reads
 the saved checkpoint before embedding, so it completes while the embedder is
 down. A selection failure for new text at a reference clears that reference's
-older checkpoint first, so the next registration of any text selects again. Search prints ordered candidates without changing the
+older checkpoint first, so the next registration of any text selects again.
+Search prints ordered candidates without changing the
 source. Reindex drops stored vectors whose reference is no longer in the source,
 prints an outcome for each source instruction and returns one when any outcome
 is incomplete.

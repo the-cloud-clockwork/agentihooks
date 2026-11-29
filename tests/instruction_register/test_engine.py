@@ -256,6 +256,34 @@ def test_removal_keeps_an_entry_rewritten_after_the_judge_saw_it(ports: Mock) ->
     assert {item.instruction.ref for item in ports.store.nearest("seat", (1.0, 0.0), 10)} == {"new", "old"}
 
 
+@pytest.mark.feature("instruction-register-engine")
+def test_a_failed_removal_still_reports_the_refusal_before_it(ports: Mock) -> None:
+    old = Instruction("old", "old instruction")
+    source = MemorySource({"seat": [old, Instruction("other", "unrelated instruction")]})
+    ports.attach_mock(Mock(wraps=source), "source")
+
+    def judge(text: str, candidates: Sequence[Candidate]) -> list[str]:
+        source.instructions["seat"]["old"] = Instruction("old", "rewritten instruction")
+        return ["old", "other"]
+
+    def remove(namespace: str, instruction: Instruction) -> bool:
+        if instruction.ref == "other":
+            raise RuntimeError("source down")
+        return source.remove(namespace, instruction)
+
+    ports.judge.judge.side_effect = judge
+    ports.source.remove.side_effect = remove
+
+    result = register(ports).register("seat", "new instruction", "new")
+
+    assert result == Outcome(
+        Instruction("new", "new instruction"),
+        pending=("other",),
+        reason="source other: source down; removal unconfirmed",
+        kept=(old,),
+    )
+
+
 @pytest.mark.parametrize("port", ["reranker", "judge"])
 @pytest.mark.feature("instruction-register-engine")
 def test_gateway_cannot_delete_refs_outside_the_candidates(ports: Mock, port: str) -> None:
