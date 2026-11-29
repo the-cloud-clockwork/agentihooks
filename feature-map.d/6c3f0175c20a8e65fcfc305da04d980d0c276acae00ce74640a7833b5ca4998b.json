@@ -18,6 +18,7 @@
     "tests/tick/steps/test_focus_id_push.py::test_a_pass_run_without_ports_pushes_nothing",
     "tests/tick/steps/test_focus_id_push.py::test_the_period_follows_the_focus_push_minutes_setting",
     "tests/tick/steps/test_focus_id_push.py::test_a_zero_setting_turns_the_push_off",
+    "tests/tick/steps/test_focus_id_push.py::test_a_zero_setting_stops_resuming_a_kept_push",
     "tests/tick/steps/test_focus_id_push.py::test_no_item_is_sent_while_no_task_is_focused_urgent_or_ordered",
     "tests/tick/steps/test_focus_id_push.py::test_the_push_time_is_kept_before_the_items_go_out_and_a_lost_one_starts_a_new_push",
     "tests/swarm/test_focus_push.py::test_the_focus_push_minutes_default_to_sixty_and_load_for_swarms_stored_before_the_setting",

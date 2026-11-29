@@ -254,6 +254,23 @@ def test_a_zero_setting_turns_the_push_off(store: RedisStore, monkeypatch: pytes
 
 
 @pytest.mark.feature("swarm-focus-id-push")
+def test_a_zero_setting_stops_resuming_a_kept_push(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = [0.0]
+    send = InboxStore.send
+
+    def slow(self: InboxStore, sender: str, address: str, text: str, **fields: Any) -> Any:
+        clock[0] = 10.0
+        return send(self, sender, address, text, **fields)
+
+    monkeypatch.setattr(InboxStore, "send", slow)
+    run(store, focused_doc(), START, monkeypatch, Deadline(5.0, lambda: clock[0]))
+    monkeypatch.setattr(InboxStore, "send", send)
+    store.update(SLUG, **{"focus_push_minutes": 0})
+    assert run(store, focused_doc(), START + MINUTE, monkeypatch) == []
+    assert [len(texts(store, name)) for name in LIVE] == [1, 0]
+
+
+@pytest.mark.feature("swarm-focus-id-push")
 def test_no_item_is_sent_while_no_task_is_focused_urgent_or_ordered(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
