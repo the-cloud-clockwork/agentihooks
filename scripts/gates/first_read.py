@@ -177,15 +177,98 @@ def _succeeded(response: object) -> bool:
     return "stdout" in result and result.get("interrupted") is False
 
 
+def _result_parts(response: Any) -> list[Any]:
+    if isinstance(response, dict):
+        return [
+            response,
+            *[
+                part
+                for key in ("content", "text", "stdout", "output", "toolUseResult")
+                for part in _result_parts(response.get(key))
+            ],
+        ]
+    if isinstance(response, list):
+        return [part for item in response for part in _result_parts(item)]
+    if not isinstance(response, str):
+        return []
+    try:
+        decoded = json.loads(response)
+    except ValueError:
+        if response.startswith("Script completed") and "\nOutput:\n" in response:
+            return [response, *_result_parts(response.partition("\nOutput:\n")[2].strip())]
+        return [response]
+    return [response, *_result_parts(decoded)]
+
+
+def _incomplete(parts: list[Any]) -> bool:
+    return any(
+        bool(part.get("persistedOutputPath"))
+        if isinstance(part, dict)
+        else "<persisted-output>" in part or re.search(r"(?m)^Warning: truncated output", part) is not None
+        for part in parts
+    )
+
+
+def _brief_contents(side: Path) -> str | None:
+    from hooks.observability.agent_trace import _persisted_result
+
+    result, _ = _persisted_result({"toolUseResult": {"persistedOutputPath": str(side)}}, {})
+    content = result.get("content")
+    return content if isinstance(content, str) else None
+
+
+def _saved_brief(parts: list[Any]) -> Path | None:
+    for part in parts:
+        if isinstance(part, dict):
+            value = part.get("persistedOutputPath")
+        else:
+            match = re.search(r"Full output saved to: ([^\r\n<]+)", part)
+            value = match.group(1) if match else None
+        if not isinstance(value, str):
+            continue
+        side = Path(value).resolve()
+        content = _brief_contents(side)
+        if content is not None and _brief_output(content) and not _incomplete(_result_parts(content)):
+            return side
+    return None
+
+
+def _pending_path(session: str) -> Path:
+    return marker_path(session).parent / ".pending" / session
+
+
+def _pending(session: str) -> Path | None:
+    try:
+        return Path(_pending_path(session).read_text())
+    except FileNotFoundError:
+        return None
+
+
+def _saved_read(call: Call) -> bool:
+    pending = _pending(call.session)
+    args: dict[str, Any] = call.tool_input
+    return pending is not None and Path(str(args.get("file_path") or args.get("path"))).resolve() == pending
+
+
 def mark(payload: dict[str, Any]) -> None:
     if payload.get("tool_name") != "Bash":
         return
     call = Call.from_payload(payload)
-    if not call.session or not is_brief(call.command) or not _succeeded(payload.get("tool_response")) or not _member():
+    response = payload.get("tool_response")
+    if not call.session or not is_brief(call.command) or not _succeeded(response) or not _member():
+        return
+    parts = [*_result_parts(response), *_result_parts(payload.get("toolUseResult"))]
+    if _incomplete(parts):
+        side = _saved_brief(parts)
+        if side is not None:
+            pending = _pending_path(call.session)
+            pending.parent.mkdir(parents=True, exist_ok=True)
+            pending.write_text(str(side))
         return
     path = marker_path(call.session)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("1")
+    _pending_path(call.session).unlink(missing_ok=True)
 
 
 def reset(payload: dict[str, Any]) -> None:
@@ -194,6 +277,7 @@ def reset(payload: dict[str, Any]) -> None:
         return
     if payload.get("source") == "compact":
         marker_path(session).unlink(missing_ok=True)
+        _pending_path(session).unlink(missing_ok=True)
     path = membership_path(session)
     if _member():
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -221,8 +305,10 @@ class FirstRead(Gate):
             return Decision()
         if call.tool == "Bash" and (is_brief(call.command) or _canary(call.command)):
             return Decision()
-        if call.tool == "Read" and _opening(call, who):
+        if call.tool == "Read" and (_opening(call, who) or _saved_read(call)):
             return Decision()
         if marker_path(call.session).is_file():
             return Decision()
-        return Decision(allowed=False, reason=REASON)
+        pending = _pending(call.session)
+        reason = f"Read the full saved seat brief at {pending} before using other tools." if pending else REASON
+        return Decision(allowed=False, reason=reason)

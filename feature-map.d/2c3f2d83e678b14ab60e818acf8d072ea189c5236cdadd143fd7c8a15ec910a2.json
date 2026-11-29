@@ -5,6 +5,9 @@
   "seam": "scripts.gates.first_read and package post Bash and post Read conditions",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-first-read-full-brief",
   "tests": [
-    "tests/gates/test_first_read_full_brief.py::test_incomplete_brief_keeps_session_unread"
+    "tests/gates/test_first_read_full_brief.py::test_incomplete_brief_keeps_session_unread",
+    "tests/gates/test_first_read.py::test_truncated_quick_seat_brief_stays_unread",
+    "tests/gates/test_first_read_full_brief.py::test_only_pending_brief_read_is_authorized",
+    "tests/gates/test_first_read_full_brief.py::test_complete_saved_brief_read_unlocks_only_its_session"
   ]
 }
