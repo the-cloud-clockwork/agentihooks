@@ -3,7 +3,7 @@
   "origin": "inventory",
   "ledger_item": "ledger:rig-grade-swarm/tasks/ire-seat-culture",
   "behaviour": "Seat notes and added swarm culture instructions register through the instruction engine, retire only superseded older guidance, preserve canon and concurrent changes, retain new content on gateway failure, and support reindexing existing active guidance.",
-  "seam": "SeatMemory.learn, SwarmCulture.add and set, and the swarm culture add and reindex command handlers",
+  "seam": "SeatMemory.learn, SwarmCulture.add and set, swarm culture add and reindex handlers, master priming and packaged command references",
   "tests": [
     "tests/inbox/test_instruction_stores.py::test_stored_note_fields_and_culture_bytes_remain_compatible",
     "tests/inbox/test_instruction_stores.py::test_new_note_retires_judged_old_note_without_reusing_numbers",
@@ -50,6 +50,9 @@
     "tests/inbox/test_instruction_stores.py::test_retired_note_registration_does_not_call_the_gateway",
     "tests/inbox/test_instruction_stores.py::test_culture_registration_embeds_the_incoming_line_only_once",
     "tests/inbox/test_instruction_stores.py::test_indexing_reads_the_requested_source_namespace",
-    "tests/inbox/test_instruction_stores.py::test_missing_vectors_skip_known_and_incoming_refs_and_continue_after_a_gateway_error"
+    "tests/inbox/test_instruction_stores.py::test_missing_vectors_skip_known_and_incoming_refs_and_continue_after_a_gateway_error",
+    "tests/inbox/test_instruction_stores.py::test_culture_supersession_removes_every_recognized_line_separator",
+    "tests/inbox/test_instruction_stores.py::test_culture_readdition_moves_every_recognized_line_separator_to_the_tail",
+    "tests/swarm/test_instruction_reindex.py::test_master_prompt_and_command_references_advertise_culture_registration"
   ]
 }

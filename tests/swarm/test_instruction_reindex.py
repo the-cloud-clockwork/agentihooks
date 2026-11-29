@@ -124,3 +124,22 @@ def test_culture_add_refuses_every_non_instruction_line(store: Any, text: str) -
     with pytest.raises(cli.SwarmError, match="culture add needs one instruction line"):
         cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "add", text]))
     assert store.culture.get("probe") == ""
+
+
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_master_prompt_and_command_references_advertise_culture_registration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pathlib import Path
+
+    from scripts.swarm import prompt
+
+    monkeypatch.setattr(prompt, "summary_lines", lambda slug: [])
+    master = prompt.build_master("probe", "/repo", "master", {})
+    reference = (
+        Path(__file__).resolve().parents[2] / "profiles/package/skills/agentihooks-toolbelt/SKILL.md"
+    ).read_text()
+    for text in (master, cli.__doc__ or "", reference):
+        assert "culture add TEXT" in text
+        assert "culture set FILE" in text
+        assert "reindex" in text

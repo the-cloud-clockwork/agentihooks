@@ -653,3 +653,25 @@ def test_missing_vectors_skip_known_and_incoming_refs_and_continue_after_a_gatew
     assert embedded == ["unavailable guidance", "missing guidance"]
     found = {item.instruction.ref: item.instruction.text for item in vectors.nearest("namespace", (1.0, 0.0), 10)}
     assert found == {"known": "already indexed", "missing": "missing guidance"}
+
+
+@pytest.mark.parametrize(
+    "separator", ["\n", "\r", "\r\n", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
+)
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_culture_supersession_removes_every_recognized_line_separator(client: Any, separator: str) -> None:
+    culture = SwarmCulture(client)
+    culture.set("probe", f"# Culture\n- old guidance{separator}- independent guidance\n")
+    assert culture.add("probe", "new guidance") == "# Culture\n- independent guidance\n- new guidance\n"
+    found = RedisVectorStore(client).nearest("swarm:probe:culture", (1.0, 0.0), 10)
+    assert {item.instruction.text for item in found} == {"- independent guidance", "- new guidance"}
+
+
+@pytest.mark.parametrize(
+    "separator", ["\n", "\r", "\r\n", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
+)
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_culture_readdition_moves_every_recognized_line_separator_to_the_tail(client: Any, separator: str) -> None:
+    culture = SwarmCulture(client)
+    culture.set("probe", f"- guidance{separator}- independent guidance\n")
+    assert culture.add("probe", "- guidance") == "- independent guidance\n- guidance\n"
