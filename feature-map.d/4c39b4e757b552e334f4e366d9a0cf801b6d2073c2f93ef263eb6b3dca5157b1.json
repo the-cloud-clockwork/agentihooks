@@ -9,6 +9,7 @@
     "tests/swarm_ledger/test_section_meta_isolation.py::test_counts_read_preserves_the_aggregate_section_and_closed_counts",
     "tests/swarm_ledger/test_section_meta_isolation.py::test_a_missing_swarm_key_retains_the_aggregate_missing_answer",
     "tests/swarm_ledger/test_page_section_counts.py::test_page_counts_and_header_survive_either_response_order",
-    "tests/swarm_ledger/test_page_section_counts.py::test_failed_counts_leave_the_header_and_sections_readable"
+    "tests/swarm_ledger/test_page_section_counts.py::test_failed_counts_leave_the_header_and_sections_readable",
+    "tests/swarm_ledger/test_section_meta_isolation.py::test_artifact_sanity_serves_the_same_separate_meta_and_counts_contract"
   ]
 }

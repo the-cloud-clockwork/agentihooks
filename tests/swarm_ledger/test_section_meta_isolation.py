@@ -2,7 +2,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm_ledger import ledger_server
+from scripts.swarm_ledger import artifact_sanity, ledger_server
 from scripts.swarm_ledger.api import summary
 from tests.swarm_ledger.test_api_v1 import authority_live, live, request, stored
 from tests.swarm_ledger.test_summary_read import document
@@ -62,3 +62,25 @@ def test_a_missing_swarm_key_retains_the_aggregate_missing_answer(
     expected = (404, {"error": {"code": "swarm_missing", "message": "No swarm for this ledger"}})
     assert request(live, "GET", "swarm") == expected
     assert request(live, "GET", f"swarm/{name}") == expected
+
+
+@pytest.mark.feature("ledger-section-meta-isolation")
+@pytest.mark.parametrize("name", ["meta", "counts"])
+def test_artifact_sanity_serves_the_same_separate_meta_and_counts_contract(name: str) -> None:
+    from tests.swarm_ledger.test_artifact_sanity import answered
+
+    state = {
+        "title": "Report",
+        "overview": "Intent",
+        "tasks": [{"id": "t-one", "state": "claimed"}],
+        "_meta": {"rev": 3, "closed": {"tasks": {"hidden": 7}}},
+    }
+    sections = {part: {"open": 0, "states": {}} for part in summary.PAGED}
+    sections["tasks"] = {"open": 1, "states": {"claimed": 1}}
+    expected = (
+        {"title": "Report", "overview": "Intent", "_meta": {"rev": 3}}
+        if name == "meta"
+        else {"sections": sections, "_meta": {"closed": {"tasks": {"hidden": 7}}}}
+    )
+    url = f"http://x/api/v1/ledgers/artifact-sanity/sections/{name}"
+    assert answered(lambda route: artifact_sanity._feed(route, state), url)["json"] == {"data": expected, "revision": "r"}
