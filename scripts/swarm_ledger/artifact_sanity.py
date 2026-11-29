@@ -252,8 +252,10 @@ def _feed(route: Any, doc: dict[str, Any]) -> None:
         return _events(route, doc)
     if parts.path.endswith("/summary") or "/sections/" in parts.path:
         return _summary(route, doc)
-    if parts.path.endswith("/swarm") or "/swarm/" in parts.path:
+    if parts.path.endswith("/swarm"):
         return _swarm(route)
+    if "/swarm/" in parts.path:
+        return route.fulfill(status=404, body="no swarm")
     if "state=open" in parts.query:
         return _open_page(route, doc)
     return route.fulfill(status=404, body="no such route")

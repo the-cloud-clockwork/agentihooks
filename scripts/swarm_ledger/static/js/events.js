@@ -1,5 +1,5 @@
 import { RETRY_MS } from "./config.js";
-import { openEvents, readSwarm, readSwarmPart } from "./api.js";
+import { openEvents, readSwarm } from "./api.js";
 import { clearReads, resourceRead, retryReads } from "./read_state.js";
 import { applyPatch } from "./patch.js";
 import { disconnected, resume } from "./sync.js";
@@ -10,6 +10,9 @@ import { loadOrders } from "./orders.js";
 let eventCursor = null;
 let snapshot = null;
 const latest = { swarm: null };
+const SWARM_PARTS = ["config", "tasks", "agents", "quota", "quota_capacity", "doctor", "findings", "handoffs", "recovery",
+  "context", "commands", "terminals", "executions", "lifecycle", "last_tick", "last_tick_activity", "top_bottleneck",
+  "overlays_available", "gate_modes", "master_affinity", "done_today", "compact_limit", "admission"];
 
 function swarmFrame(status) {
   clearReads("swarm/");
@@ -47,9 +50,11 @@ async function swarmAnswer(resp) {
   return resp.json();
 }
 
-async function swarmPart(name, collection) {
-  let reply = await swarmAnswer(await (collection ? readSwarm(name) : readSwarmPart(name)));
-  if (!collection) return reply.data;
+async function swarmPart(name) {
+  const first = await readSwarm(name);
+  if (first.status === 404) return undefined;
+  let reply = await swarmAnswer(first);
+  if (!Array.isArray(reply.data)) return reply.data;
   const rows = [...reply.data];
   while (reply.next_cursor) {
     reply = await swarmAnswer(await readSwarm(name, reply.next_cursor));
@@ -58,21 +63,10 @@ async function swarmPart(name, collection) {
   return rows;
 }
 
-function loadSwarmParts(reply) {
-  latest.swarm ||= { config: {}, tasks: {} };
-  for (const name of reply.collections || []) latest.swarm[name] ||= [];
-  if (!reply.parts) Object.assign(latest.swarm, reply.data);
-  const names = [...(reply.parts || []), ...(reply.collections || [])];
-  if (!names.length) return receiveSwarm(Object.keys(reply.data || {}).length ? latest.swarm : null);
-  for (const name of names) resourceRead(`swarm/${name}`,
-    () => swarmPart(name, (reply.collections || []).includes(name)),
-    (data) => { latest.swarm = { ...latest.swarm, [name]: data }; },
-    () => receiveSwarm(latest.swarm));
-}
-
 export function loadSwarm() {
-  return resourceRead("swarm/discovery", async () => swarmAnswer(await readSwarm()), loadSwarmParts,
-    () => { if (latest.swarm) receiveSwarm(latest.swarm); });
+  return Promise.allSettled(SWARM_PARTS.map((name) => resourceRead(`swarm/${name}`, () => swarmPart(name),
+    (data) => { if (data !== undefined) latest.swarm = { config: {}, tasks: {}, ...latest.swarm, [name]: data }; },
+    () => { if (latest.swarm) receiveSwarm(latest.swarm); })));
 }
 
 async function takeFrame(block) {

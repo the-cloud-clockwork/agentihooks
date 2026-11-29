@@ -179,6 +179,8 @@ def fulfill_events(route: Any, ledger: dict | None = None, swarm: dict | None = 
         if swarm is None:
             return route.fulfill(status=404, body="no swarm")
         name = parts.path.split("/swarm/", 1)[1] if "/swarm/" in parts.path else ""
+        if name and name not in swarm:
+            return route.fulfill(status=404, body="no such swarm resource")
         return route.fulfill(json=swarm_reply(swarm, name))
     return route.fulfill(json=view_page(view, parts.path.rsplit("/", 1)[1]))
 

@@ -383,11 +383,18 @@ def test_feed_answers_404_for_a_path_it_does_not_recognize() -> None:
 
 
 @pytest.mark.feature("ledger-summary-read")
-@pytest.mark.parametrize("suffix", ["/swarm", "/swarm/agents"])
+@pytest.mark.parametrize("suffix", ["/swarm"])
 def test_feed_routes_a_path_naming_swarm_in_the_middle_to_the_swarm_route(suffix: str) -> None:
     doc: dict[str, Any] = {"_meta": {"rev": 1}}
     url = f"http://x/api/v1/ledgers/artifact-sanity{suffix}"
     assert answered(lambda r: sanity._feed(r, doc), url) == {"json": {"data": {}, "collections": []}}
+
+
+@pytest.mark.feature("ledger-summary-read")
+def test_feed_answers_a_named_swarm_part_as_missing() -> None:
+    doc: dict[str, Any] = {"_meta": {"rev": 1}}
+    url = "http://x/api/v1/ledgers/artifact-sanity/swarm/agents?limit=100"
+    assert answered(lambda r: sanity._feed(r, doc), url) == {"status": 404, "body": "no swarm"}
 
 
 @pytest.mark.feature("ledger-summary-read")

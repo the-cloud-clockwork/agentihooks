@@ -86,6 +86,8 @@ def section_page(browser: Any) -> Iterator[tuple[Any, dict[str, Any]]]:
             )
         if resource.startswith("swarm/") and resource.split("/")[1] in SWARM:
             return route.fulfill(json={"data": SWARM[resource.split("/")[1]], "revision": "r", "next_cursor": None})
+        if resource.startswith("swarm/"):
+            return route.fulfill(status=404, json={"error": {"code": "resource_missing"}})
         if resource in OPEN:
             query = parse_qs(parts.query)
             offset = int(query.get("offset", [0])[0])
@@ -126,6 +128,22 @@ def test_successful_reads_keep_every_ledger_section_available(section_page: tupl
     readable_siblings(page)
     assert page.locator("#title").text_content() == DOC["title"]
     assert page.locator("#overview").text_content() == DOC["overview"]
+
+
+@pytest.mark.feature("ledger-page-section-loads")
+def test_the_page_reads_named_parts_and_never_the_whole_summary_or_swarm(
+    section_page: tuple[Any, dict[str, Any]],
+) -> None:
+    page, state = section_page
+    page.goto(PAGE_URL)
+    readable_siblings(page)
+    page.locator("#tab-swarm").click()
+    page.wait_for_function(
+        "() => document.querySelector('#swarm-agents').textContent.includes('engineer readable')", timeout=15000
+    )
+    assert set(READS) | set(SWARM_READS) <= state["calls"].keys()
+    assert state["calls"]["summary"] == 0
+    assert state["calls"]["swarm"] == 0
 
 
 @pytest.mark.feature("ledger-page-section-loads")
