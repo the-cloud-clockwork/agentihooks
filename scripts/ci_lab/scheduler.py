@@ -52,6 +52,7 @@ from scripts.ci_lab import (
     lease_api,
     merges,
     metrics,
+    open_pulls,
     reconciliation,
     service,
     shadow,
@@ -63,7 +64,7 @@ from scripts.ci_lab.capacity import Load
 from scripts.ci_lab.checks import Checks, MoveRefused, Output, PostRefused, Token
 from scripts.ci_lab.delivery import CLASSES, DELIVERY, DELIVERY_SCHEMA, load_runtime
 from scripts.ci_lab.digests import LOCKFILE, GradeInputs, StaticInputs, Toolchain, digest, grade_key, static_key
-from scripts.ci_lab.intake import GradeRequest, admit, named, served, serves
+from scripts.ci_lab.intake import RECONCILE, GradeRequest, admit, named, served, serves
 from scripts.ci_lab.leases import Leases, release, solo
 from scripts.ci_lab.manifests import Background, Fetcher, FetchPending, FetchRefused, FetchUnanswered
 from scripts.ci_lab.objects import Objects, S3Objects, Uploads, flakes_path, manifest_folder, unit_path, upload_path
@@ -871,6 +872,7 @@ class Scheduler:
         self._quiets: dict[str, _Quiet] = {}
         self._undrained: list[str] = []
         self._drained = False
+        self._reconciliation = reconciliation.Reconciliation(ports.open_pulls) if ports.open_pulls is not None else None
 
     def tick(self, now_ms: int) -> list[str]:
         """Run one pass: on the first pass retire the pull request grades whose head nothing wants, then retire the
@@ -1039,10 +1041,16 @@ class Scheduler:
         return _still(quiet, states, now_ms, self.held[quiet.repo])
 
     def _intake(self, now_ms: int) -> list[str]:
-        heads = self.ports.inbox.heads()
+        reconciled, lines = self._reconcile(now_ms)
+        heads = [*reconciled, *self.ports.inbox.heads()]
         fixes = self.ports.hotfixes() if heads else frozenset[str]()
-        actions: list[str] = []
+        actions: list[str] = list(lines)
         for head in heads:
+            if head.event.action == RECONCILE:
+                actions.append(
+                    f"reconciled {head.event.head} of {head.event.repo}#{head.event.pull_number}: "
+                    "no head event reached the lab"
+                )
             if not serves(self.settings.served, head.event.repo):
                 actions.append(f"ignored {head.event.head}: {head.event.repo} is not a served repository")
                 continue
@@ -1064,6 +1072,21 @@ class Scheduler:
                 continue
             actions.append(self._hold(request, head.lane, head.ref, now_ms))
         return actions
+
+    def _reconcile(self, now_ms: int) -> tuple[list[Head], list[str]]:
+        if self._reconciliation is None or self.settings.served is None:
+            return [], []
+        events, lines = self._reconciliation.run(now_ms, self.settings.served, self.known)
+        return [Head(event, event.lane, "") for event in events], lines
+
+    def known(self, repo: str, head: str) -> bool:
+        if self.grades_of(head):
+            return True
+        for raw in self.client.hvals(WAITING):
+            waiting = json.loads(raw)
+            if waiting["request"]["repo"] == repo and waiting["request"]["head"] == head:
+                return True
+        return False
 
     def _plant(self, request: GradeRequest, actions: list[str]) -> GradeRequest | None:
         """Return a plant head's request based on the head's merge base with dev, resolved before the head is held or
@@ -2613,6 +2636,7 @@ def build(
         resolve_merges,
         expander.bundle,
         ahead=resolve_merges.ask,
+        open_pulls=open_pulls.OpenPulls(),
     )
     repository = environ[REPOSITORY]
     listing = environ.get(contract.SERVED_REPOSITORIES, "")

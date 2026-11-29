@@ -1,0 +1,21 @@
+rules:
+  - id: lab-ports-built-without-open-pull-requests
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A pull request head whose webhook delivery was refused during a bus outage was never graded, so its required
+      gate read the lab checks as absent. The scheduler built without the pull request reader reconciles no open
+      head a webhook event never reached it with. Pass open_pulls, built from the lab App, where build makes Ports.
+    paths:
+      include:
+        - /scripts/ci_lab/scheduler.py
+        - lab-ports-built-without-open-pull-requests.py
+    patterns:
+      - pattern-inside: |
+          def build(...):
+              ...
+      - pattern-either:
+          - patterns:
+              - pattern: Ports(...)
+              - pattern-not: Ports(..., open_pulls=$READER, ...)
+          - pattern: Ports(..., open_pulls=None, ...)
