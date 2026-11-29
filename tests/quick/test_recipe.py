@@ -1202,7 +1202,11 @@ def _pane_rows() -> dict[int, proc.Process]:
 
 
 def _saved_pane(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, table: dict[int, proc.Process]) -> None:
-    monkeypatch.setattr(recipe.proc, "processes", lambda root=Path("/proc"): dict(table))
+    def inventory(root: Path = Path("/proc")) -> dict[int, proc.Process]:
+        assert root == Path("/proc")
+        return dict(table)
+
+    monkeypatch.setattr(recipe.proc, "processes", inventory)
     protected = [table[1], table[3], table[4], table[20]]
     recipe._record_pane(tmp_path / recipe.PID, 7, protected)
     recipe.record(tmp_path / recipe.PID, 7)
@@ -1262,6 +1266,77 @@ def test_a_pane_stop_never_targets_later_children_of_preexisting_protected_proce
     assert recipe.stop(tmp_path) is True
     assert sent == [7, 8, 9, 13]
     assert table[21].state == table[22].state == "S"
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+def test_a_pane_stop_follows_nested_descendants_across_process_groups(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import dataclasses
+
+    monkeypatch.setattr(recipe, "time", _Clock())
+    table = _pane_rows()
+    _saved_pane(tmp_path, monkeypatch, table)
+    table[14] = proc.Process(14, 8, 14, 1, 140, "S", "grandchild", ())
+    table[15] = proc.Process(15, 14, 15, 1, 150, "S", "great-grandchild", ())
+    sent: list[tuple[int, signal.Signals]] = []
+    monkeypatch.setattr(recipe.os, "pidfd_open", lambda pid: pid)
+    monkeypatch.setattr(recipe.os, "close", lambda descriptor: None)
+
+    def send(descriptor: int, number: signal.Signals) -> None:
+        sent.append((descriptor, number))
+        table[descriptor] = dataclasses.replace(table[descriptor], state="Z")
+
+    monkeypatch.setattr(recipe.signal, "pidfd_send_signal", send)
+    assert recipe.stop(tmp_path) is True
+    expected = {7, 8, 9, 13, 14, 15}
+    assert set(sent) == {(pid, signal.SIGTERM) for pid in expected}
+    assert len(sent) == len(expected)
+    assert all(table[pid].state == "Z" for pid in expected)
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+@pytest.mark.parametrize("missing", ["session", "runner", "leader-protected"])
+def test_a_pane_stop_refuses_each_invalid_protected_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: str
+) -> None:
+    import dataclasses
+
+    table = _pane_rows()
+    _saved_pane(tmp_path, monkeypatch, table)
+    pane = recipe._read_pane(tmp_path)
+    assert pane is not None
+    protected = set(pane.protected)
+    if missing == "session":
+        protected.remove(pane.session)
+    elif missing == "runner":
+        protected.remove(pane.runner)
+    else:
+        protected.add(pane.leader)
+    recipe._write_pane(dataclasses.replace(pane, protected=frozenset(protected)))
+    monkeypatch.setattr(recipe.os, "pidfd_open", lambda pid: pytest.fail("protected identities are invalid"))
+    assert recipe.stop(tmp_path) is False
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+@pytest.mark.parametrize("changed", ["pid", "seen"])
+def test_a_reaped_program_with_no_survivors_still_needs_consistent_saved_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: str
+) -> None:
+    import dataclasses
+
+    table = _pane_rows()
+    _saved_pane(tmp_path, monkeypatch, table)
+    table.pop(7)
+    table.pop(8)
+    for pid in (9, 13):
+        table[pid] = dataclasses.replace(table[pid], state="Z")
+    if changed == "pid":
+        (tmp_path / recipe.PID).write_text("8")
+    else:
+        (tmp_path / recipe.SEEN).write_text("7 71")
+    monkeypatch.setattr(recipe.os, "pidfd_open", lambda pid: pytest.fail("saved identity is inconsistent"))
+    assert recipe.stop(tmp_path) is False
 
 
 @pytest.mark.feature("quick-program-forced-stop")

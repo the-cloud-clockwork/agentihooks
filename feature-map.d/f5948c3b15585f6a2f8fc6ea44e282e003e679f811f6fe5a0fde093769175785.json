@@ -5,6 +5,9 @@
   "behaviour": "A quick program runs in its own process group and holds the pane terminal until it ends. Its runner adopts orphaned descendants and records verified program, runner and session identities. Cleanup follows verified descendants across process group changes within that session while protecting preexisting processes and unrelated branches. Each signal uses a freshly verified process handle. Observed descendant identities survive unfinished runner cleanup. Stop succeeds only when every owned target is gone, and forced replacement starts afterward. A missing leader permits inventory only and refuses replacement while owned remnants survive. Detached sessions, reused identifiers and dead states are handled safely. Direct callers and old records retain process group cleanup and the legacy single process handle stop.",
   "seam": "scripts.quick.recipe.run_program and scripts.quick.recipe.stop, driven through a real launcher in its own session and through a pseudo terminal",
   "tests": [
+    "tests/quick/test_recipe.py::test_a_pane_stop_follows_nested_descendants_across_process_groups",
+    "tests/quick/test_recipe.py::test_a_pane_stop_refuses_each_invalid_protected_identity",
+    "tests/quick/test_recipe.py::test_a_reaped_program_with_no_survivors_still_needs_consistent_saved_identity",
     "tests/quick/test_recipe.py::test_a_stop_observes_the_runners_final_ownership_write_before_allowing_replacement",
     "tests/quick/test_recipe.py::test_a_runner_preserves_unfinished_descendant_identities_before_it_reaps_the_program",
     "tests/quick/test_recipe.py::test_the_runner_ends_adopted_orphans_in_other_groups_before_the_shell_returns",
