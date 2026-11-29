@@ -4915,10 +4915,11 @@ names, posts it and removes one entry from the merge queue through the GitHub Ap
 first, so the hub's `merge.dequeued` event of that pull request carries `culprit`.
 
 The module is a library with no live caller. Nothing in the scheduler, the hub or the workflows
-calls it, so no red group gets a comment or a removal from it on `dev` today. A live caller needs
-inputs the lab does not produce yet: a cached verdict of each merge group entry graded alone against
-`dev`, and the pull request url of each entry. Dev's `delivery.yaml` also lists no
-`lab.queue.authoritative` gate, so no merge group check run is the lab's to decide. Wiring the
+calls it, so no red group gets a comment or a removal from it on `dev` today, and no code on `dev`
+builds its inputs. A caller must supply a cached verdict of each merge group entry graded alone
+against `dev` and the pull request url of each entry. Dev's `delivery.yaml` also lists no
+`lab.queue.authoritative` gate, so a merge group grade posts no `lab/<gate>` check run (see
+[Skipped checks for authoritative gates](#skipped-checks-for-authoritative-gates)). Wiring the
 comment and the dequeue into the queue path is the successor task.
 
 ### Name the culprit
@@ -4953,8 +4954,8 @@ The walk never reads the entries behind the culprit, so a miss behind it does no
 A miss ahead of it stops the walk: the lab names nothing rather than blame a later entry it has not
 graded. `Finding.removed` is the entry that leaves the queue, the last url of the finding.
 `culprit.CULPRIT` and `culprit.INTERACTION` hold the two kinds. An interaction here is a group red
-only together; [`scripts.ci_lab.interaction`](#test-units), which picks the test batches a merge
-group runs, is a different module.
+only together; [`scripts.ci_lab.interaction`](#test-units), which picks the test units a merge
+group head must run, or the whole suite, is a different module.
 
 ```python
 >>> from scripts.ci_lab import culprit
@@ -5008,9 +5009,10 @@ token GitHub grants on another repository or with other levels is refused. Any o
 `GITHUB_APP_` variable (see [Entry points](#entry-points)), so a caller runs where the App variables
 are set, such as the scheduler, which already posts check runs through the App.
 
-Every request is a POST to `https://api.github.com` with a fresh `Authorization: Bearer <token>`
-header, `Accept: application/vnd.github+json` and `X-GitHub-Api-Version: 2022-11-28`, and a 30
-second timeout:
+Every request is a POST to `https://api.github.com` with `Authorization: Bearer <token>`, the token
+`auth.get_token()` returns on that request, plus `Accept: application/vnd.github+json` and
+`X-GitHub-Api-Version: 2022-11-28`, and a 30 second timeout. `GitHubAppAuth` reuses one
+installation token until five minutes before it expires.
 
 | Call | Requests | Accepted | Returns |
 |---|---|---|---|
@@ -5031,8 +5033,12 @@ A refused request raises `scripts.ci_lab.checks.PostRefused`, and nothing retrie
 | `POST graphql answered errors: <message>; <message>` | GitHub answered 200 with an `errors` list, such as for a pull request that is not queued |
 | `GitHub has no pull request at <url>` | The node lookup found nothing at the url, or something other than a pull request; no dequeue is sent |
 
-A token GitHub will not mint raises `GitAuthRefused` from `GitHubAppAuth` instead, with the message
+A token `GitHubAppAuth` cannot get raises `GitAuthRefused` instead, with the message
 `GitHub App cannot supply scoped contents write and pull_requests write credentials: <answer>`.
+The answer is `GitHub answered <status>` when the token request answers anything but 201, and
+`GitHub answered 201 with a token outside that scope` when the granted token covers another
+repository or other levels. A missing `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID` or
+`GITHUB_APP_PRIVATE_KEY` raises `KeyError` naming it when `Culprits(repo)` is built without `auth`.
 
 ### The dequeued event carries the culprit
 
@@ -5072,7 +5078,8 @@ A dequeue the hub learns from its GitHub poll or a webhook carries no `culprit` 
 `state`, `head` and `queued`. After the culprit observation the hub already records the pull
 request as not queued, so the later poll of the same dequeue publishes nothing: the one
 `merge.dequeued` event of that removal is the one with `culprit`. The `wait-ends-dequeued` reactor
-re-checks merge waits on either event the same way and reads no `culprit`.
+re-checks merge waits on either `merge.dequeued` event, the one with `culprit` or a polled one, the
+same way and reads no `culprit`.
 
 ### Remove a named entry
 
@@ -5133,7 +5140,8 @@ posts nothing.
 | The interaction removes an entry that looks innocent | An interaction always removes the last entry of the group | Expected; the comment on every named pull request says which one leaves |
 | `PostRefused: GitHub has no pull request at <url>` | The url names an issue, a deleted pull request or a mistyped path | Open the url; it must end in `/pull/<number>` |
 | `PostRefused: POST graphql answered errors: ...` naming a queue error | The pull request already left the queue or GitHub refused the removal | The pull request's merge queue state on GitHub |
-| `GitAuthRefused` naming `contents write and pull_requests write` | The App installation does not grant those levels on the repository, or the App variables are missing | The installation's permissions and repositories, and that the three `GITHUB_APP_` variables are set |
+| `GitAuthRefused` naming `contents write and pull_requests write` | GitHub refused the token request, or granted a token on another repository or with other levels | The installation's permissions and repositories |
+| `KeyError: 'GITHUB_APP_ID'`, or the installation id or private key variable, when `Culprits` is built | A `GITHUB_APP_` variable is not set where the caller runs | The three `GITHUB_APP_` variables are set in the caller's environment |
 | A `merge.dequeued` event has no `culprit` | The hub learned the dequeue from its GitHub poll or a webhook, not from `remove` | Whether `remove` ran for that pull request; nothing calls it on `dev` yet |
 | `remove` raised but `merge.dequeued` with `culprit` was published | The dequeue was refused after the announcement | The pull request is still queued on GitHub; the next hub poll publishes `merge.queued` |
 
