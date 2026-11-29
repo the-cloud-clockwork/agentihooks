@@ -13,6 +13,7 @@ import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 try:
     import fcntl
@@ -273,7 +274,7 @@ def _save_sessions(sessions: dict) -> None:
     os.replace(str(tmp), str(path))
 
 
-def _load_sessions() -> dict:
+def _load_sessions() -> dict[str, dict[str, Any]]:
     path = _sessions_path()
     if not path.exists() or path.stat().st_size == 0:
         return {}
