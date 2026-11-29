@@ -7,10 +7,10 @@ import pytest
 from scripts.swarm import commands
 from scripts.swarm_ledger import ledger_server
 from scripts.swarm_ledger.api import resources, routes, summary
-from tests.swarm_ledger.test_api_v1 import live, request, stored
+from tests.swarm_ledger.test_api_v1 import authority_live, live, request, stored
 from tests.swarm_ledger.test_summary_read import document
 
-__all__ = ["live"]
+__all__ = ["authority_live", "live", "commands", "routes"]
 
 
 @pytest.mark.feature("ledger-section-reads")
@@ -115,7 +115,6 @@ def test_a_swarm_scalar_read_bypasses_the_aggregate_view(live: dict[str, Any], m
     status, reply = request(live, "GET", "swarm/promotion")
     assert status == 200
     assert reply == {"data": {"state": "green"}, "revision": resources.revision({"state": "green"})}
-    assert commands.__name__ and routes.__name__
 
 
 @pytest.mark.feature("ledger-section-reads")
