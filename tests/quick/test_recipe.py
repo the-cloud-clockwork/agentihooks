@@ -1412,6 +1412,36 @@ def test_a_runner_preserves_unfinished_descendant_identities_before_it_reaps_the
 
 
 @pytest.mark.feature("quick-program-forced-stop")
+def test_a_stop_observes_the_runners_final_ownership_write_before_allowing_replacement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import dataclasses
+
+    table = _pane_rows()
+    _saved_pane(tmp_path, monkeypatch, table)
+    transitioned = False
+
+    def inventory(root: Path) -> dict[int, proc.Process]:
+        nonlocal transitioned
+        if not transitioned:
+            transitioned = True
+            pane = recipe._read_pane(tmp_path)
+            assert pane is not None
+            pane.known.update((table[pid].pid, table[pid].start_time) for pid in (8, 9, 13))
+            recipe._write_pane(tmp_path / recipe.PID, pane)
+            table.pop(7)
+            table.pop(3)
+            for pid in (8, 9, 13):
+                table[pid] = dataclasses.replace(table[pid], ppid=1)
+        return dict(table)
+
+    monkeypatch.setattr(recipe.proc, "processes", inventory)
+    monkeypatch.setattr(recipe.os, "pidfd_open", lambda pid: pytest.fail("the leader was already reaped"))
+    assert recipe.stop(tmp_path) is False
+    assert transitioned is True
+
+
+@pytest.mark.feature("quick-program-forced-stop")
 def test_the_runner_ends_adopted_orphans_in_other_groups_before_the_shell_returns(tmp_path: Path) -> None:
     child = tmp_path / "orphan.pid"
     program = (
