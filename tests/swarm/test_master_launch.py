@@ -1282,9 +1282,13 @@ def test_the_master_command_needs_its_up_action():
 def test_a_new_master_reads_quota_before_it_is_placed(up, monkeypatch):
     store, _, rt = up
     order = []
-    monkeypatch.setattr(
-        rt, "quota_capacity", lambda config, agents, now: order.append(("quota", config.slug, now)), raising=False
-    )
+
+    def capture(config, agents, now, store=None):
+        assert [a.lane for a in agents] == [MASTER]
+        assert store is not None
+        order.append(("quota", config.slug, now))
+
+    monkeypatch.setattr(rt, "quota_capacity", capture, raising=False)
     monkeypatch.setattr(rt, "quota_spent", lambda counter: order.append(("spent", counter(AT))), raising=False)
     store.redis.zadd(tick_module.HOST_SPENDS, {"now": AT, "later": AT + 1})
     spawn = rt.spawn

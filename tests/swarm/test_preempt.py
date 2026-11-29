@@ -120,6 +120,78 @@ def test_an_attempt_opens_no_episode_and_each_write_expires_within_the_window(st
     assert store.redis.get(key) == "3" and preempt.ANSWER_MS - 1_000 < store.redis.pttl(key) <= preempt.ANSWER_MS
 
 
+@pytest.mark.feature("swarm-preempt-seat-reserve")
+def test_step_remembers_the_lane_it_asked_for(store: RedisStore) -> None:
+    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
+    assert store.redis.get(store.key(SLUG, preempt.LANE, "t3")) == "eng"
+
+
+@pytest.mark.feature("swarm-preempt-seat-reserve")
+def test_an_attempt_also_refreshes_the_reserved_lanes_ttl(store: RedisStore) -> None:
+    key = store.key(SLUG, preempt.LANE, "t3")
+    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
+    assert store.redis.get(key) == "eng" and preempt.ANSWER_MS - 1_000 < store.redis.pttl(key) <= preempt.ANSWER_MS
+    preempt.attempted(store, SLUG, "t3", 3)
+    assert store.redis.get(key) == "eng" and preempt.ANSWER_MS - 1_000 < store.redis.pttl(key) <= preempt.ANSWER_MS
+
+
+@pytest.mark.feature("swarm-preempt-seat-reserve")
+def test_an_attempt_refreshes_the_waiting_tasks_own_shrunk_lane_key(store: RedisStore) -> None:
+    key = store.key(SLUG, preempt.LANE, "t3")
+    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
+    store.redis.pexpire(key, 100)
+    preempt.attempted(store, SLUG, "t3", 3)
+    assert store.redis.pttl(key) > 100
+
+
+@pytest.mark.feature("swarm-preempt-seat-reserve")
+def test_reserved_lanes_is_empty_before_any_ask(store: RedisStore) -> None:
+    assert preempt.reserved_lanes(store, SLUG, 1) == frozenset()
+
+
+@pytest.mark.feature("swarm-preempt-seat-reserve")
+def test_reserved_lanes_returns_the_lane_of_a_pending_ask(store: RedisStore) -> None:
+    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
+    assert preempt.reserved_lanes(store, SLUG, 2) == frozenset({"eng"})
+
+
+@pytest.mark.feature("swarm-preempt-seat-reserve")
+def test_reserved_lanes_forgets_an_expired_episode(store: RedisStore) -> None:
+    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
+    assert preempt.reserved_lanes(store, SLUG, 2 + preempt.ANSWER_MS) == frozenset()
+
+
+@pytest.mark.feature("swarm-preempt-seat-reserve")
+def test_reserved_lanes_forgets_a_claimed_task(store: RedisStore) -> None:
+    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
+    claimed = {**ROWS, "t3": {**ROWS["t3"], "state": "claimed"}}
+    preempt.step(SLUG, store, claimed, doc(), full(), 3)
+    assert preempt.reserved_lanes(store, SLUG, 3) == frozenset()
+
+
+@pytest.mark.feature("swarm-preempt-seat-reserve")
+def test_reserved_lanes_forgets_a_task_dropped_from_the_rows(store: RedisStore) -> None:
+    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
+    dropped = {task_id: row for task_id, row in ROWS.items() if task_id != "t3"}
+    preempt.step(SLUG, store, dropped, doc(), {}, 3)
+    assert preempt.reserved_lanes(store, SLUG, 3) == frozenset()
+
+
+@pytest.mark.feature("swarm-preempt-seat-reserve")
+def test_reserved_lanes_holds_an_unclaimed_task_once_its_lane_has_room(store: RedisStore) -> None:
+    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
+    preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
+    preempt.step(SLUG, store, ROWS, doc(), {}, 3)
+    assert preempt.reserved_lanes(store, SLUG, 3) == frozenset({"eng"})
+
+
 @pytest.mark.feature("repeated-subject-notices-pass-the-seen-claim")
 def test_each_ask_for_one_waiting_task_passes_the_seen_claim(store: RedisStore) -> None:
     """A holder reads a new ask after its lane refills and both the answer window and victim cooldown pass."""

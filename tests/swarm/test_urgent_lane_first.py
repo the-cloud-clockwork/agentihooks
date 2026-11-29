@@ -23,8 +23,8 @@ def live(**lanes: int) -> list[AgentRecord]:
     return [AgentRecord(f"{lane}-{n}", lane, f"{lane}{n}") for lane, count in lanes.items() for n in range(count)]
 
 
-def demand(counts: dict[str, int], urgent: dict[str, int]) -> autoscale.Demand:
-    return autoscale.Demand({"eng": 0, "ci": 0, "plan": 0, "review": 0, **counts}, urgent)
+def demand(counts: dict[str, int], urgent: dict[str, int], reserved: frozenset[str] = frozenset()) -> autoscale.Demand:
+    return autoscale.Demand({"eng": 0, "ci": 0, "plan": 0, "review": 0, **counts}, urgent, reserved)
 
 
 def placed(decision: dict[str, Any]) -> dict[str, int]:
@@ -114,6 +114,12 @@ def test_scarce_ceiling_room_without_urgent_work_goes_one_seat_each_to_plan_then
     assert ceilings({"plan": 0, "ci": 0, "eng": 1}, 2, work) == {"plan": 1, "ci": 1, "eng": 1}
 
 
+@pytest.mark.feature("swarm-preempt-seat-reserve")
+def test_ceilings_give_the_opportunistic_seat_only_to_the_reserved_lane() -> None:
+    work = demand({"plan": 1, "ci": 1, "eng": 3}, {}, reserved=frozenset({"eng"}))
+    assert ceilings({"plan": 0, "ci": 0, "eng": 1}, 2, work) == {"plan": 0, "ci": 0, "eng": 3}
+
+
 @pytest.mark.feature("swarm-urgent-lane-first")
 def test_urgent_lanes_fill_their_ceiling_room_lowest_ceiling_first() -> None:
     work = demand({"plan": 1, "ci": 1, "eng": 3}, {"ci": 1, "eng": 3})
@@ -166,6 +172,13 @@ def test_the_plan_floor_cuts_neither_lane_when_both_hold_urgent_work() -> None:
     work = demand({"plan": 1, "ci": 2, "eng": 1}, {"eng": 1, "ci": 1})
     caps = plan_cap_floor.ceilings({"plan": 0, "ci": 2, "eng": 1}, work)
     assert caps == {"plan": 1, "ci": 2, "eng": 1}
+
+
+@pytest.mark.feature("swarm-preempt-seat-reserve")
+def test_the_plan_floor_takes_no_seat_while_a_lane_is_reserved() -> None:
+    work = demand({"plan": 1, "ci": 1, "eng": 3}, {}, reserved=frozenset({"eng"}))
+    caps = plan_cap_floor.ceilings({"plan": 0, "ci": 1, "eng": 3}, work)
+    assert caps == {"plan": 0, "ci": 1, "eng": 3}
 
 
 @pytest.mark.feature("swarm-urgent-lane-first")
