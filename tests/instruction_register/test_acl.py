@@ -19,6 +19,7 @@ def test_hive_member_can_write_instruction_vectors(namespace: str) -> None:
 @pytest.mark.feature("instruction-register-engine")
 def test_hive_worker_key_names_its_writer_command() -> None:
     page = (Path(__file__).resolve().parents[2] / "docs" / "pillars" / "hives.md").read_text()
+    assert "\n### Worker keys\n" in page
     section = page.split("\n### Worker keys\n", 1)[1].split("\n### ", 1)[0]
     rows = [line for line in section.splitlines() if line.startswith("| `agentihooks instructions register` |")]
 
