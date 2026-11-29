@@ -99,9 +99,10 @@ command fails at once without a request, so a gateway that hangs costs one
 timeout per command: culture set, culture add, swarm learned, the swarm reindex
 command and `agentihooks instructions reindex` still write their culture text and
 notes, and culture set and reindex list each line they could not register.
-Swarm learned adds a `failed` list to its output, and culture add prints the
-retained culture with a JSON report holding a `failed` list on standard error;
-each item names a line that was not indexed or whose selection failed.
+When a line fails, swarm learned adds a `failed` list to its output and culture
+add prints a JSON report with a `failed` list on standard error beside the
+retained culture; each item names a line that was not indexed or whose
+selection failed.
 Responses nested too deeply to decode are malformed answers.
 The shared memory and ledger knowledge embedding URL checks stay unchanged.
 
