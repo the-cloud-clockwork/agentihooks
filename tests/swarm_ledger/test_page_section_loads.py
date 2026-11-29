@@ -328,14 +328,39 @@ def test_metadata_recovery_finishes_the_complete_open_sections(
 
 
 @pytest.mark.feature("ledger-page-section-loads")
+@pytest.mark.parametrize("pending", [False, True])
 def test_metadata_observation_does_not_acknowledge_unread_section_changes(
-    section_page: tuple[Any, dict[str, Any]],
+    section_page: tuple[Any, dict[str, Any]], pending: bool
 ) -> None:
     page, state = section_page
     page.goto(PAGE_URL)
     readable_siblings(page)
+    page.wait_for_function(
+        """async () => {
+      const main = document.querySelector("script[type=module]").src;
+      await (await import(new URL("sync.js", main))).loaded;
+      return true;
+    }""",
+        timeout=15000,
+    )
+    if pending:
+        page.evaluate("""() => {
+          const original = window.fetch;
+          let first = true;
+          window.fetch = (url, options) => {
+            const response = original(url, options);
+            if (first && String(url).includes("/sections/notes")) {
+              first = false;
+              return response.then(reply => new Promise(resolve => { window.releaseOld = () => resolve(reply); }));
+            }
+            return response;
+          };
+        }""")
     state["view"]["_meta"]["rev"] = 3
-    ledger_change(page, {"rev": 2, "from": 1, "patch": {"o": {"_meta": {"v": {"rev": 3}}}}, "rows": {}})
+    parts = {"_meta": {"v": {"rev": 3}}}
+    if pending:
+        parts["notes"] = {"v": state["view"]["notes"]}
+    ledger_change(page, {"rev": 2, "from": 1, "patch": {"o": parts}, "rows": {}})
     page.wait_for_function(
         """async () => {
       const main = document.querySelector("script[type=module]").src;
@@ -344,9 +369,16 @@ def test_metadata_observation_does_not_acknowledge_unread_section_changes(
     }""",
         timeout=15000,
     )
+    if pending:
+        page.wait_for_function("() => typeof window.releaseOld === 'function'", timeout=15000)
     newer = {**state["view"]["notes"][0], "text": "Late section update"}
     state["view"]["notes"] = [newer]
     ledger_change(page, {"rev": 3, "from": 2, "patch": {"o": {"notes": {"v": [newer]}}}, "rows": {}})
     page.wait_for_function(
         "() => document.querySelector('#notes').textContent.includes('Late section update')", timeout=15000
     )
+    if pending:
+        page.evaluate("window.releaseOld()")
+        page.wait_for_function(
+            "() => document.querySelector('#notes').textContent.includes('Late section update')", timeout=15000
+        )

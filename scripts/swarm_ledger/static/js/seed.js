@@ -229,6 +229,7 @@ export function receiveChange(change) {
   if (!held) return;
   if (heldRev >= change.rev) {
     eventRev = change.rev;
+    for (const key of touched) clearReads(`ledger/${key === "_meta" ? "meta" : key}`, true);
     refreshSummary(touched);
     return;
   }
