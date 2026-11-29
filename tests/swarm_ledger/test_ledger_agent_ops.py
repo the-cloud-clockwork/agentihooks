@@ -63,7 +63,7 @@ def test_scope_write_guards_require_a_task_path() -> None:
         "value": True,
         "if_state": ["open"],
     }
-    with pytest.raises(ValueError, match="set guards require a task path"):
+    with pytest.raises(ValueError, match=r"^set guards require a task path$"):
         ledger_agent_ops.check(operation)
 
 

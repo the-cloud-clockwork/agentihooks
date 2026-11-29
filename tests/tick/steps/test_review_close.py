@@ -228,14 +228,32 @@ def test_older_release_arriving_after_newer_release_is_retired(delayed: bool, ne
 
 
 @pytest.mark.feature("swarm-review-close")
-def test_bound_bus_uses_the_authorized_global_hub_snapshot_reader() -> None:
+@pytest.mark.parametrize("active_step", [False, True])
+def test_bound_bus_uses_the_authorized_global_hub_snapshot_reader(
+    monkeypatch: pytest.MonkeyPatch, active_step: bool
+) -> None:
     module, bus, ledger, found = review(), open_bus(BusConfig()), ClosingLedger(), store()
     snapshots = bus.state(pulls.BUCKET)
     snapshots.create(pulls.key(PULL), json.dumps({"state": "merged"}).encode())
     bound = cast(Bus, BoundBus(bus))
-    state = module.ReviewState(snapshots, StoreCoordination(found, SLUG, "swarm"), Deadline.after(10))
     own = task("pr", {"url": PULL})
-    assert len(module.review_pass(bound, SLUG, doc(own), ledger, NOW, found, state)) == 1
+    if active_step:
+        monkeypatch.setattr(module, "_bus", lambda: bound)
+        monkeypatch.setattr(module, "_hub_bus", lambda: bus)
+        monkeypatch.setattr(found, "config", lambda slug: SimpleNamespace(state="running", max_review=1))
+        values = {
+            "store": found,
+            "slug": SLUG,
+            "doc": doc(own),
+            "ledger": ledger,
+            "tools": fake_tools(frozenset({"coordination"})),
+            "deadline": Deadline.after(10),
+        }
+        actions = module._review_pass(SimpleNamespace(now_ms=lambda: NOW), values.__getitem__)
+    else:
+        state = module.ReviewState(snapshots, StoreCoordination(found, SLUG, "swarm"), Deadline.after(10))
+        actions = module.review_pass(bound, SLUG, doc(own), ledger, NOW, found, state)
+    assert len(actions) == 1
     assert scoped(ledger) == {f"tasks/{own['id']}/out_of_scope"}
 
 
