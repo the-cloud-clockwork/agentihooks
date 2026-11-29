@@ -141,7 +141,7 @@ def test_an_empty_or_partial_stream_swarm_keeps_the_parts_already_read(browser: 
         **SWARM,
         "agents": [{"name": "engineer readable", "lane": "eng", "status": "working", "profile": "frontend"}],
     }
-    paused = {"config": {**SWARM["config"], "state": "paused"}}
+    paused = {"config": {**SWARM["config"], "state": "paused"}, "tasks": {}}
     context, page, _ = stub_page(browser, [(doc, full, "full"), (doc, None, "empty"), (doc, paused, "partial")])
     page.locator("#tab-swarm").click()
     page.wait_for_function("() => document.querySelector('#swarm-agents').textContent.includes('engineer readable')")
