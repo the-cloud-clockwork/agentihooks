@@ -77,7 +77,7 @@ def test_embed_failure_stores_no_vector_and_removes_nothing(ports: Mock) -> None
     assert register(ports).register("seat", "new instruction", "new") == Outcome(
         Instruction("new", "new instruction"), reason="embed: embed down"
     )
-    assert ports.mock_calls == [call.embedder.embed("new instruction")]
+    assert ports.mock_calls == [call.store.registration("seat", "new"), call.embedder.embed("new instruction")]
 
 
 @pytest.mark.feature("instruction-register-engine")
