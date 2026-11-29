@@ -12,11 +12,13 @@ MODULES = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger" / "st
 SHELL = MODULES.parents[1] / "shell.html"
 PAGE_URL = "http://127.0.0.1:9/ledger"
 NAVIGATION_MS = 15000
+SWARM_CALLS = ("controls", "models", "context")
 ORDER = (
     "config",
     "dom",
     "pages",
     "api",
+    "read_state",
     "patch",
     "freezes",
     "frozen_view",
@@ -45,6 +47,7 @@ ORDER += (
     "roles",
     "agent_cells",
     "finding_rows",
+    "swarm_notices",
     "swarm",
     "recovery",
     "context",
@@ -127,13 +130,15 @@ def served_ledger(ledger):
 
 
 def is_events(url: str) -> bool:
+    """Whether url is a ledger or swarm read of the page; the swarm controls, models and context calls are not."""
     parts = urlsplit(url)
     if not parts.path.startswith("/api/v1/ledgers/"):
         return False
+    swarm_part = parts.path.partition("/swarm/")[2].split("/", 1)[0]
     return (
         parts.path.endswith(("/events", "/summary", "/swarm"))
         or "/sections/" in parts.path
-        or "/swarm/" in parts.path
+        or swarm_part not in ("", *SWARM_CALLS)
         or "state=open" in parts.query
     )
 

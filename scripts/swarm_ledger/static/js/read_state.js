@@ -54,6 +54,10 @@ export function clearReads(prefix = "", preserveFailure = false) {
   }
 }
 
+export function readBlank(name, id, rows) {
+  return !(rows || []).some((row) => !row?.deleted) && readNotice(name, id);
+}
+
 export function readNotice(name, id, replace = true) {
   const target = $(id);
   const old = document.querySelector(`[data-read-error="${name}"]`);

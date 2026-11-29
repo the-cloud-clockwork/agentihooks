@@ -266,6 +266,20 @@ def test_a_row_patch_retries_a_failed_first_page_without_losing_untouched_rows(
 
 
 @pytest.mark.feature("ledger-page-section-loads")
+def test_a_failed_reread_keeps_the_shown_rows_and_adds_one_unreadable_line(
+    section_page: tuple[Any, dict[str, Any]],
+) -> None:
+    page, state = section_page
+    page.goto(PAGE_URL)
+    readable_siblings(page)
+    state["failed"].add("sections/notes")
+    ledger_change(page, {"rev": 2, "from": 1, "patch": {"o": {"notes": {}}}, "rows": {}})
+    page.wait_for_selector('#notes [data-read-error="notes"]', state="attached", timeout=15000)
+    assert "Note readable" in page.locator("#notes").text_content()
+    assert page.locator('[data-read-error="notes"]').count() == 1
+
+
+@pytest.mark.feature("ledger-page-section-loads")
 @pytest.mark.parametrize("pending", ["meta", "notes"])
 def test_a_change_during_boot_reconciles_before_an_older_read_can_overwrite_it(
     section_page: tuple[Any, dict[str, Any]], pending: str

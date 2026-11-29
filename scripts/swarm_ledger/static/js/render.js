@@ -1,4 +1,4 @@
-import { readNotice } from "./read_state.js";
+import { readBlank, readNotice } from "./read_state.js";
 import { $, closedText, excerpt, h, headCount, newId } from "./dom.js";
 import { forget, kept, place, rebuildAll, renderCycle } from "./render_cycle.js";
 import { hiddenDone, itemState, pendingOf, sourceOf, taskBlockers, taskRank, taskRanks, workOrder } from "./state.js";
@@ -306,7 +306,8 @@ function listInto(id, items, make, idOf = (i) => `item-${id}-${i.id}`, tail = nu
     steady(`empty ${id}`, items.length ? null : h("li", { class: "empty", text: doc[id].some((i) => !i.deleted) ? "All items are hidden." : "None." }))]);
 }
 
-function sectionNotices(name) {
+function sectionNotices(name, direct) {
+  if (direct) readNotice(name, name, false);
   if (name === "phases") for (const part of ["plans", "slices", "phase_status"]) readNotice(part, "phases", false);
   if (name === "outline") readNotice("marks", "outline", false);
   if (name === "stats") readNotice("meta", "overview", false);
@@ -355,9 +356,9 @@ export function render(focusKey, cooperative = false, live = false, first = "") 
     ];
     return [...sections.filter(([name]) => name === first), ...sections.filter(([name]) => name !== first)].map(([name, section]) => () => {
       const direct = ["sources", "phases", "tasks", "questions", "notes", "followups", "priorities"].includes(name);
-      const drawing = direct && readNotice(name, name) ? null : section();
-      if (drawing?.then) return drawing.then(() => sectionNotices(name));
-      sectionNotices(name);
+      const drawing = direct && readBlank(name, name, doc[name]) ? null : section();
+      if (drawing?.then) return drawing.then(() => sectionNotices(name, direct));
+      sectionNotices(name, direct);
     });
   });
 }

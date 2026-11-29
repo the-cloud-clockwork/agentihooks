@@ -1,4 +1,4 @@
-import { readNotice } from "./read_state.js";
+import { readBlank, readNotice } from "./read_state.js";
 import { $, h, headCount, newId, noticeTime } from "./dom.js";
 import { doc, queue } from "./sync.js";
 import { hiddenDone, pendingOf } from "./state.js";
@@ -32,7 +32,7 @@ function prioritySubject(item) {
 }
 
 export function renderPriorities() {
-  if (readNotice(...READ_TARGETS["Priorities"])) return;
+  if (readBlank(...READ_TARGETS["Priorities"], doc.priorities)) return;
   const list = doc.priorities.filter((p) => viewVisible(p.item));
   $("prio-count").textContent = headCount([[list.length]]) + viewCount("priorities", doc.priorities);
   $("tab-ledger").textContent = list.length ? `Ledger · ${list.length}` : "Ledger";
