@@ -215,9 +215,9 @@ def _incomplete(parts: list[Any]) -> bool:
 
 
 def _brief_contents(side: Path) -> str | None:
-    from hooks.observability.agent_trace import _persisted_result  # pyright: ignore[reportPrivateUsage, reportUnknownVariableType]
+    from hooks.observability import agent_trace
 
-    result: dict[str, Any] = _persisted_result({"toolUseResult": {"persistedOutputPath": str(side)}}, {})[0]  # pyright: ignore[reportUnknownVariableType]
+    result: dict[str, Any] = agent_trace._persisted_result({"toolUseResult": {"persistedOutputPath": str(side)}}, {})[0]  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType, reportUnknownVariableType]
     content = result.get("content")
     return content if isinstance(content, str) else None
 
