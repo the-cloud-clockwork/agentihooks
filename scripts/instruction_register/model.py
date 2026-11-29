@@ -28,6 +28,6 @@ class Outcome:
 class Registration:
     instruction: Instruction
     vector: Vector
-    refs: tuple[str, ...]
+    superseded: tuple[Instruction, ...]
     completed: bool = False
     reason: str = ""
