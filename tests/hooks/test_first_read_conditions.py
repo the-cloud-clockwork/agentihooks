@@ -397,6 +397,37 @@ def test_a_shell_page_that_failed_does_not_count(monkeypatch: pytest.MonkeyPatch
     assert first_read.marker_path("one").read_text() == "1"
 
 
+def _enveloped(shape: str, code: int, body: str) -> str:
+    head = "Chunk ID: 7\nWall time: 0.1 seconds\n" if shape == "unified" else ""
+    return f"{head}Process exited with code {code}\nOutput:\n{body}"
+
+
+@pytest.mark.feature("first-read-codex-saved-brief")
+@pytest.mark.parametrize("shape", ["process", "unified"])
+def test_enveloped_shell_pages_keep_blank_lines_at_their_edges(monkeypatch: pytest.MonkeyPatch, shape: str) -> None:
+    lines = CODEX_BRIEF.splitlines()
+    lines[399] = lines[400] = ""
+    saved = _codex_brief(monkeypatch, text="\n".join(lines))
+    for first, last in ((1, 400), (401, 740)):
+        assert not first_read.marker_path("one").exists()
+        body = "\n".join(lines[first - 1 : last]) + "\n"
+        _shell(f"sed -n '{first},{last}p' {saved}", _enveloped(shape, 0, body))
+    assert first_read.marker_path("one").read_text() == "1"
+
+
+@pytest.mark.feature("first-read-codex-saved-brief")
+@pytest.mark.parametrize("shape", ["process", "unified"])
+def test_an_enveloped_shell_page_with_a_failed_status_does_not_count(
+    monkeypatch: pytest.MonkeyPatch, shape: str
+) -> None:
+    saved = _codex_brief(monkeypatch)
+    command = f"sed -n '1,740p' {saved}"
+    _shell(command, _enveloped(shape, 1, CODEX_BRIEF + "\n"))
+    assert not first_read.marker_path("one").exists()
+    _shell(command, _enveloped(shape, 0, CODEX_BRIEF + "\n"))
+    assert first_read.marker_path("one").read_text() == "1"
+
+
 @pytest.mark.feature("first-read-codex-saved-brief")
 def test_a_symlinked_home_unlocks_the_saved_codex_brief(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     real = tmp_path / "real-home"

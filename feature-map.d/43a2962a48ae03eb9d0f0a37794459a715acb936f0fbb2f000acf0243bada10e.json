@@ -17,6 +17,8 @@
     "tests/hooks/test_first_read_conditions.py::test_a_rerun_truncated_codex_brief_saves_it_again",
     "tests/hooks/test_first_read_conditions.py::test_read_and_shell_pages_of_one_saved_brief_add_up",
     "tests/hooks/test_first_read_conditions.py::test_a_removed_saved_codex_brief_names_no_page_length_and_takes_no_page",
-    "tests/hooks/test_first_read_conditions.py::test_a_shell_page_that_failed_does_not_count"
+    "tests/hooks/test_first_read_conditions.py::test_a_shell_page_that_failed_does_not_count",
+    "tests/hooks/test_first_read_conditions.py::test_enveloped_shell_pages_keep_blank_lines_at_their_edges",
+    "tests/hooks/test_first_read_conditions.py::test_an_enveloped_shell_page_with_a_failed_status_does_not_count"
   ]
 }
