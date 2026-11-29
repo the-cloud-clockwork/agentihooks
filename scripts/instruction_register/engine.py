@@ -13,6 +13,7 @@ class Register:
         store: VectorStore,
         source: Source,
         candidate_limit: int = 50,
+        relevance_floor: float = 0.5,
     ) -> None:
         self.embedder = embedder
         self.reranker = reranker
@@ -20,6 +21,7 @@ class Register:
         self.store = store
         self.source = source
         self.candidate_limit = candidate_limit
+        self.relevance_floor = relevance_floor
 
     def register(self, namespace: str, text: str, ref: str) -> Outcome:
         instruction = Instruction(ref, text)
@@ -46,7 +48,11 @@ class Register:
 
     def _select(self, namespace: str, instruction: Instruction, vector: Vector) -> Registration:
         try:
-            candidates = self._candidates(namespace, instruction.text, vector, instruction.ref, 10)
+            candidates = tuple(
+                candidate
+                for candidate in self._candidates(namespace, instruction.text, vector, instruction.ref, 10)
+                if candidate.score >= self.relevance_floor
+            )
             marked = tuple(dict.fromkeys(self.judge.judge(instruction.text, candidates))) if candidates else ()
             candidates_by_ref = {candidate.instruction.ref: candidate.instruction for candidate in candidates}
             if not set(marked).issubset(candidates_by_ref):

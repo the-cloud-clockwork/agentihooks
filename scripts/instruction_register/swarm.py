@@ -14,9 +14,17 @@ if TYPE_CHECKING:
 
 
 def build(client: Any, source: Source) -> Register:
-    if not settings().key:
+    config = settings()
+    if not config.key:
         raise ValueError("instruction gateway is not configured")
-    return Register(GatewayEmbedder(), GatewayReranker(), ChatJudge(), RedisVectorStore(client), source)
+    return Register(
+        GatewayEmbedder(),
+        GatewayReranker(),
+        ChatJudge(),
+        RedisVectorStore(client),
+        source,
+        relevance_floor=config.relevance_floor,
+    )
 
 
 def index_missing(engine: Register, client: Any, namespace: str, incoming: str) -> None:
