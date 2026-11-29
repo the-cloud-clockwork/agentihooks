@@ -194,7 +194,6 @@ def _launch_order(slug: Any, store: Any, tasks: Any, dispatched: Any = None, doc
         key=lambda task: (
             ranking.band(task)[0] == tick.claim_order.FOLLOWUP,
             dispatched(task)[0] if dispatched else ranking.key(task),
-            ranking.band(task)[1] if dispatched and ranking.band(task)[0] == tick.claim_order.ORDERED else 0,
             task["id"] in demoted,
             not tick.claim_order.resumed(task),
         ),

@@ -17,6 +17,10 @@ PriorityKey = tuple[bool, tuple[int, ...], int]
 
 
 class Priority(NamedTuple):
+    """The focus rank of each task, the rank of a task no focus covers, and the one function that gives a task its
+    class with the keys that order it inside that class: preferred, then operator ordered, then the rest, then the
+    follow ups no operator order, pin or backed focus lifts."""
+
     focus: dict[str, int]
     unfocused: int
     band: Callable[[dict[str, Any]], tuple[int, ...]]
@@ -24,14 +28,6 @@ class Priority(NamedTuple):
     def key(self, task: dict[str, Any]) -> PriorityKey:
         task_id = task["id"]
         return self.focus[task_id] == self.unfocused, self.band(task), self.focus[task_id]
-
-    def dispatch_band(self, task: dict[str, Any]) -> int:
-        band = self.band(task)
-        if band[0] == FOLLOWUP:
-            return len(ledger_rank.RANKS)
-        if self.focus[task["id"]] != self.unfocused:
-            return -2
-        return 1 if band[0] == ORDERED else band[1]
 
 
 def deferred(doc: dict[str, Any]) -> set[str]:

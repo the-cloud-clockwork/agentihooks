@@ -207,6 +207,17 @@ def test_preferred_planned_work_precedes_an_ordered_followup(path: str, preferre
 
 
 @pytest.mark.feature("swarm-followup-back-of-queue")
+def test_the_dispatcher_breaks_chain_ties_by_operator_order_after_chain_depth() -> None:
+    doc = document(
+        task("tail", depends_on=["head"]),
+        task("follow", follow_up=True, ordered={"at": 100}),
+        task("head"),
+        task("rest"),
+    )
+    assert dispatcher.queue(doc, "") == ["head", "follow", "tail", "rest"]
+
+
+@pytest.mark.feature("swarm-followup-back-of-queue")
 @pytest.mark.parametrize("path", ["claim", "dispatcher", "readiness"])
 @pytest.mark.parametrize("quoted", [False, True])
 def test_only_operator_backed_focus_exempts_followups(path: str, quoted: bool) -> None:

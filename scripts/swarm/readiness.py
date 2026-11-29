@@ -233,7 +233,8 @@ def anywhere(event: Envelope) -> bool:
 
 def offers(view: Snapshot, now_ms: int) -> list[Envelope]:
     """Each claimable task's offer: focused and urgent tasks first, then the tasks under an operator order, oldest
-    order first, then the rest, each by ledger rank band and focused tasks by focus record order."""
+    order first, then the rest, then the follow ups no operator order, rank pin or backed focus lifts, each by ledger
+    rank band and focused tasks by focus record order."""
     from scripts.swarm import focus_budget
 
     rows: Any = view.rows
@@ -290,8 +291,9 @@ def behind(kept: list[Envelope], fresh: list[Envelope], view: Snapshot, now_ms: 
     """The ids of one lane's waiting offers that sit ahead of an offer the hub would offer before them, waiting or
     about to be offered, and are at least one dedupe window old, so offering one again behind it is never dropped by
     the bus dedupe and moves it at most once per window. An offer is graded by the key it is offered by wherever that
-    key is the whole order: one under an operator order by its order time then its rank, one of the rest by its rank.
-    The urgent or focused offers share one grade, so none of them moves behind another."""
+    key is the whole order: one under an operator order by its order time then its rank, one of the rest by its rank,
+    and a follow up no operator lifts behind all of them by its rank. The urgent or focused offers share one grade, so
+    none of them moves behind another."""
     band = view.classes.band
 
     def grade(event: Envelope) -> tuple[int, ...]:
