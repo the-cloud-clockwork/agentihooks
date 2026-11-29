@@ -196,6 +196,8 @@ def _result_parts(response: Any) -> list[Any]:
         return [part for item in items for part in _result_parts(item)]
     if not isinstance(response, str):
         return []
+    if _brief_output(response):
+        return [response]
     try:
         decoded = json.loads(response)
     except ValueError:

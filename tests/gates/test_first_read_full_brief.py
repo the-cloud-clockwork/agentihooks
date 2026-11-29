@@ -286,13 +286,24 @@ def test_single_line_read_requires_integer_counts(tmp_path: Path, field: str) ->
 
 @pytest.mark.feature("first-read-full-brief")
 @pytest.mark.parametrize("saved", [False, True])
-def test_literal_transport_examples_in_full_brief_remain_readable(tmp_path: Path, saved: bool) -> None:
+@pytest.mark.parametrize("example", ["literal", "process-warning", "process-persisted"])
+def test_literal_transport_examples_in_full_brief_remain_readable(tmp_path: Path, saved: bool, example: str) -> None:
     content = (
         "Seat eng-1@proof.\nHandoff:\nnone\nCulture:\n"
         "The learned note quotes <persisted-output> as an example.\n"
         "Warning: truncated output (original token count: 51981)\nTotal output lines: 740\n\n"
         "The rest of the complete brief.\n"
     )
+    if example != "literal":
+        content = (
+            "Seat eng-1@proof.\nCulture:\nExample from an earlier investigation:\n"
+            "Process exited with code 0\nFinal output:\n"
+            + (
+                "<persisted-output>\nExample only.\n"
+                if example == "process-persisted"
+                else "Warning: truncated output (original token count: 123)\n"
+            )
+        )
     if saved:
         side = _saved_brief(tmp_path, content=content)
         assert _decision("Read", {"file_path": str(side)}).allowed
