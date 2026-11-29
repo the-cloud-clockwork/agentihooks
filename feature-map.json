@@ -678,6 +678,8 @@
         "tests/swarm_ledger/test_artifact_sanity.py::test_feed_routes_a_path_naming_swarm_in_the_middle_to_the_swarm_route",
         "tests/swarm_ledger/test_artifact_sanity.py::test_feed_answers_a_named_swarm_part_as_missing",
         "tests/swarm_ledger/test_artifact_sanity.py::test_feed_answers_a_named_list_section_from_the_full_document",
+        "tests/swarm_ledger/test_artifact_sanity.py::test_feed_answers_the_meta_section_without_list_marks_or_phase_status_parts",
+        "tests/swarm_ledger/test_artifact_sanity.py::test_feed_answers_an_absent_section_with_the_empty_value_of_its_kind",
         "tests/swarm_ledger/test_artifact_sanity.py::test_swarm_route_answers_the_empty_data_and_collections_body",
         "tests/swarm_ledger/test_artifact_sanity.py::test_open_page_names_the_section_from_the_last_path_segment_and_numbers_its_rows",
         "tests/swarm_ledger/test_artifact_sanity.py::test_summary_reads_each_paged_section_by_its_own_name_and_answers_revision_r"
