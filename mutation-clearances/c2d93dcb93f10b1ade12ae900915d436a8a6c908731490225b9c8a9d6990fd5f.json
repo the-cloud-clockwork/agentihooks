@@ -1,0 +1,6 @@
+{
+  "scripts/seat_brief/__init__.py:scripts.seat_brief.x_clip:4b5f4c4174161fa6bab4596d9baabe57538583e64df22dcbacfea038148ab98d": {
+    "reader": "Standards /root/standards_reader",
+    "reason": "Python normalizes codec names: utf-8 and UTF-8 encode every str into identical bytes, so clipping and all public output remain identical."
+  }
+}

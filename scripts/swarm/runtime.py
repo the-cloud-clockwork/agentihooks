@@ -36,6 +36,7 @@ from scripts.swarm import (
     model_pick,
     naming,
     overlays,
+    preempt,
     priming_trace,
     profile_choice,
     prompt,
@@ -52,7 +53,7 @@ from scripts.swarm.pane import (
     selection_prompt,
     typed_input,
 )
-from scripts.swarm.store import MASTER, AgentRecord, SwarmConfig, connect
+from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, connect
 from scripts.swarm.tick import Placed, SpawnError
 from scripts.swarm_v2 import front_door, masters
 
@@ -451,6 +452,7 @@ class HerdrRuntime:
         demand: dict | None = None,
         requirements: dict | None = None,
         refresh: bool = False,
+        store: RedisStore | None = None,
     ) -> dict:
         from scripts.swarm import capacity
 
@@ -463,8 +465,18 @@ class HerdrRuntime:
             requirements = self._quota_preferring(requirements)
         warned = self._quota_warned()
         previous = self._quota_previous
+        now_ms = int(now * 1000)
+        reserved = preempt.reserved_lanes(store, config.slug, now_ms) if store is not None else frozenset()
         inputs = capacity.ScaleInputs(
-            self._quota_accounts, agents, demand, self.host, previous, warned, self._host_spent, int(now * 1000)
+            self._quota_accounts,
+            agents,
+            demand,
+            self.host,
+            previous,
+            warned,
+            self._host_spent,
+            now_ms,
+            reserved,
         )
         host = capacity.granted(capacity.host_room(config, inputs), previous, inputs.now_ms)
         config, scaled = capacity.autoscaled(config, inputs, host)

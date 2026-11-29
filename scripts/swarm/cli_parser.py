@@ -71,6 +71,9 @@ def build_parser() -> argparse.ArgumentParser:
         frozen.add_argument("target")
         frozen.add_argument("--reason", default="")
         frozen.add_argument("--quote", default="")
+        if verb != "unfreeze":
+            frozen.add_argument("--as-by", default="", help=argparse.SUPPRESS)
+            frozen.add_argument("--as-at", type=int, default=0, help=argparse.SUPPRESS)
         if verb == "focus":
             frozen.add_argument("--only", action="store_true")
             place = frozen.add_mutually_exclusive_group()
@@ -180,6 +183,7 @@ def build_parser() -> argparse.ArgumentParser:
     learned.add_argument("text", nargs="?", default="")
     learned.add_argument("--all", action="store_true", help="list every seat instead of the caller and shared guidance")
     learned.add_argument("--maturity", choices=MATURITIES, default=DEFAULT_MATURITY)
+    learned.add_argument("--prune", action="store_true", help="retire excess non canon notes across every seat")
     promote = sub.add_parser("promote")
     promote.add_argument("seat")
     promote.add_argument("number", type=int)

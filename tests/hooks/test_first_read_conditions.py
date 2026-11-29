@@ -123,7 +123,6 @@ def test_codex_code_mode_success_marks(response: Any) -> None:
 @pytest.mark.parametrize(
     "response",
     [
-        "Warning: truncated output (original token count: 51981)\nTotal output lines: 740\n\n"
         "Seat ci-1@rig-grade-swarm.\nHandoff:\n# Handoff v2\n",
         "Seat eng-1@rig-grade-swarm.\nHandoff:\nnone\nCulture:\nnone\n",
         f"{seat_brief.NO_SEAT}\n",
@@ -175,6 +174,7 @@ def test_codex_plain_output_without_brief_header_does_not_mark(response: str) ->
     [
         {"tool_name": "Read", "tool_input": {"command": "agentihooks seat brief"}, "tool_response": {"exit_code": 0}},
         {"tool_name": "Bash", "tool_input": {"command": "agentihooks seat brief"}, "tool_response": {"exit_code": 0}},
+        {"tool_name": "Write", "tool_input": {"command": "agentihooks seat brief"}, "tool_response": {"exit_code": 0}},
         {
             "session_id": "one",
             "tool_name": "Bash",

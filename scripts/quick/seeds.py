@@ -36,7 +36,8 @@ def _reach(sender: Seat, receiver: Seat) -> str:
 
 def _engineer_line(found: Member, seat: Seat) -> str:
     folder = paths.seat_dir(found.folder, seat.seat)
-    authentication = f"named:{seat.account}" if seat.auth == "named" else seat.auth
+    mode, account = recipe.auth(seat)
+    authentication = f"named:{account}" if mode == "named" else mode
     tiers = (
         "automatic tiers"
         if seat.auth == "routed" and recipe.kind(seat) != recipe.PROGRAM
