@@ -1,3 +1,4 @@
+import argparse
 import json
 import socket
 import sys
@@ -9,10 +10,10 @@ from typing import Any
 import pytest
 
 from hooks.memory import embedding_process
-from scripts.inbox.seats import SeatMemory, SwarmCulture
+from scripts.inbox.seats import DEFAULT_MATURITY, SeatMemory, SwarmCulture
 from scripts.instruction_register import cli
 from scripts.instruction_register.fakes import MemorySource
-from scripts.instruction_register.model import Instruction
+from scripts.instruction_register.model import Instruction, Outcome
 from scripts.instruction_register.redis_store import RedisVectorStore
 from scripts.instruction_register.swarm import reindex_culture
 from scripts.instruction_register.swarm_sources import culture_entries
@@ -124,9 +125,13 @@ def test_culture_add_over_a_silent_gateway_sends_one_request_and_keeps_every_lin
 ) -> None:
     culture = SwarmCulture(client)
     client.set(culture.key("probe"), culture_text())
-    assert culture.add("probe", "new guidance") == culture_text() + "- new guidance\n"
+    failed: list[Outcome] = []
+    assert culture.add("probe", "new guidance", failed) == culture_text() + "- new guidance\n"
     assert len(silent.held) <= 1
     assert RedisVectorStore(client).references("swarm:probe:culture") == ()
+    expected = [entry.text for entry in culture_entries(culture_text())] + ["- new guidance"]
+    assert [outcome.instruction.text for outcome in failed] == expected
+    assert all(outcome.reason.startswith("embed: ") and not outcome.stored for outcome in failed)
 
 
 @pytest.mark.feature("instruction-register-bounded-gateway")
@@ -136,9 +141,55 @@ def test_learned_note_over_a_silent_gateway_sends_one_request_and_keeps_every_no
     memory = SeatMemory(client)
     seed_notes(memory, "eng-1@probe", LINES, monkeypatch)
     assert silent.held == []
-    number, retired = memory.learn("eng-1@probe", "engineer", "newest because it holds", LINES)
+    failed: list[Outcome] = []
+    number, retired = memory.learn("eng-1@probe", "engineer", "newest because it holds", LINES, failed=failed)
     assert (number, retired) == (LINES + 1, ())
     assert len(silent.held) <= 1
+    assert len(memory.learned("eng-1@probe")) == LINES + 1
+    expected = [f"note {index} because it holds" for index in range(LINES)] + ["newest because it holds"]
+    assert [outcome.instruction.text for outcome in failed] == expected
+    assert all(outcome.reason.startswith("embed: ") and not outcome.stored for outcome in failed)
+
+
+@pytest.mark.feature("instruction-register-bounded-gateway")
+def test_culture_add_command_over_a_silent_gateway_prints_the_culture_and_every_failed_line(
+    silent: SilentGateway, client: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    culture = SwarmCulture(client)
+    client.set(culture.key("probe"), culture_text())
+    store: Any = SimpleNamespace(culture=culture, config=lambda slug: None)
+    arguments = build_parser().parse_args(["probe", "culture", "add", "new guidance"])
+    instruction_cli.culture(store, arguments, lambda *_: "")
+    assert len(silent.held) <= 1
+    captured = capsys.readouterr()
+    assert captured.out == culture_text() + "- new guidance\n"
+    report = json.loads(captured.err)
+    assert (report["swarm"], report["culture"]) == ("probe", "add")
+    expected = [entry.text for entry in culture_entries(culture_text())] + ["- new guidance"]
+    assert [item["text"] for item in report["failed"]] == expected
+    assert all(item["reason"].startswith("embed: ") for item in report["failed"])
+
+
+@pytest.mark.feature("instruction-register-bounded-gateway")
+def test_learned_command_over_a_silent_gateway_lists_every_note_it_could_not_register(
+    silent: SilentGateway, client: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm import learned_cli
+
+    memory = SeatMemory(client)
+    seed_notes(memory, "eng-1@probe", LINES, monkeypatch)
+    store: Any = SimpleNamespace(memory=memory)
+    arguments = argparse.Namespace(text="newest because it holds", maturity=DEFAULT_MATURITY)
+    learned_cli.learn(store, "eng-1@probe", "engineer", arguments, LINES)
+    assert len(silent.held) <= 1
+    result = json.loads(capsys.readouterr().out)
+    assert [result[key] for key in ("seat", "learned", "maturity")] == [
+        "eng-1@probe",
+        "newest because it holds",
+        DEFAULT_MATURITY,
+    ]
+    assert [item["ref"] for item in result["failed"]] == [str(number) for number in range(1, LINES + 2)]
+    assert all(item["reason"].startswith("embed: ") for item in result["failed"])
     assert len(memory.learned("eng-1@probe")) == LINES + 1
 
 
@@ -205,3 +256,24 @@ def test_fail_fast_embedder_stops_calling_after_the_first_failure() -> None:
         embedder.embed("up")
     assert str(error.value) == "skipped after an earlier embedding failure: instruction embedding request failed"
     assert calls == ["up", "down"]
+
+
+@pytest.mark.feature("instruction-register-bounded-gateway")
+def test_fail_fast_embedder_names_an_unexplained_failure_by_its_type() -> None:
+    from scripts.instruction_register.engine import FailFastEmbedder
+
+    class Unexplained:
+        def embed(self, text: str) -> tuple[float, ...]:
+            if text == "down":
+                raise TimeoutError()
+            return (1.0, 0.0)
+
+    embedder = FailFastEmbedder(Unexplained())
+    assert embedder.embed("up") == (1.0, 0.0)
+    assert embedder.failure == ""
+    with pytest.raises(TimeoutError):
+        embedder.embed("down")
+    assert embedder.failure == "TimeoutError"
+    with pytest.raises(ValueError) as error:
+        embedder.embed("up")
+    assert str(error.value) == "skipped after an earlier embedding failure: TimeoutError"

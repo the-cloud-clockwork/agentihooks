@@ -232,6 +232,11 @@ def test_deeply_nested_answers_leave_the_judge_empty_and_the_reranker_on_its_ada
     with pytest.raises(ValueError) as error:
         getattr(gateway, "GatewayReranker")().rerank("new rule", candidates(), 10)
     assert type(error.value) is ValueError
+    expected = {
+        "post": "instruction gateway response nests too deeply",
+        "chat": "instruction gateway returned invalid chat JSON",
+    }
+    assert str(error.value) == expected[layer]
 
 
 @pytest.mark.feature("instruction-register-gateway-cli")

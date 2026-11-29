@@ -10,6 +10,9 @@
     "tests/instruction_register/test_bounded_gateway.py::test_learned_note_over_a_silent_gateway_sends_one_request_and_keeps_every_note",
     "tests/instruction_register/test_bounded_gateway.py::test_swarm_reindex_over_a_silent_gateway_sends_one_request_and_lists_every_line",
     "tests/instruction_register/test_bounded_gateway.py::test_instructions_reindex_over_a_silent_gateway_sends_one_request",
-    "tests/instruction_register/test_bounded_gateway.py::test_fail_fast_embedder_stops_calling_after_the_first_failure"
+    "tests/instruction_register/test_bounded_gateway.py::test_fail_fast_embedder_stops_calling_after_the_first_failure",
+    "tests/instruction_register/test_bounded_gateway.py::test_culture_add_command_over_a_silent_gateway_prints_the_culture_and_every_failed_line",
+    "tests/instruction_register/test_bounded_gateway.py::test_learned_command_over_a_silent_gateway_lists_every_note_it_could_not_register",
+    "tests/instruction_register/test_bounded_gateway.py::test_fail_fast_embedder_names_an_unexplained_failure_by_its_type"
   ]
 }

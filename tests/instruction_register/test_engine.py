@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import cast
 from unittest.mock import Mock, call
 
@@ -12,7 +12,7 @@ from scripts.instruction_register.fakes import (
     MemorySource,
     MemoryVectorStore,
 )
-from scripts.instruction_register.model import Candidate, Instruction, Outcome
+from scripts.instruction_register.model import Candidate, Instruction, Outcome, Registration
 from scripts.instruction_register.ports import VectorStore
 from scripts.instruction_register.redis_store import HashClient, RedisVectorStore
 
@@ -568,3 +568,119 @@ def test_restored_text_after_a_failed_update_stores_its_own_vector(
     assert restored == Outcome(first, stored=True)
     assert [item.instruction for item in store.nearest("seat", (1.0, 0.0), 10)] == [first]
     client.close()
+
+
+class InterleavedSource(MemorySource):
+    def __init__(self, entries: dict[str, list[Instruction]]) -> None:
+        super().__init__(entries)
+        self.writes: list[Callable[[], None]] = []
+
+    def entries(self, namespace: str) -> tuple[Instruction, ...]:
+        snapshot = super().entries(namespace)
+        while self.writes:
+            self.writes.pop()()
+        return snapshot
+
+
+@pytest.mark.parametrize("backend", ["memory", "redis"])
+@pytest.mark.feature("instruction-register-engine")
+def test_reindex_drops_a_checkpoint_whose_text_it_replaces(backend: str) -> None:
+    import fakeredis
+
+    client = fakeredis.FakeRedis(decode_responses=True)
+    store: VectorStore = MemoryVectorStore() if backend == "memory" else RedisVectorStore(cast(HashClient, client))
+    first = Instruction("rule", "use port 8765")
+    update = Instruction("rule", "use port 9000")
+    steady = Instruction("steady", "keep the ledger shared")
+    source = MemorySource({"seat": [first, steady]})
+    embeddings = {first.text: (1.0, 0.0), update.text: (0.0, 1.0), steady.text: (0.6, 0.8)}
+    engine = Register(MemoryEmbedder(embeddings), MemoryReranker(), MemoryJudge(), store, source)
+    assert engine.register("seat", first.text, first.ref) == Outcome(first, stored=True)
+    assert engine.register("seat", steady.text, steady.ref) == Outcome(steady, stored=True)
+    source.instructions["seat"][update.ref] = update
+
+    assert engine.reindex("seat") == (Outcome(update, stored=True), Outcome(steady, stored=True))
+
+    assert store.registration("seat", update.ref) is None
+    kept = store.registration("seat", steady.ref)
+    assert kept is not None and kept.instruction == steady and kept.completed
+    source.instructions["seat"][first.ref] = first
+    assert engine.register("seat", first.text, first.ref) == Outcome(first, stored=True)
+    indexed = {item.instruction.ref: item.instruction for item in store.nearest("seat", (1.0, 0.0), 10)}
+    assert indexed == {first.ref: first, steady.ref: steady}
+    client.close()
+
+
+@pytest.mark.parametrize("failing", ["registration", "delete"])
+@pytest.mark.feature("instruction-register-engine")
+def test_reindex_reports_a_checkpoint_failure_and_keeps_the_old_vector(ports: Mock, failing: str) -> None:
+    old = Instruction("old", "old instruction")
+    ports.store.checkpoint("seat", Registration(Instruction("old", "earlier text"), (0.0, 1.0), (), completed=True))
+    ports.reset_mock()
+    getattr(ports.store, failing).side_effect = RuntimeError("checkpoint down")
+    ports.embedder.embed.side_effect = [(0.5, 0.5), (0.5, 0.5)]
+
+    results = register(ports).reindex("seat")
+
+    assert results[0] == Outcome(old, reason="checkpoint: checkpoint down")
+    nearest = ports.store.nearest("seat", (1.0, 0.0), 1)[0]
+    assert nearest.instruction == old
+    assert nearest.score == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("backend", ["memory", "redis"])
+@pytest.mark.feature("instruction-register-engine")
+def test_reindex_keeps_an_instruction_registered_between_its_reads(backend: str) -> None:
+    import fakeredis
+
+    client = fakeredis.FakeRedis(decode_responses=True)
+    store: VectorStore = MemoryVectorStore() if backend == "memory" else RedisVectorStore(cast(HashClient, client))
+    kept = Instruction("kept", "kept instruction")
+    added = Instruction("added", "added instruction")
+    source = InterleavedSource({"seat": [kept]})
+    embedder = MemoryEmbedder({kept.text: (1.0, 0.0), added.text: (0.0, 1.0)})
+    engine = Register(embedder, MemoryReranker(), MemoryJudge(), store, source)
+
+    def concurrent_add() -> None:
+        source.instructions["seat"][added.ref] = added
+        writer = Register(embedder, MemoryReranker(), MemoryJudge(), store, source)
+        assert writer.register("seat", added.text, added.ref) == Outcome(added, stored=True)
+
+    source.writes.append(concurrent_add)
+
+    assert engine.reindex("seat") == (Outcome(kept, stored=True),)
+
+    assert sorted(store.references("seat")) == ["added", "kept"]
+    saved = store.registration("seat", added.ref)
+    assert saved is not None and saved.instruction == added and saved.completed
+    client.close()
+
+
+@pytest.mark.feature("instruction-register-engine")
+def test_a_failed_checkpoint_clear_after_a_selection_error_reports_the_instruction(ports: Mock) -> None:
+    ports.store.checkpoint("seat", Registration(Instruction("new", "earlier text"), (0.0, 1.0), ()))
+    ports.reset_mock()
+    ports.judge.judge.side_effect = RuntimeError("judge down")
+    ports.store.delete.side_effect = RuntimeError("checkpoint down")
+
+    result = register(ports).register("seat", "new instruction", "new")
+
+    assert result == Outcome(Instruction("new", "new instruction"), reason="checkpoint: checkpoint down")
+    ports.store.put.assert_not_called()
+
+
+@pytest.mark.feature("instruction-register-engine")
+def test_a_vector_delete_failure_after_a_refusal_reports_the_kept_instruction(ports: Mock) -> None:
+    old = Instruction("old", "old instruction")
+    ports.judge.judge.side_effect = lambda text, candidates: ["old", "other"]
+    ports.source.remove.side_effect = [False, True]
+    ports.store.delete.side_effect = RuntimeError("vector down")
+
+    result = register(ports).register("seat", "new instruction", "new")
+
+    assert result == Outcome(
+        Instruction("new", "new instruction"),
+        ("other",),
+        reason="vector other: vector down",
+        kept=(old,),
+    )
