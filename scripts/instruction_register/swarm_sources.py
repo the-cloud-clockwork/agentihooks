@@ -3,12 +3,11 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
-from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
-from scripts.instruction_register.model import Instruction
+from redis.exceptions import WatchError
 
-WatchError: type[Exception] = import_module("redis.exceptions").WatchError
+from scripts.instruction_register.model import Instruction
 
 if TYPE_CHECKING:
     from scripts.inbox.seats import SeatMemory, SwarmCulture

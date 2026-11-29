@@ -203,7 +203,7 @@ class SeatMemory:
     def __init__(self, redis: Any) -> None:
         self.redis = redis
 
-    def key(self, address, kind):
+    def key(self, address: str, kind: str) -> str:
         return f"{PREFIX}:{address}:{kind}"
 
     def add_recap(self, address, occupant, task, text, at):
