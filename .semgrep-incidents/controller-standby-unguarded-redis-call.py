@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from typing import Any
 
+from scripts.events.state import unavailable
 from scripts.swarm.store import store_errors
 
 
@@ -33,3 +34,15 @@ def release_through_a_redis_error(lock: Any) -> None:
         lock.release()
     except store_errors() as exc:
         print(exc)
+
+
+def stand_by_through_store_and_bus_errors(lock: Any, wait: Callable[[float], None]) -> bool:
+    try:
+        if not lock.take():
+            # ok: controller-standby-unguarded-redis-call
+            lock.lead(wait)
+    except store_errors() + unavailable() as exc:
+        print(exc)
+        wait(5.0)
+        return False
+    return True
