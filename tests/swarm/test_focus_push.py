@@ -60,7 +60,7 @@ def test_swarm_set_stores_the_focus_push_minutes_and_refuses_one_to_twenty_nine(
     run(SLUG, "create", "--repo", "/repo")
     capsys.readouterr()
     assert run(SLUG, "set", "focus-push-minutes=30") == 0
-    assert json.loads(capsys.readouterr().out)["focus_push_minutes"] == 30
+    assert json.loads(capsys.readouterr().out)["swarm"] == SLUG
     assert saved.config(SLUG).focus_push_minutes == 30
     assert run(SLUG, "set", "focus-push-minutes=0") == 0
     assert saved.config(SLUG).focus_push_minutes == 0

@@ -1471,7 +1471,6 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
                 "compact_limit": config.compact_limit,
                 "focus_weight": config.focus_weight,
                 "review_share": config.review_share,
-                "focus_push_minutes": config.focus_push_minutes,
                 "autonomy": config.autonomy,
                 "snapshot_minutes": config.snapshot_minutes,
                 "effort_min": config.effort_min,
