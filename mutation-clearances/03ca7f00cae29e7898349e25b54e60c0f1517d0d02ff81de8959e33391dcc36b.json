@@ -1,0 +1,6 @@
+{
+  "scripts/seat_brief/__init__.py:scripts.seat_brief.x_paged:439a532a992b01afad1990e74dcd8bb180f7157afea6f7bf5903ffa990ae21c3": {
+    "reader": "standards_reader",
+    "reason": "widest differs only for zero or one notes, and page lines 1 of 2 and 2 of 3 have the same byte length, so room is unchanged."
+  }
+}

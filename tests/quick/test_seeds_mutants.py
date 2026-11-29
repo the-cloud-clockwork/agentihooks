@@ -8,8 +8,8 @@ from tests.quick.test_seeds import _member
 
 pytestmark = pytest.mark.unit
 BRIEF = (
-    "Run `agentihooks seat brief` before your first command: it prints your seat's handoff, culture, latest recap "
-    "and learned notes from its seat folder."
+    "Run `agentihooks seat brief` before your first command: it prints your seat's culture, handoff, latest recap "
+    "and newest notes from its seat folder within a byte budget, and names the command that reads what it clipped."
 )
 
 
