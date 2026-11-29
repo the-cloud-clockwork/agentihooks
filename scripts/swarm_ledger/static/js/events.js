@@ -15,9 +15,10 @@ const SWARM_PARTS = ["config", "tasks", "agents", "quota", "quota_capacity", "do
   "overlays_available", "gate_modes", "master_affinity", "done_today", "compact_limit", "admission"];
 
 function swarmFrame(status) {
-  clearReads("swarm/");
-  latest.swarm = status;
-  receiveSwarm(status);
+  if (!status) return receiveSwarm(null);
+  for (const name of Object.keys(status)) clearReads(`swarm/${name}`);
+  latest.swarm = { ...latest.swarm, ...status };
+  receiveSwarm(latest.swarm);
 }
 
 function onStreamEvent(name, data) {
@@ -35,9 +36,10 @@ function onStreamEvent(name, data) {
   } else if (name === "ledger") {
     receiveChange(data);
   } else if (name === "swarm") {
-    latest.swarm = applyPatch(latest.swarm, data.patch);
+    const patched = applyPatch(latest.swarm, data.patch);
+    if (patched) latest.swarm = patched;
     for (const name of Object.keys(data.patch?.o || {})) clearReads(`swarm/${name}`);
-    receiveSwarm(latest.swarm);
+    receiveSwarm(patched);
     retryReads("swarm/");
   } else if (name === "heartbeat") {
     resume();
