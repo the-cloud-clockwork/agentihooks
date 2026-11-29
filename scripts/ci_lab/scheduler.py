@@ -126,6 +126,7 @@ LANES = f"{PREFIX}lane:"
 WAITING = f"{PREFIX}waiting"
 TREES = f"{PREFIX}tree:"
 ORIGINS = f"{PREFIX}origins"
+RECONCILED = f"{PREFIX}reconciled:"
 MERGE_GROUPS = "refs/heads/gh-readonly-queue/*"
 GROUPS_TIMEOUT_S = 30.0
 NEUTRAL = "neutral"
