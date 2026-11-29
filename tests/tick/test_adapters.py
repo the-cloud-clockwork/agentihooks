@@ -68,6 +68,18 @@ def test_inbox_sends_with_its_ref_and_information_only_mark() -> None:
     assert store.calls == [("send", "tick@swarm", "eng-1@swarm", "t1 t2", "focus-push:5", True)]
 
 
+def test_the_fake_inbox_records_a_ref_or_an_information_only_mark_after_the_body() -> None:
+    fake = fakes.FakeInbox()
+    fake.send("a", "plain", deadline=_open())
+    fake.send("a", "ref", deadline=_open(), ref="focus-push:5")
+    fake.send("a", "fyi", deadline=_open(), fyi=True)
+    assert [call.args for call in fake.calls] == [
+        ("a", "plain"),
+        ("a", "ref", "focus-push:5", False),
+        ("a", "fyi", "", True),
+    ]
+
+
 def test_inbox_settles_a_leaving_agent_with_every_argument_on_its_store(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.inbox import exits
 
