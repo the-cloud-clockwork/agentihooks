@@ -1,0 +1,6 @@
+{
+  "scripts/instruction_register/swarm.py:scripts.instruction_register.swarm.x_register_culture:d83d72ea635d0869a650068788d9ce97a49ceaeb026a91e3f08fa51020a79498": {
+    "reader": "standards-reader",
+    "reason": "register_culture constructs CultureSource directly, and this bound source reads its own slug without using the namespace argument."
+  }
+}
