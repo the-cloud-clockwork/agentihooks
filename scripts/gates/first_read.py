@@ -4,7 +4,7 @@ import os
 import re
 import shlex
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 from scripts.gates.base import Call, Decision, Gate, Who
 
@@ -177,8 +177,12 @@ def _succeeded(response: object) -> bool:
     return "stdout" in result and result.get("interrupted") is False
 
 
+def _record(value: Any) -> TypeGuard[dict[str, Any]]:
+    return isinstance(value, dict)
+
+
 def _result_parts(response: Any) -> list[Any]:
-    if isinstance(response, dict):
+    if _record(response):
         return [
             response,
             *[
@@ -188,7 +192,8 @@ def _result_parts(response: Any) -> list[Any]:
             ],
         ]
     if isinstance(response, list):
-        return [part for item in response for part in _result_parts(item)]
+        items: list[Any] = response  # pyright: ignore[reportUnknownVariableType]
+        return [part for item in items for part in _result_parts(item)]
     if not isinstance(response, str):
         return []
     try:
@@ -203,23 +208,23 @@ def _result_parts(response: Any) -> list[Any]:
 def _incomplete(parts: list[Any]) -> bool:
     return any(
         bool(part.get("persistedOutputPath"))
-        if isinstance(part, dict)
+        if _record(part)
         else "<persisted-output>" in part or re.search(r"(?m)^Warning: truncated output", part) is not None
         for part in parts
     )
 
 
 def _brief_contents(side: Path) -> str | None:
-    from hooks.observability.agent_trace import _persisted_result
+    from hooks.observability.agent_trace import _persisted_result  # pyright: ignore[reportPrivateUsage, reportUnknownVariableType]
 
-    result, _ = _persisted_result({"toolUseResult": {"persistedOutputPath": str(side)}}, {})
+    result: dict[str, Any] = _persisted_result({"toolUseResult": {"persistedOutputPath": str(side)}}, {})[0]  # pyright: ignore[reportUnknownVariableType]
     content = result.get("content")
     return content if isinstance(content, str) else None
 
 
 def _saved_brief(parts: list[Any]) -> Path | None:
     for part in parts:
-        if isinstance(part, dict):
+        if _record(part):
             value = part.get("persistedOutputPath")
         else:
             match = re.search(r"Full output saved to: ([^\r\n<]+)", part)
@@ -246,7 +251,7 @@ def _pending(session: str) -> Path | None:
 
 def _saved_read(call: Call) -> bool:
     pending = _pending(call.session)
-    args: dict[str, Any] = call.tool_input
+    args: dict[str, Any] = call.tool_input  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
     return pending is not None and Path(str(args.get("file_path") or args.get("path"))).resolve() == pending
 
 
