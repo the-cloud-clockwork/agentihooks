@@ -28,6 +28,7 @@
     "tests/seat_brief/test_shares.py::test_a_clipped_quick_culture_names_its_file",
     "tests/seat_brief/test_shares.py::test_handoff_and_recap_commands_print_the_whole_part",
     "tests/seat_brief/test_shares.py::test_a_recap_the_whole_handoff_carries_prints_once",
-    "tests/seat_brief/test_shares.py::test_a_note_larger_than_a_page_prints_alone_on_its_page"
+    "tests/seat_brief/test_shares.py::test_a_note_larger_than_a_page_prints_alone_on_its_page",
+    "tests/seat_brief/test_continuity_budget.py::test_a_small_budget_holds_handoff_and_recap_to_their_share_beside_oversized_culture"
   ]
 }

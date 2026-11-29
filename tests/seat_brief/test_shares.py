@@ -109,7 +109,11 @@ def test_an_oversized_handoff_leaves_culture_its_share(store: RedisStore, capsys
     assert clips == [("Handoff", "agentihooks seat handoff"), ("Latest recap", "agentihooks seat recap")]
     kept = [part(out, label).rsplit(f"\n{label} clipped: ", 1)[0] for label in ("Handoff", "Latest recap")]
     assert handoff.startswith(kept[0]) and recap.startswith(kept[1])
-    assert sum(len(text.encode()) for text in kept) <= 16000 * 3 // 10
+    room = 16000 - len((seat_brief.body(SEAT, [seat_brief.NONE] * 5) + seat_brief.footer(0) + "\n").encode())
+    clips = seat_brief.clip_cost(seat_brief.Part("Handoff", handoff.strip(), "agentihooks seat handoff"))
+    clips += seat_brief.clip_cost(seat_brief.Part("Latest recap", recap.strip(), "agentihooks seat recap"))
+    cap = (room - clips) * 3 // 10
+    assert cap - 2 * len("\n") <= sum(len(text.encode()) for text in kept) <= cap + 2 * len(seat_brief.NONE)
     assert HELD not in out
 
 

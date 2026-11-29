@@ -39,3 +39,21 @@ def test_oversized_culture_preserves_whole_handoff_and_latest_recap(character: s
     assert len(out.encode("utf-8")) <= budget
     assert "�" not in out
     assert out.endswith("0 notes omitted; read them with agentihooks seat notes.\n")
+
+
+@pytest.mark.feature("seat-brief-budget")
+def test_a_small_budget_holds_handoff_and_recap_to_their_share_beside_oversized_culture() -> None:
+    handoff = "Complete handoff: resume the pending change.\nKeep the 漢字 evidence."
+    recap = "Complete latest recap: prior checks passed.\nThe next step is review."
+    brief = sources.Brief("eng-1@sw", handoff, "x" * 20000, recap, sources.Learned(), READS)
+
+    out = seat_brief.render(brief, 512) + "\n"
+
+    assert len(out.encode("utf-8")) <= 512
+    for label, command in (
+        ("Culture", "agentihooks swarm sw culture show"),
+        ("Handoff", "agentihooks seat handoff"),
+        ("Latest recap", "agentihooks seat recap"),
+    ):
+        assert f"\n{label} clipped: " in out and f" read it whole with {command}.\n" in out
+    assert out.endswith("0 notes omitted; read them with agentihooks seat notes.\n")
