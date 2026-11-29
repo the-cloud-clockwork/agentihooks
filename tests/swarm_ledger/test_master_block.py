@@ -21,6 +21,7 @@ def ledger():
     task = {
         "id": "t1",
         "title": "Queue the suite",
+        "description": "word " * 40 + "\nProof: the stored outcome passes.",
         "lane": "ci",
         "kind": "code",
         "state": "pr",

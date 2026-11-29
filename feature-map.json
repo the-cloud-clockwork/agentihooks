@@ -2,6 +2,28 @@
   "fragments": true,
   "features": [
     {
+      "id": "ledger-page-section-loads",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-page-section-loads",
+      "behaviour": "Ledger sections and swarm parts start together, settle independently, show a muted unreadable line only for a failed read and recover without reloading successful siblings.",
+      "seam": "Page boot, named section and swarm reads, section render failure state and retry",
+      "tests": [
+        "tests/swarm_ledger/test_page_section_loads.py::test_successful_reads_keep_every_ledger_section_available",
+        "tests/swarm_ledger/test_page_section_loads.py::test_metadata_observation_does_not_acknowledge_unread_section_changes",
+        "tests/swarm_ledger/test_page_section_loads.py::test_a_row_patch_retries_a_failed_first_page_without_losing_untouched_rows",
+        "tests/swarm_ledger/test_page_section_loads.py::test_a_failed_reread_keeps_the_shown_rows_and_adds_one_unreadable_line",
+        "tests/swarm_ledger/test_page_section_loads.py::test_the_page_reads_named_parts_and_never_the_whole_summary_or_swarm",
+        "tests/swarm_ledger/test_page_section_loads.py::test_a_change_during_boot_reconciles_before_an_older_read_can_overwrite_it",
+        "tests/swarm_ledger/test_page_section_loads.py::test_metadata_recovery_finishes_the_complete_open_sections",
+        "tests/swarm_ledger/test_design_system.py::test_the_unreadable_section_rule_is_mirrored",
+        "tests/swarm_ledger/test_page_section_loads.py::test_the_unreadable_line_is_muted_and_a_planted_emphasis_fails",
+        "tests/swarm_ledger/test_page_section_loads.py::test_one_failed_read_leaves_every_other_section_shown",
+        "tests/swarm_ledger/test_page_section_loads.py::test_all_reads_start_and_siblings_render_while_meta_is_pending",
+        "tests/swarm_ledger/test_page_section_loads.py::test_a_failed_section_retries_without_reading_successful_siblings",
+        "tests/swarm_ledger/test_page_section_loads.py::test_one_failed_swarm_part_leaves_the_other_strips_shown"
+      ]
+    },
+    {
       "id": "quick-local-command",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2901",
@@ -676,6 +698,10 @@
         "tests/swarm_ledger/test_open_read_bounds.py::test_ledger_summary_builds_meta_page_version_crew_and_limits_from_doctor_holds",
         "tests/swarm_ledger/test_artifact_sanity.py::test_feed_answers_404_for_a_path_it_does_not_recognize",
         "tests/swarm_ledger/test_artifact_sanity.py::test_feed_routes_a_path_naming_swarm_in_the_middle_to_the_swarm_route",
+        "tests/swarm_ledger/test_artifact_sanity.py::test_feed_answers_a_named_swarm_part_as_missing",
+        "tests/swarm_ledger/test_artifact_sanity.py::test_feed_answers_a_named_list_section_from_the_full_document",
+        "tests/swarm_ledger/test_artifact_sanity.py::test_feed_answers_the_meta_section_without_list_marks_or_phase_status_parts",
+        "tests/swarm_ledger/test_artifact_sanity.py::test_feed_answers_an_absent_section_with_the_empty_value_of_its_kind",
         "tests/swarm_ledger/test_artifact_sanity.py::test_swarm_route_answers_the_empty_data_and_collections_body",
         "tests/swarm_ledger/test_artifact_sanity.py::test_open_page_names_the_section_from_the_last_path_segment_and_numbers_its_rows",
         "tests/swarm_ledger/test_artifact_sanity.py::test_summary_reads_each_paged_section_by_its_own_name_and_answers_revision_r"
@@ -7474,6 +7500,9 @@
         "tests/ci_lab/test_culprit.py::test_the_culprit_comment_names_the_group_and_that_it_leaves_the_queue",
         "tests/ci_lab/test_culprit.py::test_the_interaction_comment_names_every_entry_and_the_one_that_leaves",
         "tests/ci_lab/test_culprit.py::test_the_culprit_token_carries_only_pull_requests_and_contents_write",
+        "tests/ci_lab/test_culprit.py::test_a_culprit_token_granted_on_another_repository_set_is_refused",
+        "tests/ci_lab/test_culprit.py::test_a_culprit_token_with_contents_or_pull_requests_not_at_write_is_refused",
+        "tests/ci_lab/test_culprit.py::test_a_culprit_token_carrying_other_permissions_as_well_is_accepted",
         "tests/ci_lab/test_culprit.py::test_comment_posts_the_body_on_the_pull_request_and_returns_its_url",
         "tests/ci_lab/test_culprit.py::test_a_refused_comment_raises_naming_the_request",
         "tests/ci_lab/test_culprit.py::test_dequeue_removes_the_pull_request_by_its_node_id",

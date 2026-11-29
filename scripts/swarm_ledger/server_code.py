@@ -19,6 +19,7 @@ CODE_DIRS = (
         ROOT / "scripts" / name
         for name in (
             "inbox",
+            "instruction_register",
             "swarm",
             "swarm_v2",
             "handoff",

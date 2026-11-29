@@ -1,0 +1,13 @@
+{
+  "id": "session-registry-refuses-process-one",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-session-pid-one-refuse",
+  "behaviour": "The broadcast session registry never keeps a session under process one, the container init: a registration naming process one stores nothing, and the heartbeat and the cleanup read mark an existing record naming process one dead, in any process namespace, while leaving closed records and live agent records as they are.",
+  "seam": "hooks.context.broadcast register_session, heartbeat_sessions and get_active_sessions(cleanup=True) against the sessions file, with os.kill answering for process one as it does under the same uid as tini",
+  "tests": [
+    "tests/context/test_broadcast_init_pid.py::test_a_registration_naming_process_one_is_not_stored",
+    "tests/context/test_broadcast_init_pid.py::test_the_heartbeat_retires_records_naming_process_one",
+    "tests/context/test_broadcast_init_pid.py::test_the_heartbeat_saves_a_retirement_when_nothing_else_changes",
+    "tests/context/test_broadcast_init_pid.py::test_the_cleanup_read_retires_records_naming_process_one"
+  ]
+}

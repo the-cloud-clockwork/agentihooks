@@ -1,0 +1,6 @@
+{
+  "scripts/instruction_register/swarm_sources.py:scripts.instruction_register.swarm_sources.x\u01c1NoteSource\u01c1namespace:996d4ba4a336bc3f90173c8da200a299822306525e448b4a3dd8919ff6e04cfe": {
+    "reader": "standards-reader",
+    "reason": "Valid seat addresses contain exactly one at sign, so partition and rpartition return the same swarm suffix."
+  }
+}
