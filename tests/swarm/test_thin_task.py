@@ -362,6 +362,35 @@ def test_a_partial_contract_states_no_proof(contract: dict[str, str]) -> None:
     ]
 
 
+@pytest.mark.feature("swarm-thin-proof-clauses")
+@pytest.mark.parametrize(
+    "label",
+    [
+        "We have no proof: the agent never logged anything.",
+        "Master scouter proof: CONFIRMED each cycle",
+        "Proof: TBD. Make the board better.",
+        "Proof: to be decided.",
+        "Proof: will add later.",
+        "Proof: n/a n/a",
+        "Done when.",
+        "Not done when the report names the task.",
+        "Done when not ready.",
+    ],
+    ids=["narrative", "scouter", "sentence", "undecided", "later", "unavailable", "empty", "negated", "negative"],
+)
+def test_narrative_and_empty_proof_clauses_leave_a_task_thin(label: str) -> None:
+    assert thin(task(description=f"{BARE} {label}", territory=[])) == [
+        "Task a has no done when sentence.",
+        "Task a names no territory.",
+        "Task a is code work that names no seam.",
+    ]
+
+
+@pytest.mark.feature("swarm-thin-proof-clauses")
+def test_a_complete_contract_passes_without_borrowing_a_description_proof() -> None:
+    assert thin(task(description=BARE, territory=[], contract=CONTRACT)) == []
+
+
 @pytest.mark.feature("swarm-thin-task-check")
 def test_a_truly_vague_task_is_still_thin() -> None:
     vague = {"id": "v", "lane": "eng", "kind": "code", "state": "open", "description": "Make the board better."}
