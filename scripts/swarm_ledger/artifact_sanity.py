@@ -224,7 +224,7 @@ def _summary(route: Any, doc: dict[str, Any]) -> None:
         data = (
             {key: value for key, value in data.items() if key not in (*lists, "marks", "phase_status")}
             if name == "meta"
-            else data.get(name, [] if name in lists else {})
+            else doc.get(name, [] if name in lists else {})
         )
     reply = {"data": data, "revision": "r"}
     if isinstance(data, list):
