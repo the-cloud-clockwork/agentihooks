@@ -127,8 +127,44 @@ def release(
     emit: Callable[[str], None] | None = None,
     wrote: bool = False,
 ) -> Released:
-    """Release current sufficient targets and their linked active planners through guarded ledger writes."""Write the release ``operations`` of task ``tid`` under its own deadline; return the action line and whether
-    the write landed."""
+    """Release current sufficient targets and their linked active planners through guarded ledger writes."""
+    ids = tuple(task["id"] for task in releasable(tasks, unfrozen))
+    if ledger is None:
+        return Released(ids, (), 0, 0)
+    plans = {task["id"]: task for task in tasks if task.get("lane") == "plan"}
+    lines: list[str] = []
+    released = 0
+    for index, tid in enumerate(ids):
+        if index or wrote:
+            pause(PAUSE)
+        line, landed = _release(ledger, tid, _releasing(tid, plans, by))
+        lines.append(line)
+        released += landed
+        if emit is not None:
+            emit(line)
+    return Released(ids, tuple(lines), released, len(lines) - released)
+
+
+def _open(task: dict[str, Any]) -> bool:
+    return task.get("state") == "open" and not task.get("out_of_scope")
+
+
+def _releasing(tid: str, plans: dict[str, dict[str, Any]], by: str) -> list[dict[str, object]]:
+    linked = [ledger_enhancement.plan_snapshot(plan) for plan in plans.values() if plan.get("enhances") == tid]
+    return [
+        {
+            "op": "task_enhancement",
+            "id": f"thin-release-{tid}",
+            "by": by,
+            "item": f"tasks/{tid}",
+            "expected": NEEDED,
+            "enhancement": SKIPPED,
+            "release": linked,
+        }
+    ]
+
+
+def _release(ledger: Ledger, tid: str, operations: list[dict[str, object]]) -> tuple[str, bool]:
     try:
         ledger.mutate(operations, deadline=Deadline.after(BUDGET))
     except ledger_client.LedgerRefused as refusal:
