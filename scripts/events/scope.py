@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from time import monotonic
 
-from .bus import Consumer, Delivery, EventLog, WorkQueue
+from .bus import Backlog, Consumer, Delivery, EventLog, WorkQueue
 from .config import QueuePolicy
 from .envelope import Envelope
 from .subjects import PREFIX, subject
@@ -50,6 +50,9 @@ class ScopedLog:
 
     def consumer(self, durable: str, subject: str, policy: QueuePolicy | None = None) -> Consumer:
         return self._log.consumer(durable, scoped_subject(self._swarm, self._kind, subject), policy)
+
+    def backlog(self, durable: str) -> Backlog:
+        return self._log.backlog(durable)
 
 
 class ScopedQueue:
@@ -118,3 +121,9 @@ class RoutedLog:
         consumer = MergedConsumer(self._logs, durable, subject, policy)
         self._consumers[durable] = (subject, policy, consumer)
         return consumer
+
+    def backlog(self, durable: str) -> Backlog:
+        """The backlog ``durable`` holds across every log it routes to: the counts summed and the oldest time."""
+        backlogs = [log.backlog(durable) for log in self._logs()]
+        times = [backlog.oldest for backlog in backlogs if backlog.oldest is not None]
+        return Backlog(sum(backlog.count for backlog in backlogs), min(times, default=None))

@@ -92,6 +92,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | hive drain notice | wrapper health | slow | 2 | 120 | none | coordination | hive-stop-drain-notice |
 | hive sweep | wrapper health | slow | 2 | 600 | none | coordination | hive-quiet-sweep |
 | host pressure | wrapper health | slow | 2 | 120 | none | none | none |
+| hub pull backlog | wrapper health | slow | 2 | 120 | none | none | hub-pulls-backlog-health |
 | ledger probe | wrapper health | slow | 7 | 120 | none | none | none |
 | ledger watchdog | wrapper health | slow | 2 | 120 | none | none | none |
 | prompt backlog | wrapper health | slow | 2 | 120 | none | none | none |

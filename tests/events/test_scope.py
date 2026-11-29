@@ -4,7 +4,7 @@ from typing import cast
 import pytest
 
 from scripts.events import scope
-from scripts.events.bus import EventLog
+from scripts.events.bus import Backlog, EventLog
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.events.envelope import Envelope
 from scripts.events.memory import open_bus
@@ -112,6 +112,27 @@ def test_a_merged_consumer_reports_no_created_time_even_when_every_child_knows_o
     assert merged.created is None
     assert merged.fetch(10, 1_000) == []
     assert merged.created is None
+
+
+@pytest.mark.feature("hub-pulls-backlog-health")
+def test_a_routed_log_sums_the_backlog_of_every_swarm_and_dates_the_oldest() -> None:
+    bus = open_bus(BusConfig(scoped=True))
+    try:
+        for swarm, version, at in (("rig", 1, 5_000), ("crew", 1, 3_000), ("crew", 2, 4_000)):
+            bus.events.publish(
+                f"swarm.{swarm}.task.t1",
+                Envelope(f"{swarm}-{version}", "task.changed", swarm, "task", "t1", version, at, "ledger", {}),
+            )
+        consumer = bus.events.consumer("hub-pulls", "swarm.*.task.*")
+        assert len(consumer.fetch(10, 300)) == 3
+        bus.events.publish(
+            "swarm.rig.task.t1", Envelope("rig-2", "task.changed", "rig", "task", "t1", 2, 6_000, "ledger", {})
+        )
+        assert bus.events.backlog("hub-pulls") == Backlog(4, 3_000)
+        assert bus.for_swarm("rig").events.backlog("hub-pulls") == Backlog(2, 5_000)
+        assert bus.events.backlog("other") == Backlog()
+    finally:
+        bus.close()
 
 
 def test_scoped_adapters_forward_owned_work_and_explicit_policy():

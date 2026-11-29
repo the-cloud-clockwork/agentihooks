@@ -400,3 +400,28 @@ registry.register(
         feature="swarm-focus-unclaimed-finding",
     )
 )
+
+
+def _hub_pull_backlog(cli: Any, get: Get) -> list[str]:
+    """Keep the hub pull request poll's health record for the swarm, on a bus that reaches the hub."""
+    from scripts.swarm.health import hub_pulls
+
+    state = hub_pulls.hub_state()
+    if state is not None:
+        timing.call(hub_pulls.observe, get("store"), get("slug"), state, cli.now_ms())  # pyright: ignore[reportUnknownMemberType]
+    return []
+
+
+registry.register(
+    CallStep(
+        "hub pull backlog",
+        "wrapper health",
+        held(_hub_pull_backlog),
+        needs=frozenset(),
+        reads=frozenset(),
+        writes=frozenset(),
+        lane=Lane("slow"),
+        effects=frozenset(),
+        feature="hub-pulls-backlog-health",
+    )
+)

@@ -32,6 +32,7 @@ from nats.js.kv import KeyValue
 from . import nats_batch, nats_payload, nats_replicas, nkey
 from .bus import (
     SERVE_WAITED_MS,
+    Backlog,
     Bus,
     Delivery,
     EventLog,
@@ -444,6 +445,9 @@ class NatsEventLog:
         )
         consumer.created = created
         return consumer
+
+    def backlog(self, durable: str) -> Backlog:
+        return Backlog()
 
 
 @dataclass(frozen=True)

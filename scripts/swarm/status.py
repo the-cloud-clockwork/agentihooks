@@ -49,6 +49,7 @@ from scripts.swarm.health import (
     early_ends,
     focus_unclaimed,
     harness_pin,
+    hub_pulls,
     merge_stall,
     night_watch,
     order_waiting,
@@ -182,6 +183,7 @@ def findings(
         + master_critical.findings(store, slug, now_ms())
         + timing.call(merge_stall.findings, store, slug, config.repo, now_ms())
         + prompt_backlog.findings(store, slug)
+        + hub_pulls.findings(store, slug, now_ms())
         + urgent_hold.findings(store, slug)
         + focus_unclaimed.findings(store, slug)
         + order_waiting.findings(store, slug)

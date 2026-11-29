@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, replace
 from typing import cast
 
-from .bus import Bus, Delivery, EventLog, PayloadTooLarge, StateConflict, StateEntry, WorkQueue
+from .bus import Backlog, Bus, Delivery, EventLog, PayloadTooLarge, StateConflict, StateEntry, WorkQueue
 from .config import BusConfig, QueuePolicy
 from .dead import dead_letter
 from .envelope import Envelope
@@ -222,6 +222,9 @@ class MemoryEventLog:
             elif existing.policy != policy:
                 raise ValueError(f"durable consumer {durable!r} already has another policy")
             return existing
+
+    def backlog(self, durable: str) -> Backlog:
+        return Backlog()
 
 
 class MemoryWorkQueue:
