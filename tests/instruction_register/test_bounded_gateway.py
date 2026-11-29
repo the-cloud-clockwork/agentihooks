@@ -44,7 +44,7 @@ class SilentGateway:
 
     def close(self) -> None:
         self.stopped.set()
-        self.thread.join(timeout=5)
+        self.thread.join(timeout=10)
         self.listener.close()
         for connection in self.held:
             connection.close()
