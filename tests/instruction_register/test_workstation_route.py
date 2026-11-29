@@ -1,0 +1,205 @@
+import argparse
+import io
+import json
+import urllib.request
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from hooks.memory import embedding_process
+from hooks.memory.embeddings import EmbeddingModel
+from scripts.inbox.seats import SeatMemory, SwarmCulture
+from scripts.instruction_register import gateway
+from scripts.instruction_register import swarm as registers
+from scripts.instruction_register.engine import Register
+from scripts.instruction_register.fakes import MemoryEmbedder, MemoryJudge, MemoryReranker
+from scripts.instruction_register.model import Candidate, Instruction
+from scripts.instruction_register.ports import Source
+from scripts.instruction_register.redis_store import RedisVectorStore
+from scripts.swarm.instruction_cli import culture
+from scripts.swarm.learned_cli import learn
+
+
+@pytest.fixture
+def wire(monkeypatch: pytest.MonkeyPatch) -> list[urllib.request.Request]:
+    requests: list[urllib.request.Request] = []
+    for name, value in {
+        "URL": "https://gateway.example/v1",
+        "KEY": "test-route-key",
+        "EMBED_MODEL": "route-embedding",
+        "EMBED_DIMENSION": "2",
+        "RERANK_MODEL": "route-rerank",
+        "JUDGE_MODEL": "route-judge",
+    }.items():
+        monkeypatch.setenv(f"AGENTIHOOKS_INSTRUCTION_REGISTER_{name}", value)
+
+    def open_request(request: urllib.request.Request, timeout: int) -> io.BytesIO:
+        assert timeout == 30
+        requests.append(request)
+        body = json.loads(request.data or b"{}")
+        if request.full_url.endswith("/embeddings"):
+            reply = {"model": body["model"], "data": [{"index": 0, "embedding": [1.0, 0.0]}]}
+        else:
+            content = (
+                {"results": [{"index": 0, "relevance_score": 0.8}]}
+                if body["model"] == "route-rerank"
+                else {"superseded": [0]}
+            )
+            reply = {"choices": [{"message": {"content": json.dumps(content)}}]}
+        return io.BytesIO(json.dumps(reply).encode())
+
+    opener = SimpleNamespace(open=open_request)
+    monkeypatch.setattr(embedding_process, "no_redirect_opener", lambda: opener)
+    monkeypatch.setattr(gateway, "no_redirect_opener", lambda: opener)
+    return requests
+
+
+@pytest.fixture
+def store(monkeypatch: pytest.MonkeyPatch) -> Any:
+    from fakeredis import FakeRedis
+
+    client = FakeRedis(decode_responses=True)
+    monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_KEY", "test-route-key")
+    monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_DIMENSION", "2")
+    monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_URL", "https://gateway.example/v1")
+    return SimpleNamespace(memory=SeatMemory(client), culture=SwarmCulture(client), config=lambda slug: None)
+
+
+@pytest.fixture
+def successful_registration(monkeypatch: pytest.MonkeyPatch) -> None:
+    def build(client: Any, source: Source) -> Register:
+        vectors = {entry.text: (1.0, 0.0) for entry in source.entries("")}
+        return Register(MemoryEmbedder(vectors), MemoryReranker(), MemoryJudge(), RedisVectorStore(client), source)
+
+    monkeypatch.setattr(registers, "build", build)
+
+
+@pytest.mark.feature("instruction-register-workstation-route")
+def test_default_shared_embedding_headers_remain_unchanged(wire: list[urllib.request.Request]) -> None:
+    provider = embedding_process.Provider(
+        EmbeddingModel("route-embedding", 2), "https://gateway.example/v1/embeddings", "test-route-key"
+    )
+    assert provider.embed(["guidance"]) == [[1.0, 0.0]]
+    assert len(wire) == 1
+    assert dict(wire[0].header_items()) == {
+        "Authorization": "Bearer test-route-key",
+        "Content-type": "application/json",
+    }
+    assert wire[0].get_method() == "POST"
+    assert json.loads(wire[0].data or b"{}") == {"model": "route-embedding", "input": ["guidance"]}
+
+
+@pytest.mark.feature("instruction-register-workstation-route")
+@pytest.mark.parametrize("adapter", ["embedding", "rerank", "judge"])
+def test_instruction_requests_identify_agentihooks(wire: list[urllib.request.Request], adapter: str) -> None:
+    candidate = Candidate(Instruction("old", "old guidance"), 1.0)
+    if adapter == "embedding":
+        assert gateway.GatewayEmbedder().embed("new guidance") == (1.0, 0.0)
+    elif adapter == "rerank":
+        assert gateway.GatewayReranker().rerank("new guidance", (candidate,), 1) == (
+            Candidate(candidate.instruction, 0.8),
+        )
+    else:
+        assert gateway.ChatJudge().judge("new guidance", (candidate,)) == ("old",)
+    assert len(wire) == 1
+    assert wire[0].get_header("User-agent") == "agentihooks"
+    assert wire[0].get_header("Authorization") == "Bearer test-route-key"
+    assert wire[0].get_method() == "POST"
+
+
+@pytest.mark.feature("instruction-register-workstation-route")
+def test_successful_note_command_keeps_output_and_source(
+    store: Any, successful_registration: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    learn(
+        store,
+        "eng-1@probe",
+        "engineer@probe",
+        argparse.Namespace(text="guidance because useful", maturity="insight"),
+        10,
+    )
+    result = capsys.readouterr()
+    assert json.loads(result.out) == {
+        "seat": "eng-1@probe",
+        "learned": "guidance because useful",
+        "maturity": "insight",
+    }
+    assert result.err == ""
+    assert store.memory.learned("eng-1@probe") == [
+        {"occupant": "engineer@probe", "text": "guidance because useful", "at": 10, "maturity": "insight"}
+    ]
+
+
+@pytest.mark.feature("instruction-register-workstation-route")
+def test_successful_culture_command_keeps_output_and_source(
+    store: Any, successful_registration: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    culture(store, argparse.Namespace(slug="probe", action="add", text="current guidance"), lambda path, label: "")
+    result = capsys.readouterr()
+    assert result.out == "- current guidance\n"
+    assert result.err == ""
+    assert store.culture.get("probe") == result.out
+
+
+@pytest.mark.feature("instruction-register-workstation-route")
+@pytest.mark.parametrize(
+    "setting,value,reason",
+    [
+        ("KEY", "", "instruction gateway is not configured"),
+        ("EMBED_DIMENSION", "invalid-private-detail", "configuration failed"),
+        ("URL", "invalid-private-detail", "configuration failed"),
+    ],
+)
+def test_note_command_reports_configuration_skip(
+    store: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    setting: str,
+    value: str,
+    reason: str,
+) -> None:
+    monkeypatch.setenv(f"AGENTIHOOKS_INSTRUCTION_REGISTER_{setting}", value)
+    learn(
+        store,
+        "eng-1@probe",
+        "engineer@probe",
+        argparse.Namespace(text="guidance because useful", maturity="insight"),
+        10,
+    )
+    result = capsys.readouterr()
+    report = json.loads(result.out)
+    assert len(report["failed"]) == 1
+    assert report["failed"][0]["reason"] == reason
+    assert report["failed"][0]["stored"] is False
+    assert report["failed"][0]["instruction"] == {"ref": "1", "text": "guidance because useful"}
+    assert store.memory.learned("eng-1@probe")[0]["text"] == "guidance because useful"
+    assert "test-route-key" not in result.out + result.err
+    assert "invalid-private-detail" not in result.out + result.err
+
+
+@pytest.mark.feature("instruction-register-workstation-route")
+@pytest.mark.parametrize(
+    "setting,value,reason",
+    [
+        ("KEY", "", "instruction gateway is not configured"),
+        ("EMBED_DIMENSION", "invalid-private-detail", "configuration failed"),
+        ("URL", "invalid-private-detail", "configuration failed"),
+    ],
+)
+def test_culture_command_reports_configuration_skip(
+    store: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    setting: str,
+    value: str,
+    reason: str,
+) -> None:
+    monkeypatch.setenv(f"AGENTIHOOKS_INSTRUCTION_REGISTER_{setting}", value)
+    culture(store, argparse.Namespace(slug="probe", action="add", text="current guidance"), lambda path, label: "")
+    result = capsys.readouterr()
+    assert result.out == "- current guidance\n"
+    assert reason in result.err
+    assert store.culture.get("probe") == result.out
+    assert "test-route-key" not in result.out + result.err
+    assert "invalid-private-detail" not in result.out + result.err
