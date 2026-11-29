@@ -141,6 +141,32 @@ def test_no_send_starts_once_the_step_deadline_expires_during_a_send(
 
 
 @pytest.mark.feature("swarm-focus-id-push")
+def test_a_fresh_tick_resumes_the_same_push_without_repeating_delivered_recipients(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = [0.0]
+    send = InboxStore.send
+
+    def slow(self: InboxStore, sender: str, address: str, text: str, **fields: Any) -> Any:
+        clock[0] = 10.0
+        return send(self, sender, address, text, **fields)
+
+    monkeypatch.setattr(InboxStore, "send", slow)
+    run(store, focused_doc(), START, monkeypatch, Deadline(5.0, lambda: clock[0]))
+    assert [len(texts(store, name)) for name in LIVE] == [1, 0]
+
+    monkeypatch.setattr(InboxStore, "send", send)
+    run(store, {"tasks": []}, START + MINUTE, monkeypatch)
+    assert [texts(store, name) for name in LIVE] == [[("t1 t2 t3", True)]] * 2
+    assert [[item.ref for item in InboxStore(store.redis).inbox(name)] for name in LIVE] == [
+        [f"focus-push:{START}"],
+        [f"focus-push:{START}"],
+    ]
+    run(store, focused_doc(), START + 2 * MINUTE, monkeypatch)
+    assert [len(texts(store, name)) for name in LIVE] == [1, 1]
+
+
+@pytest.mark.feature("swarm-focus-id-push")
 def test_nothing_is_sent_before_the_period_ends_and_one_more_item_once_it_has(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
