@@ -589,7 +589,7 @@ def issue_step(me, what):
     )
 
 
-def code_steps(me, led, name, phase):
+def code_steps(me: str, led: str, name: str, phase: str) -> list[str]:
     return [
         "Work it end to end with the dev-cycle skill, then stop:",
         issue_step(me, "the seams"),
