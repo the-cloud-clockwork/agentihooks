@@ -1658,6 +1658,84 @@ def test_the_runner_ends_adopted_orphans_in_other_groups_before_the_shell_return
         pane.wait()
 
 
+@pytest.mark.wall_clock
+@pytest.mark.feature("quick-program-runner-reap-helpers")
+def test_the_runner_reaps_adopted_helpers_while_the_program_stays_alive(tmp_path: Path) -> None:
+    ready = tmp_path / "ready"
+    helpers_exit = tmp_path / "helpers.exit"
+    leader_exit = tmp_path / "leader.exit"
+    helper_files = [tmp_path / f"helper{index}.pid" for index in range(2)]
+    program = (
+        sys.executable,
+        "-c",
+        "import os, sys, time\n"
+        "from pathlib import Path\n"
+        "root = Path(sys.argv[1])\n"
+        "intermediary = os.fork()\n"
+        "if intermediary == 0:\n"
+        "    for index in range(2):\n"
+        "        if os.fork() == 0:\n"
+        "            (root / f'helper{index}.pid').write_text(str(os.getpid()))\n"
+        "            while not (root / 'helpers.exit').exists():\n"
+        "                time.sleep(0.01)\n"
+        "            os._exit(0)\n"
+        "    os._exit(0)\n"
+        "os.waitpid(intermediary, 0)\n"
+        "(root / 'ready').touch()\n"
+        "while not (root / 'leader.exit').exists():\n"
+        "    time.sleep(0.01)\n",
+        str(tmp_path),
+    )
+    pid_file = tmp_path / recipe.PID
+    launcher = tmp_path / "command.sh"
+    launcher.write_text(recipe.script(program, {}, pid_file, str(tmp_path)))
+    pane = _launched(launcher)
+    try:
+        _until(lambda: ready.exists() and all(path.exists() for path in helper_files))
+        processes = proc.processes()
+        leader = processes[int(pid_file.read_text())]
+        helpers = [processes[int(path.read_text())] for path in helper_files]
+
+        def adopted() -> bool:
+            current = proc.processes()
+            return all(
+                (found := current.get(helper.pid)) is not None
+                and found.start_time == helper.start_time
+                and found.ppid == leader.ppid
+                for helper in helpers
+            )
+
+        _until(adopted)
+        helpers_exit.touch()
+        deadline = time.monotonic() + 15
+        while True:
+            processes = proc.processes()
+            current_leader = processes.get(leader.pid)
+            assert current_leader is not None
+            assert current_leader.start_time == leader.start_time
+            assert current_leader.state not in ("Z", "X")
+            assert pane.poll() is None
+            remaining = [
+                found
+                for helper in helpers
+                if (found := processes.get(helper.pid)) is not None and found.start_time == helper.start_time
+            ]
+            if not remaining:
+                break
+            assert time.monotonic() < deadline, (
+                f"adopted helpers remain while the program lives: {[(p.pid, p.ppid, p.state) for p in remaining]}"
+            )
+            time.sleep(0.05)
+    finally:
+        helpers_exit.touch()
+        leader_exit.touch()
+        try:
+            pane.wait(timeout=30)
+        finally:
+            _end_session(pane.pid)
+            pane.wait(timeout=30)
+
+
 @pytest.mark.feature("quick-program-forced-stop")
 @pytest.mark.parametrize(
     ("dies_on", "lost", "sent", "most_reads"),
