@@ -1,0 +1,6 @@
+{
+  "scripts/release_changelog.py:scripts.release_changelog.x_refusal_reason:a8df95be19c6207997bb2592c2519b526fbc0ab9b4f9ce471e8f20cf6c302711": {
+    "reader": "Standards",
+    "reason": "Python normalises codec names case-insensitively, so decoding with 'UTF-8' selects the same utf-8 codec for every input."
+  }
+}
