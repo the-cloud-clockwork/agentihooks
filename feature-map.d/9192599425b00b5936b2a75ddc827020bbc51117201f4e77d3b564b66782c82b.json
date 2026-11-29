@@ -11,6 +11,15 @@
     "tests/swarm_ledger/test_section_reads.py::test_a_failed_stored_part_leaves_other_section_reads_available",
     "tests/swarm_ledger/test_section_reads.py::test_unknown_parts_answer_not_found",
     "tests/swarm_ledger/test_section_reads.py::test_a_swarm_scalar_read_bypasses_the_aggregate_view",
-    "tests/swarm_ledger/test_section_reads.py::test_swarm_discovery_names_every_non_list_part"
+    "tests/swarm_ledger/test_section_reads.py::test_swarm_discovery_names_every_non_list_part",
+    "tests/swarm_ledger/test_section_reads.py::test_swarm_parts_only_invoke_their_own_live_sources",
+    "tests/swarm_ledger/test_section_reads.py::test_a_failed_swarm_part_leaves_other_parts_readable",
+    "tests/swarm_ledger/test_section_reads.py::test_section_cache_tracks_its_own_content",
+    "tests/swarm_ledger/test_section_reads.py::test_section_reads_reject_unrelated_query_keys",
+    "tests/swarm_ledger/test_section_reads.py::test_question_part_keeps_the_same_closed_window",
+    "tests/swarm_ledger/test_section_reads.py::test_swarm_parts_preserve_optional_published_values",
+    "tests/swarm_ledger/test_section_reads.py::test_a_swarm_domain_error_is_unavailable_for_only_its_part",
+    "tests/swarm_ledger/test_section_reads.py::test_missing_and_empty_list_parts_remain_empty",
+    "tests/swarm_ledger/test_section_reads.py::test_live_swarm_parts_never_read_unrelated_published_status"
   ]
 }
