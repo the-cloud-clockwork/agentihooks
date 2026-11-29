@@ -31,13 +31,14 @@ export function resourceRead(name, read, apply, redraw) {
     entry.failed = false;
     removeNotice(name);
     entry.attempts = 0;
-    redraw();
   }).catch(() => {
     if (reads.get(name) !== entry) return;
     entry.failed = true;
     entry.timer = setTimeout(entry.again, RETRY_MS[Math.min(entry.attempts++, RETRY_MS.length - 1)]);
-    redraw();
-  }).finally(() => { entry.running = null; });
+  }).finally(() => {
+    entry.running = null;
+    if (reads.get(name) === entry) redraw();
+  });
   return entry.running;
 }
 

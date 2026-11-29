@@ -17,6 +17,7 @@ const OUT = "out";
 let held = null;
 let heldRev = -1;
 let newest = -1;
+let eventRev = -1;
 let seeding = null;
 let sections = {};
 let summaryTimer = null;
@@ -83,7 +84,7 @@ function loadPart(name) {
       heldRev = held._meta.rev;
       newest = Math.max(newest, heldRev);
     } else held = { ...held, [name]: same(held[name], data) };
-  }, publish).then(() => { if (!booting) completeParts(); });
+  }, () => { publish(); if (!booting) completeParts(); });
 }
 
 function loadFirst(name, limit) {
@@ -97,10 +98,13 @@ function loadFirst(name, limit) {
     loadedStates[name] = {};
     held = { ...held, [name]: same(held[name], placed(name, [], reply.data)) };
     openRead[name] = reply.data.length;
-  }, publish).then(() => { if (!booting) completeParts(); });
+  }, () => { publish(); if (!booting) completeParts(); });
 }
 
 async function seedOnce() {
+  generation++;
+  const turn = generation;
+  clearReads("ledger/", true);
   booting = true;
   held ||= { ...doc, _meta: { ...meta, rev: Math.max(0, heldRev) } };
   await Promise.allSettled([
@@ -108,6 +112,7 @@ async function seedOnce() {
     ...Object.entries(FIRST).map(([name, limit]) => loadFirst(name, limit)),
     ...Object.entries(NEWEST).map(([name, limit]) => loadFirst(name, limit)),
   ]);
+  if (turn !== generation) return;
   booting = false;
   publish();
   completeParts();
@@ -203,6 +208,7 @@ export function receiveSnapshot(ledger) {
   sections = {};
   held = ledger;
   heldRev = ledger._meta.rev;
+  eventRev = heldRev;
   newest = Math.max(newest, heldRev);
   receiveLedger(held);
   resume();
@@ -213,16 +219,24 @@ export function receiveChange(change) {
   const parts = (change.patch && change.patch.o) || {};
   const rows = change.rows || {};
   const touched = [...new Set([...Object.keys(parts), ...Object.keys(rows)])];
+  if (eventRev >= change.rev) return;
   if (booting) {
+    eventRev = change.rev;
     for (const key of touched) clearReads(`ledger/${key === "_meta" ? "meta" : key}`, true);
     refreshSummary(touched);
     return;
   }
-  if (!held || heldRev >= change.rev) return;
+  if (!held) return;
+  if (heldRev >= change.rev) {
+    eventRev = change.rev;
+    refreshSummary(touched);
+    return;
+  }
   if (change.from === undefined || change.from > heldRev) {
     seed();
     return;
   }
+  eventRev = change.rev;
   const reload = touched.filter((key) => readFailed(`ledger/${key}`) || readPending(`ledger/${key}`));
   for (const key of touched) {
     const name = key === "_meta" ? "meta" : key;

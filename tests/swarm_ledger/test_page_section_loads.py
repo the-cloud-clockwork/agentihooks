@@ -325,3 +325,28 @@ def test_metadata_recovery_finishes_the_complete_open_sections(
         arg=name,
         timeout=15000,
     )
+
+
+@pytest.mark.feature("ledger-page-section-loads")
+def test_metadata_observation_does_not_acknowledge_unread_section_changes(
+    section_page: tuple[Any, dict[str, Any]],
+) -> None:
+    page, state = section_page
+    page.goto(PAGE_URL)
+    readable_siblings(page)
+    state["view"]["_meta"]["rev"] = 3
+    ledger_change(page, {"rev": 2, "from": 1, "patch": {"o": {"_meta": {"v": {"rev": 3}}}}, "rows": {}})
+    page.wait_for_function(
+        """async () => {
+      const main = document.querySelector("script[type=module]").src;
+      const sync = await import(new URL("sync.js", main));
+      return sync.meta.rev === 3;
+    }""",
+        timeout=15000,
+    )
+    newer = {**state["view"]["notes"][0], "text": "Late section update"}
+    state["view"]["notes"] = [newer]
+    ledger_change(page, {"rev": 3, "from": 2, "patch": {"o": {"notes": {"v": [newer]}}}, "rows": {}})
+    page.wait_for_function(
+        "() => document.querySelector('#notes').textContent.includes('Late section update')", timeout=15000
+    )
