@@ -55,7 +55,10 @@ def build(options: Options, environ: Mapping[str, str]) -> Runtime:
     store = Store(client, objects)
 
     def auth(repo: str) -> GitHubAppAuth:
-        return GitHubAppAuth(f"github.com/{scheduler.repository_slug(repo)}", permissions={"contents": "read"})
+        return GitHubAppAuth(
+            f"github.com/{scheduler.repository_slug(repo.removeprefix('github.com/'))}",
+            permissions={"contents": "read"},
+        )
 
     toolchain = Toolchain(sys.version.split()[0], {}, "", "", environ.get(scheduler.IMAGE, ""), {})
     expander = scheduler.MirrorExpander(

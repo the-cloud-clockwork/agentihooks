@@ -14247,6 +14247,7 @@
         "tests/ci_lab/test_audit_runtime.py::test_unfinished_audit_cannot_publish_a_success",
         "tests/ci_lab/test_audit_runtime.py::test_report_reads_are_scoped_to_original_units_and_finished_jobs",
         "tests/ci_lab/test_audit_runtime.py::test_captured_verdicts_are_independent_of_mutable_report_metadata",
+        "tests/ci_lab/test_audit_runtime.py::test_command_refuses_an_empty_expanded_test_suite",
         "tests/ci_lab/test_audit_command.py::test_required_audit_inputs_fail_before_service_access",
         "tests/ci_lab/test_audit_command.py::test_invalid_audit_inputs_explain_the_required_correction",
         "tests/ci_lab/test_audit_command.py::test_configured_url_and_fractional_timeout_reach_the_audit",

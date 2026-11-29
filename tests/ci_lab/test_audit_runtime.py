@@ -164,7 +164,7 @@ def test_suite_refuses_unverifiable_baselines(
         elif change == "recorded run":
             recorded["run"] = "other"
         else:
-            recorded["units"].pop()
+            recorded["units"] = recorded["units"][:-1]
         replace_evidence(harness, tmp_path / "changed", recorded)
     else:
         actions = {
@@ -344,13 +344,11 @@ def test_command_publishes_real_fresh_evidence_and_files_mismatches(
 
 @pytest.mark.feature("lab-production-promotion-audit")
 @pytest.mark.parametrize("image", [None, "worker-image"])
-@pytest.mark.parametrize("empty", [False, True])
 def test_command_builds_real_queue_store_and_full_suite_expansion(
     harness: Harness,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     image: str | None,
-    empty: bool,
 ) -> None:
     import sys
 
@@ -406,11 +404,17 @@ def test_command_builds_real_queue_store_and_full_suite_expansion(
             assert toolchain.image == ("" if image is None else image)
             assert isinstance(args[3], scheduler.StoredManifests) and args[3].objects is harness.objects
             assert args[4]("test", harness.units[0].key) == harness.store.get("test", harness.units[0].key)
-            assert kwargs["auth"](REPO) is token
+            for repository in (
+                REPO,
+                "the-cloud-clockwork/agentihooks",
+                "https://github.com/the-cloud-clockwork/agentihooks",
+                "git@github.com:the-cloud-clockwork/agentihooks.git",
+            ):
+                assert kwargs["auth"](repository) is token
 
         def expand(self, request: Any) -> scheduler.Plan:
             seen["request"] = request
-            return scheduler.Plan(HEAD, HEAD, {"unit": () if empty else harness.units, "mutation": (extra,)})
+            return scheduler.Plan(HEAD, HEAD, {"unit": harness.units, "mutation": (extra,)})
 
     monkeypatch.setattr(redis.Redis, "from_url", connect)
     monkeypatch.setattr(scheduler, "storage", storage)
@@ -420,10 +424,6 @@ def test_command_builds_real_queue_store_and_full_suite_expansion(
     monkeypatch.setattr(audit_command.time, "monotonic", lambda: now[0])
     monkeypatch.setattr(audit_command.time, "sleep", sleeps.append)
     options = audit_command.Options(HEAD, SOURCE, REPO, "crew", "http://lab:8800", 10.0)
-    if empty:
-        with pytest.raises(ValueError, match="^audit full test suite expansion is empty$"):
-            audit_command.build(options, environ)
-        return
     runtime = audit_command.build(options, environ)
     assert runtime.lab.source == harness.source and runtime.lab.expected == (extra, *harness.units)
     assert [unit.manifest_digest for unit in runtime.lab.expected] == [
@@ -694,3 +694,30 @@ def test_captured_verdicts_are_independent_of_mutable_report_metadata(harness: H
     captured = lab.snapshot()
     lab.baseline.clear()
     assert dict(captured) == {("test", unit.key): Verdict("test", unit.key, True, False, 1.0) for unit in harness.units}
+
+
+@pytest.mark.feature("lab-production-promotion-audit")
+def test_command_refuses_an_empty_expanded_test_suite(
+    harness: Harness,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from types import SimpleNamespace
+
+    import redis
+
+    def expand(request: Any) -> scheduler.Plan:
+        assert request.tier == audit.Priority.PROMOTION
+        return scheduler.Plan(HEAD, HEAD, {})
+
+    monkeypatch.setattr(redis.Redis, "from_url", lambda *args, **kwargs: harness.client)
+    monkeypatch.setattr(scheduler, "storage", lambda environ: harness.objects)
+    monkeypatch.setattr(scheduler, "MirrorExpander", lambda *args, **kwargs: SimpleNamespace(expand=expand))
+    options = audit_command.Options(HEAD, SOURCE, REPO, "crew", "http://lab:8800", 10.0)
+    environment = {
+        "CI_LAB_REDIS_URL": "redis://lab/0",
+        contract.GIT_MIRROR: str(tmp_path / "mirror"),
+        scheduler.MIRROR_STORE: str(tmp_path / "work"),
+    }
+    with pytest.raises(ValueError, match="^audit full test suite expansion is empty$"):
+        audit_command.build(options, environment)
