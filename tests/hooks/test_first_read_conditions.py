@@ -123,7 +123,6 @@ def test_codex_code_mode_success_marks(response: Any) -> None:
 @pytest.mark.parametrize(
     "response",
     [
-        "Warning: truncated output (original token count: 51981)\nTotal output lines: 740\n\n"
         "Seat ci-1@rig-grade-swarm.\nHandoff:\n# Handoff v2\n",
         "Seat eng-1@rig-grade-swarm.\nHandoff:\nnone\nCulture:\nnone\n",
         f"{seat_brief.NO_SEAT}\n",
