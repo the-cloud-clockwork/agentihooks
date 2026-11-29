@@ -5,8 +5,6 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from redis.exceptions import WatchError
-
 from scripts.instruction_register.model import Instruction
 
 if TYPE_CHECKING:
@@ -39,6 +37,8 @@ class NoteSource:
         )
 
     def remove(self, namespace: str, instruction: Instruction) -> bool:
+        from redis.exceptions import WatchError
+
         from scripts.inbox.seats import LEARNED_WRITE_ATTEMPTS, SeatError
 
         number = int(instruction.ref)
@@ -91,6 +91,8 @@ class CultureSource:
         return culture_entries(self.culture.get(self.slug))
 
     def remove(self, namespace: str, instruction: Instruction) -> bool:
+        from redis.exceptions import WatchError
+
         from scripts.inbox.seats import LEARNED_WRITE_ATTEMPTS, SeatError
 
         key = self.culture.key(self.slug)

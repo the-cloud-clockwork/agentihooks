@@ -1,10 +1,10 @@
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import pytest
 
-from scripts.inbox.seats import SeatMemory, SwarmCulture
+from scripts.inbox.seats import LEARNED_WRITE_ATTEMPTS, SeatError, SeatMemory, SwarmCulture
 from scripts.instruction_register.gateway import ChatJudge, GatewayEmbedder, GatewayReranker
 from scripts.instruction_register.model import Candidate, Instruction, Vector
 from scripts.instruction_register.redis_store import RedisVectorStore
@@ -294,3 +294,98 @@ def test_missing_gateway_configuration_preserves_content_and_reports_reindex_fai
     outcomes = reindex_culture(culture, "probe")
     assert len(outcomes) == 2
     assert all(not outcome.stored and outcome.reason == "instruction gateway is not configured" for outcome in outcomes)
+
+
+def _removal_case(client: Any, kind: str) -> tuple[Any, Instruction, Callable[[], None]]:
+    if kind == "note":
+        memory = SeatMemory(client)
+        address = "eng-1@probe"
+        key = memory.key(address, "learned")
+        old = {"occupant": "first", "text": "old because needed", "at": 10, "maturity": "note"}
+        current = {"occupant": "second", "text": "current because needed", "at": 20, "maturity": "note"}
+        client.rpush(key, json.dumps(old), json.dumps(current))
+
+        def change() -> None:
+            client.lset(key, 0, json.dumps({**old, "text": "changed because current"}))
+
+        return NoteSource(memory, address, 2), Instruction("1", old["text"]), change
+    culture = SwarmCulture(client)
+    culture.set("probe", "- old guidance\n- current guidance\n")
+    old_line, current_line = CultureSource(culture, "probe").entries("")
+
+    def change_culture() -> None:
+        client.set(culture.key("probe"), "- changed guidance\n")
+
+    return CultureSource(culture, "probe", current_line), old_line, change_culture
+
+
+@pytest.mark.parametrize("kind", ["note", "culture"])
+def test_source_watch_retries_before_preserving_a_concurrent_change(
+    client: Any, kind: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source, old, change = _removal_case(client, kind)
+    original = client.pipeline
+    changed = False
+
+    def pipeline(*args: Any, **kwargs: Any) -> Any:
+        pipe = original(*args, **kwargs)
+        execute = pipe.execute
+
+        def interleave() -> Any:
+            nonlocal changed
+            if not changed:
+                changed = True
+                change()
+            return execute()
+
+        monkeypatch.setattr(pipe, "execute", interleave)
+        return pipe
+
+    monkeypatch.setattr(client, "pipeline", pipeline)
+    assert source.remove(source.namespace, old) is (kind == "culture")
+    assert changed
+    assert old not in source.entries(source.namespace)
+    if kind == "culture":
+        assert source.culture.get(source.slug) == "- changed guidance\n"
+
+
+@pytest.mark.parametrize("kind", ["note", "culture"])
+def test_source_watch_conflicts_are_bounded(client: Any, kind: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from redis.exceptions import WatchError
+
+    source, old, _ = _removal_case(client, kind)
+    original = client.pipeline
+    attempts = 0
+
+    def pipeline(*args: Any, **kwargs: Any) -> Any:
+        pipe = original(*args, **kwargs)
+
+        def refuse() -> None:
+            nonlocal attempts
+            attempts += 1
+            raise WatchError("changed")
+
+        monkeypatch.setattr(pipe, "execute", refuse)
+        return pipe
+
+    monkeypatch.setattr(client, "pipeline", pipeline)
+    with pytest.raises(SeatError, match="kept changing; supersession could not be written"):
+        source.remove(source.namespace, old)
+    assert attempts == LEARNED_WRITE_ATTEMPTS
+    assert old in source.entries(source.namespace)
+
+
+@pytest.mark.parametrize("kind", ["note", "culture"])
+def test_source_acknowledges_an_already_absent_instruction(client: Any, kind: str) -> None:
+    source, old, change = _removal_case(client, kind)
+    change()
+    assert source.remove(source.namespace, old) is (kind == "culture")
+    if kind == "note":
+        note = source.memory.learned(source.address)[0]
+        client.lset(source.memory.key(source.address, "learned"), 0, json.dumps({**note, "retired": {"by": "master"}}))
+        assert source.remove(source.namespace, old) is True
+
+
+def test_note_source_acknowledges_a_missing_slot(client: Any) -> None:
+    source = NoteSource(SeatMemory(client), "eng-1@probe", 2)
+    assert source.remove(source.namespace, Instruction("1", "old because missing")) is True

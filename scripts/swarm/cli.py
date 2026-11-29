@@ -2683,26 +2683,9 @@ def _swarm_seat(slug, seat):
 
 
 def cmd_culture(store: RedisStore, args: argparse.Namespace) -> None:
-    store.config(args.slug)
-    if args.action == "set":
-        text = _read(args.file, "culture file")
-        if refused := quarantine.patch_refusal(text):
-            raise SwarmError(refused)
-        store.culture.set(args.slug, text)
-        print(json.dumps({"swarm": args.slug, "culture": "set"}))
-        return
-    if args.action == "add":
-        if refused := quarantine.patch_refusal(args.text):
-            raise SwarmError(refused)
-        try:
-            text = store.culture.add(args.slug, args.text)
-        except SeatError as error:
-            raise SwarmError(str(error)) from error
-    else:
-        text = store.culture.get(args.slug)
-    if not text:
-        print(f"swarm {args.slug} has no culture yet; write one with culture set FILE", file=sys.stderr)
-    print(text, end="")
+    from scripts.swarm import instruction_cli
+
+    instruction_cli.culture(store, args, _read)
 
 
 def cmd_masters_channel(store, args):

@@ -27,6 +27,15 @@
     "tests/swarm/test_instruction_reindex.py::test_culture_add_accepts_one_instruction_line",
     "tests/swarm/test_instruction_reindex.py::test_swarm_reindex_has_an_explicit_handler",
     "tests/swarm/test_instruction_reindex.py::test_reindex_command_indexes_current_culture_and_only_active_notes",
-    "tests/swarm/test_instruction_reindex.py::test_culture_add_dispatch_preserves_quarantine_and_prints_the_new_text"
+    "tests/swarm/test_instruction_reindex.py::test_culture_add_dispatch_preserves_quarantine_and_prints_the_new_text",
+    "tests/swarm/test_instruction_reindex.py::test_culture_set_and_show_preserve_file_text",
+    "tests/swarm/test_instruction_reindex.py::test_culture_set_refuses_quarantined_text_before_replacing_it",
+    "tests/swarm/test_instruction_reindex.py::test_culture_set_reports_an_unreadable_file",
+    "tests/swarm/test_instruction_reindex.py::test_empty_culture_show_keeps_the_existing_refusal_message",
+    "tests/swarm/test_instruction_reindex.py::test_culture_add_refuses_every_non_instruction_line",
+    "tests/inbox/test_instruction_stores.py::test_source_watch_retries_before_preserving_a_concurrent_change",
+    "tests/inbox/test_instruction_stores.py::test_source_watch_conflicts_are_bounded",
+    "tests/inbox/test_instruction_stores.py::test_source_acknowledges_an_already_absent_instruction",
+    "tests/inbox/test_instruction_stores.py::test_note_source_acknowledges_a_missing_slot"
   ]
 }
