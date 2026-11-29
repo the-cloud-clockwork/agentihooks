@@ -220,7 +220,7 @@ def _summary(route: Any, doc: dict[str, Any]) -> None:
     path = urlsplit(route.request.url).path
     if "/sections/" in path:
         name = path.rsplit("/", 1)[1]
-        lists = ("priorities", "questions", "notes", "chat", "artifacts", "artifact_trash", "sources", "plans")
+        lists = summary.LIST_PARTS
         data = (
             {key: value for key, value in data.items() if key not in (*lists, "marks", "phase_status")}
             if name == "meta"
