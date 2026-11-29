@@ -92,9 +92,9 @@ def test_key_is_rank_then_resumed_work_then_the_fast_clear_exception_then_depth(
         {"id": "c", "rank": "low", "difficulty": "M", "phase": "p2"},
     )
     key = claim_order.key(ledger, "p2")
-    assert key(ledger["a"]) == (False, True, 1, 0, True, False, -1)
-    assert key(ledger["b"]) == (False, True, 2, 0, True, True, 0)
-    assert key(ledger["c"]) == (False, False, 3, 0, True, True, 0)
+    assert key(ledger["a"]) == (False, True, (True, (2, 1), 0), True, False, -1)
+    assert key(ledger["b"]) == (False, True, (True, (2, 2), 0), True, True, 0)
+    assert key(ledger["c"]) == (False, False, (True, (2, 3), 0), True, True, 0)
 
 
 @pytest.mark.parametrize(

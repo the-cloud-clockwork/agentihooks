@@ -5,11 +5,33 @@ No other phase order is used; ledger order breaks the remaining ties.
 """
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NamedTuple
 
 from scripts.swarm_ledger import ledger_rank
 
 FIX = "fix"
+
+
+PREFERRED, ORDERED, REST, FOLLOWUP = range(4)
+PriorityKey = tuple[bool, tuple[int, ...], int]
+
+
+class Priority(NamedTuple):
+    focus: dict[str, int]
+    unfocused: int
+    band: Callable[[dict[str, Any]], tuple[int, ...]]
+
+    def key(self, task: dict[str, Any]) -> PriorityKey:
+        task_id = task["id"]
+        return self.focus[task_id] == self.unfocused, self.band(task), self.focus[task_id]
+
+    def dispatch_band(self, task: dict[str, Any]) -> int:
+        band = self.band(task)
+        if band[0] == FOLLOWUP:
+            return len(ledger_rank.RANKS)
+        if self.focus[task["id"]] != self.unfocused:
+            return -2
+        return 1 if band[0] == ORDERED else band[1]
 
 
 def deferred(doc: dict[str, Any]) -> set[str]:
@@ -34,27 +56,46 @@ def deferred(doc: dict[str, Any]) -> set[str]:
     return following - privileged
 
 
-def ordered_followups(doc: dict[str, Any]) -> dict[str, int]:
-    from scripts.swarm import orders
+def priority(
+    doc: dict[str, Any],
+    rank: Callable[[dict[str, Any]], int] | None = None,
+    focus: dict[str, int] | None = None,
+    back: set[str] | None = None,
+) -> Priority:
+    from scripts.swarm import focus_budget, orders
 
-    following = {task["id"] for task in doc["tasks"] if task.get("follow_up")}
-    return {task_id: at for task_id, at in orders.stamps(doc).items() if task_id in following}
+    rank_of = ledger_rank.order if rank is None else rank
+    delayed = deferred(doc) if back is None else back
+    ranks = focus_budget.ranks(doc) if focus is None else focus
+    outside = focus_budget.outside(doc)
+    ranks = {task_id: outside if task_id in delayed else value for task_id, value in ranks.items()}
+    stamped = orders.stamps(doc)
+
+    def band(task: dict[str, Any]) -> tuple[int, ...]:
+        task_rank = rank_of(task)
+        if task["id"] in delayed:
+            return FOLLOWUP, task_rank
+        if ranks[task["id"]] != outside or task.get("rank") == "urgent" or task_rank < 0:
+            return PREFERRED, task_rank
+        at = stamped.get(task["id"])
+        return (REST, task_rank) if at is None else (ORDERED, at, task_rank)
+
+    return Priority(ranks, outside, band)
 
 
 def key(
     rows: dict[str, dict[str, Any]], fix_phase: str, doc: dict[str, Any] | None = None
-) -> Callable[[dict[str, Any]], tuple[bool, bool, int, int, bool, bool, int]]:
+) -> Callable[[dict[str, Any]], tuple[bool, bool, PriorityKey, bool, bool, int]]:
     waiting = _waiting(rows)
     depth = depths(rows)
     context = doc if doc is not None else {"tasks": list(rows.values())}
-    back, prioritized = deferred(context), ordered_followups(context)
+    ranking = priority(context)
 
-    def task_key(task: dict[str, Any]) -> tuple[bool, bool, int, int, bool, bool, int]:
+    def task_key(task: dict[str, Any]) -> tuple[bool, bool, PriorityKey, bool, bool, int]:
         return (
-            task["id"] in back,
+            ranking.band(task)[0] == FOLLOWUP,
             not (bool(fix_phase) and task.get("phase") == fix_phase),
-            -1 if task["id"] in prioritized else ledger_rank.order(task),
-            prioritized.get(task["id"], 0),
+            ranking.key(task),
             not resumed(task),
             not _fast_clear(task, rows, waiting),
             -depth[task["id"]],

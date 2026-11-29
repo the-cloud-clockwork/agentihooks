@@ -7,14 +7,14 @@ import threading
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from functools import cached_property
-from typing import Any, NamedTuple
+from typing import Any
 
 from scripts.events import subjects
 from scripts.events.bus import Bus, Delivery, WorkQueue
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.events.envelope import Envelope
 from scripts.events.scope import LANES
-from scripts.swarm import apply_wait, claim_hold, fleet_red, freeze, offer_quota, release_wait
+from scripts.swarm import apply_wait, claim_hold, claim_order, fleet_red, freeze, offer_quota, release_wait
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.probe import ROOT
 from scripts.swarm.store import EVENTS_ENGINE, RedisStore, SwarmError, connect
@@ -22,17 +22,14 @@ from scripts.swarm_ledger.repository import hierarchy
 
 AUTHOR = "readiness"
 UNFIT_NAK_MS = 5_000
-PREFERRED, ORDERED, REST, FOLLOWUP = range(4)
+PREFERRED = claim_order.PREFERRED
+ORDERED = claim_order.ORDERED
+REST = claim_order.REST
+FOLLOWUP = claim_order.FOLLOWUP
 LAST: tuple[int, ...] = (FOLLOWUP + 1,)
 
 
-class Classes(NamedTuple):
-    """The focus rank of each task of a snapshot, the rank of a task no focus covers, and the one function that gives
-    a task's offer its class with the keys that order offers inside it."""
-
-    focus: dict[str, int]
-    unfocused: int
-    band: Callable[[dict[str, Any]], tuple[int, ...]]
+Classes = claim_order.Priority
 
 
 @dataclass(frozen=True)
@@ -62,30 +59,8 @@ class Snapshot:
 
 
 def _classes(doc: dict[str, Any]) -> Classes:
-    """Class tasks by operator priority and rank, with unprivileged follow ups last."""
-    from scripts.swarm import claim_order, focus_budget, orders, preempt
-    from scripts.swarm_ledger import ledger_rank
-
-    focus, unfocused, stamped = focus_budget.ranks(doc), focus_budget.outside(doc), orders.stamps(doc)
-    back = claim_order.deferred(doc)
-    prioritized = claim_order.ordered_followups(doc)
-    focus = {
-        task_id: -1 if task_id in prioritized else unfocused if task_id in back else rank
-        for task_id, rank in focus.items()
-    }
-
-    def band(task: dict[str, Any]) -> tuple[int, ...]:
-        rank = ledger_rank.order(task)
-        if task["id"] in back:
-            return FOLLOWUP, rank
-        if task["id"] in prioritized:
-            return PREFERRED - 1, prioritized[task["id"]], rank
-        if focus[task["id"]] != unfocused or task.get("rank") == preempt.URGENT:
-            return PREFERRED, rank
-        at = stamped.get(task["id"])
-        return (REST, rank) if at is None else (ORDERED, at, rank)
-
-    return Classes(focus, unfocused, band)
+    """Class tasks with the shared claim priority decision."""
+    return claim_order.priority(doc)
 
 
 def _on_events(store: RedisStore, slug: str) -> bool:
