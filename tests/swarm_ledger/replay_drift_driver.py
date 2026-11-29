@@ -1,5 +1,6 @@
 import datetime
 import hashlib
+import importlib
 import json
 import sys
 from contextlib import ExitStack
@@ -105,7 +106,7 @@ def digest(boxes: list) -> str:
 
 
 def run(root: Path, folder: Path, variant: str) -> dict:
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import Dialog, sync_playwright
 
     out = []
     with ExitStack() as stack:
@@ -113,10 +114,15 @@ def run(root: Path, folder: Path, variant: str) -> dict:
         pw = stack.enter_context(sync_playwright())
         browser = pw.chromium.launch()
         stack.callback(browser.close)
-        context = browser.new_context(viewport=replay.VIEWPORT, locale="en-US", timezone_id="UTC")
-        import ledger_server
+        context = browser.new_context(viewport={"width": 1920, "height": 1080}, locale="en-US", timezone_id="UTC")
+        ledger_server = importlib.import_module("ledger_server")
 
         api = replay.FakeApi(ledger_server.PAGE_LIMITS, ledger_server.ports.swarm().phase_state.status)
+
+        def accept(dialog: Dialog) -> None:
+            api.dialogs.append(dialog.message)
+            dialog.accept()
+
         context.add_init_script(replay.DETERMINISTIC)
         context.add_init_script(instrument(variant))
         context.route("**/media/**", api.media)
@@ -125,7 +131,7 @@ def run(root: Path, folder: Path, variant: str) -> dict:
         page = context.new_page()
         page.clock.install(time=replay.START - datetime.timedelta(seconds=10))
         page.clock.pause_at(replay.START)
-        page.on("dialog", lambda dialog: (api.dialogs.append(dialog.message), dialog.accept()))
+        page.on("dialog", accept)
         page.goto(url)
         for index, (name, act) in enumerate(replay.steps()):
             if index > LAST:
