@@ -245,7 +245,10 @@ def test_all_collection_readers_and_swarm_control_reader(live):
         "health": [],
         "config": {"autonomy": "delegate"},
     }
-    with patch.object(server, "swarm_status", return_value=swarm):
+    with (
+        patch.object(server, "swarm_status", return_value=swarm),
+        patch.object(server, "swarm_part", return_value=swarm),
+    ):
         status, reader = request(live, "GET", "swarm")
         assert status == 200
         assert "agents" not in reader["data"]
