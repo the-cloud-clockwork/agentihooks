@@ -474,8 +474,8 @@ def test_group_records_resolve_once_per_review_pass(monkeypatch: pytest.MonkeyPa
     heads = ["first", "second", "missing"]
     rows = [task("mq", {"repository": REPO, "head": head, "number": 7}) for head in heads]
     foreign = task("mq", {"repository": f"{REPO}-other", "head": heads[0], "number": 7})
-    for head in heads[:2]:
-        record.remember_group(found, SLUG, record.Group(REPO, head, "dev", 7))
+    for head, number in zip(heads[:2], (7, 11), strict=True):
+        record.remember_group(found, SLUG, record.Group(REPO, head, "dev", number))
     calls: list[str] = []
     original = record.group_of
 
