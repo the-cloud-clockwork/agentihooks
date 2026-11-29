@@ -1,9 +1,7 @@
 from typing import Any
 
-import fakeredis
 import pytest
 
-from scripts.swarm.store import RedisStore
 from scripts.swarm_ledger import ledger_server
 from scripts.swarm_ledger.api import summary
 from tests.swarm_ledger.test_api_v1 import authority_live, live, request, stored
@@ -55,6 +53,10 @@ def test_counts_read_preserves_the_aggregate_section_and_closed_counts(
 def test_a_missing_swarm_key_retains_the_aggregate_missing_answer(
     live: dict[str, Any], monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
+    import fakeredis
+
+    from scripts.swarm.store import RedisStore
+
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
     expected = (404, {"error": {"code": "swarm_missing", "message": "No swarm for this ledger"}})
