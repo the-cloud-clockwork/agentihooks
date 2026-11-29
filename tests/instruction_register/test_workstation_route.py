@@ -174,8 +174,7 @@ def test_note_command_reports_configuration_skip(
     report = json.loads(result.out)
     assert len(report["failed"]) == 1
     assert report["failed"][0]["reason"] == reason
-    assert report["failed"][0]["stored"] is False
-    assert report["failed"][0]["instruction"] == {"ref": "1", "text": "guidance because useful"}
+    assert report["failed"][0] == {"ref": "1", "text": "guidance because useful", "reason": reason}
     assert store.memory.learned("eng-1@probe")[0]["text"] == "guidance because useful"
     assert "test-route-key" not in result.out + result.err
     assert "invalid-private-detail" not in result.out + result.err
