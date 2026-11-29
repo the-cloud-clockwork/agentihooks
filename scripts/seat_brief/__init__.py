@@ -138,13 +138,14 @@ def sized(brief: sources.Brief, room: int) -> tuple[tuple[Part, Part, Part], dic
 
 
 def fit(part: Part, size: int) -> str:
-    """The part whole when it fits, else its head up to its last whole line, or its bytes when the head holds no line
-    break, and the clip line naming the rest."""
+    """The part whole when it fits, else its head up to its last whole line when that keeps at least half the head,
+    otherwise to a character boundary, and the clip line naming the rest."""
     if cost(part.text) <= size:
         return part.text or NONE
     encoded = part.text.encode("utf-8")
     head = encoded[: size + len(NONE)]
-    kept = (head[: head.rfind(b"\n")] if b"\n" in head else head).decode("utf-8", errors="ignore").rstrip()
+    line_end = head.rfind(b"\n")
+    kept = (head[:line_end] if line_end * 2 >= len(head) else head).decode("utf-8", errors="ignore").rstrip()
     return "\n".join(filter(None, (kept, clip_line(part, len(encoded) - len(kept.encode("utf-8"))))))
 
 
