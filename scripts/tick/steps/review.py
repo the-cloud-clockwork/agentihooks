@@ -216,7 +216,7 @@ def _close_release(data: dict[str, Any], slug: str, doc: dict[str, Any], ledger:
         return []
     versions: list[tuple[dict[str, Any], Version]] = []
     for task in doc["tasks"]:
-        repository, separator, tag = _link(task).partition("/releases/tag/")
+        repository, separator, tag = _link(task).rpartition("/releases/tag/")
         if task["id"].startswith("review-rel-") and separator and repository.lower() == data["repository"].lower():
             previous = _version(tag)
             if previous is not None:
