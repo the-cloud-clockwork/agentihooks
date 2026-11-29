@@ -13,6 +13,7 @@ from typing import Any
 from uuid import uuid4
 
 from scripts.instruction_register.model import Outcome
+from scripts.instruction_register.ports import Embedder
 from scripts.swarm import naming
 from scripts.swarm.keyspace import ROOT
 
@@ -286,10 +287,10 @@ class SeatMemory:
     def learned(self, address: str) -> list[dict[str, Any]]:
         return [_entry(raw) for raw in self.redis.lrange(self.key(address, "learned"), 0, -1)]
 
-    def reindex(self, slug: str) -> dict[str, tuple[Outcome, ...]]:
+    def reindex(self, slug: str, embedder: Embedder | None = None) -> dict[str, tuple[Outcome, ...]]:
         from scripts.instruction_register.swarm import reindex_notes
 
-        return {address: reindex_notes(self, address) for address in sorted(self._learned_seats(slug))}
+        return {address: reindex_notes(self, address, embedder) for address in sorted(self._learned_seats(slug))}
 
     def scoped(self, slug: str, address: str, *, all_seats: bool = False) -> list[dict[str, Any]]:
         selected: list[dict[str, Any]] = []
@@ -365,11 +366,11 @@ class SwarmCulture:
     def key(self, slug: str) -> str:
         return f"{CULTURE_PREFIX}:{slug}"
 
-    def set(self, slug: str, text: str) -> None:
+    def set(self, slug: str, text: str) -> tuple[Outcome, ...]:
         from scripts.instruction_register.swarm import reindex_culture
 
         self.redis.set(self.key(slug), text)
-        reindex_culture(self, slug)
+        return reindex_culture(self, slug)
 
     def get(self, slug: str) -> str:
         return self.redis.get(self.key(slug)) or ""

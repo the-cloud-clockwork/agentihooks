@@ -1,11 +1,12 @@
 import argparse
 import json
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from hooks.context import quarantine
 from scripts.inbox.seats import SeatError
-from scripts.instruction_register.swarm import reindex_culture
+from scripts.instruction_register.model import Outcome
+from scripts.instruction_register.swarm import fail_fast, reindex_culture
 from scripts.swarm.store import RedisStore, SwarmError
 
 
@@ -15,8 +16,8 @@ def culture(store: RedisStore, args: argparse.Namespace, read: Callable[[str, st
         text = read(args.file, "culture file")
         if refused := quarantine.patch_refusal(text):
             raise SwarmError(refused)
-        store.culture.set(args.slug, text)
-        print(json.dumps({"swarm": args.slug, "culture": "set"}))
+        outcomes = store.culture.set(args.slug, text)
+        print(json.dumps({"swarm": args.slug, "culture": "set", "failed": failures(outcomes)}))
         return
     if args.action == "add":
         if refused := quarantine.patch_refusal(args.text):
@@ -33,15 +34,24 @@ def culture(store: RedisStore, args: argparse.Namespace, read: Callable[[str, st
 
 
 def reindex(store: RedisStore, args: argparse.Namespace) -> None:
-    outcomes = list(reindex_culture(store.culture, args.slug))
-    for notes in store.memory.reindex(args.slug).values():
+    embedder = fail_fast()
+    outcomes = list(reindex_culture(store.culture, args.slug, embedder))
+    for notes in store.memory.reindex(args.slug, embedder).values():
         outcomes.extend(notes)
     print(
         json.dumps(
             {
                 "swarm": args.slug,
                 "indexed": sum(outcome.stored for outcome in outcomes),
-                "failed": [outcome.reason for outcome in outcomes if not outcome.stored],
+                "failed": failures(outcomes),
             }
         )
     )
+
+
+def failures(outcomes: Iterable[Outcome]) -> list[dict[str, str]]:
+    return [
+        {"ref": outcome.instruction.ref, "text": outcome.instruction.text, "reason": outcome.reason}
+        for outcome in outcomes
+        if not outcome.stored
+    ]
