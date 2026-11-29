@@ -686,6 +686,9 @@ def test_a_master_holding_verified_words_cannot_store_the_operator_as_author_of_
     with pytest.raises(schemas.APIError) as raised:
         schemas.check_operations({"operation_id": "o10", "ops": [op], "guards": {}}, core, ())
     assert raised.value.code == "schema_invalid"
+    state, rejected = core.sync(SLUG, ops=[op])
+    assert rejected == []
+    assert [(row["by"], row["at"] == 1700000000000) for row in state["freezes"]] == [(MASTER, False)]
 
 
 @pytest.mark.feature("swarm-operator-focus-hold")
@@ -697,6 +700,7 @@ def test_crew_restore_through_the_freeze_path_keeps_his_locked_row_locked_with_h
     (row,) = [row for row in state["freezes"] if row["target"] == "plans/a"]
     assert row.get("locked") is True
     assert row.get("quote") == "The crew is over"
+    assert row["by"] == MASTER
 
 
 @pytest.mark.feature("swarm-operator-focus-hold")

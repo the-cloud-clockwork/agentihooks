@@ -67,7 +67,7 @@ def speakers(by):
     return list(dict.fromkeys([*names, *crew, *watched_masters(by)]))
 
 
-def verified(by, quote, within=None, now=None):
+def verified(by: str, quote: str, within: float | None = None, now: float | None = None) -> str:
     """The quoted span, as the operator wrote it, of recorded words from any master or planner of the relaying agent's swarm."""
     operator_words = ports.hooks().operator_words
 

@@ -92,9 +92,10 @@ or re-authored only by his words; the ledger refuses any other write that
 tries. His words count only when he said them after that row was written and
 no locked row already holds them as its order. A freeze on anything beneath
 his focus needs them too. The queue place is not guarded: `--top` or
-`--bottom` without his words moves his focus and leaves the row his. Add
-`--lock on` to a relayed write that must land as his order, and the ledger
-refuses it when his words do not verify; `--lock off` writes the row unlocked.
+`--bottom` without his words moves his focus and leaves the row his. A
+relayed write whose words verify lands as his order; add `--lock on` and the
+ledger refuses the write when they do not, instead of writing it unlocked;
+`--lock off` writes the row unlocked.
 
 - "Focus only this plan": `agentihooks swarm <slug> focus plans/<id> --only
   --quote "<his words>"` drops every other focus.
