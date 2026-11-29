@@ -388,7 +388,7 @@ class SwarmCulture:
                 try:
                     pipe.watch(key)
                     previous: str = pipe.get(key) or ""
-                    kept = "".join(item for item in previous.splitlines(keepends=True) if item.rstrip("\r\n") != line)
+                    kept = "".join(item for item in previous.splitlines(keepends=True) if item.splitlines()[0] != line)
                     separator = "\n" if kept and not kept.endswith(("\n", "\r")) else ""
                     current = f"{kept}{separator}{line}\n"
                     pipe.multi()

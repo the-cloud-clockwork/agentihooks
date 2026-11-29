@@ -26,7 +26,7 @@ def test_culture_add_accepts_one_instruction_line() -> None:
 def test_swarm_reindex_has_an_explicit_handler() -> None:
     args: Any = build_parser().parse_args(["probe", "reindex"])
     assert args.command == "reindex"
-    assert args.handler is instruction_cli.reindex
+    assert args.handler is cli.cmd_reindex
 
 
 @pytest.fixture
@@ -141,6 +141,12 @@ def test_master_prompt_and_command_references_advertise_culture_registration(
 
     monkeypatch.setattr(prompt, "summary_lines", lambda slug: [])
     master = prompt.build_master("probe", "/repo", "master", {})
+    command = "agentihooks swarm probe --as master"
+    assert (
+        f"- Keep the swarm culture current: {command} culture add TEXT registers one new line and retires superseded guidance. "
+        f"{command} culture show prints it; {command} culture set FILE replaces and reindexes the whole text. "
+        f"Use {command} reindex for existing notes and culture. Every new occupant of every seat reads it."
+    ) in master.splitlines()
     reference = (
         Path(__file__).resolve().parents[2] / "profiles/package/skills/agentihooks-toolbelt/SKILL.md"
     ).read_text()
@@ -163,3 +169,22 @@ def test_reindex_refuses_an_engineer_before_touching_vectors(store: Any, capsys:
         args.handler(store, args)
     assert capsys.readouterr().out == ""
     assert [item.instruction for item in vectors.nearest("swarm:probe:culture", (1.0, 0.0), 10)] == [instruction]
+
+
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_reindex_helper_reports_gateway_failure_and_retains_source(
+    store: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store.culture.set("probe", "- retained guidance\n")
+
+    def refuse(client: Any, source: Source) -> Register:
+        raise ValueError("instruction gateway is not configured")
+
+    monkeypatch.setattr(registers, "build", refuse)
+    instruction_cli.reindex(store, build_parser().parse_args(["probe", "reindex"]))
+    assert json.loads(capsys.readouterr().out) == {
+        "swarm": "probe",
+        "indexed": 0,
+        "failed": ["instruction gateway is not configured"],
+    }
+    assert store.culture.get("probe") == "- retained guidance\n"

@@ -111,7 +111,7 @@ class CultureSource:
                     if target >= incoming:
                         return False
                     kept = "".join(
-                        line for line in text.splitlines(keepends=True) if line.rstrip("\r\n") != instruction.text
+                        line for line in text.splitlines(keepends=True) if line.splitlines()[0] != instruction.text
                     )
                     pipe.multi()
                     pipe.set(key, kept)

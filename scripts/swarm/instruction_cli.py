@@ -33,7 +33,6 @@ def culture(store: RedisStore, args: argparse.Namespace, read: Callable[[str, st
 
 
 def reindex(store: RedisStore, args: argparse.Namespace) -> None:
-    store.config(args.slug)
     outcomes = list(reindex_culture(store.culture, args.slug))
     for notes in store.memory.reindex(args.slug).values():
         outcomes.extend(notes)

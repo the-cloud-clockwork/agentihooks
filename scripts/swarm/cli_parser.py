@@ -5,7 +5,6 @@ def build_parser() -> argparse.ArgumentParser:
     from scripts.swarm import cli as cli_module
     from scripts.swarm import (
         enhance_sweep,
-        instruction_cli,
         launch_starts,
         master_drill,
         night_watch_drill,
@@ -18,6 +17,7 @@ def build_parser() -> argparse.ArgumentParser:
         __doc__,
         cmd_blockers,
         cmd_panic,
+        cmd_reindex,
         cmd_swarm_tick,
         expert_commands,
         handoff_envelope,
@@ -208,7 +208,7 @@ def build_parser() -> argparse.ArgumentParser:
     culture.add_parser("set").add_argument("file")
     culture.add_parser("add").add_argument("text")
     culture.add_parser("show")
-    sub.add_parser("reindex").set_defaults(handler=instruction_cli.reindex)
+    sub.add_parser("reindex").set_defaults(handler=cmd_reindex)
     expert_commands.register(sub)
     say = sub.add_parser("say")
     say.add_argument("text")

@@ -54,6 +54,7 @@
     "tests/inbox/test_instruction_stores.py::test_culture_supersession_removes_every_recognized_line_separator",
     "tests/inbox/test_instruction_stores.py::test_culture_readdition_moves_every_recognized_line_separator_to_the_tail",
     "tests/swarm/test_instruction_reindex.py::test_master_prompt_and_command_references_advertise_culture_registration",
-    "tests/swarm/test_instruction_reindex.py::test_reindex_refuses_an_engineer_before_touching_vectors"
+    "tests/swarm/test_instruction_reindex.py::test_reindex_refuses_an_engineer_before_touching_vectors",
+    "tests/swarm/test_instruction_reindex.py::test_reindex_helper_reports_gateway_failure_and_retains_source"
   ]
 }
