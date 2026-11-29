@@ -20,6 +20,7 @@ def home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "agentihooks"))
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "proof")
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@1")
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
 
 
 @pytest.mark.feature("first-read-gate")
@@ -216,7 +217,7 @@ def test_truncated_codex_brief_saves_the_whole_brief_and_names_it(monkeypatch: p
     assert not refusal.allowed
     assert refusal.reason == (
         f"Read the full saved seat brief at {saved} before using other tools. "
-        f"Print it with sed -n 'FIRST,LASTp' {saved} in pages of at most 35 lines, which fit the Codex output cap; "
+        f"Print it with sed -n 'FIRST,LASTp' {saved} in pages of at most 106 lines, which fit the Codex output cap; "
         "pages count once they cover every line, and a page cut by the Codex output cap does not."
     )
 
@@ -226,17 +227,31 @@ def test_paging_at_the_named_length_fits_the_output_cap_and_unlocks(monkeypatch:
     saved = _codex_brief(monkeypatch)
     lines = CODEX_BRIEF.splitlines()
     size = first_read.page_lines(saved.read_text())
-    assert size == 35
+    assert size == 106
     assert f"pages of at most {size} lines" in _decide("Write", {}).reason
+    budget = first_read.CODEX_TOOL_OUTPUT_TOKENS * first_read.CODEX_BYTES_PER_TOKEN
     for first in range(1, len(lines) + 1, size):
         assert not first_read.marker_path("one").exists()
         command = f"sed -n '{first},{first + size - 1}p' {saved}"
         body = "\n".join(lines[first - 1 : first - 1 + size]) + "\n"
-        assert len(body.encode()) <= first_read.CODEX_OUTPUT_BYTES
-        assert len(body.splitlines()) <= first_read.CODEX_OUTPUT_LINES
+        assert len(body.encode()) <= budget * 3 // 4
         assert _decide("Bash", {"command": command}).allowed
         _shell(command, body)
     assert first_read.marker_path("one").read_text() == "1"
+
+
+@pytest.mark.feature("first-read-codex-saved-brief")
+@pytest.mark.parametrize(
+    ("config", "size"), [("tool_output_token_limit = 2000\n", 21), ("model = 'o3'\n", 106), ("[", 106)]
+)
+def test_page_length_follows_the_codex_tool_output_token_limit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, config: str, size: int
+) -> None:
+    (tmp_path / "codex").mkdir()
+    (tmp_path / "codex" / "config.toml").write_text(config)
+    saved = _codex_brief(monkeypatch)
+    assert first_read.page_lines(saved.read_text()) == size
+    assert f"pages of at most {size} lines" in _decide("Write", {}).reason
 
 
 @pytest.mark.feature("first-read-codex-saved-brief")

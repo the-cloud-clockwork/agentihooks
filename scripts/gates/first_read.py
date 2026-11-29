@@ -15,8 +15,8 @@ REASON = "Run agentihooks seat brief before using other tools in this seated ses
 PAGED = "Read pages with offset and limit count once they cover every line."
 NUMBERED = re.compile(r"[ \t]*(\d+)→(.*)")
 SED_PAGE = re.compile(r"([1-9]\d*),([1-9]\d*)p")
-CODEX_OUTPUT_BYTES = 10000
-CODEX_OUTPUT_LINES = 256
+CODEX_TOOL_OUTPUT_TOKENS = 10000
+CODEX_BYTES_PER_TOKEN = 4
 SESSION = re.compile(r"[A-Za-z0-9_-]+")
 CODEX_TRUNCATION = re.compile(r"\AWarning: truncated output \(original token count: \d+\)\nTotal output lines: \d+\n\n")
 BRIEF_HEADER = re.compile(r"Seat \S+(?: of quick swarm quick-[0-9a-f]{8})?\.")
@@ -482,11 +482,23 @@ def reset(payload: dict[str, Any]) -> None:
         path.unlink(missing_ok=True)
 
 
+def _codex_output_tokens() -> int:
+    import tomllib
+
+    from scripts.targets.codex_target import codex_home
+
+    try:
+        value = tomllib.loads((codex_home() / "config.toml").read_text()).get("tool_output_token_limit")
+    except (OSError, tomllib.TOMLDecodeError):
+        return CODEX_TOOL_OUTPUT_TOKENS
+    return value if type(value) is int and value > 0 else CODEX_TOOL_OUTPUT_TOKENS
+
+
 def page_lines(content: str) -> int:
-    """Lines per sed page of a gate saved brief that keep each page within the Codex shell output cap; a single line
-    longer than the cap cannot fit."""
+    """Lines per sed page of a gate saved brief: three quarters of the Codex tool output budget, its token limit at
+    four bytes per token, over the brief's longest line; a single line longer than that budget cannot fit."""
     longest = max((len(line.encode()) + 1 for line in content.splitlines()), default=1)
-    return max(1, min(CODEX_OUTPUT_LINES, CODEX_OUTPUT_BYTES // longest))
+    return max(1, _codex_output_tokens() * CODEX_BYTES_PER_TOKEN * 3 // 4 // longest)
 
 
 def _refusal(pending: Path | None) -> str:

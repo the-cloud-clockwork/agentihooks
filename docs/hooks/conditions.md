@@ -369,11 +369,12 @@ with different content, and pages of a changed saved file do not count.
 Codex never saves a truncated brief to a file. When a Codex brief arrives
 truncated, the post Bash condition renders the brief again with
 `agentihooks seat brief`, writes it to `first-read/.briefs/<session-id>`, records
-it as pending and the refusal names it with a page length in lines. The length
-keeps each page within 10000 bytes, the Codex byte truncation budget
-(openai/codex pull request 6746), and 256 lines, the earlier Codex shell cap
-(openai/codex pull request 6476): the byte budget divided by the longest line of
-the brief. A single line longer than the budget cannot fit. Codex reads files through its
+it as pending and the refusal names it with a page length in lines. Codex cuts a
+tool output by tokens: `tool_output_token_limit` in the Codex `config.toml` when
+set, else 10000 tokens, counted at four bytes per token. The page length is three
+quarters of that byte budget, a quarter held back as margin, divided by the
+longest line of the brief; a single line longer than the budget cannot fit.
+Codex reads files through its
 shell, so for that file alone the gate allows `cat <path>` and
 `sed -n 'FIRST,LASTp' <path>` with the exact absolute path from the refusal; their
 output counts as a page when it matches the file, and a page cut by the output cap
