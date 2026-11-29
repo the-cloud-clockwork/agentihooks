@@ -5,6 +5,13 @@ import pytest
 
 from scripts import seat_brief
 from scripts.gates import first_read
+from scripts.gates.base import Call, Who
+
+TRUNCATION = "Warning: truncated output (original token count: 51981)\nTotal output lines: 740\n\n"
+CODEX_BRIEF = "\n".join(
+    ["Seat eng-1@rig-grade-swarm.", "Handoff:", "none", "Learned notes:"]
+    + [f"note {number}: " + "y" * 270 for number in range(1, 737)]
+)
 
 
 @pytest.fixture(autouse=True)
@@ -166,6 +173,114 @@ def test_codex_plain_output_without_brief_header_does_not_mark(response: str) ->
         }
     )
     assert not first_read.marker_path("one").exists()
+
+
+def _codex_brief(monkeypatch: pytest.MonkeyPatch, code: int = 0) -> Path:
+    def render(argv: list[str], environ: Any = None) -> int:
+        assert argv == ["brief"]
+        print(CODEX_BRIEF if code == 0 else "seat brief: store failed")
+        return code
+
+    monkeypatch.setattr(seat_brief, "main", render)
+    first_read.mark(
+        {
+            "session_id": "one",
+            "tool_name": "Bash",
+            "tool_input": {"command": "agentihooks seat brief"},
+            "tool_response": TRUNCATION + CODEX_BRIEF[:9000] + "\n…180000 tokens truncated…\n" + CODEX_BRIEF[-900:],
+        }
+    )
+    return first_read.marker_path("one").parent / ".briefs" / "one"
+
+
+def _decide(tool: str, args: dict[str, Any], session: str = "one") -> Any:
+    return first_read.FirstRead().decide(
+        Call(tool=tool, tool_input=args, session=session), Who(name="engineer@1", swarm="proof"), None
+    )
+
+
+def _shell(command: str, response: Any) -> None:
+    first_read.mark(
+        {"session_id": "one", "tool_name": "Bash", "tool_input": {"command": command}, "tool_response": response}
+    )
+
+
+@pytest.mark.feature("first-read-codex-saved-brief")
+def test_truncated_codex_brief_saves_the_whole_brief_and_names_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    saved = _codex_brief(monkeypatch)
+    assert not first_read.marker_path("one").exists()
+    assert saved.read_text().splitlines() == CODEX_BRIEF.splitlines()
+    assert len(CODEX_BRIEF.splitlines()) == 740
+    refusal = _decide("Bash", {"command": "git status"})
+    assert not refusal.allowed
+    assert refusal.reason == (
+        f"Read the full saved seat brief at {saved} before using other tools. "
+        f"Pages printed with sed -n 'FIRST,LASTp' {saved} count once they cover every line; "
+        "a page cut by the output cap does not count."
+    )
+
+
+@pytest.mark.feature("first-read-codex-saved-brief")
+@pytest.mark.parametrize("shape", ["plain", "stdout", "process", "cat"])
+def test_shell_pages_of_the_saved_codex_brief_unlock(monkeypatch: pytest.MonkeyPatch, shape: str) -> None:
+    saved = _codex_brief(monkeypatch)
+    lines = CODEX_BRIEF.splitlines()
+    pages = [(1, 740)] if shape == "cat" else [(1, 400), (401, 800)]
+    for number, (first, last) in enumerate(pages, 1):
+        command = f"cat {saved}" if shape == "cat" else f"sed -n '{first},{last}p' {saved}"
+        assert _decide("Bash", {"command": command}).allowed
+        body = "\n".join(lines[first - 1 : last]) + "\n"
+        response = {
+            "plain": body,
+            "cat": body,
+            "stdout": {"stdout": body, "stderr": "", "interrupted": False},
+            "process": f"Process exited with code 0\nOutput:\n{body}",
+        }[shape]
+        _shell(command, response)
+        assert first_read.marker_path("one").exists() is (number == len(pages))
+
+
+@pytest.mark.feature("first-read-codex-saved-brief")
+def test_a_truncated_or_wrong_shell_page_does_not_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    saved = _codex_brief(monkeypatch)
+    lines = CODEX_BRIEF.splitlines()
+    first_page = f"sed -n '1,400p' {saved}"
+    _shell(first_page, TRUNCATION + "\n".join(lines[:400]))
+    _shell(f"sed -n '401,740p' {saved}", "\n".join(lines[401:740]))
+    _shell(f"sed -n '401,740p' {saved}", "\n".join(lines[400:739]))
+    assert not first_read.marker_path("one").exists()
+    _shell(first_page, "\n".join(lines[:400]))
+    assert not first_read.marker_path("one").exists()
+    _shell(f"sed -n '401,740p' {saved}", "\n".join(lines[400:740]))
+    assert first_read.marker_path("one").read_text() == "1"
+
+
+@pytest.mark.feature("first-read-codex-saved-brief")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "sed -n '1,5p' {saved} | head",
+        "cat {saved}; rm -rf /tmp/x",
+        "sed -n '1,5p' briefs/one",
+        "sed -i '1d' {saved}",
+        "sed -n '1,5p' {saved} {saved}",
+        "sed -n '0,5p' {saved}",
+        "head -n 5 {saved}",
+        "cat {saved}.bak",
+        "cat $HOME/.agentihooks/first-read/.briefs/one",
+    ],
+)
+def test_shell_reads_stay_limited_to_the_gate_saved_brief(monkeypatch: pytest.MonkeyPatch, command: str) -> None:
+    saved = _codex_brief(monkeypatch)
+    assert not _decide("Bash", {"command": command.format(saved=saved)}).allowed
+    assert not _decide("Bash", {"command": f"cat {saved}"}, "two").allowed
+
+
+@pytest.mark.feature("first-read-codex-saved-brief")
+def test_a_failed_brief_render_keeps_the_generic_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
+    saved = _codex_brief(monkeypatch, code=1)
+    assert not saved.exists()
+    assert _decide("Write", {}).reason == first_read.REASON
 
 
 @pytest.mark.feature("first-read-gate")
