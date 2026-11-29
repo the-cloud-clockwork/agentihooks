@@ -17548,7 +17548,8 @@
         "tests/swarm_ledger/test_ledger_freezes.py::test_the_api_refuses_a_non_integer_as_at",
         "tests/swarm_ledger/test_ledger_freezes.py::test_the_api_refuses_a_non_string_as_by",
         "tests/swarm_ledger/test_ledger_freezes.py::test_a_malformed_as_by_or_as_at_is_refused_at_check",
-        "tests/swarm_ledger/test_ledger_freezes.py::test_unfreezing_an_operator_ordered_focus_needs_verified_words"
+        "tests/swarm_ledger/test_ledger_freezes.py::test_unfreezing_an_operator_ordered_focus_needs_verified_words",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_as_by_accepts_any_valid_author_and_not_only_operator"
       ]
     }
   ],

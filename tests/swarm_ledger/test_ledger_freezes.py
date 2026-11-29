@@ -692,3 +692,10 @@ def test_a_malformed_as_by_or_as_at_is_refused_at_check(op, message):
     with pytest.raises(ValueError) as raised:
         core.check_op({"op": "freeze_set", "id": "f", **op})
     assert str(raised.value) == message
+
+
+@pytest.mark.feature("swarm-operator-focus-sticks")
+def test_as_by_accepts_any_valid_author_and_not_only_operator():
+    core.check_op(
+        {"op": "freeze_set", "id": "f", "verb": "freeze", "target": "plans/a", "as_by": MASTER, "as_at": 1700000000000}
+    )
