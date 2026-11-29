@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import time
+from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,6 +18,7 @@ from typing import TypeGuard
 from hooks import proc, secrets
 from scripts.quick.guard import QuickError
 from scripts.quick.registry import Seat
+from scripts.swarm_v2.supervision_processes import subreaper
 
 NATIVE = ("claude", "codex")
 PROGRAM = "program"
@@ -36,7 +38,9 @@ OVERRIDE = "--engineer-command needs N=<JSON list> with N from 1 to {engineers}"
 class _Pane:
     leader: tuple[int, int]
     session: tuple[int, int]
+    runner: tuple[int, int]
     protected: frozenset[tuple[int, int]]
+    known: set[tuple[int, int]]
 
 
 def _argument_list(value: object) -> TypeGuard[list[object]]:
@@ -166,17 +170,27 @@ def record(pid_file: Path, pid: int) -> int:
     return process.start_time
 
 
+def _write_pane(pid_file: Path, pane: _Pane) -> None:
+    protected = (pane.leader, pane.session, pane.runner, *sorted(pane.protected))
+    before = "\n".join(f"{pid} {start}" for pid, start in protected)
+    known = "\n".join(f"{pid} {start}" for pid, start in sorted(pane.known))
+    pid_file.with_name(PANE).write_text(before + "\n\n" + known)
+
+
 def _record_pane(pid_file: Path, pid: int, protected: Sequence[proc.Process]) -> _Pane:
     table = proc.processes(Path("/proc"))
     leader = table[pid]
     session = table[leader.sid]
-    rows = [leader, session, *(found for found in protected if found.sid == leader.sid)]
-    pid_file.with_name(PANE).write_text("\n".join(f"{found.pid} {found.start_time}" for found in rows))
-    return _Pane(
+    runner = table[leader.ppid]
+    pane = _Pane(
         (leader.pid, leader.start_time),
         (session.pid, session.start_time),
-        frozenset((found.pid, found.start_time) for found in rows[2:]),
+        (runner.pid, runner.start_time),
+        frozenset((found.pid, found.start_time) for found in protected if found.sid == leader.sid),
+        set(),
     )
+    _write_pane(pid_file, pane)
+    return pane
 
 
 def _pair(line: str) -> tuple[int, int]:
@@ -189,23 +203,57 @@ def _read_pane(seat_dir: Path) -> _Pane | None:
         text = (seat_dir / PANE).read_text()
     except FileNotFoundError:
         return None
-    leader, session, *protected = [_pair(line) for line in text.splitlines()]
-    return _Pane(leader, session, frozenset(protected))
+    before, known = text.split("\n\n")
+    leader, session, runner, *protected = [_pair(line) for line in before.splitlines()]
+    if session not in protected or runner not in protected or leader in protected:
+        raise ValueError("The pane protected identities are incomplete")
+    return _Pane(leader, session, runner, frozenset(protected), {_pair(line) for line in known.splitlines()})
+
+
+def _owned_roots(pane: _Pane, table: Mapping[int, proc.Process]) -> set[int]:
+    return {
+        pid
+        for pid, start in pane.known | {pane.leader}
+        if (found := table.get(pid)) is not None
+        and found.start_time == start
+        and found.sid == pane.session[0]
+        and (pid, start) not in pane.protected
+    }
+
+
+def _pane_descendants(pane: _Pane, table: Mapping[int, proc.Process]) -> list[proc.Process]:
+    children: dict[int, list[proc.Process]] = {}
+    for found in table.values():
+        children.setdefault(found.ppid, []).append(found)
+    owned = _owned_roots(pane, table)
+    pending = deque(owned)
+    if pane.runner[0] in table:
+        pending.append(pane.runner[0])
+    visited = set(pending)
+    for _ in table:
+        if not pending:
+            break
+        for found in children.get(pending.popleft(), ()):
+            if (
+                found.pid not in visited
+                and found.sid == pane.session[0]
+                and (found.pid, found.start_time) not in pane.protected
+            ):
+                visited.add(found.pid)
+                owned.add(found.pid)
+                pending.append(found.pid)
+    return [found for found in table.values() if found.pid in owned and found.state not in ("Z", "X")]
 
 
 def _pane_members(pane: _Pane) -> list[proc.Process]:
     table = proc.processes(Path("/proc"))
-    for pid, start in (pane.leader, pane.session):
+    for pid, start in (pane.leader, pane.session, pane.runner):
         found = table.get(pid)
         if found is not None and found.start_time != start:
             raise ValueError("The pane process identity changed")
-    return [
-        found
-        for found in table.values()
-        if found.sid == pane.session[0]
-        and (found.pid, found.start_time) not in pane.protected
-        and found.state not in ("Z", "X")
-    ]
+    members = _pane_descendants(pane, table)
+    pane.known.update((found.pid, found.start_time) for found in members)
+    return members
 
 
 def _signal_pane(pane: _Pane, number: signal.Signals) -> None:
@@ -267,6 +315,8 @@ def run_program(
     """Run the program with the captured launcher environment and clean its owned pane before reaping it."""
     terminal = os.isatty(0)
     pid_file.with_name(PANE).unlink(missing_ok=True)
+    if protected:
+        subreaper()
     with subprocess.Popen(argv, env=environ, process_group=0) as process:
         pane = _record_pane(pid_file, process.pid, protected) if protected else None
         start = record(pid_file, process.pid)
@@ -279,6 +329,8 @@ def run_program(
             for _ in range(REAP_ROUNDS):
                 if _end_pane(pane) if pane is not None else _end_group(process.pid, start):
                     break
+            if pane is not None:
+                _write_pane(pid_file, pane)
             return process.wait()
         finally:
             if terminal:

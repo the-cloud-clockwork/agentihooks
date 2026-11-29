@@ -1191,7 +1191,7 @@ def _pane_rows() -> dict[int, proc.Process]:
             (4, 1, 4, 1, 40, "S"),
             (7, 3, 7, 1, 70, "S"),
             (8, 7, 8, 1, 80, "S"),
-            (9, 1, 9, 1, 90, "S"),
+            (9, 3, 9, 1, 90, "S"),
             (10, 7, 10, 10, 100, "S"),
             (11, 7, 11, 1, 110, "Z"),
             (12, 7, 12, 1, 120, "X"),
@@ -1218,7 +1218,7 @@ def test_a_pane_stop_ends_all_live_owned_groups_and_preserves_protected_and_deta
     monkeypatch.setattr(recipe, "time", _Clock())
     table = _pane_rows()
     _saved_pane(tmp_path, monkeypatch, table)
-    assert (tmp_path / recipe.PANE).read_text() == "7 70\n1 10\n1 10\n3 30\n4 40"
+    assert (tmp_path / recipe.PANE).read_text() == "7 70\n1 10\n3 30\n1 10\n3 30\n4 40\n\n"
     sent: list[tuple[int, signal.Signals]] = []
     closed: list[int] = []
     monkeypatch.setattr(recipe.os, "pidfd_open", lambda pid: pid + 1000)
@@ -1275,13 +1275,15 @@ def test_a_reaped_pane_program_cannot_allow_replacement_while_another_owned_grou
     _saved_pane(tmp_path, monkeypatch, table)
     table.pop(7)
     for pid in (8, 9, 13):
-        table[pid] = dataclasses.replace(table[pid], state="S" if live else "Z")
+        table[pid] = dataclasses.replace(table[pid], ppid=3, state="S" if live else "Z")
     monkeypatch.setattr(recipe.os, "pidfd_open", lambda pid: pytest.fail("an absent leader must not authorize signals"))
     assert recipe.stop(tmp_path) is (not live)
 
 
 @pytest.mark.feature("quick-program-forced-stop")
-@pytest.mark.parametrize("changed", ["leader", "session", "pid", "seen", "metadata", "leader-session"])
+@pytest.mark.parametrize(
+    "changed", ["leader", "session", "runner", "pid", "seen", "metadata", "leader-session", "truncated"]
+)
 def test_a_pane_stop_refuses_changed_or_unreadable_ownership(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: str
 ) -> None:
@@ -1289,16 +1291,18 @@ def test_a_pane_stop_refuses_changed_or_unreadable_ownership(
 
     table = _pane_rows()
     _saved_pane(tmp_path, monkeypatch, table)
-    if changed in ("leader", "session"):
-        pid = 7 if changed == "leader" else 1
+    if changed in ("leader", "session", "runner"):
+        pid = {"leader": 7, "session": 1, "runner": 3}[changed]
         table[pid] = dataclasses.replace(table[pid], start_time=999)
     elif changed == "pid":
         (tmp_path / recipe.PID).write_text("8")
         (tmp_path / recipe.SEEN).write_text("8 80")
     elif changed == "seen":
-        (tmp_path / recipe.PANE).write_text("7 71\n1 10\n1 10\n3 30\n4 40")
+        (tmp_path / recipe.PANE).write_text("7 71\n1 10\n3 30\n1 10\n3 30\n4 40\n\n")
     elif changed == "metadata":
         (tmp_path / recipe.PANE).write_text("unreadable")
+    elif changed == "truncated":
+        (tmp_path / recipe.PANE).write_text("7 70\n1 10\n3 30\n\n")
     else:
         table[7] = dataclasses.replace(table[7], sid=20)
     monkeypatch.setattr(recipe.os, "pidfd_open", lambda pid: pytest.fail("ownership was not verified"))
@@ -1350,6 +1354,92 @@ def test_a_fresh_program_launch_discards_the_previous_pane_ownership(tmp_path: P
     argv = [sys.executable, "-c", "raise SystemExit(0)"]
     assert recipe.run_program(tmp_path / recipe.PID, argv, dict(os.environ)) == 0
     assert not (tmp_path / recipe.PANE).exists()
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+def test_a_runner_preserves_unfinished_descendant_identities_before_it_reaps_the_program(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import dataclasses
+
+    table = _pane_rows()
+    monkeypatch.setattr(recipe.proc, "processes", lambda root=Path("/proc"): dict(table))
+    monkeypatch.setattr(recipe, "time", _Clock())
+    monkeypatch.setattr(recipe, "REAP_ROUNDS", 1)
+    calls: list[str] = []
+    monkeypatch.setattr(recipe, "subreaper", lambda: calls.append("subreaper"))
+    monkeypatch.setattr(recipe.os, "isatty", lambda descriptor: False)
+    monkeypatch.setattr(recipe.os, "pidfd_open", lambda pid: pid)
+    monkeypatch.setattr(recipe.os, "close", lambda descriptor: None)
+    monkeypatch.setattr(recipe.signal, "pidfd_send_signal", lambda descriptor, number: None)
+
+    def exited(*args: object) -> None:
+        table[7] = dataclasses.replace(table[7], state="Z")
+
+    class Program:
+        def __init__(self, argv: list[str], *, env: Mapping[str, str], process_group: int) -> None:
+            assert calls == ["subreaper"]
+            assert (argv, env, process_group) == (["program"], {"CAPTURED": "value"}, 0)
+            self.pid = 7
+
+        def __enter__(self) -> "Program":
+            return self
+
+        def __exit__(self, exc_type: object, exc: object, traceback: object) -> None:
+            pass
+
+        def wait(self) -> int:
+            assert (tmp_path / recipe.PANE).read_text().endswith("\n\n8 80\n9 90\n13 130")
+            calls.append("reaped")
+            table.pop(7)
+            table.pop(3)
+            for pid in (8, 9, 13):
+                table[pid] = dataclasses.replace(table[pid], ppid=1)
+            return 7
+
+    monkeypatch.setattr(recipe.os, "waitid", exited)
+    monkeypatch.setattr(recipe.subprocess, "Popen", Program)
+    protected = [table[1], table[3], table[4], table[20]]
+    assert recipe.run_program(tmp_path / recipe.PID, ["program"], {"CAPTURED": "value"}, protected) == 7
+    assert calls == ["subreaper", "reaped"]
+    table[21] = proc.Process(21, 4, 21, 1, 210, "S", "unrelated", ())
+    monkeypatch.setattr(recipe.os, "pidfd_open", lambda pid: pytest.fail("a reaped leader must not authorize signals"))
+    assert recipe.stop(tmp_path) is False
+    for pid in (8, 9, 13):
+        table[pid] = dataclasses.replace(table[pid], state="Z")
+    assert recipe.stop(tmp_path) is True
+    assert table[21].state == "S"
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+def test_the_runner_ends_adopted_orphans_in_other_groups_before_the_shell_returns(tmp_path: Path) -> None:
+    child = tmp_path / "orphan.pid"
+    program = (
+        sys.executable,
+        "-c",
+        "import os, signal, sys, time\n"
+        "from pathlib import Path\n"
+        "ready = Path(sys.argv[1])\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "if os.fork() == 0:\n"
+        "    os.setpgid(0, 0)\n"
+        "    ready.write_text(str(os.getpid()))\n"
+        "    while True:\n"
+        "        signal.pause()\n"
+        "while not ready.exists():\n"
+        "    time.sleep(0.01)\n",
+        str(child),
+    )
+    launcher = tmp_path / "command.sh"
+    launcher.write_text(recipe.script(program, {}, tmp_path / recipe.PID, str(tmp_path)))
+    pane = _launched(launcher)
+    try:
+        assert pane.wait(timeout=30) == 0
+        found = proc.processes().get(int(child.read_text()))
+        assert found is None or found.state in ("Z", "X")
+    finally:
+        _end_session(pane.pid)
+        pane.wait()
 
 
 @pytest.mark.feature("quick-program-forced-stop")
