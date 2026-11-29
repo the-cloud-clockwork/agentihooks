@@ -1,5 +1,5 @@
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import NamedTuple, NotRequired, TypedDict
 
 from scripts.swarm import elapsed
@@ -31,16 +31,23 @@ class Decision(TypedDict):
 
 
 class Demand(dict[str, int]):
-    """Each lane's ready task count, carrying how many of those ready tasks are urgent in each lane."""
+    """Each lane's ready task count, carrying how many of those ready tasks are urgent and which lanes hold a
+    pending preemption reservation."""
 
-    def __init__(self, counts: Mapping[str, int], urgent: Mapping[str, int]) -> None:
+    def __init__(self, counts: Mapping[str, int], urgent: Mapping[str, int], reserved: Iterable[str] = ()) -> None:
         super().__init__(counts)
         self.urgent = dict(urgent)
+        self.reserved = frozenset(reserved)
 
 
 def urgent_counts(demand: Mapping[str, int] | None) -> dict[str, int]:
     """The ready urgent tasks per lane that a demand carries; a plain count carries none."""
     return dict(demand.urgent) if isinstance(demand, Demand) else {}
+
+
+def reserved_of(demand: Mapping[str, int] | None) -> frozenset[str]:
+    """The lanes a demand carries a pending preemption reservation for; a plain count carries none."""
+    return demand.reserved if isinstance(demand, Demand) else frozenset()
 
 
 def _held(
@@ -72,16 +79,19 @@ def _fill(ceilings: dict[str, int], wants: dict[str, int], room: int) -> int:
 def _ceilings(live: dict[str, int], demand: dict[str, int], total: int, held: Held | None = None) -> dict[str, int]:
     ceilings: dict[str, int] = {}
     urgent = urgent_counts(demand)
+    reserved = reserved_of(demand)
     room = total - (held.seats if held else 0)
     for lane in ("plan", "ci", "eng"):
         ceilings[lane] = min(room, live.get(lane, 0))
         room -= ceilings[lane]
     room = _fill(ceilings, {lane: live.get(lane, 0) + urgent.get(lane, 0) for lane in ceilings}, room)
     for lane in ("plan", "ci", "eng"):
-        added = min(room, bool(demand.get(lane)) and not urgent.get(lane))
+        added = min(room, bool(demand.get(lane)) and not urgent.get(lane) and (not reserved or lane in reserved))
         ceilings[lane] += added
         room -= added
     wants = {lane: live.get(lane, 0) + demand.get(lane, 0) for lane in ceilings}
+    if reserved:
+        wants = {lane: (wants[lane] if lane in reserved else ceilings[lane]) for lane in ceilings}
     if held is not None:
         ceilings[REVIEW], wants[REVIEW] = held.seats, held.limit
     _fill(ceilings, wants, room)
