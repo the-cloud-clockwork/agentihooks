@@ -6,6 +6,8 @@
   "seam": "scripts.ci_mutation.plan.first_tests and scripts.ci_mutation.plan.planned",
   "tests": [
     "tests/test_ci_mutation_planned_selection.py::test_a_new_test_module_importing_a_file_with_a_recorded_direct_entry_is_added",
-    "tests/test_ci_mutation_planned_selection.py::test_a_test_module_the_manifest_already_names_is_not_added_or_promoted"
+    "tests/test_ci_mutation_planned_selection.py::test_a_test_module_the_manifest_already_names_is_not_added_or_promoted",
+    "tests/test_ci_mutation_planned_selection.py::test_first_tests_excludes_a_module_reaching_the_changed_file_only_through_a_helper",
+    "tests/test_ci_mutation_planned_selection.py::test_planned_excludes_from_added_a_test_module_the_manifest_tests_index_already_names"
   ]
 }
