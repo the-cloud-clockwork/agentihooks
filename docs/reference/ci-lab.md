@@ -5081,7 +5081,7 @@ A token `GitHubAppAuth` cannot get raises `GitAuthRefused` instead, with the mes
 `GitHub App cannot supply scoped contents write and pull_requests write credentials: <answer>`.
 The answer is `GitHub answered <status>` when the token request answers anything but 201, and
 `GitHub answered 201 with a token outside that scope` when the granted token covers another
-repository set or carries `contents` or `pull_requests` at another level. A missing
+repository set or carries `contents` or `pull_requests` at another level or not at all. A missing
 `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID` or `GITHUB_APP_PRIVATE_KEY` raises `KeyError` naming
 it when `Culprits(repo)` is built without `auth`.
 
@@ -5193,7 +5193,7 @@ posts nothing.
 | The interaction removes an entry that looks innocent | An interaction always removes the last entry of the group | Expected; the comment on every named pull request says which one leaves |
 | `PostRefused: GitHub has no pull request at <url>` | The url names an issue, a deleted pull request or a mistyped path; `remove` has already posted the comment on every named url and announced the removal before the dequeue lookup fails | Open the url; it must end in `/pull/<number>`. Delete the stray comment, which sits on whatever issue or pull request carries that number |
 | `PostRefused: POST graphql answered errors: ...` naming a queue error | The pull request already left the queue or GitHub refused the removal | The pull request's merge queue state on GitHub |
-| `GitAuthRefused` naming `contents write and pull_requests write` | GitHub refused the token request, or granted a token that covers another repository set or carries `contents` or `pull_requests` at another level; other permissions on the token are not checked | The installation's permissions and repositories |
+| `GitAuthRefused` naming `contents write and pull_requests write` | GitHub refused the token request, or granted a token that covers another repository set or carries `contents` or `pull_requests` at another level or not at all; other permissions on the token are not checked | The installation's permissions and repositories |
 | `KeyError: 'GITHUB_APP_ID'`, or the installation id or private key variable, when `Culprits` is built | A `GITHUB_APP_` variable is not set where the caller runs | The three `GITHUB_APP_` variables are set in the caller's environment |
 | A `merge.dequeued` event has no `culprit` | The hub learned the dequeue from its GitHub poll or a webhook, not from `remove` | Whether `remove` ran for that pull request; nothing calls it on `dev` yet |
 | `remove` raised but `merge.dequeued` with `culprit` was published | The dequeue was refused after the announcement | The pull request is still queued on GitHub; the next hub poll publishes `merge.queued` |
