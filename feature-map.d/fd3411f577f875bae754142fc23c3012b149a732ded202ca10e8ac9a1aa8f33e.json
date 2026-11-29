@@ -23,7 +23,9 @@
     "tests/swarm_ledger/test_ledger_freezes.py::test_authoritative_planner_assignment_rechecks_its_own_freeze_and_target_scope",
     "tests/swarm/test_enhance_close.py::test_obsolete_targets_accept_no_late_close_or_approval",
     "tests/swarm_ledger/test_task_update_narrow_write.py::test_hosted_combined_assignment_grades_the_proposed_specification",
-    "tests/swarm_ledger/test_task_update_narrow_write.py::test_hosted_stale_planner_offer_rechecks_freeze_and_scope"
+    "tests/swarm_ledger/test_task_update_narrow_write.py::test_hosted_stale_planner_offer_rechecks_freeze_and_scope",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_existing_owner_updates_do_not_restart_thin_grading",
+    "tests/swarm/test_enhance_close.py::test_periodic_grading_preserves_terminal_enhancement_decisions"
   ],
   "rules": [
     "enhancement-release-unguarded-scope"

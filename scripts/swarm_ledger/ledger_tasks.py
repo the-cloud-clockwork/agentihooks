@@ -778,7 +778,7 @@ def _gated(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, task: dict[s
 
 
 def _stage_grading(task: dict[str, Any], fields: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> None:
-    if fields.get("state") != "claimed" and not fields.get("claimed_by"):
+    if not ledger_enhancement.assigning(task, fields):
         return
     names = (
         "description",

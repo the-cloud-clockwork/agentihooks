@@ -66,8 +66,8 @@ def targets(state):
     return [(row["verb"], row["target"]) for row in state["freezes"]]
 
 
-def event_of(state):
-    event = state["_meta"]["events"][-1]
+def event_of(state: dict[str, Any]) -> dict[str, Any]:
+    event = next(row for row in reversed(state["_meta"]["events"]) if row["kind"] in ledger_freezes.EVENTS.values())
     return {key: value for key, value in event.items() if key not in ("rev", "at")}
 
 
@@ -580,6 +580,7 @@ def test_freeze_withdraws_active_planning_and_thaw_reuses_its_identity(plan_stat
 
 @pytest.mark.feature("swarm-unfrozen-task-grading")
 def test_thaw_preserves_the_slice_exemption_and_unrelated_frozen_work() -> None:
+    write("task_update", by="swarm", item="tasks/t1", fields={"plan_slice": "first"})
     freeze("tasks/t1", by=MASTER)
     freeze("tasks/t2", by=MASTER)
     state, rejected = write("freeze_clear", by=MASTER, target="tasks/t1")
@@ -612,7 +613,7 @@ def test_a_refused_thaw_preserves_the_freeze_target_and_colliding_planner() -> N
 @pytest.mark.feature("swarm-unfrozen-task-grading")
 @pytest.mark.parametrize("sufficient", [False, True])
 def test_combined_specification_and_assignment_grades_the_proposed_text(sufficient: bool) -> None:
-    full = "words " * 40 + "Done when the stored claim names its current agent."
+    full = "words " * 40 + "\nDone when the stored claim names its current agent."
     write("task_update", by="swarm", item="tasks/t2", fields={"description": "Thin." if sufficient else full})
     description = full if sufficient else "Thin."
     state, rejected = write(
@@ -632,6 +633,32 @@ def test_combined_specification_and_assignment_grades_the_proposed_text(sufficie
         assert target["state"] == "open"
         assert not target.get("claimed_by")
         assert target["enhancement"] == "needed"
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_existing_owner_updates_do_not_restart_thin_grading() -> None:
+    complete = "word " * 40 + "\nProof: the stored outcome passes."
+    state, rejected = write(
+        "task_update",
+        by="swarm",
+        item="tasks/t2",
+        fields={"description": complete, "state": "claimed", "claimed_by": ENGINEER},
+    )
+    assert rejected == []
+    generation = grading_row(state).get("claim_generation", 0)
+    state, rejected = write(
+        "task_update",
+        by="swarm",
+        item="tasks/t2",
+        fields={"description": "Thin again.", "claimed_by": ENGINEER},
+    )
+    assert rejected == []
+    target = grading_row(state)
+    assert target["description"] == "Thin again."
+    assert target["claimed_by"] == ENGINEER
+    assert target.get("claim_generation", 0) == generation
+    assert not target.get("enhancement")
+    assert not any(task.get("enhances") == "t2" for task in state["tasks"])
 
 
 @pytest.mark.feature("swarm-unfrozen-task-grading")

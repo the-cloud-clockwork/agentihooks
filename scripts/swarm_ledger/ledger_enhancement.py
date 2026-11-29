@@ -241,8 +241,21 @@ def planning(doc: dict[str, Any], task: dict[str, Any], problems: list[str], ctx
     return True
 
 
+def assigning(task: dict[str, Any], fields: dict[str, Any]) -> bool:
+    state = fields.get("state", task.get("state", "open"))
+    return bool(
+        state not in ("done", "pr", "blocked")
+        and (
+            state == "claimed"
+            and task.get("state", "open") != "claimed"
+            or fields.get("claimed_by")
+            and fields["claimed_by"] != task.get("claimed_by")
+        )
+    )
+
+
 def assignment(doc: dict[str, Any], task: dict[str, Any], fields: dict[str, Any], ctx: OpContext) -> bool:
-    if fields.get("state") != "claimed" and not fields.get("claimed_by"):
+    if not assigning(task, fields):
         return False
     target = next((row for row in doc["tasks"] if row["id"] == task.get("enhances")), task)
     if target is not task:

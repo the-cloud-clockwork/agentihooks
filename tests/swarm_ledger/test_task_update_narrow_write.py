@@ -51,7 +51,7 @@ def add_task(live: dict, task: str, **fields: Any) -> None:
         "task": task,
         "title": f"Claim proof {task}",
         "lane": "eng",
-        "description": "words " * 40 + "Done when the stored claim names the admitted agent.",
+        "description": "words " * 40 + "\nDone when the stored claim names the admitted agent.",
         **fields,
     }
     status, reply = operate(live, op)
@@ -116,7 +116,7 @@ def test_hosted_assignment_grades_thin_work_without_a_periodic_pass(live: dict) 
 @pytest.mark.feature("swarm-unfrozen-task-grading")
 @pytest.mark.parametrize("sufficient", [True, False])
 def test_hosted_combined_assignment_grades_the_proposed_specification(live: dict, sufficient: bool) -> None:
-    complete = "words " * 40 + "Done when the stored claim names the admitted agent."
+    complete = "words " * 40 + "\nDone when the stored claim names the admitted agent."
     add_task(live, "combined", description="Improve it." if sufficient else complete)
     description = complete if sufficient else "Improve it."
     revision = request(live, "GET", "tasks/combined")[1]["revision"]
@@ -150,13 +150,23 @@ def test_hosted_stale_planner_offer_rechecks_freeze_and_scope(live: dict, reason
     add_task(live, "target", description="Improve it.")
     add_task(live, "enhance-target", lane="plan", kind="plan", enhances="target")
     status, reply = operate(
-        live, {"op": "task_enhancement", "by": "swarm", "item": "tasks/target", "enhancement": "needed"}
+        live,
+        {"op": "task_enhancement", "by": "swarm", "item": "tasks/target", "enhancement": "needed"},
+        {"tasks/target": request(live, "GET", "tasks/target")[1]["revision"]},
     )
     assert status == 200 and not reply["rejected"], reply
     if reason == "planner frozen":
-        status, reply = operate(live, {"op": "freeze_set", "verb": "freeze", "target": "tasks/enhance-target"})
+        status, reply = operate(
+            live,
+            {"op": "freeze_set", "verb": "freeze", "target": "tasks/enhance-target"},
+            {"freezes": request(live, "GET", "freezes")[1]["revision"]},
+        )
     else:
-        status, reply = operate(live, {"op": "set", "by": "swarm", "path": "tasks/target/out_of_scope", "value": True})
+        status, reply = operate(
+            live,
+            {"op": "set", "by": "swarm", "path": "tasks/target/out_of_scope", "value": True},
+            {"tasks/target": request(live, "GET", "tasks/target")[1]["revision"]},
+        )
     assert status == 200 and not reply["rejected"], reply
     before = row(live, "enhance-target")
     status, reply = hub_claim(live, "enhance-target")
@@ -265,7 +275,7 @@ def large(tmp_path: Any, tasks: int = 1000) -> SQLiteLedgerRepository:
         "tasks": [
             {
                 "title": f"task {index}",
-                "description": "words " * 200 + "Done when the stored claim names the admitted agent.",
+                "description": "words " * 200 + "\nDone when the stored claim names the admitted agent.",
                 "phase": "p1",
                 "lane": "eng",
             }

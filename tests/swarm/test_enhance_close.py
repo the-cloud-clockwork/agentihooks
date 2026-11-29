@@ -483,7 +483,7 @@ def test_a_task_update_never_writes_an_enhancement(thin: Seats) -> None:
 def test_enhances_survives_task_add_and_the_hosted_schemas_accept_the_fields(thin: Seats) -> None:
     assert task(ENHANCE)["enhances"] == TARGET
     assert "enhances" in schemas.FIELDS["task_add"].split()
-    assert schemas.FIELDS["task_enhancement"].split() == ["by", "item", "enhancement", "expected"]
+    assert schemas.FIELDS["task_enhancement"].split() == ["by", "item", "enhancement", "expected", "release"]
 
 
 @pytest.mark.feature("swarm-enhance-close")
@@ -551,8 +551,6 @@ def test_a_stale_enhancement_expectation_refuses_without_effects(held: dict[str,
         {"enhancement": None},
         {"enhancement": ""},
         {"enhancement": "needed"},
-        {"enhancement": "planned"},
-        {"enhancement": "skipped"},
     ],
 )
 def test_a_matching_enhancement_expectation_passes_the_api_and_writes(held: dict[str, Any]) -> None:
@@ -566,6 +564,20 @@ def test_a_matching_enhancement_expectation_passes_the_api_and_writes(held: dict
     assert ctx.refused == []
     ctx.stamp.assert_called_once_with(f"tasks/{TARGET}/enhancement", "swarm")
     ctx.record.assert_called_once_with("swarm", "enhancement set", f"tasks/{TARGET}", text="needed")
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize("enhancement", ["planned", "skipped"])
+def test_periodic_grading_preserves_terminal_enhancement_decisions(enhancement: str) -> None:
+    row = {"id": TARGET, "enhancement": enhancement}
+    operation = {**VALID, "expected": enhancement}
+    ctx = Mock()
+    ctx.refused = []
+    assert ledger_enhancement.apply({"tasks": [row]}, operation, ctx) is False
+    assert row == {"id": TARGET, "enhancement": enhancement}
+    assert ctx.refused
+    ctx.stamp.assert_not_called()
+    ctx.record.assert_not_called()
 
 
 @pytest.mark.feature("task-enhancement-expected-value")
