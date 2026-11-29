@@ -109,3 +109,144 @@ def test_complete_saved_brief_read_unlocks_only_its_session(tmp_path: Path, shap
     assert not first_read.marker_path("two").exists()
     assert not _decision("Write", {}, "two").allowed
     assert _decision("Write", {}).allowed
+
+
+@pytest.mark.feature("first-read-full-brief")
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "partial",
+        "offset",
+        "limit",
+        "foreign-session",
+        "foreign-request",
+        "foreign-result",
+        "boolean-start",
+        "boolean-count",
+        "wrong-total",
+        "boolean-offset",
+    ],
+)
+def test_partial_or_unrelated_read_keeps_session_unread(tmp_path: Path, fault: str) -> None:
+    side = _saved_brief(tmp_path)
+    file: dict[str, Any] = {
+        "filePath": str(side),
+        "content": side.read_text(),
+        "startLine": 1,
+        "numLines": 5,
+        "totalLines": 5,
+    }
+    args: dict[str, Any] = {"file_path": str(side)}
+    session = "one"
+    if fault == "partial":
+        file.update(content="Seat eng-1@proof.\nHandoff:\n", numLines=2)
+    elif fault in {"offset", "limit"}:
+        args[fault] = 2
+    elif fault == "foreign-session":
+        session = "two"
+    elif fault == "boolean-offset":
+        args["offset"] = True
+    elif fault == "foreign-request":
+        args["file_path"] = str(side.with_name("other.txt"))
+    elif fault == "foreign-result":
+        file["filePath"] = str(side.with_name("other.txt"))
+    elif fault == "boolean-start":
+        file["startLine"] = True
+    elif fault == "boolean-count":
+        file["numLines"] = True
+    elif fault == "wrong-total":
+        file["totalLines"] = 6
+    first_read.mark({"session_id": session, "tool_name": "Read", "tool_input": args, "tool_response": {"file": file}})
+    assert not first_read.marker_path("one").exists()
+    assert not first_read.marker_path("two").exists()
+    assert first_read.FirstRead().matches(Call(tool="Write", session="one"))
+
+
+@pytest.mark.feature("first-read-full-brief")
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "failed",
+        "is-error",
+        "running",
+        "exit-code",
+        "boolean-exit",
+        "interrupted",
+        "persisted",
+        "truncated",
+        "gap",
+        "wrong-content",
+        "plain",
+    ],
+)
+def test_failed_or_incomplete_read_output_keeps_session_unread(tmp_path: Path, fault: str) -> None:
+    side = _saved_brief(tmp_path)
+    content = side.read_text()
+    response: Any = {"file": {"content": content, "startLine": 1, "numLines": 5, "totalLines": 5}}
+    if fault in {"failed", "is-error", "running", "exit-code", "boolean-exit", "interrupted", "persisted"}:
+        response.update(
+            {
+                "failed": {"isError": True},
+                "is-error": {"is_error": True},
+                "running": {"session_id": 123},
+                "exit-code": {"exit_code": 1},
+                "boolean-exit": {"exit_code": False},
+                "interrupted": {"interrupted": True},
+                "persisted": {"persistedOutputPath": str(side)},
+            }[fault]
+        )
+    else:
+        numbered = [f"{number}→{line}" for number, line in enumerate(content.splitlines(), 1)]
+        if fault == "gap":
+            del numbered[2]
+        elif fault == "wrong-content":
+            numbered[2] = "3→different"
+        response = "\n".join(numbered)
+        if fault == "truncated":
+            response = "Warning: truncated output (original token count: 123)\nTotal output lines: 5\n\n" + response
+        elif fault == "plain":
+            response = content
+    first_read.mark(
+        {"session_id": "one", "tool_name": "Read", "tool_input": {"path": str(side)}, "tool_response": response}
+    )
+    assert not first_read.marker_path("one").exists()
+
+
+@pytest.mark.feature("first-read-full-brief")
+def test_changed_saved_file_never_marks(tmp_path: Path) -> None:
+    side = _saved_brief(tmp_path)
+    side.write_text("")
+    first_read.mark(
+        {
+            "session_id": "one",
+            "tool_name": "Read",
+            "tool_input": {"path": str(side)},
+            "tool_response": "Read failed",
+        }
+    )
+    assert not first_read.marker_path("one").exists()
+
+
+@pytest.mark.feature("first-read-full-brief")
+@pytest.mark.parametrize("field", ["startLine", "numLines", "totalLines", "limit"])
+def test_single_line_read_requires_integer_counts(tmp_path: Path, field: str) -> None:
+    side = _saved_brief(tmp_path)
+    content = "Seat eng-1@proof.\n"
+    side.write_text(content)
+    file: dict[str, Any] = {"content": content, "startLine": 1, "numLines": 1, "totalLines": 1}
+    args: dict[str, Any] = {"file_path": str(side)}
+    if field == "limit":
+        args[field] = True
+    else:
+        file[field] = True
+    first_read.mark({"session_id": "one", "tool_name": "Read", "tool_input": args, "tool_response": {"file": file}})
+    assert not first_read.marker_path("one").exists()
+
+
+@pytest.mark.feature("first-read-full-brief")
+def test_compaction_clears_only_its_pending_brief(tmp_path: Path) -> None:
+    one = _saved_brief(tmp_path)
+    two = _saved_brief(tmp_path, "two")
+    first_read.reset({"session_id": "one", "source": "compact"})
+    assert not _decision("Read", {"file_path": str(one)}).allowed
+    assert _decision("Read", {"file_path": str(two)}, "two").allowed

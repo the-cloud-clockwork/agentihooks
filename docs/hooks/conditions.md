@@ -335,9 +335,10 @@ failed calls.
 
 ## First read for seated sessions
 
-The package supplies `pre-any-first_read.sh`, `post-bash-first_read_mark.py`
-and `start-first_read_reset.py` on Claude Code and Codex. They apply to swarm
-members and quick seats; standalone sessions pass through.
+The package supplies `pre-any-first_read.sh`, `post-bash-first_read_mark.py`,
+`post-read-first_read_mark.py` and `start-first_read_reset.py` on Claude Code
+and Codex. They apply to swarm members and quick seats; standalone sessions
+pass through.
 
 The `first-read` gate defaults to `enforce`. Before a session runs
 `agentihooks seat brief`, ordinary calls are refused with a reason naming that
@@ -346,13 +347,18 @@ mounted profile canary, the launch opening prompt Read, ToolSearch and condition
 tools remain exempt.
 Codex shell names are normalized to Bash before the conditions run.
 
-A completed successful brief writes `AGENTIHOOKS_HOME/first-read/<session-id>`;
-the default home is `~/.agentihooks`. A failed or still-running command leaves
-the session unread. Codex sends the command output as plain text with no exit
-code, so a plain response counts as success when its first line, after an
-optional Codex truncation warning, is the brief's `Seat <seat>.` header or its
-no seat line. SessionStart with `source=compact` clears only that session's
-marker. The pre condition exits in Bash before starting Python for standalone
+A completed successful brief delivered in full writes
+`AGENTIHOOKS_HOME/first-read/<session-id>`; the default home is `~/.agentihooks`.
+A failed or still-running command leaves the session unread. Codex sends the
+command output as plain text with no exit code, so a plain response counts as
+success when its first line is the brief's `Seat <seat>.` header or its no seat
+line. Persisted output and Codex truncation warnings leave the session
+unread. For a saved brief, the refusal names the saved file and permits Read
+of that file. The post Read condition marks only when the response delivers
+every line from the beginning through the end of the file. Partial, failed,
+truncated or persisted Reads leave the gate closed.
+SessionStart with `source=compact` clears only that session's marker and pending
+saved brief. The pre condition exits in Bash before starting Python for standalone
 sessions and for sessions whose marker already exists.
 
 SessionStart also caches resolved seat membership under

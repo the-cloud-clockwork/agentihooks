@@ -255,14 +255,81 @@ def _saved_read(call: Call) -> bool:
     return pending is not None and Path(str(args.get("file_path") or args.get("path"))).resolve() == pending
 
 
+def _complete(session: str) -> None:
+    path = marker_path(session)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("1")
+    _pending_path(session).unlink(missing_ok=True)
+
+
+def _file_read(part: dict[str, Any], side: Path, lines: list[str]) -> bool:
+    file = part.get("file")
+    if not _record(file):
+        return False
+    if file.get("filePath") is not None and Path(str(file["filePath"])).resolve() != side:
+        return False
+    if not all(type(file.get(key)) is int for key in ("startLine", "numLines", "totalLines")):
+        return False
+    content = file.get("content")
+    return (
+        file["startLine"] == 1
+        and file["numLines"] == file["totalLines"] == len(lines)
+        and isinstance(content, str)
+        and content.splitlines() == lines
+    )
+
+
+def _numbered_read(text: str, lines: list[str]) -> bool:
+    delivered = [
+        match.groups() for line in text.splitlines() if (match := re.fullmatch(r"[ \t]*(\d+)→(.*)", line)) is not None
+    ]
+    return delivered == [(str(number), line) for number, line in enumerate(lines, 1)]
+
+
+def _full_read(parts: list[Any], side: Path, limit: Any) -> bool:
+    if _incomplete(parts) or any(
+        _record(part)
+        and (
+            any(part.get(flag) for flag in ("isError", "is_error", "interrupted", "session_id"))
+            or ("exit_code" in part and (type(part["exit_code"]) is not int or part["exit_code"] != 0))
+        )
+        for part in parts
+    ):
+        return False
+    content = _brief_contents(side)
+    if content is None or not _brief_output(content):
+        return False
+    lines = content.splitlines()
+    if limit is not None and (type(limit) is not int or limit < len(lines)):
+        return False
+    return any(_file_read(part, side, lines) if _record(part) else _numbered_read(part, lines) for part in parts)
+
+
+def _mark_read(call: Call, parts: list[Any]) -> None:
+    if not _saved_read(call):
+        return
+    args: dict[str, Any] = call.tool_input  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    offset = args.get("offset", 1)
+    if type(offset) is not int or offset != 1:
+        return
+    side = _pending(call.session)
+    if side is not None and _full_read(parts, side, args.get("limit")):
+        _complete(call.session)
+
+
 def mark(payload: dict[str, Any]) -> None:
-    if payload.get("tool_name") != "Bash":
+    if payload.get("tool_name") not in {"Bash", "Read"}:
         return
     call = Call.from_payload(payload)
-    response = payload.get("tool_response")
-    if not call.session or not is_brief(call.command) or not _succeeded(response) or not _member():
+    if not call.session or not _member():
         return
+    response = payload.get("tool_response")
     parts = [*_result_parts(response), *_result_parts(payload.get("toolUseResult"))]
+    if call.tool == "Read":
+        _mark_read(call, parts)
+        return
+    if not is_brief(call.command) or not _succeeded(response):
+        return
     if _incomplete(parts):
         side = _saved_brief(parts)
         if side is not None:
@@ -270,10 +337,7 @@ def mark(payload: dict[str, Any]) -> None:
             pending.parent.mkdir(parents=True, exist_ok=True)
             pending.write_text(str(side))
         return
-    path = marker_path(call.session)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("1")
-    _pending_path(call.session).unlink(missing_ok=True)
+    _complete(call.session)
 
 
 def reset(payload: dict[str, Any]) -> None:

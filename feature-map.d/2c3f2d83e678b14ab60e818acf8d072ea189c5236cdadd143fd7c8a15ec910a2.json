@@ -8,6 +8,12 @@
     "tests/gates/test_first_read_full_brief.py::test_incomplete_brief_keeps_session_unread",
     "tests/gates/test_first_read.py::test_truncated_quick_seat_brief_stays_unread",
     "tests/gates/test_first_read_full_brief.py::test_only_pending_brief_read_is_authorized",
-    "tests/gates/test_first_read_full_brief.py::test_complete_saved_brief_read_unlocks_only_its_session"
+    "tests/gates/test_first_read_full_brief.py::test_complete_saved_brief_read_unlocks_only_its_session",
+    "tests/gates/test_first_read_full_brief.py::test_partial_or_unrelated_read_keeps_session_unread",
+    "tests/gates/test_first_read_full_brief.py::test_failed_or_incomplete_read_output_keeps_session_unread",
+    "tests/gates/test_first_read_full_brief.py::test_changed_saved_file_never_marks",
+    "tests/gates/test_first_read_full_brief.py::test_compaction_clears_only_its_pending_brief",
+    "tests/gates/test_first_read_executor.py::test_saved_brief_condition_requires_complete_read",
+    "tests/gates/test_first_read_full_brief.py::test_single_line_read_requires_integer_counts"
   ]
 }
