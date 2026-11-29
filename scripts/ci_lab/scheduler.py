@@ -52,6 +52,7 @@ from scripts.ci_lab import (
     lease_api,
     merges,
     metrics,
+    reconciliation,
     service,
     shadow,
     shadow_report,
@@ -451,7 +452,9 @@ class Ports:
     worker pods whose deletion cost follows their leases, the test merge GitHub built for a pull request, when the
     service holds one, the git bundle of a graded commit a worker asks for, when the service holds one, the
     listing of the heads a repository still wants graded, when the service holds one, which raises an OSError when
-    it cannot name them all, and the ask for a pull request's test merge ahead of its read, which answers nothing."""
+    it cannot name them all, the ask for a pull request's test merge ahead of its read, which answers nothing, and
+    the reader of a repository's open pull requests and their commit dates, when the service holds one, that a
+    reconciliation lists to take in a head no webhook event reached the lab with."""
 
     inbox: Inbox
     expander: Expander
@@ -462,6 +465,7 @@ class Ports:
     merges: Callable[[str, int, str], tuple[str, str] | None] = no_merges
     bundle: Callable[[str], bytes | None] | None = None
     ahead: Callable[[str, int, str], None] = unasked
+    open_pulls: reconciliation.Reader | None = None
 
 
 @dataclass(frozen=True)
