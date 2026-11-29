@@ -36,8 +36,8 @@ class _Store:
         self.calls.append(("inbox", address))
         return [f"item for {address}"]
 
-    def send(self, sender: str, address: str, text: str) -> str:
-        self.calls.append(("send", sender, address, text))
+    def send(self, sender: str, address: str, text: str, ref: str = "", fyi: bool = False) -> str:
+        self.calls.append(("send", sender, address, text, *((ref, fyi) if ref or fyi else ())))
         return "sent"
 
     def close(self, item_id: str, closer: str, kind: str, detail: str) -> str:
@@ -58,6 +58,25 @@ def test_inbox_delegates_each_operation_as_the_tick() -> None:
         ("send", "tick@swarm", "eng-1@swarm", "wake"),
         ("close", "abc", "tick@swarm", "handoff", "eng-2@swarm"),
         ("close", "def", "tick@swarm", "cancel", ""),
+    ]
+
+
+def test_inbox_sends_with_its_ref_and_information_only_mark() -> None:
+    store = _Store()
+    port = inbox.StoreInbox(cast(Any, store), "tick@swarm")
+    assert port.send("eng-1@swarm", "t1 t2", deadline=_open(), ref="focus-push:5", fyi=True) == "sent"
+    assert store.calls == [("send", "tick@swarm", "eng-1@swarm", "t1 t2", "focus-push:5", True)]
+
+
+def test_the_fake_inbox_records_a_ref_or_an_information_only_mark_after_the_body() -> None:
+    fake = fakes.FakeInbox()
+    fake.send("a", "plain", deadline=_open())
+    fake.send("a", "ref", deadline=_open(), ref="focus-push:5")
+    fake.send("a", "fyi", deadline=_open(), fyi=True)
+    assert [call.args for call in fake.calls] == [
+        ("a", "plain"),
+        ("a", "ref", "focus-push:5", False),
+        ("a", "fyi", "", True),
     ]
 
 

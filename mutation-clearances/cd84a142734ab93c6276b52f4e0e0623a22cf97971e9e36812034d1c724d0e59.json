@@ -1,0 +1,6 @@
+{
+  "scripts/ci_lab/scheduler.py:scripts.ci_lab.scheduler.x__solo_first:d1ce247e88a510baaf755a3be5a524015ad2de944c0a30fb9922d6388b28c476": {
+    "reader": "standards_reader",
+    "reason": "leases.solo reads only the kind and the first member of a unit, never its key, so a None key gives the same sort key for every slot."
+  }
+}

@@ -1,3 +1,5 @@
+from collections.abc import Sequence
+from typing import cast
 from unittest.mock import Mock, call
 
 import pytest
@@ -11,6 +13,8 @@ from scripts.instruction_register.fakes import (
     MemoryVectorStore,
 )
 from scripts.instruction_register.model import Candidate, Instruction, Outcome
+from scripts.instruction_register.ports import VectorStore
+from scripts.instruction_register.redis_store import HashClient, RedisVectorStore
 
 
 @pytest.fixture
@@ -41,7 +45,7 @@ def test_registration_removes_only_judged_refs_before_saving_new_vector(ports: M
 
     assert result == Outcome(Instruction("new", "new instruction"), ("old",), stored=True)
     assert ports.mock_calls[-4:-1] == [
-        call.source.remove("seat", "old"),
+        call.source.remove("seat", Instruction("old", "old instruction")),
         call.store.delete("seat", "old"),
         call.store.put("seat", Instruction("new", "new instruction"), (1.0, 0.0)),
     ]
@@ -93,10 +97,10 @@ def test_partial_source_failure_reports_progress_and_retry_finishes(ports: Mock)
     )
     ports.attach_mock(Mock(wraps=source), "source")
 
-    def remove(namespace: str, ref: str) -> None:
-        if ref == "other":
+    def remove(namespace: str, judged: Instruction) -> bool:
+        if judged.ref == "other":
             raise RuntimeError("source down")
-        source.remove(namespace, ref)
+        return source.remove(namespace, judged)
 
     ports.source.remove.side_effect = remove
 
@@ -147,7 +151,7 @@ def test_vector_delete_failure_keeps_later_refs_pending(ports: Mock) -> None:
     assert result == Outcome(
         Instruction("new", "new instruction"), ("old",), ("other",), reason="vector old: redis down"
     )
-    ports.source.remove.assert_called_once_with("seat", "old")
+    ports.source.remove.assert_called_once_with("seat", Instruction("old", "old instruction"))
 
 
 @pytest.mark.parametrize("selection_error", [False, True])
@@ -179,15 +183,73 @@ def test_retry_of_completed_registration_does_not_supersede_itself(ports: Mock) 
     ports.store.put.assert_not_called()
 
 
+@pytest.mark.parametrize("port, judge_calls", [("store.nearest", 1), ("reranker.rerank", 1), ("judge.judge", 2)])
 @pytest.mark.feature("instruction-register-engine")
-def test_completed_retry_reports_the_saved_selection_reason(ports: Mock) -> None:
-    ports.judge.judge.side_effect = RuntimeError("judge down")
-    assert register(ports).register("seat", "new instruction", "new").stored
-    ports.judge.judge.side_effect = None
+def test_retry_after_a_selection_error_asks_the_judge_again(ports: Mock, port: str, judge_calls: int) -> None:
+    owner, method = port.split(".")
+    failing = getattr(getattr(ports, owner), method)
+    failing.side_effect = RuntimeError("gateway down")
+    first = register(ports).register("seat", "new instruction", "new")
+    ports.store.checkpoint.assert_not_called()
+    failing.side_effect = None
 
     retry = register(ports).register("seat", "new instruction", "new")
 
-    assert retry == Outcome(Instruction("new", "new instruction"), stored=True, reason="selection: judge down")
+    assert first == Outcome(Instruction("new", "new instruction"), stored=True, reason="selection: gateway down")
+    assert retry == Outcome(Instruction("new", "new instruction"), ("old",), stored=True)
+    assert ports.judge.judge.call_count == judge_calls
+    assert ports.source.entries("seat") == (Instruction("other", "unrelated instruction"),)
+    assert [item.instruction.ref for item in ports.store.nearest("seat", (1.0, 0.0), 10)] == ["new", "other"]
+
+
+@pytest.mark.parametrize("backend", ["memory", "redis"])
+@pytest.mark.feature("instruction-register-engine")
+def test_superseded_instruction_registered_again_stores_its_vector(backend: str) -> None:
+    import fakeredis
+
+    client = fakeredis.FakeRedis(decode_responses=True)
+    store: VectorStore = MemoryVectorStore() if backend == "memory" else RedisVectorStore(cast(HashClient, client))
+    first = Instruction("a", "use port 8765")
+    second = Instruction("b", "use port 9000")
+    source = MemorySource({"seat": [first]})
+    embeddings = {first.text: (1.0, 0.0), second.text: (1.0, 0.0)}
+    engine = Register(MemoryEmbedder(embeddings), MemoryReranker(), MemoryJudge(["a"]), store, source)
+    assert engine.register("seat", first.text, first.ref).stored
+    source.instructions["seat"][second.ref] = second
+    assert engine.register("seat", second.text, second.ref).removed == ("a",)
+    source.instructions["seat"][first.ref] = first
+
+    again = engine.register("seat", first.text, first.ref)
+
+    assert again == Outcome(first, stored=True)
+    assert {item.instruction for item in store.nearest("seat", (1.0, 0.0), 10)} == {first, second}
+    client.close()
+
+
+@pytest.mark.feature("instruction-register-engine")
+def test_removal_keeps_an_entry_rewritten_after_the_judge_saw_it(ports: Mock) -> None:
+    source = MemorySource(
+        {"seat": [Instruction("old", "old instruction"), Instruction("other", "unrelated instruction")]}
+    )
+    ports.attach_mock(Mock(wraps=source), "source")
+    rewritten = Instruction("old", "rewritten instruction")
+
+    def judge(text: str, candidates: Sequence[Candidate]) -> list[str]:
+        source.instructions["seat"]["old"] = rewritten
+        return ["old", "other"]
+
+    ports.judge.judge.side_effect = judge
+
+    result = register(ports).register("seat", "new instruction", "new")
+
+    assert result == Outcome(Instruction("new", "new instruction"), ("other",), stored=True)
+    assert ports.source.remove.call_args_list == [
+        call("seat", Instruction("old", "old instruction")),
+        call("seat", Instruction("other", "unrelated instruction")),
+    ]
+    ports.store.delete.assert_called_once_with("seat", "other")
+    assert source.entries("seat") == (rewritten,)
+    assert {item.instruction.ref for item in ports.store.nearest("seat", (1.0, 0.0), 10)} == {"new", "old"}
 
 
 @pytest.mark.parametrize("port", ["reranker", "judge"])
@@ -329,8 +391,8 @@ def test_source_error_after_deletion_reports_the_observed_removal(ports: Mock) -
     )
     ports.attach_mock(Mock(wraps=source), "source")
 
-    def remove(namespace: str, ref: str) -> None:
-        source.remove(namespace, ref)
+    def remove(namespace: str, judged: Instruction) -> bool:
+        source.remove(namespace, judged)
         raise RuntimeError("reply lost")
 
     ports.source.remove.side_effect = remove

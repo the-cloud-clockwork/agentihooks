@@ -6,7 +6,7 @@ from typing import Any
 
 import ledger_priorities  # pyright: ignore[reportMissingImports]
 
-from scripts.swarm_ledger import ports, request_metrics
+from scripts.swarm_ledger import ledger_enhancement, ports, request_metrics
 
 from . import mutation, outbox, refresh
 from .entry import thawed
@@ -188,7 +188,8 @@ def update(repository: Any, connection: Any, slug: str, op: Doc, gate: Any) -> W
     task = row_of(state, task_id)
     if task is None or not admitted(connection, slug, state, task, op):
         return None
-    assigning = op["fields"].get("state") == "claimed" or op["fields"].get("claimed_by")
+    response_keys = tuple(state)
+    assigning = ledger_enhancement.assigning(task, op["fields"])
     if assigning and ports.swarm().claim_hold.grading({**task, "state": "open"}):
         return None
     if assigning:
@@ -205,7 +206,9 @@ def update(repository: Any, connection: Any, slug: str, op: Doc, gate: Any) -> W
     rejected, ctx = mutation.narrow(slug, state, repository.domain, op, gate)
     persist(repository, connection, slug, (rows, partial_containers(parts)), (before, state), ctx)
     written = row_of(state, task_id)
-    return Written({} if written is None else written, rejected, state)
+    response = {key: state[key] for key in response_keys}
+    response["tasks"] = [row for row in state["tasks"] if row["id"] in (task_id, *dependencies)]
+    return Written({} if written is None else written, rejected, response)
 
 
 def persist(

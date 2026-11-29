@@ -1,0 +1,6 @@
+{
+  "scripts/quick/recipe.py:scripts.quick.recipe.x__pane_descendants:229c69e9869ff9136a70624b9348c25bea047a4258ff25f54e9da15a6f5dfad2": {
+    "reader": "standards_reader",
+    "reason": "Each unique PID has one PPID and initial visited already contains every seed. A nonseed enters the bounded worklist only through its single parent once, so adding discovered PIDs or None to visited changes no traversal result under the process mapping contract."
+  }
+}

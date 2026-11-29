@@ -6,6 +6,7 @@
   "seam": "scripts.swarm.thin_task.thin",
   "tests": [
     "tests/swarm/test_thin_task.py::test_narrative_and_empty_proof_clauses_leave_a_task_thin",
-    "tests/swarm/test_thin_task.py::test_a_complete_contract_passes_without_borrowing_a_description_proof"
+    "tests/swarm/test_thin_task.py::test_a_complete_contract_passes_without_borrowing_a_description_proof",
+    "tests/swarm/test_thin_task.py::test_sentence_whitespace_without_proof_is_bounded"
   ]
 }

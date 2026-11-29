@@ -19,7 +19,7 @@ AUTHOR_RE = re.compile(r"^[A-Za-z][\w.@-]{0,63}$")
 DISPATCH = "dispatch"
 FULL = "full"
 FIELDS = {
-    "freeze_set": ("verb", "target", "reason", "quote", "position", "only"),
+    "freeze_set": ("verb", "target", "reason", "quote", "position", "only", "as_by", "as_at"),
     "freeze_clear": ("target", "reason", "quote"),
 }
 POSITIONS = ("top", "bottom")
@@ -35,7 +35,7 @@ def selector(target: str) -> bool:
     return target in SELECTORS
 
 
-def check(op):
+def check(op: dict[str, Any]) -> None:
     if set(op) - {"op", "id", "by", *FIELDS[op["op"]]}:
         raise ValueError(f"{op['op']} takes only {' '.join(FIELDS[op['op']])}")
     by = op.get("by")
@@ -52,6 +52,13 @@ def check(op):
         raise ValueError("a freeze target is a plan, phase, slice or task address")
     if any(not isinstance(op.get(key, ""), str) or len(op.get(key, "")) > MAX_TEXT for key in ("reason", "quote")):
         raise ValueError("reason and quote must be text")
+    as_by, as_at = op.get("as_by"), op.get("as_at")
+    if (as_by is None) != (as_at is None):
+        raise ValueError("as_by and as_at reproduce a row's author and time together, or not at all")
+    if as_by is not None and (not isinstance(as_by, str) or not (AUTHOR_RE.match(as_by) or as_by == "operator")):
+        raise ValueError("as_by is the row's original author or operator")
+    if as_at is not None and (isinstance(as_at, bool) or not isinstance(as_at, int) or as_at <= 0):
+        raise ValueError("as_at is a positive timestamp")
 
 
 def autonomy(slug: str) -> str:
@@ -84,6 +91,11 @@ def author(op: dict, ctx: OpContext) -> tuple[str, str] | None:
     return by, words
 
 
+def ordered(by: str, words: str) -> bool:
+    """Whether the write carries the operator's own hand or his verified words."""
+    return by == "operator" or bool(words)
+
+
 def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words: str) -> bool:
     target: str = op["target"]
     graph = project(doc)[0]
@@ -92,14 +104,29 @@ def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words
         return False
     verb: str = op["verb"]
     rows: list[dict[str, Any]] = doc.setdefault("freezes", [])
+    write_ordered = ordered(by, words)
+    guard = next((row for row in rows if row.get("locked") and _displaced(row, op, graph)), None)
+    if guard is not None and not write_ordered:
+        ctx.refused.append(f"{op['op']} refused: {guard['verb']} {guard['target']} is operator ordered")
+        return False
     kept = [row for row in rows if not _displaced(row, op, graph)]
     present = any(row["verb"] == verb and row["target"] == target for row in rows)
     top = op.get("position") == "top"
     if kept == rows and present and not op.get("position"):
         return True
+    existing = next((row for row in kept if row["verb"] == verb and row["target"] == target), None)
     kept = [row for row in kept if not (row["verb"] == verb and row["target"] == target)]
     row: dict[str, Any] = {"id": op["id"], "verb": verb, "target": target, "by": by, "at": ctx.at}
     row = {**row, "reason": op.get("reason", ""), **({"quote": words} if words else {})}
+    if write_ordered and op.get("as_by") is not None:
+        row["by"], row["at"] = op["as_by"], op["as_at"]
+    elif existing is not None and existing.get("locked") and not write_ordered:
+        row["by"], row["at"] = existing["by"], existing["at"]
+        row.pop("quote", None)
+        if existing.get("quote"):
+            row["quote"] = existing["quote"]
+    if write_ordered or (existing is not None and existing.get("locked")):
+        row["locked"] = True
     at = next((i for i, r in enumerate(kept) if r["verb"] == "focus"), len(kept)) if top else len(kept)
     doc["freezes"] = [*kept[:at], row, *kept[at:]]
     ctx.record(by, EVENTS[verb], target, id=op["id"], reason=row["reason"])
@@ -127,12 +154,16 @@ def _above(node: str, graph: dict[str, Any], below: tuple[str, ...] = ()) -> tup
     return _above(up, graph, (*below, up))
 
 
-def _clear(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str) -> bool:
+def _clear(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words: str) -> bool:
     target: str = op["target"]
     rows: list[dict[str, Any]] = doc.get("freezes", [])
     gone = [row for row in rows if row["target"] == target]
     if not gone and not selector(target) and target not in project(doc)[0]:
         ctx.refused.append(f"{op['op']} refused: target {target} does not exist")
+        return False
+    guard = next((row for row in gone if row.get("locked")), None)
+    if guard is not None and not ordered(by, words):
+        ctx.refused.append(f"{op['op']} refused: {guard['verb']} {guard['target']} is operator ordered")
         return False
     if gone:
         doc["freezes"] = [row for row in rows if row["target"] != target]
@@ -152,7 +183,7 @@ def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     before = ledger_enhancement.freezes(doc)
     held = (copy.deepcopy(doc), dict(ctx.stamps), len(ctx.events), ctx.dirty, len(ctx.dropped))
     refusals = len(ctx.refused)
-    applied = _set(doc, op, ctx, by, words) if op["op"] == "freeze_set" else _clear(doc, op, ctx, by)
+    applied = _set(doc, op, ctx, by, words) if op["op"] == "freeze_set" else _clear(doc, op, ctx, by, words)
     if applied:
         ledger_enhancement.reconcile(doc, before, ctx)
     if len(ctx.refused) > refusals:

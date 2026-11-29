@@ -1,11 +1,12 @@
 """The thin task check and the enhancement plan section grader, each rule red on its own planted fault."""
 
+import signal
 from typing import Any
 
 import pytest
 
 from scripts.swarm import slice_check
-from scripts.swarm.thin_task import section_complete, thin
+from scripts.swarm.thin_task import section_complete, stated, thin
 
 pytestmark = pytest.mark.unit
 
@@ -403,6 +404,20 @@ def test_narrative_and_empty_proof_clauses_leave_a_task_thin(label: str) -> None
 @pytest.mark.feature("swarm-thin-proof-clauses")
 def test_a_complete_contract_passes_without_borrowing_a_description_proof() -> None:
     assert thin(task(description=BARE, territory=[], contract=CONTRACT)) == []
+
+
+@pytest.mark.feature("swarm-thin-proof-clauses")
+def test_sentence_whitespace_without_proof_is_bounded() -> None:
+    def timed_out(_signum: int, _frame: object) -> None:
+        raise TimeoutError("Proof recognition exceeded its bounded whitespace check")
+
+    previous = signal.signal(signal.SIGALRM, timed_out)
+    timer = signal.setitimer(signal.ITIMER_REAL, 2.0)
+    try:
+        assert not stated(task(description="Finish." + " " * 100_000 + "Unstated"))
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, *timer)
+        signal.signal(signal.SIGALRM, previous)
 
 
 @pytest.mark.feature("swarm-thin-task-check")

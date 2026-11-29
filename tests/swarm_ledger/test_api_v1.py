@@ -245,7 +245,10 @@ def test_all_collection_readers_and_swarm_control_reader(live):
         "health": [],
         "config": {"autonomy": "delegate"},
     }
-    with patch.object(server, "swarm_status", return_value=swarm):
+    with (
+        patch.object(server, "swarm_status", return_value=swarm),
+        patch.object(server, "swarm_part", return_value=swarm),
+    ):
         status, reader = request(live, "GET", "swarm")
         assert status == 200
         assert "agents" not in reader["data"]
@@ -1638,6 +1641,7 @@ def test_global_summary_items_and_missing_resources(live):
 def test_named_swarm_export_and_missing_operations(live, monkeypatch):
     state = {"slug": SLUG, "agents": [{"name": "engineer", "detail": "x" * 300000}], "mode": "running"}
     monkeypatch.setattr(server, "swarm_status", lambda slug: state)
+    monkeypatch.setattr(server, "swarm_part", lambda slug, name: {name: state[name]} if name in state else {})
     assert request(live, "POST", "swarm/export", {}) == (200, {"data": state})
     assert request(live, "GET", "swarm/agents")[0] == 413
     assert request(live, "GET", "swarm/missing") == (
@@ -1901,12 +1905,14 @@ def test_swarm_shapes_revisions_and_stale_cursor(live, monkeypatch):
 
     state = {"slug": SLUG, "running": True, "agents": [{"name": "one"}, {"name": "two"}]}
     monkeypatch.setattr(server, "swarm_status", lambda slug: state)
+    monkeypatch.setattr(server, "swarm_part", lambda slug, name: {name: state[name]} if name in state else {})
     assert request(live, "GET", "swarm") == (
         200,
         {
             "data": {"slug": SLUG, "running": True},
             "revision": revision({"slug": SLUG, "running": True}),
             "collections": ["agents"],
+            "parts": ["slug", "running"],
         },
     )
     status, first = request(live, "GET", "swarm/agents?limit=1")
