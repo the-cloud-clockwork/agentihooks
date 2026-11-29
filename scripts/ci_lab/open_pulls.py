@@ -22,6 +22,7 @@ from scripts.ci_lab.stale_heads import (
 COMMITS = "commits"
 UPDATED = "updated_at"
 FIELDS = (
+    ("number",),
     ("head", "sha"),
     ("head", "ref"),
     ("head", "label"),
