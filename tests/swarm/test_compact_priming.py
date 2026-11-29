@@ -159,7 +159,8 @@ def test_the_same_continuity_still_renders_as_the_complete_four_part_brief() -> 
     task = _task("eng", "claude")
     brief = Brief(task["seat"], task["handoff"], task["culture"], task["recaps"][0]["text"], "- note: " + SENTINELS[4])
     assert seat_brief.render(brief) == (
-        f"Seat eng-1@sw.\nHandoff:\n{task['handoff'].strip()}\nCulture:\n{SENTINELS[1]}\n"
-        f"Latest recap:\n{SENTINELS[2]}\nLearned notes:\n- note: {SENTINELS[4]}"
+        f"Seat eng-1@sw.\nCulture:\n{SENTINELS[1]}\nHandoff:\n{task['handoff'].strip()}\n"
+        f"Latest recap:\n{SENTINELS[2]}\nCanon notes:\nnone\nLearned notes:\n- note: {SENTINELS[4]}\n"
+        "0 notes omitted; list them with agentihooks swarm sw learned."
     )
     assert SENTINELS[3] not in seat_brief.render(brief)
