@@ -6,8 +6,8 @@ rules:
       The lab scheduler release loop skips a head that still waits in its quiet window without asking ahead for its
       test merge. On 28 November the merge of a pull request head was asked only once its thirty second window had
       ended, so two heads were queued 48 and 40 seconds after their receipt and the lab verdict of the type gate
-      came after the Actions one. Ask ahead in the quiet branch, through the port that reads nothing, before the
-      loop moves on.
+      came after the Actions one. Ask ahead in the quiet branch, through the port that reads nothing, or keep the
+      head there for the ask ahead the pass makes before it looks at any head.
     paths:
       include:
         - /scripts/ci_lab/scheduler.py

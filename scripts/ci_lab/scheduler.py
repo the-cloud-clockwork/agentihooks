@@ -1201,20 +1201,21 @@ class Scheduler:
         self.client.hset(WAITING, name, json.dumps({**held, "unmerged": tries}))
         return f"the lab gives up on a merge of {head}: {error}"
 
-    def _ahead(self, request: GradeRequest) -> None:
-        """Ask ahead for the test merge of a head still in its quiet window, through the port that reads nothing:
-        only a head that names a pull request and is no plant, the heads `_merge_resolution` resolves a merge
-        for."""
-        if request.pull_number and not request.plant:
-            self.ports.ahead(request.repo, request.pull_number, request.head)
+    def _ahead(self, windowed: Iterable[GradeRequest]) -> None:
+        """Ask ahead for the test merge of each head still in its quiet window, through the port that reads
+        nothing: only a head that names a pull request and is no plant, the heads `_merge_resolution` resolves a
+        merge for."""
+        for request in windowed:
+            if request.pull_number and not request.plant:
+                self.ports.ahead(request.repo, request.pull_number, request.head)
 
-    def _due(self, now_ms: int) -> list[tuple[str, str, dict[str, Any], GradeRequest]]:
-        """Return the waiting heads a pass may look at, each with its field name, its stored entry, that entry read
-        and its request: the most urgent class first and the longest waiting first within a class. A head a pause
-        of its class holds is left out, and so is one still in its quiet window, which a hotfix head has none of.
-        Every head still quiet is first asked ahead for its test merge, before the pass looks at any head and
-        however few it then looks at, so the read at the end of its window finds the answer waiting."""
+    def _waiting(self, now_ms: int) -> tuple[list[GradeRequest], list[tuple[str, str, dict[str, Any], GradeRequest]]]:
+        """Return the waiting heads no pause of their class holds, the most urgent class first and the longest
+        waiting first within a class, in two lists: the requests of the heads still in their quiet window, which a
+        hotfix head has none of, and the heads a pass may look at, each with its field name, its stored entry, that
+        entry read and its request."""
         pauses = control.paused(self.client)
+        windowed: list[GradeRequest] = []
         due: list[tuple[str, str, dict[str, Any], GradeRequest]] = []
         for name, raw in sorted(self.client.hgetall(WAITING).items(), key=_urgency):
             held = json.loads(raw)
@@ -1223,17 +1224,18 @@ class Scheduler:
                 continue
             quiet = 0 if request.tier == Priority.HOTFIX else self.settings.quiet_ms
             if now_ms - held["since"] < quiet:
-                self._ahead(request)
-                continue
-            due.append((name, raw, held, request))
-        return due
+                windowed.append(request)
+            else:
+                due.append((name, raw, held, request))
+        return windowed, due
 
     def _release(self, now_ms: int) -> list[str]:
         """Look at up to `LOOKED_AT_PER_PASS` held heads whose quiet window ended, except one a pause of its class
         holds: the most urgent class first and the longest waiting first within a class. A head still quiet or paused
         takes no place among those looked at, and the rest wait for a later pass, so every pass reaches admission.
-        `_due` names those heads and asks ahead for the test merge of every head still quiet whose class is not
-        paused, before the pass looks at any, so the read at the end of its window finds the answer waiting.
+        `_waiting` names those heads and the heads still quiet whose class is not paused, and the pass asks ahead
+        for the test merge of each of the latter before it looks at any head, however few it then looks at, so the
+        read at the end of its window finds the answer waiting.
         A head whose manifest fetch still runs off the pass keeps its place and its window for the next pass; one
         whose fetch GitHub never answered or answered with a server error waits out the window again, its count of
         such fetches in a row kept in its waiting entry, until the `UNANSWERED_FETCHES`th one. A pull request or
@@ -1251,7 +1253,9 @@ class Scheduler:
         actions: list[str] = []
         started = 0
         looked_at = 0
-        for name, raw, held, request in self._due(now_ms):
+        windowed, due = self._waiting(now_ms)
+        self._ahead(windowed)
+        for name, raw, held, request in due:
             looked_at += 1
             ref = held.get("ref", "")
             starts = held.get("starts", 0)

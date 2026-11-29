@@ -40,6 +40,23 @@ def asks_ahead_for_a_quiet_head_before_it_moves_on(scheduler: Any, waiting: dict
     return ready
 
 
+def keeps_a_quiet_head_for_the_ask_ahead_of_the_pass(
+    scheduler: Any, waiting: dict[str, str], now_ms: int
+) -> tuple[list[str], list[str]]:
+    windowed: list[str] = []
+    ready: list[str] = []
+    for name, raw in waiting.items():
+        held = json.loads(raw)
+        if scheduler.paused(held):
+            continue
+        # ok: lab-release-skips-a-quiet-head-unasked
+        if now_ms - held["since"] < scheduler.quiet:
+            windowed.append(name)
+        else:
+            ready.append(name)
+    return windowed, ready
+
+
 def skips_only_a_paused_head(scheduler: Any, waiting: dict[str, str]) -> list[str]:
     ready: list[str] = []
     for name, raw in waiting.items():
