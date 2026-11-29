@@ -29,6 +29,8 @@
     "tests/quick/test_recipe.py::test_the_runner_ends_what_its_program_left_in_its_group_before_returning",
     "tests/quick/test_recipe.py::test_the_runner_reaps_its_program_only_after_its_group_is_empty",
     "tests/quick/test_recipe.py::test_a_group_stop_still_sees_a_member_after_its_leader_is_reaped",
-    "tests/quick/test_recipe.py::test_a_group_stop_never_counts_a_process_that_reused_the_leader_pid"
+    "tests/quick/test_recipe.py::test_a_group_stop_never_counts_a_process_that_reused_the_leader_pid",
+    "tests/quick/test_recipe.py::test_a_forced_stop_finds_a_pane_child_after_its_parent_detaches",
+    "tests/quick/test_recipe.py::test_a_pane_stop_follows_descendants_below_a_parent_that_left_its_session"
   ]
 }
