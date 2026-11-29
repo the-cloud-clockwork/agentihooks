@@ -1,5 +1,5 @@
 import { readOpen, readSection, readThread } from "./api.js";
-import { clearReads, resourceRead, retryReads } from "./read_state.js";
+import { clearReads, readFailed, readPending, resourceRead, retryReads } from "./read_state.js";
 import { closedRow, doc, meta, receiveLedger, resume } from "./sync.js";
 
 const FIRST = { tasks: 20, phases: 40, followups: 50, alerts: 50, slices: 100, freezes: 100 };
@@ -9,6 +9,7 @@ const pendingSummary = new Set();
 let booting = false;
 let generation = 0;
 const versions = {};
+const completing = {};
 const COMPLETE = ["slices", "freezes"];
 const OPEN_PAGE = 50;
 const OPEN = "open";
@@ -82,7 +83,7 @@ function loadPart(name) {
       heldRev = held._meta.rev;
       newest = Math.max(newest, heldRev);
     } else held = { ...held, [name]: same(held[name], data) };
-  }, publish);
+  }, publish).then(() => { if (!booting) completeParts(); });
 }
 
 function loadFirst(name, limit) {
@@ -96,7 +97,7 @@ function loadFirst(name, limit) {
     loadedStates[name] = {};
     held = { ...held, [name]: same(held[name], placed(name, [], reply.data)) };
     openRead[name] = reply.data.length;
-  }, publish);
+  }, publish).then(() => { if (!booting) completeParts(); });
 }
 
 async function seedOnce() {
@@ -109,7 +110,7 @@ async function seedOnce() {
   ]);
   booting = false;
   publish();
-  for (const name of COMPLETE) completeOpen(name).catch(() => null);
+  completeParts();
 }
 
 export function seed() {
@@ -118,6 +119,13 @@ export function seed() {
     if (newest > heldRev) refreshSummary(["meta"]);
   });
   return seeding;
+}
+
+function completeParts() {
+  for (const name of COMPLETE) if (!completing[name] && !readFailed(`ledger/${name}`) && openLeft(name)) {
+    completing[name] = resourceRead(`ledger/${name}`, () => completeOpen(name), () => {}, publish)
+      .finally(() => { completing[name] = null; });
+  }
 }
 
 async function completeOpen(name) {
@@ -202,17 +210,24 @@ export function receiveSnapshot(ledger) {
 
 export function receiveChange(change) {
   newest = Math.max(newest, change.rev);
+  const parts = (change.patch && change.patch.o) || {};
+  const rows = change.rows || {};
+  const touched = [...new Set([...Object.keys(parts), ...Object.keys(rows)])];
+  if (booting) {
+    for (const key of touched) clearReads(`ledger/${key === "_meta" ? "meta" : key}`, true);
+    refreshSummary(touched);
+    return;
+  }
   if (!held || heldRev >= change.rev) return;
   if (change.from === undefined || change.from > heldRev) {
     seed();
     return;
   }
-  const parts = (change.patch && change.patch.o) || {};
-  const rows = change.rows || {};
-  for (const key of new Set([...Object.keys(parts), ...Object.keys(rows)])) {
+  const reload = touched.filter((key) => readFailed(`ledger/${key}`) || readPending(`ledger/${key}`));
+  for (const key of touched) {
     const name = key === "_meta" ? "meta" : key;
     versions[name] = (versions[name] || 0) + 1;
-    clearReads(`ledger/${name}`);
+    clearReads(`ledger/${name}`, true);
   }
   const next = { ...held };
   for (const [name, ids] of Object.entries(rows)) {
@@ -230,7 +245,7 @@ export function receiveChange(change) {
   heldRev = change.rev;
   receiveLedger(held);
   resume();
-  refreshSummary(Object.keys(parts).filter((key) => !(key in rows)));
+  refreshSummary([...Object.keys(parts).filter((key) => !(key in rows)), ...reload]);
 }
 
 export function remoteComments(key) {

@@ -322,6 +322,7 @@ const PART_TARGETS = {
 function swarmNotices() {
   for (const key of readNames("swarm/")) {
     if (key === "swarm/context" && readFailed(key)) $("context-box").hidden = false;
+    if (key === "swarm/findings" && readFailed(key)) $("swarm-alert").hidden = false;
     const target = PART_TARGETS[key.slice(6)] || "swarm-head";
     readNotice(key, target, key === "swarm/agents" || key === "swarm/quota");
   }

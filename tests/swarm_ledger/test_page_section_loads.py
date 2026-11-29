@@ -54,9 +54,10 @@ def section_page(browser: Any) -> Iterator[tuple[Any, dict[str, Any]]]:
     page = browser.new_page(viewport={"width": 1920, "height": 1080})
     state: dict[str, Any] = {"failed": set(), "calls": Counter()}
     view = served_ledger(ledger_state(DOC))
-    summary = summary_of(view)
+    state["view"] = view
 
     def answer(route: Any) -> None:
+        summary = summary_of(view)
         parts = urlsplit(route.request.url)
         resource = parts.path.split("/ledgers/", 1)[-1].partition("/")[2]
         state["calls"][resource] += 1
@@ -190,7 +191,7 @@ def test_one_failed_swarm_part_leaves_the_other_strips_shown(
     readable_siblings(page)
     page.locator("#tab-swarm").click()
     name = resource.rsplit("/", 1)[-1]
-    page.wait_for_selector(f'[data-read-error="swarm/{name}"]', state="attached", timeout=15000)
+    page.wait_for_selector(f'[data-read-error="swarm/{name}"]', state="visible", timeout=15000)
     if name != "agents":
         page.wait_for_function(
             "() => document.querySelector('#swarm-agents').textContent.includes('engineer readable')", timeout=15000
@@ -217,3 +218,110 @@ def test_the_unreadable_line_is_muted_and_a_planted_emphasis_fails(section_page:
     assert page.evaluate(script)
     page.locator('[data-read-error="notes"]').evaluate('node => node.style.color = "var(--text)"')
     assert not page.evaluate(script)
+
+
+def ledger_change(page: Any, change: dict[str, Any]) -> None:
+    page.evaluate(
+        """async change => {
+      const main = document.querySelector("script[type=module]").src;
+      const seed = await import(new URL("seed.js", main));
+      seed.receiveChange(change);
+    }""",
+        change,
+    )
+
+
+@pytest.mark.feature("ledger-page-section-loads")
+def test_a_row_patch_retries_a_failed_first_page_without_losing_untouched_rows(
+    section_page: tuple[Any, dict[str, Any]],
+) -> None:
+    page, state = section_page
+    view = state["view"]
+    view["tasks"] = [*view["tasks"], {"id": "t2", "title": "Untouched task", "state": "open"}]
+    state["failed"].add("tasks")
+    page.goto(PAGE_URL)
+    page.locator("#tasks-box").evaluate("box => box.open = true")
+    page.wait_for_selector('[data-read-error="tasks"]', state="visible", timeout=15000)
+    state["failed"].clear()
+    changed = {**view["tasks"][0], "title": "Changed task"}
+    view["tasks"][0] = changed
+    view["_meta"]["rev"] = 2
+    ledger_change(
+        page,
+        {
+            "rev": 2,
+            "from": 1,
+            "patch": {"o": {"tasks": {"u": [changed], "add": [], "drop": 0}}},
+            "rows": {"tasks": {"u": ["t1"], "gone": []}},
+        },
+    )
+    page.wait_for_function(
+        """() => {
+      const body = document.querySelector("#tasks").textContent;
+      return body.includes("Untouched task") && body.includes("Changed task");
+    }""",
+        timeout=15000,
+    )
+    assert page.locator('[data-read-error="tasks"]').count() == 0
+
+
+@pytest.mark.feature("ledger-page-section-loads")
+@pytest.mark.parametrize("pending", ["meta", "notes"])
+def test_a_change_during_boot_reconciles_before_an_older_read_can_overwrite_it(
+    section_page: tuple[Any, dict[str, Any]], pending: str
+) -> None:
+    page, state = section_page
+    page.add_init_script(
+        """(() => {
+      const pending = "__PENDING__";
+      const original = window.fetch;
+      let first = true;
+      window.fetch = (url, options) => {
+        const response = original(url, options);
+        if (first && String(url).includes("/sections/" + pending)) {
+          first = false;
+          return response.then(reply => new Promise(resolve => { window.releaseOld = () => resolve(reply); }));
+        }
+        return response;
+      };
+    })();""".replace("__PENDING__", pending)
+    )
+    page.goto(PAGE_URL)
+    page.wait_for_function("() => typeof window.releaseOld === 'function'", timeout=15000)
+    newer = {**state["view"]["notes"][0], "text": "Newer note"}
+    state["view"]["notes"] = [newer]
+    state["view"]["_meta"]["rev"] = 2
+    ledger_change(page, {"rev": 2, "from": 1, "patch": {"o": {"notes": {"v": [newer]}}}, "rows": {}})
+    page.wait_for_function("() => document.querySelector('#notes').textContent.includes('Newer note')", timeout=15000)
+    page.evaluate("window.releaseOld()")
+    page.wait_for_function(
+        """async () => {
+      const main = document.querySelector("script[type=module]").src;
+      const sync = await import(new URL("sync.js", main));
+      await sync.loaded;
+      return document.querySelector("#notes").textContent.includes("Newer note");
+    }""",
+        timeout=15000,
+    )
+
+
+@pytest.mark.feature("ledger-page-section-loads")
+@pytest.mark.parametrize("name", ["slices", "freezes"])
+def test_metadata_recovery_finishes_the_complete_open_sections(
+    section_page: tuple[Any, dict[str, Any]], name: str
+) -> None:
+    page, state = section_page
+    state["view"][name] = [{"id": f"{name}-{at}", "verb": "freeze", "target": f"tasks/t{at}"} for at in range(120)]
+    state["failed"].add("sections/meta")
+    page.goto(PAGE_URL)
+    page.wait_for_selector('[data-read-error="meta"]', state="attached", timeout=15000)
+    state["failed"].clear()
+    page.wait_for_function(
+        """async name => {
+      const main = document.querySelector("script[type=module]").src;
+      const sync = await import(new URL("sync.js", main));
+      return sync.doc[name].length === 120;
+    }""",
+        arg=name,
+        timeout=15000,
+    )

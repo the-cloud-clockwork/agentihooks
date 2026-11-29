@@ -11,6 +11,10 @@ function removeNotice(name) {
   document.querySelector(`[data-read-error="${name.replace(/^ledger\//, "")}"]`)?.remove();
 }
 
+export function readPending(name) {
+  return !!reads.get(name)?.running;
+}
+
 export function readFailed(name) {
   return !!reads.get(name)?.failed;
 }
@@ -41,11 +45,11 @@ export function retryReads(prefix = "") {
   return Promise.allSettled([...reads].filter(([name, entry]) => name.startsWith(prefix) && entry.failed).map(([, entry]) => entry.again()));
 }
 
-export function clearReads(prefix = "") {
+export function clearReads(prefix = "", preserveFailure = false) {
   for (const [name, entry] of reads) if (name.startsWith(prefix)) {
     clearTimeout(entry.timer);
-    reads.delete(name);
-    removeNotice(name);
+    if (preserveFailure && entry.failed) reads.set(name, { failed: true, attempts: entry.attempts });
+    else { reads.delete(name); removeNotice(name); }
   }
 }
 
