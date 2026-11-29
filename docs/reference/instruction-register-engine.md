@@ -16,9 +16,13 @@ references before storing the new vector. The core interfaces are `Register`,
 ## Connect an instruction source
 
 A process supplies a `Source` with `entries(namespace)` and
-`remove(namespace, ref)`. Removal must succeed when a reference is already absent
-so interrupted registrations can retry. A factory takes no arguments and returns
-that source. The command loads it with `--source module:factory`.
+`remove(namespace, instruction)`. The engine passes the instruction the judge
+saw, with its reference and text. Removal returns true when it removed the entry
+or the reference is already absent, so interrupted registrations can retry. It
+returns false and keeps the entry when the entry's text changed after the judge
+saw it; the engine then leaves that reference and its vector in place. A factory
+takes no arguments and returns that source. The command loads it with
+`--source module:factory`.
 
 The caller persists the new instruction's text and reference in its authoritative
 source before calling register. The engine owns vector indexing and supersession;
