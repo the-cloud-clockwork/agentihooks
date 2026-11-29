@@ -17772,6 +17772,11 @@
       "id": "swarm-image-import-pins",
       "reason": "The swarm image import pin check is reverted because its lock pins put the OpenTelemetry SDK and tree sitter into the swarm image, which the swarm image smoke forbids; the pin check returns in its own task under a new feature id.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/promo-45389865223-0"
+    },
+    {
+      "id": "ledger-page-section-loads",
+      "reason": "The page section and swarm part loads are reverted because the page seeded about seventeen section reads at once and both hosted ledger pods were OOMKilled on the release that adds them; the page change returns on cached reads under a new feature id.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-revert-page-section-load"
     }
   ]
 }

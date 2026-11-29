@@ -5,50 +5,173 @@
   ],
   "removed": [
     {
-      "request": "GET /api/v1/ledgers/replay",
-      "order": "Operator: the ledger is a presentation layer and it must only be api; it cannot take two minutes to load the data",
-      "matches": 2
-    }
-  ],
-  "added": [
-    {
-      "request": "GET /api/v1/ledgers/replay/alerts",
-      "order": "Operator: the ledger is a presentation layer and it must only be api; it cannot take two minutes to load the data",
+      "request": "GET /api/v1/ledgers/replay/sections/artifact_trash",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
       "matches": 2
     },
     {
-      "request": "GET /api/v1/ledgers/replay/followups",
-      "order": "Operator: the ledger is a presentation layer and it must only be api; it cannot take two minutes to load the data",
+      "request": "GET /api/v1/ledgers/replay/sections/artifacts",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
       "matches": 2
     },
     {
-      "request": "GET /api/v1/ledgers/replay/freezes",
-      "order": "Operator: the ledger is a presentation layer and it must only be api; it cannot take two minutes to load the data",
+      "request": "GET /api/v1/ledgers/replay/sections/chat",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
       "matches": 2
     },
     {
-      "request": "GET /api/v1/ledgers/replay/phases",
-      "order": "Operator: the ledger is a presentation layer and it must only be api; it cannot take two minutes to load the data",
+      "request": "GET /api/v1/ledgers/replay/sections/marks",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
       "matches": 2
     },
     {
-      "request": "GET /api/v1/ledgers/replay/slices",
-      "order": "Operator: the ledger is a presentation layer and it must only be api; it cannot take two minutes to load the data",
+      "request": "GET /api/v1/ledgers/replay/sections/meta",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
       "matches": 2
     },
     {
-      "request": "GET /api/v1/ledgers/replay/summary",
-      "order": "Operator: the ledger is a presentation layer and it must only be api; it cannot take two minutes to load the data",
+      "request": "GET /api/v1/ledgers/replay/sections/notes",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
       "matches": 2
     },
     {
-      "request": "GET /api/v1/ledgers/replay/swarm",
-      "order": "Operator: the ledger is a presentation layer and it must only be api; it cannot take two minutes to load the data",
+      "request": "GET /api/v1/ledgers/replay/sections/phase_status",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
       "matches": 2
     },
     {
-      "request": "GET /api/v1/ledgers/replay/tasks",
-      "order": "Operator: the ledger is a presentation layer and it must only be api; it cannot take two minutes to load the data",
+      "request": "GET /api/v1/ledgers/replay/sections/plans",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/sections/priorities",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/sections/questions",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/sections/sources",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/admission",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/agents",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/commands",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/compact_limit",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/config",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/context",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/doctor",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/done_today",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/executions",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/findings",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/gate_modes",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/handoffs",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/last_tick",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/last_tick_activity",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/lifecycle",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/master_affinity",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/overlays_available",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/quota",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/quota_capacity",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/recovery",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/tasks",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/terminals",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/top_bottleneck",
+      "order": "Front door master hotfix order 29 November: revert the page section load change, because both ledger pods are OOMKilled at their memory limit on the release that adds it",
       "matches": 2
     }
   ]
