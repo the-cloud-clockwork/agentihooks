@@ -1001,10 +1001,11 @@ handoff's Done, Stopped at and Next sections.
 The whole brief fits `AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES` (default 16000 bytes,
 counting the final newline). Each part reserves a share of the room the header,
 labels and footer leave: culture three tenths, handoff two, latest recap one, canon
-two and own notes two. Room a part does not need goes to the handoff, latest recap,
-culture, canon and own notes in that order. A latest recap whose sections the
-handoff already carries prints `Held whole in the handoff above.` Notes print whole,
-newest first. A clipped part ends on one line such as `Culture clipped: 14985 bytes
+two and own notes two. Handoff and latest recap together never take more than their
+three tenths; room they leave goes to culture, canon and own notes, and room any of
+those three leave goes to the next in that order. A latest recap whose sections the
+handoff carries prints `Held whole in the handoff above.` while the handoff prints
+whole. Notes print whole, newest first. A clipped part ends on one line such as `Culture clipped: 14985 bytes
 dropped; read it whole with agentihooks swarm <slug> culture show.`; the handoff
 and recap lines name `agentihooks seat handoff` and `agentihooks seat recap`, and
 a quick seat names its file. The footer reads `<n> notes omitted; read them with
@@ -1012,7 +1013,7 @@ agentihooks seat notes.`
 
 `seat notes [--page N]` prints exactly the canon, own and data notes the brief left
 out, a page at a time within the same budget; each page ends with `Page N of M`
-and the command for the next one. `seat handoff` and `seat recap` print those parts
+and the command for the next one. A note larger than a page prints alone on its page. `seat handoff` and `seat recap` print those parts
 whole. A session with no seat prints one line saying so and exits 0; a store
 failure, a page that does not exist or a budget too small for the header, labels,
 footer and clip lines prints the error and exits 1.

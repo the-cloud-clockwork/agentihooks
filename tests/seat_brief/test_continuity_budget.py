@@ -24,7 +24,7 @@ def test_fitting_continuity_keeps_the_complete_brief_unchanged() -> None:
 
 
 @pytest.mark.parametrize("character", ["x", "漢"], ids=["ascii", "utf8"])
-@pytest.mark.parametrize("budget", [512, 16000])
+@pytest.mark.parametrize("budget", [1024, 16000])
 @pytest.mark.feature("seat-brief-budget")
 def test_oversized_culture_preserves_whole_handoff_and_latest_recap(character: str, budget: int) -> None:
     handoff = "Complete handoff: resume the pending change.\nKeep the 漢字 evidence."

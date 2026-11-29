@@ -2,7 +2,7 @@
   "id": "seat-brief-budget",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-brief-budget",
-  "behaviour": "Seat briefs give culture, handoff, latest recap, canon and own notes each a reserved share of a configurable UTF8 byte budget, default 16000 including the closing omitted count and printed newline, and hand spare room to the handoff and latest recap first; a latest recap the handoff already carries prints once; a clipped part ends on one line naming its bytes dropped and the command that prints it whole; the footer names agentihooks seat notes, whose pages print exactly the canon, own and data notes the brief left out; agentihooks seat handoff and seat recap print those parts whole; quick seats use the same budget; identical inputs produce identical output and unusable budgets return an error.",
+  "behaviour": "Seat briefs give culture, handoff, latest recap, canon and own notes each a reserved share of a configurable UTF8 byte budget, default 16000 including the closing omitted count and printed newline, with handoff and latest recap together held to their share and the room they leave handed to culture, canon and own notes; a latest recap the handoff carries prints once while the handoff prints whole; a clipped part ends on one line naming its bytes dropped and the command that prints it whole; the footer names agentihooks seat notes, whose pages print exactly the canon, own and data notes the brief left out; agentihooks seat handoff and seat recap print those parts whole; quick seats use the same budget; identical inputs produce identical output and unusable budgets return an error.",
   "seam": "scripts.seat_brief.main, scripts.seat_brief.render and scripts.seat_brief.sources.seat_notes",
   "tests": [
     "tests/seat_brief/test_budget.py::test_reading_a_brief_leaves_notes_unchanged_and_renders_identical_bytes",
@@ -26,6 +26,8 @@
     "tests/seat_brief/test_shares.py::test_the_footer_count_equals_the_notes_its_command_prints",
     "tests/seat_brief/test_shares.py::test_a_clipped_part_names_its_bytes_dropped_and_read_command",
     "tests/seat_brief/test_shares.py::test_a_clipped_quick_culture_names_its_file",
-    "tests/seat_brief/test_shares.py::test_handoff_and_recap_commands_print_the_whole_part"
+    "tests/seat_brief/test_shares.py::test_handoff_and_recap_commands_print_the_whole_part",
+    "tests/seat_brief/test_shares.py::test_a_recap_the_whole_handoff_carries_prints_once",
+    "tests/seat_brief/test_shares.py::test_a_note_larger_than_a_page_prints_alone_on_its_page"
   ]
 }

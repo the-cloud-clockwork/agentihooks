@@ -105,9 +105,39 @@ def test_an_oversized_handoff_leaves_culture_its_share(store: RedisStore, capsys
     out = run(capsys, ["brief"], ENVIRON)
     assert len(out.encode()) <= 16000
     assert part(out, "Culture") == culture
+    clips = [(m[0], m[2]) for m in CLIP.findall(out)]
+    assert clips == [("Handoff", "agentihooks seat handoff"), ("Latest recap", "agentihooks seat recap")]
+    kept = [part(out, label).rsplit(f"\n{label} clipped: ", 1)[0] for label in ("Handoff", "Latest recap")]
+    assert handoff.startswith(kept[0]) and recap.startswith(kept[1])
+    assert sum(len(text.encode()) for text in kept) <= 16000 * 3 // 10
+    assert HELD not in out
+
+
+@pytest.mark.feature("seat-brief-budget")
+def test_a_recap_the_whole_handoff_carries_prints_once(store: RedisStore, capsys: pytest.CaptureFixture[str]) -> None:
+    handoff, recap = sized_handoff(3000, 1500)
+    store.put_handoff("sw", "task", handoff, seat=SEAT)
+    store.memory.add_recap(SEAT, "earlier", "task", recap, at=1)
+    out = run(capsys, ["brief"], ENVIRON)
+    assert part(out, "Handoff") == handoff.strip()
     assert part(out, "Latest recap") == HELD
-    assert ("Handoff", "agentihooks seat handoff") in [(m[0], m[2]) for m in CLIP.findall(out)]
-    assert handoff.startswith(part(out, "Handoff").split("\nHandoff clipped: ", 1)[0])
+    assert CLIP.findall(out) == []
+
+
+@pytest.mark.feature("seat-brief-budget")
+def test_a_note_larger_than_a_page_prints_alone_on_its_page(
+    store: RedisStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store.memory.learn(SEAT, "earlier", "small older note", 1, "note")
+    store.memory.learn(SEAT, "earlier", "large " + "l" * 3000, 2, "note")
+    environ = {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": "1024"}
+    assert omitted_count(run(capsys, ["brief"], environ)) == 2
+    first = run(capsys, ["notes", "--page", "1"], environ)
+    second = run(capsys, ["notes", "--page", "2"], environ)
+    assert first == f"- note: large {'l' * 3000}\nPage 1 of 2; read the next with agentihooks seat notes --page 2.\n"
+    assert second == "- note: small older note\nPage 2 of 2.\n"
+    assert seat_brief.main(["notes", "--page", "3"], environ) == 1
+    assert "page 3 does not exist" in capsys.readouterr().err
 
 
 @pytest.mark.feature("seat-brief-budget")
@@ -154,11 +184,12 @@ def test_a_clipped_part_names_its_bytes_dropped_and_read_command(
     store: RedisStore, capsys: pytest.CaptureFixture[str], label: str, command: str
 ) -> None:
     full = culture_of(6000)
-    {
-        "Culture": lambda: store.culture.set("sw", full),
-        "Handoff": lambda: store.put_handoff("sw", "task", full, seat=SEAT),
-        "Latest recap": lambda: store.memory.add_recap(SEAT, "earlier", "task", full, at=1),
-    }[label]()
+    if label == "Culture":
+        store.culture.set("sw", full)
+    elif label == "Handoff":
+        store.put_handoff("sw", "task", full, seat=SEAT)
+    else:
+        store.memory.add_recap(SEAT, "earlier", "task", full, at=1)
     out = run(capsys, ["brief"], {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": "4096"})
     assert len(out.encode()) <= 4096
     ((clipped, dropped, named),) = CLIP.findall(out)

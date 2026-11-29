@@ -149,14 +149,15 @@ class QuickSeat:
     def brief(self) -> Brief:
         folder, seat = self.found.folder, self.found.seat.seat
         handoff = read_file(paths.handoff(folder, seat))
-        handoff_read = f"cat {shlex.quote(str(paths.handoff(folder, seat)))}"
         return Brief(
             seat=f"{seat} of quick swarm {self.found.swarm.quick_id}",
             handoff=handoff,
             culture=read_file(paths.culture(folder)),
             recap=recap_of(handoff),
             learned=quick_notes(read_file(paths.learned(folder, seat))),
-            reads=Reads(f"cat {shlex.quote(str(paths.culture(folder)))}", handoff_read, handoff_read),
+            reads=Reads(
+                f"cat {shlex.quote(str(paths.culture(folder)))}", f"cat {shlex.quote(str(paths.handoff(folder, seat)))}"
+            ),
         )
 
 
