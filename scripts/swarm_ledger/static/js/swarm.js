@@ -1,5 +1,3 @@
-import { readFailed, readPending } from "./read_state.js";
-import { swarmNotices } from "./swarm_notices.js";
 import { SLUG } from "./config.js";
 import { $, age, clock, h, newId, span } from "./dom.js";
 import { readRouting, writeRouting, writeSwarm } from "./api.js";
@@ -324,11 +322,10 @@ export function renderSwarm(sw) {
     sw && (openFindings(sw).length || sw.tasks.blocked) ? h("span", { class: "attention-dot", "aria-label": "Needs attention" }) : null].filter(Boolean));
   renderGates(sw);
   renderControls();
-  const known = sw && !readPending("swarm/config") && !readFailed("swarm/config") ? sw : null;
-  capacityShown(known, swarmReadError);
-  renderRoles(known);
+  capacityShown(sw, swarmReadError);
+  renderRoles(sw);
   titlePause(sw);
-  if ($("swarm").hidden) { swarmNotices(); return renderStats(); }
+  if ($("swarm").hidden) return renderStats();
   renderFreezes();
   if (!sw) {
     terminalHead(false);
@@ -351,7 +348,6 @@ export function renderSwarm(sw) {
   renderHandoffs(sw.handoffs || [], sw);
   renderRecovery(sw);
   renderContext(sw);
-  swarmNotices();
   renderStats();
 }
 

@@ -1,4 +1,3 @@
-import { readBlank, readNotice } from "./read_state.js";
 import { $, h, headCount, newId, noticeTime } from "./dom.js";
 import { doc, queue } from "./sync.js";
 import { hiddenDone, pendingOf } from "./state.js";
@@ -8,8 +7,6 @@ import { foldSaved } from "./folds.js";
 import { showChat } from "./chat.js";
 import { firstPage, moreButton, wanted } from "./pages.js";
 import { viewCount, viewVisible } from "./frozen_view.js";
-
-const READ_TARGETS = { Priorities: ["priorities", "priorities"], Notifications: ["notifications", "notifs"], Alerts: ["alerts", "alerts"] };
 
 export function anchorPanel(panel, icon) {
   panel.style.setProperty("--anchor-top", `${icon.getBoundingClientRect().top}px`);
@@ -32,7 +29,6 @@ function prioritySubject(item) {
 }
 
 export function renderPriorities() {
-  if (readBlank(...READ_TARGETS["Priorities"], doc.priorities)) return;
   const list = doc.priorities.filter((p) => viewVisible(p.item));
   $("prio-count").textContent = headCount([[list.length]]) + viewCount("priorities", doc.priorities);
   $("tab-ledger").textContent = list.length ? `Ledger · ${list.length}` : "Ledger";
@@ -68,7 +64,6 @@ export function clearNotification(target) {
 }
 
 export function renderNotifications() {
-  if (readNotice(...READ_TARGETS["Notifications"])) return;
   const list = [...doc.notifications].reverse();
   $("bell-badge").hidden = !list.length;
   $("bell-badge").textContent = String(list.length);
@@ -116,7 +111,6 @@ function alertRow(a) {
 }
 
 export function renderAlerts() {
-  if (readNotice(...READ_TARGETS["Alerts"])) return;
   const list = doc.alerts.filter((a) => a.state !== "done").reverse();
   $("alert-badge").hidden = !list.length;
   $("alert-badge").textContent = String(list.length);
