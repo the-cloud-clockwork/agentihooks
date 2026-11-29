@@ -17661,7 +17661,7 @@
       "id": "identity-pin-ignores-other-namespace-records",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-identity-stale-pid-name",
-      "behaviour": "The identity pin takes a session registry name or swarm only from a record stamped in the caller's own process namespace, so a Codex sandbox command whose agent pid is 1 takes its own AGENTIHOOKS_AGENT_NAME instead of the name of an ended session the pod registered under pid 1.",
+      "behaviour": "The identity pin never takes a session registry name or swarm from a record stamped in another process namespace than the caller's, so a Codex sandbox command whose agent pid is 1 takes its own AGENTIHOOKS_AGENT_NAME instead of the name of an ended session the pod registered under pid 1.",
       "seam": "scripts.gates.base.Who.from_env with hooks.context.broadcast.session_name and session_swarm",
       "tests": [
         "tests/gates/test_who_registry_namespace.py::test_a_command_in_the_registering_namespace_keeps_the_registry_name",

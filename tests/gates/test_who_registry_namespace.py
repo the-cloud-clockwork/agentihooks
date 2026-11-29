@@ -1,4 +1,4 @@
-"""The identity pin reads a session registry name only from a record of the caller's own process namespace."""
+"""The identity pin never reads a session registry name from a record stamped in another process namespace."""
 
 from pathlib import Path
 
