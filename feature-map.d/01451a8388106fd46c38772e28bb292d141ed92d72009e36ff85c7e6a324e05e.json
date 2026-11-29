@@ -38,6 +38,7 @@
     "tests/ci_lab/test_scheduler_reconciliation.py::test_a_head_two_pull_requests_carry_is_taken_in_once",
     "tests/ci_lab/test_scheduler_reconciliation.py::test_reconciled_heads_are_taken_in_ahead_of_the_inbox_heads_of_the_pass",
     "tests/ci_lab/test_scheduler_reconciliation.py::test_a_waiting_head_of_the_repository_hides_no_other_head",
+    "tests/ci_lab/test_scheduler_reconciliation.py::test_a_waiting_head_of_another_repository_hides_no_head_of_this_one",
     "tests/ci_lab/test_scheduler_reconciliation.py::test_a_commit_time_is_read_again_once_its_head_has_left_the_listing",
     "tests/ci_lab/test_scheduler_reconciliation.py::test_a_scheduler_built_with_no_ports_builds",
     "tests/ci_lab/test_scheduler_reconciliation.py::test_a_reconciled_head_whose_webhook_event_arrives_afterwards_is_held_once",

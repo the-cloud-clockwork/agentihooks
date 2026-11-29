@@ -415,6 +415,22 @@ def test_a_waiting_head_of_the_repository_hides_no_other_head(lab: Callable[...,
 
 
 @pytest.mark.feature("lab-reconciles-open-heads-it-never-received")
+def test_a_waiting_head_of_another_repository_hides_no_head_of_this_one(lab: Callable[..., Run]) -> None:
+    other = "/the-cloud-clockwork/other"
+    run = lab({}, None, served=frozenset({SLUG, "the-cloud-clockwork/other"}), quiet_ms=10_000)
+    elsewhere = HeadEvent("pull_request", other, HEAD_A, BASE, ACTOR, "opened")
+    run.lab.inbox.pending.append(scheduler.Head(elsewhere, "feature", ""))
+    run.tick(NOW)
+    assert [json.loads(raw)["request"]["repo"] for raw in run.lab.client.hvals(scheduler.WAITING)] == [other]
+    reader = FakeReader({SLUG: [_pull(HEAD_A, NOW - 1000)]}, {HEAD_A: NOW - 1000})
+    again = _restarted(run, reader, quiet_ms=10_000)
+    assert again.tick(NOW + 1000) == [
+        f"reconciled {HEAD_A} of {REPO}#7: no head event reached the lab",
+        f"received {HEAD_A} on feature",
+    ]
+
+
+@pytest.mark.feature("lab-reconciles-open-heads-it-never-received")
 def test_a_commit_time_is_read_again_once_its_head_has_left_the_listing(lab: Callable[..., Run]) -> None:
     stale = NOW - reconciliation.FRESH_MS - 1
     reader = FakeReader({SLUG: [_pull(HEAD_A, NOW - 1000)]}, {HEAD_A: stale})

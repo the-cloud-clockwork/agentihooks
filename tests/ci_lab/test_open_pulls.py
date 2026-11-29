@@ -19,6 +19,17 @@ PULLS_NEXT = f"{API}/repositories/7/pulls?state=open&per_page=100&page=2"
 ELSEWHERE = f"{API}.example.com/repositories/7/pulls?state=open&per_page=100&page=2"
 COMMIT = f"{API}/repos/{SLUG}/commits/{HEAD_A}"
 BEARER = f"Bearer token of {SLUG}"
+READ_FIELDS = (
+    ("number",),
+    ("head", "sha"),
+    ("head", "ref"),
+    ("head", "label"),
+    ("base", "sha"),
+    ("base", "label"),
+    ("base", "repo", "html_url"),
+    ("user", "login"),
+    ("updated_at",),
+)
 Asked = tuple[str, str]
 
 
@@ -140,7 +151,7 @@ def test_a_payload_that_is_not_a_list_raises_an_os_error_naming_the_repository(
 
 
 @pytest.mark.feature("lab-reconciles-open-heads-it-never-received")
-@pytest.mark.parametrize("path", open_pulls.FIELDS)
+@pytest.mark.parametrize("path", READ_FIELDS)
 def test_a_pull_request_payload_missing_its_fields_raises_an_os_error_naming_the_repository(
     monkeypatch: pytest.MonkeyPatch, path: tuple[str, ...]
 ) -> None:
