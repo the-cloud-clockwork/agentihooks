@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import os
 import re
@@ -50,6 +51,8 @@ REASON_CHARS = 300
 REDACTED = "[redacted]"
 KEY_NAME = re.compile(r"\bsk-[^\s)\]]+")
 PAGE_MARKUP = re.compile(r"<(script|style)\b.*?</\1\s*>|<[^>]*>", re.S | re.I)
+UNICODE_ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})")
+DECODE_ROUNDS = 4
 
 
 class EntryError(ValueError):
@@ -177,18 +180,30 @@ def _litellm_error(text: str) -> str:
     return f"litellm {said}" if said else ""
 
 
+def _decoded(text: str) -> str:
+    for _ in range(DECODE_ROUNDS):
+        try:
+            plain = json.dumps(json.loads(text), ensure_ascii=False)
+        except ValueError:
+            plain = UNICODE_ESCAPE.sub(lambda found: chr(int(found[1], 16)), text)
+        plain = html.unescape(plain)
+        if plain == text:
+            return text
+        text = plain
+    return ""
+
+
 def refusal_reason(error: HTTPError, secrets: list[str]) -> str:
     try:
         text = error.read().decode("utf-8", "replace")
     except (OSError, HTTPException):
         text = ""
-    said = " ".join((_litellm_error(text) or PAGE_MARKUP.sub(" ", text)).split())
+    said = " ".join(_decoded(_litellm_error(text) or PAGE_MARKUP.sub(" ", text)).split())
     for secret in secrets:
         said = said.replace(secret, REDACTED)
+    said = KEY_NAME.sub(REDACTED, said)[:REASON_CHARS]
     ray = error.headers.get("cf-ray")
-    return ", ".join(
-        part for part in (KEY_NAME.sub(REDACTED, said)[:REASON_CHARS], f"cloudflare ray {ray}" if ray else "") if part
-    )
+    return f"{said}, cloudflare ray {ray}" if said and ray else said
 
 
 def ask_model(change: Change, url: str, access: dict[str, str], model: str, opener: Callable = urlopen) -> str:
