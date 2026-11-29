@@ -43,7 +43,12 @@ It runs only inside herdr; outside it the command refuses and says why.
    those arguments and the native profile and authentication environment.
    A `program` seat requires a command, uses process identity, and receives
    no agent prompt typing or automatic conversational handoff. Room messages
-   remain stored. Relaunch and retry reuse the saved recipe.
+   remain stored. Relaunch and retry reuse the saved recipe. A program runs
+   with the launcher environment only, never keys from the agentihooks env
+   files, and always saves `default` authentication whatever `--auth` says. It
+   runs in its own process group: anything it leaves in that group ends when
+   it exits, and a forced relaunch kills a program that ignores the stop signal,
+   with everything still in its group, before its successor starts.
 
    Done when the command
    prints the quick id, the folder and one line per seat.

@@ -1,8 +1,12 @@
+import contextlib
 import json
 import os
 import shlex
+import signal
 import stat
+import subprocess
 import sys
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -478,15 +482,15 @@ def test_command_lookup_is_saved_from_the_selected_directory_and_path(tmp_path: 
     [
         (
             "program",
-            "outside automatic tiers; program env; agent hooks unavailable, automatic handoff unavailable, prompt typing unavailable",
+            "default, outside automatic tiers; program env; agent hooks unavailable, automatic handoff unavailable, prompt typing unavailable",
         ),
         (
             "claude",
-            "automatic tiers; wrapper env; agent hooks available, automatic handoff available, prompt typing available",
+            "routed, automatic tiers; wrapper env; agent hooks available, automatic handoff available, prompt typing available",
         ),
         (
             "codex",
-            "automatic tiers; wrapper env; agent hooks available, automatic handoff available, prompt typing available",
+            "routed, automatic tiers; wrapper env; agent hooks available, automatic handoff available, prompt typing available",
         ),
     ],
 )
@@ -494,7 +498,7 @@ def test_master_context_reports_command_identity_and_capabilities(tmp_path: Path
     swarm = _swarm(tmp_path, (TOOL, "--private-argument"), harness)
     text = seeds.opening(member.Member(tmp_path, swarm, swarm.seats[0]))
     assert "--private-argument" not in text
-    assert f"authentication routed, {expected}" in text
+    assert f"authentication {expected}" in text
 
 
 @pytest.mark.feature("quick-local-command")
@@ -523,29 +527,22 @@ def test_the_real_launcher_delivers_literal_arguments_and_its_directory(tmp_path
 
 
 @pytest.mark.feature("quick-local-command")
-@pytest.mark.parametrize(("live", "gone"), [(True, False), (False, False), (True, True)])
+@pytest.mark.parametrize("seen", ["7 1", None])
 def test_a_forced_program_stop_targets_only_its_verified_process(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, live: bool, gone: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seen: str | None
 ) -> None:
     (tmp_path / recipe.PID).write_text("7")
-    calls: list[tuple[str, int]] = []
+    if seen is not None:
+        (tmp_path / recipe.SEEN).write_text(seen)
+    reused = proc.Process(pid=7, ppid=1, pgid=7, sid=7, start_time=2, state="S", comm="reused", argv=("reused",))
 
-    def alive(folder: Path) -> bool:
-        assert folder == tmp_path
-        return live
+    def refuse(*arguments: object) -> None:
+        pytest.fail("a process whose identity was not verified was signalled")
 
-    def send(descriptor: int, number: int) -> None:
-        assert number == recipe.signal.SIGTERM
-        calls.append(("signal", descriptor))
-        if gone:
-            raise ProcessLookupError
-
-    monkeypatch.setattr(recipe.os, "pidfd_open", lambda pid: calls.append(("open", pid)) or 9)
-    monkeypatch.setattr(recipe, "alive", alive)
-    monkeypatch.setattr(recipe.signal, "pidfd_send_signal", send)
-    monkeypatch.setattr(recipe.os, "close", lambda fd: calls.append(("close", fd)))
-    assert recipe.stop(tmp_path) is live
-    assert calls == [("open", 7), *([("signal", 9)] if live else []), ("close", 9)]
+    monkeypatch.setattr(recipe.proc, "processes", lambda root: {7: reused})
+    monkeypatch.setattr(recipe.os, "killpg", refuse)
+    monkeypatch.setattr(recipe.os, "pidfd_open", refuse)
+    assert recipe.stop(tmp_path) is False
 
 
 @pytest.mark.feature("quick-local-command")
@@ -623,7 +620,7 @@ def test_program_exit_restores_a_shell_even_in_a_project_with_its_own_scripts_pa
 
 @pytest.mark.feature("quick-local-command")
 def test_the_program_runner_records_and_reaps_its_child(tmp_path: Path) -> None:
-    code = recipe.run_program(tmp_path / recipe.PID, [sys.executable, "-c", "raise SystemExit(7)"])
+    code = recipe.run_program(tmp_path / recipe.PID, [sys.executable, "-c", "raise SystemExit(7)"], dict(os.environ))
     assert code == 7
     pid = (tmp_path / recipe.PID).read_text()
     assert (tmp_path / recipe.SEEN).read_text().startswith(pid + " ")
@@ -706,20 +703,31 @@ def test_native_execution_never_adopts_another_kind_or_harness(
 
 
 @pytest.mark.feature("quick-local-command")
-@pytest.mark.parametrize("error", [None, "invalid-pid", "unavailable-process", "gone-process"])
+@pytest.mark.parametrize(
+    ("pid_text", "error", "outcome"),
+    [
+        (None, None, False),
+        ("bad", None, False),
+        ("7", None, True),
+        ("8", PermissionError, False),
+        ("8", ProcessLookupError, True),
+    ],
+)
 def test_an_unavailable_process_handle_cannot_be_stopped(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: str | None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pid_text: str | None, error: type[OSError] | None, outcome: bool
 ) -> None:
-    if error is not None:
-        (tmp_path / recipe.PID).write_text("bad" if error == "invalid-pid" else "7")
+    if pid_text is not None:
+        (tmp_path / recipe.PID).write_text(pid_text)
+        (tmp_path / recipe.SEEN).write_text(f"{pid_text} 1")
+    legacy = proc.Process(pid=8, ppid=1, pgid=1, sid=1, start_time=1, state="S", comm="legacy", argv=("legacy",))
 
     def unavailable(pid: int) -> int:
-        if error == "gone-process":
-            raise ProcessLookupError
-        raise PermissionError
+        assert error is not None
+        raise error
 
+    monkeypatch.setattr(recipe.proc, "processes", lambda root: {8: legacy})
     monkeypatch.setattr(recipe.os, "pidfd_open", unavailable)
-    assert recipe.stop(tmp_path) is (error == "gone-process")
+    assert recipe.stop(tmp_path) is outcome
 
 
 @pytest.mark.feature("quick-local-command")
@@ -935,3 +943,432 @@ def test_initial_program_readiness_waits_for_its_process_without_native_binding(
     assert _seat(tmp_path).state == registry.READY
     assert waits == [launch.POLL_S, launch.POLL_S]
     assert checks == [paths.seat_dir(tmp_path, "eng-1")] * 3
+
+
+def _running(started: Mapping[int, int]) -> list[int]:
+    table = proc.processes()
+    return [
+        pid
+        for pid, start in started.items()
+        if pid in table and table[pid].start_time == start and table[pid].state not in ("Z", "X")
+    ]
+
+
+def _launched(launcher: Path) -> subprocess.Popen[bytes]:
+    return subprocess.Popen(
+        ["bash", str(launcher)],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+
+
+def _end_session(session: int) -> None:
+    for found in proc.processes().values():
+        if found.sid == session:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(found.pid, signal.SIGKILL)
+
+
+def _ignores_term(pid: int) -> bool:
+    status = Path(f"/proc/{pid}/status").read_text()
+    mask = next(line.split()[1] for line in status.splitlines() if line.startswith("SigIgn:"))
+    return bool(int(mask, 16) >> (signal.SIGTERM - 1) & 1)
+
+
+def _until(ready: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + 15
+    while not ready():
+        assert time.monotonic() < deadline, "the program never started"
+        time.sleep(0.05)
+
+
+@pytest.mark.feature("quick-program-launcher-environment")
+def test_the_program_gets_only_the_launcher_environment_never_the_agentihooks_env_files(tmp_path: Path) -> None:
+    home = tmp_path / "agentihooks home"
+    home.mkdir()
+    (home / ".env").write_text("QUICK_PLANTED_MAIN=from-main-file\n")
+    (home / "companion.env").write_text("QUICK_PLANTED_COMPANION=from-companion-file\n")
+    environ = {**os.environ, "AGENTIHOOKS_HOME": str(home)}
+    imported = "import os; from scripts.quick import recipe; print(os.environ.get('QUICK_PLANTED_MAIN'))"
+    loaded = subprocess.run(
+        [sys.executable, "-I", "-c", imported], capture_output=True, text=True, env=environ, check=True, timeout=30
+    )
+    assert loaded.stdout.strip() == "from-main-file"
+    result = tmp_path / "received.json"
+    names = ("QUICK_PLANTED_MAIN", "QUICK_PLANTED_COMPANION", member.SEAT_ENV, "AGENTIHOOKS_HOME")
+    code = "import json, os, sys; from pathlib import Path; Path(sys.argv[1]).write_text(json.dumps({name: os.getenv(name) for name in sys.argv[2:]}))"
+    launcher = tmp_path / "command.sh"
+    launcher.write_text(
+        recipe.script(
+            (sys.executable, "-c", code, str(result), *names),
+            {member.SEAT_ENV: "eng-1"},
+            tmp_path / recipe.PID,
+            str(tmp_path),
+        )
+    )
+    completed = subprocess.run(
+        ["bash", str(launcher)], stdin=subprocess.DEVNULL, capture_output=True, env=environ, check=False, timeout=30
+    )
+    assert completed.returncode == 0, completed.stderr.decode()
+    assert json.loads(result.read_text()) == {
+        "QUICK_PLANTED_MAIN": None,
+        "QUICK_PLANTED_COMPANION": None,
+        member.SEAT_ENV: "eng-1",
+        "AGENTIHOOKS_HOME": str(home),
+    }
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+def test_a_forced_stop_kills_a_program_that_ignores_the_stop_signal_and_the_child_it_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(recipe, "STOP_GRACE_S", 0.5)
+    child = tmp_path / "child.pid"
+    program = ("/bin/sh", "-c", 'trap "" TERM; sleep 300 & echo "$!" > "$1"; wait', "program", str(child))
+    launcher = tmp_path / "command.sh"
+    launcher.write_text(recipe.script(program, {}, tmp_path / recipe.PID, str(tmp_path)))
+    pane = _launched(launcher)
+    try:
+        _until(lambda: recipe.alive(tmp_path) and child.is_file() and child.read_text().endswith("\n"))
+        pids = (int((tmp_path / recipe.PID).read_text()), int(child.read_text()))
+        table = proc.processes()
+        started = {pid: table[pid].start_time for pid in pids}
+        assert all(_ignores_term(pid) for pid in pids)
+        assert recipe.stop(tmp_path) is True
+        assert _running(started) == []
+        assert pane.wait(timeout=15) == 0
+    finally:
+        _end_session(pane.pid)
+        pane.wait()
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+def test_a_forced_stop_lets_a_program_end_on_the_stop_signal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(recipe, "STOP_GRACE_S", 15.0)
+    ready = tmp_path / "ready"
+    ended = tmp_path / "ended"
+    code = (
+        "import signal, sys, time; from pathlib import Path; "
+        "signal.signal(signal.SIGTERM, lambda number, frame: Path(sys.argv[2]).write_text('stopped') and sys.exit(0)); "
+        "Path(sys.argv[1]).write_text('ready'); time.sleep(300)"
+    )
+    launcher = tmp_path / "command.sh"
+    launcher.write_text(
+        recipe.script((sys.executable, "-c", code, str(ready), str(ended)), {}, tmp_path / recipe.PID, str(tmp_path))
+    )
+    pane = _launched(launcher)
+    try:
+        _until(lambda: recipe.alive(tmp_path) and ready.is_file())
+        pid = int((tmp_path / recipe.PID).read_text())
+        started = {pid: proc.processes()[pid].start_time}
+        assert recipe.stop(tmp_path) is True
+        assert _running(started) == []
+        assert ended.read_text() == "stopped"
+        assert pane.wait(timeout=15) == 0
+    finally:
+        _end_session(pane.pid)
+        pane.wait()
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+def test_a_forced_stop_ends_a_program_started_before_it_led_its_own_group(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(recipe, "STOP_GRACE_S", 0.5)
+    code = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('ready', flush=True); time.sleep(300)"
+    with subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True) as program:
+        try:
+            assert program.stdout is not None and program.stdout.readline() == "ready\n"
+            recipe.record(tmp_path / recipe.PID, program.pid)
+            assert proc.processes()[program.pid].pgid != program.pid
+            assert recipe.stop(tmp_path) is True
+            assert program.wait(timeout=15) == -signal.SIGKILL
+        finally:
+            program.kill()
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+@pytest.mark.parametrize(("state", "outcome"), [("D", False), ("Z", True), ("X", True)])
+def test_a_stop_after_the_program_was_reaped_reports_what_still_runs_in_its_group(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: str, outcome: bool
+) -> None:
+    (tmp_path / recipe.PID).write_text("7")
+    (tmp_path / recipe.SEEN).write_text("7 1")
+    left = proc.Process(pid=9, ppid=1, pgid=7, sid=5, start_time=3, state=state, comm="left", argv=("left",))
+
+    def refuse(*arguments: object) -> None:
+        pytest.fail("a stop after the program was reaped signalled a process")
+
+    monkeypatch.setattr(recipe.proc, "processes", lambda root: {9: left})
+    monkeypatch.setattr(recipe.os, "killpg", refuse)
+    monkeypatch.setattr(recipe.os, "pidfd_open", refuse)
+    assert recipe.stop(tmp_path) is outcome
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def _row(pid: int, pgid: int, state: str = "S") -> proc.Process:
+    return proc.Process(pid=pid, ppid=1, pgid=pgid, sid=1, start_time=1, state=state, comm="p", argv=("p",))
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+@pytest.mark.parametrize(
+    ("dies_on", "lost", "sent", "most_reads"),
+    [
+        (signal.SIGTERM, False, [signal.SIGTERM], 6),
+        (signal.SIGKILL, False, [signal.SIGTERM, signal.SIGKILL], None),
+        (None, False, [signal.SIGTERM, signal.SIGKILL], None),
+        (signal.SIGTERM, True, [signal.SIGTERM], 6),
+    ],
+)
+def test_a_group_stop_signals_the_group_until_its_live_members_are_gone(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    dies_on: signal.Signals | None,
+    lost: bool,
+    sent: list[signal.Signals],
+    most_reads: int | None,
+) -> None:
+    import dataclasses
+
+    monkeypatch.setattr(recipe, "time", _Clock())
+    (tmp_path / recipe.PID).write_text("7")
+    (tmp_path / recipe.SEEN).write_text("7 1")
+    table = {
+        7: _row(7, 7),
+        8: _row(8, 7),
+        9: _row(9, 7, "Z"),
+        10: _row(10, 7, "X"),
+        11: _row(11, 3),
+    }
+    reads: list[int] = []
+    death: list[int] = []
+    signals: list[tuple[int, int]] = []
+
+    def processes(root: Path) -> dict[int, proc.Process]:
+        reads.append(1)
+        if death and len(reads) >= death[0]:
+            for pid in (7, 8):
+                table[pid] = dataclasses.replace(table[pid], state="Z")
+        return dict(table)
+
+    def killpg(group: int, number: int) -> None:
+        signals.append((group, number))
+        if number == dies_on:
+            death.append(len(reads) + 3)
+        if lost:
+            raise ProcessLookupError
+
+    monkeypatch.setattr(recipe.proc, "processes", processes)
+    monkeypatch.setattr(recipe.os, "killpg", killpg)
+    assert recipe.stop(tmp_path) is (dies_on is not None)
+    assert signals == [(7, number) for number in sent]
+    assert most_reads is None or len(reads) <= most_reads
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+def test_a_group_stop_still_sees_a_member_after_its_leader_is_reaped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(recipe, "time", _Clock())
+    (tmp_path / recipe.PID).write_text("7")
+    (tmp_path / recipe.SEEN).write_text("7 1")
+    table = {7: _row(7, 7), 8: _row(8, 7, "D")}
+    signals: list[int] = []
+
+    def killpg(group: int, number: int) -> None:
+        signals.append(number)
+        table.pop(7, None)
+
+    monkeypatch.setattr(recipe.proc, "processes", lambda root: dict(table))
+    monkeypatch.setattr(recipe.os, "killpg", killpg)
+    assert recipe.stop(tmp_path) is False
+    assert signals == [signal.SIGTERM, signal.SIGKILL]
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+def test_a_group_stop_never_counts_a_process_that_reused_the_leader_pid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(recipe, "time", _Clock())
+    (tmp_path / recipe.PID).write_text("7")
+    (tmp_path / recipe.SEEN).write_text("7 1")
+    table = {7: _row(7, 7)}
+    signals: list[int] = []
+
+    def killpg(group: int, number: int) -> None:
+        signals.append(number)
+        table[7] = proc.Process(pid=7, ppid=1, pgid=7, sid=2, start_time=2, state="S", comm="new", argv=("new",))
+
+    monkeypatch.setattr(recipe.proc, "processes", lambda root: dict(table))
+    monkeypatch.setattr(recipe.os, "killpg", killpg)
+    assert recipe.stop(tmp_path) is True
+    assert signals == [signal.SIGTERM]
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+def test_the_runner_hands_the_terminal_to_the_program_group_and_takes_it_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    handed: list[tuple[int, int, object]] = []
+    continued: list[int] = []
+    real_killpg = os.killpg
+
+    def tcsetpgrp(fd: int, group: int) -> None:
+        handed.append((fd, group, signal.getsignal(signal.SIGTTOU)))
+        raise OSError("not a terminal")
+
+    def killpg(group: int, number: int) -> None:
+        if number == signal.SIGCONT:
+            continued.append(group)
+            raise ProcessLookupError
+        real_killpg(group, number)
+
+    monkeypatch.setattr(recipe.os, "isatty", lambda fd: fd == 0)
+    monkeypatch.setattr(recipe.os, "tcsetpgrp", tcsetpgrp)
+    monkeypatch.setattr(recipe.os, "killpg", killpg)
+    before = signal.getsignal(signal.SIGTTOU)
+    result = tmp_path / "leads"
+    code = (
+        "import os, sys; from pathlib import Path; "
+        "Path(sys.argv[1]).write_text(f\"{os.getpgrp() == os.getpid()} {os.environ.get('QUICK_GIVEN')}\")"
+    )
+    argv = [sys.executable, "-c", code, str(result)]
+    assert recipe.run_program(tmp_path / recipe.PID, argv, {**os.environ, "QUICK_GIVEN": "given"}) == 0
+    pid = int((tmp_path / recipe.PID).read_text())
+    assert result.read_text() == "True given"
+    assert handed == [(0, pid, signal.SIG_IGN), (0, os.getpgrp(), signal.SIG_IGN)]
+    assert continued == [pid]
+    assert signal.getsignal(signal.SIGTTOU) == before
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+def test_the_runner_ends_what_its_program_left_in_its_group_before_returning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(recipe, "STOP_GRACE_S", 5.0)
+    child = tmp_path / "child.pid"
+    argv = ["/bin/sh", "-c", 'sleep 300 & echo "$!" > "$1"', "program", str(child)]
+    started: dict[int, int] = {}
+    try:
+        assert recipe.run_program(tmp_path / recipe.PID, argv, dict(os.environ)) == 0
+        pid = int(child.read_text())
+        found = proc.processes().get(pid)
+        started = {pid: found.start_time} if found is not None else {}
+        assert _running(started) == []
+    finally:
+        for pid in _running(started):
+            os.kill(pid, signal.SIGKILL)
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+@pytest.mark.parametrize(("emptied", "calls"), [([False, False, True], 3), ([False] * 100, 100)])
+def test_the_runner_reaps_its_program_only_after_its_group_is_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, emptied: list[bool], calls: int
+) -> None:
+    states: list[str] = []
+
+    def end_group(group: int, start: int) -> bool:
+        states.append(proc.processes()[group].state)
+        return emptied[len(states) - 1]
+
+    monkeypatch.setattr(recipe, "_end_group", end_group)
+    argv = [sys.executable, "-c", "raise SystemExit(3)"]
+    assert recipe.run_program(tmp_path / recipe.PID, argv, dict(os.environ)) == 3
+    assert states == ["Z"] * calls
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+def test_the_runner_ends_what_the_program_left_running_before_the_shell_returns(tmp_path: Path) -> None:
+    child = tmp_path / "child.pid"
+    program = ("/bin/sh", "-c", 'sleep 300 & echo "$!" > "$1"', "program", str(child))
+    launcher = tmp_path / "command.sh"
+    launcher.write_text(recipe.script(program, {}, tmp_path / recipe.PID, str(tmp_path)))
+    pane = _launched(launcher)
+    try:
+        assert pane.wait(timeout=30) == 0
+        found = proc.processes().get(int(child.read_text()))
+        assert found is None or found.state in ("Z", "X") or found.sid != pane.pid
+    finally:
+        _end_session(pane.pid)
+        pane.wait()
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+def test_the_program_holds_the_pane_terminal_and_the_shell_gets_it_back(tmp_path: Path) -> None:
+    code = (
+        "import os, sys; print('foreground', os.tcgetpgrp(0) == os.getpgrp(), flush=True); "
+        "print('read', sys.stdin.readline().strip(), flush=True)"
+    )
+    launcher = tmp_path / "command.sh"
+    launcher.write_text(recipe.script((sys.executable, "-c", code), {}, tmp_path / recipe.PID, str(tmp_path)))
+    completed = subprocess.run(
+        [sys.executable, "-c", "import pty, sys; pty.spawn(sys.argv[1:])", "bash", str(launcher)],
+        input="typed-line\necho shell-$((20+22))\nexit\n",
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert "foreground True" in completed.stdout
+    assert "read typed-line" in completed.stdout
+    assert "shell-42" in completed.stdout
+
+
+@pytest.mark.feature("quick-wrapper-no-reentry")
+@pytest.mark.parametrize("harness", ["claude", "codex"])
+def test_a_launch_from_inside_a_wrapped_seat_never_runs_the_wrapper_again(tmp_path: Path, harness: str) -> None:
+    command = (TOOL, "wrapper argument")
+    swarm = _swarm(tmp_path, command, harness)
+    environ = launch.environ({}, tmp_path, swarm, swarm.seats[1])
+    received: list[tuple[str, list[str], dict[str, str]]] = []
+
+    def execute(binary: str, argv: list[str], child: Mapping[str, str]) -> None:
+        received.append((binary, argv, dict(child)))
+
+    native = ["native", "--model", "chosen"]
+    recipe.execute_native(harness, native, environ, execvpe=execute)
+    wrapped = received[0][2]
+    assert wrapped[recipe.WRAPPED_ENV] == "eng-1"
+    recipe.execute_native(harness, native, wrapped, execvpe=execute)
+    assert [(binary, argv) for binary, argv, _ in received] == [(TOOL, [*command, *native[1:]]), ("native", native)]
+    assert recipe.WRAPPED_ENV not in environ
+    assert recipe.WRAPPED_ENV not in launch.environ(wrapped, tmp_path, swarm, swarm.seats[1])
+
+
+@pytest.mark.feature("quick-program-default-auth")
+@pytest.mark.parametrize("choice", ["routed", "default", "named:external"])
+def test_every_program_seat_saves_default_authentication(monkeypatch: pytest.MonkeyPatch, choice: str) -> None:
+    from scripts.quick import authentication
+
+    monkeypatch.setattr("scripts.operator_env.fill", lambda env: None)
+    assert authentication.selections(choice, ["program", "program"], {}) == [("default", "")] * 2
+
+
+@pytest.mark.feature("quick-program-default-auth")
+@pytest.mark.parametrize(("saved", "account"), [("routed", ""), ("named", "alpha")])
+def test_status_shows_default_for_an_older_program_seat_saved_as_routed(
+    tmp_path: Path, saved: str, account: str
+) -> None:
+    import dataclasses
+
+    from scripts.quick import cli
+
+    swarm = _swarm(tmp_path, (TOOL,))
+    seat = dataclasses.replace(swarm.seats[1], auth=saved, account=account)
+    row = cli._status_row(seat)
+    assert (row["auth"], row["account"], row["automatic_tiers"]) == ("default", "", False)
+    older = registry.Swarm(swarm.quick_id, swarm.directory, (swarm.seats[0], seat))
+    text = seeds.opening(member.Member(tmp_path, older, older.seats[0]))
+    assert "authentication default, outside automatic tiers; program env;" in text
