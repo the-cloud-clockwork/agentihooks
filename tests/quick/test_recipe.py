@@ -1182,6 +1182,150 @@ def _row(pid: int, pgid: int, state: str = "S") -> proc.Process:
     return proc.Process(pid=pid, ppid=1, pgid=pgid, sid=1, start_time=1, state=state, comm="p", argv=("p",))
 
 
+def _pane_rows() -> dict[int, proc.Process]:
+    return {
+        pid: proc.Process(pid, parent, group, session, start, state, "program", ())
+        for pid, parent, group, session, start, state in (
+            (1, 0, 1, 1, 10, "S"),
+            (3, 1, 3, 1, 30, "S"),
+            (4, 1, 4, 1, 40, "S"),
+            (7, 3, 7, 1, 70, "S"),
+            (8, 7, 8, 1, 80, "S"),
+            (9, 1, 9, 1, 90, "S"),
+            (10, 7, 10, 10, 100, "S"),
+            (11, 7, 11, 1, 110, "Z"),
+            (12, 7, 12, 1, 120, "X"),
+            (13, 7, 13, 1, 130, "D"),
+            (20, 0, 20, 20, 200, "S"),
+        )
+    }
+
+
+def _saved_pane(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, table: dict[int, proc.Process]) -> None:
+    monkeypatch.setattr(recipe.proc, "processes", lambda root=Path("/proc"): dict(table))
+    protected = [table[1], table[3], table[4], table[20]]
+    recipe._record_pane(tmp_path / recipe.PID, 7, protected)
+    recipe.record(tmp_path / recipe.PID, 7)
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+@pytest.mark.parametrize("dies_on", [signal.SIGTERM, signal.SIGKILL, None], ids=["term", "kill", "survives"])
+def test_a_pane_stop_ends_all_live_owned_groups_and_preserves_protected_and_detached_processes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dies_on: signal.Signals | None
+) -> None:
+    import dataclasses
+
+    monkeypatch.setattr(recipe, "time", _Clock())
+    table = _pane_rows()
+    _saved_pane(tmp_path, monkeypatch, table)
+    assert (tmp_path / recipe.PANE).read_text() == "7 70\n1 10\n1 10\n3 30\n4 40"
+    sent: list[tuple[int, signal.Signals]] = []
+    closed: list[int] = []
+    monkeypatch.setattr(recipe.os, "pidfd_open", lambda pid: pid + 1000)
+    monkeypatch.setattr(recipe.os, "close", closed.append)
+
+    def send(descriptor: int, number: signal.Signals) -> None:
+        pid = descriptor - 1000
+        sent.append((pid, number))
+        if number == dies_on:
+            table[pid] = dataclasses.replace(table[pid], state="Z")
+
+    monkeypatch.setattr(recipe.signal, "pidfd_send_signal", send)
+    assert recipe.stop(tmp_path) is (dies_on is not None)
+    numbers = [signal.SIGTERM] if dies_on == signal.SIGTERM else [signal.SIGTERM, signal.SIGKILL]
+    assert sent == [(pid, number) for number in numbers for pid in (7, 8, 9, 13)]
+    assert closed == [pid + 1000 for pid, _ in sent]
+    assert {pid: table[pid].state for pid in (1, 3, 4, 10, 20)} == {1: "S", 3: "S", 4: "S", 10: "S", 20: "S"}
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+@pytest.mark.parametrize("live", [False, True])
+def test_a_reaped_pane_program_cannot_allow_replacement_while_another_owned_group_survives(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, live: bool
+) -> None:
+    import dataclasses
+
+    table = _pane_rows()
+    _saved_pane(tmp_path, monkeypatch, table)
+    table.pop(7)
+    for pid in (8, 9, 13):
+        table[pid] = dataclasses.replace(table[pid], state="S" if live else "Z")
+    monkeypatch.setattr(recipe.os, "pidfd_open", lambda pid: pytest.fail("an absent leader must not authorize signals"))
+    assert recipe.stop(tmp_path) is (not live)
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+@pytest.mark.parametrize("changed", ["leader", "session", "pid", "seen", "metadata", "leader-session"])
+def test_a_pane_stop_refuses_changed_or_unreadable_ownership(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: str
+) -> None:
+    import dataclasses
+
+    table = _pane_rows()
+    _saved_pane(tmp_path, monkeypatch, table)
+    if changed in ("leader", "session"):
+        pid = 7 if changed == "leader" else 1
+        table[pid] = dataclasses.replace(table[pid], start_time=999)
+    elif changed == "pid":
+        (tmp_path / recipe.PID).write_text("8")
+        (tmp_path / recipe.SEEN).write_text("8 80")
+    elif changed == "seen":
+        (tmp_path / recipe.PANE).write_text("7 71\n1 10\n1 10\n3 30\n4 40")
+    elif changed == "metadata":
+        (tmp_path / recipe.PANE).write_text("unreadable")
+    else:
+        table[7] = dataclasses.replace(table[7], sid=20)
+    monkeypatch.setattr(recipe.os, "pidfd_open", lambda pid: pytest.fail("ownership was not verified"))
+    assert recipe.stop(tmp_path) is False
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+@pytest.mark.parametrize("change", ["gone", "reused", "detached", "lost", "denied"])
+def test_a_pane_stop_verifies_each_identity_after_opening_its_handle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    import dataclasses
+
+    monkeypatch.setattr(recipe, "time", _Clock())
+    table = _pane_rows()
+    _saved_pane(tmp_path, monkeypatch, table)
+    sent: list[tuple[int, signal.Signals]] = []
+    closed: list[int] = []
+
+    def opened(pid: int) -> int:
+        if pid == 7:
+            if change in ("gone", "lost"):
+                table.pop(pid, None)
+            elif change == "reused":
+                table[pid] = dataclasses.replace(table[pid], start_time=999)
+            elif change == "detached":
+                table[pid] = dataclasses.replace(table[pid], sid=20)
+            if change == "lost":
+                raise ProcessLookupError
+            if change == "denied":
+                raise PermissionError
+        return pid
+
+    def send(descriptor: int, number: signal.Signals) -> None:
+        sent.append((descriptor, number))
+        table[descriptor] = dataclasses.replace(table[descriptor], state="Z")
+
+    monkeypatch.setattr(recipe.os, "pidfd_open", opened)
+    monkeypatch.setattr(recipe.os, "close", closed.append)
+    monkeypatch.setattr(recipe.signal, "pidfd_send_signal", send)
+    assert recipe.stop(tmp_path) is (change not in ("reused", "denied"))
+    assert all(pid != 7 for pid, _ in sent)
+    assert 7 in closed if change not in ("lost", "denied") else 7 not in closed
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+def test_a_fresh_program_launch_discards_the_previous_pane_ownership(tmp_path: Path) -> None:
+    (tmp_path / recipe.PANE).write_text("previous pane")
+    argv = [sys.executable, "-c", "raise SystemExit(0)"]
+    assert recipe.run_program(tmp_path / recipe.PID, argv, dict(os.environ)) == 0
+    assert not (tmp_path / recipe.PANE).exists()
+
+
 @pytest.mark.feature("quick-program-forced-stop")
 @pytest.mark.parametrize(
     ("dies_on", "lost", "sent", "most_reads"),

@@ -1,0 +1,18 @@
+rules:
+  - id: quick-program-pane-session
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Owned pane cleanup must include children that change process group within the same session.
+      Filter by the verified session and protected process identities before signaling or confirming completion.
+    paths:
+      include:
+        - /scripts/quick/recipe.py
+        - quick-program-pane-session.py
+    patterns:
+      - pattern-inside: |
+          def _pane_members(...):
+            ...
+      - pattern-either:
+          - pattern: $FOUND.pgid == $GROUP
+          - pattern: $GROUP == $FOUND.pgid
