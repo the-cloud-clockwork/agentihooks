@@ -2,6 +2,7 @@
 only task ids, the open focused ids the focus admits first, then the open urgent and operator ordered ids."""
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import Any
 
 from scripts.inbox.store import InboxError
@@ -16,6 +17,13 @@ REF = "focus-push"
 MARK = "focus-push"
 URGENT = "urgent"
 MINUTE_MS = 60_000
+
+
+@dataclass
+class PendingPush:
+    at: int
+    found: list[str]
+    recipients: list[str]
 
 
 def ids(doc: dict[str, Any]) -> list[str]:
