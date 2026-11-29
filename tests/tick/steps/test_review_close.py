@@ -9,6 +9,7 @@ from scripts.events.config import BusConfig
 from scripts.events.memory import MemoryBus, open_bus
 from scripts.hub import pulls
 from scripts.review import record
+from scripts.swarm.ledger_client import LedgerRefused
 from scripts.tick.adapters.coordination import StoreCoordination
 from scripts.tick.adapters.fakes import FakeCoordination, fake_tools
 from scripts.tick.deadline import Deadline
@@ -37,6 +38,9 @@ class ClosingLedger(Ledger):
 
     def _call(self, slug: str, ops: list[dict[str, Any]]) -> dict[str, Any]:
         assert slug == SLUG
+        for operation in ops:
+            assert operation["by"] == "swarm"
+            assert isinstance(operation["id"], str) and operation["id"]
         self.writes.extend(ops)
         return {}
 
@@ -74,6 +78,7 @@ def test_terminal_pull_scopes_out_its_pull_and_merge_group_reviews(kind: str) ->
     actions = run(bus, ledger, doc(pull, group), found)
     assert scoped(ledger) == {f"tasks/{pull['id']}/out_of_scope", f"tasks/{group['id']}/out_of_scope"}
     assert len(actions) == 2
+    assert {operation["status"] for operation in ledger.writes} == {"The pull request has merged or closed."}
     assert ledger.added == []
     assert run(bus, ledger, doc({**pull, "out_of_scope": True}, {**group, "out_of_scope": True}), found) == []
 
@@ -108,21 +113,29 @@ def test_terminal_pull_without_review_tasks_writes_nothing() -> None:
 
 
 @pytest.mark.feature("swarm-review-close")
-def test_newer_release_scopes_out_older_reviews_of_its_repository_only() -> None:
+@pytest.mark.parametrize("repository", [REPO, "https://github.com/releases/tag"], ids=["ordinary", "release-delimiter"])
+def test_newer_release_scopes_out_older_reviews_of_its_repository_only(repository: str) -> None:
     bus, ledger = open_bus(BusConfig()), ClosingLedger()
-    old = task("rel", {"repository": REPO, "tag": "v1.0.0", "url": f"{REPO}/releases/tag/v1.0.0"})
-    current = task("rel", {"repository": REPO, "tag": "v2.0.0", "url": f"{REPO}/releases/tag/v2.0.0"})
-    newer = task("rel", {"repository": REPO, "tag": "v3.0.0", "url": f"{REPO}/releases/tag/v3.0.0"})
-    foreign = task("rel", {"repository": f"{REPO}-other", "tag": "v1", "url": f"{REPO}-other/releases/tag/v1"})
+    old = task("rel", {"repository": repository, "tag": "v1.0.0", "url": f"{repository}/releases/tag/v1.0.0"})
+    current = task("rel", {"repository": repository, "tag": "v2.0.0", "url": f"{repository}/releases/tag/v2.0.0"})
+    newer = task("rel", {"repository": repository, "tag": "v3.0.0", "url": f"{repository}/releases/tag/v3.0.0"})
+    foreign = task(
+        "rel", {"repository": f"{repository}-other", "tag": "v1", "url": f"{repository}-other/releases/tag/v1"}
+    )
     claimed = task(
         "rel",
-        {"repository": REPO, "tag": "v0.9.0", "url": f"{REPO}/releases/tag/v0.9.0"},
+        {"repository": repository, "tag": "v0.9.0", "url": f"{repository}/releases/tag/v0.9.0"},
         state="claimed",
         claimed_by="reviewer",
     )
-    publish(bus, "release.published", {"repository": REPO, "tag": "v2.0.0", "url": f"{REPO}/releases/tag/v2.0.0"})
+    publish(
+        bus,
+        "release.published",
+        {"repository": repository, "tag": "v2.0.0", "url": f"{repository}/releases/tag/v2.0.0"},
+    )
     assert len(run(bus, ledger, doc(old, current, newer, foreign, claimed))) == 2
     assert scoped(ledger) == {f"tasks/{old['id']}/out_of_scope", f"tasks/{current['id']}/out_of_scope"}
+    assert {operation["status"] for operation in ledger.writes} == {"A newer release supersedes this review."}
     assert ledger.added == []
 
 
@@ -138,6 +151,7 @@ def test_backfill_closes_only_terminal_tracked_pulls_and_groups() -> None:
         bus.state(pulls.BUCKET).create(pulls.key(url), json.dumps({"url": url, "state": state}).encode())
     assert len(run(bus, ledger, doc(*rows, group, claimed), found)) == 3
     assert scoped(ledger) == {f"tasks/{row['id']}/out_of_scope" for row in [*rows[:2], group]}
+    assert {operation["status"] for operation in ledger.writes} == {"The tracked pull request has merged or closed."}
     assert ledger.added == []
 
 
@@ -261,8 +275,9 @@ def test_bound_bus_uses_the_authorized_global_hub_snapshot_reader(
 def test_hub_reader_selects_authorized_unscoped_state_without_provisioning(monkeypatch: pytest.MonkeyPatch) -> None:
     module, bus = review(), open_bus(BusConfig())
     seen: list[BusConfig] = []
-    config = BusConfig(backend="nats", scoped=True, provision=False)
-    monkeypatch.setattr(module.BusConfig, "from_environ", lambda env: config)
+    monkeypatch.setenv("AGENTIHOOKS_BUS", "nats")
+    monkeypatch.setenv("AGENTIHOOKS_BUS_SCOPED", "1")
+    monkeypatch.setenv("AGENTIHOOKS_BUS_BIND", "1")
 
     def opened(config: BusConfig) -> MemoryBus:
         seen.append(config)
@@ -270,7 +285,8 @@ def test_hub_reader_selects_authorized_unscoped_state_without_provisioning(monke
 
     monkeypatch.setattr(module, "open_bus", opened)
     assert module._hub_bus.__wrapped__() is bus
-    assert len(seen) == 1 and not seen[0].scoped and not seen[0].provision
+    assert len(seen) == 1
+    assert seen[0].backend == "nats" and seen[0].scoped is False and seen[0].provision is False
 
 
 @pytest.mark.feature("swarm-review-close")
@@ -298,3 +314,120 @@ def test_review_cursor_requires_its_declared_effect_and_a_live_deadline(
         module._review_pass(SimpleNamespace(now_ms=lambda: NOW), values.__getitem__)
     assert ledger.writes == []
     assert len(providers.coordination.calls) == (0 if expired else 1)
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_terminal_events_keep_all_actions_and_write_each_review_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
+    urls = [PULL, f"{REPO}/pull/8"]
+    rows = [task("pr", {"url": url}) for url in urls]
+    reads: list[list[str]] = []
+    snapshots = bus.state(pulls.BUCKET)
+
+    def measured(keys: list[str]) -> list[StateEntry | None]:
+        reads.append(keys)
+        return [None for _ in keys]
+
+    monkeypatch.setattr(snapshots, "get_many", measured)
+    for url in urls:
+        publish(bus, "pull.merged", {"url": url}, key=url)
+    publish(bus, "pull.closed", {"url": PULL}, key=PULL, time=NOW + 1)
+    actions = run(bus, ledger, doc(*rows), found)
+    assert len(actions) == len(ledger.writes) == 2
+    assert scoped(ledger) == {f"tasks/{row['id']}/out_of_scope" for row in rows}
+    assert reads == []
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_refused_review_closure_reports_the_task_on_stderr(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bus, ledger = open_bus(BusConfig()), ClosingLedger()
+    own = task("pr", {"url": PULL})
+
+    def refused(slug: str, ops: list[dict[str, Any]]) -> dict[str, Any]:
+        raise LedgerRefused("held")
+
+    monkeypatch.setattr(ledger, "_call", refused)
+    publish(bus, "pull.merged", {"url": PULL})
+    assert run(bus, ledger, doc(own)) == []
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == f"review pass: the ledger refused {own['id']}: held\n"
+    assert ledger.writes == []
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_unresolved_review_links_do_not_read_hub_snapshots(monkeypatch: pytest.MonkeyPatch) -> None:
+    module, bus, ledger, found = review(), open_bus(BusConfig()), ClosingLedger(), store()
+    rows = [
+        {"id": "review-pr-missing", "lane": "review", "state": "open"},
+        {"id": "review-pr-plain", "lane": "review", "state": "open", "description": "No link recorded."},
+        task("mq", {"repository": REPO, "head": "unknown", "number": None}),
+    ]
+    reads: list[list[str]] = []
+
+    def measured(keys: list[str]) -> list[StateEntry | None]:
+        reads.append(keys)
+        return [None for _ in keys]
+
+    monkeypatch.setattr(bus.state(pulls.BUCKET), "get_many", measured)
+    assert module._link(rows[0]) == module._link(rows[1]) == ""
+    assert module._pull_of(rows[2], found, SLUG) == ""
+    assert run(bus, ledger, doc(*rows), found) == []
+    assert reads == []
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_merge_group_identity_requires_its_kind_and_complete_commit_url() -> None:
+    module, found = review(), store()
+    record.remember_group(found, SLUG, record.Group(REPO, "head", "dev", 7))
+    unrelated = {"id": "review-other-head", "description": f"Review {REPO}/commit/head."}
+    assert module._pull_of(unrelated, found, SLUG) == ""
+    assert module._pull_of({"id": "review-mq-head", "description": f"Review {REPO}/tree/head."}, found, SLUG) == ""
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_merge_group_repository_can_contain_the_commit_segment() -> None:
+    module, found = review(), store()
+    repository = "https://github.com/owner/commit"
+    record.remember_group(found, SLUG, record.Group(repository, "head", "dev", 7))
+    own = task("mq", {"repository": repository, "head": "head", "number": 7})
+    assert module._pull_of(own, found, SLUG) == f"{repository}/pull/7"
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_backfill_cursor_advances_after_an_open_pull(monkeypatch: pytest.MonkeyPatch) -> None:
+    module, bus, found = review(), open_bus(BusConfig()), store()
+    monkeypatch.setattr(module, "BATCH", 1)
+    rows = sorted([task("pr", {"url": f"{REPO}/pull/{number}"}) for number in (7, 8)], key=lambda row: row["id"])
+    for index, row in enumerate(rows):
+        url = module._pull_of(row, found, SLUG)
+        bus.state(pulls.BUCKET).create(
+            pulls.key(url), json.dumps({"state": "open" if index == 0 else "merged"}).encode()
+        )
+    first, second = ClosingLedger(), ClosingLedger()
+    assert run(bus, first, doc(*rows), found) == []
+    assert len(run(bus, second, doc(*rows), found)) == 1
+    assert scoped(second) == {f"tasks/{rows[1]['id']}/out_of_scope"}
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_backfill_fallback_deadline_limits_cursor_writes(monkeypatch: pytest.MonkeyPatch) -> None:
+    module, bus, ledger, found = review(), open_bus(BusConfig()), ClosingLedger(), store()
+    elapsed = [0.0]
+    original = found.redis.get
+
+    def deadline(seconds: float) -> Deadline:
+        return Deadline.after(seconds, clock=lambda: elapsed[0])
+
+    def delayed(key: str) -> Any:
+        value = original(key)
+        elapsed[0] = 60.5
+        return value
+
+    monkeypatch.setattr(module, "Deadline", SimpleNamespace(after=deadline))
+    monkeypatch.setattr(found.redis, "get", delayed)
+    with pytest.raises(TimeoutError, match="tool deadline expired"):
+        run(bus, ledger, doc(task("pr", {"url": PULL})), found)
+    assert ledger.writes == []

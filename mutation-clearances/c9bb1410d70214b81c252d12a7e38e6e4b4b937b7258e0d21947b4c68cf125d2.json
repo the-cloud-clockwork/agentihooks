@@ -1,0 +1,6 @@
+{
+  "scripts/seat_brief/__init__.py:scripts.seat_brief.x_body:84b3375f83902f39edada692cdd8212f76d4892b3b74800e7b45de87197b2304": {
+    "reader": "Standards /root/standards_reader",
+    "reason": "Both reachable calls to body come from render, which creates parts with exactly len(LABELS) elements and only replaces existing indexes. Equal lengths make strict=None and strict=True produce identical labels and values."
+  }
+}

@@ -136,7 +136,7 @@ def _queue(delivery: Delivery, short: str, slug: str, doc: dict[str, Any], ledge
     except LedgerRefused as exc:
         print(f"review pass: the ledger refused {task['task']}: {exc}", file=sys.stderr)
         return []
-    doc["tasks"].append({**task, "id": task["task"], "state": "open", "claimed_by": ""})
+    doc["tasks"].append({**task, "id": task["task"], "state": "open"})
     return [f"queued {task['task']} to review a {NOUNS[short]}"]
 
 
@@ -290,7 +290,7 @@ def review_pass(
         oldest = _oldest(consumer.created, now_ms)
         for delivery in deliveries:
             if delivery.event.time >= oldest:
-                data = cast(dict[str, Any], delivery.event.data)
+                data = cast(dict[str, Any], delivery.event.data)  # pragma: no mutate
                 if kind in ("pull.merged", "pull.closed"):
                     actions += _close_pull(data, slug, doc, ledger, store, closed)
                 else:

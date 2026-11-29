@@ -15,6 +15,9 @@ from scripts.swarm_ledger import ledger_agent_ops, ledger_core  # noqa: E402
     ("fields", "expected"),
     [
         ({"state": "open", "claimed_by": ""}, True),
+        ({}, True),
+        ({"claimed_by": ""}, True),
+        ({"state": "open"}, True),
         ({"state": "claimed", "claimed_by": "reviewer"}, False),
         ({"state": "open", "claimed_by": "reviewer"}, False),
         ({"state": "done", "claimed_by": ""}, False),
