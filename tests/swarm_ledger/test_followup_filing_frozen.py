@@ -183,6 +183,18 @@ def test_verified_urgent_update_on_an_open_followup_is_allowed(doc: dict[str, An
 
 
 @pytest.mark.feature("swarm-followup-filing-frozen")
+@pytest.mark.parametrize("critical", [False, True])
+def test_the_operator_may_set_a_followup_urgent_through_task_update(doc: dict[str, Any], critical: bool) -> None:
+    done = context()
+    assert ledger_tasks._add(doc, {**ADD, "follow_up": True, "critical": critical}, done)
+    doc["freezes"] = []
+    op = {"op": "task_update", "id": "rank", "by": "operator", "item": "tasks/f1", "fields": {"rank": "urgent"}}
+    assert ledger_tasks.apply(doc, op, done)
+    assert not done.refused
+    assert doc["tasks"][0]["rank"] == "urgent"
+
+
+@pytest.mark.feature("swarm-followup-filing-frozen")
 @pytest.mark.parametrize("command", [["followup", "add", "Fix the issue"], ["task", "add", "f1", "Fix", "--follow-up"]])
 def test_critical_cli_payload_passes_schema(command: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
     sent: list[dict[str, Any]] = []
@@ -279,5 +291,5 @@ def test_direct_filing_rejects_nonboolean_critical(critical: Any) -> None:
 @pytest.mark.feature("swarm-followup-filing-frozen")
 @pytest.mark.parametrize("quote", [True, None, ""])
 def test_task_filing_quotes_must_be_nonempty_text(quote: Any) -> None:
-    with pytest.raises(ValueError, match="task_add quote"):
+    with pytest.raises(ValueError, match=r"^task_add quote must be the operator words as nonempty text$"):
         ledger_tasks.check({**ADD, "follow_up": True, "quote": quote})
