@@ -688,7 +688,9 @@ def test_real_release_withdraws_non_open_associated_planning(seats: Seats, plan_
 @pytest.mark.parametrize("decision", ["skipped", "planned"])
 def test_late_planner_settlement_preserves_the_current_target_decision(thin: Seats, level: str, decision: str) -> None:
     _, ledger = thin
-    closing = enhance_review.Closing(ENHANCE, TARGET, "", level)
+    sliced(ledger, section())
+    closing = enhance_review.close(SLUG, task(ENHANCE), level)
+    ledger.update_task(SLUG, ENHANCE, {"state": "done"}, by=PLANNER)
     ledger.set_enhancement(SLUG, TARGET, decision, MASTER)
     inbox = Mock()
     enhance_review.settle(ledger, inbox, SLUG, PLANNER, closing)

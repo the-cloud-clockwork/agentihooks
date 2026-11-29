@@ -87,6 +87,24 @@ def test_a_hub_claim_through_the_api_bumps_the_claim_generation_and_records_the_
         assert meta["stamps"][f"tasks/t1/{field}"] == {"at": meta["updated_at"], "rev": meta["rev"], "by": "swarm"}
 
 
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_hosted_assignment_grades_thin_work_without_a_periodic_pass(live: dict) -> None:
+    add_task(live, "thin", description="Improve it.")
+    status, reply = hub_claim(live, "thin")
+    assert status == 200
+    assert reply["rejected"]
+    target = row(live, "thin")
+    assert target["state"] == "open"
+    assert not target.get("claimed_by")
+    assert target["enhancement"] == "needed"
+    planner = row(live, "enhance-thin")
+    assert planner["enhances"] == "thin"
+    status, repeated = hub_claim(live, "thin")
+    assert status == 200
+    assert repeated["rejected"]
+    assert row(live, "enhance-thin")["id"] == planner["id"]
+
+
 @pytest.mark.feature("ledger-task-update-narrow-write")
 def test_a_hub_claim_whose_guard_misses_leaves_the_task_as_it_was(live: dict) -> None:
     add_task(live, "t1")
