@@ -87,7 +87,7 @@ def test_a_worker_reads_its_own_task_with_the_specification_revision(world, work
         "task": {
             "id": "task",
             "title": "Revision fixture",
-            "description": "Build the first specification",
+            "description": "word " * 40 + "\nProof: the first stored specification passes.",
             "lane": "eng",
             "kind": "code",
             "phase": "p1",

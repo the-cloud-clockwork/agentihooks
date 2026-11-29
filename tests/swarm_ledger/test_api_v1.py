@@ -509,6 +509,7 @@ def test_guarded_task_update_returns_only_the_requested_row(live):
                 "by": "boss",
                 "task": "t1",
                 "title": "Resource proof",
+                "description": "word " * 40 + "\nProof: the stored outcome passes.",
                 "lane": "eng",
                 "phase": "p1",
             }
@@ -562,6 +563,7 @@ def test_an_owned_task_changes_kind_over_http_and_an_invalid_kind_changes_nothin
             "op": "task_add",
             "task": "t1",
             "title": "Owned repair",
+            "description": "word " * 40 + "\nProof: the stored outcome passes.",
             "lane": "eng",
             "phase": "p1",
             "workspace": str(tmp_path / "elsewhere" / "t1"),

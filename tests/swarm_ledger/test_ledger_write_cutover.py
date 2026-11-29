@@ -28,6 +28,7 @@ SEED = [
         "by": "boss",
         "task": "t1",
         "title": "Claim proof",
+        "description": "word " * 40 + "\nProof: the stored outcome passes.",
         "lane": "eng",
         "phase": "p1",
     },
