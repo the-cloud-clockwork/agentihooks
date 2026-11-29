@@ -1,12 +1,27 @@
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from scripts.ci_lab import scheduler
 from scripts.ci_lab.units import Priority
-from tests.ci_lab.test_scheduler import BASE, DELIVERY, HEAD_A, TREE, Port, Run, _commit, _suite, _tree, unit
+from tests.ci_lab.test_scheduler import (
+    BASE,
+    DELIVERY,
+    HEAD_A,
+    SUITE_DURATIONS,
+    SUITE_MANIFEST,
+    TREE,
+    Port,
+    Run,
+    _commit,
+    _suite,
+    _suite_units,
+    _tree,
+    unit,
+)
 from tests.ci_lab.test_scheduler import lab as lab
 from tests.ci_lab.test_scheduler import staticless as staticless
 
@@ -89,6 +104,8 @@ def test_a_pull_request_or_hotfix_head_takes_its_authoritative_gates_from_its_ba
     widened = _commit(
         suite.repo, {"delivery.yaml": json.dumps({"lab": {**DELIVERY["lab"], "authoritative": ["docs"]}})}
     )
-    found = Port().expander(tmp_path).expand(suite.request(tier, widened))
-    assert found == scheduler.frame(tier, _tree(suite, widened), suite.base, {}, ("lint", "unit"))
+    found = Port(SUITE_MANIFEST).expander(tmp_path).expand(suite.request(tier, widened))
+    gates = {"unit-selected": _suite_units(suite, widened, SUITE_DURATIONS)}
+    framed = scheduler.frame(tier, _tree(suite, widened), suite.base, gates, ("lint", "unit"), scope="selected")
+    assert found == replace(framed, manifest="dev")
     assert found.idle == frozenset({"lint", "unit"})

@@ -1870,7 +1870,7 @@ def test_the_mirror_expander_keys_static_gates_from_git_objects_without_a_checko
         ),
     }
     tree = _git(repo, "rev-parse", f"{head}^{{tree}}").strip()
-    assert found == scheduler.frame(Priority.PULL_REQUEST, tree, base, expected)
+    assert found == scheduler.frame(Priority.PULL_REQUEST, tree, base, expected, scope="full")
     reusable = {"test.yml": {"jobs": {}}, "scan.yaml": {"jobs": {"scan": {}}}, "empty.yml": {}}
     assert read == [("jobs: {}\n", {"gates": {}}, reusable)]
     promoted = expander.expand(GradeRequest(remote, head, base, Priority.PROMOTION, ACTOR, False))
@@ -2099,17 +2099,6 @@ def _tree(suite: Suite, head: str) -> str:
 @pytest.fixture
 def staticless(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(scheduler, "discover", lambda workflow, registry, reusable: [])
-
-
-@pytest.mark.feature("lab-scheduler-test-units")
-@pytest.mark.usefixtures("staticless")
-@pytest.mark.parametrize("tier", [Priority.PULL_REQUEST, Priority.HOTFIX])
-def test_a_pull_request_or_hotfix_head_expands_no_test_units(tmp_path: Path, tier: Priority) -> None:
-    suite = _suite(tmp_path, DELIVERY["lab"])
-    port = Port()
-    found = port.expander(tmp_path).expand(suite.request(tier))
-    assert found == scheduler.frame(tier, _tree(suite, suite.head), suite.base, {})
-    assert (port.asked, port.looked) == ([], [])
 
 
 @pytest.mark.feature("lab-scheduler-test-units")

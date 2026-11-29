@@ -79,7 +79,8 @@ def test_a_head_whose_base_moved_past_its_fork_point_is_keyed_on_the_files_of_th
     delivered = _moved(repo, fork, {})
     request = GradeRequest(f"file://{repo}", head, delivered, Priority.PULL_REQUEST, ACTOR, False)
     found = _expander(tmp_path, monkeypatch).expand(request)
-    framed = scheduler.frame(Priority.PULL_REQUEST, _tree(repo, head), delivered, _size(repo, head, fork, delivered))
+    gates = _size(repo, head, fork, delivered)
+    framed = scheduler.frame(Priority.PULL_REQUEST, _tree(repo, head), delivered, gates, scope="full")
     assert found == replace(framed, merge_base=fork)
 
 
@@ -90,7 +91,8 @@ def test_a_head_whose_base_is_its_ancestor_keeps_its_keys_and_names_no_merge_bas
     repo, base, head = origin
     request = GradeRequest(f"file://{repo}", head, base, Priority.PULL_REQUEST, ACTOR, False)
     found = _expander(tmp_path, monkeypatch).expand(request)
-    assert found == scheduler.frame(Priority.PULL_REQUEST, _tree(repo, head), base, _size(repo, head, base, base))
+    gates = _size(repo, head, base, base)
+    assert found == scheduler.frame(Priority.PULL_REQUEST, _tree(repo, head), base, gates, scope="full")
     assert found.merge_base == ""
 
 
