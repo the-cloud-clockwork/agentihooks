@@ -15,11 +15,18 @@
     "tests/inbox/test_instruction_stores.py::test_culture_add_removes_only_judged_lines_preserving_format",
     "tests/inbox/test_instruction_stores.py::test_culture_add_keeps_new_line_when_gateway_fails",
     "tests/inbox/test_instruction_stores.py::test_culture_registration_preserves_concurrent_replacement",
+    "tests/inbox/test_instruction_stores.py::test_culture_supersession_keeps_an_unrelated_concurrent_addition",
+    "tests/inbox/test_instruction_stores.py::test_newer_note_supersedes_an_older_note_whose_registration_is_delayed",
+    "tests/inbox/test_instruction_stores.py::test_newer_culture_supersedes_an_older_line_whose_registration_is_delayed",
+    "tests/inbox/test_instruction_stores.py::test_readding_an_existing_culture_line_selects_again_as_the_newest_instruction",
+    "tests/inbox/test_instruction_stores.py::test_culture_source_keeps_a_later_occurrence_of_the_judged_instruction",
     "tests/inbox/test_instruction_stores.py::test_note_source_refuses_a_newer_note_and_preserves_other_seats",
     "tests/inbox/test_instruction_stores.py::test_reindex_indexes_active_notes_and_removes_obsolete_vectors",
     "tests/inbox/test_instruction_stores.py::test_culture_set_reindexes_current_lines_and_removes_stale_vectors",
     "tests/inbox/test_instruction_stores.py::test_missing_gateway_configuration_preserves_content_and_reports_reindex_failure",
     "tests/swarm/test_instruction_reindex.py::test_culture_add_accepts_one_instruction_line",
-    "tests/swarm/test_instruction_reindex.py::test_swarm_reindex_has_an_explicit_handler"
+    "tests/swarm/test_instruction_reindex.py::test_swarm_reindex_has_an_explicit_handler",
+    "tests/swarm/test_instruction_reindex.py::test_reindex_command_indexes_current_culture_and_only_active_notes",
+    "tests/swarm/test_instruction_reindex.py::test_culture_add_dispatch_preserves_quarantine_and_prints_the_new_text"
   ]
 }

@@ -3,11 +3,12 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
+from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
-from redis.exceptions import WatchError
-
 from scripts.instruction_register.model import Instruction
+
+WatchError: type[Exception] = import_module("redis.exceptions").WatchError
 
 if TYPE_CHECKING:
     from scripts.inbox.seats import SeatMemory, SwarmCulture
@@ -77,11 +78,11 @@ class NoteSource:
         raise SeatError(f"seat {self.address} kept changing; supersession could not be written")
 
 
-@dataclass
+@dataclass(frozen=True)
 class CultureSource:
     culture: SwarmCulture
     slug: str
-    text: str
+    incoming: Instruction | None = None
 
     @property
     def namespace(self) -> str:
@@ -99,17 +100,21 @@ class CultureSource:
                 try:
                     pipe.watch(key)
                     text = pipe.get(key) or ""
-                    if text != self.text:
-                        return False
-                    if instruction not in culture_entries(text):
+                    entries = culture_entries(text)
+                    if instruction not in entries:
                         return True
+                    if self.incoming not in entries:
+                        return False
+                    target = max(index for index, entry in enumerate(entries) if entry == instruction)
+                    incoming = max(index for index, entry in enumerate(entries) if entry == self.incoming)
+                    if target >= incoming:
+                        return False
                     kept = "".join(
                         line for line in text.splitlines(keepends=True) if line.rstrip("\r\n") != instruction.text
                     )
                     pipe.multi()
                     pipe.set(key, kept)
                     pipe.execute()
-                    self.text = kept
                     return True
                 except WatchError:
                     continue

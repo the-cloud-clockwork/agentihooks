@@ -155,6 +155,88 @@ def test_culture_registration_preserves_concurrent_replacement(client: Any, monk
     assert getattr(culture, "add")("probe", "new guidance") == ("# Replacement\n- old guidance\n- newest guidance\n")
 
 
+def test_culture_supersession_keeps_an_unrelated_concurrent_addition(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    culture = SwarmCulture(client)
+    culture.set("probe", "- old guidance\n")
+
+    def judge(self: ChatJudge, text: str, candidates: Sequence[Candidate]) -> tuple[str, ...]:
+        if text == "- new guidance":
+            culture.add("probe", "independent addition")
+            return tuple(item.instruction.ref for item in candidates if "old" in item.instruction.text)
+        return ()
+
+    monkeypatch.setattr(ChatJudge, "judge", judge)
+    assert culture.add("probe", "new guidance") == "- new guidance\n- independent addition\n"
+
+
+def test_newer_note_supersedes_an_older_note_whose_registration_is_delayed(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.instruction_register import swarm
+
+    memory = SeatMemory(client)
+    original = swarm.register_note
+    delayed: list[tuple[SeatMemory, str, int]] = []
+
+    def pause(memory: SeatMemory, address: str, number: int) -> tuple[int, ...]:
+        if number == 1:
+            delayed.append((memory, address, number))
+            return ()
+        return original(memory, address, number)
+
+    monkeypatch.setattr(swarm, "register_note", pause)
+    memory.learn("eng-1@probe", "first", "old because delayed", 10)
+    assert memory.learn("eng-1@probe", "second", "new because current", 20) == (2, (1,))
+    assert original(*delayed[0]) == ()
+    assert [note["text"] for note in memory.learned("eng-1@probe") if "retired" not in note] == ["new because current"]
+
+
+def test_newer_culture_supersedes_an_older_line_whose_registration_is_delayed(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.instruction_register import swarm
+
+    culture = SwarmCulture(client)
+    original = swarm.register_culture
+    delayed: list[tuple[SwarmCulture, str, str]] = []
+
+    def pause(culture: SwarmCulture, slug: str, line: str) -> None:
+        if line == "- old guidance":
+            delayed.append((culture, slug, line))
+        else:
+            original(culture, slug, line)
+
+    monkeypatch.setattr(swarm, "register_culture", pause)
+    culture.add("probe", "old guidance")
+    assert culture.add("probe", "new guidance") == "- new guidance\n"
+    original(*delayed[0])
+    assert culture.get("probe") == "- new guidance\n"
+
+
+def test_readding_an_existing_culture_line_selects_again_as_the_newest_instruction(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    culture = SwarmCulture(client)
+    monkeypatch.setattr(ChatJudge, "judge", lambda self, text, candidates: ())
+    culture.add("probe", "old guidance")
+    culture.add("probe", "new guidance")
+    monkeypatch.setattr(
+        ChatJudge, "judge", lambda self, text, candidates: tuple(item.instruction.ref for item in candidates)
+    )
+    assert culture.add("probe", "old guidance") == "- old guidance\n"
+
+
+def test_culture_source_keeps_a_later_occurrence_of_the_judged_instruction(client: Any) -> None:
+    culture = SwarmCulture(client)
+    culture.set("probe", "- old guidance\n- incoming guidance\n- old guidance\n")
+    old, incoming, _ = tuple(CultureSource(culture, "probe").entries(""))
+    source = CultureSource(culture, "probe", incoming)
+    assert source.remove(source.namespace, old) is False
+    assert culture.get("probe") == "- old guidance\n- incoming guidance\n- old guidance\n"
+
+
 def test_note_source_refuses_a_newer_note_and_preserves_other_seats(client: Any) -> None:
     memory = SeatMemory(client)
     memory.learn("eng-1@probe", "first", "keep because current", 10)
@@ -188,7 +270,7 @@ def test_reindex_indexes_active_notes_and_removes_obsolete_vectors(client: Any) 
 
 def test_culture_set_reindexes_current_lines_and_removes_stale_vectors(client: Any) -> None:
     culture = SwarmCulture(client)
-    source = CultureSource(culture, "probe", "")
+    source = CultureSource(culture, "probe")
     vectors = RedisVectorStore(client)
     vectors.put(source.namespace, Instruction("orphan", "stale"), (1.0, 0.0))
     culture.set("probe", "# Culture\n\n- current guidance\n")

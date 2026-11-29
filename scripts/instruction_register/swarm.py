@@ -19,6 +19,17 @@ def build(client: Any, source: Source) -> Register:
     return Register(GatewayEmbedder(), GatewayReranker(), ChatJudge(), RedisVectorStore(client), source)
 
 
+def index_missing(engine: Register, client: Any, namespace: str, incoming: str) -> None:
+    known = set(RedisVectorStore(client).references(namespace))
+    for entry in engine.source.entries(namespace):
+        if entry.ref != incoming and entry.ref not in known:
+            try:
+                vector = engine.embedder.embed(entry.text)
+                engine.store.put(namespace, entry, vector)
+            except Exception:
+                continue
+
+
 def register_note(memory: SeatMemory, address: str, number: int) -> tuple[int, ...]:
     source = NoteSource(memory, address, number)
     note = memory.learned(address)[number - 1]
@@ -28,17 +39,22 @@ def register_note(memory: SeatMemory, address: str, number: int) -> tuple[int, .
         engine = build(memory.redis, source)
     except ValueError:
         return ()
+    index_missing(engine, memory.redis, source.namespace, str(number))
     outcome = engine.register(source.namespace, note["text"], str(number))
     return tuple(int(ref) for ref in outcome.removed)
 
 
-def register_culture(culture: SwarmCulture, slug: str, text: str, line: str) -> None:
-    source = CultureSource(culture, slug, text)
+def register_culture(culture: SwarmCulture, slug: str, line: str) -> None:
+    instruction = culture_entries(line)[0]
+    source = CultureSource(culture, slug, instruction)
+    if instruction not in source.entries(source.namespace):
+        return
     try:
         engine = build(culture.redis, source)
     except ValueError:
         return
-    instruction = culture_entries(line)[0]
+    engine.store.delete(source.namespace, instruction.ref)
+    index_missing(engine, culture.redis, source.namespace, instruction.ref)
     engine.register(source.namespace, instruction.text, instruction.ref)
 
 
@@ -61,5 +77,5 @@ def reindex_notes(memory: SeatMemory, address: str) -> tuple[Outcome, ...]:
 
 
 def reindex_culture(culture: SwarmCulture, slug: str) -> tuple[Outcome, ...]:
-    source = CultureSource(culture, slug, culture.get(slug))
+    source = CultureSource(culture, slug)
     return reindex_source(culture.redis, source, source.namespace)

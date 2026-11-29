@@ -399,7 +399,7 @@ class SwarmCulture:
                     continue
         else:
             raise SeatError(f"swarm {slug} culture kept changing; instruction could not be added")
-        register_culture(self, slug, current, line)
+        register_culture(self, slug, line)
         return self.get(slug)
 
 
