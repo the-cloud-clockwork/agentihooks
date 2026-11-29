@@ -298,16 +298,10 @@ class FakeInbox:
     def read(self, address: str, *, deadline: Deadline) -> object:
         return _record(self, "read", (address,), deadline)
 
-    def send(self, address: str, body: str, *, deadline: Deadline) -> object:
-        return _record(
-            self,
-            "send",
-            (
-                address,
-                body,
-            ),
-            deadline,
-        )
+    def send(self, address: str, body: str, *, deadline: Deadline, ref: str = "", fyi: bool = False) -> object:
+        """Record the send, with its ref and information only mark after the body when either is set."""
+        marks = (ref, fyi) if ref or fyi else ()
+        return _record(self, "send", (address, body, *marks), deadline)
 
     def close(self, item_id: str, outcome: str, detail: str = "", *, deadline: Deadline) -> object:
         """Refuse an unknown outcome, a missing detail or a bare done on a work item, as the inbox store does."""

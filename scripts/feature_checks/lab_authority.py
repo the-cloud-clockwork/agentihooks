@@ -1,4 +1,4 @@
-"""Live check of the lab authoritative static gates: this checkout lists lint and test-count as lab
+"""Live check of the lab authoritative static gates: this checkout lists lint, type-gate and test-count as lab
 authoritative, keeps their authority through the exclusion catalog, declares the lab check that replaces each job
 and skips each job behind the lab verdict, with the skip clause as one of the terms its condition joins with and,
 and reads only commit id context names its static key carries. It prints one line per part and reads only files in
@@ -15,14 +15,14 @@ from scripts import ci_wiring
 from scripts.ci_lab import delivery, static_gates
 
 ROOT = Path(__file__).resolve().parents[2]
-GATES = ("lint", "test-count")
+GATES = ("lint", "type-gate", "test-count")
 WIRING = ".github/gate-wiring.json"
 WORKFLOW = ".github/workflows/test.yml"
 CLAUSE = "fromJSON(needs.lab-verdict.outputs.authoritative || '{{}}')['{gate}'] != true"
 HELD = "the checkout holds {part}"
 LACKS = "FAIL: the checkout lacks {part}"
 UNREAD = "a delivery file its reader accepts: {error}"
-COMMIT_ID_PART = "every gate of lint and test-count reading only commit ids that its static key carries"
+COMMIT_ID_PART = "every gate of lint, type-gate and test-count reading only commit ids that its static key carries"
 SHELL_SHA = re.compile(r"\bGITHUB_SHA\b|\bgit\s+rev-parse\b")
 
 
@@ -64,14 +64,14 @@ def _shell_reads(gate: static_gates.StaticGate) -> bool:
 def parts(root: Path, workflow_text: str) -> list[tuple[str, bool]]:
     """Each part of the feature with whether the checkout holds it: the list itself, then for each gate its kept
     authority, the lab check that replaces its job and the skip clause of that job, then whether every static gate
-    of lint and test-count, discovered from workflow_text with the reusable workflows at root, reads
+    of lint, type-gate and test-count, discovered from workflow_text with the reusable workflows at root, reads
     its commit ids only through names the static key carries and never through the shell. The input-key registry
     is not read: it sets the paths of a gate, never what the gate reads."""
     listed = list(delivery.lab(root)["authoritative"])
     kept = delivery.authoritative(root)
     checks = json.loads((root / WIRING).read_text())["lab_gates"]
     jobs = yaml.safe_load(workflow_text)["jobs"]
-    found = [("exactly lint and test-count in the lab authoritative list", listed == list(GATES))]
+    found = [("exactly lint, type-gate and test-count in the lab authoritative list", listed == list(GATES))]
     for gate in GATES:
         job = jobs.get(gate, {})
         skipped = CLAUSE.format(gate=gate) in _terms(job.get("if")) and "lab-verdict" in job.get("needs", [])

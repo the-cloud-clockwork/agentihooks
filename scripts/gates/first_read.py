@@ -4,7 +4,7 @@ import os
 import re
 import shlex
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 from scripts.gates.base import Call, Decision, Gate, Who
 
@@ -177,15 +177,174 @@ def _succeeded(response: object) -> bool:
     return "stdout" in result and result.get("interrupted") is False
 
 
-def mark(payload: dict[str, Any]) -> None:
-    if payload.get("tool_name") != "Bash":
-        return
-    call = Call.from_payload(payload)
-    if not call.session or not is_brief(call.command) or not _succeeded(payload.get("tool_response")) or not _member():
-        return
-    path = marker_path(call.session)
+def _record(value: Any) -> TypeGuard[dict[str, Any]]:
+    return isinstance(value, dict)
+
+
+def _result_parts(response: Any) -> list[Any]:
+    if _record(response):
+        return [
+            response,
+            *[
+                part
+                for key in ("content", "text", "stdout", "output", "toolUseResult")
+                for part in _result_parts(response.get(key))
+            ],
+        ]
+    if isinstance(response, list):
+        items: list[Any] = response  # pyright: ignore[reportUnknownVariableType]
+        return [part for item in items for part in _result_parts(item)]
+    if not isinstance(response, str):
+        return []
+    if _brief_output(response):
+        return [response]
+    try:
+        decoded = json.loads(response)
+    except ValueError:
+        for separator in ("\nOutput:\n", "\nFinal output:\n"):
+            header, boundary, body = response.partition(separator)
+            if boundary and (
+                header.startswith("Script completed")
+                or re.search(r"(?m)^Process exited with code -?\d+$", header) is not None
+            ):
+                return [response, *_result_parts(body.strip())]
+        return [response]
+    return [response, *_result_parts(decoded)]
+
+
+def _incomplete(parts: list[Any]) -> bool:
+    return any(
+        bool(part.get("persistedOutputPath"))
+        if _record(part)
+        else part.startswith(("<persisted-output>", "Warning: truncated output"))
+        for part in parts
+    )
+
+
+def _brief_contents(side: Path) -> str | None:
+    from hooks.observability import agent_trace
+
+    result: dict[str, Any] = agent_trace._persisted_result({"toolUseResult": {"persistedOutputPath": str(side)}}, {})[0]  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType, reportUnknownVariableType]
+    content = result.get("content")
+    return content if isinstance(content, str) else None
+
+
+def _saved_brief(parts: list[Any]) -> Path | None:
+    for part in parts:
+        if _record(part):
+            value = part.get("persistedOutputPath")
+        else:
+            match = re.search(r"Full output saved to: ([^\r\n<]+)", part)
+            value = match.group(1) if match else None
+        if not isinstance(value, str):
+            continue
+        side = Path(value).resolve()
+        content = _brief_contents(side)
+        if content is not None and _brief_output(content) and not _incomplete(_result_parts(content)):
+            return side
+    return None
+
+
+def _pending_path(session: str) -> Path:
+    return marker_path(session).parent / ".pending" / session
+
+
+def _pending(session: str) -> Path | None:
+    try:
+        return Path(_pending_path(session).read_text())
+    except FileNotFoundError:
+        return None
+
+
+def _saved_read(call: Call) -> bool:
+    pending = _pending(call.session)
+    args: dict[str, Any] = call.tool_input  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    return pending is not None and Path(str(args.get("file_path") or args.get("path"))).resolve() == pending
+
+
+def _complete(session: str) -> None:
+    path = marker_path(session)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("1")
+    _pending_path(session).unlink(missing_ok=True)
+
+
+def _file_read(part: dict[str, Any], side: Path, lines: list[str]) -> bool:
+    file = part.get("file")
+    if not _record(file):
+        return False
+    if file.get("filePath") is not None and Path(str(file["filePath"])).resolve() != side:
+        return False
+    if not all(type(file.get(key)) is int for key in ("startLine", "numLines", "totalLines")):
+        return False
+    content = file.get("content")
+    return (
+        file["startLine"] == 1
+        and file["numLines"] == file["totalLines"] == len(lines)
+        and isinstance(content, str)
+        and content.splitlines() == lines
+    )
+
+
+def _numbered_read(text: str, lines: list[str]) -> bool:
+    delivered = [
+        match.groups() for line in text.splitlines() if (match := re.fullmatch(r"[ \t]*(\d+)→(.*)", line)) is not None
+    ]
+    return delivered == [(str(number), line) for number, line in enumerate(lines, 1)]
+
+
+def _full_read(parts: list[Any], side: Path, limit: Any) -> bool:
+    if _incomplete(parts) or any(
+        _record(part)
+        and (
+            any(part.get(flag) for flag in ("isError", "is_error", "interrupted", "session_id"))
+            or ("exit_code" in part and (type(part["exit_code"]) is not int or part["exit_code"] != 0))
+        )
+        for part in parts
+    ):
+        return False
+    content = _brief_contents(side)
+    if content is None or not _brief_output(content):
+        return False
+    lines = content.splitlines()
+    if limit is not None and (type(limit) is not int or limit < len(lines)):
+        return False
+    return any(_file_read(part, side, lines) if _record(part) else _numbered_read(part, lines) for part in parts)
+
+
+def _mark_read(call: Call, parts: list[Any]) -> None:
+    if not _saved_read(call):
+        return
+    args: dict[str, Any] = call.tool_input  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    offset = args.get("offset", 1)
+    if type(offset) is not int or offset != 1:
+        return
+    side = _pending(call.session)
+    if side is not None and _full_read(parts, side, args.get("limit")):
+        _complete(call.session)
+
+
+def mark(payload: dict[str, Any]) -> None:
+    if payload.get("tool_name") not in {"Bash", "Read"}:
+        return
+    call = Call.from_payload(payload)
+    if not call.session or not _member():
+        return
+    response = payload.get("tool_response")
+    parts = [*_result_parts(response), *_result_parts(payload.get("toolUseResult"))]
+    if call.tool == "Read":
+        _mark_read(call, parts)
+        return
+    if not is_brief(call.command) or not _succeeded(response):
+        return
+    if _incomplete(parts):
+        side = _saved_brief(parts)
+        if side is not None:
+            pending = _pending_path(call.session)
+            pending.parent.mkdir(parents=True, exist_ok=True)
+            pending.write_text(str(side))
+        return
+    _complete(call.session)
 
 
 def reset(payload: dict[str, Any]) -> None:
@@ -194,6 +353,7 @@ def reset(payload: dict[str, Any]) -> None:
         return
     if payload.get("source") == "compact":
         marker_path(session).unlink(missing_ok=True)
+        _pending_path(session).unlink(missing_ok=True)
     path = membership_path(session)
     if _member():
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -221,8 +381,10 @@ class FirstRead(Gate):
             return Decision()
         if call.tool == "Bash" and (is_brief(call.command) or _canary(call.command)):
             return Decision()
-        if call.tool == "Read" and _opening(call, who):
+        if call.tool == "Read" and (_opening(call, who) or _saved_read(call)):
             return Decision()
         if marker_path(call.session).is_file():
             return Decision()
-        return Decision(allowed=False, reason=REASON)
+        pending = _pending(call.session)
+        reason = f"Read the full saved seat brief at {pending} before using other tools." if pending else REASON
+        return Decision(allowed=False, reason=reason)
