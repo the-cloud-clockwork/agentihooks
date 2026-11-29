@@ -10,25 +10,26 @@ let eventCursor = null;
 let snapshot = null;
 const latest = { swarm: null };
 
+function swarmFrame(status) {
+  if (!status) return receiveSwarm(null);
+  latest.swarm = { ...latest.swarm, ...status };
+  receiveSwarm(latest.swarm);
+}
+
 function onStreamEvent(name, data) {
   let changed = name === "snapshot" || name === "ledger" || name === "swarm";
   if (name === "open") {
-    if ("swarm" in data) {
-      latest.swarm = data.swarm;
-      receiveSwarm(latest.swarm);
-    }
+    if ("swarm" in data) swarmFrame(data.swarm);
     changed = receiveOpen(data.rev) || "swarm" in data;
   } else if (name === "snapshot") {
-    if (data.swarm) {
-      latest.swarm = data.swarm;
-      receiveSwarm(latest.swarm);
-    }
+    if (data.swarm) swarmFrame(data.swarm);
     if (data.ledger) receiveSnapshot(data.ledger);
   } else if (name === "ledger") {
     receiveChange(data);
   } else if (name === "swarm") {
-    latest.swarm = applyPatch(latest.swarm, data.patch);
-    receiveSwarm(latest.swarm);
+    const patched = applyPatch(latest.swarm, data.patch);
+    if (patched) latest.swarm = patched;
+    receiveSwarm(patched);
   } else if (name === "heartbeat") {
     resume();
   }

@@ -312,12 +312,60 @@ def swarm_status(slug, state=None):
 
 
 STREAM_UNREAD = ("history", "transfers", "launch_checks")
+STREAM_PARTS = (
+    "config",
+    "tasks",
+    "agents",
+    "quota",
+    "quota_capacity",
+    "doctor",
+    "findings",
+    "handoffs",
+    "recovery",
+    "context",
+    "commands",
+    "terminals",
+    "executions",
+    "lifecycle",
+    "last_tick",
+    "last_tick_activity",
+    "top_bottleneck",
+    "overlays_available",
+    "gate_modes",
+    "master_affinity",
+    "done_today",
+    "compact_limit",
+    "admission",
+)
 
 
-def stream_swarm(slug, ledger):
-    """Swarm status for the page stream, without the records the page never reads."""
+def stream_swarm(slug: str, ledger: Any, previous: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """Swarm status for the page stream, without the records the page never reads; when the whole view fails, each
+    page part is read on its own and a part that fails keeps its previous value."""
     status = swarm_status(slug, ledger)
+    if status is None:
+        status = stream_parts(slug, previous or {})
     return status and {key: item for key, item in status.items() if key not in STREAM_UNREAD}
+
+
+def stream_parts(slug: str, previous: dict[str, Any]) -> dict[str, Any] | None:
+    """The page swarm parts and the previously streamed ones, each from its own part read; None for a missing swarm,
+    when no part answered, or when its config neither answers nor is kept."""
+    SwarmError = ports.swarm().store.SwarmError
+
+    parts: dict[str, Any] = {}
+    answered = False
+    for name in dict.fromkeys((*STREAM_PARTS, *previous)):
+        try:
+            parts.update(swarm_part(slug, name) or {})
+            answered = True
+        except SwarmError:
+            return None
+        except Exception as exc:
+            sys.stderr.write(f"swarm part {slug} {name}: {exc}\n")
+            if name in previous:
+                parts[name] = previous[name]
+    return parts if answered and "config" in parts else None
 
 
 def swarm_models():
@@ -529,7 +577,7 @@ def sample_streams() -> None:
     HUB.evict()
     for slug in HUB.watched():
         try:
-            HUB.publish(slug, "swarm", stream_swarm(slug, HUB.resource(slug, "ledger")))
+            HUB.publish(slug, "swarm", stream_swarm(slug, HUB.resource(slug, "ledger"), HUB.resource(slug, "swarm")))
         except Exception as exc:  # the seed watcher that calls this must outlive any one ledger's readers
             sys.stderr.write(f"stream sample {slug}: {exc}\n")
 
