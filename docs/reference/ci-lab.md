@@ -4463,9 +4463,33 @@ audit itself only detects the difference, not its cause.
 
 Both return the audit's `Regrade` and write nothing when every compared verdict agrees.
 
-The audit is a library. No scheduler pass, command, workflow or tick step calls `promotion_audit`
-or `sample` yet, and no `Lab` implementation exists outside `tests/ci_lab/test_audit.py`, so a
-caller supplies its own ports.
+The production command supplies the adapter and calls `promotion_audit` for an explicit development
+head and its completed promotion run. Run it with the scheduler's Redis, object storage, mirror and
+GitHub App environment settings:
+
+```bash
+python -m scripts.ci_lab audit \
+  --head "$DEV_HEAD" --run "$SOURCE_RUN" \
+  --repo "$CI_LAB_REPOSITORY" --ledger "$LEDGER_SLUG" --url "$CI_LAB_URL"
+```
+
+The adapter checks the original immutable grade evidence, its cached reports and every recorded
+unit. Fresh promotion expansion must reproduce the complete test batch inventory and its inputs.
+Every recorded unit then receives a new job key in the promotion class, with the original checkout
+and copied manifest. Completed queue jobs and stored verdicts cannot answer those fresh jobs.
+Original verdicts and objects remain available for comparison.
+
+The command prints JSON containing the source run, audit run, head, comparison conclusion,
+immutable report path and a real `/grades/<run>` URL served by the lab. The report includes the
+expected and received unit counts and each original unit's fresh execution. Matching comparisons
+exit zero; mismatches exit one after the existing reuse disable and ledger filing behavior.
+Missing or incomplete inputs, lost execution and absent reports fail. `--timeout` bounds the wait
+in seconds, defaulting to 3600. The command is an explicit invocation; automatic promotion
+invocation remains a separate integration.
+
+Daily sampling still requires a recorded history of actual cache hits. The production adapter's
+`hits(day)` reports that history as unavailable. It never substitutes grade membership or an empty
+sample for missing history.
 
 ### Ports
 

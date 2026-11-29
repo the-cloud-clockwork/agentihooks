@@ -14229,7 +14229,12 @@
         "tests/ci_lab/test_audit_runtime.py::test_fresh_failure_is_compared_before_original_cached_success_changes",
         "tests/ci_lab/test_audit_runtime.py::test_audit_cannot_reuse_its_own_finished_job_identity",
         "tests/ci_lab/test_audit_runtime.py::test_missing_hit_history_cannot_be_reported_as_an_empty_sample",
-        "tests/ci_lab/test_audit_command.py::test_the_lab_command_dispatches_the_production_promotion_audit"
+        "tests/ci_lab/test_audit_command.py::test_the_lab_command_dispatches_the_production_promotion_audit",
+        "tests/ci_lab/test_audit_runtime.py::test_command_publishes_real_fresh_evidence_and_files_mismatches",
+        "tests/ci_lab/test_audit_runtime.py::test_command_builds_real_queue_store_and_full_suite_expansion",
+        "tests/ci_lab/test_audit_runtime.py::test_command_refuses_a_missing_or_unrelated_source_before_expanding",
+        "tests/ci_lab/test_audit_command.py::test_command_refuses_unbounded_or_nonpositive_timeout",
+        "tests/ci_lab/test_audit_command.py::test_command_refuses_an_absent_or_credentialed_lab_url"
       ]
     },
     {

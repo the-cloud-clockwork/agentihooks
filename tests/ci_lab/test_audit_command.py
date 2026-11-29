@@ -19,3 +19,34 @@ def test_the_lab_command_dispatches_the_production_promotion_audit(monkeypatch: 
     monkeypatch.setattr(audit_command, "main", run)
     assert cli.main(["audit", "--head", "dev-head", "--run", "source-run"], {"MARK": "audit"}) == 17
     assert calls == [(["--head", "dev-head", "--run", "source-run"], {"MARK": "audit"})]
+
+
+@pytest.mark.feature("lab-production-promotion-audit")
+@pytest.mark.parametrize("timeout", ["0", "-1", "nan", "inf"])
+def test_command_refuses_unbounded_or_nonpositive_timeout(timeout: str) -> None:
+    argv = [
+        "--head",
+        "a" * 40,
+        "--run",
+        "source",
+        "--repo",
+        "repo",
+        "--ledger",
+        "crew",
+        "--url",
+        "http://lab:8800",
+        "--timeout",
+        timeout,
+    ]
+    with pytest.raises(SystemExit) as error:
+        audit_command.main(argv, {})
+    assert error.value.code == 2
+
+
+@pytest.mark.feature("lab-production-promotion-audit")
+@pytest.mark.parametrize("url", ["", "file:///lab", "http://user:password@lab", "https:///missing"])
+def test_command_refuses_an_absent_or_credentialed_lab_url(url: str) -> None:
+    argv = ["--head", "a" * 40, "--run", "source", "--repo", "repo", "--ledger", "crew", "--url", url]
+    with pytest.raises(SystemExit) as error:
+        audit_command.main(argv, {})
+    assert error.value.code == 2
