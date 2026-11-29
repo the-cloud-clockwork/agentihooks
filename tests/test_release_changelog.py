@@ -380,6 +380,33 @@ def test_ask_model_redacts_every_gateway_credential_the_refusal_echoes() -> None
 
 
 @pytest.mark.feature("release-changelog-refusal-reason")
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        (b'{"detail":"denied K\\u0037"}', '{"detail": "denied [redacted]"}'),
+        (b'{"detail":["from \\u0049\\u0035"]}', '{"detail": ["from [redacted]"]}'),
+        (b'{"detail":"denied S\\u0039"}', '{"detail": "denied [redacted]"}'),
+        (b"<p>denied K&#55;</p>", "denied [redacted]"),
+        (b"<p>from &#x49;5</p>", "from [redacted]"),
+        (b"<p>denied S&#57;</p>", "denied [redacted]"),
+        (b'{"detail":"denied S&#57;"}', '{"detail": "denied [redacted]"}'),
+    ],
+    ids=[
+        "json-escaped-key",
+        "json-escaped-client-id",
+        "json-escaped-secret",
+        "html-decimal-key",
+        "html-hex-client-id",
+        "html-decimal-secret",
+        "html-reference-in-json",
+    ],
+)
+def test_ask_model_redacts_encoded_echoes_of_every_gateway_credential(body: bytes, reason: str) -> None:
+    access = {"Authorization": "Bearer K7", "Cf-Access-Client-Id": "I5", "Cf-Access-Client-Secret": "S9"}
+    assert _refused(_refusal(401, body), access) == f"sonnet: HTTP 401: {reason}"
+
+
+@pytest.mark.feature("release-changelog-refusal-reason")
 def test_ask_model_redacts_no_empty_credential() -> None:
     access = {"Authorization": "Bearer ", "Cf-Access-Client-Id": "", "Cf-Access-Client-Secret": ""}
     assert _refused(_refusal(401, b"refused"), access) == "sonnet: HTTP 401: refused"
@@ -394,17 +421,33 @@ def test_ask_model_bounds_a_long_refusal_to_one_line() -> None:
 
 
 @pytest.mark.feature("release-changelog-refusal-reason")
-@pytest.mark.parametrize("body", [b"", b"  \n "], ids=["empty", "blank"])
-def test_ask_model_keeps_the_bare_status_when_the_refusal_says_nothing(body: bytes) -> None:
-    assert _refused(_refusal(500, body)) == "sonnet: HTTP 500"
+@pytest.mark.parametrize(
+    ("body", "headers"),
+    [(b"", None), (b"  \n ", None), (b"", {"cf-ray": "example-FRA"}), (b"  \n ", {"cf-ray": "example-FRA"})],
+    ids=["empty", "blank", "empty-with-ray", "blank-with-ray"],
+)
+def test_ask_model_keeps_the_bare_status_when_the_refusal_says_nothing(
+    body: bytes, headers: dict[str, str] | None
+) -> None:
+    assert _refused(_refusal(500, body, headers)) == "sonnet: HTTP 500"
 
 
 @pytest.mark.feature("release-changelog-refusal-reason")
 @pytest.mark.parametrize(
-    "failure", [OSError("connection reset"), IncompleteRead(b"partial")], ids=["os-error", "incomplete-read"]
+    ("failure", "ray"),
+    [
+        (OSError("connection reset"), ""),
+        (IncompleteRead(b"partial"), ""),
+        (OSError("connection reset"), "example-FRA"),
+        (IncompleteRead(b"partial"), "example-FRA"),
+    ],
+    ids=["os-error", "incomplete-read", "os-error-with-ray", "incomplete-read-with-ray"],
 )
-def test_ask_model_keeps_the_status_when_the_refusal_body_cannot_be_read(failure: Exception) -> None:
-    assert _refused(HTTPError("u", 502, "no", Message(), _UnreadableBody(failure))) == "sonnet: HTTP 502"
+def test_ask_model_keeps_the_status_when_the_refusal_body_cannot_be_read(failure: Exception, ray: str) -> None:
+    headers = Message()
+    if ray:
+        headers["cf-ray"] = ray
+    assert _refused(HTTPError("u", 502, "no", headers, _UnreadableBody(failure))) == "sonnet: HTTP 502"
 
 
 def test_render_release_names_date_hash_pull_request_and_author():
