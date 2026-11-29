@@ -37,11 +37,10 @@ def selector(target: str) -> bool:
 def follow_up(doc: dict[str, Any], task: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> None:
     if not task.get("follow_up") or task.get("critical"):
         return
-    from scripts.swarm import orders
     from scripts.swarm_ledger import ledger_relay
 
     words = ledger_relay.relayed(op, ctx.meta) if op.get("quote") else ""
-    if words or task["id"] in orders.stamps(doc):
+    if words or task["id"] in ports.swarm().orders.stamps(doc):
         return
     _set(
         doc,
@@ -108,11 +107,11 @@ def author(op: dict, ctx: OpContext) -> tuple[str, str] | None:
 
 
 def _focus_refusal(doc: dict[str, Any], target: str, graph: dict[str, Any], by: str, words: str) -> str:
-    from scripts.swarm import orders
     from scripts.swarm_ledger import ledger_rank
 
+    closed = ports.swarm().orders.closed
     for task in doc.get("tasks", []):
-        if orders.closed(task):
+        if closed(task):
             continue
         node = f"tasks/{task['id']}"
         covers = target in (node, f"lane:{task.get('lane')}", f"kind:{task.get('kind', 'code')}") or target in _above(

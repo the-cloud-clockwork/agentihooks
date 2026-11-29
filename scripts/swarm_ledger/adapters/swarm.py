@@ -59,6 +59,12 @@ class Swarm(ports.Swarm):
         return order_check
 
     @property
+    def orders(self) -> ModuleType:
+        from scripts.swarm import orders
+
+        return orders
+
+    @property
     def idle(self):
         from scripts.swarm import idle
 
