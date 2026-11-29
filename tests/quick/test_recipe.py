@@ -1412,8 +1412,9 @@ def test_a_runner_preserves_unfinished_descendant_identities_before_it_reaps_the
 
 
 @pytest.mark.feature("quick-program-forced-stop")
+@pytest.mark.parametrize("transition", ["survivors", "replaced", "missing"])
 def test_a_stop_observes_the_runners_final_ownership_write_before_allowing_replacement(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, transition: str
 ) -> None:
     import dataclasses
 
@@ -1428,7 +1429,11 @@ def test_a_stop_observes_the_runners_final_ownership_write_before_allowing_repla
             pane = recipe._read_pane(tmp_path)
             assert pane is not None
             pane.known.update((table[pid].pid, table[pid].start_time) for pid in (8, 9, 13))
-            recipe._write_pane(tmp_path / recipe.PID, pane)
+            recipe._write_pane(pane)
+            if transition == "replaced":
+                recipe._write_pane(dataclasses.replace(pane, leader=(70, 700)))
+            elif transition == "missing":
+                (tmp_path / recipe.PANE).unlink()
             table.pop(7)
             table.pop(3)
             for pid in (8, 9, 13):

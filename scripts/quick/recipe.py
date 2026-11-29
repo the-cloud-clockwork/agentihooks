@@ -36,6 +36,7 @@ OVERRIDE = "--engineer-command needs N=<JSON list> with N from 1 to {engineers}"
 
 @dataclass(frozen=True)
 class _Pane:
+    path: Path
     leader: tuple[int, int]
     session: tuple[int, int]
     runner: tuple[int, int]
@@ -170,11 +171,13 @@ def record(pid_file: Path, pid: int) -> int:
     return process.start_time
 
 
-def _write_pane(pid_file: Path, pane: _Pane) -> None:
+def _write_pane(pane: _Pane) -> None:
     protected = (pane.leader, pane.session, pane.runner, *sorted(pane.protected))
     before = "\n".join(f"{pid} {start}" for pid, start in protected)
     known = "\n".join(f"{pid} {start}" for pid, start in sorted(pane.known))
-    pid_file.with_name(PANE).write_text(before + "\n\n" + known)
+    pending = pane.path.with_name(PANE + ".pending")
+    pending.write_text(before + "\n\n" + known)
+    pending.replace(pane.path)
 
 
 def _record_pane(pid_file: Path, pid: int, protected: Sequence[proc.Process]) -> _Pane:
@@ -183,13 +186,14 @@ def _record_pane(pid_file: Path, pid: int, protected: Sequence[proc.Process]) ->
     session = table[leader.sid]
     runner = table[leader.ppid]
     pane = _Pane(
+        pid_file.with_name(PANE),
         (leader.pid, leader.start_time),
         (session.pid, session.start_time),
         (runner.pid, runner.start_time),
         frozenset((found.pid, found.start_time) for found in protected if found.sid == leader.sid),
         set(),
     )
-    _write_pane(pid_file, pane)
+    _write_pane(pane)
     return pane
 
 
@@ -206,8 +210,10 @@ def _read_pane(seat_dir: Path) -> _Pane | None:
     before, known = text.split("\n\n")
     leader, session, runner, *protected = [_pair(line) for line in before.splitlines()]
     if session not in protected or runner not in protected or leader in protected:
-        raise ValueError("The pane protected identities are incomplete")
-    return _Pane(leader, session, runner, frozenset(protected), {_pair(line) for line in known.splitlines()})
+        raise ValueError
+    return _Pane(
+        seat_dir / PANE, leader, session, runner, frozenset(protected), {_pair(line) for line in known.splitlines()}
+    )
 
 
 def _owned_roots(pane: _Pane, table: Mapping[int, proc.Process]) -> set[int]:
@@ -245,12 +251,25 @@ def _pane_descendants(pane: _Pane, table: Mapping[int, proc.Process]) -> list[pr
     return [found for found in table.values() if found.pid in owned and found.state not in ("Z", "X")]
 
 
+def _refresh_pane(pane: _Pane) -> None:
+    current = _read_pane(pane.path.parent)
+    if current is None or (current.leader, current.session, current.runner, current.protected) != (
+        pane.leader,
+        pane.session,
+        pane.runner,
+        pane.protected,
+    ):
+        raise ValueError
+    pane.known.update(current.known)
+
+
 def _pane_members(pane: _Pane) -> list[proc.Process]:
     table = proc.processes(Path("/proc"))
+    _refresh_pane(pane)
     for pid, start in (pane.leader, pane.session, pane.runner):
         found = table.get(pid)
         if found is not None and found.start_time != start:
-            raise ValueError("The pane process identity changed")
+            raise ValueError
     members = _pane_descendants(pane, table)
     pane.known.update((found.pid, found.start_time) for found in members)
     return members
@@ -330,7 +349,7 @@ def run_program(
                 if _end_pane(pane) if pane is not None else _end_group(process.pid, start):
                     break
             if pane is not None:
-                _write_pane(pid_file, pane)
+                _write_pane(pane)
             return process.wait()
         finally:
             if terminal:
