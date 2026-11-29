@@ -1,0 +1,6 @@
+{
+  "scripts/instruction_register/redis_store.py:scripts.instruction_register.redis_store.xǁRedisVectorStoreǁcheckpoint:f470d7ce47618ea84ee4e0739bb885b1a16c0dab5b9e38a76b7c617ff55c6718": {
+    "reader": "standards_reader",
+    "reason": "checkpoint (redis_store.py:74) uses the same allow_nan=False argument as put, so None behaves like False: json.dumps raises ValueError on NaN or inf in both cases and finite payloads serialise identically."
+  }
+}
