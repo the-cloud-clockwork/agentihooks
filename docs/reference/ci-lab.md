@@ -5124,12 +5124,12 @@ A dequeue the hub learns from its GitHub poll or a webhook carries no `culprit` 
 request as not queued, so a later poll that reads it out of the queue publishes nothing. A second
 `merge.dequeued` event of the same removal can still follow: `Pulls.poll` reads GitHub and then
 calls `observe`, which publishes a queue event whenever the read `queued` differs from the hub's
-record, with no check that the read is newer than the record. A poll that read the pull request as
-queued before GitHub removed it, and lands after the culprit observation, records it as queued again
-and publishes `merge.queued`; the next poll that reads it out of the queue then publishes a second
-`merge.dequeued`, without `culprit`. A late `enqueued` webhook delivery does the same. The
-`wait-ends-dequeued` reactor re-checks merge waits on either `merge.dequeued` event, the one with
-`culprit` or a polled one, the same way and reads no `culprit`.
+record of an open pull request, with no check that the read is newer than the record. A poll that
+read the pull request as queued before GitHub removed it, and lands after the culprit observation,
+records it as queued again and publishes `merge.queued`; the next poll that reads it out of the
+queue then publishes a second `merge.dequeued`, without `culprit`. A late `enqueued` webhook
+delivery does the same. The `wait-ends-dequeued` reactor re-checks merge waits on either
+`merge.dequeued` event, the one with `culprit` or a polled one, the same way and reads no `culprit`.
 
 ### Remove a named entry
 
@@ -5166,7 +5166,7 @@ posts nothing.
 |---|---|
 | Naming | `test_the_first_entry_red_alone_is_the_culprit`, `test_an_entry_is_red_alone_when_any_unit_fails_while_another_misses_the_cache`, `test_a_red_group_green_entry_by_entry_is_an_interaction_naming_both`, `test_an_entry_with_no_units_to_grade_is_green_alone`, `test_a_miss_ahead_of_the_first_red_entry_leaves_the_group_undecided`, `test_a_miss_behind_the_culprit_does_not_hold_the_finding`, `test_a_group_of_fewer_than_two_entries_green_alone_names_nothing` |
 | Comment text | `test_the_culprit_comment_names_the_group_and_that_it_leaves_the_queue`, `test_the_interaction_comment_names_every_entry_and_the_one_that_leaves` |
-| App token and requests | `test_the_culprit_token_carries_only_pull_requests_and_contents_write`, `test_a_culprit_token_granted_on_another_repository_set_is_refused`, `test_a_culprit_token_with_contents_or_pull_requests_below_write_is_refused`, `test_a_culprit_token_carrying_other_permissions_as_well_is_accepted`, `test_comment_posts_the_body_on_the_pull_request_and_returns_its_url`, `test_a_refused_comment_raises_naming_the_request`, `test_dequeue_removes_the_pull_request_by_its_node_id`, `test_a_graphql_error_refuses_the_dequeue`, `test_a_url_that_names_no_pull_request_refuses_the_dequeue`, `test_a_refused_graphql_answer_raises_naming_its_status` |
+| App token and requests | `test_the_culprit_token_carries_only_pull_requests_and_contents_write`, `test_a_culprit_token_granted_on_another_repository_set_is_refused`, `test_a_culprit_token_with_contents_or_pull_requests_not_at_write_is_refused`, `test_a_culprit_token_carrying_other_permissions_as_well_is_accepted`, `test_comment_posts_the_body_on_the_pull_request_and_returns_its_url`, `test_a_refused_comment_raises_naming_the_request`, `test_dequeue_removes_the_pull_request_by_its_node_id`, `test_a_graphql_error_refuses_the_dequeue`, `test_a_url_that_names_no_pull_request_refuses_the_dequeue`, `test_a_refused_graphql_answer_raises_naming_its_status` |
 | Hub event and order | `test_the_dequeue_event_of_the_removed_entry_carries_its_culprit`, `test_a_dequeue_seen_on_github_carries_no_culprit`, `test_remove_comments_on_each_named_entry_then_announces_and_dequeues_the_removed_one`, `test_remove_announces_the_culprit_before_the_dequeue_is_sent` |
 
 ### Limitations

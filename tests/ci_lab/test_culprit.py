@@ -222,7 +222,7 @@ def test_a_culprit_token_granted_on_another_repository_set_is_refused(
         {"pull_requests": "write"},
     ],
 )
-def test_a_culprit_token_with_contents_or_pull_requests_below_write_is_refused(
+def test_a_culprit_token_with_contents_or_pull_requests_not_at_write_is_refused(
     monkeypatch: pytest.MonkeyPatch, permissions: dict[str, str]
 ) -> None:
     request = granting(monkeypatch, permissions, ["example/repo"])
