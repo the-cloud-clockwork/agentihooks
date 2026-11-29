@@ -29,6 +29,8 @@ def pid_one_record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> pytest.Mo
 @pytest.mark.feature("identity-pin-ignores-other-namespace-records")
 def test_a_command_in_the_registering_namespace_keeps_the_registry_name(pid_one_record: pytest.MonkeyPatch) -> None:
     pid_one_record.setattr(broadcast, "_local_namespace", lambda: POD)
+    pid_one_record.setattr(account_sessions, "agent_pid", lambda: 4242)
+    broadcast._save_sessions({"live": {"pid": 4242, "status": "alive", "name": ENDED, "process_namespace": POD}})
 
     assert Who.from_env().name == ENDED
 

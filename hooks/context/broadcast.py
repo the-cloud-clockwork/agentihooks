@@ -839,11 +839,10 @@ def _mark_session(pid: int, fields: dict[str, str]) -> int:
 
 def _session_mark(pid: int, key: str) -> str:
     here = _local_namespace()
-    sessions: dict[str, dict[str, object]] = _load_sessions()
     return next(
         (
             str(info[key])
-            for info in sessions.values()
+            for info in _load_sessions().values()
             if info.get("pid") == pid
             and info.get("status") == "alive"
             and info.get(key)
