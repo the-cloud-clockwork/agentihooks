@@ -16,7 +16,7 @@ def types():
     return types
 
 
-def test_task_browser_uses_the_task_folder_without_a_display(monkeypatch):
+def test_task_browser_uses_the_task_folder_without_a_display(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "proof-swarm")
     monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "hp1")
     monkeypatch.setenv("DISPLAY", ":0")
@@ -32,6 +32,8 @@ def test_task_browser_uses_the_task_folder_without_a_display(monkeypatch):
     assert params.args == [
         "--headless",
         "--isolated",
+        "--browser",
+        "chromium",
         "--executable-path",
         "/browser/chromium",
         "--viewport-size",
