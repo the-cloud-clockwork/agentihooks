@@ -129,7 +129,12 @@ def test_the_model_list_and_swarm_reads_answer_with_their_data(monkeypatch):
     )
     monkeypatch.setattr(resources, "read", lambda state, path, query, cache: seen.append((path, query)) or {"data": []})
     server = SimpleNamespace(
-        **{**vars(fake_server([])), "swarm_models": lambda: catalog, "swarm_status": lambda slug: {"slug": slug}}
+        **{
+            **vars(fake_server([])),
+            "swarm_models": lambda: catalog,
+            "swarm_status": lambda slug: {"slug": slug},
+            "swarm_part": lambda slug, name: {"slug": slug},
+        }
     )
     models = routes.dispatch(get_request("swarm/models"), as_services(server))
     assert models == {"data": catalog, "revision": resources.revision(catalog)}
