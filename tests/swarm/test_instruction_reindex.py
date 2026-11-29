@@ -14,14 +14,14 @@ from scripts.instruction_register.redis_store import RedisVectorStore
 from scripts.swarm import cli, instruction_cli
 from scripts.swarm.cli_parser import build_parser
 
-pytestmark = pytest.mark.feature("swarm-instruction-register-stores")
 
-
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_culture_add_accepts_one_instruction_line() -> None:
     args = build_parser().parse_args(["probe", "culture", "add", "use current guidance"])
     assert (args.command, args.action, args.text) == ("culture", "add", "use current guidance")
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_swarm_reindex_has_an_explicit_handler() -> None:
     args: Any = build_parser().parse_args(["probe", "reindex"])
     assert args.command == "reindex"
@@ -45,6 +45,7 @@ def store(monkeypatch: pytest.MonkeyPatch) -> Any:
     return SimpleNamespace(memory=SeatMemory(client), culture=SwarmCulture(client), config=config)
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_reindex_command_indexes_current_culture_and_only_active_notes(
     store: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -57,6 +58,7 @@ def test_reindex_command_indexes_current_culture_and_only_active_notes(
     assert json.loads(capsys.readouterr().out) == {"swarm": "probe", "indexed": 2, "failed": []}
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_culture_add_dispatch_preserves_quarantine_and_prints_the_new_text(
     store: Any, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -69,6 +71,7 @@ def test_culture_add_dispatch_preserves_quarantine_and_prints_the_new_text(
     assert store.culture.get("probe") == "- current guidance\n"
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_culture_set_and_show_preserve_file_text(
     store: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -81,6 +84,7 @@ def test_culture_set_and_show_preserve_file_text(
     assert capsys.readouterr().out == text
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_culture_set_refuses_quarantined_text_before_replacing_it(
     store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -93,11 +97,13 @@ def test_culture_set_refuses_quarantined_text_before_replacing_it(
     assert store.culture.get("probe") == "- retained\n"
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_culture_set_reports_an_unreadable_file(store: Any, tmp_path: Path) -> None:
     with pytest.raises(cli.SwarmError, match="cannot read the culture file"):
         cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "set", str(tmp_path / "missing")]))
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_empty_culture_show_keeps_the_existing_refusal_message(store: Any, capsys: pytest.CaptureFixture[str]) -> None:
     cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "show"]))
     captured = capsys.readouterr()
@@ -106,6 +112,7 @@ def test_empty_culture_show_keeps_the_existing_refusal_message(store: Any, capsy
 
 
 @pytest.mark.parametrize("text", ["", "# heading", "one\ntwo", "one\n"])
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_culture_add_refuses_every_non_instruction_line(store: Any, text: str) -> None:
     with pytest.raises(cli.SwarmError, match="culture add needs one instruction line"):
         cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "add", text]))

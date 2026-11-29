@@ -11,8 +11,6 @@ from scripts.instruction_register.redis_store import RedisVectorStore
 from scripts.instruction_register.swarm import reindex_culture
 from scripts.instruction_register.swarm_sources import CultureSource, NoteSource
 
-pytestmark = pytest.mark.feature("swarm-instruction-register-stores")
-
 
 @pytest.fixture
 def client() -> Any:
@@ -38,6 +36,7 @@ def gateway(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ChatJudge, "judge", judge)
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_stored_note_fields_and_culture_bytes_remain_compatible(client: Any) -> None:
     memory = SeatMemory(client)
     memory.learn("eng-1@probe", "engineer", "keep because needed", 10)
@@ -50,6 +49,7 @@ def test_stored_note_fields_and_culture_bytes_remain_compatible(client: Any) -> 
     assert culture.get("probe") == text
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_new_note_retires_judged_old_note_without_reusing_numbers(client: Any) -> None:
     memory = SeatMemory(client)
     assert memory.learn("eng-1@probe", "first", "old because replaced", 10) == (1, ())
@@ -60,6 +60,7 @@ def test_new_note_retires_judged_old_note_without_reusing_numbers(client: Any) -
     assert memory.learn("eng-1@probe", "third", "unrelated because needed", 30) == (3, ())
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_lower_note_preserves_canon_and_canon_can_replace_canon(client: Any) -> None:
     memory = SeatMemory(client)
     memory.learn("master@probe", "master", "old because canon", 10, "canon")
@@ -68,6 +69,7 @@ def test_lower_note_preserves_canon_and_canon_can_replace_canon(client: Any) -> 
     assert memory.learn("master@probe", "master", "current because canon", 30, "canon") == (3, (1,))
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_registration_failure_keeps_new_note_and_existing_guidance(
     client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -82,6 +84,7 @@ def test_registration_failure_keeps_new_note_and_existing_guidance(
     assert all("retired" not in note for note in memory.learned("eng-1@probe"))
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_registration_keeps_changed_judged_text(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     memory = SeatMemory(client)
     address = "eng-1@probe"
@@ -98,6 +101,7 @@ def test_registration_keeps_changed_judged_text(client: Any, monkeypatch: pytest
     assert "retired" not in memory.learned(address)[0]
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_registration_keeps_concurrently_promoted_canon(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     memory = SeatMemory(client)
     address = "eng-1@probe"
@@ -113,6 +117,7 @@ def test_registration_keeps_concurrently_promoted_canon(client: Any, monkeypatch
     assert "retired" not in memory.learned(address)[0]
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_notes_and_culture_are_isolated_between_swarms(client: Any) -> None:
     memory = SeatMemory(client)
     memory.learn("eng-1@other", "first", "old because retained", 10)
@@ -124,6 +129,7 @@ def test_notes_and_culture_are_isolated_between_swarms(client: Any) -> None:
     assert culture.get("other") == "- old guidance\n"
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_culture_add_removes_only_judged_lines_preserving_format(client: Any) -> None:
     culture = SwarmCulture(client)
     culture.set("probe", "# Culture\n\n- old guidance\n  - independent guidance\n")
@@ -132,6 +138,7 @@ def test_culture_add_removes_only_judged_lines_preserving_format(client: Any) ->
     )
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_culture_add_keeps_new_line_when_gateway_fails(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     culture = SwarmCulture(client)
     culture.set("probe", "- old guidance\n")
@@ -143,6 +150,7 @@ def test_culture_add_keeps_new_line_when_gateway_fails(client: Any, monkeypatch:
     assert getattr(culture, "add")("probe", "new guidance") == "- old guidance\n- new guidance\n"
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_culture_registration_preserves_concurrent_replacement(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     culture = SwarmCulture(client)
     culture.set("probe", "- old guidance\n")
@@ -155,6 +163,7 @@ def test_culture_registration_preserves_concurrent_replacement(client: Any, monk
     assert getattr(culture, "add")("probe", "new guidance") == ("# Replacement\n- old guidance\n- newest guidance\n")
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_culture_supersession_keeps_an_unrelated_concurrent_addition(
     client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -171,6 +180,7 @@ def test_culture_supersession_keeps_an_unrelated_concurrent_addition(
     assert culture.add("probe", "new guidance") == "- new guidance\n- independent addition\n"
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_newer_note_supersedes_an_older_note_whose_registration_is_delayed(
     client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -193,6 +203,7 @@ def test_newer_note_supersedes_an_older_note_whose_registration_is_delayed(
     assert [note["text"] for note in memory.learned("eng-1@probe") if "retired" not in note] == ["new because current"]
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_newer_culture_supersedes_an_older_line_whose_registration_is_delayed(
     client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -215,6 +226,7 @@ def test_newer_culture_supersedes_an_older_line_whose_registration_is_delayed(
     assert culture.get("probe") == "- new guidance\n"
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_readding_an_existing_culture_line_selects_again_as_the_newest_instruction(
     client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -228,6 +240,7 @@ def test_readding_an_existing_culture_line_selects_again_as_the_newest_instructi
     assert culture.add("probe", "old guidance") == "- old guidance\n"
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_culture_source_keeps_a_later_occurrence_of_the_judged_instruction(client: Any) -> None:
     culture = SwarmCulture(client)
     culture.set("probe", "- old guidance\n- incoming guidance\n- old guidance\n")
@@ -237,6 +250,7 @@ def test_culture_source_keeps_a_later_occurrence_of_the_judged_instruction(clien
     assert culture.get("probe") == "- old guidance\n- incoming guidance\n- old guidance\n"
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_note_source_refuses_a_newer_note_and_preserves_other_seats(client: Any) -> None:
     memory = SeatMemory(client)
     memory.learn("eng-1@probe", "first", "keep because current", 10)
@@ -248,6 +262,7 @@ def test_note_source_refuses_a_newer_note_and_preserves_other_seats(client: Any)
     assert "retired" not in memory.learned("eng-1@probe")[1]
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_reindex_indexes_active_notes_and_removes_obsolete_vectors(client: Any) -> None:
     memory = SeatMemory(client)
     address = "eng-1@probe"
@@ -268,6 +283,7 @@ def test_reindex_indexes_active_notes_and_removes_obsolete_vectors(client: Any) 
     assert vectors.nearest(source.namespace, (1.0, 0.0), 10) == ()
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_culture_set_reindexes_current_lines_and_removes_stale_vectors(client: Any) -> None:
     culture = SwarmCulture(client)
     source = CultureSource(culture, "probe")
@@ -282,6 +298,7 @@ def test_culture_set_reindexes_current_lines_and_removes_stale_vectors(client: A
     assert vectors.nearest(source.namespace, (1.0, 0.0), 10) == ()
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_missing_gateway_configuration_preserves_content_and_reports_reindex_failure(
     client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -320,6 +337,7 @@ def _removal_case(client: Any, kind: str) -> tuple[Any, Instruction, Callable[[]
 
 
 @pytest.mark.parametrize("kind", ["note", "culture"])
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_source_watch_retries_before_preserving_a_concurrent_change(
     client: Any, kind: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -350,6 +368,7 @@ def test_source_watch_retries_before_preserving_a_concurrent_change(
 
 
 @pytest.mark.parametrize("kind", ["note", "culture"])
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_source_watch_conflicts_are_bounded(client: Any, kind: str, monkeypatch: pytest.MonkeyPatch) -> None:
     from redis.exceptions import WatchError
 
@@ -376,6 +395,7 @@ def test_source_watch_conflicts_are_bounded(client: Any, kind: str, monkeypatch:
 
 
 @pytest.mark.parametrize("kind", ["note", "culture"])
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_source_acknowledges_an_already_absent_instruction(client: Any, kind: str) -> None:
     source, old, change = _removal_case(client, kind)
     change()
@@ -386,6 +406,7 @@ def test_source_acknowledges_an_already_absent_instruction(client: Any, kind: st
         assert source.remove(source.namespace, old) is True
 
 
+@pytest.mark.feature("swarm-instruction-register-stores")
 def test_note_source_acknowledges_a_missing_slot(client: Any) -> None:
     source = NoteSource(SeatMemory(client), "eng-1@probe", 2)
     assert source.remove(source.namespace, Instruction("1", "old because missing")) is True
