@@ -544,6 +544,9 @@ def _parse(raw: str | bytes) -> State:
     return State(**data)
 
 
+parse_grade = _parse
+
+
 @dataclass(frozen=True)
 class _Demand:
     tier: int
@@ -603,6 +606,9 @@ def _evidence(state: State) -> evidence.GradeEvidence:
     inputs = GradeInputs(state.repo, state.head, state.base, CLASSES[state.tier], state.grader, state.graded_commit)
     units = tuple(evidence.GradeUnit(slot.kind, slot.key, state.run) for slot in state.units.values())
     return evidence.GradeEvidence(state.run, inputs, units)
+
+
+grade_evidence = _evidence
 
 
 def _request(data: Mapping[str, Any]) -> GradeRequest:
@@ -786,6 +792,9 @@ def _still(quiet: _Quiet, states: Sequence[str | None], now_ms: int, repo_hold: 
 def _slug(repo: str) -> str:
     """Return owner/name of a repository URL."""
     return urlsplit(repo).path.removeprefix("/")
+
+
+repository_slug = _slug
 
 
 def summary(state: State) -> dict[str, Any]:

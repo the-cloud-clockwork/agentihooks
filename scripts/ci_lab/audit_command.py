@@ -8,8 +8,9 @@ import sys
 import time
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any, cast
 from urllib.parse import urlsplit
 
 from scripts.ci_lab import audit, contract, scheduler
@@ -42,18 +43,19 @@ class Runtime:
 def build(options: Options, environ: Mapping[str, str]) -> Runtime:
     import redis
 
-    client = redis.Redis.from_url(environ["CI_LAB_REDIS_URL"], decode_responses=True)
+    factory = cast(Any, redis.Redis)
+    client = factory.from_url(environ["CI_LAB_REDIS_URL"], decode_responses=True)
     objects = scheduler.storage(environ)
     raw = client.get(scheduler.GRADES + options.run)
     if raw is None:
         raise ValueError("audit source grade is missing")
-    source = scheduler._parse(raw)
+    source = scheduler.parse_grade(raw)
     if source.repo != options.repo or source.head != options.head:
         raise ValueError("audit source repository or head differs")
     store = Store(client, objects)
 
     def auth(repo: str) -> GitHubAppAuth:
-        return GitHubAppAuth(f"github.com/{scheduler._slug(repo)}", permissions={"contents": "read"})
+        return GitHubAppAuth(f"github.com/{scheduler.repository_slug(repo)}", permissions={"contents": "read"})
 
     toolchain = Toolchain(sys.version.split()[0], {}, "", "", environ.get(scheduler.IMAGE, ""), {})
     expander = scheduler.MirrorExpander(
@@ -90,8 +92,9 @@ def build(options: Options, environ: Mapping[str, str]) -> Runtime:
 
 def run(options: Options, runtime: Runtime) -> int:
     conclusion = "success"
+    ports = replace(runtime.ports, store=runtime.lab.snapshot())
     try:
-        audit.promotion_audit(runtime.ports, options.head)
+        audit.promotion_audit(ports, options.head)
     except audit.CILabVerdictMismatch:
         conclusion = "failure"
     path = runtime.lab.publish(conclusion)
@@ -103,7 +106,7 @@ def run(options: Options, runtime: Runtime) -> int:
                 "head": options.head,
                 "conclusion": conclusion,
                 "report": path,
-                "url": f"{options.url.rstrip('/')}/grades/{runtime.lab.execution.run}",
+                "url": f"{options.url.rstrip('/')}/grades/{options.head}",
             }
         )
     )
@@ -119,7 +122,7 @@ def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
     parser.add_argument("--url", default=environ.get("CI_LAB_URL", ""))
     parser.add_argument("--timeout", type=float, default=3600.0)
     args = parser.parse_args(argv)
-    parsed = urlsplit(args.url)
+    parsed = urlsplit(str(args.url))
     if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.username or parsed.password:
         parser.error("--url or CI_LAB_URL must name the lab without credentials")
     if not math.isfinite(args.timeout) or args.timeout <= 0:

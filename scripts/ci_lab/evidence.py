@@ -82,11 +82,17 @@ def _load(objects: Objects, run: str) -> GradeEvidence | None:
     return GradeEvidence(run=document["run"], inputs=GradeInputs(**document["inputs"]), units=units)
 
 
+load_grade = _load
+
+
 def _missing(objects: Objects, units: Sequence[GradeUnit]) -> list[str]:
     paths = [unit_path(unit.kind, unit.key, name) for unit in units for name in NAMES]
     folders = dict.fromkeys(path.rsplit("/", 1)[0] + "/" for path in paths)
     present = {key for folder in folders for key in objects.keys(folder)}
     return [path for path in paths if path not in present]
+
+
+missing_units = _missing
 
 
 def _render(evidence: GradeEvidence, units: Sequence[GradeUnit], missing: Set[str]) -> str:

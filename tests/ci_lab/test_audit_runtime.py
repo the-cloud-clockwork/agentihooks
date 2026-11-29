@@ -202,6 +202,10 @@ def test_command_publishes_real_fresh_evidence_and_files_mismatches(
     outcome: str,
     exit_code: int,
 ) -> None:
+    from unittest.mock import Mock
+
+    from scripts.ci_lab import service
+
     harness.outcome = outcome
     lab, tasks = harness.lab(), Tasks()
     runtime = audit_command.Runtime(audit.Ports(harness.store, lab, tasks, "crew"), lab)
@@ -223,7 +227,7 @@ def test_command_publishes_real_fresh_evidence_and_files_mismatches(
         "head": HEAD,
         "conclusion": conclusion,
         "report": f"lab/grades/{RUN}/audit.json",
-        "url": f"http://lab:8800/grades/{RUN}",
+        "url": f"http://lab:8800/grades/{HEAD}",
     }
     report = json.loads(harness.objects.read(output["report"]))
     assert report["expected"] == report["received"] == len(harness.units)
@@ -236,6 +240,11 @@ def test_command_publishes_real_fresh_evidence_and_files_mismatches(
     assert scheduler._parse(harness.client.get(scheduler.GRADES + SOURCE)) == harness.source
     shown, missing = evidence.show(harness.objects, [RUN])
     assert missing == [] and RUN in shown and HEAD in shown
+    reader = scheduler.Scheduler(harness.client, harness.objects, Mock(), scheduler.Settings(frozenset()))
+    routes = service.Routes(Mock(), lambda: None, reader.grades_of)
+    status, payload = routes.respond("GET", output["url"], b"", None)
+    assert status == 200 and payload["head"] == HEAD
+    assert any(grade["run"] == RUN for grade in payload["grades"])
     assert len(seen) == 1 and seen[0].timeout == 3600.0
     assert len(tasks.added) == (1 if exit_code else 0)
     if exit_code:
@@ -309,3 +318,37 @@ def test_command_refuses_a_missing_or_unrelated_source_before_expanding(
     options = audit_command.Options(HEAD, run, repo, "crew", "http://lab:8800", 10.0)
     with pytest.raises(ValueError):
         audit_command.build(options, {"CI_LAB_REDIS_URL": "redis://lab/0"})
+
+
+@pytest.mark.feature("lab-production-promotion-audit")
+@pytest.mark.parametrize("change", ["disable", "delete"])
+def test_command_compares_captured_verdicts_after_the_live_cache_disappears(
+    harness: Harness,
+    capsys: pytest.CaptureFixture[str],
+    change: str,
+) -> None:
+    from scripts.ci_lab.store import INDEX
+
+    harness.outcome = "failed"
+    lab, tasks = harness.lab(), Tasks()
+
+    def finish() -> None:
+        harness.finish()
+        if change == "disable":
+            harness.store.disable("test")
+        else:
+            for unit in harness.units:
+                harness.client.delete(f"{INDEX}test:{unit.key}")
+
+    lab.execution = replace(lab.execution, wait=finish)
+    runtime = audit_command.Runtime(audit.Ports(harness.store, lab, tasks, "crew"), lab)
+    options = audit_command.Options(HEAD, SOURCE, REPO, "crew", "http://lab:8800", 10.0)
+    assert audit_command.run(options, runtime) == 1
+    output = json.loads(capsys.readouterr().out)
+    assert output["conclusion"] == "failure"
+    report = json.loads(harness.objects.read(output["report"]))
+    assert len(report["units"]) == report["expected"] == report["received"] == len(harness.units)
+    assert all(
+        row["cached_verdict"]["passed"] is True and row["fresh"]["outcome"] == "failed" for row in report["units"]
+    )
+    assert len(tasks.added) == 1

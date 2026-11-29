@@ -4477,10 +4477,11 @@ The adapter checks the original immutable grade evidence, its cached reports and
 unit. Fresh promotion expansion must reproduce the complete test batch inventory and its inputs.
 Every recorded unit then receives a new job key in the promotion class, with the original checkout
 and copied manifest. Completed queue jobs and stored verdicts cannot answer those fresh jobs.
-Original verdicts and objects remain available for comparison.
+The command captures the original verdicts before enqueueing, so a concurrent reuse disable cannot
+remove a unit from comparison. Original objects remain unchanged.
 
 The command prints JSON containing the source run, audit run, head, comparison conclusion,
-immutable report path and a real `/grades/<run>` URL served by the lab. The report includes the
+immutable report path and a real `/grades/<head>` URL served by the lab. The report includes the
 expected and received unit counts and each original unit's fresh execution. Matching comparisons
 exit zero; mismatches exit one after the existing reuse disable and ledger filing behavior.
 Missing or incomplete inputs, lost execution and absent reports fail. `--timeout` bounds the wait

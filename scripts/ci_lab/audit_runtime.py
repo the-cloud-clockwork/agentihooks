@@ -9,9 +9,19 @@ from scripts.ci_lab import evidence
 from scripts.ci_lab.audit import Cached, Regrade
 from scripts.ci_lab.objects import Objects, grade_prefix, unit_path, upload_path
 from scripts.ci_lab.queue import Job, Queue
-from scripts.ci_lab.scheduler import GRADES, Slot, State, _evidence
+from scripts.ci_lab.scheduler import GRADES, Slot, State, grade_evidence
 from scripts.ci_lab.store import Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
+
+
+class Baseline(Store):
+    def __init__(self, store: Store, verdicts: Sequence[Verdict]) -> None:
+        super().__init__(store.client, store.objects)
+        self.verdicts = {(verdict.kind, verdict.key): verdict for verdict in verdicts}
+
+    def get(self, kind: str, key: str, *, bypass_negative: bool = False) -> Verdict | None:
+        verdict = self.verdicts.get((kind, key))
+        return None if verdict is not None and bypass_negative and not verdict.passed else verdict
 
 
 @dataclass(frozen=True)
@@ -29,6 +39,17 @@ class Lab:
     expected: Sequence[Unit]
     execution: Execution
     result: State | None = field(default=None, init=False)
+    baseline: dict[tuple[str, str], Verdict] = field(default_factory=dict[tuple[str, str], Verdict], init=False)
+
+    def snapshot(self) -> Store:
+        verdicts: list[Verdict] = []
+        for unit in self.suite(self.source.head):
+            verdict = self.execution.store.get(unit.kind, unit.key)
+            if verdict is None:
+                raise ValueError("audit baseline disappeared before execution")
+            verdicts.append(verdict)
+        self.baseline = {(verdict.kind, verdict.key): verdict for verdict in verdicts}
+        return Baseline(self.execution.store, verdicts)
 
     def suite(self, head: str) -> tuple[Cached, ...]:
         if head != self.source.head:
@@ -42,12 +63,12 @@ class Lab:
         refs = {ref for group in self.source.gates.values() for ref in group}
         if refs != set(self.source.units):
             raise ValueError("audit source gate inventory is not complete")
-        recorded = evidence._load(self.execution.objects, self.source.run)
+        recorded = evidence.load_grade(self.execution.objects, self.source.run)
         if recorded is None or recorded.inputs.head != head or recorded.run != self.source.run:
             raise ValueError("audit source evidence is missing or names another head")
         if {(unit.kind, unit.key) for unit in recorded.units} != set(expected):
             raise ValueError("audit source evidence does not hold the complete suite")
-        if evidence._missing(self.execution.objects, recorded.units):
+        if evidence.missing_units(self.execution.objects, recorded.units):
             raise ValueError("audit source reports are incomplete")
         for identity, unit in expected.items():
             slot = actual[identity]
@@ -159,7 +180,7 @@ class Lab:
             ref="",
             superseded=False,
         )
-        evidence.record(self.execution.objects, _evidence(self.result))
+        evidence.record(self.execution.objects, grade_evidence(self.result))
 
     def publish(self, conclusion: str) -> str:
         if self.result is None:
@@ -176,6 +197,7 @@ class Lab:
             "units": [
                 {
                     "cached": asdict(Cached(original.kind, original.key, self.source.head, self.source.run)),
+                    "cached_verdict": asdict(self.baseline[(original.kind, original.key)]),
                     "fresh": asdict(slot),
                 }
                 for original, slot in zip(self.expected, self.result.units.values(), strict=True)

@@ -14233,6 +14233,7 @@
         "tests/ci_lab/test_audit_runtime.py::test_command_publishes_real_fresh_evidence_and_files_mismatches",
         "tests/ci_lab/test_audit_runtime.py::test_command_builds_real_queue_store_and_full_suite_expansion",
         "tests/ci_lab/test_audit_runtime.py::test_command_refuses_a_missing_or_unrelated_source_before_expanding",
+        "tests/ci_lab/test_audit_runtime.py::test_command_compares_captured_verdicts_after_the_live_cache_disappears",
         "tests/ci_lab/test_audit_command.py::test_command_refuses_unbounded_or_nonpositive_timeout",
         "tests/ci_lab/test_audit_command.py::test_command_refuses_an_absent_or_credentialed_lab_url"
       ]
