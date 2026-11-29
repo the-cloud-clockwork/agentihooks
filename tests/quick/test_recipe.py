@@ -1045,6 +1045,61 @@ def test_a_forced_stop_kills_a_program_that_ignores_the_stop_signal_and_the_chil
 
 
 @pytest.mark.feature("quick-program-forced-stop")
+@pytest.mark.parametrize("force", [False, True], ids=["stop", "relaunch"])
+def test_a_forced_stop_ends_children_that_change_process_group_in_the_pane_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, force: bool
+) -> None:
+    monkeypatch.setattr(recipe, "STOP_GRACE_S", 0.5)
+    child = tmp_path / "child.pid"
+    program = (
+        "/bin/bash",
+        "-m",
+        "-c",
+        'trap "" TERM; sleep 300 & echo "$!" > "$1"; wait',
+        "program",
+        str(child),
+    )
+    _swarm(tmp_path, program)
+    seat_dir = paths.seat_dir(tmp_path, "eng-1")
+    launcher = tmp_path / "command.sh"
+    launcher.write_text(recipe.script(program, {}, seat_dir / recipe.PID, str(tmp_path)))
+    pane = subprocess.Popen(
+        ["bash", str(launcher)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    try:
+        _until(lambda: recipe.alive(seat_dir) and child.is_file() and child.read_text().endswith("\n"))
+        pids = (int((seat_dir / recipe.PID).read_text()), int(child.read_text()))
+        table = proc.processes()
+        assert table[pids[1]].pgid != table[pids[0]].pgid
+        assert table[pids[1]].sid == table[pids[0]].sid == pane.pid
+        started = {pid: table[pid].start_time for pid in pids}
+        shell = {pane.pid: table[pane.pid].start_time}
+
+        def relaunch(*args: object, **kwargs: object) -> str:
+            assert _running(started) == []
+            assert _running(shell) == [pane.pid]
+            return "started"
+
+        if force:
+            monkeypatch.setattr(launch, "relaunch", relaunch)
+            assert launch.force(tmp_path, "eng-1", {}, bare=lambda value: True) == "started"
+        else:
+            assert recipe.stop(seat_dir) is True
+        assert _running(started) == []
+        assert _running(shell) == [pane.pid]
+        output, _ = pane.communicate(b"printf 'pane survived\\n'\nexit\n", timeout=15)
+        assert output == b"pane survived\n"
+        assert pane.returncode == 0
+    finally:
+        _end_session(pane.pid)
+        pane.wait()
+
+
+@pytest.mark.feature("quick-program-forced-stop")
 def test_a_forced_stop_lets_a_program_end_on_the_stop_signal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(recipe, "STOP_GRACE_S", 15.0)
     ready = tmp_path / "ready"
