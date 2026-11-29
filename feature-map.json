@@ -2323,7 +2323,9 @@
         "tests/swarm/test_readiness.py::test_an_offer_carries_only_the_quota_restrictions_needed_before_claim",
         "tests/swarm/test_readiness.py::test_publish_refreshes_quota_metadata_without_a_new_claim_generation"
       ],
-      "rules": ["event-claim-before-account-eligibility"]
+      "rules": [
+        "event-claim-before-account-eligibility"
+      ]
     },
     {
       "id": "hub-admission-expert-room-reserve",
@@ -4611,7 +4613,9 @@
     },
     {
       "id": "tick-lost-agent-keeps-record-until-retired",
-      "rules": ["lost-reap-drops-after-refused-retire"],
+      "rules": [
+        "lost-reap-drops-after-refused-retire"
+      ],
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lost-master-recovery-pane",
       "behaviour": "A lost agent stays recorded while pane retirement refuses, records the refusal and retries next tick; successful retirement closes the pane and drops the record. Deliberate termination also preserves its record on retirement refusal.",
@@ -6213,7 +6217,9 @@
         "tests/swarm/test_dispatcher.py::test_small_lanes_keep_a_positive_focus_share",
         "tests/swarm/test_dispatcher.py::test_small_lanes_yield_focus_when_disabled_or_full"
       ],
-      "rules": ["focus-share-floor-division"]
+      "rules": [
+        "focus-share-floor-division"
+      ]
     },
     {
       "id": "swarm-review-dispatcher-lane-cap",
@@ -11843,7 +11849,7 @@
       "id": "launch-hotfix-promotion",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-stall-hotfix-route",
-      "behaviour": "A dev push of a pull request labelled launch hotfix when it entered the merge queue, whose own Gate — Required passed on its head promotes once the unit suite passes, even when unrelated promotion checks are red, and the red run still files its fixer tasks; an unlabelled pull request, a pull request whose own grade did not pass or a red unit suite never takes the route.",
+      "behaviour": "A dev push of a pull request labelled launch hotfix when it entered the merge queue, whose own Gate \u2014 Required passed on its head promotes once the unit suite passes, even when unrelated promotion checks are red, and the red run still files its fixer tasks; an unlabelled pull request, a pull request whose own grade did not pass or a red unit suite never takes the route.",
       "seam": "the Tests workflow launch-hotfix job through scripts.ci_launch_hotfix, the promote job condition, and promotion_watch.refresh",
       "tests": [
         "tests/contracts/promotion/test_workflow.py::test_a_launch_hotfix_promotes_past_a_red_promotion_dependency_in_hotfix_mode",
@@ -13656,7 +13662,9 @@
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-intake-drain",
       "behaviour": "One scheduler intake drains successive head consumer batches until a short or empty fetch or a ten second monotonic budget ends, including batches containing only completed checks, while preserving delivery order and keeping collected heads unacknowledged if a later fetch or observer fails. Remaining heads are read on the next call so release and admission can continue each pass.",
       "seam": "scripts.ci_lab.scheduler.BusInbox.heads over a paginated bus consumer and a controlled monotonic clock",
-      "rules": ["lab-intake-single-batch"],
+      "rules": [
+        "lab-intake-single-batch"
+      ],
       "tests": [
         "tests/ci_lab/test_scheduler_intake.py::test_one_intake_drains_a_backlog_larger_than_the_default_batch",
         "tests/ci_lab/test_scheduler_intake.py::test_a_short_or_empty_batch_ends_intake_without_another_fetch",
@@ -14235,7 +14243,22 @@
         "tests/ci_lab/test_audit_runtime.py::test_command_refuses_a_missing_or_unrelated_source_before_expanding",
         "tests/ci_lab/test_audit_runtime.py::test_command_compares_captured_verdicts_after_the_live_cache_disappears",
         "tests/ci_lab/test_audit_command.py::test_command_refuses_unbounded_or_nonpositive_timeout",
-        "tests/ci_lab/test_audit_command.py::test_command_refuses_an_absent_or_credentialed_lab_url"
+        "tests/ci_lab/test_audit_command.py::test_command_refuses_an_absent_or_credentialed_lab_url",
+        "tests/ci_lab/test_audit_runtime.py::test_completed_failing_promotion_is_a_valid_baseline",
+        "tests/ci_lab/test_audit_runtime.py::test_snapshot_refuses_a_baseline_lost_while_it_is_captured",
+        "tests/ci_lab/test_audit_runtime.py::test_grade_refuses_a_partial_suite_or_another_priority",
+        "tests/ci_lab/test_audit_runtime.py::test_grade_refuses_a_partial_enqueue",
+        "tests/ci_lab/test_audit_runtime.py::test_missing_job_is_an_explicit_failure",
+        "tests/ci_lab/test_audit_runtime.py::test_completed_jobs_are_collected_before_waiting_for_leased_jobs",
+        "tests/ci_lab/test_audit_runtime.py::test_worker_reports_and_logs_keep_their_actual_values",
+        "tests/ci_lab/test_audit_runtime.py::test_audit_evidence_preserves_checkout_and_resets_original_posting_state",
+        "tests/ci_lab/test_audit_runtime.py::test_unfinished_audit_cannot_publish_a_success",
+        "tests/ci_lab/test_audit_runtime.py::test_report_reads_are_scoped_to_original_units_and_finished_jobs",
+        "tests/ci_lab/test_audit_runtime.py::test_captured_verdicts_are_independent_of_mutable_report_metadata",
+        "tests/ci_lab/test_audit_command.py::test_required_audit_inputs_fail_before_service_access",
+        "tests/ci_lab/test_audit_command.py::test_invalid_audit_inputs_explain_the_required_correction",
+        "tests/ci_lab/test_audit_command.py::test_configured_url_and_fractional_timeout_reach_the_audit",
+        "tests/ci_lab/test_audit_command.py::test_service_errors_return_the_failure_code_and_diagnostic"
       ]
     },
     {

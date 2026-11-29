@@ -4502,6 +4502,7 @@ sample for missing history.
 | `lab` | `audit.Lab` | Lists the units to compare and grades them |
 | `tasks` | `audit.Tasks` | Files one task per differing kind with `add_task(slug, fields, by)`; `scripts.swarm.ledger_client.LedgerClient` has that method |
 | `slug` | `str` | The ledger the tasks go to |
+| `baseline` | Optional mapping from kind and key to `store.Verdict` | Compares captured verdicts when provided; otherwise reads the store as before |
 
 `audit.Lab` is a protocol of three methods:
 

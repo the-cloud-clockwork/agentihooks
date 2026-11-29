@@ -10,7 +10,7 @@ import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 from urllib.parse import urlsplit
 
 from scripts.ci_lab import audit, contract, scheduler
@@ -43,7 +43,7 @@ class Runtime:
 def build(options: Options, environ: Mapping[str, str]) -> Runtime:
     import redis
 
-    factory = cast(Any, redis.Redis)
+    factory: Any = redis.Redis
     client = factory.from_url(environ["CI_LAB_REDIS_URL"], decode_responses=True)
     objects = scheduler.storage(environ)
     raw = client.get(scheduler.GRADES + options.run)
@@ -92,7 +92,7 @@ def build(options: Options, environ: Mapping[str, str]) -> Runtime:
 
 def run(options: Options, runtime: Runtime) -> int:
     conclusion = "success"
-    ports = replace(runtime.ports, store=runtime.lab.snapshot())
+    ports = replace(runtime.ports, baseline=runtime.lab.snapshot())
     try:
         audit.promotion_audit(ports, options.head)
     except audit.CILabVerdictMismatch:
@@ -119,15 +119,16 @@ def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
     parser.add_argument("--run", required=True)
     parser.add_argument("--repo", required=True)
     parser.add_argument("--ledger", required=True)
-    parser.add_argument("--url", default=environ.get("CI_LAB_URL", ""))
+    parser.add_argument("--url")
     parser.add_argument("--timeout", type=float, default=3600.0)
     args = parser.parse_args(argv)
-    parsed = urlsplit(str(args.url))
+    url = str(environ.get("CI_LAB_URL") if args.url is None else args.url)
+    parsed = urlsplit(url)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.username or parsed.password:
         parser.error("--url or CI_LAB_URL must name the lab without credentials")
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be positive")
-    options = Options(args.head, args.run, args.repo, args.ledger, args.url, args.timeout)
+    options = Options(args.head, args.run, args.repo, args.ledger, url, args.timeout)
     try:
         return run(options, build(options, environ))
     except ValueError as error:

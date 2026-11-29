@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
+from types import MappingProxyType
 
 from scripts.ci_lab import evidence
 from scripts.ci_lab.audit import Cached, Regrade
@@ -12,16 +13,6 @@ from scripts.ci_lab.queue import Job, Queue
 from scripts.ci_lab.scheduler import GRADES, Slot, State, grade_evidence
 from scripts.ci_lab.store import Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
-
-
-class Baseline(Store):
-    def __init__(self, store: Store, verdicts: Sequence[Verdict]) -> None:
-        super().__init__(store.client, store.objects)
-        self.verdicts = {(verdict.kind, verdict.key): verdict for verdict in verdicts}
-
-    def get(self, kind: str, key: str, *, bypass_negative: bool = False) -> Verdict | None:
-        verdict = self.verdicts.get((kind, key))
-        return None if verdict is not None and bypass_negative and not verdict.passed else verdict
 
 
 @dataclass(frozen=True)
@@ -41,7 +32,7 @@ class Lab:
     result: State | None = field(default=None, init=False)
     baseline: dict[tuple[str, str], Verdict] = field(default_factory=dict[tuple[str, str], Verdict], init=False)
 
-    def snapshot(self) -> Store:
+    def snapshot(self) -> Mapping[tuple[str, str], Verdict]:
         verdicts: list[Verdict] = []
         for unit in self.suite(self.source.head):
             verdict = self.execution.store.get(unit.kind, unit.key)
@@ -49,7 +40,7 @@ class Lab:
                 raise ValueError("audit baseline disappeared before execution")
             verdicts.append(verdict)
         self.baseline = {(verdict.kind, verdict.key): verdict for verdict in verdicts}
-        return Baseline(self.execution.store, verdicts)
+        return MappingProxyType(self.baseline.copy())
 
     def suite(self, head: str) -> tuple[Cached, ...]:
         if head != self.source.head:
@@ -96,7 +87,7 @@ class Lab:
         identities = [f"{self.source.head}:{unit.kind}:{unit.key}" for unit in fresh]
         if any(job is not None for job in self.execution.queue.jobs(identities)):
             raise ValueError("audit job identity was already used")
-        for original, unit in zip(self.expected, fresh, strict=True):
+        for original, unit in zip(self.expected, fresh):
             if original.manifest_digest:
                 manifest = self.execution.objects.read(unit_path(original.kind, original.key, "manifest"))
                 self.execution.objects.write_once(unit_path(unit.kind, unit.key, "manifest"), manifest)
@@ -112,7 +103,7 @@ class Lab:
         if added != identities:
             raise ValueError("audit did not submit every fresh job")
         jobs = self._collect(identities)
-        verdicts = tuple(self._verdict(original, job) for original, job in zip(self.expected, jobs, strict=True))
+        verdicts = tuple(self._verdict(original, job) for original, job in zip(self.expected, jobs))
         self._record(fresh, jobs)
         return Regrade(self.execution.run, verdicts)
 
@@ -146,7 +137,7 @@ class Lab:
         )
         document = {"report": report, "verdict": asdict(replace(verdict, key=job.unit.key))}
         self.execution.objects.write_once(
-            unit_path(job.unit.kind, job.unit.key, "report"), json.dumps(document, sort_keys=True).encode()
+            unit_path(job.unit.kind, job.unit.key, "report"), json.dumps(document).encode()
         )
         log_path = upload_path(job.id, "log")
         log = self.execution.objects.read(log_path) if log_path in present else b""
@@ -155,8 +146,7 @@ class Lab:
 
     def _record(self, fresh: Sequence[Unit], jobs: Sequence[Job]) -> None:
         translated = {
-            f"{original.kind}:{original.key}": f"{unit.kind}:{unit.key}"
-            for original, unit in zip(self.expected, fresh, strict=True)
+            f"{original.kind}:{original.key}": f"{unit.kind}:{unit.key}" for original, unit in zip(self.expected, fresh)
         }
         slots = {
             f"{job.unit.kind}:{job.unit.key}": Slot(
@@ -200,7 +190,7 @@ class Lab:
                     "cached_verdict": asdict(self.baseline[(original.kind, original.key)]),
                     "fresh": asdict(slot),
                 }
-                for original, slot in zip(self.expected, self.result.units.values(), strict=True)
+                for original, slot in zip(self.expected, self.result.units.values())
             ],
         }
         self.execution.objects.write_once(path, json.dumps(document).encode())
