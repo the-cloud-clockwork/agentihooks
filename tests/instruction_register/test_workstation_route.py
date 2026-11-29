@@ -37,7 +37,8 @@ def wire(monkeypatch: pytest.MonkeyPatch) -> list[urllib.request.Request]:
     def open_request(request: urllib.request.Request, timeout: int) -> io.BytesIO:
         assert timeout == 30
         requests.append(request)
-        body = json.loads(request.data or b"{}")
+        assert isinstance(request.data, bytes)
+        body = json.loads(request.data)
         if request.full_url.endswith("/embeddings"):
             reply = {"model": body["model"], "data": [{"index": 0, "embedding": [1.0, 0.0]}]}
         else:
@@ -87,7 +88,9 @@ def test_default_shared_embedding_headers_remain_unchanged(wire: list[urllib.req
         "Content-type": "application/json",
     }
     assert wire[0].get_method() == "POST"
-    assert json.loads(wire[0].data or b"{}") == {"model": "route-embedding", "input": ["guidance"]}
+    payload = wire[0].data
+    assert isinstance(payload, bytes)
+    assert json.loads(payload) == {"model": "route-embedding", "input": ["guidance"]}
 
 
 @pytest.mark.feature("instruction-register-workstation-route")
