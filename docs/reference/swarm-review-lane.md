@@ -298,7 +298,9 @@ contract line.
 
 The review pass also scopes out open, unclaimed pull request and merge group
 reviews when their linked pull request merges or closes, and older release
-reviews when a newer version of the same repository is known. Bounded
+reviews when a newer version of the same repository is known. A newer merge
+group of the same repository and pull request scopes out its older open,
+unclaimed merge group reviews, newer meaning later in ledger order. Bounded
 reconciliation reads hub pull tracking state and persisted release reviews to
 recover missed events or refused cleanup. Claimed reviews remain with their
 reviewer. Automatic scope out does not mark a review done or waive the manual

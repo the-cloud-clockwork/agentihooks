@@ -90,12 +90,21 @@ def test_two_group_events_for_one_pull_leave_only_the_newer_review_open() -> Non
 @pytest.mark.feature("review-group-supersede")
 def test_a_newer_group_event_retires_the_older_open_review_of_its_pull() -> None:
     bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
-    old, other = group(found, "old"), group(found, "other", 8)
+    oldest, old, other = group(found, "oldest"), group(found, "old"), group(found, "other", 8)
     publish(bus, "merge_group.requested", requested("new"), "new")
-    actions = run(bus, ledger, doc(old, other), found)
-    assert len(actions) == 2
-    assert scoped(ledger) == {path(old)}
+    actions = run(bus, ledger, doc(oldest, old, other), found)
+    assert len(actions) == 3
+    assert scoped(ledger) == {path(oldest), path(old)}
     assert {operation["status"] for operation in ledger.writes} == {REASON}
+
+
+@pytest.mark.feature("review-group-supersede")
+def test_group_pulls_match_across_repository_case() -> None:
+    bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
+    old = group(found, "old", 7, "https://github.com/Acme/Widgets")
+    publish(bus, "merge_group.requested", {**requested("new"), "repository": "https://github.com/ACME/WIDGETS"}, "new")
+    run(bus, ledger, doc(old), found)
+    assert scoped(ledger) == {path(old)}
 
 
 @pytest.mark.feature("review-group-supersede")
