@@ -1169,6 +1169,7 @@ def test_a_forced_stop_finds_a_pane_child_after_its_parent_detaches(
             assert recipe.stop(seat_dir) is True
         assert _running(started) == []
         assert _running(preserved) == list(preserved)
+        _end_session(detached_pid)
         output, _ = pane.communicate(b"printf 'pane survived\\n'\nexit\n", timeout=15)
         assert output == b"pane survived\n"
         assert pane.returncode == 0
