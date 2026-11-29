@@ -1,0 +1,10 @@
+{
+  "id": "controller-wait-scheduler-errors",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-controller-wait-scheduler-errors",
+  "behaviour": "Controller tick waits finish on the local clock after scheduler bus outages when global state is bus, Redis or unset, preserve the requested delay and accept the next scheduled wait.",
+  "seam": "controller._tick_wait",
+  "tests": [
+    "tests/swarm/test_controller_wait.py::test_tick_wait_finishes_on_the_local_clock_after_bus_unavailable"
+  ]
+}
