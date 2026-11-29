@@ -257,3 +257,22 @@ def test_preemption_classifies_followups_once_per_pass(monkeypatch: pytest.Monke
     actions = preempt.step("sw", store, rows, doc, full, 2, lambda *_: "")
     assert len(actions) == 2
     assert calls == [doc]
+
+
+@pytest.mark.feature("swarm-followup-back-of-queue")
+def test_preemption_asks_a_deferred_followup_holder_before_planned_work() -> None:
+    import fakeredis
+
+    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    doc = document(
+        task("first", "urgent"),
+        task("planned", "low", state="claimed"),
+        task("follow", "urgent", follow_up=True, state="claimed"),
+    )
+    rows = {t["id"]: t for t in doc["tasks"]}
+    holders = [AgentRecord("engineer@1-1", "eng", "planned"), AgentRecord("engineer@1-2", "eng", "follow")]
+    full = {"eng": (doc["tasks"][:1], holders)}
+    preempt.step("sw", store, rows, doc, full, 1, lambda *_: "")
+    preempt.step("sw", store, rows, doc, full, 2, lambda *_: "")
+    assert preempt.take_victim(store, "sw", "engineer@1-2")
+    assert not preempt.take_victim(store, "sw", "engineer@1-1")
