@@ -7,7 +7,7 @@ import pytest
 from scripts.swarm import commands
 from scripts.swarm_ledger import ledger_server
 from scripts.swarm_ledger.api import resources, routes, summary
-from tests.swarm_ledger.test_api_v1 import authority_live, live, request, stored
+from tests.swarm_ledger.test_api_v1 import SLUG, authority_live, live, request, stored
 from tests.swarm_ledger.test_summary_read import document
 
 __all__ = ["authority_live", "live", "commands", "routes"]
@@ -122,8 +122,8 @@ def test_unknown_parts_answer_not_found(live: dict[str, Any], monkeypatch: pytes
 def test_a_swarm_scalar_read_bypasses_the_aggregate_view(live: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
     published = {"status": {"promotion": {"state": "green"}, "agents": []}}
     store = SimpleNamespace(
-        redis=SimpleNamespace(get=lambda key: json.dumps(published), exists=lambda key: key == "config"),
-        key=lambda slug, name: name,
+        redis=SimpleNamespace(get=lambda key: json.dumps(published), exists=lambda key: key == f"{SLUG}:config"),
+        key=lambda slug, name: f"{slug}:{name}",
     )
     monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
 
@@ -256,9 +256,10 @@ def test_a_failed_swarm_part_leaves_other_parts_readable(live: dict[str, Any], m
     stored(monkeypatch, document())
     store = SimpleNamespace(
         redis=SimpleNamespace(
-            get=lambda key: json.dumps({"status": {"promotion": {"green": True}}}), exists=lambda key: key == "config"
+            get=lambda key: json.dumps({"status": {"promotion": {"green": True}}}),
+            exists=lambda key: key == f"{SLUG}:config",
         ),
-        key=lambda slug, name: name,
+        key=lambda slug, name: f"{slug}:{name}",
     )
     monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
 
@@ -324,7 +325,7 @@ def test_swarm_parts_preserve_optional_published_values(monkeypatch: pytest.Monk
 
     store = SimpleNamespace(
         redis=SimpleNamespace(get=Mock(return_value=None)),
-        key=lambda slug, name: name,
+        key=lambda slug, name: f"{slug}:{name}",
         config=lambda slug: SimpleNamespace(state="running", autonomy="delegate", extra=3),
     )
     assert commands.part(cast(Any, store), "proof", "agents") == {"agents": []}
@@ -361,9 +362,9 @@ def test_a_swarm_domain_error_is_unavailable_for_only_its_part(
 
     store = SimpleNamespace(
         redis=SimpleNamespace(
-            get=lambda key: json.dumps({"status": {"promotion": 3}}), exists=lambda key: key == "config"
+            get=lambda key: json.dumps({"status": {"promotion": 3}}), exists=lambda key: key == f"{SLUG}:config"
         ),
-        key=lambda slug, name: name,
+        key=lambda slug, name: f"{slug}:{name}",
         config=refused,
     )
     monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
@@ -447,7 +448,9 @@ def test_named_reads_keep_the_requested_ledger_identity(live: dict[str, Any], mo
     monkeypatch.setattr(ledger_server, "ledger_section", section)
     assert request(live, "GET", "sections/notes")[0] == 200
     section.assert_called_once_with(SLUG, "notes")
-    store = SimpleNamespace(redis=SimpleNamespace(exists=lambda key: key == "config"), key=lambda slug, name: name)
+    store = SimpleNamespace(
+        redis=SimpleNamespace(exists=lambda key: key == f"{SLUG}:config"), key=lambda slug, name: f"{slug}:{name}"
+    )
     source = Mock(return_value={"promotion": 3})
     monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
     monkeypatch.setattr(commands, "part", source)

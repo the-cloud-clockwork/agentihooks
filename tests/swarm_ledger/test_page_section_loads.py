@@ -77,6 +77,8 @@ def section_page(browser: Any) -> Iterator[tuple[Any, dict[str, Any]]]:
             return route.fulfill(json={"data": summary, "revision": "r"})
         if resource.startswith("sections/"):
             name = resource.split("/")[1]
+            if name in OBJECTS and parts.query:
+                return route.fulfill(status=400, json={"error": {"message": "Object reads do not accept paging"}})
             return route.fulfill(json=section_reply(view, name))
         if resource == "swarm":
             return route.fulfill(

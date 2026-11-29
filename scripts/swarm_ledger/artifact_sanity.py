@@ -221,7 +221,7 @@ def _summary(route: Any, doc: dict[str, Any]) -> None:
     if "/sections/" in path:
         name = path.rsplit("/", 1)[1]
         lists = summary.LIST_PARTS
-        raw = data.get("_meta") or {}
+        raw: dict[str, Any] = data.get("_meta") or {}
         if name == "counts":
             data = {"sections": data["sections"], "_meta": {"closed": raw.get("closed", {})}}
         elif name == "meta":

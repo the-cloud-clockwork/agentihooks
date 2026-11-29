@@ -65,6 +65,33 @@ def test_a_missing_swarm_key_retains_the_aggregate_missing_answer(
 
 
 @pytest.mark.feature("ledger-section-meta-isolation")
+def test_existing_swarm_parts_use_the_requested_swarm_key(
+    live: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    import fakeredis
+
+    from scripts.swarm.store import RedisStore
+    from tests.swarm_ledger.test_api_v1 import SLUG
+
+    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store.redis.hset(
+        store.key(SLUG, "config"),
+        mapping={"slug": SLUG, "repo": "/repo", "max_eng": "1", "max_ci": "1", "state": "running"},
+    )
+    store.redis.set(store.key(SLUG, "published"), json.dumps({"status": {"promotion": {"state": "green"}}}))
+    monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
+    status, config = request(live, "GET", "swarm/config")
+    assert status == 200
+    assert config["data"]["slug"] == SLUG
+    assert config["data"]["state"] == "running"
+    status, promotion = request(live, "GET", "swarm/promotion")
+    assert status == 200
+    assert promotion["data"] == {"state": "green"}
+
+
+@pytest.mark.feature("ledger-section-meta-isolation")
 @pytest.mark.parametrize("name", ["meta", "counts"])
 def test_artifact_sanity_serves_the_same_separate_meta_and_counts_contract(name: str) -> None:
     from tests.swarm_ledger.test_artifact_sanity import answered
