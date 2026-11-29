@@ -429,6 +429,8 @@ def test_summary_reads_each_paged_section_by_its_own_name_and_answers_revision_r
                 "notifications": {"open": 0, "states": {}},
                 "slices": {"open": 1, "states": {"open": 1}},
                 "freezes": {"open": 0, "states": {}},
+                "artifacts": {"open": 0, "states": {}},
+                "plans": {"open": 0, "states": {}},
             },
         },
         "revision": "r",

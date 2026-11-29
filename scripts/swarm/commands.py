@@ -5,7 +5,7 @@ import socket
 import time
 import uuid
 from collections.abc import Callable
-from typing import Any, cast
+from typing import Any
 
 from scripts.hive import registry
 from scripts.swarm import bottleneck_status, execution_card, lease
@@ -57,7 +57,7 @@ def submit(store: RedisStore, slug: str, command: str, argv: list[str], *, epoch
     return row
 
 
-def rows(store: RedisStore, slug: str) -> list[dict]:
+def rows(store: RedisStore, slug: str) -> list[dict[str, Any]]:
     found = store.redis.hgetall(store.key(slug, "commands"))
     order = store.redis.lrange(store.key(slug, "command-order"), 0, -1)
     return [
@@ -158,14 +158,15 @@ def view(store: RedisStore, slug: str) -> dict:
 
 def part(store: RedisStore, slug: str, name: str) -> dict[str, Any]:
     if name in ("last_tick_activity", "top_bottleneck", "commands", "terminals", "recovery", "context"):
-        return {name: live_part(store, slug, name, {})}
-    data: dict[str, Any] = json.loads(cast(Any, store).redis.get(store.key(slug, "published")) or "{}")
+        return {name: live_part(store, slug, name)}
+    source: Any = store
+    data: dict[str, Any] = json.loads(source.redis.get(store.key(slug, "published")) or "{}")
     status = data.get("status", {"agents": [], "tasks": {}})
     if name == "config":
         config = store.config(slug)
         value = {**status.get("config", config.__dict__), "state": config.state, "autonomy": config.autonomy}
     elif name in ("quota", "executions", "ledger_state_projection_errors", "lifecycle"):
-        value = live_part(store, slug, name, status)
+        value = stored_part(store, slug, name, status)
     elif name in status:
         value = status[name]
     else:
@@ -173,36 +174,46 @@ def part(store: RedisStore, slug: str, name: str) -> dict[str, Any]:
     return {name: value}
 
 
-def live_part(store: RedisStore, slug: str, name: str, status: dict[str, Any]) -> Any:
-    from scripts.swarm import context_view, lifecycle, quota_refresh, recovery_view, tick_activity
+def live_part(store: RedisStore, slug: str, name: str) -> Any:
+    from scripts.swarm import context_view, recovery_view, tick_activity
 
-    if name == "quota":
-        quota = cast(Any, quota_refresh).latest(store, slug, status.get("quota"))
-        return status.get("quota") if quota is None else quota
     if name == "last_tick_activity":
         return tick_activity.read(store, slug)
     if name == "top_bottleneck":
-        return cast(Any, bottleneck_status).report(store, slug, time.time_ns() // 1_000_000)
+        source: Any = bottleneck_status
+        return source.report(store, slug, time.time_ns() // 1_000_000)
     if name == "commands":
-        return cast(Any, rows(store, slug))
-    if name == "lifecycle":
-        return cast(Any, lifecycle).view(store, slug, task_revisions=status.get("task_revisions") or {})
+        return rows(store, slug)
     if name == "recovery":
-        return cast(Any, recovery_view).view(store, slug, time.time_ns() // 1_000_000)
+        recovery_source: Any = recovery_view
+        return recovery_source.view(store, slug, time.time_ns() // 1_000_000)
     if name == "context":
+        context_source: Any = context_view
         return (
-            cast(Any, context_view).view(store, slug, time.time_ns() // 1_000_000)
-            if context_view.enabled(os.environ)
-            else None
+            context_source.view(store, slug, time.time_ns() // 1_000_000) if context_view.enabled(os.environ) else None
         )
+    terminal_source: Any = visibility
+    return terminal_source.read(store, slug, time.time_ns() // 1_000_000)
+
+
+def stored_part(store: RedisStore, slug: str, name: str, status: dict[str, Any]) -> Any:
+    from scripts.swarm import lifecycle, quota_refresh
+
+    if name == "quota":
+        quota_source: Any = quota_refresh
+        quota = quota_source.latest(store, slug, status.get("quota"))
+        return status.get("quota") if quota is None else quota
+    if name == "lifecycle":
+        lifecycle_source: Any = lifecycle
+        return lifecycle_source.view(store, slug, task_revisions=status.get("task_revisions") or {})
     return execution_part(store, slug, name, status)
 
 
 def execution_part(store: RedisStore, slug: str, name: str, status: dict[str, Any]) -> Any:
-    terminals = cast(Any, visibility).read(store, slug, time.time_ns() // 1_000_000)
-    if name == "terminals":
-        return terminals
-    executions, errors = cast(Any, execution_card).cards(status.get("agents", []), terminals)
+    terminal_source: Any = visibility
+    card_source: Any = execution_card
+    terminals = terminal_source.read(store, slug, time.time_ns() // 1_000_000)
+    executions, errors = card_source.cards(status.get("agents", []), terminals)
     return executions if name == "executions" else errors
 
 

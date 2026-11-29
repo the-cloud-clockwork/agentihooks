@@ -16,7 +16,7 @@ class Closing(Protocol):
 GRAPH = cast(Graph, hierarchy)
 CLOSING = cast(Closing, ledger_closed)
 
-PAGED = ("tasks", "phases", "followups", "alerts", "notifications", "slices", "freezes")
+PAGED = ("tasks", "phases", "followups", "alerts", "notifications", "slices", "freezes", "artifacts", "plans")
 READS = (
     *(field.name for field in fields(models.Ledger) if field.name != "tasks"),
     "time_left_minutes",
@@ -34,7 +34,10 @@ PART_READS = {
     **{name: (name,) for name in LIST_PARTS},
     "marks": ("plans", "phases", "slices", "tasks", "freezes"),
     "phase_status": ("phases", "tasks"),
-    "meta": (*(key for key in READS if key not in LIST_PARTS or key in ("plans", "priorities", "questions")), "tasks"),
+    "meta": (
+        *(key for key in READS if key not in LIST_PARTS or key in ("artifacts", "plans", "priorities", "questions")),
+        "tasks",
+    ),
 }
 TASK_STATES = {"pr": 0, "claimed": 1, "open": 2, "blocked": 3}
 RANKS = ("urgent", "high", "normal", "low")
@@ -66,7 +69,8 @@ def list_part(name: str, parts: dict[str, Any]) -> list[Any]:
 
 
 def marks_part(parts: dict[str, Any], holds: tuple[str, bool]) -> dict[str, Any]:
-    return ports.swarm().freeze.marks(parts, GRAPH.project(parts)[0], *holds)
+    marks = ports.swarm().freeze.marks(parts, GRAPH.project(parts)[0], *holds)
+    return live_marks(marks, parts.get("tasks") or [])
 
 
 def phase_part(parts: dict[str, Any]) -> dict[str, Any]:
@@ -80,16 +84,14 @@ def meta_part(parts: dict[str, Any], limits: dict[str, Any]) -> dict[str, Any]:
     raw: dict[str, Any] = parts.get("_meta") or {}
     meta = {key: value for key, value in raw.items() if key in META_KEPT}
     meta.update(closed=closed, limits=limits, events=(raw.get("events") or [])[-EVENTS_KEPT:])
-    kept = {key: value for key, value in parts.items() if key not in (*PAGED, *LIST_PARTS, "_meta")}
+    kept = {key: value for key, value in parts.items() if key not in (*PAGED, *LIST_PARTS)}
     sections = {name: section(name, parts.get(name) or []) for name in PAGED}
     return {**kept, "sections": sections, "_meta": meta}
 
 
-def part(name: str, parts: dict[str, Any], holds: tuple[str, bool], limits: dict[str, Any]) -> Any:
+def part(name: str, parts: dict[str, Any], limits: dict[str, Any]) -> Any:
     if name in LIST_PARTS:
         return list_part(name, parts)
-    if name == "marks":
-        return marks_part(parts, holds)
     if name == "phase_status":
         return phase_part(parts)
     return meta_part(parts, limits)
@@ -137,6 +139,15 @@ def view_rows(name: str, rows: list[Any], frozen: set[str]) -> list[tuple[int, d
         return kept
     ending = [(at, row) for at, row in kept if closed(name, row)]
     return ending + page_order([(at, row) for at, row in kept if not closed(name, row)], frozen)
+
+
+def live_marks(marks: dict[str, Any], tasks: list[Any]) -> dict[str, Any]:
+    """``marks`` with every frozen or held node dropped once its task is closed beyond the page's own
+    ``view_rows`` window, so the reply drops nothing the page still shows."""
+    visible = {f"tasks/{row.get('id')}" for _, row in view_rows("tasks", tasks, set())}
+    every = {f"tasks/{row.get('id')}" for row in tasks if is_row(row)}
+    gone = every - visible
+    return {key: [node for node in nodes if node not in gone] for key, nodes in marks.items()}
 
 
 def closed(name: str, row: dict[str, Any]) -> bool:

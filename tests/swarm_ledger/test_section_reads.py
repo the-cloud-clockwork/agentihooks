@@ -47,7 +47,10 @@ def test_each_summary_list_has_its_own_bounded_read(
 @pytest.mark.feature("ledger-section-reads")
 @pytest.mark.parametrize("name", ["marks", "phase_status", "meta"])
 def test_each_summary_object_has_its_own_read(live: dict[str, Any], monkeypatch: pytest.MonkeyPatch, name: str) -> None:
-    stored(monkeypatch, document())
+    state = document()
+    state["artifacts"] = [{"id": "artifact-one"}]
+    state["plans"] = [{"id": "plan-one"}]
+    stored(monkeypatch, state)
     status, aggregate = request(live, "GET", "summary")
     assert status == 200
     expected = aggregate["data"].get(name)
@@ -100,7 +103,8 @@ def test_a_failed_stored_part_leaves_other_section_reads_available(
 def test_unknown_parts_answer_not_found(live: dict[str, Any], monkeypatch: pytest.MonkeyPatch, path: str) -> None:
     monkeypatch.setattr(ledger_server, "swarm_status", lambda slug: {"running": True})
     monkeypatch.setattr(ledger_server, "swarm_part", lambda slug, name: {})
-    assert request(live, "GET", path)[0] == 404
+    message = "No such ledger section" if path.startswith("sections/") else "No such swarm resource"
+    assert request(live, "GET", path) == (404, {"error": {"code": "resource_missing", "message": message}})
 
 
 @pytest.mark.feature("ledger-section-reads")
@@ -165,12 +169,17 @@ def test_swarm_parts_only_invoke_their_own_live_sources(monkeypatch: pytest.Monk
         }
     }
     config = SimpleNamespace(state="running", autonomy="delegate")
+
+    def configuration(slug: str) -> SimpleNamespace:
+        assert slug == "proof"
+        return config
+
     store = SimpleNamespace(
         redis=SimpleNamespace(get=Mock(return_value=json.dumps(published))),
         key=Mock(return_value="published"),
-        config=Mock(return_value=config),
+        config=Mock(side_effect=configuration),
     )
-    monkeypatch.setattr(commands.time, "time_ns", lambda: 10_000_000_000)
+    monkeypatch.setattr(commands.time, "time_ns", lambda: 10_000_000_001)
     readers = {
         "quota": (quota_refresh, "latest", {"new": 2}),
         "last_tick_activity": (tick_activity, "read", {"stage": "done"}),
@@ -185,7 +194,7 @@ def test_swarm_parts_only_invoke_their_own_live_sources(monkeypatch: pytest.Monk
     for key, (module, attribute, value) in readers.items():
         mocks[key] = Mock(return_value=value)
         monkeypatch.setattr(module, attribute, mocks[key])
-    enabled = Mock(return_value=True)
+    enabled = Mock(side_effect=lambda environ: environ is commands.os.environ)
     cards = Mock(return_value=([{"execution": 1}], [{"error": 2}]))
     monkeypatch.setattr(context_view, "enabled", enabled)
     monkeypatch.setattr(commands.execution_card, "cards", cards)
@@ -221,6 +230,7 @@ def test_swarm_parts_only_invoke_their_own_live_sources(monkeypatch: pytest.Monk
         mocks[name].assert_called_once_with(store, "proof", 10_000)
     if name in ("executions", "ledger_state_projection_errors"):
         cards.assert_called_once_with([{"name": "one"}], {"panes": []})
+        mocks["terminals"].assert_called_once_with(store, "proof", 10_000)
     if name != "missing":
         assert commands.part(cast(Any, store), "proof", name)[name] == commands.view(cast(Any, store), "proof")[name]
 
@@ -270,8 +280,9 @@ def test_section_cache_tracks_its_own_content(monkeypatch: pytest.MonkeyPatch) -
 @pytest.mark.feature("ledger-section-reads")
 @pytest.mark.parametrize("query", ["state=open", "cursor=" + "a" * 64 + ":0", "q=text", "targets=one", "ids=one"])
 def test_section_reads_reject_unrelated_query_keys(live: dict[str, Any], query: str) -> None:
-    assert request(live, "GET", f"sections/notes?{query}")[0] == 400
-    assert request(live, "GET", "sections/meta?limit=1")[0] == 400
+    expected = (400, {"error": {"code": "schema_invalid", "message": "Only list sections take offset and limit"}})
+    assert request(live, "GET", f"sections/notes?{query}") == expected
+    assert request(live, "GET", "sections/meta?limit=1") == expected
 
 
 @pytest.mark.feature("ledger-section-reads")
@@ -381,3 +392,130 @@ def test_live_swarm_parts_never_read_unrelated_published_status(monkeypatch: pyt
     }
     assert commands.part(cast(Any, store), "proof", name) == {name: expected[name]}
     published.assert_not_called()
+
+
+@pytest.mark.feature("ledger-section-reads")
+def test_section_pages_keep_exact_byte_boundaries_and_continue(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [{"id": "one", "text": "first"}, {"id": "two", "text": "ok"}]
+    full = resources.closed_reply(rows, 2, 0)
+    monkeypatch.setattr(resources, "MAX_REPLY", resources.reply_size(full))
+    assert resources.section_page(rows, {"limit": 2}) == full
+    first = resources.closed_reply(rows[:1], 2, 0)
+    monkeypatch.setattr(resources, "MAX_REPLY", resources.reply_size(first))
+    assert resources.section_page(rows, {"limit": 2}) == first
+    assert resources.section_page(rows, {"offset": 1, "limit": 1}) == resources.closed_reply(rows[1:], 2, 1)
+
+
+@pytest.mark.feature("ledger-section-reads")
+def test_a_section_row_over_the_byte_limit_requires_export() -> None:
+    from scripts.swarm_ledger.api.errors import APIError
+
+    row = {"id": "large", "text": "x" * (resources.MAX_REPLY + 1)}
+    with pytest.raises(APIError) as caught:
+        resources.section_page([row], {})
+    assert caught.value.status == 413
+    assert caught.value.envelope() == {
+        "error": {"code": "resource_too_large", "message": "Use the explicit export operation for this resource"}
+    }
+
+
+@pytest.mark.feature("ledger-section-reads")
+def test_named_reads_keep_the_requested_ledger_identity(live: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock
+
+    from tests.swarm_ledger.test_api_v1 import SLUG
+
+    section = Mock(return_value=[])
+    monkeypatch.setattr(ledger_server, "ledger_section", section)
+    assert request(live, "GET", "sections/notes")[0] == 200
+    section.assert_called_once_with(SLUG, "notes")
+    store = object()
+    source = Mock(return_value={"promotion": 3})
+    monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
+    monkeypatch.setattr(commands, "part", source)
+    assert request(live, "GET", "swarm/promotion")[1]["data"] == 3
+    source.assert_called_once_with(store, SLUG, "promotion")
+
+
+@pytest.mark.feature("ledger-section-reads")
+def test_marks_use_cached_tasks_and_the_requested_doctor_holds(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock
+
+    state = document()
+    stored(monkeypatch, state)
+    monkeypatch.setattr(ledger_server, "SECTIONS", {})
+    cached = [{"id": "cached-task", "state": "open", "phase": "p1", "rank": "normal"}]
+    tasks = Mock(return_value=(1, {}, cached))
+    monkeypatch.setattr(routes.task_list, "rows", tasks)
+
+    def read(slug: str, *keys: str) -> dict[str, Any]:
+        assert slug == "proof"
+        assert "tasks" not in keys
+        return {key: state[key] for key in keys if key in state}
+
+    reader = Mock(side_effect=read)
+    monkeypatch.setattr(ledger_server.repository, "read", reader)
+    holds = Mock(return_value=("", True))
+    monkeypatch.setattr(ledger_server, "doctor_holds", holds)
+    result = ledger_server.ledger_section("proof", "marks")
+    assert "tasks/cached-task" in result["held"]
+    holds.assert_called_once_with("proof")
+    tasks.assert_called_once_with(ledger_server.repository, "proof")
+    assert set(reader.call_args.args[1:]) == {"plans", "phases", "slices", "freezes"}
+
+
+@pytest.mark.feature("ledger-section-reads")
+def test_section_caches_do_not_share_values_between_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    stored(monkeypatch, {})
+    monkeypatch.setattr(ledger_server, "SECTIONS", {})
+    monkeypatch.setattr(routes.task_list, "rows", lambda repository, slug: (1, {}, []))
+    meta = ledger_server.ledger_section("proof", "meta")
+    assert "sections" in meta
+    assert ledger_server.ledger_section("proof", "phase_status") == {}
+
+
+@pytest.mark.feature("ledger-section-reads")
+def test_meta_reads_keep_active_crew_and_refresh_its_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    state = document()
+    now = 100_000
+    state["_meta"]["members"] = {"eng": {"role": "member", "last_seen": now, "joined_at": now - 100, "handled_rev": 9}}
+    stored(monkeypatch, state)
+    monkeypatch.setattr(ledger_server, "SECTIONS", {})
+    monkeypatch.setattr(ledger_server.core, "now_ms", lambda: now)
+    expected = ledger_server.active_crew(state["_meta"], now)
+    assert expected
+    assert ledger_server.ledger_section("proof", "meta")["_meta"]["crew"] == expected
+    now += ledger_server.CREW_WINDOW_MS + 1
+    assert ledger_server.ledger_section("proof", "meta")["_meta"]["crew"] == []
+
+
+@pytest.mark.feature("ledger-section-reads")
+def test_a_blocked_section_build_leaves_another_section_readable(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Lock:
+        def __init__(self) -> None:
+            self.held = False
+
+        def __enter__(self) -> None:
+            assert not self.held
+            self.held = True
+
+        def __exit__(self, *args: object) -> None:
+            self.held = False
+
+    locks: dict[object, Lock] = {}
+
+    def acquire(key: object, default: object) -> Lock:
+        return locks.setdefault(key, Lock())
+
+    stored(monkeypatch, {"notes": [{"id": "one"}], "chat": [{"id": "two"}]})
+    monkeypatch.setattr(ledger_server, "SECTIONS", {})
+    monkeypatch.setattr(ledger_server, "SUMMARY_BUILDS", SimpleNamespace(setdefault=acquire))
+    original = summary.part
+
+    def build(name: str, parts: dict[str, Any], limits: dict[str, Any]) -> Any:
+        if name == "notes":
+            assert ledger_server.ledger_section("proof", "chat") == [{"id": "two"}]
+        return original(name, parts, limits)
+
+    monkeypatch.setattr(summary, "part", build)
+    assert ledger_server.ledger_section("proof", "notes") == [{"id": "one"}]

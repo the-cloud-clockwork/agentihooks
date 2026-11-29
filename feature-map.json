@@ -7494,6 +7494,9 @@
         "tests/ci_lab/test_culprit.py::test_the_culprit_comment_names_the_group_and_that_it_leaves_the_queue",
         "tests/ci_lab/test_culprit.py::test_the_interaction_comment_names_every_entry_and_the_one_that_leaves",
         "tests/ci_lab/test_culprit.py::test_the_culprit_token_carries_only_pull_requests_and_contents_write",
+        "tests/ci_lab/test_culprit.py::test_a_culprit_token_granted_on_another_repository_set_is_refused",
+        "tests/ci_lab/test_culprit.py::test_a_culprit_token_with_contents_or_pull_requests_not_at_write_is_refused",
+        "tests/ci_lab/test_culprit.py::test_a_culprit_token_carrying_other_permissions_as_well_is_accepted",
         "tests/ci_lab/test_culprit.py::test_comment_posts_the_body_on_the_pull_request_and_returns_its_url",
         "tests/ci_lab/test_culprit.py::test_a_refused_comment_raises_naming_the_request",
         "tests/ci_lab/test_culprit.py::test_dequeue_removes_the_pull_request_by_its_node_id",
@@ -14236,6 +14239,45 @@
       ]
     },
     {
+      "id": "lab-production-promotion-audit",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/cut-flip-test-gates",
+      "behaviour": "A production promotion audit selects the complete recorded suite of the requested head, executes every unit under fresh job identities in the promotion class despite cached success, preserves checkout inputs and manifests, and compares the fresh verdicts before changing original cached evidence. Missing suite evidence, cached verdicts, worker reports and lost execution fail. The lab command dispatches the production audit. Unavailable historical cache hits fail explicitly.",
+      "seam": "scripts.ci_lab.audit_runtime.Lab and Execution over the real queue and verdict store with local objects, and scripts.ci_lab.__main__.main dispatch to audit_command",
+      "tests": [
+        "tests/ci_lab/test_audit_runtime.py::test_suite_requires_the_complete_recorded_promotion_for_the_requested_head",
+        "tests/ci_lab/test_audit_runtime.py::test_suite_refuses_unverifiable_baselines",
+        "tests/ci_lab/test_audit_runtime.py::test_audit_uses_fresh_jobs_even_after_the_same_successful_unit_finished",
+        "tests/ci_lab/test_audit_runtime.py::test_audit_refuses_lost_execution_and_missing_reports",
+        "tests/ci_lab/test_audit_runtime.py::test_fresh_failure_is_compared_before_original_cached_success_changes",
+        "tests/ci_lab/test_audit_runtime.py::test_audit_cannot_reuse_its_own_finished_job_identity",
+        "tests/ci_lab/test_audit_runtime.py::test_missing_hit_history_cannot_be_reported_as_an_empty_sample",
+        "tests/ci_lab/test_audit_command.py::test_the_lab_command_dispatches_the_production_promotion_audit",
+        "tests/ci_lab/test_audit_runtime.py::test_command_publishes_real_fresh_evidence_and_files_mismatches",
+        "tests/ci_lab/test_audit_runtime.py::test_command_builds_real_queue_store_and_full_suite_expansion",
+        "tests/ci_lab/test_audit_runtime.py::test_command_refuses_a_missing_or_unrelated_source_before_expanding",
+        "tests/ci_lab/test_audit_runtime.py::test_command_compares_captured_verdicts_after_the_live_cache_disappears",
+        "tests/ci_lab/test_audit_command.py::test_command_refuses_unbounded_or_nonpositive_timeout",
+        "tests/ci_lab/test_audit_command.py::test_command_refuses_an_absent_or_credentialed_lab_url",
+        "tests/ci_lab/test_audit_runtime.py::test_completed_failing_promotion_is_a_valid_baseline",
+        "tests/ci_lab/test_audit_runtime.py::test_snapshot_refuses_a_baseline_lost_while_it_is_captured",
+        "tests/ci_lab/test_audit_runtime.py::test_grade_refuses_a_partial_suite_or_another_priority",
+        "tests/ci_lab/test_audit_runtime.py::test_grade_refuses_a_partial_enqueue",
+        "tests/ci_lab/test_audit_runtime.py::test_missing_job_is_an_explicit_failure",
+        "tests/ci_lab/test_audit_runtime.py::test_completed_jobs_are_collected_before_waiting_for_leased_jobs",
+        "tests/ci_lab/test_audit_runtime.py::test_worker_reports_and_logs_keep_their_actual_values",
+        "tests/ci_lab/test_audit_runtime.py::test_audit_evidence_preserves_checkout_and_resets_original_posting_state",
+        "tests/ci_lab/test_audit_runtime.py::test_unfinished_audit_cannot_publish_a_success",
+        "tests/ci_lab/test_audit_runtime.py::test_report_reads_are_scoped_to_original_units_and_finished_jobs",
+        "tests/ci_lab/test_audit_runtime.py::test_captured_verdicts_are_independent_of_mutable_report_metadata",
+        "tests/ci_lab/test_audit_runtime.py::test_command_refuses_an_empty_expanded_test_suite",
+        "tests/ci_lab/test_audit_command.py::test_required_audit_inputs_fail_before_service_access",
+        "tests/ci_lab/test_audit_command.py::test_invalid_audit_inputs_explain_the_required_correction",
+        "tests/ci_lab/test_audit_command.py::test_configured_url_and_fractional_timeout_reach_the_audit",
+        "tests/ci_lab/test_audit_command.py::test_service_errors_return_the_failure_code_and_diagnostic"
+      ]
+    },
+    {
       "id": "lab-reuse-audit",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/lab-audit",
@@ -15043,7 +15085,9 @@
         "tests/test_launch_troubleshooting_crew_skill.py::test_later_stages_keep_the_launch_overrides",
         "tests/test_launch_troubleshooting_crew_skill.py::test_restore_brings_back_the_earlier_focus_and_lane",
         "tests/test_launch_troubleshooting_crew_skill.py::test_restore_skips_focus_targets_done_or_gone",
-        "tests/test_launch_troubleshooting_crew_skill.py::test_a_scout_after_a_restore_starts_a_new_crew"
+        "tests/test_launch_troubleshooting_crew_skill.py::test_a_scout_after_a_restore_starts_a_new_crew",
+        "tests/test_launch_troubleshooting_crew_skill.py::test_restore_normalises_an_old_style_state_with_string_focus_rows",
+        "tests/test_launch_troubleshooting_crew_skill.py::test_restore_tolerates_a_state_file_with_no_earlier_focus_key"
       ],
       "semgrep_rule": "feature-launch-troubleshooting-crew",
       "live_check": [
@@ -17557,6 +17601,34 @@
         "tests/swarm/test_spawn_counts.py::test_an_anonymous_spawn_is_not_recorded",
         "tests/swarm/test_spawn_counts.py::test_a_launch_at_the_first_positive_millisecond_is_counted",
         "tests/swarm/test_spawn_counts.py::test_a_handoff_restart_records_its_returned_launch_and_conversation"
+      ]
+    },
+    {
+      "id": "swarm-operator-focus-sticks",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-operator-focus-sticks",
+      "behaviour": "A freeze or focus row written by the operator himself, or relayed by a master or dispatcher with his verified quoted words, is marked operator ordered. A later freeze_set that would displace it, or a freeze_clear on its target, is refused unless that write is itself operator ordered, naming the protected row; a write by the operator himself always goes through, and repositioning the same operator ordered focus with --top or --bottom keeps its mark. The master loop seat cron and the master's every-loop focus read both say an operator ordered focus is never cleared without his words.",
+      "seam": "scripts.swarm_ledger.ledger_freezes.ordered, _set, _clear and apply; scripts.swarm.cli.cmd_freeze's as_by/as_at queue; scripts.swarm.seat_crons the master loop SeatCron prompt; hooks.context.swarm_refocus.FOCUS_READ",
+      "tests": [
+        "tests/swarm_ledger/test_ledger_freezes.py::test_an_operator_ordered_focus_survives_a_masters_unverified_only_focus",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_an_operator_ordered_focus_is_displaced_by_a_masters_verified_only_focus",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_an_operator_ordered_freeze_survives_a_masters_unverified_unfreeze",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_an_operator_ordered_freeze_is_cleared_by_a_masters_verified_unfreeze",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_an_operator_ordered_focus_survives_a_masters_unverified_freeze_on_its_target",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_the_operator_himself_always_displaces_or_clears_his_own_ordered_focus",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_a_masters_unverified_focus_is_displaced_and_cleared_without_a_lock",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_repositioning_an_operator_ordered_focus_keeps_its_lock",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_repositioning_an_operator_ordered_focus_never_re_authors_it",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_a_verified_write_with_as_by_and_as_at_reproduces_the_original_author_and_time",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_as_by_and_as_at_are_ignored_without_verified_words",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_the_api_accepts_as_by_and_as_at_on_a_freeze_set",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_the_api_refuses_a_non_integer_as_at",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_the_api_refuses_a_non_string_as_by",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_a_malformed_as_by_or_as_at_is_refused_at_check",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_unfreezing_an_operator_ordered_focus_needs_verified_words",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_as_by_accepts_any_valid_author_and_not_only_operator",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_as_at_accepts_the_earliest_positive_timestamp",
+        "tests/swarm/test_swarm_freeze_cli.py::test_the_focus_command_passes_as_by_and_as_at"
       ]
     },
     {
