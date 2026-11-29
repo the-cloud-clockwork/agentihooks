@@ -65,10 +65,17 @@ def test_culture_add_dispatch_preserves_quarantine_and_prints_the_new_text(
     args = build_parser().parse_args(["probe", "culture", "add", "current guidance"])
     cli.cmd_culture(store, args)
     assert capsys.readouterr().out == "- current guidance\n"
-    monkeypatch.setattr(cli.quarantine, "patch_refusal", lambda text: "withheld instruction")
+    seen: list[str] = []
+
+    def refuse(text: str) -> str:
+        seen.append(text)
+        return "withheld instruction"
+
+    monkeypatch.setattr(cli.quarantine, "patch_refusal", refuse)
     with pytest.raises(cli.SwarmError, match="withheld instruction"):
         cli.cmd_culture(store, args)
     assert store.culture.get("probe") == "- current guidance\n"
+    assert seen == ["current guidance"]
 
 
 @pytest.mark.feature("swarm-instruction-register-stores")

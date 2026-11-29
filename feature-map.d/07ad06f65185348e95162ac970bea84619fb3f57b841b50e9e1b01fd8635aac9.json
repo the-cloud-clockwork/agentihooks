@@ -36,6 +36,20 @@
     "tests/inbox/test_instruction_stores.py::test_source_watch_retries_before_preserving_a_concurrent_change",
     "tests/inbox/test_instruction_stores.py::test_source_watch_conflicts_are_bounded",
     "tests/inbox/test_instruction_stores.py::test_source_acknowledges_an_already_absent_instruction",
-    "tests/inbox/test_instruction_stores.py::test_note_source_acknowledges_a_missing_slot"
+    "tests/inbox/test_instruction_stores.py::test_note_source_acknowledges_a_missing_slot",
+    "tests/inbox/test_instruction_stores.py::test_culture_append_preserves_existing_prefixes_spacing_and_line_endings",
+    "tests/inbox/test_instruction_stores.py::test_culture_append_reports_the_exact_invalid_line_error",
+    "tests/inbox/test_instruction_stores.py::test_culture_append_retries_and_registers_only_a_committed_line",
+    "tests/inbox/test_instruction_stores.py::test_note_source_refuses_zero_and_its_own_slot",
+    "tests/inbox/test_instruction_stores.py::test_a_retired_incoming_note_cannot_retire_an_older_note",
+    "tests/inbox/test_instruction_stores.py::test_culture_removal_confirms_exact_text_and_success",
+    "tests/inbox/test_instruction_stores.py::test_culture_removal_refuses_itself_and_a_missing_incoming_line",
+    "tests/inbox/test_instruction_stores.py::test_an_empty_culture_does_not_fabricate_an_absent_instruction",
+    "tests/inbox/test_instruction_stores.py::test_culture_index_ignores_indented_headings",
+    "tests/inbox/test_instruction_stores.py::test_note_registration_keeps_each_number_text_and_vector_namespace",
+    "tests/inbox/test_instruction_stores.py::test_retired_note_registration_does_not_call_the_gateway",
+    "tests/inbox/test_instruction_stores.py::test_culture_registration_embeds_the_incoming_line_only_once",
+    "tests/inbox/test_instruction_stores.py::test_indexing_reads_the_requested_source_namespace",
+    "tests/inbox/test_instruction_stores.py::test_missing_vectors_skip_known_and_incoming_refs_and_continue_after_a_gateway_error"
   ]
 }

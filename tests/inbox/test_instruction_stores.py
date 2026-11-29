@@ -311,6 +311,7 @@ def test_missing_gateway_configuration_preserves_content_and_reports_reindex_fai
     outcomes = reindex_culture(culture, "probe")
     assert len(outcomes) == 2
     assert all(not outcome.stored and outcome.reason == "instruction gateway is not configured" for outcome in outcomes)
+    assert [outcome.instruction for outcome in outcomes] == list(CultureSource(culture, "probe").entries(""))
 
 
 def _removal_case(client: Any, kind: str) -> tuple[Any, Instruction, Callable[[], None]]:
@@ -410,3 +411,245 @@ def test_source_acknowledges_an_already_absent_instruction(client: Any, kind: st
 def test_note_source_acknowledges_a_missing_slot(client: Any) -> None:
     source = NoteSource(SeatMemory(client), "eng-1@probe", 2)
     assert source.remove(source.namespace, Instruction("1", "old because missing")) is True
+
+
+@pytest.mark.parametrize(
+    ("previous", "line", "expected"),
+    [
+        ("", "- guidance", "- guidance\n"),
+        ("", "  - guidance", "  - guidance\n"),
+        ("independent", "guidance", "independent\n- guidance\n"),
+        ("independent\r", "guidance", "independent\r- guidance\n"),
+        ("- keepX\n", "- keepX", "- keepX\n"),
+        ("- keep \n", "- keep ", "- keep \n"),
+    ],
+)
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_culture_append_preserves_existing_prefixes_spacing_and_line_endings(
+    client: Any, previous: str, line: str, expected: str
+) -> None:
+    culture = SwarmCulture(client)
+    culture.set("probe", previous)
+    assert culture.add("probe", line) == expected
+
+
+@pytest.mark.parametrize("text", ["", "  # heading", "one\ntwo", "one\n"])
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_culture_append_reports_the_exact_invalid_line_error(client: Any, text: str) -> None:
+    culture = SwarmCulture(client)
+    with pytest.raises(SeatError) as caught:
+        culture.add("probe", text)
+    assert str(caught.value) == "culture add needs one instruction line"
+    assert culture.get("probe") == ""
+
+
+@pytest.mark.parametrize("conflicts", [1, LEARNED_WRITE_ATTEMPTS])
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_culture_append_retries_and_registers_only_a_committed_line(
+    client: Any, monkeypatch: pytest.MonkeyPatch, conflicts: int
+) -> None:
+    from redis.exceptions import WatchError
+
+    from scripts.instruction_register import swarm
+
+    culture = SwarmCulture(client)
+    client.set(culture.key("probe"), "- retained\n")
+    original = client.pipeline
+    attempts = 0
+    registered: list[tuple[str, str]] = []
+
+    def register(culture: SwarmCulture, slug: str, line: str) -> None:
+        assert culture.get(slug) == "- retained\n- guidance\n"
+        registered.append((slug, line))
+
+    def pipeline(*args: Any, **kwargs: Any) -> Any:
+        pipe = original(*args, **kwargs)
+        execute = pipe.execute
+
+        def interleave() -> Any:
+            nonlocal attempts
+            attempts += 1
+            if attempts <= conflicts:
+                raise WatchError("changed")
+            return execute()
+
+        monkeypatch.setattr(pipe, "execute", interleave)
+        return pipe
+
+    monkeypatch.setattr(swarm, "register_culture", register)
+    monkeypatch.setattr(client, "pipeline", pipeline)
+    if conflicts == LEARNED_WRITE_ATTEMPTS:
+        with pytest.raises(SeatError) as caught:
+            culture.add("probe", "guidance")
+        assert str(caught.value) == "swarm probe culture kept changing; instruction could not be added"
+        assert attempts == LEARNED_WRITE_ATTEMPTS
+        assert registered == []
+        assert culture.get("probe") == "- retained\n"
+    else:
+        assert culture.add("probe", "guidance") == "- retained\n- guidance\n"
+        assert attempts == conflicts + 1
+        assert registered == [("probe", "- guidance")]
+
+
+@pytest.mark.parametrize("number", [0, 2])
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_note_source_refuses_zero_and_its_own_slot(client: Any, number: int) -> None:
+    source, _, _ = _removal_case(client, "note")
+    notes = source.memory.learned(source.address)
+    assert source.remove(source.namespace, Instruction(str(number), notes[-1]["text"])) is False
+    assert source.memory.learned(source.address) == notes
+
+
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_a_retired_incoming_note_cannot_retire_an_older_note(client: Any) -> None:
+    source, old, _ = _removal_case(client, "note")
+    notes = source.memory.learned(source.address)
+    notes[1]["retired"] = {"by": "master"}
+    client.lset(source.memory.key(source.address, "learned"), 1, json.dumps(notes[1]))
+    assert source.remove(source.namespace, old) is False
+    assert source.memory.learned(source.address) == notes
+
+
+@pytest.mark.parametrize("old_text", ["- oldX", "- old "])
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_culture_removal_confirms_exact_text_and_success(client: Any, old_text: str) -> None:
+    culture = SwarmCulture(client)
+    culture.set("probe", f"{old_text}\n- incoming\n")
+    old, incoming = CultureSource(culture, "probe").entries("")
+    source = CultureSource(culture, "probe", incoming)
+    assert source.remove(source.namespace, old) is True
+    assert culture.get("probe") == "- incoming\n"
+
+
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_culture_removal_refuses_itself_and_a_missing_incoming_line(client: Any) -> None:
+    source, old, _ = _removal_case(client, "culture")
+    before = source.culture.get(source.slug)
+    assert source.remove(source.namespace, source.incoming) is False
+    assert source.culture.get(source.slug) == before
+    client.set(source.culture.key(source.slug), f"{old.text}\n")
+    assert source.remove(source.namespace, old) is False
+    assert source.culture.get(source.slug) == f"{old.text}\n"
+
+
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_an_empty_culture_does_not_fabricate_an_absent_instruction(client: Any) -> None:
+    culture = SwarmCulture(client)
+    culture.set("probe", "XXXX")
+    old = CultureSource(culture, "probe").entries("")[0]
+    source = CultureSource(culture, "probe", old)
+    client.delete(culture.key("probe"))
+    assert source.remove(source.namespace, old) is True
+    assert client.exists(culture.key("probe")) == 0
+
+
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_culture_index_ignores_indented_headings(client: Any) -> None:
+    culture = SwarmCulture(client)
+    culture.set("probe", "  # Heading\n\n- instruction\n")
+    assert [entry.text for entry in CultureSource(culture, "probe").entries("")] == ["- instruction"]
+
+
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_note_registration_keeps_each_number_text_and_vector_namespace(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory = SeatMemory(client)
+    memory.learn("eng-1@probe", "first", "first because retained", 10)
+    embedded: list[str] = []
+
+    def embed(self: GatewayEmbedder, text: str) -> Vector:
+        embedded.append(text)
+        return (1.0, 0.0)
+
+    monkeypatch.setattr(GatewayEmbedder, "embed", embed)
+    assert memory.learn("eng-1@probe", "second", "second because current", 20) == (2, ())
+    assert embedded == ["second because current"]
+    found = RedisVectorStore(client).nearest("swarm:probe:seat:eng-1@probe", (1.0, 0.0), 10)
+    assert {item.instruction.ref: item.instruction.text for item in found} == {
+        "1": "first because retained",
+        "2": "second because current",
+    }
+
+
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_retired_note_registration_does_not_call_the_gateway(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.instruction_register import swarm
+
+    memory = SeatMemory(client)
+    memory.learn("eng-1@probe", "first", "old because superseded", 10)
+    memory.learn("eng-1@probe", "second", "new because current", 20)
+
+    def refuse(client: Any, source: Any) -> Any:
+        raise AssertionError("retired instructions must not reach the gateway")
+
+    monkeypatch.setattr(swarm, "build", refuse)
+    assert swarm.register_note(memory, "eng-1@probe", 1) == ()
+
+
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_culture_registration_embeds_the_incoming_line_only_once(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    culture = SwarmCulture(client)
+    culture.set("probe", "- retained\n")
+    embedded: list[str] = []
+
+    def embed(self: GatewayEmbedder, text: str) -> Vector:
+        embedded.append(text)
+        return (1.0, 0.0)
+
+    monkeypatch.setattr(GatewayEmbedder, "embed", embed)
+    assert culture.add("probe", "incoming") == "- retained\n- incoming\n"
+    assert embedded == ["- incoming"]
+
+
+@pytest.mark.parametrize("operation", ["missing", "reindex"])
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_indexing_reads_the_requested_source_namespace(client: Any, operation: str) -> None:
+    from unittest.mock import Mock
+
+    from scripts.instruction_register import swarm
+    from scripts.instruction_register.ports import Source
+
+    source = Mock(spec=Source)
+    instruction = Instruction("kept", "retained guidance")
+    source.entries.side_effect = lambda namespace: {"namespace": (instruction,)}[namespace]
+    if operation == "missing":
+        swarm.index_missing(swarm.build(client, source), client, "namespace", "incoming")
+    else:
+        outcomes = swarm.reindex_source(client, source, "namespace")
+        assert [outcome.instruction for outcome in outcomes] == [instruction]
+    assert [item.instruction for item in RedisVectorStore(client).nearest("namespace", (1.0, 0.0), 10)] == [instruction]
+
+
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_missing_vectors_skip_known_and_incoming_refs_and_continue_after_a_gateway_error(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    from scripts.instruction_register import swarm
+    from scripts.instruction_register.ports import Source
+
+    entries = (
+        Instruction("known", "already indexed"),
+        Instruction("failed", "unavailable guidance"),
+        Instruction("missing", "missing guidance"),
+        Instruction("incoming", "incoming guidance"),
+    )
+    source = Mock(spec=Source)
+    source.entries.return_value = entries
+    vectors = RedisVectorStore(client)
+    vectors.put("namespace", entries[0], (0.0, 1.0))
+    embedded: list[str] = []
+
+    def embed(self: GatewayEmbedder, text: str) -> Vector:
+        embedded.append(text)
+        if text == "unavailable guidance":
+            raise OSError("gateway unavailable")
+        return (1.0, 0.0)
+
+    monkeypatch.setattr(GatewayEmbedder, "embed", embed)
+    swarm.index_missing(swarm.build(client, source), client, "namespace", "incoming")
+    assert embedded == ["unavailable guidance", "missing guidance"]
+    found = {item.instruction.ref: item.instruction.text for item in vectors.nearest("namespace", (1.0, 0.0), 10)}
+    assert found == {"known": "already indexed", "missing": "missing guidance"}

@@ -60,7 +60,7 @@ class NoteSource:
                         return False
                     incoming: dict[str, Any] = json.loads(current)
                     if "retired" in incoming or (
-                        note.get("maturity", "note") == "canon" and incoming.get("maturity", "note") != "canon"
+                        note.get("maturity") == "canon" and incoming.get("maturity") != "canon"
                     ):
                         return False
                     retired = {
