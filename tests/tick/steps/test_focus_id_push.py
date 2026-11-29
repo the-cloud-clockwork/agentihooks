@@ -202,10 +202,11 @@ def test_an_empty_roster_does_not_hold_future_pushes_for_agents_that_join(
         store.put_agent(SLUG, AgentRecord(name, "eng", "t1", state="finished"))
     assert run(store, focused_doc(), START, monkeypatch) == []
 
-    store.put_agent(SLUG, AgentRecord(LIVE[0], "eng", "t1"))
+    joined = "engineer@joined"
+    store.put_agent(SLUG, AgentRecord(joined, "eng", "t1"))
     run(store, focused_doc(), START + 60 * MINUTE, monkeypatch)
-    assert texts(store, LIVE[0]) == [("t1 t2 t3", True)]
-    assert [item.ref for item in InboxStore(store.redis).inbox(LIVE[0])] == [f"focus-push:{START + 60 * MINUTE}"]
+    assert texts(store, joined) == [("t1 t2 t3", True)]
+    assert [item.ref for item in InboxStore(store.redis).inbox(joined)] == [f"focus-push:{START + 60 * MINUTE}"]
 
 
 @pytest.mark.feature("swarm-focus-id-push")
