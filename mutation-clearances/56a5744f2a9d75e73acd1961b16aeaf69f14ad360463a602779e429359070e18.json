@@ -1,0 +1,6 @@
+{
+  "scripts/seat_brief/__init__.py:scripts.seat_brief.x_render:4bdaa7b0633d6b6bccbf6f9dc775aba717c005b8f02137d5125b622baf17e454": {
+    "reader": "Standards /root/standards_reader",
+    "reason": "Redis and quick sources explicitly supply a truthy learned.command, so this fallback is not evaluated there. Public render fallback uses a valid seat address with one @ separator, on which partition and rpartition return the same suffix."
+  }
+}

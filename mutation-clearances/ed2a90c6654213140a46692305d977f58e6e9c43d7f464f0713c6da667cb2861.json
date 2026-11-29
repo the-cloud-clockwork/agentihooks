@@ -1,0 +1,6 @@
+{
+  "scripts/seat_brief/sources.py:scripts.seat_brief.sources.x_seat_notes:58c2d52794c6e67584711289de2e53f7ebdafcad11a59e5c902eac1ebf425a54": {
+    "reader": "Standards /root/standards_reader",
+    "reason": "RedisSeat passes its own swarm slug and an agent seat belonging to that swarm. Replacing its explicit learned.command with None selects render fallback, which constructs the identical command from that seat suffix; no public printed output changes."
+  }
+}
