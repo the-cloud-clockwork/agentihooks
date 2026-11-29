@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1316 · 2026-11-29
+
+### 2026-11-29 · 3efeef266936 · #14330 · @agenticore-app
+
+**Keep the gateway refusal reason in the release changelog model error**
+
+When the release changelog's `ask_model` call gets refused by the gateway, it now reports the actual reason instead of just a bare HTTP status code. A LiteLLM JSON refusal yields its type and message, while other refusals (like Cloudflare's block page) get their text stripped of markup and shown, with the Cloudflare ray ID appended when present. All credentials are redacted first and the reason is capped at 300 characters, so failed Changelog runs are now diagnosable from the job log alone instead of requiring manual probing.
+
 ## v2.17.1066 · 2026-11-19
 
 ### 2026-11-19 · 50cd86a766a9 · #12392 · @agenticore-app
