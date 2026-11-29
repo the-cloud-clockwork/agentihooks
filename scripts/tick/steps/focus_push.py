@@ -48,7 +48,7 @@ def _resume_focus_id_push(
 ) -> list[str]:
     live = {agent.name: agent for agent in agents if agent.state not in TERMINAL_STATES}
     lines: list[str] = []
-    while pending.recipients:
+    for _ in range(len(pending.recipients)):
         deadline.live()
         name = pending.recipients.pop(0)
         tools.coordination.mark(
