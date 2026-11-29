@@ -1,4 +1,22 @@
+from scripts.seat_brief import Part
 from scripts.seat_brief.sources import Brief
+
+
+def culture_first_parts(brief: Brief) -> tuple[Part, ...]:
+    # ruleid: seat-brief-culture-before-continuity
+    return (
+        Part("Culture", brief.culture.strip(), brief.reads.culture),
+        Part("Handoff", brief.handoff.strip(), brief.reads.handoff),
+    )
+
+
+def continuity_first_parts(brief: Brief) -> tuple[Part, ...]:
+    # ok: seat-brief-culture-before-continuity
+    return (
+        Part("Handoff", brief.handoff.strip(), brief.reads.handoff),
+        Part("Latest recap", brief.recap.strip(), brief.reads.recap),
+        Part("Culture", brief.culture.strip(), brief.reads.culture),
+    )
 
 
 def culture_first(brief: Brief) -> list[str]:

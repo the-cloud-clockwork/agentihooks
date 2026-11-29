@@ -5,10 +5,12 @@ from scripts.seat_brief import sources
 
 pytestmark = pytest.mark.unit
 
+READS = sources.Reads("agentihooks swarm sw culture show")
+
 
 @pytest.mark.feature("seat-brief-budget")
 def test_fitting_continuity_keeps_the_complete_brief_unchanged() -> None:
-    brief = sources.Brief("eng-1@sw", "Complete handoff.", "Shared culture.", "Latest recap.", "")
+    brief = sources.Brief("eng-1@sw", "Complete handoff.", "Shared culture.", "Latest recap.", sources.Learned(), READS)
 
     assert seat_brief.render(brief, 512) == (
         "Seat eng-1@sw.\n"
@@ -17,7 +19,7 @@ def test_fitting_continuity_keeps_the_complete_brief_unchanged() -> None:
         "Latest recap:\nLatest recap.\n"
         "Canon notes:\nnone\n"
         "Learned notes:\nnone\n"
-        "0 notes omitted; list them with agentihooks swarm sw learned."
+        "0 notes omitted; read them with agentihooks seat notes."
     )
 
 
@@ -27,13 +29,13 @@ def test_fitting_continuity_keeps_the_complete_brief_unchanged() -> None:
 def test_oversized_culture_preserves_whole_handoff_and_latest_recap(character: str, budget: int) -> None:
     handoff = "Complete handoff: resume the pending change.\nKeep the 漢字 evidence."
     recap = "Complete latest recap: prior checks passed.\nThe next step is review."
-    brief = sources.Brief("eng-1@sw", handoff, character * 20000, recap, "")
+    brief = sources.Brief("eng-1@sw", handoff, character * 20000, recap, sources.Learned(), READS)
 
     out = seat_brief.render(brief, budget) + "\n"
 
     assert f"\nHandoff:\n{handoff}\nLatest recap:\n{recap}\nCanon notes:\n" in out
     assert out.startswith(f"Seat eng-1@sw.\nCulture:\n{character}")
-    assert "...\nHandoff:\n" in out
+    assert " bytes dropped; read it whole with agentihooks swarm sw culture show.\nHandoff:\n" in out
     assert len(out.encode("utf-8")) <= budget
     assert "�" not in out
-    assert out.endswith("0 notes omitted; list them with agentihooks swarm sw learned.\n")
+    assert out.endswith("0 notes omitted; read them with agentihooks seat notes.\n")

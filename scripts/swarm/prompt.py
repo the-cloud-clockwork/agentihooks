@@ -66,8 +66,8 @@ CONTRACT_LABELS = (("must", "Must be true"), ("check", "Checked by"), ("judge", 
 OLDER_RECAPS = 3
 RECAPS_TOTAL = "recaps_total"
 SEAT_BRIEF = (
-    "Run agentihooks seat brief before your first command: it prints your seat's handoff, culture, latest recap and "
-    "learned notes from the store that keeps them."
+    "Run agentihooks seat brief before your first command: it prints your seat's culture, handoff, latest recap, canon "
+    "and newest own notes within a byte budget, and names the command that reads what it clipped or left out."
 )
 ORDERS_OPEN = "Operator orders open at the handoff. Build each before other work; only the operator's words clear one:"
 ORDERS_NONE = "Operator orders: none were open at the handoff."
