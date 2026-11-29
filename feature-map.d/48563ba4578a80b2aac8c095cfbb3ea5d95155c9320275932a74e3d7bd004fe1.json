@@ -1,0 +1,17 @@
+{
+  "id": "release-changelog-refusal-reason",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-changelog-model-403",
+  "behaviour": "When the gateway refuses a release changelog model call, the model error keeps the gateway's own reason after the HTTP status: the LiteLLM error type and message labelled litellm, otherwise the visible text of the refusal body such as the Cloudflare block page, as one line with the bearer key, both Access values and any sk- key name redacted and empty credentials ignored, that text cut to 300 characters and then followed by the Cloudflare ray when the answer carries one; an empty or unreadable refusal body keeps the bare status.",
+  "seam": "scripts.release_changelog.ask_model raising ModelError on an HTTPError",
+  "tests": [
+    "tests/test_release_changelog.py::test_ask_model_keeps_the_litellm_refusal_type_and_message",
+    "tests/test_release_changelog.py::test_ask_model_quotes_the_cloudflare_block_page_and_its_ray",
+    "tests/test_release_changelog.py::test_ask_model_quotes_a_refusal_that_is_not_a_litellm_error_object",
+    "tests/test_release_changelog.py::test_ask_model_redacts_every_gateway_credential_the_refusal_echoes",
+    "tests/test_release_changelog.py::test_ask_model_redacts_no_empty_credential",
+    "tests/test_release_changelog.py::test_ask_model_bounds_a_long_refusal_to_one_line",
+    "tests/test_release_changelog.py::test_ask_model_keeps_the_bare_status_when_the_refusal_says_nothing",
+    "tests/test_release_changelog.py::test_ask_model_keeps_the_status_when_the_refusal_body_cannot_be_read"
+  ]
+}

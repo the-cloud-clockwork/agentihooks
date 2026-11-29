@@ -1,0 +1,10 @@
+{
+  "id": "release-changelog-model-call-hosted",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-changelog-model-403",
+  "behaviour": "The release Changelog workflow asks the model only from its explain job on a GitHub hosted runner, the one job that holds the changelog model key, so the gateway country rule that blocks anton runner egress placed in Sweden never meets the model call; the changelog job that writes the changelog branch and the release notes keeps its anton runner and waits for the explain job.",
+  "seam": ".github/workflows/changelog.yml jobs explain and changelog",
+  "tests": [
+    "tests/test_ci_anton_runners.py::test_only_the_hosted_explain_job_carries_the_changelog_model_key"
+  ]
+}
