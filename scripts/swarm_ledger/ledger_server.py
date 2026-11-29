@@ -401,17 +401,18 @@ def ledger_section(slug: str, name: str) -> Any:
     from scripts.swarm_ledger.api import resources, summary, task_list
 
     keys = summary.PART_READS[name]
-    read = repository.read(slug, *(key for key in keys if key != "tasks"))
-    parts = {key: value for key, value in read.items() if key in keys}
+    read: dict[str, Any] = repository.read(slug, *(key for key in keys if key != "tasks"))
+    parts: dict[str, Any] = {key: value for key, value in read.items() if key in keys}
     if "tasks" in keys:
         parts["tasks"] = task_list.rows(repository, slug)[2]
-    holds = doctor_holds(slug) if name == "marks" else ("", False)
+    holds: tuple[str, bool] | None = doctor_holds(slug) if name == "marks" else None
     token = resources.revision((parts, holds))
     cache_key = (slug, name)
     with SUMMARY_BUILDS.setdefault(f"{slug}/sections/{name}", threading.Lock()):
         held = SECTIONS.get(cache_key)
         if held is None or held[0] != token:
-            held = (token, summary.part(name, parts, holds, PAGE_LIMITS))
+            built = summary.part(name, parts, PAGE_LIMITS) if holds is None else summary.marks_part(parts, holds)
+            held = (token, built)
             SECTIONS[cache_key] = held
         result = held[1]
     if name == "meta":

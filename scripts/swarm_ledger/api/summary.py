@@ -80,16 +80,14 @@ def meta_part(parts: dict[str, Any], limits: dict[str, Any]) -> dict[str, Any]:
     raw: dict[str, Any] = parts.get("_meta") or {}
     meta = {key: value for key, value in raw.items() if key in META_KEPT}
     meta.update(closed=closed, limits=limits, events=(raw.get("events") or [])[-EVENTS_KEPT:])
-    kept = {key: value for key, value in parts.items() if key not in (*PAGED, *LIST_PARTS, "_meta")}
+    kept = {key: value for key, value in parts.items() if key not in (*PAGED, *LIST_PARTS)}
     sections = {name: section(name, parts.get(name) or []) for name in PAGED}
     return {**kept, "sections": sections, "_meta": meta}
 
 
-def part(name: str, parts: dict[str, Any], holds: tuple[str, bool], limits: dict[str, Any]) -> Any:
+def part(name: str, parts: dict[str, Any], limits: dict[str, Any]) -> Any:
     if name in LIST_PARTS:
         return list_part(name, parts)
-    if name == "marks":
-        return marks_part(parts, holds)
     if name == "phase_status":
         return phase_part(parts)
     return meta_part(parts, limits)
