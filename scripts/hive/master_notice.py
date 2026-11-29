@@ -20,17 +20,24 @@ def once(*parts: object) -> str:
 
 
 def send(redis: Any, slug: str, text: str, item_id: str) -> None:
-    """Leave one fyi item at the master seat of ``slug``; a second send of the same item id sends nothing.
+    """Leave one fyi item at the master seat of ``slug``; an item id the inbox already holds returns after one read,
+    before the inbox send path, and a second send the inbox refuses as a duplicate sends nothing.
 
     A process that talks Redis as a hive member sends nothing, because the inbox relay refuses a member's item whose
     sender that member does not run, so the item would never reach the master."""
-    from scripts.inbox.store import DuplicateItem, InboxStore
+    from scripts.inbox.store import DuplicateItem, Gone, InboxStore
 
     if scope.member():
         return
+    inbox = InboxStore(redis)
+    try:
+        inbox.get(item_id)
+        return
+    except Gone:
+        pass
     try:
         address: str = seat_address(slug, "master")
-        InboxStore(redis).send(SENDER, address, text, fyi=True, item_id=item_id)
+        inbox.send(SENDER, address, text, fyi=True, item_id=item_id)
     except DuplicateItem:
         pass
 

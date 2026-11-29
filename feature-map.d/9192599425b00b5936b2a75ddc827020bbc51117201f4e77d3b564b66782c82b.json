@@ -1,0 +1,32 @@
+{
+  "id": "ledger-section-reads",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-section-reads",
+  "behaviour": "Each summary section and swarm part is read independently from its own stored dependencies. An unavailable part fails only its read, while aggregate summary output remains compatible.",
+  "seam": "GET ledger sections/name and swarm/key",
+  "tests": [
+    "tests/swarm_ledger/test_section_reads.py::test_summary_reply_preserves_the_complete_existing_shape",
+    "tests/swarm_ledger/test_section_reads.py::test_each_summary_list_has_its_own_bounded_read",
+    "tests/swarm_ledger/test_section_reads.py::test_each_summary_object_has_its_own_read",
+    "tests/swarm_ledger/test_section_reads.py::test_a_failed_stored_part_leaves_other_section_reads_available",
+    "tests/swarm_ledger/test_section_reads.py::test_unknown_parts_answer_not_found",
+    "tests/swarm_ledger/test_section_reads.py::test_a_swarm_scalar_read_bypasses_the_aggregate_view",
+    "tests/swarm_ledger/test_section_reads.py::test_swarm_discovery_names_every_non_list_part",
+    "tests/swarm_ledger/test_section_reads.py::test_swarm_parts_only_invoke_their_own_live_sources",
+    "tests/swarm_ledger/test_section_reads.py::test_a_failed_swarm_part_leaves_other_parts_readable",
+    "tests/swarm_ledger/test_section_reads.py::test_section_cache_tracks_its_own_content",
+    "tests/swarm_ledger/test_section_reads.py::test_section_reads_reject_unrelated_query_keys",
+    "tests/swarm_ledger/test_section_reads.py::test_question_part_keeps_the_same_closed_window",
+    "tests/swarm_ledger/test_section_reads.py::test_swarm_parts_preserve_optional_published_values",
+    "tests/swarm_ledger/test_section_reads.py::test_a_swarm_domain_error_is_unavailable_for_only_its_part",
+    "tests/swarm_ledger/test_section_reads.py::test_missing_and_empty_list_parts_remain_empty",
+    "tests/swarm_ledger/test_section_reads.py::test_live_swarm_parts_never_read_unrelated_published_status",
+    "tests/swarm_ledger/test_section_reads.py::test_section_pages_keep_exact_byte_boundaries_and_continue",
+    "tests/swarm_ledger/test_section_reads.py::test_a_section_row_over_the_byte_limit_requires_export",
+    "tests/swarm_ledger/test_section_reads.py::test_named_reads_keep_the_requested_ledger_identity",
+    "tests/swarm_ledger/test_section_reads.py::test_marks_use_cached_tasks_and_the_requested_doctor_holds",
+    "tests/swarm_ledger/test_section_reads.py::test_section_caches_do_not_share_values_between_names",
+    "tests/swarm_ledger/test_section_reads.py::test_meta_reads_keep_active_crew_and_refresh_its_window",
+    "tests/swarm_ledger/test_section_reads.py::test_a_blocked_section_build_leaves_another_section_readable"
+  ]
+}
