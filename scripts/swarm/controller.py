@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 from scripts.events import nkey
 from scripts.events.config import BACKEND_ENV, BusConfig
 from scripts.events.factory import open_bus
+from scripts.events.state import unavailable
 from scripts.gates import intent
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.swarm import holder_pod, lease, local_slots, redis_grace, replica, tick_stop, timing
@@ -607,7 +608,7 @@ def _tick_wait(seconds: float) -> None:
     Redis grace window and not the wait decides whether a Redis outage ends the controller."""
     try:
         scheduled_wait(seconds)
-    except store_errors() as exc:
+    except store_errors() + unavailable() as exc:
         print(f"controller: the scheduled wait failed, waiting on the local clock: {exc}", file=sys.stderr)
         sleep(seconds)
 
@@ -700,7 +701,7 @@ def _took_the_lead(lock: replica.ReplicaLock, wait: Callable[[float], None]) -> 
         if not lock.take():
             print(f"controller: replica {lock.owner} stands by while {lock.holder()} leads", flush=True)
             lock.lead(wait)
-    except store_errors() as exc:
+    except store_errors() + unavailable() as exc:
         print(
             f"controller: replica {lock.owner} stands by through a Redis error, "
             f"trying again after {replica.POLL_S:.0f}s: {exc}",
