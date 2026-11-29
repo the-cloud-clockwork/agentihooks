@@ -5,6 +5,7 @@
   "behaviour": "A quick program runs in its own process group and holds the pane terminal until it ends. The launcher records program and pane session identities and protects every process present in that session before the program starts, including the runner and shell. Runner cleanup and forced stop end every remaining owned process in that session across process group changes and orphaning, using freshly verified process handles. Stop succeeds only when every owned target is gone and forced replacement starts afterward. A missing leader permits inventory only and refuses replacement while owned remnants survive. Detached sessions, protected identities, reused identifiers and dead states are handled safely. Direct callers and old records retain process group cleanup and the legacy single process handle stop.",
   "seam": "scripts.quick.recipe.run_program and scripts.quick.recipe.stop, driven through a real launcher in its own session and through a pseudo terminal",
   "tests": [
+    "tests/quick/test_recipe.py::test_a_pane_stop_never_targets_later_children_of_preexisting_protected_processes",
     "tests/quick/test_recipe.py::test_a_pane_stop_ends_all_live_owned_groups_and_preserves_protected_and_detached_processes",
     "tests/quick/test_recipe.py::test_a_reaped_pane_program_cannot_allow_replacement_while_another_owned_group_survives",
     "tests/quick/test_recipe.py::test_a_pane_stop_refuses_changed_or_unreadable_ownership",

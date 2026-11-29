@@ -1239,6 +1239,32 @@ def test_a_pane_stop_ends_all_live_owned_groups_and_preserves_protected_and_deta
 
 
 @pytest.mark.feature("quick-program-forced-stop")
+def test_a_pane_stop_never_targets_later_children_of_preexisting_protected_processes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import dataclasses
+
+    monkeypatch.setattr(recipe, "time", _Clock())
+    table = _pane_rows()
+    _saved_pane(tmp_path, monkeypatch, table)
+    table[21] = proc.Process(21, 4, 21, 1, 210, "S", "unrelated", ())
+    table[22] = proc.Process(22, 21, 22, 1, 220, "S", "unrelated", ())
+    sent: list[int] = []
+    monkeypatch.setattr(recipe.os, "pidfd_open", lambda pid: pid)
+    monkeypatch.setattr(recipe.os, "close", lambda descriptor: None)
+
+    def send(descriptor: int, number: signal.Signals) -> None:
+        assert descriptor not in (21, 22)
+        sent.append(descriptor)
+        table[descriptor] = dataclasses.replace(table[descriptor], state="Z")
+
+    monkeypatch.setattr(recipe.signal, "pidfd_send_signal", send)
+    assert recipe.stop(tmp_path) is True
+    assert sent == [7, 8, 9, 13]
+    assert table[21].state == table[22].state == "S"
+
+
+@pytest.mark.feature("quick-program-forced-stop")
 @pytest.mark.parametrize("live", [False, True])
 def test_a_reaped_pane_program_cannot_allow_replacement_while_another_owned_group_survives(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, live: bool
