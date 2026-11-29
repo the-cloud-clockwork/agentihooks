@@ -171,6 +171,7 @@ def check(op: dict[str, Any]) -> None:
         check_filing_quote(op)
         check_lists(op)
         check_bools(op)
+        check_critical(op)
         check_profile(op)
         check_requires_harness(op)
         check_urls(op)
@@ -255,6 +256,11 @@ def _guarded(task: dict[str, Any], op: dict[str, Any]) -> bool:
 def check_filing_quote(op: dict[str, Any]) -> None:
     if "quote" in op and not (isinstance(op["quote"], str) and op["quote"].strip()):
         raise ValueError("task_add quote must be the operator words as nonempty text")
+
+
+def check_critical(op: dict[str, Any]) -> None:
+    if op.get("critical") and not op.get("follow_up"):
+        raise ValueError("task_add critical applies only to a follow up task")
 
 
 def check_quote(op: dict) -> None:
@@ -625,7 +631,9 @@ def urgent_update_refusal(op: dict[str, Any], task: dict[str, Any], doc: dict[st
         return ""
     rank = fields.get("rank", task.get("rank"))
     ranked = {**task, **fields, "rank": ledger_rank.ALIASES.get(rank, rank)}
-    return ledger_rank.urgent_promotion_refusal(ranked, op["by"]) or ledger_rank.urgent_refusal(ranked, doc)
+    held = {**ranked, "follow_up": task.get("follow_up") or fields.get("follow_up")}
+    promoted = "rank" in fields and ledger_rank.urgent_promotion_refusal(held, op["by"] == ledger_rank.OPERATOR)
+    return promoted or ledger_rank.urgent_refusal(ranked, doc)
 
 
 def park_refusal(op: dict, task: dict) -> str:

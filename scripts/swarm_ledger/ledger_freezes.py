@@ -23,6 +23,8 @@ FIELDS = {
 }
 POSITIONS = ("top", "bottom")
 EVENTS = {"freeze": "frozen", "focus": "focused"}
+FILER = "swarm"
+FILED = "follow up not critical"
 MAX_TEXT = 2000
 
 
@@ -35,20 +37,21 @@ def selector(target: str) -> bool:
 
 
 def filing_refusal(doc: dict[str, Any], task: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> str:
-    """Why a follow up task being added is refused: urgency without the operator's verified words. Admitted, it is
-    frozen unless critical, carrying those words or under an operator order, and the reason is empty. The freeze is
-    written against the ledger with the task in it, because the add appends the task only once this admits it."""
+    """Why a follow up task being added is refused: urgency without the operator's verified words naming it.
+    Admitted, it is frozen unless critical, generated documentation or carrying those words, and the reason is
+    empty. The add appends the task only once this admits it."""
     from scripts.swarm_ledger import ledger_rank, ledger_relay
 
     words = ledger_relay.relayed(op, ctx.meta) if op.get("quote") else ""
-    if refusal := ledger_rank.urgent_promotion_refusal(task, op["by"], words):
+    if refusal := ledger_rank.urgent_promotion_refusal(task, ledger_rank.quoted("urgent", words)):
         return refusal
-    filed = {**doc, "tasks": [*doc.get("tasks", []), task]}
-    if task.get("critical") or words or task["id"] in ports.swarm().orders.stamps(filed):
+    if task.get("critical") or words or ledger_rank.generated(task):
         return ""
-    freeze = {"op": "freeze_set", "id": f"{op['id']}-freeze", "verb": "freeze", "target": f"tasks/{task['id']}"}
-    _set(filed, {**freeze, "reason": "follow up not critical"}, ctx, "swarm", "")
-    doc["freezes"] = filed["freezes"]
+    target = f"tasks/{task['id']}"
+    row = {"id": f"{op['id']}-freeze", "verb": "freeze", "target": target, "by": FILER, "at": ctx.at, "reason": FILED}
+    doc.setdefault("freezes", []).append(row)
+    ctx.record(FILER, EVENTS["freeze"], target, id=row["id"], reason=FILED)
+    ctx.stamp("freezes", FILER)
     return ""
 
 
@@ -111,15 +114,16 @@ def author(op: dict, ctx: OpContext) -> tuple[str, str] | None:
 def _focus_refusal(doc: dict[str, Any], target: str, graph: dict[str, Any], by: str, words: str) -> str:
     from scripts.swarm_ledger import ledger_rank
 
-    closed = ports.swarm().orders.closed
+    closed, permitted = ports.swarm().orders.closed, ordered(by, words)
+    frozen = {row["target"] for row in doc.get("freezes", []) if row["verb"] == "freeze"}
     for task in doc.get("tasks", []):
-        if closed(task):
-            continue
         node = f"tasks/{task['id']}"
+        if closed(task) or (selector(target) and node in frozen):
+            continue
         covers = target in (node, f"lane:{task.get('lane')}", f"kind:{task.get('kind', 'code')}") or target in _above(
             node, graph
         )
-        if covers and (refusal := ledger_rank.promotion_refusal(task, by, words)):
+        if covers and (refusal := ledger_rank.promotion_refusal(task, permitted)):
             return refusal
     return ""
 
