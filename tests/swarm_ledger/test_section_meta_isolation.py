@@ -83,4 +83,7 @@ def test_artifact_sanity_serves_the_same_separate_meta_and_counts_contract(name:
         else {"sections": sections, "_meta": {"closed": {"tasks": {"hidden": 7}}}}
     )
     url = f"http://x/api/v1/ledgers/artifact-sanity/sections/{name}"
-    assert answered(lambda route: artifact_sanity._feed(route, state), url)["json"] == {"data": expected, "revision": "r"}
+    assert answered(lambda route: artifact_sanity._feed(route, state), url)["json"] == {
+        "data": expected,
+        "revision": "r",
+    }
