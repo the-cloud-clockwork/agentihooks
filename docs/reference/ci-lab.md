@@ -5045,8 +5045,10 @@ Details: <details>
 `Culprits(repo, auth=None)` comments on and dequeues pull requests of one repository, given as
 `owner/name`. Without `auth` it mints installation tokens through `GitHubAppAuth`, which reads
 `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID` and `GITHUB_APP_PRIVATE_KEY`. Each token is asked for
-that one repository with `culprit.PERMISSIONS`, `contents: write` and `pull_requests: write`, and a
-token GitHub grants on another repository or with other levels is refused. Any object with a
+that one repository with `culprit.PERMISSIONS`, `contents: write` and `pull_requests: write`. A
+granted token is refused when it covers any repository set but that one repository, or carries
+`contents` or `pull_requests` at another level or not at all; other permissions on the token are not
+checked, so a token that also carries them is accepted. Any object with a
 `get_token()` method that returns a token can stand in as `auth`. The worker contract refuses every
 `GITHUB_APP_` variable (see [Entry points](#entry-points)), so a caller runs where the App variables
 are set, such as the scheduler, which already posts check runs through the App.
@@ -5079,8 +5081,9 @@ A token `GitHubAppAuth` cannot get raises `GitAuthRefused` instead, with the mes
 `GitHub App cannot supply scoped contents write and pull_requests write credentials: <answer>`.
 The answer is `GitHub answered <status>` when the token request answers anything but 201, and
 `GitHub answered 201 with a token outside that scope` when the granted token covers another
-repository or other levels. A missing `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID` or
-`GITHUB_APP_PRIVATE_KEY` raises `KeyError` naming it when `Culprits(repo)` is built without `auth`.
+repository set or carries `contents` or `pull_requests` at another level. A missing
+`GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID` or `GITHUB_APP_PRIVATE_KEY` raises `KeyError` naming
+it when `Culprits(repo)` is built without `auth`.
 
 ### The dequeued event carries the culprit
 
@@ -5118,10 +5121,14 @@ data carries `culprit`:
 
 A dequeue the hub learns from its GitHub poll or a webhook carries no `culprit` key, only `url`,
 `state`, `head` and `queued`. After the culprit observation the hub already records the pull
-request as not queued, so the later poll of the same dequeue publishes nothing: the one
-`merge.dequeued` event of that removal is the one with `culprit`. The `wait-ends-dequeued` reactor
-re-checks merge waits on either `merge.dequeued` event, the one with `culprit` or a polled one, the
-same way and reads no `culprit`.
+request as not queued, so a later poll that reads it out of the queue publishes nothing. A second
+`merge.dequeued` event of the same removal can still follow: `Pulls.poll` reads GitHub and then
+calls `observe`, which compares only `queued` with the hub's record. A poll that read the pull
+request as queued before GitHub removed it, and lands after the culprit observation, records it as
+queued again and publishes `merge.queued`; the next poll that reads it out of the queue then
+publishes a second `merge.dequeued`, without `culprit`. A late `enqueued` webhook delivery does the
+same. The `wait-ends-dequeued` reactor re-checks merge waits on either `merge.dequeued` event, the
+one with `culprit` or a polled one, the same way and reads no `culprit`.
 
 ### Remove a named entry
 
@@ -5173,16 +5180,19 @@ posts nothing.
   and dequeues, and no event is published.
 - An undecided group, a single green entry or an empty group names nothing; the caller decides what
   to do with such a group.
+- A failed dequeue undoes nothing: when the node lookup or the dequeue raises `PostRefused`,
+  `remove` has already posted the comment on every named url and announced the removal to the hub.
+  Delete each stray comment by hand.
 
 ### Troubleshooting
 
 | Symptom | Cause | Check |
 |---|---|---|
-| `name` returns `None` for a red group | An entry ahead of the first red one misses a unit verdict, or the group has fewer than two entries and none is red alone | Read each unit's verdict with the store's `get(kind, key)`, in queue order |
+| `name` returns `None` for a red group | An entry misses a unit verdict before any entry red alone, or the group has fewer than two entries and none is red alone | Read each unit's verdict with the store's `get(kind, key)`, in queue order |
 | The interaction removes an entry that looks innocent | An interaction always removes the last entry of the group | Expected; the comment on every named pull request says which one leaves |
-| `PostRefused: GitHub has no pull request at <url>` | The url names an issue, a deleted pull request or a mistyped path | Open the url; it must end in `/pull/<number>` |
+| `PostRefused: GitHub has no pull request at <url>` | The url names an issue, a deleted pull request or a mistyped path; `remove` has already posted the comment on every named url and announced the removal before the dequeue lookup fails | Open the url; it must end in `/pull/<number>`. Delete the stray comment, which sits on whatever issue or pull request carries that number |
 | `PostRefused: POST graphql answered errors: ...` naming a queue error | The pull request already left the queue or GitHub refused the removal | The pull request's merge queue state on GitHub |
-| `GitAuthRefused` naming `contents write and pull_requests write` | GitHub refused the token request, or granted a token on another repository or with other levels | The installation's permissions and repositories |
+| `GitAuthRefused` naming `contents write and pull_requests write` | GitHub refused the token request, or granted a token that covers another repository set or carries `contents` or `pull_requests` at another level; other permissions on the token are not checked | The installation's permissions and repositories |
 | `KeyError: 'GITHUB_APP_ID'`, or the installation id or private key variable, when `Culprits` is built | A `GITHUB_APP_` variable is not set where the caller runs | The three `GITHUB_APP_` variables are set in the caller's environment |
 | A `merge.dequeued` event has no `culprit` | The hub learned the dequeue from its GitHub poll or a webhook, not from `remove` | Whether `remove` ran for that pull request; nothing calls it on `dev` yet |
 | `remove` raised but `merge.dequeued` with `culprit` was published | The dequeue was refused after the announcement | The pull request is still queued on GitHub; the next hub poll publishes `merge.queued` |
