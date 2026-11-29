@@ -242,3 +242,17 @@ def test_the_focus_command_passes_as_by_and_as_at(swarm, monkeypatch, capsys):
         "as_by": MASTER,
         "as_at": 1700000000000,
     }
+
+
+@pytest.mark.feature("swarm-operator-focus-hold")
+def test_the_focus_command_passes_a_lock_claim_and_takes_no_author_override(swarm, monkeypatch, capsys) -> None:
+    _, ledger = swarm
+    acting(monkeypatch)
+    assert cli.main(["demo", "focus", "plans/a", "--quote", "his words here", "--lock", "on"]) == 0
+    assert ledger.freezes == [
+        ("demo", "focus", "plans/a", {"by": None, "reason": "", "quote": "his words here", "lock": "on"})
+    ]
+    assert json.loads(capsys.readouterr().out) == {"focus": "plans/a", "by": "operator", "lock": "on"}
+    for flags in (["--as-by", MASTER], ["--as-at", "1700000000000"], ["--lock", "maybe"]):
+        with pytest.raises(SystemExit):
+            cli.build_parser().parse_args(["demo", "focus", "plans/a", *flags])

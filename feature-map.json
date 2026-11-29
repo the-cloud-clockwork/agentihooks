@@ -15057,6 +15057,7 @@
         "tests/test_launch_troubleshooting_crew_skill.py::test_a_second_scout_adds_scouts_and_keeps_the_earlier_focus_and_lane",
         "tests/test_launch_troubleshooting_crew_skill.py::test_a_rerun_after_a_failed_launch_adds_only_the_missing_scouts",
         "tests/test_launch_troubleshooting_crew_skill.py::test_launch_asks_agents_on_other_tasks_to_hand_off",
+        "tests/test_launch_troubleshooting_crew_skill.py::test_a_launch_over_an_operator_ordered_focus_asks_for_his_words_before_any_write",
         "tests/test_launch_troubleshooting_crew_skill.py::test_fixers_wait_until_every_scout_is_done",
         "tests/test_launch_troubleshooting_crew_skill.py::test_fixers_are_added_for_the_proven_causes_and_focused",
         "tests/test_launch_troubleshooting_crew_skill.py::test_later_stages_keep_the_launch_overrides",
@@ -17605,6 +17606,8 @@
         "tests/swarm_ledger/test_ledger_freezes.py::test_unfreezing_an_operator_ordered_focus_needs_verified_words",
         "tests/swarm_ledger/test_ledger_freezes.py::test_as_by_accepts_any_valid_author_and_not_only_operator",
         "tests/swarm_ledger/test_ledger_freezes.py::test_as_at_accepts_the_earliest_positive_timestamp",
+        "tests/swarm/test_seat_crons.py::test_the_master_loop_cron_keeps_an_operator_ordered_focus_until_his_words",
+        "tests/context/test_swarm_refocus.py::test_the_master_focus_read_leaves_operator_orders_to_his_words",
         "tests/swarm/test_swarm_freeze_cli.py::test_the_focus_command_passes_as_by_and_as_at"
       ]
     },
