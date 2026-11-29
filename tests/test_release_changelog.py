@@ -392,6 +392,9 @@ def test_ask_model_redacts_every_gateway_credential_the_refusal_echoes() -> None
         (b"<p>from &#x49;5</p>", "from [redacted]"),
         (b"<p>denied S&#57;</p>", "denied [redacted]"),
         (b'{"detail":"denied S&#57;"}', '{"detail": "denied [redacted]"}'),
+        (b'{"detail":"denied K&#92;u0037"}', '{"detail": "denied [redacted]"}'),
+        (b'{"detail":"denied K\\u0037', '{"detail":"denied [redacted]'),
+        (b"denied S&amp;amp;#57;", "denied [redacted]"),
     ],
     ids=[
         "json-escaped-key",
@@ -401,11 +404,27 @@ def test_ask_model_redacts_every_gateway_credential_the_refusal_echoes() -> None
         "html-hex-client-id",
         "html-decimal-secret",
         "html-reference-in-json",
+        "json-escape-behind-an-html-reference",
+        "json-escape-in-a-truncated-body",
+        "three-encodings-deep",
     ],
 )
 def test_ask_model_redacts_encoded_echoes_of_every_gateway_credential(body: bytes, reason: str) -> None:
     access = {"Authorization": "Bearer K7", "Cf-Access-Client-Id": "I5", "Cf-Access-Client-Secret": "S9"}
     assert _refused(_refusal(401, body), access) == f"sonnet: HTTP 401: {reason}"
+
+
+@pytest.mark.feature("release-changelog-refusal-reason")
+def test_ask_model_keeps_the_bare_status_when_the_refusal_never_settles() -> None:
+    access = {"Authorization": "Bearer K7", "Cf-Access-Client-Id": "I5", "Cf-Access-Client-Secret": "S9"}
+    assert _refused(_refusal(401, b"denied S&amp;amp;amp;#57;"), access) == "sonnet: HTTP 401"
+
+
+@pytest.mark.feature("release-changelog-refusal-reason")
+def test_ask_model_redacts_a_credential_before_it_cuts_the_reason() -> None:
+    access = {"Authorization": "Bearer K7", "Cf-Access-Client-Id": "I5", "Cf-Access-Client-Secret": "S9ab"}
+    reason = _refused(_refusal(502, b"x" * 296 + b" S9ab refused"), access)
+    assert reason == "sonnet: HTTP 502: " + "x" * 296 + " [re"
 
 
 @pytest.mark.feature("release-changelog-refusal-reason")
