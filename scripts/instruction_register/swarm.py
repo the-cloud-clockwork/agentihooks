@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
 from scripts.instruction_register.engine import FailFastEmbedder, Register
@@ -24,18 +25,31 @@ def fail_fast() -> FailFastEmbedder:
     return FailFastEmbedder(GatewayEmbedder())
 
 
-def index_missing(engine: Register, client: Any, namespace: str, incoming: str) -> None:
+def index_missing(engine: Register, client: Any, namespace: str, incoming: str) -> tuple[Outcome, ...]:
     known = set(RedisVectorStore(client).references(namespace))
+    failed: list[Outcome] = []
     for entry in engine.source.entries(namespace):
         if entry.ref != incoming and entry.ref not in known:
             try:
                 vector = engine.embedder.embed(entry.text)
-                engine.store.put(namespace, entry, vector)
-            except Exception:
+            except Exception as error:
+                failed.append(Outcome(entry, reason=f"embed: {error}"))
                 continue
+            try:
+                engine.store.put(namespace, entry, vector)
+            except Exception as error:
+                failed.append(Outcome(entry, reason=f"store: {error}"))
+    return tuple(failed)
 
 
-def register_note(memory: SeatMemory, address: str, number: int) -> tuple[int, ...]:
+def collect(failed: list[Outcome] | None, outcomes: Iterable[Outcome]) -> None:
+    if failed is not None:
+        failed.extend(outcome for outcome in outcomes if not outcome.stored or outcome.reason)
+
+
+def register_note(
+    memory: SeatMemory, address: str, number: int, failed: list[Outcome] | None = None
+) -> tuple[int, ...]:
     source = NoteSource(memory, address, number)
     note = memory.learned(address)[number - 1]
     if "retired" in note:
@@ -44,12 +58,13 @@ def register_note(memory: SeatMemory, address: str, number: int) -> tuple[int, .
         engine = build(memory.redis, source)
     except ValueError:
         return ()
-    index_missing(engine, memory.redis, source.namespace, str(number))
+    missing = index_missing(engine, memory.redis, source.namespace, str(number))
     outcome = engine.register(source.namespace, note["text"], str(number))
+    collect(failed, (*missing, outcome))
     return tuple(int(ref) for ref in outcome.removed)
 
 
-def register_culture(culture: SwarmCulture, slug: str, line: str) -> None:
+def register_culture(culture: SwarmCulture, slug: str, line: str, failed: list[Outcome] | None = None) -> None:
     instruction = culture_entries(line)[0]
     source = CultureSource(culture, slug, instruction)
     if instruction not in source.entries(source.namespace):
@@ -59,8 +74,8 @@ def register_culture(culture: SwarmCulture, slug: str, line: str) -> None:
     except ValueError:
         return
     engine.store.delete(source.namespace, instruction.ref)
-    index_missing(engine, culture.redis, source.namespace, instruction.ref)
-    engine.register(source.namespace, instruction.text, instruction.ref)
+    missing = index_missing(engine, culture.redis, source.namespace, instruction.ref)
+    collect(failed, (*missing, engine.register(source.namespace, instruction.text, instruction.ref)))
 
 
 def reindex_source(

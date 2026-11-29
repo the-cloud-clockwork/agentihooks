@@ -22,10 +22,14 @@ def culture(store: RedisStore, args: argparse.Namespace, read: Callable[[str, st
     if args.action == "add":
         if refused := quarantine.patch_refusal(args.text):
             raise SwarmError(refused)
+        failed: list[Outcome] = []
         try:
-            text = store.culture.add(args.slug, args.text)
+            text = store.culture.add(args.slug, args.text, failed)
         except SeatError as error:
             raise SwarmError(str(error)) from error
+        if failed:
+            report = {"swarm": args.slug, "culture": "add", "failed": diagnostics(failed)}
+            print(json.dumps(report), file=sys.stderr)
     else:
         text = store.culture.get(args.slug)
     if not text:
@@ -50,8 +54,11 @@ def reindex(store: RedisStore, args: argparse.Namespace) -> None:
 
 
 def failures(outcomes: Iterable[Outcome]) -> list[dict[str, str]]:
+    return diagnostics(outcome for outcome in outcomes if not outcome.stored)
+
+
+def diagnostics(outcomes: Iterable[Outcome]) -> list[dict[str, str]]:
     return [
         {"ref": outcome.instruction.ref, "text": outcome.instruction.text, "reason": outcome.reason}
         for outcome in outcomes
-        if not outcome.stored
     ]

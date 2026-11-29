@@ -60,9 +60,12 @@ the saved checkpoint before embedding, so it completes while the embedder is
 down. A selection failure for new text at a reference clears that reference's
 older checkpoint first, so the next registration of any text selects again.
 Search prints ordered candidates without changing the
-source. Reindex drops stored vectors whose reference is no longer in the source,
-prints an outcome for each source instruction and returns one when any outcome
-is incomplete.
+source. Reindex reads the stored references before the source, so an instruction
+another writer stores and indexes meanwhile keeps its vector; it drops stored
+vectors whose reference is no longer in the source, clears a reference's
+checkpoint when the checkpointed text differs from the text it indexes, prints an
+outcome for each source instruction and returns one when any outcome is
+incomplete.
 
 Failure reasons report a safe operation stage. Provider and source exception
 details are excluded from command output.
@@ -96,6 +99,9 @@ command fails at once without a request, so a gateway that hangs costs one
 timeout per command: culture set, culture add, swarm learned, the swarm reindex
 command and `agentihooks instructions reindex` still write their culture text and
 notes, and culture set and reindex list each line they could not register.
+Swarm learned adds a `failed` list to its output, and culture add prints the
+retained culture with a JSON report holding a `failed` list on standard error;
+each item names a line that was not indexed or whose selection failed.
 Responses nested too deeply to decode are malformed answers.
 The shared memory and ledger knowledge embedding URL checks stay unchanged.
 

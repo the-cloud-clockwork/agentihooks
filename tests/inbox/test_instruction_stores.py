@@ -190,11 +190,11 @@ def test_newer_note_supersedes_an_older_note_whose_registration_is_delayed(
     original = swarm.register_note
     delayed: list[tuple[SeatMemory, str, int]] = []
 
-    def pause(memory: SeatMemory, address: str, number: int) -> tuple[int, ...]:
+    def pause(memory: SeatMemory, address: str, number: int, failed: list[Outcome] | None = None) -> tuple[int, ...]:
         if number == 1:
             delayed.append((memory, address, number))
             return ()
-        return original(memory, address, number)
+        return original(memory, address, number, failed)
 
     monkeypatch.setattr(swarm, "register_note", pause)
     memory.learn("eng-1@probe", "first", "old because delayed", 10)
@@ -213,11 +213,11 @@ def test_newer_culture_supersedes_an_older_line_whose_registration_is_delayed(
     original = swarm.register_culture
     delayed: list[tuple[SwarmCulture, str, str]] = []
 
-    def pause(culture: SwarmCulture, slug: str, line: str) -> None:
+    def pause(culture: SwarmCulture, slug: str, line: str, failed: list[Outcome] | None = None) -> None:
         if line == "- old guidance":
             delayed.append((culture, slug, line))
         else:
-            original(culture, slug, line)
+            original(culture, slug, line, failed)
 
     monkeypatch.setattr(swarm, "register_culture", pause)
     culture.add("probe", "old guidance")
@@ -458,7 +458,7 @@ def test_culture_append_retries_and_registers_only_a_committed_line(
     attempts = 0
     registered: list[tuple[str, str]] = []
 
-    def register(culture: SwarmCulture, slug: str, line: str) -> None:
+    def register(culture: SwarmCulture, slug: str, line: str, failed: list[Outcome] | None = None) -> None:
         assert culture.get(slug) == "- retained\n- guidance\n"
         registered.append((slug, line))
 

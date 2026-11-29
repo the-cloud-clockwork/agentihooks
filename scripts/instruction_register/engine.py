@@ -128,9 +128,10 @@ class Register:
         return self._candidates(namespace, text, self.embedder.embed(text), None, k)
 
     def reindex(self, namespace: str) -> tuple[Outcome, ...]:
+        indexed = tuple(self.store.references(namespace))
         entries = tuple(self.source.entries(namespace))
         current = {instruction.ref for instruction in entries}
-        for ref in tuple(self.store.references(namespace)):
+        for ref in indexed:
             if ref not in current:
                 self.store.delete(namespace, ref)
         outcomes: list[Outcome] = []
@@ -140,8 +141,17 @@ class Register:
             except Exception as error:
                 outcomes.append(Outcome(instruction, reason=f"embed: {error}"))
             else:
-                outcomes.append(self._save(namespace, instruction, vector, (), ""))
+                outcomes.append(self._reindexed(namespace, instruction, vector))
         return tuple(outcomes)
+
+    def _reindexed(self, namespace: str, instruction: Instruction, vector: Vector) -> Outcome:
+        try:
+            saved = self.store.registration(namespace, instruction.ref)
+            if saved is not None and saved.instruction != instruction:
+                self.store.delete(namespace, instruction.ref)
+        except Exception as error:
+            return Outcome(instruction, reason=f"checkpoint: {error}")
+        return self._save(namespace, instruction, vector, (), "")
 
 
 class FailFastEmbedder:
