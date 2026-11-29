@@ -259,19 +259,24 @@ def test_a_failed_swarm_part_leaves_other_parts_readable(live: dict[str, Any], m
 
 
 @pytest.mark.feature("ledger-section-reads")
-def test_section_cache_tracks_its_own_content(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_section_cache_tracks_the_ledger_generation(monkeypatch: pytest.MonkeyPatch) -> None:
     from unittest.mock import Mock
 
-    state: dict[str, Any] = {"notes": [{"id": "first"}]}
+    from tests.swarm_ledger.api_fakes import task_rows
+
+    entry = SimpleNamespace(generation=1, state={"notes": [{"id": "first"}]})
     monkeypatch.setattr(ledger_server, "SECTIONS", {})
-    read = Mock(side_effect=lambda slug, *keys: {key: state[key] for key in keys})
+    monkeypatch.setattr(routes.task_list, "HELD", {})
+    monkeypatch.setattr(ledger_server.repository, "task_rows", task_rows(lambda: entry))
+    read = Mock(side_effect=lambda slug, *keys: {key: entry.state[key] for key in keys})
     monkeypatch.setattr(ledger_server.repository, "read", read)
     builder = Mock(wraps=summary.list_part)
     monkeypatch.setattr(summary, "list_part", builder)
     assert ledger_server.ledger_section("proof", "notes") == [{"id": "first"}]
     assert ledger_server.ledger_section("proof", "notes") == [{"id": "first"}]
     builder.assert_called_once()
-    state["notes"] = [{"id": "second"}]
+    entry.state = {"notes": [{"id": "second"}]}
+    entry.generation = 2
     assert ledger_server.ledger_section("proof", "notes") == [{"id": "second"}]
     assert builder.call_count == 2
     assert all(call.args == ("proof", "notes") for call in read.call_args_list)
@@ -476,17 +481,133 @@ def test_section_caches_do_not_share_values_between_names(monkeypatch: pytest.Mo
 
 @pytest.mark.feature("ledger-section-reads")
 def test_meta_reads_keep_active_crew_and_refresh_its_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock
+
     state = document()
     now = 100_000
     state["_meta"]["members"] = {"eng": {"role": "member", "last_seen": now, "joined_at": now - 100, "handled_rev": 9}}
     stored(monkeypatch, state)
     monkeypatch.setattr(ledger_server, "SECTIONS", {})
     monkeypatch.setattr(ledger_server.core, "now_ms", lambda: now)
+    builder = Mock(wraps=summary.meta_part)
+    monkeypatch.setattr(summary, "meta_part", builder)
     expected = ledger_server.active_crew(state["_meta"], now)
     assert expected
     assert ledger_server.ledger_section("proof", "meta")["_meta"]["crew"] == expected
     now += ledger_server.CREW_WINDOW_MS + 1
     assert ledger_server.ledger_section("proof", "meta")["_meta"]["crew"] == []
+    builder.assert_called_once()
+
+
+@pytest.mark.feature("ledger-section-reads")
+def test_marks_rebuild_when_the_doctor_holds_change_at_one_generation(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock
+
+    stored(monkeypatch, document())
+    monkeypatch.setattr(ledger_server, "SECTIONS", {})
+    holds = Mock(return_value=("", False))
+    monkeypatch.setattr(ledger_server, "doctor_holds", holds)
+    builder = Mock(wraps=summary.marks_part)
+    monkeypatch.setattr(summary, "marks_part", builder)
+    free = ledger_server.ledger_section("proof", "marks")
+    assert ledger_server.ledger_section("proof", "marks") == free
+    builder.assert_called_once()
+    holds.return_value = ("", True)
+    held = ledger_server.ledger_section("proof", "marks")
+    assert builder.call_count == 2
+    assert builder.call_args.args[1] == ("", True)
+    assert "tasks/t-open" in held["held"]
+    assert held != free
+
+
+@pytest.mark.feature("ledger-section-reads")
+@pytest.mark.parametrize("name", ["meta", "marks", "phase_status", "notes"])
+def test_repeated_section_reads_at_one_generation_neither_read_nor_hash(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    from unittest.mock import Mock
+
+    stored(monkeypatch, document())
+    monkeypatch.setattr(ledger_server, "SECTIONS", {})
+    monkeypatch.setattr(ledger_server, "doctor_holds", lambda slug: ("", False))
+    monkeypatch.setattr(ledger_server.core, "now_ms", lambda: 100_000)
+    first = ledger_server.ledger_section("proof", name)
+    reader = Mock(wraps=ledger_server.repository.read)
+    monkeypatch.setattr(ledger_server.repository, "read", reader)
+    hashes = Mock(wraps=resources.revision)
+    monkeypatch.setattr(resources, "revision", hashes)
+    assert [ledger_server.ledger_section("proof", name) for _ in range(3)] == [first] * 3
+    assert reader.call_count == 0
+    assert hashes.call_count == 0
+
+
+@pytest.mark.feature("ledger-section-reads")
+def test_concurrent_section_reads_at_one_generation_share_one_read_and_build(monkeypatch: pytest.MonkeyPatch) -> None:
+    import threading
+
+    readers = 17
+    stored(monkeypatch, document())
+    monkeypatch.setattr(ledger_server, "SECTIONS", {})
+    monkeypatch.setattr(ledger_server, "SUMMARY_BUILDS", {})
+    rows = routes.task_list.rows
+    rows(ledger_server.repository, "proof")
+    arrived: list[str] = []
+    everyone = threading.Event()
+
+    def counted(repository: object, slug: str) -> tuple[Any, ...]:
+        found = rows(repository, slug)
+        arrived.append(slug)
+        if len(arrived) >= readers:
+            everyone.set()
+        return found
+
+    read = ledger_server.repository.read
+    reads: list[tuple[str, ...]] = []
+
+    def counted_read(slug: str, *keys: str) -> dict[str, Any]:
+        reads.append(keys)
+        return read(slug, *keys)
+
+    revision = resources.revision
+    hashes: list[object] = []
+
+    def counted_revision(value: object) -> str:
+        hashes.append(value)
+        return revision(value)
+
+    original = summary.part
+    builds: list[str] = []
+
+    def build(name: str, parts: dict[str, Any], limits: dict[str, Any]) -> Any:
+        builds.append(name)
+        assert everyone.wait(10)
+        return original(name, parts, limits)
+
+    monkeypatch.setattr(routes.task_list, "rows", counted)
+    monkeypatch.setattr(ledger_server.repository, "read", counted_read)
+    monkeypatch.setattr(resources, "revision", counted_revision)
+    monkeypatch.setattr(summary, "part", build)
+    barrier = threading.Barrier(readers)
+    results: list[Any] = []
+    failures: list[BaseException] = []
+
+    def reader() -> None:
+        try:
+            barrier.wait()
+            results.append(ledger_server.ledger_section("proof", "phase_status"))
+        except Exception as exc:
+            failures.append(exc)
+
+    threads = [threading.Thread(target=reader) for _ in range(readers)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+    assert not failures, failures[0]
+    assert len(results) == readers and all(result == results[0] for result in results)
+    assert len(reads) == 1
+    assert hashes == []
+    assert builds == ["phase_status"]
 
 
 @pytest.mark.feature("ledger-section-reads")

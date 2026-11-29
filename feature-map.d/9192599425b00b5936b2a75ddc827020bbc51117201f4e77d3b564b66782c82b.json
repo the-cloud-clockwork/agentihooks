@@ -2,7 +2,7 @@
   "id": "ledger-section-reads",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-section-reads",
-  "behaviour": "Each summary section and swarm part is read independently from its own stored dependencies. An unavailable part fails only its read, while aggregate summary output remains compatible.",
+  "behaviour": "Each summary section and swarm part is read independently from its own stored dependencies. An unavailable part fails only its read, while aggregate summary output remains compatible. While the ledger generation holds, a section read answers from its cache without reading or hashing the stored parts, and concurrent reads of one section share one build.",
   "seam": "GET ledger sections/name and swarm/key",
   "tests": [
     "tests/swarm_ledger/test_section_reads.py::test_summary_reply_preserves_the_complete_existing_shape",
@@ -14,7 +14,7 @@
     "tests/swarm_ledger/test_section_reads.py::test_swarm_discovery_names_every_non_list_part",
     "tests/swarm_ledger/test_section_reads.py::test_swarm_parts_only_invoke_their_own_live_sources",
     "tests/swarm_ledger/test_section_reads.py::test_a_failed_swarm_part_leaves_other_parts_readable",
-    "tests/swarm_ledger/test_section_reads.py::test_section_cache_tracks_its_own_content",
+    "tests/swarm_ledger/test_section_reads.py::test_section_cache_tracks_the_ledger_generation",
     "tests/swarm_ledger/test_section_reads.py::test_section_reads_reject_unrelated_query_keys",
     "tests/swarm_ledger/test_section_reads.py::test_question_part_keeps_the_same_closed_window",
     "tests/swarm_ledger/test_section_reads.py::test_swarm_parts_preserve_optional_published_values",
@@ -27,6 +27,10 @@
     "tests/swarm_ledger/test_section_reads.py::test_marks_use_cached_tasks_and_the_requested_doctor_holds",
     "tests/swarm_ledger/test_section_reads.py::test_section_caches_do_not_share_values_between_names",
     "tests/swarm_ledger/test_section_reads.py::test_meta_reads_keep_active_crew_and_refresh_its_window",
-    "tests/swarm_ledger/test_section_reads.py::test_a_blocked_section_build_leaves_another_section_readable"
+    "tests/swarm_ledger/test_section_reads.py::test_a_blocked_section_build_leaves_another_section_readable",
+    "tests/swarm_ledger/test_section_reads.py::test_marks_rebuild_when_the_doctor_holds_change_at_one_generation",
+    "tests/swarm_ledger/test_section_reads.py::test_repeated_section_reads_at_one_generation_neither_read_nor_hash",
+    "tests/swarm_ledger/test_section_reads.py::test_concurrent_section_reads_at_one_generation_share_one_read_and_build",
+    "tests/swarm_ledger/test_section_read_memory.py::test_warm_concurrent_section_reads_of_a_large_ledger_peak_under_half_a_task_dump"
   ]
 }
