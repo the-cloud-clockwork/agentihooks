@@ -488,7 +488,10 @@ def test_section_caches_do_not_share_values_between_names(monkeypatch: pytest.Mo
     monkeypatch.setattr(ledger_server, "SECTIONS", {})
     monkeypatch.setattr(routes.task_list, "rows", lambda repository, slug: (1, {}, []))
     meta = ledger_server.ledger_section("proof", "meta")
-    assert "sections" in meta
+    counts = ledger_server.ledger_section("proof", "counts")
+    assert "sections" not in meta
+    assert "limits" in meta["_meta"]
+    assert counts == {"sections": {name: {"open": 0, "states": {}} for name in summary.PAGED}, "_meta": {"closed": {}}}
     assert ledger_server.ledger_section("proof", "phase_status") == {}
 
 
