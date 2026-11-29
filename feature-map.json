@@ -14216,6 +14216,23 @@
       ]
     },
     {
+      "id": "lab-production-promotion-audit",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/cut-flip-test-gates",
+      "behaviour": "A production promotion audit selects the complete recorded suite of the requested head, executes every unit under fresh job identities in the promotion class despite cached success, preserves checkout inputs and manifests, and compares the fresh verdicts before changing original cached evidence. Missing suite evidence, cached verdicts, worker reports and lost execution fail. The lab command dispatches the production audit. Unavailable historical cache hits fail explicitly.",
+      "seam": "scripts.ci_lab.audit_runtime.Lab and Execution over the real queue and verdict store with local objects, and scripts.ci_lab.__main__.main dispatch to audit_command",
+      "tests": [
+        "tests/ci_lab/test_audit_runtime.py::test_suite_requires_the_complete_recorded_promotion_for_the_requested_head",
+        "tests/ci_lab/test_audit_runtime.py::test_suite_refuses_unverifiable_baselines",
+        "tests/ci_lab/test_audit_runtime.py::test_audit_uses_fresh_jobs_even_after_the_same_successful_unit_finished",
+        "tests/ci_lab/test_audit_runtime.py::test_audit_refuses_lost_execution_and_missing_reports",
+        "tests/ci_lab/test_audit_runtime.py::test_fresh_failure_is_compared_before_original_cached_success_changes",
+        "tests/ci_lab/test_audit_runtime.py::test_audit_cannot_reuse_its_own_finished_job_identity",
+        "tests/ci_lab/test_audit_runtime.py::test_missing_hit_history_cannot_be_reported_as_an_empty_sample",
+        "tests/ci_lab/test_audit_command.py::test_the_lab_command_dispatches_the_production_promotion_audit"
+      ]
+    },
+    {
       "id": "lab-reuse-audit",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/lab-audit",
