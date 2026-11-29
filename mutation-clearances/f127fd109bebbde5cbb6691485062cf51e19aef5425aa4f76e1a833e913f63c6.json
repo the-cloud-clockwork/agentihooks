@@ -1,0 +1,6 @@
+{
+  "scripts/instruction_register/engine.py:scripts.instruction_register.engine.xǁRegisterǁ_save:036f59180a17496eae9be210ec6a3446dc5dfc1d16310d62a7ac650ed69f42cf": {
+    "reader": "standards_reader",
+    "reason": "The lstrip argument is a character set, and X is the only added character. The string begins with reason, which is \"\" (then ; and the s of store: stop the strip) or selection: ... (starts with s). Registration.reason is only set by _select and reindex, so no reachable value starts with X."
+  }
+}
