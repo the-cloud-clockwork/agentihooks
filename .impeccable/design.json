@@ -284,6 +284,10 @@
     ],
     "rules": [
       {
+        "name": "The Unreadable Section Rule",
+        "body": "A failed section read shows one muted line naming that section as unreadable and retrying, in its own place, without a None row. Other sections remain shown. A successful read clears only its own notice; metadata failure keeps the last observed header."
+      },
+      {
         "name": "The One File Rule",
         "body": "A colour value appears only in palette.css. Changing a hue is one edit there; a change that needs a component file opened means the palette layer is broken.",
         "section": "colors"

@@ -86,7 +86,10 @@ passes the focus queue.
 
 Focus is the hold for "only this runs": while a focus has open work, every
 seat that cannot work it idles. To keep the operator's batch first while
-other work continues, mark it as his order.
+other work continues, mark it as his order. An operator ordered focus — set
+by him directly or relayed with his verified words — is cleared, displaced
+or re-authored only by his words; the ledger refuses any other write that
+tries.
 
 - "Focus only this plan": `agentihooks swarm <slug> focus plans/<id> --only
   --quote "<his words>"` drops every other focus.
@@ -98,11 +101,14 @@ other work continues, mark it as his order.
   runs after the focus queue empties.
 - Focus and unfreeze print the claim gate verdict on every task under the
   target. `NOTHING CLAIMABLE` means no agent starts work from it: fix what the
-  verdicts name or clear the focus before you report it as done.
+  verdicts name, and clear the focus before you report it as done only when
+  it carries no operator order, or his words say to.
 - Every loop, read every focus: `agentihooks api --slug <slug> get focus`. A
-  focus with `claimable` 0 or with `unclaimed_minutes` holds work; clear it or
-  fix what holds its tasks. A `focus unclaimed` finding names a focused,
-  claimable task no agent took for more than three ticks.
+  focus with `claimable` 0 or with `unclaimed_minutes` holds work; fix what
+  holds its tasks. Clear it only when it carries no operator order, or his
+  words say to — an operator ordered focus is never cleared without them. A
+  `focus unclaimed` finding names a focused, claimable task no agent took for
+  more than three ticks.
 
 ## Join
 

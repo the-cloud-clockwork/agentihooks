@@ -87,7 +87,7 @@ def test_namespaces_help_and_refusals_equal_recorded_base(records: dict[str, Any
     base, head = _snapshot(base_parser, records), _snapshot(head_parser, records)
     if report_dir := os.environ.get("PROOF_REPORT_DIR"):
         source = subprocess.run(
-            ["git", "show", f"{records['base']}:scripts/swarm/cli.py"],
+            ["git", "show", f"{records['base']}:{records['source']}"],
             cwd=ROOT,
             check=True,
             capture_output=True,

@@ -26,6 +26,10 @@ def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
         return executors.main(argv[1:], environ)
     if argv and argv[0] in SERVICES:
         return contract.run(SERVICES[argv[0]], argv[1:], environ)
+    if argv and argv[0] == "audit":
+        from scripts.ci_lab import audit_command
+
+        return audit_command.main(argv[1:], environ)
     if argv and argv[0] == "grade":
         from scripts.ci_lab import plant_grade
 

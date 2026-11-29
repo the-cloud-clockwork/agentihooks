@@ -220,6 +220,7 @@ Small, quiet radii: 4px for inline controls, checkboxes and code, 6px for panels
 - **Checkbox:** 16px (24px on touch screens), 4px radius, surface-2; checked fills positive green with an ink tick.
 
 ### Panels / Sections
+- **The Unreadable Section Rule.** A failed section read shows one muted line naming that section as unreadable and retrying, in its own place, without a None row. Other sections remain shown. A successful read clears only its own notice; metadata failure keeps the last observed header.
 - **Corner Style:** 6px.
 - **Background:** `--surface-1`.
 - **Border:** none; hairlines divide items inside.

@@ -1,5 +1,7 @@
 """Where a seat's brief is read from: the swarm Redis seat store or a quick swarm's seat files."""
 
+import re
+import shlex
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -7,7 +9,6 @@ from typing import Any, Protocol
 
 from scripts.gates.base import Who
 from scripts.handoff import check, transfers
-from scripts.inbox.seats import MATURITIES
 from scripts.quick import member, paths
 from scripts.swarm import naming, priming_trace
 from scripts.swarm import store as swarm_store
@@ -17,14 +18,22 @@ DATA = "data"
 
 
 @dataclass(frozen=True)
+class Learned:
+    canon: tuple[str, ...] = ()
+    own: tuple[str, ...] = ()
+    omitted: int = 0
+    command: str = ""
+
+
+@dataclass(frozen=True)
 class Brief:
-    """One seat's context in reading order: handoff, culture, latest recap and learned notes."""
+    """One seat's continuity and atomic learned notes."""
 
     seat: str
     handoff: str
     culture: str
     recap: str
-    learned: str
+    learned: str | Learned
 
 
 class SeatSource(Protocol):
@@ -47,14 +56,39 @@ def read_file(path: Path) -> str:
         return ""
 
 
+def ordered_notes(notes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return sorted(
+        (note for note in notes if not note.get("withheld")),
+        key=lambda note: (note["maturity"] == "canon", note.get("at", 0), note.get("number", 0), note.get("seat", "")),
+        reverse=True,
+    )
+
+
+def seat_notes(notes: list[dict[str, Any]], seat: str, slug: str) -> Learned:
+    kept = [note for note in ordered_notes(notes) if note["maturity"] == "canon" or note["seat"] == seat]
+    return Learned(
+        canon=tuple(learned_text([note]) for note in kept if note["maturity"] == "canon"),
+        own=tuple(learned_text([note]) for note in kept if note["maturity"] not in ("canon", DATA)),
+        omitted=sum(note["maturity"] == DATA for note in kept),
+        command=f"agentihooks swarm {slug} learned",
+    )
+
+
+def quick_notes(text: str, command: str) -> Learned:
+    separator = r"(?m)(?=^[-*+] )" if re.search(r"(?m)^[-*+] ", text) else r"\n\s*\n"
+    blocks = tuple(block.strip() for block in reversed(re.split(separator, text)) if block.strip())
+    return Learned(
+        canon=tuple(block for block in blocks if block.startswith("- canon: ")),
+        own=tuple(block for block in blocks if not block.startswith("- canon: ")),
+        command=command,
+    )
+
+
 def learned_text(notes: list[dict[str, Any]]) -> str:
-    """The seat's learned notes canon first, as the priming shows them: data entries counted, withheld notes left out."""
-    rank = {maturity: -level for level, maturity in enumerate(MATURITIES)}
-    kept = [note for note in notes if not note.get("withheld")]
-    shown = sorted((note for note in kept if note["maturity"] != DATA), key=lambda note: rank[note["maturity"]])
-    lines = [f"- {note['maturity']}: {note['text']}" for note in shown]
+    kept = ordered_notes(notes)
+    shown = [f"- {note['maturity']}: {note['text']}" for note in kept if note["maturity"] != DATA]
     data = len(kept) - len(shown)
-    return "\n".join([*lines, f"{data} data entries are kept on the seat and not shown."] if data else lines)
+    return "\n".join([*shown, f"{data} data entries are kept on the seat and not shown."] if data else shown)
 
 
 @dataclass(frozen=True)
@@ -85,7 +119,7 @@ class RedisSeat:
             handoff=store.handoff(self.slug, agent.task) or transfers.last_handoff(store, self.slug, agent.task),  # pyright: ignore[reportUnknownMemberType]
             culture=held["culture"],
             recap=recaps[0]["text"] if recaps else "",
-            learned=learned_text(held["learned"]),
+            learned=seat_notes(held["learned"], agent.seat, self.slug),
         )
 
 
@@ -103,7 +137,9 @@ class QuickSeat:
             handoff=handoff,
             culture=read_file(paths.culture(folder)),
             recap=recap_of(handoff),
-            learned=read_file(paths.learned(folder, seat)),
+            learned=quick_notes(
+                read_file(paths.learned(folder, seat)), f"cat {shlex.quote(str(paths.learned(folder, seat)))}"
+            ),
         )
 
 

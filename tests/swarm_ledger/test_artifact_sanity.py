@@ -383,11 +383,56 @@ def test_feed_answers_404_for_a_path_it_does_not_recognize() -> None:
 
 
 @pytest.mark.feature("ledger-summary-read")
-@pytest.mark.parametrize("suffix", ["/swarm", "/swarm/agents"])
+@pytest.mark.parametrize("suffix", ["/swarm"])
 def test_feed_routes_a_path_naming_swarm_in_the_middle_to_the_swarm_route(suffix: str) -> None:
     doc: dict[str, Any] = {"_meta": {"rev": 1}}
     url = f"http://x/api/v1/ledgers/artifact-sanity{suffix}"
     assert answered(lambda r: sanity._feed(r, doc), url) == {"json": {"data": {}, "collections": []}}
+
+
+@pytest.mark.feature("ledger-summary-read")
+def test_feed_answers_a_named_swarm_part_as_missing() -> None:
+    doc: dict[str, Any] = {"_meta": {"rev": 1}}
+    url = "http://x/api/v1/ledgers/artifact-sanity/swarm/agents?limit=100"
+    assert answered(lambda r: sanity._feed(r, doc), url) == {"status": 404, "body": "no swarm"}
+
+
+@pytest.mark.feature("ledger-summary-read")
+def test_feed_answers_a_named_list_section_from_the_full_document() -> None:
+    doc: dict[str, Any] = {"_meta": {"rev": 1}, "artifacts": [{"id": "a1"}]}
+    url = "http://x/api/v1/ledgers/artifact-sanity/sections/artifacts?offset=0&limit=100"
+    assert answered(lambda r: sanity._feed(r, doc), url) == {
+        "json": {"data": [{"id": "a1"}], "revision": "r", "total": 1, "next_offset": None}
+    }
+
+
+@pytest.mark.feature("ledger-summary-read")
+def test_feed_answers_the_meta_section_without_list_marks_or_phase_status_parts() -> None:
+    doc: dict[str, Any] = {
+        "_meta": {"rev": 1},
+        "title": "Sanity",
+        "notes": [{"id": "n1"}],
+        "marks": {"frozen": []},
+        "phase_status": {"p1": "open"},
+    }
+    url = "http://x/api/v1/ledgers/artifact-sanity/sections/meta"
+    data = answered(lambda r: sanity._feed(r, doc), url)["json"]["data"]
+    assert data["title"] == "Sanity"
+    assert not {"notes", "marks", "phase_status"} & data.keys()
+
+
+@pytest.mark.feature("ledger-summary-read")
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("plans", {"data": [], "revision": "r", "total": 0, "next_offset": None}),
+        ("marks", {"data": {}, "revision": "r"}),
+    ],
+)
+def test_feed_answers_an_absent_section_with_the_empty_value_of_its_kind(name: str, expected: dict[str, Any]) -> None:
+    doc: dict[str, Any] = {"_meta": {"rev": 1}}
+    url = f"http://x/api/v1/ledgers/artifact-sanity/sections/{name}"
+    assert answered(lambda r: sanity._feed(r, doc), url) == {"json": expected}
 
 
 @pytest.mark.feature("ledger-summary-read")
@@ -429,6 +474,8 @@ def test_summary_reads_each_paged_section_by_its_own_name_and_answers_revision_r
                 "notifications": {"open": 0, "states": {}},
                 "slices": {"open": 1, "states": {"open": 1}},
                 "freezes": {"open": 0, "states": {}},
+                "artifacts": {"open": 0, "states": {}},
+                "plans": {"open": 0, "states": {}},
             },
         },
         "revision": "r",

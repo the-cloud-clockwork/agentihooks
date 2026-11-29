@@ -1,0 +1,6 @@
+{
+  "scripts/seat_brief/__init__.py:scripts.seat_brief.x_clip:6182f9f460905ff99cfb592e1ad358b6eb0a92718004c97f914fa2eec6e6159f": {
+    "reader": "Standards /root/standards_reader",
+    "reason": "bytes.decode defaults to utf-8. Omitting this explicit encoding while retaining errors=ignore returns identical text for every encoded slice."
+  }
+}

@@ -219,6 +219,7 @@ SETTABLE = {
     "local-max-agents": "local_max_agents",
     "focus-weight": "focus_weight",
     "review-share": "review_share",
+    "focus-push-minutes": "focus_push_minutes",
 }
 LANE_KEYS = {f"{lane}-{key}": (lane, key) for lane in templates.LANES for key in templates.LANE_FIELDS}
 EFFORT_KEYS = {"effort-min": "effort_min", "effort-max": "effort_max"}
@@ -1680,7 +1681,7 @@ def cmd_freeze(store: RedisStore, args: argparse.Namespace) -> None:
             "below full autonomy the master writes freezes only with the operator's words: pass them with --quote"
         )
     given: dict[str, Any] = vars(args)
-    queue = {key: given[key] for key in ("position", "only") if given.get(key)}
+    queue = {key: given[key] for key in ("position", "only", "as_by", "as_at") if given.get(key)}
     words = FreezeWords(reason=args.reason or "", quote=args.quote or "", **queue)
     LedgerClient().freeze(args.slug, args.command, args.target, by=by, words=words)
     print(json.dumps({args.command: args.target, "by": writer, **queue}))
@@ -2621,6 +2622,12 @@ def _own_rows(ledger, slug, task_id):
 
 
 def cmd_learned(store: Any, args: argparse.Namespace) -> None:
+    from scripts.swarm import learned_cli
+
+    if args.prune:
+        _master_or_operator(store, args, "only the master or the operator prunes learned notes")
+        learned_cli.prune(store, args, now_ms())
+        return
     if not args.text:
         seat = "" if args.all else _seat(_me(store, args))
         _list_learned(store, args.slug, seat, all_seats=args.all)
@@ -2632,8 +2639,7 @@ def cmd_learned(store: Any, args: argparse.Namespace) -> None:
         raise SwarmError("a learned note needs a because clause with a reason")
     if refused := quarantine.patch_refusal(args.text):
         raise SwarmError(refused)
-    store.memory.learn(_seat(agent), agent.name, args.text, now_ms(), args.maturity)
-    print(json.dumps({"seat": agent.seat, "learned": args.text, "maturity": args.maturity}))
+    learned_cli.learn(store, _seat(agent), agent.name, args, now_ms())
 
 
 def _list_learned(store: Any, slug: str, seat: str, *, all_seats: bool) -> None:

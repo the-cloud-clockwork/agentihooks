@@ -1,0 +1,11 @@
+{
+  "id": "ledger-page-reply-size",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-page-413",
+  "behaviour": "The ledger summary reply and the swarm status reply stay under the reply size cap for a production-sized ledger: the summary drops freeze marks for tasks closed beyond the page's own kept window and pages artifacts and plans like every other large collection, and the swarm reply keeps a task-state revision only for tasks that are still live, not done and not out of scope.",
+  "seam": "scripts.swarm_ledger.api.summary.build, scripts.swarm_ledger.api.summary.live_marks, scripts.swarm.lifecycle.live_revisions, scripts.swarm.status.status_report",
+  "tests": [
+    "tests/swarm_ledger/test_summary_read.py::test_the_summary_of_a_heavily_frozen_production_ledger_fits_one_reply",
+    "tests/swarm/test_task_revisions_prune.py::test_task_revisions_of_a_production_sized_swarm_reply_fits_one_reply"
+  ]
+}

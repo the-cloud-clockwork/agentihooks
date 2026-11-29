@@ -1,0 +1,6 @@
+{
+  "scripts/instruction_register/gateway.py:scripts.instruction_register.gateway.x__post:1b002d8b3205eb3c6c2f18b69ea66618bfe12bfa15a61cf0a81682fdb5a442bc": {
+    "reader": "standards-reader",
+    "reason": "Standards reader upheld identical urllib request output: Request.add_header capitalizes both content-type and Content-Type to Content-type, producing identical stored and transmitted headers."
+  }
+}
