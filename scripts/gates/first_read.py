@@ -15,6 +15,7 @@ REASON = "Run agentihooks seat brief before using other tools in this seated ses
 PAGED = "Read pages with offset and limit count once they cover every line."
 NUMBERED = re.compile(r"[ \t]*(\d+)→(.*)")
 SED_PAGE = re.compile(r"([1-9]\d*),([1-9]\d*)p")
+PROCESS_EXIT = re.compile(r"(?m)^Process exited with code (-?\d+)$")
 CODEX_TOOL_OUTPUT_TOKENS = 10000
 CODEX_BYTES_PER_TOKEN = 4
 SESSION = re.compile(r"[A-Za-z0-9_-]+")
@@ -213,15 +214,28 @@ def _result_parts(response: Any) -> list[Any]:
     try:
         decoded = json.loads(response)
     except ValueError:
-        for separator in ("\nOutput:\n", "\nFinal output:\n"):
-            header, boundary, body = response.partition(separator)
-            if boundary and (
-                header.startswith("Script completed")
-                or re.search(r"(?m)^Process exited with code -?\d+$", header) is not None
-            ):
-                return [response, *_result_parts(body.strip())]
-        return [response]
+        envelope = _envelope(response)
+        return [response, *_result_parts(envelope[1].strip())] if envelope else [response]
     return [response, *_result_parts(decoded)]
+
+
+def _envelope(text: str) -> tuple[str, str] | None:
+    for separator in ("\nOutput:\n", "\nFinal output:\n"):
+        header, boundary, body = text.partition(separator)
+        if boundary and (header.startswith("Script completed") or PROCESS_EXIT.search(header) is not None):
+            return header, body
+    return None
+
+
+def _status(text: str) -> int | None:
+    envelope = _envelope(text)
+    found = PROCESS_EXIT.search(envelope[0]) if envelope else None
+    return int(found.group(1)) if found else None
+
+
+def _delivered(text: str) -> list[list[str]]:
+    envelope = _envelope(text)
+    return [text.splitlines(), envelope[1].splitlines()] if envelope else [text.splitlines()]
 
 
 def _incomplete(parts: list[Any]) -> bool:
@@ -351,6 +365,7 @@ def _failed(parts: list[Any]) -> bool:
             any(part.get(flag) for flag in ("isError", "is_error", "interrupted", "session_id"))
             or ("exit_code" in part and (type(part["exit_code"]) is not int or part["exit_code"] != 0))
         )
+        or (isinstance(part, str) and _status(part) not in (None, 0))
         for part in parts
     )
 
@@ -434,7 +449,7 @@ def _mark_shell(session: str, page: tuple[int, int | None], parts: list[Any]) ->
     lines = content.splitlines()
     first, last = page[0], len(lines) if page[1] is None else min(page[1], len(lines))
     expected = lines[first - 1 : last]
-    if expected and any(isinstance(part, str) and part.splitlines() == expected for part in parts):
+    if expected and any(isinstance(part, str) and expected in _delivered(part) for part in parts):
         _record_page(session, side, content, (first, last))
 
 

@@ -398,12 +398,14 @@ def test_a_shell_page_that_failed_does_not_count(monkeypatch: pytest.MonkeyPatch
 
 
 def _enveloped(shape: str, code: int, body: str) -> str:
+    if shape == "code":
+        return "Script completed\nWall time 3.0 seconds\nOutput:\n" + json.dumps({"exit_code": code, "output": body})
     head = "Chunk ID: 7\nWall time: 0.1 seconds\n" if shape == "unified" else ""
     return f"{head}Process exited with code {code}\nOutput:\n{body}"
 
 
 @pytest.mark.feature("first-read-codex-saved-brief")
-@pytest.mark.parametrize("shape", ["process", "unified"])
+@pytest.mark.parametrize("shape", ["process", "unified", "code"])
 def test_enveloped_shell_pages_keep_blank_lines_at_their_edges(monkeypatch: pytest.MonkeyPatch, shape: str) -> None:
     lines = CODEX_BRIEF.splitlines()
     lines[399] = lines[400] = ""
@@ -416,7 +418,7 @@ def test_enveloped_shell_pages_keep_blank_lines_at_their_edges(monkeypatch: pyte
 
 
 @pytest.mark.feature("first-read-codex-saved-brief")
-@pytest.mark.parametrize("shape", ["process", "unified"])
+@pytest.mark.parametrize("shape", ["process", "unified", "code"])
 def test_an_enveloped_shell_page_with_a_failed_status_does_not_count(
     monkeypatch: pytest.MonkeyPatch, shape: str
 ) -> None:
