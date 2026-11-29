@@ -1,3 +1,4 @@
+import { readNotice } from "./read_state.js";
 import { DAY } from "./config.js";
 import { $, h, newId, when } from "./dom.js";
 import { artifactUrl, readArtifact } from "./api.js";
@@ -48,7 +49,9 @@ export function renderArtifacts() {
   $("art-badge").textContent = String(list.length);
   if ($("art-panel").hidden) {
     $("art-trash").replaceChildren();
-    return $("art-list").replaceChildren();
+    $("art-list").replaceChildren();
+    artifactNotices();
+    return;
   }
   $("art-list").replaceChildren(...firstPage("art-list", list, (a) => `artifact-${a.id}`).map((a) => h("li", { class: "notif-row art-row", id: `artifact-${a.id}` },
     h("div", { class: "notif-meta", text: artifactMeta(a) }),
@@ -65,6 +68,12 @@ export function renderArtifacts() {
     h("button", { class: "link", type: "button", text: pendingOf(doc, `artifacts/${a.id}`) ? "sending" : "Restore", "aria-label": `Restore ${a.title}`, disabled: pendingOf(doc, `artifacts/${a.id}`) ? "" : false,
       on: { click: () => queue({ op: "artifact_restore", id: newId("artback"), target: a.id }) } }))),
     moreButton("art-trash", trash.length, "more trashed artifacts", renderArtifacts) || "");
+  artifactNotices();
+}
+
+function artifactNotices() {
+  readNotice("artifacts", "art-list");
+  if (readNotice("artifact_trash", "art-trash")) $("art-trash-head").hidden = false;
 }
 
 export function showArtifacts(open) {
