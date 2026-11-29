@@ -13,77 +13,92 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ format('hosted-lane-{0}', ((endsWith(github.run_id, '0') || endsWith(github.run_id, '1') || endsWith(github.run_id, '2')) && 'a') || ((endsWith(github.run_id, '3') || endsWith(github.run_id, '4') || endsWith(github.run_id, '5')) && 'b') || 'c') }}
-  queue: max
-
 jobs:
   changelog:
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
-    timeout-minutes: 60
-    permissions:
-      contents: write
-    env:
-      TAG: ${{ inputs.tag || github.event.release.tag_name }}
-      GH_TOKEN: ${{ github.token }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        probe: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
-      - name: Explain every change of the release in 20 to 100 words
+      - name: Probe the gateway answers with credentials and addresses redacted
         env:
           CHANGELOG_LITELLM_KEY: ${{ secrets.CHANGELOG_LITELLM_KEY }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
-          CHANGELOG_LITELLM_URL: ${{ vars.CHANGELOG_LITELLM_URL }}
-          CHANGELOG_MODEL: ${{ vars.CHANGELOG_MODEL }}
-        run: python -m scripts.release_changelog explain "$TAG" "$RUNNER_TEMP/section.md"
-
-      - name: Insert the release into the changelog branch
         run: |
-          repo="repos/$GITHUB_REPOSITORY"
-          write() {
-            local parent blob tree commit
-            parent=$(gh api "$repo/git/matching-refs/heads/changelog" --jq '.[] | select(.ref == "refs/heads/changelog") | .object.sha') || return 1
-            : > "$RUNNER_TEMP/RELEASES.md"
-            if [[ -n "$parent" ]]; then
-              gh api -H 'Accept: application/vnd.github.raw' "$repo/contents/RELEASES.md?ref=$parent" > "$RUNNER_TEMP/RELEASES.md" || return 1
-            fi
-            cp "$RUNNER_TEMP/RELEASES.md" "$RUNNER_TEMP/RELEASES.before"
-            python -m scripts.release_changelog insert "$RUNNER_TEMP/section.md" "$RUNNER_TEMP/RELEASES.md" || return 1
-            if [[ -n "$parent" ]] && cmp -s "$RUNNER_TEMP/RELEASES.before" "$RUNNER_TEMP/RELEASES.md"; then
-              return 0
-            fi
-            blob=$(python -c 'import base64, json, sys; print(json.dumps({"content": base64.b64encode(open(sys.argv[1], "rb").read()).decode(), "encoding": "base64"}))' "$RUNNER_TEMP/RELEASES.md" \
-              | gh api "$repo/git/blobs" --input - --jq .sha) || return 1
-            tree=$(python -c 'import json, sys; print(json.dumps({"tree": [{"path": "RELEASES.md", "mode": "100644", "type": "blob", "sha": sys.argv[1]}]}))' "$blob" \
-              | gh api "$repo/git/trees" --input - --jq .sha) || return 1
-            commit=$(python -c 'import json, sys; print(json.dumps({"message": sys.argv[1], "tree": sys.argv[2], "parents": sys.argv[3:]}))' "Explain the changes of $TAG" "$tree" ${parent:+"$parent"} \
-              | gh api "$repo/git/commits" --input - --jq .sha) || return 1
-            if [[ -n "$parent" ]]; then
-              gh api -X PATCH "$repo/git/refs/heads/changelog" -f "sha=$commit" -F force=false >/dev/null
-            else
-              gh api "$repo/git/refs" -f ref=refs/heads/changelog -f "sha=$commit" >/dev/null
-            fi
+          python - <<'PY'
+          import datetime
+          import json
+          import os
+          import re
+          import urllib.error
+          import urllib.request
+
+          KEY = os.environ.get("CHANGELOG_LITELLM_KEY", "")
+          ACCESS = {
+              "Cf-Access-Client-Id": os.environ.get("CF_ACCESS_CLIENT_ID", ""),
+              "Cf-Access-Client-Secret": os.environ.get("CF_ACCESS_CLIENT_SECRET", ""),
           }
-          for attempt in 1 2 3 4 5; do
-            if write; then
-              exit 0
-            fi
-            sleep $((attempt * 5))
-          done
-          exit 1
+          SECRETS = [value for value in (KEY, *ACCESS.values()) if value]
+          KEPT = ("server", "cf-ray", "cf-mitigated", "content-type")
+          INFO = ("key_alias", "spend", "max_budget", "budget_duration", "budget_reset_at", "blocked", "models", "created_at", "updated_at")
 
-      - name: Add the explanations to the release notes
-        run: |
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/notes.md"
-          if ! grep -qx '## Change explanations' "$RUNNER_TEMP/notes.md"; then
-            { printf '\n## Change explanations\n\n'; tail -n +2 "$RUNNER_TEMP/section.md"; } >> "$RUNNER_TEMP/notes.md"
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md"
-          fi
+
+          def redact(text):
+              for value in SECRETS:
+                  text = text.replace(value, "[redacted]")
+              text = re.sub(r"sk-[A-Za-z0-9_-]{4,}", "sk-[redacted]", text)
+              text = re.sub(r"\b[0-9a-fA-F]{32,}\b", "[hex]", text)
+              text = re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", "[ip]", text)
+              return re.sub(r"\b(?:[0-9a-fA-F]{1,4}:){5,7}[0-9a-fA-F]{1,4}\b|\b(?:[0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{0,4}\b", "[ip]", text)
+
+
+          def call(url, headers, data=None):
+              request = urllib.request.Request(url, data=data, headers={"User-Agent": "agentihooks-changelog", **headers})
+              try:
+                  with urllib.request.urlopen(request, timeout=60) as response:
+                      return response.status, response.headers, response.read(6000)
+              except urllib.error.HTTPError as error:
+                  return error.code, error.headers, error.read(6000)
+              except OSError as error:
+                  return None, None, type(error).__name__.encode()
+
+
+          def show(label, result, body=True):
+              status, headers, raw = result
+              text = raw.decode("utf-8", "replace")
+              kept = {name: headers.get(name) for name in KEPT if headers is not None and headers.get(name)}
+              print(f"{label}: status={status} headers={kept}")
+              if "html" in (kept.get("content-type") or ""):
+                  title = re.search(r"<title>(.*?)</title>", text, re.S | re.I)
+                  plain = " ".join(re.sub(r"<script.*?</script>|<style.*?</style>|<[^>]+>", " ", text, flags=re.S | re.I).split())
+                  print(f"{label}: title={redact(' '.join(title.group(1).split())) if title else ''}")
+                  print(f"{label}: page={redact(plain)[:700]}")
+              elif body:
+                  print(f"{label}: body={redact(text)[:1500]}")
+              return status, text
+
+
+          print(f"probe at {datetime.datetime.now(datetime.timezone.utc).isoformat()} runner={os.environ.get('RUNNER_NAME')}")
+          status, _, raw = call("https://www.cloudflare.com/cdn-cgi/trace", {})
+          trace = dict(line.split("=", 1) for line in raw.decode("utf-8", "replace").splitlines() if "=" in line)
+          print(f"egress as Cloudflare sees it: status={status} loc={trace.get('loc')} colo={trace.get('colo')} http={trace.get('http')}")
+          chat = json.dumps(
+              {"model": "claude-sonnet-5-worker-000", "messages": [{"role": "user", "content": "Reply with the word ok."}], "max_tokens": 5}
+          ).encode()
+          gateway = {"Authorization": f"Bearer {KEY}", **ACCESS}
+          show("llm chat completion", call("https://llm.homeofanton.com/v1/chat/completions", {"Content-Type": "application/json", **gateway}, chat))
+          status, text = show("llm key info", call("https://llm.homeofanton.com/key/info", gateway), body=False)
+          try:
+              info = json.loads(text).get("info") or {}
+              print("llm key info fields: " + json.dumps({name: info.get(name) for name in INFO}))
+          except ValueError:
+              print("llm key info fields: unreadable")
+          show("sonar system status with the same Access headers", call("https://sonar.homeofanton.com/api/system/status", dict(ACCESS)), body=False)
+          PY
