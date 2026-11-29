@@ -398,6 +398,15 @@ def test_feed_answers_a_named_swarm_part_as_missing() -> None:
 
 
 @pytest.mark.feature("ledger-summary-read")
+def test_feed_answers_a_named_list_section_from_the_full_document() -> None:
+    doc: dict[str, Any] = {"_meta": {"rev": 1}, "artifacts": [{"id": "a1"}]}
+    url = "http://x/api/v1/ledgers/artifact-sanity/sections/artifacts?offset=0&limit=100"
+    assert answered(lambda r: sanity._feed(r, doc), url) == {
+        "json": {"data": [{"id": "a1"}], "revision": "r", "total": 1, "next_offset": None}
+    }
+
+
+@pytest.mark.feature("ledger-summary-read")
 def test_swarm_route_answers_the_empty_data_and_collections_body() -> None:
     assert answered(lambda r: sanity._swarm(r)) == {"json": {"data": {}, "collections": []}}
 
