@@ -2543,7 +2543,12 @@ key; the builders are pure and read no file, clock or network.
    A head whose action is `closed` is not admitted or held: intake ends the work of its lane, as
    described below.
 2. Each head waits in its lane (repository, branch and class) for the quiet window, 30 seconds by
-   default; a newer head of the lane restarts it and a hotfix waits for none. A pass looks at up to
+   default; a newer head of the lane restarts it and a hotfix waits for none. While a pull request
+   head that is no plant waits out its window and its class is not paused, each pass asks ahead for
+   its test merge through `Ports.ahead`, which reads nothing, before it looks at any head and
+   however few heads it then looks at, so the read at the end of the window
+   finds the answer waiting: a head whose ask had answered by then starts on the first pass after
+   its window, and one whose ask still runs is held until it answers, as before. A pass looks at up to
    twenty four heads whose window ended (`LOOKED_AT_PER_PASS`) and starts, retires or drops at most
    eight of them (`STARTS_PER_PASS`): the most urgent class first (hotfix, pull request, queue,
    promotion, backfill) and, within a class, the head that has waited longest. A head still quiet or
@@ -2574,7 +2579,11 @@ key; the builders are pure and read no file, clock or network.
    poll stops at the first pending job of a shed class, since every job after it, one with no class
    included, ranks at or past it. The units of a shed class already leased finish as usual. Backfill
    takes only the slots workers offered free on a lease poll within the ready window after the units
-   already waiting in the queue. A newer head of the lane drops the older head's held units. Each
+   already waiting in the queue. A newer head of the lane drops the older head's held units. The
+   solo units of a grade, the type gate unit a worker runs one of at a time, are admitted and
+   enqueued ahead of its other units, each group in plan order, so the first lease a worker takes of
+   the grade holds one and a budget that admits only some units of a grade admits the solo one
+   first; the grade itself keeps its units in plan order. Each
    unit is enqueued under the class of its grade, and workers lease the most urgent class first, in
    the order of `delivery.CLASSES` (hotfix, pull request, queue, promotion, backfill), and first in
    first out inside a class. A unit that a more urgent grade enqueues again while it is still pending
@@ -2834,6 +2843,15 @@ forgotten `KEPT_S` (3600) seconds after a thread began it. A found merge its hea
 `FRESH_S` (30) seconds after a thread began its resolution, so a rerequest asking again inside that window grades
 that same merge instead of reading GitHub again; an absent answer or a failed resolution is read once by its head
 and forgotten, so the next pass that asks always reads GitHub again.
+`merges.Background.ask` is the ask ahead of a head still in its quiet window: it starts a resolution for a head
+that has none and reads nothing, leaves alone one that waits for a thread, still runs or found a merge, and starts
+again one that finished with no merge or failed, so a merge GitHub had not built at the first ask is asked for
+again on each pass until it is found. The answer asked ahead waits for the read at the end of the window like
+any other unread one, also past `FRESH_S`. A quiet head GitHub has no merge for, or refuses the read of, costs at
+most one read of GitHub a pass, so at most fifteen in one window of 30 seconds at one pass every 2 seconds, the
+`--interval` default, and at most `WORKERS` resolutions run at once however many heads are quiet. Only a read
+prunes the table: an answer asked ahead that no head reads, as for a head superseded inside its window, stays
+until the next read of any head finds it `KEPT_S` old.
 The scheduler names the repository by the address its webhook carried; `merges.Resolver` reads GitHub by the
 owner and name in that address, with a token scoped to pull requests read on that one repository, and asks its
 mirror by the address itself.
