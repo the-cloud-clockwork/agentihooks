@@ -230,6 +230,22 @@ def _close_release(data: dict[str, Any], slug: str, doc: dict[str, Any], ledger:
     return actions
 
 
+def _superseded_releases(doc: dict[str, Any]) -> set[str]:
+    releases: list[tuple[str, str, Version]] = []
+    newest: dict[str, Version] = {}
+    for task in doc["tasks"]:
+        if not task["id"].startswith("review-rel-"):
+            continue
+        repository, separator, tag = _link(task).rpartition("/releases/tag/")
+        version = _version(tag)
+        if not separator or version is None:
+            continue
+        repository = repository.lower()
+        releases.append((task["id"], repository, version))
+        newest[repository] = max(version, newest.get(repository, version))
+    return {task_id for task_id, repository, version in releases if version < newest[repository]}
+
+
 def _backfill_batch(state: ReviewState, tasks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     after = state.coordination.marked("review-backfill", deadline=state.deadline) or ""
     ordered = sorted(tasks, key=lambda task: task["id"])
@@ -247,10 +263,11 @@ def _backfill(
     closed: set[str],
     state: ReviewState | None,
 ) -> list[str]:
+    superseded = _superseded_releases(doc)
     candidates = [
         task
         for task in _open_reviews(doc)
-        if task["id"].startswith(("review-pr-", "review-mq-")) and task["id"] not in closed
+        if (task["id"].startswith(("review-pr-", "review-mq-")) or task["id"] in superseded) and task["id"] not in closed
     ]
     if not candidates:
         return []
@@ -266,8 +283,13 @@ def _backfill(
     }
     actions: list[str] = []
     for task, url in linked:
-        if url.lower() in terminal:
-            actions += _scope_out(ledger, slug, task["id"], "The tracked pull request has merged or closed.", closed)
+        if task["id"] in superseded:
+            reason = "A newer release supersedes this review."
+        elif url.lower() in terminal:
+            reason = "The tracked pull request has merged or closed."
+        else:
+            continue
+        actions += _scope_out(ledger, slug, task["id"], reason, closed)
     return actions
 
 
