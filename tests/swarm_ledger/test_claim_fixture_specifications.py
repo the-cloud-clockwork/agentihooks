@@ -17,7 +17,7 @@ def corpus_claims() -> list[Any]:
     claimed = {
         op["item"].removeprefix("tasks/")
         for op in ops
-        if op["op"] == "task_update" and op["fields"].get("state") == "claimed"
+        if op["op"] == "task_update" and (op["fields"].get("state") == "claimed" or op["fields"].get("claimed_by"))
     }
     return [
         pytest.param(
