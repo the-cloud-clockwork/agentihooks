@@ -20,6 +20,8 @@
     "tests/swarm/test_followup_claim_order.py::test_only_operator_backed_focus_exempts_followups",
     "tests/swarm/test_followup_claim_order.py::test_preemption_classifies_followups_once_per_pass",
     "tests/tick/steps/test_claim_order.py::test_launch_order_puts_normal_ordered_followup_first",
-    "tests/swarm/test_followup_claim_order.py::test_ordered_followups_keep_oldest_order_first"
+    "tests/swarm/test_followup_claim_order.py::test_ordered_followups_keep_oldest_order_first",
+    "tests/swarm/test_followup_claim_order.py::test_focused_followup_with_a_missing_dependency_waits_without_crashing",
+    "tests/swarm/test_claim_view.py::test_claim_view_waits_for_a_focused_followup_with_a_missing_dependency"
   ]
 }

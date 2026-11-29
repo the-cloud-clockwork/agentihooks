@@ -87,6 +87,17 @@ def test_queued_followup_stays_when_no_planned_offer_arrives() -> None:
 
 
 @pytest.mark.feature("swarm-followup-back-of-queue")
+def test_focused_followup_with_a_missing_dependency_waits_without_crashing() -> None:
+    doc = document(
+        task("follow", "urgent", follow_up=True, depends_on=["ghost"]),
+        freezes=[{"verb": "focus", "target": "tasks/follow", "by": "master"}],
+    )
+    view = snapshot(doc)
+    assert view.admitted == frozenset({"follow", "ghost"})
+    assert readiness.offers(view, 5_000) == []
+
+
+@pytest.mark.feature("swarm-followup-back-of-queue")
 def test_dependency_guard_does_not_promote_a_followup() -> None:
     doc = document(
         task("follow", "urgent", follow_up=True, depends_on=["done"]),
