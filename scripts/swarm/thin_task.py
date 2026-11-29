@@ -21,7 +21,9 @@ BACKFILL_MAX_WRITE = 2.0
 THIN_WORDS = 40
 ENHANCE = "enhance-{}"
 EXEMPT = ("planned", "skipped")
-PROOF = re.compile(r"(?:^[ \t]*|[.!?;]\s+)(?:the[ \t]+)?(proof\s*:|done[ \t]+when\b)[ \t]*([^.!?;\n]*)", re.I | re.M)
+PROOF = re.compile(
+    r"(?:(?:^[ \t]*)|[.!?;]\s+)(?:the[ \t]+)?(proof\s*:|done[ \t]+when\b)[ \t]*([^.!?;\n]*)", re.I | re.M
+)
 PLACEHOLDERS = frozenset(("to be decided", "will add later", "n a n a"))
 NAMED = re.compile(
     r"\b[A-Za-z]\w*\("

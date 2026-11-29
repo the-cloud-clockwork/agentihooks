@@ -208,7 +208,9 @@ def update(repository: Any, connection: Any, slug: str, op: Doc, gate: Any) -> W
     written = row_of(state, task_id)
     response = {key: state[key] for key in response_keys}
     response["tasks"] = [row for row in state["tasks"] if row["id"] in (task_id, *dependencies)]
-    return Written({} if written is None else written, rejected, response)
+    state.clear()
+    state.update(response)
+    return Written({} if written is None else written, rejected, state)
 
 
 def persist(
