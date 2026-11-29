@@ -44,6 +44,12 @@ def part(out: str, label: str) -> str:
     return text.split(f"\n{following}:\n", 1)[0] if following else FOOTER.split(text)[0]
 
 
+def omitted_count(out: str) -> int:
+    found = FOOTER.search(out)
+    assert found, out[-300:]
+    return int(found.group(1))
+
+
 def culture_of(size: int) -> str:
     lines: list[str] = []
     number = 0
@@ -84,7 +90,7 @@ def test_live_sizes_show_the_newest_canon_and_own_notes(store: RedisStore, capsy
     assert f"- canon: canon-146 {'c' * 360}" in part(out, "Canon notes")
     assert f"- note: own-153 {'o' * 140}" in part(out, "Learned notes")
     shown = len(re.findall(r"(?m)^- (?:canon|note): (?:canon|own)-\d{3} ", out))
-    assert int(FOOTER.search(out).group(1)) == 147 + 154 - shown
+    assert omitted_count(out) == 147 + 154 - shown
     assert ("Culture", "agentihooks swarm sw culture show") in [(m[0], m[2]) for m in CLIP.findall(out)]
 
 
@@ -116,7 +122,7 @@ def test_the_footer_count_equals_the_notes_its_command_prints(
     store.memory.learn("ci-1@sw", "earlier", "foreign insight", 51, "insight")
     environ = {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": "2048"}
     out = run(capsys, ["brief"], environ)
-    omitted = int(FOOTER.search(out).group(1))
+    omitted = omitted_count(out)
     listed: list[str] = []
     page, pages = 1, 1
     while page <= pages:
