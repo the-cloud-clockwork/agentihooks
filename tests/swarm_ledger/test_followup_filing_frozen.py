@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from hooks.context import operator_words
+from hooks.context import documentation_session, operator_words
 from scripts.swarm import ledger_events
 from scripts.swarm_ledger import (
     ledger,
@@ -21,6 +21,15 @@ from scripts.swarm_ledger.api.errors import APIError
 
 MASTER = "master@abcdef-0001"
 WORDS = "make this follow up urgent"
+REFUSED = "task f1 is a follow up: urgent rank or focus requires the operator's verified words"
+FROZEN = {
+    "id": "add-freeze",
+    "verb": "freeze",
+    "target": "tasks/f1",
+    "by": "swarm",
+    "at": 123456,
+    "reason": "follow up not critical",
+}
 ADD = {"op": "task_add", "id": "add", "by": MASTER, "task": "f1", "title": "Follow up", "lane": "eng", "phase": "p1"}
 
 
@@ -82,17 +91,10 @@ def test_followup_filing_writes_a_swarm_freeze(doc: dict[str, Any]) -> None:
     done = context()
     assert ledger_tasks._add(doc, {**ADD, "follow_up": True}, done)
     assert doc["tasks"][0]["state"] == "open"
-    freeze = doc["freezes"][0]
-    assert {key: freeze[key] for key in ("verb", "target", "by", "at", "reason")} == {
-        "verb": "freeze",
-        "target": "tasks/f1",
-        "by": "swarm",
-        "at": done.at,
-        "reason": "follow up not critical",
-    }
-    assert freeze["id"]
-    assert done.stamps["freezes"]["by"] == "swarm"
-    assert any(event["kind"] == "frozen" and event["target"] == "tasks/f1" for event in done.events)
+    assert doc["freezes"] == [FROZEN]
+    assert done.stamps["freezes"] == {"by": "swarm"}
+    frozen = {key: FROZEN[key] for key in ("id", "reason")}
+    assert {"by": "swarm", "kind": "frozen", "target": "tasks/f1", **frozen} in done.events
 
 
 @pytest.mark.feature("swarm-followup-filing-frozen")
@@ -114,10 +116,10 @@ def test_filing_quote_exemption_requires_verified_words(doc: dict[str, Any], rec
 
 
 @pytest.mark.feature("swarm-followup-filing-frozen")
-def test_operator_ordered_phase_exempts_filing_freeze(doc: dict[str, Any]) -> None:
+def test_an_ordered_phase_still_freezes_its_new_followups(doc: dict[str, Any]) -> None:
     doc["phases"][0]["ordered"] = {"at": 42, "by": "operator", "quote": WORDS}
     assert ledger_tasks._add(doc, {**ADD, "follow_up": True}, context())
-    assert doc["freezes"] == []
+    assert doc["freezes"] == [FROZEN]
 
 
 @pytest.mark.feature("swarm-followup-filing-frozen")
@@ -137,7 +139,7 @@ def test_followup_urgency_requires_operator_words(doc: dict[str, Any], critical:
         else:
             accepted = ledger_tasks.apply(doc, {**op, "fields": {"rank": "urgent"}}, done)
     assert accepted is False
-    assert "operator" in done.refused[-1] and "follow up" in done.refused[-1]
+    assert done.refused[-1] == REFUSED
     assert not any(task.get("rank") == "urgent" for task in doc["tasks"])
 
 
@@ -154,14 +156,17 @@ def test_followup_focus_checks_words_before_removing_the_freeze(
     if recorded:
         operator_words.record(MASTER, WORDS)
     op = {"op": "freeze_set", "id": "focus", "by": MASTER, "verb": "focus", "target": target, "quote": WORDS}
-    assert ledger_freezes.apply(doc, op, done) is recorded
-    if recorded:
+    held = ledger_freezes.selector(target) and not critical
+    assert ledger_freezes.apply(doc, op, done) is (recorded or held)
+    if recorded or held:
         focus = next(row for row in doc["freezes"] if row["verb"] == "focus")
         assert focus["target"] == target
-        assert focus["quote"] == WORDS
+        assert focus.get("quote") == (WORDS if recorded else None)
     else:
         assert doc["freezes"] == before
-        assert done.refused
+        assert done.refused == [REFUSED]
+    if held:
+        assert FROZEN in doc["freezes"]
 
 
 @pytest.mark.feature("swarm-followup-filing-frozen")
@@ -230,8 +235,7 @@ def test_critical_followup_is_stored_and_carried_in_its_notice(doc: dict[str, An
     event = done.events[-1]
     assert event["critical"] is True
     notice = ledger_events._describe("proof", event, {})
-    assert "critical" in notice.lower()
-    assert "Fix the issue" in notice
+    assert notice.splitlines()[0] == f"{MASTER} added a critical follow-up fu on ledger proof: Fix the issue"
 
 
 @pytest.mark.feature("swarm-followup-filing-frozen")
@@ -293,3 +297,121 @@ def test_direct_filing_rejects_nonboolean_critical(critical: Any) -> None:
 def test_task_filing_quotes_must_be_nonempty_text(quote: Any) -> None:
     with pytest.raises(ValueError, match=r"^task_add quote must be the operator words as nonempty text$"):
         ledger_tasks.check({**ADD, "follow_up": True, "quote": quote})
+
+
+@pytest.mark.feature("swarm-followup-filing-frozen")
+def test_followup_filing_starts_the_freezes_list(doc: dict[str, Any]) -> None:
+    del doc["freezes"]
+    assert ledger_tasks._add(doc, {**ADD, "follow_up": True}, context())
+    assert doc["freezes"] == [FROZEN]
+
+
+@pytest.mark.feature("swarm-followup-filing-frozen")
+def test_generated_documentation_followups_file_open(doc: dict[str, Any]) -> None:
+    filed = {**ADD, **documentation_session.TASK_DEFAULTS, "by": "swarm"}
+    assert ledger_tasks._add(doc, filed, context())
+    assert doc["tasks"][0]["follow_up"] is True
+    assert doc["freezes"] == []
+
+
+@pytest.mark.feature("swarm-followup-filing-frozen")
+@pytest.mark.parametrize(("words", "admitted"), [(WORDS, True), ("the master should file it", False)])
+def test_urgent_filing_needs_verified_words_that_name_urgent(doc: dict[str, Any], words: str, admitted: bool) -> None:
+    operator_words.record(MASTER, words)
+    done = context()
+    filed = {**ADD, "follow_up": True, "rank": "urgent", "quote": words}
+    assert ledger_tasks._add(doc, filed, done) is admitted
+    if admitted:
+        assert doc["tasks"][0]["rank"] == "urgent"
+        assert doc["freezes"] == []
+    else:
+        assert done.refused == [REFUSED]
+        assert doc["tasks"] == []
+
+
+@pytest.mark.feature("swarm-followup-filing-frozen")
+@pytest.mark.parametrize(("stored", "change"), [(True, False), (False, True)])
+def test_urgent_update_judges_the_follow_up_flag_before_and_after(
+    doc: dict[str, Any], stored: bool, change: bool
+) -> None:
+    done = context()
+    assert ledger_tasks._add(doc, {**ADD, "follow_up": stored, "critical": stored}, done)
+    fields = {"follow_up": change, "rank": "urgent"}
+    op = {"op": "task_update", "id": "rank", "by": MASTER, "item": "tasks/f1", "fields": fields}
+    assert ledger_tasks.apply(doc, op, done) is False
+    assert done.refused[-1] == REFUSED
+    assert doc["tasks"][0].get("rank", "normal") == "normal"
+
+
+@pytest.mark.feature("swarm-followup-filing-frozen")
+def test_a_phase_move_keeps_an_operator_ranked_followup_movable(doc: dict[str, Any]) -> None:
+    doc["phases"].append({"id": "p2", "title": "Next", "description": "Work"})
+    done = context()
+    assert ledger_tasks._add(doc, {**ADD, "follow_up": True, "critical": True}, done)
+    doc["tasks"][0]["rank"] = "urgent"
+    op = {"op": "task_update", "id": "move", "by": MASTER, "item": "tasks/f1", "fields": {"phase": "p2"}}
+    assert ledger_tasks.apply(doc, op, done)
+    assert not done.refused
+    assert doc["tasks"][0]["phase"] == "p2"
+
+
+@pytest.mark.feature("swarm-followup-filing-frozen")
+def test_focus_walks_past_closed_and_frozen_followups_to_an_open_one(doc: dict[str, Any]) -> None:
+    done = context()
+    assert ledger_tasks._add(doc, {**ADD, "task": "f0", "follow_up": True, "critical": True}, done)
+    doc["tasks"][0]["done"] = True
+    assert ledger_tasks._add(doc, {**ADD, "follow_up": True}, done)
+    assert ledger_tasks._add(doc, {**ADD, "task": "f2", "follow_up": True, "critical": True}, done)
+    op = {"op": "freeze_set", "id": "focus", "by": MASTER, "verb": "focus", "target": "lane:eng"}
+    assert ledger_freezes.apply(doc, op, done) is False
+    assert done.refused == [REFUSED.replace("f1", "f2")]
+
+
+@pytest.mark.feature("swarm-followup-filing-frozen")
+def test_a_kind_focus_covers_a_followup_filed_without_a_kind(doc: dict[str, Any]) -> None:
+    done = context()
+    assert ledger_tasks._add(doc, {**ADD, "follow_up": True, "critical": True}, done)
+    del doc["tasks"][0]["kind"]
+    op = {"op": "freeze_set", "id": "focus", "by": MASTER, "verb": "focus", "target": "kind:code"}
+    assert ledger_freezes.apply(doc, op, done) is False
+    assert done.refused == [REFUSED]
+
+
+@pytest.mark.feature("swarm-followup-filing-frozen")
+def test_a_lane_focus_on_a_ledger_without_tasks_or_freezes_is_written() -> None:
+    doc: dict[str, Any] = {"phases": [{"id": "p1", "title": "Phase", "description": "Work"}]}
+    op = {"op": "freeze_set", "id": "focus", "by": MASTER, "verb": "focus", "target": "lane:eng"}
+    assert ledger_freezes.apply(doc, op, context())
+    assert [row["target"] for row in doc["freezes"]] == ["lane:eng"]
+
+
+@pytest.mark.feature("swarm-followup-filing-frozen")
+@pytest.mark.parametrize("mark", [{}, {"follow_up": False}])
+def test_critical_is_refused_on_a_task_that_is_no_follow_up(mark: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match=r"^task_add critical applies only to a follow up task$"):
+        ledger_tasks.check({**ADD, **mark, "critical": True})
+    ledger_tasks.check({**ADD, **mark, "critical": False})
+    ledger_tasks.check({**ADD, "follow_up": True, "critical": True})
+
+
+@pytest.mark.feature("swarm-followup-filing-frozen")
+@pytest.mark.parametrize("flag", ["needs_operator", "critical"])
+@pytest.mark.parametrize(("listed", "value"), [("questions", True), ("followups", "yes")])
+def test_followup_flags_are_booleans_on_followups_only(flag: str, listed: str, value: Any) -> None:
+    op = {"op": "add_item", "id": "fu", "by": MASTER, "list": listed, "text": "Fix the issue", flag: value}
+    with pytest.raises(ValueError, match=rf"^{flag} is a boolean flag on a follow-up$"):
+        ledger_agent_ops.check(op)
+
+
+@pytest.mark.feature("swarm-followup-filing-frozen")
+@pytest.mark.parametrize(
+    ("command", "text"),
+    [("followup", "mark the follow up critical"), ("task", "file a critical follow up task without a freeze")],
+)
+def test_critical_flags_say_what_they_file(
+    command: str, text: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("COLUMNS", "200")
+    with pytest.raises(SystemExit):
+        ledger.build_parser().parse_args([command, "--help"])
+    assert any(line.split() == ["--critical", *text.split()] for line in capsys.readouterr().out.splitlines())
