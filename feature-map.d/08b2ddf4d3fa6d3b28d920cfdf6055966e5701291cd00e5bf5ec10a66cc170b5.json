@@ -7,6 +7,7 @@
   "tests": [
     "tests/context/test_broadcast_init_pid.py::test_a_registration_naming_process_one_is_not_stored",
     "tests/context/test_broadcast_init_pid.py::test_the_heartbeat_retires_records_naming_process_one",
+    "tests/context/test_broadcast_init_pid.py::test_the_heartbeat_saves_a_retirement_when_nothing_else_changes",
     "tests/context/test_broadcast_init_pid.py::test_the_cleanup_read_retires_records_naming_process_one"
   ]
 }

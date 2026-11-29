@@ -52,6 +52,8 @@ def test_the_heartbeat_retires_records_naming_process_one(registry: Path) -> Non
         {
             "init-local": _record(1, "alive", "here"),
             "init-handed-off": _record(1, "handed_off", "here"),
+            "init-suspect": _record(1, "suspect", "here"),
+            "init-statusless": {"pid": 1, "process_namespace": "here", "last_seen": SEEN},
             "init-foreign": _record(1, "alive", "there"),
             "init-closed": _record(1, "closed", "here"),
             "agent": _record(AGENT_PID, "alive", "here"),
@@ -64,13 +66,24 @@ def test_the_heartbeat_retires_records_naming_process_one(registry: Path) -> Non
     assert {sid: info["status"] for sid, info in sessions.items()} == {
         "init-local": "dead",
         "init-handed-off": "dead",
+        "init-suspect": "dead",
+        "init-statusless": "dead",
         "init-foreign": "dead",
         "init-closed": "closed",
         "agent": "alive",
     }
-    assert summary["flipped_dead"] == 3
+    assert summary["flipped_dead"] == 5
     assert summary["alive"] == 1
     assert sessions["init-local"]["last_seen"] == SEEN
+
+
+@pytest.mark.feature("session-registry-refuses-process-one")
+def test_the_heartbeat_saves_a_retirement_when_nothing_else_changes(registry: Path) -> None:
+    broadcast._save_sessions({"init": _record(1, "alive", "here"), "gone": _record(AGENT_PID, "closed", "here")})
+
+    broadcast.heartbeat_sessions()
+
+    assert broadcast._load_sessions()["init"]["status"] == "dead"
 
 
 @pytest.mark.feature("session-registry-refuses-process-one")
