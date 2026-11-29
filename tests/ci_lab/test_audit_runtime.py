@@ -408,7 +408,6 @@ def test_command_builds_real_queue_store_and_full_suite_expansion(
                 REPO,
                 "the-cloud-clockwork/agentihooks",
                 "https://github.com/the-cloud-clockwork/agentihooks",
-                "git@github.com:the-cloud-clockwork/agentihooks.git",
             ):
                 assert kwargs["auth"](repository) is token
 
