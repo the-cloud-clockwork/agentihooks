@@ -68,6 +68,9 @@ DAMAGE: list[tuple[str, Callable[[Any], object], set[int]]] = [
         ),
         {10},
     ),
+    (check.WIRING, lambda document: document["lab_gates"].pop("lab/lint"), {2}),
+    (check.WIRING, lambda document: document["lab_gates"].pop("lab/test-count"), {8}),
+    (check.WORKFLOW, lambda document: document["jobs"]["type-gate"].update({"if": "${{ !cancelled() }}"}), {6}),
 ]
 
 
@@ -118,6 +121,9 @@ def test_the_checkout_holds_every_part_of_the_lab_authority_and_each_is_listed(
         "a skip clause joined with or",
         "an or beside the terms that hold the skip clause",
         "a commit id read outside the static key",
+        "the lab check of lint undeclared",
+        "the lab check of test count undeclared",
+        "the skip clause of the type gate dropped",
     ],
 )
 def test_a_part_the_checkout_lost_fails_by_name(
