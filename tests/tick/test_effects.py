@@ -124,6 +124,7 @@ def test_only_the_reap_and_spawn_steps_declare_their_effects_yet() -> None:
         "expert seats": frozenset({"coordination", "inbox", "runtime"}),
         "review pass": frozenset({"ledger"}),
         "thin task pass": frozenset({"inbox", "ledger"}),
+        "focus id push": frozenset({"coordination", "inbox"}),
     }
 
 

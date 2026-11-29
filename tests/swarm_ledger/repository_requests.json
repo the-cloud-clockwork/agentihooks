@@ -1,6 +1,6 @@
 [
   {"ops": [{"op": "join", "id": "j1", "by": "boss", "role": "orchestrator"}, {"op": "join", "id": "j2", "by": "eng"}]},
-  {"ops": [{"op": "task_add", "id": "add-task", "by": "boss", "task": "t1", "title": "Check", "description": "Check storage", "phase": "p1", "lane": "eng"}]},
+  {"ops": [{"op": "task_add", "id": "add-task", "by": "boss", "task": "t1", "title": "Check", "description": "Exercise the stored task update boundary with a positive assignment. Preserve the task title, phase, lane, ownership fields and revision history. Keep the recorded requests and their order stable so the repository replay compares the same accepted write behavior.\nDone when the recorded task becomes claimed.", "phase": "p1", "lane": "eng"}]},
   {"ops": [{"op": "add", "id": "comment-one", "thread": "phases/p1/comments", "text": "Check storage"}]},
   {"ops": [{"op": "add", "id": "comment-one", "thread": "phases/p1/comments", "text": "Check storage"}]},
   {"changes": [{"path": "phases/p1/done", "base": false, "value": true}]},

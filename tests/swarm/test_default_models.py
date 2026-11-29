@@ -37,8 +37,9 @@ def test_model_defaults_and_legacy_config(store):
 
 @pytest.mark.parametrize("field", ["claude_model", "codex_model"])
 def test_create_refuses_custom_unknown_models(store, field):
+    overrides: dict[str, Any] = {field: "unknown"}
     with pytest.raises(SwarmError, match="catalog"):
-        store.create(SwarmConfig("new", "/repo", 2, 1, **{field: "unknown"}))
+        store.create(SwarmConfig("new", "/repo", 2, 1, **overrides))
     assert store.redis.hgetall(store.key("new", "config")) == {}
 
 

@@ -8,7 +8,7 @@ import json
 import os
 import re
 import traceback
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass
 
 from scripts.swarm import commands, lease, live_binding
@@ -87,6 +87,16 @@ def revisions(stamps: Mapping[str, Mapping]) -> dict[str, int]:
         if len(parts) == 3 and parts[0] == "tasks" and parts[2] == "state":
             found[parts[1]] = int(stamp.get("rev") or 0)
     return found
+
+
+def live_revisions(stamps: Mapping[str, Mapping[str, object]], tasks: Iterable[Mapping[str, object]]) -> dict[str, int]:
+    found = revisions(stamps)
+    live = {
+        str(task["id"])
+        for task in tasks
+        if isinstance(task, dict) and "id" in task and not task.get("out_of_scope") and task.get("state") != "done"
+    }
+    return {task_id: rev for task_id, rev in found.items() if task_id in live}
 
 
 def published(store: RedisStore, slug: str) -> dict[str, int]:

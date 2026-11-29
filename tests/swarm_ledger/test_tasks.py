@@ -21,7 +21,7 @@ def make_ledger(tasks=()):
         "overview": "o",
         "sources": [str(SCRIPTS)],
         "phases": [{"title": "one", "description": "d"}],
-        "tasks": list(tasks),
+        "tasks": [{"description": "word " * 40 + "\nProof: the stored outcome passes.", **task} for task in tasks],
     }
     html_path, json_path = legacy_page.paths(SLUG, core)
     core.LEDGER_DIR.mkdir(parents=True, exist_ok=True)

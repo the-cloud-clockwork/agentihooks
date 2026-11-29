@@ -174,6 +174,7 @@ def test_codex_plain_output_without_brief_header_does_not_mark(response: str) ->
     [
         {"tool_name": "Read", "tool_input": {"command": "agentihooks seat brief"}, "tool_response": {"exit_code": 0}},
         {"tool_name": "Bash", "tool_input": {"command": "agentihooks seat brief"}, "tool_response": {"exit_code": 0}},
+        {"tool_name": "Write", "tool_input": {"command": "agentihooks seat brief"}, "tool_response": {"exit_code": 0}},
         {
             "session_id": "one",
             "tool_name": "Bash",

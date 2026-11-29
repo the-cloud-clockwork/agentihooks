@@ -143,6 +143,19 @@ def open_page(rows: list[tuple[int, dict[str, Any]]], query: dict[str, Any]) -> 
     return closed_reply(selected, len(rows), offset)
 
 
+def section_page(rows: list[Any], query: dict[str, Any]) -> dict[str, Any]:
+    offset: int = query.get("offset", 0)
+    limit: int = query.get("limit", OPEN_LIMIT)
+    selected: list[Any] = []
+    for row in rows[offset : offset + limit]:
+        if reply_size(closed_reply([*selected, row], len(rows), offset)) > MAX_REPLY:
+            if not selected:
+                raise APIError(413, "resource_too_large", "Use the explicit export operation for this resource")
+            break
+        selected.append(row)
+    return closed_reply(selected, len(rows), offset)
+
+
 COLLECTIONS = models.COLLECTIONS
 THREADS = models.THREADS
 MAX_REPLY = 262144
@@ -231,18 +244,22 @@ def envelope(rows: list, rev: str, next_cursor: str | None, hash_page: bool) -> 
     return reply
 
 
-def swarm_read(status: dict | None, path: str, query: dict) -> dict:
+def swarm_read(status: dict[str, Any] | None, path: str, query: dict[str, Any]) -> dict[str, Any]:
     if status is None:
         raise APIError(404, "swarm_missing", "No swarm for this ledger")
     collections = {key: item for key, item in status.items() if isinstance(item, list)}
     if path == "swarm":
         data = {key: item for key, item in status.items() if key not in collections}
-        return bounded({"data": data, "revision": revision(data), "collections": list(collections)})
+        return bounded(
+            {"data": data, "revision": revision(data), "collections": list(collections), "parts": list(data)}
+        )
     name = path.removeprefix("swarm/")
-    if name not in collections:
+    if name not in status:
         raise APIError(404, "resource_missing", "No such swarm resource")
-    rows = collections[name]
-    return page(rows, revision(rows), query)
+    value = status[name]
+    if not isinstance(value, list):
+        return bounded({"data": value, "revision": revision(value)})
+    return page(value, revision(value), query)
 
 
 def hierarchy_read(repository, slug: str, path: str, query: dict) -> dict:
