@@ -6,7 +6,10 @@ import pytest
 
 from scripts.inbox.seats import SeatMemory, SwarmCulture
 from scripts.instruction_register.gateway import ChatJudge, GatewayEmbedder, GatewayReranker
-from scripts.instruction_register.model import Candidate, Vector
+from scripts.instruction_register.model import Candidate, Instruction, Vector
+from scripts.instruction_register.redis_store import RedisVectorStore
+from scripts.instruction_register.swarm import reindex_culture
+from scripts.instruction_register.swarm_sources import CultureSource, NoteSource
 
 pytestmark = pytest.mark.feature("swarm-instruction-register-stores")
 
@@ -150,3 +153,62 @@ def test_culture_registration_preserves_concurrent_replacement(client: Any, monk
 
     monkeypatch.setattr(ChatJudge, "judge", judge)
     assert getattr(culture, "add")("probe", "new guidance") == ("# Replacement\n- old guidance\n- newest guidance\n")
+
+
+def test_note_source_refuses_a_newer_note_and_preserves_other_seats(client: Any) -> None:
+    memory = SeatMemory(client)
+    memory.learn("eng-1@probe", "first", "keep because current", 10)
+    memory.learn("eng-1@probe", "second", "old because later", 20)
+    source = NoteSource(memory, "eng-1@probe", 1)
+    assert source.remove(source.namespace, Instruction("2", "old because later")) is False
+    assert "retired" not in memory.learned("eng-1@probe")[1]
+    memory.learn("eng-2@probe", "third", "new because independent seat", 30)
+    assert "retired" not in memory.learned("eng-1@probe")[1]
+
+
+def test_reindex_indexes_active_notes_and_removes_obsolete_vectors(client: Any) -> None:
+    memory = SeatMemory(client)
+    address = "eng-1@probe"
+    client.rpush(
+        memory.key(address, "learned"),
+        json.dumps({"occupant": "earlier", "text": "current because imported", "at": 10, "maturity": "note"}),
+    )
+    source = NoteSource(memory, address)
+    vectors = RedisVectorStore(client)
+    vectors.put(source.namespace, Instruction("999", "stale"), (1.0, 0.0))
+    outcomes = memory.reindex("probe")
+    assert set(outcomes) == {address}
+    assert [outcome.instruction for outcome in outcomes[address]] == [Instruction("1", "current because imported")]
+    assert all(outcome.stored for outcome in outcomes[address])
+    assert [item.instruction.ref for item in vectors.nearest(source.namespace, (1.0, 0.0), 10)] == ["1"]
+    memory.retire(address, 1, "master", "because retired", 20)
+    assert memory.reindex("probe") == {address: ()}
+    assert vectors.nearest(source.namespace, (1.0, 0.0), 10) == ()
+
+
+def test_culture_set_reindexes_current_lines_and_removes_stale_vectors(client: Any) -> None:
+    culture = SwarmCulture(client)
+    source = CultureSource(culture, "probe", "")
+    vectors = RedisVectorStore(client)
+    vectors.put(source.namespace, Instruction("orphan", "stale"), (1.0, 0.0))
+    culture.set("probe", "# Culture\n\n- current guidance\n")
+    assert [item.instruction.text for item in vectors.nearest(source.namespace, (1.0, 0.0), 10)] == [
+        "- current guidance"
+    ]
+    assert all(outcome.stored for outcome in reindex_culture(culture, "probe"))
+    culture.set("probe", "")
+    assert vectors.nearest(source.namespace, (1.0, 0.0), 10) == ()
+
+
+def test_missing_gateway_configuration_preserves_content_and_reports_reindex_failure(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("AGENTIHOOKS_INSTRUCTION_REGISTER_KEY")
+    memory = SeatMemory(client)
+    assert memory.learn("eng-1@probe", "engineer", "keep because needed", 10) == (1, ())
+    culture = SwarmCulture(client)
+    culture.set("probe", "- keep guidance\n")
+    assert getattr(culture, "add")("probe", "current guidance") == "- keep guidance\n- current guidance\n"
+    outcomes = reindex_culture(culture, "probe")
+    assert len(outcomes) == 2
+    assert all(not outcome.stored and outcome.reason == "instruction gateway is not configured" for outcome in outcomes)

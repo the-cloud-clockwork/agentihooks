@@ -15,6 +15,10 @@
     "tests/inbox/test_instruction_stores.py::test_culture_add_removes_only_judged_lines_preserving_format",
     "tests/inbox/test_instruction_stores.py::test_culture_add_keeps_new_line_when_gateway_fails",
     "tests/inbox/test_instruction_stores.py::test_culture_registration_preserves_concurrent_replacement",
+    "tests/inbox/test_instruction_stores.py::test_note_source_refuses_a_newer_note_and_preserves_other_seats",
+    "tests/inbox/test_instruction_stores.py::test_reindex_indexes_active_notes_and_removes_obsolete_vectors",
+    "tests/inbox/test_instruction_stores.py::test_culture_set_reindexes_current_lines_and_removes_stale_vectors",
+    "tests/inbox/test_instruction_stores.py::test_missing_gateway_configuration_preserves_content_and_reports_reindex_failure",
     "tests/swarm/test_instruction_reindex.py::test_culture_add_accepts_one_instruction_line",
     "tests/swarm/test_instruction_reindex.py::test_swarm_reindex_has_an_explicit_handler"
   ]
