@@ -791,6 +791,16 @@ def test_his_words_already_on_a_row_match_whatever_their_case() -> None:
 
 
 @pytest.mark.feature("swarm-operator-focus-hold")
+def test_a_span_of_another_rows_quote_counts_as_that_rows_order() -> None:
+    freeze("plans/a", verb="focus")
+    freeze("plans/b", verb="focus", quote="We need crons for enforcing the focus")
+    operator_words.record(MASTER, "crons FOR  enforcing, keep that")
+    state, rejected = write("freeze_clear", by=MASTER, target="plans/a", quote="crons for enforcing")
+    assert rejected
+    assert targets(state) == [("focus", "plans/a"), ("focus", "plans/b")]
+
+
+@pytest.mark.feature("swarm-operator-focus-hold")
 def test_the_window_after_his_row_is_read_on_one_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     operator_words.record(MASTER, WORDS, now=time.time() - 60)
     freeze("plans/a", verb="focus")

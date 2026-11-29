@@ -16,6 +16,7 @@
     "tests/swarm_ledger/test_ledger_freezes.py::test_words_recorded_before_an_operator_ordered_row_cannot_clear_it",
     "tests/swarm_ledger/test_ledger_freezes.py::test_his_words_already_ordering_one_focus_cannot_clear_another",
     "tests/swarm_ledger/test_ledger_freezes.py::test_his_words_already_on_a_row_match_whatever_their_case",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_a_span_of_another_rows_quote_counts_as_that_rows_order",
     "tests/swarm_ledger/test_ledger_freezes.py::test_the_window_after_his_row_is_read_on_one_clock",
     "tests/swarm/test_swarm_freeze_cli.py::test_the_focus_command_passes_a_lock_claim_and_takes_no_author_override"
   ]

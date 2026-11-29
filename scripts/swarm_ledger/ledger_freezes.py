@@ -153,12 +153,12 @@ def _released(row: dict[str, Any], rows: list[dict[str, Any]], op: dict[str, Any
         return False
     now = time.time()
     fresh = ledger_relay.verified(by, op["quote"], within=now - row["at"] / 1000, now=now)
-    quotes = [_folded(other.get("quote") or "") for other in rows]
-    return bool(fresh) and not any(_folded(fresh) in quote for quote in quotes)
+    return bool(fresh) and not any(_holds(other.get("quote") or "", fresh) for other in rows)
 
 
-def _folded(text: str) -> str:
-    return " ".join(text.casefold().split())
+def _holds(quote: str, words: str) -> bool:
+    """Whether the stored quote already holds the words, whatever their case and spacing."""
+    return bool(re.search(r"\s+".join(map(re.escape, words.split())), quote, re.IGNORECASE))
 
 
 def _displaced(row: dict[str, Any], op: dict[str, Any], graph: dict[str, Any]) -> bool:
