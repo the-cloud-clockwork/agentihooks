@@ -9,6 +9,8 @@
     "tests/tick/steps/test_hive_drain_notice.py::test_a_worker_member_stop_drain_reaches_each_served_master_once_from_the_tick",
     "tests/tick/steps/test_hive_drain_notice.py::test_a_second_pass_over_the_same_drain_sends_no_new_master_item",
     "tests/tick/steps/test_hive_drain_notice.py::test_a_pass_after_the_drain_notice_landed_enters_no_inbox_send",
+    "tests/tick/steps/test_hive_drain_notice.py::test_a_pass_after_the_drain_notice_landed_scans_no_agent_records",
+    "tests/tick/steps/test_hive_drain_notice.py::test_a_new_drain_of_the_same_hive_after_an_undrain_reaches_each_served_master_again",
     "tests/tick/steps/test_hive_drain_notice.py::test_a_drain_whose_agents_all_ended_before_the_pass_tells_no_master",
     "tests/tick/steps/test_hive_drain_notice.py::test_a_hive_whose_newest_drain_entry_no_longer_reads_draining_tells_no_master"
   ]

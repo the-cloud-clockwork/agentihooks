@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from scripts.hive import master_notice, registry, sweep
+from scripts.hive import master_notice, purge, registry, sweep
 from scripts.inbox.store import InboxStore, Item
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.tick import registry as tick_registry
@@ -153,6 +153,45 @@ def test_a_pass_after_the_drain_notice_landed_enters_no_inbox_send(
 
     assert sends == []
     assert [_texts(store, slug) for slug in SWARMS] == [[_drained(names["sw"])], [_drained(names["other"])], []]
+
+
+@pytest.mark.feature("hive-stop-drain-notice")
+def test_a_pass_after_the_drain_notice_landed_scans_no_agent_records(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    names = _member_stop(store, monkeypatch)
+    _pass(store)
+    scans: list[str] = []
+    original = purge.hosted
+
+    def recorded(scanned: Any, hive: str) -> list[tuple[str, AgentRecord]]:
+        scans.append(hive)
+        return original(scanned, hive)
+
+    monkeypatch.setattr(purge, "hosted", recorded)
+
+    _pass(store)
+
+    assert scans == []
+    assert [_texts(store, slug) for slug in SWARMS] == [[_drained(names["sw"])], [_drained(names["other"])], []]
+
+
+@pytest.mark.feature("hive-stop-drain-notice")
+def test_a_new_drain_of_the_same_hive_after_an_undrain_reaches_each_served_master_again(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    names = _member_stop(store, monkeypatch)
+    _pass(store)
+    registry.update(store.redis, HIVE, ["draining=no"], drain=registry.Drain("worker", "the worker started"))
+    registry.update(store.redis, HIVE, ["draining=yes"], drain=STOPPING)
+
+    _pass(store)
+
+    assert [_texts(store, slug) for slug in SWARMS] == [
+        [_drained(names["sw"])] * 2,
+        [_drained(names["other"])] * 2,
+        [],
+    ]
 
 
 @pytest.mark.feature("hive-stop-drain-notice")
