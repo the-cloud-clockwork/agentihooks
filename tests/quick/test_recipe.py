@@ -1319,13 +1319,15 @@ def test_a_pane_stop_ends_all_live_owned_groups_and_preserves_protected_and_deta
 
 
 @pytest.mark.feature("quick-program-forced-stop")
+@pytest.mark.parametrize("parent", [1, 3], ids=["session", "runner"])
 def test_a_pane_stop_never_targets_later_children_of_preexisting_protected_processes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, parent: int
 ) -> None:
     import dataclasses
 
     monkeypatch.setattr(recipe, "time", _Clock())
     table = _pane_rows()
+    table[4] = dataclasses.replace(table[4], ppid=parent)
     _saved_pane(tmp_path, monkeypatch, table)
     table[21] = proc.Process(21, 4, 21, 1, 210, "S", "unrelated", ())
     table[22] = proc.Process(22, 21, 22, 1, 220, "S", "unrelated", ())
