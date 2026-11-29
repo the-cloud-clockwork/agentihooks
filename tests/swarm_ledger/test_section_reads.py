@@ -78,24 +78,28 @@ def test_each_summary_object_has_its_own_read(live: dict[str, Any], monkeypatch:
 
 
 @pytest.mark.feature("ledger-section-reads")
+@pytest.mark.parametrize("name", summary.LIST_PARTS)
 def test_a_failed_stored_part_leaves_other_section_reads_available(
-    live: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    live: dict[str, Any], monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
     state = document()
-    state["notes"] = [{"id": "note-one", "text": "Saved"}]
     stored(monkeypatch, state)
 
     def read(slug: str, *keys: str) -> dict[str, Any]:
-        if "notes" in keys:
-            raise OSError("unreadable notes")
+        if name in keys:
+            raise OSError(f"unreadable {name}")
         return {key: state[key] for key in keys if key in state}
 
     monkeypatch.setattr(ledger_server.repository, "read", read)
-    status, failed = request(live, "GET", "sections/notes")
+    status, failed = request(live, "GET", f"sections/{name}")
     assert status == 503
-    assert failed == {"error": {"code": "section_unavailable", "message": "Section notes could not be read"}}
-    assert request(live, "GET", "sections/sources")[1]["data"] == ["plan.md"]
-    assert request(live, "GET", "sections/meta")[0] == 200
+    assert failed == {"error": {"code": "section_unavailable", "message": f"Section {name} could not be read"}}
+    healthy = "notes" if name == "sources" else "sources"
+    assert request(live, "GET", f"sections/{healthy}")[0] == 200
+    status, reply = request(live, "GET", "sections/meta")
+    assert status == 200
+    assert reply["data"]["title"] == "Report"
+    assert reply["data"]["overview"] == "Intent"
 
 
 @pytest.mark.feature("ledger-section-reads")

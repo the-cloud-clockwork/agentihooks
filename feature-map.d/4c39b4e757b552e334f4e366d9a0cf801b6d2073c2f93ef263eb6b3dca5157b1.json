@@ -1,0 +1,12 @@
+{
+  "id": "ledger-section-meta-isolation",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-section-reads-meta-isolation",
+  "behaviour": "A failed list section never fails scalar header metadata. Section and closed counts have their own read without changing aggregate summaries. Every key of a missing swarm retains the aggregate missing response.",
+  "seam": "GET sections/meta, sections/counts and swarm/key",
+  "tests": [
+    "tests/swarm_ledger/test_section_meta_isolation.py::test_meta_reads_only_scalar_fields_and_its_own_record",
+    "tests/swarm_ledger/test_section_meta_isolation.py::test_counts_read_preserves_the_aggregate_section_and_closed_counts",
+    "tests/swarm_ledger/test_section_meta_isolation.py::test_a_missing_swarm_key_retains_the_aggregate_missing_answer"
+  ]
+}
