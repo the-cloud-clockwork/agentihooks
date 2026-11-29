@@ -236,6 +236,7 @@ def test_superseded_instruction_registered_again_stores_its_vector(backend: str)
 
 @pytest.mark.feature("instruction-register-engine")
 def test_removal_keeps_an_entry_rewritten_after_the_judge_saw_it(ports: Mock) -> None:
+    ports.store.put("seat", Instruction("other", "unrelated instruction"), (1.0, 0.0))
     source = MemorySource(
         {"seat": [Instruction("old", "old instruction"), Instruction("other", "unrelated instruction")]}
     )
@@ -294,6 +295,7 @@ def test_judge_gets_at_most_ten_reranked_candidates(ports: Mock) -> None:
 
 @pytest.mark.feature("instruction-register-engine")
 def test_reregistered_ref_is_never_judged_against_its_own_vector(ports: Mock) -> None:
+    ports.store.put("seat", Instruction("other", "unrelated instruction"), (1.0, 0.0))
     ports.store.put("seat", Instruction("new", "earlier text"), (1.0, 0.0))
     ports.judge.judge.return_value = ["new", "old"]
 
