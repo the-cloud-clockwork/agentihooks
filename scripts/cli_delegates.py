@@ -7,6 +7,7 @@ DELEGATED_CLIS = {
     "msg": "scripts.inbox.cli",
     "recall": "scripts.recall.cli",
     "knowledge": "scripts.ledger_knowledge.cli",
+    "instructions": "scripts.instruction_register.cli",
     "trace": "scripts.trace_cli",
     "deps": "scripts.deps_preflight",
     "quota": "scripts.agents_quota",
