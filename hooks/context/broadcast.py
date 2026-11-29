@@ -774,7 +774,7 @@ def register_session(
     One Claude Code pid hosts one active session, so a new session id from the same pid
     supersedes earlier live entries; subagents share the parent's pid and pass
     supersede=False. started_at survives re-registration so age reflects the true start.
-    Process one is the container init, never an agent: a hook that outlived its agent reads it, so nothing is stored.
+    Nothing is stored for process one.
     """
     if pid == INIT_PID:
         return
@@ -944,7 +944,7 @@ def _pid_alive(pid: object) -> bool:
 
 
 def _retire_init(info: dict[str, object]) -> bool:
-    """Mark a live record that names process one dead; process one is the container init, which always answers."""
+    """Mark a live record that names process one dead; returns whether it did."""
     if info.get("pid") != INIT_PID or info.get("status", "alive") not in ("alive", "handed_off", "suspect"):
         return False
     info["status"] = "dead"
