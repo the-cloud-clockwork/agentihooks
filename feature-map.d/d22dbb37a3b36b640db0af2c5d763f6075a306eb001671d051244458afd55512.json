@@ -1,0 +1,10 @@
+{
+  "id": "instruction-register-relevance-floor",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ire-judge-relevance-floor",
+  "behaviour": "Instruction registration removes only candidates whose reranker relevance meets the configured floor, preserving an unrelated lone candidate even when the judge marks it and allowing related candidates to be superseded.",
+  "seam": "scripts.instruction_register.engine.Register.register",
+  "tests": [
+    "tests/instruction_register/test_relevance_floor.py::test_register_requires_reranker_relevance_before_removal"
+  ]
+}

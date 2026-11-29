@@ -91,6 +91,10 @@ def test_no_judged_refs_preserves_existing_entries(ports: Mock) -> None:
 
 @pytest.mark.feature("instruction-register-engine")
 def test_partial_source_failure_reports_progress_and_retry_finishes(ports: Mock) -> None:
+    ports.reranker.rerank.return_value = (
+        Candidate(Instruction("old", "old instruction"), 1.0),
+        Candidate(Instruction("other", "unrelated instruction"), 1.0),
+    )
     ports.judge.judge.return_value = ["old", "other"]
     source = MemorySource(
         {"seat": [Instruction("old", "old instruction"), Instruction("other", "unrelated instruction")]}
@@ -143,6 +147,10 @@ def test_vector_delete_failure_reports_source_removal_and_retries_idempotently(p
 
 @pytest.mark.feature("instruction-register-engine")
 def test_vector_delete_failure_keeps_later_refs_pending(ports: Mock) -> None:
+    ports.reranker.rerank.return_value = (
+        Candidate(Instruction("old", "old instruction"), 1.0),
+        Candidate(Instruction("other", "unrelated instruction"), 1.0),
+    )
     ports.judge.judge.return_value = ["old", "other"]
     ports.store.delete.side_effect = RuntimeError("redis down")
 
