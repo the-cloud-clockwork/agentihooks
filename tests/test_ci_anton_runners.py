@@ -161,6 +161,7 @@ CLASSED = {
     ("gate-required.yml", "report"),
     ("lost-runner.yml", "watch"),
     ("writer-lock.yml", "lab-sandbox"),
+    ("changelog.yml", "explain"),
 }
 
 HOSTED = OIDC | PROTECTED | TARGET | CLASSED
