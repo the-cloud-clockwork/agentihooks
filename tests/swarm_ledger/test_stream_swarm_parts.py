@@ -1,0 +1,148 @@
+"""The page event stream carries the swarm per part, so one failing source blanks only its own part."""
+
+import json
+import re
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import Mock
+
+import pytest
+
+from scripts.swarm import commands, context_view, lifecycle, quota_refresh, recovery_view, tick_activity
+from scripts.swarm.store import SwarmError
+from scripts.swarm_ledger import ledger_server as server
+from scripts.swarm_ledger.events import Hub
+from tests.swarm_ledger.test_caps_columns import browser as chromium_browser
+from tests.swarm_ledger.test_page_events import stub_page
+from tests.swarm_ledger.test_tabs import DOC, SWARM
+
+browser = chromium_browser
+EVENTS_JS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger" / "static" / "js" / "events.js"
+UNREAD = ("history", "transfers", "launch_checks")
+PUBLISHED = {
+    "status": {
+        "config": {"max_eng": 3},
+        "quota": {"old": 1},
+        "task_revisions": {"t1": 3},
+        "agents": [{"name": "engineer", "lane": "eng"}],
+        "tasks": {"claimed": 1},
+        "handoffs": [{"seat": "eng-1"}],
+        "doctor": {"slug": ""},
+        "findings": [{"kind": "idle"}],
+        "last_tick": 7,
+        "promotion": {"green": True},
+        "history": [1],
+        "transfers": [2],
+        "launch_checks": [3],
+    }
+}
+
+
+def page_parts() -> list[str]:
+    block = re.search(r"const SWARM_PARTS = \[(.*?)\];", EVENTS_JS.read_text(encoding="utf-8"), re.S)
+    assert block
+    return re.findall(r'"([a-z_]+)"', block.group(1))
+
+
+@pytest.fixture
+def sources(monkeypatch: pytest.MonkeyPatch) -> dict[str, Mock]:
+    store = SimpleNamespace(
+        redis=SimpleNamespace(get=lambda key: json.dumps(PUBLISHED), exists=lambda key: True),
+        key=lambda slug, name: name,
+        config=lambda slug: SimpleNamespace(state="running", autonomy="delegate"),
+    )
+    readers = {
+        "quota": (quota_refresh, "latest", None),
+        "last_tick_activity": (tick_activity, "read", {"stage": "done"}),
+        "top_bottleneck": (commands.bottleneck_status, "report", {"reason": "none"}),
+        "commands": (commands, "rows", [{"id": "command"}]),
+        "terminals": (commands.visibility, "read", {"panes": []}),
+        "lifecycle": (lifecycle, "view", {"seats": []}),
+        "recovery": (recovery_view, "view", {"waiting": []}),
+        "context": (context_view, "view", {"loaded": True}),
+    }
+    mocks: dict[str, Mock] = {}
+    for key, (module, attribute, value) in readers.items():
+        mocks[key] = Mock(return_value=value)
+        monkeypatch.setattr(module, attribute, mocks[key])
+    monkeypatch.setattr(context_view, "enabled", lambda environ: True)
+    monkeypatch.setattr(commands.execution_card, "cards", lambda agents, terminals: ([{"execution": 1}], []))
+    monkeypatch.setattr(server, "swarm_store", lambda: store)
+    monkeypatch.setattr(server, "HUB", Hub())
+    mocks["store"] = Mock(return_value=store)
+    return mocks
+
+
+def refuse(mock: Mock) -> None:
+    mock.return_value = None
+    mock.side_effect = RuntimeError("bottleneck report went away")
+
+
+@pytest.mark.feature("ledger-stream-swarm-parts")
+def test_a_healthy_view_streams_every_part_from_one_view_read(
+    sources: dict[str, Mock], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    views: list[str] = []
+    parts: list[str] = []
+    real_view = commands.view
+    monkeypatch.setattr(commands, "view", lambda store, slug: (views.append(slug), real_view(store, slug))[1])
+    monkeypatch.setattr(server, "swarm_part", lambda slug, name: parts.append(name) or {})
+    expected = {key: value for key, value in real_view(sources["store"](), "proof").items() if key not in UNREAD}
+    server.HUB.open("proof", lambda: server.stream_resources("proof"))
+    server.sample_streams()
+    assert server.HUB.resource("proof", "swarm") == expected
+    assert (views, parts) == (["proof", "proof"], [])
+
+
+@pytest.mark.feature("ledger-stream-swarm-parts")
+def test_a_missing_swarm_streams_nothing(sources: dict[str, Mock], monkeypatch: pytest.MonkeyPatch) -> None:
+    def missing(slug: str) -> None:
+        raise SwarmError("no swarm")
+
+    monkeypatch.setattr(sources["store"](), "config", missing)
+    assert server.stream_swarm("proof", None) is None
+    assert server.stream_resources("proof") == {"swarm": None}
+
+
+@pytest.mark.feature("ledger-stream-swarm-parts")
+def test_one_failing_source_leaves_every_other_page_part_in_the_stream(sources: dict[str, Mock]) -> None:
+    healthy = server.stream_swarm("proof", None)
+    assert healthy and "top_bottleneck" in healthy
+    refuse(sources["top_bottleneck"])
+    assert server.stream_swarm("proof", None) == {
+        name: healthy[name] for name in page_parts() if name in healthy and name != "top_bottleneck"
+    }
+
+
+@pytest.mark.feature("ledger-stream-swarm-parts")
+def test_a_failing_part_keeps_the_value_the_stream_last_published(sources: dict[str, Mock]) -> None:
+    server.HUB.open("proof", lambda: server.stream_resources("proof"))
+    healthy = server.HUB.resource("proof", "swarm")
+    refuse(sources["top_bottleneck"])
+    sources["recovery"].return_value = {"waiting": ["t1"]}
+    server.sample_streams()
+    assert server.HUB.resource("proof", "swarm") == {**healthy, "recovery": {"waiting": ["t1"]}}
+    assert [list(entry[3]["patch"]["o"]) for entry in server.HUB.channels["proof"].log] == [["recovery"]]
+
+
+@pytest.mark.feature("ledger-stream-swarm-parts")
+def test_the_stream_part_names_are_the_page_swarm_parts() -> None:
+    assert list(vars(server).get("STREAM_PARTS", ())) == page_parts()
+
+
+@pytest.mark.feature("ledger-stream-swarm-parts")
+def test_an_empty_or_partial_stream_swarm_keeps_the_parts_already_read(browser: Any) -> None:
+    doc = {**DOC, "_meta": {"rev": 3}}
+    paused = {"config": {**SWARM["config"], "state": "paused"}}
+    context, page, _ = stub_page(browser, [(doc, SWARM, "full"), (doc, None, "empty"), (doc, paused, "partial")])
+    page.wait_for_function("() => document.querySelector('#swarm-agents').textContent.includes('engineer')")
+    page.wait_for_function(
+        "() => document.querySelector('#swarm-note').textContent.includes('Last observed state shown')"
+    )
+    page.wait_for_function("() => document.querySelector('#swarm-state').textContent === 'paused'", timeout=10000)
+    agents = page.locator("#swarm-agents").text_content()
+    note = page.locator("#swarm-note").text_content()
+    context.close()
+    assert "engineer" in (agents or "")
+    assert note == ""
