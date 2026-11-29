@@ -1052,11 +1052,16 @@ def test_a_forced_stop_ends_children_that_change_process_group_in_the_pane_sessi
     monkeypatch.setattr(recipe, "STOP_GRACE_S", 0.5)
     child = tmp_path / "child.pid"
     program = (
-        "/bin/bash",
-        "-m",
+        sys.executable,
         "-c",
-        'trap "" TERM; sleep 300 & echo "$!" > "$1"; wait',
-        "program",
+        "import os, signal, sys\n"
+        "from pathlib import Path\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "if os.fork() == 0:\n"
+        "    os.setpgid(0, 0)\n"
+        "    Path(sys.argv[1]).write_text(str(os.getpid()) + '\\n')\n"
+        "while True:\n"
+        "    signal.pause()\n",
         str(child),
     )
     _swarm(tmp_path, program)
