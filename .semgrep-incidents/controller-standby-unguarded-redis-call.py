@@ -46,3 +46,11 @@ def stand_by_through_store_and_bus_errors(lock: Any, wait: Callable[[float], Non
         wait(5.0)
         return False
     return True
+
+
+def stand_by_with_bus_errors_only(lock: Any, wait: Callable[[float], None]) -> None:
+    try:
+        # ruleid: controller-standby-unguarded-redis-call
+        lock.lead(wait)
+    except unavailable() as exc:
+        print(exc)
