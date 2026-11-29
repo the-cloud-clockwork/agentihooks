@@ -1,0 +1,24 @@
+{
+  "id": "first-read-full-brief",
+  "origin": "regression",
+  "behaviour": "Persisted and truncated brief results keep seated sessions unread until the complete saved brief is delivered by Read.",
+  "seam": "scripts.gates.first_read and package post Bash and post Read conditions",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-first-read-full-brief",
+  "tests": [
+    "tests/gates/test_first_read_full_brief.py::test_incomplete_brief_keeps_session_unread",
+    "tests/gates/test_first_read.py::test_truncated_quick_seat_brief_stays_unread",
+    "tests/gates/test_first_read_full_brief.py::test_only_pending_brief_read_is_authorized",
+    "tests/gates/test_first_read_full_brief.py::test_complete_saved_brief_read_unlocks_only_its_session",
+    "tests/gates/test_first_read_full_brief.py::test_partial_or_unrelated_read_keeps_session_unread",
+    "tests/gates/test_first_read_full_brief.py::test_failed_or_incomplete_read_output_keeps_session_unread",
+    "tests/gates/test_first_read_full_brief.py::test_changed_saved_file_never_marks",
+    "tests/gates/test_first_read_full_brief.py::test_compaction_clears_only_its_pending_brief",
+    "tests/gates/test_first_read_executor.py::test_saved_brief_condition_requires_complete_read",
+    "tests/gates/test_first_read_full_brief.py::test_single_line_read_requires_integer_counts",
+    "tests/gates/test_first_read_full_brief.py::test_literal_transport_examples_in_full_brief_remain_readable",
+    "tests/gates/test_first_read_full_brief.py::test_shell_transport_preview_keeps_session_unread",
+    "tests/gates/test_first_read_full_brief.py::test_saved_recovery_requires_readable_brief_output",
+    "tests/gates/test_first_read_full_brief.py::test_complete_read_with_covering_limit_or_exit_wrapper_marks",
+    "tests/gates/test_first_read_full_brief.py::test_truncated_brief_quoting_a_transcript_keeps_session_unread"
+  ]
+}

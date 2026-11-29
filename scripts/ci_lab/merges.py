@@ -13,8 +13,9 @@ caller as anything but the `MergeRefused` family. A finished resolution waits fo
 heads are asked meanwhile, `kept_s` after it started at most. A found merge then answers every call of its head
 until `fresh_s` after it started, and the first call at or after that once more unless it left unread at
 `kept_s`; an absent answer and a failed resolution are each read once and gone, so the next call starts a new
-one. `Resolver` keeps one GitHub reader per repository the lab grades, reading the repository's mirror through
-the port the scheduler gives it.
+one. `Background.ask` starts a resolution ahead of its first read and reads nothing, and starts one that found
+no merge or failed again. `Resolver` keeps one GitHub reader per repository the lab grades, reading the
+repository's mirror through the port the scheduler gives it.
 """
 
 import subprocess
@@ -169,6 +170,11 @@ class Resolver:
         return resolve(self.readers[repo], self.mirror(repo), number, head, timeout=GIT_TIMEOUT)
 
 
+def _spent(future: Future[tuple[str, str] | None]) -> bool:
+    """Whether a resolution finished with nothing its head can grade: it failed, or GitHub had no merge."""
+    return future.done() and (future.exception() is not None or future.result() is None)
+
+
 class Background:
     """Merge resolutions run off the scheduler pass on at most `workers` threads at once. A call starts the
     resolution of a pull request's head and raises MergePending while it waits for a thread or still runs; a
@@ -181,7 +187,8 @@ class Background:
     starts a new one. A resolution that found a merge then answers every call of its head until `fresh_s` after
     a thread began it, and the first call at or after that once more unless it left unread at `kept_s`, so no
     merge is reused longer; an absent answer is read once and then gone, so the next call starts a new resolution
-    and so reads GitHub again."""
+    and so reads GitHub again. `ask` starts a resolution the same way and reads nothing, for a caller that wants
+    the answer waiting when it reads later."""
 
     def __init__(
         self,
@@ -213,8 +220,7 @@ class Background:
         }
         self.read.intersection_update(self.resolutions)
         if key not in self.resolutions:
-            began: list[float] = []
-            self.resolutions[key] = (began, self.pool.submit(self._run, began, repo, number, head))
+            self._begin(key)
         began, future = self.resolutions[key]
         if not future.done():
             if began and now - began[0] >= self.bound_s:
@@ -234,6 +240,21 @@ class Background:
         else:
             self.read.add(key)
         return future.result()
+
+    def ask(self, repo: str, number: int, head: str) -> None:
+        """Start the resolution of a pull request's head ahead of its first read and read nothing: one that waits
+        for a thread, still runs or found a merge is left alone, and one that finished with no merge or failed is
+        started again, so the head later reads the newest answer and never an absent or failed one asked ahead.
+        Only a read prunes the table: an answer asked ahead that no head reads stays until the next read of any
+        head finds it `kept_s` old."""
+        key = (repo, number, head)
+        if key not in self.resolutions or _spent(self.resolutions[key][1]):
+            self._begin(key)
+
+    def _begin(self, key: tuple[str, int, str]) -> None:
+        """Start the resolution of a pull request's head on the pool, in place of any the table holds for it."""
+        began: list[float] = []
+        self.resolutions[key] = (began, self.pool.submit(self._run, began, *key))
 
     def _run(self, began: list[float], repo: str, number: int, head: str) -> tuple[str, str] | None:
         """Resolve on a pool thread, first noting in `began` when the thread took the resolution up: the list

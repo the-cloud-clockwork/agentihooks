@@ -2543,7 +2543,12 @@ key; the builders are pure and read no file, clock or network.
    A head whose action is `closed` is not admitted or held: intake ends the work of its lane, as
    described below.
 2. Each head waits in its lane (repository, branch and class) for the quiet window, 30 seconds by
-   default; a newer head of the lane restarts it and a hotfix waits for none. A pass looks at up to
+   default; a newer head of the lane restarts it and a hotfix waits for none. While a pull request
+   head that is no plant waits out its window and its class is not paused, each pass asks ahead for
+   its test merge through `Ports.ahead`, which reads nothing, before it looks at any head and
+   however few heads it then looks at, so the read at the end of the window
+   finds the answer waiting: a head whose ask had answered by then starts on the first pass after
+   its window, and one whose ask still runs is held until it answers, as before. A pass looks at up to
    twenty four heads whose window ended (`LOOKED_AT_PER_PASS`) and starts, retires or drops at most
    eight of them (`STARTS_PER_PASS`): the most urgent class first (hotfix, pull request, queue,
    promotion, backfill) and, within a class, the head that has waited longest. A head still quiet or
@@ -2574,7 +2579,11 @@ key; the builders are pure and read no file, clock or network.
    poll stops at the first pending job of a shed class, since every job after it, one with no class
    included, ranks at or past it. The units of a shed class already leased finish as usual. Backfill
    takes only the slots workers offered free on a lease poll within the ready window after the units
-   already waiting in the queue. A newer head of the lane drops the older head's held units. Each
+   already waiting in the queue. A newer head of the lane drops the older head's held units. The
+   solo units of a grade, the type gate unit a worker runs one of at a time, are admitted and
+   enqueued ahead of its other units, each group in plan order, so the first lease a worker takes of
+   the grade holds one and a budget that admits only some units of a grade admits the solo one
+   first; the grade itself keeps its units in plan order. Each
    unit is enqueued under the class of its grade, and workers lease the most urgent class first, in
    the order of `delivery.CLASSES` (hotfix, pull request, queue, promotion, backfill), and first in
    first out inside a class. A unit that a more urgent grade enqueues again while it is still pending
@@ -2834,6 +2843,15 @@ forgotten `KEPT_S` (3600) seconds after a thread began it. A found merge its hea
 `FRESH_S` (30) seconds after a thread began its resolution, so a rerequest asking again inside that window grades
 that same merge instead of reading GitHub again; an absent answer or a failed resolution is read once by its head
 and forgotten, so the next pass that asks always reads GitHub again.
+`merges.Background.ask` is the ask ahead of a head still in its quiet window: it starts a resolution for a head
+that has none and reads nothing, leaves alone one that waits for a thread, still runs or found a merge, and starts
+again one that finished with no merge or failed, so a merge GitHub had not built at the first ask is asked for
+again on each pass until it is found. The answer asked ahead waits for the read at the end of the window like
+any other unread one, also past `FRESH_S`. A quiet head GitHub has no merge for, or refuses the read of, costs at
+most one read of GitHub a pass, so at most fifteen in one window of 30 seconds at one pass every 2 seconds, the
+`--interval` default, and at most `WORKERS` resolutions run at once however many heads are quiet. Only a read
+prunes the table: an answer asked ahead that no head reads, as for a head superseded inside its window, stays
+until the next read of any head finds it `KEPT_S` old.
 The scheduler names the repository by the address its webhook carried; `merges.Resolver` reads GitHub by the
 owner and name in that address, with a token scoped to pull requests read on that one repository, and asks its
 mirror by the address itself.
@@ -2917,27 +2935,25 @@ committed baseline at promotion; it runs on a push to `dev`, and on a `workflow_
 `admission` job succeeded (a plant proof), outside `STATIC_JOBS`, so the lab never discovers or
 runs it, and its verdict stays with Actions.
 
-Dev's `delivery.yaml` lists `lint` and `test-count` under `lab.authoritative`, so on a pull
-request those two Actions jobs are skipped and `Gate — Required` reads `lab/lint` and
+Dev's `delivery.yaml` lists `lint`, `type-gate` and `test-count` under `lab.authoritative`, so on a pull
+request those three Actions jobs are skipped and `Gate — Required` reads `lab/lint`, `lab/type-gate` and
 `lab/test-count` in their place. `docs` and `writer-lock` stay on Actions because lab units have no Docker
 daemon. The `semgrep` job stays too: the lab grades only its `scan`, `feature-tests` and `charts` parts, and
 an authoritative gate with no unit posts skipped, which `Gate — Required` reads as red. The Semgrep incident
 rule `lab-authoritative-gate-the-lab-cannot-grade` refuses those three names in the list, and
 `python -m scripts.feature_checks.lab_authority` prints whether a checkout still holds the list, each
-gate's authority, its lab check and the skip clause of its job, and refuses a static gate step of those
-two jobs that reads a commit id context name outside `static_gates.COMMIT_ID_FIELDS` (one equal to
+gate's authority, its lab check and the skip clause of its job, and refuses a static gate step of the
+three listed jobs that reads a commit id context name outside `static_gates.COMMIT_ID_FIELDS` (one equal to
 `github.sha` or ending in `sha`, excluding an earlier step's `steps.<id>.outputs.*`, `.outcome` or
 `.conclusion`), or whose own run text or that of an earlier step whose output it reads names `GITHUB_SHA`
 or runs `git rev-parse` in the shell, invisible to `reads` and so to the static key either way, with
-`FAIL: the checkout lacks every gate of lint and test-count reading only commit ids that its static key carries`.
-`type-gate` stays on Actions: on 2026-11-28
-`python -m scripts.ci_lab shadow report --gate type-gate --heads 50` had the lab verdict first on 42
-heads, short of the 45 the acceptance rule needs.
-Hazard: while the lab posts no `lab/lint`
-or `lab/test-count` check on pull request heads, `lab-verdict` reads each missing verdict as a
-failure once its 1200 second wait ends and `Gate — Required` fails every pull request. A gate is
+`FAIL: the checkout lacks every gate of lint, type-gate and test-count reading only commit ids that its static key carries`.
+Hazard: while the lab posts no `lab/lint`,
+`lab/type-gate` or `lab/test-count` check on pull request heads, `lab-verdict` reads each missing verdict as a
+failure once its 1200 second wait ends and `Gate — Required` fails every pull request. A unit the lab
+lost leaves its check neutral, which fails the gate until the check is requested again. A gate is
 listed only once its shadow report holds the acceptance rule over fifty heads. `AGENTIHOOKS_LAB_OFF=true` as a repository
-variable hands the two gates back to Actions without a merge.
+variable hands the three gates back to Actions without a merge.
 
 The eight lint steps that read `github.head_ref`, `github.ref_name`, `github.base_ref`,
 `github.event.before`, `github.event.merge_group.base_sha`, a network, Docker or an earlier
@@ -4463,9 +4479,34 @@ audit itself only detects the difference, not its cause.
 
 Both return the audit's `Regrade` and write nothing when every compared verdict agrees.
 
-The audit is a library. No scheduler pass, command, workflow or tick step calls `promotion_audit`
-or `sample` yet, and no `Lab` implementation exists outside `tests/ci_lab/test_audit.py`, so a
-caller supplies its own ports.
+The production command supplies the adapter and calls `promotion_audit` for an explicit development
+head and its completed promotion run. Run it with the scheduler's Redis, object storage, mirror and
+GitHub App environment settings:
+
+```bash
+python -m scripts.ci_lab audit \
+  --head "$DEV_HEAD" --run "$SOURCE_RUN" \
+  --repo "$CI_LAB_REPOSITORY" --ledger "$LEDGER_SLUG" --url "$CI_LAB_URL"
+```
+
+The adapter checks the original immutable grade evidence, its cached reports and every recorded
+unit. Fresh promotion expansion must reproduce the complete test batch inventory and its inputs.
+Every recorded unit then receives a new job key in the promotion class, with the original checkout
+and copied manifest. Completed queue jobs and stored verdicts cannot answer those fresh jobs.
+The command captures the original verdicts before enqueueing, so a concurrent reuse disable cannot
+remove a unit from comparison. Original objects remain unchanged.
+
+The command prints JSON containing the source run, audit run, head, comparison conclusion,
+immutable report path and a real `/grades/<head>` URL served by the lab. The report includes the
+expected and received unit counts and each original unit's fresh execution. Matching comparisons
+exit zero; mismatches exit one after the existing reuse disable and ledger filing behavior.
+Missing or incomplete inputs, lost execution and absent reports fail. `--timeout` bounds the wait
+in seconds, defaulting to 3600. The command is an explicit invocation; automatic promotion
+invocation remains a separate integration.
+
+Daily sampling still requires a recorded history of actual cache hits. The production adapter's
+`hits(day)` reports that history as unavailable. It never substitutes grade membership or an empty
+sample for missing history.
 
 ### Ports
 
@@ -4477,6 +4518,7 @@ caller supplies its own ports.
 | `lab` | `audit.Lab` | Lists the units to compare and grades them |
 | `tasks` | `audit.Tasks` | Files one task per differing kind with `add_task(slug, fields, by)`; `scripts.swarm.ledger_client.LedgerClient` has that method |
 | `slug` | `str` | The ledger the tasks go to |
+| `baseline` | Optional mapping from kind and key to `store.Verdict` | Compares captured verdicts when provided; otherwise reads the store as before |
 
 `audit.Lab` is a protocol of three methods:
 
@@ -5749,7 +5791,7 @@ pull request cannot enter the merge queue. The check shows on the pull request a
 
 The Tests workflow skips its `writer-lock` job when `lab.authoritative` in `delivery.yaml` names
 `writer-lock`, and `Gate — Required` then reads the `lab/writer-lock` check run in its place
-(`.github/gate-wiring.json`). The list on `dev` names `lint` and `test-count` and never
+(`.github/gate-wiring.json`). The list on `dev` names `lint`, `type-gate` and `test-count` and never
 `writer-lock`, so Actions runs the job.
 
 #### Runner class
