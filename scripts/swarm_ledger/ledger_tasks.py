@@ -522,14 +522,12 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
             ctx.refused.append(str(exc))
             return False
         task["plan_slice"] = op["plan_slice"]
-    if refusal := (
-        ledger_plans.task_refusal(doc, task) or shared_refusal(doc, task) or ledger_rank.urgent_refusal(task, doc)
-    ):
-        ctx.refused.append(refusal)
-        return False
     from scripts.swarm_ledger import ledger_freezes
 
-    if task.get("follow_up") and not ledger_freezes.follow_up(doc, task, op, ctx):
+    if refusal := (
+        ledger_plans.task_refusal(doc, task) or shared_refusal(doc, task) or ledger_rank.urgent_refusal(task, doc)
+    ) or (task.get("follow_up") and ledger_freezes.filing_refusal(doc, task, op, ctx)):
+        ctx.refused.append(refusal)
         return False
     tasks.append(task)
     ctx.record(op["by"], "added", f"tasks/{task['id']}", text=task["title"])
