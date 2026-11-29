@@ -7,7 +7,7 @@ import pytest
 from scripts.swarm import commands
 from scripts.swarm_ledger import ledger_server
 from scripts.swarm_ledger.api import resources, routes, summary
-from tests.swarm_ledger.test_api_v1 import authority_live, live, request, stored
+from tests.swarm_ledger.test_api_v1 import SLUG, authority_live, live, request, stored
 from tests.swarm_ledger.test_summary_read import document
 
 __all__ = ["authority_live", "live", "commands", "routes"]
@@ -45,7 +45,7 @@ def test_each_summary_list_has_its_own_bounded_read(
 
 
 @pytest.mark.feature("ledger-section-reads")
-@pytest.mark.parametrize("name", ["marks", "phase_status", "meta"])
+@pytest.mark.parametrize("name", ["marks", "phase_status", "meta", "counts"])
 def test_each_summary_object_has_its_own_read(live: dict[str, Any], monkeypatch: pytest.MonkeyPatch, name: str) -> None:
     state = document()
     state["artifacts"] = [{"id": "artifact-one"}]
@@ -70,7 +70,14 @@ def test_each_summary_object_has_its_own_read(live: dict[str, Any], monkeypatch:
                 "plans",
                 "marks",
                 "phase_status",
+                "sections",
             }
+        }
+        expected["_meta"] = {key: value for key, value in expected["_meta"].items() if key != "closed"}
+    if name == "counts":
+        expected = {
+            "sections": aggregate["data"]["sections"],
+            "_meta": {"closed": aggregate["data"]["_meta"]["closed"]},
         }
     status, reply = request(live, "GET", f"sections/{name}")
     assert status == 200
@@ -78,24 +85,28 @@ def test_each_summary_object_has_its_own_read(live: dict[str, Any], monkeypatch:
 
 
 @pytest.mark.feature("ledger-section-reads")
+@pytest.mark.parametrize("name", summary.LIST_PARTS)
 def test_a_failed_stored_part_leaves_other_section_reads_available(
-    live: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    live: dict[str, Any], monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
     state = document()
-    state["notes"] = [{"id": "note-one", "text": "Saved"}]
     stored(monkeypatch, state)
 
     def read(slug: str, *keys: str) -> dict[str, Any]:
-        if "notes" in keys:
-            raise OSError("unreadable notes")
+        if name in keys:
+            raise OSError(f"unreadable {name}")
         return {key: state[key] for key in keys if key in state}
 
     monkeypatch.setattr(ledger_server.repository, "read", read)
-    status, failed = request(live, "GET", "sections/notes")
+    status, failed = request(live, "GET", f"sections/{name}")
     assert status == 503
-    assert failed == {"error": {"code": "section_unavailable", "message": "Section notes could not be read"}}
-    assert request(live, "GET", "sections/sources")[1]["data"] == ["plan.md"]
-    assert request(live, "GET", "sections/meta")[0] == 200
+    assert failed == {"error": {"code": "section_unavailable", "message": f"Section {name} could not be read"}}
+    healthy = "notes" if name == "sources" else "sources"
+    assert request(live, "GET", f"sections/{healthy}")[0] == 200
+    status, reply = request(live, "GET", "sections/meta")
+    assert status == 200
+    assert reply["data"]["title"] == "Report"
+    assert reply["data"]["overview"] == "Intent"
 
 
 @pytest.mark.feature("ledger-section-reads")
@@ -110,7 +121,10 @@ def test_unknown_parts_answer_not_found(live: dict[str, Any], monkeypatch: pytes
 @pytest.mark.feature("ledger-section-reads")
 def test_a_swarm_scalar_read_bypasses_the_aggregate_view(live: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
     published = {"status": {"promotion": {"state": "green"}, "agents": []}}
-    store = SimpleNamespace(redis=SimpleNamespace(get=lambda key: json.dumps(published)), key=lambda slug, name: name)
+    store = SimpleNamespace(
+        redis=SimpleNamespace(get=lambda key: json.dumps(published), exists=lambda key: key == f"{SLUG}:config"),
+        key=lambda slug, name: f"{slug}:{name}",
+    )
     monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
 
     def refused(slug: str) -> None:
@@ -241,8 +255,11 @@ def test_a_failed_swarm_part_leaves_other_parts_readable(live: dict[str, Any], m
 
     stored(monkeypatch, document())
     store = SimpleNamespace(
-        redis=SimpleNamespace(get=lambda key: json.dumps({"status": {"promotion": {"green": True}}})),
-        key=lambda slug, name: name,
+        redis=SimpleNamespace(
+            get=lambda key: json.dumps({"status": {"promotion": {"green": True}}}),
+            exists=lambda key: key == f"{SLUG}:config",
+        ),
+        key=lambda slug, name: f"{slug}:{name}",
     )
     monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
 
@@ -308,7 +325,7 @@ def test_swarm_parts_preserve_optional_published_values(monkeypatch: pytest.Monk
 
     store = SimpleNamespace(
         redis=SimpleNamespace(get=Mock(return_value=None)),
-        key=lambda slug, name: name,
+        key=lambda slug, name: f"{slug}:{name}",
         config=lambda slug: SimpleNamespace(state="running", autonomy="delegate", extra=3),
     )
     assert commands.part(cast(Any, store), "proof", "agents") == {"agents": []}
@@ -344,8 +361,10 @@ def test_a_swarm_domain_error_is_unavailable_for_only_its_part(
         raise SwarmError("unreadable configuration")
 
     store = SimpleNamespace(
-        redis=SimpleNamespace(get=lambda key: json.dumps({"status": {"promotion": 3}})),
-        key=lambda slug, name: name,
+        redis=SimpleNamespace(
+            get=lambda key: json.dumps({"status": {"promotion": 3}}), exists=lambda key: key == f"{SLUG}:config"
+        ),
+        key=lambda slug, name: f"{slug}:{name}",
         config=refused,
     )
     monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
@@ -429,7 +448,9 @@ def test_named_reads_keep_the_requested_ledger_identity(live: dict[str, Any], mo
     monkeypatch.setattr(ledger_server, "ledger_section", section)
     assert request(live, "GET", "sections/notes")[0] == 200
     section.assert_called_once_with(SLUG, "notes")
-    store = object()
+    store = SimpleNamespace(
+        redis=SimpleNamespace(exists=lambda key: key == f"{SLUG}:config"), key=lambda slug, name: f"{slug}:{name}"
+    )
     source = Mock(return_value={"promotion": 3})
     monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
     monkeypatch.setattr(commands, "part", source)
@@ -470,7 +491,10 @@ def test_section_caches_do_not_share_values_between_names(monkeypatch: pytest.Mo
     monkeypatch.setattr(ledger_server, "SECTIONS", {})
     monkeypatch.setattr(routes.task_list, "rows", lambda repository, slug: (1, {}, []))
     meta = ledger_server.ledger_section("proof", "meta")
-    assert "sections" in meta
+    counts = ledger_server.ledger_section("proof", "counts")
+    assert "sections" not in meta
+    assert "limits" in meta["_meta"]
+    assert counts == {"sections": {name: {"open": 0, "states": {}} for name in summary.PAGED}, "_meta": {"closed": {}}}
     assert ledger_server.ledger_section("proof", "phase_status") == {}
 
 

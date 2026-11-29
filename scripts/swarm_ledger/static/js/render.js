@@ -310,7 +310,10 @@ function sectionNotices(name, direct) {
   if (direct) readNotice(name, name, false);
   if (name === "phases") for (const part of ["plans", "slices", "phase_status"]) readNotice(part, "phases", false);
   if (name === "outline") readNotice("marks", "outline", false);
-  if (name === "stats") readNotice("meta", "overview", false);
+  if (name === "stats") {
+    readNotice("meta", "overview", false);
+    readNotice("counts", "stats", false);
+  }
 }
 
 export function render(focusKey, cooperative = false, live = false, first = "") {

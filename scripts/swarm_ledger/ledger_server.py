@@ -427,8 +427,11 @@ def ledger_section(slug: str, name: str) -> Any:
     return result
 
 
-def swarm_part(slug: str, name: str) -> dict[str, Any]:
-    return ports.swarm().commands.part(swarm_store(), slug, name)
+def swarm_part(slug: str, name: str) -> dict[str, Any] | None:
+    store = swarm_store()
+    if not store.redis.exists(store.key(slug, "config")):
+        return None
+    return ports.swarm().commands.part(store, slug, name)
 
 
 def workspace_tails(slug, task_id):

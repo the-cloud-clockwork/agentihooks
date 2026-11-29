@@ -4,7 +4,8 @@ import { closedRow, doc, meta, receiveLedger, resume } from "./sync.js";
 
 const FIRST = { tasks: 20, phases: 40, followups: 50, alerts: 50, slices: 100, freezes: 100 };
 const NEWEST = { notifications: 50 };
-const PARTS = ["priorities", "questions", "notes", "chat", "artifacts", "artifact_trash", "sources", "plans", "marks", "phase_status"];
+const PARTS = ["counts", "priorities", "questions", "notes", "chat", "artifacts", "artifact_trash", "sources", "plans", "marks", "phase_status"];
+const COUNTED = new Set([...Object.keys(FIRST), ...Object.keys(NEWEST), "priorities", "questions", "artifacts", "plans"]);
 const pendingSummary = new Set();
 let booting = false;
 let generation = 0;
@@ -78,11 +79,13 @@ function loadPart(name) {
   return resourceRead(`ledger/${name}`, () => sectionPage(name), (data) => {
     if (turn !== generation || version !== versions[name]) return;
     if (name === "meta") {
-      sections = data.sections || {};
-      const { sections: counts, _meta, ...fields } = data;
-      held = { ...held, ...fields, _meta: { ..._meta, rev: Math.max(heldRev, _meta.rev) } };
+      const { _meta, ...fields } = data;
+      held = { ...held, ...fields, _meta: { ...held._meta, ..._meta, rev: Math.max(heldRev, _meta.rev) } };
       heldRev = held._meta.rev;
       newest = Math.max(newest, heldRev);
+    } else if (name === "counts") {
+      sections = data.sections;
+      held = { ...held, _meta: { ...held._meta, ...data._meta } };
     } else held = { ...held, [name]: same(held[name], data) };
   }, () => { publish(); if (!booting) completeParts(); });
 }
@@ -220,6 +223,7 @@ export function receiveChange(change) {
   const rows = change.rows || {};
   const touched = [...new Set([...Object.keys(parts), ...Object.keys(rows)])];
   if (eventRev >= change.rev) return;
+  if (touched.some((name) => COUNTED.has(name))) touched.push("counts");
   if (booting) {
     eventRev = change.rev;
     for (const key of touched) clearReads(`ledger/${key === "_meta" ? "meta" : key}`, true);
@@ -260,7 +264,7 @@ export function receiveChange(change) {
   heldRev = change.rev;
   receiveLedger(held);
   resume();
-  refreshSummary([...Object.keys(parts).filter((key) => !(key in rows)), ...reload]);
+  refreshSummary([...touched.filter((key) => !(key in rows)), ...reload]);
 }
 
 export function remoteComments(key) {

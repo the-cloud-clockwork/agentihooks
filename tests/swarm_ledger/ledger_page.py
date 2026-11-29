@@ -145,8 +145,15 @@ def is_events(url: str) -> bool:
 
 def section_reply(view: dict[str, Any], name: str) -> dict[str, Any]:
     lists = ("priorities", "questions", "notes", "chat", "artifacts", "artifact_trash", "sources", "plans")
-    if name == "meta":
-        data = {key: value for key, value in summary_of(view).items() if key not in (*lists, "marks", "phase_status")}
+    if name in ("meta", "counts"):
+        summary = summary_of(view)
+        if name == "counts":
+            data = {"sections": summary["sections"], "_meta": {"closed": summary["_meta"].get("closed", {})}}
+        else:
+            data = {
+                key: value for key, value in summary.items() if key not in (*lists, "marks", "phase_status", "sections")
+            }
+            data["_meta"] = {key: value for key, value in data["_meta"].items() if key != "closed"}
     else:
         data = view.get(name, [] if name in lists else {})
     reply = {"data": data, "revision": "r"}

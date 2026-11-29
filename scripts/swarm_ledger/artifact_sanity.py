@@ -221,11 +221,16 @@ def _summary(route: Any, doc: dict[str, Any]) -> None:
     if "/sections/" in path:
         name = path.rsplit("/", 1)[1]
         lists = summary.LIST_PARTS
-        data = (
-            {key: value for key, value in data.items() if key not in (*lists, "marks", "phase_status")}
-            if name == "meta"
-            else doc.get(name, [] if name in lists else {})
-        )
+        raw: dict[str, Any] = data.get("_meta") or {}
+        if name == "counts":
+            data = {"sections": data["sections"], "_meta": {"closed": raw.get("closed", {})}}
+        elif name == "meta":
+            data = {
+                key: value for key, value in data.items() if key not in (*lists, "marks", "phase_status", "sections")
+            }
+            data["_meta"] = {key: value for key, value in raw.items() if key != "closed"}
+        else:
+            data = doc.get(name, [] if name in lists else {})
     reply = {"data": data, "revision": "r"}
     if isinstance(data, list):
         reply.update(total=len(data), next_offset=None)

@@ -5,12 +5,20 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from tests.swarm_ledger.ledger_page import PAGE_URL, ledger_state, serve_modules, served_ledger, shell_html, summary_of
+from tests.swarm_ledger.ledger_page import (
+    PAGE_URL,
+    ledger_state,
+    section_reply,
+    serve_modules,
+    served_ledger,
+    shell_html,
+    summary_of,
+)
 from tests.swarm_ledger.test_caps_columns import browser as chromium_browser
 
 browser = chromium_browser
 LISTS = ("priorities", "questions", "notes", "chat", "artifacts", "artifact_trash", "sources", "plans")
-OBJECTS = ("marks", "phase_status", "meta")
+OBJECTS = ("marks", "phase_status", "meta", "counts")
 OPEN = ("tasks", "phases", "followups", "alerts", "slices", "freezes", "notifications")
 DOC = {
     "title": "Independent sections",
@@ -69,12 +77,9 @@ def section_page(browser: Any) -> Iterator[tuple[Any, dict[str, Any]]]:
             return route.fulfill(json={"data": summary, "revision": "r"})
         if resource.startswith("sections/"):
             name = resource.split("/")[1]
-            data = (
-                {key: value for key, value in summary.items() if key not in (*LISTS, "marks", "phase_status")}
-                if name == "meta"
-                else view.get(name, [] if name in LISTS else {})
-            )
-            return route.fulfill(json={"data": data, "revision": "r", "total": len(data), "next_offset": None})
+            if name in OBJECTS and parts.query:
+                return route.fulfill(status=400, json={"error": {"message": "Object reads do not accept paging"}})
+            return route.fulfill(json=section_reply(view, name))
         if resource == "swarm":
             return route.fulfill(
                 json={
