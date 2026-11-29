@@ -2,11 +2,12 @@
 one to twenty nine; the focus id list holds the open focused ids first, then the open urgent and ordered ids, once each."""
 
 import json
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
-from scripts.inbox.store import InboxStore
+from scripts.inbox.store import InboxError, InboxStore
 from scripts.swarm.focus_push import due, ids, push
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.tick.adapters.inbox import StoreInbox
@@ -116,12 +117,30 @@ def test_push_gives_each_live_agent_one_information_only_item_of_the_ids_named_b
     inbox = InboxStore(fakeredis.FakeRedis(decode_responses=True))
     port = StoreInbox(inbox, "tick@sw")
     agents = [
-        AgentRecord("engineer@one", "eng", "t1"),
         AgentRecord("engineer@ended", "eng", "t2", state="ended"),
+        AgentRecord("engineer@one", "eng", "t1"),
         AgentRecord("engineer@gone", "eng", "t3", state="finished"),
+        AgentRecord("engineer@two", "eng", "t4"),
     ]
     lines = push(port, Deadline.after(5), agents, ["t1", "t2"], 5)
     [item] = inbox.inbox("engineer@one")
     assert (item.sender, item.text, item.ref, item.fyi) == ("tick@sw", "t1 t2", "focus-push:5", True)
+    assert len(inbox.inbox("engineer@two")) == 1
     assert inbox.inbox("engineer@ended") == inbox.inbox("engineer@gone") == []
-    assert lines == ["pushed the focus ids to engineer@one"]
+    assert lines == ["pushed the focus ids to engineer@one", "pushed the focus ids to engineer@two"]
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_push_reports_a_refused_agent_and_still_sends_to_the_agents_after_it() -> None:
+    sent: list[str] = []
+
+    def send(address: str, body: str, *, deadline: Deadline, ref: str = "", fyi: bool = False) -> object:
+        if address == "engineer@one":
+            raise InboxError("refused")
+        sent.append(address)
+        return None
+
+    agents = [AgentRecord("engineer@one", "eng", "t1"), AgentRecord("engineer@two", "eng", "t2")]
+    lines = push(cast(Any, SimpleNamespace(send=send)), Deadline.after(5), agents, ["t1"], 5)
+    assert sent == ["engineer@two"]
+    assert lines == ["could not push the focus ids to engineer@one: refused", "pushed the focus ids to engineer@two"]
