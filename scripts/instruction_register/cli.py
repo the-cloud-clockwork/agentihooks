@@ -6,7 +6,7 @@ from dataclasses import asdict
 from importlib import import_module
 from typing import Any
 
-from scripts.instruction_register.engine import Register
+from scripts.instruction_register.engine import FailFastEmbedder, Register
 from scripts.instruction_register.gateway import ChatJudge, GatewayEmbedder, GatewayReranker
 from scripts.instruction_register.model import Outcome
 from scripts.instruction_register.ports import Source
@@ -19,10 +19,20 @@ class SourceError(ValueError):
     pass
 
 
+class SetupError(ValueError):
+    pass
+
+
 def source(spec: str) -> Source:
+    module, separator, factory = spec.partition(":")
+    if not (module and separator and factory) or ":" in factory:
+        raise SourceError(SOURCE_ERROR)
     try:
-        module, factory = spec.split(":")
-        result: object = getattr(import_module(module), factory)()
+        loaded = import_module(module)
+    except Exception:
+        raise SourceError(f"source module {module} cannot be imported by the agentihooks interpreter") from None
+    try:
+        result: object = getattr(loaded, factory)()
         if not isinstance(result, Source):
             raise TypeError
         return result
@@ -31,9 +41,14 @@ def source(spec: str) -> Source:
 
 
 def build(given: Source) -> Register:
+    url = os.environ.get("REDIS_URL")
+    if not url:
+        raise SetupError("REDIS_URL is not set")
+    timeout = float(os.environ.get("REDIS_SOCKET_TIMEOUT", "5.0"))
     redis: Any = import_module("redis")
-    client = redis.Redis.from_url(os.environ["REDIS_URL"], decode_responses=True)
-    return Register(GatewayEmbedder(), GatewayReranker(), ChatJudge(), RedisVectorStore(client), given)
+    client = redis.Redis.from_url(url, decode_responses=True, socket_timeout=timeout, socket_connect_timeout=timeout)
+    embedder = FailFastEmbedder(GatewayEmbedder())
+    return Register(embedder, GatewayReranker(), ChatJudge(), RedisVectorStore(client), given)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -76,8 +91,8 @@ def main(argv: list[str] | None = None) -> int:
         outcomes = engine.reindex(args.namespace)
         print(json.dumps([output(outcome) for outcome in outcomes]))
         return int(any(not item.stored or item.pending or item.reason for item in outcomes))
-    except SourceError:
-        print(f"instructions: {SOURCE_ERROR}", file=sys.stderr)
+    except (SourceError, SetupError) as error:
+        print(f"instructions: {error}", file=sys.stderr)
     except Exception:
         print("instructions: operation failed", file=sys.stderr)
     return 1

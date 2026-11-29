@@ -161,6 +161,7 @@ CLASSED = {
     ("gate-required.yml", "report"),
     ("lost-runner.yml", "watch"),
     ("writer-lock.yml", "lab-sandbox"),
+    ("changelog.yml", "explain"),
 }
 
 HOSTED = OIDC | PROTECTED | TARGET | CLASSED
@@ -325,6 +326,15 @@ def test_every_hosted_job_stays_on_a_hosted_runner():
     for name, job in PROTECTED | TARGET | CLASSED:
         assert jobs[(name, job)]["runs-on"] == "ubuntu-latest", f"{name}:{job}"
     assert set(jobs) | CONSOLIDATED == set(MOVED) | HOSTED | CONSOLIDATED
+
+
+@pytest.mark.feature("release-changelog-model-call-hosted")
+def test_only_the_hosted_explain_job_carries_the_changelog_model_key() -> None:
+    jobs = workflows()["changelog.yml"]["jobs"]
+    carriers = sorted(job for job, spec in jobs.items() if "CHANGELOG_LITELLM_KEY" in json.dumps(spec))
+    assert carriers == ["explain"]
+    assert jobs["explain"]["runs-on"] == "ubuntu-latest"
+    assert jobs["changelog"]["needs"] == "explain"
 
 
 def test_jobs_with_service_or_job_containers_run_on_the_docker_pool():

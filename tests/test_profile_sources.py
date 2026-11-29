@@ -26,6 +26,7 @@ def _by_source(rows):
     return {row["source"]: row for row in rows}
 
 
+@pytest.mark.feature("instruction-register-gateway-cli")
 def test_claude_render_writes_a_row_per_rule_and_doctrine_file(bundle: Path) -> None:
     from scripts.profiles import render
 
@@ -63,6 +64,7 @@ def test_claude_render_writes_a_row_per_rule_and_doctrine_file(bundle: Path) -> 
     assert found["bundle/manifestos/CI.md"]["text"] == "# CI Manifesto"
 
 
+@pytest.mark.feature("instruction-register-gateway-cli")
 def test_codex_render_writes_the_same_rows(bundle: Path) -> None:
     from scripts.profiles import render
 
