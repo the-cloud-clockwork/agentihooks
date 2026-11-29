@@ -8,6 +8,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -45,6 +46,10 @@ AUTHORIZATION = "Authorization"
 USER_AGENT = "User-Agent"
 CHANGELOG_AGENT = "agentihooks-changelog"
 JSON = "application/json"
+REASON_CHARS = 300
+REDACTED = "[redacted]"
+KEY_NAME = re.compile(r"\bsk-[^\s)\]]+")
+PAGE_MARKUP = re.compile(r"<(script|style)\b.*?</\1\s*>|<[^>]*>", re.S | re.I)
 
 
 class EntryError(ValueError):
@@ -163,6 +168,29 @@ def gateway_headers(env: dict[str, str]) -> dict[str, str]:
     return {AUTHORIZATION: f"Bearer {env[KEY_VAR]}"} | {var.title().replace("_", "-"): env[var] for var in ACCESS_VARS}
 
 
+def _litellm_error(text: str) -> str:
+    try:
+        found = json.loads(text)["error"]
+        said = ": ".join(str(found[field]) for field in ("type", "message") if found.get(field))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return ""
+    return f"litellm {said}" if said else ""
+
+
+def refusal_reason(error: HTTPError, secrets: list[str]) -> str:
+    try:
+        text = error.read().decode("utf-8", "replace")
+    except (OSError, HTTPException):
+        text = ""
+    said = " ".join((_litellm_error(text) or PAGE_MARKUP.sub(" ", text)).split())
+    for secret in secrets:
+        said = said.replace(secret, REDACTED)
+    ray = error.headers.get("cf-ray")
+    return ", ".join(
+        part for part in (KEY_NAME.sub(REDACTED, said)[:REASON_CHARS], f"cloudflare ray {ray}" if ray else "") if part
+    )
+
+
 def ask_model(change: Change, url: str, access: dict[str, str], model: str, opener: Callable = urlopen) -> str:
     body = json.dumps({"model": model, "messages": prompt(change), "max_tokens": 400}).encode()
     headers = {CONTENT_TYPE: JSON, USER_AGENT: CHANGELOG_AGENT, **access}
@@ -172,7 +200,9 @@ def ask_model(change: Change, url: str, access: dict[str, str], model: str, open
         ) as response:
             content = json.loads(response.read())["choices"][0]["message"]["content"]
     except HTTPError as error:
-        raise ModelError(f"{model}: HTTP {error.code}") from None
+        secrets = [secret for secret in (value.removeprefix("Bearer ") for value in access.values()) if secret]
+        reason = refusal_reason(error, secrets)
+        raise ModelError(f"{model}: HTTP {error.code}: {reason}" if reason else f"{model}: HTTP {error.code}") from None
     except (URLError, OSError) as error:
         raise ModelError(f"{model}: {type(error).__name__}") from None
     except (ValueError, KeyError, IndexError, TypeError):

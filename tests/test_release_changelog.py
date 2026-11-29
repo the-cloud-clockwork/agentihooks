@@ -348,11 +348,21 @@ def test_ask_model_quotes_the_cloudflare_block_page_and_its_ray() -> None:
         (b'["refused"]', '["refused"]'),
         (b'{"error": "flat"}', '{"error": "flat"}'),
         (b'{"error": {"message": "no type"}}', "litellm no type"),
+        (b'{"error": {"param": null}}', '{"error": {"param": null}}'),
         (b"refused \xff here", "refused \N{REPLACEMENT CHARACTER} here"),
         (b"secret k1", "secret [redacted]"),
         (b"risk-based refusal", "risk-based refusal"),
     ],
-    ids=["detail", "list", "flat-error", "message-only", "invalid-utf8", "plain-text-key", "word-ending-in-sk"],
+    ids=[
+        "detail",
+        "list",
+        "flat-error",
+        "message-only",
+        "error-says-nothing",
+        "invalid-utf8",
+        "plain-text-key",
+        "word-ending-in-sk",
+    ],
 )
 def test_ask_model_quotes_a_refusal_that_is_not_a_litellm_error_object(body: bytes, reason: str) -> None:
     assert _refused(_refusal(401, body)) == f"sonnet: HTTP 401: {reason}"
