@@ -49,8 +49,8 @@ def freeze_ledger(tmp_path, monkeypatch):
     core.sync(SLUG, ops=[{"op": "join", "id": "j2", "by": ENGINEER}])
 
 
-def write(kind, by=None, **fields):
-    op = {"op": kind, "id": f"{kind}-{next(IDS)}", **fields}
+def write(operation: str, by: str | None = None, **fields: Any) -> tuple[dict[str, Any], list[str]]:
+    op = {"op": operation, "id": f"{operation}-{next(IDS)}", **fields}
     if by is not None:
         op["by"] = by
     core.check_op(op)
