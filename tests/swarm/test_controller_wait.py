@@ -79,7 +79,9 @@ def test_tick_wait_propagates_other_failures(monkeypatch: pytest.MonkeyPatch, fa
     [ServiceUnavailableError(code=503, err_code=10008), TimeoutError()],
     ids=["service-unavailable", "timeout"],
 )
-def test_standby_retries_after_bus_unavailable(monkeypatch: pytest.MonkeyPatch, failure: Exception) -> None:
+def test_standby_retries_after_bus_unavailable(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], failure: Exception
+) -> None:
     monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "bus")
     lock = Mock(spec=replica.ReplicaLock, owner="standby")
     lock.take.side_effect = [False, True]
@@ -93,3 +95,7 @@ def test_standby_retries_after_bus_unavailable(monkeypatch: pytest.MonkeyPatch, 
     assert lock.take.call_count == 2
     lock.lead.assert_called_once_with(wait)
     wait.assert_called_once_with(replica.POLL_S)
+    assert capsys.readouterr().err == (
+        f"controller: replica standby stands by through a bus error, "
+        f"trying again after {replica.POLL_S:.0f}s: {failure}\n"
+    )

@@ -701,9 +701,17 @@ def _took_the_lead(lock: replica.ReplicaLock, wait: Callable[[float], None]) -> 
         if not lock.take():
             print(f"controller: replica {lock.owner} stands by while {lock.holder()} leads", flush=True)
             lock.lead(wait)
-    except store_errors() + unavailable() as exc:
+    except store_errors() as exc:
         print(
             f"controller: replica {lock.owner} stands by through a Redis error, "
+            f"trying again after {replica.POLL_S:.0f}s: {exc}",
+            file=sys.stderr,
+        )
+        wait(replica.POLL_S)
+        return False
+    except unavailable() as exc:
+        print(
+            f"controller: replica {lock.owner} stands by through a bus error, "
             f"trying again after {replica.POLL_S:.0f}s: {exc}",
             file=sys.stderr,
         )
