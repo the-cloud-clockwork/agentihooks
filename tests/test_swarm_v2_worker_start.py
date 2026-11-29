@@ -75,6 +75,12 @@ def renewals(monkeypatch) -> Renewals:
     return found
 
 
+@pytest.fixture(autouse=True)
+def fresh_lease() -> None:
+    ANSWER["lease_deadline_ms"] = int(time.time() * 1000) + 600_000
+    RENEWED["lease_deadline_ms"] = ANSWER["lease_deadline_ms"] + 1_000
+
+
 def material(tmp_path: Path, record: object = RECORD, grant: str | None = GRANT) -> Path:
     folder = tmp_path / "launch"
     folder.mkdir()
