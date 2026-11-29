@@ -1,7 +1,7 @@
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -36,6 +36,7 @@ def _pull(sha: str, number: int = 7) -> dict[str, Any]:
         "head": {"sha": sha, "ref": "feature", "label": "the-cloud-clockwork:feature"},
         "base": {"sha": "b" * 40, "label": "the-cloud-clockwork:dev", "repo": {"html_url": REPO}},
         "user": {"login": "nestorcolt"},
+        "updated_at": "2026-11-29T08:20:15Z",
     }
 
 
@@ -84,19 +85,21 @@ def test_one_token_is_minted_once_for_each_repository_across_several_calls(monke
         return Token(slug)
 
     reader = open_pulls.OpenPulls(auth)
+    reader(SLUG)
     reader(REPO)
-    reader(REPO)
-    reader.committed(REPO, HEAD_A)
+    reader.committed("https://github.com/The-Cloud-Clockwork/AgentiHooks.git", HEAD_A)
     assert minted == [SLUG]
+    assert asked == [(PULLS, BEARER), (PULLS, BEARER), (COMMIT, BEARER)]
 
 
 @pytest.mark.feature("lab-reconciles-open-heads-it-never-received")
 def test_committed_returns_the_aware_utc_committer_date_of_the_commit(monkeypatch: pytest.MonkeyPatch) -> None:
     asked: list[Asked] = []
-    body = {"commit": {"committer": {"date": "2026-11-29T08:20:15Z"}}}
+    body = {"commit": {"committer": {"date": "2026-11-29T09:20:15+01:00"}}}
     monkeypatch.setattr(requests, "get", _github(lambda url: _answer(url, body), asked))
     date = open_pulls.OpenPulls(Token).committed(REPO, HEAD_A)
     assert date == datetime(2026, 11, 29, 8, 20, 15, tzinfo=timezone.utc)
+    assert date.utcoffset() == timedelta(0)
     assert asked == [(COMMIT, BEARER)]
 
 
@@ -131,17 +134,36 @@ def test_a_payload_that_is_not_a_list_raises_an_os_error_naming_the_repository(
 ) -> None:
     asked: list[Asked] = []
     monkeypatch.setattr(requests, "get", _github(lambda url: _answer(url, {"message": "Bad credentials"}), asked))
-    with pytest.raises(OSError, match=f"the open pull requests of {SLUG} cannot be read"):
+    refusal = f"the open pull requests of {SLUG} cannot be read: TypeError\\(\"the listed row 'message' is not a pull"
+    with pytest.raises(OSError, match=refusal):
         open_pulls.OpenPulls(Token)(REPO)
 
 
 @pytest.mark.feature("lab-reconciles-open-heads-it-never-received")
+@pytest.mark.parametrize("path", open_pulls.FIELDS)
 def test_a_pull_request_payload_missing_its_fields_raises_an_os_error_naming_the_repository(
+    monkeypatch: pytest.MonkeyPatch, path: tuple[str, ...]
+) -> None:
+    asked: list[Asked] = []
+    pull = _pull(HEAD_A)
+    holder = pull
+    for name in path[:-1]:
+        holder = holder[name]
+    del holder[path[-1]]
+    monkeypatch.setattr(requests, "get", _github(lambda url: _answer(url, [pull]), asked))
+    refusal = f"the open pull requests of {SLUG} cannot be read: KeyError\\('{path[-1]}'\\)"
+    with pytest.raises(OSError, match=refusal):
+        open_pulls.OpenPulls(Token)(REPO)
+
+
+@pytest.mark.feature("lab-reconciles-open-heads-it-never-received")
+def test_a_pull_request_payload_with_an_unreadable_update_time_raises_an_os_error_naming_the_repository(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     asked: list[Asked] = []
-    monkeypatch.setattr(requests, "get", _github(lambda url: _answer(url, [{"number": 7}]), asked))
-    with pytest.raises(OSError, match=f"the open pull requests of {SLUG} cannot be read: KeyError\\('head'\\)"):
+    pull = {**_pull(HEAD_A), "updated_at": "yesterday"}
+    monkeypatch.setattr(requests, "get", _github(lambda url: _answer(url, [pull]), asked))
+    with pytest.raises(OSError, match=f"the open pull requests of {SLUG} cannot be read: ValueError"):
         open_pulls.OpenPulls(Token)(REPO)
 
 

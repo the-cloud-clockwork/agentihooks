@@ -49,48 +49,55 @@ def fresh(committed_ms: int, now_ms: int) -> bool:
     return now_ms - committed_ms <= FRESH_MS
 
 
-def _commit_ms(reader: Reader, repo: str, head: str) -> int:
-    return int(reader.committed(repo, head).timestamp() * 1000)
+def _listed(reader: Reader, served: frozenset[str]) -> tuple[list[Mapping[str, Any]], list[str]]:
+    """Return the open pull requests of the served repositories and one line for each listing that failed."""
+    pulls: list[Mapping[str, Any]] = []
+    lines: list[str] = []
+    for repo in sorted(served):
+        try:
+            pulls.extend(reader(repo))
+        except OSError as error:
+            lines.append(f"cannot list the open pull requests of {repo}: {error}")
+    return pulls, lines
 
 
 @dataclass
 class Reconciliation:
-    """The time of a lab scheduler's last reconciliation and the commit dates its reconciliations have read."""
+    """The time of a lab scheduler's last reconciliation and the commit times of the heads it is weighing, by
+    repository and head."""
 
     last_ms: int | None = None
-    commits: dict[str, int] = field(default_factory=dict)
+    commits: dict[tuple[str, str], int] = field(default_factory=dict)
 
     def run(
         self, reader: Reader, now_ms: int, served: frozenset[str], known: Callable[[str, str], bool]
     ) -> tuple[list[HeadEvent], list[str]]:
-        """Return the reconciled head events and the lines to print of one scheduler pass, when one is due."""
+        """Return the head events one scheduler pass takes in and the lines it prints, when a reconciliation is
+        due: the heads of the recent pull requests that `known(repo, head)` does not hold, each once however many
+        pull requests carry it, whose commit is fresh, up to `PER_PASS` of them. A commit time is kept while its
+        head stays unknown and listed."""
         if not due(self.last_ms, now_ms):
             return [], []
         self.last_ms = now_ms
-        pulls: list[Mapping[str, Any]] = []
-        lines: list[str] = []
-        for repo in sorted(served):
+        pulls, lines = _listed(reader, served)
+        unknown: dict[tuple[str, str], HeadEvent] = {}
+        for event in reconcile(recent(pulls, now_ms), known):
+            unknown.setdefault((event.repo, event.head), event)
+        self.commits = {head: at for head, at in self.commits.items() if head in unknown}
+        taken: list[HeadEvent] = []
+        for head, event in unknown.items():
             try:
-                pulls.extend(reader(repo))
+                committed_ms = self._committed_ms(reader, head)
             except OSError as error:
-                lines.append(f"cannot list the open pull requests of {repo}: {error}")
-        selected: list[Mapping[str, Any]] = []
-        for pull in recent(pulls, now_ms):
-            repo, head = pull["base"]["repo"]["html_url"], pull["head"]["sha"]
-            if known(repo, head) or not self._fresh(reader, repo, head, now_ms, lines):
+                lines.append(f"cannot read the commit {event.head} of {event.repo}: {error}")
                 continue
-            selected.append(pull)
-            if len(selected) == PER_PASS:
+            if fresh(committed_ms, now_ms):
+                taken.append(event)
+            if len(taken) == PER_PASS:
                 break
-        return reconcile(selected, lambda repo, head: False), lines
+        return taken, lines
 
-    def _fresh(self, reader: Reader, repo: str, head: str, now_ms: int, lines: list[str]) -> bool:
-        committed_ms = self.commits.get(head)
-        if committed_ms is None:
-            try:
-                committed_ms = _commit_ms(reader, repo, head)
-            except OSError as error:
-                lines.append(f"cannot read the commit {head} of {repo}: {error}")
-                return False
-            self.commits[head] = committed_ms
-        return fresh(committed_ms, now_ms)
+    def _committed_ms(self, reader: Reader, head: tuple[str, str]) -> int:
+        if head not in self.commits:
+            self.commits[head] = int(reader.committed(*head).timestamp() * 1000)
+        return self.commits[head]

@@ -1072,26 +1072,32 @@ class Scheduler:
                 actions.append(f"ignored {request.head}: a push that named no branch asks for no grade")
                 continue
             actions.append(self._hold(request, head.lane, head.ref, now_ms))
+        self._reconciled(reconciled, now_ms)
         return actions
 
+    def _reconciled(self, reconciled: list[Head], now_ms: int) -> None:
+        """Remember each head a reconciliation took in, once the pass has put them all through the intake, for as
+        long as its commit can stay a candidate, so the lab reconciles a head once whatever becomes of it: a head the
+        scheduler then refuses or retires keeps no waiting entry, grade or evidence marker. A pass that stops inside
+        the intake remembers none, and its heads are taken in again."""
+        for head in reconciled:
+            mark = f"{RECONCILED}{head.event.repo}|{head.event.head}"
+            self.client.set(mark, now_ms, px=reconciliation.FRESH_MS)
+
     def _reconcile(self, now_ms: int) -> tuple[list[Head], list[str]]:
-        """Return the heads a due reconciliation takes in and the lines it prints, and remember each of those heads
-        for as long as its commit can stay a candidate, so the lab reconciles a head once whatever becomes of it: a
-        head the scheduler then refuses or retires keeps no waiting entry, grade or evidence marker. A scheduler
-        with no pull request reader or no served set reconciles nothing; the port is read on the pass, so a
-        scheduler built with no ports builds."""
+        """Return the heads a due reconciliation takes in and the lines it prints. A scheduler with no pull request
+        reader or no served set reconciles nothing; the port is read on the pass, so a scheduler built with no ports
+        builds."""
         reader, served = self.ports.open_pulls, self.settings.served
         if reader is None or served is None:
             return [], []
-        events, lines = self._reconciliation.run(reader, now_ms, served, self.known)
-        for event in events:
-            self.client.set(f"{RECONCILED}{event.head}", now_ms, px=reconciliation.FRESH_MS)
+        events, lines = self._reconciliation.run(reader, now_ms, served, self._known)
         return [Head(event, event.lane, "") for event in events], lines
 
-    def known(self, repo: str, head: str) -> bool:
+    def _known(self, repo: str, head: str) -> bool:
         """Return whether the lab already knows a head of a repository: a reconciliation took it in within the last
         day, a waiting entry holds it, or a live grade or the evidence marker of a closed one names it."""
-        if self.client.exists(f"{RECONCILED}{head}"):
+        if self.client.exists(f"{RECONCILED}{repo}|{head}"):
             return True
         for raw in self.client.hvals(WAITING):
             waiting = json.loads(raw)

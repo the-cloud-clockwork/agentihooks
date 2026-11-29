@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
@@ -122,7 +123,9 @@ def test_a_head_whose_event_never_arrived_is_taken_in_on_the_first_pass(lab: Cal
         f"received {HEAD_A} on feature",
     ]
     name = f"{REPO}|feature|{int(Priority.PULL_REQUEST)}"
-    assert run.lab.client.hget(scheduler.WAITING, name) is not None
+    held = json.loads(run.lab.client.hget(scheduler.WAITING, name))
+    assert (held["lane"], held["ref"], held["since"]) == ("feature", "", NOW)
+    assert (held["request"]["base"], held["request"]["actor"]) == (BASE, ACTOR)
     run.tick(NOW + 600)
     grade = run.grade(HEAD_A)
     assert (grade.conclusion, grade.pull_number, grade.graded_commit) == ("success", 7, MERGE)
@@ -346,13 +349,89 @@ def test_a_reconciled_head_is_remembered_for_as_long_as_its_commit_can_stay_fres
     run = lab({HEAD_A: plan({"lint": (unit(1),)})}, reader, quiet_ms=10_000)
     run.tick(NOW)
     client = run.lab.client
-    assert sorted(client.keys(f"{scheduler.RECONCILED}*")) == [
-        f"{scheduler.RECONCILED}{HEAD_A}",
-        f"{scheduler.RECONCILED}{HEAD_B}",
+    marks = [f"{scheduler.RECONCILED}{REPO}|{head}" for head in (HEAD_A, HEAD_B)]
+    assert sorted(client.keys(f"{scheduler.RECONCILED}*")) == marks
+    for mark in marks:
+        assert client.get(mark) == str(NOW)
+        assert reconciliation.FRESH_MS - 60_000 < client.pttl(mark) <= reconciliation.FRESH_MS
+
+
+@pytest.mark.feature("lab-reconciles-open-heads-it-never-received")
+def test_a_pass_that_stops_inside_the_intake_remembers_no_head(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reader = FakeReader({SLUG: [_pull(HEAD_A, NOW - 1000)]}, {HEAD_A: NOW - 1000})
+    run = lab({}, reader, quiet_ms=10_000)
+
+    def gone(*held: Any) -> str:
+        raise OSError("the store is gone")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(run.engine, "_hold", gone)
+        with pytest.raises(OSError, match="the store is gone"):
+            run.tick(NOW)
+    assert run.lab.client.keys(f"{scheduler.RECONCILED}*") == []
+    assert run.tick(NOW + reconciliation.CADENCE_MS) == [
+        f"reconciled {HEAD_A} of {REPO}#7: no head event reached the lab",
+        f"received {HEAD_A} on feature",
     ]
-    for head in (HEAD_A, HEAD_B):
-        left = client.pttl(f"{scheduler.RECONCILED}{head}")
-        assert reconciliation.FRESH_MS - 60_000 < left <= reconciliation.FRESH_MS
+
+
+@pytest.mark.feature("lab-reconciles-open-heads-it-never-received")
+def test_a_head_two_pull_requests_carry_is_taken_in_once(lab: Callable[..., Run]) -> None:
+    pulls = [_pull(HEAD_A, NOW - 1000, number=7), _pull(HEAD_A, NOW - 500, number=8)]
+    reader = FakeReader({SLUG: pulls}, {HEAD_A: NOW - 1000})
+    run = lab({}, reader, quiet_ms=10_000)
+    assert run.tick(NOW) == [
+        f"reconciled {HEAD_A} of {REPO}#8: no head event reached the lab",
+        f"received {HEAD_A} on feature",
+    ]
+    assert reader.read == [HEAD_A]
+
+
+@pytest.mark.feature("lab-reconciles-open-heads-it-never-received")
+def test_reconciled_heads_are_taken_in_ahead_of_the_inbox_heads_of_the_pass(lab: Callable[..., Run]) -> None:
+    reader = FakeReader({SLUG: [_pull(HEAD_A, NOW - 1000)]}, {HEAD_A: NOW - 1000})
+    run = lab({}, reader, quiet_ms=10_000)
+    run.push(HEAD_B, lane="other", event="pull_request", action="opened")
+    assert run.tick(NOW) == [
+        f"reconciled {HEAD_A} of {REPO}#7: no head event reached the lab",
+        f"received {HEAD_A} on feature",
+        f"received {HEAD_B} on other",
+    ]
+
+
+@pytest.mark.feature("lab-reconciles-open-heads-it-never-received")
+def test_a_waiting_head_of_the_repository_hides_no_other_head(lab: Callable[..., Run]) -> None:
+    run = lab({}, None, quiet_ms=10_000)
+    run.push(HEAD_B, lane="other", event="pull_request", action="opened")
+    run.tick(NOW)
+    reader = FakeReader({SLUG: [_pull(HEAD_A, NOW - 1000)]}, {HEAD_A: NOW - 1000})
+    again = _restarted(run, reader, quiet_ms=10_000)
+    assert again.tick(NOW + 1000) == [
+        f"reconciled {HEAD_A} of {REPO}#7: no head event reached the lab",
+        f"received {HEAD_A} on feature",
+    ]
+
+
+@pytest.mark.feature("lab-reconciles-open-heads-it-never-received")
+def test_a_commit_time_is_read_again_once_its_head_has_left_the_listing(lab: Callable[..., Run]) -> None:
+    stale = NOW - reconciliation.FRESH_MS - 1
+    reader = FakeReader({SLUG: [_pull(HEAD_A, NOW - 1000)]}, {HEAD_A: stale})
+    run = lab({}, reader, quiet_ms=10_000)
+    run.tick(NOW)
+    reader.pulls[SLUG] = []
+    run.tick(NOW + reconciliation.CADENCE_MS)
+    reader.pulls[SLUG] = [_pull(HEAD_A, NOW + reconciliation.CADENCE_MS)]
+    run.tick(NOW + 2 * reconciliation.CADENCE_MS)
+    assert reader.read == [HEAD_A, HEAD_A]
+
+
+@pytest.mark.feature("lab-reconciles-open-heads-it-never-received")
+def test_a_scheduler_built_with_no_ports_builds() -> None:
+    client = fake_redis()
+    engine = scheduler.Scheduler(client, None, None, None)  # pyright: ignore[reportArgumentType]
+    assert (engine.client, engine.ports, engine.settings) == (client, None, None)
 
 
 @pytest.mark.feature("lab-reconciles-open-heads-it-never-received")

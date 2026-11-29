@@ -1,18 +1,18 @@
 """The open pull requests of a repository and the committer date of one of its commits, read through the lab App.
 
-`OpenPulls` returns one reading of every page of a repository's open pull requests, as GitHub lists them, and the
-committer date of one commit, both through the lab App; it reuses the paging and App auth helpers of
-`scripts.ci_lab.stale_heads` and keeps one token for a repository for the reader's life.
+`OpenPulls` returns one reading of every page of a repository's open pull requests, each row checked to hold the
+fields a reconciliation reads, and the committer date of one commit, both through the lab App; it reuses the paging
+and App auth helpers of `scripts.ci_lab.stale_heads` and keeps one token for a repository for the reader's life.
 """
 
 from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
-from typing import Any
-from urllib.parse import urlsplit
+from typing import Any, cast
 
 import requests
 
 from scripts.ci_lab.checks import API, HEADERS, TIMEOUT, Token
+from scripts.ci_lab.intake import slug
 from scripts.ci_lab.stale_heads import (
     PULLS,
     _pages,  # pyright: ignore[reportPrivateUsage]
@@ -20,11 +20,31 @@ from scripts.ci_lab.stale_heads import (
 )
 
 COMMITS = "commits"
+UPDATED = "updated_at"
+FIELDS = (
+    ("head", "sha"),
+    ("head", "ref"),
+    ("head", "label"),
+    ("base", "sha"),
+    ("base", "label"),
+    ("base", "repo", "html_url"),
+    ("user", "login"),
+    (UPDATED,),
+)
 
 
-def _checked(pull: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Return a pull request mapping, naming the field missing when `reconcile` could not read it."""
-    _ = pull["head"]["sha"], pull["base"]["repo"]["html_url"], pull["base"]["sha"], pull["user"]["login"]
+def _checked(row: object) -> Mapping[str, Any]:
+    """Return a listed row as a pull request once it holds every field a reconciliation reads and an update time it
+    can parse: a row that is no mapping raises TypeError, a missing field KeyError and an unreadable time
+    ValueError."""
+    if not isinstance(row, Mapping):
+        raise TypeError(f"the listed row {row!r} is not a pull request")
+    pull = cast(Mapping[str, Any], row)
+    for path in FIELDS:
+        value: Any = pull
+        for name in path:
+            value = value[name]
+    datetime.fromisoformat(pull[UPDATED])
     return pull
 
 
@@ -42,22 +62,20 @@ class OpenPulls:
 
     def __call__(self, repo: str) -> list[Mapping[str, Any]]:
         """Return one reading of every page of the repository's open pull requests, as GitHub lists them."""
-        slug = urlsplit(repo).path.removeprefix("/")
+        name = slug(repo)
         try:
-            rows = _pages(slug, PULLS, {"state": "open"}, self._token(slug))
-            return [_checked(dict(row)) for row in rows]
+            return [_checked(row) for row in _pages(name, PULLS, {"state": "open"}, self._token(name))]
         except (KeyError, TypeError, ValueError, OSError) as error:
-            raise OSError(f"the open pull requests of {slug} cannot be read: {error!r}") from error
+            raise OSError(f"the open pull requests of {name} cannot be read: {error!r}") from error
 
     def committed(self, repo: str, sha: str) -> datetime:
         """Return the aware UTC committer date of one commit of the repository."""
-        slug = urlsplit(repo).path.removeprefix("/")
+        name = slug(repo)
         try:
-            headers = {"Authorization": f"Bearer {self._token(slug).get_token()}", **HEADERS}
-            url = f"{API}/repos/{slug}/{COMMITS}/{sha}"
-            response = requests.get(url, headers=headers, timeout=TIMEOUT)
+            headers = {"Authorization": f"Bearer {self._token(name).get_token()}", **HEADERS}
+            response = requests.get(f"{API}/repos/{name}/{COMMITS}/{sha}", headers=headers, timeout=TIMEOUT)
             response.raise_for_status()
             date = response.json()["commit"]["committer"]["date"]
             return datetime.fromisoformat(date).astimezone(timezone.utc)
         except (KeyError, TypeError, ValueError, requests.RequestException) as error:
-            raise OSError(f"the commit {sha} of {slug} cannot be read: {error!r}") from error
+            raise OSError(f"the commit {sha} of {name} cannot be read: {error!r}") from error
