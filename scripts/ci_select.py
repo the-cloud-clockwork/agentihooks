@@ -152,6 +152,8 @@ def recorded_tests(manifest: dict[str, Any], changed: list[str]) -> set[str]:
     its recorded files and the files it opened outside its record."""
     names: list[str] = manifest["units"]
     records: dict[str, Record] = manifest["tests"]
+    if not records:
+        return set()
     units = {index for index, unit in enumerate(names) if unit.partition("::")[0] in changed}
     lists = {tuple(found.get("files", [])) for found in records.values()}
     read = set(changed) - cast(set[str], cast("Any", set).intersection(*map(set, lists)))

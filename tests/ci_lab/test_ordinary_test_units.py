@@ -29,6 +29,7 @@ TIERS = [Priority.PULL_REQUEST, Priority.HOTFIX]
 SELECTED = scheduler.SCOPED["selected"][0]
 ALPHA_TESTS = "tests/test_alpha.py"
 BETA_TESTS = "tests/test_beta.py"
+DOCS_TESTS = "tests/test_docs.py"
 EDITED_BETA = "def test_second():\n    assert True\n"
 EDITED_ALPHA = fixtures.ALPHA.replace("return 2", "return 7")
 UNRECORDED: dict[str, Any] = {"units": [], "files": [], "escapes": False}
@@ -178,6 +179,24 @@ def test_a_documentation_only_ordinary_head_grades_no_test_and_reads_no_manifest
     found = port.expander(tmp_path).expand(suite.request(tier, head))
     assert found == scheduler.frame(tier, fixtures._tree(suite, head), suite.base, {})
     assert (port.asked, port.looked) == ([], [])
+
+
+@pytest.mark.feature("lab-scheduler-test-units")
+@pytest.mark.usefixtures("staticless")
+@pytest.mark.parametrize("tier", TIERS)
+def test_a_documentation_change_a_markdown_test_reads_grades_that_test_and_reads_the_manifest_once(
+    tmp_path: Path, tier: Priority
+) -> None:
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    reading = _change(
+        suite, {DOCS_TESTS: "from pathlib import Path\n\n\ndef test_docs():\n    Path('docs').glob('*.md')\n"}
+    )
+    head = fixtures._commit(suite.repo, {"docs/c.md": "e\n"})
+    port = fixtures.Port(fixtures.SUITE_MANIFEST)
+    found = port.expander(tmp_path).expand(replace(suite.request(tier, head), base=reading))
+    assert _members(found) == [(DOCS_TESTS,)]
+    assert found.manifest == "dev"
+    assert port.asked == [(suite.remote, [reading, suite.base, suite.seed])]
 
 
 @pytest.mark.feature("lab-scheduler-test-units")

@@ -13696,6 +13696,7 @@
         "tests/ci_lab/test_ordinary_test_units.py::test_an_ordinary_head_grades_one_unit_for_a_test_module_it_adds_that_the_manifest_lacks",
         "tests/ci_lab/test_ordinary_test_units.py::test_an_ordinary_head_grades_no_unit_for_a_test_module_it_deletes",
         "tests/ci_lab/test_ordinary_test_units.py::test_a_documentation_only_ordinary_head_grades_no_test_and_reads_no_manifest",
+        "tests/ci_lab/test_ordinary_test_units.py::test_a_documentation_change_a_markdown_test_reads_grades_that_test_and_reads_the_manifest_once",
         "tests/ci_lab/test_ordinary_test_units.py::test_an_ordinary_head_the_contract_sends_to_the_full_suite_frames_its_jobs_with_no_lab_test_unit",
         "tests/ci_lab/test_ordinary_test_units.py::test_an_ordinary_head_whose_change_needs_recorded_coverage_cannot_expand_without_a_manifest",
         "tests/ci_lab/test_ordinary_test_units.py::test_an_ordinary_head_graded_on_its_test_merge_selects_from_the_merge_s_first_parent",
