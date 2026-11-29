@@ -762,6 +762,10 @@ def test_words_recorded_before_an_operator_ordered_row_cannot_clear_it() -> None
     state, rejected = freeze("plans/b", verb="focus", by=MASTER, only=True, quote="freeze the swarm v2 plan")
     assert rejected
     assert targets(state) == [("focus", "plans/a")]
+    before = state["freezes"][0]
+    state, rejected = freeze("plans/a", verb="focus", by=MASTER, position="top", quote="freeze the swarm v2 plan")
+    assert rejected == []
+    assert state["freezes"] == [before]
 
 
 @pytest.mark.feature("swarm-operator-focus-hold")

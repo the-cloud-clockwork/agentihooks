@@ -158,7 +158,7 @@ def _released(row: dict[str, Any], rows: list[dict[str, Any]], op: dict[str, Any
 
 
 def _folded(text: str) -> str:
-    return " ".join(text.lower().split())
+    return " ".join(text.casefold().split())
 
 
 def _displaced(row: dict[str, Any], op: dict[str, Any], graph: dict[str, Any]) -> bool:

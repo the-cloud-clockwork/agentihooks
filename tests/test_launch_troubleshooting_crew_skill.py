@@ -321,12 +321,19 @@ def test_launch_asks_agents_on_other_tasks_to_hand_off(crew: ModuleType, capsys:
 @pytest.mark.feature("launch-troubleshooting-crew")
 def test_a_launch_over_an_operator_ordered_focus_asks_for_his_words_before_any_write(crew: ModuleType) -> None:
     ledger = Ledger()
+
+    def both_held(command: list[str]) -> str:
+        if command[-2:] == ["get", "freezes"]:
+            ledger.calls.append(command)
+            return json.dumps([ROW_LOCKED, {**ROW_OPEN, "locked": True}])
+        return ledger(command)
+
     stopped = (
-        "^the earlier focus phases/p1 is operator ordered: pass his words for this crew with --quote; "
+        "^the earlier focus phases/p1, tasks/t2 is operator ordered: pass his words for this crew with --quote; "
         "nothing was written$"
     )
     with pytest.raises(SystemExit, match=stopped):
-        crew.main(["scout", "demo", "--problem", "p"], runner=ledger, now=NOW)
+        crew.main(["scout", "demo", "--problem", "p"], runner=both_held, now=NOW)
     assert ledger.writes() == []
     assert not crew.state_path("demo").exists()
 
