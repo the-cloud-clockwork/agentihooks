@@ -739,7 +739,7 @@ def crew_writes(monkeypatch: pytest.MonkeyPatch, commands: list[list[str]]) -> d
 
     monkeypatch.setattr(cli, "LedgerClient", Applied)
     monkeypatch.setattr(clearance, "freezer", lambda store, slug, who: MASTER)
-    store = SimpleNamespace(config=lambda slug: SimpleNamespace(autonomy="delegate"))
+    store: Any = SimpleNamespace(config=lambda slug: SimpleNamespace(autonomy="delegate"))
     parser = cli.build_parser()
     for command in commands:
         if command[3] in ("freeze", "focus", "unfreeze"):
