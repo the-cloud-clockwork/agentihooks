@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 
 from hooks.observability import agent_trace
+from scripts import seat_brief
 from scripts.gates import first_read
 from scripts.gates.base import Call, Who
 
@@ -25,10 +26,15 @@ def _brief(lines: int = LINES, word: str = "note") -> str:
     return "\n".join(["Seat eng-7@proof.", "Handoff:", "none", "Learned notes:", *notes])
 
 
-def _saved(tmp_path: Path, session: str = "one", content: str | None = None, folder: Path | None = None) -> Path:
+def _saved(
+    tmp_path: Path, session: str = "one", content: str | bytes | None = None, folder: Path | None = None
+) -> Path:
     side = (folder or tmp_path / "tool-results") / f"{session}.txt"
     side.parent.mkdir(parents=True, exist_ok=True)
-    side.write_text(_brief() if content is None else content)
+    if isinstance(content, bytes):
+        side.write_bytes(content)
+    else:
+        side.write_text(_brief() if content is None else content)
     first_read.mark(
         {
             "session_id": session,
@@ -41,7 +47,7 @@ def _saved(tmp_path: Path, session: str = "one", content: str | None = None, fol
 
 
 def _response(side: Path, first: int, count: int, shape: str = "structured") -> Any:
-    lines = side.read_text().splitlines()
+    lines = side.read_bytes().decode(errors="replace").splitlines()
     chunk = lines[first - 1 : first - 1 + count]
     if shape == "numbered":
         return "\n".join(f"{number:>6}→{line}" for number, line in enumerate(chunk, first))
@@ -91,11 +97,14 @@ def _read(session: str = "one") -> bool:
 def test_saved_brief_larger_than_one_page_unlocks_after_its_last_page(tmp_path: Path, shape: str) -> None:
     side = _saved(tmp_path)
     assert len(side.read_text().splitlines()) == LINES
+    record = first_read.marker_path("one").parent / ".ranges" / "one"
     _page(side, 1, shape=shape)
     assert not _read()
+    assert record.is_file()
     assert not _decision("Write", {}).allowed
     _page(side, PAGE + 1, shape=shape)
     assert _read()
+    assert not record.exists()
     assert _decision("Write", {}).allowed
     assert not _read("two")
 
@@ -121,7 +130,19 @@ def test_overlapping_and_repeated_pages_unlock_once_every_line_is_covered(tmp_pa
 
 @pytest.mark.feature("first-read-paged-brief")
 @pytest.mark.parametrize(
-    "fault", ["gap", "mismatch", "offset", "limit", "foreign-session", "foreign-file", "wrong-total", "past-end"]
+    "fault",
+    [
+        "gap",
+        "mismatch",
+        "offset",
+        "limit",
+        "over-limit",
+        "foreign-session",
+        "foreign-file",
+        "wrong-total",
+        "past-end",
+        "no-content",
+    ],
 )
 def test_pages_that_do_not_deliver_the_saved_lines_keep_the_session_unread(tmp_path: Path, fault: str) -> None:
     side = _saved(tmp_path)
@@ -137,6 +158,10 @@ def test_pages_that_do_not_deliver_the_saved_lines_keep_the_session_unread(tmp_p
         args["offset"] = 100
     elif fault == "limit":
         args["limit"] = 50
+    elif fault == "over-limit":
+        args["limit"] = LINES - second["first"]
+    elif fault == "no-content":
+        del response["file"]["content"]
     elif fault == "foreign-session":
         session = "two"
     elif fault == "foreign-file":
@@ -197,6 +222,46 @@ def test_parallel_pages_each_count(tmp_path: Path) -> None:
     for reader in readers:
         reader.join()
     assert _read()
+    assert (first_read.marker_path("one").parent / ".ranges" / ".lock").is_file()
+
+
+@pytest.mark.feature("first-read-paged-brief")
+def test_a_last_page_of_one_line_completes_the_brief(tmp_path: Path) -> None:
+    side = _saved(tmp_path)
+    _page(side, 1, LINES - 1)
+    assert not _read()
+    _page(side, LINES, 1)
+    assert _read()
+
+
+@pytest.mark.feature("first-read-paged-brief")
+def test_a_saved_brief_removed_before_its_page_keeps_the_session_unread(tmp_path: Path) -> None:
+    side = _saved(tmp_path)
+    response = _response(side, 1, LINES)
+    side.unlink()
+    first_read.mark(
+        {"session_id": "one", "tool_name": "Read", "tool_input": {"file_path": str(side)}, "tool_response": response}
+    )
+    assert not _read()
+
+
+@pytest.mark.feature("first-read-paged-brief")
+def test_pages_of_an_earlier_saved_brief_do_not_count_toward_a_new_one(tmp_path: Path) -> None:
+    side = _saved(tmp_path)
+    _page(side, 1)
+    again = _saved(tmp_path, folder=tmp_path / "again" / "tool-results")
+    _page(again, PAGE + 1)
+    assert not _read()
+    _page(again, 1)
+    assert _read()
+
+
+@pytest.mark.feature("first-read-paged-brief")
+def test_a_saved_brief_with_bytes_outside_utf8_unlocks(tmp_path: Path) -> None:
+    side = _saved(tmp_path, content=_brief().encode().replace(b"note 7:", b"note \xff7:"))
+    _page(side, 1)
+    _page(side, PAGE + 1)
+    assert _read()
 
 
 @pytest.mark.feature("first-read-saved-brief-reader")
@@ -212,6 +277,18 @@ def test_the_gate_reads_saved_briefs_only_from_tool_results_or_its_own_folder(
     assert _decision("Read", {"file_path": str(side)}).allowed is accepted
     _page(side, 1, LINES)
     assert _read() is accepted
+
+
+@pytest.mark.feature("first-read-saved-brief-reader")
+def test_a_brief_saved_outside_the_accepted_folders_is_not_rendered_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def render(*_: object) -> int:
+        raise AssertionError("only a truncated Codex brief is rendered again")
+
+    monkeypatch.setattr(seat_brief, "main", render)
+    _saved(tmp_path, folder=tmp_path / "other")
+    assert _decision("Write", {}).reason == first_read.REASON
 
 
 @pytest.mark.feature("first-read-saved-brief-reader")

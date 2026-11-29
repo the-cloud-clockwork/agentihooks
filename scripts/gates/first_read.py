@@ -255,7 +255,7 @@ def _written_brief(session: str) -> Path | None:
 
     output = io.StringIO()
     with contextlib.redirect_stdout(output), contextlib.redirect_stderr(io.StringIO()):
-        code = seat_brief.main(["brief"], dict(os.environ))
+        code = seat_brief.main(["brief"])
     content = output.getvalue()
     if code != 0 or not _brief_output(content):
         return None
@@ -327,7 +327,7 @@ def _file_page(part: dict[str, Any], side: Path, lines: list[str]) -> tuple[int,
     if not all(type(file.get(key)) is int for key in ("startLine", "numLines", "totalLines")):
         return None
     first, count, content = file["startLine"], file["numLines"], file.get("content")
-    if file["totalLines"] != len(lines) or first < 1 or count < 1 or not isinstance(content, str):
+    if file["totalLines"] != len(lines) or count < 1 or not isinstance(content, str):
         return None
     page = lines[first - 1 : first - 1 + count]
     return (first, first + count - 1) if len(page) == count and content.splitlines() == page else None
@@ -339,7 +339,7 @@ def _numbered_page(text: str, lines: list[str]) -> tuple[int, int] | None:
         return None
     first = int(delivered[0][0])
     expected = [
-        (str(number), lines[number - 1]) for number in range(first, first + len(delivered)) if 0 < number <= len(lines)
+        (str(number), lines[number - 1]) for number in range(first, first + len(delivered)) if number <= len(lines)
     ]
     return (first, first + len(delivered) - 1) if delivered == expected else None
 
@@ -390,12 +390,12 @@ def _record_page(session: str, side: Path, content: str, page: tuple[int, int]) 
             record: dict[str, Any] = json.loads(path.read_text())
         except (OSError, ValueError):
             record = {}
-        kept: list[list[int]] = record.get("ranges", []) if record.get("brief") == brief else []
+        kept: list[list[int]] = record["ranges"] if record.get("brief") == brief else []
         ranges = _merged([*((first, last) for first, last in kept), page])
         if ranges[0][0] == 1 and ranges[0][1] >= len(content.splitlines()):
             _complete(session)
             return
-        path.parent.mkdir(parents=True, exist_ok=True)
+        path.parent.mkdir(exist_ok=True)
         path.write_text(json.dumps({"brief": brief, "ranges": ranges}))
 
 
@@ -497,7 +497,7 @@ def _codex_output_tokens() -> int:
 def page_lines(content: str) -> int:
     """Lines per sed page of a gate saved brief: three quarters of the Codex tool output budget, its token limit at
     four bytes per token, over the brief's longest line; a single line longer than that budget cannot fit."""
-    longest = max((len(line.encode()) + 1 for line in content.splitlines()), default=1)
+    longest = max(len(line.encode()) + 1 for line in content.splitlines())
     return max(1, _codex_output_tokens() * CODEX_BYTES_PER_TOKEN * 3 // 4 // longest)
 
 

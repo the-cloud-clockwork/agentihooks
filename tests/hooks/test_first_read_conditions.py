@@ -1,4 +1,5 @@
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -177,10 +178,11 @@ def test_codex_plain_output_without_brief_header_does_not_mark(response: str) ->
     assert not first_read.marker_path("one").exists()
 
 
-def _codex_brief(monkeypatch: pytest.MonkeyPatch, code: int = 0) -> Path:
+def _codex_brief(monkeypatch: pytest.MonkeyPatch, code: int = 0, text: str = CODEX_BRIEF) -> Path:
     def render(argv: list[str], environ: Any = None) -> int:
         assert argv == ["brief"]
-        print(CODEX_BRIEF if code == 0 else "seat brief: store failed")
+        print("seat brief: notes pruned", file=sys.stderr)
+        print(text)
         return code
 
     monkeypatch.setattr(seat_brief, "main", render)
@@ -242,16 +244,28 @@ def test_paging_at_the_named_length_fits_the_output_cap_and_unlocks(monkeypatch:
 
 @pytest.mark.feature("first-read-codex-saved-brief")
 @pytest.mark.parametrize(
-    ("config", "size"), [("tool_output_token_limit = 2000\n", 21), ("model = 'o3'\n", 106), ("[", 106)]
+    ("config", "size", "words"),
+    [
+        ("tool_output_token_limit = 2000\n", 21, "21 lines,"),
+        ("tool_output_token_limit = 1\n", 1, "1 line,"),
+        ("tool_output_token_limit = 0\n", 106, "106 lines,"),
+        ("model = 'o3'\n", 106, "106 lines,"),
+        ("[", 106, "106 lines,"),
+    ],
 )
 def test_page_length_follows_the_codex_tool_output_token_limit(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, config: str, size: int
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, config: str, size: int, words: str
 ) -> None:
     (tmp_path / "codex").mkdir()
     (tmp_path / "codex" / "config.toml").write_text(config)
     saved = _codex_brief(monkeypatch)
     assert first_read.page_lines(saved.read_text()) == size
-    assert f"pages of at most {size} lines" in _decide("Write", {}).reason
+    assert f"pages of at most {words} which fit" in _decide("Write", {}).reason
+
+
+@pytest.mark.feature("first-read-codex-saved-brief")
+def test_page_length_counts_the_newline_of_the_longest_line() -> None:
+    assert first_read.page_lines("Seat eng-1@proof.\n" + "z" * 299) == 100
 
 
 @pytest.mark.feature("first-read-codex-saved-brief")
@@ -313,6 +327,8 @@ def test_a_truncated_or_wrong_shell_page_does_not_count(monkeypatch: pytest.Monk
         "head -n 5 {saved}",
         "cat {saved}.bak",
         "cat $HOME/.agentihooks/first-read/.briefs/one",
+        "cat /dev/null {saved}",
+        "text(await tools.exec_command({{cmd: \"sed -n '1,5p' {saved}\"}})); fetch(1);",
     ],
 )
 def test_shell_reads_stay_limited_to_the_gate_saved_brief(monkeypatch: pytest.MonkeyPatch, command: str) -> None:
@@ -322,10 +338,62 @@ def test_shell_reads_stay_limited_to_the_gate_saved_brief(monkeypatch: pytest.Mo
 
 
 @pytest.mark.feature("first-read-codex-saved-brief")
-def test_a_failed_brief_render_keeps_the_generic_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
-    saved = _codex_brief(monkeypatch, code=1)
+@pytest.mark.parametrize(
+    ("code", "text"), [(1, "seat brief: store failed"), (0, "seat brief: store failed"), (1, CODEX_BRIEF)]
+)
+def test_a_failed_brief_render_keeps_the_generic_refusal(monkeypatch: pytest.MonkeyPatch, code: int, text: str) -> None:
+    saved = _codex_brief(monkeypatch, code, text)
     assert not saved.exists()
     assert _decide("Write", {}).reason == first_read.REASON
+
+
+@pytest.mark.feature("first-read-codex-saved-brief")
+def test_a_rerun_truncated_codex_brief_saves_it_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    saved = _codex_brief(monkeypatch)
+    _codex_brief(monkeypatch)
+    assert saved.read_text().splitlines() == CODEX_BRIEF.splitlines()
+    assert str(saved) in _decide("Write", {}).reason
+
+
+@pytest.mark.feature("first-read-codex-saved-brief")
+def test_read_and_shell_pages_of_one_saved_brief_add_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    saved = _codex_brief(monkeypatch)
+    lines = CODEX_BRIEF.splitlines()
+    page = {"filePath": str(saved), "content": "\n".join(lines[:400]), "numLines": 400, "startLine": 1}
+    first_read.mark(
+        {
+            "session_id": "one",
+            "tool_name": "Read",
+            "tool_input": {"file_path": str(saved), "offset": 1, "limit": 400},
+            "tool_response": {"type": "text", "file": {**page, "totalLines": len(lines)}},
+        }
+    )
+    assert not first_read.marker_path("one").exists()
+    _shell(f"sed -n '401,740p' {saved}", "\n".join(lines[400:]) + "\n")
+    assert first_read.marker_path("one").read_text() == "1"
+
+
+@pytest.mark.feature("first-read-codex-saved-brief")
+def test_a_removed_saved_codex_brief_names_no_page_length_and_takes_no_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    saved = _codex_brief(monkeypatch)
+    saved.unlink()
+    assert _decide("Write", {}).reason == (
+        f"Read the full saved seat brief at {saved} before using other tools. "
+        f"Print it with sed -n 'FIRST,LASTp' {saved}; pages count once they cover every line, "
+        "and a page cut by the Codex output cap does not."
+    )
+    _shell(f"sed -n '1,740p' {saved}", CODEX_BRIEF + "\n")
+    assert not first_read.marker_path("one").exists()
+
+
+@pytest.mark.feature("first-read-codex-saved-brief")
+def test_a_shell_page_that_failed_does_not_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    saved = _codex_brief(monkeypatch)
+    command = f"sed -n '1,740p' {saved}"
+    _shell(command, {"exit_code": 1, "output": CODEX_BRIEF + "\n"})
+    assert not first_read.marker_path("one").exists()
+    _shell(command, {"exit_code": 0, "output": CODEX_BRIEF + "\n"})
+    assert first_read.marker_path("one").read_text() == "1"
 
 
 @pytest.mark.feature("first-read-codex-saved-brief")
