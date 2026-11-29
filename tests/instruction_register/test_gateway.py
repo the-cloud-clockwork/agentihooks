@@ -245,7 +245,8 @@ def test_gateway_failures_are_safe(server: GatewayServer, monkeypatch: pytest.Mo
     with pytest.raises(ValueError, match="^instruction gateway request failed$"):
         getattr(gateway, "GatewayReranker")().rerank("new rule", candidates(), 10)
     server.responses["/chat/completions"] = (503, {"error": "test-key"})
-    assert getattr(gateway, "ChatJudge")().marks("new rule", candidates()) == ()
+    with pytest.raises(ValueError, match="^instruction gateway request failed$"):
+        getattr(gateway, "ChatJudge")().marks("new rule", candidates())
 
     class Unavailable:
         def open(self, request: Any, timeout: int) -> Any:
@@ -255,7 +256,8 @@ def test_gateway_failures_are_safe(server: GatewayServer, monkeypatch: pytest.Mo
     monkeypatch.setattr(gateway, "no_redirect_opener", Unavailable)
     with pytest.raises(ValueError, match="^instruction gateway request failed$"):
         getattr(gateway, "GatewayReranker")().rerank("new rule", candidates(), 10)
-    assert getattr(gateway, "ChatJudge")().marks("new rule", candidates()) == ()
+    with pytest.raises(ValueError, match="^instruction gateway request failed$"):
+        getattr(gateway, "ChatJudge")().marks("new rule", candidates())
 
 
 @pytest.mark.feature("instruction-register-gateway-cli")
@@ -309,8 +311,9 @@ def test_invalid_bearer_headers_cannot_escape_adapter_errors(
         getattr(gateway, "GatewayEmbedder")().embed("new rule")
     with pytest.raises(ValueError, match="^instruction gateway request failed$") as reranking:
         getattr(gateway, "GatewayReranker")().rerank("new rule", candidates(), 10)
-    assert detail not in str(embedding.value) + str(reranking.value)
-    assert getattr(gateway, "ChatJudge")().marks("new rule", candidates()) == ()
+    with pytest.raises(ValueError, match="^instruction gateway request failed$") as judging:
+        getattr(gateway, "ChatJudge")().marks("new rule", candidates())
+    assert detail not in str(embedding.value) + str(reranking.value) + str(judging.value)
 
 
 @pytest.mark.feature("instruction-register-gateway-cli")
