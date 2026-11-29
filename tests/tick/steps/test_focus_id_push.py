@@ -195,6 +195,20 @@ def test_a_deadline_expiring_during_the_cadence_checkpoint_keeps_all_recipients(
 
 
 @pytest.mark.feature("swarm-focus-id-push")
+def test_an_empty_roster_does_not_hold_future_pushes_for_agents_that_join(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in LIVE:
+        store.put_agent(SLUG, AgentRecord(name, "eng", "t1", state="finished"))
+    assert run(store, focused_doc(), START, monkeypatch) == []
+
+    store.put_agent(SLUG, AgentRecord(LIVE[0], "eng", "t1"))
+    run(store, focused_doc(), START + 60 * MINUTE, monkeypatch)
+    assert texts(store, LIVE[0]) == [("t1 t2 t3", True)]
+    assert [item.ref for item in InboxStore(store.redis).inbox(LIVE[0])] == [f"focus-push:{START + 60 * MINUTE}"]
+
+
+@pytest.mark.feature("swarm-focus-id-push")
 def test_nothing_is_sent_before_the_period_ends_and_one_more_item_once_it_has(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:

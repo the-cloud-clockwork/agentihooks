@@ -35,7 +35,9 @@ def _focus_id_push(cli: Any, get: Get) -> list[str]:
             return []
         agents = tools.coordination.store_read("agents", (slug,), {}, deadline=deadline)
         pending = focus_push.PendingPush(now, found, [a.name for a in agents if a.state not in TERMINAL_STATES])
-        tools.coordination.mark(f"{focus_push.MARK}-pending", json.dumps(asdict(pending)), deadline=deadline)
+        tools.coordination.mark(
+            f"{focus_push.MARK}-pending", json.dumps(asdict(pending)) if pending.recipients else None, deadline=deadline
+        )
     tools.coordination.mark(focus_push.MARK, pending.at, deadline=deadline)
     agents = tools.coordination.store_read("agents", (slug,), {}, deadline=deadline)
     return _resume_focus_id_push(tools, deadline, agents, pending)
