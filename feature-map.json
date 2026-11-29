@@ -2,6 +2,20 @@
   "fragments": true,
   "features": [
     {
+      "id": "ledger-page-section-loads",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-page-section-loads",
+      "behaviour": "Ledger sections and swarm parts start together, settle independently, show a muted unreadable line only for a failed read and recover without reloading successful siblings.",
+      "seam": "Page boot, named section and swarm reads, section render failure state and retry",
+      "tests": [
+        "tests/swarm_ledger/test_page_section_loads.py::test_successful_reads_keep_every_ledger_section_available",
+        "tests/swarm_ledger/test_page_section_loads.py::test_one_failed_read_leaves_every_other_section_shown",
+        "tests/swarm_ledger/test_page_section_loads.py::test_all_reads_start_and_siblings_render_while_meta_is_pending",
+        "tests/swarm_ledger/test_page_section_loads.py::test_a_failed_section_retries_without_reading_successful_siblings",
+        "tests/swarm_ledger/test_page_section_loads.py::test_one_failed_swarm_part_leaves_the_other_strips_shown"
+      ]
+    },
+    {
       "id": "quick-local-command",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2901",

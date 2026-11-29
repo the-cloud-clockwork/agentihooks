@@ -1,0 +1,199 @@
+from collections import Counter
+from collections.abc import Iterator
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+
+from tests.swarm_ledger.ledger_page import PAGE_URL, ledger_state, serve_modules, served_ledger, shell_html, summary_of
+from tests.swarm_ledger.test_caps_columns import browser as chromium_browser
+
+browser = chromium_browser
+LISTS = ("priorities", "questions", "notes", "chat", "artifacts", "artifact_trash", "sources", "plans")
+OBJECTS = ("marks", "phase_status", "meta")
+OPEN = ("tasks", "phases", "followups", "alerts", "slices", "freezes", "notifications")
+DOC = {
+    "title": "Independent sections",
+    "overview": "Working sections stay available",
+    "sources": ["Source readable"],
+    "phases": [{"id": "p1", "title": "Phase readable", "done": False}],
+    "tasks": [{"id": "t1", "title": "Task readable", "phase": "p1", "state": "open"}],
+    "questions": [{"id": "q1", "text": "Question readable", "answers": []}],
+    "notes": [{"id": "n1", "by": "operator", "at": 1, "text": "Note readable"}],
+    "followups": [{"id": "f1", "text": "Followup readable", "done": False}],
+    "priorities": [{"id": "r1", "item": "tasks/t1", "text": "Priority readable"}],
+    "chat": [{"id": "c1", "by": "master", "at": 1, "text": "Chat readable"}],
+}
+SWARM = {
+    "config": {"state": "running", "name": "Independent swarm", "max_eng": 3, "max_ci": 1},
+    "tasks": {},
+    "quota": {"rows": []},
+    "quota_capacity": {},
+    "doctor": {},
+    "agents": [{"name": "engineer readable", "lane": "eng", "status": "working", "profile": "frontend"}],
+    "findings": [],
+    "handoffs": [],
+    "overlays_available": [],
+}
+COLLECTIONS = ("agents", "findings", "handoffs", "overlays_available")
+READS = [*(f"sections/{name}" for name in (*LISTS, *OBJECTS)), *OPEN]
+SWARM_READS = [f"swarm/{name}" for name in SWARM]
+VISIBLE = {
+    "sources": "Source readable",
+    "phases": "Phase readable",
+    "tasks": "Task readable",
+    "questions": "Question readable",
+    "notes": "Note readable",
+    "followups": "Followup readable",
+    "priorities": "Priority readable",
+}
+
+
+@pytest.fixture
+def section_page(browser: Any) -> Iterator[tuple[Any, dict[str, Any]]]:
+    page = browser.new_page(viewport={"width": 1920, "height": 1080})
+    state: dict[str, Any] = {"failed": set(), "calls": Counter()}
+    view = served_ledger(ledger_state(DOC))
+    summary = summary_of(view)
+
+    def answer(route: Any) -> None:
+        parts = urlsplit(route.request.url)
+        resource = parts.path.split("/ledgers/", 1)[-1].partition("/")[2]
+        state["calls"][resource] += 1
+        if resource in state["failed"]:
+            return route.fulfill(status=503, json={"error": {"message": "Unreadable"}})
+        if resource == "events":
+            return route.fulfill(body="event: heartbeat\ndata: {}\n\n", content_type="text/event-stream")
+        if resource == "summary":
+            return route.fulfill(json={"data": summary, "revision": "r"})
+        if resource.startswith("sections/"):
+            name = resource.split("/")[1]
+            data = (
+                {key: value for key, value in summary.items() if key not in (*LISTS, "marks", "phase_status")}
+                if name == "meta"
+                else view.get(name, [] if name in LISTS else {})
+            )
+            return route.fulfill(json={"data": data, "revision": "r", "total": len(data), "next_offset": None})
+        if resource == "swarm":
+            return route.fulfill(
+                json={
+                    "data": {key: value for key, value in SWARM.items() if key not in COLLECTIONS},
+                    "parts": [key for key in SWARM if key not in COLLECTIONS],
+                    "collections": list(COLLECTIONS),
+                    "revision": "r",
+                }
+            )
+        if resource.startswith("swarm/") and resource.split("/")[1] in SWARM:
+            return route.fulfill(json={"data": SWARM[resource.split("/")[1]], "revision": "r", "next_cursor": None})
+        if resource in OPEN:
+            query = parse_qs(parts.query)
+            offset = int(query.get("offset", [0])[0])
+            limit = int(query.get("limit", [100])[0])
+            rows = view.get(resource, [])[offset : offset + limit]
+            return route.fulfill(
+                json={
+                    "data": [{**row, "position": at + offset} for at, row in enumerate(rows)],
+                    "total": len(view.get(resource, [])),
+                    "revision": "r",
+                    "next_offset": None,
+                }
+            )
+        return route.fulfill(json={"data": {}, "expires_in": 3600})
+
+    serve_modules(page)
+    page.route("**/api/**", answer)
+    page.route(PAGE_URL, lambda route: route.fulfill(body=shell_html(), content_type="text/html"))
+    yield page, state
+    page.close()
+
+
+def readable_siblings(page: Any, failed: str = "") -> None:
+    page.evaluate("() => { for (const box of document.querySelectorAll('.col details.fold')) box.open = true; }")
+    for name, text in VISIBLE.items():
+        if name != failed:
+            page.wait_for_function(
+                "([id, text]) => document.getElementById(id).textContent.includes(text)",
+                arg=[name, text],
+                timeout=15000,
+            )
+
+
+@pytest.mark.feature("ledger-page-section-loads")
+def test_successful_reads_keep_every_ledger_section_available(section_page: tuple[Any, dict[str, Any]]) -> None:
+    page, _ = section_page
+    page.goto(PAGE_URL)
+    readable_siblings(page)
+    assert page.locator("#title").text_content() == DOC["title"]
+    assert page.locator("#overview").text_content() == DOC["overview"]
+
+
+@pytest.mark.feature("ledger-page-section-loads")
+@pytest.mark.parametrize("resource", READS)
+def test_one_failed_read_leaves_every_other_section_shown(
+    section_page: tuple[Any, dict[str, Any]], resource: str
+) -> None:
+    page, state = section_page
+    state["failed"].add(resource)
+    page.goto(PAGE_URL)
+    name = resource.rsplit("/", 1)[-1]
+    readable_siblings(page, name)
+    page.wait_for_selector(f'[data-read-error="{name}"]', state="attached", timeout=15000)
+    notices = page.locator(f'[data-read-error="{name}"]')
+    assert notices.count() == 1
+    assert "unreadable" in notices.text_content().lower()
+    if name in VISIBLE:
+        assert page.locator(f"#{name} [data-read-error]").count() == 1
+        assert "None." not in page.locator(f"#{name}").text_content()
+
+
+@pytest.mark.feature("ledger-page-section-loads")
+def test_all_reads_start_and_siblings_render_while_meta_is_pending(section_page: tuple[Any, dict[str, Any]]) -> None:
+    page, state = section_page
+    page.add_init_script("""(() => {
+      const original = window.fetch;
+      window.fetch = (url, options) => String(url).includes('/sections/meta') || String(url).endsWith('/summary')
+        ? new Promise(resolve => { window.releaseMeta = () => resolve(original(url, options)); })
+        : original(url, options);
+    })()""")
+    page.goto(PAGE_URL)
+    readable_siblings(page)
+    assert set(READS) - {"sections/meta"} <= state["calls"].keys()
+    page.evaluate("window.releaseMeta()")
+
+
+@pytest.mark.feature("ledger-page-section-loads")
+def test_a_failed_section_retries_without_reading_successful_siblings(section_page: tuple[Any, dict[str, Any]]) -> None:
+    page, state = section_page
+    state["failed"].add("sections/notes")
+    page.goto(PAGE_URL)
+    readable_siblings(page, "notes")
+    page.wait_for_selector('[data-read-error="notes"]', state="attached", timeout=15000)
+    before = state["calls"].copy()
+    state["failed"].clear()
+    page.wait_for_function(
+        "() => document.querySelector('#notes').textContent.includes('Note readable')", timeout=15000
+    )
+    assert page.locator('[data-read-error="notes"]').count() == 0
+    for resource in READS:
+        if resource != "sections/notes":
+            assert state["calls"][resource] == before[resource]
+
+
+@pytest.mark.feature("ledger-page-section-loads")
+@pytest.mark.parametrize("resource", SWARM_READS)
+def test_one_failed_swarm_part_leaves_the_other_strips_shown(
+    section_page: tuple[Any, dict[str, Any]], resource: str
+) -> None:
+    page, state = section_page
+    state["failed"].add(resource)
+    page.goto(PAGE_URL)
+    readable_siblings(page)
+    page.locator("#tab-swarm").click()
+    name = resource.rsplit("/", 1)[-1]
+    page.wait_for_selector(f'[data-read-error="swarm/{name}"]', state="attached", timeout=15000)
+    if name != "agents":
+        page.wait_for_function(
+            "() => document.querySelector('#swarm-agents').textContent.includes('engineer readable')", timeout=15000
+        )
+    if name != "config":
+        assert page.locator("#swarm-name").text_content() == "Independent swarm"
