@@ -343,6 +343,7 @@ def test_provider_response_allowance_keeps_the_default_strict(server: GatewaySer
             "instruction gateway returned invalid ranked candidates",
         ),
     ],
+    ids=["oversized", "non-object", "no-choice", "non-object-content", "bad-results", "extra-fields", "missing-score"],
 )
 def test_reranker_failure_diagnostics(server: GatewayServer, reply: Any, message: str) -> None:
     server.responses["/chat/completions:test-rerank"] = (200, reply)
