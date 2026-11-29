@@ -31,8 +31,9 @@ class MemorySource:
     def __init__(self, entries: Mapping[str, Sequence[Instruction]]) -> None:
         self.instructions = {namespace: {item.ref: item for item in items} for namespace, items in entries.items()}
 
-    def remove(self, namespace: str, ref: str) -> None:
-        self.instructions.get(namespace, {}).pop(ref, None)
+    def remove(self, namespace: str, instruction: Instruction) -> bool:
+        self.instructions.get(namespace, {}).pop(instruction.ref, None)
+        return True
 
     def entries(self, namespace: str) -> tuple[Instruction, ...]:
         return tuple(self.instructions.get(namespace, {}).values())

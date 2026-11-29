@@ -34,7 +34,7 @@ class VectorStore(Protocol):
 
 @runtime_checkable
 class Source(Protocol):
-    def remove(self, namespace: str, ref: str) -> None:
+    def remove(self, namespace: str, instruction: Instruction) -> bool:
         """Remove an existing ref; an already absent ref succeeds for retries."""
         ...
 

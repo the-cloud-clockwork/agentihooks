@@ -46,12 +46,12 @@ class Register:
         try:
             candidates = self._candidates(namespace, instruction.text, vector, instruction.ref, 10)
             marked = tuple(dict.fromkeys(self.judge.judge(instruction.text, candidates))) if candidates else ()
-            known = {candidate.instruction.ref for candidate in candidates}
+            known = {candidate.instruction.ref: candidate.instruction for candidate in candidates}
             if not set(marked).issubset(known):
                 raise ValueError("judge returned refs outside its candidates")
         except Exception as error:
             return Registration(instruction, vector, (), reason=f"selection: {error}")
-        return Registration(instruction, vector, marked)
+        return Registration(instruction, vector, tuple(known[ref] for ref in marked))
 
     def _candidates(
         self, namespace: str, text: str, vector: Vector, exclude: str | None, k: int
@@ -68,7 +68,7 @@ class Register:
 
     def _apply(self, namespace: str, registration: Registration, resuming: bool) -> Outcome:
         instruction = registration.instruction
-        refs = registration.refs
+        refs = tuple(judged.ref for judged in registration.superseded)
         present: set[str] | None = None
         if resuming:
             try:
@@ -76,10 +76,11 @@ class Register:
             except Exception as error:
                 return Outcome(instruction, pending=refs, reason=f"source read: {error}")
         removed: list[str] = []
-        for index, ref in enumerate(refs):
+        for index, judged in enumerate(registration.superseded):
+            ref = judged.ref
             if present is None or ref in present:
                 try:
-                    self.source.remove(namespace, ref)
+                    self.source.remove(namespace, judged)
                 except Exception as error:
                     return Outcome(
                         instruction, tuple(removed), refs[index:], reason=f"source {ref}: {error}; removal unconfirmed"
