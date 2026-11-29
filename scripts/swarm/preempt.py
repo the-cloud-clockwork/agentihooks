@@ -213,13 +213,10 @@ def _victim(
     rows: dict[str, Any],
     doc: dict[str, Any],
     graph: dict[str, Any],
-    back: set[str] | None = None,
+    back: set[str],
 ) -> AgentRecord | None:
-    from scripts.swarm import claim_order
-
-    later = claim_order.deferred(doc) if back is None else back
-    lower = [a for a in holders if not preferred(rows.get(a.task, {}), doc, graph, later)]
-    return max(lower, key=lambda a: (a.task in later, ledger_rank.order(rows[a.task]), a.started_at), default=None)
+    lower = [a for a in holders if not preferred(rows.get(a.task, {}), doc, graph, back)]
+    return max(lower, key=lambda a: (a.task in back, ledger_rank.order(rows[a.task]), a.started_at), default=None)
 
 
 def _ask(
