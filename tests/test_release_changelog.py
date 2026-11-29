@@ -261,7 +261,7 @@ def test_gateway_headers_carry_the_key_and_the_access_pair_by_name():
 @pytest.mark.parametrize(
     ("error", "message"),
     [
-        (HTTPError("u", 401, "no", Message(), io.BytesIO(b"secret k1")), r"^sonnet: HTTP 401: secret \[redacted\]$"),
+        (HTTPError("u", 401, "no", Message(), io.BytesIO(b"")), "^sonnet: HTTP 401$"),
         (URLError("down"), "^sonnet: URLError$"),
         (TimeoutError(), "^sonnet: TimeoutError$"),
     ],
@@ -347,8 +347,10 @@ def test_ask_model_quotes_the_cloudflare_block_page_and_its_ray() -> None:
         (b'["refused"]', '["refused"]'),
         (b'{"error": "flat"}', '{"error": "flat"}'),
         (b'{"error": {"message": "no type"}}', "no type"),
-        (b"refused \xff here", "refused \\ufffd here"),
+        (b"refused \xff here", b"refused \xff here".decode("utf-8", "replace")),
+        (b"secret k1", "secret [redacted]"),
     ],
+    ids=["detail", "list", "flat-error", "message-only", "invalid-utf8", "plain-text-key"],
 )
 def test_ask_model_quotes_a_refusal_that_is_not_a_litellm_error_object(body: bytes, reason: str) -> None:
     assert _refused(_refusal(401, body)) == f"sonnet: HTTP 401: {reason}"
@@ -373,13 +375,15 @@ def test_ask_model_bounds_a_long_refusal_to_one_line() -> None:
 
 
 @pytest.mark.feature("release-changelog-refusal-reason")
-@pytest.mark.parametrize("body", [b"", b"  \n "])
+@pytest.mark.parametrize("body", [b"", b"  \n "], ids=["empty", "blank"])
 def test_ask_model_keeps_the_bare_status_when_the_refusal_says_nothing(body: bytes) -> None:
     assert _refused(_refusal(500, body)) == "sonnet: HTTP 500"
 
 
 @pytest.mark.feature("release-changelog-refusal-reason")
-@pytest.mark.parametrize("failure", [OSError("connection reset"), IncompleteRead(b"partial")])
+@pytest.mark.parametrize(
+    "failure", [OSError("connection reset"), IncompleteRead(b"partial")], ids=["os-error", "incomplete-read"]
+)
 def test_ask_model_keeps_the_status_when_the_refusal_body_cannot_be_read(failure: Exception) -> None:
     assert _refused(HTTPError("u", 502, "no", Message(), _UnreadableBody(failure))) == "sonnet: HTTP 502"
 
