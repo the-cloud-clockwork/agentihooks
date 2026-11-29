@@ -716,8 +716,8 @@ def test_learned_and_culture_add_report_a_stored_line_whose_selection_failed(
     memory = SeatMemory(client)
     culture = SwarmCulture(client)
     clean: list[Outcome] = []
-    assert memory.learn("eng-1@probe", "first", "old because needed", 10, failed=clean) == (1, ())
-    assert culture.add("probe", "old guidance", clean) == "- old guidance\n"
+    assert getattr(memory, "learn")("eng-1@probe", "first", "old because needed", 10, failed=clean) == (1, ())
+    assert getattr(culture, "add")("probe", "old guidance", clean) == "- old guidance\n"
     assert clean == []
 
     def down(self: ChatJudge, text: str, candidates: Sequence[Candidate]) -> tuple[str, ...]:
@@ -725,8 +725,8 @@ def test_learned_and_culture_add_report_a_stored_line_whose_selection_failed(
 
     monkeypatch.setattr(ChatJudge, "judge", down)
     failed: list[Outcome] = []
-    assert memory.learn("eng-1@probe", "second", "new because current", 20, failed=failed) == (2, ())
-    assert culture.add("probe", "new guidance", failed) == "- old guidance\n- new guidance\n"
+    assert getattr(memory, "learn")("eng-1@probe", "second", "new because current", 20, failed=failed) == (2, ())
+    assert getattr(culture, "add")("probe", "new guidance", failed) == "- old guidance\n- new guidance\n"
     assert failed == [
         Outcome(Instruction("2", "new because current"), stored=True, reason="selection: judge down"),
         Outcome(culture_entries("- new guidance")[0], stored=True, reason="selection: judge down"),

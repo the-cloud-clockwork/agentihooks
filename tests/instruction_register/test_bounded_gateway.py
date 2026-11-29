@@ -126,7 +126,7 @@ def test_culture_add_over_a_silent_gateway_sends_one_request_and_keeps_every_lin
     culture = SwarmCulture(client)
     client.set(culture.key("probe"), culture_text())
     failed: list[Outcome] = []
-    assert culture.add("probe", "new guidance", failed) == culture_text() + "- new guidance\n"
+    assert getattr(culture, "add")("probe", "new guidance", failed) == culture_text() + "- new guidance\n"
     assert len(silent.held) <= 1
     assert RedisVectorStore(client).references("swarm:probe:culture") == ()
     expected = [entry.text for entry in culture_entries(culture_text())] + ["- new guidance"]
@@ -142,7 +142,9 @@ def test_learned_note_over_a_silent_gateway_sends_one_request_and_keeps_every_no
     seed_notes(memory, "eng-1@probe", LINES, monkeypatch)
     assert silent.held == []
     failed: list[Outcome] = []
-    number, retired = memory.learn("eng-1@probe", "engineer", "newest because it holds", LINES, failed=failed)
+    number, retired = getattr(memory, "learn")(
+        "eng-1@probe", "engineer", "newest because it holds", LINES, failed=failed
+    )
     assert (number, retired) == (LINES + 1, ())
     assert len(silent.held) <= 1
     assert len(memory.learned("eng-1@probe")) == LINES + 1
