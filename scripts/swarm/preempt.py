@@ -1,5 +1,6 @@
 """Operator priority preemption: an urgent or focused task still claimable a tick after its lane filled asks the
-lowest ranked holder that is neither urgent nor focused, through its inbox, to push and hand off. Nothing is frozen;
+lowest ranked holder that is neither urgent nor focused, a deferred follow up before any planned work, through its
+inbox, to push and hand off. Nothing is frozen;
 the freed seat goes to the waiting task because the spawn order puts urgent work first."""
 
 import json
@@ -193,8 +194,11 @@ def _victim(
     graph: dict[str, Any],
     back: set[str] | None = None,
 ) -> AgentRecord | None:
-    lower = [a for a in holders if not preferred(rows.get(a.task, {}), doc, graph, back)]
-    return max(lower, key=lambda a: (ledger_rank.order(rows[a.task]), a.started_at), default=None)
+    from scripts.swarm import claim_order
+
+    later = claim_order.deferred(doc) if back is None else back
+    lower = [a for a in holders if not preferred(rows.get(a.task, {}), doc, graph, later)]
+    return max(lower, key=lambda a: (a.task in later, ledger_rank.order(rows[a.task]), a.started_at), default=None)
 
 
 def _ask(
