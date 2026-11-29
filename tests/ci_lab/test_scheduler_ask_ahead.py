@@ -278,6 +278,25 @@ def test_a_quiet_head_behind_as_many_due_heads_as_a_pass_starts_is_still_asked_a
 
 
 @pytest.mark.feature("lab-asks-a-test-merge-during-the-quiet-window")
+def test_a_quiet_head_is_asked_ahead_before_the_pass_looks_at_a_due_head_whose_start_raises(
+    lab: Callable[..., Run],
+) -> None:
+    gates = {"lint": (unit(1),)}
+    run = lab({HEAD_A: scheduler.Plan(TREE, BASE, gates), HEAD_B: scheduler.Plan(TREE, BASE, gates)}, quiet_ms=QUIET_MS)
+    read, ahead = Mock(side_effect=RuntimeError("the merges port broke")), Mock(return_value=None)
+    run.engine.ports = replace(run.engine.ports, merges=read, ahead=ahead)
+    _pull(run, HEAD_B, 40, lane="other")
+    run.tick(1000)
+    _pull(run, HEAD_A, 41)
+    run.tick(1500)
+    assert ahead.call_args_list == [call(REPO, 40, HEAD_B), call(REPO, 40, HEAD_B), call(REPO, 41, HEAD_A)]
+    with pytest.raises(RuntimeError, match="^the merges port broke$"):
+        run.tick(2000)
+    assert read.call_args_list == [call(REPO, 40, HEAD_B)]
+    assert ahead.call_args_list[3:] == [call(REPO, 41, HEAD_A)]
+
+
+@pytest.mark.feature("lab-asks-a-test-merge-during-the-quiet-window")
 def test_a_quiet_head_that_names_no_pull_request_is_asked_nothing(lab: Callable[..., Run]) -> None:
     run, read, ahead = _quiet(lab)
     run.push(HEAD_A)
