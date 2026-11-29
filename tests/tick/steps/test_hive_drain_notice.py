@@ -135,6 +135,27 @@ def test_a_second_pass_over_the_same_drain_sends_no_new_master_item(
 
 
 @pytest.mark.feature("hive-stop-drain-notice")
+def test_a_pass_after_the_drain_notice_landed_enters_no_inbox_send(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    names = _member_stop(store, monkeypatch)
+    _pass(store)
+    sends: list[str] = []
+    original = InboxStore.send
+
+    def recorded(inbox: InboxStore, sender: str, address: str, *args: Any, **kwargs: Any) -> Item:
+        sends.append(address)
+        return original(inbox, sender, address, *args, **kwargs)
+
+    monkeypatch.setattr(InboxStore, "send", recorded)
+
+    _pass(store)
+
+    assert sends == []
+    assert [_texts(store, slug) for slug in SWARMS] == [[_drained(names["sw"])], [_drained(names["other"])], []]
+
+
+@pytest.mark.feature("hive-stop-drain-notice")
 def test_a_drain_whose_agents_all_ended_before_the_pass_tells_no_master(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
