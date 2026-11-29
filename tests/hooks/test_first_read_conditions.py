@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from typing import Any
 
@@ -221,20 +222,31 @@ def test_truncated_codex_brief_saves_the_whole_brief_and_names_it(monkeypatch: p
 
 
 @pytest.mark.feature("first-read-codex-saved-brief")
-@pytest.mark.parametrize("shape", ["plain", "stdout", "process", "cat"])
+@pytest.mark.parametrize("shape", ["plain", "stdout", "process", "unified", "code", "cat"])
 def test_shell_pages_of_the_saved_codex_brief_unlock(monkeypatch: pytest.MonkeyPatch, shape: str) -> None:
     saved = _codex_brief(monkeypatch)
     lines = CODEX_BRIEF.splitlines()
     pages = [(1, 740)] if shape == "cat" else [(1, 400), (401, 800)]
     for number, (first, last) in enumerate(pages, 1):
         command = f"cat {saved}" if shape == "cat" else f"sed -n '{first},{last}p' {saved}"
+        if shape == "code":
+            command = "tools.exec_command({cmd: " + json.dumps(command) + "})"
         assert _decide("Bash", {"command": command}).allowed
         body = "\n".join(lines[first - 1 : last]) + "\n"
+        result = {
+            "chunk_id": "b14e46",
+            "wall_time_seconds": 0.000034667,
+            "exit_code": 0,
+            "original_token_count": 1130,
+            "output": body,
+        }
         response = {
             "plain": body,
             "cat": body,
             "stdout": {"stdout": body, "stderr": "", "interrupted": False},
             "process": f"Process exited with code 0\nOutput:\n{body}",
+            "unified": f"Chunk ID: 7\nWall time: 0.1 seconds\nProcess exited with code 0\nOutput:\n{body}",
+            "code": "Script completed\nWall time 3.0 seconds\nOutput:\n" + json.dumps(result),
         }[shape]
         _shell(command, response)
         assert first_read.marker_path("one").exists() is (number == len(pages))
@@ -281,6 +293,22 @@ def test_a_failed_brief_render_keeps_the_generic_refusal(monkeypatch: pytest.Mon
     saved = _codex_brief(monkeypatch, code=1)
     assert not saved.exists()
     assert _decide("Write", {}).reason == first_read.REASON
+
+
+@pytest.mark.feature("first-read-codex-saved-brief")
+def test_a_symlinked_home_unlocks_the_saved_codex_brief(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    real = tmp_path / "real-home"
+    real.mkdir()
+    link = tmp_path / "linked-home"
+    link.symlink_to(real)
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(link))
+    saved = _codex_brief(monkeypatch).resolve()
+    assert saved.is_relative_to(real)
+    assert str(saved) in _decide("Write", {}).reason
+    command = f"sed -n '1,740p' {saved}"
+    assert _decide("Bash", {"command": command}).allowed
+    _shell(command, CODEX_BRIEF)
+    assert first_read.marker_path("one").read_text() == "1"
 
 
 @pytest.mark.feature("first-read-gate")

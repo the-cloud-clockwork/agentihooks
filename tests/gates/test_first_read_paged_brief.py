@@ -105,7 +105,7 @@ def test_pages_read_in_any_order_unlock(tmp_path: Path) -> None:
     side = _saved(tmp_path)
     for first in (241, 1, 121):
         assert not _read()
-        _page(side, first, 120)
+        _page(side, first, 121)
     assert _read()
 
 
