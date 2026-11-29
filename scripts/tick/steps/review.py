@@ -267,7 +267,8 @@ def _backfill(
     candidates = [
         task
         for task in _open_reviews(doc)
-        if (task["id"].startswith(("review-pr-", "review-mq-")) or task["id"] in superseded) and task["id"] not in closed
+        if (task["id"].startswith(("review-pr-", "review-mq-")) or task["id"] in superseded)
+        and task["id"] not in closed
     ]
     if not candidates:
         return []
