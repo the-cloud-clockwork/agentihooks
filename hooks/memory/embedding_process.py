@@ -55,6 +55,7 @@ class Provider:
     model: EmbeddingModel
     url: str
     token: str = field(repr=False)
+    response_models: tuple[str, ...] = ()
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         payload = json.dumps({"model": self.model.model, "input": texts}).encode()
@@ -76,7 +77,7 @@ class Provider:
         if len(data) > 2 << 20:
             raise ValueError("embedding response exceeds 2 MiB")
         body = json.loads(data, parse_constant=refuse_constant)
-        if body["model"] != self.model.model:
+        if body["model"] != self.model.model and body["model"] not in self.response_models:
             raise ValueError("embedding provider returned another model")
         rows = sorted(body["data"], key=lambda item: item["index"])
         if [item["index"] for item in rows] != list(range(len(texts))):

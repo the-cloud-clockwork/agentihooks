@@ -62,6 +62,9 @@ Commands:
     agentihooks balance --dry-run [--fable] [--refresh]
         One table for every Claude and Codex account, as quota, without launching anything.
 
+    agentihooks instructions {register|search|reindex} --namespace NAME --source MODULE:FACTORY
+        Register instructions, search candidates or reindex a caller supplied source.
+
     agentihooks conditions list [--step pre|post|stop] [--tool NAME] [--command CMD]
         Show bundle and profile conditions, invalid files, and what fires for a call.
 
