@@ -194,6 +194,20 @@ def _above(node: str, graph: dict[str, Any], below: tuple[str, ...] = ()) -> tup
     return _above(up, graph, (*below, up))
 
 
+def _exposure_refusal(doc: dict[str, Any], target: str, by: str, words: str) -> str:
+    """Why lifting the freezes on a task is refused: a focus on another node already covers that follow up, so the lift
+    promotes it and needs the operator's verified words."""
+    from scripts.swarm_ledger import ledger_rank
+
+    task = next((task for task in doc.get("tasks", []) if f"tasks/{task['id']}" == target), None)
+    if task is None or ports.swarm().orders.closed(task):
+        return ""
+    reach = {f"lane:{task.get('lane')}", f"kind:{task.get('kind', 'code')}", *_above(target, project(doc)[0])}
+    if not any(row["verb"] == "focus" and row["target"] in reach for row in doc.get("freezes", [])):
+        return ""
+    return ledger_rank.promotion_refusal(task, ordered(by, words))
+
+
 def _clear(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words: str) -> bool:
     target: str = op["target"]
     rows: list[dict[str, Any]] = doc.get("freezes", [])
@@ -204,6 +218,9 @@ def _clear(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, wor
     guard = next((row for row in gone if row.get("locked")), None)
     if guard is not None and not ordered(by, words):
         ctx.refused.append(f"{op['op']} refused: {guard['verb']} {guard['target']} is operator ordered")
+        return False
+    if gone and (refusal := _exposure_refusal(doc, target, by, words)):
+        ctx.refused.append(refusal)
         return False
     if gone:
         doc["freezes"] = [row for row in rows if row["target"] != target]
