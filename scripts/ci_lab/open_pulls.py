@@ -46,7 +46,7 @@ class OpenPulls:
         try:
             rows = _pages(slug, PULLS, {"state": "open"}, self._token(slug))
             return [_checked(dict(row)) for row in rows]
-        except (KeyError, TypeError, ValueError, requests.RequestException) as error:
+        except (KeyError, TypeError, ValueError, OSError) as error:
             raise OSError(f"the open pull requests of {slug} cannot be read: {error!r}") from error
 
     def committed(self, repo: str, sha: str) -> datetime:

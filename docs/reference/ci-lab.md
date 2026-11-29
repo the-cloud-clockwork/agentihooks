@@ -2226,6 +2226,14 @@ named in one line, `cannot list the open pull requests of <repo>: <error>` or `c
 <head> of <repo>: <error>`, takes in nothing for that repository or that head, and is tried again at
 the next reconciliation.
 
+The lab reconciles a head once. Each head a reconciliation takes in is remembered at
+`agentihooks-ci:reconciled:<head>`, a key that expires after a day (`FRESH_MS`), the longest its
+commit can stay a candidate, and a remembered head is no candidate. A head the scheduler then
+refuses, retires or drops for an untrusted author keeps no waiting entry, grade or evidence marker,
+so without that key every reconciliation would take it in and refuse it again, with a new failed
+`required` check run each time, and a head whose start ends the scheduler would end it again
+after every restart. The key lives in Redis, so a restarted scheduler keeps it.
+
 ### Troubleshooting
 
 | Symptom | Cause | Check |
@@ -2718,8 +2726,9 @@ on its first tick.
 A grade's state is one JSON document at `agentihooks-ci:grade:<run>`, where `<run>` is the grade
 key of the repository, head, base, class and grader revision. Live grades sit in
 `agentihooks-ci:grades`, held heads in `agentihooks-ci:waiting`, a lane's latest run at
-`agentihooks-ci:lane:<repository>|<lane>|<class>` and a passing merge group grade at
-`agentihooks-ci:tree:<repository>|<tree>`. Every save of a live grade, and every compaction of one,
+`agentihooks-ci:lane:<repository>|<lane>|<class>`, a passing merge group grade at
+`agentihooks-ci:tree:<repository>|<tree>` and each head a [reconciliation](#reconciliation) took in
+at `agentihooks-ci:reconciled:<head>` for a day. Every save of a live grade, and every compaction of one,
 increments its revision in the `agentihooks-ci:revisions` hash and writes the demand record of that
 revision, a JSON object of its revision, tier, hits and job ids, to the `agentihooks-ci:records`
 hash, both under `<run>` and in one transaction with the document. A grade leaving the live set

@@ -873,7 +873,7 @@ class Scheduler:
         self._quiets: dict[str, _Quiet] = {}
         self._undrained: list[str] = []
         self._drained = False
-        self._reconciliation = reconciliation.Reconciliation(ports.open_pulls) if ports.open_pulls is not None else None
+        self._reconciliation = reconciliation.Reconciliation()
 
     def tick(self, now_ms: int) -> list[str]:
         """Run one pass: on the first pass retire the pull request grades whose head nothing wants, then retire the
@@ -1075,19 +1075,29 @@ class Scheduler:
         return actions
 
     def _reconcile(self, now_ms: int) -> tuple[list[Head], list[str]]:
-        if self._reconciliation is None or self.settings.served is None:
+        """Return the heads a due reconciliation takes in and the lines it prints, and remember each of those heads
+        for as long as its commit can stay a candidate, so the lab reconciles a head once whatever becomes of it: a
+        head the scheduler then refuses or retires keeps no waiting entry, grade or evidence marker. A scheduler
+        with no pull request reader or no served set reconciles nothing; the port is read on the pass, so a
+        scheduler built with no ports builds."""
+        reader, served = self.ports.open_pulls, self.settings.served
+        if reader is None or served is None:
             return [], []
-        events, lines = self._reconciliation.run(now_ms, self.settings.served, self.known)
+        events, lines = self._reconciliation.run(reader, now_ms, served, self.known)
+        for event in events:
+            self.client.set(f"{RECONCILED}{event.head}", now_ms, px=reconciliation.FRESH_MS)
         return [Head(event, event.lane, "") for event in events], lines
 
     def known(self, repo: str, head: str) -> bool:
-        if self.grades_of(head):
+        """Return whether the lab already knows a head of a repository: a reconciliation took it in within the last
+        day, a waiting entry holds it, or a live grade or the evidence marker of a closed one names it."""
+        if self.client.exists(f"{RECONCILED}{head}"):
             return True
         for raw in self.client.hvals(WAITING):
             waiting = json.loads(raw)
             if waiting["request"]["repo"] == repo and waiting["request"]["head"] == head:
                 return True
-        return False
+        return bool(self.grades_of(head))
 
     def _plant(self, request: GradeRequest, actions: list[str]) -> GradeRequest | None:
         """Return a plant head's request based on the head's merge base with dev, resolved before the head is held or
