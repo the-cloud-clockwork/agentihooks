@@ -265,7 +265,7 @@ def test_page_length_follows_the_codex_tool_output_token_limit(
 
 @pytest.mark.feature("first-read-codex-saved-brief")
 def test_page_length_counts_the_newline_of_the_longest_line() -> None:
-    assert first_read.page_lines("Seat eng-1@proof.\n" + "z" * 299) == 100
+    assert first_read.page_lines("Seat eng-1@proof.\n" + "z" * 149) == 200
 
 
 @pytest.mark.feature("first-read-codex-saved-brief")
@@ -349,9 +349,10 @@ def test_a_failed_brief_render_keeps_the_generic_refusal(monkeypatch: pytest.Mon
 
 @pytest.mark.feature("first-read-codex-saved-brief")
 def test_a_rerun_truncated_codex_brief_saves_it_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    again = CODEX_BRIEF.replace("note ", "entry ")
     saved = _codex_brief(monkeypatch)
-    _codex_brief(monkeypatch)
-    assert saved.read_text().splitlines() == CODEX_BRIEF.splitlines()
+    _codex_brief(monkeypatch, text=again)
+    assert saved.read_text().splitlines() == again.splitlines()
     assert str(saved) in _decide("Write", {}).reason
 
 

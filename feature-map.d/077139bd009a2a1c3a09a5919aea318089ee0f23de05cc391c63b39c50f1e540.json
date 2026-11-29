@@ -13,6 +13,10 @@
     "tests/gates/test_first_read_paged_brief.py::test_compaction_clears_the_pages_already_read",
     "tests/gates/test_first_read_paged_brief.py::test_a_changed_saved_brief_discards_pages_read_before_the_change",
     "tests/gates/test_first_read_paged_brief.py::test_parallel_pages_each_count",
-    "tests/gates/test_first_read_executor.py::test_saved_brief_condition_unlocks_after_paged_reads"
+    "tests/gates/test_first_read_executor.py::test_saved_brief_condition_unlocks_after_paged_reads",
+    "tests/gates/test_first_read_paged_brief.py::test_a_last_page_of_one_line_completes_the_brief",
+    "tests/gates/test_first_read_paged_brief.py::test_a_saved_brief_removed_before_its_page_keeps_the_session_unread",
+    "tests/gates/test_first_read_paged_brief.py::test_pages_of_an_earlier_saved_brief_do_not_count_toward_a_new_one",
+    "tests/gates/test_first_read_paged_brief.py::test_a_saved_brief_with_bytes_outside_utf8_unlocks"
   ]
 }
