@@ -116,12 +116,15 @@ def test_one_failing_source_leaves_every_other_page_part_in_the_stream(sources: 
 
 
 @pytest.mark.feature("ledger-stream-swarm-parts")
-def test_a_failing_part_keeps_the_value_the_stream_last_published(sources: dict[str, Mock]) -> None:
+def test_a_failing_part_keeps_the_value_the_stream_last_published(
+    sources: dict[str, Mock], capsys: pytest.CaptureFixture[str]
+) -> None:
     server.HUB.open("proof", lambda: server.stream_resources("proof"))
     healthy = server.HUB.resource("proof", "swarm")
     refuse(sources["top_bottleneck"])
     sources["recovery"].return_value = {"waiting": ["t1"]}
     server.sample_streams()
+    assert "swarm part proof top_bottleneck: bottleneck report went away" in capsys.readouterr().err
     assert server.HUB.resource("proof", "swarm") == {**healthy, "recovery": {"waiting": ["t1"]}}
     assert [list(entry[3]["patch"]["o"]) for entry in server.HUB.channels["proof"].log] == [["recovery"]]
 
@@ -134,9 +137,14 @@ def test_the_stream_part_names_are_the_page_swarm_parts() -> None:
 @pytest.mark.feature("ledger-stream-swarm-parts")
 def test_an_empty_or_partial_stream_swarm_keeps_the_parts_already_read(browser: Any) -> None:
     doc = {**DOC, "_meta": {"rev": 3}}
+    full = {
+        **SWARM,
+        "agents": [{"name": "engineer readable", "lane": "eng", "status": "working", "profile": "frontend"}],
+    }
     paused = {"config": {**SWARM["config"], "state": "paused"}}
-    context, page, _ = stub_page(browser, [(doc, SWARM, "full"), (doc, None, "empty"), (doc, paused, "partial")])
-    page.wait_for_function("() => document.querySelector('#swarm-agents').textContent.includes('engineer')")
+    context, page, _ = stub_page(browser, [(doc, full, "full"), (doc, None, "empty"), (doc, paused, "partial")])
+    page.locator("#tab-swarm").click()
+    page.wait_for_function("() => document.querySelector('#swarm-agents').textContent.includes('engineer readable')")
     page.wait_for_function(
         "() => document.querySelector('#swarm-note').textContent.includes('Last observed state shown')"
     )
@@ -144,5 +152,5 @@ def test_an_empty_or_partial_stream_swarm_keeps_the_parts_already_read(browser: 
     agents = page.locator("#swarm-agents").text_content()
     note = page.locator("#swarm-note").text_content()
     context.close()
-    assert "engineer" in (agents or "")
+    assert "engineer readable" in (agents or "")
     assert note == ""
