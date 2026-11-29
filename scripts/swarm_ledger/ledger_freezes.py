@@ -203,7 +203,7 @@ def _exposure_refusal(doc: dict[str, Any], target: str, by: str, words: str) -> 
     if task is None or ports.swarm().orders.closed(task):
         return ""
     reach = {f"lane:{task.get('lane')}", f"kind:{task.get('kind', 'code')}", *_above(target, project(doc)[0])}
-    if not any(row["verb"] == "focus" and row["target"] in reach for row in doc.get("freezes", [])):
+    if not any(row["verb"] == "focus" and row["target"] in reach for row in doc["freezes"]):
         return ""
     return ledger_rank.promotion_refusal(task, ordered(by, words))
 

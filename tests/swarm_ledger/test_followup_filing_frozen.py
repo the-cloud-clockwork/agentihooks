@@ -199,11 +199,17 @@ def test_unfreezing_a_task_no_focus_covers_needs_no_words(doc: dict[str, Any], f
 
 
 @pytest.mark.feature("swarm-followup-filing-frozen")
-def test_unfreezing_a_followup_under_its_own_kind_focus_needs_operator_words(doc: dict[str, Any]) -> None:
+@pytest.mark.parametrize(("kind", "focus"), [("ops", "kind:ops"), (None, "kind:code")])
+def test_unfreezing_a_followup_under_its_own_kind_focus_needs_operator_words(
+    doc: dict[str, Any], kind: str | None, focus: str
+) -> None:
     done = context()
     assert ledger_tasks._add(doc, {**ADD, "follow_up": True}, done)
-    doc["tasks"][0]["kind"] = "ops"
-    doc["freezes"].append({"id": "focus", "verb": "focus", "target": "kind:ops", "by": MASTER, "at": 1, "reason": ""})
+    if kind is None:
+        doc["tasks"][0].pop("kind", None)
+    else:
+        doc["tasks"][0]["kind"] = kind
+    doc["freezes"].append({"id": "focus", "verb": "focus", "target": focus, "by": MASTER, "at": 1, "reason": ""})
     clear = {"op": "freeze_clear", "id": "clear", "by": MASTER, "target": "tasks/f1"}
     assert ledger_freezes.apply(doc, clear, done) is False
     assert FROZEN in doc["freezes"]
