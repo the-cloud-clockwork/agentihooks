@@ -202,9 +202,7 @@ def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     item = _item(doc, op["path"])
     if item is None:
         return False
-    if op.get("if_state") and item.get("state", "open") not in op["if_state"]:
-        return False
-    if any(item.get(key, ledger_tasks.MATCHED[key]) != value for key, value in op.get("if_match", {}).items()):
+    if ledger_tasks._guarded(item, op):
         return False
     target, field = "/".join(op["path"].split("/")[:2]), op["path"].rsplit("/", 1)[1]
     if item.get(field, False) != op["value"]:

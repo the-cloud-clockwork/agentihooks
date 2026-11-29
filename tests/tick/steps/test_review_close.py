@@ -471,10 +471,10 @@ def test_release_backfill_preserves_distinct_repository_keys() -> None:
 @pytest.mark.feature("swarm-review-close")
 def test_group_records_resolve_once_per_review_pass(monkeypatch: pytest.MonkeyPatch) -> None:
     bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
-    heads = ["first", "second"]
+    heads = ["first", "second", "missing"]
     rows = [task("mq", {"repository": REPO, "head": head, "number": 7}) for head in heads]
     foreign = task("mq", {"repository": f"{REPO}-other", "head": heads[0], "number": 7})
-    for head in heads:
+    for head in heads[:2]:
         record.remember_group(found, SLUG, record.Group(REPO, head, "dev", 7))
     calls: list[str] = []
     original = record.group_of

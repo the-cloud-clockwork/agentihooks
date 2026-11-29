@@ -55,6 +55,12 @@ class ReviewState:
     deadline: Deadline
 
 
+@dataclass(frozen=True)
+class ReviewReads:
+    state: ReviewState | None
+    group_of: Callable[[str], record.Group | None]
+
+
 @cache
 def _hub_bus() -> Bus:
     config = replace(BusConfig.from_environ(os.environ), scoped=False)
@@ -156,12 +162,18 @@ def _link(task: dict[str, Any]) -> str:
     return match[0].removesuffix(".") if match else ""
 
 
-def _pull_of(task: dict[str, Any], store: RedisStore, slug: str) -> str:
+def _pull_of(
+    task: dict[str, Any],
+    store: RedisStore,
+    slug: str,
+    group_of: Callable[[str], record.Group | None] | None = None,
+) -> str:
     link = _link(task)
     if task["id"].startswith("review-pr-"):
         return link
     if task["id"].startswith("review-mq-") and "/commit/" in link:
-        group = record.group_of(store, slug, link.rsplit("/", 1)[1])
+        head = link.rsplit("/", 1)[1]
+        group = group_of(head) if group_of is not None else record.group_of(store, slug, head)
         if group and group.number and group.repository.lower() == link.rpartition("/commit/")[0].lower():
             return f"{group.repository}/pull/{group.number}"
     return ""
@@ -194,11 +206,17 @@ def _scope_out(ledger: Any, slug: str, task_id: str, reason: str, closed: set[st
 
 
 def _close_pull(
-    data: dict[str, Any], slug: str, doc: dict[str, Any], ledger: Any, store: RedisStore, closed: set[str]
+    data: dict[str, Any],
+    slug: str,
+    doc: dict[str, Any],
+    ledger: Any,
+    store: RedisStore,
+    closed: set[str],
+    group_of: Callable[[str], record.Group | None],
 ) -> list[str]:
     actions: list[str] = []
     for task in _open_reviews(doc):
-        if _pull_of(task, store, slug).lower() == data["url"].lower():
+        if _pull_of(task, store, slug, group_of).lower() == data["url"].lower():
             actions += _scope_out(ledger, slug, task["id"], "The pull request has merged or closed.", closed)
     return actions
 
@@ -261,7 +279,7 @@ def _backfill(
     ledger: Any,
     store: RedisStore,
     closed: set[str],
-    state: ReviewState | None,
+    reads: ReviewReads,
 ) -> list[str]:
     superseded = _superseded_releases(doc)
     candidates = [
@@ -272,9 +290,11 @@ def _backfill(
     ]
     if not candidates:
         return []
-    state = state or ReviewState(bus.state(pulls.BUCKET), StoreCoordination(store, slug, SENDER), Deadline.after(60))
+    state = reads.state or ReviewState(
+        bus.state(pulls.BUCKET), StoreCoordination(store, slug, SENDER), Deadline.after(60)
+    )
     batch = _backfill_batch(state, candidates)
-    linked = [(task, _pull_of(task, store, slug)) for task in batch]
+    linked = [(task, _pull_of(task, store, slug, reads.group_of)) for task in batch]
     urls = list(dict.fromkeys(url for _, url in linked if url))
     entries = state.snapshots.get_many([pulls.key(url) for url in urls]) if urls else []
     terminal = {
@@ -303,6 +323,11 @@ def review_pass(
     store: RedisStore,
     state: ReviewState | None = None,
 ) -> list[str]:
+    @cache
+    def group_of(head: str) -> record.Group | None:
+        return record.group_of(store, slug, head)
+
+    reads = ReviewReads(state, group_of)
     doc = {**doc, "tasks": list(doc["tasks"])}
     known = {str(t["id"]) for t in doc["tasks"]}
     closed: set[str] = set()
@@ -315,14 +340,14 @@ def review_pass(
             if delivery.event.time >= oldest:
                 data = cast(dict[str, Any], delivery.event.data)  # pragma: no mutate
                 if kind in ("pull.merged", "pull.closed"):
-                    actions += _close_pull(data, slug, doc, ledger, store, closed)
+                    actions += _close_pull(data, slug, doc, ledger, store, closed, group_of)
                 else:
                     _remember(store, slug, short, data)
                     actions += _queue(delivery, short, slug, doc, ledger, known)
                     if short == "rel":
                         actions += _close_release(data, slug, doc, ledger, closed)
             delivery.ack()
-    return actions + _backfill(bus, slug, doc, ledger, store, closed, state)
+    return actions + _backfill(bus, slug, doc, ledger, store, closed, reads)
 
 
 def _oldest(created: int | None, now_ms: int) -> int:
