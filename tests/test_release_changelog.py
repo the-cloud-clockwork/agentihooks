@@ -330,13 +330,28 @@ def test_ask_model_keeps_the_litellm_refusal_type_and_message() -> None:
 def test_ask_model_quotes_the_cloudflare_block_page_and_its_ray() -> None:
     page = (
         b"<!DOCTYPE html><html><head><title>Attention Required! | Cloudflare</title>"
-        b"<style>body { color: red }</style><script>var cf = 1;</script></head>"
+        b"<STYLE>\nbody { color: red }\n</STYLE><script>\nvar cf = 1;\n</script></head>"
         b"<body><h1>Sorry, you have been blocked</h1></body></html>"
     )
     headers = {"server": "cloudflare", "cf-ray": "9f8e7d6c5b4e3210-FRA", "content-type": "text/html; charset=UTF-8"}
     assert _refused(_refusal(403, page, headers)) == (
         "sonnet: HTTP 403: Attention Required! | Cloudflare Sorry, you have been blocked, ray 9f8e7d6c5b4e3210-FRA"
     )
+
+
+@pytest.mark.feature("release-changelog-refusal-reason")
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        (b'{"detail": "Not authenticated"}', '{"detail": "Not authenticated"}'),
+        (b'["refused"]', '["refused"]'),
+        (b'{"error": "flat"}', '{"error": "flat"}'),
+        (b'{"error": {"message": "no type"}}', "no type"),
+        (b"refused \xff here", "refused \\ufffd here"),
+    ],
+)
+def test_ask_model_quotes_a_refusal_that_is_not_a_litellm_error_object(body: bytes, reason: str) -> None:
+    assert _refused(_refusal(401, body)) == f"sonnet: HTTP 401: {reason}"
 
 
 @pytest.mark.feature("release-changelog-refusal-reason")
@@ -354,7 +369,7 @@ def test_ask_model_bounds_a_long_refusal_to_one_line() -> None:
     reason = _refused(_refusal(502, b"upstream\n  connect error " + b"x" * 5000))
     assert reason.startswith("sonnet: HTTP 502: upstream connect error x")
     assert "\n" not in reason
-    assert len(reason) <= len("sonnet: HTTP 502: ") + 300
+    assert len(reason) == len("sonnet: HTTP 502: ") + 300
 
 
 @pytest.mark.feature("release-changelog-refusal-reason")

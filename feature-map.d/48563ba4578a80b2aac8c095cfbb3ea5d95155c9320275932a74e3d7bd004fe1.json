@@ -7,6 +7,7 @@
   "tests": [
     "tests/test_release_changelog.py::test_ask_model_keeps_the_litellm_refusal_type_and_message",
     "tests/test_release_changelog.py::test_ask_model_quotes_the_cloudflare_block_page_and_its_ray",
+    "tests/test_release_changelog.py::test_ask_model_quotes_a_refusal_that_is_not_a_litellm_error_object",
     "tests/test_release_changelog.py::test_ask_model_redacts_every_gateway_credential_the_refusal_echoes",
     "tests/test_release_changelog.py::test_ask_model_bounds_a_long_refusal_to_one_line",
     "tests/test_release_changelog.py::test_ask_model_keeps_the_bare_status_when_the_refusal_says_nothing",
