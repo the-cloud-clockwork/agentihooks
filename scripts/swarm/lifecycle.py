@@ -89,7 +89,7 @@ def revisions(stamps: Mapping[str, Mapping]) -> dict[str, int]:
     return found
 
 
-def live_revisions(stamps: Mapping[str, Mapping], tasks: Iterable[Mapping[str, object]]) -> dict[str, int]:
+def live_revisions(stamps: Mapping[str, Mapping[str, object]], tasks: Iterable[Mapping[str, object]]) -> dict[str, int]:
     found = revisions(stamps)
     live = {
         str(task["id"])
