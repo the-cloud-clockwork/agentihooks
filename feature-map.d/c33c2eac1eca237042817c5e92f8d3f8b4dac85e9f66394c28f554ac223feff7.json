@@ -2,7 +2,7 @@
   "id": "instruction-register-gateway-cli",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/ire-gateway-cli",
-  "behaviour": "Environment configured instruction register gateway adapters validate embedding vectors, rank at most ten candidates, reject invalid supersession indices, and expose register, search and reindex with complete outcomes through a lazy delegated command.",
+  "behaviour": "Environment configured instruction register gateway adapters validate embedding vectors, rank at most ten candidates, reject invalid supersession indices, and expose register, search and reindex with complete outcomes through a lazy delegated command. Only the gateway accepts HTTP for fully qualified cluster Service hosts while shared embedding URL validation stays strict.",
   "seam": "scripts.instruction_register.gateway and scripts.instruction_register.cli",
   "tests": [
     "tests/instruction_register/test_gateway.py::test_existing_embedding_provider_request_contract",
@@ -27,6 +27,11 @@
     "tests/instruction_register/test_gateway.py::test_invalid_bearer_headers_cannot_escape_adapter_errors",
     "tests/instruction_register/test_cli.py::test_cli_never_serializes_source_or_store_exception_details",
     "tests/instruction_register/test_gateway.py::test_default_route_accepts_alias_and_upstream_vectors",
-    "tests/instruction_register/test_gateway.py::test_provider_response_allowance_keeps_the_default_strict"
+    "tests/instruction_register/test_gateway.py::test_provider_response_allowance_keeps_the_default_strict",
+    "tests/instruction_register/test_gateway.py::test_gateway_preserves_secure_and_loopback_urls",
+    "tests/instruction_register/test_gateway.py::test_gateway_refuses_unsafe_service_urls",
+    "tests/instruction_register/test_gateway.py::test_shared_embedding_url_validation_remains_strict",
+    "tests/instruction_register/test_gateway.py::test_gateway_accepts_cluster_service_http",
+    "tests/instruction_register/test_gateway.py::test_service_http_base_reaches_all_gateway_adapters"
   ]
 }

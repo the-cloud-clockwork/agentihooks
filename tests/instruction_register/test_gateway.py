@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, Mock
 
 import pytest
 
-from hooks.memory.embedding_process import Provider
+from hooks.memory.embedding_process import Provider, checked_url
 from hooks.memory.embeddings import EmbeddingModel
 from scripts.instruction_register import gateway
 from scripts.instruction_register.model import Candidate, Instruction
@@ -400,3 +400,151 @@ def test_gateway_bounds_stream_reads_and_accepts_exact_limit(monkeypatch: pytest
     assert request.get_method() == "POST"
     assert request.get_header("Content-type").lower() == "application/json"
     assert opener.open.call_args.kwargs == {"timeout": 30}
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
+@pytest.mark.parametrize(
+    "url",
+    ["https://example.com/v1/", "http://127.0.0.1:4000/", "http://localhost:4000/v1/", "http://[::1]:4000/"],
+    ids=["https", "ipv4-loopback", "localhost", "ipv6-loopback"],
+)
+def test_gateway_preserves_secure_and_loopback_urls(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_URL", url)
+    assert gateway.settings().url == url.rstrip("/")
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://example.com",
+        "http://10.0.0.1",
+        "http://[fd00::1]",
+        "https://user:pass@example.com",
+        "https://example.com?key=sentinel",
+        "https://example.com#fragment",
+        "http://gateway.ns.svc.cluster.local.attacker.example",
+        "http://svc.cluster.local",
+        "http://gateway.svc.cluster.local",
+        "http://extra.gateway.ns.svc.cluster.local",
+        "http://-gateway.ns.svc.cluster.local",
+        "http://gateway-.ns.svc.cluster.local",
+        "http://gateway.ns_name.svc.cluster.local",
+        "http://gate%77ay.ns.svc.cluster.local",
+        "http://gаteway.ns.svc.cluster.local",
+        "http://" + "a" * 64 + ".ns.svc.cluster.local",
+        "http://gateway.ns.svc.cluster.local:0",
+        "http://gateway.ns.svc.cluster.local:-1",
+        "http://gateway.ns.svc.cluster.local:65536",
+        "http://gateway.ns.svc.cluster.local:port",
+        "http://gateway.ns.svc.cluster.local:",
+        "http://user:pass@gateway.ns.svc.cluster.local",
+        "http://@gateway.ns.svc.cluster.local",
+        "http://gateway.ns.svc.cluster.local?key=sentinel",
+        "http://gateway.ns.svc.cluster.local#fragment",
+        "http://gate\tway.ns.svc.cluster.local",
+        "http://gateway.ns.svc.cluster.local/\npath",
+        " http://gateway.ns.svc.cluster.local",
+    ],
+    ids=[
+        "public-http",
+        "private-ipv4",
+        "private-ipv6",
+        "https-userinfo",
+        "https-query",
+        "https-fragment",
+        "suffix-spoof",
+        "missing-service",
+        "missing-namespace",
+        "extra-label",
+        "leading-hyphen",
+        "trailing-hyphen",
+        "underscore",
+        "encoded-host",
+        "unicode-host",
+        "long-label",
+        "zero-port",
+        "negative-port",
+        "large-port",
+        "text-port",
+        "empty-port",
+        "service-userinfo",
+        "empty-userinfo",
+        "service-query",
+        "service-fragment",
+        "host-tab",
+        "path-newline",
+        "leading-space",
+    ],
+)
+def test_gateway_refuses_unsafe_service_urls(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_URL", url)
+    with pytest.raises(ValueError):
+        gateway.settings()
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
+def test_shared_embedding_url_validation_remains_strict() -> None:
+    with pytest.raises(ValueError, match="HTTPS or loopback HTTP"):
+        checked_url("http://gateway.namespace.svc.cluster.local:4000")
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://gateway.namespace.svc.cluster.local:4000",
+        "http://a.b.svc.cluster.local",
+        "http://gateway.name-space.svc.cluster.local:65535/v1/",
+        "http://" + "a" * 63 + "." + "b" * 63 + ".svc.cluster.local:1",
+    ],
+    ids=["service", "short-labels", "port-and-prefix", "label-and-port-boundaries"],
+)
+def test_gateway_accepts_cluster_service_http(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_URL", url)
+    assert gateway.settings().url == url.rstrip("/")
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
+def test_service_http_base_reaches_all_gateway_adapters(monkeypatch: pytest.MonkeyPatch) -> None:
+    base = "http://gateway.namespace.svc.cluster.local:4000/v1"
+    for suffix, value in {
+        "URL": base,
+        "KEY": "test-key",
+        "EMBED_MODEL": "test-embedding",
+        "EMBED_DIMENSION": "2",
+        "RERANK_MODEL": "test-rerank",
+        "JUDGE_MODEL": "test-judge",
+    }.items():
+        monkeypatch.setenv(f"AGENTIHOOKS_INSTRUCTION_REGISTER_{suffix}", value)
+    requested: list[str] = []
+
+    def open_request(request: Any, timeout: int) -> MagicMock:
+        assert timeout == 30 and request.get_method() == "POST"
+        assert request.get_header("Authorization") == "Bearer test-key"
+        requested.append(request.full_url)
+        payload = json.loads(request.data)
+        if payload["model"] == "test-embedding":
+            body = {"model": "test-embedding", "data": [{"index": 0, "embedding": [1.0, 0.0]}]}
+        else:
+            answer = (
+                {"results": [{"index": 0, "relevance_score": 0.9}]}
+                if payload["model"] == "test-rerank"
+                else {"superseded": [0]}
+            )
+            body = {"choices": [{"message": {"content": json.dumps(answer)}}]}
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = json.dumps(body).encode()
+        return response
+
+    opener = Mock()
+    opener.open.side_effect = open_request
+    monkeypatch.setattr(gateway, "no_redirect_opener", lambda: opener)
+    monkeypatch.setattr("hooks.memory.embedding_process.no_redirect_opener", lambda: opener)
+    assert gateway.GatewayEmbedder().embed("new rule") == (1.0, 0.0)
+    assert gateway.GatewayReranker().rerank("new rule", candidates(1), 1) == (
+        Candidate(candidates(1)[0].instruction, 0.9),
+    )
+    assert gateway.ChatJudge().judge("new rule", candidates(1)) == ("ref-0",)
+    assert requested == [base + "/embeddings", base + "/chat/completions", base + "/chat/completions"]
