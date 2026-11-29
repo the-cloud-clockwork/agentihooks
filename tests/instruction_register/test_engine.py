@@ -236,17 +236,20 @@ def test_removal_keeps_an_entry_rewritten_after_the_judge_saw_it(ports: Mock) ->
 
     def judge(text: str, candidates: Sequence[Candidate]) -> list[str]:
         source.instructions["seat"]["old"] = rewritten
-        return ["old"]
+        return ["old", "other"]
 
     ports.judge.judge.side_effect = judge
 
     result = register(ports).register("seat", "new instruction", "new")
 
-    assert result == Outcome(Instruction("new", "new instruction"), stored=True)
-    ports.source.remove.assert_called_once_with("seat", Instruction("old", "old instruction"))
-    ports.store.delete.assert_not_called()
-    assert source.entries("seat") == (rewritten, Instruction("other", "unrelated instruction"))
-    assert {item.instruction.ref for item in ports.store.nearest("seat", (1.0, 0.0), 10)} == {"new", "old", "other"}
+    assert result == Outcome(Instruction("new", "new instruction"), ("other",), stored=True)
+    assert ports.source.remove.call_args_list == [
+        call("seat", Instruction("old", "old instruction")),
+        call("seat", Instruction("other", "unrelated instruction")),
+    ]
+    ports.store.delete.assert_called_once_with("seat", "other")
+    assert source.entries("seat") == (rewritten,)
+    assert {item.instruction.ref for item in ports.store.nearest("seat", (1.0, 0.0), 10)} == {"new", "old"}
 
 
 @pytest.mark.parametrize("port", ["reranker", "judge"])

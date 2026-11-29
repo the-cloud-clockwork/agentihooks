@@ -32,7 +32,10 @@ class MemorySource:
         self.instructions = {namespace: {item.ref: item for item in items} for namespace, items in entries.items()}
 
     def remove(self, namespace: str, instruction: Instruction) -> bool:
-        self.instructions.get(namespace, {}).pop(instruction.ref, None)
+        entries = self.instructions.get(namespace, {})
+        if entries.get(instruction.ref, instruction) != instruction:
+            return False
+        entries.pop(instruction.ref, None)
         return True
 
     def entries(self, namespace: str) -> tuple[Instruction, ...]:
@@ -48,6 +51,7 @@ class MemoryVectorStore:
         self.vectors.setdefault(namespace, {})[instruction.ref] = (instruction, vector)
 
     def delete(self, namespace: str, ref: str) -> None:
+        self.registrations.get(namespace, {}).pop(ref, None)
         self.vectors.get(namespace, {}).pop(ref, None)
 
     def nearest(self, namespace: str, vector: Vector, k: int) -> tuple[Candidate, ...]:

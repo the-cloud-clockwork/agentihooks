@@ -43,6 +43,7 @@ class RedisVectorStore:
         self.client.hset(self._key(namespace), instruction.ref, payload)
 
     def delete(self, namespace: str, ref: str) -> None:
+        self.client.hdel(f"{self._key(namespace)}:registrations", ref)
         self.client.hdel(self._key(namespace), ref)
 
     def nearest(self, namespace: str, vector: Vector, k: int) -> tuple[Candidate, ...]:

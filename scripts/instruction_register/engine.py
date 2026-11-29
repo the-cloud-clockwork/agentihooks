@@ -36,6 +36,8 @@ class Register:
                 return Outcome(instruction, stored=True, reason=saved.reason)
             return self._apply(namespace, saved, resuming=True)
         registration = self._select(namespace, instruction, vector)
+        if registration.reason:
+            return self._save(namespace, instruction, vector, (), registration.reason)
         try:
             self.store.checkpoint(namespace, registration)
         except Exception as error:
@@ -80,7 +82,8 @@ class Register:
             ref = judged.ref
             if present is None or ref in present:
                 try:
-                    self.source.remove(namespace, judged)
+                    if not self.source.remove(namespace, judged):
+                        continue
                 except Exception as error:
                     return Outcome(
                         instruction, tuple(removed), refs[index:], reason=f"source {ref}: {error}; removal unconfirmed"
