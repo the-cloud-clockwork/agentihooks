@@ -469,6 +469,47 @@ def test_release_backfill_preserves_distinct_repository_keys() -> None:
 
 
 @pytest.mark.feature("swarm-review-close")
+def test_group_records_resolve_once_per_review_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+    bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
+    heads = ["first", "second"]
+    rows = [task("mq", {"repository": REPO, "head": head, "number": 7}) for head in heads]
+    foreign = task("mq", {"repository": f"{REPO}-other", "head": heads[0], "number": 7})
+    for head in heads:
+        record.remember_group(found, SLUG, record.Group(REPO, head, "dev", 7))
+    calls: list[str] = []
+    original = record.group_of
+
+    def measured(found: Any, slug: str, head: str) -> record.Group | None:
+        calls.append(head)
+        return original(found, slug, head)
+
+    monkeypatch.setattr(record, "group_of", measured)
+    for kind, number in (("pull.merged", 8), ("pull.closed", 9), ("pull.merged", 10)):
+        publish(bus, kind, {"url": f"{REPO}/pull/{number}"})
+    assert run(bus, ledger, doc(*rows, foreign), found) == []
+    assert calls == heads
+    assert ledger.writes == []
+
+
+@pytest.mark.feature("swarm-review-close")
+@pytest.mark.parametrize("initial", [None, 8])
+def test_group_resolution_refreshes_between_passes_with_reused_state(initial: int | None) -> None:
+    bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
+    own = task("mq", {"repository": REPO, "head": "changing", "number": 7})
+    if initial is not None:
+        record.remember_group(found, SLUG, record.Group(REPO, "changing", "dev", initial))
+    state = review().ReviewState(bus.state(pulls.BUCKET), FakeCoordination(), Deadline.after(60))
+    publish(bus, "pull.merged", {"url": PULL})
+    assert review().review_pass(bus, SLUG, doc(own), ledger, NOW, found, state) == []
+    record.remember_group(found, SLUG, record.Group(REPO, "changing", "dev", 7))
+    state.snapshots.create(pulls.key(PULL), json.dumps({"url": PULL, "state": "merged"}).encode())
+    assert review().review_pass(bus, SLUG, doc(own), ledger, NOW, found, state) == [
+        f"scoped out {own['id']}: The tracked pull request has merged or closed."
+    ]
+    assert scoped(ledger) == {f"tasks/{own['id']}/out_of_scope"}
+
+
+@pytest.mark.feature("swarm-review-close")
 def test_unresolved_review_links_do_not_read_hub_snapshots(monkeypatch: pytest.MonkeyPatch) -> None:
     module, bus, ledger, found = review(), open_bus(BusConfig()), ClosingLedger(), store()
     rows = [

@@ -33,6 +33,8 @@
         "tests/tick/steps/test_review_close.py::test_release_event_retires_reviews_beyond_the_backfill_cap",
         "tests/tick/steps/test_review_close.py::test_backfill_continues_after_an_open_pull_in_the_same_batch",
         "tests/tick/steps/test_review_close.py::test_release_backfill_preserves_distinct_repository_keys",
+        "tests/tick/steps/test_review_close.py::test_group_records_resolve_once_per_review_pass",
+        "tests/tick/steps/test_review_close.py::test_group_resolution_refreshes_between_passes_with_reused_state",
         "tests/tick/steps/test_review_close.py::test_unresolved_review_links_do_not_read_hub_snapshots",
         "tests/tick/steps/test_review_close.py::test_merge_group_identity_requires_its_kind_and_complete_commit_url",
         "tests/tick/steps/test_review_close.py::test_merge_group_repository_can_contain_the_commit_segment",
