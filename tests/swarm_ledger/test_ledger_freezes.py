@@ -765,7 +765,7 @@ def test_words_recorded_before_an_operator_ordered_row_cannot_clear_it() -> None
 
 
 @pytest.mark.feature("swarm-operator-focus-hold")
-def test_his_words_for_one_focus_cannot_clear_another() -> None:
+def test_his_words_already_ordering_one_focus_cannot_clear_another() -> None:
     freeze("plans/a", verb="focus")
     operator_words.record(MASTER, "Focus plan b next while plan a waits")
     state, rejected = freeze("plans/b", verb="focus", by=MASTER, quote="focus plan b next")
