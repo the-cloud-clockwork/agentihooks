@@ -54,7 +54,9 @@ class Snapshot:
     def admitted(self) -> frozenset[str] | None:
         """The focus queue of the snapshot's document, worked out once for every claimable check over it."""
         admitted = freeze.admitted(self.doc, self.graph)
-        if admitted and all(self.classes.band(self.rows[task_id])[0] == FOLLOWUP for task_id in admitted):
+        if admitted and all(
+            task_id in self.rows and self.classes.band(self.rows[task_id])[0] == FOLLOWUP for task_id in admitted
+        ):
             return None
         return admitted
 
