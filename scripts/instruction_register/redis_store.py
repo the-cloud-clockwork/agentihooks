@@ -1,6 +1,6 @@
 import json
 from collections.abc import Mapping
-from typing import Protocol, TypedDict
+from typing import NotRequired, Protocol, TypedDict
 from urllib.parse import quote
 
 from scripts.instruction_register import vectors
@@ -26,7 +26,7 @@ class _Row(TypedDict):
 class _CheckpointRow(TypedDict):
     text: str
     vector: list[float]
-    refs: list[str]
+    superseded: NotRequired[list[list[str]]]
     completed: bool
     reason: str
 
@@ -43,6 +43,7 @@ class RedisVectorStore:
         self.client.hset(self._key(namespace), instruction.ref, payload)
 
     def delete(self, namespace: str, ref: str) -> None:
+        self.client.hdel(f"{self._key(namespace)}:registrations", ref)
         self.client.hdel(self._key(namespace), ref)
 
     def nearest(self, namespace: str, vector: Vector, k: int) -> tuple[Candidate, ...]:
@@ -58,8 +59,15 @@ class RedisVectorStore:
         if raw is None:
             return None
         row: _CheckpointRow = json.loads(raw)
+        superseded = row.get("superseded")
+        if superseded is None:
+            return None
         return Registration(
-            Instruction(ref, row["text"]), tuple(row["vector"]), tuple(row["refs"]), row["completed"], row["reason"]
+            Instruction(ref, row["text"]),
+            tuple(row["vector"]),
+            tuple(Instruction(judged, text) for judged, text in superseded),
+            row["completed"],
+            row["reason"],
         )
 
     def checkpoint(self, namespace: str, registration: Registration) -> None:
@@ -67,7 +75,7 @@ class RedisVectorStore:
             {
                 "text": registration.instruction.text,
                 "vector": registration.vector,
-                "refs": registration.refs,
+                "superseded": [[judged.ref, judged.text] for judged in registration.superseded],
                 "completed": registration.completed,
                 "reason": registration.reason,
             },
