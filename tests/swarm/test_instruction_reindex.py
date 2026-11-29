@@ -9,6 +9,7 @@ from scripts.inbox.seats import SeatMemory, SwarmCulture
 from scripts.instruction_register import swarm as registers
 from scripts.instruction_register.engine import Register
 from scripts.instruction_register.fakes import MemoryEmbedder, MemoryJudge, MemoryReranker
+from scripts.instruction_register.model import Instruction
 from scripts.instruction_register.ports import Source
 from scripts.instruction_register.redis_store import RedisVectorStore
 from scripts.swarm import cli, instruction_cli
@@ -41,8 +42,12 @@ def store(monkeypatch: pytest.MonkeyPatch) -> Any:
     def config(slug: str) -> None:
         assert slug == "probe"
 
+    def agents(slug: str) -> list[Any]:
+        assert slug == "probe"
+        return [SimpleNamespace(name="master@probe", lane=cli.MASTER)]
+
     monkeypatch.setattr(registers, "build", build)
-    return SimpleNamespace(memory=SeatMemory(client), culture=SwarmCulture(client), config=config)
+    return SimpleNamespace(memory=SeatMemory(client), culture=SwarmCulture(client), config=config, agents=agents)
 
 
 @pytest.mark.feature("swarm-instruction-register-stores")
@@ -53,7 +58,7 @@ def test_reindex_command_indexes_current_culture_and_only_active_notes(
     store.memory.learn("eng-1@probe", "engineer", "retired because outdated", 11)
     store.memory.retire("eng-1@probe", 2, "master", "because outdated", 20)
     store.culture.set("probe", "# Culture\n\n- current guidance\n")
-    args: Any = build_parser().parse_args(["probe", "reindex"])
+    args: Any = build_parser().parse_args(["probe", "--as", "master@probe", "reindex"])
     args.handler(store, args)
     assert json.loads(capsys.readouterr().out) == {"swarm": "probe", "indexed": 2, "failed": []}
 
@@ -143,3 +148,18 @@ def test_master_prompt_and_command_references_advertise_culture_registration(
         assert "culture add TEXT" in text
         assert "culture set FILE" in text
         assert "reindex" in text
+    rule = (Path(__file__).resolve().parents[2] / "profiles/package/rules/instructions-register-engine.md").read_text()
+    assert "swarm <slug> learned" in rule
+    assert "swarm <slug> culture add" in rule
+
+
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_reindex_refuses_an_engineer_before_touching_vectors(store: Any, capsys: pytest.CaptureFixture[str]) -> None:
+    vectors = RedisVectorStore(store.culture.redis)
+    instruction = Instruction("orphan", "retained until authorized maintenance")
+    vectors.put("swarm:probe:culture", instruction, (1.0, 0.0))
+    args = build_parser().parse_args(["probe", "--as", "engineer@probe", "reindex"])
+    with pytest.raises(cli.SwarmError, match="^reindex requires the master or operator$"):
+        args.handler(store, args)
+    assert capsys.readouterr().out == ""
+    assert [item.instruction for item in vectors.nearest("swarm:probe:culture", (1.0, 0.0), 10)] == [instruction]
