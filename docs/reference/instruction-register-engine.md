@@ -70,7 +70,7 @@ call:
 
 The URL accepts HTTPS, loopback HTTP for tests, or HTTP for cluster Service hosts
 ending in `.svc` or `.svc.cluster.local`. For example, the cluster gateway can use
-`http://litellm.anton-prod.svc:4000/v1`. Other HTTP hosts are refused. Service hosts
+`http://gateway.namespace.svc:4000/v1`. Other HTTP hosts are refused. Service hosts
 require valid ASCII DNS labels and ports. URLs containing credentials, queries or
 fragments are refused. Service HTTP also rejects control characters. Requests have
 a thirty second timeout and a two mebibyte response limit. Redirects are refused.
