@@ -5123,12 +5123,13 @@ A dequeue the hub learns from its GitHub poll or a webhook carries no `culprit` 
 `state`, `head` and `queued`. After the culprit observation the hub already records the pull
 request as not queued, so a later poll that reads it out of the queue publishes nothing. A second
 `merge.dequeued` event of the same removal can still follow: `Pulls.poll` reads GitHub and then
-calls `observe`, which compares only `queued` with the hub's record. A poll that read the pull
-request as queued before GitHub removed it, and lands after the culprit observation, records it as
-queued again and publishes `merge.queued`; the next poll that reads it out of the queue then
-publishes a second `merge.dequeued`, without `culprit`. A late `enqueued` webhook delivery does the
-same. The `wait-ends-dequeued` reactor re-checks merge waits on either `merge.dequeued` event, the
-one with `culprit` or a polled one, the same way and reads no `culprit`.
+calls `observe`, which publishes a queue event whenever the read `queued` differs from the hub's
+record, with no check that the read is newer than the record. A poll that read the pull request as
+queued before GitHub removed it, and lands after the culprit observation, records it as queued again
+and publishes `merge.queued`; the next poll that reads it out of the queue then publishes a second
+`merge.dequeued`, without `culprit`. A late `enqueued` webhook delivery does the same. The
+`wait-ends-dequeued` reactor re-checks merge waits on either `merge.dequeued` event, the one with
+`culprit` or a polled one, the same way and reads no `culprit`.
 
 ### Remove a named entry
 
