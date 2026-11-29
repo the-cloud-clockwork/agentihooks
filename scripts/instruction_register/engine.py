@@ -48,12 +48,12 @@ class Register:
         try:
             candidates = self._candidates(namespace, instruction.text, vector, instruction.ref, 10)
             marked = tuple(dict.fromkeys(self.judge.judge(instruction.text, candidates))) if candidates else ()
-            known = {candidate.instruction.ref: candidate.instruction for candidate in candidates}
-            if not set(marked).issubset(known):
+            candidates_by_ref = {candidate.instruction.ref: candidate.instruction for candidate in candidates}
+            if not set(marked).issubset(candidates_by_ref):
                 raise ValueError("judge returned refs outside its candidates")
         except Exception as error:
             return Registration(instruction, vector, (), reason=f"selection: {error}")
-        return Registration(instruction, vector, tuple(known[ref] for ref in marked))
+        return Registration(instruction, vector, tuple(candidates_by_ref[ref] for ref in marked))
 
     def _candidates(
         self, namespace: str, text: str, vector: Vector, exclude: str | None, k: int

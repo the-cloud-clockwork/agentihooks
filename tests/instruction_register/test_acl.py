@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from scripts.cli_delegates import DELEGATED_CLIS
 from scripts.hive import auth
 from scripts.swarm.keyspace import ROOT
 
@@ -22,6 +23,7 @@ def test_hive_worker_key_names_its_writer_command() -> None:
     rows = [line for line in section.splitlines() if line.startswith("| `agentihooks instructions register` |")]
 
     assert "instruction-register:*" in auth.WORKER_KEYS
+    assert DELEGATED_CLIS["instructions"] == "scripts.instruction_register.cli"
     assert len(rows) == 1
     assert "`instruction-register:<namespace>`" in rows[0]
     assert "`instruction-register:<namespace>:registrations`" in rows[0]

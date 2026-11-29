@@ -183,9 +183,9 @@ def test_retry_of_completed_registration_does_not_supersede_itself(ports: Mock) 
     ports.store.put.assert_not_called()
 
 
-@pytest.mark.parametrize("port", ["store.nearest", "reranker.rerank", "judge.judge"])
+@pytest.mark.parametrize("port, judge_calls", [("store.nearest", 1), ("reranker.rerank", 1), ("judge.judge", 2)])
 @pytest.mark.feature("instruction-register-engine")
-def test_retry_after_a_selection_error_asks_the_judge_again(ports: Mock, port: str) -> None:
+def test_retry_after_a_selection_error_asks_the_judge_again(ports: Mock, port: str, judge_calls: int) -> None:
     owner, method = port.split(".")
     failing = getattr(getattr(ports, owner), method)
     failing.side_effect = RuntimeError("gateway down")
@@ -197,7 +197,7 @@ def test_retry_after_a_selection_error_asks_the_judge_again(ports: Mock, port: s
 
     assert first == Outcome(Instruction("new", "new instruction"), stored=True, reason="selection: gateway down")
     assert retry == Outcome(Instruction("new", "new instruction"), ("old",), stored=True)
-    assert ports.judge.judge.call_count == (2 if owner == "judge" else 1)
+    assert ports.judge.judge.call_count == judge_calls
     assert ports.source.entries("seat") == (Instruction("other", "unrelated instruction"),)
     assert [item.instruction.ref for item in ports.store.nearest("seat", (1.0, 0.0), 10)] == ["new", "other"]
 

@@ -1,6 +1,6 @@
 import json
 from collections.abc import Mapping
-from typing import Protocol, TypedDict
+from typing import NotRequired, Protocol, TypedDict
 from urllib.parse import quote
 
 from scripts.instruction_register import vectors
@@ -26,7 +26,7 @@ class _Row(TypedDict):
 class _CheckpointRow(TypedDict):
     text: str
     vector: list[float]
-    superseded: list[list[str]]
+    superseded: NotRequired[list[list[str]]]
     completed: bool
     reason: str
 
@@ -59,10 +59,13 @@ class RedisVectorStore:
         if raw is None:
             return None
         row: _CheckpointRow = json.loads(raw)
+        superseded = row.get("superseded")
+        if superseded is None:
+            return None
         return Registration(
             Instruction(ref, row["text"]),
             tuple(row["vector"]),
-            tuple(Instruction(judged, text) for judged, text in row["superseded"]),
+            tuple(Instruction(judged, text) for judged, text in superseded),
             row["completed"],
             row["reason"],
         )

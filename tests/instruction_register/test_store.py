@@ -1,3 +1,4 @@
+import json
 from collections.abc import Iterator
 from dataclasses import replace
 from typing import cast
@@ -149,6 +150,18 @@ def test_redis_checkpoint_survives_adapter_reconstruction(decode: bool) -> None:
     second = RedisVectorStore(cast(HashClient, client))
 
     assert second.registration("seat", "ref") == checkpoint
+    client.close()
+
+
+@pytest.mark.feature("instruction-register-engine")
+def test_redis_checkpoint_without_judged_instructions_reads_as_absent() -> None:
+    import fakeredis
+
+    client = fakeredis.FakeRedis(decode_responses=True)
+    legacy = {"text": "new", "vector": [0.5, 0.5], "refs": ["old"], "completed": True, "reason": ""}
+    client.hset(f"{ROOT}:instruction-register:seat:registrations", "ref", json.dumps(legacy))
+
+    assert RedisVectorStore(cast(HashClient, client)).registration("seat", "ref") is None
     client.close()
 
 

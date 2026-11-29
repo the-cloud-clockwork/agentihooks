@@ -33,7 +33,8 @@ class MemorySource:
 
     def remove(self, namespace: str, instruction: Instruction) -> bool:
         entries = self.instructions.get(namespace, {})
-        if entries.get(instruction.ref, instruction) != instruction:
+        current = entries.get(instruction.ref)
+        if current is not None and current != instruction:
             return False
         entries.pop(instruction.ref, None)
         return True
