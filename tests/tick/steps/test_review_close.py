@@ -397,7 +397,7 @@ def test_release_and_pull_backfill_share_the_batch_cap(monkeypatch: pytest.Monke
     invalid = task("rel", {"repository": REPO, "tag": "nightly", "url": f"{REPO}/releases/tag/nightly"})
     claimed = task("rel", {"repository": REPO, "tag": "v0", "url": f"{REPO}/releases/tag/v0"}, claimed_by="reviewer")
     pull = task("pr", {"url": PULL})
-    rows = [*old, latest, foreign, invalid, claimed, pull]
+    rows = [invalid, *old, latest, foreign, claimed, pull]
     bus.state(pulls.BUCKET).create(pulls.key(PULL), json.dumps({"url": PULL, "state": "merged"}).encode())
     retired: set[str] = set()
     for _ in range(4):
@@ -408,6 +408,64 @@ def test_release_and_pull_backfill_share_the_batch_cap(monkeypatch: pytest.Monke
         assert len(writes) <= 2
         retired |= writes
     assert retired == {f"tasks/{row['id']}/out_of_scope" for row in [*old, pull]}
+
+
+@pytest.mark.feature("swarm-review-close")
+@pytest.mark.parametrize("repository", [REPO, "https://github.com/releases/tag"])
+def test_release_event_retires_reviews_beyond_the_backfill_cap(
+    monkeypatch: pytest.MonkeyPatch, repository: str
+) -> None:
+    bus, ledger = open_bus(BusConfig()), ClosingLedger()
+    monkeypatch.setattr(review(), "BATCH", 1)
+    old = [
+        task("rel", {"repository": repository, "tag": f"v{number}", "url": f"{repository}/releases/tag/v{number}"})
+        for number in (1, 2)
+    ]
+    event = {"repository": repository, "tag": "v3", "url": f"{repository}/releases/tag/v3"}
+    latest = task("rel", event)
+    publish(bus, "release.published", event)
+    assert len(run(bus, ledger, doc(*old, latest))) == 2
+    assert scoped(ledger) == {f"tasks/{row['id']}/out_of_scope" for row in old}
+    assert ledger.added == []
+
+
+@pytest.mark.feature("swarm-review-close")
+@pytest.mark.parametrize("terminal", ["merged", "closed"])
+def test_backfill_continues_after_an_open_pull_in_the_same_batch(terminal: str) -> None:
+    bus, ledger = open_bus(BusConfig()), ClosingLedger()
+    rows = sorted([task("pr", {"url": f"{REPO}/pull/{number}"}) for number in (7, 8)], key=lambda row: row["id"])
+    for index, row in enumerate(rows):
+        url = row["description"].split()[4].removesuffix(".")
+        bus.state(pulls.BUCKET).create(
+            pulls.key(url), json.dumps({"url": url, "state": "open" if index == 0 else terminal}).encode()
+        )
+    assert run(bus, ledger, doc(*rows)) == [
+        f"scoped out {rows[1]['id']}: The tracked pull request has merged or closed."
+    ]
+    assert scoped(ledger) == {f"tasks/{rows[1]['id']}/out_of_scope"}
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_release_backfill_preserves_distinct_repository_keys() -> None:
+    bus, ledger = open_bus(BusConfig()), ClosingLedger()
+    old = task(
+        "rel",
+        {
+            "repository": "https://github.com/team/straße",
+            "tag": "v1",
+            "url": "https://github.com/team/straße/releases/tag/v1",
+        },
+    )
+    foreign = task(
+        "rel",
+        {
+            "repository": "https://github.com/team/strasse",
+            "tag": "v2",
+            "url": "https://github.com/team/strasse/releases/tag/v2",
+        },
+    )
+    assert run(bus, ledger, doc(old, foreign)) == []
+    assert ledger.writes == []
 
 
 @pytest.mark.feature("swarm-review-close")
