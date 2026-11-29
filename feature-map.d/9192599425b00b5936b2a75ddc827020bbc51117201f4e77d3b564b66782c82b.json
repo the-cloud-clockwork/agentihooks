@@ -1,0 +1,16 @@
+{
+  "id": "ledger-section-reads",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-section-reads",
+  "behaviour": "Each summary section and swarm part is read independently from its own stored dependencies. An unavailable part fails only its read, while aggregate summary output remains compatible.",
+  "seam": "GET ledger sections/name and swarm/key",
+  "tests": [
+    "tests/swarm_ledger/test_section_reads.py::test_summary_reply_preserves_the_complete_existing_shape",
+    "tests/swarm_ledger/test_section_reads.py::test_each_summary_list_has_its_own_bounded_read",
+    "tests/swarm_ledger/test_section_reads.py::test_each_summary_object_has_its_own_read",
+    "tests/swarm_ledger/test_section_reads.py::test_a_failed_stored_part_leaves_other_section_reads_available",
+    "tests/swarm_ledger/test_section_reads.py::test_unknown_parts_answer_not_found",
+    "tests/swarm_ledger/test_section_reads.py::test_a_swarm_scalar_read_bypasses_the_aggregate_view",
+    "tests/swarm_ledger/test_section_reads.py::test_swarm_discovery_names_every_non_list_part"
+  ]
+}
