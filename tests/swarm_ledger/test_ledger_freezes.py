@@ -699,3 +699,8 @@ def test_as_by_accepts_any_valid_author_and_not_only_operator():
     core.check_op(
         {"op": "freeze_set", "id": "f", "verb": "freeze", "target": "plans/a", "as_by": MASTER, "as_at": 1700000000000}
     )
+
+
+@pytest.mark.feature("swarm-operator-focus-sticks")
+def test_as_at_accepts_the_earliest_positive_timestamp():
+    core.check_op({"op": "freeze_set", "id": "f", "verb": "freeze", "target": "plans/a", "as_by": "operator", "as_at": 1})

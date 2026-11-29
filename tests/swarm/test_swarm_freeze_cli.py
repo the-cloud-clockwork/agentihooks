@@ -38,7 +38,8 @@ def swarm(monkeypatch):
 
 def flat(by: str | None, words: FreezeWords) -> dict[str, Any]:
     """Return the author and words of one freeze write as the fields a test compares."""
-    queue = {key: value for key, value in (("position", words.position), ("only", words.only)) if value}
+    fields = (("position", words.position), ("only", words.only), ("as_by", words.as_by), ("as_at", words.as_at))
+    queue = {key: value for key, value in fields if value}
     return {"by": by, "reason": words.reason, "quote": words.quote, **queue}
 
 
@@ -225,3 +226,19 @@ def test_status_lists_each_active_freeze(env, capsys):  # noqa: F811
     capsys.readouterr()
     run("sw", "status")
     assert "freeze  lane:ci  by operator  at 1970-01-01T00:00Z  hold" in capsys.readouterr().out.splitlines()
+
+
+@pytest.mark.feature("swarm-operator-focus-sticks")
+def test_the_focus_command_passes_as_by_and_as_at(swarm, monkeypatch, capsys):
+    _, ledger = swarm
+    acting(monkeypatch)
+    assert cli.main(["demo", "focus", "plans/a", "--as-by", MASTER, "--as-at", "1700000000000"]) == 0
+    assert ledger.freezes == [
+        ("demo", "focus", "plans/a", {"by": None, "reason": "", "quote": "", "as_by": MASTER, "as_at": 1700000000000})
+    ]
+    assert json.loads(capsys.readouterr().out) == {
+        "focus": "plans/a",
+        "by": "operator",
+        "as_by": MASTER,
+        "as_at": 1700000000000,
+    }

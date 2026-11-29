@@ -514,6 +514,20 @@ def test_restore_normalises_an_old_style_state_with_string_focus_rows(
     assert focus("tasks/t2", "--bottom", "troubleshooting crew ended") in ledger.writes()
 
 
+@pytest.mark.feature("launch-troubleshooting-crew")
+def test_restore_tolerates_a_state_file_with_no_earlier_focus_key(
+    crew: ModuleType, capsys: pytest.CaptureFixture
+) -> None:
+    scouted(crew, capsys)
+    path = crew.state_path("demo")
+    data = json.loads(path.read_text())
+    del data["earlier_focus"]
+    path.write_text(json.dumps(data))
+    ledger = Ledger()
+    result = run(crew, ledger, "restore", "demo", capsys=capsys)
+    assert (result["restored_focus"], result["skipped_focus"]) == ([], [])
+
+
 def test_state_lives_under_the_agentihooks_home(
     crew: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
