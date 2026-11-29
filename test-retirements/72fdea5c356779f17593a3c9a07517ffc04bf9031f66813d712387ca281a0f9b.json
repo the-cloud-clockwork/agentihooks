@@ -1,0 +1,6 @@
+{
+  "tests/swarm_ledger/test_page_section_loads.py::test_one_failed_read_leaves_every_other_section_shown[phases]": {
+    "reader": "Standards reader",
+    "reason": "The head reverts the page section and swarm part loads of pull request 14293 because both hosted ledger pods were OOMKilled on the release that adds them; the page returns to its previous seed and event reload, whose tests come back with the revert, so no section load behaviour remains to test."
+  }
+}
