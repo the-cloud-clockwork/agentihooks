@@ -22,6 +22,9 @@
     "tests/tick/steps/test_claim_order.py::test_launch_order_puts_normal_ordered_followup_first",
     "tests/swarm/test_followup_claim_order.py::test_ordered_followups_keep_oldest_order_first",
     "tests/swarm/test_followup_claim_order.py::test_focused_followup_with_a_missing_dependency_waits_without_crashing",
-    "tests/swarm/test_claim_view.py::test_claim_view_waits_for_a_focused_followup_with_a_missing_dependency"
+    "tests/swarm/test_claim_view.py::test_claim_view_waits_for_a_focused_followup_with_a_missing_dependency",
+    "tests/swarm/test_followup_claim_order.py::test_an_older_ordered_planned_task_precedes_a_later_ordered_followup",
+    "tests/swarm/test_followup_claim_order.py::test_an_earlier_ordered_followup_precedes_a_later_ordered_planned_task",
+    "tests/swarm/test_followup_claim_order.py::test_preferred_planned_work_precedes_an_ordered_followup"
   ]
 }

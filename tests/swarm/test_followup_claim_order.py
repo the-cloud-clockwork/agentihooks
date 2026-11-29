@@ -157,9 +157,8 @@ def test_prioritized_tasks_keep_preemption(exception: str) -> None:
 
 @pytest.mark.feature("swarm-followup-back-of-queue")
 @pytest.mark.parametrize("path", ["claim", "dispatcher", "readiness"])
-@pytest.mark.parametrize("rank", ["normal", "urgent"])
-def test_normal_ordered_followup_leads_even_when_listed_last(path: str, rank: str) -> None:
-    doc = document(task("planned", rank), task("follow", follow_up=True, ordered={"at": 100}))
+def test_normal_ordered_followup_leads_even_when_listed_last(path: str) -> None:
+    doc = document(task("planned"), task("follow", follow_up=True, ordered={"at": 100}))
     assert ordered(doc, path) == ["follow", "planned"]
 
 
@@ -172,6 +171,39 @@ def test_ordered_followups_keep_oldest_order_first(path: str) -> None:
         task("older", follow_up=True, ordered={"at": 100}),
     )
     assert ordered(doc, path) == ["older", "newer", "planned"]
+
+
+@pytest.mark.feature("swarm-followup-back-of-queue")
+@pytest.mark.parametrize("path", ["claim", "dispatcher", "readiness"])
+def test_an_older_ordered_planned_task_precedes_a_later_ordered_followup(path: str) -> None:
+    doc = document(
+        task("follow", follow_up=True, ordered={"at": 200}),
+        task("rest"),
+        task("planned", ordered={"at": 100}),
+    )
+    assert ordered(doc, path) == ["planned", "follow", "rest"]
+
+
+@pytest.mark.feature("swarm-followup-back-of-queue")
+@pytest.mark.parametrize("path", ["claim", "dispatcher", "readiness"])
+def test_an_earlier_ordered_followup_precedes_a_later_ordered_planned_task(path: str) -> None:
+    doc = document(task("planned", ordered={"at": 200}), task("follow", follow_up=True, ordered={"at": 100}))
+    assert ordered(doc, path) == ["follow", "planned"]
+
+
+@pytest.mark.feature("swarm-followup-back-of-queue")
+@pytest.mark.parametrize("path", ["claim", "dispatcher", "readiness"])
+@pytest.mark.parametrize("preferred", ["urgent", "focused"])
+def test_preferred_planned_work_precedes_an_ordered_followup(path: str, preferred: str) -> None:
+    doc = document(
+        task("follow", follow_up=True, ordered={"at": 100}),
+        task("rest"),
+        task("planned", "urgent" if preferred == "urgent" else "normal"),
+    )
+    if preferred == "focused":
+        doc["freezes"] = [{"verb": "focus", "target": "tasks/planned", "by": "operator"}]
+    expected = ["planned"] if preferred == "focused" and path == "readiness" else ["planned", "follow", "rest"]
+    assert ordered(doc, path) == expected
 
 
 @pytest.mark.feature("swarm-followup-back-of-queue")
