@@ -34,10 +34,8 @@ PART_READS = {
     **{name: (name,) for name in LIST_PARTS},
     "marks": ("plans", "phases", "slices", "tasks", "freezes"),
     "phase_status": ("phases", "tasks"),
-    "meta": (
-        *(key for key in READS if key not in LIST_PARTS or key in ("artifacts", "plans", "priorities", "questions")),
-        "tasks",
-    ),
+    "meta": tuple(key for key in READS if key not in (*PAGED, *LIST_PARTS)),
+    "counts": (*PAGED, "priorities", "questions"),
 }
 TASK_STATES = {"pr": 0, "claimed": 1, "open": 2, "blocked": 3}
 RANKS = ("urgent", "high", "normal", "low")
@@ -46,6 +44,7 @@ RANKS = ("urgent", "high", "normal", "low")
 def build(parts: dict[str, Any], tasks: list[Any], holds: tuple[str, bool], limits: dict[str, Any]) -> dict[str, Any]:
     state = {**parts, "tasks": tasks}
     meta = meta_part(state, limits)
+    counts = counts_part(state)
     kept = {
         key: list_part(key, state) if key in LIST_PARTS and isinstance(value, list) else value
         for key, value in parts.items()
@@ -55,8 +54,8 @@ def build(parts: dict[str, Any], tasks: list[Any], holds: tuple[str, bool], limi
         **kept,
         "marks": marks_part(state, holds),
         "phase_status": phase_part(state),
-        "sections": meta["sections"],
-        "_meta": meta["_meta"],
+        "sections": counts["sections"],
+        "_meta": {**meta["_meta"], **counts["_meta"]},
     }
 
 
@@ -78,15 +77,19 @@ def phase_part(parts: dict[str, Any]) -> dict[str, Any]:
 
 
 def meta_part(parts: dict[str, Any], limits: dict[str, Any]) -> dict[str, Any]:
+    raw: dict[str, Any] = parts.get("_meta") or {}
+    meta = {key: value for key, value in raw.items() if key in META_KEPT}
+    meta.update(limits=limits, events=(raw.get("events") or [])[-EVENTS_KEPT:])
+    kept = {key: value for key, value in parts.items() if key in PART_READS["meta"]}
+    return {**kept, "_meta": meta}
+
+
+def counts_part(parts: dict[str, Any]) -> dict[str, Any]:
     _, hidden = CLOSING.trimmed(parts)
     named = referenced(parts)
     closed = {name: counted(entry, named) for name, entry in hidden.items()}
-    raw: dict[str, Any] = parts.get("_meta") or {}
-    meta = {key: value for key, value in raw.items() if key in META_KEPT}
-    meta.update(closed=closed, limits=limits, events=(raw.get("events") or [])[-EVENTS_KEPT:])
-    kept = {key: value for key, value in parts.items() if key not in (*PAGED, *LIST_PARTS)}
     sections = {name: section(name, parts.get(name) or []) for name in PAGED}
-    return {**kept, "sections": sections, "_meta": meta}
+    return {"sections": sections, "_meta": {"closed": closed}}
 
 
 def part(name: str, parts: dict[str, Any], limits: dict[str, Any]) -> Any:
@@ -94,6 +97,8 @@ def part(name: str, parts: dict[str, Any], limits: dict[str, Any]) -> Any:
         return list_part(name, parts)
     if name == "phase_status":
         return phase_part(parts)
+    if name == "counts":
+        return counts_part(parts)
     return meta_part(parts, limits)
 
 
