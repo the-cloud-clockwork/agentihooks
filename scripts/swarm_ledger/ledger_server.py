@@ -368,6 +368,7 @@ def stream_resources(slug: str) -> dict:
 
 
 SUMMARIES: dict[str, tuple[object, dict]] = {}
+SECTIONS: dict[tuple[str, str], tuple[str, Any]] = {}
 SUMMARY_BUILDS: dict[str, threading.Lock] = {}
 
 
@@ -394,6 +395,40 @@ def ledger_summary(slug: str) -> dict:
         built["_meta"].update(page_version=served_version(), crew=active_crew(parts.get("_meta") or {}, core.now_ms()))
         SUMMARIES[slug] = (stored, built)
         return built
+
+
+def ledger_section(slug: str, name: str) -> Any:
+    from scripts.swarm_ledger.api import resources, summary, task_list
+
+    keys = summary.PART_READS[name]
+    read: dict[str, Any] = repository.read(slug, *(key for key in keys if key != "tasks"))
+    parts: dict[str, Any] = {key: value for key, value in read.items() if key in keys}
+    if "tasks" in keys:
+        parts["tasks"] = task_list.rows(repository, slug)[2]
+    holds: tuple[str, bool] | None = doctor_holds(slug) if name == "marks" else None
+    token = resources.revision((parts, holds))
+    cache_key = (slug, name)
+    with SUMMARY_BUILDS.setdefault(f"{slug}/sections/{name}", threading.Lock()):
+        held = SECTIONS.get(cache_key)
+        if held is None or held[0] != token:
+            built = summary.part(name, parts, PAGE_LIMITS) if holds is None else summary.marks_part(parts, holds)
+            held = (token, built)
+            SECTIONS[cache_key] = held
+        result = held[1]
+    if name == "meta":
+        return {
+            **result,
+            "_meta": {
+                **result["_meta"],
+                "page_version": served_version(),
+                "crew": active_crew(parts.get("_meta") or {}, core.now_ms()),
+            },
+        }
+    return result
+
+
+def swarm_part(slug: str, name: str) -> dict[str, Any]:
+    return ports.swarm().commands.part(swarm_store(), slug, name)
 
 
 def workspace_tails(slug, task_id):
@@ -454,6 +489,7 @@ def api_services(hooks: WriteHooks | None = None) -> "Services":
         workspace_tails=workspace_tails,
         stream_resources=stream_resources,
         summary=ledger_summary,
+        section=ledger_section,
         layout=ledger_layout.read,
         write_layout=writes.write_layout,
         write_gate=writes.write_gate,
@@ -464,6 +500,7 @@ def api_services(hooks: WriteHooks | None = None) -> "Services":
         doctor=writes.doctor,
         store=swarm_store,
         status=swarm_status,
+        part=swarm_part,
         models=swarm_models,
         control=writes.control,
         lifecycle=writes.lifecycle,

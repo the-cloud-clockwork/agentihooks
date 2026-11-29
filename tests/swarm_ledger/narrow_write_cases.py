@@ -12,7 +12,15 @@ HOUR_MS = 3600000
 CONTENT = {
     "title": "Narrow",
     "phases": [{"title": "Proof", "description": "d"}],
-    "tasks": [{"title": f"task {index}", "phase": "p1", "lane": "eng"} for index in range(4)],
+    "tasks": [
+        {
+            "title": f"task {index}",
+            "phase": "p1",
+            "lane": "eng",
+            "description": "words " * 40 + "\nDone when the stored claim names the admitted agent.",
+        }
+        for index in range(4)
+    ],
 }
 
 

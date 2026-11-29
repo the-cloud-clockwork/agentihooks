@@ -45,7 +45,15 @@ def operate(live: dict, op: dict, guards: dict | None = None) -> tuple[int, dict
 
 
 def add_task(live: dict, task: str, **fields: Any) -> None:
-    op = {"op": "task_add", "by": "swarm", "task": task, "title": f"Claim proof {task}", "lane": "eng", **fields}
+    op = {
+        "op": "task_add",
+        "by": "swarm",
+        "task": task,
+        "title": f"Claim proof {task}",
+        "lane": "eng",
+        "description": "words " * 40 + "\nDone when the stored claim names the admitted agent.",
+        **fields,
+    }
     status, reply = operate(live, op)
     assert status == 200, reply
 
@@ -186,7 +194,12 @@ def large(tmp_path: Any, tasks: int = 1000) -> SQLiteLedgerRepository:
         "title": "Large",
         "phases": [{"title": "Proof", "description": "d"}],
         "tasks": [
-            {"title": f"task {index}", "description": "words " * 200, "phase": "p1", "lane": "eng"}
+            {
+                "title": f"task {index}",
+                "description": "words " * 200 + "\nDone when the stored claim names the admitted agent.",
+                "phase": "p1",
+                "lane": "eng",
+            }
             for index in range(tasks)
         ],
     }

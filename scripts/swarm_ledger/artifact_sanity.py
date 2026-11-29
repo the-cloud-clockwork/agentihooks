@@ -217,7 +217,19 @@ def _summary(route: Any, doc: dict[str, Any]) -> None:
 
     data = {key: value for key, value in doc.items() if key not in summary.PAGED}
     data["sections"] = {name: summary.section(name, doc.get(name) or []) for name in summary.PAGED}
-    route.fulfill(json={"data": data, "revision": "r"})
+    path = urlsplit(route.request.url).path
+    if "/sections/" in path:
+        name = path.rsplit("/", 1)[1]
+        lists = summary.LIST_PARTS
+        data = (
+            {key: value for key, value in data.items() if key not in (*lists, "marks", "phase_status")}
+            if name == "meta"
+            else doc.get(name, [] if name in lists else {})
+        )
+    reply = {"data": data, "revision": "r"}
+    if isinstance(data, list):
+        reply.update(total=len(data), next_offset=None)
+    route.fulfill(json=reply)
 
 
 def _open_page(route: Any, doc: dict[str, Any]) -> None:
@@ -238,10 +250,12 @@ def _feed(route: Any, doc: dict[str, Any]) -> None:
     parts = urlsplit(url)
     if parts.path.endswith("/events"):
         return _events(route, doc)
-    if parts.path.endswith("/summary"):
+    if parts.path.endswith("/summary") or "/sections/" in parts.path:
         return _summary(route, doc)
-    if parts.path.endswith("/swarm") or "/swarm/" in parts.path:
+    if parts.path.endswith("/swarm"):
         return _swarm(route)
+    if "/swarm/" in parts.path:
+        return route.fulfill(status=404, body="no swarm")
     if "state=open" in parts.query:
         return _open_page(route, doc)
     return route.fulfill(status=404, body="no such route")

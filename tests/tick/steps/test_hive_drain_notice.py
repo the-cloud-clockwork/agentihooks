@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from scripts.hive import master_notice, registry, sweep
-from scripts.inbox.store import InboxStore, Item
+from scripts.inbox.store import Gone, InboxStore, Item
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.tick import registry as tick_registry
 from scripts.tick.steps import CallStep, budgets, host
@@ -27,13 +27,25 @@ MEMBER = {
 
 
 @pytest.fixture
-def store(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
-    """Three swarms on one fake Redis, with a registry clock that moves one millisecond per read."""
+def server() -> Any:
+    """The fake Redis server the swarm store talks to, so a second client can stand for a restarted controller."""
     import fakeredis
 
+    return fakeredis.FakeServer()
+
+
+def _client(server: Any) -> RedisStore:
+    import fakeredis
+
+    return RedisStore(fakeredis.FakeRedis(server=server, decode_responses=True))
+
+
+@pytest.fixture
+def store(server: Any, monkeypatch: pytest.MonkeyPatch) -> RedisStore:
+    """Three swarms on one fake Redis, with a registry clock that moves one millisecond per read."""
     ticks = iter(range(NOW_MS, NOW_MS + 1_000_000))
     monkeypatch.setattr(registry, "wall_ms", lambda: next(ticks))
-    result = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    result = _client(server)
     for slug in SWARMS:
         result.create(SwarmConfig(slug, "/repo", 1, 1))
     return result
@@ -94,6 +106,19 @@ def _member_stop(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> dict[str
     return names
 
 
+def _sends(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Record the address of every inbox send from now on, still sending each."""
+    sends: list[str] = []
+    original = InboxStore.send
+
+    def recorded(inbox: InboxStore, sender: str, address: str, *args: Any, **kwargs: Any) -> Item:
+        sends.append(address)
+        return original(inbox, sender, address, *args, **kwargs)
+
+    monkeypatch.setattr(InboxStore, "send", recorded)
+    return sends
+
+
 @pytest.mark.feature("hive-stop-drain-notice")
 def test_hive_drain_notice() -> None:
     """The hive drain notice step registers in group wrapper health on the slow lane every two minutes with its
@@ -132,6 +157,89 @@ def test_a_second_pass_over_the_same_drain_sends_no_new_master_item(
     _pass(store)
 
     assert [_texts(store, slug) for slug in SWARMS] == [[_drained(names["sw"])], [_drained(names["other"])], []]
+
+
+@pytest.mark.feature("hive-stop-drain-notice")
+def test_a_pass_after_the_drain_notice_landed_enters_no_inbox_send(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    names = _member_stop(store, monkeypatch)
+    _pass(store)
+    sends = _sends(monkeypatch)
+
+    _pass(store)
+
+    assert sends == []
+    assert [_texts(store, slug) for slug in SWARMS] == [[_drained(names["sw"])], [_drained(names["other"])], []]
+
+
+@pytest.mark.feature("hive-stop-drain-notice")
+def test_a_restarted_controller_on_the_same_redis_enters_no_inbox_send_for_a_landed_notice(
+    store: RedisStore, server: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    names = _member_stop(store, monkeypatch)
+    _pass(store)
+    restarted = _client(server)
+    sends = _sends(monkeypatch)
+
+    _pass(restarted)
+
+    assert sends == []
+    assert [_texts(store, slug) for slug in SWARMS] == [[_drained(names["sw"])], [_drained(names["other"])], []]
+
+
+@pytest.mark.feature("hive-stop-drain-notice")
+def test_a_send_the_inbox_refuses_as_a_duplicate_leaves_one_item_and_holds_no_exception(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    names = _member_stop(store, monkeypatch)
+    _pass(store)
+
+    def unseen(inbox: InboxStore, item_id: str) -> Item:
+        raise Gone(f"no message {item_id}")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(InboxStore, "get", unseen)
+        sends = _sends(patch)
+        _pass(store)
+
+    assert sends == ["master@other", "master@sw"]
+    assert [_texts(store, slug) for slug in SWARMS] == [[_drained(names["sw"])], [_drained(names["other"])], []]
+
+
+@pytest.mark.feature("hive-stop-drain-notice")
+def test_a_swarm_whose_agent_lands_on_the_draining_hive_after_the_first_notice_is_told_on_the_next_pass(
+    store: RedisStore,
+) -> None:
+    registry.update(store.redis, HIVE, ["ui=no"])
+    early = AgentRecord(store.next_name("sw", "eng"), "eng", "t-eng", seat="eng-1@sw", hive=HIVE)
+    first = store.start_execution("sw", replace(early, state="working"))
+    registry.update(store.redis, HIVE, ["draining=yes"], drain=STOPPING)
+    _pass(store)
+    late = AgentRecord(store.next_name("other", "eng"), "eng", "t-eng", seat="eng-1@other", hive=HIVE)
+    second = store.start_execution("other", replace(late, state="working"))
+
+    _pass(store)
+
+    assert [_texts(store, slug) for slug in SWARMS] == [[_drained([first.name])], [_drained([second.name])], []]
+
+
+@pytest.mark.feature("hive-stop-drain-notice")
+def test_a_new_drain_of_the_same_hive_after_an_undrain_reaches_each_served_master_again(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    names = _member_stop(store, monkeypatch)
+    _pass(store)
+    registry.update(store.redis, HIVE, ["draining=no"], drain=registry.Drain("worker", "the worker started"))
+    registry.update(store.redis, HIVE, ["draining=yes"], drain=STOPPING)
+
+    _pass(store)
+
+    assert [_texts(store, slug) for slug in SWARMS] == [
+        [_drained(names["sw"])] * 2,
+        [_drained(names["other"])] * 2,
+        [],
+    ]
 
 
 @pytest.mark.feature("hive-stop-drain-notice")

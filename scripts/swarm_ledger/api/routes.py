@@ -74,6 +74,8 @@ def dispatch(handler: object, services: Services) -> dict | str | None:
 
 def ledger_get(handler: object, services: Services, slug: str, path: str) -> dict | None:
     query: dict[str, Any] = pagination(handler.path)
+    if path.startswith("sections/"):
+        return section_read(services, slug, path.removeprefix("sections/"), query)
     if query.get("state") == "open":
         if path not in summary.PAGED or query.keys() & {"q", "cursor"}:
             raise APIError(400, "schema_invalid", OPEN_ONLY)
@@ -91,7 +93,7 @@ def ledger_get(handler: object, services: Services, slug: str, path: str) -> dic
     if CONTEXT_RE.fullmatch(unquote(path)):
         return context_evidence(services, slug, *unquote(path).split("/")[2:])
     if path == "swarm" or path.startswith("swarm/"):
-        return resources.swarm_read(services.swarm.status(slug), path, query)
+        return swarm_read(services, slug, path, query)
     if WORKSPACE_RE.fullmatch(path):
         return workspace(services, slug, path.split("/")[1])
     return ledger_read(services, slug, path, query)
@@ -131,8 +133,34 @@ def open_read(services: Services, slug: str, path: str, query: dict[str, Any]) -
     if path != "tasks":
         return resources.open_page(summary.view_rows(path, collection(services, slug, path), set()), query)
     rows: list[Any] = task_list.rows(services.repository, slug)[2]
-    marks: dict[str, Any] = services.ledger.summary(slug)["marks"]
+    marks: dict[str, Any] = services.ledger.section(slug, "marks")
     return resources.open_page(summary.view_rows(path, rows, set(marks.get("frozen") or [])), query)
+
+
+def section_read(services: Services, slug: str, name: str, query: dict[str, Any]) -> dict[str, Any]:
+    if name not in summary.PART_READS:
+        raise APIError(404, "resource_missing", "No such ledger section")
+    allowed: set[str] = {"offset", "limit"} if name in summary.LIST_PARTS else set()
+    if query.keys() - allowed:
+        raise APIError(400, "schema_invalid", "Only list sections take offset and limit")
+    try:
+        data = services.ledger.section(slug, name)
+    except Exception as exc:
+        raise APIError(503, "section_unavailable", f"Section {name} could not be read") from exc
+    if name in summary.LIST_PARTS:
+        return resources.section_page(data, query)
+    return {"data": data, "revision": resources.revision(data)}
+
+
+def swarm_read(services: Services, slug: str, path: str, query: dict[str, Any]) -> dict[str, Any]:
+    if path == "swarm":
+        return resources.swarm_read(services.swarm.status(slug), path, query)
+    name = path.removeprefix("swarm/")
+    try:
+        status = services.swarm.part(slug, name)
+    except Exception as exc:
+        raise APIError(503, "section_unavailable", f"Section {name} could not be read") from exc
+    return resources.swarm_read(status, path, query)
 
 
 def collection(services: Services, slug: str, path: str) -> list[Any]:
