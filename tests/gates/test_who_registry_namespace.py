@@ -47,3 +47,14 @@ def test_a_record_from_another_namespace_gives_no_name_and_no_swarm(pid_one_reco
     pid_one_record.setattr(broadcast, "_local_namespace", lambda: SANDBOX)
 
     assert (broadcast.session_name(1), broadcast.session_swarm(1)) == ("", "")
+
+
+@pytest.mark.feature("identity-pin-ignores-other-namespace-records")
+def test_an_unreadable_local_namespace_refuses_stamped_records_and_keeps_unstamped_ones(
+    pid_one_record: pytest.MonkeyPatch,
+) -> None:
+    pid_one_record.setattr(broadcast, "_local_namespace", lambda: "")
+    stamped = broadcast.session_name(1)
+    broadcast._save_sessions({"legacy": {"pid": 1, "status": "alive", "name": ENDED}})
+
+    assert (stamped, broadcast.session_name(1)) == ("", ENDED)

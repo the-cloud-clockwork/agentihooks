@@ -17666,7 +17666,8 @@
       "tests": [
         "tests/gates/test_who_registry_namespace.py::test_a_command_in_the_registering_namespace_keeps_the_registry_name",
         "tests/gates/test_who_registry_namespace.py::test_a_sandboxed_command_takes_its_own_name_over_a_pid_one_record_of_the_pod",
-        "tests/gates/test_who_registry_namespace.py::test_a_record_from_another_namespace_gives_no_name_and_no_swarm"
+        "tests/gates/test_who_registry_namespace.py::test_a_record_from_another_namespace_gives_no_name_and_no_swarm",
+        "tests/gates/test_who_registry_namespace.py::test_an_unreadable_local_namespace_refuses_stamped_records_and_keeps_unstamped_ones"
       ]
     }
   ],
