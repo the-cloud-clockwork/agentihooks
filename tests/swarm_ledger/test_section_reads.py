@@ -169,6 +169,7 @@ def test_swarm_parts_only_invoke_their_own_live_sources(monkeypatch: pytest.Monk
         key=Mock(return_value="published"),
         config=Mock(return_value=config),
     )
+    monkeypatch.setattr(commands.time, "time_ns", lambda: 10_000_000_000)
     readers = {
         "quota": (quota_refresh, "latest", {"new": 2}),
         "last_tick_activity": (tick_activity, "read", {"stage": "done"}),
@@ -203,10 +204,24 @@ def test_swarm_parts_only_invoke_their_own_live_sources(monkeypatch: pytest.Monk
     assert store.config.called is (name == "config")
     assert cards.called is (name in ("executions", "ledger_state_projection_errors"))
     assert enabled.called is (name == "context")
-    store.redis.get.assert_called_once_with("published")
-    store.key.assert_called_once_with("proof", "published")
+    if name in ("last_tick_activity", "top_bottleneck", "commands", "terminals", "recovery", "context"):
+        store.redis.get.assert_not_called()
+        store.key.assert_not_called()
+    else:
+        store.redis.get.assert_called_once_with("published")
+        store.key.assert_called_once_with("proof", "published")
     if name == "lifecycle":
         mocks[name].assert_called_once_with(store, "proof", task_revisions={"t": 3})
+    if name == "quota":
+        mocks[name].assert_called_once_with(store, "proof", {"old": 1})
+    if name in ("last_tick_activity", "commands"):
+        mocks[name].assert_called_once_with(store, "proof")
+    if name in ("top_bottleneck", "terminals", "recovery", "context"):
+        mocks[name].assert_called_once_with(store, "proof", 10_000)
+    if name in ("executions", "ledger_state_projection_errors"):
+        cards.assert_called_once_with([{"name": "one"}], {"panes": []})
+    if name != "missing":
+        assert commands.part(cast(Any, store), "proof", name)[name] == commands.view(cast(Any, store), "proof")[name]
 
 
 @pytest.mark.feature("ledger-section-reads")
@@ -270,3 +285,98 @@ def test_question_part_keeps_the_same_closed_window(monkeypatch: pytest.MonkeyPa
     )
     stored(monkeypatch, state)
     assert ledger_server.ledger_section("proof", "questions") == built["questions"] == state["questions"][2:]
+
+
+@pytest.mark.feature("ledger-section-reads")
+def test_swarm_parts_preserve_optional_published_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    from typing import cast
+    from unittest.mock import Mock
+
+    from scripts.swarm import context_view, lifecycle, quota_refresh
+
+    store = SimpleNamespace(
+        redis=SimpleNamespace(get=Mock(return_value=None)),
+        key=lambda slug, name: name,
+        config=lambda slug: SimpleNamespace(state="running", autonomy="delegate", extra=3),
+    )
+    assert commands.part(cast(Any, store), "proof", "agents") == {"agents": []}
+    assert commands.part(cast(Any, store), "proof", "tasks") == {"tasks": {}}
+    assert commands.part(cast(Any, store), "proof", "config") == {
+        "config": {"state": "running", "autonomy": "delegate", "extra": 3}
+    }
+    store.redis.get.return_value = json.dumps({"status": {"quota": {"old": 1}}})
+    monkeypatch.setattr(quota_refresh, "latest", lambda *args: None)
+    assert commands.part(cast(Any, store), "proof", "quota") == {"quota": {"old": 1}}
+    store.redis.get.return_value = json.dumps({"status": {}})
+    assert commands.part(cast(Any, store), "proof", "quota") == {"quota": None}
+    monkeypatch.setattr(context_view, "enabled", lambda environ: False)
+    assert commands.part(cast(Any, store), "proof", "context") == {"context": None}
+    life = Mock(return_value={})
+    monkeypatch.setattr(lifecycle, "view", life)
+    assert commands.part(cast(Any, store), "proof", "lifecycle") == {"lifecycle": {}}
+    life.assert_called_once_with(store, "proof", task_revisions={})
+    monkeypatch.setattr(commands.visibility, "read", lambda *args: {})
+    cards = Mock(return_value=({}, 0))
+    monkeypatch.setattr(commands.execution_card, "cards", cards)
+    assert commands.part(cast(Any, store), "proof", "executions") == {"executions": {}}
+    cards.assert_called_once_with([], {})
+
+
+@pytest.mark.feature("ledger-section-reads")
+def test_a_swarm_domain_error_is_unavailable_for_only_its_part(
+    live: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm.store import SwarmError
+
+    def refused(slug: str) -> None:
+        raise SwarmError("unreadable configuration")
+
+    store = SimpleNamespace(
+        redis=SimpleNamespace(get=lambda key: json.dumps({"status": {"promotion": 3}})),
+        key=lambda slug, name: name,
+        config=refused,
+    )
+    monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
+    assert request(live, "GET", "swarm/config") == (
+        503,
+        {"error": {"code": "section_unavailable", "message": "Section config could not be read"}},
+    )
+    assert request(live, "GET", "swarm/promotion")[1]["data"] == 3
+
+
+@pytest.mark.feature("ledger-section-reads")
+def test_missing_and_empty_list_parts_remain_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+    stored(monkeypatch, {})
+    assert ledger_server.ledger_section("proof", "notes") == []
+    assert ledger_server.ledger_section("proof", "questions") == []
+    assert summary.build({"notes": None}, [], ("", False), {})["notes"] is None
+
+
+@pytest.mark.feature("ledger-section-reads")
+@pytest.mark.parametrize(
+    "name", ["last_tick_activity", "top_bottleneck", "commands", "terminals", "recovery", "context"]
+)
+def test_live_swarm_parts_never_read_unrelated_published_status(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    from typing import cast
+    from unittest.mock import Mock
+
+    from scripts.swarm import context_view, recovery_view, tick_activity
+
+    published = Mock(side_effect=OSError("unreadable published status"))
+    store = SimpleNamespace(redis=SimpleNamespace(get=published), key=lambda slug, key: key)
+    monkeypatch.setattr(tick_activity, "read", lambda *args: {"tick": True})
+    monkeypatch.setattr(commands.bottleneck_status, "report", lambda *args: {"clear": True})
+    monkeypatch.setattr(commands, "rows", lambda *args: [])
+    monkeypatch.setattr(commands.visibility, "read", lambda *args: {})
+    monkeypatch.setattr(recovery_view, "view", lambda *args: {"ready": True})
+    monkeypatch.setattr(context_view, "enabled", lambda environ: False)
+    expected: dict[str, Any] = {
+        "last_tick_activity": {"tick": True},
+        "top_bottleneck": {"clear": True},
+        "commands": [],
+        "terminals": {},
+        "recovery": {"ready": True},
+        "context": None,
+    }
+    assert commands.part(cast(Any, store), "proof", name) == {name: expected[name]}
+    published.assert_not_called()

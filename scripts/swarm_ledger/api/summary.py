@@ -58,7 +58,7 @@ def build(parts: dict[str, Any], tasks: list[Any], holds: tuple[str, bool], limi
 
 
 def list_part(name: str, parts: dict[str, Any]) -> list[Any]:
-    rows = parts.get(name) or []
+    rows: list[Any] = parts.get(name) or []
     if name != "questions":
         return rows
     view, _ = CLOSING.trimmed({name: rows})

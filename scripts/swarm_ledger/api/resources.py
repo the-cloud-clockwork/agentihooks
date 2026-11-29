@@ -244,7 +244,7 @@ def envelope(rows: list, rev: str, next_cursor: str | None, hash_page: bool) -> 
     return reply
 
 
-def swarm_read(status: dict | None, path: str, query: dict) -> dict:
+def swarm_read(status: dict[str, Any] | None, path: str, query: dict[str, Any]) -> dict[str, Any]:
     if status is None:
         raise APIError(404, "swarm_missing", "No swarm for this ledger")
     collections = {key: item for key, item in status.items() if isinstance(item, list)}

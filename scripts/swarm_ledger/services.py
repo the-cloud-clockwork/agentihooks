@@ -32,7 +32,7 @@ class Swarm:
     doctor: Mapping[str, list[str]]
     store: Callable[[], object]
     status: Callable[[str], dict | None]
-    part: Callable[[str, str], dict | None]
+    part: Callable[[str, str], dict[str, Any] | None]
     models: Callable[[], dict]
     control: Callable[..., tuple[dict | None, str]]
     lifecycle: Callable[[str, dict, bool], tuple[dict | None, str]]

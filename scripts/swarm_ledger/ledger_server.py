@@ -426,12 +426,8 @@ def ledger_section(slug: str, name: str) -> Any:
     return result
 
 
-def swarm_part(slug: str, name: str) -> dict[str, Any] | None:
-    swarm = ports.swarm()
-    try:
-        return swarm.commands.part(swarm_store(), slug, name)
-    except swarm.store.SwarmError:
-        return None
+def swarm_part(slug: str, name: str) -> dict[str, Any]:
+    return ports.swarm().commands.part(swarm_store(), slug, name)
 
 
 def workspace_tails(slug, task_id):

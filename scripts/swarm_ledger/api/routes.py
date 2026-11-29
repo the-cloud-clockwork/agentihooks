@@ -140,7 +140,7 @@ def open_read(services: Services, slug: str, path: str, query: dict[str, Any]) -
 def section_read(services: Services, slug: str, name: str, query: dict[str, Any]) -> dict[str, Any]:
     if name not in summary.PART_READS:
         raise APIError(404, "resource_missing", "No such ledger section")
-    allowed = {"offset", "limit"} if name in summary.LIST_PARTS else set()
+    allowed: set[str] = {"offset", "limit"} if name in summary.LIST_PARTS else set()
     if query.keys() - allowed:
         raise APIError(400, "schema_invalid", "Only list sections take offset and limit")
     try:
