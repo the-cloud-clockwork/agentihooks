@@ -199,6 +199,29 @@ def test_unfreezing_a_task_no_focus_covers_needs_no_words(doc: dict[str, Any], f
 
 
 @pytest.mark.feature("swarm-followup-filing-frozen")
+def test_unfreezing_a_followup_under_its_own_kind_focus_needs_operator_words(doc: dict[str, Any]) -> None:
+    done = context()
+    assert ledger_tasks._add(doc, {**ADD, "follow_up": True}, done)
+    doc["tasks"][0]["kind"] = "ops"
+    doc["freezes"].append({"id": "focus", "verb": "focus", "target": "kind:ops", "by": MASTER, "at": 1, "reason": ""})
+    clear = {"op": "freeze_clear", "id": "clear", "by": MASTER, "target": "tasks/f1"}
+    assert ledger_freezes.apply(doc, clear, done) is False
+    assert FROZEN in doc["freezes"]
+    assert done.refused == [REFUSED]
+
+
+@pytest.mark.feature("swarm-followup-filing-frozen")
+def test_a_freeze_on_a_removed_task_clears_in_a_ledger_without_tasks(doc: dict[str, Any]) -> None:
+    done = context()
+    del doc["tasks"]
+    doc["freezes"] = [FROZEN]
+    clear = {"op": "freeze_clear", "id": "clear", "by": MASTER, "target": "tasks/f1"}
+    assert ledger_freezes.apply(doc, clear, done)
+    assert doc["freezes"] == []
+    assert done.refused == []
+
+
+@pytest.mark.feature("swarm-followup-filing-frozen")
 def test_verified_urgent_update_on_an_open_followup_is_allowed(doc: dict[str, Any]) -> None:
     done = context()
     assert ledger_tasks._add(doc, {**ADD, "follow_up": True, "critical": True}, done)
