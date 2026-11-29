@@ -5,7 +5,7 @@ import pytest
 
 from hooks.context import operator_words
 from scripts.swarm_ledger import ledger_core as core
-from scripts.swarm_ledger import ledger_freezes, ledger_tasks, new_ledger
+from scripts.swarm_ledger import ledger_enhancement, ledger_freezes, ledger_tasks, new_ledger
 from scripts.swarm_ledger.api import resources, schemas
 from scripts.swarm_ledger.repository import rows
 from tests.swarm_ledger import legacy_page
@@ -503,6 +503,7 @@ def test_effective_thaw_grades_before_exposing_thin_work(target: str) -> None:
     thawed, rejected = write("freeze_clear", by=MASTER, target=target)
     assert rejected == []
     assert grading_row(thawed)["enhancement"] == "needed"
+    assert ledger_enhancement.frozen(thawed, grading_row(thawed)) is False
     assert [task["id"] for task in thawed["tasks"] if task.get("enhances") == "t2"] == ["enhance-t2"]
     repeated, rejected = write("freeze_clear", by=MASTER, target=target)
     assert rejected == []
@@ -555,7 +556,12 @@ def test_freeze_withdraws_active_planning_and_thaw_reuses_its_identity(plan_stat
         description="Preserve this planner work.",
     )
     assert rejected == []
-    _, rejected = write("task_update", by="swarm", item="tasks/enhance-t2", fields={"state": plan_state})
+    _, rejected = write(
+        "task_update",
+        by="swarm",
+        item="tasks/enhance-t2",
+        fields={"state": "open", "parked_on": ["t1"]} if plan_state == "parked" else {"state": plan_state},
+    )
     assert rejected == []
     _, rejected = write("task_enhancement", by="swarm", item="tasks/t2", enhancement="needed")
     assert rejected == []

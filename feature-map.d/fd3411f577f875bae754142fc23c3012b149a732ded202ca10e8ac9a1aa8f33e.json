@@ -15,6 +15,11 @@
     "tests/swarm/test_enhance_close.py::test_stale_real_release_preserves_both_current_records",
     "tests/swarm/test_enhance_close.py::test_real_release_withdraws_non_open_associated_planning",
     "tests/swarm/test_enhance_close.py::test_late_planner_settlement_preserves_the_current_target_decision",
-    "tests/swarm_ledger/test_task_update_narrow_write.py::test_hosted_assignment_grades_thin_work_without_a_periodic_pass"
+    "tests/swarm_ledger/test_task_update_narrow_write.py::test_hosted_assignment_grades_thin_work_without_a_periodic_pass",
+    "tests/swarm/test_enhance_close.py::test_the_periodic_pass_reconciles_existing_frozen_enhancement_planning",
+    "tests/swarm/test_enhance_close.py::test_a_withdrawal_notice_reaches_the_original_planner_even_after_thaw"
+  ],
+  "rules": [
+    "enhancement-release-unguarded-scope"
   ]
 }

@@ -12,7 +12,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts.swarm import claim_hold, enhance_review, enhance_sweep, plan_review, prompt, slice_check
+from scripts.swarm import claim_hold, enhance_review, enhance_sweep, ledger_events, plan_review, prompt, slice_check
 from scripts.swarm import cli as swarm_cli
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 from scripts.swarm_ledger import ledger as ledger_cli
@@ -620,7 +620,18 @@ def test_the_master_release_frees_a_held_task_whose_spec_states_its_proof_throug
         1,
         0,
     )
-    assert [op["op"] for op in released[0]] == ["task_enhancement", "set"]
+    assert [op["op"] for op in released[0]] == ["task_enhancement"]
+    assert released[0][0]["release"] == [
+        {
+            "id": ENHANCE,
+            "enhances": TARGET,
+            "state": "open",
+            "claimed_by": "",
+            "claim_generation": 0,
+            "done": False,
+            "out_of_scope": False,
+        }
+    ]
     assert (task(TARGET)["enhancement"], task(ENHANCE)["out_of_scope"]) == ("skipped", True)
     assert hold(TARGET) == ""
 
@@ -674,7 +685,12 @@ def test_stale_real_release_preserves_both_current_records(seats: Seats) -> None
 @pytest.mark.parametrize("plan_state", ["claimed", "parked", "blocked"])
 def test_real_release_withdraws_non_open_associated_planning(seats: Seats, plan_state: str) -> None:
     ledger = release_target(seats)
-    ledger.update_task(SLUG, ENHANCE, {"state": plan_state}, by="swarm")
+    ledger.update_task(
+        SLUG,
+        ENHANCE,
+        {"state": "open", "parked_on": [TARGET]} if plan_state == "parked" else {"state": plan_state},
+        by="swarm",
+    )
     result = enhance_sweep.release(
         state(SLUG)["tasks"], lambda _: True, RefusingRelease(), MASTER, pause=lambda _: None
     )
@@ -690,9 +706,75 @@ def test_late_planner_settlement_preserves_the_current_target_decision(thin: Sea
     _, ledger = thin
     sliced(ledger, section())
     closing = enhance_review.close(SLUG, task(ENHANCE), level)
-    ledger.update_task(SLUG, ENHANCE, {"state": "done"}, by=PLANNER)
+    ledger.update_task(SLUG, ENHANCE, {"state": "done", "proof": {"slice": TARGET}}, by=PLANNER)
     ledger.set_enhancement(SLUG, TARGET, decision, MASTER)
     inbox = Mock()
     enhance_review.settle(ledger, inbox, SLUG, PLANNER, closing)
     assert task(TARGET)["enhancement"] == decision
     inbox.send.assert_not_called()
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize("plan_state", ["open", "claimed", "blocked"])
+def test_the_periodic_pass_reconciles_existing_frozen_enhancement_planning(plan_state: str) -> None:
+    step = {found.name: found for found in registry.steps()}["thin task pass"]
+    writes: list[dict[str, object]] = []
+
+    class Recording(FakeLedger):
+        def mutate(self, operations: Sequence[Mapping[str, object]], *, deadline: Deadline) -> object:
+            writes.extend(dict(operation) for operation in operations)
+            return None
+
+    doc = {
+        "tasks": [
+            {"id": TARGET, "lane": "eng", "state": "open", "description": "Thin.", "frozen": True},
+            {"id": ENHANCE, "lane": "plan", "kind": "plan", "state": plan_state, "enhances": TARGET},
+            {"id": "unrelated", "lane": "plan", "kind": "plan", "state": "claimed"},
+        ],
+        "phases": [],
+        "plans": [],
+        "slices": [],
+        "freezes": [],
+    }
+    tools = replace(fake_tools(), ledger=Recording()).for_effects(frozenset({"inbox", "ledger"}))
+    values: dict[str, Any] = {"doc": doc, "tools": tools, "deadline": Deadline.after(5), "slug": SLUG, "inbox": Mock()}
+    assert isinstance(step, CallStep)
+    step.call(None, values.__getitem__)
+    assert [(operation["op"], operation["item"]) for operation in writes] == [("task_grade", f"tasks/{TARGET}")]
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_a_withdrawal_notice_reaches_the_original_planner_even_after_thaw(thin: Seats) -> None:
+    store, ledger = thin
+    _, rejected = core.sync(SLUG, ops=[{"op": "join", "id": "withdraw-join", "by": MASTER, "role": "orchestrator"}])
+    assert rejected == []
+    store.redis.set(store.key(SLUG, ledger_events.EVENTS_CURSOR), state(SLUG)["_meta"]["rev"])
+    _, rejected = core.sync(
+        SLUG,
+        ops=[
+            {
+                "op": "freeze_set",
+                "id": "withdraw-freeze",
+                "by": MASTER,
+                "verb": "freeze",
+                "target": f"tasks/{TARGET}",
+            }
+        ],
+    )
+    assert rejected == []
+    _, rejected = core.sync(
+        SLUG,
+        ops=[
+            {
+                "op": "freeze_clear",
+                "id": "withdraw-thaw",
+                "by": MASTER,
+                "target": f"tasks/{TARGET}",
+            }
+        ],
+    )
+    assert rejected == []
+    assert task(ENHANCE)["claimed_by"] == ""
+    inbox = enhance_review.InboxStore(store.redis)
+    ledger_events.event_pass(inbox, store, SLUG, state(SLUG), ledger, 1, github=lambda _: None)
+    assert any("withdrawn" in item.text for item in items(store, PLANNER))

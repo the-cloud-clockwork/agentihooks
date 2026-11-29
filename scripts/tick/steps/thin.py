@@ -35,10 +35,11 @@ def _thin_task_pass(tick: Any, get: Get) -> list[str]:
     doc: dict[str, Any] = get("doc")
     tasks: list[dict[str, Any]] = doc["tasks"]
     ids = {task["id"] for task in tasks}
-    lines: list[str] = []
+    lines = withdraw_frozen(doc, tools.ledger, deadline)
     generated = [task for task in tasks if task.get("enhances") or task.get("profile") == "documentation"]
     if generated:
-        lines, tasks = _cleanup(generated, tasks, tools.ledger, deadline)
+        cleaned, tasks = _cleanup(generated, tasks, tools.ledger, deadline)
+        lines += cleaned
     queued: list[str] = []
     for task in takewhile(lambda _: not deadline.expired, filter(unfrozen(doc), filter(unchecked, tasks))):
         if problems := thin_task.thin({"description": "", **task}):
@@ -90,6 +91,30 @@ def _scope_obsolete(ledger: Ledger, deadline: Deadline, tid: str, reason: str) -
     except LedgerRefused as exc:
         return f"refused cleanup of {tid}: {exc}"
     return f"scoped out {tid}: {reason}"
+
+
+def withdraw_frozen(doc: dict[str, Any], ledger: Ledger, deadline: Deadline) -> list[str]:
+    available = unfrozen(doc)
+    tasks = {task["id"]: task for task in doc.get("tasks", [])}
+    linked = {
+        plan["enhances"]
+        for plan in tasks.values()
+        if plan.get("enhances") in tasks
+        and not plan.get("out_of_scope")
+        and not plan.get("done")
+        and plan.get("state") != "done"
+        and not available(tasks[plan["enhances"]])
+    }
+    lines: list[str] = []
+    for target in takewhile(lambda _: not deadline.expired, islice(sorted(linked), 50)):
+        operation = {"op": "task_grade", "id": f"thin-withdraw-{target}", "by": SENDER, "item": f"tasks/{target}"}
+        try:
+            ledger.mutate([operation], deadline=deadline)
+        except LedgerRefused as exc:
+            lines.append(f"refused frozen enhancement withdrawal for {target}: {exc}")
+        else:
+            lines.append(f"checked frozen enhancement planning for {target}")
+    return lines
 
 
 def unfrozen(doc: dict[str, Any]) -> Callable[[dict[str, Any]], bool]:

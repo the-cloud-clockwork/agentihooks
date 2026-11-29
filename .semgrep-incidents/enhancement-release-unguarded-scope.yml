@@ -1,0 +1,10 @@
+rules:
+  - id: enhancement-release-unguarded-scope
+    languages: [python]
+    severity: ERROR
+    message: Linked enhancement release must use one guarded domain mutation.
+    paths:
+      include:
+        - /scripts/swarm/enhance_sweep.py
+        - enhancement-release-unguarded-scope.py
+    pattern: '{"op": "set", ..., "path": $PATH, ...}'

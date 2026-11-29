@@ -4,7 +4,7 @@ import re
 import time
 from typing import Any
 
-from scripts.swarm_ledger import ports
+from scripts.swarm_ledger import ledger_enhancement, ports
 from scripts.swarm_ledger.ledger_kinds import KINDS
 from scripts.swarm_ledger.ledger_tasks import LANES
 from scripts.swarm_ledger.op_context import OpContext
@@ -146,7 +146,11 @@ def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     if found is None:
         return False
     by, words = found
-    return _set(doc, op, ctx, by, words) if op["op"] == "freeze_set" else _clear(doc, op, ctx, by)
+    before = ledger_enhancement.freezes(doc)
+    applied = _set(doc, op, ctx, by, words) if op["op"] == "freeze_set" else _clear(doc, op, ctx, by)
+    if applied:
+        ledger_enhancement.reconcile(doc, before, ctx)
+    return applied
 
 
 def lines(doc: dict) -> list[str]:

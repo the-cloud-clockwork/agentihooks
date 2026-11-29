@@ -8,7 +8,7 @@ import ledger_comments
 import ledger_kinds
 
 from scripts.forge.remote import CHANGE_LINK
-from scripts.swarm_ledger import ledger_plans, ledger_rank, ports, task_dependencies
+from scripts.swarm_ledger import ledger_enhancement, ledger_plans, ledger_rank, ports, task_dependencies
 from scripts.swarm_ledger.op_context import OpContext
 
 AUTHOR_RE = re.compile(r"^[A-Za-z][\w.@-]{0,63}$")
@@ -782,6 +782,11 @@ def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     task = next((t for t in doc.get("tasks", []) if t["id"] == task_id), None)
     if (gated := _gated(doc, op, ctx, task)) is not None:
         return gated
+    if ledger_enhancement.assignment(doc, task, op["fields"], ctx):
+        return False
+    if task.get("enhances") and task.get("out_of_scope") and op["fields"].get("state") == "done":
+        ctx.refused.append(f"{op['item']} enhancement planning was withdrawn")
+        return False
     op = _normalized(op)
     fields = _update_fields(task, op["fields"])
     after = {**task, **fields}
