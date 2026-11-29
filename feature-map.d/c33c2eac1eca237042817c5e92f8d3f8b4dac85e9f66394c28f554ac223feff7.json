@@ -32,6 +32,23 @@
     "tests/instruction_register/test_gateway.py::test_gateway_refuses_unsafe_service_urls",
     "tests/instruction_register/test_gateway.py::test_shared_embedding_url_validation_remains_strict",
     "tests/instruction_register/test_gateway.py::test_gateway_accepts_cluster_service_http",
-    "tests/instruction_register/test_gateway.py::test_service_http_base_reaches_all_gateway_adapters"
+    "tests/instruction_register/test_gateway.py::test_service_http_base_reaches_all_gateway_adapters",
+    "tests/instruction_register/test_cli.py::test_required_options_are_rejected_individually",
+    "tests/instruction_register/test_cli.py::test_search_passes_the_query_and_requested_count",
+    "tests/instruction_register/test_cli.py::test_exit_status_preserves_each_failure_signal",
+    "tests/instruction_register/test_cli.py::test_failure_stage_drops_private_details",
+    "tests/instruction_register/test_cli.py::test_source_loader_exception_is_a_safe_diagnostic",
+    "tests/instruction_register/test_gateway.py::test_reranker_failure_diagnostics",
+    "tests/instruction_register/test_gateway.py::test_candidate_index_diagnostics",
+    "tests/instruction_register/test_gateway.py::test_chat_rejects_nonfinite_json_even_in_unused_fields",
+    "tests/instruction_register/test_gateway.py::test_gateway_bounds_stream_reads_and_accepts_exact_limit",
+    "tests/instruction_register/test_gateway.py::test_service_url_acceptance_boundaries",
+    "tests/test_profile_sources.py::test_claude_render_writes_a_row_per_rule_and_doctrine_file",
+    "tests/test_profile_sources.py::test_codex_render_writes_the_same_rows",
+    "tests/instruction_register/test_gateway.py::test_deeply_nested_answers_leave_the_judge_empty_and_the_reranker_on_its_adapter_error",
+    "tests/instruction_register/test_cli.py::test_cli_names_a_source_module_the_interpreter_cannot_import",
+    "tests/instruction_register/test_cli.py::test_cli_names_a_missing_redis_url",
+    "tests/instruction_register/test_cli.py::test_cli_reports_a_refused_removal_with_its_kept_text",
+    "tests/instruction_register/test_cli.py::test_cli_succeeds_on_a_restored_text_only_after_its_own_vector_is_written"
   ]
 }
