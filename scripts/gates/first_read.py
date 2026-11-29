@@ -15,6 +15,8 @@ REASON = "Run agentihooks seat brief before using other tools in this seated ses
 PAGED = "Read pages with offset and limit count once they cover every line."
 NUMBERED = re.compile(r"[ \t]*(\d+)→(.*)")
 SED_PAGE = re.compile(r"([1-9]\d*),([1-9]\d*)p")
+CODEX_OUTPUT_BYTES = 10240
+CODEX_OUTPUT_LINES = 256
 SESSION = re.compile(r"[A-Za-z0-9_-]+")
 CODEX_TRUNCATION = re.compile(r"\AWarning: truncated output \(original token count: \d+\)\nTotal output lines: \d+\n\n")
 BRIEF_HEADER = re.compile(r"Seat \S+(?: of quick swarm quick-[0-9a-f]{8})?\.")
@@ -480,6 +482,12 @@ def reset(payload: dict[str, Any]) -> None:
         path.unlink(missing_ok=True)
 
 
+def page_lines(content: str) -> int:
+    """Lines per sed page of a gate saved brief so that every page fits the Codex shell output cap."""
+    longest = max((len(line.encode()) + 1 for line in content.splitlines()), default=1)
+    return max(1, min(CODEX_OUTPUT_LINES, CODEX_OUTPUT_BYTES // longest))
+
+
 def _refusal(pending: Path | None) -> str:
     if pending is None:
         return REASON
@@ -487,8 +495,9 @@ def _refusal(pending: Path | None) -> str:
     if pending.parent != _briefs():
         return f"{lead} {PAGED}"
     return (
-        f"{lead} Pages printed with sed -n 'FIRST,LASTp' {pending} count once they cover every line; "
-        "a page cut by the output cap does not count."
+        f"{lead} Print it in pages of at most {page_lines(_brief_contents(pending) or '')} lines with "
+        f"sed -n 'FIRST,LASTp' {pending}, which fit the Codex output cap; pages count once they cover every line, "
+        "and a page cut by the cap does not."
     )
 
 

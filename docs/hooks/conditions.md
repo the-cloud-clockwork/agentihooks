@@ -369,10 +369,13 @@ with different content, and pages of a changed saved file do not count.
 Codex never saves a truncated brief to a file. When a Codex brief arrives
 truncated, the post Bash condition renders the brief again with
 `agentihooks seat brief`, writes it to `first-read/.briefs/<session-id>`, records
-it as pending and the refusal names it. Codex reads files through its shell, so
-for that file alone the gate allows `cat <path>` and `sed -n 'FIRST,LASTp' <path>`
-with the exact absolute path from the refusal; their output counts as a page when
-it matches the file, and a page cut by the output cap does not count.
+it as pending and the refusal names it with a page length in lines. The length
+keeps every page within the Codex shell output cap of 10240 bytes and 256 lines:
+the cap divided by the longest line of the brief. Codex reads files through its
+shell, so for that file alone the gate allows `cat <path>` and
+`sed -n 'FIRST,LASTp' <path>` with the exact absolute path from the refusal; their
+output counts as a page when it matches the file, and a page cut by the output cap
+does not count.
 
 Completion and SessionStart with `source=compact` clear only that session's
 marker, pending saved brief, page ranges and gate written brief. The pre

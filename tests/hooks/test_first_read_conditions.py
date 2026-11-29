@@ -216,9 +216,26 @@ def test_truncated_codex_brief_saves_the_whole_brief_and_names_it(monkeypatch: p
     assert not refusal.allowed
     assert refusal.reason == (
         f"Read the full saved seat brief at {saved} before using other tools. "
-        f"Pages printed with sed -n 'FIRST,LASTp' {saved} count once they cover every line; "
-        "a page cut by the output cap does not count."
+        f"Print it in pages of at most 36 lines with sed -n 'FIRST,LASTp' {saved}, which fit the Codex output cap; "
+        "pages count once they cover every line, and a page cut by the cap does not."
     )
+
+
+@pytest.mark.feature("first-read-codex-saved-brief")
+def test_paging_at_the_named_length_fits_the_output_cap_and_unlocks(monkeypatch: pytest.MonkeyPatch) -> None:
+    saved = _codex_brief(monkeypatch)
+    lines = CODEX_BRIEF.splitlines()
+    size = first_read.page_lines(saved.read_text())
+    assert f"pages of at most {size} lines" in _decide("Write", {}).reason
+    for first in range(1, len(lines) + 1, size):
+        assert not first_read.marker_path("one").exists()
+        command = f"sed -n '{first},{first + size - 1}p' {saved}"
+        body = "\n".join(lines[first - 1 : first - 1 + size]) + "\n"
+        assert len(body.encode()) <= first_read.CODEX_OUTPUT_BYTES
+        assert len(body.splitlines()) <= first_read.CODEX_OUTPUT_LINES
+        assert _decide("Bash", {"command": command}).allowed
+        _shell(command, body)
+    assert first_read.marker_path("one").read_text() == "1"
 
 
 @pytest.mark.feature("first-read-codex-saved-brief")
