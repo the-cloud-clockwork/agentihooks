@@ -1,6 +1,7 @@
 import json
 import sys
 from types import ModuleType
+from unittest.mock import Mock
 
 import pytest
 
@@ -8,7 +9,7 @@ from scripts import cli_delegates, cli_help
 from scripts.instruction_register import cli, gateway
 from scripts.instruction_register.engine import Register
 from scripts.instruction_register.fakes import MemorySource, MemoryVectorStore
-from scripts.instruction_register.model import Instruction, Outcome
+from scripts.instruction_register.model import Candidate, Instruction, Outcome
 from tests.instruction_register.test_gateway import GatewayServer
 from tests.instruction_register.test_gateway import server as server
 
@@ -228,3 +229,95 @@ def test_cli_never_serializes_source_or_store_exception_details(
     assert (
         getattr(cli, "output")(Outcome(Instruction("new", "new rule"), reason=detail))["reason"] == "operation failed"
     )
+
+
+@pytest.mark.parametrize(
+    "command,missing",
+    [
+        ("register", "--namespace"),
+        ("register", "--source"),
+        ("register", "--text"),
+        ("register", "--ref"),
+        ("search", "--namespace"),
+        ("search", "--source"),
+        ("search", "--text"),
+        ("reindex", "--namespace"),
+        ("reindex", "--source"),
+    ],
+)
+def test_required_options_are_rejected_individually(
+    command: str, missing: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    values = {"--namespace": "rules", "--source": "fixture:make"}
+    if command != "reindex":
+        values["--text"] = "new rule"
+    if command == "register":
+        values["--ref"] = "new"
+    args = [command, *(value for flag, text in values.items() if flag != missing for value in (flag, text))]
+    with pytest.raises(SystemExit) as error:
+        cli.parser().parse_args(args)
+    assert error.value.code == 2
+    assert missing in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("limit", [None, 3])
+def test_search_passes_the_query_and_requested_count(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], limit: int | None
+) -> None:
+    engine = Mock(spec=Register)
+    engine.search.return_value = [Candidate(Instruction("match", "stored rule"), 0.75)]
+    given = MemorySource({})
+    monkeypatch.setattr(cli, "source", lambda spec: given)
+    monkeypatch.setattr(cli, "build", lambda source: engine)
+    args = ["search", "--namespace", "rules", "--source", "fixture:make", "--text", "new query"]
+    if limit is not None:
+        args += ["--limit", str(limit)]
+    assert cli.main(args) == 0
+    engine.search.assert_called_once_with("rules", "new query", 10 if limit is None else limit)
+    assert json.loads(capsys.readouterr().out) == [
+        {"instruction": {"ref": "match", "text": "stored rule"}, "score": 0.75}
+    ]
+
+
+@pytest.mark.parametrize("command", ["register", "reindex"])
+@pytest.mark.parametrize(
+    "stored,pending,reason,expected",
+    [(False, (), "", 1), (True, ("old",), "", 1), (True, (), "vector: private detail", 1), (True, (), "", 0)],
+)
+def test_exit_status_preserves_each_failure_signal(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+    stored: bool,
+    pending: tuple[str, ...],
+    reason: str,
+    expected: int,
+) -> None:
+    outcome = Outcome(Instruction("new", "new rule"), pending=pending, stored=stored, reason=reason)
+    engine = Mock(spec=Register)
+    engine.register.return_value = outcome
+    engine.reindex.return_value = (outcome,)
+    given = MemorySource({})
+    monkeypatch.setattr(cli, "source", lambda spec: given)
+    monkeypatch.setattr(cli, "build", lambda source: engine)
+    args = [command, "--namespace", "rules", "--source", "fixture:make"]
+    if command == "register":
+        args += ["--text", "new rule", "--ref", "new"]
+    assert cli.main(args) == expected
+    result = json.loads(capsys.readouterr().out)
+    if command == "reindex":
+        result = result[0]
+    assert result["pending"] == list(pending) and result["stored"] is stored
+    assert result["reason"] == ("vector failed" if reason else "")
+
+
+@pytest.mark.parametrize("stage", ["embed", "checkpoint", "selection", "source", "vector", "store", "unknown"])
+def test_failure_stage_drops_private_details(stage: str) -> None:
+    outcome = Outcome(Instruction("new", "new rule"), reason=f"{stage}: private detail")
+    assert cli.output(outcome)["reason"] == f"{stage if stage != 'unknown' else 'operation'} failed"
+
+
+def test_source_loader_exception_is_a_safe_diagnostic() -> None:
+    with pytest.raises(cli.SourceError) as error:
+        cli.source("missing_instruction_source:make")
+    assert str(error.value) == cli.SOURCE_ERROR

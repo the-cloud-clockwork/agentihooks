@@ -3,6 +3,7 @@ import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -130,6 +131,7 @@ def test_reranker_orders_scores_and_limits_results(server: GatewayServer) -> Non
     assert path == "/chat/completions" and auth == "Bearer test-key"
     assert payload["model"] == "test-rerank"
     assert payload["response_format"] == {"type": "json_object"}
+    assert [message["role"] for message in payload["messages"]] == ["system", "user"]
     assert "relevance_score" in payload["messages"][0]["content"]
     assert json.loads(payload["messages"][1]["content"]) == {
         "instruction": "new rule",
@@ -152,6 +154,7 @@ def test_reranker_orders_scores_and_limits_results(server: GatewayServer) -> Non
         [{"index": True, "relevance_score": 0.5}],
         [{"index": "0", "relevance_score": 0.5}],
         [{"index": 0, "relevance_score": "0.5"}],
+        [{"index": 0, "relevance_score": True}],
         [{"index": 0, "relevance_score": float("nan")}],
         [{"index": 0, "relevance_score": 0.5}] * 2,
         [{"index": 0}],
@@ -176,6 +179,7 @@ def test_judge_maps_strict_indices_to_refs(server: GatewayServer, monkeypatch: p
     assert path == "/chat/completions" and auth == "Bearer test-key"
     assert payload["model"] == "test-judge"
     assert payload["response_format"] == {"type": "json_object"}
+    assert [message["role"] for message in payload["messages"]] == ["system", "user"]
     assert json.loads(payload["messages"][1]["content"]) == {
         "instruction": "new rule",
         "candidates": [{"index": 0, "text": "old rule 0"}, {"index": 1, "text": "old rule 1"}],
@@ -262,8 +266,13 @@ def test_gateway_defaults_and_configuration_validation(monkeypatch: pytest.Monke
     monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_URL", "https://example.com")
     for dimension in ["zero", "0", "-1"]:
         monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_DIMENSION", dimension)
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError) as error:
             getattr(gateway, "settings")()
+        assert str(error.value) == "instruction embedding dimension must be a positive integer"
+    monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_DIMENSION", "1")
+    monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_URL", "https://example.com/prefixX/")
+    configured = gateway.settings()
+    assert configured.dimension == 1 and configured.url == "https://example.com/prefixX"
 
 
 @pytest.mark.feature("instruction-register-gateway-cli")
@@ -315,3 +324,78 @@ def test_provider_response_allowance_keeps_the_default_strict(server: GatewaySer
     )
     with pytest.raises(ValueError, match="^embedding provider returned another model$"):
         allowed.embed(["new rule"])
+
+
+@pytest.mark.parametrize(
+    "reply,message",
+    [
+        (b"x" * ((2 << 20) + 1), "instruction gateway response exceeds 2 MiB"),
+        (b"[]", "instruction gateway response must be an object"),
+        ({"choices": []}, "instruction gateway returned invalid chat JSON"),
+        ({"choices": [{"message": {"content": "[]"}}]}, "instruction gateway returned invalid chat JSON"),
+        ({"choices": [{"message": {"content": '{"results": "wrong"}'}}]}, "instruction gateway results must be a list"),
+        (
+            {"choices": [{"message": {"content": '{"results": [], "extra": true}'}}]},
+            "instruction gateway results must be a list",
+        ),
+        (
+            {"choices": [{"message": {"content": '{"results": [{"index": 0}]}'}}]},
+            "instruction gateway returned invalid ranked candidates",
+        ),
+    ],
+)
+def test_reranker_failure_diagnostics(server: GatewayServer, reply: Any, message: str) -> None:
+    server.responses["/chat/completions:test-rerank"] = (200, reply)
+    with pytest.raises(ValueError) as error:
+        gateway.GatewayReranker().rerank("new rule", candidates(), 10)
+    assert str(error.value) == message
+
+
+@pytest.mark.parametrize(
+    "values,message",
+    [
+        ("wrong", "instruction gateway indices must be a list"),
+        ([True], "instruction gateway returned an invalid candidate index"),
+        ([0, 0], "instruction gateway repeated a candidate index"),
+    ],
+)
+def test_candidate_index_diagnostics(values: Any, message: str) -> None:
+    with pytest.raises(ValueError) as error:
+        gateway._indices(values, 1)
+    assert str(error.value) == message
+
+
+@pytest.mark.parametrize("outer", [True, False])
+def test_chat_rejects_nonfinite_json_even_in_unused_fields(server: GatewayServer, outer: bool) -> None:
+    reply = {"choices": [{"message": {"content": '{"results": [], "unused": NaN}'}}]}
+    if outer:
+        reply = {"choices": [{"message": {"content": '{"results": []}'}}], "unused": float("nan")}
+    server.responses["/chat/completions:test-rerank"] = (200, reply)
+    with pytest.raises(ValueError) as error:
+        gateway.GatewayReranker().rerank("new rule", candidates(), 10)
+    if not outer:
+        assert str(error.value) == "instruction gateway returned invalid chat JSON"
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_gateway_bounds_stream_reads_and_accepts_exact_limit(monkeypatch: pytest.MonkeyPatch, extra: int) -> None:
+    limit = 2 << 20
+    data = b"{}" + b" " * (limit - 2 + extra)
+    response = MagicMock()
+    response.__enter__.return_value = response
+    response.read.side_effect = lambda size: data[:size]
+    opener = Mock()
+    opener.open.return_value = response
+    monkeypatch.setattr(gateway, "no_redirect_opener", lambda: opener)
+    config = gateway.Settings("http://127.0.0.1", "", "embedding", 1, "rerank", "judge")
+    if extra:
+        with pytest.raises(ValueError) as error:
+            gateway._post(config, {})
+        assert str(error.value) == "instruction gateway response exceeds 2 MiB"
+    else:
+        assert gateway._post(config, {}) == {}
+    response.read.assert_called_once_with(limit + 1)
+    request = opener.open.call_args.args[0]
+    assert request.get_method() == "POST"
+    assert request.get_header("Content-type").lower() == "application/json"
+    assert opener.open.call_args.kwargs == {"timeout": 30}
