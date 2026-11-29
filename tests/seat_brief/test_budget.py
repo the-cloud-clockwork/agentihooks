@@ -220,7 +220,7 @@ def test_hidden_data_is_included_in_the_omitted_count(store: RedisStore, capsys:
     assert seat_brief.main(["brief"], ENVIRON) == 0
     out = capsys.readouterr().out
     assert "unshown data" not in out
-    assert out.endswith("1 notes omitted; list them with agentihooks swarm sw learned.\n")
+    assert out.splitlines()[-1] == "1 notes omitted; list them with agentihooks swarm sw learned."
 
 
 @pytest.mark.feature("seat-brief-budget")
