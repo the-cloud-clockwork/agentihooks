@@ -1,0 +1,21 @@
+{
+  "id": "swarm-instruction-register-stores",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/ire-seat-culture",
+  "behaviour": "Seat notes and added swarm culture instructions register through the instruction engine, retire only superseded older guidance, preserve canon and concurrent changes, retain new content on gateway failure, and support reindexing existing active guidance.",
+  "seam": "SeatMemory.learn, SwarmCulture.add and set, and the swarm culture add and reindex command handlers",
+  "tests": [
+    "tests/inbox/test_instruction_stores.py::test_stored_note_fields_and_culture_bytes_remain_compatible",
+    "tests/inbox/test_instruction_stores.py::test_new_note_retires_judged_old_note_without_reusing_numbers",
+    "tests/inbox/test_instruction_stores.py::test_lower_note_preserves_canon_and_canon_can_replace_canon",
+    "tests/inbox/test_instruction_stores.py::test_registration_failure_keeps_new_note_and_existing_guidance",
+    "tests/inbox/test_instruction_stores.py::test_registration_keeps_changed_judged_text",
+    "tests/inbox/test_instruction_stores.py::test_registration_keeps_concurrently_promoted_canon",
+    "tests/inbox/test_instruction_stores.py::test_notes_and_culture_are_isolated_between_swarms",
+    "tests/inbox/test_instruction_stores.py::test_culture_add_removes_only_judged_lines_preserving_format",
+    "tests/inbox/test_instruction_stores.py::test_culture_add_keeps_new_line_when_gateway_fails",
+    "tests/inbox/test_instruction_stores.py::test_culture_registration_preserves_concurrent_replacement",
+    "tests/swarm/test_instruction_reindex.py::test_culture_add_accepts_one_instruction_line",
+    "tests/swarm/test_instruction_reindex.py::test_swarm_reindex_has_an_explicit_handler"
+  ]
+}

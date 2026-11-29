@@ -1,0 +1,152 @@
+import json
+from collections.abc import Sequence
+from typing import Any
+
+import pytest
+
+from scripts.inbox.seats import SeatMemory, SwarmCulture
+from scripts.instruction_register.gateway import ChatJudge, GatewayEmbedder, GatewayReranker
+from scripts.instruction_register.model import Candidate, Vector
+
+pytestmark = pytest.mark.feature("swarm-instruction-register-stores")
+
+
+@pytest.fixture
+def client() -> Any:
+    from fakeredis import FakeRedis
+
+    return FakeRedis(decode_responses=True)
+
+
+@pytest.fixture(autouse=True)
+def gateway(monkeypatch: pytest.MonkeyPatch) -> None:
+    def embed(self: GatewayEmbedder, text: str) -> Vector:
+        return (1.0, 0.0)
+
+    def rerank(self: GatewayReranker, text: str, candidates: Sequence[Candidate], k: int) -> tuple[Candidate, ...]:
+        return tuple(candidates[:k])
+
+    def judge(self: ChatJudge, text: str, candidates: Sequence[Candidate]) -> tuple[str, ...]:
+        return tuple(item.instruction.ref for item in candidates if "old" in item.instruction.text)
+
+    monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_KEY", "test-only")
+    monkeypatch.setattr(GatewayEmbedder, "embed", embed)
+    monkeypatch.setattr(GatewayReranker, "rerank", rerank)
+    monkeypatch.setattr(ChatJudge, "judge", judge)
+
+
+def test_stored_note_fields_and_culture_bytes_remain_compatible(client: Any) -> None:
+    memory = SeatMemory(client)
+    memory.learn("eng-1@probe", "engineer", "keep because needed", 10)
+    assert memory.learned("eng-1@probe") == [
+        {"occupant": "engineer", "text": "keep because needed", "at": 10, "maturity": "note"}
+    ]
+    culture = SwarmCulture(client)
+    text = "# Culture\n\n- Keep this.\n"
+    culture.set("probe", text)
+    assert culture.get("probe") == text
+
+
+def test_new_note_retires_judged_old_note_without_reusing_numbers(client: Any) -> None:
+    memory = SeatMemory(client)
+    assert memory.learn("eng-1@probe", "first", "old because replaced", 10) == (1, ())
+    assert memory.learn("eng-1@probe", "second", "new because current", 20) == (2, (1,))
+    notes = memory.learned("eng-1@probe")
+    assert notes[0]["retired"] == {"by": "second", "reason": "superseded by learned note 2", "at": 20}
+    assert notes[1]["text"] == "new because current"
+    assert memory.learn("eng-1@probe", "third", "unrelated because needed", 30) == (3, ())
+
+
+def test_lower_note_preserves_canon_and_canon_can_replace_canon(client: Any) -> None:
+    memory = SeatMemory(client)
+    memory.learn("master@probe", "master", "old because canon", 10, "canon")
+    assert memory.learn("master@probe", "master", "current because note", 20) == (2, ())
+    assert "retired" not in memory.learned("master@probe")[0]
+    assert memory.learn("master@probe", "master", "current because canon", 30, "canon") == (3, (1,))
+
+
+def test_registration_failure_keeps_new_note_and_existing_guidance(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory = SeatMemory(client)
+    memory.learn("eng-1@probe", "first", "old because needed", 10)
+
+    def fail(self: GatewayEmbedder, text: str) -> Vector:
+        raise OSError("gateway unavailable")
+
+    monkeypatch.setattr(GatewayEmbedder, "embed", fail)
+    assert memory.learn("eng-1@probe", "second", "new because current", 20) == (2, ())
+    assert all("retired" not in note for note in memory.learned("eng-1@probe"))
+
+
+def test_registration_keeps_changed_judged_text(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    memory = SeatMemory(client)
+    address = "eng-1@probe"
+    memory.learn(address, "first", "old because needed", 10)
+
+    def judge(self: ChatJudge, text: str, candidates: Sequence[Candidate]) -> tuple[str, ...]:
+        note = memory.learned(address)[0]
+        client.lset(memory.key(address, "learned"), 0, json.dumps({**note, "text": "changed because current"}))
+        return tuple(item.instruction.ref for item in candidates)
+
+    monkeypatch.setattr(ChatJudge, "judge", judge)
+    assert memory.learn(address, "second", "new because current", 20) == (2, ())
+    assert memory.learned(address)[0]["text"] == "changed because current"
+    assert "retired" not in memory.learned(address)[0]
+
+
+def test_registration_keeps_concurrently_promoted_canon(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    memory = SeatMemory(client)
+    address = "eng-1@probe"
+    memory.learn(address, "first", "old because needed", 10)
+
+    def judge(self: ChatJudge, text: str, candidates: Sequence[Candidate]) -> tuple[str, ...]:
+        memory.promote(address, 1, "canon", "master", "because retained", 21)
+        return tuple(item.instruction.ref for item in candidates)
+
+    monkeypatch.setattr(ChatJudge, "judge", judge)
+    assert memory.learn(address, "second", "new because current", 20) == (2, ())
+    assert memory.learned(address)[0]["maturity"] == "canon"
+    assert "retired" not in memory.learned(address)[0]
+
+
+def test_notes_and_culture_are_isolated_between_swarms(client: Any) -> None:
+    memory = SeatMemory(client)
+    memory.learn("eng-1@other", "first", "old because retained", 10)
+    memory.learn("eng-1@probe", "second", "new because current", 20)
+    assert "retired" not in memory.learned("eng-1@other")[0]
+    culture = SwarmCulture(client)
+    culture.set("other", "- old guidance\n")
+    assert getattr(culture, "add")("probe", "new guidance") == "- new guidance\n"
+    assert culture.get("other") == "- old guidance\n"
+
+
+def test_culture_add_removes_only_judged_lines_preserving_format(client: Any) -> None:
+    culture = SwarmCulture(client)
+    culture.set("probe", "# Culture\n\n- old guidance\n  - independent guidance\n")
+    assert getattr(culture, "add")("probe", "new guidance") == (
+        "# Culture\n\n  - independent guidance\n- new guidance\n"
+    )
+
+
+def test_culture_add_keeps_new_line_when_gateway_fails(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    culture = SwarmCulture(client)
+    culture.set("probe", "- old guidance\n")
+
+    def fail(self: GatewayEmbedder, text: str) -> Vector:
+        raise OSError("gateway unavailable")
+
+    monkeypatch.setattr(GatewayEmbedder, "embed", fail)
+    assert getattr(culture, "add")("probe", "new guidance") == "- old guidance\n- new guidance\n"
+
+
+def test_culture_registration_preserves_concurrent_replacement(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    culture = SwarmCulture(client)
+    culture.set("probe", "- old guidance\n")
+
+    def judge(self: ChatJudge, text: str, candidates: Sequence[Candidate]) -> tuple[str, ...]:
+        client.set(culture.key("probe"), "# Replacement\n- old guidance\n- newest guidance\n")
+        return tuple(item.instruction.ref for item in candidates)
+
+    monkeypatch.setattr(ChatJudge, "judge", judge)
+    assert getattr(culture, "add")("probe", "new guidance") == ("# Replacement\n- old guidance\n- newest guidance\n")
