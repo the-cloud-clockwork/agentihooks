@@ -1,7 +1,6 @@
 """The master seat items a hive drain or a hive loss sends to each swarm it served, once per hive and change."""
 
 import hashlib
-import weakref
 from typing import TYPE_CHECKING, Any, cast
 
 from scripts.hive import purge, scope
@@ -13,7 +12,6 @@ if TYPE_CHECKING:
 SENDER = "swarm"
 DRAINED = "hive {hive} is draining: {reason}. Agents of this swarm on it: {agents}"
 LOST = "hive {hive} was lost: {reason}. The hub ended {ended}. Agents of this swarm on it: {agents}"
-_SENT: weakref.WeakKeyDictionary[Any, set[str]] = weakref.WeakKeyDictionary()
 
 
 def once(*parts: object) -> str:
@@ -22,24 +20,26 @@ def once(*parts: object) -> str:
 
 
 def send(redis: Any, slug: str, text: str, item_id: str) -> None:
-    """Leave one fyi item at the master seat of ``slug``; a second send of the same item id sends nothing, and one
-    this process already sent or saw refused as a duplicate on ``redis`` returns before the inbox send path.
+    """Leave one fyi item at the master seat of ``slug``; an item id the inbox already holds returns after one read,
+    before the inbox send path, and a second send the inbox refuses as a duplicate sends nothing.
 
     A process that talks Redis as a hive member sends nothing, because the inbox relay refuses a member's item whose
     sender that member does not run, so the item would never reach the master."""
-    from scripts.inbox.store import DuplicateItem, InboxStore
+    from scripts.inbox.store import DuplicateItem, Gone, InboxStore
 
     if scope.member():
         return
-    sent = _SENT.setdefault(redis, set())
-    if item_id in sent:
+    inbox = InboxStore(redis)
+    try:
+        inbox.get(item_id)
         return
+    except Gone:
+        pass
     try:
         address: str = seat_address(slug, "master")
-        InboxStore(redis).send(SENDER, address, text, fyi=True, item_id=item_id)
+        inbox.send(SENDER, address, text, fyi=True, item_id=item_id)
     except DuplicateItem:
         pass
-    sent.add(item_id)
 
 
 def drained(store: Any, hive: str, record: dict[str, Any]) -> None:
