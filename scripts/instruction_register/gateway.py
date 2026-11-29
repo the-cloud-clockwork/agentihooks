@@ -10,6 +10,7 @@ from typing import Any, TypeGuard
 from hooks.memory.embedding_process import Provider, checked_url, no_redirect_opener, refuse_constant
 from hooks.memory.embeddings import EmbeddingModel
 from scripts.instruction_register.model import Candidate, Vector
+from scripts.instruction_register.ports import Embedder, Reranker
 
 PREFIX = "AGENTIHOOKS_INSTRUCTION_REGISTER"
 RERANK_PROMPT = (
@@ -122,7 +123,7 @@ def _documents(text: str, candidates: Sequence[Candidate]) -> dict[str, Any]:
     }
 
 
-class GatewayEmbedder:
+class GatewayEmbedder(Embedder):
     def embed(self, text: str) -> Vector:
         config = settings()
         response_models = (
@@ -142,7 +143,7 @@ class GatewayEmbedder:
             raise ValueError("instruction embedding request failed") from None
 
 
-class GatewayReranker:
+class GatewayReranker(Reranker):
     def rerank(self, text: str, candidates: Sequence[Candidate], k: int) -> tuple[Candidate, ...]:
         if k <= 0 or not candidates:
             return ()
