@@ -16,7 +16,7 @@ class Closing(Protocol):
 GRAPH = cast(Graph, hierarchy)
 CLOSING = cast(Closing, ledger_closed)
 
-PAGED = ("tasks", "phases", "followups", "alerts", "notifications", "slices", "freezes")
+PAGED = ("tasks", "phases", "followups", "alerts", "notifications", "slices", "freezes", "artifacts", "plans")
 READS = (
     *(field.name for field in fields(models.Ledger) if field.name != "tasks"),
     "time_left_minutes",
@@ -36,7 +36,7 @@ RANKS = ("urgent", "high", "normal", "low")
 def build(parts: dict[str, Any], tasks: list[Any], holds: tuple[str, bool], limits: dict[str, Any]) -> dict[str, Any]:
     state = {**parts, "tasks": tasks}
     swarm = ports.swarm()
-    marks = swarm.freeze.marks(state, GRAPH.project(state)[0], *holds)
+    marks = live_marks(swarm.freeze.marks(state, GRAPH.project(state)[0], *holds), tasks)
     status = swarm.phase_state.status(state)
     view, hidden = CLOSING.trimmed(state)
     named = referenced(state)
@@ -91,6 +91,15 @@ def view_rows(name: str, rows: list[Any], frozen: set[str]) -> list[tuple[int, d
         return kept
     ending = [(at, row) for at, row in kept if closed(name, row)]
     return ending + page_order([(at, row) for at, row in kept if not closed(name, row)], frozen)
+
+
+def live_marks(marks: dict[str, Any], tasks: list[Any]) -> dict[str, Any]:
+    """``marks`` with every frozen or held node dropped once its task is closed beyond the page's own
+    ``view_rows`` window, so the reply drops nothing the page still shows."""
+    visible = {f"tasks/{row.get('id')}" for _, row in view_rows("tasks", tasks, set())}
+    every = {f"tasks/{row.get('id')}" for row in tasks if is_row(row)}
+    gone = every - visible
+    return {key: [node for node in nodes if node not in gone] for key, nodes in marks.items()}
 
 
 def closed(name: str, row: dict[str, Any]) -> bool:
