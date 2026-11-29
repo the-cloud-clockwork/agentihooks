@@ -378,6 +378,16 @@ def test_a_kind_focus_covers_a_followup_filed_without_a_kind(doc: dict[str, Any]
 
 
 @pytest.mark.feature("swarm-followup-filing-frozen")
+def test_a_kind_focus_passes_a_followup_of_another_kind(doc: dict[str, Any]) -> None:
+    done = context()
+    assert ledger_tasks._add(doc, {**ADD, "follow_up": True, "critical": True}, done)
+    doc["tasks"][0]["kind"] = "ops"
+    op = {"op": "freeze_set", "id": "focus", "by": MASTER, "verb": "focus", "target": "kind:code"}
+    assert ledger_freezes.apply(doc, op, done)
+    assert not done.refused
+
+
+@pytest.mark.feature("swarm-followup-filing-frozen")
 def test_a_lane_focus_on_a_ledger_without_tasks_or_freezes_is_written() -> None:
     doc: dict[str, Any] = {"phases": [{"id": "p1", "title": "Phase", "description": "Work"}]}
     op = {"op": "freeze_set", "id": "focus", "by": MASTER, "verb": "focus", "target": "lane:eng"}

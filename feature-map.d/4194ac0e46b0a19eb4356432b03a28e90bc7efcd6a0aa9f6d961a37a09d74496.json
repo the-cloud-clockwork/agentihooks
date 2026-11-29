@@ -37,6 +37,7 @@
     "tests/swarm_ledger/test_followup_filing_frozen.py::test_a_lane_focus_on_a_ledger_without_tasks_or_freezes_is_written",
     "tests/swarm_ledger/test_followup_filing_frozen.py::test_critical_is_refused_on_a_task_that_is_no_follow_up",
     "tests/swarm_ledger/test_followup_filing_frozen.py::test_followup_flags_are_booleans_on_followups_only",
-    "tests/swarm_ledger/test_followup_filing_frozen.py::test_critical_flags_say_what_they_file"
+    "tests/swarm_ledger/test_followup_filing_frozen.py::test_critical_flags_say_what_they_file",
+    "tests/swarm_ledger/test_followup_filing_frozen.py::test_a_kind_focus_passes_a_followup_of_another_kind"
   ]
 }
