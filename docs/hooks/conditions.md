@@ -353,8 +353,8 @@ A failed or still-running command leaves the session unread. Codex sends the
 command output as plain text with no exit code, so a plain response counts as
 success when its first line is the brief's `Seat <seat>.` header or its no seat
 line. Persisted output and Codex truncation warnings leave the session
-unread. For a saved brief, the refusal names the saved file and permits Read
-of that file. The post Read condition marks only when the response delivers
+unread. For a saved brief, `first-read/.pending/<session-id>` records the saved
+file's path; the refusal names that file and permits Read of it. The post Read condition marks only when the response delivers
 every line from the beginning through the end of the file. Partial, failed,
 truncated or persisted Reads leave the gate closed.
 SessionStart with `source=compact` clears only that session's marker and pending

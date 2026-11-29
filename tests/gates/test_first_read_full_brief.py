@@ -153,6 +153,20 @@ def test_complete_saved_brief_read_unlocks_only_its_session(tmp_path: Path, shap
 
 
 @pytest.mark.feature("first-read-full-brief")
+@pytest.mark.parametrize("delivery", ["exact-limit", "default-limit", "exit-wrapper"])
+def test_complete_read_with_covering_limit_or_exit_wrapper_marks(tmp_path: Path, delivery: str) -> None:
+    side = _saved_brief(tmp_path)
+    numbered = "\n".join(f"{number}→{line}" for number, line in enumerate(side.read_text().splitlines(), 1))
+    args: dict[str, Any] = {"file_path": str(side)}
+    response: Any = {"exit_code": 0, "output": numbered}
+    if delivery != "exit-wrapper":
+        args["limit"] = 5 if delivery == "exact-limit" else 2000
+        response = numbered
+    first_read.mark({"session_id": "one", "tool_name": "Read", "tool_input": args, "tool_response": response})
+    assert first_read.marker_path("one").read_text() == "1"
+
+
+@pytest.mark.feature("first-read-full-brief")
 @pytest.mark.parametrize(
     "fault",
     [
@@ -218,6 +232,8 @@ def test_partial_or_unrelated_read_keeps_session_unread(tmp_path: Path, fault: s
         "gap",
         "wrong-content",
         "plain",
+        "wrapped-plain",
+        "text-file",
     ],
 )
 def test_failed_or_incomplete_read_output_keeps_session_unread(tmp_path: Path, fault: str) -> None:
@@ -247,6 +263,10 @@ def test_failed_or_incomplete_read_output_keeps_session_unread(tmp_path: Path, f
             response = "Warning: truncated output (original token count: 123)\nTotal output lines: 5\n\n" + response
         elif fault == "plain":
             response = content
+        elif fault == "wrapped-plain":
+            response = {"stdout": content, "interrupted": False}
+        elif fault == "text-file":
+            response = {"file": content}
     first_read.mark(
         {"session_id": "one", "tool_name": "Read", "tool_input": {"path": str(side)}, "tool_response": response}
     )
@@ -353,12 +373,35 @@ def test_shell_transport_preview_keeps_session_unread(tmp_path: Path, separator:
 
 
 @pytest.mark.feature("first-read-full-brief")
-@pytest.mark.parametrize("fault", ["missing", "foreign-folder", "invalid-header"])
+@pytest.mark.parametrize("separator", ["Output", "Final output"])
+def test_truncated_brief_quoting_a_transcript_keeps_session_unread(separator: str) -> None:
+    transcript = f"Process exited with code 0\n{separator}:\n"
+    first_read.mark(
+        {
+            "session_id": "one",
+            "tool_name": "Bash",
+            "tool_input": {"command": "agentihooks seat brief"},
+            "tool_response": transcript
+            + "Warning: truncated output (original token count: 123)\nTotal output lines: 9\n\n"
+            + "Seat eng-1@proof.\nCulture:\nExample from an earlier investigation:\n"
+            + transcript
+            + "done\n",
+        }
+    )
+    assert not first_read.marker_path("one").exists()
+
+
+@pytest.mark.feature("first-read-full-brief")
+@pytest.mark.parametrize("fault", ["missing", "foreign-folder", "invalid-header", "truncated"])
 def test_saved_recovery_requires_readable_brief_output(tmp_path: Path, fault: str) -> None:
     side = tmp_path / ("other" if fault == "foreign-folder" else "tool-results") / "brief.txt"
     side.parent.mkdir()
+    contents = {
+        "invalid-header": "store failed\n",
+        "truncated": "Warning: truncated output (original token count: 123)\nTotal output lines: 1\n\nSeat eng-1@proof.\n",
+    }
     if fault != "missing":
-        side.write_text("store failed\n" if fault == "invalid-header" else "Seat eng-1@proof.\n")
+        side.write_text(contents.get(fault, "Seat eng-1@proof.\n"))
     first_read.mark(
         {
             "session_id": "one",
@@ -378,3 +421,6 @@ def test_compaction_clears_only_its_pending_brief(tmp_path: Path) -> None:
     first_read.reset({"session_id": "one", "source": "compact"})
     assert not _decision("Read", {"file_path": str(one)}).allowed
     assert _decision("Read", {"file_path": str(two)}, "two").allowed
+    pending = first_read.marker_path("two").parent / ".pending"
+    assert sorted(path.name for path in pending.iterdir()) == ["two"]
+    assert (pending / "two").read_text() == str(two.resolve())

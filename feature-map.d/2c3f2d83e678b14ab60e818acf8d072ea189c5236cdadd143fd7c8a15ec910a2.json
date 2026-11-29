@@ -17,6 +17,8 @@
     "tests/gates/test_first_read_full_brief.py::test_single_line_read_requires_integer_counts",
     "tests/gates/test_first_read_full_brief.py::test_literal_transport_examples_in_full_brief_remain_readable",
     "tests/gates/test_first_read_full_brief.py::test_shell_transport_preview_keeps_session_unread",
-    "tests/gates/test_first_read_full_brief.py::test_saved_recovery_requires_readable_brief_output"
+    "tests/gates/test_first_read_full_brief.py::test_saved_recovery_requires_readable_brief_output",
+    "tests/gates/test_first_read_full_brief.py::test_complete_read_with_covering_limit_or_exit_wrapper_marks",
+    "tests/gates/test_first_read_full_brief.py::test_truncated_brief_quoting_a_transcript_keeps_session_unread"
   ]
 }
