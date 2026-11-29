@@ -341,7 +341,11 @@ def run_program(
                 _hand_terminal(process.pid)
                 with contextlib.suppress(ProcessLookupError):
                     os.killpg(process.pid, signal.SIGCONT)  # NOSONAR
-            os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)
+            if protected:
+                while (exited := os.waitid(os.P_ALL, 0, os.WEXITED | os.WNOWAIT)).si_pid != process.pid:
+                    os.waitpid(exited.si_pid, 0)
+            else:
+                os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)
             for _ in range(REAP_ROUNDS):
                 if _end_pane(pane) if pane is not None else _end_group(process.pid, start):
                     break

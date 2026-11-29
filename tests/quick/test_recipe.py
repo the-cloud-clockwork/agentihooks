@@ -1554,8 +1554,9 @@ def test_a_runner_preserves_unfinished_descendant_identities_before_it_reaps_the
     monkeypatch.setattr(recipe.os, "close", lambda descriptor: None)
     monkeypatch.setattr(recipe.signal, "pidfd_send_signal", lambda descriptor, number: None)
 
-    def exited(*args: object) -> None:
+    def exited(*args: object) -> os.waitid_result:
         table[7] = dataclasses.replace(table[7], state="Z")
+        return os.waitid_result((7, 0, signal.SIGCHLD, 7, os.CLD_EXITED))
 
     class Program:
         def __init__(self, argv: list[str], *, env: Mapping[str, str], process_group: int) -> None:
