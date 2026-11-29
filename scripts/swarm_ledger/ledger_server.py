@@ -412,7 +412,8 @@ def ledger_section(slug: str, name: str) -> Any:
             if "tasks" in keys:
                 parts["tasks"] = stored[2]
             built = summary.part(name, parts, PAGE_LIMITS) if holds is None else summary.marks_part(parts, holds)
-            held = (stored, holds, built, parts.get("_meta") or {})
+            members: dict[str, Any] = parts.get("_meta") or {}
+            held = (stored, holds, built, members)
             SECTIONS[cache_key] = held
     result, meta = held[2], held[3]
     if name == "meta":
