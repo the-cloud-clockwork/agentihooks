@@ -99,6 +99,7 @@ def test_a_failed_stored_part_leaves_other_section_reads_available(
 @pytest.mark.parametrize("path", ["sections/unknown", "swarm/unknown"])
 def test_unknown_parts_answer_not_found(live: dict[str, Any], monkeypatch: pytest.MonkeyPatch, path: str) -> None:
     monkeypatch.setattr(ledger_server, "swarm_status", lambda slug: {"running": True})
+    monkeypatch.setattr(ledger_server, "swarm_part", lambda slug, name: {})
     assert request(live, "GET", path)[0] == 404
 
 

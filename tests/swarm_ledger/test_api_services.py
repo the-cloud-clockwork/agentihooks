@@ -34,6 +34,7 @@ def fake_services(calls: list) -> Services:
         control=lambda slug, argv, command="swarm": calls.append((command, slug, argv)) or ({}, ""),
         control_argv=lambda body: ["pause"],
     )
+    swarm.part = lambda slug, name: {name: swarm.status(slug)[name]}
     state = {"tasks": [{"id": "t1"}, {"id": "t2"}], "_meta": {"rev": 1}}
     repository = SimpleNamespace(
         token=lambda slug: "tok",
