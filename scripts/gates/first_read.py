@@ -199,8 +199,13 @@ def _result_parts(response: Any) -> list[Any]:
     try:
         decoded = json.loads(response)
     except ValueError:
-        if response.startswith("Script completed") and "\nOutput:\n" in response:
-            return [response, *_result_parts(response.partition("\nOutput:\n")[2].strip())]
+        for separator in ("\nOutput:\n", "\nFinal output:\n"):
+            header, boundary, body = response.partition(separator)
+            if boundary and (
+                header.startswith("Script completed")
+                or re.search(r"(?m)^Process exited with code -?\d+$", header) is not None
+            ):
+                return [response, *_result_parts(body.strip())]
         return [response]
     return [response, *_result_parts(decoded)]
 
@@ -209,7 +214,7 @@ def _incomplete(parts: list[Any]) -> bool:
     return any(
         bool(part.get("persistedOutputPath"))
         if _record(part)
-        else "<persisted-output>" in part or re.search(r"(?m)^Warning: truncated output", part) is not None
+        else part.startswith(("<persisted-output>", "Warning: truncated output"))
         for part in parts
     )
 

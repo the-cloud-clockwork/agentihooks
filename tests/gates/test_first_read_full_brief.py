@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from typing import Any
 
@@ -46,18 +47,41 @@ def test_incomplete_brief_keeps_session_unread(tmp_path: Path, shape: str) -> No
     assert first_read.FirstRead().matches(Call(tool="Write", session="one"))
 
 
-def _saved_brief(tmp_path: Path, session: str = "one") -> Path:
+def _saved_brief(
+    tmp_path: Path,
+    session: str = "one",
+    shape: str = "metadata",
+    content: str = "Seat eng-1@proof.\nHandoff:\nnone\nCulture:\nnone\n",
+) -> Path:
     side = tmp_path / "tool-results" / f"{session}.txt"
     side.parent.mkdir(exist_ok=True)
-    side.write_text("Seat eng-1@proof.\nHandoff:\nnone\nCulture:\nnone\n")
-    first_read.mark(
-        {
-            "session_id": session,
-            "tool_name": "Bash",
-            "tool_input": {"command": "agentihooks seat brief"},
-            "tool_response": {"exit_code": 0, "persistedOutputPath": str(side)},
+    side.write_text(content)
+    result = {"exit_code": 0, "persistedOutputPath": str(side)}
+    payload: dict[str, Any] = {
+        "session_id": session,
+        "tool_name": "Bash",
+        "tool_input": {"command": "agentihooks seat brief"},
+        "tool_response": result,
+    }
+    if shape == "wrapper":
+        payload["tool_response"] = {
+            "stdout": f"<persisted-output>\nOutput too large. Full output saved to: {side}\n\nPreview (first 2KB):\nSeat eng-1@proof.",
+            "interrupted": False,
         }
-    )
+    elif shape == "nested":
+        payload["tool_response"] = {"content": [{"type": "text", "text": json.dumps(result)}]}
+    elif shape == "code":
+        payload["tool_response"] = "Script completed\nOutput:\n" + json.dumps(result)
+    elif shape == "shell":
+        payload["tool_response"] = "Process exited with code 0\nFinal output:\n" + json.dumps(result)
+    elif shape == "nested-result":
+        payload["tool_response"] = {"exit_code": 0, "toolUseResult": result}
+    elif shape == "relative":
+        payload["tool_response"] = {**result, "persistedOutputPath": str(side.relative_to(tmp_path))}
+    elif shape == "root":
+        payload["tool_response"] = {"exit_code": 0}
+        payload["toolUseResult"] = result
+    first_read.mark(payload)
     return side
 
 
@@ -70,15 +94,32 @@ def _decision(tool: str, args: dict[str, Any], session: str = "one") -> Any:
 
 
 @pytest.mark.feature("first-read-full-brief")
-def test_only_pending_brief_read_is_authorized(tmp_path: Path) -> None:
-    side = _saved_brief(tmp_path)
-    assert _decision("Read", {"file_path": str(side)}).allowed
-    assert not _decision("Read", {"file_path": str(side)}, "two").allowed
-    assert not _decision("Read", {"file_path": str(side.with_name("foreign.txt"))}).allowed
+@pytest.mark.parametrize(
+    "shape", ["metadata", "wrapper", "nested", "code", "shell", "root", "nested-result", "relative"]
+)
+@pytest.mark.parametrize("key", ["file_path", "path"])
+def test_only_pending_brief_read_is_authorized(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shape: str, key: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    side = _saved_brief(tmp_path, shape=shape)
+    assert not first_read.marker_path("one").exists()
+    assert _decision("Read", {key: str(side)}).allowed
+    assert not _decision("Read", {key: str(side)}, "two").allowed
+    assert not _decision("Read", {key: str(side.with_name("foreign.txt"))}).allowed
     assert not _decision("Bash", {"command": f"cat {side}"}).allowed
     refusal = _decision("Write", {})
     assert not refusal.allowed
     assert refusal.reason == f"Read the full saved seat brief at {side} before using other tools."
+    first_read.mark(
+        {
+            "session_id": "one",
+            "tool_name": "Read",
+            "tool_input": {key: str(side)},
+            "tool_response": {"file": {"content": side.read_text(), "startLine": 1, "numLines": 5, "totalLines": 5}},
+        }
+    )
+    assert first_read.marker_path("one").read_text() == "1"
 
 
 @pytest.mark.feature("first-read-full-brief")
@@ -241,6 +282,82 @@ def test_single_line_read_requires_integer_counts(tmp_path: Path, field: str) ->
         file[field] = True
     first_read.mark({"session_id": "one", "tool_name": "Read", "tool_input": args, "tool_response": {"file": file}})
     assert not first_read.marker_path("one").exists()
+
+
+@pytest.mark.feature("first-read-full-brief")
+@pytest.mark.parametrize("saved", [False, True])
+def test_literal_transport_examples_in_full_brief_remain_readable(tmp_path: Path, saved: bool) -> None:
+    content = (
+        "Seat eng-1@proof.\nHandoff:\nnone\nCulture:\n"
+        "The learned note quotes <persisted-output> as an example.\n"
+        "Warning: truncated output (original token count: 51981)\nTotal output lines: 740\n\n"
+        "The rest of the complete brief.\n"
+    )
+    if saved:
+        side = _saved_brief(tmp_path, content=content)
+        assert _decision("Read", {"file_path": str(side)}).allowed
+        first_read.mark(
+            {
+                "session_id": "one",
+                "tool_name": "Read",
+                "tool_input": {"file_path": str(side)},
+                "tool_response": "\n".join(f"{number}→{line}" for number, line in enumerate(content.splitlines(), 1)),
+            }
+        )
+    else:
+        first_read.mark(
+            {
+                "session_id": "one",
+                "tool_name": "Bash",
+                "tool_input": {"command": "agentihooks seat brief"},
+                "tool_response": content,
+            }
+        )
+    assert first_read.marker_path("one").read_text() == "1"
+
+
+@pytest.mark.feature("first-read-full-brief")
+@pytest.mark.parametrize("separator", ["Output", "Final output"])
+@pytest.mark.parametrize("prefix", ["persisted", "truncated"])
+def test_shell_transport_preview_keeps_session_unread(tmp_path: Path, separator: str, prefix: str) -> None:
+    side = tmp_path / "tool-results" / "brief.txt"
+    side.parent.mkdir()
+    side.write_text("Seat eng-1@proof.\n")
+    body = (
+        f"<persisted-output>\nOutput too large. Full output saved to: {side}\n\nPreview (first 2KB):\nSeat eng-1@proof."
+        if prefix == "persisted"
+        else "Warning: truncated output (original token count: 123)\nTotal output lines: 5\n\nSeat eng-1@proof.\n"
+    )
+    first_read.mark(
+        {
+            "session_id": "one",
+            "tool_name": "Bash",
+            "tool_input": {"command": "agentihooks seat brief"},
+            "tool_response": f"Process exited with code 0\n{separator}:\n\n{body}",
+        }
+    )
+    assert not first_read.marker_path("one").exists()
+    if prefix == "persisted":
+        assert _decision("Read", {"file_path": str(side)}).allowed
+
+
+@pytest.mark.feature("first-read-full-brief")
+@pytest.mark.parametrize("fault", ["missing", "foreign-folder", "invalid-header"])
+def test_saved_recovery_requires_readable_brief_output(tmp_path: Path, fault: str) -> None:
+    side = tmp_path / ("other" if fault == "foreign-folder" else "tool-results") / "brief.txt"
+    side.parent.mkdir()
+    if fault != "missing":
+        side.write_text("store failed\n" if fault == "invalid-header" else "Seat eng-1@proof.\n")
+    first_read.mark(
+        {
+            "session_id": "one",
+            "tool_name": "Bash",
+            "tool_input": {"command": "agentihooks seat brief"},
+            "tool_response": {"exit_code": 0, "persistedOutputPath": str(side)},
+        }
+    )
+    assert not first_read.marker_path("one").exists()
+    assert not _decision("Read", {"file_path": str(side)}).allowed
 
 
 @pytest.mark.feature("first-read-full-brief")
