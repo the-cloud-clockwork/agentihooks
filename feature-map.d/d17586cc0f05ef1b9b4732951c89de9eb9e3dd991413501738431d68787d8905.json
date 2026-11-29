@@ -29,6 +29,13 @@
     "tests/seat_brief/test_shares.py::test_handoff_and_recap_commands_print_the_whole_part",
     "tests/seat_brief/test_shares.py::test_a_recap_the_whole_handoff_carries_prints_once",
     "tests/seat_brief/test_shares.py::test_a_note_larger_than_a_page_prints_alone_on_its_page",
-    "tests/seat_brief/test_continuity_budget.py::test_a_small_budget_holds_handoff_and_recap_to_their_share_with_clip_lines"
+    "tests/seat_brief/test_continuity_budget.py::test_a_small_budget_holds_handoff_and_recap_to_their_share_with_clip_lines",
+    "tests/seat_brief/test_bounds.py::test_the_seat_help_lists_each_command_with_what_it_prints",
+    "tests/seat_brief/test_bounds.py::test_seat_notes_without_a_page_prints_the_first_page",
+    "tests/seat_brief/test_bounds.py::test_a_budget_with_no_room_for_a_clip_line_names_the_setting",
+    "tests/seat_brief/test_bounds.py::test_a_clip_keeps_the_last_whole_line_only_when_it_holds_half_the_head",
+    "tests/seat_brief/test_bounds.py::test_parts_that_fill_the_budget_to_the_byte_print_whole_and_one_byte_less_does_not",
+    "tests/seat_brief/test_bounds.py::test_omitted_notes_fill_each_page_to_the_byte_and_no_further",
+    "tests/seat_brief/test_bounds.py::test_a_clipped_quick_handoff_names_its_file"
   ]
 }
