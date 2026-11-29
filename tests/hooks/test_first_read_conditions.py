@@ -216,8 +216,8 @@ def test_truncated_codex_brief_saves_the_whole_brief_and_names_it(monkeypatch: p
     assert not refusal.allowed
     assert refusal.reason == (
         f"Read the full saved seat brief at {saved} before using other tools. "
-        f"Print it in pages of at most 36 lines with sed -n 'FIRST,LASTp' {saved}, which fit the Codex output cap; "
-        "pages count once they cover every line, and a page cut by the cap does not."
+        f"Print it with sed -n 'FIRST,LASTp' {saved} in pages of at most 35 lines, which fit the Codex output cap; "
+        "pages count once they cover every line, and a page cut by the Codex output cap does not."
     )
 
 
@@ -226,6 +226,7 @@ def test_paging_at_the_named_length_fits_the_output_cap_and_unlocks(monkeypatch:
     saved = _codex_brief(monkeypatch)
     lines = CODEX_BRIEF.splitlines()
     size = first_read.page_lines(saved.read_text())
+    assert size == 35
     assert f"pages of at most {size} lines" in _decide("Write", {}).reason
     for first in range(1, len(lines) + 1, size):
         assert not first_read.marker_path("one").exists()
