@@ -95,14 +95,14 @@ class Register:
                     if answer is not True:
                         raise TypeError(f"removal answered {answer!r}, not True or False")
                 except Exception as error:
-                    return Outcome(
-                        instruction, tuple(removed), refs[index:], reason=f"source {ref}: {error}; removal unconfirmed"
-                    )
+                    reason = f"source {ref}: {error}; removal unconfirmed"
+                    return Outcome(instruction, tuple(removed), refs[index:], reason=reason, kept=tuple(kept))
             removed.append(ref)
             try:
                 self.store.delete(namespace, ref)
             except Exception as error:
-                return Outcome(instruction, tuple(removed), refs[index + 1 :], reason=f"vector {ref}: {error}")
+                reason = f"vector {ref}: {error}"
+                return Outcome(instruction, tuple(removed), refs[index + 1 :], reason=reason, kept=tuple(kept))
         outcome = self._save(namespace, instruction, registration.vector, tuple(removed), registration.reason)
         outcome = replace(outcome, kept=tuple(kept))
         if not outcome.stored:

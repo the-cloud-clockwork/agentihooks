@@ -53,6 +53,7 @@
     "tests/instruction_register/test_engine.py::test_source_removal_answering_none_is_a_pending_source_failure",
     "tests/instruction_register/test_engine.py::test_retry_reads_the_checkpoint_before_embedding_and_finishes_while_the_embedder_is_down",
     "tests/instruction_register/test_engine.py::test_reindex_drops_vectors_whose_source_entry_is_gone",
-    "tests/instruction_register/test_engine.py::test_restored_text_after_a_failed_update_stores_its_own_vector"
+    "tests/instruction_register/test_engine.py::test_restored_text_after_a_failed_update_stores_its_own_vector",
+    "tests/instruction_register/test_engine.py::test_a_failed_removal_still_reports_the_refusal_before_it"
   ]
 }
