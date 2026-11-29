@@ -36,7 +36,15 @@ def ledger(monkeypatch):
             {"op": "join", "id": "j-1", "by": MASTER, "role": "orchestrator"},
             {"op": "join", "id": "j-2", "by": ENG},
             {"op": "join", "id": "j-3", "by": CI},
-            {"op": "task_add", "id": "t-1", "by": MASTER, "task": "t1", "title": "Do it", "lane": "eng"},
+            {
+                "op": "task_add",
+                "id": "t-1",
+                "by": MASTER,
+                "task": "t1",
+                "title": "Do it",
+                "lane": "eng",
+                "description": "word " * 40 + "\nProof: the stored outcome passes.",
+            },
             {"op": "task_update", "id": "t-2", "by": MASTER, "item": "tasks/t1", "fields": {"claimed_by": ENG}},
         ],
     )
