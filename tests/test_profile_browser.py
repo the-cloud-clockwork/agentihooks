@@ -42,6 +42,13 @@ def test_task_browser_uses_the_task_folder_without_a_display(monkeypatch):
     assert not {"DISPLAY", "WAYLAND_DISPLAY", "PLAYWRIGHT_MCP_CDP_ENDPOINT"} & params.env.keys()
 
 
+@pytest.mark.feature("task-browser-starts-on-hive-workers")
+def test_the_task_browser_names_playwright_chromium_so_it_starts_without_the_sandbox(tmp_path: Path) -> None:
+    args = browser.parameters(tmp_path, "/browser/chromium").args
+    assert "--browser" in args
+    assert args[args.index("--browser") + 1] == "chromium"
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("filename", ["proof.png", "../../proof.png", "/repo/proof.png"])
 async def test_screenshot_names_stay_in_the_task_folder(tmp_path, filename, types):
