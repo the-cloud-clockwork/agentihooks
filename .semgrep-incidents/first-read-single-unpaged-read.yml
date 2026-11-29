@@ -1,0 +1,19 @@
+rules:
+  - id: first-read-single-unpaged-read
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The first read gate marks a saved seat brief only on one Read that starts at line one, so a brief longer
+      than one Read page can never unlock the session. Record the lines each page delivers and mark once the
+      pages cover the whole brief.
+    paths:
+      include:
+        - scripts/gates/first_read.py
+        - '**/first-read-single-unpaged-read*.py'
+    pattern-either:
+      - patterns:
+          - pattern: $OFFSET != 1
+          - metavariable-regex:
+              metavariable: $OFFSET
+              regex: ^offset$
+      - pattern: $FILE["startLine"] == 1
