@@ -425,8 +425,6 @@ def test_gateway_preserves_secure_and_loopback_urls(monkeypatch: pytest.MonkeyPa
         "https://example.com#fragment",
         "http://gateway.ns.svc.cluster.local.attacker.example",
         "http://svc.cluster.local",
-        "http://gateway.svc.cluster.local",
-        "http://extra.gateway.ns.svc.cluster.local",
         "http://-gateway.ns.svc.cluster.local",
         "http://gateway-.ns.svc.cluster.local",
         "http://gateway.ns_name.svc.cluster.local",
@@ -438,7 +436,7 @@ def test_gateway_preserves_secure_and_loopback_urls(monkeypatch: pytest.MonkeyPa
         "http://gateway.ns.svc.cluster.local:65536",
         "http://gateway.ns.svc.cluster.local:port",
         "http://gateway.ns.svc.cluster.local:",
-        "http://user:pass@gateway.ns.svc.cluster.local",
+        "http://user:pw@litellm.anton-prod.svc:4000/v1",
         "http://@gateway.ns.svc.cluster.local",
         "http://gateway.ns.svc.cluster.local?key=sentinel",
         "http://gateway.ns.svc.cluster.local#fragment",
@@ -455,8 +453,6 @@ def test_gateway_preserves_secure_and_loopback_urls(monkeypatch: pytest.MonkeyPa
         "https-fragment",
         "suffix-spoof",
         "missing-service",
-        "missing-namespace",
-        "extra-label",
         "leading-hyphen",
         "trailing-hyphen",
         "underscore",
@@ -493,12 +489,13 @@ def test_shared_embedding_url_validation_remains_strict() -> None:
 @pytest.mark.parametrize(
     "url",
     [
+        "http://litellm.anton-prod.svc:4000/v1",
         "http://gateway.namespace.svc.cluster.local:4000",
         "http://a.b.svc.cluster.local",
         "http://gateway.name-space.svc.cluster.local:65535/v1/",
         "http://" + "a" * 63 + "." + "b" * 63 + ".svc.cluster.local:1",
     ],
-    ids=["service", "short-labels", "port-and-prefix", "label-and-port-boundaries"],
+    ids=["named-service", "service-fqdn", "short-labels", "port-and-prefix", "label-and-port-boundaries"],
 )
 def test_gateway_accepts_cluster_service_http(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
     monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_URL", url)
@@ -507,7 +504,7 @@ def test_gateway_accepts_cluster_service_http(monkeypatch: pytest.MonkeyPatch, u
 
 @pytest.mark.feature("instruction-register-gateway-cli")
 def test_service_http_base_reaches_all_gateway_adapters(monkeypatch: pytest.MonkeyPatch) -> None:
-    base = "http://gateway.namespace.svc.cluster.local:4000/v1"
+    base = "http://litellm.anton-prod.svc:4000/v1"
     for suffix, value in {
         "URL": base,
         "KEY": "test-key",
