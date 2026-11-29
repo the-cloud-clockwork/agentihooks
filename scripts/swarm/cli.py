@@ -11,7 +11,7 @@ agentihooks swarm <id> set KEY=VALUE | autoscale | verdict | freeze | focus | un
 agentihooks swarm <id> learned [--all]  caller notes and shared guidance; --all lists every seat
 agentihooks swarm <id> learned TEXT [--maturity data|note|insight|canon]
 agentihooks swarm <id> promote SEAT NUMBER insight|canon --reason TEXT | retire SEAT NUMBER --reason TEXT
-agentihooks swarm <id> culture set FILE | culture show
+agentihooks swarm <id> culture add TEXT | culture set FILE | culture show | reindex
 Agent identity comes from --as or AGENTIHOOKS_AGENT_NAME.
 Agent work: issue URL | pr URL | branch | publish | review | done | block NOTE | progress | wait
 Continuity: handoff DOC | park DOC | ready DOC | restack | confirm-handoff | restore-decision
@@ -2683,19 +2683,17 @@ def _swarm_seat(slug, seat):
     return address
 
 
-def cmd_culture(store, args):
-    store.config(args.slug)
-    if args.action == "set":
-        text = _read(args.file, "culture file")
-        if refused := quarantine.patch_refusal(text):
-            raise SwarmError(refused)
-        store.culture.set(args.slug, text)
-        print(json.dumps({"swarm": args.slug, "culture": "set"}))
-        return
-    text = store.culture.get(args.slug)
-    if not text:
-        print(f"swarm {args.slug} has no culture yet; write one with culture set FILE", file=sys.stderr)
-    print(text, end="")
+def cmd_culture(store: RedisStore, args: argparse.Namespace) -> None:
+    from scripts.swarm import instruction_cli
+
+    instruction_cli.culture(store, args, _read)
+
+
+def cmd_reindex(store: RedisStore, args: argparse.Namespace) -> None:
+    from scripts.swarm.instruction_cli import reindex
+
+    _master_or_operator(store, args, "reindex requires the master or operator")
+    reindex(store, args)
 
 
 def cmd_masters_channel(store, args):

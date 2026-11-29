@@ -107,7 +107,7 @@ def ledger_read(slug: str) -> str:
     return f"agentihooks ledger --slug {slug} show"
 
 
-def build_master(slug, repo, name, task, autonomy=DELEGATE):
+def build_master(slug: str, repo: str, name: str, task: dict[str, Any], autonomy: str = DELEGATE) -> str:
     from scripts.profiles import codex_master
     from scripts.swarm import capabilities
 
@@ -205,8 +205,9 @@ def build_master(slug, repo, name, task, autonomy=DELEGATE):
         f"- Raise a learned note that has held up: {me} learned --all lists every seat's notes with their numbers, and "
         f'{me} promote <seat> <number> insight|canon --reason "<why>" raises one. Only you and the operator make '
         "a note canon.",
-        f"- Keep the swarm culture current: {me} culture show prints it, {me} culture set <file> replaces it. Every "
-        "new occupant of every seat reads it.",
+        f"- Keep the swarm culture current: {me} culture add TEXT registers one new line and retires superseded guidance. "
+        f"{me} culture show prints it; {me} culture set FILE replaces and reindexes the whole text. "
+        f"Use {me} reindex for existing notes and culture. Every new occupant of every seat reads it.",
         "",
         "If your context nears its limit a hook tells you to write a handoff document: use the handoff skill "
         "to write what the operator asked for, what is pending and what you promised under the Handoff v2 headings, "
