@@ -175,6 +175,43 @@ def test_the_footer_count_equals_the_notes_its_command_prints(
     assert not [line for line in listed if "foreign insight" in line]
 
 
+def blocks(text: str) -> list[str]:
+    return [block.strip() for block in re.split(r"(?m)^(?=- )", text) if block.strip() and block.strip() != "none"]
+
+
+@pytest.mark.feature("seat-brief-budget")
+def test_quick_seat_note_pages_print_exactly_the_omitted_multiline_blocks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seat = registry.Seat(1, "eng-1", "w1:p1", "codex", "quick-abc-eng-1")
+    registry.save(tmp_path, registry.Swarm("quick-abc", "/work", (seat,)))
+    paths.create(tmp_path, ["eng-1"])
+    canon = [f"- canon: règle {number:02d} {'ç' * 40}\n  suite {number:02d} é" for number in range(20)]
+    own = [f"- note: leçon {number:02d} {'ü' * 40}\n  détail {number:02d} ñ" for number in range(30)]
+    paths.learned(tmp_path, "eng-1").write_text("\n".join(canon + own) + "\n")
+    environ = {member.DIR_ENV: str(tmp_path), member.SEAT_ENV: "eng-1", "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": "2048"}
+    out = run(capsys, ["brief"], environ)
+    assert len(out.encode()) <= 2048
+    shown = blocks(part(out, "Canon notes")) + blocks(part(out, "Learned notes"))
+    listed: list[str] = []
+    page, pages = 1, 1
+    while page <= pages:
+        text = run(capsys, ["notes", "--page", str(page)], environ)
+        assert len(text.encode()) <= 2048
+        found = PAGE.search(text)
+        assert found and int(found.group(1)) == page
+        pages = int(found.group(2))
+        listed += blocks(text[: found.start()])
+        page += 1
+    assert pages >= 2
+    assert len(listed) == omitted_count(out)
+    assert any(block in shown for block in canon) and any(block in shown for block in own)
+    assert listed == [block for block in reversed(canon) if block not in shown] + [
+        block for block in reversed(own) if block not in shown
+    ]
+    assert sorted(shown + listed) == sorted(canon + own)
+
+
 @pytest.mark.parametrize(
     "label,command",
     [

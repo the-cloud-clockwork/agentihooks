@@ -111,19 +111,19 @@ def allot(demands: dict[str, int], room: int) -> dict[str, int]:
     return continuity | fill(others, room - sum(continuity.values()))
 
 
-def reserve(parts: tuple[Part, ...], demands: dict[str, int], room: int) -> dict[str, int]:
+def reserve(
+    parts: tuple[Part, ...], demands: dict[str, int], room: int, clipped: frozenset[str] = frozenset()
+) -> dict[str, int]:
     """Each part's bytes once the clip line of every part too large for its bytes is reserved first."""
     labelled = {part.label: part for part in parts}
-    clipped: set[str] = set()
-    while True:
-        left = room - sum(clip_cost(labelled[label]) for label in clipped)
-        if left < 0:
-            raise ValueError("AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES is too small for the clip lines")
-        sizes = allot(demands, left)
-        over = {label for label in labelled if demands[label] > sizes[label]}
-        if over <= clipped:
-            return sizes
-        clipped |= over
+    left = room - sum(clip_cost(labelled[label]) for label in clipped)
+    if left < 0:
+        raise ValueError("AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES is too small for the clip lines")
+    sizes = allot(demands, left)
+    over = {label for label in labelled if demands[label] > sizes[label]}
+    if over <= clipped:
+        return sizes
+    return reserve(parts, demands, room, clipped | over)
 
 
 def sized(brief: sources.Brief, room: int) -> tuple[tuple[Part, Part, Part], dict[str, int]]:
