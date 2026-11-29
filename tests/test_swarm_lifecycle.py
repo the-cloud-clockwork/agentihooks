@@ -365,7 +365,7 @@ def test_the_status_report_publishes_each_task_state_revision(store, monkeypatch
 
     monkeypatch.setattr(status, "page_quota", lambda: {})
     stamps = {"tasks/t1/state": {"rev": 5}, "tasks/t1/text": {"rev": 8}}
-    report = status.status_report(store, SLUG, {"tasks": [], "_meta": {"stamps": stamps}})
+    report = status.status_report(store, SLUG, {"tasks": [{"id": "t1", "state": "open"}], "_meta": {"stamps": stamps}})
     assert report["task_revisions"] == {"t1": 5}
     assert status.status_report(store, SLUG, {"tasks": []})["task_revisions"] == {}
 

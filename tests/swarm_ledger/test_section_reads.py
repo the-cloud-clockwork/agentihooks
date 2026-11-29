@@ -47,7 +47,10 @@ def test_each_summary_list_has_its_own_bounded_read(
 @pytest.mark.feature("ledger-section-reads")
 @pytest.mark.parametrize("name", ["marks", "phase_status", "meta"])
 def test_each_summary_object_has_its_own_read(live: dict[str, Any], monkeypatch: pytest.MonkeyPatch, name: str) -> None:
-    stored(monkeypatch, document())
+    state = document()
+    state["artifacts"] = [{"id": "artifact-one"}]
+    state["plans"] = [{"id": "plan-one"}]
+    stored(monkeypatch, state)
     status, aggregate = request(live, "GET", "summary")
     assert status == 200
     expected = aggregate["data"].get(name)

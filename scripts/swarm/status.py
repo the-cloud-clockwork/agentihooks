@@ -405,7 +405,7 @@ def status_report(
         "last_tick_activity": tick_activity.read(store, slug),
         "history": [json.loads(row) for row in store.redis.lrange(store.key(slug, "history"), -HISTORY_SHOWN, -1)],
         "tasks": task_counts(tasks),
-        "task_revisions": lifecycle.revisions(state.get("_meta", {}).get("stamps", {})),
+        "task_revisions": lifecycle.live_revisions(state.get("_meta", {}).get("stamps", {}), tasks),
         "spawns": store.spawns(slug),
         "findings": found if found is not None else findings(store, slug, config, tasks, events, view),
         "launch_checks": launch_check.reports(store, slug),

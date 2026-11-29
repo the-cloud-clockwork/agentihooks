@@ -71,6 +71,9 @@ def build_parser() -> argparse.ArgumentParser:
         frozen.add_argument("target")
         frozen.add_argument("--reason", default="")
         frozen.add_argument("--quote", default="")
+        if verb != "unfreeze":
+            frozen.add_argument("--as-by", default="", help=argparse.SUPPRESS)
+            frozen.add_argument("--as-at", type=int, default=0, help=argparse.SUPPRESS)
         if verb == "focus":
             frozen.add_argument("--only", action="store_true")
             place = frozen.add_mutually_exclusive_group()

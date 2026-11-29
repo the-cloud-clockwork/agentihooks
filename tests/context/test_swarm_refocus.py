@@ -11,11 +11,12 @@ from scripts.swarm_ledger.repository.sqlite import DATABASE
 from tests.swarm_ledger import legacy_page
 
 OBLIGATIONS = (
-    "Master obligations: Troubleshoot with read only diagnostics, plan with the operator, "
-    "configure the swarm, the ledger and the operator's environment with him through the agentihooks commands "
-    "and tools, handle operator inbox items, keep progress current through agentihooks api and judge it; "
-    "never edit code or config files in a repository, commit, merge or claim a task.\n"
-    "Every loop run agentihooks api --slug <slug> get focus; clear or fix each focus with nothing claimable.\n"
+    "Master obligations: Troubleshoot with read diagnostics, plan with the operator, "
+    "configure the swarm, the ledger and his environment through agentihooks, "
+    "handle inbox items, keep progress current through agentihooks api and judge it; "
+    "never edit code or configs in a repository, commit, merge or claim a task.\n"
+    "Every loop run agentihooks api --slug <slug> get focus; clear or fix each focus with nothing claimable. "
+    "An operator ordered focus is never cleared without his words.\n"
 )
 
 LEDGER = {
@@ -362,7 +363,9 @@ def test_the_master_block_and_skill_require_the_focus_read_every_loop() -> None:
     from pathlib import Path
 
     read = "agentihooks api --slug <slug> get focus"
-    assert read in refocus.build_block({"title": "T"}, "master", 1500).partition("\nPlan: ")[0]
+    block = refocus.build_block({"title": "T"}, "master", 1500).partition("\nPlan: ")[0]
+    assert read in block
+    assert "An operator ordered focus is never cleared without his words." in block
     assert read not in refocus.build_block(LEDGER, "i1", 1500)
     skill = Path(refocus.__file__).parents[2] / "profiles/package/roles/master/.claude/skills/swarm-master/SKILL.md"
     assert f"Every loop, read every focus: `{read}`" in skill.read_text().replace("\n  ", " ")
