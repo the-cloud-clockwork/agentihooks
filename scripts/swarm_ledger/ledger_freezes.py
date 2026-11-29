@@ -34,27 +34,23 @@ def selector(target: str) -> bool:
     return target in SELECTORS
 
 
-def follow_up(doc: dict[str, Any], task: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> None:
-    if not task.get("follow_up") or task.get("critical"):
-        return
-    from scripts.swarm_ledger import ledger_relay
+def follow_up(doc: dict[str, Any], task: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
+    """Admit a follow up task being added: refuse urgency without the operator's verified words, then freeze the task
+    unless it is critical, carries those words or stands under an operator order. The freeze is written against the
+    ledger with the task in it, because the add appends the task only after this admits it."""
+    from scripts.swarm_ledger import ledger_rank, ledger_relay
 
     words = ledger_relay.relayed(op, ctx.meta) if op.get("quote") else ""
-    if words or task["id"] in ports.swarm().orders.stamps(doc):
-        return
-    _set(
-        doc,
-        {
-            "op": "freeze_set",
-            "id": f"{op['id']}-freeze",
-            "verb": "freeze",
-            "target": f"tasks/{task['id']}",
-            "reason": "follow up not critical",
-        },
-        ctx,
-        "swarm",
-        "",
-    )
+    if refusal := ledger_rank.urgent_promotion_refusal(task, op["by"], words):
+        ctx.refused.append(refusal)
+        return False
+    filed = {**doc, "tasks": [*doc.get("tasks", []), task]}
+    if task.get("critical") or words or task["id"] in ports.swarm().orders.stamps(filed):
+        return True
+    freeze = {"op": "freeze_set", "id": f"{op['id']}-freeze", "verb": "freeze", "target": f"tasks/{task['id']}"}
+    _set(filed, {**freeze, "reason": "follow up not critical"}, ctx, "swarm", "")
+    doc["freezes"] = filed["freezes"]
+    return True
 
 
 def check(op):

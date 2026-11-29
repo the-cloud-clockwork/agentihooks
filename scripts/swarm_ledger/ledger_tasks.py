@@ -522,20 +522,16 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
             ctx.refused.append(str(exc))
             return False
         task["plan_slice"] = op["plan_slice"]
-    from scripts.swarm_ledger import ledger_relay
-
-    words = ledger_relay.relayed(op, ctx.meta) if op.get("quote") else ""
     if refusal := (
-        ledger_plans.task_refusal(doc, task)
-        or shared_refusal(doc, task)
-        or ledger_rank.urgent_refusal(task, doc, op["by"], words)
+        ledger_plans.task_refusal(doc, task) or shared_refusal(doc, task) or ledger_rank.urgent_refusal(task, doc)
     ):
         ctx.refused.append(refusal)
         return False
-    tasks.append(task)
     from scripts.swarm_ledger import ledger_freezes
 
-    ledger_freezes.follow_up(doc, task, op, ctx)
+    if task.get("follow_up") and not ledger_freezes.follow_up(doc, task, op, ctx):
+        return False
+    tasks.append(task)
     ctx.record(op["by"], "added", f"tasks/{task['id']}", text=task["title"])
     if "rank" in task:
         ctx.stamp(f"tasks/{task['id']}/rank", op["by"])
@@ -630,7 +626,8 @@ def urgent_update_refusal(op: dict[str, Any], task: dict[str, Any], doc: dict[st
     if "rank" not in fields and "phase" not in fields:
         return ""
     rank = fields.get("rank", task.get("rank"))
-    return ledger_rank.urgent_refusal({**task, **fields, "rank": ledger_rank.ALIASES.get(rank, rank)}, doc, op["by"])
+    ranked = {**task, **fields, "rank": ledger_rank.ALIASES.get(rank, rank)}
+    return ledger_rank.urgent_promotion_refusal(ranked, op["by"]) or ledger_rank.urgent_refusal(ranked, doc)
 
 
 def park_refusal(op: dict, task: dict) -> str:
@@ -816,7 +813,7 @@ def _relay_rank(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool
     if refusal := _relay_refusal(task, op, ctx.meta, rank, words):
         ctx.refused.append(refusal)
         return False
-    if refusal := ledger_rank.urgent_refusal({**task, "rank": rank}, doc, ledger_rank.OPERATOR, words):
+    if refusal := ledger_rank.urgent_refusal({**task, "rank": rank}, doc):
         ctx.refused.append(refusal)
         return False
     task["rank"] = rank
