@@ -2473,6 +2473,20 @@
       ]
     },
     {
+      "id": "nats-withdraw-gone-sequence",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-withdraw-gone",
+      "behaviour": "A stream message that vanishes between withdraw's read and its delete through a path that answers BadRequestError \"sequence not found\" (err_code 10043), not ServerError, does not abort the readiness sweep; only that gone-sequence delete error is tolerated.",
+      "seam": "NatsWorkQueue.withdraw against a delete that answers a gone sequence with BadRequestError instead of ServerError",
+      "tests": [
+        "tests/events/test_nats_withdraw.py::test_withdraw_sweeps_past_a_sequence_already_gone",
+        "tests/hub/test_readiness.py::test_hub_readiness_pass_tolerates_a_withdraw_delete_answering_sequence_gone"
+      ],
+      "rules": [
+        "nats-withdraw-unguarded-gone-sequence"
+      ]
+    },
+    {
       "id": "account-keys-indexed-not-scanned",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-status-publish-budget",
@@ -17186,7 +17200,7 @@
       "origin": "regression",
       "ordered_at": "2026-11-21",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-rv-affinity-quota",
-      "behaviour": "A review lane pinned to Codex with a named model and xhigh effort is placed only on Codex, waits while Codex is full even when Claude has free seats, launches with that model and effort, and the bottleneck remedy never moves its pin. Under auto scaling, while review tasks wait, the review ceiling is held before the other lanes at one seat above the live reviewers or the review share percent of the total when larger, never past the waiting tasks or the free seats of the lane's harnesses, and capacity writes the review cap from it; with no review task waiting the share is released and the review ceiling keeps only live reviewers. The review share is a swarm setting from 0 to 100, default 20, set with swarm set review-share. Without review work the ceilings and the configured review cap are exactly the old ones.",
+      "behaviour": "A review lane pinned to Codex with a named model and xhigh effort is placed only on Codex, waits while Codex is full even when Claude has free seats, launches with that model and effort, and the bottleneck remedy moves its pin off a stuck Codex to Claude with model auto and the same effort. Under auto scaling, while review tasks wait, the review ceiling is held before the other lanes at one seat above the live reviewers or the review share percent of the total when larger, never past the waiting tasks or the free seats of the lane's harnesses, and capacity writes the review cap from it; with no review task waiting the share is released and the review ceiling keeps only live reviewers. The review share is a swarm setting from 0 to 100, default 20, set with swarm set review-share. Without review work the ceilings and the configured review cap are exactly the old ones.",
       "seam": "autoscale calculate with the review share, capacity autoscaled and calculate, runtime lane default model and effort, the bottleneck remedy lane move, the swarm config review share and swarm set",
       "tests": [
         "tests/swarm/test_review_affinity_quota.py::test_ceilings_without_a_review_share_are_the_old_ceilings",
@@ -17203,7 +17217,7 @@
         "tests/swarm/test_review_affinity_quota.py::test_a_codex_only_review_lane_waits_while_codex_is_full",
         "tests/swarm/test_review_affinity_quota.py::test_an_unpinned_review_lane_still_takes_claude_seats_while_codex_is_full",
         "tests/swarm/test_review_affinity_quota.py::test_the_review_lane_launches_with_its_codex_model_and_xhigh_effort",
-        "tests/swarm/test_review_affinity_quota.py::test_a_stuck_codex_never_moves_the_review_lane_pin",
+        "tests/swarm/test_review_affinity_quota.py::test_a_stuck_codex_moves_the_review_lane_pin_to_claude_and_keeps_its_effort",
         "tests/swarm/test_review_affinity_quota.py::test_the_review_share_defaults_to_twenty_and_loads_for_existing_swarms",
         "tests/swarm/test_review_affinity_quota.py::test_a_review_share_outside_zero_to_one_hundred_is_refused",
         "tests/swarm/test_review_affinity_quota.py::test_a_review_share_of_zero_or_one_hundred_is_kept_and_one_more_is_refused",
@@ -17549,6 +17563,29 @@
         "tests/swarm/test_capacity_reserved.py::test_live_inputs_reads_a_reserved_lane_from_preempt_at_the_given_time",
         "tests/swarm/test_capacity_reserved.py::test_quota_capacity_reads_the_reservation_into_the_ceilings",
         "tests/swarm/test_preempt.py::test_reserved_lanes_holds_an_unclaimed_task_once_its_lane_has_room"
+      ]
+    },
+    {
+      "id": "tick-generated-task-cleanup",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-enhance-closes-with-target",
+      "behaviour": "The thin task pass scopes out open unclaimed enhancements with done or out of scope targets and generated documentation with an out of scope source. Documentation for done sources remains open. Cleanup shares a fifty write cap across both kinds, honors its deadline and preserves ordinary generation and observed claimed work.",
+      "seam": "scripts.tick.steps.thin._thin_task_pass through the registered thin task pass and ledger mutate",
+      "tests": [
+        "tests/tick/steps/test_thin_task_pass.py::test_a_finished_target_scopes_out_its_open_enhancement",
+        "tests/tick/steps/test_thin_task_pass.py::test_an_unfinished_or_missing_target_keeps_its_enhancement",
+        "tests/tick/steps/test_thin_task_pass.py::test_an_abandoned_source_scopes_out_its_documentation",
+        "tests/tick/steps/test_thin_task_pass.py::test_documentation_for_an_in_scope_or_missing_source_stays_open",
+        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_preserves_generated_tasks_that_are_not_open_and_unclaimed",
+        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_requires_generated_documentation_with_one_source",
+        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_caps_enhancements_and_documentation_together_in_ledger_order",
+        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_runs_for_generated_tasks_in_a_frozen_phase",
+        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_stops_when_its_shared_deadline_expires",
+        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_with_a_spent_deadline_writes_nothing",
+        "tests/tick/steps/test_thin_task_pass.py::test_a_refused_cleanup_write_leaves_the_next_candidate_attempted",
+        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_scope_operations_are_accepted_by_the_ledger_api",
+        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_preserves_ordinary_thin_task_generation_in_the_same_pass",
+        "tests/tick/steps/test_thin_task_pass.py::test_documentation_without_a_dependency_field_stays_open"
       ]
     }
   ],
