@@ -29,6 +29,11 @@ def test_the_engineer_spawn_review_step_names_every_counted_reader(kind: str) ->
     step = _review_step(kind)
 
     assert [reader for reader in READERS if reader not in step] == []
+    assert (
+        "Standards and Spec, launched with the exact names standards-reader and spec-reader, the only names the gate "
+        "that opens your pull request counts; they never edit and send every finding back to you; fix each finding, "
+        "the same reader re-reviews, and review closes after three rounds. "
+    ) in step
 
 
 @pytest.mark.feature("review-reader-names")
