@@ -17538,6 +17538,29 @@
         "tests/swarm/test_spawn_counts.py::test_a_launch_at_the_first_positive_millisecond_is_counted",
         "tests/swarm/test_spawn_counts.py::test_a_handoff_restart_records_its_returned_launch_and_conversation"
       ]
+    },
+    {
+      "id": "tick-generated-task-cleanup",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-enhance-closes-with-target",
+      "behaviour": "The thin task pass scopes out open unclaimed enhancements with done or out of scope targets and generated documentation with an out of scope source. Documentation for done sources remains open. Cleanup shares a fifty write cap across both kinds, honors its deadline and preserves ordinary generation and observed claimed work.",
+      "seam": "scripts.tick.steps.thin._thin_task_pass through the registered thin task pass and ledger mutate",
+      "tests": [
+        "tests/tick/steps/test_thin_task_pass.py::test_a_finished_target_scopes_out_its_open_enhancement",
+        "tests/tick/steps/test_thin_task_pass.py::test_an_unfinished_or_missing_target_keeps_its_enhancement",
+        "tests/tick/steps/test_thin_task_pass.py::test_an_abandoned_source_scopes_out_its_documentation",
+        "tests/tick/steps/test_thin_task_pass.py::test_documentation_for_an_in_scope_or_missing_source_stays_open",
+        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_preserves_generated_tasks_that_are_not_open_and_unclaimed",
+        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_requires_generated_documentation_with_one_source",
+        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_caps_enhancements_and_documentation_together_in_ledger_order",
+        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_runs_for_generated_tasks_in_a_frozen_phase",
+        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_stops_when_its_shared_deadline_expires",
+        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_with_a_spent_deadline_writes_nothing",
+        "tests/tick/steps/test_thin_task_pass.py::test_a_refused_cleanup_write_leaves_the_next_candidate_attempted",
+        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_scope_operations_are_accepted_by_the_ledger_api",
+        "tests/tick/steps/test_thin_task_pass.py::test_cleanup_preserves_ordinary_thin_task_generation_in_the_same_pass",
+        "tests/tick/steps/test_thin_task_pass.py::test_documentation_without_a_dependency_field_stays_open"
+      ]
     }
   ],
   "unmapped_rules": [
