@@ -156,6 +156,61 @@ def view(store: RedisStore, slug: str) -> dict:
     }
 
 
+def part(store: RedisStore, slug: str, name: str) -> dict[str, Any]:
+    data = json.loads(store.redis.get(store.key(slug, "published")) or "{}")
+    status = data.get("status", {"agents": [], "tasks": {}})
+    if name == "config":
+        config = store.config(slug)
+        value = {**status.get("config", config.__dict__), "state": config.state, "autonomy": config.autonomy}
+    elif name in (
+        "quota",
+        "last_tick_activity",
+        "top_bottleneck",
+        "commands",
+        "terminals",
+        "executions",
+        "ledger_state_projection_errors",
+        "lifecycle",
+        "recovery",
+        "context",
+    ):
+        value = live_part(store, slug, name, status)
+    elif name in status:
+        value = status[name]
+    else:
+        return {}
+    return {name: value}
+
+
+def live_part(store: RedisStore, slug: str, name: str, status: dict[str, Any]) -> Any:
+    from scripts.swarm import context_view, lifecycle, quota_refresh, recovery_view, tick_activity
+
+    if name == "quota":
+        quota = quota_refresh.latest(store, slug, status.get("quota"))
+        return status.get("quota") if quota is None else quota
+    if name == "last_tick_activity":
+        return tick_activity.read(store, slug)
+    if name == "top_bottleneck":
+        return bottleneck_status.report(store, slug, time.time_ns() // 1_000_000)
+    if name == "commands":
+        return rows(store, slug)
+    if name == "lifecycle":
+        return lifecycle.view(store, slug, task_revisions=status.get("task_revisions") or {})
+    if name == "recovery":
+        return recovery_view.view(store, slug, time.time_ns() // 1_000_000)
+    if name == "context":
+        return context_view.view(store, slug, time.time_ns() // 1_000_000) if context_view.enabled(os.environ) else None
+    return execution_part(store, slug, name, status)
+
+
+def execution_part(store: RedisStore, slug: str, name: str, status: dict[str, Any]) -> Any:
+    terminals = visibility.read(store, slug, time.time_ns() // 1_000_000)
+    if name == "terminals":
+        return terminals
+    executions, errors = execution_card.cards(status.get("agents", []), terminals)
+    return executions if name == "executions" else errors
+
+
 def workspaces(store: RedisStore, slug: str) -> dict:
     data = json.loads(store.redis.get(store.key(slug, "published")) or "{}")
     return data.get("workspaces", {})
