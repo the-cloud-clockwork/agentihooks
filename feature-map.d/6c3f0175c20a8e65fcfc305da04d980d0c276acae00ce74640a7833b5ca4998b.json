@@ -11,6 +11,7 @@
     "tests/tick/steps/test_focus_id_push.py::test_an_inbox_refusal_for_one_agent_leaves_the_next_agents_their_push",
     "tests/tick/steps/test_focus_id_push.py::test_no_send_starts_once_the_step_deadline_expires_during_a_send",
     "tests/tick/steps/test_focus_id_push.py::test_a_fresh_tick_resumes_the_same_push_without_repeating_delivered_recipients",
+    "tests/tick/steps/test_focus_id_push.py::test_a_deadline_expiring_during_the_cadence_checkpoint_keeps_all_recipients",
     "tests/tick/steps/test_focus_id_push.py::test_nothing_is_sent_before_the_period_ends_and_one_more_item_once_it_has",
     "tests/tick/steps/test_focus_id_push.py::test_each_push_carries_a_ref_of_its_own_push_time",
     "tests/tick/steps/test_focus_id_push.py::test_a_pass_run_without_ports_pushes_nothing",

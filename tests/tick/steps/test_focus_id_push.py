@@ -167,6 +167,34 @@ def test_a_fresh_tick_resumes_the_same_push_without_repeating_delivered_recipien
 
 
 @pytest.mark.feature("swarm-focus-id-push")
+def test_a_deadline_expiring_during_the_cadence_checkpoint_keeps_all_recipients(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = [0.0]
+    mark = StoreCoordination.mark
+
+    def slow(self: StoreCoordination, name: str, value: object, *, deadline: Deadline) -> bool:
+        result = mark(self, name, value, deadline=deadline)
+        if name == "focus-push":
+            clock[0] = 10.0
+        return result
+
+    monkeypatch.setattr(StoreCoordination, "mark", slow)
+    run(store, focused_doc(), START, monkeypatch, Deadline(5.0, lambda: clock[0]))
+    assert [len(texts(store, name)) for name in LIVE] == [0, 0]
+
+    monkeypatch.setattr(StoreCoordination, "mark", mark)
+    run(store, {"tasks": []}, START + MINUTE, monkeypatch)
+    assert [texts(store, name) for name in LIVE] == [[("t1 t2 t3", True)]] * 2
+    assert [[item.ref for item in InboxStore(store.redis).inbox(name)] for name in LIVE] == [
+        [f"focus-push:{START}"],
+        [f"focus-push:{START}"],
+    ]
+    run(store, focused_doc(), START + 2 * MINUTE, monkeypatch)
+    assert [len(texts(store, name)) for name in LIVE] == [1, 1]
+
+
+@pytest.mark.feature("swarm-focus-id-push")
 def test_nothing_is_sent_before_the_period_ends_and_one_more_item_once_it_has(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
