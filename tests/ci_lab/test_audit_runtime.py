@@ -426,6 +426,10 @@ def test_command_builds_real_queue_store_and_full_suite_expansion(
         return
     runtime = audit_command.build(options, environ)
     assert runtime.lab.source == harness.source and runtime.lab.expected == (extra, *harness.units)
+    assert [unit.manifest_digest for unit in runtime.lab.expected] == [
+        extra.manifest_digest,
+        *[unit.manifest_digest for unit in harness.units],
+    ]
     assert runtime.ports.store.client is harness.client and runtime.ports.store.objects is harness.objects
     assert runtime.ports.slug == "crew" and runtime.ports.lab is runtime.lab and runtime.ports.tasks is tasks
     assert runtime.lab.execution.queue.client is harness.client
