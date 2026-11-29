@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from scripts.hive import master_notice, purge, registry, sweep
+from scripts.hive import master_notice, registry, sweep
 from scripts.inbox.store import InboxStore, Item
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.tick import registry as tick_registry
@@ -156,24 +156,20 @@ def test_a_pass_after_the_drain_notice_landed_enters_no_inbox_send(
 
 
 @pytest.mark.feature("hive-stop-drain-notice")
-def test_a_pass_after_the_drain_notice_landed_scans_no_agent_records(
-    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+def test_a_swarm_whose_agent_lands_on_the_draining_hive_after_the_first_notice_is_told_on_the_next_pass(
+    store: RedisStore,
 ) -> None:
-    names = _member_stop(store, monkeypatch)
+    registry.update(store.redis, HIVE, ["ui=no"])
+    early = AgentRecord(store.next_name("sw", "eng"), "eng", "t-eng", seat="eng-1@sw", hive=HIVE)
+    first = store.start_execution("sw", replace(early, state="working"))
+    registry.update(store.redis, HIVE, ["draining=yes"], drain=STOPPING)
     _pass(store)
-    scans: list[str] = []
-    original = purge.hosted
-
-    def recorded(scanned: Any, hive: str) -> list[tuple[str, AgentRecord]]:
-        scans.append(hive)
-        return original(scanned, hive)
-
-    monkeypatch.setattr(purge, "hosted", recorded)
+    late = AgentRecord(store.next_name("other", "eng"), "eng", "t-eng", seat="eng-1@other", hive=HIVE)
+    second = store.start_execution("other", replace(late, state="working"))
 
     _pass(store)
 
-    assert scans == []
-    assert [_texts(store, slug) for slug in SWARMS] == [[_drained(names["sw"])], [_drained(names["other"])], []]
+    assert [_texts(store, slug) for slug in SWARMS] == [[_drained([first.name])], [_drained([second.name])], []]
 
 
 @pytest.mark.feature("hive-stop-drain-notice")
