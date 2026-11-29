@@ -2,6 +2,7 @@ import io
 import json
 import subprocess
 from email.message import Message
+from http.client import IncompleteRead
 from urllib.error import HTTPError, URLError
 
 import pytest
@@ -299,8 +300,12 @@ def _refused(error: Exception, access: dict[str, str] = ACCESS) -> str:
 
 
 class _UnreadableBody(io.BytesIO):
+    def __init__(self, failure: Exception) -> None:
+        super().__init__()
+        self.failure = failure
+
     def read(self, size: int | None = -1) -> bytes:
-        raise OSError("connection reset")
+        raise self.failure
 
 
 @pytest.mark.feature("release-changelog-refusal-reason")
@@ -322,14 +327,15 @@ def test_ask_model_keeps_the_litellm_refusal_type_and_message() -> None:
 
 
 @pytest.mark.feature("release-changelog-refusal-reason")
-def test_ask_model_names_the_cloudflare_block_page_and_its_ray() -> None:
+def test_ask_model_quotes_the_cloudflare_block_page_and_its_ray() -> None:
     page = (
-        b"<!DOCTYPE html><html><head><title>Attention Required! | Cloudflare</title></head>"
+        b"<!DOCTYPE html><html><head><title>Attention Required! | Cloudflare</title>"
+        b"<style>body { color: red }</style><script>var cf = 1;</script></head>"
         b"<body><h1>Sorry, you have been blocked</h1></body></html>"
     )
     headers = {"server": "cloudflare", "cf-ray": "9f8e7d6c5b4e3210-FRA", "content-type": "text/html; charset=UTF-8"}
     assert _refused(_refusal(403, page, headers)) == (
-        "sonnet: HTTP 403: cloudflare block page: Attention Required! | Cloudflare, ray 9f8e7d6c5b4e3210-FRA"
+        "sonnet: HTTP 403: Attention Required! | Cloudflare Sorry, you have been blocked, ray 9f8e7d6c5b4e3210-FRA"
     )
 
 
@@ -358,8 +364,9 @@ def test_ask_model_keeps_the_bare_status_when_the_refusal_says_nothing(body: byt
 
 
 @pytest.mark.feature("release-changelog-refusal-reason")
-def test_ask_model_keeps_the_status_when_the_refusal_body_cannot_be_read() -> None:
-    assert _refused(HTTPError("u", 502, "no", Message(), _UnreadableBody())) == "sonnet: HTTP 502"
+@pytest.mark.parametrize("failure", [OSError("connection reset"), IncompleteRead(b"partial")])
+def test_ask_model_keeps_the_status_when_the_refusal_body_cannot_be_read(failure: Exception) -> None:
+    assert _refused(HTTPError("u", 502, "no", Message(), _UnreadableBody(failure))) == "sonnet: HTTP 502"
 
 
 def test_render_release_names_date_hash_pull_request_and_author():
