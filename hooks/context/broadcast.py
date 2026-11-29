@@ -730,6 +730,7 @@ def acknowledge_broadcast(session_id: str, message_id: str) -> bool:
 
 SESSION_MAX_AGE_SECONDS = 86400
 SESSION_SUSPECT_SECONDS = 300
+INIT_PID = 1
 LAUNCHER = "launcher"
 
 
@@ -772,7 +773,10 @@ def register_session(
     One Claude Code pid hosts one active session, so a new session id from the same pid
     supersedes earlier live entries; subagents share the parent's pid and pass
     supersede=False. started_at survives re-registration so age reflects the true start.
+    Process one is the container init, never an agent: a hook that outlived its agent reads it, so nothing is stored.
     """
+    if pid == INIT_PID:
+        return
     from hooks.context.project_identity import resolve_project
     from hooks.context.project_sessions import record_session
     from hooks.targets import is_codex_memory_thread
@@ -938,6 +942,14 @@ def _pid_alive(pid: object) -> bool:
     return True
 
 
+def _retire_init(info: dict[str, object]) -> bool:
+    """Mark a live record that names process one dead; process one is the container init, which always answers."""
+    if info.get("pid") != INIT_PID or info.get("status", "alive") not in ("alive", "handed_off", "suspect"):
+        return False
+    info["status"] = "dead"
+    return True
+
+
 def _probe(info: dict, now_iso: str) -> str:
     """The status a local liveness probe leaves on the record; empty when the record is not probed."""
     status = info.get("status", "alive")
@@ -971,6 +983,10 @@ def _heartbeat_locked() -> dict:
             except ValueError:
                 pass
 
+        if _retire_init(info):
+            summary["flipped_dead"] += 1
+            changed = True
+            continue
         if foreign_session(info, here):
             if _silent(info, now_dt):
                 info["status"] = "suspect"
@@ -1014,6 +1030,9 @@ def get_active_sessions(cleanup: bool = False, include_all: bool = False) -> dic
             for sid, info in sessions.items():
                 pid = info.get("pid")
                 if not pid or info.get("status") in ("dead", "closed", "superseded"):
+                    continue
+                if _retire_init(info):
+                    changed = True
                     continue
                 if foreign_session(info, here):
                     continue
