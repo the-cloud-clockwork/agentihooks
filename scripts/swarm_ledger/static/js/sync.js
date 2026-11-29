@@ -226,7 +226,7 @@ function applyServer(server) {
     if (rev !== appliedRev) return;
     if (!performance.getEntriesByName("ledger-rendered").length) performance.mark("ledger-rendered");
     lsWrite();
-    firstState();
+    if (!server._meta?.partial) firstState();
   });
 }
 

@@ -197,3 +197,23 @@ def test_one_failed_swarm_part_leaves_the_other_strips_shown(
         )
     if name != "config":
         assert page.locator("#swarm-name").text_content() == "Independent swarm"
+
+
+@pytest.mark.feature("ledger-page-section-loads")
+def test_the_unreadable_line_is_muted_and_a_planted_emphasis_fails(section_page: tuple[Any, dict[str, Any]]) -> None:
+    page, state = section_page
+    state["failed"].add("sections/notes")
+    page.goto(PAGE_URL)
+    page.wait_for_selector('[data-read-error="notes"]', state="attached", timeout=15000)
+    script = """() => {
+      const node = document.querySelector('[data-read-error="notes"]');
+      const reference = document.createElement("span");
+      reference.style.color = "var(--dim)";
+      node.parentElement.append(reference);
+      const muted = getComputedStyle(node).color === getComputedStyle(reference).color;
+      reference.remove();
+      return muted && node.textContent.includes("unreadable") && !node.textContent.includes("None.");
+    }"""
+    assert page.evaluate(script)
+    page.locator('[data-read-error="notes"]').evaluate('node => node.style.color = "var(--text)"')
+    assert not page.evaluate(script)

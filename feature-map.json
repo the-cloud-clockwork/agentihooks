@@ -9,6 +9,8 @@
       "seam": "Page boot, named section and swarm reads, section render failure state and retry",
       "tests": [
         "tests/swarm_ledger/test_page_section_loads.py::test_successful_reads_keep_every_ledger_section_available",
+        "tests/swarm_ledger/test_design_system.py::test_the_unreadable_section_rule_is_mirrored",
+        "tests/swarm_ledger/test_page_section_loads.py::test_the_unreadable_line_is_muted_and_a_planted_emphasis_fails",
         "tests/swarm_ledger/test_page_section_loads.py::test_one_failed_read_leaves_every_other_section_shown",
         "tests/swarm_ledger/test_page_section_loads.py::test_all_reads_start_and_siblings_render_while_meta_is_pending",
         "tests/swarm_ledger/test_page_section_loads.py::test_a_failed_section_retries_without_reading_successful_siblings",

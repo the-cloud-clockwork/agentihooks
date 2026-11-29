@@ -1,3 +1,4 @@
+import { readFailed, readNames, readNotice } from "./read_state.js";
 import { SLUG } from "./config.js";
 import { $, age, clock, h, newId, span } from "./dom.js";
 import { readRouting, writeRouting, writeSwarm } from "./api.js";
@@ -311,6 +312,22 @@ function tickText(sw, now) {
   return completed ? `tick ${age(now - completed)} ago` : "tick not recorded";
 }
 
+const PART_TARGETS = {
+  config: "capacity-box", tasks: "swarm-head", quota_capacity: "capacity-box", quota: "swarm-quota",
+  agents: "swarm-agents", terminals: "swarm-agents", executions: "swarm-agents", lifecycle: "swarm-agents",
+  findings: "swarm-alert", handoffs: "swarm-handoffs", recovery: "swarm-recovery", context: "swarm-context",
+  doctor: "doctor-state", overlays_available: "swarm-overlays", last_tick: "swarm-head", last_tick_activity: "swarm-head",
+};
+
+function swarmNotices() {
+  for (const key of readNames("swarm/")) {
+    if (key === "swarm/context" && readFailed(key)) $("context-box").hidden = false;
+    const target = PART_TARGETS[key.slice(6)] || "swarm-head";
+    readNotice(key, target, key === "swarm/agents" || key === "swarm/quota");
+  }
+  readNotice("freezes", "swarm-freezes");
+}
+
 export function renderSwarm(sw) {
   swarm = sw;
   const state = sw ? sw.config.state : "unavailable";
@@ -322,10 +339,10 @@ export function renderSwarm(sw) {
     sw && (openFindings(sw).length || sw.tasks.blocked) ? h("span", { class: "attention-dot", "aria-label": "Needs attention" }) : null].filter(Boolean));
   renderGates(sw);
   renderControls();
-  capacityShown(sw, swarmReadError);
-  renderRoles(sw);
+  capacityShown(sw?.config?.state ? sw : null, swarmReadError);
+  renderRoles(sw?.config?.state ? sw : null);
   titlePause(sw);
-  if ($("swarm").hidden) return renderStats();
+  if ($("swarm").hidden) { swarmNotices(); return renderStats(); }
   renderFreezes();
   if (!sw) {
     terminalHead(false);
@@ -348,6 +365,7 @@ export function renderSwarm(sw) {
   renderHandoffs(sw.handoffs || [], sw);
   renderRecovery(sw);
   renderContext(sw);
+  swarmNotices();
   renderStats();
 }
 
