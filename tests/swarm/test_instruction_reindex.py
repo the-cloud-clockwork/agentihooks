@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,7 +11,7 @@ from scripts.instruction_register import swarm as registers
 from scripts.instruction_register.engine import Register
 from scripts.instruction_register.fakes import MemoryEmbedder, MemoryJudge, MemoryReranker
 from scripts.instruction_register.model import Instruction
-from scripts.instruction_register.ports import Source
+from scripts.instruction_register.ports import Embedder, Source
 from scripts.instruction_register.redis_store import RedisVectorStore
 from scripts.swarm import cli, instruction_cli
 from scripts.swarm.cli_parser import build_parser
@@ -35,7 +36,7 @@ def store(monkeypatch: pytest.MonkeyPatch) -> Any:
 
     client = FakeRedis(decode_responses=True)
 
-    def build(client: Any, source: Source) -> Register:
+    def build(client: Any, source: Source, embedder: Embedder | None = None) -> Register:
         embeddings = {entry.text: (1.0, 0.0) for entry in source.entries("")}
         return Register(MemoryEmbedder(embeddings), MemoryReranker(), MemoryJudge(), RedisVectorStore(client), source)
 
@@ -91,7 +92,7 @@ def test_culture_set_and_show_preserve_file_text(
     text = "# Culture\n\n- keep guidance\n"
     path.write_text(text)
     cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "set", str(path)]))
-    assert json.loads(capsys.readouterr().out) == {"swarm": "probe", "culture": "set"}
+    assert json.loads(capsys.readouterr().out) == {"swarm": "probe", "culture": "set", "failed": []}
     cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "show"]))
     assert capsys.readouterr().out == text
 
@@ -177,14 +178,15 @@ def test_reindex_helper_reports_gateway_failure_and_retains_source(
 ) -> None:
     store.culture.set("probe", "- retained guidance\n")
 
-    def refuse(client: Any, source: Source) -> Register:
+    def refuse(client: Any, source: Source, embedder: Embedder | None = None) -> Register:
         raise ValueError("instruction gateway is not configured")
 
     monkeypatch.setattr(registers, "build", refuse)
     instruction_cli.reindex(store, build_parser().parse_args(["probe", "reindex"]))
+    line = Instruction(hashlib.sha256(b"- retained guidance").hexdigest(), "- retained guidance")
     assert json.loads(capsys.readouterr().out) == {
         "swarm": "probe",
         "indexed": 0,
-        "failed": ["instruction gateway is not configured"],
+        "failed": [{"ref": line.ref, "text": line.text, "reason": "instruction gateway is not configured"}],
     }
     assert store.culture.get("probe") == "- retained guidance\n"

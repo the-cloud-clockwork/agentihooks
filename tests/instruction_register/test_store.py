@@ -154,14 +154,16 @@ def test_redis_checkpoint_survives_adapter_reconstruction(decode: bool) -> None:
 
 
 @pytest.mark.feature("instruction-register-engine")
-def test_redis_checkpoint_without_judged_instructions_reads_as_absent() -> None:
+def test_redis_checkpoint_in_the_earlier_refs_shape_reads_as_completed_without_superseded_entries() -> None:
     import fakeredis
 
     client = fakeredis.FakeRedis(decode_responses=True)
-    legacy = {"text": "new", "vector": [0.5, 0.5], "refs": ["old"], "completed": True, "reason": ""}
+    legacy = {"text": "new", "vector": [0.5, 0.5], "refs": ["old"], "completed": False, "reason": "kept"}
     client.hset(f"{ROOT}:instruction-register:seat:registrations", "ref", json.dumps(legacy))
 
-    assert RedisVectorStore(cast(HashClient, client)).registration("seat", "ref") is None
+    assert RedisVectorStore(cast(HashClient, client)).registration("seat", "ref") == Registration(
+        Instruction("ref", "new"), (0.5, 0.5), (), completed=True, reason="kept"
+    )
     client.close()
 
 

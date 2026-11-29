@@ -46,9 +46,13 @@
     "tests/instruction_register/test_store.py::test_mismatched_dimensions_are_reported",
     "tests/instruction_register/test_store.py::test_checkpoints_keep_selection_completion_and_namespace_separate_from_vectors",
     "tests/instruction_register/test_store.py::test_redis_checkpoint_survives_adapter_reconstruction",
-    "tests/instruction_register/test_store.py::test_redis_checkpoint_without_judged_instructions_reads_as_absent",
+    "tests/instruction_register/test_store.py::test_redis_checkpoint_in_the_earlier_refs_shape_reads_as_completed_without_superseded_entries",
     "tests/instruction_register/test_store.py::test_redis_store_rejects_non_finite_vectors_before_writing",
     "tests/instruction_register/test_store.py::test_redis_keys_quote_every_namespace_character",
-    "tests/instruction_register/test_store.py::test_cosine_scores_known_vectors"
+    "tests/instruction_register/test_store.py::test_cosine_scores_known_vectors",
+    "tests/instruction_register/test_engine.py::test_source_removal_answering_none_is_a_pending_source_failure",
+    "tests/instruction_register/test_engine.py::test_retry_reads_the_checkpoint_before_embedding_and_finishes_while_the_embedder_is_down",
+    "tests/instruction_register/test_engine.py::test_reindex_drops_vectors_whose_source_entry_is_gone",
+    "tests/instruction_register/test_engine.py::test_restored_text_after_a_failed_update_stores_its_own_vector"
   ]
 }
