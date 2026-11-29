@@ -17,7 +17,13 @@
     "tests/swarm/test_enhance_close.py::test_late_planner_settlement_preserves_the_current_target_decision",
     "tests/swarm_ledger/test_task_update_narrow_write.py::test_hosted_assignment_grades_thin_work_without_a_periodic_pass",
     "tests/swarm/test_enhance_close.py::test_the_periodic_pass_reconciles_existing_frozen_enhancement_planning",
-    "tests/swarm/test_enhance_close.py::test_a_withdrawal_notice_reaches_the_original_planner_even_after_thaw"
+    "tests/swarm/test_enhance_close.py::test_a_withdrawal_notice_reaches_the_original_planner_even_after_thaw",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_a_refused_thaw_preserves_the_freeze_target_and_colliding_planner",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_combined_specification_and_assignment_grades_the_proposed_text",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_authoritative_planner_assignment_rechecks_its_own_freeze_and_target_scope",
+    "tests/swarm/test_enhance_close.py::test_obsolete_targets_accept_no_late_close_or_approval",
+    "tests/swarm_ledger/test_task_update_narrow_write.py::test_hosted_combined_assignment_grades_the_proposed_specification",
+    "tests/swarm_ledger/test_task_update_narrow_write.py::test_hosted_stale_planner_offer_rechecks_freeze_and_scope"
   ],
   "rules": [
     "enhancement-release-unguarded-scope"

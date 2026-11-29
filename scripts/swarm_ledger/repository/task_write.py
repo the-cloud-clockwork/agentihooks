@@ -162,7 +162,7 @@ def claim_context(connection: Any, slug: str, rows: Rows, task: Doc) -> Parts:
     roots = [task, *(row for row in state.get("tasks", []) if row["id"] in linked)]
     seen: set[str] = set()
     for root in roots:
-        parent = hierarchy.parent("tasks", root)
+        parent = hierarchy.parent("tasks", root)  # pyright: ignore[reportUnknownMemberType]
         for _ in range(hierarchy.CHAIN):
             if not parent or parent in seen:
                 break
@@ -173,7 +173,7 @@ def claim_context(connection: Any, slug: str, rows: Rows, task: Doc) -> Parts:
             rows.update(read(connection, slug, (parts,)))
             state = assemble(rows)  # pyright: ignore[reportAssignmentType]
             node = next((row for row in state.get(collection, []) if row["id"] == item_id), None)
-            parent = hierarchy.parent(collection, node) if node is not None else None
+            parent = hierarchy.parent(collection, node) if node is not None else None  # pyright: ignore[reportUnknownMemberType]
     rows.update(read(connection, slug, (["freezes"],)))
     return tuple(extra)
 

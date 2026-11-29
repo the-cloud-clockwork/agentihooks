@@ -777,13 +777,31 @@ def _gated(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, task: dict[s
     return None
 
 
+def _stage_grading(task: dict[str, Any], fields: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> None:
+    if fields.get("state") != "claimed" and not fields.get("claimed_by"):
+        return
+    names = (
+        "description",
+        "territory",
+        "kind",
+        "contract",
+        "lane",
+        "phase",
+        "slice",
+        "plan_slice",
+        "branch",
+        "pr_url",
+        "merged_into",
+    )
+    selected = {key: value for key, value in fields.items() if key in names}
+    _apply_update(task, {**task, **selected}, _changed(task, selected, op, ctx), op, ctx)
+
+
 def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     task_id = op["item"].split("/")[1]
     task = next((t for t in doc.get("tasks", []) if t["id"] == task_id), None)
     if (gated := _gated(doc, op, ctx, task)) is not None:
         return gated
-    if ledger_enhancement.assignment(doc, task, op["fields"], ctx):
-        return False
     if task.get("enhances") and task.get("out_of_scope") and op["fields"].get("state") == "done":
         ctx.refused.append(f"{op['item']} enhancement planning was withdrawn")
         return False
@@ -794,7 +812,10 @@ def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     if refusal := _done_refusal(doc, op, after):
         ctx.refused.append(refusal)
         return False
-    _apply_update(task, after, _changed(task, fields, op, ctx), op, ctx)
+    _stage_grading(task, fields, op, ctx)
+    if ledger_enhancement.assignment(doc, task, fields, ctx):
+        return False
+    _apply_update(task, {**task, **fields}, _changed(task, fields, op, ctx), op, ctx)
     return True
 
 

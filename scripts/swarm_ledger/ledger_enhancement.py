@@ -39,7 +39,8 @@ def check(op: dict[str, Any]) -> None:
     if "release" in op:
         if op["enhancement"] != "skipped" or not isinstance(op["release"], list):
             raise ValueError(SHAPE)
-        if any(not isinstance(row, dict) or not isinstance(row.get("id"), str) for row in op["release"]):
+        rows: list[dict[str, Any]] = op["release"]  # pyright: ignore[reportUnknownVariableType]
+        if any(not isinstance(row, dict) or not isinstance(row.get("id"), str) for row in rows):  # pyright: ignore[reportUnnecessaryIsInstance]
             raise ValueError(SHAPE)
 
 
@@ -49,8 +50,9 @@ def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     if op["op"] == "task_grade":
         if task is None or op["by"] not in (SENDER, OPERATOR) and ports.swarm().naming.lane_of(op["by"]) != "master":
             return False
+        refusals = len(ctx.refused)
         grade(doc, task, ctx)
-        return True
+        return len(ctx.refused) == refusals
     refusal = UNKNOWN.format(task=task_id) if task is None else refused(doc, op, task_id)
     if task is None or refusal:
         ctx.refused.append(refusal)
@@ -59,7 +61,15 @@ def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         ctx.refused.append(f"task {task_id} enhancement changed")
         return False
     deciding = op["by"] == OPERATOR or ports.swarm().naming.lane_of(op["by"]) == "master"
-    if op["enhancement"] == "planned" and not deciding and (task.get("enhancement") != "needed" or frozen(doc, task)):
+    if (
+        op["enhancement"] == "planned"
+        and not deciding
+        and (
+            task.get("enhancement") != "needed"
+            or ports.swarm().claim_hold.settled({"enhances": task_id}, {task_id: task})
+            or frozen(doc, task)
+        )
+    ):
         ctx.refused.append(f"task {task_id} no longer accepts enhancement completion")
         return False
     if "release" in op and not release(doc, task, op, ctx):
@@ -96,17 +106,18 @@ def closed_by(doc: dict[str, Any], task_id: str, by: str) -> bool:
 
 
 def frozen(doc: dict[str, Any], task: dict[str, Any]) -> bool:
-    from scripts.swarm_ledger.repository.hierarchy import project
+    from scripts.swarm_ledger.repository import hierarchy
     from scripts.swarm_ledger.repository.live_rows import ancestry
 
-    return bool(ports.swarm().freeze.frozen(task, doc.get("freezes") or [], ancestry(task, project(doc)[0])))
+    graph: dict[str, Any] = hierarchy.project(doc)[0]  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    return bool(ports.swarm().freeze.frozen(task, doc.get("freezes") or [], ancestry(task, graph)))
 
 
 def freezes(doc: dict[str, Any]) -> set[str]:
-    from scripts.swarm_ledger.repository.hierarchy import project
+    from scripts.swarm_ledger.repository import hierarchy
     from scripts.swarm_ledger.repository.live_rows import ancestry
 
-    graph = project(doc)[0]
+    graph: dict[str, Any] = hierarchy.project(doc)[0]  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
     return {
         task["id"]
         for task in doc.get("tasks", [])
@@ -224,7 +235,7 @@ def planning(doc: dict[str, Any], task: dict[str, Any], problems: list[str], ctx
         }
     )
     for operation in operations:
-        ledger_core.check_op(operation)
+        ledger_core.check_op(operation)  # pyright: ignore[reportUnknownMemberType]
         if not ledger_core.apply_op(doc, operation, ctx):
             return False
     return True
@@ -235,8 +246,8 @@ def assignment(doc: dict[str, Any], task: dict[str, Any], fields: dict[str, Any]
         return False
     target = next((row for row in doc["tasks"] if row["id"] == task.get("enhances")), task)
     if target is not task:
-        held = task.get("out_of_scope") or target.get("done") or target.get("state") == "done"
-        if not held and target.get("enhancement") not in ("planned", "skipped") and not frozen(doc, target):
+        rows = {row["id"]: row for row in doc["tasks"]}
+        if not ports.swarm().claim_hold.settled(task, rows) and not frozen(doc, task) and not frozen(doc, target):
             return False
         ctx.refused.append(f"task {task['id']} enhancement planning was withdrawn")
         return True

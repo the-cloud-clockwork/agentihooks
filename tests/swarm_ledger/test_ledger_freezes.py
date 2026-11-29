@@ -586,3 +586,73 @@ def test_thaw_preserves_the_slice_exemption_and_unrelated_frozen_work() -> None:
     assert rejected == []
     assert all(not task.get("enhancement") for task in state["tasks"])
     assert not any(task.get("enhances") for task in state["tasks"])
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_a_refused_thaw_preserves_the_freeze_target_and_colliding_planner() -> None:
+    _, rejected = write(
+        "task_add",
+        by="swarm",
+        task="enhance-t2",
+        title="Other planning",
+        lane="plan",
+        kind="plan",
+        phase="p1",
+        enhances="t1",
+    )
+    assert rejected == []
+    frozen, rejected = freeze("tasks/t2", by=MASTER)
+    assert rejected == []
+    before = (list(frozen["freezes"]), dict(grading_row(frozen)), dict(grading_row(frozen, "enhance-t2")))
+    refused, rejected = write("freeze_clear", by=MASTER, target="tasks/t2")
+    assert rejected
+    assert (refused["freezes"], grading_row(refused), grading_row(refused, "enhance-t2")) == before
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize("sufficient", [False, True])
+def test_combined_specification_and_assignment_grades_the_proposed_text(sufficient: bool) -> None:
+    full = "words " * 40 + "Done when the stored claim names its current agent."
+    write("task_update", by="swarm", item="tasks/t2", fields={"description": "Thin." if sufficient else full})
+    description = full if sufficient else "Thin."
+    state, rejected = write(
+        "task_update",
+        by="swarm",
+        item="tasks/t2",
+        fields={"description": description, "state": "claimed", "claimed_by": ENGINEER},
+    )
+    target = grading_row(state)
+    assert target["description"] == description
+    if sufficient:
+        assert rejected == []
+        assert (target["state"], target["claimed_by"]) == ("claimed", ENGINEER)
+        assert not target.get("enhancement")
+    else:
+        assert rejected
+        assert target["state"] == "open"
+        assert not target.get("claimed_by")
+        assert target["enhancement"] == "needed"
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize("reason", ["planner frozen", "target out of scope"])
+def test_authoritative_planner_assignment_rechecks_its_own_freeze_and_target_scope(reason: str) -> None:
+    write(
+        "task_add", by="swarm", task="enhance-t2", title="Planning", lane="plan", kind="plan", phase="p2", enhances="t2"
+    )
+    write("task_enhancement", by="swarm", item="tasks/t2", enhancement="needed")
+    if reason == "planner frozen":
+        freeze("tasks/enhance-t2", by=MASTER)
+    else:
+        write("set", by="swarm", path="tasks/t2/out_of_scope", value=True)
+    state, rejected = write(
+        "task_update",
+        by="swarm",
+        item="tasks/enhance-t2",
+        fields={"state": "claimed", "claimed_by": ENGINEER},
+    )
+    assert rejected
+    plan = grading_row(state, "enhance-t2")
+    assert plan["state"] == "open"
+    assert not plan.get("claimed_by")
+    assert plan.get("claim_generation", 0) == 0

@@ -113,6 +113,57 @@ def test_hosted_assignment_grades_thin_work_without_a_periodic_pass(live: dict) 
     assert row(live, "enhance-thin")["id"] == planner["id"]
 
 
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize("sufficient", [True, False])
+def test_hosted_combined_assignment_grades_the_proposed_specification(live: dict, sufficient: bool) -> None:
+    complete = "words " * 40 + "Done when the stored claim names the admitted agent."
+    add_task(live, "combined", description="Improve it." if sufficient else complete)
+    description = complete if sufficient else "Improve it."
+    revision = request(live, "GET", "tasks/combined")[1]["revision"]
+    status, reply = operate(
+        live,
+        {
+            "op": "task_update",
+            "by": "swarm",
+            "item": "tasks/combined",
+            "fields": {"description": description, "state": "claimed", "claimed_by": CLAIMANT, "workspace": WORKSPACE},
+            "if_state": ["open"],
+            "if_match": {"claimed_by": "", "claim_generation": 0},
+        },
+        {"tasks/combined": revision},
+    )
+    assert status == 200, reply
+    stored = row(live, "combined")
+    assert stored["description"] == description
+    assert bool(reply["rejected"]) is not sufficient
+    assert stored["state"] == ("claimed" if sufficient else "open")
+    assert stored.get("claimed_by", "") == (CLAIMANT if sufficient else "")
+    assert stored.get("claim_generation", 0) == int(sufficient)
+    if not sufficient:
+        assert stored["enhancement"] == "needed"
+        assert row(live, "enhance-combined")["enhances"] == "combined"
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize("reason", ["planner frozen", "target out of scope"])
+def test_hosted_stale_planner_offer_rechecks_freeze_and_scope(live: dict, reason: str) -> None:
+    add_task(live, "target", description="Improve it.")
+    add_task(live, "enhance-target", lane="plan", kind="plan", enhances="target")
+    status, reply = operate(
+        live, {"op": "task_enhancement", "by": "swarm", "item": "tasks/target", "enhancement": "needed"}
+    )
+    assert status == 200 and not reply["rejected"], reply
+    if reason == "planner frozen":
+        status, reply = operate(live, {"op": "freeze_set", "verb": "freeze", "target": "tasks/enhance-target"})
+    else:
+        status, reply = operate(live, {"op": "set", "by": "swarm", "path": "tasks/target/out_of_scope", "value": True})
+    assert status == 200 and not reply["rejected"], reply
+    before = row(live, "enhance-target")
+    status, reply = hub_claim(live, "enhance-target")
+    assert status == 200 and reply["rejected"], reply
+    assert row(live, "enhance-target") == before
+
+
 @pytest.mark.feature("ledger-task-update-narrow-write")
 def test_a_hub_claim_whose_guard_misses_leaves_the_task_as_it_was(live: dict) -> None:
     add_task(live, "t1")

@@ -1,5 +1,6 @@
 """Freeze and focus records on plan nodes and on lane and kind selectors."""
 
+import copy
 import re
 import time
 from typing import Any
@@ -142,14 +143,21 @@ def _clear(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str) -> 
 
 
 def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
+    from scripts.swarm_ledger.repository import mutation
+
     found = author(op, ctx)
     if found is None:
         return False
     by, words = found
     before = ledger_enhancement.freezes(doc)
+    held = (copy.deepcopy(doc), dict(ctx.stamps), len(ctx.events), ctx.dirty, len(ctx.dropped))
+    refusals = len(ctx.refused)
     applied = _set(doc, op, ctx, by, words) if op["op"] == "freeze_set" else _clear(doc, op, ctx, by)
     if applied:
         ledger_enhancement.reconcile(doc, before, ctx)
+    if len(ctx.refused) > refusals:
+        mutation.roll_back(doc, ctx, held, [op], [])  # pyright: ignore[reportUnknownMemberType]
+        return False
     return applied
 
 

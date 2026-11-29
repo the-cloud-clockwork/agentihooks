@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from scripts.inbox.seats import seat_address  # pyright: ignore[reportUnknownVariableType]
 from scripts.inbox.store import InboxStore
-from scripts.swarm import slice_check, thin_task
+from scripts.swarm import claim_hold, slice_check, thin_task
 from scripts.swarm.store import ASSIST, FULL, MANUAL, MASTER, AgentRecord, SwarmError
 from scripts.swarm_ledger import ledger_enhancement, plan_read
 
@@ -51,23 +51,21 @@ class Closing:
 
 
 def close(slug: str, row: dict[str, Any], autonomy: str) -> Closing | None:
-    """The close of a plan task that enhances another, None for any other task. Refuses a target with no plan slice
-    or an incomplete plan section."""
     target_id = row.get("enhances")
     if not target_id:
         return None
     doc, load = plan_read.fetched(slug, os.environ)
-    target = next((t for t in doc["tasks"] if t["id"] == target_id), None) if doc else None
-    if (
-        doc is not None
-        and target is not None
-        and (
-            row.get("out_of_scope")
-            or target.get("enhancement") in ("planned", "skipped")
+    target: dict[str, Any] | None = (
+        next((task for task in doc["tasks"] if task["id"] == target_id), None) if doc else None
+    )
+    if doc is not None and target is not None:
+        current = next((task for task in doc["tasks"] if task["id"] == row["id"]), row)
+        if (
+            claim_hold.settled(current, {target_id: target})
+            or ledger_enhancement.frozen(doc, current)
             or ledger_enhancement.frozen(doc, target)
-        )
-    ):
-        return None
+        ):
+            return None
     if doc is None or target is None or not target.get("plan_lines"):
         raise SwarmError(UNSLICED.format(task=row["id"], target=target_id))
     problems = thin_task.section_complete(plan_read.exact(doc, target, load))
@@ -88,12 +86,16 @@ def settle(ledger: Any, inbox: InboxStore, slug: str, by: str, closing: Closing 
 
 
 def active(ledger: Any, slug: str, plan_id: str, target_id: str) -> bool:
-    row = ledger.task(slug, plan_id) or {}
-    target = ledger.task(slug, target_id) or {}
+    row: dict[str, Any] = ledger.task(slug, plan_id) or {}
+    target: dict[str, Any] = ledger.task(slug, target_id) or {}
     if row.get("state") != "done" or row.get("out_of_scope") or target.get("enhancement") != NEEDED:
         return False
-    doc = {"tasks": [row, target], "freezes": ledger.freezes(slug), **ledger.work_tree(slug)}
-    return not ledger_enhancement.frozen(doc, target)
+    doc: dict[str, Any] = {"tasks": [row, target], "freezes": ledger.freezes(slug), **ledger.work_tree(slug)}
+    return not (
+        claim_hold.settled(row, {target_id: target})
+        or ledger_enhancement.frozen(doc, row)
+        or ledger_enhancement.frozen(doc, target)
+    )
 
 
 def ask(slug: str, closing: Closing) -> str:

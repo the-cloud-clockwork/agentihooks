@@ -778,3 +778,36 @@ def test_a_withdrawal_notice_reaches_the_original_planner_even_after_thaw(thin: 
     inbox = enhance_review.InboxStore(store.redis)
     ledger_events.event_pass(inbox, store, SLUG, state(SLUG), ledger, 1, github=lambda _: None)
     assert any("withdrawn" in item.text for item in items(store, PLANNER))
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize("level", ["full", "delegate"])
+@pytest.mark.parametrize("terminal", ["done", "out of scope"])
+def test_obsolete_targets_accept_no_late_close_or_approval(thin: Seats, level: str, terminal: str) -> None:
+    _, ledger = thin
+    sliced(ledger, section())
+    closing = enhance_review.close(SLUG, task(ENHANCE), level)
+    ledger.update_task(SLUG, ENHANCE, {"state": "done", "proof": {"slice": TARGET}}, by=PLANNER)
+    if terminal == "done":
+        ledger.update_task(SLUG, TARGET, {"state": "done"}, by="swarm")
+    else:
+        found, rejected = core.sync(
+            SLUG,
+            ops=[
+                {
+                    "op": "set",
+                    "id": "target-scoped",
+                    "by": "swarm",
+                    "path": f"tasks/{TARGET}/out_of_scope",
+                    "value": True,
+                }
+            ],
+        )
+        assert rejected == []
+        assert found["tasks"]
+    before = dict(task(TARGET))
+    assert enhance_review.close(SLUG, task(ENHANCE), level) is None
+    inbox = Mock()
+    enhance_review.settle(ledger, inbox, SLUG, PLANNER, closing)
+    assert task(TARGET) == before
+    inbox.send.assert_not_called()
