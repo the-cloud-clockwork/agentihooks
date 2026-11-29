@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from scripts.instruction_register.engine import Register
+from scripts.instruction_register.engine import FailFastEmbedder, Register
 from scripts.instruction_register.gateway import ChatJudge, GatewayEmbedder, GatewayReranker, settings
 from scripts.instruction_register.model import Outcome
-from scripts.instruction_register.ports import Source
+from scripts.instruction_register.ports import Embedder, Source
 from scripts.instruction_register.redis_store import RedisVectorStore
 from scripts.instruction_register.swarm_sources import CultureSource, NoteSource, culture_entries
 
@@ -13,10 +13,15 @@ if TYPE_CHECKING:
     from scripts.inbox.seats import SeatMemory, SwarmCulture
 
 
-def build(client: Any, source: Source) -> Register:
+def build(client: Any, source: Source, embedder: Embedder | None = None) -> Register:
     if not settings().key:
         raise ValueError("instruction gateway is not configured")
-    return Register(GatewayEmbedder(), GatewayReranker(), ChatJudge(), RedisVectorStore(client), source)
+    shared = embedder if embedder is not None else fail_fast()
+    return Register(shared, GatewayReranker(), ChatJudge(), RedisVectorStore(client), source)
+
+
+def fail_fast() -> FailFastEmbedder:
+    return FailFastEmbedder(GatewayEmbedder())
 
 
 def index_missing(engine: Register, client: Any, namespace: str, incoming: str) -> None:
@@ -58,24 +63,21 @@ def register_culture(culture: SwarmCulture, slug: str, line: str) -> None:
     engine.register(source.namespace, instruction.text, instruction.ref)
 
 
-def reindex_source(client: Any, source: Source, namespace: str) -> tuple[Outcome, ...]:
-    current = source.entries(namespace)
+def reindex_source(
+    client: Any, source: Source, namespace: str, embedder: Embedder | None = None
+) -> tuple[Outcome, ...]:
     try:
-        engine = build(client, source)
+        engine = build(client, source, embedder)
     except ValueError as error:
-        return tuple(Outcome(entry, reason=str(error)) for entry in current)
-    keep = {entry.ref for entry in current}
-    for ref in RedisVectorStore(client).references(namespace):
-        if ref not in keep:
-            engine.store.delete(namespace, ref)
+        return tuple(Outcome(entry, reason=str(error)) for entry in source.entries(namespace))
     return engine.reindex(namespace)
 
 
-def reindex_notes(memory: SeatMemory, address: str) -> tuple[Outcome, ...]:
+def reindex_notes(memory: SeatMemory, address: str, embedder: Embedder | None = None) -> tuple[Outcome, ...]:
     source = NoteSource(memory, address)
-    return reindex_source(memory.redis, source, source.namespace)
+    return reindex_source(memory.redis, source, source.namespace, embedder)
 
 
-def reindex_culture(culture: SwarmCulture, slug: str) -> tuple[Outcome, ...]:
+def reindex_culture(culture: SwarmCulture, slug: str, embedder: Embedder | None = None) -> tuple[Outcome, ...]:
     source = CultureSource(culture, slug)
-    return reindex_source(culture.redis, source, source.namespace)
+    return reindex_source(culture.redis, source, source.namespace, embedder)

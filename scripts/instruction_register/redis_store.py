@@ -66,7 +66,7 @@ class RedisVectorStore:
         row: _CheckpointRow = json.loads(raw)
         superseded = row.get("superseded")
         if superseded is None:
-            return None
+            return Registration(Instruction(ref, row["text"]), tuple(row["vector"]), (), True, row["reason"])
         return Registration(
             Instruction(ref, row["text"]),
             tuple(row["vector"]),
