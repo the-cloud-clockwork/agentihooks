@@ -97,6 +97,9 @@ NO_AGENTS = "every crew stage needs at least one agent"
 NO_PROBLEM = "state the problem with --problem"
 NO_NAME = "name this session with --as or AGENTIHOOKS_AGENT_NAME"
 REFUSED_TITLE = "the ledger would refuse the title of crew task {task}: {reasons}; nothing was written"
+HIS_FOCUS = (
+    "the earlier focus {targets} is operator ordered: pass his words for this crew with --quote; nothing was written"
+)
 
 Runner = Callable[[list[str]], str]
 
@@ -249,7 +252,7 @@ def stop_commands(slug: str, state: State) -> list[list[str]]:
 
 
 def restore_commands(slug: str, state: State, quote: str) -> list[list[str]]:
-    """Put the eng lane back, unfocus the crew and focus the earlier targets in their order, never re-authored."""
+    """Put the eng lane back, unfocus the crew and focus the earlier targets in their order with their earlier lock."""
     settings = [f"{LANE_KEYS[key]}={value}" for key, value in state.earlier_lane.items() if key in LANE_KEYS]
     commands = [swarm(slug, "set", *settings)] if settings else []
     crew_tasks = [*state.scout_tasks, *state.fixer_tasks, *[t for t in [state.harden_task] if t]]
@@ -259,23 +262,9 @@ def restore_commands(slug: str, state: State, quote: str) -> list[list[str]]:
 
 
 def restore_focus(slug: str, row: dict[str, Any], quote: str) -> list[str]:
-    """Restore one earlier focus row; an operator ordered row keeps its author, time and quote, never re-authored."""
-    if not row.get("locked"):
-        return swarm(slug, "focus", row["target"], "--bottom", "--reason", RESTORE_REASON, "--quote", quote)
-    return swarm(
-        slug,
-        "focus",
-        row["target"],
-        "--bottom",
-        "--reason",
-        RESTORE_REASON,
-        "--quote",
-        row.get("quote") or quote,
-        "--as-by",
-        row["by"],
-        "--as-at",
-        str(row["at"]),
-    )
+    """Restore one earlier focus row with the fresh restore words, locked only when it was locked before."""
+    lock = "on" if row.get("locked") else "off"
+    return swarm(slug, "focus", row["target"], "--bottom", "--reason", RESTORE_REASON, "--quote", quote, "--lock", lock)
 
 
 def plan(slug: str, crew: Crew, problem: str, hypotheses: Sequence[str], now: float) -> dict[str, Any]:
@@ -391,6 +380,9 @@ def stage_scout(args: argparse.Namespace, crew: Crew, runner: Runner) -> dict[st
     """
     state = launched(args, crew, runner)
     first = not state.launched
+    held = [row["target"] for row in state.earlier_focus if row.get("locked")]
+    if first and held and args.quote == LAUNCH_QUOTE:
+        sys.exit(HIS_FOCUS.format(targets=", ".join(held)))
     scouts = numbered(state.crew_id, "scout", crew.scouts.count, 0 if first else len(state.scout_tasks))
     hypotheses = zip(scouts, hypotheses_for(len(scouts), args.hypothesis))
     commands = lane_commands(args.slug, crew.scouts)

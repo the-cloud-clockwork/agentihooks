@@ -18,10 +18,11 @@ AUTHOR_RE = re.compile(r"^[A-Za-z][\w.@-]{0,63}$")
 DISPATCH = "dispatch"
 FULL = "full"
 FIELDS = {
-    "freeze_set": ("verb", "target", "reason", "quote", "position", "only", "as_by", "as_at"),
+    "freeze_set": ("verb", "target", "reason", "quote", "position", "only", "lock"),
     "freeze_clear": ("target", "reason", "quote"),
 }
 POSITIONS = ("top", "bottom")
+LOCKS = ("on", "off")
 EVENTS = {"freeze": "frozen", "focus": "focused"}
 MAX_TEXT = 2000
 
@@ -51,13 +52,8 @@ def check(op: dict[str, Any]) -> None:
         raise ValueError("a freeze target is a plan, phase, slice or task address")
     if any(not isinstance(op.get(key, ""), str) or len(op.get(key, "")) > MAX_TEXT for key in ("reason", "quote")):
         raise ValueError("reason and quote must be text")
-    as_by, as_at = op.get("as_by"), op.get("as_at")
-    if (as_by is None) != (as_at is None):
-        raise ValueError("as_by and as_at reproduce a row's author and time together, or not at all")
-    if as_by is not None and (not isinstance(as_by, str) or not (AUTHOR_RE.match(as_by) or as_by == "operator")):
-        raise ValueError("as_by is the row's original author or operator")
-    if as_at is not None and (isinstance(as_at, bool) or not isinstance(as_at, int) or as_at <= 0):
-        raise ValueError("as_at is a positive timestamp")
+    if "lock" in op and op["lock"] not in LOCKS:
+        raise ValueError("lock is on or off")
 
 
 def autonomy(slug: str) -> str:
@@ -104,8 +100,11 @@ def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words
     verb: str = op["verb"]
     rows: list[dict[str, Any]] = doc.setdefault("freezes", [])
     write_ordered = ordered(by, words)
-    guard = next((row for row in rows if row.get("locked") and _displaced(row, op, graph)), None)
-    if guard is not None and not write_ordered:
+    if op.get("lock") == "on" and not write_ordered:
+        ctx.refused.append(f"{op['op']} refused: a lock on {target} needs his verified words")
+        return False
+    guard = next((row for row in rows if _held(row, op, graph) and not _released(row, rows, op, by, words)), None)
+    if guard is not None:
         ctx.refused.append(f"{op['op']} refused: {guard['verb']} {guard['target']} is operator ordered")
         return False
     kept = [row for row in rows if not _displaced(row, op, graph)]
@@ -115,22 +114,51 @@ def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words
         return True
     existing = next((row for row in kept if row["verb"] == verb and row["target"] == target), None)
     kept = [row for row in kept if not (row["verb"] == verb and row["target"] == target)]
-    row: dict[str, Any] = {"id": op["id"], "verb": verb, "target": target, "by": by, "at": ctx.at}
-    row = {**row, "reason": op.get("reason", ""), **({"quote": words} if words else {})}
-    if write_ordered and op.get("as_by") is not None:
-        row["by"], row["at"] = op["as_by"], op["as_at"]
-    elif existing is not None and existing.get("locked") and not write_ordered:
-        row["by"], row["at"] = existing["by"], existing["at"]
-        row.pop("quote", None)
-        if existing.get("quote"):
-            row["quote"] = existing["quote"]
-    if write_ordered or (existing is not None and existing.get("locked")):
-        row["locked"] = True
+    if existing is not None and existing.get("locked") and not _released(existing, rows, op, by, words):
+        row = dict(existing)
+    else:
+        row = _row(op, ctx, by, words)
     at = next((i for i, r in enumerate(kept) if r["verb"] == "focus"), len(kept)) if top else len(kept)
     doc["freezes"] = [*kept[:at], row, *kept[at:]]
     ctx.record(by, EVENTS[verb], target, id=op["id"], reason=row["reason"])
     ctx.stamp("freezes", by)
     return True
+
+
+def _row(op: dict[str, Any], ctx: OpContext, by: str, words: str) -> dict[str, Any]:
+    """A new freeze row; an operator ordered write locks it with his words unless it claims lock off."""
+    row: dict[str, Any] = {"id": op["id"], "verb": op["verb"], "target": op["target"], "by": by, "at": ctx.at}
+    row["reason"] = op.get("reason", "")
+    if ordered(by, words) and op.get("lock") != "off":
+        row = {**row, **({"quote": words} if words else {}), "locked": True}
+    return row
+
+
+def _held(row: dict[str, Any], op: dict[str, Any], graph: dict[str, Any]) -> bool:
+    """Whether the write would displace an operator ordered row, or freeze a target beneath his ordered focus."""
+    if not row.get("locked"):
+        return False
+    beneath = op["verb"] == "freeze" and row["verb"] == "focus" and row["target"] in _above(op["target"], graph)
+    return beneath or _displaced(row, op, graph)
+
+
+def _released(row: dict[str, Any], rows: list[dict[str, Any]], op: dict[str, Any], by: str, words: str) -> bool:
+    """Whether the write may displace, clear or rewrite the operator ordered row: his own hand, or his verified words
+    recorded after the row was written that no row already holds as its quote."""
+    import ledger_relay
+
+    if by == "operator":
+        return True
+    if not words:
+        return False
+    now = time.time()
+    fresh = ledger_relay.verified(by, op["quote"], within=now - row["at"] / 1000, now=now)
+    quotes = [_folded(other.get("quote") or "") for other in rows]
+    return bool(fresh) and not any(_folded(fresh) in quote for quote in quotes)
+
+
+def _folded(text: str) -> str:
+    return " ".join(text.lower().split())
 
 
 def _displaced(row: dict[str, Any], op: dict[str, Any], graph: dict[str, Any]) -> bool:
@@ -160,8 +188,8 @@ def _clear(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, wor
     if not gone and not selector(target) and target not in project(doc)[0]:
         ctx.refused.append(f"{op['op']} refused: target {target} does not exist")
         return False
-    guard = next((row for row in gone if row.get("locked")), None)
-    if guard is not None and not ordered(by, words):
+    guard = next((row for row in gone if row.get("locked") and not _released(row, rows, op, by, words)), None)
+    if guard is not None:
         ctx.refused.append(f"{op['op']} refused: {guard['verb']} {guard['target']} is operator ordered")
         return False
     if gone:

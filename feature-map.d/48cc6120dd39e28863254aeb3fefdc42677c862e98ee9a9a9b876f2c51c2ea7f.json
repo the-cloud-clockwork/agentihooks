@@ -11,9 +11,12 @@
     "tests/swarm_ledger/test_ledger_freezes.py::test_a_lock_claim_without_verified_words_is_refused_and_writes_nothing",
     "tests/swarm_ledger/test_ledger_freezes.py::test_a_lock_claim_off_writes_an_unlocked_row_even_with_his_words",
     "tests/swarm_ledger/test_ledger_freezes.py::test_a_lock_claim_is_on_or_off",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_the_api_takes_a_lock_claim_of_on_or_off_only",
     "tests/swarm_ledger/test_ledger_freezes.py::test_a_masters_freeze_beneath_an_operator_ordered_focus_needs_his_words",
     "tests/swarm_ledger/test_ledger_freezes.py::test_words_recorded_before_an_operator_ordered_row_cannot_clear_it",
     "tests/swarm_ledger/test_ledger_freezes.py::test_his_words_for_one_focus_cannot_clear_another",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_his_words_already_on_a_row_match_whatever_their_case",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_the_window_after_his_row_is_read_on_one_clock",
     "tests/swarm/test_swarm_freeze_cli.py::test_the_focus_command_passes_a_lock_claim_and_takes_no_author_override"
   ]
 }
