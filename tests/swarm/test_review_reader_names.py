@@ -2,9 +2,12 @@ from pathlib import Path
 
 import pytest
 
-from scripts.gates.one_push import open_refusal
 from scripts.gates.subagents import READERS
 from scripts.swarm import prompt
+from tests.gates.test_one_push import ME, bash, gate, reviewed, state
+from tests.gates.test_one_push import tree as one_push_tree
+
+tree = one_push_tree
 
 ENGINEER = "engineer@a1b2c3-0003"
 SKILL = Path(__file__).resolve().parents[2] / "profiles/package/roles/engineer/.claude/skills/swarm-engineer/SKILL.md"
@@ -29,10 +32,13 @@ def test_the_engineer_spawn_review_step_names_every_counted_reader(kind: str) ->
 
 
 @pytest.mark.feature("review-reader-names")
-def test_the_one_push_refusal_names_every_counted_reader() -> None:
-    refusal = open_refusal("sw", list(READERS), "")
+@pytest.mark.parametrize("ran", [(), ("standards-reader",), ("spec-reader",)])
+def test_the_one_push_refusal_names_every_reader_still_owed(tree: Path, tmp_path: Path, ran: tuple[str, ...]) -> None:
+    reviewed(tmp_path, *ran)
+    decision = gate().decide(bash("gh pr create --base dev", tree), ME, state(tmp_path))
 
-    assert [reader for reader in READERS if reader not in refusal] == []
+    assert not decision.allowed
+    assert [reader for reader in READERS if reader not in ran and reader not in decision.reason] == []
 
 
 @pytest.mark.feature("review-reader-names")

@@ -116,9 +116,9 @@ tick-step skill first and follows it for the step's artefacts and checks.
 ## Review
 
 Launch the two readers with the exact names `standards-reader` and
-`spec-reader`, as the launch name or the sub-agent type. The `one-push`
-gate opens your pull request only once both are recorded, and a reader
-launched under any other name spends the budget without counting.
+`spec-reader`, as the launch name or the sub-agent type. In Claude Code the
+`one-push` gate opens your pull request only once both are recorded, and a
+reader launched under any other name spends the budget without counting.
 
 Every sub-agent you launch or continue in this task, whatever its name,
 counts against the task's sub-agent budget. When the `subagents` gate
