@@ -121,7 +121,7 @@ def test_a_full_task_is_not_thin() -> None:
 
 @pytest.mark.feature("swarm-thin-task-check")
 def test_a_description_under_forty_words_is_named_and_forty_pass() -> None:
-    forty = " ".join(["word"] * 31) + " Tests assert thin(task) returns reasons. Done when it merges"
+    forty = " ".join(["word"] * 30) + " Tests assert thin(task) returns reasons. Done when the change merges"
     assert len(forty.split()) == 40
     assert thin(task(description=forty)) == []
     shorter = " ".join(forty.split()[1:])
@@ -374,9 +374,23 @@ def test_a_partial_contract_states_no_proof(contract: dict[str, str]) -> None:
         "Proof: n/a n/a",
         "Done when.",
         "Not done when the report names the task.",
-        "Done when not ready.",
+        "Done when not ready for review.",
+        "Done when no report is available.",
+        "Done when never checked again.",
     ],
-    ids=["narrative", "scouter", "sentence", "undecided", "later", "unavailable", "empty", "negated", "negative"],
+    ids=[
+        "narrative",
+        "scouter",
+        "sentence",
+        "undecided",
+        "later",
+        "unavailable",
+        "empty",
+        "negated",
+        "negative",
+        "absent",
+        "never",
+    ],
 )
 def test_narrative_and_empty_proof_clauses_leave_a_task_thin(label: str) -> None:
     assert thin(task(description=f"{BARE} {label}", territory=[])) == [

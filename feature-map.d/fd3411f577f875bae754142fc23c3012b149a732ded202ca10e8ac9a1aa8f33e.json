@@ -1,0 +1,19 @@
+{
+  "id": "swarm-unfrozen-task-grading",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2930",
+  "behaviour": "Effective thaw and authoritative assignment grade current unfrozen work before exposing it; linked enhancement planning withdraws safely across active states, reuses its identity on thaw and preserves both records on refused release or a later target decision.",
+  "seam": "ledger_freezes.apply, ledger_tasks.apply, enhance_sweep.release and enhance_review.settle through real ledger mutation",
+  "tests": [
+    "tests/swarm_ledger/test_ledger_freezes.py::test_effective_thaw_grades_before_exposing_thin_work",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_a_remaining_freeze_prevents_thaw_grading",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_focus_that_effectively_thaws_work_commits_its_grade",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_direct_assignment_grades_current_thin_work_without_a_periodic_pass",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_freeze_withdraws_active_planning_and_thaw_reuses_its_identity",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_thaw_preserves_the_slice_exemption_and_unrelated_frozen_work",
+    "tests/swarm/test_enhance_close.py::test_refused_real_release_preserves_target_and_planner",
+    "tests/swarm/test_enhance_close.py::test_stale_real_release_preserves_both_current_records",
+    "tests/swarm/test_enhance_close.py::test_real_release_withdraws_non_open_associated_planning",
+    "tests/swarm/test_enhance_close.py::test_late_planner_settlement_preserves_the_current_target_decision"
+  ]
+}

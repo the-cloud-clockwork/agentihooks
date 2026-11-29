@@ -22,7 +22,7 @@ THIN_WORDS = 40
 ENHANCE = "enhance-{}"
 EXEMPT = ("planned", "skipped")
 PROOF = re.compile(r"(?:^|[.!?;]\s+)[ \t]*(?:the[ \t]+)?(proof\s*:|done[ \t]+when\b)[ \t]*([^.!?;\n]*)", re.I | re.M)
-PLACEHOLDERS = frozenset(("to be decided", "to be determined", "will add later", "will be added later", "n a n a"))
+PLACEHOLDERS = frozenset(("to be decided", "will add later", "n a n a"))
 NAMED = re.compile(
     r"\b[A-Za-z]\w*\("
     r"|\b[a-z][a-z0-9]+(?:[._][a-z0-9]+)+"

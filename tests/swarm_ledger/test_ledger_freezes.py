@@ -1,4 +1,5 @@
 import itertools
+from typing import Any
 
 import pytest
 
@@ -486,3 +487,96 @@ def test_the_api_refuses_a_non_boolean_only_flag() -> None:
     with pytest.raises(schemas.APIError) as raised:
         schemas.check_operations({"operation_id": "o3", "ops": ops, "guards": {}}, core, ())
     assert raised.value.code == "schema_invalid"
+
+
+def grading_row(state: dict[str, Any], task_id: str = "t2") -> dict[str, Any]:
+    return next(task for task in state["tasks"] if task["id"] == task_id)
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize("target", ["tasks/t2", "phases/p2", "plans/b", "lane:ci", "kind:code"])
+def test_effective_thaw_grades_before_exposing_thin_work(target: str) -> None:
+    frozen, rejected = freeze(target, by=MASTER)
+    assert rejected == []
+    assert not grading_row(frozen).get("enhancement")
+    assert not any(task.get("enhances") == "t2" for task in frozen["tasks"])
+    thawed, rejected = write("freeze_clear", by=MASTER, target=target)
+    assert rejected == []
+    assert grading_row(thawed)["enhancement"] == "needed"
+    assert [task["id"] for task in thawed["tasks"] if task.get("enhances") == "t2"] == ["enhance-t2"]
+    repeated, rejected = write("freeze_clear", by=MASTER, target=target)
+    assert rejected == []
+    assert [task["id"] for task in repeated["tasks"] if task.get("enhances") == "t2"] == ["enhance-t2"]
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_a_remaining_freeze_prevents_thaw_grading() -> None:
+    freeze("phases/p2", by=MASTER)
+    freeze("tasks/t2", by=MASTER)
+    state, rejected = write("freeze_clear", by=MASTER, target="tasks/t2")
+    assert rejected == []
+    assert not grading_row(state).get("enhancement")
+    assert not any(task.get("enhances") == "t2" for task in state["tasks"])
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_focus_that_effectively_thaws_work_commits_its_grade() -> None:
+    freeze("phases/p2", by=MASTER)
+    state, rejected = freeze("tasks/t2", verb="focus", by=MASTER)
+    assert rejected == []
+    assert grading_row(state)["enhancement"] == "needed"
+    assert grading_row(state, "enhance-t2")["enhances"] == "t2"
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_direct_assignment_grades_current_thin_work_without_a_periodic_pass() -> None:
+    state, rejected = write(
+        "task_update", by="swarm", item="tasks/t2", fields={"state": "claimed", "claimed_by": ENGINEER}
+    )
+    assert rejected
+    assert grading_row(state)["state"] == "open"
+    assert not grading_row(state).get("claimed_by")
+    assert grading_row(state)["enhancement"] == "needed"
+    assert grading_row(state, "enhance-t2")["enhances"] == "t2"
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize("plan_state", ["open", "claimed", "parked", "blocked"])
+def test_freeze_withdraws_active_planning_and_thaw_reuses_its_identity(plan_state: str) -> None:
+    _, rejected = write(
+        "task_add",
+        by="swarm",
+        task="enhance-t2",
+        title="Plan the work",
+        lane="plan",
+        kind="plan",
+        phase="p2",
+        enhances="t2",
+        description="Preserve this planner work.",
+    )
+    assert rejected == []
+    _, rejected = write("task_update", by="swarm", item="tasks/enhance-t2", fields={"state": plan_state})
+    assert rejected == []
+    _, rejected = write("task_enhancement", by="swarm", item="tasks/t2", enhancement="needed")
+    assert rejected == []
+    frozen, rejected = freeze("tasks/t2", by=MASTER)
+    assert rejected == []
+    plan = grading_row(frozen, "enhance-t2")
+    assert plan["out_of_scope"] is True
+    assert plan["description"] == "Preserve this planner work."
+    thawed, rejected = write("freeze_clear", by=MASTER, target="tasks/t2")
+    assert rejected == []
+    plan = grading_row(thawed, "enhance-t2")
+    assert plan["out_of_scope"] is False
+    assert plan["state"] == "open"
+    assert [task["id"] for task in thawed["tasks"] if task.get("enhances") == "t2"] == ["enhance-t2"]
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_thaw_preserves_the_slice_exemption_and_unrelated_frozen_work() -> None:
+    freeze("tasks/t1", by=MASTER)
+    freeze("tasks/t2", by=MASTER)
+    state, rejected = write("freeze_clear", by=MASTER, target="tasks/t1")
+    assert rejected == []
+    assert all(not task.get("enhancement") for task in state["tasks"])
+    assert not any(task.get("enhances") for task in state["tasks"])
