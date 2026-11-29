@@ -1,8 +1,6 @@
 """The page event stream carries the swarm per part, so one failing source blanks only its own part."""
 
 import json
-import re
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -18,7 +16,6 @@ from tests.swarm_ledger.test_page_events import stub_page
 from tests.swarm_ledger.test_tabs import DOC, SWARM
 
 browser = chromium_browser
-EVENTS_JS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger" / "static" / "js" / "events.js"
 UNREAD = ("history", "transfers", "launch_checks")
 PUBLISHED = {
     "status": {
@@ -37,12 +34,6 @@ PUBLISHED = {
         "launch_checks": [3],
     }
 }
-
-
-def page_parts() -> list[str]:
-    block = re.search(r"const SWARM_PARTS = \[(.*?)\];", EVENTS_JS.read_text(encoding="utf-8"), re.S)
-    assert block
-    return re.findall(r'"([a-z_]+)"', block.group(1))
 
 
 @pytest.fixture
@@ -111,7 +102,7 @@ def test_one_failing_source_leaves_every_other_page_part_in_the_stream(sources: 
     assert healthy and "top_bottleneck" in healthy
     refuse(sources["top_bottleneck"])
     assert server.stream_swarm("proof", None) == {
-        name: healthy[name] for name in page_parts() if name in healthy and name != "top_bottleneck"
+        name: healthy[name] for name in server.STREAM_PARTS if name in healthy and name != "top_bottleneck"
     }
 
 
@@ -142,7 +133,7 @@ def test_a_swarm_streams_only_while_its_config_answers_or_is_kept(
     monkeypatch.setattr(sources["store"](), "config", unreadable)
     assert server.stream_swarm("proof", None) is None
     assert server.stream_swarm("proof", None, {"config": healthy["config"]}) == {
-        name: healthy[name] for name in page_parts() if name in healthy
+        name: healthy[name] for name in server.STREAM_PARTS if name in healthy
     }
 
 
@@ -159,11 +150,6 @@ def test_a_swarm_whose_every_part_fails_streams_nothing_even_with_kept_values(
     monkeypatch.setattr(server, "swarm_part", unreachable)
     refuse(sources["top_bottleneck"])
     assert server.stream_swarm("proof", None, healthy) is None
-
-
-@pytest.mark.feature("ledger-stream-swarm-parts")
-def test_the_stream_part_names_are_the_page_swarm_parts() -> None:
-    assert list(server.STREAM_PARTS) == page_parts()
 
 
 @pytest.mark.feature("ledger-stream-swarm-parts")

@@ -1,0 +1,20 @@
+rules:
+  - id: quick-program-descendant-traversal
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Traverse owned ancestry even when an intermediary leaves the pane session.
+      Apply session eligibility to signaling targets without pruning descendant discovery.
+    paths:
+      include:
+        - /scripts/quick/recipe.py
+        - quick-program-descendant-traversal.py
+    patterns:
+      - pattern-inside: |
+          def _pane_descendants(...):
+            ...
+      - pattern: |
+          if <... $FOUND.sid == $SESSION ...>:
+            ...
+            $PENDING.append($FOUND.pid)
+            ...

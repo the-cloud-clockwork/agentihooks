@@ -240,13 +240,10 @@ def _pane_descendants(pane: _Pane, table: Mapping[int, proc.Process]) -> list[pr
         if not pending:
             break
         for found in children.get(pending.popleft(), ()):
-            if (
-                found.pid not in visited
-                and found.sid == pane.session[0]
-                and (found.pid, found.start_time) not in pane.protected
-            ):
+            if found.pid not in visited and (found.pid, found.start_time) not in pane.protected:
                 visited.add(found.pid)
-                owned.add(found.pid)
+                if found.sid == pane.session[0]:
+                    owned.add(found.pid)
                 pending.append(found.pid)
     return [found for found in table.values() if found.pid in owned and found.state not in ("Z", "X")]
 
