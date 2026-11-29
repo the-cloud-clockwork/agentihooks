@@ -6,15 +6,19 @@ Each swarm keeps one culture text that every occupant of every seat reads.
 """
 
 import json
+import os
 import re
 from dataclasses import dataclass
 from typing import Any
+from uuid import uuid4
 
 from scripts.swarm import naming
 from scripts.swarm.keyspace import ROOT
 
 PREFIX = f"{ROOT}:seat"
 OCCUPY_ATTEMPTS = 5
+LEARNED_WRITE_ATTEMPTS = 5
+DEFAULT_LEARNED_CAP = 200
 SCAN_PAGE = 1000
 LEARNED_RESCAN_S = 3600  # pragma: no mutate
 LEARNED_CLAIM_S = 60  # pragma: no mutate
@@ -184,8 +188,18 @@ class SeatRegistry:
         return sorted(keys) + agents + [f"{key}:exit" for key in agents if self.redis.exists(f"{key}:exit")]
 
 
+def _learned_cap() -> int:
+    try:
+        cap = int(os.environ.get("AGENTIHOOKS_SEAT_LEARNED_CAP", str(DEFAULT_LEARNED_CAP)))
+    except ValueError:
+        raise SeatError("AGENTIHOOKS_SEAT_LEARNED_CAP must be a non negative integer") from None
+    if cap < 0:
+        raise SeatError("AGENTIHOOKS_SEAT_LEARNED_CAP must be a non negative integer")
+    return cap
+
+
 class SeatMemory:
-    def __init__(self, redis):
+    def __init__(self, redis: Any) -> None:
         self.redis = redis
 
     def key(self, address, kind):
@@ -201,10 +215,58 @@ class SeatMemory:
     def learn(self, address: str, occupant: str, text: str, at: int, maturity: str = DEFAULT_MATURITY) -> None:
         _known(maturity)
         entry = {"occupant": occupant, "text": text, "at": at, "maturity": maturity}
-        with self.redis.pipeline() as pipe:
-            pipe.rpush(self.key(address, "learned"), json.dumps(entry))
-            pipe.sadd(self.learned_index(address.rpartition("@")[2]), address)
-            pipe.execute()
+        self._write_learned(address, at, _learned_cap(), entry)
+
+    def prune(self, slug: str, at: int) -> dict[str, int]:
+        cap = _learned_cap()
+        redis = self.redis
+        claim = f"{self.learned_index(slug)}:prune"
+        token = uuid4().hex
+
+        def release(pipe: Any) -> None:
+            if pipe.get(claim) == token:
+                pipe.multi()
+                pipe.delete(claim)
+
+        if redis.set(claim, token, nx=True, ex=LEARNED_CLAIM_S):
+            try:
+                learned = re.compile(rf"{re.escape(PREFIX)}:([^:@]+@{re.escape(slug)}):learned")
+                keys = redis.scan_iter(match=f"{PREFIX}:*@{slug}:learned", count=SCAN_PAGE)
+                addresses = {match.group(1) for key in keys if (match := learned.fullmatch(key))}
+                return {address: self._write_learned(address, at, cap) for address in sorted(addresses)}
+            finally:
+                redis.transaction(release, claim)
+        raise SeatError("learned note pruning is already running for this swarm")
+
+    def _write_learned(self, address: str, at: int, cap: int, entry: dict[str, Any] | None = None) -> int:
+        from redis.exceptions import WatchError
+
+        key = self.key(address, "learned")
+        for _ in range(LEARNED_WRITE_ATTEMPTS):
+            with self.redis.pipeline() as pipe:
+                try:
+                    pipe.watch(key)
+                    notes = [_entry(raw) for raw in pipe.lrange(key, 0, -1)]
+                    if entry is not None:
+                        notes.append(entry)
+                    active = [
+                        (number, note)
+                        for number, note in enumerate(notes)
+                        if "retired" not in note and note["maturity"] != CANON
+                    ]
+                    retiring = active[: max(0, len(active) - cap)]
+                    pipe.multi()
+                    if entry is not None:
+                        pipe.rpush(key, json.dumps(entry))
+                        pipe.sadd(self.learned_index(address.rpartition("@")[2]), address)
+                    for number, note in retiring:
+                        retired = {"by": "cap", "reason": f"AGENTIHOOKS_SEAT_LEARNED_CAP={cap}", "at": at}
+                        pipe.lset(key, number, json.dumps({**note, "retired": retired}))
+                    pipe.execute()
+                    return len(retiring)
+                except WatchError:
+                    continue
+        raise SeatError(f"seat {address} kept changing; learned notes could not be written")
 
     def learned_index(self, slug: str) -> str:
         """The set of the swarm's seat addresses that hold a learned list."""

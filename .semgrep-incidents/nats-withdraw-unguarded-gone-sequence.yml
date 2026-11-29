@@ -1,0 +1,22 @@
+rules:
+  - id: nats-withdraw-unguarded-gone-sequence
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A stream message can vanish between withdraw's read and its delete through a path that answers
+      BadRequestError "sequence not found", not ServerError. Handle that delete error too, so it does not
+      abort the readiness sweep.
+    paths:
+      include:
+        - /scripts/events/nats.py
+        - nats-withdraw-unguarded-gone-sequence.py
+    patterns:
+      - pattern-inside: |
+          def _withdrawn(...):
+              ...
+      - pattern: $QUEUE._loop.run($QUEUE._js.delete_msg(...))
+      - pattern-not-inside: |
+          try:
+              ...
+          except BadRequestError as $ERROR:
+              ...

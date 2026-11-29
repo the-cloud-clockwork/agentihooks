@@ -1,0 +1,6 @@
+{
+  "scripts/seat_brief/__init__.py:scripts.seat_brief.x_render:f9a8a3c63a95e666e074aa60fffc7009558f6d721744fa019f2a4687409b9ebc": {
+    "reader": "Standards /root/standards_reader",
+    "reason": "The full sentinel is only truth-tested and later assigned True. Initial False and None are both false, yielding identical selection, omission count and rendered output on every path."
+  }
+}
