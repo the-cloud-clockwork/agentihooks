@@ -13707,6 +13707,7 @@
         "tests/ci_lab/test_ordinary_test_units.py::test_a_shed_backfill_class_holds_the_selected_test_units_and_still_enqueues_the_static_units",
         "tests/ci_lab/test_ordinary_test_units.py::test_a_restarted_scheduler_grades_a_selected_grade_to_its_end_without_expanding_it_again",
         "tests/ci_lab/test_ordinary_test_units.py::test_a_selected_test_check_posts_as_its_lab_check_only_when_the_base_lists_it",
+        "tests/ci_lab/test_ordinary_test_units.py::test_an_ordinary_head_posts_the_verdict_of_the_test_its_change_selects_in_its_required_check",
         "tests/test_ci_select.py::test_scoped_names_the_scope_and_the_test_files_decide_cuts_into_legs",
         "tests/test_ci_select.py::test_change_scope_diffs_from_the_merge_base_and_reads_recorded_coverage_for_a_source_change",
         "tests/test_ci_select.py::test_change_scope_reads_no_recorded_coverage_when_documentation_or_the_harness_decides",

@@ -2039,19 +2039,21 @@ def frame(
     gates: Mapping[str, tuple[Unit, ...]],
     authoritative: Sequence[str] = (),
     plant: bool = False,
+    scope: str = "none",
 ) -> Plan:
     """Return a tier's plan: the lab's gates its `Gate — Required` rules require, and every other job they require as
     a gate without units, which passes, so only what the lab grades can turn the grade red.
 
-    A pull request or hotfix grade runs with no mutation and no test scope. Only a plant pull request runs test
-    units, so it is framed as a run of the full suite: its select scope reads full and it carries the jobs that
-    scope requires, which the rules then demand of it. Each grades under each required job the units
-    of every reusable workflow job it calls, which the expander files under the job, a slash and the called job, and
-    names each authoritative gate it runs no unit of, which it posts as skipped; a merge group grade runs only the
+    A pull request or hotfix grade runs with no mutation and the test scope its expansion chose, which its select
+    output reads and whose jobs the rules then demand: a selected scope grades its test units under unit-selected, a
+    full scope carries split, unit and shard-check and no scope carries no test job. A plant pull request is always
+    framed as a run of the full suite whose unit job holds its test units. Each grades under each required job the
+    units of every reusable workflow job it calls, which the expander files under the job, a slash and the called job,
+    and names each authoritative gate it runs no unit of, which it posts as skipped; a merge group grade runs only the
     queue suite with no lost unit rerun; both keep the authoritative gates, which post as lab/<gate>; a promotion or
     backfill grade takes every lab gate, since those rules require no job by name, and lists none.
     """
-    scope = "full" if tier == Priority.PULL_REQUEST and plant else "none"
+    scope = "full" if tier == Priority.PULL_REQUEST and plant else scope
     required = _frame_required(tier, scope)
     if tier >= Priority.PROMOTION:
         return Plan(tree, grader, dict(gates), required=required)

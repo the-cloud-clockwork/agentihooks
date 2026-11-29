@@ -20,6 +20,7 @@ from scripts.ci_lab import expand_tests, scheduler
 from scripts.ci_lab.digests import Toolchain
 from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.units import Priority, Unit
+from scripts.ci_lab.webhooks import HeadEvent
 from tests.ci_lab import test_scheduler as fixtures
 from tests.ci_lab.test_scheduler import lab as lab
 from tests.ci_lab.test_scheduler import staticless as staticless
@@ -74,8 +75,15 @@ def _test(number: int) -> Unit:
     return fixtures.unit(number, expand_tests.KIND)
 
 
-def _pull(run: fixtures.Run, head: str = fixtures.HEAD_A, lane: str = "feature") -> None:
-    run.push(head, lane=lane, event="pull_request", action="synchronize")
+def _pull(run: fixtures.Run, tier: Priority = Priority.PULL_REQUEST, lane: str = "feature") -> None:
+    _arrive(run, fixtures.HEAD_A, fixtures.REPO, fixtures.BASE, tier, lane)
+
+
+def _arrive(run: fixtures.Run, head: str, repo: str, base: str, tier: Priority, lane: str) -> None:
+    if tier == Priority.HOTFIX:
+        run.lab.fixes.add(lane)
+    event = HeadEvent("pull_request", repo, head, base, fixtures.ACTOR, "synchronize")
+    run.lab.inbox.pending.append(scheduler.Head(event, lane))
 
 
 @pytest.mark.feature("lab-scheduler-test-units")
@@ -276,8 +284,9 @@ def test_a_selected_test_unit_a_worker_runs_folds_the_required_check_by_its_outc
 
 
 @pytest.mark.feature("lab-scheduler-test-units")
+@pytest.mark.parametrize("tier", TIERS)
 def test_selected_test_units_take_only_the_slots_left_free_after_every_waiting_unit(
-    lab: Callable[..., fixtures.Run],
+    lab: Callable[..., fixtures.Run], tier: Priority
 ) -> None:
     linted, first, second, later = fixtures.unit(1), _test(2), _test(3), fixtures.unit(4)
     run = lab(
@@ -287,12 +296,12 @@ def test_selected_test_units_take_only_the_slots_left_free_after_every_waiting_u
         }
     )
     run.engine.queue.offer("worker", 2, 1000)
-    _pull(run, lane="pr-1")
+    _pull(run, tier, "pr-1")
     run.tick(1000)
     queued = [scheduler.job_id(fixtures.HEAD_A, item) for item in (linted, first)]
     assert run.engine.queue.pending() == queued
     assert [slot.held for slot in run.grade(fixtures.HEAD_A).units.values()] == [False, False, True]
-    _pull(run, fixtures.HEAD_B, lane="pr-2")
+    _arrive(run, fixtures.HEAD_B, fixtures.REPO, fixtures.BASE, tier, "pr-2")
     run.tick(1100)
     assert run.engine.queue.pending() == [*queued, scheduler.job_id(fixtures.HEAD_B, later)]
     assert run.grade(fixtures.HEAD_A).units[fixtures.ref(second)].held
@@ -345,3 +354,23 @@ def test_a_selected_test_check_posts_as_its_lab_check_only_when_the_base_lists_i
     run.tick(1000)
     assert [post[5] for post in run.lab.poster.posts if post[1] == SELECTED] == [not authoritative]
     assert run.grade(fixtures.HEAD_A).idle == []
+
+
+@pytest.mark.feature("lab-scheduler-test-units")
+@pytest.mark.usefixtures("staticless")
+@pytest.mark.parametrize("tier", TIERS)
+@pytest.mark.parametrize("passed", [True, False])
+def test_an_ordinary_head_posts_the_verdict_of_the_test_its_change_selects_in_its_required_check(
+    tmp_path: Path, lab: Callable[..., fixtures.Run], tier: Priority, passed: bool
+) -> None:
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    head = _change(suite, {BETA_TESTS: EDITED_BETA})
+    run = lab({})
+    run.engine.ports = replace(run.engine.ports, expander=fixtures.Port(fixtures.SUITE_MANIFEST).expander(tmp_path))
+    [tested] = _units(suite, head, fixtures.SUITE_MANIFEST, {BETA_TESTS})
+    run.cache(tested, passed=passed)
+    _arrive(run, head, suite.remote, suite.base, tier, "change")
+    run.tick(1000)
+    conclusion = "success" if passed else "failure"
+    assert run.lab.poster.moves(head, SELECTED) == [("completed", conclusion)]
+    assert run.lab.poster.moves(head, scheduler.REQUIRED) == [("completed", conclusion)]
