@@ -183,7 +183,7 @@ def _litellm_error(text: str) -> str:
 def _decoded(text: str) -> str:
     for _ in range(DECODE_ROUNDS):
         try:
-            plain = json.dumps(json.loads(text), ensure_ascii=False)
+            plain = json.dumps(json.loads(text))
         except ValueError:
             plain = UNICODE_ESCAPE.sub(lambda found: chr(int(found[1], 16)), text)
         plain = html.unescape(plain)

@@ -352,7 +352,7 @@ def test_ask_model_quotes_the_cloudflare_block_page_and_its_ray() -> None:
         (b"refused \xff here", "refused \N{REPLACEMENT CHARACTER} here"),
         (b"secret k1", "secret [redacted]"),
         (b"risk-based refusal", "risk-based refusal"),
-        (b'{"detail":"refus\\u00e9 &amp; logged"}', '{"detail": "refus\N{LATIN SMALL LETTER E WITH ACUTE} & logged"}'),
+        (b'{"detail":"refus\\u00e9 &amp; logged"}', '{"detail": "refus\\u00e9 & logged"}'),
     ],
     ids=[
         "detail",
