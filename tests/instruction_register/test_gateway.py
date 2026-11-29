@@ -545,3 +545,23 @@ def test_service_http_base_reaches_all_gateway_adapters(monkeypatch: pytest.Monk
     )
     assert gateway.ChatJudge().judge("new rule", candidates(1)) == ("ref-0",)
     assert requested == [base + "/embeddings", base + "/chat/completions", base + "/chat/completions"]
+
+
+@pytest.mark.parametrize(
+    "url,accepted",
+    [
+        ("http://ab.cd.svc:1/v1!", True),
+        ("http://gateway.ns.svc/\x00path", False),
+        ("http://gateway.ns.svc/\x7fpath", False),
+        ("http://gateway.ns.svc?", False),
+        ("http://gateway.ns.svc#", False),
+    ],
+    ids=["two-character-labels", "null-control", "delete-control", "empty-query", "empty-fragment"],
+)
+def test_service_url_acceptance_boundaries(monkeypatch: pytest.MonkeyPatch, url: str, accepted: bool) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_URL", url)
+    if accepted:
+        assert gateway.settings().url == url
+    else:
+        with pytest.raises(ValueError):
+            gateway.settings()

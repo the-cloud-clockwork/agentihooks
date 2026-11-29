@@ -512,7 +512,7 @@ settings on each adapter call. Its command reads `REDIS_URL` at invocation time.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `AGENTIHOOKS_INSTRUCTION_REGISTER_URL` | Built in gateway | HTTPS API base; loopback HTTP is allowed for tests |
+| `AGENTIHOOKS_INSTRUCTION_REGISTER_URL` | Built in gateway | HTTPS API base; HTTP also accepts loopback or cluster Service hosts ending in `.svc` or `.svc.cluster.local` |
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_KEY` | Empty | Gateway bearer key, passed only by environment reference |
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_MODEL` | `instruction-register-embedding` | Embedding route, which supplies dimension reduction; the default route accepts its alias or its known upstream model identity |
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_DIMENSION` | `256` | Expected embedding dimension; reindex after changing it or the model |

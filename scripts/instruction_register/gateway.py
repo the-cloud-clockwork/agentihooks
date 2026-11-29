@@ -2,6 +2,8 @@ import http.client
 import json
 import math
 import os
+import re
+import urllib.parse
 import urllib.request
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -35,6 +37,23 @@ class Settings:
     judge_model: str
 
 
+def checked_gateway_url(url: str) -> str:
+    parsed = urllib.parse.urlsplit(url)
+    label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+    if parsed.scheme == "http" and re.fullmatch(rf"(?:{label}\.)+svc(?:\.cluster\.local)?", parsed.hostname or ""):
+        port = parsed.port
+        if not (
+            parsed.username is not None
+            or "?" in url
+            or "#" in url
+            or parsed.netloc.endswith(":")
+            or port == 0
+            or any(ord(character) <= 32 or ord(character) == 127 for character in url)
+        ):
+            return url
+    return checked_url(url)
+
+
 def settings() -> Settings:
     try:
         dimension = int(os.environ.get(f"{PREFIX}_EMBED_DIMENSION", "256"))
@@ -43,7 +62,7 @@ def settings() -> Settings:
     if dimension <= 0:
         raise ValueError("instruction embedding dimension must be a positive integer")
     return Settings(
-        checked_url(os.environ.get(f"{PREFIX}_URL", "https://llm.homeofanton.com")).rstrip("/"),
+        checked_gateway_url(os.environ.get(f"{PREFIX}_URL", "https://llm.homeofanton.com")).rstrip("/"),
         os.environ.get(f"{PREFIX}_KEY", ""),
         os.environ.get(f"{PREFIX}_EMBED_MODEL", "instruction-register-embedding"),
         dimension,

@@ -68,9 +68,13 @@ call:
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_RERANK_MODEL` | `instruction-register-rerank` | Chat model route for relevance scoring |
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_JUDGE_MODEL` | `instruction-register-judge` | Chat model route |
 
-The URL must use HTTPS, or HTTP on loopback for tests. URLs containing credentials,
-queries or fragments are refused. Requests have a thirty second timeout and a two
-mebibyte response limit. Redirects are refused.
+The URL accepts HTTPS, loopback HTTP for tests, or HTTP for cluster Service hosts
+ending in `.svc` or `.svc.cluster.local`. For example, the cluster gateway can use
+`http://litellm.anton-prod.svc:4000/v1`. Other HTTP hosts are refused. Service hosts
+require valid ASCII DNS labels and ports. URLs containing credentials, queries or
+fragments are refused. Service HTTP also rejects control characters. Requests have
+a thirty second timeout and a two mebibyte response limit. Redirects are refused.
+The shared memory and ledger knowledge embedding URL checks stay unchanged.
 
 The embedding adapter reuses `hooks.memory.embedding_process.Provider`. Responses
 must have the configured dimension and identify the requested model. For the
