@@ -358,6 +358,59 @@ def test_refused_review_closure_reports_the_task_on_stderr(
 
 
 @pytest.mark.feature("swarm-review-close")
+@pytest.mark.parametrize("repository", [REPO, "https://github.com/releases/tag"])
+@pytest.mark.parametrize("latest_state", ["open", "claimed", "done"])
+def test_refused_release_cleanup_retries_without_another_event(
+    monkeypatch: pytest.MonkeyPatch, repository: str, latest_state: str
+) -> None:
+    bus, ledger = open_bus(BusConfig()), ClosingLedger()
+    event = {"repository": repository, "tag": "v2.0.0", "url": f"{repository}/releases/tag/v2.0.0"}
+    old = task("rel", {**event, "tag": "v1.0.0", "url": f"{repository}/releases/tag/v1.0.0"})
+    current = task("rel", event, state=latest_state, claimed_by="reviewer" if latest_state == "claimed" else "")
+    claimed = task("rel", {**event, "tag": "v0.9.0", "url": f"{repository}/releases/tag/v0.9.0"}, claimed_by="reviewer")
+    state = doc(old, current, claimed)
+    original = ledger._call
+
+    def refused(slug: str, ops: list[dict[str, Any]]) -> dict[str, Any]:
+        raise LedgerRefused("held")
+
+    monkeypatch.setattr(ledger, "_call", refused)
+    publish(bus, "release.published", event)
+    assert run(bus, ledger, state) == []
+    assert ledger.writes == []
+    monkeypatch.setattr(ledger, "_call", original)
+    assert run(bus, ledger, state) == [f"scoped out {old['id']}: A newer release supersedes this review."]
+    assert scoped(ledger) == {f"tasks/{old['id']}/out_of_scope"}
+    assert ledger.added == []
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_release_and_pull_backfill_share_the_batch_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    bus, found = open_bus(BusConfig()), store()
+    monkeypatch.setattr(review(), "BATCH", 2)
+    old = [
+        task("rel", {"repository": REPO, "tag": f"v{number}", "url": f"{REPO}/releases/tag/v{number}"})
+        for number in range(1, 5)
+    ]
+    latest = task("rel", {"repository": REPO, "tag": "v5", "url": f"{REPO}/releases/tag/v5"}, state="done")
+    foreign = task("rel", {"repository": f"{REPO}-other", "tag": "v1", "url": f"{REPO}-other/releases/tag/v1"})
+    invalid = task("rel", {"repository": REPO, "tag": "nightly", "url": f"{REPO}/releases/tag/nightly"})
+    claimed = task("rel", {"repository": REPO, "tag": "v0", "url": f"{REPO}/releases/tag/v0"}, claimed_by="reviewer")
+    pull = task("pr", {"url": PULL})
+    rows = [*old, latest, foreign, invalid, claimed, pull]
+    bus.state(pulls.BUCKET).create(pulls.key(PULL), json.dumps({"url": PULL, "state": "merged"}).encode())
+    retired: set[str] = set()
+    for _ in range(4):
+        ledger = ClosingLedger()
+        state = doc(*[{**row, "out_of_scope": f"tasks/{row['id']}/out_of_scope" in retired} for row in rows])
+        assert len(run(bus, ledger, state, found)) <= 2
+        writes = scoped(ledger)
+        assert len(writes) <= 2
+        retired |= writes
+    assert retired == {f"tasks/{row['id']}/out_of_scope" for row in [*old, pull]}
+
+
+@pytest.mark.feature("swarm-review-close")
 def test_unresolved_review_links_do_not_read_hub_snapshots(monkeypatch: pytest.MonkeyPatch) -> None:
     module, bus, ledger, found = review(), open_bus(BusConfig()), ClosingLedger(), store()
     rows = [

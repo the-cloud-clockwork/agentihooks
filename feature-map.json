@@ -28,6 +28,8 @@
         "tests/tick/steps/test_review_close.py::test_review_cursor_requires_its_declared_effect_and_a_live_deadline",
         "tests/tick/steps/test_review_close.py::test_terminal_events_keep_all_actions_and_write_each_review_once",
         "tests/tick/steps/test_review_close.py::test_refused_review_closure_reports_the_task_on_stderr",
+        "tests/tick/steps/test_review_close.py::test_refused_release_cleanup_retries_without_another_event",
+        "tests/tick/steps/test_review_close.py::test_release_and_pull_backfill_share_the_batch_cap",
         "tests/tick/steps/test_review_close.py::test_unresolved_review_links_do_not_read_hub_snapshots",
         "tests/tick/steps/test_review_close.py::test_merge_group_identity_requires_its_kind_and_complete_commit_url",
         "tests/tick/steps/test_review_close.py::test_merge_group_repository_can_contain_the_commit_segment",
