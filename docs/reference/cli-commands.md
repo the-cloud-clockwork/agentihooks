@@ -389,9 +389,21 @@ the [instructions register engine](instruction-register-engine.md). Supply the
 process's source factory and persist new authoritative text before registration.
 
 ```bash
-agentihooks instructions register --namespace rules --source my_app.instructions:source --ref rule-42 --text "New procedure"
-agentihooks instructions search --namespace rules --source my_app.instructions:source --text "procedure" --limit 10
-agentihooks instructions reindex --namespace rules --source my_app.instructions:source
+agentihooks instructions register \
+  --namespace rules \
+  --source my_app.instructions:source \
+  --ref rule-42 \
+  --text "New procedure"
+
+agentihooks instructions search \
+  --namespace rules \
+  --source my_app.instructions:source \
+  --text "procedure" \
+  --limit 10
+
+agentihooks instructions reindex \
+  --namespace rules \
+  --source my_app.instructions:source
 ```
 
 Each command prints JSON. Registration reports removed and pending references,
