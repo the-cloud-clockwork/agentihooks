@@ -622,7 +622,7 @@ def test_indexing_reads_the_requested_source_namespace(client: Any, operation: s
 
 
 @pytest.mark.feature("swarm-instruction-register-stores")
-def test_missing_vectors_skip_known_and_incoming_refs_and_continue_after_a_gateway_error(
+def test_missing_vectors_skip_known_and_incoming_refs_and_stop_after_a_gateway_error(
     client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from unittest.mock import Mock
@@ -650,9 +650,9 @@ def test_missing_vectors_skip_known_and_incoming_refs_and_continue_after_a_gatew
 
     monkeypatch.setattr(GatewayEmbedder, "embed", embed)
     swarm.index_missing(swarm.build(client, source), client, "namespace", "incoming")
-    assert embedded == ["unavailable guidance", "missing guidance"]
+    assert embedded == ["unavailable guidance"]
     found = {item.instruction.ref: item.instruction.text for item in vectors.nearest("namespace", (1.0, 0.0), 10)}
-    assert found == {"known": "already indexed", "missing": "missing guidance"}
+    assert found == {"known": "already indexed"}
 
 
 @pytest.mark.parametrize(

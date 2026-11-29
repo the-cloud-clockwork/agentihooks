@@ -63,13 +63,21 @@ def test_cli_register_search_and_reindex_use_fake_gateway(
         "pending": [],
         "stored": True,
         "reason": "",
+        "kept": [],
     }
     assert source.entries("rules") == (Instruction("new", "new rule"),)
     assert main(["search", *common, "--text", "query", "--limit", "1"]) == 0
     assert json.loads(capsys.readouterr().out) == [{"instruction": {"ref": "new", "text": "new rule"}, "score": 0.8}]
     assert main(["reindex", *common]) == 0
     assert json.loads(capsys.readouterr().out) == [
-        {"instruction": {"ref": "new", "text": "new rule"}, "removed": [], "pending": [], "stored": True, "reason": ""}
+        {
+            "instruction": {"ref": "new", "text": "new rule"},
+            "removed": [],
+            "pending": [],
+            "stored": True,
+            "reason": "",
+            "kept": [],
+        }
     ]
 
 
@@ -99,10 +107,31 @@ def test_cli_reports_failed_registration_without_leaking_keys(
 
 
 @pytest.mark.feature("instruction-register-gateway-cli")
-@pytest.mark.parametrize("spec", ["missing", "missing_module:make", "builtins:missing", "builtins:str"])
+@pytest.mark.parametrize("spec", ["missing", ":make", "builtins:", "a:b:c", "builtins:missing", "builtins:str"])
 def test_cli_refuses_invalid_sources(spec: str, capsys: pytest.CaptureFixture[str]) -> None:
     assert getattr(cli, "main")(["reindex", "--namespace", "rules", "--source", spec]) == 1
     assert capsys.readouterr().err == "instructions: source must be a module:factory providing entries and remove\n"
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
+@pytest.mark.parametrize("module", ["missing_module", "missing_package.instructions"])
+def test_cli_names_a_source_module_the_interpreter_cannot_import(
+    module: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert getattr(cli, "main")(["reindex", "--namespace", "rules", "--source", f"{module}:make"]) == 1
+    assert capsys.readouterr().err == (
+        f"instructions: source module {module} cannot be imported by the agentihooks interpreter\n"
+    )
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
+def test_cli_names_a_missing_redis_url(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    module = ModuleType("instruction_source_without_redis")
+    monkeypatch.setattr(module, "make", lambda: MemorySource({}), raising=False)
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    assert getattr(cli, "main")(["reindex", "--namespace", "rules", "--source", f"{module.__name__}:make"]) == 1
+    assert capsys.readouterr().err == "instructions: REDIS_URL is not set\n"
 
 
 @pytest.mark.feature("instruction-register-gateway-cli")
@@ -127,24 +156,30 @@ def test_cli_help_names_the_invocation(capsys: pytest.CaptureFixture[str]) -> No
 def test_builder_uses_the_invocation_redis_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     from redis import Redis
 
-    calls: list[tuple[str, bool]] = []
+    from scripts.instruction_register import engine as register_engine
+
+    calls: list[tuple[str, bool, float, float]] = []
     client = object()
     given = MemorySource({})
 
-    def connect(url: str, decode_responses: bool) -> object:
-        calls.append((url, decode_responses))
+    def connect(url: str, decode_responses: bool, socket_timeout: float, socket_connect_timeout: float) -> object:
+        calls.append((url, decode_responses, socket_timeout, socket_connect_timeout))
         return client
 
     monkeypatch.setattr(Redis, "from_url", connect)
-    for number in (7, 8):
+    monkeypatch.delenv("REDIS_SOCKET_TIMEOUT", raising=False)
+    for number, timeout in ((7, None), (8, "2.5")):
         monkeypatch.setenv("REDIS_URL", f"redis://localhost:6379/{number}")
+        if timeout is not None:
+            monkeypatch.setenv("REDIS_SOCKET_TIMEOUT", timeout)
         engine = getattr(cli, "build")(given)
         assert engine.source is given
-        assert isinstance(engine.embedder, getattr(gateway, "GatewayEmbedder"))
+        assert isinstance(engine.embedder, getattr(register_engine, "FailFastEmbedder"))
+        assert isinstance(getattr(engine.embedder, "embedder"), getattr(gateway, "GatewayEmbedder"))
         assert isinstance(engine.reranker, getattr(gateway, "GatewayReranker"))
         assert isinstance(engine.judge, getattr(gateway, "ChatJudge"))
         assert getattr(engine.store, "client") is client
-    assert calls == [("redis://localhost:6379/7", True), ("redis://localhost:6379/8", True)]
+    assert calls == [("redis://localhost:6379/7", True, 5.0, 5.0), ("redis://localhost:6379/8", True, 2.5, 2.5)]
 
 
 @pytest.mark.feature("instruction-register-gateway-cli")
@@ -181,6 +216,7 @@ def test_cli_reports_degraded_results_and_operation_failures(
             "pending": [],
             "stored": False,
             "reason": "embed failed",
+            "kept": [],
         }
     ]
 
@@ -201,7 +237,7 @@ def test_cli_never_serializes_source_or_store_exception_details(
         given,
     )
 
-    def refuse_remove(namespace: str, ref: str) -> None:
+    def refuse_remove(namespace: str, instruction: Instruction) -> bool:
         raise RuntimeError(detail)
 
     def refuse_put(namespace: str, instruction: Instruction, vector: tuple[float, ...]) -> None:
@@ -220,6 +256,7 @@ def test_cli_never_serializes_source_or_store_exception_details(
         "pending": ["old ref"],
         "stored": False,
         "reason": "source failed",
+        "kept": [],
     }
     monkeypatch.setattr(store, "put", refuse_put)
     assert getattr(cli, "main")(["reindex", *common]) == 1
@@ -245,6 +282,7 @@ def test_cli_never_serializes_source_or_store_exception_details(
         ("reindex", "--source"),
     ],
 )
+@pytest.mark.feature("instruction-register-gateway-cli")
 def test_required_options_are_rejected_individually(
     command: str, missing: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -261,6 +299,7 @@ def test_required_options_are_rejected_individually(
 
 
 @pytest.mark.parametrize("limit", [None, 3])
+@pytest.mark.feature("instruction-register-gateway-cli")
 def test_search_passes_the_query_and_requested_count(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], limit: int | None
 ) -> None:
@@ -284,6 +323,7 @@ def test_search_passes_the_query_and_requested_count(
     "stored,pending,reason,expected",
     [(False, (), "", 1), (True, ("old",), "", 1), (True, (), "vector: private detail", 1), (True, (), "", 0)],
 )
+@pytest.mark.feature("instruction-register-gateway-cli")
 def test_exit_status_preserves_each_failure_signal(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -312,12 +352,87 @@ def test_exit_status_preserves_each_failure_signal(
 
 
 @pytest.mark.parametrize("stage", ["embed", "checkpoint", "selection", "source", "vector", "store", "unknown"])
+@pytest.mark.feature("instruction-register-gateway-cli")
 def test_failure_stage_drops_private_details(stage: str) -> None:
     outcome = Outcome(Instruction("new", "new rule"), reason=f"{stage}: private detail")
     assert cli.output(outcome)["reason"] == f"{stage if stage != 'unknown' else 'operation'} failed"
 
 
+@pytest.mark.feature("instruction-register-gateway-cli")
 def test_source_loader_exception_is_a_safe_diagnostic() -> None:
     with pytest.raises(cli.SourceError) as error:
         cli.source("missing_instruction_source:make")
+    assert (
+        str(error.value) == "source module missing_instruction_source cannot be imported by the agentihooks interpreter"
+    )
+    with pytest.raises(cli.SourceError) as error:
+        cli.source("builtins:missing_instruction_factory")
     assert str(error.value) == cli.SOURCE_ERROR
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
+def test_cli_reports_a_refused_removal_with_its_kept_text(
+    server: GatewayServer, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    given = MemorySource({"rules": [Instruction("old", "old rule"), Instruction("new", "new rule")]})
+    store = MemoryVectorStore()
+    store.put("rules", Instruction("old", "old rule"), (1.0, 0.0))
+    engine = Register(
+        getattr(gateway, "GatewayEmbedder")(),
+        getattr(gateway, "GatewayReranker")(),
+        getattr(gateway, "ChatJudge")(),
+        store,
+        given,
+    )
+
+    def keep(namespace: str, instruction: Instruction) -> bool:
+        return False
+
+    monkeypatch.setattr(given, "remove", keep)
+    monkeypatch.setattr(cli, "source", lambda spec: given)
+    monkeypatch.setattr(cli, "build", lambda source: engine)
+    args = ["register", "--namespace", "rules", "--source", "fixture:make", "--ref", "new", "--text", "new rule"]
+    assert getattr(cli, "main")(args) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "instruction": {"ref": "new", "text": "new rule"},
+        "removed": [],
+        "pending": [],
+        "stored": True,
+        "reason": "",
+        "kept": [{"ref": "old", "text": "old rule"}],
+    }
+    assert given.entries("rules") == (Instruction("old", "old rule"), Instruction("new", "new rule"))
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
+def test_cli_succeeds_on_a_restored_text_only_after_its_own_vector_is_written(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.instruction_register.fakes import MemoryEmbedder, MemoryJudge, MemoryReranker
+
+    first = Instruction("rule", "use port 8765")
+    update = Instruction("rule", "use port 9000")
+    given = MemorySource({"rules": [first]})
+    store = MemoryVectorStore()
+    embeddings = {first.text: (1.0, 0.0), update.text: (0.0, 1.0)}
+    engine = Register(MemoryEmbedder(embeddings), MemoryReranker(), MemoryJudge(), store, given)
+    monkeypatch.setattr(cli, "source", lambda spec: given)
+    monkeypatch.setattr(cli, "build", lambda source: engine)
+    common = ["register", "--namespace", "rules", "--source", "fixture:make", "--ref", "rule", "--text"]
+    assert cli.main([*common, first.text]) == 0
+    given.instructions["rules"][update.ref] = update
+    nearest = store.nearest
+
+    def unavailable(namespace: str, vector: tuple[float, ...], k: int) -> tuple[Candidate, ...]:
+        raise RuntimeError("search down")
+
+    monkeypatch.setattr(store, "nearest", unavailable)
+    assert cli.main([*common, update.text]) == 1
+    monkeypatch.setattr(store, "nearest", nearest)
+    given.instructions["rules"][first.ref] = first
+    capsys.readouterr()
+
+    assert cli.main([*common, first.text]) == 0
+
+    assert json.loads(capsys.readouterr().out)["stored"] is True
+    assert [item.instruction for item in store.nearest("rules", (1.0, 0.0), 10)] == [first]

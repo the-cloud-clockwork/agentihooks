@@ -52,7 +52,7 @@ def test_registration_removes_only_judged_refs_before_saving_new_vector(ports: M
     ports.source.entries.assert_not_called()
     assert ports.source.entries("seat") == (Instruction("other", "unrelated instruction"),)
     assert [item.instruction.ref for item in ports.store.nearest("seat", (1.0, 0.0), 10)] == ["new", "other"]
-    assert ports.mock_calls[0] == call.embedder.embed("new instruction")
+    assert ports.mock_calls[:2] == [call.store.registration("seat", "new"), call.embedder.embed("new instruction")]
     ports.store.nearest.assert_any_call("seat", (1.0, 0.0), 50)
 
 
@@ -242,7 +242,11 @@ def test_removal_keeps_an_entry_rewritten_after_the_judge_saw_it(ports: Mock) ->
 
     result = register(ports).register("seat", "new instruction", "new")
 
-    assert result == Outcome(Instruction("new", "new instruction"), ("other",), stored=True)
+    kept = Instruction("old", "old instruction")
+    assert (result.removed, result.pending, result.stored, result.reason) == (("other",), (), True, "")
+    assert getattr(result, "kept", None) == (kept,)
+    vectors = {item.instruction.ref: item.instruction.text for item in ports.store.nearest("seat", (1.0, 0.0), 10)}
+    assert vectors["old"] == kept.text
     assert ports.source.remove.call_args_list == [
         call("seat", Instruction("old", "old instruction")),
         call("seat", Instruction("other", "unrelated instruction")),
@@ -446,3 +450,93 @@ def test_retry_waits_for_source_confirmation_without_changing_selection(ports: M
     ports.source.remove.assert_not_called()
     ports.store.put.assert_not_called()
     ports.judge.judge.assert_not_called()
+
+
+@pytest.mark.feature("instruction-register-engine")
+def test_source_removal_answering_none_is_a_pending_source_failure(ports: Mock) -> None:
+    ports.source.remove.return_value = None
+
+    result = register(ports).register("seat", "new instruction", "new")
+
+    assert result == Outcome(
+        Instruction("new", "new instruction"),
+        pending=("old",),
+        reason="source old: removal answered None, not True or False; removal unconfirmed",
+    )
+    ports.store.delete.assert_not_called()
+    ports.store.put.assert_not_called()
+    saved = ports.store.registration("seat", "new")
+    assert saved is not None and not saved.completed
+    assert Instruction("old", "old instruction") in ports.source.entries("seat")
+
+
+@pytest.mark.parametrize("stage", ["completed", "resumed"])
+@pytest.mark.feature("instruction-register-engine")
+def test_retry_reads_the_checkpoint_before_embedding_and_finishes_while_the_embedder_is_down(
+    ports: Mock, stage: str
+) -> None:
+    if stage == "resumed":
+        ports.source.remove.side_effect = RuntimeError("source down")
+    register(ports).register("seat", "new instruction", "new")
+    ports.source.remove.side_effect = None
+    ports.embedder.embed.side_effect = RuntimeError("embed down")
+    ports.reset_mock()
+
+    result = register(ports).register("seat", "new instruction", "new")
+
+    removed = ("old",) if stage == "resumed" else ()
+    assert result == Outcome(Instruction("new", "new instruction"), removed, stored=True)
+    ports.embedder.embed.assert_not_called()
+    assert Instruction("old", "old instruction") not in ports.source.entries("seat")
+
+
+@pytest.mark.parametrize("backend", ["memory", "redis"])
+@pytest.mark.feature("instruction-register-engine")
+def test_reindex_drops_vectors_whose_source_entry_is_gone(backend: str) -> None:
+    import fakeredis
+
+    client = fakeredis.FakeRedis(decode_responses=True)
+    store: VectorStore = MemoryVectorStore() if backend == "memory" else RedisVectorStore(cast(HashClient, client))
+    current = Instruction("kept", "kept instruction")
+    store.put("seat", Instruction("gone", "gone instruction"), (1.0, 0.0, 0.0))
+    store.put("seat", current, (1.0, 0.0, 0.0))
+    source = MemorySource({"seat": [current]})
+    engine = Register(MemoryEmbedder({current.text: (1.0, 0.0)}), MemoryReranker(), MemoryJudge(), store, source)
+
+    assert engine.reindex("seat") == (Outcome(current, stored=True),)
+
+    assert [item.instruction for item in store.nearest("seat", (1.0, 0.0), 10)] == [current]
+    client.close()
+
+
+@pytest.mark.parametrize("backend", ["memory", "redis"])
+@pytest.mark.feature("instruction-register-engine")
+def test_restored_text_after_a_failed_update_stores_its_own_vector(
+    backend: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import fakeredis
+
+    client = fakeredis.FakeRedis(decode_responses=True)
+    store: VectorStore = MemoryVectorStore() if backend == "memory" else RedisVectorStore(cast(HashClient, client))
+    first = Instruction("rule", "use port 8765")
+    update = Instruction("rule", "use port 9000")
+    source = MemorySource({"seat": [first]})
+    embeddings = {first.text: (1.0, 0.0), update.text: (0.0, 1.0)}
+    engine = Register(MemoryEmbedder(embeddings), MemoryReranker(), MemoryJudge(), store, source)
+    assert engine.register("seat", first.text, first.ref) == Outcome(first, stored=True)
+    source.instructions["seat"][update.ref] = update
+
+    def unavailable(namespace: str, vector: tuple[float, ...], k: int) -> tuple[Candidate, ...]:
+        raise RuntimeError("search down")
+
+    with monkeypatch.context() as down:
+        down.setattr(store, "nearest", unavailable)
+        failed = engine.register("seat", update.text, update.ref)
+    assert failed == Outcome(update, stored=True, reason="selection: search down")
+    source.instructions["seat"][first.ref] = first
+
+    restored = engine.register("seat", first.text, first.ref)
+
+    assert restored == Outcome(first, stored=True)
+    assert [item.instruction for item in store.nearest("seat", (1.0, 0.0), 10)] == [first]
+    client.close()
