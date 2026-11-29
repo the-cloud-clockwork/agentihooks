@@ -421,9 +421,10 @@ def test_ask_model_keeps_the_bare_status_when_the_refusal_never_settles() -> Non
 
 
 @pytest.mark.feature("release-changelog-refusal-reason")
-def test_ask_model_redacts_a_credential_before_it_cuts_the_reason() -> None:
+@pytest.mark.parametrize("echoed", [b"S9ab", b"sk-live0042"], ids=["access-secret", "key-name"])
+def test_ask_model_redacts_a_credential_before_it_cuts_the_reason(echoed: bytes) -> None:
     access = {"Authorization": "Bearer K7", "Cf-Access-Client-Id": "I5", "Cf-Access-Client-Secret": "S9ab"}
-    reason = _refused(_refusal(502, b"x" * 296 + b" S9ab refused"), access)
+    reason = _refused(_refusal(502, b"x" * 296 + b" " + echoed + b" refused"), access)
     assert reason == "sonnet: HTTP 502: " + "x" * 296 + " [re"
 
 
