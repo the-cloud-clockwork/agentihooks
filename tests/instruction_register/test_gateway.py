@@ -558,10 +558,9 @@ def test_service_http_base_reaches_all_gateway_adapters(monkeypatch: pytest.Monk
     ],
     ids=["two-character-labels", "null-control", "delete-control", "empty-query", "empty-fragment"],
 )
-def test_service_url_acceptance_boundaries(monkeypatch: pytest.MonkeyPatch, url: str, accepted: bool) -> None:
-    monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_URL", url)
+def test_service_url_acceptance_boundaries(url: str, accepted: bool) -> None:
     if accepted:
-        assert gateway.settings().url == url
+        assert gateway.checked_gateway_url(url) == url
     else:
         with pytest.raises(ValueError):
-            gateway.settings()
+            gateway.checked_gateway_url(url)
