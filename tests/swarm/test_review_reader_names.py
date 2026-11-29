@@ -39,6 +39,7 @@ def test_the_one_push_refusal_names_every_reader_still_owed(tree: Path, tmp_path
 
     assert not decision.allowed
     assert [reader for reader in READERS if reader not in ran and reader not in decision.reason] == []
+    assert [reader for reader in ran if reader in decision.reason] == []
 
 
 @pytest.mark.feature("review-reader-names")
