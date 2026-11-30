@@ -128,16 +128,17 @@ candidate texts, and asks for one score per candidate. Its scoring response is a
 JSON object whose only key `scores` holds rows of integer `index` and numeric
 `relevance_score`. The adapter orders scores from highest to lowest and returns
 at most ten candidates. A candidate the response leaves unscored, or whose row
-carries no `relevance_score`, is left out, so it counts as below the relevance
-floor and is kept while the other rows still rank. Invalid, duplicate or out of
+carries no `relevance_score` or a null one, is left out, so it counts as below the
+relevance floor and is kept while the other rows still rank. Invalid, duplicate or out of
 range indices and non numeric scores are refused.
 
 The judge receives the new instruction and indexed candidate texts as data and
 asks for one verdict per candidate. It returns one JSON object whose only key
 `verdicts` holds rows of integer `index` and `verdict`, either `replace` or
 `keep`. A candidate is removed only when exactly one row names its index with
-`replace`. A candidate with no row, a malformed row, an unknown verdict or a
-repeated index is kept. Malformed JSON or a judge timeout removes nothing.
+`replace`. A candidate with no row, an unknown verdict or a repeated index is
+kept. A row that is not an object, or whose index is not an integer naming a
+candidate, removes nothing at all, nor do malformed JSON or a judge timeout.
 An embedding failure stores no vector. A rerank failure preserves old instructions
 and the engine reports the selection failure alongside the stored new vector.
 

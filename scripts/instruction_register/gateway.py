@@ -179,10 +179,11 @@ def _documents(text: str, candidates: Sequence[Candidate]) -> dict[str, Any]:
 
 
 def _replaced(rows: list[Any], count: int) -> tuple[int, ...]:
+    if any(not _is_object(row) or type(row.get("index")) is not int or not 0 <= row["index"] < count for row in rows):
+        return ()
     verdicts: dict[int, list[object]] = {}
     for row in rows:
-        if _is_object(row) and type(row.get("index")) is int and 0 <= row["index"] < count:
-            verdicts.setdefault(row["index"], []).append(row.get("verdict"))
+        verdicts.setdefault(row["index"], []).append(row.get("verdict"))
     return tuple(index for index in sorted(verdicts) if verdicts[index] == ["replace"])
 
 
@@ -223,7 +224,11 @@ class GatewayReranker(Reranker):
         rows: list[dict[str, Any]] = answer["scores"]
         try:
             indices = _indices([row["index"] for row in rows], len(candidates))
-            scored = [(index, row["relevance_score"]) for index, row in zip(indices, rows) if "relevance_score" in row]
+            scored = [
+                (index, row["relevance_score"])
+                for index, row in zip(indices, rows)
+                if row.get("relevance_score") is not None
+            ]
             if any(type(score) not in (int, float) or not math.isfinite(score) for _, score in scored):
                 raise ValueError
         except (KeyError, TypeError, OverflowError, ValueError):

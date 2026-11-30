@@ -101,7 +101,9 @@ def test_reranker_leaves_an_unscored_candidate_out_and_asks_for_every_index(monk
 def test_a_rerank_row_without_a_score_drops_alone(monkeypatch: pytest.MonkeyPatch) -> None:
     answering(
         monkeypatch,
-        lambda texts: {"scores": [{"index": 0}, {"index": 1, "relevance_score": 0.9}, {"index": 2}]},
+        lambda texts: {
+            "scores": [{"index": 0}, {"index": 1, "relevance_score": 0.9}, {"index": 2, "relevance_score": None}]
+        },
         verdicts(lambda text: "keep"),
     )
     items = candidates(3)
@@ -118,17 +120,9 @@ def test_a_rerank_row_without_a_score_drops_alone(monkeypatch: pytest.MonkeyPatc
         [{"index": 0, "verdict": "maybe"}],
         [{"index": 0, "verdict": "REPLACE"}],
         [{"index": 0, "verdict": True}],
-        [{"index": "0", "verdict": "replace"}],
-        [{"index": True, "verdict": "replace"}],
-        [{"index": 0.0, "verdict": "replace"}],
-        [{"index": 3, "verdict": "replace"}],
-        [{"index": -1, "verdict": "replace"}],
         [{"index": 0, "verdict": "replace"}, {"index": 0, "verdict": "replace"}],
         [{"index": 0, "verdict": "replace"}, {"index": 0, "verdict": "keep"}],
         [{"index": 0, "verdict": "replace"}, {"index": 0}],
-        ["replace"],
-        [[0, "replace"]],
-        [None],
     ],
     ids=[
         "no-row",
@@ -136,17 +130,9 @@ def test_a_rerank_row_without_a_score_drops_alone(monkeypatch: pytest.MonkeyPatc
         "unknown-verdict",
         "upper-case",
         "boolean-verdict",
-        "text-index",
-        "boolean-index",
-        "float-index",
-        "index-past-end",
-        "negative-index",
         "repeated-replace",
         "conflicting",
         "repeated-malformed",
-        "text-row",
-        "list-row",
-        "null-row",
     ],
 )
 def test_judge_keeps_a_candidate_without_one_clear_replace_verdict(
@@ -163,6 +149,47 @@ def test_judge_keeps_a_candidate_without_one_clear_replace_verdict(
     assert judge.marks("new rule", candidates(3)) == (1,)
     assert judge.judge("new rule", candidates(3)) == ("ref-1",)
     assert '"verdicts"' in requests[-1]["messages"][0]["content"]
+
+
+@pytest.mark.feature("instruction-register-rate-every-candidate")
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [{"index": "0", "verdict": "replace"}],
+        [{"index": True, "verdict": "replace"}],
+        [{"index": 0.0, "verdict": "replace"}],
+        [{"index": 3, "verdict": "replace"}],
+        [{"index": 3, "verdict": "keep"}],
+        [{"index": -1, "verdict": "replace"}],
+        ["replace"],
+        [[0, "replace"]],
+        [None],
+    ],
+    ids=[
+        "text-index",
+        "boolean-index",
+        "float-index",
+        "index-past-end",
+        "one-based-keep",
+        "negative-index",
+        "text-row",
+        "list-row",
+        "null-row",
+    ],
+)
+def test_a_judge_row_with_a_bad_index_or_shape_keeps_every_candidate(
+    monkeypatch: pytest.MonkeyPatch, rows: list[Any]
+) -> None:
+    answering(
+        monkeypatch,
+        scores(lambda text: 0.9),
+        lambda texts: {"verdicts": [*rows, {"index": 1, "verdict": "replace"}, {"index": 2, "verdict": "keep"}]},
+    )
+
+    judge = gateway.ChatJudge()
+
+    assert judge.marks("new rule", candidates(3)) == ()
+    assert judge.judge("new rule", candidates(3)) == ()
 
 
 @pytest.mark.feature("instruction-register-rate-every-candidate")
@@ -216,3 +243,22 @@ def test_an_unrelated_line_survives_registration_in_either_order(
     assert outcome == Outcome(SPANISH, ("english",), stored=True)
     assert source.entries("culture") == (UNRELATED,)
     assert [row["text"] for row in requests[-2]["data"]["candidates"]] == [item.text for item in order]
+
+
+@pytest.mark.feature("instruction-register-rate-every-candidate")
+@ORDERS
+def test_the_run_five_rerank_answer_sends_only_the_first_candidate_to_the_judge(
+    monkeypatch: pytest.MonkeyPatch, order: tuple[Instruction, ...]
+) -> None:
+    requests = answering(
+        monkeypatch,
+        lambda texts: {"scores": [{"index": 0, "relevance_score": 0.9}]},
+        verdicts(lambda text: "replace" if "English" in text else "keep"),
+    )
+
+    outcome, source = register(order)
+
+    removed = ("english",) if order[0] == ENGLISH else ()
+    assert outcome == Outcome(SPANISH, removed, stored=True)
+    assert source.entries("culture") == tuple(item for item in order if item.ref not in removed)
+    assert [row["text"] for row in requests[-1]["data"]["candidates"]] == [order[0].text]
