@@ -26,7 +26,6 @@ from tests.swarm_ledger.api_fakes import as_services
 _fixture = priority
 pytestmark = pytest.mark.unit
 SLUG = "sw"
-READ = "ancestors"
 SLICED = {"id": "t9", "phase": "p", "slice": "slices/s", "lane": "eng", "pr_url": URL, "state": "pr"}
 OTHER = {"id": "t8", "phase": "q", "lane": "eng", "pr_url": URL, "state": "pr"}
 MERGED = {"id": "t9", "merged_into": "t5", "lane": "eng", "pr_url": URL, "state": "done"}
@@ -97,8 +96,7 @@ def hierarchy_reads(requests: list[str]) -> list[str]:
 
 
 def ancestors(node: str) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = getattr(LedgerClient(), READ)(SLUG, node)
-    return rows
+    return LedgerClient().ancestors(SLUG, node)
 
 
 @pytest.mark.feature("merge-priority-scoped-entitlement-read")

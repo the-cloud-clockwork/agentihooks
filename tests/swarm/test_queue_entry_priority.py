@@ -22,15 +22,15 @@ def ledger_for(
 ) -> SimpleNamespace:
     task = {"id": "t9", "phase": "p", "rank": rank, "lane": "eng", "pr_url": URL, "state": "pr"}
 
-    def hierarchy(slug: str) -> list[dict[str, Any]]:
+    def ancestors(slug: str, node: str) -> list[dict[str, Any]]:
         if not targets:
             pytest.fail("the hierarchy is read without a focus")
         return (
             [
-                {"node": "phases/p", "kind": "phase", "parent": "missions/m"},
                 {"node": "missions/m", "kind": "mission", "parent": None},
+                {"node": "phases/p", "kind": "phase", "parent": "missions/m"},
             ]
-            if slug == "sw"
+            if (slug, node) == ("sw", "tasks/t9")
             else []
         )
 
@@ -44,7 +44,7 @@ def ledger_for(
             if slug == "sw"
             else []
         ),
-        hierarchy=hierarchy,
+        ancestors=ancestors,
         notice=lambda *args: None,
     )
 
@@ -212,14 +212,14 @@ def test_watcher_queue_entry_supplies_automatic_priority(
     assert [entry["pullRequest"]["id"] for entry in priority.queue.entries] == ["P1", "P9", "P2", "P3"]
 
 
-def refused_hierarchy(slug: str) -> list[dict[str, Any]]:
-    raise HTTPError(f"https://ledger/{slug}/hierarchy", 409, "Conflict", Message(), None)
+def refused_ancestors(slug: str, node: str) -> list[dict[str, Any]]:
+    raise HTTPError(f"https://ledger/{slug}/hierarchy/ancestors/{node}", 409, "Conflict", Message(), None)
 
 
 @pytest.mark.feature("merge-queue-priority-failure-keeps-entry")
 def test_an_accepted_entry_reports_a_refused_hierarchy_read_as_a_priority_error(priority: SimpleNamespace) -> None:
     ledger = ledger_for("normal", ["phases/p"])
-    ledger.hierarchy = refused_hierarchy
+    ledger.ancestors = refused_ancestors
     result = merge_queue.operate(
         "queue",
         URL,
@@ -237,7 +237,7 @@ def test_cli_queue_prints_the_accepted_entry_and_exits_zero_when_its_priority_fa
     priority: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     ledger = ledger_for("normal", ["phases/p"])
-    ledger.hierarchy = refused_hierarchy
+    ledger.ancestors = refused_ancestors
     monkeypatch.setattr(cli, "_hotfix_master", lambda *args: True)
     monkeypatch.setattr(cli, "LedgerClient", lambda: ledger)
     accepted = merge_queue.operate
