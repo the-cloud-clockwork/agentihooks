@@ -5,6 +5,7 @@ from collections.abc import Callable, Iterable
 
 from hooks.context import quarantine
 from scripts.inbox.seats import SeatError
+from scripts.instruction_register.cli import safe_reason
 from scripts.instruction_register.model import Outcome
 from scripts.instruction_register.swarm import fail_fast, reindex_culture
 from scripts.swarm.store import RedisStore, SwarmError
@@ -59,6 +60,6 @@ def failures(outcomes: Iterable[Outcome]) -> list[dict[str, str]]:
 
 def diagnostics(outcomes: Iterable[Outcome]) -> list[dict[str, str]]:
     return [
-        {"ref": outcome.instruction.ref, "text": outcome.instruction.text, "reason": outcome.reason}
+        {"ref": outcome.instruction.ref, "text": outcome.instruction.text, "reason": safe_reason(outcome.reason)}
         for outcome in outcomes
     ]
