@@ -179,12 +179,18 @@ def test_a_focused_task_keeps_its_priority_when_a_sibling_covering_freezes_read_
 
 
 @pytest.mark.feature("merge-priority-refused-sibling-read")
-def test_a_refused_covering_freezes_read_is_raised_when_no_other_task_is_entitled(refusing: Refusing) -> None:
-    requests = refusing([OTHER, SLICED], [focus("phases/q")], "t8", missing, COVERING)
-    with pytest.raises(HTTPError) as raised:
+@pytest.mark.parametrize("refused", REFUSALS)
+@pytest.mark.parametrize(
+    "tasks",
+    [pytest.param([OTHER, SLICED], id="refused-task-first"), pytest.param([SLICED, OTHER], id="refused-task-last")],
+)
+def test_a_refused_covering_freezes_read_is_raised_when_no_other_task_is_entitled(
+    refusing: Refusing, tasks: list[dict[str, Any]], refused: Refusal
+) -> None:
+    requests = refusing(tasks, [focus("phases/q")], "t8", refused, COVERING)
+    with pytest.raises(OSError):
         entitled()
-    assert raised.value.code == 404
-    assert [path for path in requests if path.startswith(COVERING)] == [f"{COVERING}t8", f"{COVERING}t9"]
+    assert sorted(path for path in requests if path.startswith(COVERING)) == [f"{COVERING}t8", f"{COVERING}t9"]
 
 
 @pytest.mark.feature("merge-priority-refused-sibling-read")
