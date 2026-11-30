@@ -207,6 +207,81 @@ def test_a_codex_reader_launch_records_its_reader_on_the_ledger_task(
     assert ledger.rows.get("t1", {}).get("review_readers") == ["spec-reader", "standards-reader"]
 
 
+@pytest.mark.feature("subagent-recon-scouters")
+@pytest.mark.parametrize(
+    ("arguments", "kind"),
+    [
+        ({"task_name": "scouter"}, "scouter"),
+        ({"task_name": "scouter", "subagent_type": "general-purpose"}, "general-purpose"),
+        ({"task_name": "scouter", "subagent_type": None}, None),
+        ({"task_name": "scouter_tests", "name": "scouter"}, None),
+        ({"task_name": "recon_scouter"}, None),
+        ({"task_name": "Scouter"}, None),
+        ({"task_name": ""}, None),
+        ({"task_name": None}, None),
+        ({"task_name": 7}, None),
+        ({"message": "launch a scouter", "name": "scouter"}, None),
+        ({"task_name": "standards_reader", "message": "scouter"}, None),
+    ],
+)
+def test_codex_normalization_carries_only_the_exact_scouter_identity(
+    monkeypatch: pytest.MonkeyPatch, arguments: dict[str, object], kind: str | None
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
+    payload = normalize_payload(
+        {"hook_event_name": "PreToolUse", "tool_name": "collaborationspawn_agent", "tool_input": arguments}
+    )
+    assert payload["tool_name"] == "Agent"
+    assert payload["tool_input"].get("subagent_type") == kind
+
+
+@pytest.mark.feature("subagent-recon-scouters")
+def test_codex_recon_scouters_leave_both_review_readers_their_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
+    monkeypatch.setattr(modes, "swarm_gates", lambda swarm, environ: {})
+    ledger = ReviewLedger(slug="demo")
+    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ledger))
+    environ = {"AGENTIHOOKS_SWARM": "demo", "AGENTIHOOKS_AGENT_NAME": ME.name, "AGENTIHOOKS_SWARM_TASK": "t1"}
+    hook = {"hook_event_name": "PreToolUse", "session_id": "sid-1", "tool_name": "collaborationspawn_agent"}
+    for _ in range(8):
+        payload = json.dumps(normalize_payload({**hook, "tool_input": {"task_name": "scouter"}}))
+        assert entry.main(["subagents"], io.StringIO(payload), environ, tmp_path) == 0
+    budget = Budget("demo", "subagents", tmp_path)
+    assert budget.spent("t1", "recon-scouters") == 8
+    assert budget.spent("t1", "launches") == 0
+    write_recon()
+    for reader in ("standards_reader", "spec_reader"):
+        payload = json.dumps(normalize_payload({**hook, "tool_input": {"task_name": reader}}))
+        assert entry.main(["subagents"], io.StringIO(payload), environ, tmp_path) == 0
+    assert ledger.rows.get("t1", {}).get("review_readers") == ["spec-reader", "standards-reader"]
+    assert budget.spent("t1", "launches") == 2
+    payload = json.dumps(normalize_payload({**hook, "tool_input": {"task_name": "scouter"}}))
+    assert entry.main(["subagents"], io.StringIO(payload), environ, tmp_path) == 0
+    assert budget.spent("t1", "launches") == 3
+
+
+@pytest.mark.feature("subagent-recon-scouters")
+@pytest.mark.parametrize("task_name", ["general_purpose", "scouter_tests", "recon_scouter", "Scouter"])
+def test_codex_non_scouter_launches_still_exhaust_the_ordinary_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, task_name: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
+    payload = normalize_payload(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "collaborationspawn_agent",
+            "tool_input": {"task_name": task_name, "name": "scouter", "message": "scouter"},
+        }
+    )
+    call = Call(payload["tool_name"], payload["tool_input"])
+    gate = SubagentBudget(launches=1)
+    assert gate.decide(call, ME, state(tmp_path)).allowed
+    assert not gate.decide(call, ME, state(tmp_path)).allowed
+    assert Budget("demo", "subagents", tmp_path).spent("t1", "recon-scouters") == 0
+
+
 class Unmoved(ReviewLedger):
     def update_task(self, *args: object, **kwargs: object) -> dict:
         return {}
