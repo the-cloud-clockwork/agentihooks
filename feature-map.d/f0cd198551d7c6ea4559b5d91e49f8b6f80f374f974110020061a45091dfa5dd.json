@@ -11,6 +11,7 @@
     "tests/test_queue_shards.py::test_the_refresh_writes_no_cpu_seconds_when_no_kept_run_measured_any",
     "tests/test_queue_shards.py::test_cpu_costs_scale_cpu_seconds_to_the_wall_total_and_keep_wall_seconds_elsewhere",
     "tests/test_queue_shards.py::test_queue_shards_carry_equal_cpu_work_once_cpu_seconds_were_measured",
+    "tests/test_queue_shards.py::test_every_module_the_queue_split_runs_imports_without_site_packages",
     "tests/test_dev_durations.py::test_main_adopts_the_restored_cpu_seconds_with_the_restored_durations",
     "tests/test_dev_durations.py::test_main_refuses_torn_restored_cpu_seconds_and_keeps_the_restored_durations",
     "tests/test_ci_workflow.py::test_unit_shards_record_cpu_seconds_and_upload_them_beside_their_durations"
