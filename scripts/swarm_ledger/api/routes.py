@@ -30,6 +30,7 @@ FOCUS_TOO_LARGE = (
 )
 TARGET_TOO_LARGE = "The tasks under {target} pass the reply limit: read them with " + PAGED_READ
 OPEN_ONLY = "State open pages the open rows of a paged section with offset and limit"
+EXPORT_PATHS = ("export", "swarm/export")
 
 
 def body(handler: object, services: Services) -> dict:
