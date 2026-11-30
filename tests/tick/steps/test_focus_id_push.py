@@ -361,6 +361,24 @@ def test_a_zero_set_during_a_push_stops_the_remaining_sends(store: RedisStore, m
 
 
 @pytest.mark.feature("swarm-focus-id-push")
+def test_a_zero_period_stored_without_the_off_mark_during_a_push_stops_the_remaining_sends(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    send = InboxStore.send
+
+    def turning_off(self: InboxStore, sender: str, address: str, text: str, **fields: Any) -> Any:
+        sent = send(self, sender, address, text, **fields)
+        store.update(SLUG, **{"focus_push_minutes": 0})
+        return sent
+
+    monkeypatch.setattr(InboxStore, "send", turning_off)
+    assert run(store, focused_doc(), START, monkeypatch) == ["pushed the focus ids to engineer@one"]
+    assert texts(store, "engineer@two") == []
+    assert store.redis.get(store.key(SLUG, "focus-push-off")) is None
+    assert store.redis.get(store.key(SLUG, "focus-push-pending")) is None
+
+
+@pytest.mark.feature("swarm-focus-id-push")
 def test_an_off_then_on_set_during_a_push_sends_no_old_ids_to_the_remaining_agents(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
