@@ -12,7 +12,6 @@ from scripts.swarm.store import AgentRecord
 
 KEY = "exit-holds"
 ROWS = 100
-ATTEMPTS = 5
 DAY_MS = 24 * 60 * 60_000
 MINUTE_MS = 60_000
 CLOCK = "%H:%M"
@@ -25,17 +24,17 @@ def note(store: Any, slug: str, agent: AgentRecord, check: str, now_ms: int) -> 
 
     The same check as the open hold writes nothing, another check releases the open hold and opens its own, and a
     decision that no longer holds releases the open hold once. The read, the write and the trim are one transaction on
-    the swarm's hash, read again when another hub writes it between them, at most ATTEMPTS times.
+    the swarm's hash, read again whenever another hub writes it between them; each retry follows a write another hub
+    committed, so the loop ends.
     """
     key, field = store.key(slug, KEY), f"{agent.execution_id}:{agent.generation}"
     with store.redis.pipeline() as pipe:
-        for attempt in range(ATTEMPTS):
+        while True:
             try:
                 _write(pipe, key, field, agent, check, now_ms)
                 return
             except WatchError:
-                if attempt + 1 == ATTEMPTS:
-                    raise
+                continue
 
 
 def _write(pipe: Any, key: str, field: str, agent: AgentRecord, check: str, now_ms: int) -> None:
@@ -52,7 +51,7 @@ def _write(pipe: Any, key: str, field: str, agent: AgentRecord, check: str, now_
     if check:
         holds.append({"check": check, "began_at": now_ms, "released_at": None})
     kept = {name: json.loads(value) for name, value in pipe.hgetall(key).items()}
-    stale = _stale({**kept, field: record})
+    stale = _stale({**kept, field: record}, field)
     pipe.multi()
     pipe.hset(key, field, json.dumps(record))
     if stale:
@@ -87,14 +86,14 @@ def _record(agent: AgentRecord) -> dict[str, Any]:
     }
 
 
-def _stale(kept: dict[str, dict[str, Any]]) -> list[str]:
-    """The exits whose latest hold released longest ago while more than ROWS exits are kept."""
+def _stale(kept: dict[str, dict[str, Any]], written: str) -> list[str]:
+    """The exits other than ``written`` whose latest hold released longest ago while more than ROWS exits are kept."""
     released = sorted(
-        (record["holds"][-1]["released_at"], field)
-        for field, record in kept.items()
-        if record["holds"][-1]["released_at"] is not None
+        (record["holds"][-1]["released_at"], name)
+        for name, record in kept.items()
+        if name != written and record["holds"][-1]["released_at"] is not None
     )
-    return [field for _, field in released[: max(len(kept) - ROWS, 0)]]
+    return [name for _, name in released[: max(len(kept) - ROWS, 0)]]
 
 
 def _line(record: dict[str, Any], hold: dict[str, Any], now_ms: int) -> str:

@@ -372,24 +372,38 @@ def test_a_release_another_hub_writes_between_read_and_write_is_read_again(
 
 
 @pytest.mark.feature("hub-exit-hold-record")
-def test_a_record_another_hub_rewrites_after_every_read_raises_after_its_attempts(
+def test_a_record_another_hub_keeps_rewriting_is_read_again_until_its_write_lands(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import WatchError
-
     from scripts.hub import exit_holds
 
-    key, writes = rig.store.key("rig", exit_holds.KEY), iter(range(exit_holds.ATTEMPTS))
+    key, writes = rig.store.key("rig", exit_holds.KEY), iter(range(3))
+    field = f"{rig.agent.execution_id}:{rig.agent.generation}"
 
     def rewrite() -> None:
         """Another hub writes an open hold of another exit."""
         rig.store.redis.hset(key, "other", json.dumps({"holds": [_span("open redis outage", next(writes))]}))
 
-    reads = _race(rig, monkeypatch, rewrite, exit_holds.ATTEMPTS)
-    with pytest.raises(WatchError):
-        exit_holds.note(rig.store, "rig", rig.agent, "open provider outage", NOW)
-    assert len(reads) == exit_holds.ATTEMPTS
-    assert rig.store.redis.hkeys(key) == ["other"]
+    reads = _race(rig, monkeypatch, rewrite, 3)
+    exit_holds.note(rig.store, "rig", rig.agent, "open provider outage", NOW)
+    assert reads == [field] * 4
+    assert sorted(rig.store.redis.hkeys(key)) == sorted([field, "other"])
+    assert json.loads(rig.store.redis.hget(key, field))["holds"] == [_span("open provider outage", NOW)]
+
+
+@pytest.mark.feature("hub-exit-hold-record")
+def test_a_release_past_the_cap_keeps_the_record_it_writes(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hub import exit_holds
+
+    monkeypatch.setattr(exit_holds, "ROWS", 1)
+    first, second = (replace(rig.agent, execution_id=f"ex-{index}", name=f"engineer-{index}") for index in range(2))
+    exit_holds.note(rig.store, "rig", first, "open provider outage", MINUTE)
+    exit_holds.note(rig.store, "rig", second, "open redis outage", 2 * MINUTE)
+    exit_holds.note(rig.store, "rig", first, "", 3 * MINUTE)
+    kept = [(record["agent"], record["holds"][-1]["released_at"]) for record in exit_holds.records(rig.store, "rig")]
+    assert kept == [("engineer-0", 3 * MINUTE), ("engineer-1", None)]
 
 
 @pytest.mark.feature("hub-exit-hold-record")
