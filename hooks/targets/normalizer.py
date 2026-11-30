@@ -344,6 +344,8 @@ def _codex_launch_names(args: Any) -> None:
     underscores, in the hyphenated form Claude readers carry."""
     if isinstance(args.get("task_name"), str):
         args.setdefault("name", args["task_name"].replace("_", "-"))
+        if args["task_name"] == "scouter":
+            args.setdefault("subagent_type", "scouter")
 
 
 def _codex_tool_call(name: str, args: Any) -> tuple[str, dict[str, Any]]:

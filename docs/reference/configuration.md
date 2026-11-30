@@ -517,7 +517,7 @@ settings on each adapter call. Its command reads `REDIS_URL` at invocation time.
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_MODEL` | `instruction-register-embedding` | Embedding route, which supplies dimension reduction; the default route accepts its alias or its known upstream model identity |
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_DIMENSION` | `256` | Expected embedding dimension; reindex after changing it or the model |
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_RERANK_MODEL` | `instruction-register-rerank` | Chat route for relevance scoring |
-| `AGENTIHOOKS_INSTRUCTION_REGISTER_JUDGE_MODEL` | `instruction-register-judge` | Chat route returning superseded candidate indices as strict JSON |
+| `AGENTIHOOKS_INSTRUCTION_REGISTER_JUDGE_MODEL` | `instruction-register-judge` | Chat route returning a keep or replace verdict per candidate index as strict JSON |
 
 ---
 
