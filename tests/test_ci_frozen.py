@@ -261,9 +261,7 @@ def test_missing_committed_candidate_reports_git_failure(tmp_path):
 
 @pytest.mark.feature("frozen-candidate-command-gate-file-names")
 @pytest.mark.parametrize("action", [None, "announce", "land"])
-def test_cli_help_names_gate_files(
-    capsys: pytest.CaptureFixture[str], action: str | None
-) -> None:
+def test_cli_help_names_gate_files(capsys: pytest.CaptureFixture[str], action: str | None) -> None:
     from scripts import ci_frozen
 
     argv = [action] if action else []
@@ -289,8 +287,8 @@ def test_helpers_accept_gate_file_keyword(tmp_path: Path) -> None:
     register(root, path)
     candidate = tmp_path / "reviewed"
     candidate.write_bytes(CONTENT)
-    blob = ci_frozen.announce(root=root, gate_file=path, candidate=candidate)
+    blob = getattr(ci_frozen, "announce")(root=root, gate_file=path, candidate=candidate)
     assert (root / path).read_bytes() == REGISTERED
     commit(root)
-    ci_frozen.land(root=root, gate_file=path, blob=blob, base="dev")
+    getattr(ci_frozen, "land")(root=root, gate_file=path, blob=blob, base="dev")
     assert (root / path).read_bytes() == CONTENT
