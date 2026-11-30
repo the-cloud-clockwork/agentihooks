@@ -113,7 +113,7 @@ def test_announcement_refuses_paths_outside_the_registry_or_the_repository(tmp_p
     before = registry.read_bytes()
     candidate = tmp_path / "reviewed.yml"
     candidate.write_bytes(CONTENT)
-    with pytest.raises(ValueError, match=rf"^Not a frozen workflow: {re.escape(key)}$"):
+    with pytest.raises(ValueError, match=rf"^Not a frozen gate file: {re.escape(key)}$"):
         ci_frozen.announce(root, key, candidate)
     assert registry.read_bytes() == before
     assert not (root / ci_frozen.CANDIDATES).exists()
@@ -135,7 +135,7 @@ def test_landing_refuses_paths_outside_the_registry_or_the_repository(tmp_path: 
         accepted[key] = [blob]
         registry.write_text(json.dumps(accepted))
     commit(root)
-    with pytest.raises(ValueError, match=rf"^Not a frozen workflow: {re.escape(key)}$"):
+    with pytest.raises(ValueError, match=rf"^Not a frozen gate file: {re.escape(key)}$"):
         ci_frozen.land(root, key, blob, "dev")
     assert not (root / key).exists()
 
