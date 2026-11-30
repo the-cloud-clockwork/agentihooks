@@ -14,7 +14,7 @@ from scripts.swarm_ledger.api.errors import APIError
 from scripts.swarm_ledger.events.publishing import Publishing
 from scripts.swarm_ledger.repository import legacy, mutation, task_write
 from scripts.swarm_ledger.repository.entry import Entry
-from scripts.swarm_ledger.repository.rows import encode
+from scripts.swarm_ledger.repository.rows import assemble, encode
 from scripts.swarm_ledger.repository.sqlite import Missing, SQLiteLedgerRepository
 from tests.swarm_ledger import test_api_v1
 from tests.swarm_ledger.narrow_write_cases import (
@@ -29,6 +29,7 @@ from tests.swarm_ledger.narrow_write_cases import (
     assert_same,
     assert_same_write,
     claim_op,
+    created,
     rows_of,
     twins,
 )
@@ -737,3 +738,110 @@ def test_a_hub_claim_hands_its_hooks_the_task_an_operator_wrote_since_a_held_rev
     assert [(name, slug, [task["id"] for task in state["tasks"]]) for name, slug, state in calls] == [
         (name, LARGE, ["t4", "t3"]) for name in ("relay", "doctor", "alerts")
     ]
+
+
+CHAIN = "chain"
+REASSIGNED = "engineer@abc123-0002"
+
+
+def chained(tmp_path: Any) -> SQLiteLedgerRepository:
+    repository = SQLiteLedgerRepository(tmp_path / "chain.sqlite3")
+    content = {
+        "title": "Chain",
+        "phases": [{"title": "A", "description": "d"}],
+        "tasks": [{"title": "T", "lane": "eng", "description": "d"}],
+    }
+    assert repository.create(CHAIN, content, size="swarm")
+    document = repository.export_document(CHAIN)
+    document["plans"] = [{"id": "pl1", "title": "Plan"}]
+    document["phases"] = [
+        {"id": "pa", "title": "A", "plan": "plans/pl1"},
+        {"id": "pb", "title": "B", "plan": "plans/pl1"},
+    ]
+    document["tasks"] = [
+        {"id": "enhance-t1", "title": "Plan", "phase": "pa", "enhances": "t1", "merged_into": "m1"},
+        {"id": "t1", "title": "Target", "phase": "pb"},
+        {"id": "m1", "title": "Merged", "phase": "pb"},
+    ]
+    repository.import_document(CHAIN, document, replace=True)
+    return repository
+
+
+def prepared(tmp_path: Any, prepare: Callable[[dict], None]) -> SQLiteLedgerRepository:
+    repository = SQLiteLedgerRepository(tmp_path / "prepared.sqlite3")
+    created(repository, CHAIN, prepare)
+    repository.apply_ops(CHAIN, ops=[SETTLE])
+    return repository
+
+
+def reassign(task: str) -> dict:
+    return {
+        "op": "task_update",
+        "id": "reassign",
+        "by": "swarm",
+        "item": f"tasks/{task}",
+        "fields": {"claimed_by": REASSIGNED},
+    }
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_a_claim_context_reads_linked_tasks_and_each_parent_chain_once(tmp_path) -> None:
+    repository = chained(tmp_path)
+    with repository.connect() as connection:
+        rows = task_write.read(connection, CHAIN, (task_write.task_parts("enhance-t1"),))
+        planner = assemble(rows)["tasks"][0]
+        parts = task_write.claim_context(connection, CHAIN, rows, planner)
+        state = assemble(rows)
+    assert parts == (
+        ["freezes"],
+        ["tasks", ["id", "t1", 0]],
+        ["tasks", ["id", "m1", 0]],
+        ["phases", ["id", "pa", 0]],
+        ["plans", ["id", "pl1", 0]],
+        ["phases", ["id", "pb", 0]],
+    )
+    assert {key: [row["id"] for row in state[key]] for key in ("tasks", "phases", "plans")} == {
+        "tasks": ["enhance-t1", "t1", "m1"],
+        "phases": ["pa", "pb"],
+        "plans": ["pl1"],
+    }
+    assert state["freezes"] == []
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_a_claim_context_link_into_a_missing_collection_ends_its_chain(tmp_path) -> None:
+    repository = chained(tmp_path)
+    with repository.connect() as connection:
+        rows = task_write.read(connection, CHAIN, (["freezes"],))
+        parts = task_write.claim_context(connection, CHAIN, rows, {"id": "t9", "slice": "nowhere/x"})
+        state = assemble(rows)
+    assert parts == (["freezes"], ["nowhere", ["id", "x", 0]])
+    assert state == {"freezes": []}
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_reassigning_claimed_thin_work_is_held_while_complete_work_moves(tmp_path) -> None:
+    def prepare(document: dict) -> None:
+        document["tasks"][0].update(description="Thin.", state="claimed", claimed_by=CLAIMANT)
+        document["tasks"][1].update(state="claimed", claimed_by=CLAIMANT)
+
+    repository = prepared(tmp_path, prepare)
+    before = rows_of(repository, CHAIN)
+    assert repository.apply_task_update(CHAIN, reassign("t1")) is None
+    assert rows_of(repository, CHAIN) == before
+    written = repository.apply_task_update(CHAIN, reassign("t2"))
+    assert written is not None
+    assert (written.task["claimed_by"], written.rejected) == (REASSIGNED, [])
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_a_planner_claim_returns_only_the_planner_though_it_read_its_target(tmp_path) -> None:
+    def prepare(document: dict) -> None:
+        document["tasks"][1].update(id="enhance-t3", lane="plan", kind="plan", enhances="t3")
+        document["tasks"][2].update(enhancement="needed", description="Thin.")
+
+    repository = prepared(tmp_path, prepare)
+    written = repository.apply_task_update(CHAIN, claim_op("enhance-t3"))
+    assert written is not None
+    assert [row["id"] for row in written.state["tasks"]] == ["enhance-t3"]
+    assert (written.task["claimed_by"], written.rejected) == (CLAIMANT, [])

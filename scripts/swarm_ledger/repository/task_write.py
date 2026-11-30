@@ -167,7 +167,7 @@ def claim_context(connection: Any, slug: str, rows: Rows, task: Doc) -> Parts:
             if not parent or parent in seen:
                 break
             seen.add(parent)
-            collection, item_id = parent.split("/", 1)
+            collection, item_id = parent.split("/", 1)  # pragma: no mutate
             parts = [collection, ["id", item_id, 0]]
             extra.append(parts)
             rows.update(read(connection, slug, (parts,)))

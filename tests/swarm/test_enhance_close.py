@@ -1030,3 +1030,76 @@ def test_obsolete_targets_accept_no_late_close_or_approval(thin: Seats, level: s
     enhance_review.settle(ledger, inbox, SLUG, PLANNER, closing)
     assert task(TARGET) == before
     inbox.send.assert_not_called()
+
+
+def closed_plan(**fields: Any) -> dict[str, Any]:
+    return {"id": ENHANCE, "lane": "plan", "kind": "plan", "state": "done", "enhances": TARGET, **fields}
+
+
+def needed_target(**fields: Any) -> dict[str, Any]:
+    return {"id": TARGET, "lane": "eng", "phase": "p1", "enhancement": "needed", **fields}
+
+
+def reviewed(plan: dict[str, Any], target: dict[str, Any], freezes: list[dict[str, Any]]) -> Mock:
+    rows = {plan["id"]: plan, target["id"]: target}
+    ledger = Mock()
+    ledger.task.side_effect = lambda slug, task_id: rows.get(task_id)
+    ledger.freezes.return_value = freezes
+    ledger.work_tree.return_value = {}
+    return ledger
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_an_out_of_scope_closed_plan_is_not_in_review_and_reads_no_freezes() -> None:
+    ledger = reviewed(closed_plan(out_of_scope=True), needed_target(), [])
+    assert enhance_review.active(ledger, SLUG, ENHANCE, TARGET) is False
+    ledger.freezes.assert_not_called()
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize(
+    "target,freezes",
+    [(needed_target(), [{"verb": "freeze", "target": "phases/p1"}]), (needed_target(frozen=True), [])],
+)
+def test_a_closed_plan_whose_target_alone_is_frozen_is_not_in_review(
+    target: dict[str, Any], freezes: list[dict[str, Any]]
+) -> None:
+    assert enhance_review.active(reviewed(closed_plan(), target, freezes), SLUG, ENHANCE, TARGET) is False
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_a_merged_plan_reads_its_freeze_through_the_target_it_merged_into() -> None:
+    freezes = [{"verb": "freeze", "target": "kind:plan"}, {"verb": "focus", "target": "phases/p1"}]
+    ledger = reviewed(closed_plan(merged_into=TARGET), needed_target(), freezes)
+    assert enhance_review.active(ledger, SLUG, ENHANCE, TARGET) is True
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize("tasks", [[needed_target(enhancement="planned")], [closed_plan(), needed_target(frozen=True)]])
+def test_a_close_for_a_settled_or_frozen_target_closes_nothing(
+    monkeypatch: pytest.MonkeyPatch, tasks: list[dict[str, Any]]
+) -> None:
+    def fetched(slug: str, environ: Mapping[str, str]) -> tuple[dict[str, Any], None]:
+        return {"tasks": tasks, "freezes": []}, None
+
+    monkeypatch.setattr(plan_read, "fetched", fetched)
+    assert enhance_review.close(SLUG, closed_plan(), "full") is None
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_a_master_approval_plans_the_target_only_while_it_is_still_needed() -> None:
+    ledger = reviewed(closed_plan(), needed_target(), [])
+    agent = AgentRecord(name=MASTER, lane="master", task="master")
+    decision = plan_review.Decision(action="approve", note="", override="", task=ENHANCE)
+    approved = {"task": ENHANCE, "target": TARGET, "state": "approved"}
+    assert enhance_review.review(ledger, SLUG, agent, "full", decision) == approved
+    ledger.set_enhancement.assert_called_once_with(SLUG, TARGET, "planned", MASTER, expected="needed")
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_a_full_autonomy_settlement_plans_the_target_only_while_it_is_still_needed() -> None:
+    ledger = reviewed(closed_plan(), needed_target(), [])
+    inbox = Mock()
+    enhance_review.settle(ledger, inbox, SLUG, PLANNER, enhance_review.Closing(ENHANCE, TARGET, "", "full"))
+    ledger.set_enhancement.assert_called_once_with(SLUG, TARGET, "planned", PLANNER, expected="needed")
+    inbox.send.assert_not_called()

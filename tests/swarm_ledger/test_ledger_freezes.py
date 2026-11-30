@@ -1,3 +1,4 @@
+import copy
 import itertools
 import time
 from dataclasses import asdict
@@ -642,6 +643,35 @@ def test_a_refused_thaw_preserves_the_freeze_target_and_colliding_planner() -> N
     refused, rejected = write("freeze_clear", by=MASTER, target="tasks/t2")
     assert rejected
     assert (refused["freezes"], grading_row(refused), grading_row(refused, "enhance-t2")) == before
+
+
+def held_freeze(task_id: str) -> dict[str, Any]:
+    return {"id": f"f-{task_id}", "verb": "freeze", "target": f"tasks/{task_id}", "by": "operator", "at": 1}
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_a_refused_thaw_restores_planning_it_withdrew_in_place() -> None:
+    complete = "words " * 40 + "\nDone when the stored claim names its current agent."
+    state: dict[str, Any] = {
+        "tasks": [
+            {"id": "t1", "lane": "eng", "state": "open", "description": "Thin."},
+            {"id": "enhance-t1", "lane": "plan", "kind": "plan", "state": "open", "enhances": "t9"},
+            {"id": "t3", "lane": "eng", "state": "open", "description": complete},
+            {"id": "enhance-t3", "lane": "plan", "kind": "plan", "state": "claimed", "claimed_by": PLANNER},
+        ],
+        "freezes": [held_freeze("t1"), held_freeze("t3")],
+        "phases": [],
+        "plans": [],
+        "slices": [],
+        "alerts": [],
+    }
+    state["tasks"][3]["enhances"] = "t3"
+    before = copy.deepcopy(state)
+    ctx = core.Context({"rev": 1, "stamps": {}}, 1791605100000, SLUG)
+    assert ledger_freezes.apply(state, {"op": "freeze_clear", "id": "thaw", "target": "tasks/t1"}, ctx) is False
+    assert ctx.refused == ["enhancement identity for task t1 is already used"]
+    assert state == before
+    assert (ctx.events, ctx.stamps) == ([], {})
 
 
 @pytest.mark.feature("swarm-unfrozen-task-grading")
