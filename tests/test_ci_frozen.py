@@ -1,5 +1,7 @@
 import json
+import re
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -7,6 +9,7 @@ from scripts import gate_protected
 
 WORKFLOW = ".github/workflows/gate-protected.yml"
 CONTENT = "name: Reviewed café\r\non: push\r\n".encode()
+REGISTERED = b"ACCEPTED = 1\n"
 
 
 def git(root, *args, data=None):
@@ -31,6 +34,18 @@ def frozen_repo(tmp_path):
     registry.write_text(json.dumps({WORKFLOW: [git(root, "hash-object", WORKFLOW).decode()]}))
     commit(root)
     return root
+
+
+def register(root: Path, path: str) -> str:
+    frozen = root / path
+    frozen.parent.mkdir(parents=True, exist_ok=True)
+    frozen.write_bytes(REGISTERED)
+    registry = root / gate_protected.FROZEN
+    accepted = json.loads(registry.read_bytes())
+    accepted[path] = [git(root, "hash-object", path).decode()]
+    registry.write_text(json.dumps(accepted))
+    commit(root)
+    return accepted[path][0]
 
 
 def test_successor_lands_stored_candidate_without_another_announcement(tmp_path):
@@ -81,23 +96,77 @@ def test_landing_refuses_invalid_stored_candidates(tmp_path, fault):
     assert (root / WORKFLOW).read_bytes() == before
 
 
-@pytest.mark.parametrize("workflow", [".github/workflows/unknown.yml", "../escape.yml", "scripts/gate.py"])
-def test_announcement_refuses_paths_outside_frozen_workflows(tmp_path, workflow):
+@pytest.mark.feature("frozen-candidate-command-registered-files")
+@pytest.mark.parametrize(
+    "path", [".github/workflows/unknown.yml", "scripts/unregistered.py", "../escape.yml", "absolute"]
+)
+def test_announcement_refuses_paths_outside_the_registry_or_the_repository(tmp_path: Path, path: str) -> None:
     from scripts import ci_frozen
 
     root = frozen_repo(tmp_path)
+    key = str(tmp_path / "escape.yml") if path == "absolute" else path
     registry = root / gate_protected.FROZEN
     accepted = json.loads(registry.read_bytes())
-    if workflow != ".github/workflows/unknown.yml":
-        accepted[workflow] = []
+    if path in ("../escape.yml", "absolute"):
+        accepted[key] = []
         registry.write_text(json.dumps(accepted))
     before = registry.read_bytes()
     candidate = tmp_path / "reviewed.yml"
     candidate.write_bytes(CONTENT)
-    with pytest.raises(ValueError, match="Not a frozen workflow"):
-        ci_frozen.announce(root, workflow, candidate)
+    with pytest.raises(ValueError, match=rf"^Not a frozen workflow: {re.escape(key)}$"):
+        ci_frozen.announce(root, key, candidate)
     assert registry.read_bytes() == before
     assert not (root / ci_frozen.CANDIDATES).exists()
+
+
+@pytest.mark.feature("frozen-candidate-command-registered-files")
+@pytest.mark.parametrize("path", ["scripts/unregistered.py", "../escape.py", "absolute"])
+def test_landing_refuses_paths_outside_the_registry_or_the_repository(tmp_path: Path, path: str) -> None:
+    from scripts import ci_frozen
+
+    root = frozen_repo(tmp_path)
+    key = str(tmp_path / "escape.py") if path == "absolute" else path
+    candidate = tmp_path / "reviewed.yml"
+    candidate.write_bytes(CONTENT)
+    blob = ci_frozen.announce(root, WORKFLOW, candidate)
+    if path != "scripts/unregistered.py":
+        registry = root / gate_protected.FROZEN
+        accepted = json.loads(registry.read_bytes())
+        accepted[key] = [blob]
+        registry.write_text(json.dumps(accepted))
+    commit(root)
+    with pytest.raises(ValueError, match=rf"^Not a frozen workflow: {re.escape(key)}$"):
+        ci_frozen.land(root, key, blob, "dev")
+    assert not (root / key).exists()
+
+
+@pytest.mark.feature("frozen-candidate-command-registered-files")
+@pytest.mark.parametrize(
+    "path", ["scripts/gate_protected.py", "scripts/ci_reuse.py", ".github/rulesets/dev-history.json"]
+)
+def test_registered_gate_files_are_announced_and_landed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], path: str
+) -> None:
+    from scripts import ci_frozen
+
+    root = frozen_repo(tmp_path)
+    accepted = register(root, path)
+    candidate = tmp_path / "reviewed"
+    candidate.write_bytes(CONTENT)
+    monkeypatch.chdir(root)
+    assert ci_frozen.main(["announce", path, str(candidate)]) == 0
+    blob = capsys.readouterr().out.strip()
+    assert blob == git(root, "hash-object", "--stdin", data=CONTENT).decode()
+    assert (root / ci_frozen.CANDIDATES / blob).read_bytes() == CONTENT
+    assert json.loads((root / gate_protected.FROZEN).read_bytes())[path] == [accepted, blob]
+    assert (root / path).read_bytes() == REGISTERED
+    announcement = commit(root)
+    assert gate_protected._frozen_problems(root, f"{announcement}^", f"{announcement}^", announcement) == []
+    assert ci_frozen.main(["land", path, blob, "--base", "dev"]) == 0
+    assert (root / path).read_bytes() == CONTENT
+    assert git(root, "diff", "--name-only").decode() == path
+    landing = commit(root)
+    assert gate_protected._frozen_problems(root, announcement, announcement, landing) == []
 
 
 def test_cli_reuses_an_announcement_and_lands_from_committed_bytes(tmp_path, monkeypatch, capsys):
