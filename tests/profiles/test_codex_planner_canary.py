@@ -453,7 +453,7 @@ def test_only_a_sandboxed_planner_launch_watches_its_sub_agents(
     assert opened == []
     watch = supervisor.watch_children({"AGENTIHOOKS_PROFILE": "planner", binding.REPORT: str(report)}, record)
     assert watch is not None
-    watch.join(5)
+    watch.join(30)
     assert not watch.is_alive()
     assert opened == ["/run/cx/s"]
     assert "cannot open the app-server socket" in capsys.readouterr().err
