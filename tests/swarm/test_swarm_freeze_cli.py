@@ -38,7 +38,7 @@ def swarm(monkeypatch):
 
 def flat(by: str | None, words: FreezeWords) -> dict[str, Any]:
     """Return the author and words of one freeze write as the fields a test compares."""
-    fields = (("position", words.position), ("only", words.only), ("as_by", words.as_by), ("as_at", words.as_at))
+    fields = (("position", words.position), ("only", words.only), ("lock", words.lock))
     queue = {key: value for key, value in fields if value}
     return {"by": by, "reason": words.reason, "quote": words.quote, **queue}
 
@@ -228,17 +228,15 @@ def test_status_lists_each_active_freeze(env, capsys):  # noqa: F811
     assert "freeze  lane:ci  by operator  at 1970-01-01T00:00Z  hold" in capsys.readouterr().out.splitlines()
 
 
-@pytest.mark.feature("swarm-operator-focus-sticks")
-def test_the_focus_command_passes_as_by_and_as_at(swarm, monkeypatch, capsys):
+@pytest.mark.feature("swarm-operator-focus-hold")
+def test_the_focus_command_passes_a_lock_claim_and_takes_no_author_override(swarm, monkeypatch, capsys) -> None:
     _, ledger = swarm
     acting(monkeypatch)
-    assert cli.main(["demo", "focus", "plans/a", "--as-by", MASTER, "--as-at", "1700000000000"]) == 0
+    assert cli.main(["demo", "focus", "plans/a", "--quote", "his words here", "--lock", "on"]) == 0
     assert ledger.freezes == [
-        ("demo", "focus", "plans/a", {"by": None, "reason": "", "quote": "", "as_by": MASTER, "as_at": 1700000000000})
+        ("demo", "focus", "plans/a", {"by": None, "reason": "", "quote": "his words here", "lock": "on"})
     ]
-    assert json.loads(capsys.readouterr().out) == {
-        "focus": "plans/a",
-        "by": "operator",
-        "as_by": MASTER,
-        "as_at": 1700000000000,
-    }
+    assert json.loads(capsys.readouterr().out) == {"focus": "plans/a", "by": "operator", "lock": "on"}
+    for flags in (["--as-by", MASTER], ["--as-at", "1700000000000"], ["--lock", "maybe"]):
+        with pytest.raises(SystemExit):
+            cli.build_parser().parse_args(["demo", "focus", "plans/a", *flags])

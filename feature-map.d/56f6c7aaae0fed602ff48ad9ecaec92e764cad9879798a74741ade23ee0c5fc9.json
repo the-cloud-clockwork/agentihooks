@@ -1,0 +1,11 @@
+{
+  "id": "events-consumer-one-pull-subscription",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-review-pass-pull-subs",
+  "behaviour": "A NATS event log binds one pull subscription per durable and subject for its whole life: a repeat consumer call returns the same consumer and adds no subscription to the bus connection, so the controller review pass, which asks for its three review consumers on every pass, keeps a flat subscription count while later events still reach it.",
+  "seam": "scripts.events.nats.NatsEventLog.consumer and scripts.tick.steps.review.review_pass over a real nats-server, counted on the bus connection subscriptions",
+  "tests": [
+    "tests/events/test_nats.py::test_a_repeat_event_log_consumer_reuses_its_one_pull_subscription",
+    "tests/tick/steps/test_review_queue.py::test_review_passes_on_a_nats_bus_keep_one_pull_subscription_per_kind"
+  ]
+}

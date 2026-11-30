@@ -89,7 +89,14 @@ seat that cannot work it idles. To keep the operator's batch first while
 other work continues, mark it as his order. An operator ordered focus — set
 by him directly or relayed with his verified words — is cleared, displaced
 or re-authored only by his words; the ledger refuses any other write that
-tries.
+tries. His words count only when he said them after that row was written, in
+a message that carries no row's order. A freeze on anything beneath his
+focus, or on a task his lane or kind focus selects or anything above one,
+needs them too. The queue place is not guarded: `--top` or
+`--bottom` without his words moves his focus and leaves the row his. A
+relayed write whose words verify lands as his order; add `--lock on` and the
+ledger refuses the write when they do not, instead of writing it unlocked;
+`--lock off` writes the row unlocked.
 
 - "Focus only this plan": `agentihooks swarm <slug> focus plans/<id> --only
   --quote "<his words>"` drops every other focus.
