@@ -4049,7 +4049,10 @@ Each learned note has a maturity: `data`, `note`, `insight` or `canon`, ranked i
 before maturity existed read as `note`. Each write retires the oldest active noncanon notes beyond
 `AGENTIHOOKS_SEAT_LEARNED_CAP` (default 200), preserving canon and note numbers; blank, noninteger and negative
 caps are refused before any write. The priming chain lists canon first, then insights, then notes, and
-shows data only as a count. `promote` only raises a note, never lowers it, and records each step with its
+shows data only as a count. `agentihooks seat brief` prints culture, handoff, latest recap, canon and the
+seat's newest own notes within `AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES` (default 16000 bytes), each part with a
+reserved share; a value too small for the seat header, labels, footer and clip lines is an error. Its footer
+names `agentihooks seat notes`, which pages the notes the brief left out. `promote` only raises a note, never lowers it, and records each step with its
 reason. The culture is one text per swarm, kept in Redis outside the swarm's own keys, so like seat memory it
 survives `remove` and a swarm created again under the same id reads it.
 

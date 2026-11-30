@@ -1,0 +1,12 @@
+{
+  "id": "review-reader-names",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-reader-names-in-spawn",
+  "behaviour": "Swarm engineers are told the exact launch names of their two review readers, standards-reader and spec-reader, the only names the sub-agent gate records and the one push gate requires before it opens a pull request. The review step of the code and ci lane spawn text and the Review section of the packaged swarm-engineer skill each carry every name the gate counts, and the one push refusal names every reader still owed, read from the gate's own decision with none, one or the other reader recorded.",
+  "seam": "scripts.swarm.prompt.build review step for code and ci tasks, scripts.gates.one_push.OnePush.decide on a pull request open, the Review section of the packaged swarm-engineer skill, all against scripts.gates.subagents.READERS",
+  "tests": [
+    "tests/swarm/test_review_reader_names.py::test_the_engineer_spawn_review_step_names_every_counted_reader",
+    "tests/swarm/test_review_reader_names.py::test_the_one_push_refusal_names_every_reader_still_owed",
+    "tests/swarm/test_review_reader_names.py::test_the_packaged_engineer_skill_review_names_every_counted_reader"
+  ]
+}

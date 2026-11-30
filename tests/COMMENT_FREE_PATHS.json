@@ -95,8 +95,10 @@
   "hooks/secrets.py",
   "hooks/telemetry.py",
   "scripts/instruction_register/__init__.py",
+  "scripts/instruction_register/cli.py",
   "scripts/instruction_register/engine.py",
   "scripts/instruction_register/fakes.py",
+  "scripts/instruction_register/gateway.py",
   "scripts/instruction_register/model.py",
   "scripts/instruction_register/ports.py",
   "scripts/instruction_register/redis_store.py",
@@ -107,8 +109,11 @@
   "scripts/targets/copilot_target.py",
   "tests/instruction_register/__init__.py",
   "tests/instruction_register/test_acl.py",
+  "tests/instruction_register/test_bounded_gateway.py",
+  "tests/instruction_register/test_cli.py",
   "tests/instruction_register/test_contracts.py",
   "tests/instruction_register/test_engine.py",
+  "tests/instruction_register/test_gateway.py",
   "tests/instruction_register/test_store.py",
   "tests/test_integrations_failure_paths.py"
 ]
