@@ -8,6 +8,7 @@ import pytest
 
 from scripts.inbox.seats import SeatMemory, SwarmCulture
 from scripts.instruction_register import swarm as registers
+from scripts.instruction_register.cli import output as instruction_output
 from scripts.instruction_register.engine import Register
 from scripts.instruction_register.fakes import MemoryEmbedder, MemoryJudge, MemoryReranker
 from scripts.instruction_register.model import Instruction, Outcome
@@ -317,3 +318,4 @@ def test_swarm_instruction_diagnostics_exclude_private_exception_details(
             "failed": [{"ref": "1", "text": text, "reason": safe}],
         }
         assert store.memory.learned("eng-1@probe")[0]["text"] == text
+    assert instruction_output(Outcome(Instruction("incoming", text), reason=reason))["reason"] == safe
