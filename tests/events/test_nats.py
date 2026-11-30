@@ -154,6 +154,7 @@ def test_a_repeat_event_log_consumer_reuses_its_one_pull_subscription(bus: nats.
 def test_an_expired_cached_event_consumer_recovers_with_one_pull_subscription(bus: nats.NatsBus) -> None:
     policy = QueuePolicy(max_deliver=3, ack_wait_ms=1_000, inactive_ms=500)
     first = bus.events.consumer("idle", "swarm.>", policy)
+    original_created = first.created
     bound = len(bus._nc._subs)
     deadline = time.monotonic() + 15
     while "idle" in nats_server.durables(bus) and time.monotonic() < deadline:
@@ -161,6 +162,9 @@ def test_an_expired_cached_event_consumer_recovers_with_one_pull_subscription(bu
     assert "idle" not in nats_server.durables(bus)
 
     recovered = bus.events.consumer("idle", "swarm.>", policy)
+    info = bus._loop.run(bus._js.consumer_info(nats.EVENT_STREAM, "idle"))
+    assert recovered.created == int(info.created.timestamp() * 1000)
+    assert recovered.created != original_created
     bus.events.publish("swarm.s.task", event("after-expiry"))
     assert [delivery.event.id for delivery in recovered.fetch(1, 1_000)] == ["after-expiry"]
     assert recovered is first
