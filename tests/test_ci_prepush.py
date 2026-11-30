@@ -130,7 +130,7 @@ def test_plan_grades_size_with_the_base_grader_and_runs_two_workers(repo, tmp_pa
 
 
 @pytest.mark.feature("prepush-size-step-needs-base-allowlist")
-def test_plan_reads_the_allowlist_and_grader_at_the_merge_base(repo: Path, tmp_path: Path) -> None:
+def test_plan_reads_the_allowlist_and_grader_at_the_merge_base(repo, tmp_path):
     _git(repo, "checkout", "-q", "-b", "work")
     _commit(repo, {"scripts/beta.py": "B = 2\n"}, "change")
     _git(repo, "checkout", "-q", "base")
