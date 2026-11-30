@@ -10554,7 +10554,8 @@
         "tests/test_gate_protected_lab_queue.py::test_an_unreviewed_base_gains_no_merge_group_rendering",
         "tests/test_gate_protected_lab_queue.py::test_the_merge_group_rendering_leaves_the_reviewed_job_unchanged",
         "tests/test_gate_protected_lab_queue.py::test_only_the_exact_lab_watcher_dependency_and_environment_are_admitted",
-        "tests/test_gate_protected_lab_queue.py::test_the_lab_watcher_refuses_inconsistent_or_weakened_fields"
+        "tests/test_gate_protected_lab_queue.py::test_the_lab_watcher_refuses_inconsistent_or_weakened_fields",
+        "tests/test_gate_protected_lab_queue.py::test_the_reviewed_lab_base_is_stable_after_repository_queue_cutover"
       ]
     },
     {

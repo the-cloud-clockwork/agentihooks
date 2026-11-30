@@ -379,3 +379,38 @@ def test_the_lab_watcher_refuses_inconsistent_or_weakened_fields(deferred: bool,
     with pytest.raises(ValueError, match=message):
         ci_gate_queue.normalize(head)
     assert gate_protected.grade(workflows, config, head, config, actors) == [message]
+
+
+@pytest.mark.parametrize("queued", [False, True])
+@pytest.mark.parametrize("pinned", [False, True])
+@pytest.mark.feature("protected-grader-pins-gate-names")
+def test_the_reviewed_lab_base_is_stable_after_repository_queue_cutover(
+    monkeypatch: pytest.MonkeyPatch, queued: bool, pinned: bool
+) -> None:
+    baseline, _, _, _ = _forms()
+    source = copy.deepcopy(baseline)
+    job = _pinned(_lab(source)) if pinned else copy.deepcopy(_lab(source))
+    if queued:
+        job = _queued(job)
+        summary = _summary(source)
+        summary["run"] = summary["run"].replace(ci_reuse.LAB_VERDICT, getattr(ci_reuse, "QUEUE_LAB_VERDICT"))
+    source["test.yml"]["jobs"]["lab-verdict"] = job
+    before = copy.deepcopy(source)
+
+    def load(_: Path) -> Workflows:
+        return source
+
+    monkeypatch.setattr(ci_wiring, "load", load)
+    reviewed, head, _, _ = _forms()
+    job = _lab(reviewed)
+    assert job["if"] == "github.event_name == 'pull_request'"
+    assert _step(job, "actions/checkout@v4")["with"]["ref"] == "${{ github.event.pull_request.base.sha }}"
+    assert _step(job, "authority")["run"].count("python -m scripts.ci_lab_verdict authority . pull_request") == 1
+    assert _step(job, "verdict")["env"]["HEAD"] == "${{ github.event.pull_request.head.sha }}"
+    assert _step(job, "Install the lab verdict dependencies")["run"] == gate_protected.LAB_INSTALL["run"]
+    assert _summary(reviewed)["run"].count(ci_reuse.LAB_VERDICT) == 1
+    assert getattr(ci_reuse, "QUEUE_LAB_VERDICT") not in _summary(reviewed)["run"]
+    assert _lab(reviewed) == _lab(baseline)
+    assert _summary(reviewed) == _summary(baseline)
+    assert reviewed == head
+    assert source == before
