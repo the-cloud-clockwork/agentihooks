@@ -1,6 +1,7 @@
 """The focus id push tick step sends every live agent one information only inbox item holding only the open focused,
 urgent and operator ordered task ids, once per focus push period and never before the period ends."""
 
+from argparse import Namespace
 from dataclasses import replace
 from importlib import import_module
 from typing import Any
@@ -293,6 +294,26 @@ def test_turning_the_push_back_on_sends_no_ids_kept_while_it_was_off(
     assert len(run(store, ledger_doc([task("t6", rank="urgent")]), START + 60 * MINUTE, monkeypatch)) == 2
     assert texts(store, "engineer@one") == [("t1 t2 t3", True), ("t6", True)]
     assert texts(store, "engineer@two") == [("t6", True)]
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_swarm_set_off_then_on_with_no_pass_between_sends_no_kept_ids(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = [0.0]
+    send = InboxStore.send
+
+    def slow(self: InboxStore, sender: str, address: str, text: str, **fields: Any) -> Any:
+        clock[0] = 10.0
+        return send(self, sender, address, text, **fields)
+
+    monkeypatch.setattr(InboxStore, "send", slow)
+    run(store, focused_doc(), START, monkeypatch, Deadline(5.0, lambda: clock[0]))
+    monkeypatch.setattr(InboxStore, "send", send)
+    cli.cmd_set(store, Namespace(slug=SLUG, pairs=["focus-push-minutes=0"]))
+    cli.cmd_set(store, Namespace(slug=SLUG, pairs=["focus-push-minutes=60"]))
+    assert run(store, focused_doc(), START + 2 * MINUTE, monkeypatch) == []
+    assert texts(store, "engineer@two") == []
 
 
 @pytest.mark.feature("swarm-focus-id-push")

@@ -21,6 +21,7 @@ SLUG = "sw"
 MINUTE = 60_000
 START = 1_800_000_000_000
 REFUSED = "^focus push minutes must be 0 to turn the push off or a whole number of 30 or more$"
+KEPT = json.dumps({"at": START, "found": ["t1"], "recipients": ["engineer@two"]})
 
 
 def configured(value: int) -> SwarmConfig:
@@ -67,6 +68,26 @@ def test_swarm_set_stores_the_focus_push_minutes_and_refuses_one_to_twenty_nine(
     for refused in ("1", "29"):
         assert run(SLUG, "set", f"focus-push-minutes={refused}") == 1
         assert saved.config(SLUG).focus_push_minutes == 0
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_swarm_set_of_a_nonzero_period_or_another_key_keeps_the_kept_push(env: tuple[Any, ...]) -> None:
+    saved = env[0]
+    run(SLUG, "create", "--repo", "/repo")
+    saved.redis.set(saved.key(SLUG, "focus-push-pending"), KEPT)
+    assert run(SLUG, "set", "focus-push-minutes=30") == 0
+    assert run(SLUG, "set", "max-eng-agents=3") == 0
+    assert run(SLUG, "set", "focus-push-minutes=1") == 1
+    assert saved.redis.get(saved.key(SLUG, "focus-push-pending")) == KEPT
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_swarm_set_of_zero_drops_the_kept_push_at_once(env: tuple[Any, ...]) -> None:
+    saved = env[0]
+    run(SLUG, "create", "--repo", "/repo")
+    saved.redis.set(saved.key(SLUG, "focus-push-pending"), KEPT)
+    assert run(SLUG, "set", "focus-push-minutes=0") == 0
+    assert saved.redis.get(saved.key(SLUG, "focus-push-pending")) is None
 
 
 @pytest.mark.feature("swarm-focus-id-push")
