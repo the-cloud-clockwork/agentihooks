@@ -188,9 +188,11 @@ def test_a_refused_covering_freezes_read_is_raised_when_no_other_task_is_entitle
     refusing: Refusing, tasks: list[dict[str, Any]], refused: Refusal
 ) -> None:
     requests = refusing(tasks, [focus("phases/q")], "t8", refused, COVERING)
-    with pytest.raises(OSError):
+    injected = refused(f"{COVERING}t8")
+    with pytest.raises(type(injected)) as raised:
         entitled()
-    assert sorted(path for path in requests if path.startswith(COVERING)) == [f"{COVERING}t8", f"{COVERING}t9"]
+    assert getattr(raised.value, "code", None) == getattr(injected, "code", None)
+    assert {path for path in requests if path.startswith(COVERING)} == {f"{COVERING}t8", f"{COVERING}t9"}
 
 
 @pytest.mark.feature("merge-priority-refused-sibling-read")
