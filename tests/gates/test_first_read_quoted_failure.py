@@ -108,9 +108,9 @@ QUOTING = (
 )
 
 
-def _read_quoting_brief(tmp_path: Path, wrap: Callable[[str, int], dict[str, Any]]) -> None:
-    side = _saved(tmp_path, content=QUOTING, folder=first_read.marker_path("one").parent / ".briefs")
-    lines = QUOTING.splitlines(keepends=True)
+def _read_quoting_brief(tmp_path: Path, wrap: Callable[[str, int], dict[str, Any]], content: str = QUOTING) -> None:
+    side = _saved(tmp_path, content=content, folder=first_read.marker_path("one").parent / ".briefs")
+    lines = content.splitlines(keepends=True)
     for first, last in [(1, 1), (2, len(lines))]:
         payload: dict[str, Any] = {
             "session_id": "one",
@@ -155,3 +155,22 @@ def test_transport_header_status_decides_a_quoting_page(
 
     _read_quoting_brief(tmp_path, wrap)
     assert _decision("Bash", {"command": "git status"}).allowed is (status == 0)
+
+
+@pytest.mark.feature("first-read-quoted-failure")
+def test_page_led_by_a_quoted_exit_line_and_prose_counts(tmp_path: Path) -> None:
+    content = (
+        "Seat eng-1@proof.\nProcess exited with code 1\nEarlier note:\nOutput:\nquoted command output\nCulture:\nnone\n"
+    )
+    _read_quoting_brief(tmp_path, lambda page, first: {"tool_response": page}, content)
+    assert _decision("Bash", {"command": "git status"}).allowed
+
+
+@pytest.mark.feature("first-read-quoted-failure")
+def test_header_line_outside_the_transport_grammar_keeps_a_page_unread(tmp_path: Path) -> None:
+    def wrap(page: str, first: int) -> dict[str, Any]:
+        header = "Process exited with code 0" if first == 1 else "Command: sed\nProcess exited with code 0"
+        return {"tool_response": f"{header}\nOutput:\n{page}"}
+
+    _read_quoting_brief(tmp_path, wrap)
+    assert not _decision("Bash", {"command": "git status"}).allowed
