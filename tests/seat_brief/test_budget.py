@@ -72,7 +72,7 @@ def test_default_budget_keeps_culture_canon_and_newest_own_notes_from_1100(
     assert shown[0] == "1099"
     assert "0000" not in shown
     assert shown == sorted(shown, reverse=True)
-    assert out.endswith(f"{1100 - len(shown)} notes omitted; list them with agentihooks swarm sw learned.\n")
+    assert out.endswith(f"{1100 - len(shown)} notes omitted; read them with agentihooks seat notes.\n")
 
 
 @pytest.mark.parametrize("budget", [512, 1024])
@@ -88,11 +88,11 @@ def test_configured_budget_counts_utf8_and_the_final_newline(
     assert "- note: own-1099 漢字\n" in out
     assert "�" not in out
     shown = re.findall(r"(?m)^- note: own-\d{4} 漢字$", out)
-    assert out.endswith(f"{1100 - len(shown)} notes omitted; list them with agentihooks swarm sw learned.\n")
+    assert out.endswith(f"{1100 - len(shown)} notes omitted; read them with agentihooks seat notes.\n")
 
 
 @pytest.mark.feature("seat-brief-budget")
-def test_canon_overflow_keeps_newest_canon_before_any_own_notes(
+def test_canon_overflow_keeps_newest_canon_and_the_own_notes_share(
     store: RedisStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
     for number in range(30):
@@ -103,25 +103,27 @@ def test_canon_overflow_keeps_newest_canon_before_any_own_notes(
     assert len(out.encode("utf-8")) <= 512
     assert "canon-29" in out
     assert "canon-00" not in out
-    assert "own-" not in out
+    assert "- note: own-0001 漢字\n- note: own-0000 漢字\n" in out
     shown = re.findall(r"(?m)^- canon: canon-\d{2} ", out)
-    assert out.endswith(f"{32 - len(shown)} notes omitted; list them with agentihooks swarm sw learned.\n")
+    assert out.endswith(f"{30 - len(shown)} notes omitted; read them with agentihooks seat notes.\n")
 
 
 @pytest.mark.feature("seat-brief-budget")
-def test_learned_text_orders_canon_first_then_newest_visible_notes() -> None:
+def test_seat_notes_order_canon_first_then_newest_own_notes_and_data() -> None:
     notes = [
-        {"maturity": "note", "text": "old own", "at": 1, "number": 1},
-        {"maturity": "canon", "text": "old canon", "at": 2, "number": 1},
-        {"maturity": "insight", "text": "new insight", "at": 4, "number": 3},
-        {"maturity": "note", "text": "new own", "at": 4, "number": 4},
-        {"maturity": "canon", "text": "new canon", "at": 5, "number": 2},
-        {"maturity": "note", "text": "withheld", "at": 6, "withheld": True},
-        {"maturity": "data", "text": "raw data", "at": 7},
+        {"maturity": "note", "text": "old own", "at": 1, "number": 1, "seat": SEAT},
+        {"maturity": "canon", "text": "old canon", "at": 2, "number": 1, "seat": "ci-1@sw"},
+        {"maturity": "insight", "text": "new insight", "at": 4, "number": 3, "seat": SEAT},
+        {"maturity": "insight", "text": "foreign insight", "at": 4, "number": 3, "seat": "ci-1@sw"},
+        {"maturity": "note", "text": "new own", "at": 4, "number": 4, "seat": SEAT},
+        {"maturity": "canon", "text": "new canon", "at": 5, "number": 2, "seat": "ci-1@sw"},
+        {"maturity": "note", "text": "withheld", "at": 6, "seat": SEAT, "withheld": True},
+        {"maturity": "data", "text": "raw data", "at": 7, "seat": SEAT},
     ]
-    assert sources.learned_text(notes) == (
-        "- canon: new canon\n- canon: old canon\n- note: new own\n- insight: new insight\n- note: old own\n"
-        "1 data entries are kept on the seat and not shown."
+    assert sources.seat_notes(notes, SEAT) == sources.Learned(
+        canon=("- canon: new canon", "- canon: old canon"),
+        own=("- note: new own", "- insight: new insight", "- note: old own"),
+        data=("- data: raw data",),
     )
 
 
@@ -144,7 +146,7 @@ def test_quick_seats_apply_the_same_budget_to_newest_multiline_notes(
     assert "- quick-1099 漢字\n  continuation-1099" in out
     assert "quick-0000" not in out
     shown = re.findall(r"(?m)^- quick-\d{4} 漢字\n  continuation-\d{4}$", out)
-    assert out.endswith(f"{1100 - len(shown)} notes omitted; list them with cat {paths.learned(tmp_path, 'eng-1')}.\n")
+    assert out.endswith(f"{1100 - len(shown)} notes omitted; read them with agentihooks seat notes.\n")
 
 
 @pytest.mark.parametrize("budget", ["invalid", "0", "-1", "1"])
@@ -158,9 +160,9 @@ def test_an_unusable_budget_returns_an_error_without_printing_a_brief(
     assert captured.err.startswith("seat brief:")
 
 
-@pytest.mark.parametrize("budget", [256, 512])
+@pytest.mark.parametrize("budget", [512, 1024])
 @pytest.mark.feature("seat-brief-budget")
-def test_oversized_culture_is_clipped_at_a_utf8_boundary_before_notes(
+def test_oversized_culture_is_clipped_at_a_utf8_boundary_and_leaves_notes_their_share(
     store: RedisStore, capsys: pytest.CaptureFixture[str], budget: int
 ) -> None:
     seed_notes(store, 2)
@@ -168,18 +170,20 @@ def test_oversized_culture_is_clipped_at_a_utf8_boundary_before_notes(
     assert seat_brief.main(["brief"], {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": str(budget)}) == 0
     out = capsys.readouterr().out
     assert len(out.encode("utf-8")) <= budget
-    assert out.startswith(f"Seat {SEAT}.\nCulture:\n漢")
-    assert "...\nHandoff:\nnone\n" in out
-    assert "own-" not in out
+    kept = out.split("\nCulture:\n", 1)[1].split("\nCulture clipped: ", 1)[0]
+    assert kept and set(kept) == {"漢"}
+    assert f"\nCulture clipped: {3300 - len(kept.encode())} bytes dropped; read it whole with " in out
+    assert "agentihooks swarm sw culture show.\nHandoff:\nnone\n" in out
+    assert "- note: own-0001 漢字\n- note: own-0000 漢字\n" in out
     assert "�" not in out
-    assert out.endswith("2 notes omitted; list them with agentihooks swarm sw learned.\n")
+    assert out.endswith("0 notes omitted; read them with agentihooks seat notes.\n")
 
 
 @pytest.mark.feature("seat-brief-budget")
 def test_empty_brief_fits_its_exact_minimum_budget(store: RedisStore, capsys: pytest.CaptureFixture[str]) -> None:
     expected = (
         "Seat eng-1@sw.\nCulture:\nnone\nHandoff:\nnone\nLatest recap:\nnone\nCanon notes:\nnone\nLearned notes:\nnone\n"
-        "0 notes omitted; list them with agentihooks swarm sw learned.\n"
+        "0 notes omitted; read them with agentihooks seat notes.\n"
     )
     environ = {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": str(len(expected.encode()))}
     assert seat_brief.main(["brief"], environ) == 0
@@ -197,21 +201,27 @@ def test_all_complete_notes_that_exactly_fit_are_shown(store: RedisStore, capsys
     store.memory.learn(SEAT, "earlier", "two", 2)
     expected = (
         "Seat eng-1@sw.\nCulture:\nnone\nHandoff:\nnone\nLatest recap:\nnone\nCanon notes:\nnone\n"
-        "Learned notes:\n- note: two\n- note: one\n0 notes omitted; list them with agentihooks swarm sw learned.\n"
+        "Learned notes:\n- note: two\n- note: one\n0 notes omitted; read them with agentihooks seat notes.\n"
     )
     assert seat_brief.main(["brief"], {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": str(len(expected.encode()))}) == 0
     assert capsys.readouterr().out == expected
 
 
 @pytest.mark.feature("seat-brief-budget")
-def test_ascii_culture_uses_all_available_content_bytes(store: RedisStore, capsys: pytest.CaptureFixture[str]) -> None:
+def test_ascii_culture_fills_the_room_its_clip_line_leaves(
+    store: RedisStore, capsys: pytest.CaptureFixture[str]
+) -> None:
     store.culture.set("sw", "x" * 1000)
-    expected = (
-        "Seat eng-1@sw.\nCulture:\n" + "x" * 50 + "...\nHandoff:\nnone\nLatest recap:\nnone\nCanon notes:\nnone\n"
-        "Learned notes:\nnone\n0 notes omitted; list them with agentihooks swarm sw learned.\n"
+    assert seat_brief.main(["brief"], {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": "400"}) == 0
+    out = capsys.readouterr().out
+    kept = out.split("\nCulture:\n", 1)[1].split("\nCulture clipped: ", 1)[0]
+    assert out == (
+        f"Seat eng-1@sw.\nCulture:\n{kept}\nCulture clipped: {1000 - len(kept)} bytes dropped; read it whole with "
+        "agentihooks swarm sw culture show.\nHandoff:\nnone\nLatest recap:\nnone\nCanon notes:\nnone\n"
+        "Learned notes:\nnone\n0 notes omitted; read them with agentihooks seat notes.\n"
     )
-    assert seat_brief.main(["brief"], {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": str(len(expected.encode()))}) == 0
-    assert capsys.readouterr().out == expected
+    assert kept == "x" * len(kept)
+    assert 0 <= 400 - len(out) <= len("1000") - len(str(1000 - len(kept)))
 
 
 @pytest.mark.feature("seat-brief-budget")
@@ -220,22 +230,23 @@ def test_hidden_data_is_included_in_the_omitted_count(store: RedisStore, capsys:
     assert seat_brief.main(["brief"], ENVIRON) == 0
     out = capsys.readouterr().out
     assert "unshown data" not in out
-    assert out.splitlines()[-1] == "1 notes omitted; list them with agentihooks swarm sw learned."
+    assert out.splitlines()[-1] == "1 notes omitted; read them with agentihooks seat notes."
 
 
 @pytest.mark.feature("seat-brief-budget")
-def test_learned_metadata_orders_ties_and_keeps_legacy_records() -> None:
+def test_seat_notes_order_ties_and_keep_legacy_records() -> None:
     notes = [
-        {"maturity": "note", "text": "legacy"},
-        {"maturity": "canon", "text": "older canon", "at": 1, "number": 99, "seat": "Z"},
-        {"maturity": "canon", "text": "newer canon", "at": 2, "number": 1, "seat": "A"},
-        {"maturity": "note", "text": "timestamp", "at": 3, "number": 0, "seat": ""},
-        {"maturity": "note", "text": "number one", "at": 0, "number": 1, "seat": ""},
-        {"maturity": "note", "text": "seat A", "at": 0, "number": 0, "seat": "A"},
+        {"maturity": "note", "text": "legacy", "seat": SEAT},
+        {"maturity": "canon", "text": "older canon", "at": 1, "number": 99, "seat": "ci-9@sw"},
+        {"maturity": "canon", "text": "newer canon", "at": 2, "number": 1, "seat": "ci-1@sw"},
+        {"maturity": "canon", "text": "tied canon B", "at": 0, "number": 0, "seat": "ci-2@sw"},
+        {"maturity": "canon", "text": "tied canon A", "at": 0, "number": 0, "seat": "ci-1@sw"},
+        {"maturity": "note", "text": "timestamp", "at": 3, "number": 0, "seat": SEAT},
+        {"maturity": "note", "text": "number one", "at": 0, "number": 1, "seat": SEAT},
     ]
-    assert sources.learned_text(notes) == (
-        "- canon: newer canon\n- canon: older canon\n- note: timestamp\n"
-        "- note: number one\n- note: seat A\n- note: legacy"
+    assert sources.seat_notes(notes, SEAT) == sources.Learned(
+        canon=("- canon: newer canon", "- canon: older canon", "- canon: tied canon B", "- canon: tied canon A"),
+        own=("- note: timestamp", "- note: number one", "- note: legacy"),
     )
 
 
@@ -266,4 +277,4 @@ def test_quick_canon_and_paragraphs_keep_their_atomic_order(
     out = capsys.readouterr().out
     assert out.split("\nCanon notes:\n", 1)[1].split("\nLearned notes:\n", 1)[0] == canon
     assert out.split("\nLearned notes:\n", 1)[1].rsplit("\n", 2)[0] == own
-    assert out.endswith(f"0 notes omitted; list them with cat {paths.learned(tmp_path, 'eng-1')}.\n")
+    assert out.endswith("0 notes omitted; read them with agentihooks seat notes.\n")

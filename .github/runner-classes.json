@@ -5,6 +5,7 @@
   "branch-lanes.yml/grade": "light",
   "changelog-seed.yml/seed": "light",
   "changelog.yml/changelog": "light",
+  "changelog.yml/explain": "hosted",
   "chaos.yml/chaos": "standard",
   "ci-lab-image.yml/image": "standard",
   "ci-lab-image.yml/refresh": "light",

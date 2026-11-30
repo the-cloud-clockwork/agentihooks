@@ -13,6 +13,7 @@ from typing import Any
 from uuid import uuid4
 
 from scripts.instruction_register.model import Outcome
+from scripts.instruction_register.ports import Embedder
 from scripts.swarm import naming
 from scripts.swarm.keyspace import ROOT
 
@@ -214,14 +215,20 @@ class SeatMemory:
         return [json.loads(entry) for entry in reversed(self.redis.lrange(self.key(address, "recaps"), 0, -1))]
 
     def learn(
-        self, address: str, occupant: str, text: str, at: int, maturity: str = DEFAULT_MATURITY
+        self,
+        address: str,
+        occupant: str,
+        text: str,
+        at: int,
+        maturity: str = DEFAULT_MATURITY,
+        failed: list[Outcome] | None = None,
     ) -> tuple[int, tuple[int, ...]]:
         from scripts.instruction_register.swarm import register_note
 
         _known(maturity)
         entry = {"occupant": occupant, "text": text, "at": at, "maturity": maturity}
         number = self._write_learned(address, at, _learned_cap(), entry)
-        return number, register_note(self, address, number)
+        return number, register_note(self, address, number, failed)
 
     def prune(self, slug: str, at: int) -> dict[str, int]:
         cap = _learned_cap()
@@ -286,10 +293,10 @@ class SeatMemory:
     def learned(self, address: str) -> list[dict[str, Any]]:
         return [_entry(raw) for raw in self.redis.lrange(self.key(address, "learned"), 0, -1)]
 
-    def reindex(self, slug: str) -> dict[str, tuple[Outcome, ...]]:
+    def reindex(self, slug: str, embedder: Embedder | None = None) -> dict[str, tuple[Outcome, ...]]:
         from scripts.instruction_register.swarm import reindex_notes
 
-        return {address: reindex_notes(self, address) for address in sorted(self._learned_seats(slug))}
+        return {address: reindex_notes(self, address, embedder) for address in sorted(self._learned_seats(slug))}
 
     def scoped(self, slug: str, address: str, *, all_seats: bool = False) -> list[dict[str, Any]]:
         selected: list[dict[str, Any]] = []
@@ -365,16 +372,16 @@ class SwarmCulture:
     def key(self, slug: str) -> str:
         return f"{CULTURE_PREFIX}:{slug}"
 
-    def set(self, slug: str, text: str) -> None:
+    def set(self, slug: str, text: str) -> tuple[Outcome, ...]:
         from scripts.instruction_register.swarm import reindex_culture
 
         self.redis.set(self.key(slug), text)
-        reindex_culture(self, slug)
+        return reindex_culture(self, slug)
 
     def get(self, slug: str) -> str:
         return self.redis.get(self.key(slug)) or ""
 
-    def add(self, slug: str, text: str) -> str:
+    def add(self, slug: str, text: str, failed: list[Outcome] | None = None) -> str:
         from redis.exceptions import WatchError
 
         from scripts.instruction_register.swarm import register_culture
@@ -399,7 +406,7 @@ class SwarmCulture:
                     continue
         else:
             raise SeatError(f"swarm {slug} culture kept changing; instruction could not be added")
-        register_culture(self, slug, line)
+        register_culture(self, slug, line, failed)
         return self.get(slug)
 
 

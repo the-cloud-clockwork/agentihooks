@@ -104,7 +104,10 @@ def _post(config: Settings, payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("instruction gateway request failed") from None
     if len(data) > 2 << 20:
         raise ValueError("instruction gateway response exceeds 2 MiB")
-    body = json.loads(data, parse_constant=refuse_constant)
+    try:
+        body = json.loads(data, parse_constant=refuse_constant)
+    except RecursionError:
+        raise ValueError("instruction gateway response nests too deeply") from None
     if not _is_object(body):
         raise ValueError("instruction gateway response must be an object")
     checked: dict[str, Any] = body
@@ -127,7 +130,7 @@ def _chat(config: Settings, model: str, prompt: str, data: dict[str, Any]) -> di
         answer = json.loads(body["choices"][0]["message"]["content"], parse_constant=refuse_constant)
         if not _is_object(answer):
             raise ValueError
-    except (KeyError, IndexError, TypeError, ValueError):
+    except (KeyError, IndexError, TypeError, ValueError, RecursionError):
         raise ValueError("instruction gateway returned invalid chat JSON") from None
     checked: dict[str, Any] = answer
     return checked
