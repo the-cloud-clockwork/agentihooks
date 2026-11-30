@@ -411,6 +411,43 @@ def test_behind_moves_nothing_inside_the_urgent_or_focused_class() -> None:
     assert readiness.behind([fl], [offer_aged(view, "u", 0), offer_aged(view, "fh", 0)], view, LATER) == set()
 
 
+@pytest.mark.feature("ready-focused-urgent-offer-precedes-focused-normal-offers")
+def test_behind_never_moves_a_focused_offer_by_focus_record_order_alone() -> None:
+    focus = [{"verb": "focus", "target": "tasks/a"}, {"verb": "focus", "target": "tasks/b"}]
+    view = snapshot(doc([task("a"), task("b")], freezes=focus))
+    a, b = (offer_aged(view, name) for name in ("a", "b"))
+    assert readiness.behind([b, a], [], view, LATER) == set()
+    assert readiness.behind([b], [offer_aged(view, "a", 0)], view, LATER) == set()
+
+
+@pytest.mark.feature("ready-focused-urgent-offer-precedes-focused-normal-offers")
+def test_behind_leaves_a_waiting_focused_offer_ahead_of_a_later_unfocused_urgent_one() -> None:
+    view = snapshot(doc([task("f"), task("u", rank="urgent")], freezes=[{"verb": "focus", "target": "tasks/f"}]))
+    assert readiness.behind([offer_aged(view, "f")], [offer_aged(view, "u", 0)], view, LATER) == set()
+
+
+@pytest.mark.feature("ready-focused-urgent-offer-precedes-focused-normal-offers")
+def test_behind_moves_a_waiting_focused_offer_behind_a_later_focused_one_of_a_higher_rank() -> None:
+    tasks = [task("f"), task("fh", rank="high"), task("fu", rank="urgent")]
+    view = snapshot(doc(tasks, freezes=[{"verb": "focus", "target": "phases/p1"}]))
+    f, fh, fu = (offer_aged(view, name) for name in ("f", "fh", "fu"))
+    assert readiness.behind([f], [offer_aged(view, "fu", 0)], view, LATER) == {f.id}
+    assert readiness.behind([f, fh, fu], [], view, LATER) == {f.id, fh.id}
+    assert readiness.behind([fu, fh, f], [], view, LATER) == set()
+
+
+@pytest.mark.feature("ready-focused-urgent-offer-precedes-focused-normal-offers")
+def test_a_queued_focused_task_raised_to_urgent_is_taken_before_the_older_focused_offers_ahead_of_it(
+    bus: Bus, clock: Clock
+) -> None:
+    focus = [{"verb": "focus", "target": "phases/p1"}]
+    readiness.publish(bus, snapshot(doc([task("f1"), task("f2"), task("u")], freezes=focus)), NOW)
+    clock.now += WINDOW
+    view = snapshot(doc([task("f1"), task("f2"), task("u", rank="urgent")], freezes=focus))
+    assert readiness.publish(bus, view, clock.now) == ["ready:sw:f1:0", "ready:sw:f2:0"]
+    assert queued(bus, "eng", view) == ["u", "f1", "f2"]
+
+
 @pytest.mark.feature("ready-ordered-offer-first")
 def test_a_queued_task_raised_to_high_is_taken_before_the_older_normal_offers_ahead_of_it_and_moves_them_once(
     bus: Bus, clock: Clock
