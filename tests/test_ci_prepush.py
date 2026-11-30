@@ -310,6 +310,29 @@ def test_run_leaves_out_the_size_step_where_the_base_holds_no_allowlist(
     assert [command[2] for command, _, _ in runner.calls] == ["ruff", "ruff", "pytest"]
 
 
+@pytest.mark.feature("prepush-size-step-needs-base-allowlist")
+def test_run_leaves_out_the_size_step_where_the_base_holds_the_allowlist_but_no_grader(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _git(repo, "rm", "-q", "scripts/size_limits.py")
+    _git(repo, "commit", "-q", "-m", "no size grader")
+    _git(repo, "branch", "-f", "base")
+    _commit(repo, {"scripts/alpha.py": "A = 3\n"}, "change")
+    runner = _Runner()
+
+    assert ci_prepush.run(repo, "base", runner) == 0
+
+    assert ci_prepush.passed(repo)
+    merge_base, head = _git(repo, "rev-parse", "base"), _git(repo, "rev-parse", "HEAD")
+    assert capsys.readouterr().out == (
+        f"ci_prepush: size limits skipped; the merge base {merge_base[:12]} holds no scripts/size_limits.py "
+        "to grade against.\n"
+        "ci_prepush: ruff check\nci_prepush: ruff format\nci_prepush: tests\n"
+        f"ci_prepush: every cheap gate passed on {head[:12]}; push it.\n"
+    )
+    assert [command[2] for command, _, _ in runner.calls] == ["ruff", "ruff", "pytest"]
+
+
 @pytest.mark.feature("prepush-lint-held-folders")
 def test_run_lints_only_the_folders_the_repository_holds(repo: Path) -> None:
     _git(repo, "rm", "-r", "-q", "hooks")
