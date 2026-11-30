@@ -312,8 +312,9 @@ class Pool:
         return raw
 
     def admit(self, deadline: float) -> None:
-        """Wait by ``deadline`` for one of the export slots, at most EXPORT_SHARE of the pool, so writes keep the
-        rest."""
+        """Wait by ``deadline`` for one of the export slots: EXPORT_SHARE of the pool and at least one, so writes keep
+        the rest of any pool of two or more while a pool of one gives its only slot to an export; one slot until the
+        pool has measured the server."""
         with self.exports:
             while self.exporting >= (1 if self.cap is None else max(1, int(self.cap * EXPORT_SHARE))):
                 left = deadline - time.monotonic()
