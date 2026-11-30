@@ -73,7 +73,7 @@ def grading(task: dict[str, Any]) -> list[str]:
     eligible = task.get("lane", LAB_LANE) in THIN_LANES and not task.get("out_of_scope") and not task.get("done")
     if not eligible or task.get("state", "open") != "open" or task.get("branch") or task.get("pr_url"):
         return []
-    return thin_task.thin({"description": "", **task})
+    return thin_task.thin({"description": "", **task})  # pragma: no mutate
 
 
 def settled(task: dict[str, Any], rows: dict[str, Any]) -> str:

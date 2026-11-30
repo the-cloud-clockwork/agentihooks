@@ -53,7 +53,16 @@
     "tests/swarm/test_enhance_close.py::test_assigning_a_planner_whose_target_still_needs_it_passes",
     "tests/swarm/test_enhance_close.py::test_assigning_frozen_work_is_held",
     "tests/swarm/test_enhance_close.py::test_assigning_thin_unfrozen_work_is_held_for_its_planner",
-    "tests/swarm/test_enhance_close.py::test_a_write_that_assigns_nobody_is_never_held"
+    "tests/swarm/test_enhance_close.py::test_a_write_that_assigns_nobody_is_never_held",
+    "tests/swarm_ledger/test_assignment_grading.py::test_an_assignment_stages_no_specification_field_it_leaves_unchanged",
+    "tests/swarm_ledger/test_assignment_grading.py::test_assigning_reads_the_task_state_when_the_write_names_none",
+    "tests/swarm_ledger/test_assignment_grading.py::test_a_reassigned_claim_is_graded_as_open_work_and_held",
+    "tests/swarm_ledger/test_assignment_grading.py::test_a_refused_enhancement_identity_holds_the_task_unmarked",
+    "tests/swarm_ledger/test_assignment_grading.py::test_a_planned_mark_stamps_and_records_the_needed_enhancement",
+    "tests/swarm_ledger/test_assignment_grading.py::test_a_batch_mark_without_an_item_names_the_empty_task",
+    "tests/swarm/test_ledger_events.py::test_an_event_naming_a_recipient_reaches_it_instead_of_the_owner",
+    "tests/tick/steps/test_thin_withdraw.py::test_the_pass_reports_frozen_withdrawals_before_generated_cleanup",
+    "tests/tick/steps/test_thin_withdraw.py::test_the_pass_reads_the_tasks_of_the_view_it_holds"
   ],
   "rules": [
     "enhancement-release-unguarded-scope"

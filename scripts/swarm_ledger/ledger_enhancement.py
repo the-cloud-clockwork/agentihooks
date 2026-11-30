@@ -242,12 +242,12 @@ def planning(doc: dict[str, Any], task: dict[str, Any], problems: list[str], ctx
 
 
 def assigning(task: dict[str, Any], fields: dict[str, Any]) -> bool:
-    state = fields.get("state", task.get("state", "open"))
+    state = fields.get("state", task.get("state"))
     return bool(
         state not in ("done", "pr", "blocked")
         and (
             state == "claimed"
-            and task.get("state", "open") != "claimed"
+            and task.get("state") != "claimed"
             or fields.get("claimed_by")
             and fields["claimed_by"] != task.get("claimed_by")
         )

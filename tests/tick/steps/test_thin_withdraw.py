@@ -1,11 +1,13 @@
 """Frozen enhancement withdrawal in the thin task pass: one task grade per frozen target with live planning."""
 
 from collections.abc import Mapping, Sequence
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from scripts.swarm.ledger_client import LedgerRefused
+from scripts.tick import view
 from scripts.tick.adapters.fakes import FakeLedger
 from scripts.tick.deadline import Deadline
 from scripts.tick.steps import thin
@@ -94,3 +96,32 @@ def test_one_pass_grades_at_most_fifty_frozen_targets_in_id_order() -> None:
     lines = thin.withdraw_frozen(tasks, lambda task: False, ledger, Deadline.after(5))
     assert [call.args for call in ledger.calls] == [grade(task_id) for task_id in ids[:50]]
     assert len(lines) == 50
+
+
+def frozen_ledger(tasks: list[dict[str, Any]]) -> dict[str, Any]:
+    freeze = {"id": "freeze-t1", "verb": "freeze", "target": "tasks/t1", "by": "operator", "at": 1, "reason": ""}
+    return {"tasks": tasks, "phases": [], "plans": [], "slices": [], "freezes": [freeze]}
+
+
+def run_pass(doc: dict[str, Any]) -> list[str]:
+    values: dict[str, Any] = {"doc": doc, "tools": SimpleNamespace(ledger=FakeLedger()), "deadline": Deadline.after(5)}
+    return thin._thin_task_pass(None, values.__getitem__)
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_the_pass_reports_frozen_withdrawals_before_generated_cleanup() -> None:
+    tasks = [work("t1"), planner("t1"), work("t9", state="done"), planner("t9")]
+    assert run_pass(frozen_ledger(tasks)) == [
+        "checked frozen enhancement planning for t1",
+        "scoped out enhance-t9: the target task is done",
+    ]
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_the_pass_reads_the_tasks_of_the_view_it_holds() -> None:
+    token = view.CURRENT.set(view.LedgerView(1, {"tasks": [work("t1"), planner("t1")]}))
+    try:
+        lines = run_pass(frozen_ledger([]))
+    finally:
+        view.CURRENT.reset(token)
+    assert lines == ["checked frozen enhancement planning for t1"]

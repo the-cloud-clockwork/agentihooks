@@ -811,8 +811,8 @@ def _stage_grading(task: dict[str, Any], fields: dict[str, Any], op: dict[str, A
         "pr_url",
         "merged_into",
     )
-    selected = {key: value for key, value in fields.items() if key in names}
-    _apply_update(task, {**task, **selected}, _changed(task, selected, op, ctx), op, ctx)
+    staged = {key: value for key, value in fields.items() if key in names and task.get(key) != value}
+    _apply_update(task, {**task, **staged}, staged, op, ctx)
 
 
 def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:

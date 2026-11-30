@@ -2,11 +2,11 @@
 
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 
-from scripts.swarm_ledger import ledger_tasks
+from scripts.swarm_ledger import ledger_enhancement, ledger_tasks
 
 MASTER, ENGINEER, PLANNER = "master@a1b2c3-0001", "engineer@a1b2c3-0003", "planner@a1b2c3-0002"
 COMPLETE = "word " * 40 + "\nProof: the stored outcome passes."
@@ -119,3 +119,79 @@ def test_a_claim_that_completes_the_specification_is_graded_on_the_new_text() ->
     assert ctx.refused == []
     assert (target["state"], target["claimed_by"], target["description"]) == ("claimed", ENGINEER, COMPLETE)
     assert "enhancement" not in target
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_an_assignment_stages_no_specification_field_it_leaves_unchanged() -> None:
+    task: dict[str, Any] = {"id": "t1", "state": "open", "lane": "eng", "description": "Old.", "territory": "x"}
+    fields = {"state": "claimed", "claimed_by": ENGINEER, "description": "New text.", "territory": "x"}
+    ctx = Mock()
+    ctx.dirty = False
+    ledger_tasks._stage_grading(task, fields, write("t1", MASTER, **fields), ctx)
+    assert task == {"id": "t1", "state": "open", "lane": "eng", "description": "New text.", "territory": "x"}
+    assert [found.args for found in ctx.stamp.call_args_list] == [("tasks/t1/description", MASTER)]
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize(
+    "task,fields,expected",
+    [
+        ({"state": "done", "claimed_by": ENGINEER}, {"claimed_by": PLANNER}, False),
+        ({"state": "claimed", "claimed_by": ENGINEER}, {"state": "claimed"}, False),
+        ({}, {"state": "claimed"}, True),
+        ({}, {"claimed_by": ENGINEER}, True),
+    ],
+)
+def test_assigning_reads_the_task_state_when_the_write_names_none(
+    task: dict[str, Any], fields: dict[str, Any], expected: bool
+) -> None:
+    assert ledger_enhancement.assigning(task, fields) is expected
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_a_reassigned_claim_is_graded_as_open_work_and_held(monkeypatch: pytest.MonkeyPatch) -> None:
+    graded: list[list[str]] = []
+
+    def mark(doc: dict[str, Any], task: dict[str, Any], problems: list[str], ctx: Any) -> bool:
+        graded.append(problems)
+        return bool(problems)
+
+    monkeypatch.setattr(ledger_enhancement, "mark", mark)
+    task: dict[str, Any] = {
+        "id": "t1",
+        "lane": "eng",
+        "state": "claimed",
+        "claimed_by": ENGINEER,
+        "description": "Thin.",
+    }
+    ctx = context()
+    assert ledger_enhancement.assignment(ledger(task), task, {"claimed_by": PLANNER}, ctx) is True
+    assert [bool(problems) for problems in graded] == [True]
+    assert ctx.refused == ["task t1 is held for unfrozen grading"]
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_a_refused_enhancement_identity_holds_the_task_unmarked() -> None:
+    task: dict[str, Any] = {"id": "t1", "lane": "eng", "state": "open"}
+    ctx = context()
+    other = {"id": "enhance-t1", "lane": "plan", "state": "open", "enhances": "t9"}
+    assert ledger_enhancement.mark(ledger(task, other), task, ["thin"], ctx) is True
+    assert "enhancement" not in task
+    assert ctx.refused == ["enhancement identity for task t1 is already used"]
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_a_planned_mark_stamps_and_records_the_needed_enhancement(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ledger_enhancement, "planning", lambda *args: True)
+    task: dict[str, Any] = {"id": "t1"}
+    ctx = Mock()
+    assert ledger_enhancement.mark(ledger(task), task, ["thin"], ctx) is True
+    assert task["enhancement"] == "needed"
+    assert ctx.stamp.call_args_list == [call("tasks/t1/enhancement", "swarm")]
+    assert ctx.record.call_args_list == [call("swarm", "enhancement set", "tasks/t1", text="needed")]
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_a_batch_mark_without_an_item_names_the_empty_task() -> None:
+    mark = {"op": "task_enhancement", "by": "swarm", "enhancement": "needed", "expected": None}
+    assert ledger_enhancement.atomic([{"id": "thin-phase-", "by": "swarm"}, mark]) is True
