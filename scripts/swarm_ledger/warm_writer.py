@@ -3,14 +3,20 @@
 import argparse
 import json
 import os
+import select
 import signal
+import socket
 import socketserver
 import sys
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from scripts.scheduler.service import ROOT, revision
 from scripts.swarm_ledger import ledger_server
+from scripts.swarm_ledger.repository import postgres
 from scripts.tick.adapters import database_ledger
 from scripts.tick.adapters.writer_client import RAISED, connected, socket_path
 
@@ -26,6 +32,36 @@ def raised(exc: Exception) -> bytes:
     return RAISED + b"\n" + json.dumps(carried, default=str).encode()
 
 
+def hung_up(sock: socket.socket, woken: int, export: postgres.Export) -> None:
+    """Abandon ``export`` once the caller on ``sock`` hangs up, unless its answer ends first and writes to ``woken``."""
+    poller = select.poll()
+    poller.register(sock, select.POLLHUP)
+    poller.register(woken, select.POLLIN)
+    if any(fd == sock.fileno() for fd, _ in poller.poll()):
+        export.abandon()
+
+
+@contextmanager
+def watched(sock: socket.socket, path: str) -> Iterator[None]:
+    """Run an export answer so its database work stops once the caller on ``sock`` hangs up; run any other request
+    as it is."""
+    if not urlsplit(path).path.endswith("export"):
+        yield
+        return
+    export = postgres.Export()
+    woken, wake = os.pipe()
+    watcher = threading.Thread(target=hung_up, args=(sock, woken, export), daemon=True)
+    watcher.start()
+    try:
+        with postgres.exporting(export):
+            yield
+    finally:
+        os.write(wake, b"\0")
+        watcher.join()
+        os.close(wake)
+        os.close(woken)
+
+
 class Answering(socketserver.StreamRequestHandler):
     """One ledger API request on the writer socket, answered as the caller it names."""
 
@@ -37,7 +73,7 @@ class Answering(socketserver.StreamRequestHandler):
         if not sent:
             return
         asked = json.loads(sent)
-        with database_ledger.acting(asked["principal"]):
+        with database_ledger.acting(asked["principal"]), watched(self.connection, asked["path"]):
             try:
                 _, status, body = database_ledger.replied(
                     asked["slug"], asked["path"], asked["payload"], asked["headers"]

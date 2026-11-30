@@ -7,6 +7,8 @@
   "tests": [
     "tests/swarm_ledger/test_export_answer_deadline.py::test_an_export_its_caller_waits_for_returns_its_connection_to_the_idle_pool",
     "tests/swarm_ledger/test_export_answer_deadline.py::test_an_export_whose_caller_hangs_up_is_cancelled_and_its_connection_closed",
-    "tests/swarm_ledger/test_export_answer_deadline.py::test_a_short_write_takes_a_connection_while_an_abandoned_export_runs"
+    "tests/swarm_ledger/test_export_answer_deadline.py::test_a_short_write_takes_a_connection_while_an_abandoned_export_runs",
+    "tests/swarm_ledger/test_export_answer_deadline.py::test_exports_hold_at_most_half_the_pool_and_a_write_takes_the_rest",
+    "tests/swarm_ledger/test_export_answer_deadline.py::test_an_export_the_full_pool_refuses_gives_back_its_export_slot"
   ]
 }

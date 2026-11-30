@@ -193,6 +193,7 @@ def test_an_export_whose_caller_hangs_up_is_cancelled_and_its_connection_closed(
     assert raw not in pool.idle
 
 
+@pytest.mark.wall_clock
 @pytest.mark.feature("ledger-export-answer-abandoned")
 def test_a_short_write_takes_a_connection_while_an_abandoned_export_runs(
     database: Database, writer: Path, monkeypatch: pytest.MonkeyPatch
@@ -212,3 +213,39 @@ def test_a_short_write_takes_a_connection_while_an_abandoned_export_runs(
         finally:
             connection.close()
         assert time.monotonic() - started < 4.0
+
+
+@pytest.mark.feature("ledger-export-answer-abandoned")
+def test_exports_hold_at_most_half_the_pool_and_a_write_takes_the_rest(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pool = postgres.Pool(ADDRESS)
+    exports = [pool.take(export=True) for _ in range(5)]
+    with monkeypatch.context() as patched:
+        clock = iter((0.0, 5.0))
+        patched.setattr(postgres.time, "monotonic", lambda: next(clock))
+        with pytest.raises(postgres.sqlite3.OperationalError, match="^ledger database pool export share exhausted$"):
+            pool.take(export=True)
+    assert pool.exporting == 5
+    write = pool.take()
+    assert write not in exports
+    pool.give(exports.pop())
+    pool.dismiss()
+    assert pool.take(export=True) not in exports
+    assert pool.exporting == 5
+    assert len(database.made) == 6
+
+
+@pytest.mark.feature("ledger-export-answer-abandoned")
+def test_an_export_the_full_pool_refuses_gives_back_its_export_slot(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_LEDGER_POOL_SHARE", "0.02")
+    pool = postgres.Pool(ADDRESS)
+    held = [pool.take(), pool.take()]
+    clock = iter((0.0, 5.0))
+    monkeypatch.setattr(postgres.time, "monotonic", lambda: next(clock))
+    with pytest.raises(postgres.sqlite3.OperationalError, match="^ledger database pool capacity exhausted$"):
+        pool.take(export=True)
+    assert pool.exporting == 0
+    assert pool.opened == len(held)
