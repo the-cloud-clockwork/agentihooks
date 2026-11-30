@@ -13,15 +13,15 @@ def _git(root: Path, *args: str, data: bytes | None = None) -> bytes:
     return subprocess.run(["git", "-C", str(root), *args], input=data, check=True, capture_output=True).stdout
 
 
-def _frozen(registry: dict[str, Any], path: str) -> None:
-    if path not in registry or Path(path).is_absolute() or ".." in Path(path).parts:
+def _require_frozen(root: Path, registry: dict[str, Any], path: str) -> None:
+    if path not in registry or not (root / path).resolve().is_relative_to(root.resolve()):
         raise ValueError(f"Not a frozen gate file: {path}")
 
 
 def announce(root: Path, workflow: str, candidate: Path) -> str:
     registry_path = root / FROZEN
     registry = json.loads(registry_path.read_bytes())
-    _frozen(registry, workflow)
+    _require_frozen(root, registry, workflow)
     content = candidate.read_bytes()
     blob = _git(root, "hash-object", "--stdin", data=content).decode().strip()
     stored = root / CANDIDATES / blob
@@ -35,7 +35,7 @@ def announce(root: Path, workflow: str, candidate: Path) -> str:
 
 def land(root: Path, workflow: str, blob: str, base: str = "origin/dev") -> None:
     registry = json.loads(_git(root, "show", f"{base}:{FROZEN}"))
-    _frozen(registry, workflow)
+    _require_frozen(root, registry, workflow)
     if blob not in registry[workflow]:
         raise ValueError(f"Candidate not announced for {workflow}: {blob}")
     content = _git(root, "show", f"{base}:{CANDIDATES}/{blob}")

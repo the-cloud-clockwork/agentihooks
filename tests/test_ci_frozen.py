@@ -10,6 +10,13 @@ from scripts import gate_protected
 WORKFLOW = ".github/workflows/gate-protected.yml"
 CONTENT = "name: Reviewed café\r\non: push\r\n".encode()
 REGISTERED = b"ACCEPTED = 1\n"
+REFUSED = [
+    (".github/workflows/unknown.yml", False),
+    ("scripts/unregistered.py", False),
+    ("../escape", True),
+    ("{outside}", True),
+    ("scripts/link", True),
+]
 
 
 def git(root, *args, data=None):
@@ -36,16 +43,31 @@ def frozen_repo(tmp_path):
     return root
 
 
+def accept(root: Path, path: str, blobs: list[str]) -> None:
+    registry = root / gate_protected.FROZEN
+    accepted = json.loads(registry.read_bytes())
+    accepted[path] = blobs
+    registry.write_text(json.dumps(accepted))
+
+
 def register(root: Path, path: str) -> str:
     frozen = root / path
     frozen.parent.mkdir(parents=True, exist_ok=True)
     frozen.write_bytes(REGISTERED)
-    registry = root / gate_protected.FROZEN
-    accepted = json.loads(registry.read_bytes())
-    accepted[path] = [git(root, "hash-object", path).decode()]
-    registry.write_text(json.dumps(accepted))
+    blob = git(root, "hash-object", path).decode()
+    accept(root, path, [blob])
     commit(root)
-    return accepted[path][0]
+    return blob
+
+
+def refused_key(root: Path, path: str, registered: bool, blobs: list[str]) -> str:
+    link = root / "scripts" / "link"
+    link.parent.mkdir(exist_ok=True)
+    link.symlink_to(root.parent / "escape")
+    key = path.format(outside=root.parent / "escape")
+    if registered:
+        accept(root, key, blobs)
+    return key
 
 
 def test_successor_lands_stored_candidate_without_another_announcement(tmp_path):
@@ -97,19 +119,15 @@ def test_landing_refuses_invalid_stored_candidates(tmp_path, fault):
 
 
 @pytest.mark.feature("frozen-candidate-command-registered-files")
-@pytest.mark.parametrize(
-    "path", [".github/workflows/unknown.yml", "scripts/unregistered.py", "../escape.yml", "absolute"]
-)
-def test_announcement_refuses_paths_outside_the_registry_or_the_repository(tmp_path: Path, path: str) -> None:
+@pytest.mark.parametrize(("path", "registered"), REFUSED)
+def test_announcement_refuses_paths_outside_the_registry_or_the_repository(
+    tmp_path: Path, path: str, registered: bool
+) -> None:
     from scripts import ci_frozen
 
     root = frozen_repo(tmp_path)
-    key = str(tmp_path / "escape.yml") if path == "absolute" else path
+    key = refused_key(root, path, registered, [])
     registry = root / gate_protected.FROZEN
-    accepted = json.loads(registry.read_bytes())
-    if path in ("../escape.yml", "absolute"):
-        accepted[key] = []
-        registry.write_text(json.dumps(accepted))
     before = registry.read_bytes()
     candidate = tmp_path / "reviewed.yml"
     candidate.write_bytes(CONTENT)
@@ -120,21 +138,19 @@ def test_announcement_refuses_paths_outside_the_registry_or_the_repository(tmp_p
 
 
 @pytest.mark.feature("frozen-candidate-command-registered-files")
-@pytest.mark.parametrize("path", ["scripts/unregistered.py", "../escape.py", "absolute"])
-def test_landing_refuses_paths_outside_the_registry_or_the_repository(tmp_path: Path, path: str) -> None:
+@pytest.mark.parametrize(("path", "registered"), REFUSED)
+def test_landing_refuses_paths_outside_the_registry_or_the_repository(
+    tmp_path: Path, path: str, registered: bool
+) -> None:
     from scripts import ci_frozen
 
     root = frozen_repo(tmp_path)
-    key = str(tmp_path / "escape.py") if path == "absolute" else path
     candidate = tmp_path / "reviewed.yml"
     candidate.write_bytes(CONTENT)
     blob = ci_frozen.announce(root, WORKFLOW, candidate)
-    if path != "scripts/unregistered.py":
-        registry = root / gate_protected.FROZEN
-        accepted = json.loads(registry.read_bytes())
-        accepted[key] = [blob]
-        registry.write_text(json.dumps(accepted))
+    key = refused_key(root, path, registered, [blob])
     commit(root)
+    assert (key in json.loads(git(root, "show", f"dev:{gate_protected.FROZEN}"))) == registered
     with pytest.raises(ValueError, match=rf"^Not a frozen gate file: {re.escape(key)}$"):
         ci_frozen.land(root, key, blob, "dev")
     assert not (root / key).exists()
