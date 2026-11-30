@@ -1423,13 +1423,13 @@ class Scheduler:
         self._drop(run)
 
     def _retire_groups(self) -> list[str]:
-        """Close every live merge group grade whose head no merge group ref of its repository carries and the dev
-        branch of that repository does not reach, listing the refs of each such repository once: the run is forgotten
-        and the pending jobs of its head are dropped unless another live grade of any repository grades that head,
-        since a job names its head alone. Nothing is posted, recorded as evidence or counted as graded. A head dev
-        reaches merged with its group and keeps grading to its verdict. A grade pushed to a grade ref is never retired,
-        and a listing or reachability check git cannot produce retires nothing of that repository and is named in the
-        actions."""
+        """Close every live merge group grade whose head no merge group ref of its repository carries and no other
+        ref every node mirror fetches reaches, listing the refs of each such repository once: the run is forgotten and
+        the pending jobs of its head are dropped unless another live grade of any repository grades that head, since a
+        job names its head alone. Nothing is posted, recorded as evidence or counted as graded. A head that merged with
+        its group, which the dev branch then reaches, keeps grading to its verdict. A grade pushed to a grade ref is
+        never retired, and a listing or reachability check git cannot produce retires nothing of that repository and
+        is named in the actions."""
         origins = self._origins()
         groups = {
             run: origin for run, origin in origins.items() if origin["tier"] == Priority.QUEUE and not origin["ref"]
@@ -1444,7 +1444,7 @@ class Scheduler:
                     for run, origin in groups.items()
                     if origin["repo"] == repo
                     and origin["head"] not in carried
-                    and not self._merged(repo, origin["head"])
+                    and not self._reachable(repo, origin["head"])
                 }
             except (subprocess.SubprocessError, GitAuthRefused) as error:
                 actions.append(f"cannot list the merge groups of {repo}: {error}")
@@ -1458,9 +1458,10 @@ class Scheduler:
             actions.append(f"retired {run}: {reason}, dropped {len(dropped)} pending units")
         return actions
 
-    def _merged(self, repo: str, head: str) -> bool:
-        """Return whether the dev branch of the repository reaches a merge group head, asking the expander only until
-        it answers yes, since dev never rewinds."""
+    def _reachable(self, repo: str, head: str) -> bool:
+        """Return whether a ref every node mirror fetches reaches a merge group head, as the dev branch of the
+        repository does once the group merged, asking the expander only until it answers yes, since dev never
+        rewinds."""
         if (repo, head) not in self._reached:
             if not self.ports.expander.reachable(repo, head):
                 return False

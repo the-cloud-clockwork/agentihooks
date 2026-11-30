@@ -303,6 +303,20 @@ def test_a_reachability_check_git_cannot_answer_retires_nothing_of_its_repositor
     assert run.lab.client.smembers(scheduler.LIVE) == {unanswered}
 
 
+@pytest.mark.feature("lab-retire-keeps-merged-groups")
+def test_a_head_whose_reachability_check_failed_is_retired_once_git_answers_that_no_ref_reaches_it(
+    lab: Callable[..., Run],
+) -> None:
+    run = _queued(lab, unit(1))
+    live = run.grade(HEAD_A).run
+    error = subprocess.CalledProcessError(128, ["git", "ls-remote", REPO])
+    _listing(run).gone.add(HEAD_A)
+    _listing(run).unreached[HEAD_A] = error
+    assert run.tick(1100) == [f"cannot list the merge groups of {REPO}: {error}"]
+    del _listing(run).unreached[HEAD_A]
+    assert run.tick(1200) == [_retired(live, 1)]
+
+
 @pytest.mark.feature("lab-retire-gone-merge-groups")
 @pytest.mark.parametrize(
     "error",
