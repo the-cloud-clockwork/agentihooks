@@ -8,7 +8,7 @@ import ledger_comments
 import ledger_kinds
 
 from scripts.forge.remote import CHANGE_LINK
-from scripts.swarm_ledger import ledger_plans, ledger_rank, ports, task_dependencies
+from scripts.swarm_ledger import ledger_enhancement, ledger_plans, ledger_rank, ports, task_dependencies
 from scripts.swarm_ledger.op_context import OpContext
 
 AUTHOR_RE = re.compile(r"^[A-Za-z][\w.@-]{0,63}$")
@@ -795,11 +795,34 @@ def _gated(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, task: dict[s
     return None
 
 
+def _stage_grading(task: dict[str, Any], fields: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> None:
+    if not ledger_enhancement.assigning(task, fields):
+        return
+    names = (
+        "description",
+        "territory",
+        "kind",
+        "contract",
+        "lane",
+        "phase",
+        "slice",
+        "plan_slice",
+        "branch",
+        "pr_url",
+        "merged_into",
+    )
+    staged = {key: value for key, value in fields.items() if key in names and task.get(key) != value}
+    _apply_update(task, {**task, **staged}, staged, op, ctx)
+
+
 def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     task_id = op["item"].split("/")[1]
     task = next((t for t in doc.get("tasks", []) if t["id"] == task_id), None)
     if (gated := _gated(doc, op, ctx, task)) is not None:
         return gated
+    if task.get("enhances") and task.get("out_of_scope") and op["fields"].get("state") == "done":
+        ctx.refused.append(f"{op['item']} enhancement planning was withdrawn")
+        return False
     op = _normalized(op)
     fields = _update_fields(task, op["fields"])
     after = {**task, **fields}
@@ -807,7 +830,10 @@ def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     if refusal := _done_refusal(doc, op, after):
         ctx.refused.append(refusal)
         return False
-    _apply_update(task, after, _changed(task, fields, op, ctx), op, ctx)
+    _stage_grading(task, fields, op, ctx)
+    if ledger_enhancement.assignment(doc, task, fields, ctx):
+        return False
+    _apply_update(task, {**task, **fields}, _changed(task, fields, op, ctx), op, ctx)
     return True
 
 
