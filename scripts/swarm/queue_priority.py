@@ -220,7 +220,7 @@ def lineage(
 def entitled(ledger: Any, slug: str, tasks: list[dict[str, Any]]) -> bool:
     """Whether a task naming the pull request is urgent or sits under a focus that no nearer freeze overrides. Each task
     is judged as its hierarchy read returns, each node is read once, and a task whose read is refused is passed over;
-    the first refusal is raised only when no other task is entitled."""
+    a refusal is raised only when no other task is entitled."""
     if any(task.get("rank") == "urgent" for task in tasks):
         return True
     records: list[dict[str, Any]] = ledger.freezes(slug)
@@ -236,17 +236,18 @@ def entitled(ledger: Any, slug: str, tasks: list[dict[str, Any]]) -> bool:
     def item(task_id: str) -> dict[str, Any] | None:
         return ledger.task(slug, task_id)
 
-    refused: list[OSError] = []
+    refused: OSError | None = None
     for task in tasks:
         try:
-            chain = ancestry(task, lineage(above, item, task))
+            graph = lineage(above, item, task)
         except OSError as exc:
-            refused.append(exc)
+            refused = exc
             continue
+        chain = ancestry(task, graph)
         if any(covers(target, task, chain) for target in focus) and not freeze.frozen(task, records, chain):
             return True
-    if refused:
-        raise refused[0]
+    if refused is not None:
+        raise refused
     return False
 
 
