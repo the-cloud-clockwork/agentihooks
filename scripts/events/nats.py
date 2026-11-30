@@ -184,16 +184,14 @@ def _consumer_config(durable: str, subject: str, policy: QueuePolicy) -> api.Con
     )
 
 
-async def _pull(
+async def _ensure_consumer(
     js: JetStreamContext,
     stream: str,
     durable: str,
     subject: str,
     policy: QueuePolicy,
     provision: bool,
-    legacy: str | None = None,
-) -> tuple[JetStreamContext.PullSubscription, int | None]:
-    durable = await existing_consumer(js, stream, durable, durable if legacy is None else legacy)
+) -> api.ConsumerInfo | None:
     wanted = legacy_filters(subject) if stream in {EVENT_STREAM, "AGENTIHOOKS_EVENTS"} else [subject]
     info: api.ConsumerInfo | None = None
     try:
@@ -212,6 +210,20 @@ async def _pull(
         if stream.endswith(("-DEAD", "_DEAD")):
             config.max_deliver = policy.max_deliver
         info = await js.add_consumer(stream, config=config)
+    return info
+
+
+async def _pull(
+    js: JetStreamContext,
+    stream: str,
+    durable: str,
+    subject: str,
+    policy: QueuePolicy,
+    provision: bool,
+    legacy: str | None = None,
+) -> tuple[JetStreamContext.PullSubscription, int | None]:
+    durable = await existing_consumer(js, stream, durable, durable if legacy is None else legacy)
+    info = await _ensure_consumer(js, stream, durable, subject, policy, provision)
     subscription = await js.pull_subscribe_bind(durable=durable, stream=stream)
     return subscription, None if info is None else int(info.created.timestamp() * 1000)
 
@@ -264,11 +276,6 @@ def _undecodable(message: Msg) -> Envelope:
     )
 
 
-@dataclass
-class _PullError(Exception):
-    error: Exception
-
-
 class NatsConsumer:
     def __init__(
         self,
@@ -288,15 +295,9 @@ class NatsConsumer:
         self._swarm = swarm
         self._credentials = credentials
         self.created: int | None = None
-        self._on_fetch_error: Callable[[], None] | None = None
 
     def fetch(self, batch: int, timeout_ms: int) -> list[NatsDelivery]:
-        try:
-            return self._loop.run(self._fetch(batch, timeout_ms))
-        except _PullError as failure:
-            if self._on_fetch_error is not None:
-                self._on_fetch_error()
-            raise failure.error from None
+        return self._loop.run(self._fetch(batch, timeout_ms))
 
     async def _fetch(self, batch: int, timeout_ms: int) -> list[NatsDelivery]:
         loop = asyncio.get_running_loop()
@@ -310,8 +311,6 @@ class NatsConsumer:
                 messages = await self._subscription.fetch(batch, timeout=timeout)
             except asyncio.TimeoutError:
                 return []
-            except Exception as error:
-                raise _PullError(error) from error
             deliveries = list[NatsDelivery]()
             parts = 0
             for msg in messages:
@@ -448,13 +447,15 @@ class NatsEventLog:
         return self._loop.run(_publish(self._js, target, self._stream, event))
 
     def consumer(self, durable: str, subject: str, policy: QueuePolicy | None = None) -> NatsConsumer:
-        """Reuse one pull binding per durable and subject until a fetch fails."""
-        policy = policy or self._policy
+        """Return the consumer of ``durable`` on ``subject``, binding its pull subscription on the first call only, so
+        a caller that asks again on every pass keeps one subscription on the connection."""
         with self._lock:
+            policy = policy or self._policy
             if self._policies.setdefault(durable, policy) != policy:
                 raise ValueError(f"durable consumer {durable!r} already has another policy")
             bound = self._consumers.get((durable, subject))
             if bound is not None:
+                self._loop.run(self._recover(bound, subject, policy))
                 return bound
             subscription, created = self._loop.run(
                 _pull(self._js, self._stream, consumer_name(durable), subject, policy, self._provision, durable)
@@ -463,15 +464,16 @@ class NatsEventLog:
                 self._loop, subscription, self._js, policy, f"events.{durable}", self._swarm, self._credentials
             )
             consumer.created = created
-            consumer._on_fetch_error = functools.partial(self._discard, (durable, subject), consumer)
             self._consumers[(durable, subject)] = consumer
             return consumer
 
-    def _discard(self, key: tuple[str, str], consumer: NatsConsumer) -> None:
-        with self._lock:
-            if self._consumers.get(key) is consumer:
-                del self._consumers[key]
-                self._loop.run(consumer._subscription.unsubscribe())
+    async def _recover(self, consumer: NatsConsumer, subject: str, policy: QueuePolicy) -> None:
+        durable = consumer._subscription._consumer
+        try:
+            await self._js.consumer_info(self._stream, durable)
+        except NotFoundError:
+            info = await _ensure_consumer(self._js, self._stream, durable, subject, policy, self._provision)
+            consumer.created = None if info is None else int(info.created.timestamp() * 1000)
 
 
 @dataclass(frozen=True)
