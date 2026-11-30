@@ -2,7 +2,7 @@
 it released, in swarm Redis apart from the hive reports and the controller pod."""
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -169,6 +169,34 @@ def _at(rig: SimpleNamespace, wall_ms: int) -> None:
     rig.wall.return_value = wall_ms
 
 
+def _race(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, write: Callable[[], Any], times: int) -> list[str]:
+    """Let another hub run ``write`` on the swarm Redis right after each of the next ``times`` record reads, and
+    return every record read."""
+    pipeline = rig.store.redis.pipeline
+    left: list[int] = [times]
+    reads: list[str] = []
+
+    def racing(*args: Any, **kwargs: Any) -> Any:
+        """A pipeline whose record reads let the other hub write first."""
+        pipe = pipeline(*args, **kwargs)
+        read = pipe.hget
+
+        def raced(*fields: str) -> Any:
+            """Read the record, then let the other hub write."""
+            value = read(*fields)
+            reads.append(fields[1])
+            if left[0]:
+                left[0] -= 1
+                write()
+            return value
+
+        monkeypatch.setattr(pipe, "hget", raced)
+        return pipe
+
+    monkeypatch.setattr(rig.store.redis, "pipeline", racing)
+    return reads
+
+
 @pytest.mark.feature("hub-exit-hold-record")
 def test_an_open_provider_outage_hold_records_the_agent_its_check_and_when_it_began(rig: SimpleNamespace) -> None:
     _open_outage(rig, "provider")
@@ -327,6 +355,36 @@ def test_past_its_cap_the_swarm_drops_the_exit_released_longest_ago_and_never_an
         "engineer-3",
         "engineer-4",
     ]
+
+
+@pytest.mark.feature("hub-exit-hold-record")
+def test_a_release_another_hub_writes_between_read_and_write_is_read_again(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hub import exit_holds
+
+    exit_holds.note(rig.store, "rig", rig.agent, "open provider outage", NOW)
+    field = f"{rig.agent.execution_id}:{rig.agent.generation}"
+    reads = _race(rig, monkeypatch, lambda: exit_holds.note(rig.store, "rig", rig.agent, "", NOW + MINUTE), 1)
+    exit_holds.note(rig.store, "rig", rig.agent, "", NOW + 2 * MINUTE)
+    assert reads == [field, field, field]
+    assert _holds(rig) == [_span("open provider outage", NOW, NOW + MINUTE)]
+
+
+@pytest.mark.feature("hub-exit-hold-record")
+def test_a_record_another_hub_rewrites_after_every_read_raises_after_its_attempts(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from redis.exceptions import WatchError
+
+    from scripts.hub import exit_holds
+
+    key, writes = rig.store.key("rig", exit_holds.KEY), iter(range(exit_holds.ATTEMPTS))
+    reads = _race(rig, monkeypatch, lambda: rig.store.redis.hset(key, "other", next(writes)), exit_holds.ATTEMPTS)
+    with pytest.raises(WatchError):
+        exit_holds.note(rig.store, "rig", rig.agent, "open provider outage", NOW)
+    assert len(reads) == exit_holds.ATTEMPTS
+    assert rig.store.redis.hkeys(key) == ["other"]
 
 
 @pytest.mark.feature("hub-exit-hold-record")

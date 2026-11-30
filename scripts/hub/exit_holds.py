@@ -6,10 +6,13 @@ import json
 import time
 from typing import Any
 
+from redis.exceptions import WatchError
+
 from scripts.swarm.store import AgentRecord
 
 KEY = "exit-holds"
 ROWS = 100
+ATTEMPTS = 5
 DAY_MS = 24 * 60 * 60_000
 MINUTE_MS = 60_000
 CLOCK = "%H:%M"
@@ -21,21 +24,38 @@ def note(store: Any, slug: str, agent: AgentRecord, check: str, now_ms: int) -> 
     """Keep the decision for ``agent``'s exit: ``check`` names what holds it, empty when nothing does.
 
     The same check as the open hold writes nothing, another check releases the open hold and opens its own, and a
-    decision that no longer holds releases the open hold once.
+    decision that no longer holds releases the open hold once. The read and the write are one transaction on the
+    swarm's hash, read again when another hub writes it between them, at most ATTEMPTS times.
     """
     key, field = store.key(slug, KEY), f"{agent.execution_id}:{agent.generation}"
-    raw = store.redis.hget(key, field)
+    with store.redis.pipeline() as pipe:
+        for attempt in range(ATTEMPTS):
+            try:
+                if _written(pipe, key, field, agent, check, now_ms):
+                    _trim(store, key)
+                return
+            except WatchError:
+                if attempt + 1 == ATTEMPTS:
+                    raise
+
+
+def _written(pipe: Any, key: str, field: str, agent: AgentRecord, check: str, now_ms: int) -> bool:
+    """Apply the decision to the exit's record while ``key`` is watched, False when it changes nothing."""
+    pipe.watch(key)
+    raw = pipe.hget(key, field)
     record: dict[str, Any] = json.loads(raw) if raw else _record(agent)
     holds: list[dict[str, Any]] = record["holds"]
     current = holds[-1] if holds and holds[-1]["released_at"] is None else None
     if (current["check"] if current else "") == check:
-        return
+        return False
     if current:
         current["released_at"] = now_ms
     if check:
         holds.append({"check": check, "began_at": now_ms, "released_at": None})
-    store.redis.hset(key, field, json.dumps(record))
-    _trim(store, key)
+    pipe.multi()
+    pipe.hset(key, field, json.dumps(record))
+    pipe.execute()
+    return True
 
 
 def records(store: Any, slug: str) -> list[dict[str, Any]]:
