@@ -4,7 +4,6 @@ import urllib.error
 from email.message import Message
 from typing import Any
 
-import fakeredis
 import pytest
 
 from hooks.memory import embedding_process
@@ -81,11 +80,20 @@ def register(source: MemorySource, store: VectorStore) -> engine.Register:
         b'{"error":{"code":"content_filter"}}',
         b'{"error":{"type":"content_policy_violation"}}',
         b'{"error":{"code":null,"type":"content_policy_violation"}}',
+        b'{"error":{"code":"content_policy_violation"}}'.ljust(2 << 20, b" "),
     ],
-    ids=["policy-code", "filter-code", "policy-type", "null-code-policy-type"],
+    ids=["policy-code", "filter-code", "policy-type", "null-code-policy-type", "exact-limit"],
 )
 def test_gateway_preserves_a_typed_safe_line_refusal(http: EmbeddingHTTP, body: bytes) -> None:
     http.failures["refused"] = (400, body)
+    provider = embedding_process.Provider(
+        EmbeddingModel("test-embedding", 2), "https://embedding.invalid/v1/embeddings", "test-key"
+    )
+    with pytest.raises(ValueError) as provider_error:
+        provider.embed(["refused"])
+    assert provider_error.type.__name__ == "EmbeddingRefusalError"
+    assert str(provider_error.value) == "embedding provider refused this input"
+    http.requests.clear()
     embedder = engine.FailFastEmbedder(gateway.GatewayEmbedder())
     with pytest.raises(ValueError) as error:
         embedder.embed("refused")
@@ -114,6 +122,8 @@ def test_reindex_reports_a_refusal_and_indexes_later_lines(http: EmbeddingHTTP) 
 
 @pytest.mark.feature("instruction-register-embedding-refusal")
 def test_backfill_skips_only_the_refused_line_and_preserves_incoming_registration(http: EmbeddingHTTP) -> None:
+    import fakeredis
+
     entries = tuple(Instruction(text, text) for text in ("known", "refused", "good-after", "incoming"))
     source = MemorySource({"seat": entries})
     client: Any = fakeredis.FakeRedis(decode_responses=True)
