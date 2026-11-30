@@ -94,8 +94,7 @@ ending in `.svc` or `.svc.cluster.local`. For example, the cluster gateway can u
 require valid ASCII DNS labels and ports. URLs containing credentials, queries or
 fragments are refused. Service HTTP also rejects control characters. Requests have
 a thirty second timeout and a two mebibyte response limit. Redirects are refused.
-Requests to the built in gateway, `https://llm.homeofanton.com` with any path,
-also carry `CF-Access-Client-Id` and `CF-Access-Client-Secret` from
+Requests to the built in gateway host, with any path, also carry `CF-Access-Client-Id` and `CF-Access-Client-Secret` from
 `SWARM_ACCESS_CLIENT_ID` and `SWARM_ACCESS_CLIENT_SECRET` when both are set, so a
 workstation passes the Cloudflare Access application in front of it. Requests to
 any other host, and plain HTTP, carry neither.
