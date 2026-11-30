@@ -11,7 +11,7 @@ from tests.gates.test_first_read_paged_brief import _saved
 
 
 @pytest.mark.feature("first-read-quoted-failure")
-@pytest.mark.parametrize("shape", ["dictionary", "process", "process-final"])
+@pytest.mark.parametrize("shape", ["dictionary", "encoded", "process", "process-final"])
 @pytest.mark.parametrize("first", [1, 3])
 @pytest.mark.parametrize("status", [0, 1])
 def test_saved_page_uses_transport_status(tmp_path: Path, shape: str, first: int, status: int) -> None:
@@ -36,7 +36,9 @@ def test_saved_page_uses_transport_status(tmp_path: Path, shape: str, first: int
     assert _decision("Bash", {"command": command}).allowed
     page = "".join(lines[first - 1 :])
     response: Any = {"exit_code": status, "output": page}
-    if shape != "dictionary":
+    if shape == "encoded":
+        response = json.dumps(response)
+    elif shape != "dictionary":
         separator = "Final output" if shape == "process-final" else "Output"
         response = f"Process exited with code {status}\n{separator}:\n{page}"
     first_read.mark(
@@ -51,7 +53,7 @@ def test_saved_page_uses_transport_status(tmp_path: Path, shape: str, first: int
 
 
 @pytest.mark.feature("first-read-quoted-failure")
-@pytest.mark.parametrize("shape", ["dictionary", "process", "process-final", "unified", "code"])
+@pytest.mark.parametrize("shape", ["dictionary", "encoded", "process", "process-final", "unified", "code"])
 @pytest.mark.parametrize("status", [0, 1])
 def test_json_handoff_page_remains_content(tmp_path: Path, shape: str, status: int) -> None:
     content = 'Seat eng-1@proof.\nHandoff:\n{"exit_code":1}\nCulture:\nnone\n'
@@ -64,6 +66,8 @@ def test_json_handoff_page_remains_content(tmp_path: Path, shape: str, status: i
             response = f"Process exited with code {status}\n{separator}:\n{page}"
             if shape == "unified":
                 response = f"Script completed\nOutput:\n{response}"
+        elif first == 3 and shape == "encoded":
+            response = json.dumps(response)
         elif first == 3 and shape == "code":
             response = "Script completed\nOutput:\n" + json.dumps(response)
         first_read.mark(

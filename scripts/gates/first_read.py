@@ -215,13 +215,11 @@ def _result_parts(response: Any, shell_page: bool = False) -> list[Any]:
     envelope = _envelope(response)
     if envelope:
         return _enveloped_parts(response, envelope[1], shell_page)
-    if shell_page:
-        return [response]
     try:
         decoded = json.loads(response)
     except ValueError:
         return [response]
-    return [response, *_result_parts(decoded)]
+    return [response, *_result_parts(decoded, shell_page)]
 
 
 def _enveloped_parts(response: str, body: str, shell_page: bool) -> list[Any]:
