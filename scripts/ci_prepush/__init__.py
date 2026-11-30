@@ -121,19 +121,26 @@ def _snapshot_sources(root: Path, merge_base: str, grade: Path) -> None:
             target.write_text(shown.stdout)
 
 
-def plan(root: Path, base: str, grade: Path) -> list[tuple[str, list[str]]]:
-    merge_base = _git(root, "merge-base", base, "HEAD")
+def _size_step(root: Path, revision: str, grade: Path) -> list[tuple[str, list[str]]]:
+    if not _git(root, "ls-tree", revision, ALLOWLIST):
+        print(f"ci_prepush: size limits skipped; the merge base {revision[:12]} holds no {ALLOWLIST} to grade against.")
+        return []
     for name in (ALLOWLIST, GRADER):
         target = grade / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(_git(root, "show", f"{merge_base}:{name}") + "\n")
-    _snapshot_sources(root, merge_base, grade)
+        target.write_text(_git(root, "show", f"{revision}:{name}") + "\n")
+    _snapshot_sources(root, revision, grade)
+    return [("size limits", [sys.executable, "-I", str(grade / GRADER), "--base", str(grade), "--head", str(root)])]
+
+
+def plan(root: Path, base: str, grade: Path) -> list[tuple[str, list[str]]]:
+    merge_base = _git(root, "merge-base", base, "HEAD")
     python = sys.executable
     steps = [
         ("ruff check", [python, "-m", "ruff", "check", *LINTED]),
         ("ruff format", [python, "-m", "ruff", "format", "--check", *LINTED]),
-        ("size limits", [python, "-I", str(grade / GRADER), "--base", str(grade), "--head", str(root)]),
     ]
+    steps.extend(_size_step(root, merge_base, grade))
     steps.extend(_comment_step(root, merge_base, grade))
     steps.extend(_type_step(root, base, merge_base, grade))
     from hooks.context.local_test_guard import local_tests_allowed
