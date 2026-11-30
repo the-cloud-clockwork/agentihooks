@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from scripts.swarm_ledger import ledger_closed, models, ports, request_metrics
 
-from ..repository import live_rows
+from ..repository import hierarchy, live_rows
 from ..repository.fragments import Fragment, exported, members
 from ..repository.rows import children, encode
 from . import resources, schemas, summary, task_list
@@ -72,8 +72,15 @@ def dispatch(handler: object, services: Services) -> dict | str | None:
     return ledger_operation(handler, services, slug, path, principal)
 
 
+def task_scoped(path: str, query: dict[str, Any]) -> dict[str, Any]:
+    """The query, refused when it names a task on any read but a plain freezes read."""
+    if "task" in query and (path != "freezes" or query.keys() - {"task"}):
+        raise APIError(400, "schema_invalid", "Only a plain freezes read takes task")
+    return query
+
+
 def ledger_get(handler: object, services: Services, slug: str, path: str) -> dict | None:
-    query: dict[str, Any] = pagination(handler.path)
+    query: dict[str, Any] = task_scoped(path, pagination(handler.path))
     if path.startswith("sections/"):
         return section_read(services, slug, path.removeprefix("sections/"), query)
     if query.get("state") == "open":
@@ -102,6 +109,8 @@ def ledger_get(handler: object, services: Services, slug: str, path: str) -> dic
 def ledger_read(services: Services, slug: str, path: str, query: dict[str, Any]) -> dict[str, Any]:
     if path.split("/")[0] == "hierarchy":
         return resources.hierarchy_read(services.repository, slug, path, query)
+    if path == "freezes" and "task" in query:
+        return freezes_covering(services, slug, query["task"])
     if path.split("/")[0] == "focus":
         paged = focus_tasks(services, slug, path, query)
         return focus_read(services, slug, path) if paged is None else paged
@@ -127,6 +136,21 @@ def ledger_read(services: Services, slug: str, path: str, query: dict[str, Any])
         return resources.read(services.repository.read(slug, *keys), path, query)
     entry = services.repository.current(slug)
     return resources.read(entry.state, path, query, entry.views)
+
+
+def freezes_covering(services: Services, slug: str, task: str) -> dict[str, Any]:
+    """The freeze and focus records whose target covers one task: a node on its chain or a lane or kind selector
+    matching it, in one reply instead of the whole freezes collection."""
+    state: dict[str, Any] = services.repository.current(slug).state
+    tasks: list[dict[str, Any]] = state.get("tasks") or []
+    found = next((row for row in tasks if row.get("id") == task), None)
+    if found is None:
+        raise APIError(404, "resource_missing", "No such task")
+    graph: dict[str, Any] = hierarchy.project(state)[0]  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    chain = live_rows.ancestry(found, graph)
+    records: list[dict[str, Any]] = state.get("freezes") or []
+    data = [row for row in records if live_rows.covers(row["target"], found, chain)]
+    return {"data": data, "revision": resources.revision(data)}
 
 
 def open_read(services: Services, slug: str, path: str, query: dict[str, Any]) -> dict[str, Any]:

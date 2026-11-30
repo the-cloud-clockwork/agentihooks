@@ -251,6 +251,24 @@ class LedgerClient:
         """The ledger's freeze and focus records, read without its tasks."""
         return self._resource(slug, "freezes", collection=True)
 
+    def freezes_covering(self, slug: str, task: str) -> list[dict[str, Any]]:
+        """The freeze and focus records whose target covers one task, read by a scoped query.
+
+        A ledger server older than the task query refuses it as schema_invalid; only then is the whole freezes
+        collection read, which holds every covering record.
+        """
+        rows: list[dict[str, Any]]
+        try:
+            rows = self._resource(slug, f"freezes?{urlencode({'task': task})}")
+        except urllib.error.HTTPError as exc:
+            from scripts.swarm_ledger.api.client import failure
+
+            replay, error = failure(exc)
+            if exc.code != 400 or error.get("code") != "schema_invalid":
+                raise replay from None
+            rows = self.freezes(slug)
+        return rows
+
     def work_tree(self, slug: str) -> dict[str, list[dict[str, Any]]]:
         """The ledger's plans, phases and slices keyed by collection, read without its tasks."""
         return {name: self._resource(slug, name, collection=True) for name in ("plans", "phases", "slices")}
