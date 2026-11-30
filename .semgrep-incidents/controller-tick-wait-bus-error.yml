@@ -1,0 +1,16 @@
+rules:
+  - id: controller-tick-wait-bus-error
+    languages: [python]
+    severity: ERROR
+    message: Controller scheduler waits must catch bus unavailable errors beside Redis errors and finish on the local clock.
+    paths:
+      include:
+        - /scripts/swarm/controller.py
+        - controller-tick-wait-bus-error.py
+    patterns:
+      - pattern: scheduled_wait(...)
+      - pattern-inside: |
+          try:
+              ...
+          except store_errors() as $EXC:
+              ...

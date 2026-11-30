@@ -18,5 +18,5 @@ rules:
       - pattern-not-inside: |
           try:
               ...
-          except store_errors() as $EXC:
+          except <... store_errors() ...> as $EXC:
               ...
