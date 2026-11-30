@@ -589,9 +589,10 @@ def graded(*rows: dict[str, Any]) -> dict[str, Any]:
 
 
 @pytest.mark.feature("swarm-unfrozen-task-grading")
-def test_a_grade_of_frozen_work_withdraws_only_its_active_planning() -> None:
+@pytest.mark.parametrize("plan_state,claimant", [("open", ""), ("claimed", PLANNER), ("blocked", PLANNER)])
+def test_a_grade_of_frozen_work_withdraws_only_its_active_planning(plan_state: str, claimant: str) -> None:
     target = {"id": TARGET, "lane": "eng", "state": "open", "description": "Thin.", "frozen": True}
-    active = {"id": ENHANCE, "lane": "plan", "kind": "plan", "state": "claimed", "claimed_by": PLANNER}
+    active = {"id": ENHANCE, "lane": "plan", "kind": "plan", "state": plan_state, "claimed_by": claimant}
     active["enhances"] = TARGET
     done = {"id": "enhance-old", "lane": "plan", "kind": "plan", "state": "done", "enhances": TARGET}
     other = {"id": "enhance-t2", "lane": "plan", "kind": "plan", "state": "open", "enhances": "t2"}
@@ -607,7 +608,7 @@ def test_a_grade_of_frozen_work_withdraws_only_its_active_planning() -> None:
     assert ctx.refused == ["earlier"]
     ctx.stamp.assert_called_once_with(f"tasks/{ENHANCE}/out_of_scope", "swarm")
     ctx.record.assert_called_once_with(
-        "swarm", "enhancement withdrawn", f"tasks/{ENHANCE}", recipient=PLANNER, target_task=TARGET
+        "swarm", "enhancement withdrawn", f"tasks/{ENHANCE}", recipient=claimant, target_task=TARGET
     )
     assert ledger_enhancement.grade(doc, target, Mock()) is True
 
@@ -624,6 +625,7 @@ def test_a_grade_of_unfrozen_thin_work_resumes_its_planner_and_marks_it_needed()
     assert target["enhancement"] == "needed"
     resumed = {"state": "open", "claimed_by": "", "enhances": TARGET, "out_of_scope": False, "claim_generation": 3}
     assert plan == {"id": ENHANCE, "lane": "plan", "kind": "plan", **resumed}
+    assert [row["id"] for row in doc["tasks"]] == [TARGET, ENHANCE]
     assert ctx.refused == []
     stamps = [(f"tasks/{ENHANCE}/out_of_scope", "swarm"), (f"tasks/{TARGET}/enhancement", "swarm")]
     assert [found.args for found in ctx.stamp.call_args_list] == stamps

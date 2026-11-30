@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2930",
   "behaviour": "Effective thaw and authoritative assignment grade current unfrozen work before exposing it; linked enhancement planning withdraws safely across active states, reuses its identity on thaw and preserves both records on refused release or a later target decision.",
-  "seam": "ledger_freezes.apply, ledger_tasks.apply, enhance_sweep.release and enhance_review.settle through real ledger mutation",
+  "seam": "ledger_freezes.apply, ledger_tasks.apply, enhance_sweep.release and enhance_review.settle through real ledger mutation, and ledger_enhancement.apply on a task grade operation in process",
   "tests": [
     "tests/swarm_ledger/test_ledger_freezes.py::test_effective_thaw_grades_before_exposing_thin_work",
     "tests/swarm_ledger/test_ledger_freezes.py::test_a_remaining_freeze_prevents_thaw_grading",
