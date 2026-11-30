@@ -2,8 +2,9 @@ import json
 import os
 import subprocess
 import uuid
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from contextlib import contextmanager
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -201,32 +202,52 @@ def request(store: RedisStore, slug: str, url: str, sender: str, tasks: list[dic
     return apply(store, slug, url, sender, tasks, journal, lift=lift)
 
 
-def lineage(ledger: Any, slug: str, task: dict[str, Any]) -> dict[str, tuple[str, str | None]]:
-    """The hierarchy nodes the ancestry of one task walks, read for that task alone: the rows above its own node and,
-    when it was merged, the merged into task's node and the rows above it."""
-    rows: list[dict[str, Any]] = ledger.ancestors(slug, f"tasks/{task['id']}")
-    merged = ledger.task(slug, task["merged_into"]) if task.get("merged_into") else None
+def lineage(
+    above: Callable[[str], list[dict[str, Any]]], item: Callable[[str], dict[str, Any] | None], task: dict[str, Any]
+) -> dict[str, tuple[str, str | None]]:
+    """The hierarchy nodes the ancestry of one task walks, read through the entitlement's readers: the rows above its
+    own node and, when it was merged, the merged into task's node and the rows above it."""
+    rows = above(f"tasks/{task['id']}")
+    merged = item(task["merged_into"]) if task.get("merged_into") else None
     if merged is not None:
         node = f"tasks/{task['merged_into']}"
         parent = hierarchy.parent("tasks", merged)  # pyright: ignore[reportUnknownMemberType]
         own = {"node": node, "kind": hierarchy.KINDS["tasks"], "parent": parent}
-        rows = [*rows, own, *ledger.ancestors(slug, node)]
+        rows = [*rows, own, *above(node)]
     return {row["node"]: (row["kind"], row["parent"]) for row in rows}
 
 
 def entitled(ledger: Any, slug: str, tasks: list[dict[str, Any]]) -> bool:
-    """Whether a task naming the pull request is urgent or sits under a focus that no nearer freeze overrides."""
+    """Whether a task naming the pull request is urgent or sits under a focus that no nearer freeze overrides. Each task
+    is judged as its hierarchy read returns, each node is read once, and a task whose read is refused is passed over;
+    the first refusal is raised only when no other task is entitled."""
     if any(task.get("rank") == "urgent" for task in tasks):
         return True
     records: list[dict[str, Any]] = ledger.freezes(slug)
     focus = [record["target"] for record in records if record.get("verb") == "focus"]
     if not focus:
         return False
-    chains = [(task, ancestry(task, lineage(ledger, slug, task))) for task in tasks]
-    return any(
-        any(covers(target, task, chain) for target in focus) and not freeze.frozen(task, records, chain)
-        for task, chain in chains
-    )
+
+    @cache
+    def above(node: str) -> list[dict[str, Any]]:
+        return ledger.ancestors(slug, node)
+
+    @cache
+    def item(task_id: str) -> dict[str, Any] | None:
+        return ledger.task(slug, task_id)
+
+    refused: list[OSError] = []
+    for task in tasks:
+        try:
+            chain = ancestry(task, lineage(above, item, task))
+        except OSError as exc:
+            refused.append(exc)
+            continue
+        if any(covers(target, task, chain) for target in focus) and not freeze.frozen(task, records, chain):
+            return True
+    if refused:
+        raise refused[0]
+    return False
 
 
 def automatic(store: RedisStore, slug: str, url: str, ledger: Any) -> dict[str, Any] | None:
