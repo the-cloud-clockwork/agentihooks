@@ -407,6 +407,7 @@ def _require_every_planned_shard_report() -> str:
     return str(next(step["run"] for step in steps if step.get("name") == "Require every planned shard report"))
 
 
+@pytest.mark.feature("shard-report-downloads-use-the-closing-downloader")
 def test_every_artifact_matching_a_pattern_line_lands_once_in_a_folder_of_its_own(serve: Serve, tmp_path: Path) -> None:
     service = Service([("durations-3.12-1", 1), ("flakes-3.12-1", 2), ("durations-3.12-2", 3), ("durations-3.13-1", 4)])
     pattern = f"{SHARD_PATTERN}*-3.12-1\n"
@@ -417,6 +418,7 @@ def test_every_artifact_matching_a_pattern_line_lands_once_in_a_folder_of_its_ow
     assert [method for method, _ in service.calls].count("ListArtifacts") == 1
 
 
+@pytest.mark.feature("shard-report-downloads-use-the-closing-downloader")
 def test_a_lone_matching_artifact_still_lands_in_a_folder_of_its_own(serve: Serve, tmp_path: Path) -> None:
     service = Service([("flakes-3.12-4", 1), ("mutation-stats-0", 2)])
     assert _download(serve(service), tmp_path / "shard-reports", pattern=SHARD_PATTERN, separate=True) == []
@@ -453,6 +455,8 @@ def test_main_refuses_a_layout_argument_other_than_true_or_false(
     assert not (tmp_path / "stats").exists()
 
 
+@pytest.mark.feature("shard-report-downloads-use-the-closing-downloader")
+@pytest.mark.parametrize("missing", [None, "flakes-3.12-2"])
 def test_a_shard_report_that_never_arrives_fails_the_planned_shard_check(
     serve: Serve, tmp_path: Path, missing: str | None
 ) -> None:
