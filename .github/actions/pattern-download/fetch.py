@@ -177,9 +177,12 @@ def give_up(pattern: str) -> None:
 def main(argv: list[str] | None = None) -> int:
     """Download what the pattern argument matches into the folder argument; 1 names what never arrived.
 
-    A third argument of true extracts each artifact into a folder of its own.
+    A third argument of true extracts each artifact into a folder of its own; any value but true or false is refused.
     """
     pattern, folder, *layout = sys.argv[1:] if argv is None else argv
+    if layout not in ([], ["false"], ["true"]):
+        print(f"::error::The layout argument is true or false, not {' '.join(layout)}.")
+        return 1
     deadline = time.monotonic() + DEADLINE
     results = Results(os.environ["ACTIONS_RESULTS_URL"], os.environ["ACTIONS_RUNTIME_TOKEN"], deadline)
     watchdog = threading.Timer(DEADLINE + GRACE, give_up, (pattern,))

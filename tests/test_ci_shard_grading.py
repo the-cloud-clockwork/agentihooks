@@ -234,6 +234,9 @@ def test_shard_reports_download_through_the_closing_downloader_from_the_workflow
         (PATTERN_DOWNLOAD, SHARD_REPORTS, 1)
     ] * 2
     assert steps.index(revision) < steps.index(named["Wait for every planned shard"]) < steps.index(first)
+    assert named["Set up Python ${{ matrix.python-version }}"]["uses"].startswith("actions/setup-python@")
+    assert steps.index(named["Set up Python ${{ matrix.python-version }}"]) < steps.index(first)
+    assert _jobs()["shard-check"]["strategy"]["matrix"]["python-version"] == ["3.12"]
     assert not [
         step
         for step in steps
