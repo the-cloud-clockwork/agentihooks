@@ -327,6 +327,9 @@ unclaimed pull request and merge group review tasks. A merge group review's
 commit link must resolve to a stored group record for that repository and pull
 request. An unresolved group or a link to another repository is left unchanged.
 
+A newer merge group of the same repository and pull request scopes out its older
+open, unclaimed merge group reviews, newer meaning later in ledger order.
+
 For example, a pull request has an open pull review and an open merge group
 review. When the pull merges, both become out of scope. If a reviewer already
 claimed the group review, only the unclaimed pull review is scoped out. Closing
@@ -348,8 +351,9 @@ release review can establish supersession even when it is claimed or done.
 ### Recovery after missed events or refused cleanup
 
 Each pass also reconciles existing review tasks. Pull and merge group reviews
-are checked against retained hub pull tracking state; only `merged` or `closed`
-state causes cleanup. Release reviews are compared with versions known from
+are checked against retained hub pull tracking state for `merged` or `closed`
+pulls. Merge group reviews also reconcile against newer persisted reviews of the
+same pull. Release reviews are compared with versions known from
 persisted release review tasks. This recovery path makes no GitHub API polling
 loop and leaves a review unchanged when its pull cannot be resolved or tracking
 state is missing.

@@ -4,9 +4,11 @@ import json
 import os
 import re
 import sys
+from collections.abc import Collection
 from pathlib import Path
 
 from scripts.shard_sizing import FIRST_SHARD_FILES, SECONDS_PER_SOURCE_BYTE, SLOWDOWN, source_sizes
+from tests.dev_durations import CPU_DURATIONS
 from tests.shard_budget import step_seconds
 from tests.shards import assign_nodes, discover_test_files, grouped_files
 
@@ -95,6 +97,25 @@ def _estimates(durations: dict[str, float], collected: list[str]) -> dict[str, f
     return {node: durations.get(node, per_file.get(node.split("::", 1)[0], fallback)) for node in collected}
 
 
+def cpu_costs(wall: dict[str, float], cpu: dict[str, float], grouped: Collection[str]) -> dict[str, float]:
+    """Price each test in balancing seconds: its CPU seconds scaled to the wall total of the tests measured both ways,
+    the larger of that and its wall seconds inside an xdist group, and its wall seconds where no CPU was measured."""
+    shared = [node for node in wall if node in cpu]
+    spent = sum(cpu[node] for node in shared)
+    if not spent:
+        return wall
+    scale = sum(wall[node] for node in shared) / spent
+    costs = {}
+    for node, seconds in wall.items():
+        if node not in cpu:
+            costs[node] = seconds
+        elif node.split("::", 1)[0] in grouped:
+            costs[node] = max(seconds, cpu[node] * scale)
+        else:
+            costs[node] = cpu[node] * scale
+    return costs
+
+
 def _combine(argv: list[str]) -> None:
     parser = argparse.ArgumentParser()
     source = parser.add_mutually_exclusive_group(required=True)
@@ -161,6 +182,11 @@ def main(argv: list[str] | None = None) -> None:
             for node, seconds in measured.items()
             if node.split("::", 1)[0] not in files and re.sub(r"@[^\[\]]*$", "", node) not in tests
         }
+    cpu_path = args.root / CPU_DURATIONS
+    if cpu_path.is_file():
+        cpu = json.loads(cpu_path.read_text())
+        measured = cpu_costs(measured, cpu, grouped_files(args.root, discover_test_files(args.root)))
+        print(f"Balancing on CPU seconds for {sum(node in cpu for node in measured)} of {len(measured)} tests")
     plan = matrix(args.root, {args.version: measured})
     snapshot.write_text(json.dumps(measured, indent=4, sort_keys=True) + "\n")
     (args.root / "durations.sha256").write_text(hashlib.sha256(snapshot.read_bytes()).hexdigest() + "\n")

@@ -14,7 +14,14 @@ CONTENT = {
     "overview": "o",
     "sources": [],
     "phases": [{"title": "One", "description": "d"}],
-    "tasks": [{"title": "first", "phase": "p1", "lane": "eng"}],
+    "tasks": [
+        {
+            "title": "first",
+            "phase": "p1",
+            "lane": "eng",
+            "description": "Store the admitted agent claim in the same transaction as its task revision and outbox event, preserving the current task fields and allowing the relay to publish each committed revision once after the write succeeds. Done when the stored claim names the admitted agent and the outbox identifies that task.",
+        }
+    ],
 }
 CLAIM = {"op": "task_update", "id": "u1", "by": "eng", "item": "tasks/t1", "fields": {"state": "claimed"}}
 READS = [

@@ -3,6 +3,7 @@ it released, in swarm Redis apart from the hive reports and the controller pod."
 
 import json
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -167,6 +168,24 @@ def _span(check: str, began_at: int, released_at: int | None = None) -> dict[str
 def _at(rig: SimpleNamespace, wall_ms: int) -> None:
     """Move the hub wall clock to ``wall_ms``."""
     rig.wall.return_value = wall_ms
+
+
+@contextmanager
+def _listing(store: Any, *agents: Any) -> Iterator[None]:
+    """Have ``store`` list ``agents`` beside the agents its swarm lists while the block runs, as a hub that read the
+    listing before they were dropped sees it."""
+    listed = store.listed
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(store, "listed", lambda slug: listed(slug) | {agent.name for agent in agents})
+        yield
+
+
+def _late(rig: SimpleNamespace, check: str, at_ms: int) -> None:
+    """Land at ``at_ms`` the ``check`` another hub decided for the engineer from the listing it read before the drop."""
+    from scripts.hub import exit_holds
+
+    with _listing(rig.store, rig.agent):
+        exit_holds.note(rig.store, "rig", rig.agent, check, at_ms)
 
 
 def _race(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, write: Callable[[], Any], times: int) -> list[str]:
@@ -346,10 +365,11 @@ def test_past_its_cap_the_swarm_drops_the_exit_released_longest_ago_and_never_an
 
     monkeypatch.setattr(exit_holds, "ROWS", 3)
     agents = [replace(rig.agent, execution_id=f"ex-{index}", name=f"engineer-{index}") for index in range(5)]
-    exit_holds.note(rig.store, "rig", agents[0], "open provider outage", MINUTE)
-    for index, agent in enumerate(agents[1:], start=2):
-        exit_holds.note(rig.store, "rig", agent, "open redis outage", index * MINUTE)
-        exit_holds.note(rig.store, "rig", agent, "", index * MINUTE + 1)
+    with _listing(rig.store, *agents):
+        exit_holds.note(rig.store, "rig", agents[0], "open provider outage", MINUTE)
+        for index, agent in enumerate(agents[1:], start=2):
+            exit_holds.note(rig.store, "rig", agent, "open redis outage", index * MINUTE)
+            exit_holds.note(rig.store, "rig", agent, "", index * MINUTE + 1)
     assert [record["agent"] for record in exit_holds.records(rig.store, "rig")] == [
         "engineer-0",
         "engineer-3",
@@ -399,9 +419,10 @@ def test_a_release_past_the_cap_keeps_the_record_it_writes(
 
     monkeypatch.setattr(exit_holds, "ROWS", 1)
     first, second = (replace(rig.agent, execution_id=f"ex-{index}", name=f"engineer-{index}") for index in range(2))
-    exit_holds.note(rig.store, "rig", first, "open provider outage", MINUTE)
-    exit_holds.note(rig.store, "rig", second, "open redis outage", 2 * MINUTE)
-    exit_holds.note(rig.store, "rig", first, "", 3 * MINUTE)
+    with _listing(rig.store, first, second):
+        exit_holds.note(rig.store, "rig", first, "open provider outage", MINUTE)
+        exit_holds.note(rig.store, "rig", second, "open redis outage", 2 * MINUTE)
+        exit_holds.note(rig.store, "rig", first, "", 3 * MINUTE)
     kept = [(record["agent"], record["holds"][-1]["released_at"]) for record in exit_holds.records(rig.store, "rig")]
     assert kept == [("engineer-0", 3 * MINUTE), ("engineer-1", None)]
 
@@ -423,11 +444,12 @@ def test_swarm_status_names_each_held_exit_with_its_check(
     held = AgentRecord("engineer@a", "eng", "t1", hive="hive-a", execution_id="ex-a", generation=2)
     freed = AgentRecord("engineer@b", "eng", "t2", hive="hive-b", execution_id="ex-b", generation=1)
     stale = AgentRecord("engineer@c", "eng", "t3", hive="hive-c", execution_id="ex-c", generation=1)
-    exit_holds.note(swarm, "sw", stale, "open ledger outage", MINUTE)
-    exit_holds.note(swarm, "sw", stale, "", stale_released_at)
-    exit_holds.note(swarm, "sw", freed, "resume order unanswered", 24 * 60 * MINUTE + 3 * MINUTE)
-    exit_holds.note(swarm, "sw", freed, "", 24 * 60 * MINUTE + 5 * MINUTE)
-    exit_holds.note(swarm, "sw", held, "open provider outage", 24 * 60 * MINUTE + 4 * MINUTE)
+    with _listing(swarm, held, freed, stale):
+        exit_holds.note(swarm, "sw", stale, "open ledger outage", MINUTE)
+        exit_holds.note(swarm, "sw", stale, "", stale_released_at)
+        exit_holds.note(swarm, "sw", freed, "resume order unanswered", 24 * 60 * MINUTE + 3 * MINUTE)
+        exit_holds.note(swarm, "sw", freed, "", 24 * 60 * MINUTE + 5 * MINUTE)
+        exit_holds.note(swarm, "sw", held, "open provider outage", 24 * 60 * MINUTE + 4 * MINUTE)
     monkeypatch.setattr(cli, "now_ms", lambda: 24 * 60 * MINUTE + 18 * MINUTE)
 
     run("sw", "status")
@@ -436,6 +458,144 @@ def test_swarm_status_names_each_held_exit_with_its_check(
     assert [line for line in lines if line.startswith(("exit held", "exit hold"))] == [
         "exit hold released  engineer@b  task t2  hive hive-b  resume order unanswered  00:03 to 00:05 UTC",
         "exit held  engineer@a  task t1  hive hive-a  open provider outage  since 00:04 UTC  14 minutes",
+    ]
+
+
+def _settled(rig: SimpleNamespace, stale: bool) -> None:
+    """Hold the engineer's exit on an open redis outage, release it once the outage closed so the hub drops the agent,
+    then, when ``stale``, land the decision another hub made while the outage was still open."""
+    _open_outage(rig, "redis")
+    rig.life.handle(_ended(rig, reason="hive-lost"))
+    _close_outages(rig, NOW + 4 * MINUTE)
+    _at(rig, NOW + 5 * MINUTE)
+    rig.life.handle(_ended(rig, NOW + 5 * MINUTE, "hive-lost"))
+    assert len(rig.returned) == 1
+    assert rig.agent.name not in rig.store.listed("rig")
+    if stale:
+        _late(rig, "open redis outage", NOW + 5 * MINUTE + 1_000)
+
+
+def _pass_at(rig: SimpleNamespace, at_ms: int) -> None:
+    """Run the hub reconciler pass due at ``at_ms``."""
+    rig.clock.return_value = at_ms
+    rig.react.poll()
+
+
+def _race_scan(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, write: Callable[[], Any]) -> None:
+    """Let another hub run ``write`` on the swarm Redis right after the next whole read of the exit holds hash."""
+    from scripts.hub import exit_holds
+
+    pipeline, key, left = rig.store.redis.pipeline, rig.store.key("rig", exit_holds.KEY), [1]
+
+    def racing(*args: Any, **kwargs: Any) -> Any:
+        """A pipeline whose next exit holds read lets the other hub write first."""
+        pipe = pipeline(*args, **kwargs)
+        read = pipe.hgetall
+
+        def raced(name: str) -> Any:
+            """Read the hash, then let the other hub write."""
+            value = read(name)
+            if left[0] and name == key:
+                left[0] -= 1
+                write()
+            return value
+
+        monkeypatch.setattr(pipe, "hgetall", raced)
+        return pipe
+
+    monkeypatch.setattr(rig.store.redis, "pipeline", racing)
+
+
+@pytest.mark.feature("hub-exit-hold-release-on-drop")
+def test_a_stale_hold_another_hub_notes_after_the_agent_dropped_releases_at_the_next_pass(
+    rig: SimpleNamespace,
+) -> None:
+    _settled(rig, stale=True)
+    _pass_at(rig, NOW + 10 * MINUTE)
+    assert _holds(rig) == [
+        _span("open redis outage", NOW, NOW + 5 * MINUTE),
+        _span("open redis outage", NOW + 5 * MINUTE + 1_000, NOW + 10 * MINUTE),
+    ]
+
+
+@pytest.mark.feature("hub-exit-hold-release-on-drop")
+def test_a_released_hold_of_a_dropped_agent_keeps_its_release_through_a_pass(rig: SimpleNamespace) -> None:
+    _settled(rig, stale=False)
+    _pass_at(rig, NOW + 10 * MINUTE)
+    assert _holds(rig) == [_span("open redis outage", NOW, NOW + 5 * MINUTE)]
+
+
+@pytest.mark.feature("hub-exit-hold-release-on-drop")
+def test_a_held_exit_of_a_listed_agent_stays_held_through_a_pass(rig: SimpleNamespace) -> None:
+    _open_outage(rig, "provider")
+    rig.life.handle(_ended(rig))
+    _pass_at(rig, NOW + 10 * MINUTE)
+    assert rig.agent.name in rig.store.listed("rig")
+    assert _holds(rig) == [_span("open provider outage", NOW)]
+
+
+@pytest.mark.feature("hub-exit-hold-release-on-drop")
+def test_a_decision_another_hub_writes_between_the_release_read_and_write_is_read_again(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _settled(rig, stale=True)
+    _race_scan(rig, monkeypatch, lambda: _late(rig, "resume order unanswered", NOW + 6 * MINUTE))
+    _pass_at(rig, NOW + 10 * MINUTE)
+    assert _holds(rig) == [
+        _span("open redis outage", NOW, NOW + 5 * MINUTE),
+        _span("open redis outage", NOW + 5 * MINUTE + 1_000, NOW + 6 * MINUTE),
+        _span("resume order unanswered", NOW + 6 * MINUTE, NOW + 10 * MINUTE),
+    ]
+
+
+@pytest.mark.feature("hub-exit-hold-release-on-drop")
+def test_a_stale_hold_noted_after_the_pass_clock_releases_at_its_begin(rig: SimpleNamespace) -> None:
+    _settled(rig, stale=False)
+    _late(rig, "open redis outage", NOW + 10 * MINUTE + 1_000)
+    _pass_at(rig, NOW + 10 * MINUTE)
+    assert _holds(rig) == [
+        _span("open redis outage", NOW, NOW + 5 * MINUTE),
+        _span("open redis outage", NOW + 10 * MINUTE + 1_000, NOW + 10 * MINUTE + 1_000),
+    ]
+
+
+@pytest.mark.feature("hub-exit-hold-record")
+def test_a_release_noted_before_its_hold_began_ends_when_it_began(rig: SimpleNamespace) -> None:
+    from scripts.hub import exit_holds
+
+    exit_holds.note(rig.store, "rig", rig.agent, "open provider outage", NOW)
+    exit_holds.note(rig.store, "rig", rig.agent, "", NOW - MINUTE)
+    assert _holds(rig) == [_span("open provider outage", NOW, NOW)]
+
+
+@pytest.mark.feature("hub-exit-hold-record")
+def test_a_note_for_an_agent_the_swarm_no_longer_lists_opens_no_hold(rig: SimpleNamespace) -> None:
+    from scripts.hub import exit_holds
+
+    _settled(rig, stale=False)
+    exit_holds.note(rig.store, "rig", rig.agent, "open redis outage", NOW + 6 * MINUTE)
+    assert _holds(rig) == [_span("open redis outage", NOW, NOW + 5 * MINUTE)]
+
+
+@pytest.mark.feature("hub-exit-hold-record")
+def test_a_note_for_an_unlisted_agent_with_no_record_writes_no_record(rig: SimpleNamespace) -> None:
+    from scripts.hub import exit_holds
+
+    gone = replace(rig.agent, execution_id="ex-gone", name="engineer-gone")
+    exit_holds.note(rig.store, "rig", gone, "open provider outage", NOW)
+    assert exit_holds.records(rig.store, "rig") == []
+    assert not rig.store.redis.exists(rig.store.key("rig", exit_holds.KEY))
+
+
+@pytest.mark.feature("hub-exit-hold-record")
+def test_a_new_check_for_an_unlisted_agent_releases_its_open_hold_and_opens_none(rig: SimpleNamespace) -> None:
+    from scripts.hub import exit_holds
+
+    _settled(rig, stale=True)
+    exit_holds.note(rig.store, "rig", rig.agent, "resume order unanswered", NOW + 6 * MINUTE)
+    assert _holds(rig) == [
+        _span("open redis outage", NOW, NOW + 5 * MINUTE),
+        _span("open redis outage", NOW + 5 * MINUTE + 1_000, NOW + 6 * MINUTE),
     ]
 
 

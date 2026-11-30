@@ -1779,7 +1779,7 @@ count fall after a floor change, has no recorded evidence on this page.
 | The Job fails with `cannot list resource "pods"` or `cannot delete resource "pods"` | The Role or RoleBinding is missing, or the Job ran before its sync wave applied them | `kubectl -n ci-lab get role,rolebinding ci-lab-chaos`; the Application's sync status |
 | Argo CD cannot apply the ValidatingAdmissionPolicy | The cluster serves no `admissionregistration.k8s.io/v1` ValidatingAdmissionPolicy | `kubectl api-resources --api-group=admissionregistration.k8s.io` lists `validatingadmissionpolicies` on Kubernetes 1.30 or newer |
 | `ci_lab_units_redelivered_total` stays flat after the kill | The lease has not expired yet, the scrape has not run since, or the worker held no lease | Wait two and a half minutes; then the `reaped` lines in the scheduler log |
-| `ci_lab_units_lost_total` rises and the grade is neutral | The killed unit had already spent its lost retry on an earlier crash or loss | `lab.retry.lost` in `delivery.yaml`; rerequest a check run of the head on GitHub to grade it again, as the [Scheduler loop](#scheduler-loop) describes |
+| `ci_lab_units_lost_total` rises and the grade is neutral | The killed unit had already spent its lost retry on an earlier crash or loss | `lab.retry.lost` in `delivery.yaml`; grade it again with `agentihooks ci lab rerequest` on the neutral check run url, as [Rerequest a lab check](#rerequest-a-lab-check) describes |
 | A second worker dies after the drill | The finished Job was deleted by hand, and self heal created it again | Disable the drill by pull request; never delete the Job |
 | The CI node count stays after a lower floor | Wanted slots still ask for more workers, the 300 second window has not passed, or each node still runs a worker | `kubectl -n ci-lab get hpa keda-hpa-ci-lab-worker`; the worker pods with `-o wide`; the autoscaler status ConfigMap |
 
@@ -1809,7 +1809,8 @@ both of these hold:
 | `pull_request` delivery on `/github` | The action is `opened`, `synchronize`, `reopened` or `closed` | `ci.lab.head.pull_request` | The pull request's head and base SHA | The pull request's author |
 | `merge_group` delivery on `/github` | The action is `checks_requested` | `ci.lab.head.merge_group` | The group's `head_sha` and `base_sha` | The delivery's sender |
 | `check_run` delivery on `/github` | The action is `rerequested` and the check's name starts with `lab` | `ci.lab.head.check_run` | The run's `head_sha`, and the base of its first pull request, empty when it has none | The delivery's sender |
-| Signed notice on `/lab/head` | Every valid notice | `ci.lab.head.notice` | As the notice names them | As the notice names it |
+| Signed notice on `/lab/head` | Every valid notice without an `action` | `ci.lab.head.notice` | As the notice names them | As the notice names it |
+| Signed rerequest notice on `/lab/head` | A valid notice whose `action` is `rerequested` and whose `pull_number` is a positive whole number | `ci.lab.head.check_run`, the head a GitHub rerequest of the check records, with the pull request number | As the notice names them | As the notice names it |
 
 A pull request head also carries `lane` in its envelope data: the pull request's head branch, or
 `owner:branch` for a pull request from a fork (`scripts.ci_lab.webhooks.pull_lane`). The scheduler
@@ -1823,9 +1824,9 @@ asks for no grade: it names the lane whose work the scheduler ends, described in
 
 The receiver records each head the table names whoever its actor is, and every other GitHub
 event records no head. `scripts.ci_lab.intake.admit` keeps only heads whose actor is on the
-runner trust list (`.github/workflows/trusted-actors.json`) as grade requests, but no service
-calls it yet. A pull request head's actor is its author rather than the sender, so once that filter
-is wired in, a trusted user reopening an untrusted author's pull request yields no grade request.
+runner trust list (`.github/workflows/trusted-actors.json`) as grade requests, and the scheduler
+applies it to every head it reads. A pull request head's actor is its author rather than the sender,
+so a trusted user reopening an untrusted author's pull request yields no grade request.
 
 A delivery the receiver cannot read answers `400`. A missing field that the pull request
 observation of a `pull_request` or `check_suite` delivery reads answers before anything is
@@ -1844,7 +1845,7 @@ Each head is one envelope:
 | `version` | `0` |
 | `time` | Milliseconds since the epoch when the receiver built it |
 | `author` | The actor |
-| `data` | `event`, `repo`, `head`, `base`, `actor` and `action` (`pushed` for a push or a notice, else the delivery's action) |
+| `data` | `event`, `repo`, `head`, `base`, `actor` and `action` (`pushed` for a push or a notice, `rerequested` for a rerequest notice, else the delivery's action) |
 
 The bus sends each envelope with its id as `Nats-Msg-Id`, and the stream drops a repeated id inside
 its duplicate window, the bus dedupe window of two minutes. A GitHub redelivery of the same push,
@@ -1876,7 +1877,9 @@ JSON body, signed the way GitHub signs a delivery but with the lab notice secret
 | `base` | The base commit SHA |
 | `actor` | The GitHub login that pushed |
 
-All four must be non empty strings; other fields are ignored. From a pod inside the cluster that has
+All four must be non empty strings. A notice that also names `action` must name `rerequested` with a
+positive whole `pull_number`, as [Rerequest a lab check](#rerequest-a-lab-check) describes; other
+fields are ignored. From a pod inside the cluster that has
 `python3` and `curl`:
 
 ```bash
@@ -1894,7 +1897,7 @@ reads the secret from its environment, so the value never appears in a process a
 | Answer | Meaning |
 |---|---|
 | `200` | The head was published, or the stream already held it inside the duplicate window |
-| `400` | The body is not JSON, or one of the four fields is missing, empty or not a string |
+| `400` | The body is not JSON, one of the four fields is missing, empty or not a string, or the notice names an `action` other than `rerequested` or a rerequest without a positive whole `pull_number` |
 | `401` | The signature header is missing or does not match the lab notice secret |
 | `404` | Lab intake is off, or the path is neither `/github` nor `/lab/head` |
 | `411` | `Content-Length` is missing or not a number |
@@ -1920,6 +1923,46 @@ as `lab_notice`, or `0` when the send failed. Without all three settings nothing
 | `AGENTIHOOKS_CI_LAB_NOTICE_URL` | The receiver's `/lab/head` address, such as `http://agentihooks-swarm-github-webhook.agentihooks-swarm.svc:8790/lab/head` |
 | `AGENTIHOOKS_CI_LAB_NOTICE_SECRET` | The lab notice secret the receiver verifies with |
 | `AGENTIHOOKS_CI_LAB_NOTICE_ACTOR` | The GitHub login the notice names. It must be on the trust list, or the scheduler records the head without grading it |
+
+### Rerequest a lab check
+
+A `lab/<gate>` check the lab posted `neutral` lost a unit and holds no verdict for it. Grade its
+head again with its check run url:
+
+```bash
+agentihooks ci lab rerequest https://github.com/<owner>/<repo>/runs/<check run id>
+```
+
+The command reads the check run with the caller's GitHub token, which needs only Checks read. It
+refuses a check that is not `lab/<gate>`, did not conclude `neutral`, names no open pull request,
+or whose pull request moved to another head, and exits `1` with the reason on standard error; a
+check run not named by that url form exits `2`. Otherwise it posts a notice signed as above, with
+the repository as the `html_url` GitHub returns for the check run spells it, the head, the pull
+request's base, the actor, `action` `rerequested` and the pull request's number, using the three
+settings `publish` uses. It prints
+`lab rerequest of <head> for pull request <number> answered <status>` and exits `0`, or exits `1`
+when the receiver refuses or cannot be reached.
+
+The receiver records the notice as the `check_run` head a GitHub rerequest of the check records,
+so the scheduler grades it as a rerequested check run: under `<run>-<now_ms>`, rerunning the units
+that ended without a verdict and reusing the finished jobs that hold one, as the
+[Scheduler loop](#scheduler-loop) describes. An identical rerequest inside the two minute duplicate
+window is stored once.
+
+A rerequest through GitHub, by the Re-run button or the REST rerequest endpoint, never reaches
+the lab. GitHub lets only the App that owns a check run rerequest it, with Checks write, and sends
+the `rerequested` check run only to that App's webhook. The lab's App subscribes to no webhook
+event, and the organization webhook that feeds `/github` receives only `created` and `completed`
+check runs. An agent's installation token holds Checks read and gets
+`403 Resource not accessible by integration`. A gh login, an OAuth or classic personal token, cannot
+use the endpoint at all.
+
+| Symptom | Cause | Action |
+|---|---|---|
+| `ci lab rerequest: set AGENTIHOOKS_CI_LAB_NOTICE_URL, AGENTIHOOKS_CI_LAB_NOTICE_SECRET and AGENTIHOOKS_CI_LAB_NOTICE_ACTOR to reach the lab` | The session lacks a notice setting | Run it in a hive session, which holds all three |
+| `ci lab rerequest: the lab receiver did not accept the notice: <error>` | The receiver is out of reach from outside the cluster, refused the signature (`401`) or could not publish (`503`) | Run it inside the cluster; read the receiver's `answered <code>` line for the request |
+| `ci lab rerequest: pull request <number> moved on to <sha>, which grades on its own` | The pull request has a newer head | Read the newer head's lab checks |
+| Exit `0` and no new check run appears | The actor is not on the trust list, or the notice repeated one inside the duplicate window | Compare `AGENTIHOOKS_CI_LAB_NOTICE_ACTOR` with `.github/workflows/trusted-actors.json`; search the scheduler log for `untrusted <actor> head <sha>` |
 
 ### Push a head to the lab remote
 
@@ -2698,7 +2741,8 @@ table, an example, limits and troubleshooting.
 
 A `lab/<gate>` check the lab posted `neutral` lost a unit and holds no verdict for it. The
 `lab-verdict` job fails that gate like any other and prints `::error::The lab lost a unit of
-<check> and posted no verdict: rerequest the <check> check to grade it again.`
+<check> and posted no verdict: run agentihooks ci lab rerequest on the <check> check run url to
+grade it again.`
 
 A gate passes when every unit passed. The `required` conclusion is
 `scripts.ci_lab.scheduler.fold`, the rules of the `Gate — Required` step of the test workflow over
@@ -2739,18 +2783,25 @@ leaves both hashes with it, and a save of a closed grade removes both with its d
 rerequested check run grades the head again under `<run>-<now_ms>`, bypassing negative verdicts in
 the store.
 
-Every pass starts by retiring the merge group grades whose merge group is gone. The hash
+Every pass starts by retiring the merge group grades whose merge group was ejected. The hash
 `agentihooks-ci:origins` holds the origin of each live grade: its class, repository, head and grade
 ref, written when the grade starts. `Scheduler._retire_groups` lists the `refs/heads/gh-readonly-queue/*`
 refs of each repository that has a live merge group grade, once per pass, and closes each such
-grade whose head no ref carries: its document and origin are deleted, the run leaves
+grade whose head no ref carries and the dev branch of its repository does not reach, an ejected
+group, even when another branch or pull request names it. The merge queue deletes a group's ref as
+soon as the group's own Actions run ends, so a head that merged with its group, which dev then
+reaches, keeps grading to its verdict. `Expander.dev_reaches` answers from the dev head fetched into
+the mirror alone. Each uncarried head is asked until it answers yes, and a yes is remembered for the
+life of the scheduler, since dev never rewinds; a no retires the grade in the same pass. A closed
+grade's document and origin are deleted, the run leaves
 `agentihooks-ci:grades` with its revision and demand record, and the pending jobs of its head are dropped, unless another live grade of any
 repository grades that head, since a job names its head alone. Its leased jobs keep their leases:
 each runs to completion, or, once its lease expires, is requeued and lost as the lost retries
 allow. Nothing is posted, no evidence is recorded and no graded head is counted. A grade pushed to
 a grade ref and a grade of any other class are never retired. When git cannot list the refs of a
-repository within `GROUPS_TIMEOUT_S`, 30 seconds, the pass retires nothing of that repository,
-names it in a `cannot list the merge groups of <repo>` action and still retires the gone grades of
+repository within `GROUPS_TIMEOUT_S`, 30 seconds, or cannot say whether dev reaches one of its
+heads, the pass retires nothing of that repository,
+names it in a `cannot list the merge groups of <repo>` action and still retires the ejected grades of
 every other repository. A live grade with no
 origin, one that started before this step existed, gets one from its document on the next pass,
 and the origin of a run that is no longer live is removed.
@@ -3187,7 +3238,8 @@ fit end with a note that the later ones are left out. A passing unit, a failed u
 or an empty log, and the required check show only unit keys.
 
 A check run that concludes `neutral` adds one line below its unit keys naming how many of its
-units ended without a verdict, their keys, and that a rerequest of the check grades them again.
+units ended without a verdict, their keys, and that `agentihooks ci lab rerequest` on the check run
+url grades them again.
 A failed or cancelled check adds no such line, whatever its units lost.
 
 #### Limitations
@@ -3999,7 +4051,7 @@ The feature map entry `lab-skipped-authoritative-gates` holds the behaviour: the
 | A head pushed to `refs/grade/<task>` shows no `lab/<gate>` check run on GitHub | The scheduler left the post to the relay, which relays only a green grade | The scheduler prints `left <gate> completed on <head> to the relay`; the relay prints `held <head> for <branch>: grade <run> is <conclusion>, failed units <units>` for a red grade |
 | A listed gate gets no lab check and its Actions job runs | `tests/ci_lab/static_gate_exclusions.json` at the base names a step of its job | The `authoritative` line the authority step prints leaves the gate out |
 | The authority step fails with `lab.authoritative names unknown gates: <names>` | A listed name is no job id of the base's workflows | Correct the name in `delivery.yaml` by pull request |
-| The verdict step prints `::error::The lab lost a unit of lab/<gate> and posted no verdict` | The lab posted `neutral`, which is a lost unit and no skip | Rerequest the check, as the message says |
+| The verdict step prints `::error::The lab lost a unit of lab/<gate> and posted no verdict` | The lab posted `neutral`, which is a lost unit and no skip | Run `agentihooks ci lab rerequest` on the check run url, as the message says |
 
 ## Worker executors
 
@@ -4967,7 +5019,7 @@ verdict, and both attempts count when both uploaded a report.
 |---|---|---|
 | A failed test, gate or mutant is never rerun | `failed` defaults to `0`: a graded failure is final | Read `lab.retry.failed` in `delivery.yaml`; the flake rule reruns a failed test batch once on its own |
 | A lost unit ends without a verdict after one rerun | `lost` defaults to `1`, so the second loss is final | Read `lab.retry.lost`; search the worker's standard error for `crashed` |
-| A lab check concluded `neutral` | A unit of the gate ended without a verdict: its lease expired past `lab.retry.lost`, its worker reported `crash` or `cannot_run`, or its job vanished | Read the check summary for the lost unit keys; rerequest the check run to grade them again; search the worker's standard error for `crashed` |
+| A lab check concluded `neutral` | A unit of the gate ended without a verdict: its lease expired past `lab.retry.lost`, its worker reported `crash` or `cannot_run`, or its job vanished | Read the check summary for the lost unit keys; grade them again with `agentihooks ci lab rerequest` on the check run url; search the worker's standard error for `crashed` |
 | An expired lease stays leased and is never rerun | No scheduler pass ran since it expired | Check the scheduler service is running; each pass reaps expired leases |
 | An outcome that should retry is final | The outcome text is not exactly `lost` or `crash`, so it counts as a failure | Compare the outcome the worker sent with the strings `lost` and `crash` |
 | `DeliveryError` naming `lab.retry` | A count is negative, not an integer, a boolean, or the block holds another key or is not a mapping | Match the message to the error table in [Configure the counts](#configure-the-counts) |

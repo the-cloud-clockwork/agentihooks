@@ -1,4 +1,5 @@
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -98,3 +99,78 @@ def test_json_handoff_page_remains_content(tmp_path: Path, shape: str, status: i
             payload["toolUseResult"] = response
         first_read.mark(payload)
     assert _decision("Bash", {"command": "git status"}).allowed is (status == 0)
+
+
+QUOTING = (
+    "Seat eng-1@proof.\nHandoff:\nEarlier command:\n"
+    "Process exited with code 1\nOutput:\n"
+    "quoted command output\nCulture:\nnone\n"
+)
+
+
+def _read_quoting_brief(tmp_path: Path, wrap: Callable[[str, int], dict[str, Any]], content: str = QUOTING) -> None:
+    side = _saved(tmp_path, content=content, folder=first_read.marker_path("one").parent / ".briefs")
+    lines = content.splitlines(keepends=True)
+    for first, last in [(1, 1), (2, len(lines))]:
+        payload: dict[str, Any] = {
+            "session_id": "one",
+            "tool_name": "Bash",
+            "tool_input": {"command": f"sed -n '{first},{last}p' {side}"},
+            **wrap("".join(lines[first - 1 : last]), first),
+        }
+        first_read.mark(payload)
+
+
+@pytest.mark.feature("first-read-quoted-failure")
+@pytest.mark.parametrize("shape", ["plain", "nested", "side"])
+def test_plain_page_quoting_a_failed_command_counts(tmp_path: Path, shape: str) -> None:
+    def wrap(page: str, first: int) -> dict[str, Any]:
+        if shape == "nested":
+            return {"tool_response": {"content": [{"type": "text", "text": page}]}}
+        if shape == "side":
+            return {"tool_response": {"exit_code": 0}, "toolUseResult": page}
+        return {"tool_response": page}
+
+    _read_quoting_brief(tmp_path, wrap)
+    assert _decision("Bash", {"command": "git status"}).allowed
+
+
+@pytest.mark.feature("first-read-quoted-failure")
+@pytest.mark.parametrize(
+    "header",
+    [
+        "Process exited with code {status}",
+        "Chunk ID: 7\nWall time: 0.1 seconds\nProcess exited with code {status}",
+        "Chunk ID: 4f2a9c\nWall time: 0.0123 seconds\nProcess exited with code {status}\nOriginal token count: 40",
+    ],
+)
+@pytest.mark.parametrize("separator", ["Output", "Final output"])
+@pytest.mark.parametrize("status", [0, 1])
+def test_transport_header_status_decides_a_quoting_page(
+    tmp_path: Path, header: str, separator: str, status: int
+) -> None:
+    def wrap(page: str, first: int) -> dict[str, Any]:
+        code = status if first > 1 else 0
+        return {"tool_response": f"{header.format(status=code)}\n{separator}:\n{page}"}
+
+    _read_quoting_brief(tmp_path, wrap)
+    assert _decision("Bash", {"command": "git status"}).allowed is (status == 0)
+
+
+@pytest.mark.feature("first-read-quoted-failure")
+def test_page_led_by_a_quoted_exit_line_and_prose_counts(tmp_path: Path) -> None:
+    content = (
+        "Seat eng-1@proof.\nProcess exited with code 1\nEarlier note:\nOutput:\nquoted command output\nCulture:\nnone\n"
+    )
+    _read_quoting_brief(tmp_path, lambda page, first: {"tool_response": page}, content)
+    assert _decision("Bash", {"command": "git status"}).allowed
+
+
+@pytest.mark.feature("first-read-quoted-failure")
+def test_header_line_outside_the_transport_grammar_keeps_a_page_unread(tmp_path: Path) -> None:
+    def wrap(page: str, first: int) -> dict[str, Any]:
+        header = "Process exited with code 0" if first == 1 else "Command: sed\nProcess exited with code 0"
+        return {"tool_response": f"{header}\nOutput:\n{page}"}
+
+    _read_quoting_brief(tmp_path, wrap)
+    assert not _decision("Bash", {"command": "git status"}).allowed

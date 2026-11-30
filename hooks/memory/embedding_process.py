@@ -12,7 +12,7 @@ from typing import Any, NoReturn, TypeGuard
 from hooks.memory import archive, embeddings
 from hooks.memory.api.ingest import Grant
 from hooks.memory.catalog import Catalog
-from hooks.memory.embeddings import EmbeddingModel, TransientEmbeddingError
+from hooks.memory.embeddings import EmbeddingModel, EmbeddingRefusalError, TransientEmbeddingError
 from hooks.memory.index_worker import IndexWorker, Limits, Target
 
 PREFIX = "AGENTIHOOKS_SESSION_"
@@ -50,12 +50,24 @@ def no_redirect_opener() -> urllib.request.OpenerDirector:
     return opener
 
 
-class EmbeddingRefusalError(ValueError):
-    pass
-
-
 def _json_object(value: object) -> TypeGuard[dict[str, Any]]:
     return isinstance(value, dict)
+
+
+REFUSALS = ("content_policy_violation", "content_filter")
+LITELLM_REFUSAL = "litellm.ContentPolicyViolationError:"
+
+
+def _refused_detail(detail: dict[str, Any]) -> bool:
+    """A refusal by its error object. LiteLLM writes the HTTP status string as the code, so under that code a refusal
+    is marked by its type or by the message prefix of LiteLLM's ContentPolicyViolationError."""
+    code = detail.get("code")
+    if code is None:
+        return detail.get("type") in REFUSALS
+    if code != "400":
+        return code in REFUSALS
+    message = detail.get("message")
+    return detail.get("type") in REFUSALS or (isinstance(message, str) and message.startswith(LITELLM_REFUSAL))
 
 
 def _content_refused(error: urllib.error.HTTPError) -> bool:
@@ -73,10 +85,7 @@ def _content_refused(error: urllib.error.HTTPError) -> bool:
     detail = body.get("error")
     if not _json_object(detail):
         return False
-    code = detail.get("code")
-    if code is None:
-        code = detail.get("type")
-    return code in ("content_policy_violation", "content_filter")
+    return _refused_detail(detail)
 
 
 @dataclass(frozen=True)
