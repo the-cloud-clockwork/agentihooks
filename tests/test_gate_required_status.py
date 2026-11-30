@@ -140,12 +140,33 @@ def test_a_newer_refused_protected_grade_refuses_the_head(monkeypatch: pytest.Mo
 
 
 @pytest.mark.feature("gate-protected-grades-an-edited-body")
-@pytest.mark.parametrize("conclusion", ["skipped", "cancelled"])
-def test_a_skipped_or_cancelled_protected_run_leaves_the_grade_before_it_deciding(
-    monkeypatch: pytest.MonkeyPatch, conclusion: str
-) -> None:
-    runs = [_run("Gate — Protected", 2), _run("Gate — Protected", 5, conclusion=conclusion), _run("Gate — Required", 9)]
+def test_a_skipped_protected_run_leaves_the_grade_before_it_deciding(monkeypatch: pytest.MonkeyPatch) -> None:
+    runs = [_run("Gate — Protected", 2), _run("Gate — Protected", 5, conclusion="skipped"), _run("Gate — Required", 9)]
     assert _report(monkeypatch, runs).state() == "success"
+
+
+@pytest.mark.feature("gate-protected-grades-an-edited-body")
+def test_a_cancelled_protected_run_waits_for_the_grade_that_replaces_it_to_decide(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runs = [
+        _run("Gate — Protected", 2),
+        _run("Gate — Protected", 5, conclusion="cancelled"),
+        _run("Gate — Required", 9),
+    ]
+    sleeps: list[float] = []
+
+    def advance(seconds: float) -> None:
+        sleeps.append(seconds)
+        if len(sleeps) == 2:
+            runs.append(_run("Gate — Protected", 7, conclusion="failure"))
+
+    github = FakeGitHub(runs)
+    monkeypatch.setattr(gate_required_status.subprocess, "run", github)
+    monkeypatch.setattr(gate_required_status.time, "sleep", advance)
+    assert gate_required_status.main(["--repository", "acme/repo", "--head", HEAD]) == 0
+    assert github.state() == "failure"
+    assert sleeps == [10, 10]
 
 
 @pytest.mark.feature("gate-protected-grades-an-edited-body")
