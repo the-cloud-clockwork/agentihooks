@@ -169,6 +169,16 @@ def test_a_named_other_locked_title_keeps_the_requested_focus() -> None:
 
 
 @pytest.mark.feature("ledger-focus-release-write-cost")
+def test_an_item_without_an_id_keeps_later_locked_titles_named() -> None:
+    doc = ledger(8)
+    doc["tasks"].insert(0, {"title": "Draft without an id"})
+    before = deepcopy(doc)
+    ctx = write(doc, "tasks/t0", "Clear Work item 1 now")
+    assert ctx.refused == ["freeze_clear refused: focus tasks/t0 is operator ordered"]
+    assert doc == before
+
+
+@pytest.mark.feature("ledger-focus-release-write-cost")
 def test_shared_locked_titles_keep_addressed_release_scoped() -> None:
     doc = ledger(8)
     doc["tasks"][0]["title"] = "Shared work"

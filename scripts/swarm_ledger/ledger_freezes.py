@@ -2,7 +2,7 @@
 
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any
 
@@ -137,7 +137,7 @@ def ordered(by: str, words: str) -> bool:
 class _WriteIndex:
     doc: dict[str, Any]
     target: str
-    graph: dict[str, Any]
+    graph: dict[str, Any] = field(default_factory=dict)
 
     @cached_property
     def names(self) -> dict[str, list[str]]:
@@ -304,7 +304,7 @@ def _exposure_refusal(doc: dict[str, Any], target: str, by: str, words: str) -> 
 def _clear(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words: str) -> bool:
     target: str = op["target"]
     rows: list[dict[str, Any]] = doc.get("freezes", [])
-    index = _WriteIndex(doc, target, {})
+    index = _WriteIndex(doc, target)
     gone = [row for row in rows if row["target"] == target]
     if not gone and not selector(target) and target not in project(doc)[0]:
         ctx.refused.append(f"{op['op']} refused: target {target} does not exist")
