@@ -11,6 +11,7 @@ from scripts.swarm_ledger import ledger_enhancement, ports
 from scripts.swarm_ledger.ledger_kinds import KINDS
 from scripts.swarm_ledger.ledger_tasks import LANES
 from scripts.swarm_ledger.op_context import OpContext
+from scripts.swarm_ledger.repository.hierarchy import KINDS as NODE_COLLECTIONS
 from scripts.swarm_ledger.repository.hierarchy import project
 from scripts.swarm_ledger.repository.live_rows import SELECTORS as TASK_SELECTORS
 from scripts.swarm_ledger.repository.live_rows import ancestry
@@ -44,14 +45,15 @@ def selector(target: str) -> bool:
 
 def filing_refusal(doc: dict[str, Any], task: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> str:
     """Why a follow up task being added is refused: urgency without the operator's verified words naming it.
-    Admitted, it is frozen unless critical, generated documentation or carrying those words, and the reason is
-    empty. The add appends the task only once this admits it."""
+    Admitted, it is frozen unless critical, generated documentation, carrying those words or added without the follow
+    up flag (plan slice none), and the reason is empty. The op is the add as sent. The add appends the task only once
+    this admits it."""
     from scripts.swarm_ledger import ledger_rank, ledger_relay
 
     words = ledger_relay.relayed(op, ctx.meta) if op.get("quote") else ""
     if refusal := ledger_rank.urgent_promotion_refusal(task, ledger_rank.quoted("urgent", words)):
         return refusal
-    if task.get("critical") or words or ledger_rank.generated(task):
+    if task.get("critical") or words or ledger_rank.generated(task) or not op.get("follow_up"):
         return ""
     target = f"tasks/{task['id']}"
     row = {"id": f"{op['id']}-freeze", "verb": "freeze", "target": target, "by": FILER, "at": ctx.at, "reason": FILED}
@@ -112,14 +114,15 @@ def author(op: dict, ctx: OpContext) -> tuple[str, str] | None:
     return by, words
 
 
-def _focus_refusal(doc: dict[str, Any], target: str, graph: dict[str, Any], by: str, words: str) -> str:
+def _focus_refusal(doc: dict[str, Any], op: dict[str, Any], graph: dict[str, Any], by: str, words: str) -> str:
     from scripts.swarm_ledger import ledger_rank
 
+    target: str = op["target"]
     closed, permitted = ports.swarm().orders.closed, ordered(by, words)
-    frozen = {row["target"] for row in doc.get("freezes", []) if row["verb"] == "freeze"}
+    frozen = {row["target"] for row in _survivors(doc, op, graph) if row["verb"] == "freeze"}
     for task in doc.get("tasks", []):
         node = f"tasks/{task['id']}"
-        if closed(task) or (selector(target) and node in frozen):
+        if closed(task) or _shielded(task, target, graph, frozen):
             continue
         covers = target in (node, f"lane:{task.get('lane')}", f"kind:{task.get('kind', 'code')}") or target in _above(
             node, graph
@@ -127,6 +130,27 @@ def _focus_refusal(doc: dict[str, Any], target: str, graph: dict[str, Any], by: 
         if covers and (refusal := ledger_rank.promotion_refusal(task, permitted)):
             return refusal
     return ""
+
+
+def _shielded(task: dict[str, Any], target: str, graph: dict[str, Any], frozen: set[str]) -> bool:
+    """Whether a freeze the focus keeps sits on the task or on an ancestor nearer than the focus target, so the task
+    stays frozen under the focus."""
+    chain = ancestry(task, graph)
+    return not frozen.isdisjoint(chain[: chain.index(target)] if target in chain else chain)
+
+
+def _survivors(
+    doc: dict[str, Any], op: dict[str, Any], graph: dict[str, Any], permitted: bool = False
+) -> list[dict[str, Any]]:
+    """The rows the write keeps: those it does not displace and, without the operator's own hand or verified words,
+    every freeze on a follow up task, so an unquoted focus never lifts a follow up's freeze. The focus refusal reads
+    the unquoted case, the only one it can refuse."""
+    tasks: list[dict[str, Any]] = doc.get("tasks", [])
+    held: set[str] = set() if permitted else {f"tasks/{task['id']}" for task in tasks if task.get("follow_up")}
+    rows: list[dict[str, Any]] = doc.get("freezes", [])
+    return [
+        row for row in rows if not _displaced(row, op, graph) or (row["verb"] == "freeze" and row["target"] in held)
+    ]
 
 
 def ordered(by: str, words: str) -> bool:
@@ -139,22 +163,31 @@ class _WriteIndex:
     doc: dict[str, Any]
     target: str
     graph: dict[str, Any] = field(default_factory=dict)
+    found: dict[str, frozenset[str]] = field(default_factory=dict, init=False)
 
     @cached_property
-    def names(self) -> dict[str, list[str]]:
-        rows: list[dict[str, Any]] = self.doc.get("freezes") or []
-        targets = {self.target, *(row["target"] for row in rows)}
-        names = {target: [target, re.split(r"[/:]", target)[1]] for target in targets}
-        for collection in {target.split("/")[0] for target in targets if "/" in target}:
+    def names(self) -> dict[str, tuple[str, ...]]:
+        """The names his words can point at: each lane and kind selector by its address or by its word beside the
+        selector's name, each plan, phase, slice and task by its bare id or its title, and each freeze row target the
+        ledger no longer holds by its bare id."""
+        names = {target: (target, " ".join(reversed(target.split(":")))) for target in SELECTORS}
+        for collection in NODE_COLLECTIONS:
             for item in self.doc.get(collection) or []:
-                ident = item.get("id")
-                if not isinstance(ident, str):
-                    continue
-                target = f"{collection}/{ident}"
-                title = item.get("title")
-                if target in names and isinstance(title, str):
-                    names[target].append(title)
+                found = (item.get("id"), item.get("title"))
+                names[f"{collection}/{item.get('id')}"] = tuple(name for name in found if isinstance(name, str))
+        for row in self.doc.get("freezes") or []:
+            names.setdefault(row["target"], (re.split(r"[/:]", row["target"])[1],))
         return names
+
+    def named(self, message: str) -> frozenset[str]:
+        if message not in self.found:
+            lowered = message.lower()
+            self.found[message] = frozenset(
+                target
+                for target, names in self.names.items()
+                if any(_word(message, name) for name in names if all(word in lowered for word in name.lower().split()))
+            )
+        return self.found[message]
 
     @cached_property
     def selectors(self) -> set[str]:
@@ -174,7 +207,7 @@ def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words
         ctx.refused.append(f"{op['op']} refused: target {target} does not exist")
         return False
     verb: str = op["verb"]
-    if verb == "focus" and (refusal := _focus_refusal(doc, target, graph, by, words)):
+    if verb == "focus" and (refusal := _focus_refusal(doc, op, graph, by, words)):
         ctx.refused.append(refusal)
         return False
     rows: list[dict[str, Any]] = doc.setdefault("freezes", [])
@@ -186,7 +219,7 @@ def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words
     if guard is not None:
         ctx.refused.append(f"{op['op']} refused: {guard['verb']} {guard['target']} is operator ordered")
         return False
-    kept = [row for row in rows if not _displaced(row, op, graph)]
+    kept = _survivors(doc, op, graph, write_ordered)
     present = any(row["verb"] == verb and row["target"] == target for row in rows)
     top = op.get("position") == "top"
     if kept == rows and present and not op.get("position"):
@@ -231,7 +264,7 @@ def _released(
 ) -> bool:
     """Whether the write may displace, clear or rewrite the operator ordered row: his own hand, or his verified words
     recorded after the row was written, in a message that holds no row's quote, that no row's quote holds, and that
-    names the row or the write's target whenever it names a freeze target."""
+    names the row or the write's target whenever it names a ledger item or a lane or kind selector."""
     import ledger_relay
 
     if by == "operator":
@@ -248,14 +281,10 @@ def _released(
 
 
 def _bound(message: str, row: dict[str, Any], op: dict[str, Any], index: _WriteIndex) -> bool:
-    own = (row["target"], op["target"])
-    return any(_names(message, target, index) for target in own) or not any(
-        _names(message, target, index) for target in index.names
-    )
-
-
-def _names(text: str, target: str, index: _WriteIndex) -> bool:
-    return any(_word(text, name) for name in index.names[target])
+    """Whether his message is tied to the write: it names the row or the write's target, or names no ledger item and no
+    lane or kind selector."""
+    named = index.named(message)
+    return not named or not named.isdisjoint((row["target"], op["target"]))
 
 
 def _word(text: str, name: str) -> bool:
@@ -301,7 +330,7 @@ def _exposure_refusal(doc: dict[str, Any], target: str, by: str, words: str) -> 
     reach = {f"lane:{task.get('lane')}", f"kind:{task.get('kind', 'code')}", *_above(target, project(doc)[0])}
     if not any(row["verb"] == "focus" and row["target"] in reach for row in doc["freezes"]):
         return ""
-    return ledger_rank.promotion_refusal(task, ordered(by, words))
+    return ledger_rank.promotion_refusal(task, ordered(by, words), f"unfreeze {target}")
 
 
 def _clear(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words: str) -> bool:

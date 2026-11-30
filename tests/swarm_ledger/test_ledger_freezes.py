@@ -32,7 +32,7 @@ def freeze_ledger(tmp_path, monkeypatch):
         "title": "Freeze",
         "overview": "Intent",
         "sources": [],
-        "phases": [{"title": "Build"}, {"title": "Ship"}],
+        "phases": [{"title": "Build"}, {"title": "Deliver"}],
     }
     html, json_path = legacy_page.paths(SLUG, core)
     json_path.unlink(missing_ok=True)
@@ -1054,8 +1054,8 @@ def test_a_masters_freeze_on_work_his_lane_or_kind_focus_selects_needs_his_words
         assert rejected
         assert targets(state) == [("focus", focus)]
         assert any(f"focus {focus} is operator ordered" in warning for warning in state["_meta"]["warnings"])
-    operator_words.record(MASTER, "Freeze the build task under plan a")
-    state, rejected = freeze("tasks/t1", verb="freeze", by=MASTER, quote="freeze the build task")
+    operator_words.record(MASTER, "Freeze that task for now please")
+    state, rejected = freeze("tasks/t1", verb="freeze", by=MASTER, quote="freeze that task")
     assert rejected == []
     assert targets(state) == [("focus", focus), ("freeze", "tasks/t1")]
 
@@ -1123,7 +1123,7 @@ def test_his_later_words_naming_one_locked_focus_clear_only_that_focus() -> None
         ("tasks/t2", "ship it"),
         ("tasks/t2", "ship   it"),
         ("lane:eng", "lane:eng"),
-        ("lane:eng", "eng"),
+        ("lane:eng", "eng lane"),
     ],
 )
 @pytest.mark.feature("swarm-operator-words-name-focus")
@@ -1158,6 +1158,46 @@ def test_his_words_naming_the_writes_own_target_release_the_focus_above_it() -> 
     state, rejected = freeze("tasks/t1", verb="freeze", by=MASTER, quote="freeze t1 for now")
     assert rejected == []
     assert targets(state) == [("focus", "plans/a"), ("focus", "plans/b"), ("freeze", "tasks/t1")]
+
+
+@pytest.mark.parametrize(
+    ("focus", "word"),
+    [("lane:plan", "plan"), ("kind:code", "code"), ("lane:review", "review"), ("lane:ci", "ci"), ("lane:eng", "eng")],
+)
+@pytest.mark.feature("swarm-operator-words-name-focus")
+def test_a_bare_lane_or_kind_word_names_no_locked_selector_focus(focus: str, word: str) -> None:
+    freeze("plans/b")
+    freeze(focus, verb="focus")
+    operator_words.record(MASTER, f"Plan b is done, the {word} work can wait, drop that focus now")
+    state, rejected = write("freeze_clear", by=MASTER, target=focus, quote="drop that focus now")
+    assert rejected
+    assert targets(state) == [("freeze", "plans/b"), ("focus", focus)]
+    selector, _, _ = focus.partition(":")
+    operator_words.record(MASTER, f"Plan b and the {word} {selector} are done, clear its focus now")
+    state, rejected = write("freeze_clear", by=MASTER, target=focus, quote="clear its focus now")
+    assert rejected == []
+    assert targets(state) == [("freeze", "plans/b")]
+
+
+@pytest.mark.parametrize("name", ["plan b", "ship it", "p2"])
+@pytest.mark.feature("swarm-operator-words-name-focus")
+def test_his_words_naming_an_item_with_no_freeze_row_release_no_locked_focus(name: str) -> None:
+    freeze("plans/a", verb="focus")
+    operator_words.record(MASTER, f"{name} is done, drop that focus now")
+    state, rejected = write("freeze_clear", by=MASTER, target="plans/a", quote="drop that focus now")
+    assert rejected
+    assert targets(state) == [("focus", "plans/a")]
+    assert any("focus plans/a is operator ordered" in warning for warning in state["_meta"]["warnings"])
+
+
+@pytest.mark.feature("swarm-operator-words-name-focus")
+def test_his_words_naming_a_freeze_target_the_ledger_no_longer_holds_release_no_other_focus() -> None:
+    doc = {"plans": [{"id": "a", "title": "Plan a"}], "freezes": [{"target": "tasks/t-gone"}, {"target": "plans/a"}]}
+    kept, gone = {"target": "plans/a"}, {"target": "tasks/t-gone"}
+    index = ledger_freezes._WriteIndex(doc, "plans/a")
+    assert not ledger_freezes._bound("The t-gone work is done, drop that focus now", kept, kept, index)
+    assert ledger_freezes._bound("The work is done, drop that focus now", kept, kept, index)
+    assert ledger_freezes._bound("The t-gone work and plan a are done, drop that focus now", gone, gone, index)
 
 
 @pytest.mark.feature("swarm-operator-focus-hold")
