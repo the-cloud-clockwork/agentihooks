@@ -7,7 +7,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
-from typing import NoReturn
+from typing import Any, NoReturn, TypeGuard
 
 from hooks.memory import archive, embeddings
 from hooks.memory.api.ingest import Grant
@@ -50,25 +50,55 @@ def no_redirect_opener() -> urllib.request.OpenerDirector:
     return opener
 
 
+class EmbeddingRefusalError(ValueError):
+    pass
+
+
+def _json_object(value: object) -> TypeGuard[dict[str, Any]]:
+    return isinstance(value, dict)
+
+
+def _content_refused(error: urllib.error.HTTPError) -> bool:
+    if error.code != 400:
+        return False
+    try:
+        data = error.read((2 << 20) + 1)
+        if len(data) > 2 << 20:
+            return False
+        body: Any = json.loads(data, parse_constant=refuse_constant)
+    except (ValueError, RecursionError, OSError, http.client.HTTPException):
+        return False
+    if not _json_object(body):
+        return False
+    detail = body.get("error")
+    if not _json_object(detail):
+        return False
+    code = detail.get("code")
+    if code is None:
+        code = detail.get("type")
+    return code in ("content_policy_violation", "content_filter")
+
+
 @dataclass(frozen=True)
 class Provider:
     model: EmbeddingModel
     url: str
     token: str = field(repr=False)
     response_models: tuple[str, ...] = ()
+    user_agent: str | None = None
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         payload = json.dumps({"model": self.model.model, "input": texts}).encode()
-        request = urllib.request.Request(
-            self.url,
-            data=payload,
-            headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"},
-            method="POST",
-        )
+        headers = {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"}
+        if self.user_agent is not None:
+            headers["User-Agent"] = self.user_agent
+        request = urllib.request.Request(self.url, data=payload, headers=headers, method="POST")
         try:
             with no_redirect_opener().open(request, timeout=30) as response:
                 data = response.read((2 << 20) + 1)
         except urllib.error.HTTPError as error:
+            if _content_refused(error):
+                raise EmbeddingRefusalError("embedding provider refused this input") from None
             if error.code != 429 and error.code < 500:
                 raise ValueError("embedding provider refused the request") from None
             raise TransientEmbeddingError("embedding provider unavailable") from None

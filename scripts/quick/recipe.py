@@ -240,13 +240,10 @@ def _pane_descendants(pane: _Pane, table: Mapping[int, proc.Process]) -> list[pr
         if not pending:
             break
         for found in children.get(pending.popleft(), ()):
-            if (
-                found.pid not in visited
-                and found.sid == pane.session[0]
-                and (found.pid, found.start_time) not in pane.protected
-            ):
+            if found.pid not in visited and (found.pid, found.start_time) not in pane.protected:
                 visited.add(found.pid)
-                owned.add(found.pid)
+                if found.sid == pane.session[0]:
+                    owned.add(found.pid)
                 pending.append(found.pid)
     return [found for found in table.values() if found.pid in owned and found.state not in ("Z", "X")]
 
@@ -344,7 +341,13 @@ def run_program(
                 _hand_terminal(process.pid)
                 with contextlib.suppress(ProcessLookupError):
                     os.killpg(process.pid, signal.SIGCONT)  # NOSONAR
-            os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)
+            if protected:
+                while (exited := os.waitid(os.P_ALL, 0, os.WEXITED | os.WNOWAIT)) is not None:
+                    if exited.si_pid == process.pid:
+                        break
+                    os.waitpid(exited.si_pid, 0)
+            else:
+                os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)
             for _ in range(REAP_ROUNDS):
                 if _end_pane(pane) if pane is not None else _end_group(process.pid, start):
                     break

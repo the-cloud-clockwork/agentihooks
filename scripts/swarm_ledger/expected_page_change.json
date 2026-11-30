@@ -1,176 +1,176 @@
 {
   "reviewed_by": [
-    "master-2@rig-grade-swarm"
+    "standards-reader"
   ],
-  "added": [
+  "removed": [
     {
       "request": "GET /api/v1/ledgers/replay/sections/artifact_trash",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/sections/artifacts",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/sections/chat",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/sections/marks",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/sections/meta",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/sections/notes",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/sections/phase_status",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/sections/plans",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/sections/priorities",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/sections/questions",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/sections/sources",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/swarm/admission",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/swarm/agents",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/swarm/commands",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/swarm/compact_limit",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/swarm/config",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/swarm/context",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/swarm/doctor",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/swarm/done_today",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/swarm/executions",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/swarm/findings",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/swarm/gate_modes",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/swarm/handoffs",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/swarm/last_tick",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/swarm/last_tick_activity",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/swarm/lifecycle",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/swarm/master_affinity",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/swarm/overlays_available",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/swarm/quota",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/swarm/quota_capacity",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/swarm/recovery",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/swarm/tasks",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/swarm/terminals",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     },
     {
       "request": "GET /api/v1/ledgers/replay/swarm/top_bottleneck",
-      "order": "Operator order 29 November, relayed by the front door master: the page loads each section from its own section read and each swarm part from its own part read, never the whole summary or the whole swarm",
+      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
       "matches": 2
     }
   ]

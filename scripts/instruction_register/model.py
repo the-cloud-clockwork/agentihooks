@@ -22,6 +22,7 @@ class Outcome:
     pending: tuple[str, ...] = ()
     stored: bool = False
     reason: str = ""
+    kept: tuple[Instruction, ...] = ()
 
 
 @dataclass(frozen=True)

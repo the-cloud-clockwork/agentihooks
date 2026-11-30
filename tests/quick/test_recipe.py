@@ -1105,6 +1105,82 @@ def test_a_forced_stop_ends_children_that_change_process_group_in_the_pane_sessi
 
 
 @pytest.mark.feature("quick-program-forced-stop")
+@pytest.mark.parametrize("force", [False, True], ids=["stop", "relaunch"])
+def test_a_forced_stop_finds_a_pane_child_after_its_parent_detaches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, force: bool
+) -> None:
+    monkeypatch.setattr(recipe, "STOP_GRACE_S", 0.5)
+    child = tmp_path / "child.pid"
+    detached = tmp_path / "detached.pid"
+    program = (
+        sys.executable,
+        "-c",
+        "import os, signal, sys\n"
+        "from pathlib import Path\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "if os.fork() == 0:\n"
+        "    if os.fork() == 0:\n"
+        "        Path(sys.argv[1]).write_text(str(os.getpid()) + '\\n')\n"
+        "    else:\n"
+        "        os.setsid()\n"
+        "        Path(sys.argv[2]).write_text(str(os.getpid()) + '\\n')\n"
+        "while True:\n"
+        "    signal.pause()\n",
+        str(child),
+        str(detached),
+    )
+    _swarm(tmp_path, program)
+    seat_dir = paths.seat_dir(tmp_path, "eng-1")
+    launcher = tmp_path / "command.sh"
+    launcher.write_text(recipe.script(program, {}, seat_dir / recipe.PID, str(tmp_path)))
+    pane = subprocess.Popen(
+        ["bash", str(launcher)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    try:
+        _until(
+            lambda: (
+                recipe.alive(seat_dir)
+                and all(path.is_file() and path.read_text().endswith("\n") for path in (child, detached))
+            )
+        )
+        leader_pid = int((seat_dir / recipe.PID).read_text())
+        child_pid, detached_pid = int(child.read_text()), int(detached.read_text())
+        table = proc.processes()
+        assert table[child_pid].ppid == detached_pid
+        assert table[detached_pid].ppid == leader_pid
+        assert table[child_pid].sid == table[leader_pid].sid == pane.pid
+        assert table[detached_pid].sid == detached_pid != pane.pid
+        started = {pid: table[pid].start_time for pid in (leader_pid, child_pid)}
+        preserved = {pid: table[pid].start_time for pid in (pane.pid, detached_pid)}
+
+        def relaunch(*args: object, **kwargs: object) -> str:
+            assert _running(started) == []
+            assert _running(preserved) == list(preserved)
+            return "started"
+
+        if force:
+            monkeypatch.setattr(launch, "relaunch", relaunch)
+            assert launch.force(tmp_path, "eng-1", {}, bare=lambda value: True) == "started"
+        else:
+            assert recipe.stop(seat_dir) is True
+        assert _running(started) == []
+        assert _running(preserved) == list(preserved)
+        _end_session(detached_pid)
+        output, _ = pane.communicate(b"printf 'pane survived\\n'\nexit\n", timeout=15)
+        assert output == b"pane survived\n"
+        assert pane.returncode == 0
+    finally:
+        if detached.is_file():
+            _end_session(int(detached.read_text()))
+        _end_session(pane.pid)
+        pane.wait()
+
+
+@pytest.mark.feature("quick-program-forced-stop")
 def test_a_forced_stop_lets_a_program_end_on_the_stop_signal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(recipe, "STOP_GRACE_S", 15.0)
     ready = tmp_path / "ready"
@@ -1243,13 +1319,15 @@ def test_a_pane_stop_ends_all_live_owned_groups_and_preserves_protected_and_deta
 
 
 @pytest.mark.feature("quick-program-forced-stop")
+@pytest.mark.parametrize("parent", [1, 3], ids=["session", "runner"])
 def test_a_pane_stop_never_targets_later_children_of_preexisting_protected_processes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, parent: int
 ) -> None:
     import dataclasses
 
     monkeypatch.setattr(recipe, "time", _Clock())
     table = _pane_rows()
+    table[4] = dataclasses.replace(table[4], ppid=parent)
     _saved_pane(tmp_path, monkeypatch, table)
     table[21] = proc.Process(21, 4, 21, 1, 210, "S", "unrelated", ())
     table[22] = proc.Process(22, 21, 22, 1, 220, "S", "unrelated", ())
@@ -1293,6 +1371,34 @@ def test_a_pane_stop_follows_nested_descendants_across_process_groups(
     assert set(sent) == {(pid, signal.SIGTERM) for pid in expected}
     assert len(sent) == len(expected)
     assert all(table[pid].state == "Z" for pid in expected)
+
+
+@pytest.mark.feature("quick-program-forced-stop")
+def test_a_pane_stop_follows_descendants_below_a_parent_that_left_its_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import dataclasses
+
+    monkeypatch.setattr(recipe, "time", _Clock())
+    table = _pane_rows()
+    _saved_pane(tmp_path, monkeypatch, table)
+    table[14] = proc.Process(14, 10, 14, 1, 140, "S", "grandchild", ())
+    table[15] = proc.Process(15, 14, 15, 1, 150, "S", "great-grandchild", ())
+    sent: list[tuple[int, signal.Signals]] = []
+    monkeypatch.setattr(recipe.os, "pidfd_open", lambda pid: pid)
+    monkeypatch.setattr(recipe.os, "close", lambda descriptor: None)
+
+    def send(descriptor: int, number: signal.Signals) -> None:
+        sent.append((descriptor, number))
+        table[descriptor] = dataclasses.replace(table[descriptor], state="Z")
+
+    monkeypatch.setattr(recipe.signal, "pidfd_send_signal", send)
+    assert recipe.stop(tmp_path) is True
+    expected = {7, 8, 9, 13, 14, 15}
+    assert set(sent) == {(pid, signal.SIGTERM) for pid in expected}
+    assert len(sent) == len(expected)
+    assert all(table[pid].state == "Z" for pid in expected)
+    assert table[10].state == "S"
 
 
 @pytest.mark.feature("quick-program-forced-stop")
@@ -1448,8 +1554,27 @@ def test_a_runner_preserves_unfinished_descendant_identities_before_it_reaps_the
     monkeypatch.setattr(recipe.os, "close", lambda descriptor: None)
     monkeypatch.setattr(recipe.signal, "pidfd_send_signal", lambda descriptor, number: None)
 
-    def exited(*args: object) -> None:
-        table[7] = dataclasses.replace(table[7], state="Z")
+    exits = iter((31, 32, 7))
+    reaped_helpers = []
+
+    def exited(kind: int, identifier: int, options: int) -> os.waitid_result:
+        assert kind == os.P_ALL
+        assert isinstance(identifier, int)
+        assert options & os.WEXITED
+        assert options & os.WNOWAIT
+        pid = next(exits)
+        if pid == 7:
+            table[7] = dataclasses.replace(table[7], state="Z")
+        else:
+            table[pid] = dataclasses.replace(table[8], pid=pid, ppid=3, state="Z")
+        return os.waitid_result((pid, 0, signal.SIGCHLD, 7, os.CLD_EXITED))
+
+    def reap_helper(pid: int, options: int) -> tuple[int, int]:
+        assert options in (0, os.WNOHANG)
+        assert pid in (31, 32)
+        assert table.pop(pid).state == "Z"
+        reaped_helpers.append(pid)
+        return pid, 0
 
     class Program:
         def __init__(self, argv: list[str], *, env: Mapping[str, str], process_group: int) -> None:
@@ -1464,6 +1589,8 @@ def test_a_runner_preserves_unfinished_descendant_identities_before_it_reaps_the
             pass
 
         def wait(self) -> int:
+            assert set(reaped_helpers) == {31, 32}
+            assert all(pid not in table for pid in (31, 32))
             assert (tmp_path / recipe.PANE).read_text().endswith("\n\n8 80\n9 90\n13 130")
             calls.append("reaped")
             table.pop(7)
@@ -1473,6 +1600,7 @@ def test_a_runner_preserves_unfinished_descendant_identities_before_it_reaps_the
             return 7
 
     monkeypatch.setattr(recipe.os, "waitid", exited)
+    monkeypatch.setattr(recipe.os, "waitpid", reap_helper)
     monkeypatch.setattr(recipe.subprocess, "Popen", Program)
     protected = [table[1], table[3], table[4], table[20]]
     assert recipe.run_program(tmp_path / recipe.PID, ["program"], {"CAPTURED": "value"}, protected) == 7
@@ -1550,6 +1678,82 @@ def test_the_runner_ends_adopted_orphans_in_other_groups_before_the_shell_return
     finally:
         _end_session(pane.pid)
         pane.wait()
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("quick-program-runner-reap-helpers")
+def test_the_runner_reaps_adopted_helpers_while_the_program_stays_alive(tmp_path: Path) -> None:
+    ready = tmp_path / "ready"
+    helpers_exit = tmp_path / "helpers.exit"
+    leader_exit = tmp_path / "leader.exit"
+    helper_files = [tmp_path / f"helper{index}.pid" for index in range(2)]
+    program = (
+        sys.executable,
+        "-c",
+        "import os, sys, time\n"
+        "from pathlib import Path\n"
+        "root = Path(sys.argv[1])\n"
+        "intermediary = os.fork()\n"
+        "if intermediary == 0:\n"
+        "    for index in range(2):\n"
+        "        if os.fork() == 0:\n"
+        "            (root / f'helper{index}.pid').write_text(str(os.getpid()))\n"
+        "            while not (root / 'helpers.exit').exists():\n"
+        "                time.sleep(0.01)\n"
+        "            os._exit(0)\n"
+        "    os._exit(0)\n"
+        "os.waitpid(intermediary, 0)\n"
+        "(root / 'ready').touch()\n"
+        "while not (root / 'leader.exit').exists():\n"
+        "    time.sleep(0.01)\n",
+        str(tmp_path),
+    )
+    pid_file = tmp_path / recipe.PID
+    launcher = tmp_path / "command.sh"
+    launcher.write_text(recipe.script(program, {}, pid_file, str(tmp_path)))
+    pane = _launched(launcher)
+    try:
+        _until(lambda: ready.exists() and all(path.exists() for path in helper_files))
+        processes = proc.processes()
+        leader = processes[int(pid_file.read_text())]
+        helpers = [processes[int(path.read_text())] for path in helper_files]
+
+        _until(
+            lambda: all(
+                (found := proc.processes().get(helper.pid)) is not None
+                and found.start_time == helper.start_time
+                and found.ppid == leader.ppid
+                for helper in helpers
+            )
+        )
+        helpers_exit.touch()
+        deadline = time.monotonic() + 15
+        remaining = helpers
+        while remaining:
+            processes = proc.processes()
+            current_leader = processes.get(leader.pid)
+            assert current_leader is not None
+            assert current_leader.start_time == leader.start_time
+            assert current_leader.state not in ("Z", "X")
+            assert pane.poll() is None
+            remaining = [
+                found
+                for helper in helpers
+                if (found := processes.get(helper.pid)) is not None and found.start_time == helper.start_time
+            ]
+            if remaining:
+                assert time.monotonic() < deadline, (
+                    f"adopted helpers remain while the program lives: {[(p.pid, p.ppid, p.state) for p in remaining]}"
+                )
+                time.sleep(0.05)
+    finally:
+        helpers_exit.touch()
+        leader_exit.touch()
+        try:
+            pane.wait(timeout=30)
+        finally:
+            _end_session(pane.pid)
+            pane.wait(timeout=30)
 
 
 @pytest.mark.feature("quick-program-forced-stop")
@@ -1738,11 +1942,29 @@ def test_the_runner_ends_what_the_program_left_running_before_the_shell_returns(
 @pytest.mark.feature("quick-program-forced-stop")
 def test_the_program_holds_the_pane_terminal_and_the_shell_gets_it_back(tmp_path: Path) -> None:
     code = (
-        "import os, sys; print('foreground', os.tcgetpgrp(0) == os.getpgrp(), flush=True); "
-        "print('read', sys.stdin.readline().strip(), flush=True)"
+        "import os, sys; line = sys.stdin.readline().strip(); "
+        "print('foreground', os.tcgetpgrp(0) == os.getpgrp(), flush=True); "
+        "print('read', line, flush=True)"
     )
+    handoff = (
+        "import os, signal\n"
+        "from scripts.quick import recipe\n"
+        "hand_terminal = recipe._hand_terminal\n"
+        "def wait_for_read(group: int) -> None:\n"
+        "    if group != os.getpgrp():\n"
+        "        stopped = os.waitid(os.P_PID, group, os.WSTOPPED | os.WNOWAIT)\n"
+        "        assert stopped is not None and stopped.si_status == signal.SIGTTIN\n"
+        "        print('handoff SIGTTIN', flush=True)\n"
+        "    hand_terminal(group)\n"
+        "recipe._hand_terminal = wait_for_read\n"
+    )
+    lines = recipe.script((sys.executable, "-c", code), {}, tmp_path / recipe.PID, str(tmp_path)).splitlines()
+    command = shlex.split(lines[-3])[:-2]
+    runner = command.index("-c") + 1
+    command[runner] = f"exec({handoff!r}); {command[runner]}"
+    lines[-3] = f"    {shlex.join(command)} || true"
     launcher = tmp_path / "command.sh"
-    launcher.write_text(recipe.script((sys.executable, "-c", code), {}, tmp_path / recipe.PID, str(tmp_path)))
+    launcher.write_text("\n".join(lines) + "\n")
     completed = subprocess.run(
         [sys.executable, "-c", "import pty, sys; pty.spawn(sys.argv[1:])", "bash", str(launcher)],
         input="typed-line\necho shell-$((20+22))\nexit\n",
@@ -1751,6 +1973,7 @@ def test_the_program_holds_the_pane_terminal_and_the_shell_gets_it_back(tmp_path
         check=False,
         timeout=60,
     )
+    assert "handoff SIGTTIN" in completed.stdout
     assert "foreground True" in completed.stdout
     assert "read typed-line" in completed.stdout
     assert "shell-42" in completed.stdout

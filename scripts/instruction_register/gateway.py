@@ -9,10 +9,16 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, TypeGuard
 
-from hooks.memory.embedding_process import Provider, checked_url, no_redirect_opener, refuse_constant
+from hooks.memory.embedding_process import (
+    EmbeddingRefusalError,
+    Provider,
+    checked_url,
+    no_redirect_opener,
+    refuse_constant,
+)
 from hooks.memory.embeddings import EmbeddingModel
 from scripts.instruction_register.model import Candidate, Vector
-from scripts.instruction_register.ports import Embedder, Reranker
+from scripts.instruction_register.ports import Embedder, EmbeddingRefusal, Reranker
 
 PREFIX = "AGENTIHOOKS_INSTRUCTION_REGISTER"
 RERANK_PROMPT = (
@@ -27,6 +33,14 @@ JUDGE_PROMPT = (
 )
 
 
+class RequestError(ValueError):
+    pass
+
+
+class NestingError(ValueError):
+    pass
+
+
 @dataclass(frozen=True)
 class Settings:
     url: str
@@ -35,6 +49,7 @@ class Settings:
     dimension: int
     rerank_model: str
     judge_model: str
+    relevance_floor: float = 0.5
 
 
 def checked_gateway_url(url: str) -> str:
@@ -54,6 +69,16 @@ def checked_gateway_url(url: str) -> str:
     return checked_url(url)
 
 
+def _relevance_floor() -> float:
+    try:
+        value = float(os.environ.get(f"{PREFIX}_RELEVANCE_FLOOR", "0.5"))
+    except ValueError:
+        raise ValueError("instruction relevance floor must be finite") from None
+    if not math.isfinite(value):
+        raise ValueError("instruction relevance floor must be finite")
+    return value
+
+
 def settings() -> Settings:
     try:
         dimension = int(os.environ.get(f"{PREFIX}_EMBED_DIMENSION", "256"))
@@ -68,6 +93,7 @@ def settings() -> Settings:
         dimension,
         os.environ.get(f"{PREFIX}_RERANK_MODEL", "instruction-register-rerank"),
         os.environ.get(f"{PREFIX}_JUDGE_MODEL", "instruction-register-judge"),
+        relevance_floor=_relevance_floor(),
     )
 
 
@@ -83,16 +109,23 @@ def _post(config: Settings, payload: dict[str, Any]) -> dict[str, Any]:
     request = urllib.request.Request(
         config.url + "/chat/completions",
         data=json.dumps(payload).encode(),
-        headers={"Authorization": f"Bearer {config.key}", "Content-Type": "application/json"},
+        headers={
+            "Authorization": f"Bearer {config.key}",
+            "Content-Type": "application/json",
+            "User-Agent": "agentihooks",
+        },
     )
     try:
         with no_redirect_opener().open(request, timeout=30) as response:
             data = response.read((2 << 20) + 1)
     except (OSError, http.client.HTTPException, ValueError):
-        raise ValueError("instruction gateway request failed") from None
+        raise RequestError("instruction gateway request failed") from None
     if len(data) > 2 << 20:
         raise ValueError("instruction gateway response exceeds 2 MiB")
-    body = json.loads(data, parse_constant=refuse_constant)
+    try:
+        body = json.loads(data, parse_constant=refuse_constant)
+    except RecursionError:
+        raise NestingError from None
     if not _is_object(body):
         raise ValueError("instruction gateway response must be an object")
     checked: dict[str, Any] = body
@@ -115,6 +148,8 @@ def _chat(config: Settings, model: str, prompt: str, data: dict[str, Any]) -> di
         answer = json.loads(body["choices"][0]["message"]["content"], parse_constant=refuse_constant)
         if not _is_object(answer):
             raise ValueError
+    except RecursionError:
+        raise NestingError from None
     except (KeyError, IndexError, TypeError, ValueError):
         raise ValueError("instruction gateway returned invalid chat JSON") from None
     checked: dict[str, Any] = answer
@@ -154,9 +189,12 @@ class GatewayEmbedder(Embedder):
             config.url + "/embeddings",
             config.key,
             response_models=response_models,
+            user_agent="agentihooks",
         )
         try:
             return tuple(provider.embed([text])[0])
+        except EmbeddingRefusalError:
+            raise EmbeddingRefusal("instruction embedding refused this line") from None
         except Exception:
             raise ValueError("instruction embedding request failed") from None
 
@@ -167,7 +205,10 @@ class GatewayReranker(Reranker):
             return ()
         limit = min(k, 10)
         config = settings()
-        answer = _chat(config, config.rerank_model, RERANK_PROMPT, _documents(text, candidates) | {"limit": limit})
+        try:
+            answer = _chat(config, config.rerank_model, RERANK_PROMPT, _documents(text, candidates) | {"limit": limit})
+        except NestingError:
+            return ()
         if set(answer) != {"results"} or not _is_list(answer["results"]):
             raise ValueError("instruction gateway results must be a list")
         rows: list[dict[str, Any]] = answer["results"]
@@ -192,6 +233,8 @@ class ChatJudge:
             if set(answer) != {"superseded"}:
                 return ()
             return _indices(answer["superseded"], len(candidates))
+        except RequestError:
+            raise
         except ValueError:
             return ()
 

@@ -50,11 +50,16 @@
     "tests/inbox/test_instruction_stores.py::test_retired_note_registration_does_not_call_the_gateway",
     "tests/inbox/test_instruction_stores.py::test_culture_registration_embeds_the_incoming_line_only_once",
     "tests/inbox/test_instruction_stores.py::test_indexing_reads_the_requested_source_namespace",
-    "tests/inbox/test_instruction_stores.py::test_missing_vectors_skip_known_and_incoming_refs_and_continue_after_a_gateway_error",
+    "tests/inbox/test_instruction_stores.py::test_missing_vectors_skip_known_and_incoming_refs_and_stop_after_a_gateway_error",
     "tests/inbox/test_instruction_stores.py::test_culture_supersession_removes_every_recognized_line_separator",
     "tests/inbox/test_instruction_stores.py::test_culture_readdition_moves_every_recognized_line_separator_to_the_tail",
     "tests/swarm/test_instruction_reindex.py::test_master_prompt_and_command_references_advertise_culture_registration",
     "tests/swarm/test_instruction_reindex.py::test_reindex_refuses_an_engineer_before_touching_vectors",
-    "tests/swarm/test_instruction_reindex.py::test_reindex_helper_reports_gateway_failure_and_retains_source"
+    "tests/swarm/test_instruction_reindex.py::test_reindex_helper_reports_gateway_failure_and_retains_source",
+    "tests/inbox/test_instruction_stores.py::test_missing_vectors_report_each_line_they_could_not_index_and_index_the_rest",
+    "tests/inbox/test_instruction_stores.py::test_learned_and_culture_add_report_a_stored_line_whose_selection_failed",
+    "tests/inbox/test_instruction_stores.py::test_unconfigured_reindex_reports_the_entries_of_the_requested_namespace",
+    "tests/inbox/test_instruction_stores.py::test_new_note_gets_its_own_embedding_after_an_old_note_fails_to_backfill",
+    "tests/inbox/test_instruction_stores.py::test_new_culture_line_gets_its_own_embedding_after_an_old_line_fails_to_backfill"
   ]
 }

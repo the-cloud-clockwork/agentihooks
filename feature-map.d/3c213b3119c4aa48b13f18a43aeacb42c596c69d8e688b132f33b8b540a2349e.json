@@ -1,0 +1,10 @@
+{
+  "id": "quick-program-runner-reap-helpers",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quick-runner-reap-helpers",
+  "behaviour": "The quick program runner reaps exited adopted helpers while its saved program remains alive.",
+  "seam": "scripts.quick.recipe.run_program through a real saved program launcher and procfs observations before the program exits",
+  "tests": [
+    "tests/quick/test_recipe.py::test_the_runner_reaps_adopted_helpers_while_the_program_stays_alive"
+  ]
+}

@@ -64,13 +64,13 @@ def test_moved_claim_code_reaches_tick_seams_through_the_tick_module(monkeypatch
     assert claims.ready_in_order("sw", "store", "rows", "doc", "eng") == ["ordered"]
     assert calls == [
         ("claimable", "sw", "store", "rows", "doc", "eng", None, None),
-        ("order", "sw", "store", ["t1"], None),
+        ("order", "sw", "store", ["t1"], None, "doc"),
     ]
     calls.clear()
     assert claims.ready_in_order("sw", "store", "rows", "doc", "ci", "dispatch", "claims") == ["ordered"]
     assert calls == [
         ("claimable", "sw", "store", "rows", "doc", "ci", "dispatch", "claims"),
-        ("order", "sw", "store", ["t1"], "dispatch"),
+        ("order", "sw", "store", ["t1"], "dispatch", "doc"),
     ]
 
 
@@ -102,7 +102,7 @@ def test_ready_by_lane_orders_every_lane_from_one_claim_view(monkeypatch: pytest
         *([] if given else [("view", "sw", "store", "rows", "doc", "key")]),
         ("claimable", "sw", "store", "rows", "doc", "eng", "key", used),
         ("claimable", "sw", "store", "rows", "doc", "ci", "key", used),
-        ("order", "sw", "store", [{"id": "eng1", "lane": "eng"}, {"id": "ci1", "lane": "ci"}], "key"),
+        ("order", "sw", "store", [{"id": "eng1", "lane": "eng"}, {"id": "ci1", "lane": "ci"}], "key", "doc"),
     ]
     assert found == {"eng": [{"id": "eng1", "lane": "eng"}], "ci": [{"id": "ci1", "lane": "ci"}]}
 
@@ -204,6 +204,31 @@ def test_launch_order_ranks_then_demotes_failed_launches_then_resumes_first(monk
     assert asked == [("sw", "store", ["a", "b", "c", "d"])]
     dispatched = [t["id"] for t in claims._launch_order("sw", "store", tasks, lambda task: (-task["rank"],))]
     assert dispatched == ["c", "a", "b", "d"]
+
+
+@pytest.mark.feature("swarm-followup-back-of-queue")
+@pytest.mark.parametrize("pinned", [False, True])
+def test_launch_order_keeps_followups_behind_planned_work_unless_pinned(pinned: bool) -> None:
+    tasks = [
+        _task("follow", rank="urgent", follow_up=True),
+        _task("normal", rank="normal"),
+        _task("low", rank="low"),
+    ]
+    doc: dict[str, Any] = {"tasks": tasks}
+    if pinned:
+        doc["_meta"] = {"stamps": {"tasks/follow/rank": {"by": "operator"}}}
+    found = claims._launch_order("sw", _LaunchStore(), tasks, None, doc)
+    assert [t["id"] for t in found] == (["follow", "normal", "low"] if pinned else ["normal", "low", "follow"])
+
+
+@pytest.mark.feature("swarm-followup-back-of-queue")
+def test_launch_order_puts_normal_ordered_followup_first() -> None:
+    tasks = [
+        _task("planned", rank="normal"),
+        _task("follow", rank="normal", follow_up=True, ordered={"at": 100}),
+    ]
+    found = claims._launch_order("sw", _LaunchStore(), tasks, None, {"tasks": tasks})
+    assert [t["id"] for t in found] == ["follow", "planned"]
 
 
 class _LaunchStore:

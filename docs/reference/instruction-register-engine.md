@@ -20,9 +20,14 @@ A process supplies a `Source` with `entries(namespace)` and
 saw, with its reference and text. Removal returns true when it removed the entry
 or the reference is already absent, so interrupted registrations can retry. It
 returns false and keeps the entry when the entry's text changed after the judge
-saw it; the engine then leaves that reference and its vector in place. A factory
-takes no arguments and returns that source. The command loads it with
-`--source module:factory`.
+saw it; the engine then leaves that reference and its vector in place and
+reports it under `kept`. Any answer other than true or false is a source failure
+and leaves the reference pending. A factory takes no arguments and returns that
+source. The command loads it with `--source module:factory`. The module must be
+importable by the agentihooks interpreter, which is the uv tool environment of
+the installed command, not the caller's: put its folder on `PYTHONPATH` or
+install it into that environment. An import failure names the module; any other
+loading problem reports the expected `module:factory` shape.
 
 The caller persists the new instruction's text and reference in its authoritative
 source before calling register. The engine owns vector indexing and supersession;
@@ -48,19 +53,30 @@ agentihooks instructions reindex \
 ```
 
 Registration prints a JSON outcome with `instruction`, `removed`, `pending`,
-`stored` and `reason`. Incomplete storage, pending removals or a nonempty reason
-returns exit code one. Search prints ordered candidates without changing the
-source. Reindex prints an outcome for each source instruction and returns one
-when any outcome is incomplete.
+`stored`, `reason` and `kept`, the judged entries a source refused to remove,
+with the text their vectors still hold. Incomplete storage, pending removals or
+a nonempty reason returns exit code one; a refusal alone does not. A retry reads
+the saved checkpoint before embedding, so it completes while the embedder is
+down. A selection failure for new text at a reference clears that reference's
+older checkpoint first, so the next registration of any text selects again.
+Search prints ordered candidates without changing the
+source. Reindex reads the stored references before the source, so an instruction
+another writer stores and indexes meanwhile keeps its vector; it drops stored
+vectors whose reference is no longer in the source, clears a reference's
+checkpoint when the checkpointed text differs from the text it indexes, prints an
+outcome for each source instruction and returns one when any outcome is
+incomplete.
 
 Failure reasons report a safe operation stage. Provider and source exception
 details are excluded from command output.
 
 ## Configure gateway and Redis
 
-Set `REDIS_URL` to the Redis database used by the source process. Keep its
-credentials and the gateway key in environment variables. The command constructs
-its Redis client at invocation time. Each adapter reads these settings on every
+Set `REDIS_URL` to the Redis database used by the source process; the command
+names it when it is missing. Keep its credentials and the gateway key in
+environment variables. The command constructs its Redis client at invocation
+time with socket and connect timeouts from `REDIS_SOCKET_TIMEOUT`, five seconds
+by default. Each adapter reads these settings on every
 call:
 
 | Variable | Default | Purpose |
@@ -78,6 +94,22 @@ ending in `.svc` or `.svc.cluster.local`. For example, the cluster gateway can u
 require valid ASCII DNS labels and ports. URLs containing credentials, queries or
 fragments are refused. Service HTTP also rejects control characters. Requests have
 a thirty second timeout and a two mebibyte response limit. Redirects are refused.
+Culture set, the swarm reindex command and `agentihooks instructions reindex`
+embed through one embedder per command: after its first failed request, every
+later embedding fails at once without a request, so a gateway that hangs costs
+one timeout. Culture add and swarm learned first index older lines that have no
+vector yet with a backfill embedder of their own, which stops the backfill after
+its first failure; the new line registers through a separate embedder and still
+gets one attempt, so they cost at most two timeouts and a line the model refuses
+never stops a later line from registering. Every one of these commands still
+writes its culture text and notes, and culture set and reindex list each line
+they could not register.
+When a line fails, swarm learned adds a `failed` list to its output and culture
+add prints a JSON report with a `failed` list on standard error beside the
+retained culture; each item names a line that was not indexed or whose
+selection failed.
+A reply nested too deeply to decode makes the reranker and the judge answer
+empty, so the new instruction is stored and nothing is removed.
 The shared memory and ledger knowledge embedding URL checks stay unchanged.
 
 The embedding adapter reuses `hooks.memory.embedding_process.Provider`. Responses

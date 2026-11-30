@@ -15,14 +15,25 @@ from scripts.swarm import store as swarm_store
 
 RECAP_SECTIONS = ("Done", "Stopped at", "Next")
 DATA = "data"
+CANON = "canon"
 
 
 @dataclass(frozen=True)
 class Learned:
+    """A seat's notes as printed lines, newest first: shared canon, its own notes and its raw data figures."""
+
     canon: tuple[str, ...] = ()
     own: tuple[str, ...] = ()
-    omitted: int = 0
-    command: str = ""
+    data: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Reads:
+    """The command that prints each clippable part whole."""
+
+    culture: str
+    handoff: str = "agentihooks seat handoff"
+    recap: str = "agentihooks seat recap"
 
 
 @dataclass(frozen=True)
@@ -33,7 +44,8 @@ class Brief:
     handoff: str
     culture: str
     recap: str
-    learned: str | Learned
+    learned: Learned
+    reads: Reads
 
 
 class SeatSource(Protocol):
@@ -46,6 +58,14 @@ def recap_of(handoff: str) -> str:
     """The recap a Handoff v2 document yields, its Done, Stopped at and Next sections, as the swarm handoff derives it."""
     found = [(heading, check.section(handoff, heading)) for heading in RECAP_SECTIONS]
     return "\n\n".join(f"## {heading}\n{text}" for heading, text in found if text)
+
+
+def recap_held(recap: str, handoff: str) -> bool:
+    """Whether the handoff already carries every section of the recap, so printing the recap again spends bytes twice."""
+    sections = [check.section(recap, heading) for heading in RECAP_SECTIONS]
+    return any(sections) and all(
+        found == check.section(handoff, heading) for found, heading in zip(sections, RECAP_SECTIONS, strict=True)
+    )
 
 
 def read_file(path: Path) -> str:
@@ -64,31 +84,27 @@ def ordered_notes(notes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     )
 
 
-def seat_notes(notes: list[dict[str, Any]], seat: str, slug: str) -> Learned:
-    kept = [note for note in ordered_notes(notes) if note["maturity"] == "canon" or note["seat"] == seat]
+def seat_notes(notes: list[dict[str, Any]], seat: str) -> Learned:
+    """The shared canon and the seat's own notes and data, one printed line each, in brief order."""
+    kept = [
+        (note["maturity"], f"- {note['maturity']}: {note['text']}")
+        for note in ordered_notes(notes)
+        if note["maturity"] == CANON or note["seat"] == seat
+    ]
     return Learned(
-        canon=tuple(learned_text([note]) for note in kept if note["maturity"] == "canon"),
-        own=tuple(learned_text([note]) for note in kept if note["maturity"] not in ("canon", DATA)),
-        omitted=sum(note["maturity"] == DATA for note in kept),
-        command=f"agentihooks swarm {slug} learned",
+        canon=tuple(line for maturity, line in kept if maturity == CANON),
+        own=tuple(line for maturity, line in kept if maturity not in (CANON, DATA)),
+        data=tuple(line for maturity, line in kept if maturity == DATA),
     )
 
 
-def quick_notes(text: str, command: str) -> Learned:
+def quick_notes(text: str) -> Learned:
     separator = r"(?m)(?=^[-*+] )" if re.search(r"(?m)^[-*+] ", text) else r"\n\s*\n"
     blocks = tuple(block.strip() for block in reversed(re.split(separator, text)) if block.strip())
     return Learned(
         canon=tuple(block for block in blocks if block.startswith("- canon: ")),
         own=tuple(block for block in blocks if not block.startswith("- canon: ")),
-        command=command,
     )
-
-
-def learned_text(notes: list[dict[str, Any]]) -> str:
-    kept = ordered_notes(notes)
-    shown = [f"- {note['maturity']}: {note['text']}" for note in kept if note["maturity"] != DATA]
-    data = len(kept) - len(shown)
-    return "\n".join([*shown, f"{data} data entries are kept on the seat and not shown."] if data else shown)
 
 
 @dataclass(frozen=True)
@@ -119,7 +135,8 @@ class RedisSeat:
             handoff=store.handoff(self.slug, agent.task) or transfers.last_handoff(store, self.slug, agent.task),  # pyright: ignore[reportUnknownMemberType]
             culture=held["culture"],
             recap=recaps[0]["text"] if recaps else "",
-            learned=seat_notes(held["learned"], agent.seat, self.slug),
+            learned=seat_notes(held["learned"], agent.seat),
+            reads=Reads(culture=f"agentihooks swarm {self.slug} culture show"),
         )
 
 
@@ -137,8 +154,9 @@ class QuickSeat:
             handoff=handoff,
             culture=read_file(paths.culture(folder)),
             recap=recap_of(handoff),
-            learned=quick_notes(
-                read_file(paths.learned(folder, seat)), f"cat {shlex.quote(str(paths.learned(folder, seat)))}"
+            learned=quick_notes(read_file(paths.learned(folder, seat))),
+            reads=Reads(
+                f"cat {shlex.quote(str(paths.culture(folder)))}", f"cat {shlex.quote(str(paths.handoff(folder, seat)))}"
             ),
         )
 

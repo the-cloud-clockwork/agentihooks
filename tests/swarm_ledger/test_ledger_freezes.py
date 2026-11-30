@@ -924,3 +924,24 @@ def test_his_words_naming_the_writes_own_target_release_the_focus_above_it() -> 
     state, rejected = freeze("tasks/t1", verb="freeze", by=MASTER, quote="freeze t1 for now")
     assert rejected == []
     assert targets(state) == [("focus", "plans/a"), ("focus", "plans/b"), ("freeze", "tasks/t1")]
+
+
+@pytest.mark.feature("swarm-operator-focus-hold")
+def test_the_operator_rewrites_his_own_locked_focus_when_he_moves_it() -> None:
+    freeze("plans/a", verb="focus", reason="first")
+    state, rejected = freeze("plans/a", verb="focus", position="top", reason="second")
+    assert rejected == []
+    (row,) = state["freezes"]
+    assert (row["by"], row["reason"], row["locked"]) == ("operator", "second", True)
+
+
+@pytest.mark.feature("swarm-operator-focus-hold")
+def test_his_fresh_words_let_a_master_rewrite_his_locked_focus_when_it_moves() -> None:
+    freeze("plans/a", verb="focus", reason="first")
+    operator_words.record(MASTER, "Move plan a up for the release")
+    state, rejected = freeze(
+        "plans/a", verb="focus", by=MASTER, position="top", reason="release", quote="move plan a up"
+    )
+    assert rejected == []
+    (row,) = state["freezes"]
+    assert (row["by"], row["reason"], row["locked"], row["quote"]) == (MASTER, "release", True, "Move plan a up")

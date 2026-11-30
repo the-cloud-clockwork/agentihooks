@@ -1,0 +1,6 @@
+{
+  "scripts/seat_brief/__init__.py:scripts.seat_brief.x_fit:a8069cf15d592d058b7de1dafde221b1de694570892516604a876a3cc3bc3b26": {
+    "reader": "standards_reader",
+    "reason": "Codec lookup is case insensitive, so UTF-8 resolves to the same utf-8 codec as the original call."
+  }
+}

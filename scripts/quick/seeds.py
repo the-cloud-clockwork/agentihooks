@@ -11,8 +11,8 @@ MAX_CHARS = 1500
 CHECKBOX = re.compile(r"^[ \t]*[-*][ \t]+\[([ xX])\](.*)$", re.MULTILINE)
 SEND = 'agentihooks quick send {to} "<text>"'
 BRIEF = (
-    "Run `agentihooks seat brief` before your first command: it prints your seat's handoff, culture, latest recap "
-    "and learned notes from its seat folder."
+    "Run `agentihooks seat brief` before your first command: it prints your seat's culture, handoff, latest recap "
+    "and newest notes from its seat folder within a byte budget, and names the command that reads what it clipped."
 )
 HANDOFF = (
     "Near your context limit write your Handoff v2 to {handoff}, put any lesson for the seat in {learned}, "

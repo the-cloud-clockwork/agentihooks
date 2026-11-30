@@ -51,6 +51,9 @@ class MemoryVectorStore:
     def put(self, namespace: str, instruction: Instruction, vector: Vector) -> None:
         self.vectors.setdefault(namespace, {})[instruction.ref] = (instruction, vector)
 
+    def references(self, namespace: str) -> tuple[str, ...]:
+        return tuple(self.vectors.get(namespace, {}))
+
     def delete(self, namespace: str, ref: str) -> None:
         self.registrations.get(namespace, {}).pop(ref, None)
         self.vectors.get(namespace, {}).pop(ref, None)

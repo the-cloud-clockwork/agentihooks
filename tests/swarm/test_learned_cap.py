@@ -444,6 +444,7 @@ def test_learned_command_helper_preserves_note_fields_and_output(
         "seat": "eng-9@sw",
         "learned": "kept because useful",
         "maturity": "insight",
+        "failed": [{"ref": "1", "text": "kept because useful", "reason": "instruction gateway is not configured"}],
     }
     assert store.memory.learned("eng-9@sw") == [
         {"occupant": "engineer@a1b2c3-0009", "text": "kept because useful", "at": 1234, "maturity": "insight"}
@@ -465,6 +466,7 @@ def test_learned_command_preserves_occupant_timestamp_and_output(
         "seat": "master@sw",
         "learned": "kept because useful",
         "maturity": "insight",
+        "failed": [{"ref": "1", "text": "kept because useful", "reason": "instruction gateway is not configured"}],
     }
     assert store.memory.learned("master@sw") == [
         {"occupant": "master@a1b2c3-0001", "text": "kept because useful", "at": 1234, "maturity": "insight"}
