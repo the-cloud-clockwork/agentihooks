@@ -9,7 +9,6 @@ from scripts.swarm import controller, replica
 
 
 @pytest.mark.feature("controller-bus-wait-survives")
-@pytest.mark.feature("controller-wait-scheduler-errors")
 @pytest.mark.parametrize("state_backend", ["bus", "redis", ""], ids=["bus", "redis", "unset"])
 @pytest.mark.parametrize(
     "failure",
