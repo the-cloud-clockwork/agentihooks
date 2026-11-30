@@ -77,8 +77,8 @@ def parser() -> argparse.ArgumentParser:
 def safe_reason(reason: str) -> str:
     if reason in ("", "instruction gateway is not configured", "configuration failed"):
         return reason
-    stages = (part.partition(" ")[0].removesuffix(":") for part in reason.split("; "))
-    known = [stage for stage in stages if stage in ("embed", "checkpoint", "selection", "source", "vector", "store")]
+    words = (part.partition(" ")[0].removesuffix(":") for part in reason.split("; "))
+    known = [word for word in words if word in ("embed", "checkpoint", "selection", "source", "vector", "store")]
     return "; ".join(f"{stage} failed" for stage in known) or "operation failed"
 
 

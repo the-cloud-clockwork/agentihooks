@@ -270,6 +270,7 @@ def test_reindex_reports_safe_gateway_configuration(
     ("reason", "safe"),
     [
         ("embed: fake-private-detail", "embed failed"),
+        ("embed: fake-private-detail from store", "embed failed"),
         ("checkpoint: fake-private-detail", "checkpoint failed"),
         ("selection: fake-private-detail", "selection failed"),
         ("selection: fake-private-detail; store: fake-private-detail", "selection failed; store failed"),
