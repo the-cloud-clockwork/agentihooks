@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1330 · 2026-11-30
+
+### 2026-11-30 · a1b71f4dace9 · #14424 · @agenticore-app
+
+**Reindex refreshes the vector of a pending registration checkpoint**
+
+Reindex now rewrites a pending registration checkpoint in place when its text still matches, storing the freshly embedded vector instead of leaving the stale one behind. Previously it only deleted a checkpoint when text changed, so a pending checkpoint for unchanged text kept its old vector, which later got resumed and stored by register, mismatching the new embedding dimension and breaking every later cosine search in that namespace. Completed checkpoints are untouched since their vector is never read.
+
+### 2026-11-30 · 43ad8eacb70b · #14412 · @agenticore-app
+
+**Record Codex review reader launches on the ledger task**
+
+This change fixes a gap where a Codex engineer's review reader launches never registered on the ledger task, forcing the master to log them manually. The Codex normalizer now maps the sub-agent launch tool `collaborationspawn_agent` to `Agent`, and converts the `task_name` argument's underscores to hyphens for the derived reader name while preserving the original. With this mapping, Codex launches now reach the sub-agent gate, budget tracking, and reader recording just like Claude launches, so readers like `spec-reader` and `standards-reader` are correctly recorded on `review_readers` without manual intervention. Claude and Copilot payloads remain unaffected.
+
 ## v2.17.1329 · 2026-11-30
 
 ### 2026-11-30 · f36af80e935f · #14414 · @agenticore-app
