@@ -657,6 +657,89 @@ def test_a_grade_from_a_worker_or_for_an_unknown_task_changes_nothing(by: str, i
     ctx.stamp.assert_not_called()
 
 
+def staged(*names: str, **mark: Any) -> list[dict[str, Any]]:
+    final = {"op": "task_enhancement", "id": "m1", "by": "swarm", "item": f"tasks/{TARGET}"}
+    final.update({"enhancement": "needed", "expected": "", **mark})
+    return [*({"op": "task_add", "id": f"thin-{name}-{TARGET}", "by": "swarm"} for name in names), final]
+
+
+def unguarded() -> list[dict[str, Any]]:
+    rows = staged("add")
+    del rows[-1]["expected"]
+    return rows
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize(
+    "ops", [staged("add"), staged("phase", "move", "add"), staged("add", item=TARGET), staged("add", expected=None)]
+)
+def test_a_thin_planning_batch_is_snapshotted_as_one_unit(ops: list[dict[str, Any]]) -> None:
+    assert ledger_enhancement.atomic(ops) is True
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize(
+    "ops",
+    [
+        staged(),
+        staged("phase", "add"),
+        staged("phase", "move", "add", "add"),
+        staged("add")[::-1],
+        staged("add", op="task_update"),
+        staged("add", enhancement="planned"),
+        staged("add", enhancement=""),
+        unguarded(),
+        staged("add", by=MASTER),
+        [{**staged("add")[0], "by": MASTER}, staged("add")[1]],
+        staged("plan"),
+        staged("add", item="tasks/t2"),
+        staged("other", "move", "add"),
+        staged("phase", "other", "add"),
+        staged("phase", "move", "other"),
+    ],
+)
+def test_any_other_batch_is_not_snapshotted_as_thin_planning(ops: list[dict[str, Any]]) -> None:
+    assert ledger_enhancement.atomic(ops) is False
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize(
+    "task,fields",
+    [
+        ({}, {"state": "claimed"}),
+        ({"state": "open"}, {"state": "claimed"}),
+        ({"state": "parked"}, {"state": "claimed"}),
+        ({}, {"claimed_by": "engineer@a1b2c3-0003"}),
+        ({"state": "claimed", "claimed_by": PLANNER}, {"claimed_by": "engineer@a1b2c3-0003"}),
+        ({"state": "open"}, {"state": "claimed", "claimed_by": PLANNER}),
+    ],
+)
+def test_a_new_claim_or_claimant_is_an_assignment(task: dict[str, Any], fields: dict[str, Any]) -> None:
+    assert ledger_enhancement.assigning(task, fields) is True
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize(
+    "task,fields",
+    [
+        ({}, {}),
+        ({}, {"state": "open"}),
+        ({"state": "claimed"}, {"state": "claimed"}),
+        ({"state": "claimed", "claimed_by": PLANNER}, {"claimed_by": PLANNER}),
+        ({}, {"claimed_by": ""}),
+        ({}, {"state": "done", "claimed_by": PLANNER}),
+        ({}, {"state": "pr", "claimed_by": PLANNER}),
+        ({}, {"state": "blocked", "claimed_by": PLANNER}),
+        ({"state": "done"}, {"claimed_by": PLANNER}),
+        ({"state": "pr"}, {"claimed_by": PLANNER}),
+        ({"state": "blocked"}, {"claimed_by": PLANNER}),
+        ({"state": "claimed"}, {"description": "Text."}),
+    ],
+)
+def test_other_task_writes_are_not_assignments(task: dict[str, Any], fields: dict[str, Any]) -> None:
+    assert ledger_enhancement.assigning(task, fields) is False
+
+
 @pytest.mark.feature("task-enhancement-expected-value")
 def test_an_omitted_enhancement_expectation_keeps_legacy_writes() -> None:
     row = {"id": TARGET, "enhancement": "planned"}

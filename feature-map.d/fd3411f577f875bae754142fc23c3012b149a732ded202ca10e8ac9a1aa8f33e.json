@@ -29,7 +29,20 @@
     "tests/swarm/test_enhance_close.py::test_a_grade_of_frozen_work_withdraws_only_its_active_planning",
     "tests/swarm/test_enhance_close.py::test_a_grade_of_unfrozen_thin_work_resumes_its_planner_and_marks_it_needed",
     "tests/swarm/test_enhance_close.py::test_a_grade_that_meets_a_foreign_planner_identity_reports_its_refusal",
-    "tests/swarm/test_enhance_close.py::test_a_grade_from_a_worker_or_for_an_unknown_task_changes_nothing"
+    "tests/swarm/test_enhance_close.py::test_a_grade_from_a_worker_or_for_an_unknown_task_changes_nothing",
+    "tests/swarm/test_enhance_close.py::test_a_thin_planning_batch_is_snapshotted_as_one_unit",
+    "tests/swarm/test_enhance_close.py::test_any_other_batch_is_not_snapshotted_as_thin_planning",
+    "tests/swarm/test_enhance_close.py::test_a_new_claim_or_claimant_is_an_assignment",
+    "tests/swarm/test_enhance_close.py::test_other_task_writes_are_not_assignments",
+    "tests/swarm/test_claim_hold.py::test_a_planner_whose_target_needs_no_more_planning_is_settled",
+    "tests/swarm/test_claim_hold.py::test_a_planner_whose_target_still_needs_planning_is_not_settled",
+    "tests/swarm/test_claim_hold.py::test_open_unstarted_lab_work_is_graded_by_the_thin_check",
+    "tests/swarm/test_claim_hold.py::test_other_work_is_not_graded_by_the_thin_check",
+    "tests/tick/steps/test_thin_withdraw.py::test_each_frozen_target_with_live_planning_gets_one_grade_in_order",
+    "tests/tick/steps/test_thin_withdraw.py::test_no_grade_is_sent_without_live_planning_on_a_frozen_target",
+    "tests/tick/steps/test_thin_withdraw.py::test_a_refused_grade_is_reported_and_the_pass_goes_on",
+    "tests/tick/steps/test_thin_withdraw.py::test_an_expired_deadline_sends_no_grade",
+    "tests/tick/steps/test_thin_withdraw.py::test_one_pass_grades_at_most_fifty_frozen_targets_in_id_order"
   ],
   "rules": [
     "enhancement-release-unguarded-scope"
