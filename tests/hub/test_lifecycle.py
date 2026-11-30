@@ -306,9 +306,7 @@ def test_an_old_exiting_replay_preserves_a_successors_deliberate_exit(
 
     monkeypatch.setattr(context_recycle, "_used", lambda _session: 0)
     rig.store.create(SwarmConfig("rig", "/repo", max_eng=1, max_ci=0, engine="events"))
-    rig.agent = replace(
-        rig.agent, hive="hive", conversation_id="conversation", pane_id="pane", launched_at=50
-    )
+    rig.agent = replace(rig.agent, hive="hive", conversation_id="conversation", pane_id="pane", launched_at=50)
     replacement = successor(rig)
     rig.store.seats.occupy(replacement.seat, replacement.name, 50)
     rig.row["claim_generation"] = 8
