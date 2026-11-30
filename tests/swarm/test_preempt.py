@@ -387,7 +387,7 @@ def test_run_looks_only_at_lanes_whose_every_seat_is_held(store, monkeypatch):
         lambda agent, rows: agent.name == "x",
         lambda agent, row: True,
         ready,
-        preempt.Placement(lambda *a: probed.append(a)),
+        preempt.Placement(lambda *a: probed.append(a) or ""),
     )
     config = store.config(SLUG)
     preempt.run(SLUG, config, store, doc(), 1, seats)
