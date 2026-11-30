@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-stream-swarm-per-part",
   "behaviour": "The page event stream reads the swarm from one view while it answers. When the view fails, the stream reads each page swarm part on its own with the swarm part reader, so a failing part keeps its last streamed value or is left out while every other part is still sent; a missing swarm, a swarm whose config neither answers nor is kept, or one where no part answers streams nothing. The page merges an empty or partial stream swarm into the parts it already read, showing the swarm lost note for an empty one.",
-  "seam": "ledger server stream_swarm and sample_streams, and the page events stream frame",
+  "seam": "ledger server stream_swarm and sample_streams, and the page events open frame and whole value and granular patches",
   "tests": [
     "tests/swarm_ledger/test_stream_swarm_parts.py::test_a_healthy_view_streams_every_part_from_one_view_read",
     "tests/swarm_ledger/test_stream_swarm_parts.py::test_a_missing_swarm_streams_nothing",

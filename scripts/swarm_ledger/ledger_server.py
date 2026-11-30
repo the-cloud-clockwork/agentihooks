@@ -349,13 +349,12 @@ def stream_swarm(slug: str, ledger: Any, previous: dict[str, Any] | None = None)
 
 
 def stream_parts(slug: str, previous: dict[str, Any]) -> dict[str, Any] | None:
-    """The page swarm parts and the previously streamed ones, each from its own part read; None for a missing swarm,
-    when no part answered, or when its config neither answers nor is kept."""
+    """The page swarm parts, retaining previous values without reading unused parts."""
     SwarmError = ports.swarm().store.SwarmError
 
-    parts: dict[str, Any] = {}
+    parts: dict[str, Any] = dict(previous)
     answered = False
-    for name in dict.fromkeys((*STREAM_PARTS, *previous)):
+    for name in STREAM_PARTS:
         try:
             parts.update(swarm_part(slug, name) or {})
             answered = True
@@ -363,8 +362,6 @@ def stream_parts(slug: str, previous: dict[str, Any]) -> dict[str, Any] | None:
             return None
         except Exception as exc:
             sys.stderr.write(f"swarm part {slug} {name}: {exc}\n")
-            if name in previous:
-                parts[name] = previous[name]
     return parts if answered and "config" in parts else None
 
 

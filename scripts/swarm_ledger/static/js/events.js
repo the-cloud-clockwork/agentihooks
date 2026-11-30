@@ -28,8 +28,11 @@ function onStreamEvent(name, data) {
     receiveChange(data);
   } else if (name === "swarm") {
     const patched = applyPatch(latest.swarm, data.patch);
-    if (patched) latest.swarm = patched;
-    receiveSwarm(patched);
+    if ("v" in data.patch) swarmFrame(patched);
+    else {
+      if (patched) latest.swarm = patched;
+      receiveSwarm(patched);
+    }
   } else if (name === "heartbeat") {
     resume();
   }

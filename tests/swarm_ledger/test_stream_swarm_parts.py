@@ -46,7 +46,7 @@ def page_parts() -> list[str]:
         {
             name
             for path in EVENTS_JS.parent.glob("*.js")
-            for name in re.findall(r"\bsw\??\.([a-z_]+)", path.read_text(encoding="utf-8"))
+            for name in re.findall(r"(?<![\w./])(?:sw|swarm)\??\.([a-z_]+)", path.read_text(encoding="utf-8"))
         }
     )
 
