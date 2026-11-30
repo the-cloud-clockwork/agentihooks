@@ -12,7 +12,7 @@ from typing import Any, NoReturn, TypeGuard
 from hooks.memory import archive, embeddings
 from hooks.memory.api.ingest import Grant
 from hooks.memory.catalog import Catalog
-from hooks.memory.embeddings import EmbeddingModel, TransientEmbeddingError
+from hooks.memory.embeddings import EmbeddingModel, EmbeddingRefusalError, TransientEmbeddingError
 from hooks.memory.index_worker import IndexWorker, Limits, Target
 
 PREFIX = "AGENTIHOOKS_SESSION_"
@@ -48,10 +48,6 @@ def no_redirect_opener() -> urllib.request.OpenerDirector:
     ):
         opener.add_handler(handler)
     return opener
-
-
-class EmbeddingRefusalError(ValueError):
-    pass
 
 
 def _json_object(value: object) -> TypeGuard[dict[str, Any]]:
