@@ -1,5 +1,6 @@
 import itertools
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -708,6 +709,50 @@ def test_existing_owner_updates_do_not_restart_thin_grading() -> None:
     assert target.get("claim_generation", 0) == generation
     assert not target.get("enhancement")
     assert not any(task.get("enhances") == "t2" for task in state["tasks"])
+
+
+SPECIFIED = {
+    "description": "New text.",
+    "territory": "scripts/swarm",
+    "kind": "code",
+    "contract": {"done_when": "Done when CI passes."},
+    "lane": "ci",
+    "phase": "p1",
+    "slice": "s1",
+    "plan_slice": "ps1",
+    "branch": "b1",
+    "pr_url": "https://github.com/acme/app/pull/1",
+    "merged_into": "dev",
+}
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_an_assignment_stages_only_its_specification_fields_before_grading() -> None:
+    task: dict[str, Any] = {"id": "t1", "state": "open", "lane": "eng", "description": "Old."}
+    fields = {"state": "claimed", "claimed_by": ENGINEER, "title": "Other title", **SPECIFIED}
+    op = {"op": "task_update", "by": MASTER, "item": "tasks/t1", "fields": fields}
+    ctx = Mock()
+    ctx.dirty = False
+    ledger_tasks._stage_grading(task, fields, op, ctx)
+    assert task == {"id": "t1", "state": "open", **SPECIFIED}
+    assert {found.args for found in ctx.stamp.call_args_list} == {(f"tasks/t1/{key}", MASTER) for key in SPECIFIED}
+    assert ctx.dirty is True
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize(
+    "task,fields",
+    [
+        ({"id": "t1", "state": "claimed", "claimed_by": ENGINEER}, {"description": "New text."}),
+        ({"id": "t1", "state": "open"}, {"state": "done", "claimed_by": ENGINEER, "description": "New text."}),
+    ],
+)
+def test_a_write_that_is_not_an_assignment_stages_nothing(task: dict[str, Any], fields: dict[str, Any]) -> None:
+    before = dict(task)
+    ctx = Mock()
+    ledger_tasks._stage_grading(task, fields, {"op": "task_update", "by": MASTER, "item": "tasks/t1"}, ctx)
+    assert task == before
+    ctx.stamp.assert_not_called()
 
 
 @pytest.mark.feature("swarm-unfrozen-task-grading")

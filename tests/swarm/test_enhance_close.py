@@ -740,6 +740,55 @@ def test_other_task_writes_are_not_assignments(task: dict[str, Any], fields: dic
     assert ledger_enhancement.assigning(task, fields) is False
 
 
+def assigned(doc: dict[str, Any], task_id: str, fields: dict[str, Any]) -> tuple[bool, list[str]]:
+    ctx = Mock()
+    ctx.refused = []
+    task = next(row for row in doc["tasks"] if row["id"] == task_id)
+    return ledger_enhancement.assignment(doc, task, fields, ctx), ctx.refused
+
+
+CLAIM = {"state": "claimed", "claimed_by": "engineer@a1b2c3-0003"}
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize("target", [{"state": "done"}, {"done": True}, {"enhancement": "skipped"}, {"frozen": True}])
+def test_assigning_a_planner_whose_target_is_settled_or_frozen_is_withdrawn(target: dict[str, Any]) -> None:
+    aim = {"id": TARGET, "lane": "eng", "state": "open", **target}
+    plan = {"id": ENHANCE, "lane": "plan", "kind": "plan", "state": "open", "enhances": TARGET}
+    held, refused = assigned(graded(aim, plan), ENHANCE, {"state": "claimed", "claimed_by": PLANNER})
+    assert (held, refused) == (True, [f"task {ENHANCE} enhancement planning was withdrawn"])
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_assigning_a_planner_whose_target_still_needs_it_passes() -> None:
+    aim = {"id": TARGET, "lane": "eng", "state": "open", "enhancement": "needed"}
+    plan = {"id": ENHANCE, "lane": "plan", "kind": "plan", "state": "open", "enhances": TARGET}
+    assert assigned(graded(aim, plan), ENHANCE, {"state": "claimed", "claimed_by": PLANNER}) == (False, [])
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_assigning_frozen_work_is_held() -> None:
+    doc = graded({"id": TARGET, "lane": "eng", "state": "open", "description": "Thin.", "frozen": True})
+    assert assigned(doc, TARGET, CLAIM) == (True, [f"task {TARGET} is frozen"])
+    assert "enhancement" not in doc["tasks"][0]
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_assigning_thin_unfrozen_work_is_held_for_its_planner() -> None:
+    target = {"id": TARGET, "lane": "eng", "state": "open", "description": "Thin."}
+    plan = {"id": ENHANCE, "lane": "plan", "kind": "plan", "state": "open", "enhances": TARGET}
+    doc = graded(target, plan)
+    assert assigned(doc, TARGET, CLAIM) == (True, [f"task {TARGET} is held for unfrozen grading"])
+    assert target["enhancement"] == "needed"
+    assert [row["id"] for row in doc["tasks"]] == [TARGET, ENHANCE]
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_a_write_that_assigns_nobody_is_never_held() -> None:
+    doc = graded({"id": TARGET, "lane": "eng", "state": "open", "description": "Thin.", "frozen": True})
+    assert assigned(doc, TARGET, {"description": "Still thin."}) == (False, [])
+
+
 @pytest.mark.feature("task-enhancement-expected-value")
 def test_an_omitted_enhancement_expectation_keeps_legacy_writes() -> None:
     row = {"id": TARGET, "enhancement": "planned"}

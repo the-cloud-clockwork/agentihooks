@@ -42,7 +42,14 @@
     "tests/tick/steps/test_thin_withdraw.py::test_no_grade_is_sent_without_live_planning_on_a_frozen_target",
     "tests/tick/steps/test_thin_withdraw.py::test_a_refused_grade_is_reported_and_the_pass_goes_on",
     "tests/tick/steps/test_thin_withdraw.py::test_an_expired_deadline_sends_no_grade",
-    "tests/tick/steps/test_thin_withdraw.py::test_one_pass_grades_at_most_fifty_frozen_targets_in_id_order"
+    "tests/tick/steps/test_thin_withdraw.py::test_one_pass_grades_at_most_fifty_frozen_targets_in_id_order",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_an_assignment_stages_only_its_specification_fields_before_grading",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_a_write_that_is_not_an_assignment_stages_nothing",
+    "tests/swarm/test_enhance_close.py::test_assigning_a_planner_whose_target_is_settled_or_frozen_is_withdrawn",
+    "tests/swarm/test_enhance_close.py::test_assigning_a_planner_whose_target_still_needs_it_passes",
+    "tests/swarm/test_enhance_close.py::test_assigning_frozen_work_is_held",
+    "tests/swarm/test_enhance_close.py::test_assigning_thin_unfrozen_work_is_held_for_its_planner",
+    "tests/swarm/test_enhance_close.py::test_a_write_that_assigns_nobody_is_never_held"
   ],
   "rules": [
     "enhancement-release-unguarded-scope"
