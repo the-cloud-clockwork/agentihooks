@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1319 · 2026-11-30
+
+### 2026-11-29 · a36ea4f2a7bd · #14349 · @nestorcolt
+
+**Ask the release changelog model from a hosted runner the country rule admits**
+
+The release Changelog workflow now splits into two jobs: a new `explain` job runs on a GitHub hosted `ubuntu-latest` runner to call the changelog model, while `changelog` keeps its trusted anton runner for writing the branch and release notes. This fixes the recurring `HTTP 403` failures caused by Cloudflare's country rule blocking anton-oss-light egress nodes placed in Sweden, since hosted runners reliably egress from approved US locations. The explained section passes between jobs as an artifact rather than a local file, with no changes to the write or release-notes logic.
+
 ## v2.17.1318 · 2026-11-30
 
 ### 2026-11-29 · e00205ed34a1 · #14302 · @nestorcolt
