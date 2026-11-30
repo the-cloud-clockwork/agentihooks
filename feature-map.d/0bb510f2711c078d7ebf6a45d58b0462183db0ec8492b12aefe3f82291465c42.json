@@ -2,13 +2,15 @@
   "id": "lab-retire-keeps-merged-groups",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-queue-grade-survives-merge",
-  "behaviour": "The CI lab scheduler keeps grading a merge group grade whose group merged: when the merge queue deletes the merge group ref of a head that another ref every node mirror fetches now reaches, as the dev branch does once the group merged, the retire step at the start of Scheduler.tick keeps the grade, its origin and its pending jobs, and the grade runs to its verdict. A head no merge group ref carries and no other such ref reaches, an ejected group, is retired in the same pass as before. The scheduler asks the expander about a head until it answers that a ref reaches it and then remembers that answer, since dev never rewinds, and a reachability check git cannot answer retires nothing of that repository, is named in the actions and is asked again on the next pass, while the ejected grades of every other repository are retired.",
-  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis and the local object store with an expander that lists merge group heads and answers whether a fetched ref reaches a head",
+  "behaviour": "The CI lab scheduler keeps grading a merge group grade whose group merged: when the merge queue deletes the merge group ref of a head the dev branch of its repository now descends from, the retire step at the start of Scheduler.tick keeps the grade, its origin and its pending jobs, and the grade runs to its verdict. A head no merge group ref carries and the dev branch does not descend from, an ejected group, is retired in the same pass as before, even when another branch or pull request names it. The scheduler asks the expander about a head until it answers that dev reaches it and then remembers that answer, since dev never rewinds, and a dev reach check git cannot answer retires nothing of that repository, is named in the actions and is asked again on the next pass, while the ejected grades of every other repository are retired. MirrorExpander.dev_reaches answers from the dev head fetched into the mirror alone and fails when git cannot list the repository's dev branch.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis and the local object store with an expander that lists merge group heads and answers whether dev reaches a head, and scripts.ci_lab.scheduler.MirrorExpander.dev_reaches over a git origin fixture",
   "tests": [
     "tests/ci_lab/test_scheduler_retire.py::test_a_merge_group_grade_whose_group_merged_keeps_grading_to_its_verdict",
     "tests/ci_lab/test_scheduler_retire.py::test_one_pass_retires_an_ejected_merge_group_grade_and_keeps_a_merged_one",
     "tests/ci_lab/test_scheduler_retire.py::test_a_merged_merge_group_head_is_asked_of_the_expander_once_across_passes",
     "tests/ci_lab/test_scheduler_retire.py::test_a_reachability_check_git_cannot_answer_retires_nothing_of_its_repository",
-    "tests/ci_lab/test_scheduler_retire.py::test_a_head_whose_reachability_check_failed_is_retired_once_git_answers_that_no_ref_reaches_it"
+    "tests/ci_lab/test_scheduler_retire.py::test_a_head_whose_reachability_check_failed_is_retired_once_git_answers_that_no_ref_reaches_it",
+    "tests/ci_lab/test_scheduler_retire.py::test_the_mirror_expander_says_dev_reaches_only_heads_the_dev_head_descends_from",
+    "tests/ci_lab/test_scheduler_retire.py::test_the_mirror_expander_fails_to_say_whether_dev_reaches_a_head_of_a_repository_git_cannot_list"
   ]
 }

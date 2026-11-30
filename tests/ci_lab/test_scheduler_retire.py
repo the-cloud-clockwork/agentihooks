@@ -27,6 +27,7 @@ from tests.ci_lab.test_scheduler import (
     Inbox,
     Lab,
     Run,
+    _commit,
     _no_tests,
     _unknown,
     fake_redis,
@@ -53,7 +54,7 @@ class MergeGroups(Expander):
             head for head in self.plans if not {head, (repo, head)} & self.gone and head not in self.merged
         )
 
-    def reachable(self, repo: str, head: str) -> bool:
+    def dev_reaches(self, repo: str, head: str) -> bool:
         self.asked.append((repo, head))
         if head in self.unreached:
             raise self.unreached[head]
@@ -565,3 +566,26 @@ def test_the_mirror_expander_bounds_the_merge_group_listing_by_its_timeout(
     monkeypatch.setattr(subprocess, "run", listing)
     assert expander.groups(REPO) == frozenset({HEAD_A})
     assert listing.call_args.kwargs["timeout"] == 30.0
+
+
+@pytest.mark.feature("lab-retire-keeps-merged-groups")
+def test_the_mirror_expander_says_dev_reaches_only_heads_the_dev_head_descends_from(
+    tmp_path: Path, origin: tuple[Path, str, str]
+) -> None:
+    repo, base, head = origin
+    _git(repo, "checkout", "-q", "-b", "feature", head)
+    branched = _commit(repo, {"src/a.py": "a = 3\n"})
+    _git(repo, "checkout", "-q", "dev")
+    expander = _mirror(tmp_path)
+    expander.merge_base(f"file://{repo}", branched)
+    found = {sha: expander.dev_reaches(f"file://{repo}", sha) for sha in (head, base, branched)}
+    assert found == {head: True, base: True, branched: False}
+
+
+@pytest.mark.feature("lab-retire-keeps-merged-groups")
+def test_the_mirror_expander_fails_to_say_whether_dev_reaches_a_head_of_a_repository_git_cannot_list(
+    tmp_path: Path, origin: tuple[Path, str, str]
+) -> None:
+    missing = f"file://{tmp_path / 'missing'}"
+    with pytest.raises(subprocess.CalledProcessError):
+        _mirror(tmp_path).dev_reaches(missing, origin[2])
