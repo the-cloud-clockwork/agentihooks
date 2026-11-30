@@ -838,11 +838,15 @@ def _mark_session(pid: int, fields: dict[str, str]) -> int:
 
 
 def _session_mark(pid: int, key: str) -> str:
+    here = _local_namespace()
     return next(
         (
             str(info[key])
             for info in _load_sessions().values()
-            if info.get("pid") == pid and info.get("status") == "alive" and info.get(key)
+            if info.get("pid") == pid
+            and info.get("status") == "alive"
+            and info.get(key)
+            and not foreign_session(info, here)
         ),
         "",
     )
