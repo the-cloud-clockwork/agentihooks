@@ -77,7 +77,7 @@ def _leave(rig: Any, task_id: str) -> str:
 def _preempt(rig: Any) -> list[str]:
     holders = rig.store.agents(SLUG)
     full = {"eng": ([rig.rows["urgent"]], holders)} if len(holders) == 2 else {}
-    return preempt.step(SLUG, rig.store, rig.rows, rig.found, full, rig.now.ms, probe=lambda lane, row: "")
+    return preempt.step(SLUG, rig.store, rig.rows, rig.found, full, rig.now.ms)
 
 
 def _asks(rig: Any) -> list[Any]:
@@ -166,8 +166,8 @@ def _successor(rig: Any, elapsed_ms: int) -> AgentRecord:
 def _rotate(rig: Any, holders: list[AgentRecord]) -> list[str]:
     rig.rows["other"]["rank"] = "urgent"
     full = {"eng": ([rig.rows["other"]], holders)}
-    assert preempt.step(SLUG, rig.store, rig.rows, rig.found, full, rig.now.ms - 1, probe=lambda lane, row: "") == []
-    return preempt.step(SLUG, rig.store, rig.rows, rig.found, full, rig.now.ms, probe=lambda lane, row: "")
+    assert preempt.step(SLUG, rig.store, rig.rows, rig.found, full, rig.now.ms - 1) == []
+    return preempt.step(SLUG, rig.store, rig.rows, rig.found, full, rig.now.ms)
 
 
 @pytest.mark.feature("hub-preemption-victim-rotation")

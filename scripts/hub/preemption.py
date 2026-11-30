@@ -42,9 +42,7 @@ class _Slots:
             self._bus.close()
 
 
-def _eligible(
-    store: Any, config: SwarmConfig, now: int, slots: _Slots
-) -> Callable[[str, dict[str, Any], AgentRecord], bool]:
+def _placement(store: Any, config: SwarmConfig, now: int, slots: _Slots) -> preempt.Placement:
     records: dict[str, Any] = {}
     environ = dict(os.environ)
     accounts: list[capacity.Account] | None = None
@@ -84,7 +82,7 @@ def _eligible(
             hive, credited, tuple(slot["harness"] for slot in credited), now, slots
         )
 
-    return eligible
+    return preempt.Placement(eligible=eligible)
 
 
 class Preemption:
@@ -136,9 +134,8 @@ class Preemption:
             tick._ended,
             tick._current_owner,
             tick.ready_in_order,
-            preempt._places,
+            _placement(self._store, config, now, slots),
             tick.claim_view,
-            eligible=_eligible(self._store, config, now, slots),
         )
         try:
             for action in tick.skip_refused(preempt.run, slug, config, self._store, doc, now, seats):

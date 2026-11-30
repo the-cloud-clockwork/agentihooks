@@ -36,8 +36,21 @@ TEXT = (
 )
 
 
+def _places(lane: str, task: dict) -> str:
+    return ""
+
+
 def _anywhere(lane: str, task: dict[str, Any], holder: AgentRecord) -> bool:
     return True
+
+
+@dataclass(frozen=True)
+class Placement:
+    """probe(lane, task) says why placement refuses the task now, empty when it would place; eligible(lane, task,
+    holder) says whether the holder's hive could place the task once the holder leaves."""
+
+    probe: Callable[[str, dict[str, Any]], str] = _places
+    eligible: Callable[[str, dict[str, Any], AgentRecord], bool] = _anywhere
 
 
 @dataclass(frozen=True)
@@ -46,9 +59,8 @@ class Seats:
     ended: Callable
     owner: Callable
     ready: Callable
-    placement: Callable
+    placement: Placement
     view: Callable[..., Any] | None = None
-    eligible: Callable[[str, dict[str, Any], AgentRecord], bool] = _anywhere
 
     def holds(self, agent) -> bool:
         return not self.ended(agent, self.rows) and self.owner(agent, self.rows.get(agent.task, {}))
@@ -73,10 +85,6 @@ class Seats:
         return ready(slug, store, self.rows, doc, lane, dispatched, **extra)
 
 
-def _places(lane: str, task: dict) -> str:
-    return ""
-
-
 def probe(runtime, lane: str, task: dict) -> str:
     from scripts.swarm.profile_choice import ProfileUnresolved
     from scripts.swarm.seat_spawn import placed_elsewhere
@@ -98,7 +106,7 @@ def run(slug: str, config: Any, store: Any, doc: dict, now_ms: int, seats: Seats
         if cap and len(holders) >= cap:
             claims = claims if claims is not None else seats.claim_view(slug, store, doc, dispatched)
             full[lane] = (seats.claimable(slug, store, doc, lane, dispatched, claims), holders)
-    return step(slug, store, seats.rows, doc, full, now_ms, seats.placement, seats.eligible)
+    return step(slug, store, seats.rows, doc, full, now_ms, seats.placement)
 
 
 def yielding(store, slug: str, doc: dict, dispatched):
@@ -130,18 +138,10 @@ def preferred(task: dict, doc: dict, graph: dict, back: set[str] | None = None) 
 
 
 def step(
-    slug: str,
-    store: RedisStore,
-    rows: dict,
-    doc: dict,
-    full: dict,
-    now_ms: int,
-    probe: Callable = _places,
-    eligible: Callable[[str, dict[str, Any], AgentRecord], bool] = _anywhere,
+    slug: str, store: RedisStore, rows: dict, doc: dict, full: dict, now_ms: int, placement: Placement = Placement()
 ) -> list[str]:
     """full maps each lane whose every seat is busy to its claimable tasks in claim order and its live holders;
-    probe(lane, task) returns why placement refuses the task now, empty when it would place; eligible(lane, task,
-    holder) says whether the holder's hive could place the task once the holder leaves."""
+    placement probes each waiting task and the holders whose hives could take it."""
     from scripts.hive import placement_waits
     from scripts.swarm import claim_order
 
@@ -164,9 +164,9 @@ def step(
                 doc,
                 graph,
                 back,
-                partial(eligible, lane, task),
+                partial(placement.eligible, lane, task),
             )
-            if victim is not None and not probe(lane, task):
+            if victim is not None and not placement.probe(lane, task):
                 asked[victim.name] = json.dumps([task["id"], now_ms])
                 redis.hset(store.key(slug, ASKED), victim.name, asked[victim.name])
                 redis.hset(store.key(slug, VICTIMS), victim.name, task["id"])

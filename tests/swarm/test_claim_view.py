@@ -100,7 +100,9 @@ def test_a_preempt_pass_builds_one_claim_view_for_every_full_lane(store: Any, mo
         read.append((args, kwargs["claims"], ids(found)))
         return found
 
-    seats = preempt.Seats(rows.rows, lambda *a: False, lambda *a: True, ready, preempt._places, tick_module.claim_view)
+    seats = preempt.Seats(
+        rows.rows, lambda *a: False, lambda *a: True, ready, preempt.Placement(), tick_module.claim_view
+    )
     preempt.run("sw", store.config("sw"), store, doc, 1, seats)
     assert calls == [("sw", store)]
     assert [args[4] for args, _, _ in read] == ["eng", "ci"]
