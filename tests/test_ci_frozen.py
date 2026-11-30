@@ -257,3 +257,40 @@ def test_missing_committed_candidate_reports_git_failure(tmp_path):
     assert exc.value.returncode == 128
     assert b"does not exist" in exc.value.stderr
     assert (root / WORKFLOW).read_bytes() == b"name: Old\n"
+
+
+@pytest.mark.feature("frozen-candidate-command-gate-file-names")
+@pytest.mark.parametrize("action", [None, "announce", "land"])
+def test_cli_help_names_gate_files(
+    capsys: pytest.CaptureFixture[str], action: str | None
+) -> None:
+    from scripts import ci_frozen
+
+    argv = [action] if action else []
+    with pytest.raises(SystemExit) as exc:
+        ci_frozen.main([*argv, "--help"])
+    assert exc.value.code == 0
+    help_text = capsys.readouterr().out
+    assert "workflow" not in help_text
+    if action:
+        assert "gate_file" in help_text.split()
+    else:
+        assert " ".join(help_text.split("\n\n")[1].split()) == (
+            "Announce exact frozen gate file bytes, then land them after the announcement merges."
+        )
+
+
+@pytest.mark.feature("frozen-candidate-command-gate-file-names")
+def test_helpers_accept_gate_file_keyword(tmp_path: Path) -> None:
+    from scripts import ci_frozen
+
+    root = frozen_repo(tmp_path)
+    path = "scripts/gate_protected.py"
+    register(root, path)
+    candidate = tmp_path / "reviewed"
+    candidate.write_bytes(CONTENT)
+    blob = ci_frozen.announce(root=root, gate_file=path, candidate=candidate)
+    assert (root / path).read_bytes() == REGISTERED
+    commit(root)
+    ci_frozen.land(root=root, gate_file=path, blob=blob, base="dev")
+    assert (root / path).read_bytes() == CONTENT
