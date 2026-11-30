@@ -264,6 +264,11 @@ def _undecodable(message: Msg) -> Envelope:
     )
 
 
+@dataclass
+class _PullError(Exception):
+    error: Exception
+
+
 class NatsConsumer:
     def __init__(
         self,
@@ -288,10 +293,10 @@ class NatsConsumer:
     def fetch(self, batch: int, timeout_ms: int) -> list[NatsDelivery]:
         try:
             return self._loop.run(self._fetch(batch, timeout_ms))
-        except Exception:
+        except _PullError as failure:
             if self._on_fetch_error is not None:
                 self._on_fetch_error()
-            raise
+            raise failure.error from None
 
     async def _fetch(self, batch: int, timeout_ms: int) -> list[NatsDelivery]:
         loop = asyncio.get_running_loop()
@@ -305,6 +310,8 @@ class NatsConsumer:
                 messages = await self._subscription.fetch(batch, timeout=timeout)
             except asyncio.TimeoutError:
                 return []
+            except Exception as error:
+                raise _PullError(error) from error
             deliveries = list[NatsDelivery]()
             parts = 0
             for msg in messages:

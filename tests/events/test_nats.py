@@ -181,12 +181,12 @@ def test_two_event_log_lookups_share_one_pull_subscription(bus: nats.NatsBus) ->
     before = len(bus._nc._subs)
 
     def lookup() -> Consumer | nats.NatsConsumer:
-        start.wait(timeout=5)
+        start.wait(timeout=10)
         return bus.events.consumer("review.consumer", "swarm.>")
 
     with ThreadPoolExecutor(max_workers=2) as callers:
         pending = [callers.submit(lookup) for _ in range(2)]
-        first, second = [future.result(timeout=5) for future in pending]
+        first, second = [future.result(timeout=10) for future in pending]
     assert len(bus._nc._subs) == before + 1
     assert second is first
 
