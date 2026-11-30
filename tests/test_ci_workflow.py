@@ -2960,3 +2960,12 @@ def test_lint_keeps_the_pinned_archive_on_the_same_antoncore_app():
     check = next(s for s in steps if s.get("name", "").startswith("Run every Swarm Ledger dashboard query"))
     assert check["env"]["ANTONCORE_REVISION"] == "${{ steps.antoncore-checkout.outputs.revision }}"
     assert 'echo "$ANTONCORE_REVISION"' in check["run"]
+
+
+@pytest.mark.feature("queue-shards-balance-cpu-seconds")
+def test_unit_shards_record_cpu_seconds_and_upload_them_beside_their_durations() -> None:
+    steps = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]["unit"]["steps"]
+    run = next(step for step in steps if step.get("name") == "Run tests")["run"]
+    upload = next(step for step in steps if step.get("name") == "Upload durations")
+    assert "--store-durations --durations-path durations.json -p tests.cpu_record --cpu-path cpu.json " in run
+    assert "cpu.json" in upload["with"]["path"].split()

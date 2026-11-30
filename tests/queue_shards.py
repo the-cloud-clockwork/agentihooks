@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sys
+from collections.abc import Collection
 from pathlib import Path
 
 from scripts.shard_sizing import FIRST_SHARD_FILES, SECONDS_PER_SOURCE_BYTE, SLOWDOWN, source_sizes
@@ -93,6 +94,10 @@ def _estimates(durations: dict[str, float], collected: list[str]) -> dict[str, f
         path = node.split("::", 1)[0]
         per_file[path] = max(seconds, per_file.get(path, 0.0))
     return {node: durations.get(node, per_file.get(node.split("::", 1)[0], fallback)) for node in collected}
+
+
+def cpu_costs(wall: dict[str, float], cpu: dict[str, float], grouped: Collection[str]) -> dict[str, float]:
+    return wall
 
 
 def _combine(argv: list[str]) -> None:
