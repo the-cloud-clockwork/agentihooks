@@ -331,6 +331,8 @@ _CODEX_TOOL_NAMES = {
     "read_file": "Read",
     "request_user_input": "AskUserQuestion",
     "collaborationspawn_agent": "Agent",
+    "collaborationsend_message": "SendMessage",
+    "collaborationfollowup_task": "SendMessage",
 }
 
 # `*** Add File: path` / `*** Update File: path` / `*** Delete File: path`
