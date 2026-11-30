@@ -573,6 +573,21 @@ def test_an_admitted_entry_not_live_for_this_generation_keeps_the_hold(
 
 
 @pytest.mark.feature("hub-exit-hold-release-on-live-pane")
+def test_a_hosted_entry_of_another_generation_outranks_a_live_admitted_entry(rig: SimpleNamespace) -> None:
+    _resumed(rig, NOW + MINUTE)
+    body = _admitted(rig, "working", NOW + 2 * MINUTE, rig.agent.generation)
+    hosted = {
+        "slug": "rig",
+        "name": rig.agent.name,
+        "generation": rig.agent.generation + 1,
+        "pane": {"state": "working"},
+    }
+    body["executions"] = {rig.agent.execution_id: hosted}
+    _pass(rig, body)
+    assert _holds(rig) == [_span("resume order unanswered", NOW)]
+
+
+@pytest.mark.feature("hub-exit-hold-release-on-live-pane")
 def test_a_report_that_lists_no_entry_for_the_execution_keeps_the_hold(rig: SimpleNamespace) -> None:
     _resumed(rig, NOW + MINUTE)
     _pass(rig, {"observed_at": NOW + 2 * MINUTE, "pane_ids": ["pane-2"], "executions": {}})
