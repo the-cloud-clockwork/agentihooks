@@ -216,7 +216,10 @@ def databases(folder: Path) -> list[Path]:
 
 
 def landed(service: Service, names: list[str], out: Path) -> Iterator[str]:
-    """Fetch the named artifacts on at most WORKERS threads and yield each one unpacked, as it lands."""
+    """Fetch the named artifacts on at most WORKERS threads and yield each one unpacked, as it lands.
+
+    A fetch that raises re-raises here once the other fetches of the pass have ended.
+    """
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
         fetches = {pool.submit(service.fetch, name, out / name): name for name in names}
         for fetch in as_completed(fetches):
