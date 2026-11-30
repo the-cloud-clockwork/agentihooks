@@ -580,6 +580,81 @@ def test_periodic_grading_preserves_terminal_enhancement_decisions(enhancement: 
     ctx.record.assert_not_called()
 
 
+def grading(by: str = "swarm", item: str = TARGET) -> dict[str, Any]:
+    return {"op": "task_grade", "id": "g1", "by": by, "item": f"tasks/{item}"}
+
+
+def graded(*rows: dict[str, Any]) -> dict[str, Any]:
+    return {"tasks": list(rows), "phases": [], "plans": [], "slices": [], "freezes": []}
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_a_grade_of_frozen_work_withdraws_only_its_active_planning() -> None:
+    target = {"id": TARGET, "lane": "eng", "state": "open", "description": "Thin.", "frozen": True}
+    active = {"id": ENHANCE, "lane": "plan", "kind": "plan", "state": "claimed", "claimed_by": PLANNER}
+    active["enhances"] = TARGET
+    done = {"id": "enhance-old", "lane": "plan", "kind": "plan", "state": "done", "enhances": TARGET}
+    other = {"id": "enhance-t2", "lane": "plan", "kind": "plan", "state": "open", "enhances": "t2"}
+    doc = graded(target, active, done, other)
+    ledger_enhancement.check(grading())
+    ctx = Mock()
+    ctx.refused = ["earlier"]
+    assert ledger_enhancement.apply(doc, grading(), ctx) is True
+    assert (active["out_of_scope"], active[ledger_enhancement.WITHDRAWN]) == (True, True)
+    assert "out_of_scope" not in done
+    assert "out_of_scope" not in other
+    assert "enhancement" not in target
+    assert ctx.refused == ["earlier"]
+    ctx.stamp.assert_called_once_with(f"tasks/{ENHANCE}/out_of_scope", "swarm")
+    ctx.record.assert_called_once_with(
+        "swarm", "enhancement withdrawn", f"tasks/{ENHANCE}", recipient=PLANNER, target_task=TARGET
+    )
+    assert ledger_enhancement.grade(doc, target, Mock()) is True
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_a_grade_of_unfrozen_thin_work_resumes_its_planner_and_marks_it_needed() -> None:
+    target = {"id": TARGET, "lane": "eng", "state": "open", "description": "Thin."}
+    plan = {"id": ENHANCE, "lane": "plan", "kind": "plan", "state": "claimed", "claimed_by": PLANNER}
+    plan.update({"enhances": TARGET, "out_of_scope": True, ledger_enhancement.WITHDRAWN: True, "claim_generation": 2})
+    doc = graded(target, plan)
+    ctx = Mock()
+    ctx.refused = []
+    assert ledger_enhancement.apply(doc, grading(MASTER), ctx) is True
+    assert target["enhancement"] == "needed"
+    resumed = {"state": "open", "claimed_by": "", "enhances": TARGET, "out_of_scope": False, "claim_generation": 3}
+    assert plan == {"id": ENHANCE, "lane": "plan", "kind": "plan", **resumed}
+    assert ctx.refused == []
+    stamps = [(f"tasks/{ENHANCE}/out_of_scope", "swarm"), (f"tasks/{TARGET}/enhancement", "swarm")]
+    assert [found.args for found in ctx.stamp.call_args_list] == stamps
+    assert ledger_enhancement.grade(doc, target, Mock()) is True
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_a_grade_that_meets_a_foreign_planner_identity_reports_its_refusal() -> None:
+    target = {"id": TARGET, "lane": "eng", "state": "open", "description": "Thin."}
+    foreign = {"id": ENHANCE, "lane": "plan", "kind": "plan", "state": "open", "enhances": "t2"}
+    ctx = Mock()
+    ctx.refused = []
+    assert ledger_enhancement.apply(graded(target, foreign), grading("operator"), ctx) is False
+    assert ctx.refused == [f"enhancement identity for task {TARGET} is already used"]
+    assert "enhancement" not in target
+    assert "out_of_scope" not in foreign
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize("by,item", [(PLANNER, TARGET), ("engineer@a1b2c3-0003", TARGET), ("swarm", "t9")])
+def test_a_grade_from_a_worker_or_for_an_unknown_task_changes_nothing(by: str, item: str) -> None:
+    target = {"id": TARGET, "lane": "eng", "state": "open", "description": "Thin.", "frozen": True}
+    plan = {"id": ENHANCE, "lane": "plan", "kind": "plan", "state": "open", "enhances": TARGET}
+    ctx = Mock()
+    ctx.refused = []
+    assert ledger_enhancement.apply(graded(target, plan), grading(by, item), ctx) is False
+    assert "out_of_scope" not in plan
+    assert ctx.refused == []
+    ctx.stamp.assert_not_called()
+
+
 @pytest.mark.feature("task-enhancement-expected-value")
 def test_an_omitted_enhancement_expectation_keeps_legacy_writes() -> None:
     row = {"id": TARGET, "enhancement": "planned"}
