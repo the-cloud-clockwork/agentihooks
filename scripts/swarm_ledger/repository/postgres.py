@@ -4,7 +4,7 @@ import re
 import sqlite3
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import partial
@@ -223,7 +223,7 @@ EXPORT: ContextVar[Export | None] = ContextVar("ledger_export", default=None)
 
 
 @contextmanager
-def exporting(export: Export) -> Iterator[Export]:
+def exporting(export: Export) -> Generator[Export]:
     """Take every connection inside for ``export``."""
     token = EXPORT.set(export)
     try:

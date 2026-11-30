@@ -9,7 +9,7 @@ import socket
 import socketserver
 import sys
 import threading
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -42,7 +42,7 @@ def hung_up(sock: socket.socket, woken: int, export: postgres.Export) -> None:
 
 
 @contextmanager
-def watched(sock: socket.socket, path: str) -> Iterator[None]:
+def watched(sock: socket.socket, path: str) -> Generator[None]:
     """Run an export answer so its database work stops once the caller on ``sock`` hangs up; run any other request
     as it is."""
     if not urlsplit(path).path.endswith("export"):
