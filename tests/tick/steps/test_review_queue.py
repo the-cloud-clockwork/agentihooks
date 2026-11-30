@@ -16,6 +16,8 @@ from scripts.events.subjects import subject
 from scripts.review import record
 from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.store import RedisStore
+from scripts.tick.adapters.fakes import fake_tools
+from scripts.tick.deadline import Deadline
 from tests.events import nats_server
 from tests.review.fakes import store
 
@@ -236,6 +238,7 @@ def test_the_step_is_inert_without_a_review_lane_or_a_running_swarm(
     module, bus, ledger = review(), open_bus(BusConfig()), Ledger()
     publish(bus, "pull.opened", {"url": PULL}, PULL)
     monkeypatch.setattr(module, "_bus", lambda: bus)
+    monkeypatch.setattr(module, "_hub_bus", lambda: bus)
     values = {"store": Store(SimpleNamespace(state=state, max_review=cap)), "slug": SLUG, "ledger": ledger}
     assert module._review_pass(SimpleNamespace(), values.__getitem__) == []
     assert ledger.added == []
@@ -246,11 +249,14 @@ def test_the_step_runs_the_pass_on_the_swarm_bus(monkeypatch: pytest.MonkeyPatch
     module, bus, ledger = review(), open_bus(BusConfig()), Ledger()
     publish(bus, "pull.opened", {"url": PULL}, PULL)
     monkeypatch.setattr(module, "_bus", lambda: bus)
+    monkeypatch.setattr(module, "_hub_bus", lambda: bus)
     values = {
         "store": Store(SimpleNamespace(state="running", max_review=1)),
         "slug": SLUG,
         "doc": doc(),
         "ledger": ledger,
+        "tools": fake_tools(frozenset({"coordination"})),
+        "deadline": Deadline.after(10),
     }
     tick = SimpleNamespace(now_ms=lambda: NOW)
     assert len(module._review_pass(tick, values.__getitem__)) == 1
@@ -327,7 +333,15 @@ def test_the_step_records_each_merge_group_in_the_swarm_store(monkeypatch: pytes
     module, bus, ledger, found = review(), open_bus(BusConfig()), Ledger(), store()
     publish(bus, "merge_group.requested", {"repository": REPO, "head": "a1", "base": "b1", "number": 7}, "a1")
     monkeypatch.setattr(module, "_bus", lambda: bus)
+    monkeypatch.setattr(module, "_hub_bus", lambda: bus)
     monkeypatch.setattr(found, "config", lambda slug: SimpleNamespace(state="running", max_review=1))
-    values = {"store": found, "slug": SLUG, "doc": doc(), "ledger": ledger}
+    values = {
+        "store": found,
+        "slug": SLUG,
+        "doc": doc(),
+        "ledger": ledger,
+        "tools": fake_tools(frozenset({"coordination"})),
+        "deadline": Deadline.after(10),
+    }
     assert len(module._review_pass(SimpleNamespace(now_ms=lambda: NOW), values.__getitem__)) == 1
     assert record.group_of(found, SLUG, "a1") == record.Group(REPO, "a1", "b1", 7)
