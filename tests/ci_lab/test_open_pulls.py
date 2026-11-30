@@ -109,7 +109,7 @@ def test_committed_returns_the_aware_utc_committer_date_of_the_commit(monkeypatc
     asked: list[Asked] = []
     body = {"commit": {"committer": {"date": "2026-11-29T09:20:15+01:00"}}}
     monkeypatch.setattr(requests, "get", _github(lambda url: _answer(url, body), asked))
-    monkeypatch.setenv("TZ", "Asia/Tokyo")
+    monkeypatch.setenv("TZ", "JST-9")
     time.tzset()
     try:
         date = open_pulls.OpenPulls(Token).committed(REPO, HEAD_A)
