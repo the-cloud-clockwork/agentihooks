@@ -1,0 +1,10 @@
+{
+  "id": "hub-deliberate-exit-retry",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-exit-record-order",
+  "origin": "regression",
+  "behaviour": "A deliberate hub exit remains deliberate after a transport error before or after its exiting mark, so replay sends no resume order and returns its task and execution slot once.",
+  "seam": "scripts.hub.lifecycle.Lifecycle.handle on repeated execution.exited events around a failed spoke-work exiting update",
+  "tests": [
+    "tests/hub/test_dead_resume_hub.py::test_a_deliberate_exit_is_not_resumed_after_an_exit_mark_transport_error"
+  ]
+}
