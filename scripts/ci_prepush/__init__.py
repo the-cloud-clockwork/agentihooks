@@ -122,9 +122,10 @@ def _snapshot_sources(root: Path, merge_base: str, grade: Path) -> None:
 
 
 def _size_step(root: Path, revision: str, grade: Path) -> list[tuple[str, list[str]]]:
-    if not _git(root, "ls-tree", revision, ALLOWLIST):
-        print(f"ci_prepush: size limits skipped; the merge base {revision[:12]} holds no {ALLOWLIST} to grade against.")
-        return []
+    for name in (ALLOWLIST, GRADER):
+        if not _git(root, "ls-tree", revision, name):
+            print(f"ci_prepush: size limits skipped; the merge base {revision[:12]} holds no {name} to grade against.")
+            return []
     for name in (ALLOWLIST, GRADER):
         target = grade / name
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -133,13 +134,23 @@ def _size_step(root: Path, revision: str, grade: Path) -> list[tuple[str, list[s
     return [("size limits", [sys.executable, "-I", str(grade / GRADER), "--base", str(grade), "--head", str(root)])]
 
 
+def _lint_steps(root: Path) -> list[tuple[str, list[str]]]:
+    held = [folder for folder in LINTED if (root / folder).is_dir()]
+    if not held:
+        print(
+            f"ci_prepush: ruff check and ruff format skipped; the repository holds none of {', '.join(LINTED)} to lint."
+        )
+        return []
+    return [
+        ("ruff check", [sys.executable, "-m", "ruff", "check", *held]),
+        ("ruff format", [sys.executable, "-m", "ruff", "format", "--check", *held]),
+    ]
+
+
 def plan(root: Path, base: str, grade: Path) -> list[tuple[str, list[str]]]:
     merge_base = _git(root, "merge-base", base, "HEAD")
     python = sys.executable
-    steps = [
-        ("ruff check", [python, "-m", "ruff", "check", *LINTED]),
-        ("ruff format", [python, "-m", "ruff", "format", "--check", *LINTED]),
-    ]
+    steps = _lint_steps(root)
     steps.extend(_size_step(root, merge_base, grade))
     steps.extend(_comment_step(root, merge_base, grade))
     steps.extend(_type_step(root, base, merge_base, grade))

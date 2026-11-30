@@ -36,6 +36,7 @@ NO_HARNESS = "the lane agent, required harness and profile permit no harness"
 REFUSAL_HOLD = "spawn-refusal-hold"
 REFUSAL_HELD = "a spawn on the asking hive refused this task"
 HOLD_MS = 24 * 60 * 60 * 1000
+NAMED_REFUSALS = Version("2.17.1293")
 ENDED_ROWS = 100  # pragma: no mutate
 
 
@@ -551,7 +552,8 @@ class Admission:
     def reopen(self, slug: str, request: dict[str, Any]) -> bool:
         """Reopens the task the asking hive's admission claimed and forgets that admission, answering True only then;
         with no admission held, a dead lettered offer advances its task's claim generation instead. A reopen that
-        carries the hive's spawn refusal also holds the task off that hive until the hive's capacity changes."""
+        carries the hive's spawn refusal, or comes unnamed from a hive whose release never names one, also holds the
+        task off that hive until the hive's capacity changes."""
         redis: Any = cast(Any, self.store).redis
         key = self._key(slug, request)
         held = redis.get(key)
@@ -564,9 +566,21 @@ class Admission:
             return False
         self._release(slug, request["task"], admitted["name"])
         redis.delete(key)
-        if refused := request.get("refused"):
+        if refused := request.get("refused") or self._unnamed(request["hive"]):
             self._hold(slug, request, refused)
         return True
+
+    def _unnamed(self, hive: str) -> str:
+        """The refusal a hive reporting a final release below NAMED_REFUSALS gives back unnamed, since its spoke reopens
+        every failed spawn plainly; empty for a later release, a development build or an unreported release."""
+        from scripts.hive import registry
+
+        record: Any = registry.show(self.store.redis, hive) or {}  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType, reportUnknownArgumentType]
+        member = str(record.get("version"))
+        reported = release_key(member)
+        if reported is None or reported.is_devrelease or reported >= NAMED_REFUSALS:
+            return ""
+        return f"release {member} gives its spawn refusals back unnamed"
 
     def _advance(self, slug: str, request: dict[str, Any]) -> None:
         """Raises the claim generation of an open, unclaimed task whose offer dead lettered with no admission held, so

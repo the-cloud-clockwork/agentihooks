@@ -8,6 +8,7 @@ from pathlib import Path
 from tests.duration_coverage import IncompleteDurations, collected_tests, validate_coverage
 
 _ROOT = Path(__file__).parent.parent
+CPU_DURATIONS = ".test_durations.cpu"
 
 
 def _durations(path: Path) -> dict[str, float]:
@@ -26,6 +27,19 @@ def adopt(folder: Path, version: str) -> dict[str, float]:
     return {**_durations(folder / ".test_durations"), **(_durations(measured) if measured.exists() else {})}
 
 
+def _adopt_cpu(restored: Path) -> None:
+    source = restored / CPU_DURATIONS
+    if not source.is_file():
+        return
+    try:
+        spent = _durations(source)
+    except ValueError as error:
+        print(f"::warning::Refusing the restored CPU seconds: {error}")
+        return
+    (_ROOT / CPU_DURATIONS).write_bytes(source.read_bytes())
+    print(f"Using {len(spent)} restored CPU seconds")
+
+
 def _choose(version: str, restored: Path, collected: list[str]) -> None:
     committed = _ROOT / f".test_durations-{version}"
     if not committed.is_file():
@@ -41,6 +55,7 @@ def _choose(version: str, restored: Path, collected: list[str]) -> None:
         else:
             (_ROOT / ".test_durations").write_text(json.dumps(durations, indent=4, sort_keys=True) + "\n")
             print(f"Using {len(durations)} restored dev durations")
+            _adopt_cpu(restored)
             return
     try:
         validate_coverage(_durations(committed), collected)

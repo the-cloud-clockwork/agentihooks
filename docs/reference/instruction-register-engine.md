@@ -95,11 +95,13 @@ require valid ASCII DNS labels and ports. URLs containing credentials, queries o
 fragments are refused. Service HTTP also rejects control characters. Requests have
 a thirty second timeout and a two mebibyte response limit. Redirects are refused.
 Culture set, the swarm reindex command and `agentihooks instructions reindex`
-embed through one embedder per command: after its first failed request, every
-later embedding fails at once without a request, so a gateway that hangs costs
-one timeout. Culture add and swarm learned first index older lines that have no
-vector yet with a backfill embedder of their own, which stops the backfill after
-its first failure; the new line registers through a separate embedder and still
+embed through one embedder per command: after its first failure other than an
+explicit content refusal, every later embedding fails at once without a request,
+so a gateway that hangs costs one timeout. An explicit content refusal is
+reported for its line while later lines still register. Culture add and swarm
+learned first index older lines that have no vector yet with a backfill embedder
+of their own, which stops the backfill after its first failure other than an
+explicit content refusal; the new line registers through a separate embedder and still
 gets one attempt, so they cost at most two timeouts and a line the model refuses
 never stops a later line from registering. Every one of these commands still
 writes its culture text and notes, and culture set and reindex list each line

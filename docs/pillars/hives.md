@@ -3329,6 +3329,53 @@ pass while the hive's report still shows the pane ended or the engineer gone. On
 on as in [Which exits are resumed](#which-exits-are-resumed): a hub resume when every resume check passes, else the
 engineer is dropped, its slot and claim return and its task reopens.
 
+#### The exit hold record
+
+The hub keeps each decision the `lifecycle` reactor takes on an exit in the Redis hash
+`agentihooks:swarm:<slug>:exit-holds`, one field per exit named `<execution>:<generation>`. The record names the
+agent, its task, its hive, the execution and its generation, and lists the hold spans, each with its check, when it
+began and when it released. It lives apart from the hive reports and the hub pods, so a held exit stays explained
+after a hive rewrites its report or a hub pod is replaced.
+
+| Check in the record | Where it comes from |
+|---|---|
+| `outage resume pending` | Check 2 in [Which exits the hub holds](#which-exits-the-hub-holds) |
+| `open <kinds> outage` | Check 7, naming every open shared record kind in alphabetical order, as in `open ledger, redis outage` |
+| `resume order unanswered` | [The resume order](#the-resume-order): ordered, no answer yet, less than 30 minutes after the exit that ordered it |
+| `resume order done` | The resume order: answer `done` |
+| `exit predates its resume` | The resume order: an exit observed before the resumed pane's launch time |
+
+- The same check on a later reading writes nothing, so a span keeps the time it began. A different check releases
+  the open span and opens its own. A reading that no longer holds the exit releases the open span once.
+- An exit no check ever held writes no record.
+- A span opens only for an agent the swarm still lists. A decision for an agent it no longer lists releases the open
+  span and opens none.
+- A release never ends before its span began: it takes the later of the release time and the span's begin. A hold
+  another hub pod notes during a reconciler pass can begin after the pass time, and its release then ends when it
+  began.
+- Each five minute hub reconciler pass also releases, at the pass time, every open span whose agent the swarm no
+  longer lists.
+  Two hub pods can decide the same exit at once, because the `lifecycle` and `reconciler` reactors hold separate
+  leases. A decision one pod took while an outage was open can land after the other pod released the hold and
+  dropped the agent, and no later reading of that exit reaches it.
+- A hub reconciler pass also releases the open span, at the pass time, once the hive's report shows the agent's
+  execution generation in a live pane, among the executions the hive hosts or, for a hub admitted agent, those it was
+  admitted to run. The report counts only when it was observed after the agent's launch and its start event and
+  within the last pass interval. This releases an `exit predates its resume` span once the resumed pane runs.
+- Each write keeps the hash at 100 exits (`ROWS`) by dropping the exits whose latest span released longest ago. An
+  exit with an open span is never dropped, so open spans can take the hash past 100.
+
+`agentihooks swarm <slug> status` prints one line per open span and per span released within the last day
+(`DAY_MS`), ordered by when it began:
+
+```text
+exit held  <agent>  task <task>  hive <hive>  <check>  since <HH:MM> UTC  <minutes> minutes
+exit hold released  <agent>  task <task>  hive <hive>  <check>  <HH:MM> to <HH:MM> UTC
+```
+
+The feature map entries `hub-exit-hold-record`, `hub-exit-hold-release-on-drop` and
+`hub-exit-hold-release-on-live-pane` list the regression tests.
+
 #### Inbox wakes during an outage
 
 The hub's `inbox-wake-expiry` reactor reads the same share each time a wake deadline expires:
@@ -3402,6 +3449,13 @@ redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" HGET 'agentihooks:swarm:<slug>:outag
 
 # Stale shares the hub read
 kubectl -n <namespace> logs deployment/agentihooks-swarm-hub | grep 'outage share of'
+
+# Held exits with the check that holds each, and holds released within the day
+agentihooks swarm <slug> status | grep -E '^exit (held|hold released)'
+
+# One exit's hold spans
+redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" HGET 'agentihooks:swarm:<slug>:exit-holds' '<execution>:<generation>'
+# {"agent": "engineer@<code>-<n>", "task": "<task>", "hive": "<hive>", "execution": "<execution>", "generation": 1, "holds": [{"check": "open provider outage", "began_at": 1795035000000, "released_at": null}]}
 ```
 
 The feature map entry `events-outage-hold-hub-agents` lists the regression tests for this path.
