@@ -496,6 +496,14 @@ def test_the_reviewed_watcher_pair_normalizes_as_a_direct_contract(deferred: boo
     expected["test.yml"]["jobs"]["queue-fail-fast"]["name"] = "queue-fail-fast"
     assert ci_gate_queue.normalize(workflow) == expected
     assert workflow == before
+    if lab:
+        workflow["test.yml"]["jobs"]["gate-required"].pop("runs-on")
+        workflow["test.yml"]["jobs"]["queue-fail-fast"]["runs-on"] = ""
+        expected["test.yml"]["jobs"]["gate-required"].pop("runs-on")
+        expected["test.yml"]["jobs"]["queue-fail-fast"]["runs-on"] = ""
+        before = copy.deepcopy(workflow)
+        assert ci_gate_queue.normalize(workflow) == expected
+        assert workflow == before
 
 
 @pytest.mark.feature("protected-grader-pins-gate-names")
@@ -526,4 +534,18 @@ def test_the_merge_group_converter_preserves_the_direct_job_contract() -> None:
         partial = copy.deepcopy(job)
         partial["steps"].pop(index)
         assert convert(partial) == partial
+    for index, key, value in (
+        (0, "with", {}),
+        (0, "with", {"ref": "unreviewed"}),
+        (1, "id", "unreviewed"),
+        (1, "run", "true"),
+        (2, "id", "unreviewed"),
+        (2, "env", {}),
+        (2, "env", {"HEAD": "unreviewed"}),
+    ):
+        partial = copy.deepcopy(job)
+        partial["steps"][index][key] = value
+        unchanged = copy.deepcopy(partial)
+        assert convert(partial) == unchanged
+        assert partial == unchanged
     assert convert(None) is None
