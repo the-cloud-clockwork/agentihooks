@@ -6,10 +6,10 @@ import pytest
 
 from scripts.inbox.seats import LEARNED_WRITE_ATTEMPTS, SeatError, SeatMemory, SwarmCulture
 from scripts.instruction_register.gateway import ChatJudge, GatewayEmbedder, GatewayReranker
-from scripts.instruction_register.model import Candidate, Instruction, Vector
+from scripts.instruction_register.model import Candidate, Instruction, Outcome, Vector
 from scripts.instruction_register.redis_store import RedisVectorStore
 from scripts.instruction_register.swarm import reindex_culture
-from scripts.instruction_register.swarm_sources import CultureSource, NoteSource
+from scripts.instruction_register.swarm_sources import CultureSource, NoteSource, culture_entries
 
 
 @pytest.fixture
@@ -190,11 +190,11 @@ def test_newer_note_supersedes_an_older_note_whose_registration_is_delayed(
     original = swarm.register_note
     delayed: list[tuple[SeatMemory, str, int]] = []
 
-    def pause(memory: SeatMemory, address: str, number: int) -> tuple[int, ...]:
+    def pause(memory: SeatMemory, address: str, number: int, failed: list[Outcome] | None = None) -> tuple[int, ...]:
         if number == 1:
             delayed.append((memory, address, number))
             return ()
-        return original(memory, address, number)
+        return original(memory, address, number, failed)
 
     monkeypatch.setattr(swarm, "register_note", pause)
     memory.learn("eng-1@probe", "first", "old because delayed", 10)
@@ -213,11 +213,11 @@ def test_newer_culture_supersedes_an_older_line_whose_registration_is_delayed(
     original = swarm.register_culture
     delayed: list[tuple[SwarmCulture, str, str]] = []
 
-    def pause(culture: SwarmCulture, slug: str, line: str) -> None:
+    def pause(culture: SwarmCulture, slug: str, line: str, failed: list[Outcome] | None = None) -> None:
         if line == "- old guidance":
             delayed.append((culture, slug, line))
         else:
-            original(culture, slug, line)
+            original(culture, slug, line, failed)
 
     monkeypatch.setattr(swarm, "register_culture", pause)
     culture.add("probe", "old guidance")
@@ -458,7 +458,7 @@ def test_culture_append_retries_and_registers_only_a_committed_line(
     attempts = 0
     registered: list[tuple[str, str]] = []
 
-    def register(culture: SwarmCulture, slug: str, line: str) -> None:
+    def register(culture: SwarmCulture, slug: str, line: str, failed: list[Outcome] | None = None) -> None:
         assert culture.get(slug) == "- retained\n- guidance\n"
         registered.append((slug, line))
 
@@ -622,7 +622,7 @@ def test_indexing_reads_the_requested_source_namespace(client: Any, operation: s
 
 
 @pytest.mark.feature("swarm-instruction-register-stores")
-def test_missing_vectors_skip_known_and_incoming_refs_and_continue_after_a_gateway_error(
+def test_missing_vectors_skip_known_and_incoming_refs_and_stop_after_a_gateway_error(
     client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from unittest.mock import Mock
@@ -650,9 +650,9 @@ def test_missing_vectors_skip_known_and_incoming_refs_and_continue_after_a_gatew
 
     monkeypatch.setattr(GatewayEmbedder, "embed", embed)
     swarm.index_missing(swarm.build(client, source), client, "namespace", "incoming")
-    assert embedded == ["unavailable guidance", "missing guidance"]
+    assert embedded == ["unavailable guidance"]
     found = {item.instruction.ref: item.instruction.text for item in vectors.nearest("namespace", (1.0, 0.0), 10)}
-    assert found == {"known": "already indexed", "missing": "missing guidance"}
+    assert found == {"known": "already indexed"}
 
 
 @pytest.mark.parametrize(
@@ -675,3 +675,78 @@ def test_culture_readdition_moves_every_recognized_line_separator_to_the_tail(cl
     culture = SwarmCulture(client)
     culture.set("probe", f"- guidance{separator}- independent guidance\n")
     assert culture.add("probe", "- guidance") == "- independent guidance\n- guidance\n"
+
+
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_missing_vectors_report_each_line_they_could_not_index_and_index_the_rest(client: Any) -> None:
+    from unittest.mock import Mock
+
+    from scripts.instruction_register import swarm
+    from scripts.instruction_register.engine import Register
+    from scripts.instruction_register.fakes import MemoryEmbedder, MemoryJudge, MemoryReranker, MemorySource
+
+    entries = [
+        Instruction("failed", "unavailable guidance"),
+        Instruction("stuck", "unstored guidance"),
+        Instruction("missing", "missing guidance"),
+    ]
+    vectors = RedisVectorStore(client)
+
+    def put(namespace: str, instruction: Instruction, vector: Vector) -> None:
+        if instruction.ref == "stuck":
+            raise OSError("store down")
+        RedisVectorStore.put(vectors, namespace, instruction, vector)
+
+    store = Mock(wraps=vectors)
+    store.put.side_effect = put
+    embedder = MemoryEmbedder({"unstored guidance": (0.0, 1.0), "missing guidance": (1.0, 0.0)})
+    engine = Register(embedder, MemoryReranker(), MemoryJudge(), store, MemorySource({"namespace": entries}))
+
+    assert swarm.index_missing(engine, client, "namespace", "incoming") == (
+        Outcome(entries[0], reason="embed: 'unavailable guidance'"),
+        Outcome(entries[1], reason="store: store down"),
+    )
+    assert vectors.references("namespace") == ("missing",)
+
+
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_learned_and_culture_add_report_a_stored_line_whose_selection_failed(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory = SeatMemory(client)
+    culture = SwarmCulture(client)
+    clean: list[Outcome] = []
+    assert memory.learn("eng-1@probe", "first", "old because needed", 10, failed=clean) == (1, ())
+    assert culture.add("probe", "old guidance", failed=clean) == "- old guidance\n"
+    assert clean == []
+
+    def down(self: ChatJudge, text: str, candidates: Sequence[Candidate]) -> tuple[str, ...]:
+        raise OSError("judge down")
+
+    monkeypatch.setattr(ChatJudge, "judge", down)
+    failed: list[Outcome] = []
+    assert memory.learn("eng-1@probe", "second", "new because current", 20, failed=failed) == (2, ())
+    assert culture.add("probe", "new guidance", failed=failed) == "- old guidance\n- new guidance\n"
+    assert failed == [
+        Outcome(Instruction("2", "new because current"), stored=True, reason="selection: judge down"),
+        Outcome(culture_entries("- new guidance")[0], stored=True, reason="selection: judge down"),
+    ]
+
+
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_unconfigured_reindex_reports_the_entries_of_the_requested_namespace(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    from scripts.instruction_register import swarm
+    from scripts.instruction_register.ports import Source
+
+    monkeypatch.delenv("AGENTIHOOKS_INSTRUCTION_REGISTER_KEY")
+    source = Mock(spec=Source)
+    instruction = Instruction("kept", "retained guidance")
+    source.entries.side_effect = lambda namespace: {"namespace": (instruction,)}[namespace]
+
+    assert swarm.reindex_source(client, source, "namespace") == (
+        Outcome(instruction, reason="instruction gateway is not configured"),
+    )

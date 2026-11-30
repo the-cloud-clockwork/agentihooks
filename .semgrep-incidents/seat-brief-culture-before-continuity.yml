@@ -2,9 +2,15 @@ rules:
   - id: seat-brief-culture-before-continuity
     languages: [python]
     severity: ERROR
-    message: Allocate seat brief bytes to handoff and latest recap before culture so oversized culture cannot consume continuity capacity.
+    message: Hand seat brief bytes to the handoff and latest recap before culture so oversized culture cannot consume continuity capacity.
     paths:
       include:
         - /scripts/seat_brief/__init__.py
         - seat-brief-culture-before-continuity.py
-    pattern: enumerate(($BRIEF.culture, $BRIEF.handoff, $BRIEF.recap))
+    patterns:
+      - pattern-either:
+          - pattern: (..., <... $BRIEF.culture ...>, ..., <... $BRIEF.$PART ...>, ...)
+          - pattern: '[..., <... $BRIEF.culture ...>, ..., <... $BRIEF.$PART ...>, ...]'
+      - metavariable-regex:
+          metavariable: $PART
+          regex: ^(handoff|recap)$

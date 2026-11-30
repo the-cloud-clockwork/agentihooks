@@ -21,8 +21,11 @@ step and to `proof.md` per piece of evidence.
 ## Join
 
 - `agentihooks seat brief` before your first command: it prints your seat's
-  handoff, culture, latest recap and learned notes, in that order, from the
-  store that keeps them. Done when you have read all four.
+  culture, handoff, latest recap, canon notes and newest own notes, in that
+  order, inside a byte budget. A clipped part ends on a line naming the
+  command that prints it whole; the footer counts the notes left out and
+  names `agentihooks seat notes`, which pages them. Done when you have read
+  all five parts and the footer.
 - `agentihooks api --slug <slug> --as <name> join`, once.
 - Keep `agentihooks ledger watch <slug> --as <name>` running in the
   background for the whole session (a Monitor in Claude Code) and re-arm it
@@ -114,6 +117,13 @@ tick-step skill first and follows it for the step's artefacts and checks.
    `agentihooks api --slug <slug> --as <name> followup add "<text>"`.
 
 ## Review
+
+Launch the two readers with the exact names `standards-reader` and
+`spec-reader`, as the launch name or the sub-agent type. In Claude Code the
+`one-push` gate refuses `gh pr create` without `--draft` and `gh pr ready`
+until both are recorded, and a reader launched under any other name spends
+the budget without counting. The draft pull request of your first push stays
+allowed.
 
 Every sub-agent you launch or continue in this task, whatever its name,
 counts against the task's sub-agent budget. When the `subagents` gate
