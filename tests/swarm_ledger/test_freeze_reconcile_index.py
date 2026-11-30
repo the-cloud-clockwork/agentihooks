@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from scripts.swarm import claim_hold, freeze
-from scripts.swarm_ledger import ledger_core, ledger_freezes
+from scripts.swarm_ledger import ledger_core, ledger_enhancement, ledger_freezes
 from scripts.swarm_ledger.repository import hierarchy
 from scripts.swarm_ledger.repository.live_rows import ancestry
 
@@ -146,6 +146,20 @@ def test_writes_on_a_ledger_with_many_freezes_withdraw_and_grade_the_full_scan_s
         totals[0] += len(withdrawn)
         totals[1] += len(graded)
     assert all(totals), totals
+
+
+@pytest.mark.feature("ledger-freeze-reconcile-index")
+def test_the_thawed_set_equals_the_full_scan_before_minus_after() -> None:
+    base = ledger(240)
+    index = ledger_enhancement.freeze_index(base)
+    released = 0
+    for verb, target, only in WRITES:
+        doc = deepcopy(base)
+        write(doc, verb, target, only)
+        thawed = full_scan(base, base["freezes"]) - full_scan(base, doc["freezes"])
+        assert ledger_enhancement.thawed({**base, "freezes": doc["freezes"]}, index) == thawed, (verb, target, only)
+        released += len(thawed)
+    assert released
 
 
 @pytest.mark.feature("ledger-freeze-reconcile-index")
