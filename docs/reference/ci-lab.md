@@ -1937,7 +1937,8 @@ The command reads the check run with the caller's GitHub token, which needs only
 refuses a check that is not `lab/<gate>`, did not conclude `neutral`, names no open pull request,
 or whose pull request moved to another head, and exits `1` with the reason on standard error; a
 check run not named by that url form exits `2`. Otherwise it posts a notice signed as above, with
-the repository as the check run url spells it, the head, the pull request's base, the actor,
+the repository as the `html_url` GitHub returns for the check run spells it, the head, the pull
+request's base, the actor,
 `action` `rerequested` and the pull request's number, using the three settings `publish` uses. It
 prints `lab rerequest of <head> for pull request <number> answered <status>` and exits `0`, or exits
 `1` when the receiver refuses or cannot be reached.

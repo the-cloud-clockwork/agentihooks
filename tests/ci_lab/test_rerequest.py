@@ -135,8 +135,8 @@ def test_the_notice_sent_is_the_head_a_github_rerequest_of_the_same_check_run_re
 def test_the_notice_names_the_repository_as_the_check_run_url_spells_it() -> None:
     spelled = "https://github.com/Acme/Widgets"
     run = check_run(html_url=f"{spelled}/runs/11")
-    _, _, [request] = rerequested(run, url=f"{spelled}/runs/11")
-    assert body(request)["repo"] == spelled
+    _, asked, [request] = rerequested(run, url=URL)
+    assert (asked, body(request)["repo"]) == (["repos/acme/widgets/check-runs/11"], spelled)
 
 
 @pytest.mark.feature("lab-rerequest-notice")

@@ -36,8 +36,9 @@ def declare(parser: argparse.ArgumentParser) -> None:
 
 def read(endpoint: str) -> Mapping[str, Any]:
     """Return one GitHub REST object read through the audited GitHub reads."""
-    args = ["api", endpoint]
-    answer = github_reads.rest(CALLER, args, capture_output=True, text=True, check=True, timeout=READ_TIMEOUT_S)
+    answer = github_reads.rest(
+        CALLER, ["api", endpoint], capture_output=True, text=True, check=True, timeout=READ_TIMEOUT_S
+    )
     return json.loads(answer.stdout)
 
 
