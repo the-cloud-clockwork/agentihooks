@@ -60,7 +60,7 @@ def configuration_outcome(instruction: Instruction, error: ValueError) -> Outcom
 
 
 def configuration_outcomes(
-    client: Any, source: Source, incoming: Instruction, error: ValueError
+    client: Any, source: NoteSource | CultureSource, incoming: Instruction, error: ValueError
 ) -> tuple[Outcome, ...]:
     known = set(RedisVectorStore(client).references(source.namespace))
     skipped = [
