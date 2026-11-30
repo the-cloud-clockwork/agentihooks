@@ -27,7 +27,31 @@ Workflows = dict[str, dict[str, Any]]
 
 
 def _forms() -> tuple[Workflows, Workflows, ci_wiring.Wiring, dict[str, Any]]:
-    workflows = ci_wiring.load(_ROOT)
+    workflows = copy.deepcopy(ci_wiring.load(_ROOT))
+    job = _lab(workflows)
+    if job["if"] == _EVENTS:
+        queued = copy.deepcopy(job)
+        job["if"] = "github.event_name == 'pull_request'"
+        checkout = _step(job, "actions/checkout@v4")
+        assert checkout["with"]["ref"] == _BASE
+        checkout["with"]["ref"] = "${{ github.event.pull_request.base.sha }}"
+        authority = _step(job, "authority")
+        assert authority["env"]["EVENT"] == "${{ github.event_name }}"
+        authority["env"].pop("EVENT")
+        command = 'python -m scripts.ci_lab_verdict authority . "$EVENT"'
+        assert authority["run"].count(command) == 1
+        authority["run"] = authority["run"].replace(
+            command, "python -m scripts.ci_lab_verdict authority . pull_request"
+        )
+        verdict = _step(job, "verdict")
+        assert verdict["env"]["HEAD"] == _HEAD
+        verdict["env"]["HEAD"] = "${{ github.event.pull_request.head.sha }}"
+        assert _queued(job) == queued
+    install = _step(job, "Install the lab verdict dependencies")
+    if install["run"] == _PINNED:
+        install["run"] = gate_protected.LAB_INSTALL["run"]
+    summary = _summary(workflows)
+    summary["run"] = summary["run"].replace(ci_reuse.QUEUE_LAB_VERDICT, ci_reuse.LAB_VERDICT)
     config = json.loads((_ROOT / ci_wiring.CONFIG).read_text())
     actors = json.loads((_ROOT / ci_runner_trust.ACTORS).read_text())
     return workflows, copy.deepcopy(workflows), config, actors
