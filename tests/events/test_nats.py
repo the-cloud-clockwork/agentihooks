@@ -147,6 +147,33 @@ def test_a_repeat_event_log_consumer_reuses_its_one_pull_subscription(bus: nats.
     assert all(consumer is first for consumer in again)
 
 
+@pytest.mark.feature("events-consumer-one-pull-subscription")
+def test_an_event_log_rebinds_after_its_durable_is_deleted(bus: nats.NatsBus) -> None:
+    durable, subject = "review.consumer", "swarm.>"
+    first = bus.events.consumer(durable, subject)
+    bus.events.publish("swarm.s.task.claimed", event("before"))
+    [delivery] = first.fetch(1, 500)
+    delivery.ack()
+    bound = len(bus._nc._subs)
+    bus._loop.run(bus._js.delete_consumer(nats.EVENT_STREAM, nats.consumer_name(durable)))
+    with pytest.raises(APIError):
+        first.fetch(1, 100)
+    rebound = bus.events.consumer(durable, subject)
+    bus.events.publish("swarm.s.task.claimed", event("after"))
+    deliveries = rebound.fetch(10, 500)
+    assert "after" in [delivery.event.id for delivery in deliveries]
+    assert len(bus._nc._subs) == bound
+
+
+@pytest.mark.feature("events-consumer-one-pull-subscription")
+def test_an_empty_event_log_fetch_keeps_its_cached_binding(bus: nats.NatsBus) -> None:
+    first = bus.events.consumer("review.consumer", "swarm.>")
+    bound = len(bus._nc._subs)
+    assert first.fetch(1, 50) == []
+    assert bus.events.consumer("review.consumer", "swarm.>") is first
+    assert len(bus._nc._subs) == bound
+
+
 @pytest.mark.feature("swarm-review-trigger")
 def test_a_consumer_reports_no_created_time_until_its_durable_creation_is_set() -> None:
     consumer = nats.NatsConsumer(mock.Mock(), mock.Mock(), mock.Mock(), LOG_POLICY, "queue.work")
