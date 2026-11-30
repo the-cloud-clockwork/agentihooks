@@ -1407,8 +1407,7 @@ def _manual_count_step(counts):
 
 
 def _drop_kept_focus_push(store: RedisStore, slug: str, changes: dict[str, Any]) -> None:
-    """Delete the swarm's kept focus push when ``changes`` turn the focus push off, so turning it back on before a
-    tick pass sends no ids kept from before."""
+    """Delete the swarm's kept focus push when ``changes`` turn the focus push off."""
     if changes.get("focus_push_minutes") == 0:
         store.redis.delete(store.key(slug, f"{focus_push.MARK}-pending"))
 
