@@ -73,14 +73,14 @@ def _places(lane: str, task: dict) -> str:
 
 @dataclass(frozen=True)
 class Placement:
-    eligible: Callable[[str, dict, AgentRecord], bool]
-    probe: Callable[[str, dict], str] = _places
+    eligible: Callable[[str, dict[str, Any], AgentRecord], bool]
+    probe: Callable[[str, dict[str, Any]], str] = _places
 
-    def __call__(self, lane: str, task: dict) -> str:
+    def __call__(self, lane: str, task: dict[str, Any]) -> str:
         return self.probe(lane, task)
 
 
-def _eligible(probe: Callable, lane: str, task: dict, holder: AgentRecord) -> bool:
+def _eligible(probe: Callable, lane: str, task: dict[str, Any], holder: AgentRecord) -> bool:
     return not isinstance(probe, Placement) or probe.eligible(lane, task, holder)
 
 

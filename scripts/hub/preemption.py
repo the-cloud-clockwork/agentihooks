@@ -24,7 +24,7 @@ def _placement(store: RedisStore, config: SwarmConfig, now: int) -> preempt.Plac
     environ = dict(os.environ)
     accounts: list[capacity.Account] | None = None
 
-    def eligible(lane: str, task: dict, holder: AgentRecord) -> bool:
+    def eligible(lane: str, task: dict[str, Any], holder: AgentRecord) -> bool:
         hive = holder.hive or readiness.ROOT
         if hive not in records:
             record: Any = registry.show(store.redis, hive)
