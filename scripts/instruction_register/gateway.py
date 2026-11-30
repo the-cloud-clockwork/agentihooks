@@ -21,6 +21,7 @@ from scripts.instruction_register.model import Candidate, Vector
 from scripts.instruction_register.ports import Embedder, EmbeddingRefusal, Reranker
 
 PREFIX = "AGENTIHOOKS_INSTRUCTION_REGISTER"
+DEFAULT_URL = "https://llm.homeofanton.com"
 ACCESS_HEADERS = (
     ("CF-Access-Client-Id", "SWARM_ACCESS_CLIENT_ID"),
     ("CF-Access-Client-Secret", "SWARM_ACCESS_CLIENT_SECRET"),
@@ -91,7 +92,7 @@ def settings() -> Settings:
     if dimension <= 0:
         raise ValueError("instruction embedding dimension must be a positive integer")
     return Settings(
-        checked_gateway_url(os.environ.get(f"{PREFIX}_URL", "https://llm.homeofanton.com")).rstrip("/"),
+        checked_gateway_url(os.environ.get(f"{PREFIX}_URL", DEFAULT_URL)).rstrip("/"),
         os.environ.get(f"{PREFIX}_KEY", ""),
         os.environ.get(f"{PREFIX}_EMBED_MODEL", "instruction-register-embedding"),
         dimension,
@@ -103,7 +104,8 @@ def settings() -> Settings:
 
 def access_headers(url: str) -> dict[str, str]:
     found = {header: os.environ.get(name, "") for header, name in ACCESS_HEADERS}
-    if urllib.parse.urlsplit(url).scheme != "https" or not all(found.values()):
+    parsed, gateway = urllib.parse.urlsplit(url), urllib.parse.urlsplit(DEFAULT_URL)
+    if (parsed.scheme, parsed.hostname) != (gateway.scheme, gateway.hostname) or not all(found.values()):
         return {}
     return found
 

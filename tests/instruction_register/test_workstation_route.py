@@ -115,6 +115,7 @@ def test_instruction_requests_identify_agentihooks(wire: list[urllib.request.Req
 
 ID_NAME, PART_NAME = "SWARM_ACCESS_CLIENT_ID", "SWARM_ACCESS_CLIENT_SECRET"
 ACCESS = {ID_NAME: "i1", PART_NAME: "p2"}
+GATEWAY_URL = "https://llm.homeofanton.com/v1"
 
 
 def _call_adapter(adapter: str) -> None:
@@ -136,13 +137,15 @@ def _access_headers(request: urllib.request.Request) -> dict[str, str]:
 def test_instruction_requests_carry_the_access_service_token(
     wire: list[urllib.request.Request], adapter: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_URL", GATEWAY_URL)
     for name, value in ACCESS.items():
         monkeypatch.setenv(name, value)
 
     _call_adapter(adapter)
 
     assert len(wire) == 1
-    assert _access_headers(wire[0]) == {"cf-access-client-id": "i1", "cf-access-client-" + "secret": "p2"}
+    assert wire[0].full_url.startswith(GATEWAY_URL)
+    assert _access_headers(wire[0]) == {"cf-access-client-id": "i1", "cf-access-client-secret": "p2"}
     assert wire[0].get_header("Authorization") == "Bearer test-route-key"
     assert wire[0].get_header("User-agent") == "agentihooks"
 
@@ -153,12 +156,13 @@ def test_instruction_requests_carry_the_access_service_token(
     ("url", "access"),
     [
         ("http://litellm.anton-prod.svc:4000/v1", ACCESS),
-        ("https://gateway.example/v1", {ID_NAME: "i1"}),
-        ("https://gateway.example/v1", {PART_NAME: "p2"}),
-        ("https://gateway.example/v1", {}),
+        ("https://gateway.example/v1", ACCESS),
+        (GATEWAY_URL, {ID_NAME: "i1"}),
+        (GATEWAY_URL, {PART_NAME: "p2"}),
+        (GATEWAY_URL, {}),
     ],
 )
-def test_instruction_requests_send_no_access_headers_over_http_or_without_both_parts(
+def test_instruction_requests_send_no_access_headers_off_the_built_in_gateway_or_without_both_parts(
     wire: list[urllib.request.Request],
     adapter: str,
     url: str,
@@ -184,7 +188,7 @@ def test_provider_repr_hides_its_extra_headers() -> None:
         EmbeddingModel("route-embedding", 2),
         "https://gateway.example/v1/embeddings",
         "test-route-key",
-        headers=(("CF-Access-Client-Id", "i1"), ("CF-Access-Client-" + "Secret", "p2-hidden")),
+        headers=(("CF-Access-Client-Id", "i1"), ("CF-Access-Client-Secret", "p2-hidden")),
     )
 
     assert "p2-hidden" not in repr(provider)
