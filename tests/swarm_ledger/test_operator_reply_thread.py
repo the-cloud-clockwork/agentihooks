@@ -9,13 +9,10 @@ import pytest
 from scripts.inbox import seen
 from scripts.swarm import delivery
 from scripts.swarm_ledger import ledger_core as core
-from scripts.swarm_ledger import new_ledger
-from scripts.swarm_ledger.storage import default as default_repository
+from scripts.swarm_ledger import ledger_tasks, new_ledger
 from tests.swarm_ledger import legacy_page
 
 MODULES = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger" / "static" / "js"
-
-repository = default_repository()
 
 SLUG = "replythread-2026-01-01"
 MASTER = "replythread-master-1"
@@ -26,8 +23,10 @@ def no_marks(slug: str, environ: object = None) -> None:
 
 
 @pytest.fixture
-def ledger(monkeypatch: pytest.MonkeyPatch) -> None:
+def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(seen, "marks_for", no_marks)
+    monkeypatch.setattr(core, "LEDGER_DIR", tmp_path)
+    monkeypatch.setitem(core.EXTENSION_OPS, "task_add", ledger_tasks)
     content = {"title": "Demo", "overview": "o", "sources": [], "phases": [{"title": "one", "description": "d"}]}
     html_path, json_path = legacy_page.paths(SLUG, core)
     html_path.write_text(legacy_page.render(new_ledger.build_doc(content), SLUG, 8765), encoding="utf-8")
@@ -52,7 +51,7 @@ def ledger(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def comments() -> dict[str, dict[str, Any]]:
-    return {c["id"]: c for c in repository.get_document(SLUG)["tasks"][0]["comments"]}
+    return {c["id"]: c for c in core.sync(SLUG)[0]["tasks"][0]["comments"]}
 
 
 def answer(reply_to: str) -> dict[str, Any]:
@@ -117,3 +116,25 @@ out.fresh = newestEvent({rev: 9, events: [{rev: 5}, {rev: 9}]}, 5);
 out.empty = newestEvent({rev: 9}, 4);
 """
     assert run_node(function_source("sync.js", "newestEvent"), body) == {"stale": 5, "fresh": 9, "empty": 4}
+
+
+@pytest.mark.feature("paged-done-rows-refresh-on-late-events")
+def test_a_paged_done_task_refreshes_when_its_events_arrive_after_the_frame() -> None:
+    source = "\n".join(function_source("sync.js", name) for name in ("keepDropped", "touchedPaged", "newestEvent"))
+    harness = """
+let seenRev = -1, meta = {};
+const older = {tasks: [{id: "t1", state: "done"}]}, pulled = {tasks: 1}, unsettled = new Set(), refreshed = [];
+const hiddenDone = () => new Set(), closedRow = () => true;
+const refreshClosed = (name) => { refreshed.push(name); return Promise.resolve(); };
+const doc = {tasks: [], closed: {tasks: {hidden: 3, ids: []}}};
+const old = [{rev: 7, target: "tasks/t9"}], late = [...old, {rev: 9, target: "tasks/t1"}];
+meta = {rev: 7, events: old}; keepDropped(doc, doc);
+meta = {rev: 9, events: old}; keepDropped(doc, doc);
+out.afterStaleFrame = [...refreshed];
+meta = {rev: 9, events: late}; keepDropped(doc, doc);
+out.afterSummary = [...refreshed];
+meta = {rev: 9, events: late}; keepDropped(doc, doc);
+out.afterRepeat = [...refreshed];
+"""
+    out = run_node(source, harness)
+    assert out == {"afterStaleFrame": [], "afterSummary": ["tasks"], "afterRepeat": ["tasks"]}
