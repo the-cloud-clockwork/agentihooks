@@ -14,9 +14,8 @@ from typing import Any
 
 import pytest
 
-from scripts.ci_lab import head_notice, rerequest
+from scripts.ci_lab import evidence, head_notice, rerequest
 from scripts.ci_lab.webhooks import NOTICE_SECRET_ENV, head_events, notice_event
-from scripts.cli_delegates import delegated_cli
 
 pytestmark = pytest.mark.unit
 
@@ -269,8 +268,5 @@ def test_agentihooks_ci_lab_rerequest_runs_the_command_on_the_named_check_run(mo
         return 3
 
     monkeypatch.setattr(rerequest, "command", command)
-    argv = ["ci", "lab", "rerequest", URL]
-    delegate = delegated_cli(argv)
-    assert delegate is not None
-    assert delegate(argv[1:]) == 3
+    assert evidence.ci(["lab", "rerequest", URL]) == 3
     assert seen == [(URL, os.environ, rerequest.read, urllib.request.urlopen)]

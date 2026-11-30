@@ -65,7 +65,7 @@ def notice(environ: Mapping[str, str], run: Mapping[str, Any]) -> urllib.request
         return None
     pull = run["pull_requests"][0]
     fields: dict[str, str | int] = {
-        "repo": str(run["html_url"]).rsplit("/runs/", 1)[0],
+        "repo": str(run["html_url"]).rpartition("/runs/")[0],
         "head": run["head_sha"],
         "base": pull["base"]["sha"],
         "actor": actor,
