@@ -1841,6 +1841,7 @@ jobs:
             cpu.json
             durations.sha256
             elapsed.json
+            memory.json
           retention-days: 14
 
       - &record-leg
