@@ -71,8 +71,9 @@ class SubagentBudget:
 
 def owed_readers(who: Who, budget: Budget, readers: list[str]) -> list[str]:
     """The review reader a launch past the spent budget still owes the ready check. Only a launch naming one reader can
-    be owed, and only while the ledger task does not record that reader; it is then claimed once on its own counter."""
-    if len(readers) != 1:
+    be owed, and only while neither this machine's counter nor the ledger task records that reader; it is then claimed
+    once on its own counter."""
+    if len(readers) != 1 or budget.spent(who.task, readers[0]):  # pyright: ignore[reportUnknownMemberType]
         return []
     held = ledger_readers(who)
     return [reader for reader in readers if reader not in held and budget.spend(who.task, reader, 1)[0]]

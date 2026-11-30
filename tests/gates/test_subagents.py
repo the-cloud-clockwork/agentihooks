@@ -316,6 +316,7 @@ def test_a_spent_budget_refuses_a_reader_the_ledger_task_already_records(
     monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ledger))
     decision = SubagentBudget(launches=0).decide(Call("Agent", {"name": "spec-reader"}), ME, state(tmp_path))
     assert (decision.allowed, ledger.writes) == (False, [])
+    assert Budget("demo", "subagents", tmp_path).spent("t1", "spec-reader") == 0
 
 
 @pytest.mark.feature("subagent-budget-keeps-readers")
