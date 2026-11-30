@@ -21,15 +21,21 @@ MASTER = "master@f2e3d4-0001"
 
 def baseline(tmp_path: Path) -> tuple[str, ModuleType]:
     revision = subprocess.check_output(["git", "merge-base", "HEAD", "origin/dev"], text=True).strip()
-    source = subprocess.check_output(["git", "show", f"{revision}:scripts/swarm_ledger/ledger_freezes.py"])
-    path = tmp_path / "baseline_freezes.py"
+    module = base_module(revision, "ledger_freezes", tmp_path)
+    setattr(module, "ledger_enhancement", base_module(revision, "ledger_enhancement", tmp_path))
+    return revision, module
+
+
+def base_module(revision: str, name: str, tmp_path: Path) -> ModuleType:
+    source = subprocess.check_output(["git", "show", f"{revision}:scripts/swarm_ledger/{name}.py"])
+    path = tmp_path / f"baseline_{name}.py"
     path.write_bytes(source)
-    spec = importlib.util.spec_from_file_location("focus_cost_baseline", path)
+    spec = importlib.util.spec_from_file_location(f"focus_cost_baseline_{name}", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
-    return revision, module
+    return module
 
 
 @pytest.mark.feature("ledger-focus-release-write-cost")
