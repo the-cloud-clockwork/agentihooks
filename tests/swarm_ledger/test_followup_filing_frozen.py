@@ -217,6 +217,16 @@ def test_unfreezing_a_followup_under_its_own_kind_focus_needs_operator_words(
 
 
 @pytest.mark.feature("swarm-followup-filing-frozen")
+def test_the_operators_own_hand_lifts_a_followup_freeze_under_a_focus(doc: dict[str, Any]) -> None:
+    done = context()
+    assert ledger_tasks._add(doc, {**ADD, "follow_up": True}, done)
+    doc["freezes"].append({"id": "focus", "verb": "focus", "target": "lane:eng", "by": MASTER, "at": 1, "reason": ""})
+    assert ledger_freezes.apply(doc, {"op": "freeze_clear", "id": "clear", "target": "tasks/f1"}, done)
+    assert FROZEN not in doc["freezes"]
+    assert done.refused == []
+
+
+@pytest.mark.feature("swarm-followup-filing-frozen")
 def test_a_freeze_on_a_removed_task_clears_in_a_ledger_without_tasks(doc: dict[str, Any]) -> None:
     done = context()
     del doc["tasks"]

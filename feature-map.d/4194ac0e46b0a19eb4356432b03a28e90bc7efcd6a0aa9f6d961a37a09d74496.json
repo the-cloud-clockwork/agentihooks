@@ -17,6 +17,7 @@
     "tests/swarm_ledger/test_followup_filing_frozen.py::test_unfreezing_a_followup_under_a_focus_needs_operator_words",
     "tests/swarm_ledger/test_followup_filing_frozen.py::test_unfreezing_a_task_no_focus_covers_needs_no_words",
     "tests/swarm_ledger/test_followup_filing_frozen.py::test_unfreezing_a_followup_under_its_own_kind_focus_needs_operator_words",
+    "tests/swarm_ledger/test_followup_filing_frozen.py::test_the_operators_own_hand_lifts_a_followup_freeze_under_a_focus",
     "tests/swarm_ledger/test_followup_filing_frozen.py::test_a_freeze_on_a_removed_task_clears_in_a_ledger_without_tasks",
     "tests/swarm_ledger/test_followup_filing_frozen.py::test_verified_urgent_update_on_an_open_followup_is_allowed",
     "tests/swarm_ledger/test_followup_filing_frozen.py::test_critical_cli_payload_passes_schema",
