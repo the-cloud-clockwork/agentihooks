@@ -145,7 +145,7 @@ def _held(row: dict[str, Any], op: dict[str, Any], doc: dict[str, Any], graph: d
 
 def _beneath(focus: str, node: str, doc: dict[str, Any], graph: dict[str, Any]) -> bool:
     """Whether a freeze on the node holds back work the focus selects: a node beneath a focused node, or for a lane or
-    kind focus a task it covers or a node above one, which the claim side ranks ahead of any selector."""
+    kind focus a task that focus selects or a node above one."""
     if not selector(focus):
         return focus in _above(node, graph)
     tasks: list[dict[str, Any]] = doc.get("tasks") or []

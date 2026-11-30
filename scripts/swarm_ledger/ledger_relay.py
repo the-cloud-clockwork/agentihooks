@@ -67,11 +67,11 @@ def speakers(by):
     return list(dict.fromkeys([*names, *crew, *watched_masters(by)]))
 
 
-def verified(by: str, quote: str, within: float | None = None, now: float | None = None) -> str:
+def verified(by: str, quote: str, within: float | None = None) -> str:
     """The quoted span, as the operator wrote it, of recorded words from any master or planner of the relaying agent's swarm."""
     if len(quote.split()) < 3:
         return ""
-    found = re.search(r"\s+".join(map(re.escape, quote.split())), recorded(by, quote, within, now), re.IGNORECASE)
+    found = re.search(r"\s+".join(map(re.escape, quote.split())), recorded(by, quote, within), re.IGNORECASE)
     return found.group(0) if found else ""
 
 
