@@ -2,6 +2,26 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1334 · 2026-11-30
+
+### 2026-11-30 · 6a9e650f6c01 · #14435 · @agenticore-app
+
+**Build gate names the activated worktree repository for a Serena edit without Redis**
+
+On hosts running without Redis, the build gate now correctly names the repository for a Serena edit by tracking each agent's activated worktree in a small per-session file under the agentihooks home, falling back to the parent's activation and then the call directory, with writes done atomically and old files pruned after seven days. Previously the gate fell back to the session folder's repository, so cross-repository agents were wrongly refused edits their plan allowed; this fix matches the Redis-based behavior so cross-repository tasks work consistently regardless of Redis availability.
+
+### 2026-11-30 · 037f604f3ad3 · #14462 · @nestorcolt
+
+**Clarify content refusal continuation in the instruction reference**
+
+This change updates the instruction reference documentation to correctly describe how embedding failures are handled: an explicit content refusal is now clarified as reporting a failure for that specific line while allowing later lines, including backfill, to continue registering, whereas any other embedding failure still halts subsequent requests. The update fixes a documentation mismatch with the existing implementation and adds the required changelog entry, with no runtime code, behavior, or dependency changes involved.
+
+### 2026-11-30 · 8ef00610fa3d · #14452 · @agenticore-app
+
+**Count Codex sub agent continuations against the task budget**
+
+This change adds the two Codex tool names actually observed in live rollouts and hook metadata, collaboration.send_message and collaboration.followup_task, to the existing continuation tool map so they normalize to SendMessage and get charged against the sub agent continuation budget. Previously, unknown Codex spellings passed through the normalizer unmapped and bypassed the counter, letting Codex continuations run free while Claude's were metered. No budget policy, caps, storage, or non-Codex behavior changes; this simply closes the gap so every harness counts launches and continuations consistently under the same budget.
+
 ## v2.17.1333 · 2026-11-30
 
 ### 2026-11-30 · 752cb42ff47b · #14445 · @agenticore-app
