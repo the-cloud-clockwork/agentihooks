@@ -374,19 +374,22 @@ def jobs() -> dict[str, Any]:
 
 def test_the_job_reads_authority_only_from_the_protected_base() -> None:
     job = jobs()["lab-verdict"]
-    assert job["if"] == "github.event_name == 'pull_request'"
+    assert job["if"] == "github.event_name == 'pull_request' || github.event_name == 'merge_group'"
     assert "needs" not in job
     assert job["permissions"] == {"contents": "read"}
     [checkout, *_] = job["steps"]
-    assert checkout["with"]["ref"] == "${{ github.event.pull_request.base.sha }}"
+    assert checkout["with"]["ref"] == "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}"
     assert checkout["with"]["persist-credentials"] is False
     graded = [step for step in job["steps"] if step.get("id") in ("authority", "verdict")]
     assert [step["id"] for step in graded] == ["authority", "verdict"]
     assert all(step["working-directory"] == "${{ github.workspace }}/" + checkout["with"]["path"] for step in graded)
-    assert graded[0]["env"] == {"AGENTIHOOKS_LAB_OFF": "${{ vars.AGENTIHOOKS_LAB_OFF }}"}
-    assert "ci_lab_verdict authority . pull_request\n" in graded[0]["run"]
+    assert graded[0]["env"] == {
+        "AGENTIHOOKS_LAB_OFF": "${{ vars.AGENTIHOOKS_LAB_OFF }}",
+        "EVENT": "${{ github.event_name }}",
+    }
+    assert 'ci_lab_verdict authority . "$EVENT"\n' in graded[0]["run"]
     assert graded[1]["run"].endswith('verdict . "$AUTHORITATIVE" "$GITHUB_REPOSITORY" "$HEAD" "$LAB_APP"')
-    assert graded[1]["env"]["HEAD"] == "${{ github.event.pull_request.head.sha }}"
+    assert graded[1]["env"]["HEAD"] == "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}"
     token = next(step for step in job["steps"] if step.get("id") == "app-token")
     assert {key for key in token["with"] if key.startswith("permission-")} == {"permission-checks"}
     assert token["with"]["permission-checks"] == "read"
@@ -405,4 +408,4 @@ def test_the_job_publishes_a_result_for_every_declared_lab_gate() -> None:
 def test_gate_required_grades_the_lab_verdict() -> None:
     gate = jobs()["gate-required"]
     assert "lab-verdict" in gate["needs"]
-    assert ci_reuse.LAB_VERDICT in gate["steps"][0]["run"]
+    assert ci_reuse.QUEUE_LAB_VERDICT in gate["steps"][0]["run"]
