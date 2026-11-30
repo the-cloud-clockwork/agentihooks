@@ -679,6 +679,17 @@ class TestSerenaRepositoryWithoutRedis:
         assert not self.admits(tmp_path, antoncore.repo, path, "stale-session")
         assert self.admits(tmp_path, antoncore.repo, path, "boundary-session")
 
+    @pytest.mark.feature("build-gate-serena-repository-without-redis")
+    def test_a_kept_activation_removed_during_the_prune_still_keeps_the_new_one(
+        self, antoncore: Any, tmp_path: Path
+    ) -> None:
+        antoncore.plan(CHARTS, kept=(True,))
+        folder = config.AGENTIHOOKS_HOME / "serena_root"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "removed.root").symlink_to(folder / "gone")
+        self.activate("hive-session", antoncore.antoncore)
+        assert self.admits(tmp_path, antoncore.repo, "k8s/charts/runners/smoke.py", "hive-session")
+
 
 class TestTerritory:
     def test_a_missing_ledger_or_task_reads_as_no_territory(self, tmp_path):
