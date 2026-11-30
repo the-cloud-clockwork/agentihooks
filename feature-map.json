@@ -13000,7 +13000,8 @@
       "tests": [
         "tests/swarm/test_events_placement.py::test_a_take_hands_each_unfit_offer_back_once_and_ends_when_one_comes_round_again",
         "tests/hive/test_lanes.py::test_a_hive_with_room_and_no_free_account_takes_no_offer_and_polls_every_lane",
-        "tests/hive/test_lanes.py::test_a_lane_whose_offers_fit_no_free_account_hands_each_back_once_and_the_next_lane_is_polled"
+        "tests/hive/test_lanes.py::test_a_lane_whose_offers_fit_no_free_account_hands_each_back_once_and_the_next_lane_is_polled",
+        "tests/swarm/test_offer_quota.py::test_fit_free_spares_the_master_lane_and_reads_rows_once_under_the_warning_thresholds"
       ]
     },
     {

@@ -341,10 +341,15 @@ def take(
     fit: Callable[[Envelope], bool] = anywhere,
 ) -> Delivery | None:
     """A view that yields no snapshot leaves the recheck to the hub, which admits the offer; an offer this hive may
-    not take goes back to the queue for another hive without spending one of its deliveries."""
+    not take goes back to the queue for another hive without spending one of its deliveries, and the take ends once
+    an offer it handed back comes round again, so one pass over the lane's unfit offers returns the poll."""
+    handed: set[str] = set()
     while (delivery := queue.take(timeout_ms)) is not None:
         if not fit(delivery.event):
             queue.release(delivery, UNFIT_NAK_MS)
+            if delivery.event.id in handed:
+                return None
+            handed.add(delivery.event.id)
             continue
         current = view() if callable(view) else view
         if current is None or not withdrawal(delivery.event, current):
