@@ -63,3 +63,10 @@ def test_a_ceiling_with_no_live_count_for_the_lane_leaves_a_free_seat(store: Any
     scaling(store, {"eng": 2, "review": 1}, {"eng": 2})
     [found] = ticks(store, 4)
     assert (found.subject, found.measure) == ("t1", 4)
+
+
+@pytest.mark.feature("swarm-focus-unclaimed-lane-room")
+def test_a_reading_with_no_effective_counts_leaves_every_lane_a_free_seat(store: Any) -> None:
+    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({"configured": {"eng": 2, "review": 3}}))
+    [found] = ticks(store, 4)
+    assert (found.subject, found.measure) == ("t1", 4)
