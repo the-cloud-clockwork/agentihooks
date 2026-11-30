@@ -115,7 +115,7 @@ def _focus_refusal(doc: dict[str, Any], op: dict[str, Any], graph: dict[str, Any
 
     target: str = op["target"]
     closed, permitted = ports.swarm().orders.closed, ordered(by, words)
-    frozen = {row["target"] for row in _survivors(doc, op, graph, permitted) if row["verb"] == "freeze"}
+    frozen = {row["target"] for row in _survivors(doc, op, graph) if row["verb"] == "freeze"}
     for task in doc.get("tasks", []):
         node = f"tasks/{task['id']}"
         if closed(task) or _shielded(task, target, graph, frozen):
@@ -135,9 +135,12 @@ def _shielded(task: dict[str, Any], target: str, graph: dict[str, Any], frozen: 
     return not frozen.isdisjoint(chain[: chain.index(target)] if target in chain else chain)
 
 
-def _survivors(doc: dict[str, Any], op: dict[str, Any], graph: dict[str, Any], permitted: bool) -> list[dict[str, Any]]:
+def _survivors(
+    doc: dict[str, Any], op: dict[str, Any], graph: dict[str, Any], permitted: bool = False
+) -> list[dict[str, Any]]:
     """The rows the write keeps: those it does not displace and, without the operator's own hand or verified words,
-    every freeze on a follow up task, so an unquoted focus never lifts a follow up's freeze."""
+    every freeze on a follow up task, so an unquoted focus never lifts a follow up's freeze. The focus refusal reads
+    the unquoted case, the only one it can refuse."""
     tasks: list[dict[str, Any]] = doc.get("tasks", [])
     held: set[str] = set() if permitted else {f"tasks/{task['id']}" for task in tasks if task.get("follow_up")}
     rows: list[dict[str, Any]] = doc.get("freezes", [])
