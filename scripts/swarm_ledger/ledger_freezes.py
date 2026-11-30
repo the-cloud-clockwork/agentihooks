@@ -327,6 +327,20 @@ def _clear(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, wor
     return True
 
 
+@dataclass
+class _Undo:
+    """The ledger as the write found it: the freeze write only rebinds its freezes, so a shallow copy holds it until
+    the reconcile is about to change rows in place, and save then copies it deeply once."""
+
+    doc: dict[str, Any]
+    copied: bool = False
+
+    def save(self) -> None:
+        if not self.copied:
+            self.doc = copy.deepcopy(self.doc)
+            self.copied = True
+
+
 def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     from scripts.swarm_ledger.repository import mutation
 
@@ -335,13 +349,14 @@ def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         return False
     by, words = found
     before = ledger_enhancement.freezes(doc)
-    held = (copy.deepcopy(doc), dict(ctx.stamps), len(ctx.events), ctx.dirty, len(ctx.dropped))
+    undo = _Undo(dict(doc))
+    held = (dict(ctx.stamps), len(ctx.events), ctx.dirty, len(ctx.dropped))
     refusals = len(ctx.refused)
     applied = _set(doc, op, ctx, by, words) if op["op"] == "freeze_set" else _clear(doc, op, ctx, by, words)
     if applied:
-        ledger_enhancement.reconcile(doc, before, ctx)
+        ledger_enhancement.reconcile(doc, before, ctx, undo.save)
     if len(ctx.refused) > refusals:
-        mutation.roll_back(doc, ctx, held, [op], [])  # pyright: ignore[reportUnknownMemberType]
+        mutation.roll_back(doc, ctx, (undo.doc, *held), [op], [])  # pyright: ignore[reportUnknownMemberType]
         return False
     return applied
 
