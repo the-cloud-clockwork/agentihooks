@@ -317,6 +317,49 @@ def test_swarm_set_off_then_on_with_no_pass_between_sends_no_kept_ids(
 
 
 @pytest.mark.feature("swarm-focus-id-push")
+def test_a_zero_set_between_the_period_read_and_the_new_push_write_keeps_no_push(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = [0.0]
+    send = InboxStore.send
+    marked = StoreCoordination.marked
+
+    def slow(self: InboxStore, sender: str, address: str, text: str, **fields: Any) -> Any:
+        clock[0] = 10.0
+        return send(self, sender, address, text, **fields)
+
+    def turned_off(self: StoreCoordination, name: str, *, deadline: Deadline) -> str | None:
+        if name == "focus-push":
+            cli.cmd_set(store, Namespace(slug=SLUG, pairs=["focus-push-minutes=0"]))
+        return marked(self, name, deadline=deadline)
+
+    monkeypatch.setattr(InboxStore, "send", slow)
+    monkeypatch.setattr(StoreCoordination, "marked", turned_off)
+    assert run(store, focused_doc(), START, monkeypatch, Deadline(5.0, lambda: clock[0])) == []
+    monkeypatch.setattr(InboxStore, "send", send)
+    monkeypatch.setattr(StoreCoordination, "marked", marked)
+    cli.cmd_set(store, Namespace(slug=SLUG, pairs=["focus-push-minutes=60"]))
+    run(store, ledger_doc([task("t6", rank="urgent")]), START + 2 * MINUTE, monkeypatch)
+    assert [texts(store, name) for name in LIVE] == [[("t6", True)]] * 2
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_a_zero_set_during_a_push_stops_the_remaining_sends(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    send = InboxStore.send
+
+    def turning_off(self: InboxStore, sender: str, address: str, text: str, **fields: Any) -> Any:
+        sent = send(self, sender, address, text, **fields)
+        cli.cmd_set(store, Namespace(slug=SLUG, pairs=["focus-push-minutes=0"]))
+        return sent
+
+    monkeypatch.setattr(InboxStore, "send", turning_off)
+    assert run(store, focused_doc(), START, monkeypatch) == ["pushed the focus ids to engineer@one"]
+    assert texts(store, "engineer@one") == [("t1 t2 t3", True)]
+    assert texts(store, "engineer@two") == []
+    assert store.redis.get(store.key(SLUG, "focus-push-pending")) is None
+
+
+@pytest.mark.feature("swarm-focus-id-push")
 def test_a_kept_push_older_than_one_period_is_discarded_for_the_current_ids(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
