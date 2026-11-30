@@ -222,6 +222,42 @@ def test_cli_reports_degraded_results_and_operation_failures(
 
 
 @pytest.mark.feature("instruction-register-gateway-cli")
+@pytest.mark.parametrize("layer", ["post", "chat"])
+def test_cli_search_and_register_answer_empty_on_a_deeply_nested_rerank_reply(
+    server: GatewayServer, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], layer: str
+) -> None:
+    given = MemorySource({"rules": [Instruction("old", "old rule")]})
+    store = MemoryVectorStore()
+    store.put("rules", Instruction("old", "old rule"), (1.0, 0.0))
+    engine = Register(
+        getattr(gateway, "GatewayEmbedder")(),
+        getattr(gateway, "GatewayReranker")(),
+        getattr(gateway, "ChatJudge")(),
+        store,
+        given,
+    )
+    monkeypatch.setattr(cli, "source", lambda spec: given)
+    monkeypatch.setattr(cli, "build", lambda source: engine)
+    common = ["--namespace", "rules", "--source", "fixture:make"]
+    deep = "[" * 200000 + "]" * 200000
+    body = ('{"choices": ' + deep + "}").encode()
+    content = {"choices": [{"message": {"content": deep}}]}
+    server.responses["/chat/completions:test-rerank"] = (200, body if layer == "post" else content)
+    assert getattr(cli, "main")(["register", *common, "--text", "new rule", "--ref", "new"]) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "instruction": {"ref": "new", "text": "new rule"},
+        "removed": [],
+        "pending": [],
+        "stored": True,
+        "reason": "",
+        "kept": [],
+    }
+    assert Instruction("old", "old rule") in given.entries("rules")
+    assert getattr(cli, "main")(["search", *common, "--text", "query"]) == 0
+    assert json.loads(capsys.readouterr().out) == []
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
 def test_cli_never_serializes_source_or_store_exception_details(
     server: GatewayServer, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
