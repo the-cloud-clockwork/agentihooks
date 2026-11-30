@@ -472,3 +472,34 @@ def test_cli_succeeds_on_a_restored_text_only_after_its_own_vector_is_written(
 
     assert json.loads(capsys.readouterr().out)["stored"] is True
     assert [item.instruction for item in store.nearest("rules", (1.0, 0.0), 10)] == [first]
+
+
+@pytest.mark.feature("instruction-stage-boundaries")
+def test_cli_checkpoint_error_cannot_invent_a_store_failure(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.instruction_register.fakes import MemoryEmbedder, MemoryJudge, MemoryReranker
+    from scripts.instruction_register.model import Registration
+
+    instruction = Instruction("new", "new rule")
+    given = MemorySource({"rules": [instruction]})
+    store = MemoryVectorStore()
+    engine = Register(MemoryEmbedder({instruction.text: (1.0, 0.0)}), MemoryReranker(), MemoryJudge(), store, given)
+    checkpoint = store.checkpoint
+
+    def fail_completion(namespace: str, registration: Registration) -> None:
+        if registration.completed:
+            raise RuntimeError("private checkpoint detail; store: private embedded stage")
+        checkpoint(namespace, registration)
+
+    monkeypatch.setattr(store, "checkpoint", fail_completion)
+    monkeypatch.setattr(cli, "source", lambda spec: given)
+    monkeypatch.setattr(cli, "build", lambda source: engine)
+    assert cli.main(
+        ["register", "--namespace", "rules", "--source", "fixture:make", "--ref", "new", "--text", instruction.text]
+    ) == 1
+    captured = capsys.readouterr()
+    outcome = json.loads(captured.out)
+    assert outcome["stored"] is True
+    assert outcome["reason"] == "checkpoint failed"
+    assert "private" not in captured.out + captured.err

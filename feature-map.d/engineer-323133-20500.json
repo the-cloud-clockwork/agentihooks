@@ -1,0 +1,10 @@
+{
+  "id": "instruction-stage-boundaries",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-instruction-stage-boundaries",
+  "behaviour": "Instruction command failure summaries name actual failed stages independently of delimiters and stage names inside private exception text.",
+  "seam": "scripts.instruction_register.cli.main",
+  "tests": [
+    "tests/instruction_register/test_cli.py::test_cli_checkpoint_error_cannot_invent_a_store_failure"
+  ]
+}
