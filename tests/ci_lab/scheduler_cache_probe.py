@@ -25,7 +25,10 @@ def child(name: str) -> int:
 
 
 def write_oversize(store: Path) -> None:
-    (store / "oversize").write_bytes(b"x" * OVERSIZE)
+    """Set the file's length before its data, so the policy ending PID one mid write still leaves OVERSIZE bytes."""
+    with (store / "oversize").open("wb") as stream:
+        stream.truncate(OVERSIZE)
+        stream.write(b"x" * OVERSIZE)
 
 
 def breach(environ: Mapping[str, str], interval_s: float, passes: int) -> int:
