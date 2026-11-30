@@ -887,6 +887,7 @@ def test_his_later_words_naming_one_locked_focus_clear_only_that_focus() -> None
         ("plans/b", "plan b"),
         ("tasks/t2", "t2"),
         ("tasks/t2", "ship it"),
+        ("tasks/t2", "ship   it"),
         ("lane:eng", "lane:eng"),
         ("lane:eng", "eng"),
     ],
@@ -908,7 +909,18 @@ def test_his_words_name_a_focus_by_its_address_id_or_title(target: str, name: st
 def test_an_id_inside_a_longer_word_names_no_focus() -> None:
     freeze("tasks/t1", verb="focus")
     freeze("tasks/t2", verb="focus")
-    operator_words.record(MASTER, "Drop the focus on t21 and xt2 and t2-old now")
+    freeze("slices/a.first", verb="focus")
+    operator_words.record(MASTER, "Drop the focus on t21 and xt2 and old-t2 and t2-old and axfirst now")
     state, rejected = write("freeze_clear", by=MASTER, target="tasks/t1", quote="drop the focus on")
     assert rejected == []
-    assert targets(state) == [("focus", "tasks/t2")]
+    assert targets(state) == [("focus", "tasks/t2"), ("focus", "slices/a.first")]
+
+
+@pytest.mark.feature("swarm-operator-words-name-focus")
+def test_his_words_naming_the_writes_own_target_release_the_focus_above_it() -> None:
+    freeze("plans/a", verb="focus")
+    freeze("plans/b", verb="focus")
+    operator_words.record(MASTER, "Freeze t1 for now while plan b ships")
+    state, rejected = freeze("tasks/t1", verb="freeze", by=MASTER, quote="freeze t1 for now")
+    assert rejected == []
+    assert targets(state) == [("focus", "plans/a"), ("focus", "plans/b"), ("freeze", "tasks/t1")]
