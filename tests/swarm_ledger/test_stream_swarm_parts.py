@@ -13,6 +13,7 @@ from scripts.swarm import commands, context_view, lifecycle, quota_refresh, reco
 from scripts.swarm.store import SwarmError
 from scripts.swarm_ledger import ledger_server as server
 from scripts.swarm_ledger.events import Hub
+from scripts.swarm_ledger.ledger_server import swarm_status as read_swarm_status
 from tests.swarm_ledger.ledger_page import open_body
 from tests.swarm_ledger.test_caps_columns import browser as chromium_browser
 from tests.swarm_ledger.test_page_events import SLUG, stub_page
@@ -274,7 +275,9 @@ def test_initial_swarm_reads_and_partial_streams_share_parts_in_either_order(
     }
     pending[first].fulfill(status=200, **responses[first])
     if first == "swarm":
-        page.wait_for_function("() => document.querySelector('#swarm-agents').textContent.includes('engineer readable')")
+        page.wait_for_function(
+            "() => document.querySelector('#swarm-agents').textContent.includes('engineer readable')"
+        )
     else:
         page.wait_for_function("() => document.querySelector('#swarm-state').textContent === 'paused'")
     other = "events" if first == "swarm" else "swarm"
@@ -284,4 +287,33 @@ def test_initial_swarm_reads_and_partial_streams_share_parts_in_either_order(
         "document.querySelector('#swarm-agents').textContent.includes('engineer readable')",
         timeout=5000,
     )
+    context.close()
+
+
+@pytest.mark.feature("ledger-stream-swarm-parts")
+def test_one_failed_source_keeps_the_other_parts_on_the_scratch_page(
+    browser: Any, sources: dict[str, Mock], live: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base, _ = live
+    published = {
+        **SWARM,
+        "config": {**SWARM["config"], "state": "running", "max_eng": 4, "max_ci": 1, "max_plan": 1},
+        "agents": [
+            {"name": f"proof engineer {n}", "lane": "eng", "status": "working", "profile": "frontend"}
+            for n in range(1, 5)
+        ],
+    }
+    monkeypatch.setitem(PUBLISHED, "status", published)
+    refuse(sources["top_bottleneck"])
+    monkeypatch.setattr(server, "swarm_status", read_swarm_status)
+    context = browser.new_context(viewport={"width": 1920, "height": 1080})
+    page = context.new_page()
+    page.goto(f"{base}/{SLUG}")
+    page.locator("#tab-swarm").click()
+    page.wait_for_function("() => document.querySelector('#swarm-agents').textContent.includes('proof engineer 4')")
+    assert page.locator("#swarm-state").text_content() == "running"
+    assert sources["top_bottleneck"].called
+    output = Path("test-results")
+    output.mkdir(exist_ok=True)
+    page.screenshot(path=str(output / "stream-one-source-failing-1920.png"))
     context.close()
