@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1327 · 2026-11-30
+
+### 2026-11-30 · 94e7bcc4dca2 · #14393 · @agenticore-app
+
+**Keep instruction bulk indexing running after content refusals**
+
+This change fixes bulk instruction embedding so a single line's content refusal no longer halts the whole batch: the embedding provider now preserves HTTP status details, the gateway wrapper distinguishes a genuine HTTP 400 structured content refusal from other errors, and only that specific case is treated as a per-line failure while configuration errors or outages still stop upstream calls and get reported as retryable. This keeps reindexing, backfill, and session-memory indexing resilient to refusals from individual lines without masking real outages or auth problems.
+
 ## v2.17.1326 · 2026-11-30
 
 ### 2026-11-30 · 460c8713ebae · #14381 · @nestorcolt
