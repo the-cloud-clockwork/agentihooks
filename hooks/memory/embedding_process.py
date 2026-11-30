@@ -7,7 +7,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
-from typing import Any, NoReturn
+from typing import Any, NoReturn, TypeGuard
 
 from hooks.memory import archive, embeddings
 from hooks.memory.api.ingest import Grant
@@ -54,6 +54,10 @@ class EmbeddingRefusalError(ValueError):
     pass
 
 
+def _json_object(value: object) -> TypeGuard[dict[str, Any]]:
+    return isinstance(value, dict)
+
+
 def _content_refused(error: urllib.error.HTTPError) -> bool:
     if error.code != 400:
         return False
@@ -64,10 +68,10 @@ def _content_refused(error: urllib.error.HTTPError) -> bool:
         body: Any = json.loads(data, parse_constant=refuse_constant)
     except (ValueError, RecursionError, OSError, http.client.HTTPException):
         return False
-    if type(body) is not dict:
+    if not _json_object(body):
         return False
     detail = body.get("error")
-    if type(detail) is not dict:
+    if not _json_object(detail):
         return False
     code = detail.get("code")
     if code is None:
