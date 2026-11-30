@@ -112,6 +112,17 @@ class Hold:
 HOLD = Hold()
 
 
+def holding(dispatch: Callable[[Any], None]) -> Callable[[Any], None]:
+    """Run one write dispatch inside the API's hold; the wrapper keeps the dispatch's name for request metrics."""
+
+    @functools.wraps(dispatch)
+    def held(handler: Any) -> None:
+        with HOLD.held():
+            return dispatch(handler)
+
+    return held
+
+
 def model_pairs(body: dict[str, Any]) -> list[str]:
     """The model settings a set control carries, refused when the catalog does not offer them."""
     default_models: Any = ports.swarm().default_models
@@ -807,6 +818,7 @@ class WriteHandler(BaseHandler, Writes):
         return self.send(404, "the ledger API service takes writes; read from the ledger server", "text/plain")
 
     @request_metrics.measured
+    @holding
     def do_POST(self) -> None:
         """Apply one POST write: a version one API operation, an upload, the page session, a bin action or the probe."""
         if self.path.startswith("/api/v1/"):
@@ -848,6 +860,7 @@ class WriteHandler(BaseHandler, Writes):
         return self.send(200, json.dumps({"binned": sorted(ledger_bin.entries()), **reply}), "application/json")
 
     @request_metrics.measured
+    @holding
     def do_PATCH(self) -> None:
         """Apply one PATCH write of the version one API."""
         from scripts.swarm_ledger import api
@@ -857,6 +870,7 @@ class WriteHandler(BaseHandler, Writes):
         return api.handle(self, services())
 
     @request_metrics.measured
+    @holding
     def do_PUT(self) -> None:
         """Apply one PUT write: a version one API save, the layout, a swarm control or a legacy page save."""
         if self.path.startswith("/api/v1/"):
@@ -916,24 +930,26 @@ class WriteHandler(BaseHandler, Writes):
 
 
 def upkeep(stopping: threading.Event, interval: float = UPKEEP_S) -> None:
-    """The write side upkeep: bin purge, binning closed ledgers without a swarm, alert expiry and relay replay."""
+    """The write side upkeep: bin purge, binning closed ledgers without a swarm, alert expiry and relay replay, each
+    pass inside the API's hold so a ledger it loads is forgotten once nothing else is in flight."""
     for passes in itertools.count():
         if stopping.is_set():
             return
-        try:
-            ledger_bin.tidy()
-        except OSError as exc:
-            sys.stderr.write(f"bin purge: {exc}\n")
-        if passes % BIN_SWEEP_EVERY == 0:
-            bin_closed_without_swarm()
-        if passes and passes % BIN_SWEEP_EVERY == 0:
-            expire_alerts()
-        if passes % REPLAY_EVERY == 0:
+        with HOLD.held():
             try:
-                if unrelayed():
-                    replay_unrelayed()
-            except Exception as exc:
-                sys.stderr.write(f"unrelayed replay: {exc}\n")
+                ledger_bin.tidy()
+            except OSError as exc:
+                sys.stderr.write(f"bin purge: {exc}\n")
+            if passes % BIN_SWEEP_EVERY == 0:
+                bin_closed_without_swarm()
+            if passes and passes % BIN_SWEEP_EVERY == 0:
+                expire_alerts()
+            if passes % REPLAY_EVERY == 0:
+                try:
+                    if unrelayed():
+                        replay_unrelayed()
+                except Exception as exc:
+                    sys.stderr.write(f"unrelayed replay: {exc}\n")
         server.scheduled_wait(interval)
 
 

@@ -634,7 +634,10 @@ class SQLiteLedgerRepository:
     def forget(self) -> int:
         """Drop every cached ledger copy in place, for the twins sharing this cache too, and return how many were
         dropped; the next read of a ledger loads it again."""
-        return 0
+        with self._guard:
+            dropped = len(self._cache)
+            self._cache.clear()
+        return dropped
 
     def _cached(self) -> dict:
         with self._guard:
