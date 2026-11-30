@@ -81,9 +81,10 @@ class Cursor:
         if "FROM fields" not in sql or not database.holding:
             return
         self.raw.running.set()
-        while not database.released.wait(0.01):
+        while not database.released.is_set():
             if self.raw.cancelled.is_set() and not database.stubborn:
                 raise psycopg2.extensions.QueryCanceledError("canceling statement due to user request")
+            time.sleep(0.01)
 
     def fetchone(self) -> tuple[int, int]:
         return (100, 3)
@@ -199,8 +200,8 @@ def test_an_export_whose_caller_hangs_up_is_cancelled_and_its_connection_closed(
     raw = database.made[0]
     pool = postgres.pool(ADDRESS)
     sock.close()
-    assert raw.cancelled.wait(2.0)
-    assert until(lambda: raw.closed and pool.opened == 0, 2.0)
+    assert raw.cancelled.wait(WAIT_S)
+    assert until(lambda: raw.closed and pool.opened == 0, WAIT_S)
     assert raw not in pool.idle
 
 
@@ -272,7 +273,7 @@ def test_an_export_stalled_between_reads_closes_its_connection_once_its_caller_h
     assert database.stalled.wait(WAIT_S)
     raw = database.made[0]
     sock.close()
-    assert until(lambda: raw.closed, 2.0)
+    assert until(lambda: raw.closed, WAIT_S)
     assert not database.released.is_set()
 
 
