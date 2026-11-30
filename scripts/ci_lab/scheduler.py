@@ -874,10 +874,11 @@ class Scheduler:
         self._undrained: list[str] = []
         self._drained = False
         self._reconciliation = reconciliation.Reconciliation()
+        self._reached: set[tuple[str, str]] = set()
 
     def tick(self, now_ms: int) -> list[str]:
         """Run one pass: on the first pass retire the pull request grades whose head nothing wants, then retire the
-        merge group grades whose merge group is gone, intake, release quiet lanes, reap expired leases, drain a batch
+        merge group grades whose merge group was ejected, intake, release quiet lanes, reap expired leases, drain a batch
         of the old global done set, refresh the live grade summaries, enqueue the held units the budget admits, then
         advance every live grade, counting each finished job in the most urgent tier of the live grades holding it."""
         swept = self._sweep()
@@ -1422,11 +1423,13 @@ class Scheduler:
         self._drop(run)
 
     def _retire_groups(self) -> list[str]:
-        """Close every live merge group grade whose head no merge group ref of its repository carries, listing the
-        refs of each such repository once: the run is forgotten and the pending jobs of its head are dropped unless
-        another live grade of any repository grades that head, since a job names its head alone. Nothing is posted,
-        recorded as evidence or counted as graded. A grade pushed to a grade ref is never retired, and a listing git
-        cannot produce retires nothing of that repository and is named in the actions."""
+        """Close every live merge group grade whose head no merge group ref of its repository carries and the dev
+        branch of that repository does not reach, listing the refs of each such repository once: the run is forgotten
+        and the pending jobs of its head are dropped unless another live grade of any repository grades that head,
+        since a job names its head alone. Nothing is posted, recorded as evidence or counted as graded. A head dev
+        reaches merged with its group and keeps grading to its verdict. A grade pushed to a grade ref is never retired,
+        and a listing or reachability check git cannot produce retires nothing of that repository and is named in the
+        actions."""
         origins = self._origins()
         groups = {
             run: origin for run, origin in origins.items() if origin["tier"] == Priority.QUEUE and not origin["ref"]
@@ -1436,12 +1439,17 @@ class Scheduler:
         for repo in sorted({origin["repo"] for origin in groups.values()}):
             try:
                 carried = self.ports.expander.groups(repo)
+                ejected = {
+                    run: (repo, origin["head"])
+                    for run, origin in groups.items()
+                    if origin["repo"] == repo
+                    and origin["head"] not in carried
+                    and not self._merged(repo, origin["head"])
+                }
             except (subprocess.SubprocessError, GitAuthRefused) as error:
                 actions.append(f"cannot list the merge groups of {repo}: {error}")
                 continue
-            for run, origin in groups.items():
-                if origin["repo"] == repo and origin["head"] not in carried:
-                    gone[run] = (repo, origin["head"])
+            gone.update(ejected)
         kept = {origin["head"] for run, origin in origins.items() if run not in gone}
         for run, (repo, head) in sorted(gone.items()):
             dropped = [] if head in kept else self.queue.drop(head)
@@ -1449,6 +1457,15 @@ class Scheduler:
             reason = f"no merge group ref of {repo} carries {head}"
             actions.append(f"retired {run}: {reason}, dropped {len(dropped)} pending units")
         return actions
+
+    def _merged(self, repo: str, head: str) -> bool:
+        """Return whether the dev branch of the repository reaches a merge group head, asking the expander only until
+        it answers yes, since dev never rewinds."""
+        if (repo, head) not in self._reached:
+            if not self.ports.expander.reachable(repo, head):
+                return False
+            self._reached.add((repo, head))
+        return True
 
     def _sweep(self) -> list[str]:
         """Retire, once, on the first pass of a scheduler, the promotion work of pushes that named no branch, then the
