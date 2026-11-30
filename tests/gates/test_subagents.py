@@ -319,6 +319,17 @@ def test_a_spent_budget_refuses_a_reader_the_ledger_task_already_records(
 
 
 @pytest.mark.feature("subagent-budget-keeps-readers")
+def test_a_spent_budget_refuses_a_launch_naming_both_readers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ledger = ReviewLedger(slug="demo")
+    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ledger))
+    gate = SubagentBudget(launches=0)
+    Budget("demo", "subagents", tmp_path).spend("t1", "spec-reader", 1)
+    call = Call("Agent", {"name": "spec-reader", "subagent_type": "standards-reader", "prompt": "go"})
+    assert (gate.decide(call, ME, state(tmp_path)).allowed, ledger.writes) == (False, [])
+    assert Budget("demo", "subagents", tmp_path).spent("t1", "standards-reader") == 0
+
+
+@pytest.mark.feature("subagent-budget-keeps-readers")
 def test_a_spent_budget_with_an_unreadable_ledger_launches_a_reader_this_machine_lacks_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
