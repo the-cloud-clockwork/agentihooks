@@ -13,6 +13,7 @@ from scripts.instruction_register.fakes import MemoryEmbedder, MemoryJudge, Memo
 from scripts.instruction_register.model import Instruction
 from scripts.instruction_register.ports import Embedder, Source
 from scripts.instruction_register.redis_store import RedisVectorStore
+from scripts.instruction_register.swarm import build as build_register
 from scripts.swarm import cli, instruction_cli
 from scripts.swarm.cli_parser import build_parser
 
@@ -190,3 +191,73 @@ def test_reindex_helper_reports_gateway_failure_and_retains_source(
         "failed": [{"ref": line.ref, "text": line.text, "reason": "instruction gateway is not configured"}],
     }
     assert store.culture.get("probe") == "- retained guidance\n"
+
+
+@pytest.fixture(
+    params=[
+        ("http://gateway.proof.svc:4000/v1", "instruction gateway is not configured"),
+        ("http://gateway.proof.svc:raw-gateway-port/v1", "configuration failed"),
+    ],
+    ids=["missing", "invalid-port"],
+)
+def gateway_configuration_failure(request: pytest.FixtureRequest, store: Any, monkeypatch: pytest.MonkeyPatch) -> str:
+    url, reason = request.param
+    monkeypatch.setattr(registers, "build", build_register)
+    monkeypatch.delenv("AGENTIHOOKS_INSTRUCTION_REGISTER_KEY", raising=False)
+    monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_URL", url)
+    monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_DIMENSION", "256")
+    monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_RELEVANCE_FLOOR", "0.5")
+    return reason
+
+
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_culture_set_reports_safe_gateway_configuration(
+    store: Any,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    gateway_configuration_failure: str,
+) -> None:
+    path = tmp_path / "culture.md"
+    lines = ["- first guidance", "- second guidance"]
+    text = "# Culture\n\n" + "\n".join(lines) + "\n"
+    path.write_text(text)
+    cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "set", str(path)]))
+    assert json.loads(capsys.readouterr().out) == {
+        "swarm": "probe",
+        "culture": "set",
+        "failed": [
+            {"ref": hashlib.sha256(line.encode()).hexdigest(), "text": line, "reason": gateway_configuration_failure}
+            for line in lines
+        ],
+    }
+    assert store.culture.get("probe") == text
+
+
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_reindex_reports_safe_gateway_configuration(
+    store: Any,
+    capsys: pytest.CaptureFixture[str],
+    gateway_configuration_failure: str,
+) -> None:
+    store.memory.learn("eng-1@probe", "engineer", "current because needed", 10)
+    store.memory.learn("eng-1@probe", "engineer", "retired because outdated", 11)
+    store.memory.retire("eng-1@probe", 2, "master", "because outdated", 20)
+    text = "# Culture\n\n- retained guidance\n"
+    store.culture.set("probe", text)
+    before = store.memory.learned("eng-1@probe")
+    args: Any = build_parser().parse_args(["probe", "--as", "master@probe", "reindex"])
+    args.handler(store, args)
+    assert json.loads(capsys.readouterr().out) == {
+        "swarm": "probe",
+        "indexed": 0,
+        "failed": [
+            {
+                "ref": hashlib.sha256(b"- retained guidance").hexdigest(),
+                "text": "- retained guidance",
+                "reason": gateway_configuration_failure,
+            },
+            {"ref": "1", "text": "current because needed", "reason": gateway_configuration_failure},
+        ],
+    }
+    assert store.culture.get("probe") == text
+    assert store.memory.learned("eng-1@probe") == before
