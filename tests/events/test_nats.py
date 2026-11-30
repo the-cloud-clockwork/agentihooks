@@ -180,7 +180,7 @@ def test_two_event_log_lookups_share_one_pull_subscription(bus: nats.NatsBus) ->
     start = threading.Barrier(2)
     before = len(bus._nc._subs)
 
-    def lookup() -> Consumer:
+    def lookup() -> Consumer | nats.NatsConsumer:
         start.wait(timeout=5)
         return bus.events.consumer("review.consumer", "swarm.>")
 
