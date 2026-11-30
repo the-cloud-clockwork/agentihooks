@@ -7852,6 +7852,22 @@
       ]
     },
     {
+      "id": "gate-protected-grades-an-edited-body",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-protected-body-edited-land",
+      "behaviour": "Gate Protected grades a pull request into dev again when its body is edited, so a corrected body passes without a reopen or a new push. An edit that leaves the body alone, such as a title or base change, waits in a separate metadata concurrency group and skips the grade, so it never cancels a grade in flight, and a new head still cancels the grade of the head before it. The Gate Required status reader passes over skipped and cancelled protected runs, so such an edit or a superseded grade never reads as a refused grade: the newest real grade decides, and a head whose only protected run was cancelled stays pending.",
+      "seam": "gate-protected.yml pull_request_target types, concurrency group and grade job if, and gate_required_status.latest as protected_result calls it",
+      "tests": [
+        "tests/test_gate_protected.py::test_the_protected_grader_runs_only_from_the_base_on_pull_requests_into_dev",
+        "tests/test_gate_protected_lab_queue.py::test_a_new_head_grades_in_the_pull_request_group_and_cancels_the_grade_in_flight",
+        "tests/test_gate_protected_lab_queue.py::test_only_an_edit_that_leaves_the_body_alone_waits_in_the_metadata_group",
+        "tests/test_gate_protected_lab_queue.py::test_an_edit_grades_the_head_again_only_when_the_body_changed",
+        "tests/test_gate_required_status.py::test_a_newer_refused_protected_grade_refuses_the_head",
+        "tests/test_gate_required_status.py::test_a_skipped_or_cancelled_protected_run_leaves_the_grade_before_it_deciding",
+        "tests/test_gate_required_status.py::test_a_head_whose_only_protected_run_was_cancelled_waits_for_the_grade_that_replaces_it"
+      ]
+    },
+    {
       "id": "split-starts-on-the-early-collection-upload",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-first-shard-lead",

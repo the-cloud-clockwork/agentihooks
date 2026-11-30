@@ -133,6 +133,29 @@ def test_a_green_aggregator_never_overrides_a_refused_protected_grade(monkeypatc
     assert _report(monkeypatch, runs).state() == "failure"
 
 
+@pytest.mark.feature("gate-protected-grades-an-edited-body")
+def test_a_newer_refused_protected_grade_refuses_the_head(monkeypatch: pytest.MonkeyPatch) -> None:
+    runs = [_run("Gate — Protected", 2), _run("Gate — Protected", 5, conclusion="failure"), _run("Gate — Required", 9)]
+    assert _report(monkeypatch, runs).state() == "failure"
+
+
+@pytest.mark.feature("gate-protected-grades-an-edited-body")
+@pytest.mark.parametrize("conclusion", ["skipped", "cancelled"])
+def test_a_skipped_or_cancelled_protected_run_leaves_the_grade_before_it_deciding(
+    monkeypatch: pytest.MonkeyPatch, conclusion: str
+) -> None:
+    runs = [_run("Gate — Protected", 2), _run("Gate — Protected", 5, conclusion=conclusion), _run("Gate — Required", 9)]
+    assert _report(monkeypatch, runs).state() == "success"
+
+
+@pytest.mark.feature("gate-protected-grades-an-edited-body")
+def test_a_head_whose_only_protected_run_was_cancelled_waits_for_the_grade_that_replaces_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runs = [_run("Gate — Protected", 5, conclusion="cancelled"), _run("Gate — Required", 9)]
+    assert _report(monkeypatch, runs).state() == "pending"
+
+
 @pytest.mark.feature("gate-required-waits-for-aggregator")
 def test_an_aggregator_from_another_tests_run_on_the_head_never_decides(monkeypatch: pytest.MonkeyPatch) -> None:
     runs = [
