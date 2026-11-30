@@ -1,0 +1,6 @@
+{
+  "hooks/context/serena_binding.py:hooks.context.serena_binding.x__kept_root:3ee8229619b98a6a1fcf40d7199345afac2ad97bb39684ea27161f5cebe7bef8": {
+    "reader": "standards-reader",
+    "reason": "Same codec as utf-8, no output change."
+  }
+}
