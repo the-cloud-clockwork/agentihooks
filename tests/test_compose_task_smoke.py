@@ -1,3 +1,4 @@
+import ast
 import inspect
 from pathlib import Path
 
@@ -5,7 +6,15 @@ import pytest
 import yaml
 
 from scripts.hive import spoke
-from tests.test_compose_recovery_drill import assert_seat_fits, function, heredoc, spoke_reader, stand_in_parameters
+from tests.test_compose_recovery_drill import (
+    assert_claimable,
+    assert_seat_fits,
+    calls,
+    function,
+    heredoc,
+    spoke_reader,
+    stand_in_parameters,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = "scripts/packaging/compose-task-smoke.sh"
@@ -64,3 +73,9 @@ def test_the_compose_task_smoke_stand_in_takes_the_launch_report_of_its_one_laun
     gate = 'assert reported == [["t1", "claude"]]'
     assert script.index("outcomes.append(spoke.poll(1_000))") < script.index(gate)
     assert script.index(gate) < script.index("printf 'Compose task smoke passed")
+
+
+@pytest.mark.feature("compose-smoke-seed-grading")
+def test_the_compose_task_smoke_seeds_a_task_its_spoke_may_claim() -> None:
+    [seed] = calls(heredoc(smoke(), STARTED), "create")
+    assert_claimable(ast.literal_eval(seed.args[1]), 1)
