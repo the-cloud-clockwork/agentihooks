@@ -44,12 +44,12 @@ def index_missing(
             try:
                 vector = backfill.embed(entry.text)
             except Exception as error:
-                failed.append(Outcome(entry, reason=f"embed: {error}"))
+                failed.append(Outcome(entry, reason=f"embed: {error}", failed_stages=("embed",)))
                 continue
             try:
                 engine.store.put(namespace, entry, vector)
             except Exception as error:
-                failed.append(Outcome(entry, reason=f"store: {error}"))
+                failed.append(Outcome(entry, reason=f"store: {error}", failed_stages=("store",)))
     return tuple(failed)
 
 
