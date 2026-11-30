@@ -163,8 +163,8 @@ class Register:
 
 
 class FailFastEmbedder:
-    """Embedder that stops calling its gateway after the first failure, so a gateway that hangs costs one
-    request timeout per command instead of one per stored line."""
+    """Embedder that stops calling its gateway after the first failure other than a per line content refusal, so a
+    gateway that hangs costs one request timeout per command instead of one per stored line."""
 
     def __init__(self, embedder: Embedder) -> None:
         self.embedder = embedder
