@@ -27,6 +27,10 @@ JUDGE_PROMPT = (
 )
 
 
+class RequestError(ValueError):
+    pass
+
+
 @dataclass(frozen=True)
 class Settings:
     url: str
@@ -89,7 +93,7 @@ def _post(config: Settings, payload: dict[str, Any]) -> dict[str, Any]:
         with no_redirect_opener().open(request, timeout=30) as response:
             data = response.read((2 << 20) + 1)
     except (OSError, http.client.HTTPException, ValueError):
-        raise ValueError("instruction gateway request failed") from None
+        raise RequestError("instruction gateway request failed") from None
     if len(data) > 2 << 20:
         raise ValueError("instruction gateway response exceeds 2 MiB")
     try:
@@ -195,6 +199,8 @@ class ChatJudge:
             if set(answer) != {"superseded"}:
                 return ()
             return _indices(answer["superseded"], len(candidates))
+        except RequestError:
+            raise
         except ValueError:
             return ()
 

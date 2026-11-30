@@ -1,10 +1,13 @@
 """The focus id push step of the tick: once per focus push period every live agent gets one information only inbox
 item holding only the open focused, urgent and operator ordered task ids."""
 
+import json
+from dataclasses import asdict
 from typing import Any, cast
 
 from scripts.swarm import focus_push
-from scripts.swarm.store import SwarmConfig
+from scripts.swarm.execution import TERMINAL_STATES
+from scripts.swarm.store import AgentRecord, SwarmConfig
 from scripts.tick import registry
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports.tools import Tools
@@ -14,22 +17,46 @@ from scripts.tick.steps.host import Get, held
 
 
 def _focus_id_push(cli: Any, get: Get) -> list[str]:
-    """Once the focus push period has passed since the push kept last and ids exist, keep this push's time first, so
-    no pass sends the same period twice, then push the ids to every live agent; a pass run without ports pushes
-    nothing. Return one action line per agent tried."""
     tools: Tools | None = get("tools")
     if tools is None:
         return []
     deadline: Deadline = get("deadline")
     config = cast(SwarmConfig, tools.coordination.read(deadline=deadline))
+    if config.focus_push_minutes == 0:
+        return []
     slug: str = get("slug")
     now: int = cli.now_ms()
-    last = tools.coordination.marked(focus_push.MARK, deadline=deadline)
-    if not focus_push.due(last, config.focus_push_minutes, now) or not (found := focus_push.ids(get("doc"))):
-        return []
-    tools.coordination.mark(focus_push.MARK, now, deadline=deadline)
+    kept = tools.coordination.marked(f"{focus_push.MARK}-pending", deadline=deadline)
+    if kept:
+        pending = focus_push.PendingPush(**json.loads(kept))
+    else:
+        last = tools.coordination.marked(focus_push.MARK, deadline=deadline)
+        if not focus_push.due(last, config.focus_push_minutes, now) or not (found := focus_push.ids(get("doc"))):
+            return []
+        agents = tools.coordination.store_read("agents", (slug,), {}, deadline=deadline)
+        pending = focus_push.PendingPush(now, found, [a.name for a in agents if a.state not in TERMINAL_STATES])
+        tools.coordination.mark(
+            f"{focus_push.MARK}-pending", json.dumps(asdict(pending)) if pending.recipients else None, deadline=deadline
+        )
+    tools.coordination.mark(focus_push.MARK, pending.at, deadline=deadline)
     agents = tools.coordination.store_read("agents", (slug,), {}, deadline=deadline)
-    return focus_push.push(tools.inbox, deadline, agents, found, now)
+    return _resume_focus_id_push(tools, deadline, agents, pending)
+
+
+def _resume_focus_id_push(
+    tools: Tools, deadline: Deadline, agents: list[AgentRecord], pending: focus_push.PendingPush
+) -> list[str]:
+    live = {agent.name: agent for agent in agents if agent.state not in TERMINAL_STATES}
+    lines: list[str] = []
+    for _ in range(len(pending.recipients)):
+        deadline.live()
+        name = pending.recipients.pop(0)
+        tools.coordination.mark(
+            f"{focus_push.MARK}-pending", json.dumps(asdict(pending)) if pending.recipients else None, deadline=deadline
+        )
+        if name in live:
+            lines.extend(focus_push.push(tools.inbox, deadline, [live[name]], pending.found, pending.at))
+    return lines
 
 
 registry.register(

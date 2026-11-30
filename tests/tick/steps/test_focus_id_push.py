@@ -141,6 +141,75 @@ def test_no_send_starts_once_the_step_deadline_expires_during_a_send(
 
 
 @pytest.mark.feature("swarm-focus-id-push")
+def test_a_fresh_tick_resumes_the_same_push_without_repeating_delivered_recipients(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = [0.0]
+    send = InboxStore.send
+
+    def slow(self: InboxStore, sender: str, address: str, text: str, **fields: Any) -> Any:
+        clock[0] = 10.0
+        return send(self, sender, address, text, **fields)
+
+    monkeypatch.setattr(InboxStore, "send", slow)
+    run(store, focused_doc(), START, monkeypatch, Deadline(5.0, lambda: clock[0]))
+    assert [len(texts(store, name)) for name in LIVE] == [1, 0]
+
+    monkeypatch.setattr(InboxStore, "send", send)
+    run(store, {"tasks": []}, START + MINUTE, monkeypatch)
+    assert [texts(store, name) for name in LIVE] == [[("t1 t2 t3", True)]] * 2
+    assert [[item.ref for item in InboxStore(store.redis).inbox(name)] for name in LIVE] == [
+        [f"focus-push:{START}"],
+        [f"focus-push:{START}"],
+    ]
+    run(store, focused_doc(), START + 2 * MINUTE, monkeypatch)
+    assert [len(texts(store, name)) for name in LIVE] == [1, 1]
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_a_deadline_expiring_during_the_cadence_checkpoint_keeps_all_recipients(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = [0.0]
+    mark = StoreCoordination.mark
+
+    def slow(self: StoreCoordination, name: str, value: object, *, deadline: Deadline) -> bool:
+        result = mark(self, name, value, deadline=deadline)
+        if name == "focus-push":
+            clock[0] = 10.0
+        return result
+
+    monkeypatch.setattr(StoreCoordination, "mark", slow)
+    run(store, focused_doc(), START, monkeypatch, Deadline(5.0, lambda: clock[0]))
+    assert [len(texts(store, name)) for name in LIVE] == [0, 0]
+
+    monkeypatch.setattr(StoreCoordination, "mark", mark)
+    run(store, {"tasks": []}, START + MINUTE, monkeypatch)
+    assert [texts(store, name) for name in LIVE] == [[("t1 t2 t3", True)]] * 2
+    assert [[item.ref for item in InboxStore(store.redis).inbox(name)] for name in LIVE] == [
+        [f"focus-push:{START}"],
+        [f"focus-push:{START}"],
+    ]
+    run(store, focused_doc(), START + 2 * MINUTE, monkeypatch)
+    assert [len(texts(store, name)) for name in LIVE] == [1, 1]
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_an_empty_roster_does_not_hold_future_pushes_for_agents_that_join(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in LIVE:
+        store.put_agent(SLUG, AgentRecord(name, "eng", "t1", state="finished"))
+    assert run(store, focused_doc(), START, monkeypatch) == []
+
+    joined = "engineer@joined"
+    store.put_agent(SLUG, AgentRecord(joined, "eng", "t1"))
+    run(store, focused_doc(), START + 60 * MINUTE, monkeypatch)
+    assert texts(store, joined) == [("t1 t2 t3", True)]
+    assert [item.ref for item in InboxStore(store.redis).inbox(joined)] == [f"focus-push:{START + 60 * MINUTE}"]
+
+
+@pytest.mark.feature("swarm-focus-id-push")
 def test_nothing_is_sent_before_the_period_ends_and_one_more_item_once_it_has(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -182,6 +251,23 @@ def test_a_zero_setting_turns_the_push_off(store: RedisStore, monkeypatch: pytes
     store.update(SLUG, **{"focus_push_minutes": 0})
     assert run(store, focused_doc(), START, monkeypatch) == []
     assert all(texts(store, name) == [] for name in LIVE)
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_a_zero_setting_stops_resuming_a_kept_push(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = [0.0]
+    send = InboxStore.send
+
+    def slow(self: InboxStore, sender: str, address: str, text: str, **fields: Any) -> Any:
+        clock[0] = 10.0
+        return send(self, sender, address, text, **fields)
+
+    monkeypatch.setattr(InboxStore, "send", slow)
+    run(store, focused_doc(), START, monkeypatch, Deadline(5.0, lambda: clock[0]))
+    monkeypatch.setattr(InboxStore, "send", send)
+    store.update(SLUG, **{"focus_push_minutes": 0})
+    assert run(store, focused_doc(), START + MINUTE, monkeypatch) == []
+    assert [len(texts(store, name)) for name in LIVE] == [1, 0]
 
 
 @pytest.mark.feature("swarm-focus-id-push")
