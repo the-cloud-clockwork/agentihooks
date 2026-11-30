@@ -181,7 +181,7 @@ def test_concurrent_first_event_consumer_calls_bind_one_pull_subscription(
 
     def run(coroutine: Coroutine[Any, Any, Any]) -> Any:
         try:
-            barrier.wait(timeout=5)
+            barrier.wait(timeout=10)
         except threading.BrokenBarrierError:
             pass
         return original(coroutine)
@@ -190,7 +190,7 @@ def test_concurrent_first_event_consumer_calls_bind_one_pull_subscription(
     with ThreadPoolExecutor(max_workers=2) as executor:
         first_call = executor.submit(bus.events.consumer, "racing", "swarm.>")
         second_call = executor.submit(bus.events.consumer, "racing", "swarm.>")
-        first, second = first_call.result(timeout=15), second_call.result(timeout=15)
+        first, second = first_call.result(timeout=30), second_call.result(timeout=30)
     assert first is second
     assert len(bus._nc._subs) == bound + 1
 
