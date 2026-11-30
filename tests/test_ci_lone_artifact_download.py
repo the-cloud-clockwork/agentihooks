@@ -27,7 +27,6 @@ UNAFFECTED = {
     ("workflows/hierarchy-cpu.yml", "grade", "load-pair-*"),
     ("workflows/hierarchy-cpu.yml", "grade", "hierarchy-pair-*"),
     ("workflows/ledger-load.yml", "compare-grade", "compare-pair-*"),
-    ("workflows/test.yml", "shard-check", "{durations,flakes}-${{ matrix.python-version }}-*"),
     ("workflows/test.yml", "unit", "{durations,flakes,coverage}-${{ matrix.python-version }}-*"),
     ("workflows/test.yml", "unit-rerun", "{durations,flakes,coverage}-${{ matrix.python-version }}-*"),
     REUSED_PLAN,
