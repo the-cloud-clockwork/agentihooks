@@ -1,6 +1,7 @@
 """The hub keeps one durable record per held hive agent exit naming the check that held it, when the hold began and when
 it released, in swarm Redis apart from the hive reports and the controller pod."""
 
+import importlib
 import json
 from collections.abc import Iterator
 from dataclasses import replace
@@ -126,6 +127,11 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[SimpleNames
     redis.close()
 
 
+def _holds_module() -> Any:
+    """The hub exit holds module, imported when a test runs."""
+    return importlib.import_module("scripts.hub.exit_holds")
+
+
 def _ended(rig: SimpleNamespace, time: int = NOW, reason: str = "") -> Any:
     """The execution.exited event the spoke published for the engineer at ``time``, ended for ``reason``."""
     data = {**rig.started.data, **({"reason": reason} if reason else {})}
@@ -151,7 +157,7 @@ def _close_outages(rig: SimpleNamespace, at_ms: int) -> None:
 
 def _holds(rig: SimpleNamespace) -> list[dict[str, Any]]:
     """Every hold span the swarm keeps for the engineer's exit, oldest first."""
-    from scripts.hub import exit_holds
+    exit_holds = _holds_module()
 
     [record] = exit_holds.records(rig.store, "rig")
     assert (record["agent"], record["task"], record["hive"]) == (rig.agent.name, "task", HIVE)
@@ -219,7 +225,7 @@ def test_a_pending_outage_resume_records_its_check(rig: SimpleNamespace) -> None
     from scripts.swarm import idle, resume
 
     observed = SimpleNamespace(state=idle.IDLE, provider_error="overloaded", typed="", prompt_title="")
-    runtime = SimpleNamespace(live_names=lambda: {rig.agent.name}, observe=lambda _agent: observed)
+    runtime = cast(Any, SimpleNamespace(live_names=lambda: {rig.agent.name}, observe=lambda _agent: observed))
     _open_outage(rig, "provider")
     resume.track_outages("rig", rig.store, runtime, {"task": dict(rig.row)}, NOW)
     _close_outages(rig, NOW + 1_000)
@@ -286,7 +292,8 @@ def test_an_exit_older_than_the_resumed_launch_records_its_check(rig: SimpleName
 @pytest.mark.feature("hub-exit-hold-record")
 def test_the_record_outlives_the_controller_and_the_hive_report_rewrite(rig: SimpleNamespace) -> None:
     from scripts.hive import reports
-    from scripts.hub import exit_holds
+
+    exit_holds = _holds_module()
     from scripts.swarm.store import RedisStore
 
     _open_outage(rig, "provider")
@@ -302,7 +309,7 @@ def test_the_record_outlives_the_controller_and_the_hive_report_rewrite(rig: Sim
 
 @pytest.mark.feature("hub-exit-hold-record")
 def test_an_exit_no_check_holds_writes_no_record(rig: SimpleNamespace) -> None:
-    from scripts.hub import exit_holds
+    exit_holds = _holds_module()
 
     rig.life.handle(_ended(rig, reason="hive-lost"))
     assert len(rig.returned) == 1
@@ -314,7 +321,7 @@ def test_an_exit_no_check_holds_writes_no_record(rig: SimpleNamespace) -> None:
 def test_the_swarm_keeps_the_newest_exits_and_never_drops_an_open_hold(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from scripts.hub import exit_holds
+    exit_holds = _holds_module()
 
     monkeypatch.setattr(exit_holds, "ROWS", 3)
     agents = [replace(rig.agent, execution_id=f"ex-{index}", name=f"engineer-{index}") for index in range(5)]
@@ -335,7 +342,7 @@ def test_swarm_status_names_each_held_exit_with_its_check(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from scripts.hub import exit_holds
+    exit_holds = _holds_module()
     from scripts.swarm import cli
     from scripts.swarm.store import AgentRecord
 
