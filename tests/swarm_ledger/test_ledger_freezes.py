@@ -927,7 +927,8 @@ def test_his_words_naming_the_writes_own_target_release_the_focus_above_it() -> 
 
 
 @pytest.mark.parametrize(
-    ("focus", "word"), [("lane:plan", "plan"), ("kind:code", "code"), ("lane:review", "review"), ("lane:ci", "ci")]
+    ("focus", "word"),
+    [("lane:plan", "plan"), ("kind:code", "code"), ("lane:review", "review"), ("lane:ci", "ci"), ("lane:eng", "eng")],
 )
 @pytest.mark.feature("swarm-operator-words-name-focus")
 def test_a_bare_lane_or_kind_word_names_no_locked_selector_focus(focus: str, word: str) -> None:
@@ -953,6 +954,14 @@ def test_his_words_naming_an_item_with_no_freeze_row_release_no_locked_focus(nam
     assert rejected
     assert targets(state) == [("focus", "plans/a")]
     assert any("focus plans/a is operator ordered" in warning for warning in state["_meta"]["warnings"])
+
+
+@pytest.mark.feature("swarm-operator-words-name-focus")
+def test_his_words_naming_a_freeze_target_the_ledger_no_longer_holds_release_no_other_focus() -> None:
+    doc = {"plans": [{"id": "a", "title": "Plan a"}], "freezes": [{"target": "tasks/t-gone"}, {"target": "plans/a"}]}
+    row = op = {"target": "plans/a"}
+    assert not ledger_freezes._bound("The t-gone work is done, drop that focus now", row, op, doc)
+    assert ledger_freezes._bound("The work is done, drop that focus now", row, op, doc)
 
 
 @pytest.mark.feature("swarm-operator-focus-hold")

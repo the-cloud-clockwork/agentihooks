@@ -232,12 +232,15 @@ def _bound(message: str, row: dict[str, Any], op: dict[str, Any], doc: dict[str,
 
 def _names(doc: dict[str, Any]) -> dict[str, tuple[str, ...]]:
     """The names his words can point at: each lane and kind selector by its address or by its word beside the
-    selector's name, and each plan, phase, slice and task by its bare id or its title."""
+    selector's name, each plan, phase, slice and task by its bare id or its title, and each freeze row target the
+    ledger no longer holds by its bare id."""
     names = {target: (target, " ".join(reversed(target.split(":")))) for target in SELECTORS}
     for collection in NODE_COLLECTIONS:
         for item in doc.get(collection) or []:
             found = (item.get("id"), item.get("title"))
             names[f"{collection}/{item.get('id')}"] = tuple(name for name in found if isinstance(name, str))
+    for row in doc.get("freezes") or []:
+        names.setdefault(row["target"], (row["target"].rpartition("/")[2],))
     return names
 
 
