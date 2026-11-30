@@ -1,12 +1,17 @@
 """The build gate: a swarm engineer or CI agent edits and commits only inside its traced plan and task territory."""
 
+import hashlib
 import json
+import os
 import subprocess
+import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from hooks import config
 from hooks.context import serena_binding
 from scripts.gates import entry
 from scripts.gates.base import Call, Gate, Who
@@ -580,6 +585,15 @@ class TestSerenaRepositoryWithoutRedis:
         )
         return TestSerenaRepositoryAreas.admits(tmp_path, call)
 
+    @staticmethod
+    def activate(session: str, project: Path) -> None:
+        activation = {
+            "tool_name": "mcp__serena__activate_project",
+            "tool_input": {"project": str(project)},
+            "session_id": session,
+        }
+        assert serena_binding.rewrite(activation) is None
+
     @pytest.mark.feature("build-gate-serena-repository-without-redis")
     def test_a_session_without_an_activation_keeps_the_call_directory(self, antoncore: Any, tmp_path: Path) -> None:
         antoncore.plan(CHARTS, kept=(True,))
@@ -595,15 +609,46 @@ class TestSerenaRepositoryWithoutRedis:
         antoncore.plan(f"- the chart | antoncore{separator}k8s/charts | the runners need it\n", kept=(True,))
         tree = antoncore.antoncore.parent / "hive-worktree"
         git(antoncore.antoncore, "worktree", "add", "-q", str(tree))
-        activation = {
-            "tool_name": "mcp__serena__activate_project",
-            "tool_input": {"project": str(tree)},
-            "session_id": "hive-session",
-        }
-        assert serena_binding.rewrite(activation) is None
+        self.activate("hive-session", tree)
         assert self.admits(tmp_path, antoncore.repo, "k8s/charts/runners/smoke.py", "hive-session")
         assert not self.admits(tmp_path, antoncore.repo, "k8s/other/smoke.py", "hive-session")
         assert not self.admits(tmp_path, antoncore.repo, "k8s/charts/runners/smoke.py", "other-session")
+
+    @pytest.mark.feature("build-gate-serena-repository-without-redis")
+    def test_the_last_activation_of_a_session_names_the_repository(
+        self, antoncore: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", tmp_path / "fresh" / "home")
+        antoncore.plan(CHARTS, kept=(True,))
+        doghouse = tmp_path / "doghouse"
+        doghouse.mkdir()
+        git(doghouse, "init", "-q")
+        path = "k8s/charts/runners/smoke.py"
+        for project, allowed in [(antoncore.antoncore, True), (doghouse, False), (antoncore.antoncore, True)]:
+            self.activate("hive-session", project)
+            assert self.admits(tmp_path, antoncore.repo, path, "hive-session") is allowed
+
+    @pytest.mark.feature("build-gate-serena-repository-without-redis")
+    def test_a_kept_activation_older_than_seven_days_is_pruned_when_another_session_activates(
+        self, antoncore: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        antoncore.plan(CHARTS, kept=(True,))
+        now = int(time.time())
+        monkeypatch.setattr(serena_binding, "time", SimpleNamespace(time=lambda: now))
+        week = 7 * 24 * 3600
+
+        def kept(session: str) -> Path:
+            return config.AGENTIHOOKS_HOME / "serena_root" / f"{hashlib.sha256(session.encode()).hexdigest()}.root"
+
+        for session, age in [("stale-session", week + 1), ("boundary-session", week)]:
+            self.activate(session, antoncore.antoncore)
+            os.utime(kept(session), (now - age, now - age))
+        self.activate("hive-session", antoncore.antoncore)
+        assert not kept("stale-session").exists()
+        assert kept("hive-session").read_text(encoding="utf-8") == str(antoncore.antoncore.resolve())
+        path = "k8s/charts/runners/smoke.py"
+        assert not self.admits(tmp_path, antoncore.repo, path, "stale-session")
+        assert self.admits(tmp_path, antoncore.repo, path, "boundary-session")
 
 
 class TestTerritory:

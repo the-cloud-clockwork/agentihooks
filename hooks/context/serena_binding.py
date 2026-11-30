@@ -7,19 +7,55 @@ cannot tell them apart. PreToolUse records the worktree root each agent activate
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import subprocess
+import time
+from pathlib import Path
 from typing import Any
 
-from hooks import _redis
+from hooks import _redis, config
 from hooks.serena_router.binding import ROOT_ARG, BindingError, resolve
 
 PREFIX = "mcp__serena__"
 ACTIVATE = f"{PREFIX}activate_project"
 TTL_SECONDS = 7 * 24 * 3600
+ROOT_FOLDER = "serena_root"
 
 
 def _key(session_id: str) -> str:
     return _redis.redis_key("serena_root", session_id)
+
+
+def _root_file(session_id: str) -> Path:
+    return config.AGENTIHOOKS_HOME / ROOT_FOLDER / f"{hashlib.sha256(session_id.encode()).hexdigest()}.root"
+
+
+def _prune(folder: Path) -> None:
+    cutoff = time.time() - TTL_SECONDS
+    for kept in folder.glob("*.root"):
+        with contextlib.suppress(OSError):
+            if kept.stat().st_mtime < cutoff:
+                kept.unlink()
+
+
+def remember(session_id: str, root: str) -> None:
+    """Keep the root a session activated last on disk, so a host without Redis still knows where its edits land."""
+    path = _root_file(session_id)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _prune(path.parent)
+        path.write_text(root, encoding="utf-8")
+    except OSError:
+        return
+
+
+def activated_root(session_id: str) -> str:
+    """The root a session activated last, read from disk, or an empty string when it activated none."""
+    try:
+        return _root_file(session_id).read_text(encoding="utf-8")
+    except OSError:
+        return ""
 
 
 def record(session_id: str, agent_id: str, project: str) -> None:
@@ -28,6 +64,7 @@ def record(session_id: str, agent_id: str, project: str) -> None:
         root, _kind = resolve(project)
     except (BindingError, OSError, subprocess.SubprocessError):
         return
+    remember(session_id, str(root))
     client = _redis.get_redis()
     if client is None:
         return
