@@ -467,7 +467,6 @@ class NatsEventLog:
             self._consumers[(durable, subject)] = consumer
             return consumer
 
-
     async def _recover(self, consumer: NatsConsumer, subject: str, policy: QueuePolicy) -> None:
         durable = consumer._subscription._consumer
         try:
