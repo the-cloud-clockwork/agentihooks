@@ -330,7 +330,8 @@ def test_a_deliberate_exit_is_not_resumed_after_an_exit_mark_transport_error(
     assert _sent(rig) == []
     assert rig.row["state"] == "open"
     assert rig.row["claimed_by"] == ""
-    assert rig.returned == [("rig", rig.agent)]
+    assert len(rig.returned) == 1
+    assert rig.returned[0][1:] == ("rig", rig.agent)
     assert len(rig.ledger.writes) == 1
     assert rig.store.redis.get(rig.store.key("rig", "claim", "task")) is None
     assert rig.store.redis.hget(rig.store.key("rig", "agents"), rig.agent.name) is None
