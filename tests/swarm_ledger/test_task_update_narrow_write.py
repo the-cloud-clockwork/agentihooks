@@ -3,7 +3,7 @@ import threading
 import uuid
 from collections.abc import Callable
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import ledger_alerts  # pyright: ignore[reportMissingImports]
 import pytest
@@ -789,9 +789,9 @@ def test_a_claim_context_reads_linked_tasks_and_each_parent_chain_once(tmp_path)
     repository = chained(tmp_path)
     with repository.connect() as connection:
         rows = task_write.read(connection, CHAIN, (task_write.task_parts("enhance-t1"),))
-        planner = assemble(rows)["tasks"][0]
+        planner = cast(dict[str, Any], assemble(rows))["tasks"][0]
         parts = task_write.claim_context(connection, CHAIN, rows, planner)
-        state = assemble(rows)
+        state = cast(dict[str, Any], assemble(rows))
     assert parts == (
         ["freezes"],
         ["tasks", ["id", "t1", 0]],
