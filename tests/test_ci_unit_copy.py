@@ -12,6 +12,7 @@ import zipfile
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -33,16 +34,21 @@ def _token() -> str:
     return "h." + base64.urlsafe_b64encode(claims).decode().rstrip("=") + ".s"
 
 
+@cache
+def _durations_upload() -> tuple[str, ...]:
+    workflow = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/test.yml").read_text())
+    (step,) = [step for step in workflow["jobs"]["unit"]["steps"] if step.get("name") == "Upload durations"]
+    return tuple(step["with"]["path"].split())
+
+
 def _queue(root: Path, shards: int, *, reused: bool = False, timed: bool = True) -> Path:
     queue = root / "queue"
     for shard in range(1, shards + 1):
         durations = queue / f"durations-3.12-{shard}"
         durations.mkdir(parents=True)
-        (durations / "durations.json").write_text(json.dumps({f"tests/test_a.py::test_{shard}": shard}))
-        (durations / "cpu.json").write_text(json.dumps({f"tests/test_a.py::test_{shard}": shard}))
-        (durations / "durations.sha256").write_text(f"sha {shard}\n")
-        if timed:
-            (durations / "elapsed.json").write_text(json.dumps({"seconds": shard}))
+        for name in _durations_upload():
+            if timed or name != "elapsed.json":
+                (durations / name).write_text(f"{name} {shard}\n")
         coverage = queue / f"coverage-3.12-{shard}"
         (coverage / "js-coverage").mkdir(parents=True)
         (coverage / ".coverage").write_text(f"database {shard}")
@@ -97,7 +103,7 @@ def test_every_push_leg_is_laid_out_from_the_queue_leg_it_maps_onto(tmp_path: Pa
         assert _files(out / f"durations-3.12-{leg}") == {
             "cpu.json": "{}\n",
             "durations.json": "{}\n",
-            "durations.sha256": f"sha {source}\n",
+            "durations.sha256": f"durations.sha256 {source}\n",
         }
         assert _files(out / f"flakes-3.12-{leg}") == {"flakes.jsonl": ""}
     for leg in range(1, 21):
@@ -112,7 +118,7 @@ def test_a_leg_above_the_queue_count_needs_no_elapsed_time_in_its_queue_leg(tmp_
     assert _files(out / "durations-3.12-5") == {
         "cpu.json": "{}\n",
         "durations.json": "{}\n",
-        "durations.sha256": "sha 1\n",
+        "durations.sha256": "durations.sha256 1\n",
     }
 
 
@@ -161,7 +167,7 @@ def test_a_rewritten_duplicate_leg_durations_leaves_the_queue_leg_unchanged(tmp_
     assert _files(out / "durations-3.12-5") == {
         "cpu.json": "{}\n",
         "durations.json": "{}\n",
-        "durations.sha256": "sha 1\n",
+        "durations.sha256": "durations.sha256 1\n",
     }
     assert _files(queue) == restored
 

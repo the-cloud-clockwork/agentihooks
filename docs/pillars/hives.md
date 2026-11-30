@@ -3348,6 +3348,11 @@ after a hive rewrites its report or a hub pod is replaced.
 - The same check on a later reading writes nothing, so a span keeps the time it began. A different check releases
   the open span and opens its own. A reading that no longer holds the exit releases the open span once.
 - An exit no check ever held writes no record.
+- A span opens only for an agent the swarm still lists. A decision for an agent it no longer lists releases the open
+  span and opens none.
+- A release never ends before its span began: it takes the later of the release time and the span's begin. A hold
+  another hub pod notes during a reconciler pass can begin after the pass time, and its release then ends when it
+  began.
 - Each five minute hub reconciler pass also releases, at the pass time, every open span whose agent the swarm no
   longer lists.
   Two hub pods can decide the same exit at once, because the `lifecycle` and `reconciler` reactors hold separate
