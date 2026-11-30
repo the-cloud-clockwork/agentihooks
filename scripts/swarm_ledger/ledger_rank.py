@@ -66,7 +66,8 @@ def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     if by != OPERATOR and (refusal := pinned(task_id, author(ctx, path) if "rank" in task else None)):
         ctx.refused.append(refusal)
         return False
-    if refusal := urgent_refusal({**task, "rank": rank}, doc):
+    ranked = {**task, "rank": rank}
+    if refusal := urgent_promotion_refusal(ranked, by == OPERATOR) or urgent_refusal(ranked, doc):
         ctx.refused.append(refusal)
         return False
     if task.get("rank") != rank or author(ctx, path) != by:
@@ -91,6 +92,16 @@ def quoted(rank, words) -> bool:
     said = set(re.findall(r"[a-z]+", words.lower()))
     names = {rank} | {word for word, target in (ALIASES | SPOKEN).items() if target == rank}
     return len(words.split()) >= QUOTE_WORDS and bool(names & said)
+
+
+def promotion_refusal(task: dict[str, Any], permitted: bool) -> str:
+    if task.get("follow_up") and not permitted:
+        return f"task {task['id']} is a follow up: urgent rank or focus requires the operator's verified words"
+    return ""
+
+
+def urgent_promotion_refusal(task: dict[str, Any], permitted: bool) -> str:
+    return promotion_refusal(task, permitted) if task.get("rank") == "urgent" else ""
 
 
 def urgent_refusal(task: dict, doc: dict) -> str:
