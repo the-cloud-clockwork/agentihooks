@@ -22,7 +22,6 @@ from scripts.swarm_ledger.repository import hierarchy
 
 AUTHOR = "readiness"
 UNFIT_NAK_MS = 5_000
-PREFERRED = claim_order.PREFERRED
 ORDERED = claim_order.ORDERED
 REST = claim_order.REST
 FOLLOWUP = claim_order.FOLLOWUP
@@ -291,7 +290,7 @@ def behind(kept: list[Envelope], fresh: list[Envelope], view: Snapshot, now_ms: 
     """The ids of one lane's waiting offers that sit ahead of an offer the hub would offer before them, waiting or
     about to be offered, and are at least one dedupe window old, so offering one again behind it is never dropped by
     the bus dedupe and moves it at most once per window. An offer is graded by the key it is offered by, short of the
-    focus record order: first whether no focus covers it, then one urgent or focused by its rank, one under an
+    focus record order: first whether no focus covers it, then one urgent or focused by its ledger rank, one under an
     operator order by its order time then its rank, one of the rest by its rank, and a follow up no operator lifts
     behind all of them by its rank. So a focused offer raised to urgent passes the focused offers of a lower rank
     queued before it, and offers apart only by focus record order never move behind each other."""
