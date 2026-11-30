@@ -290,18 +290,19 @@ def _sweep(queue: WorkQueue, view: Snapshot) -> list[Envelope]:
 def behind(kept: list[Envelope], fresh: list[Envelope], view: Snapshot, now_ms: int) -> set[str]:
     """The ids of one lane's waiting offers that sit ahead of an offer the hub would offer before them, waiting or
     about to be offered, and are at least one dedupe window old, so offering one again behind it is never dropped by
-    the bus dedupe and moves it at most once per window. An offer is graded by the key it is offered by wherever that
-    key is the whole order: one under an operator order by its order time then its rank, one of the rest by its rank,
-    and a follow up no operator lifts behind all of them by its rank. The urgent or focused offers share one grade, so
-    none of them moves behind another."""
-    band = view.classes.band
+    the bus dedupe and moves it at most once per window. An offer is graded by the key it is offered by, short of the
+    focus record order: first whether no focus covers it, then one urgent or focused by its rank, one under an
+    operator order by its order time then its rank, one of the rest by its rank, and a follow up no operator lifts
+    behind all of them by its rank. So a focused offer raised to urgent passes the focused offers of a lower rank
+    queued before it, and offers apart only by focus record order never move behind each other."""
+    classes = view.classes
 
-    def grade(event: Envelope) -> tuple[int, ...]:
-        found = band(view.rows[event.key])
-        return found[:1] if found[0] == PREFERRED else found
+    def grade(event: Envelope) -> tuple[bool, tuple[int, ...]]:
+        unfocused, found, _ = classes.key(view.rows[event.key])
+        return unfocused, found
 
     window = BusConfig().dedupe_window_ms
-    best = min(map(grade, fresh), default=LAST)
+    best = min(map(grade, fresh), default=(True, LAST))
     moving: set[str] = set()
     for event in reversed(kept):
         own = grade(event)
