@@ -13,6 +13,7 @@ queue_watch.py, polls the run's job states separately with the App token the son
 mints, and leaves its answer in QUEUE_STATE on disk; only time with a fresh "started" answer
 counts against the wait, and a missing or stale answer counts it as before. It returns once
 every shard ended or the wait ran out, and leaves naming a shard without coverage to combine.sh.
+The artifacts one listing offers download side by side, at most WORKERS at once.
 """
 
 import base64
@@ -27,6 +28,8 @@ import time
 import urllib.parse
 import urllib.request
 import zipfile
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -34,6 +37,7 @@ from typing import Any, Protocol
 SERVICE = "twirp/github.actions.results.api.v1.ArtifactService/"
 INTERVAL = 3
 TIMEOUT = 30
+WORKERS = 8
 WAIT = 44 * 60
 JOB_POLL = 10 * INTERVAL
 QUEUE_STATE = Path(".sonar-shard-queue-state")
@@ -59,7 +63,7 @@ class Service(Protocol):
         ...
 
     def fetch(self, name: str, folder: Path) -> bool:
-        """Unpack one artifact into the folder and say whether it did."""
+        """Unpack one artifact into the folder and say whether it did; fetches of other artifacts may run at once."""
         ...
 
 
@@ -211,6 +215,15 @@ def databases(folder: Path) -> list[Path]:
     return [path for path in found if path.is_file() and path.stat().st_size]
 
 
+def landed(service: Service, names: list[str], out: Path) -> Iterator[str]:
+    """Fetch the named artifacts on at most WORKERS threads and yield each one unpacked, as it lands."""
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        fetches = {pool.submit(service.fetch, name, out / name): name for name in names}
+        for fetch in as_completed(fetches):
+            if fetch.result():
+                yield fetches[fetch]
+
+
 class Flattening:
     """One flatten.py process writing a database's flat copy beside it."""
 
@@ -279,13 +292,12 @@ def arrive(
         listed = service.listed()
         if listed is not None:
             first = listed if first is None else first
-            for name in sorted(listed):
-                if (
-                    name in taken
-                    or shard_of(name, run.scope, run.shards) is None
-                    or not service.fetch(name, out / name)
-                ):
-                    continue
+            offered = [
+                name
+                for name in sorted(listed)
+                if name not in taken and shard_of(name, run.scope, run.shards) is not None
+            ]
+            for name in landed(service, offered, out):
                 taken.add(name)
                 queue.extend(databases(out / name))
                 print(f"{name} landed {timer.now() - budget_start:.0f} s into the wait", flush=True)
