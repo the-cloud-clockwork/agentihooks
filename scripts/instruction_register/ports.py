@@ -4,6 +4,10 @@ from typing import Protocol, runtime_checkable
 from scripts.instruction_register.model import Candidate, Instruction, Registration, Vector
 
 
+class EmbeddingRefusal(ValueError):
+    pass
+
+
 @runtime_checkable
 class Embedder(Protocol):
     def embed(self, text: str) -> Vector: ...

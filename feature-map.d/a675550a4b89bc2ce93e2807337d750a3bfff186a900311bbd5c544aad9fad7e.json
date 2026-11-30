@@ -1,0 +1,16 @@
+{
+  "id": "instruction-register-embedding-refusal",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ire-embed-refusal-not-outage",
+  "behaviour": "An explicit content refusal skips and reports only that instruction while backfill and reindex register later lines; configuration faults and outages still stop upstream calls, and a fresh operation retries outages.",
+  "seam": "Provider.embed, GatewayEmbedder.embed, FailFastEmbedder.embed, Register.reindex and index_missing",
+  "tests": [
+    "tests/instruction_register/test_embedding_refusal.py::test_gateway_preserves_a_typed_safe_line_refusal",
+    "tests/instruction_register/test_embedding_refusal.py::test_reindex_reports_a_refusal_and_indexes_later_lines",
+    "tests/instruction_register/test_embedding_refusal.py::test_backfill_skips_only_the_refused_line_and_preserves_incoming_registration",
+    "tests/instruction_register/test_embedding_refusal.py::test_noncontent_errors_still_stop_later_embedding_calls",
+    "tests/instruction_register/test_embedding_refusal.py::test_provider_outages_stay_retryable_and_a_fresh_bulk_operation_recovers",
+    "tests/instruction_register/test_embedding_refusal.py::test_a_refusal_does_not_disable_the_later_outage_latch",
+    "tests/instruction_register/test_embedding_refusal.py::test_refusal_response_reads_are_bounded"
+  ]
+}
