@@ -32,7 +32,7 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
         "lower": {"id": "lower", "lane": "eng", "state": "claimed", "claimed_by": holder.name},
         "urgent": {"id": "urgent", "lane": "eng", "state": "open", "rank": "urgent"},
     }
-    ledger = SimpleNamespace(
+    ledger: Any = SimpleNamespace(
         metadata=lambda slug: {"_meta": {"rev": 1}},
         state=lambda slug: {"tasks": list(rows.values()), "phases": [], "freezes": []},
     )
