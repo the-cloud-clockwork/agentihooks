@@ -55,21 +55,15 @@ LAB_PINNED_INSTALL = {
         "--constraint grader/.github/ci-tools/lint-tools.lock PyYAML==6.0.3 jsonschema==4.25.1"
     ),
 }
-LAB_PULL_REQUEST = "github.event_name == 'pull_request'"
-LAB_EVENTS = f"{LAB_PULL_REQUEST} || github.event_name == 'merge_group'"
-LAB_BASE = (
-    "${{ github.event.pull_request.base.sha }}",
-    "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}",
-)
-LAB_HEAD = (
-    "${{ github.event.pull_request.head.sha }}",
-    "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}",
-)
-LAB_AUTHORITY = (
-    "python -m scripts.ci_lab_verdict authority . pull_request",
-    'python -m scripts.ci_lab_verdict authority . "$EVENT"',
-)
-LAB_EVENT = {"EVENT": "${{ github.event_name }}"}
+LAB_CONDITION = "github.event_name == 'pull_request'"
+LAB_EVENT_CONDITION = f"{LAB_CONDITION} || github.event_name == 'merge_group'"
+LAB_BASE = "${{ github.event.pull_request.base.sha }}"
+LAB_EVENT_BASE = "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}"
+LAB_HEAD = "${{ github.event.pull_request.head.sha }}"
+LAB_EVENT_HEAD = "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}"
+LAB_AUTHORITY = "python -m scripts.ci_lab_verdict authority . pull_request"
+LAB_EVENT_AUTHORITY = 'python -m scripts.ci_lab_verdict authority . "$EVENT"'
+LAB_EVENT_ENV = {"EVENT": "${{ github.event_name }}"}
 DOWNLOAD_ARTIFACT = "actions/download-artifact@"
 SUMMARY_DOWNLOADS = ("actions/download-artifact@v4", "actions/download-artifact@v8.0.2")
 SUMMARY_REPORTS = ("Download this run's test reports", "{durations,flakes}-3.*")
@@ -291,25 +285,25 @@ def _merge_group_lab_job(job: dict[str, Any] | None) -> dict[str, Any] | None:
     The rendering runs on pull requests and merge groups, checks out the event's protected base, passes the event to
     the authority reader and waits on the event's head. It exists only when each of those three steps is found.
     """
-    if job is None or job.get("if") != LAB_PULL_REQUEST:
+    if job is None or job.get("if") != LAB_CONDITION:
         return job
-    rendering: dict[str, Any] = {**deepcopy(job), "if": LAB_EVENTS}
+    rendering: dict[str, Any] = {**deepcopy(job), "if": LAB_EVENT_CONDITION}
     steps: list[dict[str, Any]] = rendering.get("steps") or []
     changed: list[str] = []
     for step in steps:
         options: dict[str, Any] = step.get("with") or {}
         env: dict[str, Any] = step.get("env") or {}
-        if options.get("ref") == LAB_BASE[0]:
-            step["with"] = options | {"ref": LAB_BASE[1]}
+        if options.get("ref") == LAB_BASE:
+            step["with"] = options | {"ref": LAB_EVENT_BASE}
             changed.append("checkout")
-        elif step.get("id") == "authority" and LAB_AUTHORITY[0] in str(step.get("run")):
-            step["env"] = env | LAB_EVENT
-            step["run"] = step["run"].replace(*LAB_AUTHORITY)
+        elif step.get("id") == "authority" and LAB_AUTHORITY in str(step.get("run")):
+            step["env"] = env | LAB_EVENT_ENV
+            step["run"] = step["run"].replace(LAB_AUTHORITY, LAB_EVENT_AUTHORITY)
             changed.append("authority")
-        elif step.get("id") == "verdict" and env.get("HEAD") == LAB_HEAD[0]:
-            step["env"] = env | {"HEAD": LAB_HEAD[1]}
+        elif step.get("id") == "verdict" and env.get("HEAD") == LAB_HEAD:
+            step["env"] = env | {"HEAD": LAB_EVENT_HEAD}
             changed.append("verdict")
-    return rendering if changed == ["checkout", "authority", "verdict"] else job
+    return rendering if sorted(changed) == ["authority", "checkout", "verdict"] else job
 
 
 def _lab_problems(base: dict[str, Any], head: dict[str, Any], gate: dict[str, Any]) -> list[str]:
