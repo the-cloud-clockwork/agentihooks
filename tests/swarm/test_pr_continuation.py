@@ -6,6 +6,7 @@ import pytest
 
 from scripts.swarm import cli, publish
 from scripts.swarm.store import RedisStore
+from scripts.tick.ports.source_control import ChangeRef, ChangeState
 from tests.helpers.seat import seat  # noqa: F401
 from tests.swarm.test_cli import env, run  # noqa: F401
 from tests.swarm.test_publish import git, publication, repository  # noqa: F401
@@ -64,7 +65,12 @@ def test_successor_prepares_publishes_and_registers_the_predecessor_pull_request
         assert (origin, pull) == (remote, url)
         return known_head
 
+    def change(asked: str, refused: str) -> ChangeState:
+        assert (asked, refused) == (url, f"cannot read pull request {url}")
+        return ChangeState(ChangeRef("example/repo", 7), "open", "a" * 40, "dev", False, url, "predecessor")
+
     monkeypatch.setattr(publish.publish_queue, "open_head", open_head)
+    monkeypatch.setattr(publish.stack, "change", change)
     publish.prepare("swarm", p.agent, str(p.repo), p.ledger)
 
     assert (p.task["branch"], p.task["repository_branches"]) == ("predecessor", delivery)
