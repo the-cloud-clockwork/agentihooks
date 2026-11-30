@@ -1945,8 +1945,25 @@ def test_the_program_holds_the_pane_terminal_and_the_shell_gets_it_back(tmp_path
         "import os, sys; print('foreground', os.tcgetpgrp(0) == os.getpgrp(), flush=True); "
         "print('read', sys.stdin.readline().strip(), flush=True)"
     )
+    handoff = (
+        "import os, signal\n"
+        "from scripts.quick import recipe\n"
+        "hand_terminal = recipe._hand_terminal\n"
+        "def wait_for_read(group: int) -> None:\n"
+        "    if group != os.getpgrp():\n"
+        "        stopped = os.waitid(os.P_PID, group, os.WSTOPPED | os.WNOWAIT)\n"
+        "        assert stopped is not None and stopped.si_status == signal.SIGTTIN\n"
+        "        print('handoff SIGTTIN', flush=True)\n"
+        "    hand_terminal(group)\n"
+        "recipe._hand_terminal = wait_for_read\n"
+    )
+    lines = recipe.script((sys.executable, "-c", code), {}, tmp_path / recipe.PID, str(tmp_path)).splitlines()
+    command = shlex.split(lines[-3])[:-2]
+    runner = command.index("-c") + 1
+    command[runner] = f"exec({handoff!r}); {command[runner]}"
+    lines[-3] = f"    {shlex.join(command)} || true"
     launcher = tmp_path / "command.sh"
-    launcher.write_text(recipe.script((sys.executable, "-c", code), {}, tmp_path / recipe.PID, str(tmp_path)))
+    launcher.write_text("\n".join(lines) + "\n")
     completed = subprocess.run(
         [sys.executable, "-c", "import pty, sys; pty.spawn(sys.argv[1:])", "bash", str(launcher)],
         input="typed-line\necho shell-$((20+22))\nexit\n",
@@ -1955,6 +1972,7 @@ def test_the_program_holds_the_pane_terminal_and_the_shell_gets_it_back(tmp_path
         check=False,
         timeout=60,
     )
+    assert "handoff SIGTTIN" in completed.stdout
     assert "foreground True" in completed.stdout
     assert "read typed-line" in completed.stdout
     assert "shell-42" in completed.stdout
