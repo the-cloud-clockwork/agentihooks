@@ -23,6 +23,9 @@ POLICY = QueuePolicy(max_deliver=3, ack_wait_ms=1_000, backoff_ms=(200, 400, 800
 LOG_POLICY = QueuePolicy(max_deliver=3, ack_wait_ms=1_000)
 
 
+from concurrent.futures import ThreadPoolExecutor
+
+
 def event(event_id: str = "e1") -> Envelope:
     return Envelope(
         id=event_id, type="task.claimed", swarm="s", entity="task", key="t1", version=1, time=0, author="a", data={}
@@ -172,6 +175,22 @@ def test_an_empty_event_log_fetch_keeps_its_cached_binding(bus: nats.NatsBus) ->
     assert first.fetch(1, 50) == []
     assert bus.events.consumer("review.consumer", "swarm.>") is first
     assert len(bus._nc._subs) == bound
+
+
+@pytest.mark.feature("events-consumer-one-pull-subscription")
+def test_two_event_log_lookups_share_one_pull_subscription(bus: nats.NatsBus) -> None:
+    start = threading.Barrier(2)
+    before = len(bus._nc._subs)
+
+    def lookup() -> nats.NatsConsumer:
+        start.wait(timeout=5)
+        return bus.events.consumer("review.consumer", "swarm.>")
+
+    with ThreadPoolExecutor(max_workers=2) as callers:
+        pending = [callers.submit(lookup) for _ in range(2)]
+        first, second = [future.result(timeout=5) for future in pending]
+    assert len(bus._nc._subs) == before + 1
+    assert second is first
 
 
 @pytest.mark.feature("swarm-review-trigger")
