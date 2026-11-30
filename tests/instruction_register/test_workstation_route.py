@@ -113,6 +113,83 @@ def test_instruction_requests_identify_agentihooks(wire: list[urllib.request.Req
     assert wire[0].get_method() == "POST"
 
 
+ID_NAME, PART_NAME = "SWARM_ACCESS_CLIENT_ID", "SWARM_ACCESS_CLIENT_SECRET"
+ACCESS = {ID_NAME: "i1", PART_NAME: "p2"}
+
+
+def _call_adapter(adapter: str) -> None:
+    candidate = Candidate(Instruction("old", "old guidance"), 1.0)
+    if adapter == "embedding":
+        gateway.GatewayEmbedder().embed("new guidance")
+    elif adapter == "rerank":
+        gateway.GatewayReranker().rerank("new guidance", (candidate,), 1)
+    else:
+        gateway.ChatJudge().judge("new guidance", (candidate,))
+
+
+def _access_headers(request: urllib.request.Request) -> dict[str, str]:
+    return {name.lower(): value for name, value in request.header_items() if name.lower().startswith("cf-access")}
+
+
+@pytest.mark.feature("instruction-register-workstation-key")
+@pytest.mark.parametrize("adapter", ["embedding", "rerank", "judge"])
+def test_instruction_requests_carry_the_access_service_token(
+    wire: list[urllib.request.Request], adapter: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name, value in ACCESS.items():
+        monkeypatch.setenv(name, value)
+
+    _call_adapter(adapter)
+
+    assert len(wire) == 1
+    assert _access_headers(wire[0]) == {"cf-access-client-id": "i1", "cf-access-client-" + "secret": "p2"}
+    assert wire[0].get_header("Authorization") == "Bearer test-route-key"
+    assert wire[0].get_header("User-agent") == "agentihooks"
+
+
+@pytest.mark.feature("instruction-register-workstation-key")
+@pytest.mark.parametrize("adapter", ["embedding", "rerank", "judge"])
+@pytest.mark.parametrize(
+    ("url", "access"),
+    [
+        ("http://litellm.anton-prod.svc:4000/v1", ACCESS),
+        ("https://gateway.example/v1", {ID_NAME: "i1"}),
+        ("https://gateway.example/v1", {PART_NAME: "p2"}),
+        ("https://gateway.example/v1", {}),
+    ],
+)
+def test_instruction_requests_send_no_access_headers_over_http_or_without_both_parts(
+    wire: list[urllib.request.Request],
+    adapter: str,
+    url: str,
+    access: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_URL", url)
+    for name in ACCESS:
+        monkeypatch.delenv(name, raising=False)
+    for name, value in access.items():
+        monkeypatch.setenv(name, value)
+
+    _call_adapter(adapter)
+
+    assert len(wire) == 1
+    assert wire[0].full_url.startswith(url)
+    assert _access_headers(wire[0]) == {}
+
+
+@pytest.mark.feature("instruction-register-workstation-key")
+def test_provider_repr_hides_its_extra_headers() -> None:
+    provider = embedding_process.Provider(
+        EmbeddingModel("route-embedding", 2),
+        "https://gateway.example/v1/embeddings",
+        "test-route-key",
+        headers=(("CF-Access-Client-Id", "i1"), ("CF-Access-Client-" + "Secret", "p2-hidden")),
+    )
+
+    assert "p2-hidden" not in repr(provider)
+
+
 @pytest.mark.feature("instruction-register-workstation-route")
 def test_successful_note_command_keeps_output_and_source(
     store: Any, successful_registration: None, capsys: pytest.CaptureFixture[str]

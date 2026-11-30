@@ -99,6 +99,7 @@ class Provider:
     token: str = field(repr=False)
     response_models: tuple[str, ...] = ()
     user_agent: str | None = None
+    headers: tuple[tuple[str, str], ...] = field(default=(), repr=False)
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         payload = json.dumps({"model": self.model.model, "input": texts}).encode()
