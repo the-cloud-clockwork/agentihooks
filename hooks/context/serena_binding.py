@@ -27,8 +27,9 @@ def _key(session_id: str) -> str:
     return _redis.redis_key("serena_root", session_id)
 
 
-def _root_file(session_id: str) -> Path:
-    return config.AGENTIHOOKS_HOME / ROOT_FOLDER / f"{hashlib.sha256(session_id.encode()).hexdigest()}.root"
+def _root_file(session_id: str, agent_id: str) -> Path:
+    key = f"{session_id}\n{agent_id}".encode()
+    return config.AGENTIHOOKS_HOME / ROOT_FOLDER / f"{hashlib.sha256(key).hexdigest()}.root"
 
 
 def _prune(folder: Path) -> None:
@@ -39,32 +40,41 @@ def _prune(folder: Path) -> None:
                 kept.unlink()
 
 
-def remember(session_id: str, root: str) -> None:
-    """Keep the root a session activated last on disk, so a host without Redis still knows where its edits land."""
-    path = _root_file(session_id)
+def remember(session_id: str, agent_id: str, root: str) -> None:
+    """Keep the root an agent activated on disk, so a host without Redis still knows where its edits land."""
+    path = _root_file(session_id, agent_id)
+    temporary = path.with_name(f"{path.name}.tmp")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         _prune(path.parent)
-        path.write_text(root, encoding="utf-8")
+        temporary.write_text(root, encoding="utf-8")
+        temporary.replace(path)
     except OSError:
         return
 
 
-def activated_root(session_id: str) -> str:
-    """The root a session activated last, read from disk, or an empty string when it activated none."""
+def _kept_root(path: Path) -> str:
     try:
-        return _root_file(session_id).read_text(encoding="utf-8")
+        return path.read_text(encoding="utf-8")
     except OSError:
         return ""
 
 
+def activated_root(session_id: str, agent_id: str) -> str:
+    """The root an agent activated, else its parent's, read from disk, or an empty string when neither activated one."""
+    return _kept_root(_root_file(session_id, agent_id)) or _kept_root(_root_file(session_id, ""))
+
+
 def record(session_id: str, agent_id: str, project: str) -> None:
-    """Store the checkout root an agent activated under its own agent id; a path outside a checkout is not stored."""
+    """Store the checkout root an agent activated under its own agent id, on disk and in Redis when it is reachable.
+
+    A path outside a checkout is not stored. The disk copy keeps the binding readable when Redis is missing.
+    """
     try:
         root, _kind = resolve(project)
     except (BindingError, OSError, subprocess.SubprocessError):
         return
-    remember(session_id, str(root))
+    remember(session_id, agent_id, str(root))
     client = _redis.get_redis()
     if client is None:
         return

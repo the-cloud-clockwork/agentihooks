@@ -576,23 +576,32 @@ class TestSerenaRepositoryWithoutRedis:
         monkeypatch.setattr("hooks._redis.get_redis", lambda: None)
 
     @staticmethod
-    def admits(tmp_path: Path, cwd: Path, path: str, session: str) -> bool:
+    def admits(tmp_path: Path, cwd: Path, path: str, session: str, agent: str = "") -> bool:
         call = Call(
             tool="mcp__serena__replace_symbol_body",
             tool_input={"relative_path": path},
             cwd=str(cwd),
             session=session,
+            agent=agent,
         )
         return TestSerenaRepositoryAreas.admits(tmp_path, call)
 
     @staticmethod
-    def activate(session: str, project: Path) -> None:
+    def activate(session: str, project: Path, agent: str = "") -> None:
         activation = {
             "tool_name": "mcp__serena__activate_project",
             "tool_input": {"project": str(project)},
             "session_id": session,
+            "agent_id": agent,
         }
         assert serena_binding.rewrite(activation) is None
+
+    @staticmethod
+    def doghouse(tmp_path: Path) -> Path:
+        repo = tmp_path / "doghouse"
+        repo.mkdir()
+        git(repo, "init", "-q")
+        return repo
 
     @pytest.mark.feature("build-gate-serena-repository-without-redis")
     def test_a_session_without_an_activation_keeps_the_call_directory(self, antoncore: Any, tmp_path: Path) -> None:
@@ -620,13 +629,32 @@ class TestSerenaRepositoryWithoutRedis:
     ) -> None:
         monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", tmp_path / "fresh" / "home")
         antoncore.plan(CHARTS, kept=(True,))
-        doghouse = tmp_path / "doghouse"
-        doghouse.mkdir()
-        git(doghouse, "init", "-q")
+        doghouse = self.doghouse(tmp_path)
         path = "k8s/charts/runners/smoke.py"
         for project, allowed in [(antoncore.antoncore, True), (doghouse, False), (antoncore.antoncore, True)]:
             self.activate("hive-session", project)
             assert self.admits(tmp_path, antoncore.repo, path, "hive-session") is allowed
+
+    @pytest.mark.feature("build-gate-serena-repository-without-redis")
+    def test_a_sub_agent_activation_names_its_own_repository_and_others_keep_the_parent(
+        self, antoncore: Any, tmp_path: Path
+    ) -> None:
+        antoncore.plan(CHARTS, kept=(True,))
+        self.activate("hive-session", antoncore.antoncore)
+        self.activate("hive-session", self.doghouse(tmp_path), agent="sub-agent")
+        path = "k8s/charts/runners/smoke.py"
+        assert self.admits(tmp_path, antoncore.repo, path, "hive-session")
+        assert not self.admits(tmp_path, antoncore.repo, path, "hive-session", agent="sub-agent")
+        assert self.admits(tmp_path, antoncore.repo, path, "hive-session", agent="quiet-agent")
+
+    @pytest.mark.feature("build-gate-serena-repository-without-redis")
+    def test_a_redis_binding_comes_before_the_kept_activation(
+        self, antoncore: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        antoncore.plan(CHARTS, kept=(True,))
+        self.activate("hive-session", self.doghouse(tmp_path))
+        activated(monkeypatch, {"": str(antoncore.antoncore)})
+        assert self.admits(tmp_path, antoncore.repo, "k8s/charts/runners/smoke.py", "hive-session")
 
     @pytest.mark.feature("build-gate-serena-repository-without-redis")
     def test_a_kept_activation_older_than_seven_days_is_pruned_when_another_session_activates(
@@ -638,7 +666,8 @@ class TestSerenaRepositoryWithoutRedis:
         week = 7 * 24 * 3600
 
         def kept(session: str) -> Path:
-            return config.AGENTIHOOKS_HOME / "serena_root" / f"{hashlib.sha256(session.encode()).hexdigest()}.root"
+            digest = hashlib.sha256(f"{session}\n".encode()).hexdigest()
+            return config.AGENTIHOOKS_HOME / "serena_root" / f"{digest}.root"
 
         for session, age in [("stale-session", week + 1), ("boundary-session", week)]:
             self.activate(session, antoncore.antoncore)
