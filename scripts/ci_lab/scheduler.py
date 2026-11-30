@@ -1092,7 +1092,7 @@ class Scheduler:
         if reader is None or served is None:
             return [], []
         events, lines = self._reconciliation.run(reader, now_ms, served, self._known)
-        return [Head(event, event.lane, "") for event in events], lines
+        return [Head(event, event.lane) for event in events], lines
 
     def _known(self, repo: str, head: str) -> bool:
         """Return whether the lab already knows a head of a repository: a reconciliation took it in within the last

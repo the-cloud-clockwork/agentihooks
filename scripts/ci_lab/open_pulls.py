@@ -7,7 +7,7 @@ and App auth helpers of `scripts.ci_lab.stale_heads` and keeps one token for a r
 
 from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
-from typing import Any, cast
+from typing import Any
 
 import requests
 
@@ -34,13 +34,13 @@ FIELDS = (
 )
 
 
-def _checked(row: object) -> Mapping[str, Any]:
+def _checked(row: Any) -> Mapping[str, Any]:
     """Return a listed row as a pull request once it holds every field a reconciliation reads and an update time it
     can parse: a row that is no mapping raises TypeError, a missing field KeyError and an unreadable time
     ValueError."""
+    pull: Mapping[str, Any] = row
     if not isinstance(row, Mapping):
         raise TypeError(f"the listed row {row!r} is not a pull request")
-    pull = cast(Mapping[str, Any], row)
     for path in FIELDS:
         value: Any = pull
         for name in path:

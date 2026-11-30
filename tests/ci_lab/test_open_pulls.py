@@ -1,4 +1,5 @@
 import json
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -108,7 +109,13 @@ def test_committed_returns_the_aware_utc_committer_date_of_the_commit(monkeypatc
     asked: list[Asked] = []
     body = {"commit": {"committer": {"date": "2026-11-29T09:20:15+01:00"}}}
     monkeypatch.setattr(requests, "get", _github(lambda url: _answer(url, body), asked))
-    date = open_pulls.OpenPulls(Token).committed(REPO, HEAD_A)
+    monkeypatch.setenv("TZ", "Asia/Tokyo")
+    time.tzset()
+    try:
+        date = open_pulls.OpenPulls(Token).committed(REPO, HEAD_A)
+    finally:
+        monkeypatch.undo()
+        time.tzset()
     assert date == datetime(2026, 11, 29, 8, 20, 15, tzinfo=timezone.utc)
     assert date.utcoffset() == timedelta(0)
     assert asked == [(COMMIT, BEARER)]

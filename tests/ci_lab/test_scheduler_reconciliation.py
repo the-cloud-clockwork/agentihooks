@@ -263,8 +263,8 @@ def test_a_commit_read_that_raises_skips_only_that_head(lab: Callable[..., Run])
     reader = FakeReader(
         {
             SLUG: [
-                _pull(HEAD_A, NOW - 1000, number=7, lane="feature-a"),
-                _pull(HEAD_B, NOW - 500, number=8, lane="feature-b"),
+                _pull(HEAD_A, NOW - 500, number=7, lane="feature-a"),
+                _pull(HEAD_B, NOW - 1000, number=8, lane="feature-b"),
             ]
         },
         {HEAD_B: NOW - 1000},
