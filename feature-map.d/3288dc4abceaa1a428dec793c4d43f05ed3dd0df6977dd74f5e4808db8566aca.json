@@ -1,0 +1,15 @@
+{
+  "id": "instruction-register-workstation-route",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ire-gateway-workstation-route",
+  "behaviour": "Instruction gateway requests identify agentihooks while shared embedding defaults stay unchanged. Learned and culture commands report safe reasons for every skipped registration caused by absent or invalid configuration, retaining source content and successful output.",
+  "seam": "Provider.embed, GatewayEmbedder.embed, gateway._post, register_note, register_culture, learned and culture commands",
+  "tests": [
+    "tests/instruction_register/test_workstation_route.py::test_default_shared_embedding_headers_remain_unchanged",
+    "tests/instruction_register/test_workstation_route.py::test_instruction_requests_identify_agentihooks",
+    "tests/instruction_register/test_workstation_route.py::test_successful_note_command_keeps_output_and_source",
+    "tests/instruction_register/test_workstation_route.py::test_successful_culture_command_keeps_output_and_source",
+    "tests/instruction_register/test_workstation_route.py::test_note_command_reports_configuration_skip",
+    "tests/instruction_register/test_workstation_route.py::test_culture_command_reports_configuration_skip"
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "id": "first-read-codex-saved-brief",
+  "origin": "regression",
+  "behaviour": "A seat brief truncated by the Codex output cap with no saved file is rendered whole into a gate owned file and named in the refusal with a page length in lines sized from the Codex tool output token limit; literal cat or sed page reads of that file alone unlock the session once they cover every line.",
+  "seam": "scripts.gates.first_read mark and FirstRead.decide through the package post Bash condition",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-first-read-paged-brief",
+  "tests": [
+    "tests/hooks/test_first_read_conditions.py::test_truncated_codex_brief_saves_the_whole_brief_and_names_it",
+    "tests/hooks/test_first_read_conditions.py::test_paging_at_the_named_length_fits_the_output_cap_and_unlocks",
+    "tests/hooks/test_first_read_conditions.py::test_page_length_follows_the_codex_tool_output_token_limit",
+    "tests/hooks/test_first_read_conditions.py::test_shell_pages_of_the_saved_codex_brief_unlock",
+    "tests/hooks/test_first_read_conditions.py::test_a_truncated_or_wrong_shell_page_does_not_count",
+    "tests/hooks/test_first_read_conditions.py::test_shell_reads_stay_limited_to_the_gate_saved_brief",
+    "tests/hooks/test_first_read_conditions.py::test_a_failed_brief_render_keeps_the_generic_refusal",
+    "tests/hooks/test_first_read_conditions.py::test_a_symlinked_home_unlocks_the_saved_codex_brief",
+    "tests/hooks/test_first_read_conditions.py::test_page_length_counts_the_newline_of_the_longest_line",
+    "tests/hooks/test_first_read_conditions.py::test_a_rerun_truncated_codex_brief_saves_it_again",
+    "tests/hooks/test_first_read_conditions.py::test_read_and_shell_pages_of_one_saved_brief_add_up",
+    "tests/hooks/test_first_read_conditions.py::test_a_removed_saved_codex_brief_names_no_page_length_and_takes_no_page",
+    "tests/hooks/test_first_read_conditions.py::test_a_shell_page_that_failed_does_not_count",
+    "tests/hooks/test_first_read_conditions.py::test_enveloped_shell_pages_keep_blank_lines_at_their_edges",
+    "tests/hooks/test_first_read_conditions.py::test_an_enveloped_shell_page_with_a_failed_status_does_not_count"
+  ]
+}
