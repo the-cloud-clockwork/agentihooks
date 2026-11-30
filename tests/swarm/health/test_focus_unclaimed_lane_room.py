@@ -9,7 +9,6 @@ import pytest
 from tests.swarm.test_freeze import doc, record, task
 
 SLUG = "sw"
-FEATURE = "swarm-focus-unclaimed-lane-room"
 
 
 @pytest.fixture
@@ -36,7 +35,7 @@ def ticks(store: Any, count: int, *more: dict[str, Any]) -> list[Any]:
     return focus_unclaimed.findings(store, SLUG)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("swarm-focus-unclaimed-lane-room")
 def test_a_focused_claimable_task_in_a_full_lane_raises_no_finding(store: Any) -> None:
     from scripts.swarm.health import focus_unclaimed
 
@@ -45,7 +44,7 @@ def test_a_focused_claimable_task_in_a_full_lane_raises_no_finding(store: Any) -
     assert focus_unclaimed.read(store, SLUG)["tasks"] == {}
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("swarm-focus-unclaimed-lane-room")
 def test_the_same_task_with_a_free_seat_raises_a_finding_after_three_ticks(store: Any) -> None:
     scaling(store, {"eng": 2, "review": 3}, {"eng": 2, "review": 2})
     assert ticks(store, 3) == []
@@ -53,7 +52,7 @@ def test_the_same_task_with_a_free_seat_raises_a_finding_after_three_ticks(store
     assert (found.kind, found.subject, found.measure, found.threshold) == ("focus unclaimed", "t1", 4, "three ticks")
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("swarm-focus-unclaimed-lane-room")
 def test_a_ceiling_with_no_live_count_for_the_lane_leaves_a_free_seat(store: Any) -> None:
     scaling(store, {"eng": 2, "review": 1}, {"eng": 2})
     [found] = ticks(store, 4)
