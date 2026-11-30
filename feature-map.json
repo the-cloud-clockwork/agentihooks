@@ -2,6 +2,17 @@
   "fragments": true,
   "features": [
     {
+      "id": "events-consumer-expiry-reuse",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-nats-consumer-expiry-reuse",
+      "behaviour": "A cached NATS event consumer recovers after the server automatically expires its idle durable, and concurrent first calls bind exactly one live pull subscription.",
+      "seam": "scripts.events.nats.NatsEventLog.consumer over a real NATS server",
+      "tests": [
+        "tests/events/test_nats.py::test_an_expired_cached_event_consumer_recovers_with_one_pull_subscription",
+        "tests/events/test_nats.py::test_concurrent_first_event_consumer_calls_bind_one_pull_subscription"
+      ]
+    },
+    {
       "id": "swarm-review-close",
       "rules": [
         "review-events-omit-terminal-pulls"

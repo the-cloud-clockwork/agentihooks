@@ -1,8 +1,11 @@
 import asyncio
 import threading
 import time
+from collections.abc import Coroutine
+from concurrent.futures import ThreadPoolExecutor
 from itertools import islice
 from types import SimpleNamespace
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -145,6 +148,48 @@ def test_a_repeat_event_log_consumer_reuses_its_one_pull_subscription(bus: nats.
     again = [bus.events.consumer("watcher", "swarm.>") for _ in range(3)]
     assert len(bus._nc._subs) == bound
     assert all(consumer is first for consumer in again)
+
+
+@pytest.mark.feature("events-consumer-expiry-reuse")
+def test_an_expired_cached_event_consumer_recovers_with_one_pull_subscription(bus: nats.NatsBus) -> None:
+    policy = QueuePolicy(max_deliver=3, ack_wait_ms=1_000, inactive_ms=500)
+    first = bus.events.consumer("idle", "swarm.>", policy)
+    bound = len(bus._nc._subs)
+    deadline = time.monotonic() + 15
+    while "idle" in nats_server.durables(bus) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert "idle" not in nats_server.durables(bus)
+
+    recovered = bus.events.consumer("idle", "swarm.>", policy)
+    bus.events.publish("swarm.s.task", event("after-expiry"))
+    assert [delivery.event.id for delivery in recovered.fetch(1, 1_000)] == ["after-expiry"]
+    assert recovered is first
+    assert len(bus._nc._subs) == bound
+
+
+@pytest.mark.feature("events-consumer-expiry-reuse")
+def test_concurrent_first_event_consumer_calls_bind_one_pull_subscription(
+    bus: nats.NatsBus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bound = len(bus._nc._subs)
+    barrier = threading.Barrier(2)
+    original = bus._loop.run
+
+    def run(coroutine: Coroutine[Any, Any, Any]) -> Any:
+        try:
+            barrier.wait(timeout=5)
+        except threading.BrokenBarrierError:
+            pass
+        return original(coroutine)
+
+    def bind() -> nats.NatsConsumer:
+        return bus.events.consumer("racing", "swarm.>")
+
+    monkeypatch.setattr(bus._loop, "run", run)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first, second = [future.result(timeout=15) for future in (executor.submit(bind), executor.submit(bind))]
+    assert first is second
+    assert len(bus._nc._subs) == bound + 1
 
 
 @pytest.mark.feature("swarm-review-trigger")
