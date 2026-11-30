@@ -105,14 +105,14 @@ AgentiHooks registers shared lifecycle handlers for Claude Code and Codex. The e
 | `tool_name` | string | Name of the tool about to run |
 | `tool_input` | object | Tool input parameters |
 | `transcript_path` | string | Path to transcript |
-| `agent_id` | string | Optional. The calling subagent's identifier, sent only on a tool call made inside a subagent; `session_id` then still names the parent session |
+| `agent_id` | string | Optional. The calling subagent's identifier, present when the tool call is made inside a subagent; `session_id` then still names the parent session |
 
 **Handler actions:**
 
 0. **[Conditions](conditions.md)** -- runs every `pre-*` condition matching the tool; a deny blocks, a rewrite replaces the input that every later step judges
 1. Logs the transcript entry
 2. **Secret scanning** -- scans `tool_input` for credentials; exits with code `2` (block) if found
-3. **File read deduplication** -- if `FILE_READ_CACHE_ENABLED=true` and `tool_name == "Read"`: checks whether the file was already read this session and is unmodified (by mtime). If so, exits with code `2` and tells Claude to use the content already in context. The cache keeps one record per reader: under `session_id` in the main session and under `session_id/agent_id` when the payload carries `agent_id`. Sibling subagents of one session and their parent therefore never refuse each other's reads, while a subagent re-reading lines it already read itself is still refused
+3. **File read deduplication** -- if `FILE_READ_CACHE_ENABLED=true` and `tool_name == "Read"`: checks whether the requested lines were already read by the same reader and the file is unmodified (by mtime). If so, exits with code `2` and tells Claude to use the content already in context. The cache keeps one record per reader: under `session_id` in the main session and under `session_id/agent_id` when the payload carries `agent_id`. Sibling subagents of one session and their parent therefore never refuse each other's reads, while a subagent re-reading lines it already read itself is still refused
 4. **CLAUDE.md sanity check** -- if `AGENTIHOOKS_CLAUDE_MD_SANITY_CHECK=true` (default) and `tool_name` is `Write` or `Edit` targeting a `CLAUDE.md` or `CLAUDE.local.md` file: simulates the resulting file and exits with code `2` if it would exceed `AGENTIHOOKS_CLAUDE_MD_MAXLINES` (default `200`). Prevents agents from bloating critical config files
 5. **Tool memory injection** -- looks up past errors for this tool and injects them as context so the agent can avoid repeating mistakes
 6. **Version guard** -- if `tool_name` is `Write` or `Edit` targeting a version-managed manifest (`pyproject.toml`, `package.json`, etc.): blocks version field modifications (version bumping must go through the release workflow)
@@ -139,7 +139,7 @@ AgentiHooks registers shared lifecycle handlers for Claude Code and Codex. The e
 | `transcript_path` | string | Path to transcript |
 | `tool_output` | string | Tool's stdout |
 | `tool_error` | string | Tool's stderr (empty on success) |
-| `agent_id` | string | Optional. The calling subagent's identifier, sent only on a tool call made inside a subagent; `session_id` then still names the parent session |
+| `agent_id` | string | Optional. The calling subagent's identifier, present when the tool call is made inside a subagent; `session_id` then still names the parent session |
 
 **Handler actions:**
 
