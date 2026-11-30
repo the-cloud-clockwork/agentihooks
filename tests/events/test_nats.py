@@ -1,6 +1,7 @@
 import asyncio
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from itertools import islice
 from types import SimpleNamespace
 from unittest import mock
@@ -21,9 +22,6 @@ pytestmark = pytest.mark.unit
 
 POLICY = QueuePolicy(max_deliver=3, ack_wait_ms=1_000, backoff_ms=(200, 400, 800))
 LOG_POLICY = QueuePolicy(max_deliver=3, ack_wait_ms=1_000)
-
-
-from concurrent.futures import ThreadPoolExecutor
 
 
 def event(event_id: str = "e1") -> Envelope:
@@ -182,7 +180,7 @@ def test_two_event_log_lookups_share_one_pull_subscription(bus: nats.NatsBus) ->
     start = threading.Barrier(2)
     before = len(bus._nc._subs)
 
-    def lookup() -> nats.NatsConsumer:
+    def lookup() -> Consumer:
         start.wait(timeout=5)
         return bus.events.consumer("review.consumer", "swarm.>")
 
