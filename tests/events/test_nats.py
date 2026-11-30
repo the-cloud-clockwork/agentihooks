@@ -182,12 +182,11 @@ def test_concurrent_first_event_consumer_calls_bind_one_pull_subscription(
             pass
         return original(coroutine)
 
-    def bind() -> Consumer:
-        return bus.events.consumer("racing", "swarm.>")
-
     monkeypatch.setattr(bus._loop, "run", run)
     with ThreadPoolExecutor(max_workers=2) as executor:
-        first, second = [future.result(timeout=15) for future in (executor.submit(bind), executor.submit(bind))]
+        first_call = executor.submit(bus.events.consumer, "racing", "swarm.>")
+        second_call = executor.submit(bus.events.consumer, "racing", "swarm.>")
+        first, second = first_call.result(timeout=15), second_call.result(timeout=15)
     assert first is second
     assert len(bus._nc._subs) == bound + 1
 
