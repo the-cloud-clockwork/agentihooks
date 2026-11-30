@@ -178,7 +178,7 @@ def test_a_named_other_locked_title_keeps_the_requested_focus() -> None:
 @pytest.mark.feature("ledger-focus-release-write-cost")
 def test_an_item_without_an_id_keeps_later_locked_titles_named() -> None:
     doc = ledger(8)
-    doc["tasks"].insert(0, {"title": "Draft without an id"})
+    doc["tasks"].insert(0, {"id": None, "title": "Draft without an id"})
     before = deepcopy(doc)
     ctx = write(doc, "tasks/t0", "Clear Work item 1 now")
     assert ctx.refused == ["freeze_clear refused: focus tasks/t0 is operator ordered"]
@@ -192,6 +192,27 @@ def test_words_naming_an_unlocked_focus_keep_a_locked_focus() -> None:
     ctx = write(doc, "tasks/t0", "Clear Work item 6 now")
     assert ctx.refused == ["freeze_clear refused: focus tasks/t0 is operator ordered"]
     assert doc == before
+
+
+class CopyCount(dict[str, Any]):
+    def __init__(self, row: dict[str, Any]) -> None:
+        super().__init__(row)
+        self.copies = 0
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> dict[str, Any]:
+        self.copies += 1
+        return deepcopy(dict(self), memo)
+
+
+@pytest.mark.feature("ledger-focus-release-write-cost")
+def test_a_write_with_nothing_to_reconcile_never_copies_the_ledger() -> None:
+    doc = ledger(8)
+    probe = CopyCount(doc["tasks"][7])
+    doc["tasks"][7] = probe
+    ctx = write(doc, "tasks/t0", "Clear Work item 0 now")
+    assert ctx.refused == []
+    assert len(ctx.events) == 1
+    assert probe.copies == 0
 
 
 @pytest.mark.feature("ledger-focus-release-write-cost")

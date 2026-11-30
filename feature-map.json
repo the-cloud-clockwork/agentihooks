@@ -5,7 +5,7 @@
       "id": "ledger-focus-release-write-cost",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-focus-release-scan-cost",
-      "behaviour": "A named locked focus clears within one CPU second on a ledger with six thousand tasks and freeze rows, task collection passes stay the same whatever the count of locked rows or selector focuses, preserving other locked focuses, shared title matching and selector holds through merged task ancestry.",
+      "behaviour": "A named locked focus clears within one CPU second on a ledger with six thousand tasks and freeze rows, task collection passes stay the same whatever the count of locked rows or selector focuses, a write with nothing to reconcile never copies the ledger, preserving other locked focuses, shared title matching and selector holds through merged task ancestry.",
       "seam": "scripts.swarm_ledger.ledger_freezes.apply",
       "tests": [
         "tests/swarm_ledger/test_focus_release_cost.py::test_one_focus_write_bounds_task_collection_passes_across_locked_rows",
@@ -15,6 +15,7 @@
         "tests/swarm_ledger/test_focus_release_cost.py::test_a_named_other_locked_title_keeps_the_requested_focus",
         "tests/swarm_ledger/test_focus_release_cost.py::test_an_item_without_an_id_keeps_later_locked_titles_named",
         "tests/swarm_ledger/test_focus_release_cost.py::test_words_naming_an_unlocked_focus_keep_a_locked_focus",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_a_write_with_nothing_to_reconcile_never_copies_the_ledger",
         "tests/swarm_ledger/test_focus_release_cost.py::test_shared_locked_titles_keep_addressed_release_scoped",
         "tests/swarm_ledger/test_focus_release_cost.py::test_selector_focus_holds_the_merged_task_ancestry"
       ]
