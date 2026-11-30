@@ -96,8 +96,12 @@ fragments are refused. Service HTTP also rejects control characters. Requests ha
 a thirty second timeout and a two mebibyte response limit. Redirects are refused.
 After the first failed embedding request, every later embedding in the same
 command fails at once without a request, so a gateway that hangs costs one
-timeout per command: culture set, culture add, swarm learned, the swarm reindex
-command and `agentihooks instructions reindex` still write their culture text and
+timeout for culture set, the swarm reindex command and
+`agentihooks instructions reindex`. Culture add and swarm learned first index
+older lines that have no vector yet; that backfill stops after its first failure,
+and the new line still gets one attempt of its own, so they cost at most two
+timeouts and a line the model refuses never stops a later line from
+registering. Every one of these commands still writes its culture text and
 notes, and culture set and reindex list each line they could not register.
 When a line fails, swarm learned adds a `failed` list to its output and culture
 add prints a JSON report with a `failed` list on standard error beside the
