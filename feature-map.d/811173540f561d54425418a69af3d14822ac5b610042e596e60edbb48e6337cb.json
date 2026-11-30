@@ -12,7 +12,9 @@
     "tests/gates/test_first_read_quoted_failure.py::test_page_led_by_a_quoted_exit_line_and_prose_counts",
     "tests/gates/test_first_read_quoted_failure.py::test_header_line_outside_the_transport_grammar_keeps_a_page_unread",
     "tests/gates/test_first_read_quoted_failure.py::test_response_equal_to_a_saved_page_led_by_a_quoted_exit_line_counts",
-    "tests/gates/test_first_read_quoted_failure.py::test_real_envelope_around_a_page_led_by_a_quoted_exit_line_keeps_its_status"
+    "tests/gates/test_first_read_quoted_failure.py::test_real_envelope_around_a_page_led_by_a_quoted_exit_line_keeps_its_status",
+    "tests/gates/test_first_read_quoted_failure.py::test_failed_envelope_around_other_text_keeps_a_led_page_unread",
+    "tests/gates/test_first_read_quoted_failure.py::test_other_command_echoing_the_pending_brief_leaves_it_unread"
   ],
   "rules": [
     "first-read-delivered-text-status"

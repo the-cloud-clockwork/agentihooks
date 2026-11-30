@@ -236,3 +236,23 @@ def test_real_envelope_around_a_page_led_by_a_quoted_exit_line_keeps_its_status(
 
     _read_led_brief(tmp_path, separator, wrap)
     assert _decision("Bash", {"command": "git status"}).allowed is (status == 0)
+
+
+@pytest.mark.feature("first-read-quoted-failure")
+def test_failed_envelope_around_other_text_keeps_a_led_page_unread(tmp_path: Path) -> None:
+    def wrap(page: str, first: int) -> dict[str, Any]:
+        text = "unrelated text\n" if first == 4 else page
+        return {"tool_response": f"Process exited with code {int(first == 4)}\nOutput:\n{text}"}
+
+    _read_led_brief(tmp_path, "Output", wrap)
+    assert not _decision("Bash", {"command": "git status"}).allowed
+
+
+@pytest.mark.feature("first-read-quoted-failure")
+def test_other_command_echoing_the_pending_brief_leaves_it_unread(tmp_path: Path) -> None:
+    content = LED.format(separator="Output")
+    _saved(tmp_path, content=content, folder=first_read.marker_path("one").parent / ".briefs")
+    first_read.mark(
+        {"session_id": "one", "tool_name": "Bash", "tool_input": {"command": "git status"}, "tool_response": content}
+    )
+    assert not _decision("Bash", {"command": "git status"}).allowed
