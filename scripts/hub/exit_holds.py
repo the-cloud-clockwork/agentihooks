@@ -59,6 +59,45 @@ def _write(pipe: Any, key: str, field: str, agent: AgentRecord, check: str, now_
     pipe.execute()
 
 
+def release_dropped(store: Any, slug: str, now_ms: int) -> None:
+    """Release at ``now_ms`` every open hold whose agent ``slug`` no longer lists: a decision another hub noted after
+    the exit settled and the agent was dropped, which no later lifecycle decision reaches.
+
+    The read, the release and the write are one transaction on the swarm's hash, read again whenever another hub
+    writes it between them.
+    """
+    from redis.exceptions import WatchError
+
+    with store.redis.pipeline() as pipe:
+        while True:
+            try:
+                _release(pipe, store, slug, now_ms)
+                return
+            except WatchError:
+                continue
+
+
+def _release(pipe: Any, store: Any, slug: str, now_ms: int) -> None:
+    """Release the open holds of the agents ``slug`` no longer lists while the swarm's hash is watched; the listed
+    agents are read after the hash, so a hold read there belongs to an agent the swarm listed before."""
+    key = store.key(slug, KEY)
+    pipe.watch(key)
+    kept = {name: json.loads(value) for name, value in pipe.hgetall(key).items()}
+    listed = store.listed(slug)
+    gone = {
+        name: record
+        for name, record in kept.items()
+        if record["agent"] not in listed and record["holds"][-1]["released_at"] is None
+    }
+    if not gone:
+        return
+    for record in gone.values():
+        record["holds"][-1]["released_at"] = now_ms
+    pipe.multi()
+    pipe.hset(key, mapping={name: json.dumps(record) for name, record in gone.items()})
+    pipe.execute()
+
+
 def records(store: Any, slug: str) -> list[dict[str, Any]]:
     """Every kept exit record of ``slug``, ordered by when its first hold began."""
     kept = [json.loads(raw) for raw in store.redis.hgetall(store.key(slug, KEY)).values()]

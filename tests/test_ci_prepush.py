@@ -21,7 +21,7 @@ def _commit(root, files, message):
 
 
 @pytest.fixture
-def repo(tmp_path, monkeypatch):
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", "true")
     root = tmp_path / "repo"
     root.mkdir()
@@ -31,6 +31,7 @@ def repo(tmp_path, monkeypatch):
     _commit(
         root,
         {
+            "hooks/guard.py": "K = 1\n",
             "scripts/alpha.py": "A = 1\n",
             "scripts/beta.py": "B = 1\n",
             "scripts/size_limits.py": "GRADER = 1\n",
@@ -104,6 +105,7 @@ def test_an_unknown_base_fails_loudly(repo):
         ci_prepush.changed(repo, "no-such-base")
 
 
+@pytest.mark.feature("prepush-lint-held-folders")
 def test_plan_grades_size_with_the_base_grader_and_runs_two_workers(repo, tmp_path):
     _commit(repo, {"scripts/beta.py": "B = 2\n", "scripts/size_limits.py": "GRADER = 2\n"}, "change")
     grade = tmp_path / "grade"
@@ -200,6 +202,20 @@ def test_plan_skips_tests_when_the_change_touches_none(repo, tmp_path):
     ]
 
 
+@pytest.mark.feature("prepush-lint-held-folders")
+def test_plan_leaves_out_ruff_where_the_repository_holds_no_linted_folder(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _git(repo, "rm", "-r", "-q", "hooks", "scripts", "tests")
+    _git(repo, "commit", "-q", "-m", "no linted folders")
+
+    assert [name for name, _ in ci_prepush.plan(repo, "base", tmp_path / "grade")] == ["size limits"]
+    assert capsys.readouterr().out == (
+        "ci_prepush: ruff check and ruff format skipped; the repository holds none of hooks/, scripts/, tests/ "
+        "to lint.\n"
+    )
+
+
 def _type_command(repo: Path, grader: Path, snapshot: Path) -> list[str]:
     return [
         sys.executable,
@@ -292,6 +308,21 @@ def test_run_leaves_out_the_size_step_where_the_base_holds_no_allowlist(
         f"ci_prepush: every cheap gate passed on {head[:12]}; push it.\n"
     )
     assert [command[2] for command, _, _ in runner.calls] == ["ruff", "ruff", "pytest"]
+
+
+@pytest.mark.feature("prepush-lint-held-folders")
+def test_run_lints_only_the_folders_the_repository_holds(repo: Path) -> None:
+    _git(repo, "rm", "-r", "-q", "hooks")
+    _git(repo, "commit", "-q", "-m", "no hooks")
+    runner = _Runner()
+
+    assert ci_prepush.run(repo, "base", runner) == 0
+
+    assert ci_prepush.passed(repo)
+    assert [command for command, _, _ in runner.calls if command[2] == "ruff"] == [
+        [sys.executable, "-m", "ruff", "check", "scripts/", "tests/"],
+        [sys.executable, "-m", "ruff", "format", "--check", "scripts/", "tests/"],
+    ]
 
 
 def test_run_keeps_going_after_a_failure_and_leaves_no_stamp(repo, capsys):
