@@ -12,7 +12,7 @@ from scripts.events import factory
 from scripts.events.config import BusConfig
 from scripts.events.memory import open_bus
 from scripts.hive import account_slots, registry
-from scripts.hub import preemption
+from scripts.hub import admission_seats, preemption
 from scripts.inbox.store import InboxStore
 from scripts.swarm import capacity, offer_quota, preempt, readiness
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
@@ -248,3 +248,24 @@ def test_one_account_slots_bus_serves_a_whole_pass(rig: SimpleNamespace) -> None
     assert sorted(asks(rig)) == ["lower", "other"]
     opened.assert_called_once_with(BusConfig.from_environ())
     opened.return_value.close.assert_called_once_with()
+
+
+@pytest.mark.feature("hub-preemption-placeable-hive")
+@pytest.mark.parametrize(
+    ("hive", "now", "cap", "free"),
+    [("remote", 1_000, 1, False), ("remote", 2_000, 1, True), ("other", 1_000, 1, True), ("remote", 1_000, 2, True)],
+)
+def test_open_account_bucket_checks_live_hive_occupancy(
+    rig: SimpleNamespace, hive: str, now: int, cap: int, free: bool
+) -> None:
+    bucket = rig.bus.state("account-slots")
+    key = account_slots.key("claude", "a")
+    value = {"holders": {"worker": {"hive": "remote", "expires_ms": 2_000}}, "hives": {}}
+    bucket.create(key, json.dumps(value).encode())
+    slots = [
+        {"harness": "claude", "account": "a", "cap": cap},
+        {"harness": "codex", "account": "b", "cap": 1},
+    ]
+
+    assert admission_seats.available(hive, slots, ("claude",), now, lambda: bucket) is free
+    assert json.loads(bucket.get(key).value) == value

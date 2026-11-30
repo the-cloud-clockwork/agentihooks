@@ -29,7 +29,7 @@ class _Slots:
 
     def __init__(self) -> None:
         self._bus: Any = None
-        self._bucket: Any = None
+        self._bucket: Any
 
     def __call__(self) -> Any:
         if self._bus is None:
