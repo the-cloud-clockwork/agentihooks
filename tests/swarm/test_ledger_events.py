@@ -433,6 +433,19 @@ def test_an_open_follow_up_is_raised_again_after_fifteen_minutes_then_shown_to_t
     assert "Retries need a cap" in ledger.priorities[0][1]
 
 
+@pytest.mark.feature("swarm-followup-filing-frozen")
+def test_a_critical_follow_up_is_raised_with_its_critical_mark(store: RedisStore) -> None:
+    run(store, recorded())
+    doc = open_followup(0, critical=True)
+    run(store, doc, now_ms=1)
+    run(store, doc, now_ms=15 * MINUTE)
+    assert texts(store, MASTER_SEAT)[-1] == (
+        "A critical follow-up f1 on ledger sw is still open fifteen minutes after sw-eng-1 added it: "
+        "Retries need a cap\nDecide it now, or it goes to the operator's Priorities.\n"
+        "Close it: agentihooks api --slug sw followup done f1"
+    )
+
+
 @pytest.mark.feature("ledger-event-notices-pass-the-seen-claim")
 def test_a_follow_up_raised_after_its_added_notice_passes_the_seen_claim(store: RedisStore) -> None:
     from scripts.inbox import seen

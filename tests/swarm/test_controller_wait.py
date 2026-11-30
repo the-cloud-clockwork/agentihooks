@@ -9,15 +9,20 @@ from scripts.swarm import controller, replica
 
 
 @pytest.mark.feature("controller-bus-wait-survives")
+@pytest.mark.parametrize("state_backend", ["bus", "redis", ""], ids=["bus", "redis", "unset"])
 @pytest.mark.parametrize(
     "failure",
     [ServiceUnavailableError(code=503, err_code=10008), TimeoutError()],
     ids=["service-unavailable", "timeout"],
 )
 def test_tick_wait_finishes_on_the_local_clock_after_bus_unavailable(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], failure: Exception
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], failure: Exception, state_backend: str
 ) -> None:
-    monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "bus")
+    monkeypatch.setenv("AGENTIHOOKS_SCHEDULER_STATE_BACKEND", "bus")
+    if state_backend:
+        monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", state_backend)
+    else:
+        monkeypatch.delenv("AGENTIHOOKS_STATE_BACKEND", raising=False)
     timer = Mock(side_effect=[failure, None])
     local_wait = Mock()
     monkeypatch.setattr(controller, "scheduled_wait", timer)

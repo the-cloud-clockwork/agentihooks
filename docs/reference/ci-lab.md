@@ -2210,6 +2210,33 @@ the PushSecret `Synced`, a 48 byte key in the receiver Secret, two push deliveri
 and `ci.lab.head.push` at stream sequence 9 for an agentihooks head pushed by
 `github-merge-queue[bot]`.
 
+### Reconciliation
+
+GitHub does not deliver a refused webhook event again, so a head whose delivery the receiver could
+not record (a `503`, above) is otherwise never graded. On its first pass and then every two minutes
+(`scripts.ci_lab.reconciliation.CADENCE_MS`), the scheduler lists the open pull requests of each
+repository it serves and takes in a pull request head event for each one that is a candidate: its
+pull request was updated within the last hour (`RECENT_MS`), the lab holds no waiting entry, no live
+grade and no evidence marker for the head, and the head's commit was committed within the last day
+(`FRESH_MS`). At most four heads (`PER_PASS`) are taken in by one reconciliation, the most recently
+updated first; the rest wait for a later pass. A reconciled head goes through the same intake as a
+webhook head, and the scheduler prints `reconciled <head> of <repo>#<number>: no head event reached
+the lab` before the usual `received <head> on <lane>` line. A listing or a commit read that fails is
+named in one line, `cannot list the open pull requests of <repo>: <error>` or `cannot read the commit
+<head> of <repo>: <error>`, takes in nothing for that repository or that head, and is tried again at
+the next reconciliation.
+
+The lab reconciles a head once. Each head a reconciliation takes in is remembered at
+`agentihooks-ci:reconciled:<repository>|<head>`, a key that expires after a day (`FRESH_MS`), the
+longest its commit can stay a candidate, and a remembered head is no candidate. The key is written
+once the pass has put every reconciled head through the intake, so a pass that stops inside the
+intake remembers none and its heads are taken in again. A head two pull requests carry is taken in
+once, for the more recently updated of them. A head the scheduler then
+refuses, retires or drops for an untrusted author keeps no waiting entry, grade or evidence marker,
+so without that key every reconciliation would take it in and refuse it again, with a new failed
+`required` check run each time, and a head whose start ends the scheduler would end it again
+after every restart. The key lives in Redis, so a restarted scheduler keeps it.
+
 ### Troubleshooting
 
 | Symptom | Cause | Check |
@@ -2220,7 +2247,7 @@ and `ci.lab.head.push` at stream sequence 9 for an agentihooks head pushed by
 | A notice answers `401` | It was signed with another value, sent without the header, or its body changed after signing | Sign the bytes sent, with the value the Secret holds |
 | A notice answers `400` | A field is missing, empty or not a string, or the body is not JSON | [Send a head notice](#send-a-head-notice) |
 | A GitHub delivery answers `400` while its signature is valid | The body is not JSON, or the delivery lacks a field the receiver reads; [Heads it records](#heads-it-records) says what was recorded before the answer | `kubectl -n agentihooks-swarm logs deploy/agentihooks-swarm-github-webhook` for the delivery id, then the delivery's payload in the GitHub webhook settings |
-| A request answers `503` and the log shows `could not record the event` | The publish failed: the stream does not exist yet, or the NATS credential lacks `ci.lab.head.*` | `stream info` as above; the hub creates the stream on its next start. On `/github` the pull request observations were recorded before the failure, and a GitHub redelivery records the head |
+| A request answers `503` and the log shows `could not record the event` | The publish failed: the stream does not exist yet, or the NATS credential lacks `ci.lab.head.*`; GitHub does not deliver the refused event again | `stream info` as above; the hub creates the stream on its next start. On `/github` the pull request observations were recorded before the failure; a pull request head recovers at the scheduler's next reconciliation, [Reconciliation](#reconciliation) |
 | A `pull_request` delivery, merge queue actions included, or a completed `check_suite` delivery answers `503` with `nats: no response from stream` in its traceback | The receiver's NATS credential allows the logical `swarm.*.pull.*`, `swarm.*.merge.*` and `swarm.*.checks.completed` subjects but not their `legacy.swarm.*` form, so its unscoped events log keeps the logical subject, which no stream holds ([Existing swarms through the subject change](swarm-bus-scope.md#existing-swarms-through-the-subject-change)). The pull request observation fails first, so the lab head of the same delivery is lost too. This was the cause on 19 November 2026 (#12458) | `/connz?auth=true` on each bus node's monitoring endpoint lists the receiver connection's publish allow list, which must name the `legacy.swarm.*` form of its eight pull, merge and checks subjects; `/subsz?test=swarm.<swarm>.pull.pushed` matches nothing. Grant them to `swarm-github-webhook` in the deployment repository's `users.yaml`, as its pull request 1911 did, then redeliver from GitHub |
 
 ## Lab remote service
@@ -2702,8 +2729,9 @@ on its first tick.
 A grade's state is one JSON document at `agentihooks-ci:grade:<run>`, where `<run>` is the grade
 key of the repository, head, base, class and grader revision. Live grades sit in
 `agentihooks-ci:grades`, held heads in `agentihooks-ci:waiting`, a lane's latest run at
-`agentihooks-ci:lane:<repository>|<lane>|<class>` and a passing merge group grade at
-`agentihooks-ci:tree:<repository>|<tree>`. Every save of a live grade, and every compaction of one,
+`agentihooks-ci:lane:<repository>|<lane>|<class>`, a passing merge group grade at
+`agentihooks-ci:tree:<repository>|<tree>` and each head a [reconciliation](#reconciliation) took in
+at `agentihooks-ci:reconciled:<repository>|<head>` for a day. Every save of a live grade, and every compaction of one,
 increments its revision in the `agentihooks-ci:revisions` hash and writes the demand record of that
 revision, a JSON object of its revision, tier, hits and job ids, to the `agentihooks-ci:records`
 hash, both under `<run>` and in one transaction with the document. A grade leaving the live set

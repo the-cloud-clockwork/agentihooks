@@ -13,7 +13,8 @@
    "running"
   ],
   "focus id push": [
-   "running"
+   "running",
+   "interval-slow"
   ],
   "focus unclaimed": [
    "running"

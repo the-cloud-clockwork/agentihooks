@@ -14,6 +14,7 @@ class Swarm(Protocol):
     claim_hold: Any
     focus_check: Any
     order_check: Any
+    orders: Any
     idle: Any
     lease: Any
     model_catalog: Any

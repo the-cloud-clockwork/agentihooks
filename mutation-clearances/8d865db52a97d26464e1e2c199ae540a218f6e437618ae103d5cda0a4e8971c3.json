@@ -1,0 +1,6 @@
+{
+  "scripts/quick/recipe.py:scripts.quick.recipe.x_run_program:eeef21dbefc5557cf0bbe1d9ab523213a87fa33cd1801ae29edbd31abcc41385": {
+    "reader": "standards_reader",
+    "reason": "Equivalent on this single-threaded Linux runner: waitid with WEXITED and WNOWAIT has just reported this exact helper as terminated and left it waitable. No intervening call consumes its status. waitpid on that helper therefore reaps the same child immediately with options zero or WNOHANG (one); the leader status is untouched. Linux wait(2) documents WNOHANG as changing only the case with no exited child."
+  }
+}

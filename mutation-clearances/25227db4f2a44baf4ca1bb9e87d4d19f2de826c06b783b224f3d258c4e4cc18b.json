@@ -1,0 +1,6 @@
+{
+  "scripts/quick/recipe.py:scripts.quick.recipe.x_run_program:a5eb348433b438a95502d680b79ffc7ba1651f3fbcf2c221fa15123c0cefab8d": {
+    "reader": "standards_reader",
+    "reason": "Equivalent on the Linux runner: waitid with P_ALL ignores the id argument. Replacing integer id zero with one selects the same child and preserves WEXITED and WNOWAIT, all returned statuses, helper reaping, and the retained leader status. Linux wait(2), idtype == P_ALL: id is ignored."
+  }
+}
