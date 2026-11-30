@@ -2,7 +2,7 @@
   "id": "frozen-queue-lab-support-candidates",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-lab-registry-acceptance",
-  "behaviour": "The frozen gate registry stores and accepts the exact protected grader and reuse module candidates that let a later pull request admit merge group lab grading, so a head landing those bytes grades clean, while a head landing any other bytes for those files, or changing the registry and the file together, is refused.",
+  "behaviour": "The frozen gate registry stores and accepts the exact protected grader and reuse module candidate bytes announced for the merge group lab support. The protected grader finds no problem in a head that lands either candidate unchanged, and refuses a head that lands any other bytes for those files or changes the registry and the file together.",
   "seam": "Frozen gate registry and the protected grader's frozen file check",
   "tests": [
     "tests/test_gate_protected_frozen.py::test_the_queue_lab_support_candidates_are_stored_and_announced",
