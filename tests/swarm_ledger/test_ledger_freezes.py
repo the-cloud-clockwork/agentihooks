@@ -959,9 +959,10 @@ def test_his_words_naming_an_item_with_no_freeze_row_release_no_locked_focus(nam
 @pytest.mark.feature("swarm-operator-words-name-focus")
 def test_his_words_naming_a_freeze_target_the_ledger_no_longer_holds_release_no_other_focus() -> None:
     doc = {"plans": [{"id": "a", "title": "Plan a"}], "freezes": [{"target": "tasks/t-gone"}, {"target": "plans/a"}]}
-    row = op = {"target": "plans/a"}
-    assert not ledger_freezes._bound("The t-gone work is done, drop that focus now", row, op, doc)
-    assert ledger_freezes._bound("The work is done, drop that focus now", row, op, doc)
+    kept, gone = {"target": "plans/a"}, {"target": "tasks/t-gone"}
+    assert not ledger_freezes._bound("The t-gone work is done, drop that focus now", kept, kept, doc)
+    assert ledger_freezes._bound("The work is done, drop that focus now", kept, kept, doc)
+    assert ledger_freezes._bound("The t-gone work and plan a are done, drop that focus now", gone, gone, doc)
 
 
 @pytest.mark.feature("swarm-operator-focus-hold")

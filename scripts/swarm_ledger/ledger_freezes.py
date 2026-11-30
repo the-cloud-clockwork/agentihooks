@@ -240,7 +240,7 @@ def _names(doc: dict[str, Any]) -> dict[str, tuple[str, ...]]:
             found = (item.get("id"), item.get("title"))
             names[f"{collection}/{item.get('id')}"] = tuple(name for name in found if isinstance(name, str))
     for row in doc.get("freezes") or []:
-        names.setdefault(row["target"], (row["target"].rpartition("/")[2],))
+        names.setdefault(row["target"], (re.split(r"[/:]", row["target"])[1],))
     return names
 
 
