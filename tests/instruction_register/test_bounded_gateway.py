@@ -112,7 +112,7 @@ def test_culture_set_over_a_silent_gateway_sends_one_request_and_lists_every_lin
     result = json.loads(capsys.readouterr().out)
     assert (result["swarm"], result["culture"]) == ("probe", "set")
     assert [item["text"] for item in result["failed"]] == [entry.text for entry in culture_entries(text)]
-    assert all(item["reason"].startswith("embed: ") for item in result["failed"])
+    assert all(item["reason"] == "embed failed" for item in result["failed"])
     outcomes = reindex_culture(culture, "probe")
     assert len(silent.held) <= 2
     assert [outcome.instruction for outcome in outcomes] == list(culture_entries(text))
@@ -167,7 +167,7 @@ def test_culture_add_command_over_a_silent_gateway_prints_the_culture_and_every_
     assert (report["swarm"], report["culture"]) == ("probe", "add")
     expected = [entry.text for entry in culture_entries(culture_text())] + ["- new guidance"]
     assert [item["text"] for item in report["failed"]] == expected
-    assert all(item["reason"].startswith("embed: ") for item in report["failed"])
+    assert all(item["reason"] == "embed failed" for item in report["failed"])
 
 
 @pytest.mark.feature("instruction-register-bounded-gateway")
@@ -189,7 +189,7 @@ def test_learned_command_over_a_silent_gateway_lists_every_note_it_could_not_reg
         DEFAULT_MATURITY,
     ]
     assert [item["ref"] for item in result["failed"]] == [str(number) for number in range(1, LINES + 2)]
-    assert all(item["reason"].startswith("embed: ") for item in result["failed"])
+    assert all(item["reason"] == "embed failed" for item in result["failed"])
     assert len(memory.learned("eng-1@probe")) == LINES + 1
 
 
@@ -209,7 +209,7 @@ def test_swarm_reindex_over_a_silent_gateway_sends_one_request_and_lists_every_l
     assert result["indexed"] == 0
     assert len(result["failed"]) == 2 * LINES
     assert {item["text"] for item in result["failed"]} >= {"- guidance line 0", "note 0 because it holds"}
-    assert all(item["reason"].startswith("embed: ") for item in result["failed"])
+    assert all(item["reason"] == "embed failed" for item in result["failed"])
     assert client.get(culture.key("probe")) == culture_text()
     assert len(memory.learned("eng-1@probe")) == LINES // 2
 

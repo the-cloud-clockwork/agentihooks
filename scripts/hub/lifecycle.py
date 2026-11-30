@@ -80,6 +80,7 @@ class Lifecycle:
             revision = claims.update(key, json.dumps(value).encode(), revision)
         if (value["execution"], value["generation"]) != (event.key, event.version):
             return
+        deliberate_exit.take(self.store, event.swarm, agent.name)
         if not value["returned"]:
             self._refund(event.swarm, agent)
             if not self.store.drop_agent(
@@ -140,7 +141,7 @@ class Lifecycle:
         hive: str = agent.hive or target.get("host_id") or ""
         if not hive or data.get("reason"):
             return ""
-        if deliberate_exit.take(store, event.swarm, agent.name):
+        if deliberate_exit.recorded(store, event.swarm, agent.name):
             return ""
         orders, pending = Orders(held.redis), value.get("resume")
         if pending and (pending["launched_at"], pending["pane_id"]) == (agent.launched_at, agent.pane_id):

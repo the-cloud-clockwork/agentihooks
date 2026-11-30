@@ -437,3 +437,207 @@ def test_swarm_status_names_each_held_exit_with_its_check(
         "exit hold released  engineer@b  task t2  hive hive-b  resume order unanswered  00:03 to 00:05 UTC",
         "exit held  engineer@a  task t1  hive hive-a  open provider outage  since 00:04 UTC  14 minutes",
     ]
+
+
+def _resumed(rig: SimpleNamespace, launched_at: int) -> None:
+    """Hold the engineer's exit with the resume order of a reconciler pass, then let its hive reopen it in a new pane
+    launched at ``launched_at``."""
+    from scripts.hive.orders import Consumer
+    from scripts.swarm.tick import Placed
+    from scripts.swarm_v2.runtime.base import Outcome, Status
+
+    rig.react.poll()
+    runtime = Mock()
+    placed = Placed("pane-2", "claude", "a", launched_at=launched_at)
+    runtime.recover.return_value = Outcome("recover", Status.OK, "local", placed)
+    runtime.reap.return_value = SimpleNamespace(ok=True)
+    consumer = Consumer(rig.store.redis, HIVE, runtime)
+    consumer.offbeat = consumer.run_resume
+    consumer.poll_commands()
+
+
+def _next_pass(rig: SimpleNamespace, pane_state: str, observed_at: int, generation: int | None = None) -> int:
+    """Run the reconciler pass due after the first over a hive report observed at ``observed_at`` that hosts the
+    engineer's execution, at ``generation`` when given, with its pane in ``pane_state``; return the pass time."""
+    shown = rig.agent.generation if generation is None else generation
+    record = {"slug": "rig", "name": rig.agent.name, "generation": shown, "pane": {"state": pane_state}}
+    return _pass(rig, {"observed_at": observed_at, "pane_ids": [], "executions": {rig.agent.execution_id: record}})
+
+
+def _admitted(rig: SimpleNamespace, pane_state: str, observed_at: int, generation: int) -> dict[str, Any]:
+    """A hive report observed at ``observed_at`` that lists the engineer's new pane and reports its execution among
+    those it was admitted to run, at ``generation``, with its pane in ``pane_state``."""
+    entry = {"generation": generation, "pane": {"state": pane_state}}
+    return {
+        "observed_at": observed_at,
+        "pane_ids": ["pane-2"],
+        "executions": {},
+        "admitted": {rig.agent.execution_id: entry},
+    }
+
+
+def _pass(rig: SimpleNamespace, body: dict[str, Any], at: int | None = None, hive: str = HIVE) -> int:
+    """Run the reconciler pass due at ``at``, by default one pass interval after the first, over ``body`` as the report
+    of ``hive``; return the pass time."""
+    from scripts.hive import registry, reports
+    from scripts.hub import reconciler
+
+    seen = NOW + reconciler.INTERVAL_MS if at is None else at
+    rig.store.redis.sadd(registry.INDEX, hive)
+    rig.store.redis.set(reports.key(hive), json.dumps(body))
+    rig.clock.return_value = seen
+    rig.react.poll()
+    return seen
+
+
+@pytest.mark.feature("hub-exit-hold-release-on-live-pane")
+@pytest.mark.parametrize(
+    ("pane_state", "observed_at"),
+    [
+        pytest.param("working", NOW + MINUTE, id="observed at the resumed launch"),
+        pytest.param("idle", NOW + 5 * MINUTE, id="observed at the pass"),
+    ],
+)
+def test_a_resumed_agent_the_reconciler_sees_live_releases_its_hold(
+    rig: SimpleNamespace, pane_state: str, observed_at: int
+) -> None:
+    from scripts.hub import exit_holds
+
+    _resumed(rig, NOW + MINUTE)
+    seen = _next_pass(rig, pane_state, observed_at)
+    assert _holds(rig) == [_span("resume order unanswered", NOW, seen)]
+    assert [line.split("  ")[0] for line in exit_holds.status_lines(rig.store, "rig", seen)] == ["exit hold released"]
+
+
+@pytest.mark.feature("hub-exit-hold-release-on-live-pane")
+def test_a_late_exit_of_the_old_pane_releases_once_the_new_pane_is_seen_live(rig: SimpleNamespace) -> None:
+    _resumed(rig, NOW + MINUTE)
+    _at(rig, NOW + MINUTE)
+    rig.life.handle(_ended(rig, LAUNCHED + 1))
+    seen = _next_pass(rig, "working", NOW + 2 * MINUTE)
+    assert _holds(rig) == [
+        _span("resume order unanswered", NOW, NOW + MINUTE),
+        _span("exit predates its resume", NOW + MINUTE, seen),
+    ]
+
+
+@pytest.mark.feature("hub-exit-hold-release-on-live-pane")
+@pytest.mark.parametrize("pane_state", ["unknown", "exited"])
+def test_a_pane_the_hive_reports_unknown_or_ended_keeps_the_hold(rig: SimpleNamespace, pane_state: str) -> None:
+    _resumed(rig, NOW + MINUTE)
+    _next_pass(rig, pane_state, NOW + 2 * MINUTE)
+    assert _holds(rig) == [_span("resume order unanswered", NOW)]
+
+
+@pytest.mark.feature("hub-exit-hold-release-on-live-pane")
+def test_a_report_observed_before_the_resumed_launch_keeps_the_hold(rig: SimpleNamespace) -> None:
+    _resumed(rig, NOW + 2 * MINUTE)
+    _next_pass(rig, "working", NOW + 2 * MINUTE - 1)
+    assert _holds(rig) == [_span("resume order unanswered", NOW)]
+
+
+@pytest.mark.feature("hub-exit-hold-release-on-live-pane")
+def test_a_live_entry_of_another_generation_keeps_the_hold(rig: SimpleNamespace) -> None:
+    _resumed(rig, NOW + MINUTE)
+    _next_pass(rig, "working", NOW + 2 * MINUTE, rig.agent.generation + 1)
+    assert _holds(rig) == [_span("resume order unanswered", NOW)]
+
+
+@pytest.mark.feature("hub-exit-hold-release-on-live-pane")
+def test_a_live_agent_with_no_hold_writes_no_record(rig: SimpleNamespace) -> None:
+    from scripts.hub import exit_holds
+
+    rig.report("working")
+    rig.react.poll()
+    assert not rig.store.redis.exists(rig.store.key("rig", exit_holds.KEY))
+
+
+@pytest.mark.feature("hub-exit-hold-release-on-live-pane")
+def test_a_resumed_hub_admitted_agent_its_hive_reports_live_releases_its_hold(rig: SimpleNamespace) -> None:
+    _resumed(rig, NOW + MINUTE)
+    seen = _pass(rig, _admitted(rig, "working", NOW + 2 * MINUTE, rig.agent.generation))
+    assert _holds(rig) == [_span("resume order unanswered", NOW, seen)]
+
+
+@pytest.mark.feature("hub-exit-hold-release-on-live-pane")
+@pytest.mark.parametrize(
+    ("pane_state", "generations_ahead"),
+    [pytest.param("unknown", 0, id="pane unknown"), pytest.param("working", 1, id="another generation")],
+)
+def test_an_admitted_entry_not_live_for_this_generation_keeps_the_hold(
+    rig: SimpleNamespace, pane_state: str, generations_ahead: int
+) -> None:
+    _resumed(rig, NOW + MINUTE)
+    _pass(rig, _admitted(rig, pane_state, NOW + 2 * MINUTE, rig.agent.generation + generations_ahead))
+    assert _holds(rig) == [_span("resume order unanswered", NOW)]
+
+
+@pytest.mark.feature("hub-exit-hold-release-on-live-pane")
+@pytest.mark.parametrize(
+    ("pane_state", "generations_ahead"),
+    [pytest.param("working", 1, id="another generation"), pytest.param("unknown", 0, id="pane unknown")],
+)
+def test_a_hosted_entry_not_live_for_this_generation_outranks_a_live_admitted_entry(
+    rig: SimpleNamespace, pane_state: str, generations_ahead: int
+) -> None:
+    _resumed(rig, NOW + MINUTE)
+    body = _admitted(rig, "working", NOW + 2 * MINUTE, rig.agent.generation)
+    hosted = {
+        "slug": "rig",
+        "name": rig.agent.name,
+        "generation": rig.agent.generation + generations_ahead,
+        "pane": {"state": pane_state},
+    }
+    body["executions"] = {rig.agent.execution_id: hosted}
+    _pass(rig, body)
+    assert _holds(rig) == [_span("resume order unanswered", NOW)]
+
+
+@pytest.mark.feature("hub-exit-hold-release-on-live-pane")
+def test_a_report_that_lists_no_entry_for_the_execution_keeps_the_hold(rig: SimpleNamespace) -> None:
+    _resumed(rig, NOW + MINUTE)
+    _pass(rig, {"observed_at": NOW + 2 * MINUTE, "pane_ids": ["pane-2"], "executions": {}})
+    assert _holds(rig) == [_span("resume order unanswered", NOW)]
+
+
+@pytest.mark.feature("hub-exit-hold-release-on-live-pane")
+def test_a_live_report_older_than_one_pass_interval_keeps_the_hold(rig: SimpleNamespace) -> None:
+    from scripts.hub import reconciler
+
+    _resumed(rig, NOW + MINUTE)
+    entry = {"slug": "rig", "name": rig.agent.name, "generation": rig.agent.generation, "pane": {"state": "working"}}
+    body = {"observed_at": NOW + MINUTE + 1, "pane_ids": [], "executions": {rig.agent.execution_id: entry}}
+    _pass(rig, body, NOW + MINUTE + reconciler.INTERVAL_MS + 2)
+    assert _holds(rig) == [_span("resume order unanswered", NOW)]
+
+
+@pytest.mark.feature("hub-exit-hold-release-on-live-pane")
+def test_a_live_report_from_a_hive_its_start_does_not_name_keeps_the_hold(rig: SimpleNamespace) -> None:
+    _resumed(rig, NOW + MINUTE)
+    moved = replace(rig.store.execution_registry.get("rig", rig.agent.execution_id), hive="hive-b")
+    rig.store.put_agent("rig", moved)
+    _pass(rig, _admitted(rig, "working", NOW + 2 * MINUTE, rig.agent.generation), hive="hive-b")
+    assert _holds(rig) == [_span("resume order unanswered", NOW)]
+
+
+@pytest.mark.feature("hub-exit-hold-release-on-live-pane")
+def test_an_outage_hold_releases_on_a_live_pane_and_the_next_exit_opens_it_again(rig: SimpleNamespace) -> None:
+    _open_outage(rig, "provider")
+    rig.life.handle(_ended(rig, reason="hive-lost"))
+    seen = _next_pass(rig, "working", NOW + 2 * MINUTE)
+    _at(rig, seen + MINUTE)
+    rig.life.handle(_ended(rig, seen + MINUTE, "hive-lost"))
+    assert _holds(rig) == [
+        _span("open provider outage", NOW, seen),
+        _span("open provider outage", seen + MINUTE),
+    ]
+
+
+@pytest.mark.feature("hub-exit-hold-release-on-live-pane")
+def test_a_pass_that_hands_an_exit_to_the_lifecycle_keeps_the_hold_it_opens(rig: SimpleNamespace) -> None:
+    from scripts.hive import presence
+
+    _open_outage(rig, "provider")
+    presence.beat(rig.bus, HIVE, LAUNCHED)
+    _next_pass(rig, "working", NOW + 2 * MINUTE)
+    assert _holds(rig) == [_span("open provider outage", NOW)]

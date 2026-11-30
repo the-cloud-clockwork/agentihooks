@@ -155,14 +155,16 @@ class Register:
             saved = self.store.registration(namespace, instruction.ref)
             if saved is not None and saved.instruction != instruction:
                 self.store.delete(namespace, instruction.ref)
+            elif saved is not None and not saved.completed:
+                self.store.checkpoint(namespace, replace(saved, vector=vector))
         except Exception as error:
             return Outcome(instruction, reason=f"checkpoint: {error}")
         return self._save(namespace, instruction, vector, (), "")
 
 
 class FailFastEmbedder:
-    """Embedder that stops calling its gateway after the first failure, so a gateway that hangs costs one
-    request timeout per command instead of one per stored line."""
+    """Embedder that stops calling its gateway after the first failure other than a per line content refusal, so a
+    gateway that hangs costs one request timeout per command instead of one per stored line."""
 
     def __init__(self, embedder: Embedder) -> None:
         self.embedder = embedder

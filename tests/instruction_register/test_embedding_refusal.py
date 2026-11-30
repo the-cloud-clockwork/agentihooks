@@ -66,6 +66,33 @@ def content_refusal() -> bytes:
     return b'{"error":{"code":"content_policy_violation","message":"sensitive-provider-detail"}}'
 
 
+def litellm_refusal() -> bytes:
+    """The LiteLLM proxy content refusal body documented at https://docs.litellm.ai/docs/exception_mapping."""
+    return json.dumps(
+        {
+            "error": {
+                "message": "litellm.ContentPolicyViolationError: AzureException - The response was filtered due to "
+                "the prompt triggering Azure OpenAI's content management policy...",
+                "type": None,
+                "param": None,
+                "code": "400",
+                "provider_specific_fields": {
+                    "innererror": {
+                        "code": "ResponsibleAIPolicyViolation",
+                        "content_filter_result": {
+                            "hate": {"filtered": True, "severity": "high"},
+                            "jailbreak": {"filtered": False, "detected": False},
+                            "self_harm": {"filtered": False, "severity": "safe"},
+                            "sexual": {"filtered": False, "severity": "safe"},
+                            "violence": {"filtered": True, "severity": "medium"},
+                        },
+                    }
+                },
+            }
+        }
+    ).encode()
+
+
 def register(source: MemorySource, store: VectorStore) -> engine.Register:
     return engine.Register(
         engine.FailFastEmbedder(gateway.GatewayEmbedder()), MemoryReranker(), MemoryJudge(), store, source
@@ -81,8 +108,20 @@ def register(source: MemorySource, store: VectorStore) -> engine.Register:
         b'{"error":{"type":"content_policy_violation"}}',
         b'{"error":{"code":null,"type":"content_policy_violation"}}',
         b'{"error":{"code":"content_policy_violation"}}'.ljust(2 << 20, b" "),
+        litellm_refusal(),
+        b'{"error":{"message":"refused","type":"content_policy_violation","param":null,"code":"400"}}',
+        b'{"error":{"message":"refused","type":"content_filter","param":null,"code":"400"}}',
     ],
-    ids=["policy-code", "filter-code", "policy-type", "null-code-policy-type", "exact-limit"],
+    ids=[
+        "policy-code",
+        "filter-code",
+        "policy-type",
+        "null-code-policy-type",
+        "exact-limit",
+        "litellm-documented",
+        "litellm-policy-type",
+        "litellm-filter-type",
+    ],
 )
 def test_gateway_preserves_a_typed_safe_line_refusal(http: EmbeddingHTTP, body: bytes) -> None:
     http.failures["refused"] = (400, body)
@@ -149,6 +188,14 @@ def test_backfill_skips_only_the_refused_line_and_preserves_incoming_registratio
         (400, b'{"error":{"code":"invalid_model"}}'),
         (400, b'{"error":{"message":"content_policy_violation"}}'),
         (400, b'{"error":{"code":1010,"type":"content_policy_violation"}}'),
+        (400, b'{"error":{"code":"1010","type":"content_policy_violation"}}'),
+        (
+            400,
+            b'{"error":{"message":"litellm.BadRequestError: bad input","type":"invalid_request_error","param":null,"code":"400"}}',
+        ),
+        (400, b'{"error":{"type":null,"code":"400"}}'),
+        (400, b'{"error":{"message":"x litellm.ContentPolicyViolationError: refused","type":null,"code":"400"}}'),
+        (400, b'{"error":{"message":"litellm.ContentPolicyViolationErrorX: refused","type":null,"code":"400"}}'),
         (400, b"Cloudflare error 1010"),
         (400, b"{"),
         (400, b"[]"),
@@ -170,6 +217,11 @@ def test_backfill_skips_only_the_refused_line_and_preserves_incoming_registratio
         "invalid-model",
         "message-only",
         "cloudflare-code",
+        "string-cloudflare-code",
+        "litellm-bad-request",
+        "litellm-no-message",
+        "litellm-marker-inside",
+        "litellm-marker-unterminated",
         "cloudflare-page",
         "malformed",
         "array",
