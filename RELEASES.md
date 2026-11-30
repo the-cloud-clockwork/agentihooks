@@ -2,6 +2,26 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1325 · 2026-11-30
+
+### 2026-11-30 · 7d394ca860ee · #14384 · @agenticore-app
+
+**Synchronize the quick pane foreground test with terminal input**
+
+This change fixes a flaky quick pane terminal test by forcing the parent to wait for the child's SIGTTIN input stop before transferring terminal ownership, then reading the child's input before sampling foreground status. Previously the test sampled foreground before input was read, so results depended on which process ran first, causing intermittent failures unrelated to real code changes. All original ownership, input, and shell assertions remain intact, and the fix is test-only, isolated to this one test, with no production or dependency changes.
+
+### 2026-11-30 · ae50def6d1f6 · #14380 · @agenticore-app
+
+**Retry and verify the hosted changelog section download**
+
+The changelog workflow now retries downloading the hosted explain job's changelog section and explicitly checks that the content is present and nonempty before it's used to update the changelog or release notes, instead of doing a single direct download that could silently pass through missing or empty content. This closes a gap where an empty section could slip into the release writer's retry loop, and adds regression coverage for the hosted secret isolation and artifact path contract, reducing the risk of broken release handoffs between the explain and changelog jobs.
+
+### 2026-11-30 · 56a87b66f51d · #14257 · @agenticore-app
+
+**Freeze ordinary follow up tasks and guard their promotion**
+
+This change ensures ordinary follow up tasks are filed in a frozen state rather than left open, requiring verified operator words or an explicit order before they can gain urgent rank or focus. Critical follow ups remain exempt and stay open. The fix closes a gap where urgent rank and focus accepted follow ups without proper authorization, adding guards, metadata, and status display in master notices and the page, backed by regression tests so ordinary filing, urgency, focus, and existing freeze behavior stay intact.
+
 ## v2.17.1323 · 2026-11-30
 
 ### 2026-11-30 · e9d83a6488c8 · #14352 · @nestorcolt
