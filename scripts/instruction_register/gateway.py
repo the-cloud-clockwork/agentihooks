@@ -31,6 +31,10 @@ class RequestError(ValueError):
     pass
 
 
+class NestingError(ValueError):
+    pass
+
+
 @dataclass(frozen=True)
 class Settings:
     url: str
@@ -115,7 +119,7 @@ def _post(config: Settings, payload: dict[str, Any]) -> dict[str, Any]:
     try:
         body = json.loads(data, parse_constant=refuse_constant)
     except RecursionError:
-        raise ValueError("instruction gateway response nests too deeply") from None
+        raise NestingError from None
     if not _is_object(body):
         raise ValueError("instruction gateway response must be an object")
     checked: dict[str, Any] = body
@@ -138,7 +142,9 @@ def _chat(config: Settings, model: str, prompt: str, data: dict[str, Any]) -> di
         answer = json.loads(body["choices"][0]["message"]["content"], parse_constant=refuse_constant)
         if not _is_object(answer):
             raise ValueError
-    except (KeyError, IndexError, TypeError, ValueError, RecursionError):
+    except RecursionError:
+        raise NestingError from None
+    except (KeyError, IndexError, TypeError, ValueError):
         raise ValueError("instruction gateway returned invalid chat JSON") from None
     checked: dict[str, Any] = answer
     return checked
@@ -191,7 +197,10 @@ class GatewayReranker(Reranker):
             return ()
         limit = min(k, 10)
         config = settings()
-        answer = _chat(config, config.rerank_model, RERANK_PROMPT, _documents(text, candidates) | {"limit": limit})
+        try:
+            answer = _chat(config, config.rerank_model, RERANK_PROMPT, _documents(text, candidates) | {"limit": limit})
+        except NestingError:
+            return ()
         if set(answer) != {"results"} or not _is_list(answer["results"]):
             raise ValueError("instruction gateway results must be a list")
         rows: list[dict[str, Any]] = answer["results"]

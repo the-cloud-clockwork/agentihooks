@@ -59,6 +59,16 @@ def configuration_outcome(instruction: Instruction, error: ValueError) -> Outcom
     return Outcome(instruction, reason=reason)
 
 
+def configuration_outcomes(
+    client: Any, source: Source, incoming: Instruction, error: ValueError
+) -> tuple[Outcome, ...]:
+    known = set(RedisVectorStore(client).references(source.namespace))
+    skipped = [
+        entry for entry in source.entries(source.namespace) if entry.ref != incoming.ref and entry.ref not in known
+    ]
+    return tuple(configuration_outcome(entry, error) for entry in (*skipped, incoming))
+
+
 def collect(failed: list[Outcome] | None, outcomes: Iterable[Outcome]) -> None:
     if failed is not None:
         failed.extend(outcome for outcome in outcomes if not outcome.stored or outcome.reason)
@@ -74,7 +84,7 @@ def register_note(
     try:
         engine = build(memory.redis, source)
     except ValueError as error:
-        collect(failed, (configuration_outcome(Instruction(str(number), note["text"]), error),))
+        collect(failed, configuration_outcomes(memory.redis, source, Instruction(str(number), note["text"]), error))
         return ()
     missing = index_missing(engine, memory.redis, source.namespace, str(number))
     outcome = engine.register(source.namespace, note["text"], str(number))
@@ -90,7 +100,7 @@ def register_culture(culture: SwarmCulture, slug: str, line: str, failed: list[O
     try:
         engine = build(culture.redis, source)
     except ValueError as error:
-        collect(failed, (configuration_outcome(instruction, error),))
+        collect(failed, configuration_outcomes(culture.redis, source, instruction, error))
         return
     engine.store.delete(source.namespace, instruction.ref)
     missing = index_missing(engine, culture.redis, source.namespace, instruction.ref)

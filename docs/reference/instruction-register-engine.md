@@ -103,7 +103,8 @@ When a line fails, swarm learned adds a `failed` list to its output and culture
 add prints a JSON report with a `failed` list on standard error beside the
 retained culture; each item names a line that was not indexed or whose
 selection failed.
-Responses nested too deeply to decode are malformed answers.
+A reply nested too deeply to decode makes the reranker and the judge answer
+empty, so the new instruction is stored and nothing is removed.
 The shared memory and ledger knowledge embedding URL checks stay unchanged.
 
 The embedding adapter reuses `hooks.memory.embedding_process.Provider`. Responses
