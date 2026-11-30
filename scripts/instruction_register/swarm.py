@@ -15,10 +15,18 @@ if TYPE_CHECKING:
 
 
 def build(client: Any, source: Source, embedder: Embedder | None = None) -> Register:
-    if not settings().key:
+    config = settings()
+    if not config.key:
         raise ValueError("instruction gateway is not configured")
     shared = embedder if embedder is not None else fail_fast()
-    return Register(shared, GatewayReranker(), ChatJudge(), RedisVectorStore(client), source)
+    return Register(
+        shared,
+        GatewayReranker(),
+        ChatJudge(),
+        RedisVectorStore(client),
+        source,
+        relevance_floor=config.relevance_floor,
+    )
 
 
 def fail_fast() -> FailFastEmbedder:
