@@ -17,8 +17,8 @@ as a hive worker, it reads the ledger in process every --interval seconds instea
   OPERATOR rev=18 message added on chat [m-3c4d]: "text" | REPLY RULES: <chat_instructions>
 
 plus `SEED_ERROR <message>` when the HTML seed stops parsing, `WARNING <message>` when a word limit is broken or a
-read fails, and `STOPPED ledger watch: <reason>` before exit 1. Restart with --since-rev <last rev printed> to replay.
-"""
+read fails, and `STOPPED ledger watch: <reason>` before exit 1, or before exit 0 once the process that started it
+is gone. Restart with --since-rev <last rev printed> to replay."""
 
 import argparse
 import atexit
@@ -238,6 +238,14 @@ def found(repository: Any, slug: str, interval: float) -> bool:
             delay = backoff(delay, interval)
 
 
+def orphaned(starter: int) -> None:
+    """Exit 0 once the process that started the watch is gone: its parent then differs from the one at start, whoever
+    adopted it, so a watch started with parent 1 keeps running."""
+    if os.getppid() != starter:
+        say(f"STOPPED ledger watch: its parent {starter} is gone")
+        sys.exit(0)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("slug")
@@ -246,6 +254,7 @@ def main() -> None:
     parser.add_argument("--as", dest="name")
     parser.add_argument("--since-rev", type=int)
     args = parser.parse_args()
+    starter = os.getppid()
     from scripts.swarm_ledger import storage
 
     repository = storage.default()
@@ -266,6 +275,7 @@ def main() -> None:
         signal.signal(signal.SIGTERM, stop)
     headers, cursor, failure, delay, refused_once = None, None, None, args.interval, False
     while not stopping:
+        orphaned(starter)
         alive(beat)
         pause = args.interval
         try:
@@ -273,6 +283,7 @@ def main() -> None:
             if stopping:
                 continue
             for name, data, event_id in stream(args.slug, cursor, headers):
+                orphaned(starter)
                 alive(beat)
                 watch.take(name, data)
                 cursor, failure, delay, refused_once = event_id or cursor, None, args.interval, False
