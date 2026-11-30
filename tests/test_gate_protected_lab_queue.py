@@ -25,7 +25,7 @@ def _event(action: str, body_changed: bool) -> dict[str, str]:
     return {
         "github.event.pull_request.number": "42",
         "github.event.action": action,
-        "github.event.changes.body": "{from}" if body_changed else "",
+        "github.event.changes.body": "previous body" if body_changed else "",
     }
 
 

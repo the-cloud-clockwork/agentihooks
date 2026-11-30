@@ -156,6 +156,14 @@ def test_a_head_whose_only_protected_run_was_cancelled_waits_for_the_grade_that_
     assert _report(monkeypatch, runs).state() == "pending"
 
 
+@pytest.mark.feature("gate-protected-grades-an-edited-body")
+def test_a_cancelled_aggregator_run_newer_than_a_passed_one_still_refuses_the_head(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runs = [_run("Gate — Protected", 2), _run("Gate — Required", 4), _run("Gate — Required", 9, conclusion="cancelled")]
+    assert _report(monkeypatch, runs).state() == "failure"
+
+
 @pytest.mark.feature("gate-required-waits-for-aggregator")
 def test_an_aggregator_from_another_tests_run_on_the_head_never_decides(monkeypatch: pytest.MonkeyPatch) -> None:
     runs = [
