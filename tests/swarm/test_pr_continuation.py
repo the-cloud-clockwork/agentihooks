@@ -11,16 +11,18 @@ from tests.swarm.test_pull_scope_pr import started  # noqa: F401
 
 
 @pytest.mark.feature("successor-keeps-predecessor-branch")
+@pytest.mark.parametrize("repository_key", ["/repo", "/home/worker/dev/repo"])
 def test_successor_registers_the_predecessor_pull_request_without_changing_delivery(
     started: tuple[RedisStore, Any, list[tuple[str, Any, Any]]],  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    repository_key: str,
 ) -> None:
     _, ledger, _ = started
     url = "https://github.com/example/repo/pull/7"
     branch = "engineer-predecessor-0001"
     repo = "https://github.com/example/repo"
-    branches = {"/repo": branch, "/bundle": "engineer-predecessor-bundle"}
+    branches = {repository_key: branch, "/bundle": "engineer-predecessor-bundle"}
     ledger.rows["t1"].update(
         branch=branch,
         branch_repo=repo,

@@ -2,9 +2,10 @@
   "id": "successor-keeps-predecessor-branch",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-successor-keeps-predecessor-branch",
-  "behaviour": "A successor registering the predecessor pull request preserves the predecessor delivery branch and complete repository branch map.",
-  "seam": "agentihooks swarm pr",
+  "behaviour": "A successor publishing through a hive repository map and registering the predecessor pull request preserves the predecessor delivery and unrelated repository entries.",
+  "seam": "agentihooks swarm publish and pr",
   "tests": [
-    "tests/swarm/test_pr_continuation.py::test_successor_registers_the_predecessor_pull_request_without_changing_delivery"
+    "tests/swarm/test_pr_continuation.py::test_successor_registers_the_predecessor_pull_request_without_changing_delivery",
+    "tests/swarm/test_publish_hive_continuation.py::test_direct_hive_successor_keeps_the_predecessor_delivery"
   ]
 }
