@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1317 · 2026-11-30
+
+### 2026-11-29 · adf80be2f2cd · #14346 · @agenticore-app
+
+**Keep controller waits alive through JetStream outages**
+
+This change stops the controller process from crashing when its scheduler wait hits a JetStream unavailable or NATS timeout error, which previously escaped the wait loop and were not caught by the main handler, causing production exits. Now both the tick wait and standby paths catch these bus errors alongside the existing Redis error handling, falling back to the local clock or retrying at the normal poll interval, exactly as they already do for Redis outages. This keeps agents running through brief NATS/JetStream disruptions instead of requiring a restart, without altering timer durations, leadership retry behavior, or unrelated error handling.
+
 ## v2.17.1316 · 2026-11-29
 
 ### 2026-11-29 · 3efeef266936 · #14330 · @agenticore-app
