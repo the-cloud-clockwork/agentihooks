@@ -441,7 +441,8 @@ def _connect_bound(
 
 def record_children(record: TransportRecord, report: Path, connect: Callable[..., Any] | None = None) -> None:
     """Record every sub agent thread under the bound planner thread until its app server connection ends."""
-    seen, pending = {record.thread_id}, cast(list[str], [])
+    seen: set[str] = {record.thread_id}
+    pending: list[str] = []
     connection: Any = None
     try:
         opener = connect or cast(Callable[..., Any], protocol.connect)
@@ -452,7 +453,7 @@ def record_children(record: TransportRecord, report: Path, connect: Callable[...
             connection.poll(POLL_S)
             while pending:
                 _adopt(connection, report, pending.pop(0), seen)
-    except (OSError, TimeoutError, protocol.ProtocolError) as exc:
+    except (OSError, TimeoutError, ValueError, protocol.ProtocolError) as exc:
         print(CHILD_WATCH_ENDED.format(exc), file=sys.stderr)
     finally:
         if connection is not None:

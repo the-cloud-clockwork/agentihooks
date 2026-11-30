@@ -376,6 +376,20 @@ def test_a_refused_thread_leaves_the_planner_record_validated(
 
 
 @pytest.mark.feature("codex-planner-sandbox-canary")
+def test_a_failing_recorded_sub_agent_leaves_the_planner_record_validated(
+    mounted: tuple[Path, Path, dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home, report, _ = mounted
+    planner = binding.validate(binding.inspect(home, "planner", "codex")["canary"])
+    binding.bind_child(report, {"id": "thread-scout", "parentThreadId": "thread-planner"})
+    monkeypatch.setenv("CODEX_THREAD_ID", "thread-scout")
+    with pytest.raises(ValueError, match="canary mismatch"):
+        binding.validate("other-canary")
+    assert json.loads(report.read_text())["state"] == "validated"
+    assert binding.confirm(report, "planner", "codex", "account-one") == planner
+
+
+@pytest.mark.feature("codex-planner-sandbox-canary")
 def test_the_binding_record_reads_the_sandboxed_planner_report(mounted: tuple[Path, Path, dict[str, Any]]) -> None:
     home, _, _ = mounted
     binding.validate(binding.inspect(home, "planner", "codex")["canary"])

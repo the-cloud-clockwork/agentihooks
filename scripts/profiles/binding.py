@@ -137,7 +137,7 @@ def bind_child(report: Path, thread: dict[str, Any]) -> None:
     known = {planner, *_children(report)}
     if not planner or not thread.get("id") or thread["id"] in known or thread.get("parentThreadId") not in known:
         return
-    descriptor = os.open(_children_path(report), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    descriptor = os.open(_children_path(report), os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     with os.fdopen(descriptor, "a") as children:
         children.write(f"{thread['id']}\n")
 
@@ -194,6 +194,7 @@ def validate(canary: str) -> dict[str, Any]:
         raise ValueError("profile canary has no launch validation request")
     report = Path(env[REPORT])
     requested = json.loads(report.read_text())
+    child = os.environ.get("CODEX_THREAD_ID", "") in _children(report)
     try:
         if requested["harness"] != target or requested["profile"] != env.get("AGENTIHOOKS_PROFILE"):
             raise ValueError("live harness profile mismatch with requested choice")
@@ -226,8 +227,9 @@ def validate(canary: str) -> dict[str, Any]:
         }
         requested.update(state="validated", validation=result)
     except ValueError as exc:
-        requested.update(state="failed", reason=str(exc))
-        _report(report, requested)
+        if not child:
+            requested.update(state="failed", reason=str(exc))
+            _report(report, requested)
         raise
     _report(report, requested)
     return result
