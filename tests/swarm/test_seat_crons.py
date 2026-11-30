@@ -193,6 +193,13 @@ def test_the_master_loop_cron_reads_the_operator_orders_every_loop(env: Env) -> 
     )
 
 
+@pytest.mark.feature("swarm-operator-focus-sticks")
+def test_the_master_loop_cron_keeps_an_operator_ordered_focus_until_his_words() -> None:
+    (loop,) = [cron.prompt for cron in seat_crons.CRONS if cron.expression == LOOP]
+    assert "except an operator ordered focus, never cleared without his words" in loop
+    assert "Only the operator's words clear an order." in loop
+
+
 @pytest.mark.feature("master-handoff-carries-orders")
 def test_a_seat_cron_the_code_owns_with_an_older_text_is_replaced_once(env: Env) -> None:
     created()

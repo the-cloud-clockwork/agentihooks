@@ -129,6 +129,7 @@ def test_plan_grades_size_with_the_base_grader_and_runs_two_workers(repo, tmp_pa
     assert (grade / "scripts/size_limits.py").read_text() == "GRADER = 1\n"
 
 
+@pytest.mark.feature("prepush-size-step-needs-base-allowlist")
 def test_plan_reads_the_allowlist_and_grader_at_the_merge_base(repo, tmp_path):
     _git(repo, "checkout", "-q", "-b", "work")
     _commit(repo, {"scripts/beta.py": "B = 2\n"}, "change")
@@ -268,6 +269,29 @@ def test_run_stamps_head_when_every_step_passes(repo, monkeypatch, capsys):
         assert cwd == repo
         assert not [name for name in env if "REDIS" in name]
         assert env["PATH"]
+
+
+@pytest.mark.feature("prepush-size-step-needs-base-allowlist")
+def test_run_leaves_out_the_size_step_where_the_base_holds_no_allowlist(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _git(repo, "rm", "-q", "tests/SIZE_ALLOWLIST.json", "scripts/size_limits.py")
+    _git(repo, "commit", "-q", "-m", "no size gate")
+    _git(repo, "branch", "-f", "base")
+    _commit(repo, {"scripts/alpha.py": "A = 3\n"}, "change")
+    runner = _Runner()
+
+    assert ci_prepush.run(repo, "base", runner) == 0
+
+    assert ci_prepush.passed(repo)
+    merge_base, head = _git(repo, "rev-parse", "base"), _git(repo, "rev-parse", "HEAD")
+    assert capsys.readouterr().out == (
+        f"ci_prepush: size limits skipped; the merge base {merge_base[:12]} holds no tests/SIZE_ALLOWLIST.json "
+        "to grade against.\n"
+        "ci_prepush: ruff check\nci_prepush: ruff format\nci_prepush: tests\n"
+        f"ci_prepush: every cheap gate passed on {head[:12]}; push it.\n"
+    )
+    assert [command[2] for command, _, _ in runner.calls] == ["ruff", "ruff", "pytest"]
 
 
 def test_run_keeps_going_after_a_failure_and_leaves_no_stamp(repo, capsys):

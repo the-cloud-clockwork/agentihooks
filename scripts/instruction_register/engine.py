@@ -1,7 +1,7 @@
 from dataclasses import replace
 
 from scripts.instruction_register.model import Candidate, Instruction, Outcome, Registration, Vector
-from scripts.instruction_register.ports import Embedder, Judge, Reranker, Source, VectorStore
+from scripts.instruction_register.ports import Embedder, EmbeddingRefusal, Judge, Reranker, Source, VectorStore
 
 
 class Register:
@@ -155,6 +155,8 @@ class Register:
             saved = self.store.registration(namespace, instruction.ref)
             if saved is not None and saved.instruction != instruction:
                 self.store.delete(namespace, instruction.ref)
+            elif saved is not None and not saved.completed:
+                self.store.checkpoint(namespace, replace(saved, vector=vector))
         except Exception as error:
             return Outcome(instruction, reason=f"checkpoint: {error}")
         return self._save(namespace, instruction, vector, (), "")
@@ -173,6 +175,8 @@ class FailFastEmbedder:
             raise ValueError(f"skipped after an earlier embedding failure: {self.failure}")
         try:
             return self.embedder.embed(text)
+        except EmbeddingRefusal:
+            raise
         except Exception as error:
             self.failure = str(error) or type(error).__name__
             raise

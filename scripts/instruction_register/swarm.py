@@ -116,7 +116,7 @@ def reindex_source(
     try:
         engine = build(client, source, embedder)
     except ValueError as error:
-        return tuple(Outcome(entry, reason=str(error)) for entry in source.entries(namespace))
+        return tuple(configuration_outcome(entry, error) for entry in source.entries(namespace))
     return engine.reindex(namespace)
 
 
