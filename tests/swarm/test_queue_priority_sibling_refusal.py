@@ -159,6 +159,19 @@ def test_one_entitlement_reads_a_shared_merged_into_target_once(
 
 
 @pytest.mark.feature("merge-priority-refused-sibling-read")
+def test_one_entitlement_asks_a_refused_shared_merged_into_target_once(refusing: Refusing) -> None:
+    requests = refusing([MERGED, {**MERGED, "id": "t8"}, TARGET], [focus("plans/a")], "tasks/t5")
+    with pytest.raises(HTTPError) as raised:
+        entitled()
+    assert raised.value.code == 404
+    assert sorted(hierarchy_reads(requests)) == [
+        "hierarchy/ancestors/tasks/t5",
+        "hierarchy/ancestors/tasks/t8",
+        "hierarchy/ancestors/tasks/t9",
+    ]
+
+
+@pytest.mark.feature("merge-priority-refused-sibling-read")
 def test_a_focused_task_judged_after_a_timeout_in_an_offline_pass_is_deferred_to_the_next_pass(
     priority: SimpleNamespace, refusing: Refusing, held: view.Held
 ) -> None:
