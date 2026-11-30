@@ -155,6 +155,8 @@ class Register:
             saved = self.store.registration(namespace, instruction.ref)
             if saved is not None and saved.instruction != instruction:
                 self.store.delete(namespace, instruction.ref)
+            elif saved is not None and not saved.completed:
+                self.store.checkpoint(namespace, replace(saved, vector=vector))
         except Exception as error:
             return Outcome(instruction, reason=f"checkpoint: {error}")
         return self._save(namespace, instruction, vector, (), "")
