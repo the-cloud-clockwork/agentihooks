@@ -52,6 +52,8 @@ from scripts.ci_lab import (
     lease_api,
     merges,
     metrics,
+    open_pulls,
+    reconciliation,
     service,
     shadow,
     shadow_report,
@@ -62,7 +64,7 @@ from scripts.ci_lab.capacity import Load
 from scripts.ci_lab.checks import Checks, MoveRefused, Output, PostRefused, Token
 from scripts.ci_lab.delivery import CLASSES, DELIVERY, DELIVERY_SCHEMA, load_runtime
 from scripts.ci_lab.digests import LOCKFILE, GradeInputs, StaticInputs, Toolchain, digest, grade_key, static_key
-from scripts.ci_lab.intake import GradeRequest, admit, named, served, serves
+from scripts.ci_lab.intake import RECONCILE, GradeRequest, admit, named, served, serves
 from scripts.ci_lab.leases import Leases, release, solo
 from scripts.ci_lab.manifests import Background, Fetcher, FetchPending, FetchRefused, FetchUnanswered
 from scripts.ci_lab.objects import Objects, S3Objects, Uploads, flakes_path, manifest_folder, unit_path, upload_path
@@ -124,6 +126,7 @@ LANES = f"{PREFIX}lane:"
 WAITING = f"{PREFIX}waiting"
 TREES = f"{PREFIX}tree:"
 ORIGINS = f"{PREFIX}origins"
+RECONCILED = f"{PREFIX}reconciled:"
 MERGE_GROUPS = "refs/heads/gh-readonly-queue/*"
 GROUPS_TIMEOUT_S = 30.0
 NEUTRAL = "neutral"
@@ -451,7 +454,9 @@ class Ports:
     worker pods whose deletion cost follows their leases, the test merge GitHub built for a pull request, when the
     service holds one, the git bundle of a graded commit a worker asks for, when the service holds one, the
     listing of the heads a repository still wants graded, when the service holds one, which raises an OSError when
-    it cannot name them all, and the ask for a pull request's test merge ahead of its read, which answers nothing."""
+    it cannot name them all, the ask for a pull request's test merge ahead of its read, which answers nothing, and
+    the reader of a repository's open pull requests and their commit dates, when the service holds one, that a
+    reconciliation lists to take in a head no webhook event reached the lab with."""
 
     inbox: Inbox
     expander: Expander
@@ -462,6 +467,7 @@ class Ports:
     merges: Callable[[str, int, str], tuple[str, str] | None] = no_merges
     bundle: Callable[[str], bytes | None] | None = None
     ahead: Callable[[str, int, str], None] = unasked
+    open_pulls: reconciliation.Reader | None = None
 
 
 @dataclass(frozen=True)
@@ -867,6 +873,7 @@ class Scheduler:
         self._quiets: dict[str, _Quiet] = {}
         self._undrained: list[str] = []
         self._drained = False
+        self._reconciliation = reconciliation.Reconciliation()
 
     def tick(self, now_ms: int) -> list[str]:
         """Run one pass: on the first pass retire the pull request grades whose head nothing wants, then retire the
@@ -1035,10 +1042,16 @@ class Scheduler:
         return _still(quiet, states, now_ms, self.held[quiet.repo])
 
     def _intake(self, now_ms: int) -> list[str]:
-        heads = self.ports.inbox.heads()
+        reconciled, lines = self._reconcile(now_ms)
+        heads = [*reconciled, *self.ports.inbox.heads()]
         fixes = self.ports.hotfixes() if heads else frozenset[str]()
-        actions: list[str] = []
+        actions: list[str] = list(lines)
         for head in heads:
+            if head.event.action == RECONCILE:
+                actions.append(
+                    f"reconciled {head.event.head} of {head.event.repo}#{head.event.pull_number}: "
+                    "no head event reached the lab"
+                )
             if not serves(self.settings.served, head.event.repo):
                 actions.append(f"ignored {head.event.head}: {head.event.repo} is not a served repository")
                 continue
@@ -1059,7 +1072,38 @@ class Scheduler:
                 actions.append(f"ignored {request.head}: a push that named no branch asks for no grade")
                 continue
             actions.append(self._hold(request, head.lane, head.ref, now_ms))
+        self._reconciled(reconciled, now_ms)
         return actions
+
+    def _reconciled(self, reconciled: list[Head], now_ms: int) -> None:
+        """Remember each head a reconciliation took in, once the pass has put them all through the intake, for as
+        long as its commit can stay a candidate, so the lab reconciles a head once whatever becomes of it: a head the
+        scheduler then refuses or retires keeps no waiting entry, grade or evidence marker. A pass that stops inside
+        the intake remembers none, and its heads are taken in again."""
+        for head in reconciled:
+            mark = f"{RECONCILED}{head.event.repo}|{head.event.head}"
+            self.client.set(mark, now_ms, px=reconciliation.FRESH_MS)
+
+    def _reconcile(self, now_ms: int) -> tuple[list[Head], list[str]]:
+        """Return the heads a due reconciliation takes in and the lines it prints. A scheduler with no pull request
+        reader or no served set reconciles nothing; the port is read on the pass, so a scheduler built with no ports
+        builds."""
+        reader, served = self.ports.open_pulls, self.settings.served
+        if reader is None or served is None:
+            return [], []
+        events, lines = self._reconciliation.run(reader, now_ms, served, self._known)
+        return [Head(event, event.lane) for event in events], lines
+
+    def _known(self, repo: str, head: str) -> bool:
+        """Return whether the lab already knows a head of a repository: a reconciliation took it in within the last
+        day, a waiting entry holds it, or a live grade or the evidence marker of a closed one names it."""
+        if self.client.exists(f"{RECONCILED}{repo}|{head}"):
+            return True
+        for raw in self.client.hvals(WAITING):
+            waiting = json.loads(raw)
+            if waiting["request"]["repo"] == repo and waiting["request"]["head"] == head:
+                return True
+        return bool(self.grades_of(head))
 
     def _plant(self, request: GradeRequest, actions: list[str]) -> GradeRequest | None:
         """Return a plant head's request based on the head's merge base with dev, resolved before the head is held or
@@ -2609,6 +2653,7 @@ def build(
         resolve_merges,
         expander.bundle,
         ahead=resolve_merges.ask,
+        open_pulls=open_pulls.OpenPulls(),
     )
     repository = environ[REPOSITORY]
     listing = environ.get(contract.SERVED_REPOSITORIES, "")

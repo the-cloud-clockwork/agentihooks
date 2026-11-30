@@ -11,7 +11,7 @@ from scripts.swarm_ledger.repository import rows
 WRONG = {str: 1, bool: "yes", list: "a"}
 
 
-def test_models_keep_the_wire_shape():
+def test_models_keep_the_wire_shape() -> None:
     assert models.LISTS == {
         "tasks": (
             "title",
@@ -27,7 +27,7 @@ def test_models_keep_the_wire_shape():
         ),
         "phases": ("title", "description", "done", "out_of_scope", "depends_on", "planning", "release"),
         "questions": ("text", "out_of_scope"),
-        "followups": ("text", "done", "out_of_scope"),
+        "followups": ("text", "done", "out_of_scope", "critical"),
         "plans": ("out_of_scope",),
     }
     assert list(models.THREADS.items()) == [

@@ -7,7 +7,7 @@ from importlib import import_module
 from typing import Any
 
 from scripts.instruction_register.engine import FailFastEmbedder, Register
-from scripts.instruction_register.gateway import ChatJudge, GatewayEmbedder, GatewayReranker
+from scripts.instruction_register.gateway import ChatJudge, GatewayEmbedder, GatewayReranker, settings
 from scripts.instruction_register.model import Outcome
 from scripts.instruction_register.ports import Source
 from scripts.instruction_register.redis_store import RedisVectorStore
@@ -48,7 +48,14 @@ def build(given: Source) -> Register:
     redis: Any = import_module("redis")
     client = redis.Redis.from_url(url, decode_responses=True, socket_timeout=timeout, socket_connect_timeout=timeout)
     embedder = FailFastEmbedder(GatewayEmbedder())
-    return Register(embedder, GatewayReranker(), ChatJudge(), RedisVectorStore(client), given)
+    return Register(
+        embedder,
+        GatewayReranker(),
+        ChatJudge(),
+        RedisVectorStore(client),
+        given,
+        relevance_floor=settings().relevance_floor,
+    )
 
 
 def parser() -> argparse.ArgumentParser:

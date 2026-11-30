@@ -91,6 +91,10 @@ def test_no_judged_refs_preserves_existing_entries(ports: Mock) -> None:
 
 @pytest.mark.feature("instruction-register-engine")
 def test_partial_source_failure_reports_progress_and_retry_finishes(ports: Mock) -> None:
+    ports.reranker.rerank.return_value = (
+        Candidate(Instruction("old", "old instruction"), 1.0),
+        Candidate(Instruction("other", "unrelated instruction"), 1.0),
+    )
     ports.judge.judge.return_value = ["old", "other"]
     source = MemorySource(
         {"seat": [Instruction("old", "old instruction"), Instruction("other", "unrelated instruction")]}
@@ -143,6 +147,10 @@ def test_vector_delete_failure_reports_source_removal_and_retries_idempotently(p
 
 @pytest.mark.feature("instruction-register-engine")
 def test_vector_delete_failure_keeps_later_refs_pending(ports: Mock) -> None:
+    ports.reranker.rerank.return_value = (
+        Candidate(Instruction("old", "old instruction"), 1.0),
+        Candidate(Instruction("other", "unrelated instruction"), 1.0),
+    )
     ports.judge.judge.return_value = ["old", "other"]
     ports.store.delete.side_effect = RuntimeError("redis down")
 
@@ -228,6 +236,7 @@ def test_superseded_instruction_registered_again_stores_its_vector(backend: str)
 
 @pytest.mark.feature("instruction-register-engine")
 def test_removal_keeps_an_entry_rewritten_after_the_judge_saw_it(ports: Mock) -> None:
+    ports.store.put("seat", Instruction("other", "unrelated instruction"), (1.0, 0.0))
     source = MemorySource(
         {"seat": [Instruction("old", "old instruction"), Instruction("other", "unrelated instruction")]}
     )
@@ -258,6 +267,10 @@ def test_removal_keeps_an_entry_rewritten_after_the_judge_saw_it(ports: Mock) ->
 
 @pytest.mark.feature("instruction-register-engine")
 def test_a_failed_removal_still_reports_the_refusal_before_it(ports: Mock) -> None:
+    ports.reranker.rerank.return_value = (
+        Candidate(Instruction("old", "old instruction"), 1.0),
+        Candidate(Instruction("other", "unrelated instruction"), 1.0),
+    )
     old = Instruction("old", "old instruction")
     source = MemorySource({"seat": [old, Instruction("other", "unrelated instruction")]})
     ports.attach_mock(Mock(wraps=source), "source")
@@ -318,6 +331,7 @@ def test_judge_gets_at_most_ten_reranked_candidates(ports: Mock) -> None:
 
 @pytest.mark.feature("instruction-register-engine")
 def test_reregistered_ref_is_never_judged_against_its_own_vector(ports: Mock) -> None:
+    ports.store.put("seat", Instruction("other", "unrelated instruction"), (1.0, 0.0))
     ports.store.put("seat", Instruction("new", "earlier text"), (1.0, 0.0))
     ports.judge.judge.return_value = ["new", "old"]
 
@@ -671,6 +685,10 @@ def test_a_failed_checkpoint_clear_after_a_selection_error_reports_the_instructi
 
 @pytest.mark.feature("instruction-register-engine")
 def test_a_vector_delete_failure_after_a_refusal_reports_the_kept_instruction(ports: Mock) -> None:
+    ports.reranker.rerank.return_value = (
+        Candidate(Instruction("old", "old instruction"), 1.0),
+        Candidate(Instruction("other", "unrelated instruction"), 1.0),
+    )
     old = Instruction("old", "old instruction")
     ports.judge.judge.side_effect = lambda text, candidates: ["old", "other"]
     ports.source.remove.side_effect = [False, True]

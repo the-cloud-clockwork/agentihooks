@@ -354,12 +354,36 @@ command output as plain text with no exit code, so a plain response counts as
 success when its first line is the brief's `Seat <seat>.` header or its no seat
 line. Persisted output and Codex truncation warnings leave the session
 unread. For a saved brief, `first-read/.pending/<session-id>` records the saved
-file's path; the refusal names that file and permits Read of it. The post Read condition marks only when the response delivers
-every line from the beginning through the end of the file. Partial, failed,
-truncated or persisted Reads leave the gate closed.
-SessionStart with `source=compact` clears only that session's marker and pending
-saved brief. The pre condition exits in Bash before starting Python for standalone
-sessions and for sessions whose marker already exists.
+file's path; the refusal names that file and permits Read of it. The gate reads
+a saved brief itself, and only from a file directly inside a `tool-results`
+folder or inside its own `first-read/.briefs/` folder.
+
+The brief may be read in pages. Each Read of the pending file counts when its
+response delivers lines that match the saved file, starting at the requested
+`offset` and no longer than the requested `limit`; the delivered line ranges are
+kept in `first-read/.ranges/<session-id>` with the saved file's path and digest.
+The post Read condition marks the session once the ranges cover every line from
+the first to the last, in any order. Failed, truncated or persisted Reads, pages
+with different content, and pages of a changed saved file do not count.
+
+Codex never saves a truncated brief to a file. When a Codex brief arrives
+truncated, the post Bash condition renders the brief again with
+`agentihooks seat brief`, writes it to `first-read/.briefs/<session-id>`, records
+it as pending and the refusal names it with a page length in lines. Codex cuts a
+tool output by tokens: `tool_output_token_limit` in the Codex `config.toml` when
+set, else 10000 tokens, counted at four bytes per token. The page length is three
+quarters of that byte budget, a quarter held back as margin, divided by the
+longest line of the brief; a single line longer than the budget cannot fit.
+Codex reads files through its
+shell, so for that file alone the gate allows `cat <path>` and
+`sed -n 'FIRST,LASTp' <path>` with the exact absolute path from the refusal; their
+output counts as a page when it matches the file, and a page cut by the output cap
+does not count.
+
+Completion and SessionStart with `source=compact` clear only that session's
+marker, pending saved brief, page ranges and gate written brief. The pre
+condition exits in Bash before starting Python for standalone sessions and for
+sessions whose marker already exists.
 
 SessionStart also caches resolved seat membership under
 `first-read/.members/<session-id>`, so a swarm identity supplied by the session

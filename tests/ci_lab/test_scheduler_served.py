@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci_lab import budget, contract, intake, scheduler
+from scripts.ci_lab import budget, contract, intake, open_pulls, scheduler
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.webhooks import NOTICE, PLANT, HeadEvent, envelope
@@ -79,11 +79,16 @@ def _pods(found: Mapping[str, str]) -> FakeKube:
     return FakeKube()
 
 
+def _no_pulls(self: open_pulls.OpenPulls, repo: str) -> list[Mapping[str, object]]:
+    return []
+
+
 @pytest.fixture
 def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., scheduler.Scheduler]:
     monkeypatch.setattr(scheduler.MirrorExpander, "trusted", _trusted)
     monkeypatch.setattr(scheduler.MirrorExpander, "retries", _retries)
     monkeypatch.setattr(scheduler, "worker_pods", _pods)
+    monkeypatch.setattr(open_pulls.OpenPulls, "__call__", _no_pulls)
     environ = {
         contract.GIT_MIRROR: str(tmp_path / "node"),
         scheduler.MIRROR_STORE: str(tmp_path / "stores"),
