@@ -495,9 +495,12 @@ def test_cli_checkpoint_error_cannot_invent_a_store_failure(
     monkeypatch.setattr(store, "checkpoint", fail_completion)
     monkeypatch.setattr(cli, "source", lambda spec: given)
     monkeypatch.setattr(cli, "build", lambda source: engine)
-    assert cli.main(
-        ["register", "--namespace", "rules", "--source", "fixture:make", "--ref", "new", "--text", instruction.text]
-    ) == 1
+    assert (
+        cli.main(
+            ["register", "--namespace", "rules", "--source", "fixture:make", "--ref", "new", "--text", instruction.text]
+        )
+        == 1
+    )
     captured = capsys.readouterr()
     outcome = json.loads(captured.out)
     assert outcome["stored"] is True
