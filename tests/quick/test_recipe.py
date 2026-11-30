@@ -1942,8 +1942,9 @@ def test_the_runner_ends_what_the_program_left_running_before_the_shell_returns(
 @pytest.mark.feature("quick-program-forced-stop")
 def test_the_program_holds_the_pane_terminal_and_the_shell_gets_it_back(tmp_path: Path) -> None:
     code = (
-        "import os, sys; print('foreground', os.tcgetpgrp(0) == os.getpgrp(), flush=True); "
-        "print('read', sys.stdin.readline().strip(), flush=True)"
+        "import os, sys; line = sys.stdin.readline().strip(); "
+        "print('foreground', os.tcgetpgrp(0) == os.getpgrp(), flush=True); "
+        "print('read', line, flush=True)"
     )
     handoff = (
         "import os, signal\n"
