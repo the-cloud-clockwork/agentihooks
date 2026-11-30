@@ -283,9 +283,15 @@ class NatsConsumer:
         self._swarm = swarm
         self._credentials = credentials
         self.created: int | None = None
+        self._on_fetch_error: Callable[[], None] | None = None
 
     def fetch(self, batch: int, timeout_ms: int) -> list[NatsDelivery]:
-        return self._loop.run(self._fetch(batch, timeout_ms))
+        try:
+            return self._loop.run(self._fetch(batch, timeout_ms))
+        except Exception:
+            if self._on_fetch_error is not None:
+                self._on_fetch_error()
+            raise
 
     async def _fetch(self, batch: int, timeout_ms: int) -> list[NatsDelivery]:
         loop = asyncio.get_running_loop()
@@ -449,8 +455,15 @@ class NatsEventLog:
             self._loop, subscription, self._js, policy, f"events.{durable}", self._swarm, self._credentials
         )
         consumer.created = created
+        consumer._on_fetch_error = functools.partial(self._discard, (durable, subject), consumer)
         self._consumers[(durable, subject)] = consumer
         return consumer
+
+
+    def _discard(self, key: tuple[str, str], consumer: NatsConsumer) -> None:
+        if self._consumers.get(key) is consumer:
+            del self._consumers[key]
+            self._loop.run(consumer._subscription.unsubscribe())
 
 
 @dataclass(frozen=True)
