@@ -23,7 +23,8 @@ import ssl
 import sys
 import threading
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from email.message import Message
 from pathlib import Path
 from typing import Any, cast
@@ -36,6 +37,7 @@ from scripts.swarm_ledger import ledger_blockers as blockers_module
 from scripts.swarm_ledger import ledger_server as served
 from scripts.swarm_ledger import ledger_task_duplicates as duplicates_module
 from scripts.swarm_ledger.api.services import Services
+from scripts.swarm_ledger.repository import heap
 
 server: Any = cast(Any, served)
 core: Any = server.core
@@ -82,6 +84,32 @@ TRIMMED = (
 RELAY, ALERTS = "relay", "alerts"
 UNRELAYED = "ledger-unrelayed.json"
 REPLAY_EVERY = 5
+
+
+class Hold:
+    """The write requests and upkeep passes in flight; once the last one ends the API forgets its cached ledger
+    copies and hands the freed heap back, so no whole ledger outlives the request that loaded it."""
+
+    def __init__(self) -> None:
+        self.count = 0
+        self.guard = threading.Lock()
+
+    @contextmanager
+    def held(self) -> Generator[None]:
+        """Count one request or pass in flight for the body of the with block."""
+        with self.guard:
+            self.count += 1
+        try:
+            yield
+        finally:
+            with self.guard:
+                self.count -= 1
+                dropped = server.stored.forget() if self.count == 0 else 0
+            if dropped:
+                heap.release()
+
+
+HOLD = Hold()
 
 
 def model_pairs(body: dict[str, Any]) -> list[str]:

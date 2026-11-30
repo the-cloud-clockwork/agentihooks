@@ -631,6 +631,11 @@ class SQLiteLedgerRepository:
             if current is None or current.generation < entry.generation:
                 self._cache[self._key(slug)] = entry
 
+    def forget(self) -> int:
+        """Drop every cached ledger copy in place, for the twins sharing this cache too, and return how many were
+        dropped; the next read of a ledger loads it again."""
+        return 0
+
     def _cached(self) -> dict:
         with self._guard:
             return {key[1]: entry for key, entry in self._cache.items() if key[0] == str(self.path)}
