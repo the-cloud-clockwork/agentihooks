@@ -1,0 +1,13 @@
+{
+  "id": "instruction-register-workstation-key",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ire-workstation-key",
+  "behaviour": "Workstation sessions obtain the instruction register key from the existing OpenBao credential reference while explicit keys retain precedence and hook environment loading stays network free.",
+  "seam": "account_slots.execute, workstation environment provisioning",
+  "tests": [
+    "tests/test_instruction_env.py::test_workstation_launch_gets_only_the_referenced_instruction_key",
+    "tests/test_instruction_env.py::test_workstation_launch_preserves_an_explicit_instruction_key",
+    "tests/test_instruction_env.py::test_workstation_without_openbao_preserves_its_environment",
+    "tests/test_instruction_env.py::test_hook_environment_loading_stays_network_free"
+  ]
+}
