@@ -231,7 +231,8 @@ def validate(canary: str) -> dict[str, Any]:
             requested.update(state="failed", reason=str(exc))
             _report(report, requested)
         raise
-    _report(report, requested)
+    if not child:
+        _report(report, requested)
     return result
 
 

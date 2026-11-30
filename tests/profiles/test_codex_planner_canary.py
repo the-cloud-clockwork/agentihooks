@@ -343,10 +343,12 @@ def test_a_recorded_sub_agent_of_the_planner_validates(
     planner = binding.validate(canary)
     binding.bind_child(report, {"id": "thread-scout", "parentThreadId": "thread-planner"})
     binding.bind_child(report, {"id": "thread-deeper", "parentThreadId": "thread-scout"})
+    recorded = report.read_text()
     for thread in ("thread-scout", "thread-deeper"):
         monkeypatch.setenv("CODEX_THREAD_ID", thread)
         result = binding.validate(canary)
         assert (result["pid"], result["home"], result["account"]) == (launched["pid"], str(home), "account-one")
+    assert report.read_text() == recorded
     assert json.loads(report.read_text())["sandbox_launch"] == launched
     assert binding.confirm(report, "planner", "codex", "account-one")["persona"] == planner["persona"]
 
@@ -498,3 +500,34 @@ def test_a_new_sub_agent_of_a_recorded_planner_is_written_once_to_a_private_file
     threads.unlink()
     binding.bind_child(report, {"id": "thread-scout"})
     assert not threads.exists()
+
+
+@pytest.mark.feature("codex-planner-sandbox-canary")
+def test_the_threads_file_is_never_written_through_a_planted_link(
+    mounted: tuple[Path, Path, dict[str, Any]], tmp_path: Path
+) -> None:
+    _, report, _ = mounted
+    target = tmp_path / "elsewhere"
+    target.write_text("")
+    report.with_name(report.name + binding.CHILDREN).symlink_to(target)
+    with pytest.raises(OSError):
+        binding.bind_child(report, {"id": "thread-scout", "parentThreadId": "thread-planner"})
+    assert target.read_text() == ""
+
+
+@pytest.mark.feature("codex-planner-sandbox-canary")
+def test_an_unreadable_report_ends_the_sub_agent_watch(
+    mounted: tuple[Path, Path, dict[str, Any]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.codex_session import supervisor
+
+    _, report, _ = mounted
+    report.write_text("{")
+    frames = [{"method": "turn/started", "params": {"threadId": "thread-scout"}}]
+    connection = Watched(frames, {"thread-scout": [{"id": "thread-scout", "parentThreadId": "thread-planner"}]})
+    supervisor.record_children(watched_record(), report, lambda endpoint, timeout_s: (connection, {}))
+    err = capsys.readouterr().err
+    assert connection.closed
+    assert connection.polls == [supervisor.POLL_S]
+    assert "the planner sub agent watch ended" in err
+    assert "lost the connection" not in err
