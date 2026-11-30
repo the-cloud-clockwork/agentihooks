@@ -10,7 +10,7 @@ pytestmark = pytest.mark.unit
 
 _ROOT = Path(__file__).resolve().parents[1]
 _QUEUE_LAB_CANDIDATES = {
-    "scripts/gate_protected.py": "d2c73d7ed40abb6a92de6c6d39f408cadf03983f",
+    "scripts/gate_protected.py": "36cee07047bd0dfe8e8c4acf229c548d377ccd8c",
     "scripts/ci_reuse.py": "6f8554f21eadceb527ff58074bc7c169594814e3",
 }
 
