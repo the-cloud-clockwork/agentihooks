@@ -14,10 +14,12 @@ from scripts.swarm.store import SwarmError
 from scripts.swarm_ledger import ledger_server as server
 from scripts.swarm_ledger.events import Hub
 from tests.swarm_ledger.test_caps_columns import browser as chromium_browser
-from tests.swarm_ledger.test_page_events import stub_page
+from tests.swarm_ledger.test_page_events import SLUG, stub_page
+from tests.swarm_ledger.test_page_events import live as page_live
 from tests.swarm_ledger.test_tabs import DOC, SWARM
 
 browser = chromium_browser
+live = page_live
 EVENTS_JS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger" / "static" / "js" / "events.js"
 UNREAD = ("history", "transfers", "launch_checks")
 PUBLISHED = {
@@ -40,9 +42,13 @@ PUBLISHED = {
 
 
 def page_parts() -> list[str]:
-    block = re.search(r"const SWARM_PARTS = \[(.*?)\];", EVENTS_JS.read_text(encoding="utf-8"), re.S)
-    assert block
-    return re.findall(r'"([a-z_]+)"', block.group(1))
+    return sorted(
+        {
+            name
+            for path in EVENTS_JS.parent.glob("*.js")
+            for name in re.findall(r"\bsw\??\.([a-z_]+)", path.read_text(encoding="utf-8"))
+        }
+    )
 
 
 @pytest.fixture
@@ -163,7 +169,7 @@ def test_a_swarm_whose_every_part_fails_streams_nothing_even_with_kept_values(
 
 @pytest.mark.feature("ledger-stream-swarm-parts")
 def test_the_stream_part_names_are_the_page_swarm_parts() -> None:
-    assert list(server.STREAM_PARTS) == page_parts()
+    assert set(server.STREAM_PARTS) == set(page_parts())
 
 
 @pytest.mark.feature("ledger-stream-swarm-parts")
@@ -186,3 +192,54 @@ def test_an_empty_or_partial_stream_swarm_keeps_the_parts_already_read(browser: 
     context.close()
     assert "engineer readable" in (agents or "")
     assert note == ""
+
+
+@pytest.mark.feature("ledger-stream-swarm-parts")
+def test_fallback_reads_only_page_parts_and_keeps_unused_previous_values(
+    sources: dict[str, Mock], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    healthy = server.stream_swarm("proof", None)
+    assert healthy
+    previous = {**healthy, "unused_previous": {"kept": True}}
+    refuse(sources["top_bottleneck"])
+    reader = Mock(wraps=server.swarm_part)
+    monkeypatch.setattr(server, "swarm_part", reader)
+    assert server.stream_swarm("proof", None, previous) == previous
+    assert [call.args[1] for call in reader.call_args_list] == list(server.STREAM_PARTS)
+
+
+@pytest.mark.feature("ledger-stream-swarm-parts")
+def test_live_whole_value_swarm_patches_keep_read_parts_and_granular_deletes_remove_them(
+    browser: Any, live: Any
+) -> None:
+    base, status = live
+    full = {
+        **status["value"],
+        "agents": [{"name": "engineer readable", "lane": "eng", "status": "working", "profile": "frontend"}],
+    }
+    status["value"] = full
+    context = browser.new_context(viewport={"width": 1920, "height": 1080})
+    requests = []
+    context.on("request", lambda request: requests.append(request.url))
+    page = context.new_page()
+    page.goto(f"{base}/{SLUG}")
+    page.locator("#tab-swarm").click()
+    page.wait_for_function("() => document.querySelector('#swarm-agents').textContent.includes('engineer readable')")
+    server.HUB.publish(SLUG, "swarm", None)
+    page.wait_for_function(
+        "() => document.querySelector('#swarm-note').textContent.includes('Last observed state shown')"
+    )
+    paused = {"config": {**full["config"], "state": "paused"}, "tasks": full["tasks"]}
+    server.HUB.publish(SLUG, "swarm", paused)
+    page.wait_for_function("() => document.querySelector('#swarm-state').textContent === 'paused'")
+    assert "engineer readable" in (page.locator("#swarm-agents").text_content() or "")
+    assert page.locator("#swarm-note").text_content() == ""
+    recovered = {**full, **paused}
+    server.HUB.publish(SLUG, "swarm", recovered)
+    page.wait_for_function("() => document.querySelector('#swarm-agents').textContent.includes('engineer readable')")
+    server.HUB.publish(SLUG, "swarm", {key: value for key, value in recovered.items() if key != "agents"})
+    page.wait_for_function("() => !document.querySelector('#swarm-agents').textContent.includes('engineer readable')")
+    assert [url for url in requests if url.split("?")[0] == f"{base}/api/v1/ledgers/{SLUG}/events"] == [
+        f"{base}/api/v1/ledgers/{SLUG}/events"
+    ]
+    context.close()

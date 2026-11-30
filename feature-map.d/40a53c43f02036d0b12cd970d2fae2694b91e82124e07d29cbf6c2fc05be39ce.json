@@ -12,6 +12,8 @@
     "tests/swarm_ledger/test_stream_swarm_parts.py::test_a_swarm_streams_only_while_its_config_answers_or_is_kept",
     "tests/swarm_ledger/test_stream_swarm_parts.py::test_a_swarm_whose_every_part_fails_streams_nothing_even_with_kept_values",
     "tests/swarm_ledger/test_stream_swarm_parts.py::test_the_stream_part_names_are_the_page_swarm_parts",
-    "tests/swarm_ledger/test_stream_swarm_parts.py::test_an_empty_or_partial_stream_swarm_keeps_the_parts_already_read"
+    "tests/swarm_ledger/test_stream_swarm_parts.py::test_an_empty_or_partial_stream_swarm_keeps_the_parts_already_read",
+    "tests/swarm_ledger/test_stream_swarm_parts.py::test_fallback_reads_only_page_parts_and_keeps_unused_previous_values",
+    "tests/swarm_ledger/test_stream_swarm_parts.py::test_live_whole_value_swarm_patches_keep_read_parts_and_granular_deletes_remove_them"
   ]
 }
