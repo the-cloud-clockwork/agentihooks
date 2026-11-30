@@ -71,6 +71,19 @@ def _places(lane: str, task: dict) -> str:
     return ""
 
 
+@dataclass(frozen=True)
+class Placement:
+    eligible: Callable[[str, dict, AgentRecord], bool]
+    probe: Callable[[str, dict], str] = _places
+
+    def __call__(self, lane: str, task: dict) -> str:
+        return self.probe(lane, task)
+
+
+def _eligible(probe: Callable, lane: str, task: dict, holder: AgentRecord) -> bool:
+    return not isinstance(probe, Placement) or probe.eligible(lane, task, holder)
+
+
 def probe(runtime, lane: str, task: dict) -> str:
     from scripts.swarm.profile_choice import ProfileUnresolved
     from scripts.swarm.seat_spawn import placed_elsewhere
@@ -145,7 +158,13 @@ def step(
             if _refused(refused.get(task["id"]), lane, now_ms):
                 continue
             victim = _victim(
-                [a for a in holders if a.name not in asked and not _recent_victim(slug, store, a.task, now_ms)],
+                [
+                    a
+                    for a in holders
+                    if a.name not in asked
+                    and not _recent_victim(slug, store, a.task, now_ms)
+                    and _eligible(probe, lane, task, a)
+                ],
                 rows,
                 doc,
                 graph,

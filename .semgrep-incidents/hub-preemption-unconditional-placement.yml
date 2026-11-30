@@ -1,0 +1,15 @@
+rules:
+  - id: hub-preemption-unconditional-placement
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Hub preemption must check each holder hive before asking for handoff.
+      The unconditional placement probe discards running work on hives that
+      cannot serve the waiting task.
+    paths:
+      include:
+        - /scripts/hub/preemption.py
+        - hub-preemption-unconditional-placement.py
+    pattern-either:
+      - pattern: preempt.Seats($ROWS, $ENDED, $OWNER, $READY, preempt._places, ...)
+      - pattern: preempt.Seats(..., placement=preempt._places, ...)
