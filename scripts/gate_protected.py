@@ -55,6 +55,21 @@ LAB_PINNED_INSTALL = {
         "--constraint grader/.github/ci-tools/lint-tools.lock PyYAML==6.0.3 jsonschema==4.25.1"
     ),
 }
+LAB_PULL_REQUEST = "github.event_name == 'pull_request'"
+LAB_EVENTS = f"{LAB_PULL_REQUEST} || github.event_name == 'merge_group'"
+LAB_BASE = (
+    "${{ github.event.pull_request.base.sha }}",
+    "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}",
+)
+LAB_HEAD = (
+    "${{ github.event.pull_request.head.sha }}",
+    "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}",
+)
+LAB_AUTHORITY = (
+    "python -m scripts.ci_lab_verdict authority . pull_request",
+    'python -m scripts.ci_lab_verdict authority . "$EVENT"',
+)
+LAB_EVENT = {"EVENT": "${{ github.event_name }}"}
 DOWNLOAD_ARTIFACT = "actions/download-artifact@"
 SUMMARY_DOWNLOADS = ("actions/download-artifact@v4", "actions/download-artifact@v8.0.2")
 SUMMARY_REPORTS = ("Download this run's test reports", "{durations,flakes}-3.*")
@@ -189,7 +204,7 @@ def _accepted_steps_renderings(type_gate: bool, postgres: bool, docs: bool, spli
         for summary in (False, True)
         for watcher_loss in (False, True)
         for required in requirements
-        for lab in (list[dict[str, Any]], ci_reuse.lab_verdict)
+        for lab in (list[dict[str, Any]], ci_reuse.lab_verdict, ci_reuse.queue_lab_verdict)
         for ledger in (list[dict[str, Any]], ci_reuse.ledger_required)
         for rerun in (list, ci_reuse.lost_rerun)
         for shape in (list, ci_reuse.inline_mutation)
@@ -270,16 +285,45 @@ def _pinned_lab_job(job: dict[str, Any] | None) -> dict[str, Any] | None:
     return {**job, "steps": [LAB_PINNED_INSTALL if step == LAB_INSTALL else step for step in steps]}
 
 
+def _merge_group_lab_job(job: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Return the reviewed pull request lab verdict job rendered to grade merge groups too, or the job unchanged.
+
+    The rendering runs on pull requests and merge groups, checks out the event's protected base, passes the event to
+    the authority reader and waits on the event's head. It exists only when each of those three steps is found.
+    """
+    if job is None or job.get("if") != LAB_PULL_REQUEST:
+        return job
+    rendering: dict[str, Any] = {**deepcopy(job), "if": LAB_EVENTS}
+    steps: list[dict[str, Any]] = rendering.get("steps") or []
+    changed: list[str] = []
+    for step in steps:
+        options: dict[str, Any] = step.get("with") or {}
+        env: dict[str, Any] = step.get("env") or {}
+        if options.get("ref") == LAB_BASE[0]:
+            step["with"] = options | {"ref": LAB_BASE[1]}
+            changed.append("checkout")
+        elif step.get("id") == "authority" and LAB_AUTHORITY[0] in str(step.get("run")):
+            step["env"] = env | LAB_EVENT
+            step["run"] = step["run"].replace(*LAB_AUTHORITY)
+            changed.append("authority")
+        elif step.get("id") == "verdict" and env.get("HEAD") == LAB_HEAD[0]:
+            step["env"] = env | {"HEAD": LAB_HEAD[1]}
+            changed.append("verdict")
+    return rendering if changed == ["checkout", "authority", "verdict"] else job
+
+
 def _lab_problems(base: dict[str, Any], head: dict[str, Any], gate: dict[str, Any]) -> list[str]:
     """Refuse a lab verdict job or a gate condition off its reviewed form.
 
     A gate whose base condition reads the lab verdict keeps that condition exactly. Any other gate reads the lab
     verdict, or the needs context by a computed key or as a whole, only through its base condition plus its exact lab
     clause. The lab verdict job may gain the grader checkout's parser and lint tool locks on its exact dependency
-    install, and never loses them.
+    install, and never loses them. It may also gain its exact merge group rendering, and never loses that.
     """
     problems: list[str] = []
-    if head.get(LAB_VERDICT_JOB) not in (base.get(LAB_VERDICT_JOB), _pinned_lab_job(base.get(LAB_VERDICT_JOB))):
+    reviewed = base.get(LAB_VERDICT_JOB)
+    accepted = [form for job in (reviewed, _pinned_lab_job(reviewed)) for form in (job, _merge_group_lab_job(job))]
+    if head.get(LAB_VERDICT_JOB) not in accepted:
         problems.append(
             "The head's lab verdict job differs from the reviewed rendering; the protected branch grades with its own."
         )
