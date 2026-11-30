@@ -91,6 +91,18 @@ def test_swarm_set_of_zero_drops_the_kept_push_at_once(env: tuple[Any, ...]) -> 
 
 
 @pytest.mark.feature("swarm-focus-id-push")
+def test_each_swarm_set_of_zero_moves_the_focus_push_off_mark(env: tuple[Any, ...]) -> None:
+    saved = env[0]
+    run(SLUG, "create", "--repo", "/repo")
+    assert run(SLUG, "set", "focus-push-minutes=30") == 0
+    assert saved.redis.get(saved.key(SLUG, "focus-push-off")) is None
+    assert run(SLUG, "set", "focus-push-minutes=0") == 0
+    assert run(SLUG, "set", "focus-push-minutes=60") == 0
+    assert run(SLUG, "set", "focus-push-minutes=0") == 0
+    assert saved.redis.get(saved.key(SLUG, "focus-push-off")) == "2"
+
+
+@pytest.mark.feature("swarm-focus-id-push")
 def test_focused_ids_come_first_then_urgent_and_ordered_ids_once_each_skipping_finished_work() -> None:
     tasks = [
         task("t1", phase="p2", rank="urgent"),

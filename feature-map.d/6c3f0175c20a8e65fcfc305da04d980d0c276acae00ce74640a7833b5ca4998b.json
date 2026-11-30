@@ -37,6 +37,11 @@
     "tests/swarm/test_focus_push.py::test_swarm_set_of_a_nonzero_period_or_another_key_keeps_the_kept_push",
     "tests/swarm/test_focus_push.py::test_swarm_set_of_zero_drops_the_kept_push_at_once",
     "tests/tick/steps/test_focus_id_push.py::test_a_zero_set_between_the_period_read_and_the_new_push_write_keeps_no_push",
-    "tests/tick/steps/test_focus_id_push.py::test_a_zero_set_during_a_push_stops_the_remaining_sends"
+    "tests/tick/steps/test_focus_id_push.py::test_a_zero_set_during_a_push_stops_the_remaining_sends",
+    "tests/tick/steps/test_focus_id_push.py::test_an_off_then_on_set_during_a_push_sends_no_old_ids_to_the_remaining_agents",
+    "tests/tick/steps/test_focus_id_push.py::test_an_off_then_on_set_before_a_kept_push_write_lands_resumes_no_old_ids",
+    "tests/tick/steps/test_focus_id_push.py::test_a_push_started_after_an_off_then_on_set_resumes_its_remaining_agents",
+    "tests/tick/steps/test_focus_id_push.py::test_a_kept_push_stored_without_an_off_mark_resumes_while_the_push_was_never_off",
+    "tests/swarm/test_focus_push.py::test_each_swarm_set_of_zero_moves_the_focus_push_off_mark"
   ]
 }
