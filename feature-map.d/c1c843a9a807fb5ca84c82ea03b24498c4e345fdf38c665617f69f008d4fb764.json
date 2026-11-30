@@ -2,10 +2,11 @@
   "id": "instruction-register-rate-every-candidate",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-ire-rate-every-candidate",
-  "behaviour": "The gateway reranker asks for one relevance score per candidate index and leaves an unscored candidate out of the ranked result, below the relevance floor; the gateway judge asks for a keep or replace verdict per candidate index and removes only a candidate with exactly one replace verdict, so a missing, malformed or repeated verdict keeps it; an unrelated instruction survives registration whether it is listed first or second.",
+  "behaviour": "The gateway reranker asks for one relevance score per candidate index and leaves an unscored candidate, or a row with no score, out of the ranked result, below the relevance floor; the gateway judge asks for a keep or replace verdict per candidate index and removes only a candidate with exactly one replace verdict, so a missing, malformed or repeated verdict keeps it; an unrelated instruction survives registration whether it is listed first or second.",
   "seam": "scripts.instruction_register.gateway.GatewayReranker.rerank and scripts.instruction_register.gateway.ChatJudge.judge as scripts.instruction_register.engine.Register.register reads them",
   "tests": [
     "tests/instruction_register/test_rate_every_candidate.py::test_reranker_leaves_an_unscored_candidate_out_and_asks_for_every_index",
+    "tests/instruction_register/test_rate_every_candidate.py::test_a_rerank_row_without_a_score_drops_alone",
     "tests/instruction_register/test_rate_every_candidate.py::test_judge_keeps_a_candidate_without_one_clear_replace_verdict",
     "tests/instruction_register/test_rate_every_candidate.py::test_a_candidate_the_reranker_leaves_unscored_is_kept",
     "tests/instruction_register/test_rate_every_candidate.py::test_a_candidate_the_judge_gives_no_verdict_is_kept",

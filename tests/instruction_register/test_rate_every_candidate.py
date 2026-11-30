@@ -98,6 +98,18 @@ def test_reranker_leaves_an_unscored_candidate_out_and_asks_for_every_index(monk
 
 
 @pytest.mark.feature("instruction-register-rate-every-candidate")
+def test_a_rerank_row_without_a_score_drops_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    answering(
+        monkeypatch,
+        lambda texts: {"scores": [{"index": 0}, {"index": 1, "relevance_score": 0.9}, {"index": 2}]},
+        verdicts(lambda text: "keep"),
+    )
+    items = candidates(3)
+
+    assert gateway.GatewayReranker().rerank("new rule", items, 10) == (Candidate(items[1].instruction, 0.9),)
+
+
+@pytest.mark.feature("instruction-register-rate-every-candidate")
 @pytest.mark.parametrize(
     "rows",
     [

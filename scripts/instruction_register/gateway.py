@@ -223,12 +223,12 @@ class GatewayReranker(Reranker):
         rows: list[dict[str, Any]] = answer["scores"]
         try:
             indices = _indices([row["index"] for row in rows], len(candidates))
-            scores = [row["relevance_score"] for row in rows]
-            if any(type(score) not in (int, float) or not math.isfinite(score) for score in scores):
+            scored = [(index, row["relevance_score"]) for index, row in zip(indices, rows) if "relevance_score" in row]
+            if any(type(score) not in (int, float) or not math.isfinite(score) for _, score in scored):
                 raise ValueError
         except (KeyError, TypeError, OverflowError, ValueError):
             raise ValueError("instruction gateway returned invalid ranked candidates") from None
-        ranked = (Candidate(candidates[index].instruction, float(score)) for index, score in zip(indices, scores))
+        ranked = (Candidate(candidates[index].instruction, float(score)) for index, score in scored)
         return tuple(sorted(ranked, key=lambda item: item.score, reverse=True))[: min(k, 10)]
 
 

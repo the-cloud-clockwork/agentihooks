@@ -156,7 +156,8 @@ def test_reranker_orders_scores_and_limits_results(server: GatewayServer) -> Non
         [{"index": 0, "relevance_score": True}],
         [{"index": 0, "relevance_score": float("nan")}],
         [{"index": 0, "relevance_score": 0.5}] * 2,
-        [{"index": 0}],
+        [{"index": 0}, {"index": 0, "relevance_score": 0.5}],
+        [{"relevance_score": 0.5}],
         "wrong",
     ],
 )
@@ -357,11 +358,11 @@ def test_provider_response_allowance_keeps_the_default_strict(server: GatewaySer
             "instruction gateway scores must be a list",
         ),
         (
-            {"choices": [{"message": {"content": '{"scores": [{"index": 0}]}'}}]},
+            {"choices": [{"message": {"content": '{"scores": [{"relevance_score": 0.5}]}'}}]},
             "instruction gateway returned invalid ranked candidates",
         ),
     ],
-    ids=["oversized", "non-object", "no-choice", "non-object-content", "bad-scores", "extra-fields", "missing-score"],
+    ids=["oversized", "non-object", "no-choice", "non-object-content", "bad-scores", "extra-fields", "missing-index"],
 )
 @pytest.mark.feature("instruction-register-gateway-cli")
 def test_reranker_failure_diagnostics(server: GatewayServer, reply: Any, message: str) -> None:

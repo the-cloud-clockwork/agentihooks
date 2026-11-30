@@ -125,9 +125,10 @@ The reranker calls chat completions with the new instruction and indexed
 candidate texts, and asks for one score per candidate. Its scoring response is a
 JSON object whose only key `scores` holds rows of integer `index` and numeric
 `relevance_score`. The adapter orders scores from highest to lowest and returns
-at most ten candidates. A candidate the response leaves unscored is left out, so
-it counts as below the relevance floor and is kept. Invalid, duplicate or out of
-range indices are refused.
+at most ten candidates. A candidate the response leaves unscored, or whose row
+carries no `relevance_score`, is left out, so it counts as below the relevance
+floor and is kept while the other rows still rank. Invalid, duplicate or out of
+range indices and non numeric scores are refused.
 
 The judge receives the new instruction and indexed candidate texts as data and
 asks for one verdict per candidate. It returns one JSON object whose only key
