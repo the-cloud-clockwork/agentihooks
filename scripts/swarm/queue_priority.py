@@ -4,12 +4,12 @@ import subprocess
 import uuid
 from collections.abc import Callable, Collection
 from contextlib import contextmanager
-from functools import cache
 from pathlib import Path
 from typing import Any
 
 from scripts.inbox.store import InboxError, InboxStore
 from scripts.swarm import freeze, lab_control, merge_queue, queue_record, ready, staged_compatibility
+from scripts.swarm.ledger_client import LedgerOffline
 from scripts.swarm.store import RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_alerts
 from scripts.swarm_ledger.repository import hierarchy
@@ -20,6 +20,7 @@ ALERT_SOURCE = ledger_alerts.MERGE
 DISPLACED = "queue-priority-displaced"
 DEFERRED = "queue-priority-deferred"
 DEFERRED_NOTE = "the ledger went offline during this pass; the next queue priority refresh decides it"
+SWARM = "swarm"
 ACTIVE = "queue-priority-active"
 ACTIVE_S = 3600
 ORDER = "merge-priority-order"
@@ -222,6 +223,25 @@ def request(store: RedisStore, slug: str, url: str, sender: str, tasks: list[dic
     return apply(store, slug, url, sender, tasks, journal, lift=lift)
 
 
+def remembered[T](read: Callable[[str], T]) -> Callable[[str], T]:
+    """``read`` asked once per key, its refusal included: a later ask for the same key answers or raises what the
+    first ask did."""
+    seen: dict[str, T | OSError] = {}
+
+    def once(key: str) -> T:
+        if key not in seen:
+            try:
+                seen[key] = read(key)
+            except OSError as exc:
+                seen[key] = exc
+        found = seen[key]
+        if isinstance(found, OSError):
+            raise found
+        return found
+
+    return once
+
+
 def lineage(
     above: Callable[[str], list[dict[str, Any]]], item: Callable[[str], dict[str, Any] | None], task: dict[str, Any]
 ) -> dict[str, tuple[str, str | None]]:
@@ -248,11 +268,11 @@ def entitled(ledger: Any, slug: str, tasks: list[dict[str, Any]]) -> bool:
     if not focus:
         return False
 
-    @cache
+    @remembered
     def above(node: str) -> list[dict[str, Any]]:
         return ledger.ancestors(slug, node)
 
-    @cache
+    @remembered
     def item(task_id: str) -> dict[str, Any] | None:
         return ledger.task(slug, task_id)
 
@@ -273,21 +293,46 @@ def entitled(ledger: Any, slug: str, tasks: list[dict[str, Any]]) -> bool:
 
 def automatic(store: RedisStore, slug: str, url: str, ledger: Any) -> dict[str, Any] | None:
     """Move a pull request that just entered the merge queue ahead of the waiting entries when its task is urgent or
-    focused, leaving the groups under test in place; None when no such task names it."""
+    focused, leaving the groups under test in place; None when no such task names it. When the ledger goes offline
+    during the pass the decision is deferred to the next refresh."""
     from redis.exceptions import NoPermissionError
 
-    tasks: list[dict[str, Any]] = ledger.tasks_targeting(slug, url)
-    if not entitled(ledger, slug, tasks):
-        return None
+    try:
+        tasks: list[dict[str, Any]] = ledger.tasks_targeting(slug, url)
+        if not entitled(ledger, slug, tasks):
+            return None
+    except LedgerOffline:
+        Deferred(store, slug).add(url)
+        return {"url": url, "deferred": DEFERRED_NOTE}
     try:
         return apply(store, slug, url, "swarm", tasks, queue_record.Journal(url))
     except (SwarmError, NoPermissionError) as exc:
         return {"url": url, "errors": [str(exc)]}
 
 
-def refresh(store: RedisStore, slug: str, tasks: list[dict], ledger=None) -> list[str]:
+def undefer(store: RedisStore, slug: str, ledger: Any) -> list[str]:
+    """Apply the priority each deferred pull request still earns while it waits in the merge queue and drop the rest;
+    a ledger still offline keeps them for the next refresh."""
+    deferred, actions = Deferred(store, slug), list[str]()
+    for url in deferred.urls():
+        try:
+            raw = merge_queue.graphql(merge_queue.STATE, {"url": url}, subprocess.run)["resource"]
+            if raw is not None and raw["mergeQueueEntry"] is not None:
+                tasks: list[dict[str, Any]] = ledger.tasks_targeting(slug, url)
+                if entitled(ledger, slug, tasks):
+                    reorder(store, slug, url, SWARM, tasks, queue_record.Journal(url), lift=False)
+                    actions.append(f"applied the queue priority an offline pass deferred to {url}")
+        except LedgerOffline:
+            return actions
+        except (SwarmError, InboxError, OSError) as exc:
+            actions.append(f"could not apply the queue priority an offline pass deferred to {url}: {exc}")
+        deferred.discard(url)
+    return actions
+
+
+def refresh(store: RedisStore, slug: str, tasks: list[dict[str, Any]], ledger: Any = None) -> list[str]:
     try:
         with exclusive(store, slug):
-            return requeue(store, slug, tasks, ledger)
+            return requeue(store, slug, tasks, ledger) + undefer(store, slug, ledger)
     except Busy as exc:
         return [f"merge queue priority waits: {exc}"]
