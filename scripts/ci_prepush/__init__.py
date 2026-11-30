@@ -122,9 +122,10 @@ def _snapshot_sources(root: Path, merge_base: str, grade: Path) -> None:
 
 
 def _size_step(root: Path, revision: str, grade: Path) -> list[tuple[str, list[str]]]:
-    if not _git(root, "ls-tree", revision, ALLOWLIST):
-        print(f"ci_prepush: size limits skipped; the merge base {revision[:12]} holds no {ALLOWLIST} to grade against.")
-        return []
+    for name in (ALLOWLIST, GRADER):
+        if not _git(root, "ls-tree", revision, name):
+            print(f"ci_prepush: size limits skipped; the merge base {revision[:12]} holds no {name} to grade against.")
+            return []
     for name in (ALLOWLIST, GRADER):
         target = grade / name
         target.parent.mkdir(parents=True, exist_ok=True)
