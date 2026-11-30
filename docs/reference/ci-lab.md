@@ -1938,10 +1938,10 @@ refuses a check that is not `lab/<gate>`, did not conclude `neutral`, names no o
 or whose pull request moved to another head, and exits `1` with the reason on standard error; a
 check run not named by that url form exits `2`. Otherwise it posts a notice signed as above, with
 the repository as the `html_url` GitHub returns for the check run spells it, the head, the pull
-request's base, the actor,
-`action` `rerequested` and the pull request's number, using the three settings `publish` uses. It
-prints `lab rerequest of <head> for pull request <number> answered <status>` and exits `0`, or exits
-`1` when the receiver refuses or cannot be reached.
+request's base, the actor, `action` `rerequested` and the pull request's number, using the three
+settings `publish` uses. It prints
+`lab rerequest of <head> for pull request <number> answered <status>` and exits `0`, or exits `1`
+when the receiver refuses or cannot be reached.
 
 The receiver records the notice as the `check_run` head a GitHub rerequest of the check records,
 so the scheduler grades it as a rerequested check run: under `<run>-<now_ms>`, rerunning the units
@@ -1955,7 +1955,7 @@ the `rerequested` check run only to that App's webhook. The lab's App subscribes
 event, and the organization webhook that feeds `/github` receives only `created` and `completed`
 check runs. An agent's installation token holds Checks read and gets
 `403 Resource not accessible by integration`. A gh login, an OAuth or classic personal token, cannot
-use the endpoint at all, and GitHub answered one `404`.
+use the endpoint at all.
 
 | Symptom | Cause | Action |
 |---|---|---|
