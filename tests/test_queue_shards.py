@@ -9,7 +9,7 @@ import yaml
 
 from scripts.shard_sizing import SLOWDOWN
 from tests import refresh_durations
-from tests.cpu_record import CPU_DURATIONS
+from tests.dev_durations import CPU_DURATIONS
 from tests.queue_shards import STARTUP_SECONDS, cpu_costs
 
 _ROOT = Path(__file__).resolve().parents[1]

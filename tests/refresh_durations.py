@@ -8,7 +8,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from tests.cpu_record import CPU_DURATIONS
+from tests.dev_durations import CPU_DURATIONS
 from tests.duration_coverage import collected_tests, validate_coverage
 
 _ROOT = Path(__file__).parent.parent

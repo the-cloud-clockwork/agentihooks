@@ -8,7 +8,7 @@ from collections.abc import Collection
 from pathlib import Path
 
 from scripts.shard_sizing import FIRST_SHARD_FILES, SECONDS_PER_SOURCE_BYTE, SLOWDOWN, source_sizes
-from tests.cpu_record import CPU_DURATIONS
+from tests.dev_durations import CPU_DURATIONS
 from tests.shard_budget import step_seconds
 from tests.shards import assign_nodes, discover_test_files, grouped_files
 

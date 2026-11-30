@@ -13,7 +13,6 @@ from pathlib import Path
 
 import pytest
 
-CPU_DURATIONS = ".test_durations.cpu"
 PROPERTY = "cpu_seconds"
 START = pytest.StashKey[float]()
 

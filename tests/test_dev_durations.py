@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from tests import dev_durations
-from tests.cpu_record import CPU_DURATIONS
+from tests.dev_durations import CPU_DURATIONS
 
 
 @pytest.fixture(autouse=True)
