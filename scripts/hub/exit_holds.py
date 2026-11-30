@@ -6,8 +6,6 @@ import json
 import time
 from typing import Any
 
-from redis.exceptions import WatchError
-
 from scripts.swarm.store import AgentRecord
 
 KEY = "exit-holds"
@@ -27,6 +25,8 @@ def note(store: Any, slug: str, agent: AgentRecord, check: str, now_ms: int) -> 
     the swarm's hash, read again whenever another hub writes it between them; each retry follows a write another hub
     committed, so the loop ends.
     """
+    from redis.exceptions import WatchError
+
     key, field = store.key(slug, KEY), f"{agent.execution_id}:{agent.generation}"
     with store.redis.pipeline() as pipe:
         while True:

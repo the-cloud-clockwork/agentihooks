@@ -407,7 +407,9 @@ def test_a_release_past_the_cap_keeps_the_record_it_writes(
 
 
 @pytest.mark.feature("hub-exit-hold-record")
+@pytest.mark.parametrize("stale_released_at", [2 * MINUTE, 18 * MINUTE])
 def test_swarm_status_names_each_held_exit_with_its_check(
+    stale_released_at: int,
     env: Any,  # noqa: F811
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
@@ -422,7 +424,7 @@ def test_swarm_status_names_each_held_exit_with_its_check(
     freed = AgentRecord("engineer@b", "eng", "t2", hive="hive-b", execution_id="ex-b", generation=1)
     stale = AgentRecord("engineer@c", "eng", "t3", hive="hive-c", execution_id="ex-c", generation=1)
     exit_holds.note(swarm, "sw", stale, "open ledger outage", MINUTE)
-    exit_holds.note(swarm, "sw", stale, "", 2 * MINUTE)
+    exit_holds.note(swarm, "sw", stale, "", stale_released_at)
     exit_holds.note(swarm, "sw", freed, "resume order unanswered", 24 * 60 * MINUTE + 3 * MINUTE)
     exit_holds.note(swarm, "sw", freed, "", 24 * 60 * MINUTE + 5 * MINUTE)
     exit_holds.note(swarm, "sw", held, "open provider outage", 24 * 60 * MINUTE + 4 * MINUTE)
