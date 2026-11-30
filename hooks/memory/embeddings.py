@@ -21,8 +21,13 @@ class TransientEmbeddingError(Exception):
     pass
 
 
+class EmbeddingRefusalError(ValueError):
+    pass
+
+
 class Embedder(Protocol):
-    """An adapter raises TransientEmbeddingError for a provider outage; any other exception is a defect."""
+    """An adapter raises TransientEmbeddingError for a provider outage and EmbeddingRefusalError when the provider
+    refuses the input; any other exception is a defect."""
 
     model: EmbeddingModel
 
