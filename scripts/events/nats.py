@@ -459,7 +459,6 @@ class NatsEventLog:
         self._consumers[(durable, subject)] = consumer
         return consumer
 
-
     def _discard(self, key: tuple[str, str], consumer: NatsConsumer) -> None:
         if self._consumers.get(key) is consumer:
             del self._consumers[key]
