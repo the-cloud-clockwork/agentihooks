@@ -1,4 +1,5 @@
 import re
+from collections.abc import Callable
 from typing import Any
 
 from scripts.swarm_ledger import ports
@@ -126,7 +127,7 @@ def freezes(doc: dict[str, Any]) -> set[str]:
 
 
 def withdraw(plan: dict[str, Any], ctx: OpContext) -> None:
-    if plan.get("done") or plan.get("state") == "done" or plan.get("out_of_scope"):
+    if not withdrawable(plan):
         return
     plan["out_of_scope"] = True
     plan[WITHDRAWN] = True
@@ -140,14 +141,21 @@ def withdraw(plan: dict[str, Any], ctx: OpContext) -> None:
     )
 
 
-def reconcile(doc: dict[str, Any], before: set[str], ctx: OpContext) -> None:
+def withdrawable(plan: dict[str, Any]) -> bool:
+    return not (plan.get("done") or plan.get("state") == "done" or plan.get("out_of_scope"))
+
+
+def reconcile(doc: dict[str, Any], before: set[str], ctx: OpContext, save: Callable[[], None]) -> None:
+    """Withdraw planning for frozen work and grade thawed work, calling save before the first change in place."""
     held = freezes(doc)
     for plan in doc.get("tasks", []):
-        if plan.get("enhances") in held:
+        if plan.get("enhances") in held and withdrawable(plan):
+            save()
             withdraw(plan, ctx)
     for task in list(doc.get("tasks", [])):
-        if task["id"] in before - held:
-            mark(doc, task, ports.swarm().claim_hold.grading(task), ctx)
+        if task["id"] in before - held and (problems := ports.swarm().claim_hold.grading(task)):
+            save()
+            mark(doc, task, problems, ctx)
 
 
 def grade(doc: dict[str, Any], task: dict[str, Any], ctx: OpContext) -> bool:

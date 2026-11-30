@@ -11,6 +11,7 @@ import pytest
 
 from scripts.events.bus import Bus, WorkQueue
 from scripts.events.config import BusConfig, QueuePolicy
+from scripts.events.envelope import Envelope
 from scripts.events.memory import open_bus
 from scripts.hive import lanes, registry, spoke
 from scripts.hub import admission, slots
@@ -20,6 +21,7 @@ from scripts.swarm.probe import ROOT
 from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.swarm.tick import tick
 from tests.helpers import narrow_ledger
+from tests.hive.test_lanes import Circulating
 from tests.swarm.test_readiness import NOW, SLUG, Clock, bus, clock, doc, snapshot, task  # noqa: F401
 from tests.swarm.test_tick import FakeRuntime, store, tasks  # noqa: F401
 
@@ -192,7 +194,7 @@ def test_refusals_by_hives_outside_its_pin_spend_none_of_an_offers_deliveries(bu
 
 @pytest.mark.feature("unfit-refusal-spends-no-delivery")
 def test_a_skipped_offer_is_released_for_another_hive_not_terminated() -> None:
-    delivery = SimpleNamespace(event=SimpleNamespace(key="pinned"), nak=Mock(), term=Mock())
+    delivery = SimpleNamespace(event=SimpleNamespace(id="ready:sw:pinned:1", key="pinned"), nak=Mock(), term=Mock())
     queue = SimpleNamespace(take=Mock(side_effect=[delivery, None]), release=Mock())
 
     assert readiness.take(cast(WorkQueue, queue), lambda: None, 0, lambda event: False) is None
@@ -200,6 +202,25 @@ def test_a_skipped_offer_is_released_for_another_hive_not_terminated() -> None:
     queue.release.assert_called_once_with(delivery, readiness.UNFIT_NAK_MS)
     delivery.nak.assert_not_called()
     delivery.term.assert_not_called()
+
+
+@pytest.mark.feature("ready-take-unfit-lane-bound")
+def test_a_take_releases_each_unfit_offer_and_ends_when_one_comes_round_again() -> None:
+    def event(key: str) -> Envelope:
+        return Envelope(f"ready:{SLUG}:{key}:1", "task.ready", SLUG, "task", key, 1, 9, "readiness", {"lane": "eng"})
+
+    queue = Circulating(event("pinned"), event("desk"))
+
+    assert readiness.take(cast(WorkQueue, queue), lambda: None, 1_000, lambda _event: False) is None
+    assert queue.taken == ["pinned", "desk", "pinned"]
+    assert [delivery.event.key for delivery in queue.waiting] == ["desk", "pinned"]
+
+    behind = Circulating(event("pinned"), event("desk"), event("plain"))
+    taken = readiness.take(cast(WorkQueue, behind), lambda: None, 1_000, lambda offered: offered.key == "plain")
+
+    assert taken is not None
+    assert taken.event.key == "plain"
+    assert behind.taken == ["pinned", "desk", "plain"]
 
 
 @pytest.fixture

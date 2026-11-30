@@ -1,5 +1,6 @@
 import json
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -286,3 +287,246 @@ def test_only_codex_planner_reports_move_into_the_existing_write_grant(
     assert report.is_file()
     assert report.stat().st_mode & 0o777 == 0o600
     assert f"profile_report={report}" in capsys.readouterr().out
+
+
+MISMATCH = "^sandbox planner launch binding mismatch$"
+
+
+class Watched:
+    """An app server connection that streams scripted notifications, answers thread reads, then drops."""
+
+    def __init__(self, frames: list[dict[str, Any]], threads: dict[str, list[dict[str, Any] | None]]) -> None:
+        self.frames, self.threads = frames, threads
+        self.requests: list[tuple[str, dict[str, Any]]] = []
+        self.polls: list[float] = []
+        self.listener: Callable[[dict[str, Any]], None] = lambda message: None
+        self.closed = False
+
+    def request(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        from scripts.codex_session import protocol
+
+        given = params or {}
+        self.requests.append((method, given))
+        if method != "thread/read":
+            return {"thread": {"id": given["threadId"]}}
+        answer = self.threads[given["threadId"]].pop(0)
+        if answer is None:
+            raise protocol.Refused("thread/read refused: no rollout found")
+        return {"thread": answer}
+
+    def poll(self, timeout_s: float) -> bool:
+        from scripts.codex_session import protocol
+
+        self.polls.append(timeout_s)
+        if not self.frames:
+            raise protocol.ProtocolError("the event stream lost the connection: ConnectionClosedOK")
+        self.listener(self.frames.pop(0))
+        return True
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def watched_record() -> Any:
+    from scripts.codex_session import supervisor
+
+    record = supervisor.TransportRecord("execution", 1, "plan-seat", "planner-test", "plan-task", "unix:///run/cx/s")
+    return supervisor.replace(record, thread_id="thread-planner")
+
+
+@pytest.mark.feature("codex-planner-sandbox-canary")
+def test_a_recorded_sub_agent_of_the_planner_validates(
+    mounted: tuple[Path, Path, dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home, report, launched = mounted
+    canary = binding.inspect(home, "planner", "codex")["canary"]
+    planner = binding.validate(canary)
+    binding.bind_child(report, {"id": "thread-scout", "parentThreadId": "thread-planner"})
+    recorded = report.read_text()
+    monkeypatch.setenv("CODEX_THREAD_ID", "thread-scout")
+    result = binding.validate(canary)
+    assert (result["pid"], result["home"], result["account"]) == (launched["pid"], str(home), "account-one")
+    assert report.read_text() == recorded
+    assert json.loads(report.read_text())["sandbox_launch"] == launched
+    assert binding.confirm(report, "planner", "codex", "account-one")["persona"] == planner["persona"]
+
+
+@pytest.mark.parametrize("parent", ["thread-other", None, "thread-deeper", "thread-scout"])
+@pytest.mark.feature("codex-planner-sandbox-canary")
+def test_a_thread_whose_parent_is_not_the_planner_thread_stays_refused(
+    mounted: tuple[Path, Path, dict[str, Any]], monkeypatch: pytest.MonkeyPatch, parent: str | None
+) -> None:
+    home, report, _ = mounted
+    binding.bind_child(report, {"id": "thread-scout", "parentThreadId": "thread-planner"})
+    binding.bind_child(report, {"id": "thread-deeper", "parentThreadId": parent})
+    monkeypatch.setenv("CODEX_THREAD_ID", "thread-deeper")
+    with pytest.raises(ValueError, match=MISMATCH):
+        binding.validate(binding.inspect(home, "planner", "codex")["canary"])
+
+
+@pytest.mark.feature("codex-planner-sandbox-canary")
+def test_a_refused_thread_leaves_the_planner_record_validated(
+    mounted: tuple[Path, Path, dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home, report, _ = mounted
+    canary = binding.inspect(home, "planner", "codex")["canary"]
+    planner = binding.validate(canary)
+    monkeypatch.setenv("CODEX_THREAD_ID", "thread-other")
+    with pytest.raises(ValueError, match=MISMATCH):
+        binding.validate(canary)
+    assert json.loads(report.read_text())["state"] == "validated"
+    assert binding.confirm(report, "planner", "codex", "account-one") == planner
+
+
+@pytest.mark.feature("codex-planner-sandbox-canary")
+def test_a_failing_recorded_sub_agent_leaves_the_planner_record_validated(
+    mounted: tuple[Path, Path, dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home, report, _ = mounted
+    planner = binding.validate(binding.inspect(home, "planner", "codex")["canary"])
+    binding.bind_child(report, {"id": "thread-scout", "parentThreadId": "thread-planner"})
+    monkeypatch.setenv("CODEX_THREAD_ID", "thread-scout")
+    with pytest.raises(ValueError, match="canary mismatch"):
+        binding.validate("other-canary")
+    assert json.loads(report.read_text())["state"] == "validated"
+    assert binding.confirm(report, "planner", "codex", "account-one") == planner
+
+
+@pytest.mark.feature("codex-planner-sandbox-canary")
+def test_the_binding_record_reads_the_sandboxed_planner_report(mounted: tuple[Path, Path, dict[str, Any]]) -> None:
+    home, _, _ = mounted
+    binding.validate(binding.inspect(home, "planner", "codex")["canary"])
+    shown = binding.record()
+    assert (shown["profile"], shown["harness"], shown["state"], shown["account"]) == (
+        "planner",
+        "codex",
+        "validated",
+        "account-one",
+    )
+
+
+@pytest.mark.feature("codex-planner-sandbox-canary")
+def test_the_supervisor_records_the_sub_agents_of_the_bound_planner_thread(
+    mounted: tuple[Path, Path, dict[str, Any]], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.codex_session import supervisor
+
+    home, report, launched = mounted
+    frames = [
+        {"method": "turn/started", "params": {"threadId": "thread-planner"}},
+        {"method": "thread/status/changed", "params": {"threadId": "thread-scout"}},
+        {"method": "item/started", "params": {"threadId": "thread-scout"}},
+        {"method": "turn/started", "params": {"threadId": "thread-foreign"}},
+        {"method": "item/started", "params": {"threadId": "thread-scout"}},
+        {"method": "account/rateLimits/updated", "params": {}},
+    ]
+    threads: dict[str, list[dict[str, Any] | None]] = {
+        "thread-scout": [None, {"id": "thread-scout", "parentThreadId": "thread-planner"}],
+        "thread-foreign": [{"id": "thread-foreign", "parentThreadId": "thread-elsewhere"}],
+    }
+    connection = Watched(frames, threads)
+    opened = []
+
+    def connect(endpoint: str, timeout_s: float) -> tuple[Watched, dict[str, Any]]:
+        opened.append((endpoint, timeout_s))
+        return connection, {}
+
+    supervisor.record_children(watched_record(), report, connect)
+    assert opened == [("/run/cx/s", supervisor.STARTUP_TIMEOUT_S)]
+    assert connection.polls == [supervisor.POLL_S] * 7
+    read = {"includeTurns": False}
+    assert connection.requests == [
+        ("thread/resume", {"threadId": "thread-planner"}),
+        ("thread/read", {"threadId": "thread-scout", **read}),
+        ("thread/read", {"threadId": "thread-scout", **read}),
+        ("thread/read", {"threadId": "thread-foreign", **read}),
+    ]
+    assert connection.closed
+    assert "lost the connection" in capsys.readouterr().err
+    canary = binding.inspect(home, "planner", "codex")["canary"]
+    monkeypatch.setenv("CODEX_THREAD_ID", "thread-scout")
+    assert binding.validate(canary)["pid"] == launched["pid"]
+    monkeypatch.setenv("CODEX_THREAD_ID", "thread-foreign")
+    with pytest.raises(ValueError, match=MISMATCH):
+        binding.validate(canary)
+
+
+@pytest.mark.feature("codex-planner-sandbox-canary")
+def test_only_a_sandboxed_planner_launch_watches_its_sub_agents(
+    mounted: tuple[Path, Path, dict[str, Any]], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.codex_session import protocol, supervisor
+
+    _, report, _ = mounted
+    opened = []
+
+    def refuse(endpoint: str, timeout_s: float) -> tuple[Watched, dict[str, Any]]:
+        opened.append(endpoint)
+        raise protocol.ProtocolError("cannot open the app-server socket: FileNotFoundError")
+
+    monkeypatch.setattr(supervisor.protocol, "connect", refuse)
+    record = watched_record()
+    assert supervisor.watch_children({"AGENTIHOOKS_PROFILE": "engineer", binding.REPORT: str(report)}, record) is None
+    assert supervisor.watch_children({"AGENTIHOOKS_PROFILE": "planner"}, record) is None
+    assert opened == []
+    watch = supervisor.watch_children({"AGENTIHOOKS_PROFILE": "planner", binding.REPORT: str(report)}, record)
+    assert watch is not None
+    assert watch.daemon
+    watch.join(30)
+    assert not watch.is_alive()
+    assert supervisor.record_children(record, report) is None
+    assert opened == ["/run/cx/s", "/run/cx/s"]
+    assert capsys.readouterr().err.count("cannot open the app-server socket") == 2
+
+
+@pytest.mark.feature("codex-planner-sandbox-canary")
+def test_a_new_sub_agent_of_a_recorded_planner_is_written_once_to_a_private_file(
+    mounted: tuple[Path, Path, dict[str, Any]],
+) -> None:
+    _, report, _ = mounted
+    threads = report.with_name(report.name + binding.CHILDREN)
+    binding.bind_child(report, {"parentThreadId": "thread-planner"})
+    binding.bind_child(report, {"id": "thread-planner", "parentThreadId": "thread-planner"})
+    assert not threads.exists()
+    scout = {"id": "thread-scout", "parentThreadId": "thread-planner"}
+    binding.bind_child(report, scout)
+    binding.bind_child(report, scout)
+    assert threads.read_text() == "thread-scout\n"
+    assert threads.stat().st_mode & 0o777 == 0o600
+    unlaunched = json.loads(report.read_text())
+    del unlaunched["sandbox_launch"]
+    report.write_text(json.dumps(unlaunched))
+    threads.unlink()
+    binding.bind_child(report, {"id": "thread-scout"})
+    assert not threads.exists()
+
+
+@pytest.mark.feature("codex-planner-sandbox-canary")
+def test_the_threads_file_is_never_written_through_a_planted_link(
+    mounted: tuple[Path, Path, dict[str, Any]], tmp_path: Path
+) -> None:
+    _, report, _ = mounted
+    target = tmp_path / "elsewhere"
+    target.write_text("")
+    report.with_name(report.name + binding.CHILDREN).symlink_to(target)
+    with pytest.raises(OSError):
+        binding.bind_child(report, {"id": "thread-scout", "parentThreadId": "thread-planner"})
+    assert target.read_text() == ""
+
+
+@pytest.mark.feature("codex-planner-sandbox-canary")
+def test_an_unreadable_report_ends_the_sub_agent_watch(
+    mounted: tuple[Path, Path, dict[str, Any]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.codex_session import supervisor
+
+    _, report, _ = mounted
+    report.write_text("{")
+    frames = [{"method": "turn/started", "params": {"threadId": "thread-scout"}}]
+    connection = Watched(frames, {"thread-scout": [{"id": "thread-scout", "parentThreadId": "thread-planner"}]})
+    supervisor.record_children(watched_record(), report, lambda endpoint, timeout_s: (connection, {}))
+    err = capsys.readouterr().err
+    assert connection.closed
+    assert connection.polls == [supervisor.POLL_S]
+    assert "the planner sub agent watch ended" in err
+    assert "lost the connection" not in err

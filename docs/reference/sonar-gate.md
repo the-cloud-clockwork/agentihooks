@@ -140,8 +140,10 @@ three to four times slower. `Take each shard's coverage as it lands` runs
 results service, the same service `download-artifact` uses for the current run,
 with the job's runtime token. It holds no GitHub token, so it spends no REST
 quota. It downloads each shard's coverage artifact into
-`.coverage-shards/<artifact name>` when the artifact is listed. While shards
-still run, it flattens each database it holds into `flat-<name>` beside it.
+`.coverage-shards/<artifact name>` when the artifact is listed. The artifacts
+one listing offers download side by side, at most eight at once (`WORKERS`).
+While shards still run, it flattens each database it holds into `flat-<name>`
+beside it.
 
 A push to `dev` runs the analysis in `sonar-after-unit`, which also needs
 `unit` and shows as `sonar` on that push. It runs the same steps once every unit
