@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from scripts import ci_reuse, ci_runner_trust, ci_wiring, gate_protected
+from scripts import ci_gate_queue, ci_reuse, ci_runner_trust, ci_wiring, gate_protected
 
 pytestmark = pytest.mark.unit
 
@@ -301,3 +301,81 @@ def test_the_repository_summary_with_the_queue_lab_verdict_grades_merge_groups_f
         run = run.replace(ci_reuse.LAB_VERDICT, getattr(ci_reuse, "QUEUE_LAB_VERDICT"))
     result = _gate(run, _merge_group_needs(lab), "merge_group")
     assert (result.returncode == 0) == passed, result.stdout + result.stderr
+
+
+def _lab_watcher(runner: str, deferred: bool, lab: bool) -> dict[str, Any]:
+    rendering = ci_gate_queue.watcher(runner, deferred=deferred)
+    if lab:
+        rendering["needs"].append("lab-verdict")
+        _step(rendering, "watch")["env"]["LAB_VERDICT"] = "${{ toJSON(needs.lab-verdict) }}"
+    return rendering
+
+
+@pytest.mark.parametrize("deferred", [False, True])
+@pytest.mark.parametrize("lab", [False, True])
+@pytest.mark.feature("protected-grader-pins-gate-names")
+def test_only_the_exact_lab_watcher_dependency_and_environment_are_admitted(deferred: bool, lab: bool) -> None:
+    workflows, head, config, actors = _forms()
+    jobs = head["test.yml"]["jobs"]
+    runner = jobs["gate-required"]["runs-on"]
+    rendering = _lab_watcher(runner, deferred, lab)
+    jobs["queue-fail-fast"] = rendering
+    if lab:
+        jobs["lab-verdict"] = _queued(_lab(head))
+        summary = _summary(head)
+        summary["run"] = summary["run"].replace(ci_reuse.LAB_VERDICT, getattr(ci_reuse, "QUEUE_LAB_VERDICT"))
+    before = copy.deepcopy(head)
+    expected = copy.deepcopy(head)
+    expected["test.yml"]["jobs"]["gate-required"]["name"] = gate_protected.GATE
+    expected["test.yml"]["jobs"]["queue-fail-fast"]["name"] = "queue-fail-fast"
+    assert ci_gate_queue.normalize(head) == expected
+    assert gate_protected.grade(workflows, config, head, config, actors) == []
+    assert head == before
+    assert getattr(ci_gate_queue, "watcher")(runner, deferred=deferred, lab=lab) == rendering
+
+
+@pytest.mark.parametrize("deferred", [False, True])
+@pytest.mark.parametrize(
+    "edit",
+    [
+        "missing env",
+        "missing lab env",
+        "extra env",
+        "lab env without need",
+        "extra watcher need",
+        "extra summary need",
+        "command",
+    ],
+)
+@pytest.mark.feature("protected-grader-pins-gate-names")
+def test_the_lab_watcher_refuses_inconsistent_or_weakened_fields(deferred: bool, edit: str) -> None:
+    workflows, head, config, actors = _forms()
+    jobs = head["test.yml"]["jobs"]
+    early = _lab_watcher(jobs["gate-required"]["runs-on"], deferred, True)
+    jobs["queue-fail-fast"] = early
+    jobs["lab-verdict"] = _queued(_lab(head))
+    summary = _summary(head)
+    summary["run"] = summary["run"].replace(ci_reuse.LAB_VERDICT, getattr(ci_reuse, "QUEUE_LAB_VERDICT"))
+    watch = _step(early, "watch")
+    if edit == "missing env":
+        watch.pop("env")
+    elif edit == "missing lab env":
+        watch["env"].pop("LAB_VERDICT")
+    elif edit == "extra env":
+        watch["env"]["UNREVIEWED"] = "true"
+    elif edit == "lab env without need":
+        early["needs"].remove("lab-verdict")
+    elif edit == "extra watcher need":
+        early["needs"].append("unreviewed")
+    elif edit == "extra summary need":
+        jobs["gate-required"]["needs"].append("unreviewed")
+    else:
+        watch["run"] = "true"
+    message = (
+        "The early queue gate must preserve the reviewed graded inventory"
+        if edit == "extra summary need"
+        else "The early queue gate must use the exact reviewed context pair and verifier"
+    )
+    with pytest.raises(ValueError, match=message):
+        ci_gate_queue.normalize(head)
+    assert gate_protected.grade(workflows, config, head, config, actors) == [message]

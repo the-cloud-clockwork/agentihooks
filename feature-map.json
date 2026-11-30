@@ -10541,8 +10541,8 @@
       "id": "protected-grader-pins-gate-names",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-protected-pin-gate-names",
-      "behaviour": "The protected grader refuses a head that changes the reviewed name of the required gate pair, so an added need on the required gate is refused whether the head writes the gate names as expressions or plain text, and the canonical head still grades green. The reviewed event aware lab verdict rendering keeps its protected event base, exact dependency install, trust, conditions and fields; partial, weakened or unreviewed forms are refused.",
-      "seam": "gate_protected.grade",
+      "behaviour": "The protected grader refuses a head that changes the reviewed name of the required gate pair, so an added need on the required gate is refused whether the head writes the gate names as expressions or plain text, and the canonical head still grades green. The reviewed event aware lab verdict rendering keeps its protected event base, exact dependency install, trust, conditions and fields; partial, weakened or unreviewed forms are refused. Both existing watcher forms and their exact lab dependency and serialized verdict variation are admitted; inconsistent dependencies and environment or extra fields are rejected.",
+      "seam": "gate_protected.grade, ci_gate_queue.watcher and ci_gate_queue.normalize",
       "tests": [
         "tests/test_ci_gate_queue.py::test_protected_grading_refuses_an_added_gate_need_whatever_form_the_gate_names_take",
         "tests/test_gate_protected_lab_queue.py::test_the_repository_lab_job_is_the_reviewed_pull_request_rendering",
@@ -10552,7 +10552,9 @@
         "tests/test_gate_protected_lab_queue.py::test_a_partial_merge_group_rendering_is_red",
         "tests/test_gate_protected_lab_queue.py::test_the_merge_group_rendering_cannot_change_any_other_field",
         "tests/test_gate_protected_lab_queue.py::test_an_unreviewed_base_gains_no_merge_group_rendering",
-        "tests/test_gate_protected_lab_queue.py::test_the_merge_group_rendering_leaves_the_reviewed_job_unchanged"
+        "tests/test_gate_protected_lab_queue.py::test_the_merge_group_rendering_leaves_the_reviewed_job_unchanged",
+        "tests/test_gate_protected_lab_queue.py::test_only_the_exact_lab_watcher_dependency_and_environment_are_admitted",
+        "tests/test_gate_protected_lab_queue.py::test_the_lab_watcher_refuses_inconsistent_or_weakened_fields"
       ]
     },
     {
