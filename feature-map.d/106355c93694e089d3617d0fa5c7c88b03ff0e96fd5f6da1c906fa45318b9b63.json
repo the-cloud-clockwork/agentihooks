@@ -13,6 +13,7 @@
     "tests/swarm_ledger/test_export_answer_deadline.py::test_an_export_stalled_between_reads_closes_its_connection_once_its_caller_hangs_up",
     "tests/swarm_ledger/test_export_answer_deadline.py::test_an_abandoned_export_starts_no_statement_and_closes_its_connection",
     "tests/swarm_ledger/test_export_answer_deadline.py::test_an_abandoned_export_takes_no_new_connection",
-    "tests/swarm_ledger/test_export_answer_deadline.py::test_exports_wait_for_the_pool_to_measure_the_server_before_a_second_takes_a_slot"
+    "tests/swarm_ledger/test_export_answer_deadline.py::test_exports_wait_for_the_pool_to_measure_the_server_before_a_second_takes_a_slot",
+    "tests/swarm_ledger/test_export_answer_deadline.py::test_a_pool_of_two_waits_out_the_checkout_deadline_for_its_one_export_slot"
   ]
 }

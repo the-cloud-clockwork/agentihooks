@@ -33,11 +33,11 @@ def raised(exc: Exception) -> bytes:
 
 
 def abandon_on_hang_up(sock: socket.socket, answered: int, export: postgres.Export) -> None:
-    """Abandon ``export`` once the caller on ``sock`` hangs up, unless its answer ends first and writes to the pipe
-    end ``answered``."""
+    """Abandon ``export`` once the caller on ``sock`` hangs up, unless its answer ends first and closes the write end
+    of the pipe whose read end is ``answered``."""
     poller = select.poll()
     poller.register(sock, select.POLLHUP)
-    poller.register(answered, select.POLLIN)
+    poller.register(answered)
     if any(fd == sock.fileno() for fd, _ in poller.poll()):
         export.abandon()
 
@@ -51,15 +51,14 @@ def watched(sock: socket.socket, path: str) -> Generator[None]:
         return
     export = postgres.Export()
     answered, answering = os.pipe()
-    watcher = threading.Thread(target=abandon_on_hang_up, args=(sock, answered, export), daemon=True)
+    watcher = threading.Thread(target=abandon_on_hang_up, args=(sock, answered, export))
     watcher.start()
     try:
         with postgres.exporting(export):
             yield
     finally:
-        os.write(answering, b"\0")
-        watcher.join()
         os.close(answering)
+        watcher.join()
         os.close(answered)
 
 

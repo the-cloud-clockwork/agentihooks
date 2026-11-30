@@ -191,14 +191,14 @@ class Export:
 
     def __init__(self) -> None:
         self.lock = threading.Lock()
-        self.abandoned = False
+        self.abandoned = threading.Event()
         self.held: list[Any] = []
 
     def abandon(self) -> None:
         """Mark the caller gone, then cancel the statement running on each of this export's connections and close
         it, ending its transaction on the server at once."""
         with self.lock:
-            self.abandoned = True
+            self.abandoned.set()
             for raw in self.held:
                 if not raw.closed:
                     raw.cancel()
@@ -206,7 +206,7 @@ class Export:
 
     def check(self) -> None:
         """Refuse to go on once the caller hung up."""
-        if self.abandoned:
+        if self.abandoned.is_set():
             raise sqlite3.OperationalError(ABANDONED)
 
     def hold(self, raw: Any) -> None:
@@ -218,7 +218,7 @@ class Export:
         """Stop counting ``raw`` as this export's; whether the caller hung up, so ``raw`` must close."""
         with self.lock:
             self.held.remove(raw)
-            return self.abandoned
+            return self.abandoned.is_set()
 
 
 EXPORT: ContextVar[Export | None] = ContextVar("ledger_export", default=None)
@@ -469,7 +469,7 @@ class Connection:
 
     def rollback(self) -> None:
         self._after_commit.clear()
-        if self.export is not None and self.export.abandoned:
+        if self.export is not None and self.export.abandoned.is_set():
             return
         with mapped():
             self.raw.rollback()

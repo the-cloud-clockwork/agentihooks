@@ -264,6 +264,30 @@ def test_an_export_the_full_pool_refuses_gives_back_its_export_slot(
 
 
 @pytest.mark.feature("ledger-export-answer-abandoned")
+def test_a_pool_of_two_waits_out_the_checkout_deadline_for_its_one_export_slot(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_LEDGER_POOL_SHARE", "0.02")
+    pool = postgres.Pool(ADDRESS)
+    pool.take(export=True)
+    waits: list[float | None] = []
+
+    def wait(timeout: float | None = None) -> bool:
+        waits.append(timeout)
+        return True
+
+    with monkeypatch.context() as patched:
+        clock = iter((0.0, 4.5, 5.0))
+        patched.setattr(postgres.time, "monotonic", lambda: next(clock))
+        patched.setattr(pool.exports, "wait", wait)
+        with pytest.raises(postgres.sqlite3.OperationalError, match="^ledger database pool export share exhausted$"):
+            pool.take(export=True)
+    assert waits == [0.5]
+    assert pool.exporting == 1
+    assert len(database.made) == 1
+
+
+@pytest.mark.feature("ledger-export-answer-abandoned")
 def test_an_export_stalled_between_reads_closes_its_connection_once_its_caller_hangs_up(
     database: Database, writer: Path
 ) -> None:
