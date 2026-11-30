@@ -9,7 +9,7 @@ import pytest
 from hooks.context import operator_words
 from scripts.swarm import troubleshooting_crew
 from scripts.swarm_ledger import ledger_core as core
-from scripts.swarm_ledger import ledger_freezes, ledger_tasks, new_ledger
+from scripts.swarm_ledger import ledger_freezes, ledger_relay, ledger_tasks, new_ledger
 from scripts.swarm_ledger.api import resources, schemas
 from scripts.swarm_ledger.repository import rows
 from tests.swarm_ledger import legacy_page
@@ -809,3 +809,48 @@ def test_the_window_after_his_row_is_read_on_one_clock(monkeypatch: pytest.Monke
     state, rejected = write("freeze_clear", by=MASTER, target="plans/a", quote="freeze the swarm v2 plan")
     assert rejected
     assert targets(state) == [("focus", "plans/a")]
+
+
+@pytest.mark.parametrize("focus", ["lane:eng", "kind:code"])
+@pytest.mark.feature("swarm-operator-focus-hold")
+def test_a_masters_freeze_on_work_his_lane_or_kind_focus_selects_needs_his_words(focus: str) -> None:
+    freeze(focus, verb="focus")
+    for target in ("tasks/t1", "slices/a.first", "phases/p1", "plans/a"):
+        state, rejected = freeze(target, verb="freeze", by=MASTER)
+        assert rejected
+        assert targets(state) == [("focus", focus)]
+        assert any(f"focus {focus} is operator ordered" in warning for warning in state["_meta"]["warnings"])
+    operator_words.record(MASTER, "Freeze the build task under plan a")
+    state, rejected = freeze("tasks/t1", verb="freeze", by=MASTER, quote="freeze the build task")
+    assert rejected == []
+    assert targets(state) == [("focus", focus), ("freeze", "tasks/t1")]
+
+
+@pytest.mark.feature("swarm-operator-focus-hold")
+def test_a_masters_freeze_on_work_outside_his_lane_focus_needs_no_words() -> None:
+    freeze("lane:eng", verb="focus")
+    for target in ("tasks/t2", "phases/p2"):
+        state, rejected = freeze(target, verb="freeze", by=MASTER)
+        assert rejected == []
+    assert targets(state) == [("focus", "lane:eng"), ("freeze", "tasks/t2"), ("freeze", "phases/p2")]
+
+
+@pytest.mark.feature("swarm-operator-focus-hold")
+def test_a_longer_span_of_the_message_that_ordered_another_focus_cannot_clear_his_row() -> None:
+    freeze("plans/a", verb="focus")
+    operator_words.record(MASTER, "Focus plan b next while plan a waits")
+    freeze("plans/b", verb="focus", by=MASTER, quote="focus plan b next")
+    state, rejected = write("freeze_clear", by=MASTER, target="plans/a", quote="focus plan b next while plan a waits")
+    assert rejected
+    assert targets(state) == [("focus", "plans/a"), ("focus", "plans/b")]
+    operator_words.record(MASTER, "Clear the focus on plan a now")
+    state, rejected = write("freeze_clear", by=MASTER, target="plans/a", quote="clear the focus on plan a")
+    assert rejected == []
+    assert targets(state) == [("focus", "plans/b")]
+
+
+@pytest.mark.feature("swarm-operator-focus-hold")
+def test_the_recorded_message_is_the_whole_order_that_holds_his_quoted_words() -> None:
+    operator_words.record(MASTER, "Focus plan b next while plan a waits")
+    assert ledger_relay.recorded(MASTER, "plan b next") == "Focus plan b next while plan a waits"
+    assert ledger_relay.recorded(MASTER, "words he never said") == ""
