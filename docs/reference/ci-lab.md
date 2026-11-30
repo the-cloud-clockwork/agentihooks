@@ -2743,10 +2743,11 @@ Every pass starts by retiring the merge group grades whose merge group was eject
 `agentihooks-ci:origins` holds the origin of each live grade: its class, repository, head and grade
 ref, written when the grade starts. `Scheduler._retire_groups` lists the `refs/heads/gh-readonly-queue/*`
 refs of each repository that has a live merge group grade, once per pass, and closes each such
-grade whose head no ref carries and `Expander.reachable` says no other ref every node mirror
-fetches reaches. The merge queue deletes a group's ref as soon as the group's own Actions run ends,
-so a head that merged with its group, which the dev branch then reaches, keeps grading to its
-verdict. Each uncarried head is asked until `reachable` answers yes, and a yes is remembered for the
+grade whose head no ref carries and the dev branch of its repository does not reach, an ejected
+group, even when another branch or pull request names it. The merge queue deletes a group's ref as
+soon as the group's own Actions run ends, so a head that merged with its group, which dev then
+reaches, keeps grading to its verdict. `Expander.dev_reaches` answers from the dev head fetched into
+the mirror alone. Each uncarried head is asked until it answers yes, and a yes is remembered for the
 life of the scheduler, since dev never rewinds; a no retires the grade in the same pass. A closed
 grade's document and origin are deleted, the run leaves
 `agentihooks-ci:grades` with its revision and demand record, and the pending jobs of its head are dropped, unless another live grade of any
