@@ -267,6 +267,10 @@ def test_removal_keeps_an_entry_rewritten_after_the_judge_saw_it(ports: Mock) ->
 
 @pytest.mark.feature("instruction-register-engine")
 def test_a_failed_removal_still_reports_the_refusal_before_it(ports: Mock) -> None:
+    ports.reranker.rerank.return_value = (
+        Candidate(Instruction("old", "old instruction"), 1.0),
+        Candidate(Instruction("other", "unrelated instruction"), 1.0),
+    )
     old = Instruction("old", "old instruction")
     source = MemorySource({"seat": [old, Instruction("other", "unrelated instruction")]})
     ports.attach_mock(Mock(wraps=source), "source")
@@ -681,6 +685,10 @@ def test_a_failed_checkpoint_clear_after_a_selection_error_reports_the_instructi
 
 @pytest.mark.feature("instruction-register-engine")
 def test_a_vector_delete_failure_after_a_refusal_reports_the_kept_instruction(ports: Mock) -> None:
+    ports.reranker.rerank.return_value = (
+        Candidate(Instruction("old", "old instruction"), 1.0),
+        Candidate(Instruction("other", "unrelated instruction"), 1.0),
+    )
     old = Instruction("old", "old instruction")
     ports.judge.judge.side_effect = lambda text, candidates: ["old", "other"]
     ports.source.remove.side_effect = [False, True]
