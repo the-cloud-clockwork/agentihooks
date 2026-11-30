@@ -103,9 +103,9 @@ def settings() -> Settings:
 
 
 def access_headers(url: str) -> dict[str, str]:
-    found = {header: os.environ.get(name, "") for header, name in ACCESS_HEADERS}
+    found = {header: value for header, name in ACCESS_HEADERS if (value := os.environ.get(name))}
     parsed, gateway = urllib.parse.urlsplit(url), urllib.parse.urlsplit(DEFAULT_URL)
-    if (parsed.scheme, parsed.hostname) != (gateway.scheme, gateway.hostname) or not all(found.values()):
+    if (parsed.scheme, parsed.hostname) != (gateway.scheme, gateway.hostname) or len(found) != len(ACCESS_HEADERS):
         return {}
     return found
 
