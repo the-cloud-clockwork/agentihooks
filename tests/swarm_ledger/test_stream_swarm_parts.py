@@ -13,6 +13,7 @@ from scripts.swarm import commands, context_view, lifecycle, quota_refresh, reco
 from scripts.swarm.store import SwarmError
 from scripts.swarm_ledger import ledger_server as server
 from scripts.swarm_ledger.events import Hub
+from tests.swarm_ledger.ledger_page import open_body
 from tests.swarm_ledger.test_caps_columns import browser as chromium_browser
 from tests.swarm_ledger.test_page_events import SLUG, stub_page
 from tests.swarm_ledger.test_page_events import live as page_live
@@ -242,4 +243,45 @@ def test_live_whole_value_swarm_patches_keep_read_parts_and_granular_deletes_rem
     assert [url for url in requests if url.split("?")[0] == f"{base}/api/v1/ledgers/{SLUG}/events"] == [
         f"{base}/api/v1/ledgers/{SLUG}/events"
     ]
+    context.close()
+
+
+@pytest.mark.feature("ledger-stream-swarm-parts")
+@pytest.mark.parametrize("first", ["swarm", "events"])
+def test_initial_swarm_reads_and_partial_streams_share_parts_in_either_order(
+    browser: Any, live: Any, first: str
+) -> None:
+    base, status = live
+    full = {
+        **status["value"],
+        "agents": [{"name": "engineer readable", "lane": "eng", "status": "working", "profile": "frontend"}],
+    }
+    partial = {"config": {**full["config"], "state": "paused"}, "tasks": full["tasks"]}
+    context = browser.new_context(viewport={"width": 1920, "height": 1080})
+    pending = {}
+
+    def hold(route: Any) -> None:
+        pending[route.request.url.rsplit("/", 1)[1]] = route
+
+    for part in ("swarm", "events"):
+        context.route(f"{base}/api/v1/ledgers/{SLUG}/{part}", hold)
+    page = context.new_page()
+    page.goto(f"{base}/{SLUG}", wait_until="domcontentloaded")
+    page.locator("#tab-swarm").click()
+    responses = {
+        "swarm": {"content_type": "application/json", "body": json.dumps({"data": full, "collections": []})},
+        "events": {"content_type": "text/event-stream", "body": open_body(DOC, partial)},
+    }
+    pending[first].fulfill(status=200, **responses[first])
+    if first == "swarm":
+        page.wait_for_function("() => document.querySelector('#swarm-agents').textContent.includes('engineer readable')")
+    else:
+        page.wait_for_function("() => document.querySelector('#swarm-state').textContent === 'paused'")
+    other = "events" if first == "swarm" else "swarm"
+    pending[other].fulfill(status=200, **responses[other])
+    page.wait_for_function(
+        "() => document.querySelector('#swarm-state').textContent === 'paused' && "
+        "document.querySelector('#swarm-agents').textContent.includes('engineer readable')",
+        timeout=5000,
+    )
     context.close()
