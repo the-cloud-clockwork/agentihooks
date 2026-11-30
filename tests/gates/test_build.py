@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from hooks.context import serena_binding
 from scripts.gates import entry
 from scripts.gates.base import Call, Gate, Who
 from scripts.gates.build import BuildGate, refusal, task_territory, within
@@ -562,6 +563,47 @@ class TestSerenaRepositoryAreas:
         call = Call(tool="mcp__serena__replace_in_files", tool_input={"dry_run": True})
         assert BuildGate().touched(call, antoncore.folder) == []
         assert lookups == []
+
+
+class TestSerenaRepositoryWithoutRedis:
+    @pytest.fixture(autouse=True)
+    def no_redis(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("hooks._redis.get_redis", lambda: None)
+
+    @staticmethod
+    def admits(tmp_path: Path, cwd: Path, path: str, session: str) -> bool:
+        call = Call(
+            tool="mcp__serena__replace_symbol_body",
+            tool_input={"relative_path": path},
+            cwd=str(cwd),
+            session=session,
+        )
+        return TestSerenaRepositoryAreas.admits(tmp_path, call)
+
+    @pytest.mark.feature("build-gate-serena-repository-without-redis")
+    def test_a_session_without_an_activation_keeps_the_call_directory(self, antoncore: Any, tmp_path: Path) -> None:
+        antoncore.plan(CHARTS, kept=(True,))
+        path = "k8s/charts/runners/smoke.py"
+        assert self.admits(tmp_path, antoncore.antoncore, path, "quiet-session")
+        assert not self.admits(tmp_path, antoncore.repo, path, "quiet-session")
+
+    @pytest.mark.feature("build-gate-serena-repository-without-redis")
+    @pytest.mark.parametrize("separator", ["/", ":"])
+    def test_an_activated_worktree_of_another_repository_names_that_repository(
+        self, antoncore: Any, tmp_path: Path, separator: str
+    ) -> None:
+        antoncore.plan(f"- the chart | antoncore{separator}k8s/charts | the runners need it\n", kept=(True,))
+        tree = antoncore.antoncore.parent / "hive-worktree"
+        git(antoncore.antoncore, "worktree", "add", "-q", str(tree))
+        activation = {
+            "tool_name": "mcp__serena__activate_project",
+            "tool_input": {"project": str(tree)},
+            "session_id": "hive-session",
+        }
+        assert serena_binding.rewrite(activation) is None
+        assert self.admits(tmp_path, antoncore.repo, "k8s/charts/runners/smoke.py", "hive-session")
+        assert not self.admits(tmp_path, antoncore.repo, "k8s/other/smoke.py", "hive-session")
+        assert not self.admits(tmp_path, antoncore.repo, "k8s/charts/runners/smoke.py", "other-session")
 
 
 class TestTerritory:
