@@ -105,6 +105,7 @@ def test_dependency_guard_does_not_promote_a_followup() -> None:
         task("low", "low"),
         task("done", state="done"),
     )
+    assert dispatcher.guarded(doc, "") == set()
     assert dispatcher.queue(doc, "") == ["normal", "low", "follow"]
 
 

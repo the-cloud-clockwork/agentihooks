@@ -52,26 +52,17 @@ def deferred(doc: dict[str, Any]) -> set[str]:
     return following - privileged
 
 
-def priority(
-    doc: dict[str, Any],
-    rank: Callable[[dict[str, Any]], int] | None = None,
-    focus: dict[str, int] | None = None,
-    back: set[str] | None = None,
-) -> Priority:
+def priority(doc: dict[str, Any]) -> Priority:
     from scripts.swarm import focus_budget, orders
 
-    rank_of = ledger_rank.order if rank is None else rank
-    delayed = deferred(doc) if back is None else back
-    ranks = focus_budget.ranks(doc) if focus is None else focus
-    outside = focus_budget.outside(doc)
-    ranks = {task_id: outside if task_id in delayed else value for task_id, value in ranks.items()}
-    stamped = orders.stamps(doc)
+    delayed, outside, stamped = deferred(doc), focus_budget.outside(doc), orders.stamps(doc)
+    ranks = {task_id: outside if task_id in delayed else value for task_id, value in focus_budget.ranks(doc).items()}
 
     def band(task: dict[str, Any]) -> tuple[int, ...]:
-        task_rank = rank_of(task)
+        task_rank = ledger_rank.order(task)
         if task["id"] in delayed:
             return FOLLOWUP, task_rank
-        if ranks[task["id"]] != outside or task.get("rank") == "urgent" or task_rank < 0:
+        if ranks[task["id"]] != outside or task.get("rank") == "urgent":
             return PREFERRED, task_rank
         at = stamped.get(task["id"])
         return (REST, task_rank) if at is None else (ORDERED, at, task_rank)

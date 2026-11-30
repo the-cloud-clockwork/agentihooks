@@ -17,6 +17,7 @@ task.
 """
 
 import json
+import math
 from collections import Counter
 from collections.abc import Callable
 from contextvars import ContextVar
@@ -132,8 +133,7 @@ def ordered(doc: dict, named: str, scores: dict, caps: dict | None = None, weigh
                 -scores.get(t["id"], 0),
                 t.get("lane") != lane,
                 focus[t["id"]],
-                t["id"] not in stamped,
-                stamped.get(t["id"], 0),
+                stamped.get(t["id"], math.inf),
                 position[t["id"]],
             ),
         )

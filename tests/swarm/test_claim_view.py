@@ -50,6 +50,15 @@ def test_claim_view_waits_for_a_focused_followup_with_a_missing_dependency(store
     assert tick_module.ready_in_order("sw", store, rows.rows, doc, "eng", claims=claims) == []
 
 
+@pytest.mark.feature("swarm-followup-back-of-queue")
+def test_the_claim_view_reads_operator_rank_pins_from_the_document(store: RedisStore) -> None:
+    rows = FakeLedger(
+        [{"id": "planned", "lane": "eng"}, {"id": "follow", "lane": "eng", "rank": "urgent", "follow_up": True}]
+    )
+    found = claims.claim_view("sw", store, rows.rows, rows.state("sw"))
+    assert ids(found.ordered) == ["follow", "planned"]
+
+
 @pytest.mark.feature("swarm-claim-order")
 def test_the_claim_view_orders_the_tasks_of_the_swarm_fix_phase_first(
     store: Any, monkeypatch: pytest.MonkeyPatch

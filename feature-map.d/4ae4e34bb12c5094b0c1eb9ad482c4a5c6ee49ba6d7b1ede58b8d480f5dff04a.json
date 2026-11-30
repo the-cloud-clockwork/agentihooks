@@ -27,6 +27,7 @@
     "tests/swarm/test_followup_claim_order.py::test_an_earlier_ordered_followup_precedes_a_later_ordered_planned_task",
     "tests/swarm/test_followup_claim_order.py::test_preferred_planned_work_precedes_an_ordered_followup",
     "tests/swarm/test_followup_claim_order.py::test_the_dispatcher_breaks_chain_ties_by_operator_order_after_chain_depth",
-    "tests/swarm/test_followup_claim_order.py::test_preemption_asks_a_deferred_followup_holder_before_planned_work"
+    "tests/swarm/test_followup_claim_order.py::test_preemption_asks_a_deferred_followup_holder_before_planned_work",
+    "tests/swarm/test_claim_view.py::test_the_claim_view_reads_operator_rank_pins_from_the_document"
   ]
 }
