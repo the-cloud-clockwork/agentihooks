@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any
 
 from scripts.instruction_register.engine import FailFastEmbedder, Register
 from scripts.instruction_register.gateway import ChatJudge, GatewayEmbedder, GatewayReranker, settings
-from scripts.instruction_register.model import Outcome
+from scripts.instruction_register.model import Instruction, Outcome
 from scripts.instruction_register.ports import Embedder, Source
 from scripts.instruction_register.redis_store import RedisVectorStore
 from scripts.instruction_register.swarm_sources import CultureSource, NoteSource, culture_entries
@@ -42,6 +42,15 @@ def index_missing(engine: Register, client: Any, namespace: str, incoming: str) 
     return tuple(failed)
 
 
+def configuration_outcome(instruction: Instruction, error: ValueError) -> Outcome:
+    reason = (
+        "instruction gateway is not configured"
+        if str(error) == "instruction gateway is not configured"
+        else "configuration failed"
+    )
+    return Outcome(instruction, reason=reason)
+
+
 def collect(failed: list[Outcome] | None, outcomes: Iterable[Outcome]) -> None:
     if failed is not None:
         failed.extend(outcome for outcome in outcomes if not outcome.stored or outcome.reason)
@@ -56,7 +65,8 @@ def register_note(
         return ()
     try:
         engine = build(memory.redis, source)
-    except ValueError:
+    except ValueError as error:
+        collect(failed, (configuration_outcome(Instruction(str(number), note["text"]), error),))
         return ()
     missing = index_missing(engine, memory.redis, source.namespace, str(number))
     outcome = engine.register(source.namespace, note["text"], str(number))
@@ -71,7 +81,8 @@ def register_culture(culture: SwarmCulture, slug: str, line: str, failed: list[O
         return
     try:
         engine = build(culture.redis, source)
-    except ValueError:
+    except ValueError as error:
+        collect(failed, (configuration_outcome(instruction, error),))
         return
     engine.store.delete(source.namespace, instruction.ref)
     missing = index_missing(engine, culture.redis, source.namespace, instruction.ref)

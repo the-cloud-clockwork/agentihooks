@@ -87,7 +87,11 @@ def _post(config: Settings, payload: dict[str, Any]) -> dict[str, Any]:
     request = urllib.request.Request(
         config.url + "/chat/completions",
         data=json.dumps(payload).encode(),
-        headers={"Authorization": f"Bearer {config.key}", "Content-Type": "application/json"},
+        headers={
+            "Authorization": f"Bearer {config.key}",
+            "Content-Type": "application/json",
+            "User-Agent": "agentihooks",
+        },
     )
     try:
         with no_redirect_opener().open(request, timeout=30) as response:
@@ -161,6 +165,7 @@ class GatewayEmbedder(Embedder):
             config.url + "/embeddings",
             config.key,
             response_models=response_models,
+            user_agent="agentihooks",
         )
         try:
             return tuple(provider.embed([text])[0])

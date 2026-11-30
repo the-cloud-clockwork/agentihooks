@@ -1,0 +1,6 @@
+{
+  "hooks/memory/embedding_process.py:hooks.memory.embedding_process.x\u01c1Provider\u01c1embed:cc4ad2b5723a9ff51e95cd6fe2831b223bf1558c9d0671368f5a121d632465a3": {
+    "reader": "standards-reader",
+    "reason": "urllib.request.Request normalizes CONTENT-TYPE and Content-Type to Content-type, preserving the identical header key, value and emitted request."
+  }
+}
