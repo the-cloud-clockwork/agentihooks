@@ -1,10 +1,10 @@
 """Automatic merge queue priority judges each task naming the pull request as its hierarchy read returns: a sibling
 whose read is refused never costs an entitled task its priority, and one entitlement reads each node once."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from urllib.error import HTTPError
 
 import pytest
@@ -15,6 +15,7 @@ from scripts.swarm_ledger import ledger
 from scripts.swarm_ledger.api import routes
 from scripts.swarm_ledger.api.errors import APIError
 from scripts.swarm_ledger.repository import sqlite as store
+from scripts.tick import view
 from tests.swarm.test_merge_queue_priority import URL
 from tests.swarm.test_queue_priority import priority
 from tests.swarm.test_queue_priority_scoped_read import (
@@ -48,6 +49,30 @@ REFUSALS = [
     pytest.param(lambda path: refusal(path, 409, "revision_conflict"), id="conflict"),
     pytest.param(lambda path: TimeoutError("timed out"), id="timeout"),
 ]
+
+
+def timed_out(path: str) -> Exception:
+    return TimeoutError(f"timed out reading {path}")
+
+
+def queue(priority: SimpleNamespace, step: Callable[[], Any] | None) -> dict[str, Any]:
+    return merge_queue.operate("queue", URL, run=priority.queue.run, priority=step)
+
+
+def entries(priority: SimpleNamespace) -> list[str]:
+    return [entry["pullRequest"]["id"] for entry in priority.queue.entries]
+
+
+def refreshed(priority: SimpleNamespace) -> list[str]:
+    return queue_priority.refresh(priority.store, SLUG, [], LedgerClient())
+
+
+@pytest.fixture
+def held() -> Iterator[view.Held]:
+    pass_view = view.Held(view=cast(Any, None), renew=lambda: cast(Any, None))
+    token = view.HELD.set(pass_view)
+    yield pass_view
+    view.HELD.reset(token)
 
 
 @pytest.fixture
@@ -131,3 +156,75 @@ def test_one_entitlement_reads_a_shared_merged_into_target_once(
     assert entitled() is False
     assert sorted(hierarchy_reads(requests)) == [f"hierarchy/ancestors/tasks/{node}" for node in nodes]
     assert requests.count("tasks/t5") == 1
+
+
+@pytest.mark.feature("merge-priority-refused-sibling-read")
+def test_a_focused_task_judged_after_a_timeout_in_an_offline_pass_is_deferred_to_the_next_pass(
+    priority: SimpleNamespace, refusing: Refusing, held: view.Held
+) -> None:
+    refusing([OTHER, SLICED], [focus("phases/p")], "tasks/t8", timed_out)
+    result = queue(priority, lambda: queue_priority.automatic(priority.store, SLUG, URL, LedgerClient()))
+    assert held.offline is True
+    assert "priority_error" not in result
+    assert result["priority"] == {"url": URL, "deferred": queue_priority.DEFERRED_NOTE}
+    assert entries(priority) == ["P1", "P2", "P3", "P9"]
+    view.HELD.set(None)
+    assert refreshed(priority) == [f"applied the queue priority an offline pass deferred to {URL}"]
+    assert entries(priority) == ["P1", "P9", "P2", "P3"]
+    assert queue_priority.Deferred(priority.store, SLUG).urls() == []
+
+
+@pytest.mark.feature("merge-priority-refused-sibling-read")
+def test_a_deferred_priority_waits_while_the_ledger_stays_offline(
+    priority: SimpleNamespace, refusing: Refusing, held: view.Held
+) -> None:
+    requests = refusing([SLICED], [focus("phases/p")])
+    queue(priority, None)
+    deferred = queue_priority.Deferred(priority.store, SLUG)
+    deferred.add(URL)
+    held.offline = True
+    assert refreshed(priority) == []
+    assert deferred.urls() == [URL]
+    assert entries(priority) == ["P1", "P2", "P3", "P9"]
+    assert requests == []
+
+
+@pytest.mark.feature("merge-priority-refused-sibling-read")
+def test_a_deferred_priority_no_task_entitles_any_more_is_dropped(
+    priority: SimpleNamespace, refusing: Refusing
+) -> None:
+    refusing([SLICED], [focus("plans/b")])
+    queue(priority, None)
+    deferred = queue_priority.Deferred(priority.store, SLUG)
+    deferred.add(URL)
+    assert refreshed(priority) == []
+    assert deferred.urls() == []
+    assert entries(priority) == ["P1", "P2", "P3", "P9"]
+
+
+@pytest.mark.feature("merge-priority-refused-sibling-read")
+def test_a_deferred_priority_whose_pull_request_left_the_queue_is_dropped_unread(
+    priority: SimpleNamespace, refusing: Refusing
+) -> None:
+    requests = refusing([SLICED], [focus("phases/p")])
+    deferred = queue_priority.Deferred(priority.store, SLUG)
+    deferred.add(URL)
+    assert refreshed(priority) == []
+    assert deferred.urls() == []
+    assert entries(priority) == ["P1", "P2", "P3"]
+    assert requests == []
+
+
+@pytest.mark.feature("merge-priority-refused-sibling-read")
+def test_a_deferred_priority_whose_read_is_refused_is_dropped_with_the_refusal(
+    priority: SimpleNamespace, refusing: Refusing
+) -> None:
+    refusing([SLICED], [focus("phases/p")], "tasks/t9")
+    queue(priority, None)
+    deferred = queue_priority.Deferred(priority.store, SLUG)
+    deferred.add(URL)
+    assert refreshed(priority) == [
+        f"could not apply the queue priority an offline pass deferred to {URL}: HTTP Error 404: resource_missing"
+    ]
+    assert deferred.urls() == []
+    assert entries(priority) == ["P1", "P2", "P3", "P9"]
