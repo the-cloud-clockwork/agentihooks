@@ -560,7 +560,9 @@ class Circulating:
         self.waiting.append(delivery)
 
 
-def lane_spokes(rows: list[capacity.Account], queues: dict[str, Circulating]) -> tuple[Any, Mock, dict]:
+def lane_spokes(
+    rows: list[capacity.Account], queues: dict[str, Circulating]
+) -> tuple[Any, Mock, dict[tuple[str, str], spoke.Spoke]]:
     from scripts.swarm.store import SwarmConfig
 
     config = SwarmConfig("rig", "/repo", 1, 1, engine="events")
