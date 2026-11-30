@@ -24,38 +24,40 @@ def note(store: Any, slug: str, agent: AgentRecord, check: str, now_ms: int) -> 
     """Keep the decision for ``agent``'s exit: ``check`` names what holds it, empty when nothing does.
 
     The same check as the open hold writes nothing, another check releases the open hold and opens its own, and a
-    decision that no longer holds releases the open hold once. The read and the write are one transaction on the
-    swarm's hash, read again when another hub writes it between them, at most ATTEMPTS times.
+    decision that no longer holds releases the open hold once. The read, the write and the trim are one transaction on
+    the swarm's hash, read again when another hub writes it between them, at most ATTEMPTS times.
     """
     key, field = store.key(slug, KEY), f"{agent.execution_id}:{agent.generation}"
     with store.redis.pipeline() as pipe:
         for attempt in range(ATTEMPTS):
             try:
-                if _written(pipe, key, field, agent, check, now_ms):
-                    _trim(store, key)
+                _write(pipe, key, field, agent, check, now_ms)
                 return
             except WatchError:
                 if attempt + 1 == ATTEMPTS:
                     raise
 
 
-def _written(pipe: Any, key: str, field: str, agent: AgentRecord, check: str, now_ms: int) -> bool:
-    """Apply the decision to the exit's record while ``key`` is watched, False when it changes nothing."""
+def _write(pipe: Any, key: str, field: str, agent: AgentRecord, check: str, now_ms: int) -> None:
+    """Apply the decision to the exit's record while ``key`` is watched, dropping the exits past the cap with it."""
     pipe.watch(key)
     raw = pipe.hget(key, field)
     record: dict[str, Any] = json.loads(raw) if raw else _record(agent)
     holds: list[dict[str, Any]] = record["holds"]
     current = holds[-1] if holds and holds[-1]["released_at"] is None else None
     if (current["check"] if current else "") == check:
-        return False
+        return
     if current:
         current["released_at"] = now_ms
     if check:
         holds.append({"check": check, "began_at": now_ms, "released_at": None})
+    kept = {name: json.loads(value) for name, value in pipe.hgetall(key).items()}
+    stale = _stale({**kept, field: record})
     pipe.multi()
     pipe.hset(key, field, json.dumps(record))
+    if stale:
+        pipe.hdel(key, *stale)
     pipe.execute()
-    return True
 
 
 def records(store: Any, slug: str) -> list[dict[str, Any]]:
@@ -85,17 +87,14 @@ def _record(agent: AgentRecord) -> dict[str, Any]:
     }
 
 
-def _trim(store: Any, key: str) -> None:
-    """Drop the exits whose latest hold released longest ago while more than ROWS exits are kept."""
-    kept = {field: json.loads(raw) for field, raw in store.redis.hgetall(key).items()}
+def _stale(kept: dict[str, dict[str, Any]]) -> list[str]:
+    """The exits whose latest hold released longest ago while more than ROWS exits are kept."""
     released = sorted(
         (record["holds"][-1]["released_at"], field)
         for field, record in kept.items()
         if record["holds"][-1]["released_at"] is not None
     )
-    stale = [field for _, field in released[: max(len(kept) - ROWS, 0)]]
-    if stale:
-        store.redis.hdel(key, *stale)
+    return [field for _, field in released[: max(len(kept) - ROWS, 0)]]
 
 
 def _line(record: dict[str, Any], hold: dict[str, Any], now_ms: int) -> str:

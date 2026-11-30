@@ -380,7 +380,12 @@ def test_a_record_another_hub_rewrites_after_every_read_raises_after_its_attempt
     from scripts.hub import exit_holds
 
     key, writes = rig.store.key("rig", exit_holds.KEY), iter(range(exit_holds.ATTEMPTS))
-    reads = _race(rig, monkeypatch, lambda: rig.store.redis.hset(key, "other", next(writes)), exit_holds.ATTEMPTS)
+
+    def rewrite() -> None:
+        """Another hub writes an open hold of another exit."""
+        rig.store.redis.hset(key, "other", json.dumps({"holds": [_span("open redis outage", next(writes))]}))
+
+    reads = _race(rig, monkeypatch, rewrite, exit_holds.ATTEMPTS)
     with pytest.raises(WatchError):
         exit_holds.note(rig.store, "rig", rig.agent, "open provider outage", NOW)
     assert len(reads) == exit_holds.ATTEMPTS
