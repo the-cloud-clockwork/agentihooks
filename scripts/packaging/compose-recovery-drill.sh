@@ -85,7 +85,7 @@ def view():
     )
 
 
-def seed(offered):
+def seed(offered: list[str]) -> list[str]:
     tasks = [
         {"title": f"Drill task {n}", "phase": "p1", "lane": "eng", "description": (
             "The stand in hive takes this drill task from its offer on NATS, and the stand in agent finishes it or "

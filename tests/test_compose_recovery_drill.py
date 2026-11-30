@@ -48,13 +48,17 @@ def constant(body: str, name: str) -> Any:
     return ast.literal_eval(found.value)
 
 
-def spoke_reader(body: str) -> str | None:
-    call = next(
+def call(body: str, name: str) -> ast.Call:
+    return next(
         node
         for node in ast.walk(ast.parse(body))
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "SpokeConfig"
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == name
     )
-    return next((ast.unparse(keyword.value) for keyword in call.keywords if keyword.arg == "accounts"), None)
+
+
+def spoke_reader(body: str) -> str | None:
+    found = call(body, "SpokeConfig")
+    return next((ast.unparse(keyword.value) for keyword in found.keywords if keyword.arg == "accounts"), None)
 
 
 def stand_in_parameters(body: str, method: str) -> list[str] | None:
