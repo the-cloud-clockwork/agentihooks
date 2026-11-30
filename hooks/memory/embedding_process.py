@@ -58,6 +58,22 @@ def _json_object(value: object) -> TypeGuard[dict[str, Any]]:
     return isinstance(value, dict)
 
 
+REFUSALS = ("content_policy_violation", "content_filter")
+LITELLM_REFUSAL = "litellm.ContentPolicyViolationError:"
+
+
+def _refused_detail(detail: dict[str, Any]) -> bool:
+    """A refusal by its error object. LiteLLM writes the HTTP status string as the code, so under that code a refusal
+    is marked by its type or by the message prefix of LiteLLM's ContentPolicyViolationError."""
+    code = detail.get("code")
+    if code is None:
+        return detail.get("type") in REFUSALS
+    if code != "400":
+        return code in REFUSALS
+    message = detail.get("message")
+    return detail.get("type") in REFUSALS or (isinstance(message, str) and message.startswith(LITELLM_REFUSAL))
+
+
 def _content_refused(error: urllib.error.HTTPError) -> bool:
     if error.code != 400:
         return False
@@ -73,10 +89,7 @@ def _content_refused(error: urllib.error.HTTPError) -> bool:
     detail = body.get("error")
     if not _json_object(detail):
         return False
-    code = detail.get("code")
-    if code is None:
-        code = detail.get("type")
-    return code in ("content_policy_violation", "content_filter")
+    return _refused_detail(detail)
 
 
 @dataclass(frozen=True)
