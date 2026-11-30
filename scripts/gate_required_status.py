@@ -12,7 +12,7 @@ from scripts import ci_wiring
 AGGREGATOR = ci_wiring.GATE
 PROTECTED = "Gate — Protected"
 ACTIONS_APP = 15368
-NO_GRADE = frozenset({"skipped", "cancelled"})
+NO_GRADE = frozenset({"skipped"})
 DESCRIPTIONS = {
     "success": "The protected gate logic and the Tests aggregator passed this head.",
     "failure": "The protected gate logic or the Tests aggregator refused this head; see the run.",
@@ -51,14 +51,18 @@ def aggregator_run(repository: str, head: str) -> dict[str, Any] | None:
 def protected_result(repository: str, head: str, polls: int = 20, interval: float = 10) -> str:
     """Return the protected grade's result, waiting up to ``polls`` reads while its check run is still running.
 
-    A skipped or cancelled protected run is no grade: an edit that leaves the body alone skips it, and a newer grade
-    of the same pull request cancels it."""
+    A skipped protected run is no grade: an edit that leaves the body alone skips it. A cancelled one reads as
+    pending, since a newer grade of the same pull request replaces it."""
     for _ in range(polls - 1):
-        result = _result(latest(repository, head, PROTECTED, ignored=NO_GRADE))
+        result = _protected(latest(repository, head, PROTECTED, ignored=NO_GRADE))
         if result != "pending":
             return result
         time.sleep(interval)
-    return _result(latest(repository, head, PROTECTED, ignored=NO_GRADE))
+    return _protected(latest(repository, head, PROTECTED, ignored=NO_GRADE))
+
+
+def _protected(run: dict[str, Any] | None) -> str:
+    return "pending" if run is not None and run["conclusion"] == "cancelled" else _result(run)
 
 
 def _result(run: dict[str, Any] | None) -> str:
