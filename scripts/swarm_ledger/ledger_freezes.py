@@ -149,9 +149,12 @@ def _beneath(focus: str, node: str, doc: dict[str, Any], graph: dict[str, Any]) 
     kind focus a task that focus selects or a node above one."""
     if not selector(focus):
         return focus in _above(node, graph)
-    name, _, value = focus.partition(":")
     tasks: list[dict[str, Any]] = doc.get("tasks") or []
-    return any(TASK_SELECTORS[name](task) == value and node in ancestry(task, graph) for task in tasks)
+    return any(
+        focus == f"{name}:{read(task)}" and node in ancestry(task, graph)
+        for task in tasks
+        for name, read in TASK_SELECTORS.items()
+    )
 
 
 def _released(row: dict[str, Any], rows: list[dict[str, Any]], op: dict[str, Any], by: str, words: str) -> bool:
