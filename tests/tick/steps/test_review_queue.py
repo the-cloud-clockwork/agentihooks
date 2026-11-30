@@ -2,11 +2,13 @@
 
 import hashlib
 from importlib import import_module
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
+from scripts.events import nats
 from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
 from scripts.events.memory import MemoryBus, MemoryConsumer, open_bus
@@ -14,6 +16,7 @@ from scripts.events.subjects import subject
 from scripts.review import record
 from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.store import RedisStore
+from tests.events import nats_server
 from tests.review.fakes import store
 
 pytestmark = pytest.mark.unit
@@ -271,6 +274,25 @@ def test_the_step_opens_the_configured_shared_bus(monkeypatch: pytest.MonkeyPatc
     assert module._bus() == "bus"
     assert [config.backend for config in opened] == ["nats"]
     module._bus.cache_clear()
+
+
+@pytest.mark.feature("events-consumer-one-pull-subscription")
+def test_review_passes_on_a_nats_bus_keep_one_pull_subscription_per_kind(tmp_path: Path) -> None:
+    with nats_server.running(tmp_path / "jetstream") as url:
+        bus, ledger = nats.open_bus(BusConfig(backend="nats", url=url, scoped=True)), Ledger()
+        try:
+            assert review().review_pass(bus, SLUG, doc(), ledger, NOW, store()) == []
+            bound = len(bus._nc._subs)
+            event = Envelope("pull.opened-k-1", "pull.opened", SLUG, "pull", PULL, 1, NOW, "github", {"url": PULL})
+            bus.for_swarm(SLUG).events.publish(subject(SLUG, "pull", "opened"), event)
+            assert len(review().review_pass(bus, SLUG, doc(), ledger, NOW, store())) == 1
+            assert review().review_pass(bus, SLUG, doc(), ledger, NOW, store()) == []
+            assert len(bus._nc._subs) == bound
+            assert [task["description"] for _, task, _ in ledger.added] == [
+                f"Review the pull request {PULL}. Author task t1."
+            ]
+        finally:
+            bus.close()
 
 
 @pytest.mark.feature("review-queue-group-post")
