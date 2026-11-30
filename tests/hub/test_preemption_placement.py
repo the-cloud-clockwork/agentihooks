@@ -14,7 +14,7 @@ from scripts.events.memory import open_bus
 from scripts.hive import account_slots, registry
 from scripts.hub import preemption
 from scripts.inbox.store import InboxStore
-from scripts.swarm import preempt, readiness
+from scripts.swarm import capacity, offer_quota, preempt, readiness
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
 pytestmark = pytest.mark.unit
@@ -51,6 +51,8 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
         for hive in (readiness.ROOT, "remote")
     }
     monkeypatch.setattr(registry, "show", lambda redis, hive: records.get(hive))
+    quotas = [capacity.Account("claude", account, "OPEN", 0, 90, 90, cap=1) for account in ("a", "b")]
+    monkeypatch.setattr(offer_quota, "accounts", lambda *args, **kwargs: quotas)
     bus: Any = open_bus(BusConfig(), clock=lambda: 1_000)
     monkeypatch.setattr(factory, "open_bus", Mock(return_value=SimpleNamespace(state=bus.state, close=Mock())))
     now = SimpleNamespace(ms=1_000)
@@ -168,3 +170,32 @@ def test_preemption_credits_only_the_departing_holders_account(
 
     assert asks(rig) == expected
     assert json.loads(bucket.get(key).value) == value
+
+
+@pytest.mark.feature("hub-preemption-placeable-hive")
+@pytest.mark.parametrize("alternate", [False, True])
+def test_quota_handoff_needs_an_account_other_than_its_predecessor(rig: SimpleNamespace, alternate: bool) -> None:
+    rig.rows["urgent"]["handoff_envelope"] = {"reason": "quota", "launch": {"harness": "claude", "account": "a"}}
+    if alternate:
+        rig.records["remote"]["slots"].append({"harness": "claude", "account": "b", "cap": 1})
+
+    assert asks(rig) == (["lower"] if alternate else [])
+
+
+@pytest.mark.feature("hub-preemption-placeable-hive")
+@pytest.mark.parametrize(
+    ("state", "sessions", "five_left", "expected"),
+    [("UNKNOWN", 0, 90, []), ("OPEN", 0, 1, []), ("OPEN", 1, 90, ["lower"]), ("OPEN", 2, 90, [])],
+)
+def test_preemption_respects_hub_quota_readings_and_release_credit(
+    rig: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    state: str,
+    sessions: int,
+    five_left: float,
+    expected: list[str],
+) -> None:
+    row = capacity.Account("claude", "a", state, sessions, five_left, 90, cap=1)
+    monkeypatch.setattr(offer_quota, "accounts", lambda *args, **kwargs: [row])
+
+    assert asks(rig) == expected
