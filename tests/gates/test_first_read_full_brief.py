@@ -110,7 +110,10 @@ def test_only_pending_brief_read_is_authorized(
     assert not _decision("Bash", {"command": f"cat {side}"}).allowed
     refusal = _decision("Write", {})
     assert not refusal.allowed
-    assert refusal.reason == f"Read the full saved seat brief at {side} before using other tools."
+    assert refusal.reason == (
+        f"Read the full saved seat brief at {side} before using other tools. "
+        "Read pages with offset and limit count once they cover every line."
+    )
     first_read.mark(
         {
             "session_id": "one",

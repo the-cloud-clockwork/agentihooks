@@ -216,12 +216,37 @@ def test_judge_malformed_answers_remove_nothing(server: GatewayServer, content: 
 
 
 @pytest.mark.feature("instruction-register-gateway-cli")
+@pytest.mark.parametrize("layer", ["post", "chat"])
+def test_deeply_nested_answers_leave_the_judge_empty_and_the_reranker_on_its_adapter_error(
+    server: GatewayServer, layer: str
+) -> None:
+    deep = "[" * 200000 + "]" * 200000
+    reply: Any = (
+        ('{"choices": ' + deep + "}").encode() if layer == "post" else {"choices": [{"message": {"content": deep}}]}
+    )
+    server.responses["/chat/completions"] = (200, reply)
+    server.responses["/chat/completions:test-rerank"] = (200, reply)
+    judge = getattr(gateway, "ChatJudge")()
+    assert judge.marks("new rule", candidates()) == ()
+    assert judge.judge("new rule", candidates()) == ()
+    with pytest.raises(ValueError) as error:
+        getattr(gateway, "GatewayReranker")().rerank("new rule", candidates(), 10)
+    assert type(error.value) is ValueError
+    expected = {
+        "post": "instruction gateway response nests too deeply",
+        "chat": "instruction gateway returned invalid chat JSON",
+    }
+    assert str(error.value) == expected[layer]
+
+
+@pytest.mark.feature("instruction-register-gateway-cli")
 def test_gateway_failures_are_safe(server: GatewayServer, monkeypatch: pytest.MonkeyPatch) -> None:
     server.responses["/chat/completions:test-rerank"] = (500, {"error": "test-key"})
     with pytest.raises(ValueError, match="^instruction gateway request failed$"):
         getattr(gateway, "GatewayReranker")().rerank("new rule", candidates(), 10)
     server.responses["/chat/completions"] = (503, {"error": "test-key"})
-    assert getattr(gateway, "ChatJudge")().marks("new rule", candidates()) == ()
+    with pytest.raises(ValueError, match="^instruction gateway request failed$"):
+        getattr(gateway, "ChatJudge")().marks("new rule", candidates())
 
     class Unavailable:
         def open(self, request: Any, timeout: int) -> Any:
@@ -231,7 +256,8 @@ def test_gateway_failures_are_safe(server: GatewayServer, monkeypatch: pytest.Mo
     monkeypatch.setattr(gateway, "no_redirect_opener", Unavailable)
     with pytest.raises(ValueError, match="^instruction gateway request failed$"):
         getattr(gateway, "GatewayReranker")().rerank("new rule", candidates(), 10)
-    assert getattr(gateway, "ChatJudge")().marks("new rule", candidates()) == ()
+    with pytest.raises(ValueError, match="^instruction gateway request failed$"):
+        getattr(gateway, "ChatJudge")().marks("new rule", candidates())
 
 
 @pytest.mark.feature("instruction-register-gateway-cli")
@@ -285,8 +311,9 @@ def test_invalid_bearer_headers_cannot_escape_adapter_errors(
         getattr(gateway, "GatewayEmbedder")().embed("new rule")
     with pytest.raises(ValueError, match="^instruction gateway request failed$") as reranking:
         getattr(gateway, "GatewayReranker")().rerank("new rule", candidates(), 10)
-    assert detail not in str(embedding.value) + str(reranking.value)
-    assert getattr(gateway, "ChatJudge")().marks("new rule", candidates()) == ()
+    with pytest.raises(ValueError, match="^instruction gateway request failed$") as judging:
+        getattr(gateway, "ChatJudge")().marks("new rule", candidates())
+    assert detail not in str(embedding.value) + str(reranking.value) + str(judging.value)
 
 
 @pytest.mark.feature("instruction-register-gateway-cli")
@@ -345,6 +372,7 @@ def test_provider_response_allowance_keeps_the_default_strict(server: GatewaySer
     ],
     ids=["oversized", "non-object", "no-choice", "non-object-content", "bad-results", "extra-fields", "missing-score"],
 )
+@pytest.mark.feature("instruction-register-gateway-cli")
 def test_reranker_failure_diagnostics(server: GatewayServer, reply: Any, message: str) -> None:
     server.responses["/chat/completions:test-rerank"] = (200, reply)
     with pytest.raises(ValueError) as error:
@@ -360,6 +388,7 @@ def test_reranker_failure_diagnostics(server: GatewayServer, reply: Any, message
         ([0, 0], "instruction gateway repeated a candidate index"),
     ],
 )
+@pytest.mark.feature("instruction-register-gateway-cli")
 def test_candidate_index_diagnostics(values: Any, message: str) -> None:
     with pytest.raises(ValueError) as error:
         gateway._indices(values, 1)
@@ -367,6 +396,7 @@ def test_candidate_index_diagnostics(values: Any, message: str) -> None:
 
 
 @pytest.mark.parametrize("outer", [True, False])
+@pytest.mark.feature("instruction-register-gateway-cli")
 def test_chat_rejects_nonfinite_json_even_in_unused_fields(server: GatewayServer, outer: bool) -> None:
     reply = {"choices": [{"message": {"content": '{"results": [], "unused": NaN}'}}]}
     if outer:
@@ -379,6 +409,7 @@ def test_chat_rejects_nonfinite_json_even_in_unused_fields(server: GatewayServer
 
 
 @pytest.mark.parametrize("extra", [0, 1])
+@pytest.mark.feature("instruction-register-gateway-cli")
 def test_gateway_bounds_stream_reads_and_accepts_exact_limit(monkeypatch: pytest.MonkeyPatch, extra: int) -> None:
     limit = 2 << 20
     data = b"{}" + b" " * (limit - 2 + extra)
@@ -558,6 +589,7 @@ def test_service_http_base_reaches_all_gateway_adapters(monkeypatch: pytest.Monk
     ],
     ids=["two-character-labels", "null-control", "delete-control", "empty-query", "empty-fragment"],
 )
+@pytest.mark.feature("instruction-register-gateway-cli")
 def test_service_url_acceptance_boundaries(url: str, accepted: bool) -> None:
     if accepted:
         assert gateway.checked_gateway_url(url) == url

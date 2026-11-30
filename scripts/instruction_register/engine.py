@@ -13,6 +13,7 @@ class Register:
         store: VectorStore,
         source: Source,
         candidate_limit: int = 50,
+        relevance_floor: float = 0.5,
     ) -> None:
         self.embedder = embedder
         self.reranker = reranker
@@ -20,13 +21,10 @@ class Register:
         self.store = store
         self.source = source
         self.candidate_limit = candidate_limit
+        self.relevance_floor = relevance_floor
 
     def register(self, namespace: str, text: str, ref: str) -> Outcome:
         instruction = Instruction(ref, text)
-        try:
-            vector = self.embedder.embed(text)
-        except Exception as error:
-            return Outcome(instruction, reason=f"embed: {error}")
         try:
             saved = self.store.registration(namespace, ref)
         except Exception as error:
@@ -35,8 +33,17 @@ class Register:
             if saved.completed:
                 return Outcome(instruction, stored=True, reason=saved.reason)
             return self._apply(namespace, saved, resuming=True)
+        try:
+            vector = self.embedder.embed(text)
+        except Exception as error:
+            return Outcome(instruction, reason=f"embed: {error}")
         registration = self._select(namespace, instruction, vector)
         if registration.reason:
+            if saved is not None:
+                try:
+                    self.store.delete(namespace, ref)
+                except Exception as error:
+                    return Outcome(instruction, reason=f"checkpoint: {error}")
             return self._save(namespace, instruction, vector, (), registration.reason)
         try:
             self.store.checkpoint(namespace, registration)
@@ -46,7 +53,11 @@ class Register:
 
     def _select(self, namespace: str, instruction: Instruction, vector: Vector) -> Registration:
         try:
-            candidates = self._candidates(namespace, instruction.text, vector, instruction.ref, 10)
+            candidates = tuple(
+                candidate
+                for candidate in self._candidates(namespace, instruction.text, vector, instruction.ref, 10)
+                if candidate.score >= self.relevance_floor
+            )
             marked = tuple(dict.fromkeys(self.judge.judge(instruction.text, candidates))) if candidates else ()
             candidates_by_ref = {candidate.instruction.ref: candidate.instruction for candidate in candidates}
             if not set(marked).issubset(candidates_by_ref):
@@ -78,22 +89,28 @@ class Register:
             except Exception as error:
                 return Outcome(instruction, pending=refs, reason=f"source read: {error}")
         removed: list[str] = []
+        kept: list[Instruction] = []
         for index, judged in enumerate(registration.superseded):
             ref = judged.ref
             if present is None or ref in present:
                 try:
-                    if not self.source.remove(namespace, judged):
+                    answer: object = self.source.remove(namespace, judged)
+                    if answer is False:
+                        kept.append(judged)
                         continue
+                    if answer is not True:
+                        raise TypeError(f"removal answered {answer!r}, not True or False")
                 except Exception as error:
-                    return Outcome(
-                        instruction, tuple(removed), refs[index:], reason=f"source {ref}: {error}; removal unconfirmed"
-                    )
+                    reason = f"source {ref}: {error}; removal unconfirmed"
+                    return Outcome(instruction, tuple(removed), refs[index:], reason=reason, kept=tuple(kept))
             removed.append(ref)
             try:
                 self.store.delete(namespace, ref)
             except Exception as error:
-                return Outcome(instruction, tuple(removed), refs[index + 1 :], reason=f"vector {ref}: {error}")
+                reason = f"vector {ref}: {error}"
+                return Outcome(instruction, tuple(removed), refs[index + 1 :], reason=reason, kept=tuple(kept))
         outcome = self._save(namespace, instruction, registration.vector, tuple(removed), registration.reason)
+        outcome = replace(outcome, kept=tuple(kept))
         if not outcome.stored:
             return outcome
         try:
@@ -117,12 +134,45 @@ class Register:
         return self._candidates(namespace, text, self.embedder.embed(text), None, k)
 
     def reindex(self, namespace: str) -> tuple[Outcome, ...]:
+        indexed = tuple(self.store.references(namespace))
+        entries = tuple(self.source.entries(namespace))
+        current = {instruction.ref for instruction in entries}
+        for ref in indexed:
+            if ref not in current:
+                self.store.delete(namespace, ref)
         outcomes: list[Outcome] = []
-        for instruction in self.source.entries(namespace):
+        for instruction in entries:
             try:
                 vector = self.embedder.embed(instruction.text)
             except Exception as error:
                 outcomes.append(Outcome(instruction, reason=f"embed: {error}"))
             else:
-                outcomes.append(self._save(namespace, instruction, vector, (), ""))
+                outcomes.append(self._reindexed(namespace, instruction, vector))
         return tuple(outcomes)
+
+    def _reindexed(self, namespace: str, instruction: Instruction, vector: Vector) -> Outcome:
+        try:
+            saved = self.store.registration(namespace, instruction.ref)
+            if saved is not None and saved.instruction != instruction:
+                self.store.delete(namespace, instruction.ref)
+        except Exception as error:
+            return Outcome(instruction, reason=f"checkpoint: {error}")
+        return self._save(namespace, instruction, vector, (), "")
+
+
+class FailFastEmbedder:
+    """Embedder that stops calling its gateway after the first failure, so a gateway that hangs costs one
+    request timeout per command instead of one per stored line."""
+
+    def __init__(self, embedder: Embedder) -> None:
+        self.embedder = embedder
+        self.failure = ""
+
+    def embed(self, text: str) -> Vector:
+        if self.failure:
+            raise ValueError(f"skipped after an earlier embedding failure: {self.failure}")
+        try:
+            return self.embedder.embed(text)
+        except Exception as error:
+            self.failure = str(error) or type(error).__name__
+            raise

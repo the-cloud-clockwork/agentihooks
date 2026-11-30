@@ -901,12 +901,13 @@ def _events(mail: Any, events: list[dict[str, Any]], tasks: dict[str, Any], rais
     return sent
 
 
-def _describe(slug: str, event: dict[str, Any], tasks: dict[str, Any]) -> str:
+def _describe(slug: str, event: dict[str, Any], tasks: dict[str, dict[str, Any]]) -> str:
     kind, target, by = event["kind"], event.get("target", ""), event["by"]
     name, _, item = target.partition("/")
     if kind == "added" and name == "followups":
+        critical = "critical " if event.get("critical") else ""
         return (
-            f"{by} added a follow-up {item} on ledger {slug}: {event.get('text', '')}\n"
+            f"{by} added a {critical}follow-up {item} on ledger {slug}: {event.get('text', '')}\n"
             "Decide it: turn it into a task, close it with a status, or flag it for the operator.\n"
             f"Close it: agentihooks api --slug {slug} followup done {item}"
         )
@@ -924,7 +925,7 @@ def _describe(slug: str, event: dict[str, Any], tasks: dict[str, Any]) -> str:
     return ""
 
 
-def _followups(mail, doc, events, ledger, now_ms):
+def _followups(mail: Any, doc: dict[str, Any], events: list[dict[str, Any]], ledger: Any, now_ms: int) -> list[str]:
     added = {
         e["target"]: e for e in events if e.get("kind") == "added" and e.get("target", "").startswith("followups/")
     }
@@ -936,8 +937,9 @@ def _followups(mail, doc, events, ledger, now_ms):
             continue
         age = now_ms - event["at"]
         if age >= FOLLOWUP_RAISE_MS:
+            critical = "critical " if followup.get("critical") else ""
             text = (
-                f"A follow-up {followup['id']} on ledger {mail.slug} is still open fifteen minutes "
+                f"A {critical}follow-up {followup['id']} on ledger {mail.slug} is still open fifteen minutes "
                 f"after {event['by']} added it: {followup['text']}\n"
                 "Decide it now, or it goes to the operator's Priorities.\n"
                 f"Close it: agentihooks api --slug {mail.slug} followup done {followup['id']}"

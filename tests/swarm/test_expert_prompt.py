@@ -31,8 +31,8 @@ OPENING = (
 )
 NO_HISTORY = (
     "Your seat expert-1@sw has no history yet: no handoff document, no recap and no learned notes.\n"
-    "Run agentihooks seat brief before your first command: it prints your seat's handoff, culture, latest recap and "
-    "learned notes from the store that keeps them.\n"
+    "Run agentihooks seat brief before your first command: it prints your seat's culture, handoff, latest recap, canon "
+    "and newest own notes within a byte budget, and names the command that reads what it clipped or left out.\n"
 )
 LOOP = (
     "\n"

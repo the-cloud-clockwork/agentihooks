@@ -1,0 +1,12 @@
+{
+  "id": "first-read-saved-brief-reader",
+  "origin": "regression",
+  "behaviour": "The first read gate reads a saved brief itself, only from a file directly in a tool-results folder or in its own briefs folder, without the trace module's private reader.",
+  "seam": "scripts.gates.first_read saved brief reader",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-first-read-paged-brief",
+  "tests": [
+    "tests/gates/test_first_read_paged_brief.py::test_the_gate_reads_saved_briefs_only_from_tool_results_or_its_own_folder",
+    "tests/gates/test_first_read_paged_brief.py::test_the_gate_reads_saved_briefs_without_the_trace_module",
+    "tests/gates/test_first_read_paged_brief.py::test_a_brief_saved_outside_the_accepted_folders_is_not_rendered_again"
+  ]
+}

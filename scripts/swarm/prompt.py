@@ -66,8 +66,8 @@ CONTRACT_LABELS = (("must", "Must be true"), ("check", "Checked by"), ("judge", 
 OLDER_RECAPS = 3
 RECAPS_TOTAL = "recaps_total"
 SEAT_BRIEF = (
-    "Run agentihooks seat brief before your first command: it prints your seat's handoff, culture, latest recap and "
-    "learned notes from the store that keeps them."
+    "Run agentihooks seat brief before your first command: it prints your seat's culture, handoff, latest recap, canon "
+    "and newest own notes within a byte budget, and names the command that reads what it clipped or left out."
 )
 ORDERS_OPEN = "Operator orders open at the handoff. Build each before other work; only the operator's words clear one:"
 ORDERS_NONE = "Operator orders: none were open at the handoff."
@@ -589,7 +589,7 @@ def issue_step(me, what):
     )
 
 
-def code_steps(me, led, name, phase):
+def code_steps(me: str, led: str, name: str, phase: str) -> list[str]:
     return [
         "Work it end to end with the dev-cycle skill, then stop:",
         issue_step(me, "the seams"),
@@ -599,8 +599,10 @@ def code_steps(me, led, name, phase):
         "It resolves your task worktree, commits only those files, runs the committed HEAD prepush gate, then "
         "pushes and records the branch; fix failures and repeat the same command. Tests run only in CI. "
         "Then review per the "
-        "dev-cycle skill: at most two critic sub agents, Standards and Spec, that never edit and send every finding "
-        "back to you; fix each finding, the same reader re-reviews, and review closes after three rounds. "
+        "dev-cycle skill: at most two critic sub agents, Standards and Spec, launched with the exact names "
+        "standards-reader and spec-reader, the only names the Claude Code gate that opens your pull request "
+        "counts; they never edit and send every finding back to you; fix each finding, the same reader "
+        "re-reviews, and review closes after three rounds. "
         f"Start every review round with {me} review; the third round closes review and a fourth is refused.",
         f"5. Push, open the pull request into dev (with Closes #<n> when there is an issue), record it: {me} pr <pr url>",
         "6. Once both reviews closed and the pull request is out of draft, write a short Handoff v2 document with "
