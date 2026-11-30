@@ -2,6 +2,19 @@
   "fragments": true,
   "features": [
     {
+      "id": "ledger-focus-release-write-cost",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-focus-release-scan-cost",
+      "behaviour": "A named locked focus clears within half a CPU second on a ledger with six thousand tasks and freeze rows, preserving other locked focuses, shared title matching and selector holds through merged task ancestry.",
+      "seam": "scripts.swarm_ledger.ledger_freezes.apply",
+      "tests": [
+        "tests/swarm_ledger/test_focus_release_cost.py::test_large_ledger_clears_one_named_locked_focus_within_budget",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_a_named_other_locked_title_keeps_the_requested_focus",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_shared_locked_titles_keep_addressed_release_scoped",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_selector_focus_holds_the_merged_task_ancestry"
+      ]
+    },
+    {
       "id": "swarm-review-close",
       "rules": [
         "review-events-omit-terminal-pulls"
