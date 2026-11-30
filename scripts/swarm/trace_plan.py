@@ -3,9 +3,10 @@
 plan.md in the task work folder holds one piece per line, `- what | area, area | why`. A piece the classifier finds
 off intent is cut and, once the plan passes, filed as a ledger follow up. An area written `repo:path` belongs to that
 repository, any other to the task's own, and each repository's slice is sized on its own; a plan that grows into a
-new repository is traced whole. A plan with more than half its pieces cut, or a slice sized above one pull request,
-fails whole: it returns to the planner once, then the task is blocked. The verdict lands in plan-verdict.json beside
-the plan. With no classifier answer the verdict is unchecked, counted as fail-open.
+new repository is traced whole. A new scope authorization asks every piece again but keeps a passed plan's size. A
+plan with more than half its pieces cut, or a slice sized above one pull request, fails whole: it returns to the
+planner once, then the task is blocked. The verdict lands in plan-verdict.json beside the plan. With no classifier
+answer the verdict is unchecked, counted as fail-open.
 """
 
 import hashlib
@@ -196,17 +197,23 @@ def _row_key(row):
 
 def _known(previous: dict, pieces: list[Piece], ids: list[str], state: dict, recon: str) -> list[dict]:
     rows = previous.get("pieces") or []
-    if previous.get("verdict") != PASS or len(rows) >= len(pieces) or previous.get("authorizations", []) != ids:
+    if len(rows) >= len(pieces) or previous.get("authorizations", []) != ids:
         return []
-    if previous.get("recon", "") != recon:
-        return []
-    if [_row_key(row) for row in rows] != [piece.key for piece in pieces[: len(rows)]]:
-        return []
-    if previous.get("plan_hash") != plan_hash(pieces[: len(rows)], state):
-        return []
-    if set(repositories(pieces)) != set(repositories(pieces[: len(rows)])):
-        return []
-    return list(rows)
+    return list(rows) if _passed_prefix(previous, pieces, state, recon) else []
+
+
+def _passed_prefix(previous: dict, pieces: list[Piece], state: dict, recon: str) -> bool:
+    """True when the previous verdict passed a plan whose pieces still open this one, under the same task text,
+    recon plan and repositories, so its size still holds whatever scope authorizations were added since."""
+    rows = previous.get("pieces") or []
+    if previous.get("verdict") != PASS or len(rows) > len(pieces) or previous.get("recon", "") != recon:
+        return False
+    head = pieces[: len(rows)]
+    return (
+        [_row_key(row) for row in rows] == [piece.key for piece in head]
+        and previous.get("plan_hash") == plan_hash(head, state)
+        and set(repositories(pieces)) == set(repositories(head))
+    )
 
 
 def _params(fresh: list[Piece], start: int, sized: bool, ids: list[str], named: str) -> dict:
@@ -298,6 +305,7 @@ def _source_areas(areas: tuple) -> list[str]:
 def trace(pieces: list[Piece], state: dict, previous: dict | None, now_ms: int | None = None, named: str = "") -> dict:
     previous, ids, recon = previous or {}, _ids(state), _digest(named)
     known = _known(previous, pieces, ids, state, recon)
+    sized = not _passed_prefix(previous, pieces, state, recon)
     start, fresh = len(known), pieces[len(known) :]
     wire = [
         {"piece": start + i + 1, "what": p.what, "areas": _source_areas(p.areas), "why": p.why}
@@ -311,15 +319,15 @@ def trace(pieces: list[Piece], state: dict, previous: dict | None, now_ms: int |
         "accepted": list(previous.get("accepted", [])),
         "at": int(time.time() * 1000) if now_ms is None else now_ms,
         "authorizations": ids,
-        "sizes": list(previous.get("sizes", [])) if known else [],
+        "sizes": [] if sized else list(previous.get("sizes", [])),
         "recon": recon,
     }
-    params = _params(fresh, start, not known, ids, named)
+    params = _params(fresh, start, sized, ids, named)
     try:
         output = runner.run(PURPOSE, {**state, "pieces": wire}, params, decider=decide)
     except ClassifierError:
         rows = known + [_row(piece, None, None, None, named) for piece in fresh]
-        return _record(UNCHECKED, rows, previous.get("size") if known else None, [NO_ANSWER], "", False, base)
+        return _record(UNCHECKED, rows, None if sized else previous.get("size"), [NO_ANSWER], "", False, base)
     result, off_intent = output.raw, output.thresholds["off_intent"]
     rows = known + [
         _row(
@@ -339,7 +347,8 @@ def trace(pieces: list[Piece], state: dict, previous: dict | None, now_ms: int |
     base["failures"] += verdict == FAIL and previous.get("plan_hash") != base["plan_hash"]
     if len(sizes) > 1:
         base["sizes"] = [{"repo": repo, **size} for repo, size in sizes]
-    return _record(verdict, rows, _largest(sizes), reasons, result.source, result.calibrated, base)
+    size = _largest(sizes) if sizes else previous.get("size")
+    return _record(verdict, rows, size, reasons, result.source, result.calibrated, base)
 
 
 def _record(
