@@ -302,6 +302,42 @@ def test_a_deliberately_ended_hub_agent_is_not_resumed(rig: SimpleNamespace) -> 
     assert not deliberate_exit.recorded(rig.store, "rig", rig.agent.name)
 
 
+@pytest.mark.feature("hub-deliberate-exit-retry")
+@pytest.mark.parametrize("landed", [False, True], ids=["before-write", "after-write"])
+def test_a_deliberate_exit_is_not_resumed_after_an_exit_mark_transport_error(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, landed: bool
+) -> None:
+    from scripts.events import memory
+    from scripts.swarm import deliberate_exit
+
+    saved = memory.MemoryStateStore.update
+
+    def update(self: memory.MemoryStateStore, key: str, value: bytes, revision: int) -> int:
+        if json.loads(value).get("state") == "exiting":
+            if landed:
+                saved(self, key, value, revision)
+            raise ConnectionError("exit mark transport failed")
+        return saved(self, key, value, revision)
+
+    deliberate_exit.record(rig.store, "rig", rig.agent.name, NOW)
+    event = _ended(rig, "retry", NOW)
+    with monkeypatch.context() as patch:
+        patch.setattr(memory.MemoryStateStore, "update", update)
+        with pytest.raises(ConnectionError, match="exit mark transport failed"):
+            rig.life.handle(event)
+    rig.life.handle(event)
+    rig.life.handle(event)
+    assert _sent(rig) == []
+    assert rig.row["state"] == "open"
+    assert rig.row["claimed_by"] == ""
+    assert rig.returned == [("rig", rig.agent)]
+    assert len(rig.ledger.writes) == 1
+    assert rig.store.redis.get(rig.store.key("rig", "claim", "task")) is None
+    assert rig.store.redis.hget(rig.store.key("rig", "agents"), rig.agent.name) is None
+    assert rig.store.execution_registry.get("rig", rig.agent.execution_id).state == "ended"
+    assert not deliberate_exit.recorded(rig.store, "rig", rig.agent.name)
+
+
 @pytest.mark.feature("hub-dead-resume")
 @pytest.mark.parametrize("reason", ["lost", "hive-lost", "stopped"])
 def test_an_agent_on_a_lost_hive_is_handed_to_a_fresh_agent(rig: SimpleNamespace, reason: str) -> None:
