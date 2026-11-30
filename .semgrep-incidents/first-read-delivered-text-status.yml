@@ -12,6 +12,9 @@ rules:
         - '**/first-read-delivered-text-status*.py'
     patterns:
       - pattern-inside: |
-          def _failed(...):
+          def $FAILED(...):
             ...
+      - metavariable-regex:
+          metavariable: $FAILED
+          regex: ^_failed(?:_(?:bad|good))?$
       - pattern: _status(...)
