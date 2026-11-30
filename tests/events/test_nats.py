@@ -182,7 +182,7 @@ def test_concurrent_first_event_consumer_calls_bind_one_pull_subscription(
             pass
         return original(coroutine)
 
-    def bind() -> nats.NatsConsumer:
+    def bind() -> Consumer:
         return bus.events.consumer("racing", "swarm.>")
 
     monkeypatch.setattr(bus._loop, "run", run)
