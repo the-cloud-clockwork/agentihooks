@@ -95,7 +95,7 @@ FIELDS = {
     "leave": "by",
     "ack": "by rev",
     "claim": "by item status",
-    "set": "by path value status",
+    "set": "by path value status if_state if_match",
     "add_item": "by list text needs_operator critical hive task not_duplicate worktree",
     "retext": "by item text worktree",
     "gate_bypass": "by unhandled",

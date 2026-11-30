@@ -8,6 +8,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
 
 from scripts.swarm_ledger import ledger_agent_ops, ledger_core  # noqa: E402
+from scripts.swarm_ledger.api import schemas  # noqa: E402
 
 
 @pytest.mark.feature("swarm-review-close")
@@ -35,6 +36,9 @@ def test_scope_write_checks_open_and_unclaimed_at_write_time(fields: dict[str, A
         "if_match": {"claimed_by": ""},
         "status": "The pull request has merged or closed.",
     }
+    assert schemas.check_operations(
+        {"operation_id": "scope-review", "ops": [operation], "guards": {}}, ledger_core, ("review",)
+    ) == [operation]
     ledger_agent_ops.check(operation)
     ctx = ledger_core.Context(meta(), 1)
     assert ledger_agent_ops.apply({"tasks": [task]}, operation, ctx) is expected
