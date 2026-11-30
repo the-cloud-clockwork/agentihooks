@@ -1660,10 +1660,7 @@ def test_unit_shards_upload_their_durations_for_the_refresh() -> None:
     assert upload.get("if") in (None, "${{ !cancelled() && hashFiles('durations.json') != '' }}")
     assert upload["uses"] == "./.github/actions/retry-upload" or upload["uses"].startswith("actions/upload-artifact@")
     assert upload["with"]["name"] == "durations-${{ matrix.python-version }}-${{ matrix.shard }}"
-    assert upload["with"]["path"].split() in (
-        ["durations.json", "durations.sha256"],
-        ["durations.json", "durations.sha256", "elapsed.json"],
-    )
+    assert upload["with"]["path"].split() == ["durations.json", "cpu.json", "durations.sha256", "elapsed.json"]
 
 
 _UNFINISHED_QUEUE_LEGS = (
