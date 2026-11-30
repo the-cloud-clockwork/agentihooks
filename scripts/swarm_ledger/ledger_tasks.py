@@ -454,7 +454,7 @@ def check_task(task):
 
 
 def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
-    op = ledger_plans.with_slice(doc, ledger_plans.with_plan_slice(doc, op))
+    sent, op = op, ledger_plans.with_slice(doc, ledger_plans.with_plan_slice(doc, op))
     tasks = doc.setdefault("tasks", [])
     if taken := next((t for t in tasks if t["id"] == op["task"]), None):
         ctx.refused.append(
@@ -532,7 +532,7 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
 
     if refusal := (
         ledger_plans.task_refusal(doc, task) or shared_refusal(doc, task) or ledger_rank.urgent_refusal(task, doc)
-    ) or (task.get("follow_up") and ledger_freezes.filing_refusal(doc, task, op, ctx)):
+    ) or (task.get("follow_up") and ledger_freezes.filing_refusal(doc, task, sent, ctx)):
         ctx.refused.append(refusal)
         return False
     tasks.append(task)
@@ -632,7 +632,8 @@ def urgent_update_refusal(op: dict[str, Any], task: dict[str, Any], doc: dict[st
     rank = fields.get("rank", task.get("rank"))
     ranked = {**task, **fields, "rank": ledger_rank.ALIASES.get(rank, rank)}
     held = {**ranked, "follow_up": task.get("follow_up") or fields.get("follow_up")}
-    promoted = "rank" in fields and ledger_rank.urgent_promotion_refusal(held, op["by"] == ledger_rank.OPERATOR)
+    relay = ledger_rank.rank_route(op["item"].removeprefix("tasks/"))
+    promoted = "rank" in fields and ledger_rank.urgent_promotion_refusal(held, op["by"] == ledger_rank.OPERATOR, relay)
     return promoted or ledger_rank.urgent_refusal(ranked, doc)
 
 
