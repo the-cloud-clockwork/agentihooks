@@ -717,6 +717,7 @@ def test_retry_after_a_dimension_change_reindex_stores_the_reindexed_vector(
     after = Register(two, MemoryReranker(), MemoryJudge([old.ref]), store, source)
 
     assert after.reindex("seat") == (Outcome(old, stored=True), Outcome(new, stored=True))
+    assert store.registration("seat", new.ref) == Registration(new, (1.0, 0.0), (old,))
     assert after.register("seat", new.text, new.ref) == Outcome(new, (old.ref,), stored=True)
 
     assert [candidate.instruction for candidate in after.search("seat", new.text)] == [new]

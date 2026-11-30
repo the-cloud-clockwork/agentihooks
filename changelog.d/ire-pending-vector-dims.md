@@ -1,1 +1,0 @@
-Instruction register reindex refreshes the vector of an interrupted registration, so a retry after an embedding model or dimension change stores the current vector and searches in that namespace keep working.
