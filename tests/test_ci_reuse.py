@@ -297,7 +297,7 @@ def test_the_required_workflow_uses_the_protected_canonical_aggregation():
         for watcher_loss in (False, True)
         for rerun in (list, ci_reuse.lost_rerun)
         for finish in (list, ci_reuse.pipefail_summary)
-        for lab in (list, ci_reuse.lab_verdict)
+        for lab in (list, ci_reuse.lab_verdict, ci_reuse.queue_lab_verdict)
     ]
     assert steps in [ci_reuse.split_required(rendering) for rendering in unsplit if ci_reuse.split_lists(rendering)]
     [collected, *collected_rest] = ci_reuse.collected_stats(steps)
