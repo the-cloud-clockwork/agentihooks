@@ -31,8 +31,13 @@ class MemorySource:
     def __init__(self, entries: Mapping[str, Sequence[Instruction]]) -> None:
         self.instructions = {namespace: {item.ref: item for item in items} for namespace, items in entries.items()}
 
-    def remove(self, namespace: str, ref: str) -> None:
-        self.instructions.get(namespace, {}).pop(ref, None)
+    def remove(self, namespace: str, instruction: Instruction) -> bool:
+        entries = self.instructions.get(namespace, {})
+        current = entries.get(instruction.ref)
+        if current is not None and current != instruction:
+            return False
+        entries.pop(instruction.ref, None)
+        return True
 
     def entries(self, namespace: str) -> tuple[Instruction, ...]:
         return tuple(self.instructions.get(namespace, {}).values())
@@ -46,7 +51,11 @@ class MemoryVectorStore:
     def put(self, namespace: str, instruction: Instruction, vector: Vector) -> None:
         self.vectors.setdefault(namespace, {})[instruction.ref] = (instruction, vector)
 
+    def references(self, namespace: str) -> tuple[str, ...]:
+        return tuple(self.vectors.get(namespace, {}))
+
     def delete(self, namespace: str, ref: str) -> None:
+        self.registrations.get(namespace, {}).pop(ref, None)
         self.vectors.get(namespace, {}).pop(ref, None)
 
     def nearest(self, namespace: str, vector: Vector, k: int) -> tuple[Candidate, ...]:

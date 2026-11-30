@@ -1,9 +1,9 @@
 import { readOpen, readSummary, readThread } from "./api.js";
 import { closedRow, receiveLedger, resume } from "./sync.js";
 
-const FIRST = { tasks: 20, phases: 40, followups: 50, alerts: 50, slices: 100, freezes: 100 };
+const FIRST = { tasks: 20, phases: 40, followups: 50, alerts: 50, slices: 100, freezes: 100, artifacts: 50, plans: 50 };
 const NEWEST = { notifications: 50 };
-const COMPLETE = ["slices", "freezes"];
+const COMPLETE = ["slices", "freezes", "artifacts", "plans"];
 const OPEN_PAGE = 50;
 const OPEN = "open";
 const OUT = "out";

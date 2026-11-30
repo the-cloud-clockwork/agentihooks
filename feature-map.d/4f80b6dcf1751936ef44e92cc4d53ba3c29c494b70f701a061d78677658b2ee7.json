@@ -2,7 +2,7 @@
   "id": "first-read-quick-seat-header",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-first-read-quick-header",
-  "behaviour": "A quick seat whose seat brief returns plain text output, with or without the Codex truncation warning, earns the first read marker from its header line Seat, its seat name, of quick swarm and its quick swarm id, quick followed by eight lowercase hex characters, so the first read gate stops refusing its tools. A swarm seat's one word header still earns the marker, and a header with any other spacing, a missing, malformed or repeated quick swarm id, a different phrase or no full stop earns none.",
+  "behaviour": "A quick seat whose seat brief returns complete plain text output earns the first read marker from its header line Seat, its seat name, of quick swarm and its quick swarm id, quick followed by eight lowercase hex characters, so the first read gate stops refusing its tools. A swarm seat's one word header still earns the marker, and a header with any other spacing, a missing, malformed or repeated quick swarm id, a different phrase or no full stop earns none.",
   "seam": "scripts.gates.first_read.mark on a plain text seat brief response, read back through marker_path and FirstRead.matches",
   "tests": [
     "tests/gates/test_first_read.py::test_quick_seat_plain_brief_output_marks",

@@ -382,6 +382,36 @@ agentihooks knowledge refresh                                # embed what change
 
 ---
 
+## `agentihooks instructions`
+
+Register new instructions, search their vectors or reindex one namespace through
+the [instructions register engine](instruction-register-engine.md). Supply the
+process's source factory and persist new authoritative text before registration.
+
+```bash
+agentihooks instructions register \
+  --namespace rules \
+  --source my_app.instructions:source \
+  --ref rule-42 \
+  --text "New procedure"
+
+agentihooks instructions search \
+  --namespace rules \
+  --source my_app.instructions:source \
+  --text "procedure" \
+  --limit 10
+
+agentihooks instructions reindex \
+  --namespace rules \
+  --source my_app.instructions:source
+```
+
+Each command prints JSON. Registration reports removed and pending references,
+storage status and any failure reason. Gateway models and credentials come from
+the instruction register environment settings; `REDIS_URL` selects the vector store.
+
+---
+
 ## `agentihooks claude` / `agenti`
 
 Launch Claude Code on one of the `AH_CC_TOKEN_<slug>` accounts, with
@@ -959,18 +989,40 @@ Room messages remain stored. Status and master context expose the executable
 name and lifecycle capabilities without argument values. Initial launch,
 manual or forced relaunch and automatic retry reuse the saved recipe.
 
-## `agentihooks seat brief`
+## `agentihooks seat brief`, `seat notes`, `seat handoff`, `seat recap`
 
-Print the seat this session holds, read only, in reading order: its handoff, the
-swarm culture, the latest recap and the learned notes. A swarm seat reads the swarm
-Redis seat store (its own notes plus shared canon and insight, corrected notes
-withheld); a quick seat reads its seat folder and the quick swarm's culture file,
-with the recap taken from the handoff's Done, Stopped at and Next sections. A
-session with no seat prints one line saying so and exits 0; a store failure prints
-the error and exits 1.
+`seat brief` prints the seat this session holds, read only, in this order: the
+swarm culture, its handoff, the latest recap, canon notes and its own newest notes,
+then a footer. A swarm seat reads the swarm Redis seat store (shared canon and the
+seat's own notes, data figures and corrected notes withheld); a quick seat reads its
+seat folder and the quick swarm's culture file, with the recap taken from the
+handoff's Done, Stopped at and Next sections.
+
+The whole brief fits `AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES` (default 16000 bytes,
+counting the final newline). Each part reserves a share of the room the header,
+labels and footer leave: culture three tenths, handoff two, latest recap one, canon
+two and own notes two. Handoff and latest recap together never take more than their
+three tenths; room they leave goes to culture, canon and own notes, and room any of
+those three leave goes to the next in that order. A latest recap whose sections the
+handoff carries prints `Held whole in the handoff above.` while the handoff prints
+whole. Notes print whole, newest first. A clipped part ends on one line such as
+`Culture clipped: 14985 bytes dropped; read it whole with agentihooks swarm <slug>
+culture show.`; the handoff and recap lines name `agentihooks seat handoff` and
+`agentihooks seat recap`, and a quick seat names its file. The footer reads `<n>
+notes omitted; read them with agentihooks seat notes.`
+
+`seat notes [--page N]` prints exactly the canon, own and data notes the brief left
+out, a page at a time within the same budget; each page ends with `Page N of M` and
+the command for the next one. A note larger than a page prints alone on its page;
+only that page passes the budget. `seat handoff` and `seat recap` print those parts
+whole. A session with no seat prints one line saying so and exits 0; a store
+failure, a page that does not exist or a budget too small for the header, labels,
+footer and clip lines prints the error and exits 1.
 
 ```bash
 agentihooks seat brief
+agentihooks seat notes --page 2
+agentihooks seat handoff
 ```
 
 ## `agentihooks classify`, `classifier stats`, `classifier eval`

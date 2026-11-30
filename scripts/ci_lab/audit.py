@@ -9,7 +9,7 @@ and the next audit files them again. The audit never enables a kind again; that 
 
 import json
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any, Protocol
 
@@ -111,6 +111,7 @@ class Ports:
     lab: Lab
     tasks: Tasks
     slug: str
+    baseline: Mapping[tuple[str, str], Verdict] | None = None
 
 
 def chosen(day: str, hits: Sequence[Cached], share: float) -> list[Cached]:
@@ -120,12 +121,17 @@ def chosen(day: str, hits: Sequence[Cached], share: float) -> list[Cached]:
     return ranked[: math.ceil(share * len(ranked))]
 
 
-def mismatches(store: Store, units: Sequence[Cached], regrade: Regrade) -> list[Mismatch]:
+def mismatches(
+    store: Store,
+    units: Sequence[Cached],
+    regrade: Regrade,
+    baseline: Mapping[tuple[str, str], Verdict] | None = None,
+) -> list[Mismatch]:
     """Return every unit whose regrade differs from its cached verdict; a cached flaky pass agrees with a failure."""
     graded = {(verdict.kind, verdict.key): verdict for verdict in regrade.verdicts}
     found: list[Mismatch] = []
     for unit in units:
-        cached = store.get(unit.kind, unit.key)
+        cached = store.get(unit.kind, unit.key) if baseline is None else baseline.get((unit.kind, unit.key))
         fresh = graded.get((unit.kind, unit.key))
         if cached is not None and fresh is not None and cached.passed != fresh.passed and not cached.flaky:
             found.append(Mismatch(cached, fresh, unit.run, regrade.run))
@@ -179,7 +185,7 @@ def _file(ports: Ports, kind: str, found: Sequence[Mismatch], run: str) -> None:
 def _audit(ports: Ports, units: Sequence[Cached], tier: Priority) -> Regrade:
     """Grade the units uncached; with the unfiled mismatches, disable and record each differing kind, file it, raise."""
     regrade = ports.lab.grade(units, tier)
-    found = [*unfiled(ports.store), *mismatches(ports.store, units, regrade)]
+    found = [*unfiled(ports.store), *mismatches(ports.store, units, regrade, ports.baseline)]
     kinds = {kind: [m for m in found if m.cached.kind == kind] for kind in sorted({m.cached.kind for m in found})}
     for kind, kept in kinds.items():
         ports.store.disable(kind)

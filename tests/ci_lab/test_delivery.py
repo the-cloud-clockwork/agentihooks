@@ -199,8 +199,8 @@ def test_load_runtime_reads_the_mounted_file(tmp_path: Path) -> None:
 
 
 @pytest.mark.feature("lab-authoritative-static-gates")
-def test_the_repository_file_lists_lint_and_test_count_as_lab_authoritative() -> None:
-    listed = ["lint", "test-count"]
+def test_the_repository_file_lists_lint_type_gate_and_test_count_as_lab_authoritative() -> None:
+    listed = ["lint", "type-gate", "test-count"]
     assert delivery.lab(ROOT)["authoritative"] == listed
     assert delivery.authoritative(ROOT) == tuple(listed)
     assert delivery.cutover(ROOT, {}) == listed

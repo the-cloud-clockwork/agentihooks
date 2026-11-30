@@ -1,0 +1,6 @@
+{
+  "hooks/memory/embedding_process.py:hooks.memory.embedding_process.x\u01c1Provider\u01c1embed:03d0a9197e6a5aa58aa451dfc6ac4e9569f3ab34705852f7247158d5011faaa2": {
+    "reader": "standards-reader",
+    "reason": "Provider always supplies non-null encoded JSON data; Request.get_method defaults to POST when method is omitted, preserving the emitted method and payload."
+  }
+}

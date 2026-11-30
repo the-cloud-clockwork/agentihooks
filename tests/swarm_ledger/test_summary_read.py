@@ -187,6 +187,41 @@ def test_the_summary_of_a_production_sized_ledger_fits_one_reply() -> None:
     assert built["_meta"]["closed"]["tasks"]["hidden"] == 5301 - ledger_closed.KEPT
 
 
+@pytest.mark.feature("ledger-page-reply-size")
+def test_the_summary_of_a_heavily_frozen_production_ledger_fits_one_reply() -> None:
+    state = document()
+    state["freezes"] = [
+        {"id": "fz-lane", "verb": "freeze", "target": "lane:eng", "by": "operator", "at": 1, "reason": ""}
+    ]
+    state["tasks"] += [
+        {"id": f"t-gone-{n}", "title": "Gone", "state": "done", "done": True, "lane": "eng", "claimed_by": "eng"}
+        for n in range(6000)
+    ]
+    state["tasks"] += [
+        {"id": f"t-live-{n}", "title": "Live", "state": "open", "lane": "eng", "phase": "p1"} for n in range(3000)
+    ]
+    state["artifacts"] = [
+        {
+            "id": f"a-{n}",
+            "title": f"Artifact {n}",
+            "by": "eng",
+            "at": n,
+            "file": {"id": f"f-{n}", "type": "text/markdown"},
+        }
+        for n in range(3000)
+    ]
+    state["plans"] = [{"id": f"pl-{n}", "title": f"Plan {n}", "phase": "p1"} for n in range(3000)]
+    parts = {key: value for key, value in state.items() if key != "tasks"}
+    built = summary.build(parts, state["tasks"], ("", False), ledger_server.PAGE_LIMITS)
+    assert resources.reply_size({"data": built, "revision": resources.revision(built)}) < resources.MAX_REPLY
+    assert "artifacts" not in built and "plans" not in built
+    assert built["sections"]["artifacts"]["open"] == 3000
+    assert built["sections"]["plans"]["open"] == 3000
+    assert "tasks/t-live-0" in built["marks"]["frozen"]
+    assert "tasks/t-gone-0" not in built["marks"]["frozen"]
+    assert len(built["marks"]["frozen"]) < 3100
+
+
 @pytest.mark.feature("ledger-summary-read")
 def test_the_summary_crew_holds_only_members_seen_in_the_active_window() -> None:
     now = 10 * ledger_server.CREW_WINDOW_MS

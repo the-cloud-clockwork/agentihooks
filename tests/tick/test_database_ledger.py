@@ -105,7 +105,17 @@ def test_a_stale_controller_write_is_refused_as_the_server_refuses_it(
 @pytest.mark.feature("swarm-tick-database-ledger")
 def test_the_pass_ledger_reads_and_writes_with_the_ledger_server_down(stored: list[tuple[str, int]]) -> None:
     client = LedgerClient(service=True)
-    client.add_task(SLUG, {"task": "t1", "title": "Task one", "lane": "eng", "phase": "p1"}, "swarm")
+    client.add_task(
+        SLUG,
+        {
+            "task": "t1",
+            "title": "Task one",
+            "description": "word " * 40 + "\nProof: the stored outcome passes.",
+            "lane": "eng",
+            "phase": "p1",
+        },
+        "swarm",
+    )
     client.update_task(SLUG, "t1", {"state": "claimed"})
     state = ledger_client_module.pass_state(client, SLUG)
     task = client.task(SLUG, "t1")

@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__backfill:44f5df78ef216572d652368ba81a6b1fe0d9143ba2510ea0cd88f20306d746a2": {
+    "reader": "Standards mutation reader /root/mutation_reader",
+    "reason": "The sole caller review_pass builds ReviewReads with its required group_of callback capturing the actual outer store. Every _pull_of call here supplies reads.group_of, so its store parameter cannot be consumed. Replacing only that argument with None preserves resolved pull URLs, snapshot keys, cursor writes and scope-out results."
+  }
+}

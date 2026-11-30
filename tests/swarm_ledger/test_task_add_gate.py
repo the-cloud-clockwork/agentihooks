@@ -35,7 +35,13 @@ def make_ledger(claims=()):
         task = {"op": "task_add", "id": f"seed-{n}", "by": "swarm", "task": f"c{n}", "title": "c", "phase": "p1"}
         fields = {"state": state, "claimed_by": by}
         claim = {"op": "task_update", "id": f"claim-{n}", "by": "swarm", "item": f"tasks/c{n}", "fields": fields}
-        core.sync(SLUG, ops=[{**task, "lane": lane, **kind}, claim])
+        core.sync(
+            SLUG,
+            ops=[
+                {"description": "word " * 40 + "\nProof: the stored outcome passes.", **task, "lane": lane, **kind},
+                claim,
+            ],
+        )
 
 
 def add(by, phase="p1"):

@@ -3,7 +3,9 @@
   "features": [
     {
       "id": "swarm-review-close",
-      "rules": ["review-events-omit-terminal-pulls"],
+      "rules": [
+        "review-events-omit-terminal-pulls"
+      ],
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-review-closes-with-pull",
       "behaviour": "The review pass scopes out open unclaimed pull and merge group reviews on terminal pull events or bounded hub state backfill, retires older release reviews of the same repository, and atomically preserves claimed work while keeping creation and replay behavior.",
@@ -40,6 +42,30 @@
         "tests/tick/steps/test_review_close.py::test_merge_group_repository_can_contain_the_commit_segment",
         "tests/tick/steps/test_review_close.py::test_backfill_cursor_advances_after_an_open_pull",
         "tests/tick/steps/test_review_close.py::test_backfill_fallback_deadline_limits_cursor_writes"
+      ]
+    },
+    {
+      "id": "hub-exit-hold-record",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-exit-hold-reason",
+      "behaviour": "Each time the hub lifecycle holds a hive agent exit, it keeps one durable record per exit in swarm Redis naming the agent, task, hive, execution and generation, the check that held it (an open outage naming its kinds, a pending outage resume, an unanswered or answered resume order, or an exit older than its resumed launch), when that hold began and when it released. A repeated decision keeps the first begin time, a new check releases the old span and opens its own, a release is written once, a write another hub makes between the read and the write is read again until its write lands, an exit no check holds writes nothing, and the record outlives a new controller process and a rewrite of the hive reports. Past its cap the swarm drops the exits whose latest hold released longest ago and never drops an open hold or the record it writes. Swarm status prints each open hold with its check and start and each hold released within the day.",
+      "seam": "scripts.hub.lifecycle.Lifecycle.handle on execution.exited from the lifecycle reactor and Reconciler.poll, scripts.hub.exit_holds.note, records and status_lines, and scripts.swarm.cli.cmd_status",
+      "tests": [
+        "tests/hub/test_exit_holds.py::test_an_open_provider_outage_hold_records_the_agent_its_check_and_when_it_began",
+        "tests/hub/test_exit_holds.py::test_a_repeated_hold_keeps_its_start_and_the_release_is_written_once",
+        "tests/hub/test_exit_holds.py::test_every_open_outage_kind_is_named_in_its_check",
+        "tests/hub/test_exit_holds.py::test_a_new_check_releases_the_old_span_and_opens_its_own",
+        "tests/hub/test_exit_holds.py::test_a_pending_outage_resume_records_its_check",
+        "tests/hub/test_exit_holds.py::test_an_ordered_resume_holds_as_unanswered_until_its_deadline_then_releases",
+        "tests/hub/test_exit_holds.py::test_a_resume_the_hive_answered_done_records_its_check",
+        "tests/hub/test_exit_holds.py::test_an_exit_older_than_the_resumed_launch_records_its_check",
+        "tests/hub/test_exit_holds.py::test_the_record_outlives_the_controller_and_the_hive_report_rewrite",
+        "tests/hub/test_exit_holds.py::test_an_exit_no_check_holds_writes_no_record",
+        "tests/hub/test_exit_holds.py::test_past_its_cap_the_swarm_drops_the_exit_released_longest_ago_and_never_an_open_hold",
+        "tests/hub/test_exit_holds.py::test_a_release_another_hub_writes_between_read_and_write_is_read_again",
+        "tests/hub/test_exit_holds.py::test_a_record_another_hub_keeps_rewriting_is_read_again_until_its_write_lands",
+        "tests/hub/test_exit_holds.py::test_a_release_past_the_cap_keeps_the_record_it_writes",
+        "tests/hub/test_exit_holds.py::test_swarm_status_names_each_held_exit_with_its_check"
       ]
     },
     {
@@ -717,6 +743,10 @@
         "tests/swarm_ledger/test_open_read_bounds.py::test_ledger_summary_builds_meta_page_version_crew_and_limits_from_doctor_holds",
         "tests/swarm_ledger/test_artifact_sanity.py::test_feed_answers_404_for_a_path_it_does_not_recognize",
         "tests/swarm_ledger/test_artifact_sanity.py::test_feed_routes_a_path_naming_swarm_in_the_middle_to_the_swarm_route",
+        "tests/swarm_ledger/test_artifact_sanity.py::test_feed_answers_a_named_swarm_part_as_missing",
+        "tests/swarm_ledger/test_artifact_sanity.py::test_feed_answers_a_named_list_section_from_the_full_document",
+        "tests/swarm_ledger/test_artifact_sanity.py::test_feed_answers_the_meta_section_without_list_marks_or_phase_status_parts",
+        "tests/swarm_ledger/test_artifact_sanity.py::test_feed_answers_an_absent_section_with_the_empty_value_of_its_kind",
         "tests/swarm_ledger/test_artifact_sanity.py::test_swarm_route_answers_the_empty_data_and_collections_body",
         "tests/swarm_ledger/test_artifact_sanity.py::test_open_page_names_the_section_from_the_last_path_segment_and_numbers_its_rows",
         "tests/swarm_ledger/test_artifact_sanity.py::test_summary_reads_each_paged_section_by_its_own_name_and_answers_revision_r"
@@ -5428,7 +5458,7 @@
     {
       "id": "swarm-claim-order",
       "origin": "inventory",
-      "behaviour": "Claimable tasks are taken with the tasks of the swarm's fix phase first, then by rank, then resumed work, then the fast clear exception, then dependency depth, with ledger order breaking ties.",
+      "behaviour": "Claimable tasks are taken with the tasks of the swarm's fix phase first, then focused and urgent work, then operator ordered work by oldest order, then the rest, each by rank, then resumed work, then the fast clear exception, then dependency depth, with ledger order breaking ties; follow ups no operator order, rank pin or backed focus lifts come after all planned work.",
       "seam": "scripts.swarm.claim_order ordering key and the tick claim view that sorts by it",
       "tests": [
         "tests/swarm/test_claim_order.py::test_key_is_rank_then_resumed_work_then_the_fast_clear_exception_then_depth",
@@ -7515,6 +7545,9 @@
         "tests/ci_lab/test_culprit.py::test_the_culprit_comment_names_the_group_and_that_it_leaves_the_queue",
         "tests/ci_lab/test_culprit.py::test_the_interaction_comment_names_every_entry_and_the_one_that_leaves",
         "tests/ci_lab/test_culprit.py::test_the_culprit_token_carries_only_pull_requests_and_contents_write",
+        "tests/ci_lab/test_culprit.py::test_a_culprit_token_granted_on_another_repository_set_is_refused",
+        "tests/ci_lab/test_culprit.py::test_a_culprit_token_with_contents_or_pull_requests_not_at_write_is_refused",
+        "tests/ci_lab/test_culprit.py::test_a_culprit_token_carrying_other_permissions_as_well_is_accepted",
         "tests/ci_lab/test_culprit.py::test_comment_posts_the_body_on_the_pull_request_and_returns_its_url",
         "tests/ci_lab/test_culprit.py::test_a_refused_comment_raises_naming_the_request",
         "tests/ci_lab/test_culprit.py::test_dequeue_removes_the_pull_request_by_its_node_id",
@@ -12871,7 +12904,7 @@
       "id": "ready-offer-class-one-decider",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/phases/p139",
-      "behaviour": "One decider gives a task's offer its class for both the order the hub readiness pass offers tasks in and the waiting offers it moves behind a higher class: urgent or under a focus, then under an operator order, then the rest. Every focus selector has a case through both, so a selector added without one is red, and a recorded run of generated ledgers keeps its offers and its moves.",
+      "behaviour": "One decider gives a task's offer its class for both the order the hub readiness pass offers tasks in and the waiting offers it moves behind a higher class: urgent or under a focus, then under an operator order, then the rest, then the follow ups no operator order, rank pin or backed focus lifts. Every focus selector has a case through both, so a selector added without one is red, and a recorded run of generated ledgers keeps its offers and its moves.",
       "seam": "scripts.swarm.readiness.offers and behind over a snapshot, for every key of scripts.swarm.freeze.SELECTORS",
       "tests": [
         "tests/swarm/test_readiness.py::test_the_selector_cases_name_exactly_the_focus_selectors_that_exist",
@@ -14257,6 +14290,45 @@
       ]
     },
     {
+      "id": "lab-production-promotion-audit",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/cut-flip-test-gates",
+      "behaviour": "A production promotion audit selects the complete recorded suite of the requested head, executes every unit under fresh job identities in the promotion class despite cached success, preserves checkout inputs and manifests, and compares the fresh verdicts before changing original cached evidence. Missing suite evidence, cached verdicts, worker reports and lost execution fail. The lab command dispatches the production audit. Unavailable historical cache hits fail explicitly.",
+      "seam": "scripts.ci_lab.audit_runtime.Lab and Execution over the real queue and verdict store with local objects, and scripts.ci_lab.__main__.main dispatch to audit_command",
+      "tests": [
+        "tests/ci_lab/test_audit_runtime.py::test_suite_requires_the_complete_recorded_promotion_for_the_requested_head",
+        "tests/ci_lab/test_audit_runtime.py::test_suite_refuses_unverifiable_baselines",
+        "tests/ci_lab/test_audit_runtime.py::test_audit_uses_fresh_jobs_even_after_the_same_successful_unit_finished",
+        "tests/ci_lab/test_audit_runtime.py::test_audit_refuses_lost_execution_and_missing_reports",
+        "tests/ci_lab/test_audit_runtime.py::test_fresh_failure_is_compared_before_original_cached_success_changes",
+        "tests/ci_lab/test_audit_runtime.py::test_audit_cannot_reuse_its_own_finished_job_identity",
+        "tests/ci_lab/test_audit_runtime.py::test_missing_hit_history_cannot_be_reported_as_an_empty_sample",
+        "tests/ci_lab/test_audit_command.py::test_the_lab_command_dispatches_the_production_promotion_audit",
+        "tests/ci_lab/test_audit_runtime.py::test_command_publishes_real_fresh_evidence_and_files_mismatches",
+        "tests/ci_lab/test_audit_runtime.py::test_command_builds_real_queue_store_and_full_suite_expansion",
+        "tests/ci_lab/test_audit_runtime.py::test_command_refuses_a_missing_or_unrelated_source_before_expanding",
+        "tests/ci_lab/test_audit_runtime.py::test_command_compares_captured_verdicts_after_the_live_cache_disappears",
+        "tests/ci_lab/test_audit_command.py::test_command_refuses_unbounded_or_nonpositive_timeout",
+        "tests/ci_lab/test_audit_command.py::test_command_refuses_an_absent_or_credentialed_lab_url",
+        "tests/ci_lab/test_audit_runtime.py::test_completed_failing_promotion_is_a_valid_baseline",
+        "tests/ci_lab/test_audit_runtime.py::test_snapshot_refuses_a_baseline_lost_while_it_is_captured",
+        "tests/ci_lab/test_audit_runtime.py::test_grade_refuses_a_partial_suite_or_another_priority",
+        "tests/ci_lab/test_audit_runtime.py::test_grade_refuses_a_partial_enqueue",
+        "tests/ci_lab/test_audit_runtime.py::test_missing_job_is_an_explicit_failure",
+        "tests/ci_lab/test_audit_runtime.py::test_completed_jobs_are_collected_before_waiting_for_leased_jobs",
+        "tests/ci_lab/test_audit_runtime.py::test_worker_reports_and_logs_keep_their_actual_values",
+        "tests/ci_lab/test_audit_runtime.py::test_audit_evidence_preserves_checkout_and_resets_original_posting_state",
+        "tests/ci_lab/test_audit_runtime.py::test_unfinished_audit_cannot_publish_a_success",
+        "tests/ci_lab/test_audit_runtime.py::test_report_reads_are_scoped_to_original_units_and_finished_jobs",
+        "tests/ci_lab/test_audit_runtime.py::test_captured_verdicts_are_independent_of_mutable_report_metadata",
+        "tests/ci_lab/test_audit_runtime.py::test_command_refuses_an_empty_expanded_test_suite",
+        "tests/ci_lab/test_audit_command.py::test_required_audit_inputs_fail_before_service_access",
+        "tests/ci_lab/test_audit_command.py::test_invalid_audit_inputs_explain_the_required_correction",
+        "tests/ci_lab/test_audit_command.py::test_configured_url_and_fractional_timeout_reach_the_audit",
+        "tests/ci_lab/test_audit_command.py::test_service_errors_return_the_failure_code_and_diagnostic"
+      ]
+    },
+    {
       "id": "lab-reuse-audit",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/lab-audit",
@@ -15064,7 +15136,9 @@
         "tests/test_launch_troubleshooting_crew_skill.py::test_later_stages_keep_the_launch_overrides",
         "tests/test_launch_troubleshooting_crew_skill.py::test_restore_brings_back_the_earlier_focus_and_lane",
         "tests/test_launch_troubleshooting_crew_skill.py::test_restore_skips_focus_targets_done_or_gone",
-        "tests/test_launch_troubleshooting_crew_skill.py::test_a_scout_after_a_restore_starts_a_new_crew"
+        "tests/test_launch_troubleshooting_crew_skill.py::test_a_scout_after_a_restore_starts_a_new_crew",
+        "tests/test_launch_troubleshooting_crew_skill.py::test_restore_normalises_an_old_style_state_with_string_focus_rows",
+        "tests/test_launch_troubleshooting_crew_skill.py::test_restore_tolerates_a_state_file_with_no_earlier_focus_key"
       ],
       "semgrep_rule": "feature-launch-troubleshooting-crew",
       "live_check": [
@@ -17581,6 +17655,34 @@
       ]
     },
     {
+      "id": "swarm-operator-focus-sticks",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-operator-focus-sticks",
+      "behaviour": "A freeze or focus row written by the operator himself, or relayed by a master or dispatcher with his verified quoted words, is marked operator ordered. A later freeze_set that would displace it, or a freeze_clear on its target, is refused unless that write is itself operator ordered, naming the protected row; a write by the operator himself always goes through, and repositioning the same operator ordered focus with --top or --bottom keeps its mark. The master loop seat cron and the master's every-loop focus read both say an operator ordered focus is never cleared without his words.",
+      "seam": "scripts.swarm_ledger.ledger_freezes.ordered, _set, _clear and apply; scripts.swarm.cli.cmd_freeze's as_by/as_at queue; scripts.swarm.seat_crons the master loop SeatCron prompt; hooks.context.swarm_refocus.FOCUS_READ",
+      "tests": [
+        "tests/swarm_ledger/test_ledger_freezes.py::test_an_operator_ordered_focus_survives_a_masters_unverified_only_focus",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_an_operator_ordered_focus_is_displaced_by_a_masters_verified_only_focus",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_an_operator_ordered_freeze_survives_a_masters_unverified_unfreeze",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_an_operator_ordered_freeze_is_cleared_by_a_masters_verified_unfreeze",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_an_operator_ordered_focus_survives_a_masters_unverified_freeze_on_its_target",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_the_operator_himself_always_displaces_or_clears_his_own_ordered_focus",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_a_masters_unverified_focus_is_displaced_and_cleared_without_a_lock",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_repositioning_an_operator_ordered_focus_keeps_its_lock",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_repositioning_an_operator_ordered_focus_never_re_authors_it",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_a_verified_write_with_as_by_and_as_at_reproduces_the_original_author_and_time",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_as_by_and_as_at_are_ignored_without_verified_words",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_the_api_accepts_as_by_and_as_at_on_a_freeze_set",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_the_api_refuses_a_non_integer_as_at",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_the_api_refuses_a_non_string_as_by",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_a_malformed_as_by_or_as_at_is_refused_at_check",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_unfreezing_an_operator_ordered_focus_needs_verified_words",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_as_by_accepts_any_valid_author_and_not_only_operator",
+        "tests/swarm_ledger/test_ledger_freezes.py::test_as_at_accepts_the_earliest_positive_timestamp",
+        "tests/swarm/test_swarm_freeze_cli.py::test_the_focus_command_passes_as_by_and_as_at"
+      ]
+    },
+    {
       "id": "swarm-preempt-seat-reserve",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-preempt-seat-reserve",
@@ -17627,6 +17729,19 @@
         "tests/tick/steps/test_thin_task_pass.py::test_cleanup_scope_operations_are_accepted_by_the_ledger_api",
         "tests/tick/steps/test_thin_task_pass.py::test_cleanup_preserves_ordinary_thin_task_generation_in_the_same_pass",
         "tests/tick/steps/test_thin_task_pass.py::test_documentation_without_a_dependency_field_stays_open"
+      ]
+    },
+    {
+      "id": "identity-pin-ignores-other-namespace-records",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-identity-stale-pid-name",
+      "behaviour": "The identity pin never takes a session registry name or swarm from a record stamped in another process namespace than the caller's, so a Codex sandbox command whose agent pid is 1 takes its own AGENTIHOOKS_AGENT_NAME instead of the name of an ended session the pod registered under pid 1.",
+      "seam": "scripts.gates.base.Who.from_env with hooks.context.broadcast.session_name and session_swarm",
+      "tests": [
+        "tests/gates/test_who_registry_namespace.py::test_a_command_in_the_registering_namespace_keeps_the_registry_name",
+        "tests/gates/test_who_registry_namespace.py::test_a_sandboxed_command_takes_its_own_name_over_a_pid_one_record_of_the_pod",
+        "tests/gates/test_who_registry_namespace.py::test_a_record_from_another_namespace_gives_no_name_and_no_swarm",
+        "tests/gates/test_who_registry_namespace.py::test_an_unreadable_local_namespace_refuses_stamped_records_and_keeps_unstamped_ones"
       ]
     }
   ],
@@ -17737,6 +17852,11 @@
       "id": "swarm-image-import-pins",
       "reason": "The swarm image import pin check is reverted because its lock pins put the OpenTelemetry SDK and tree sitter into the swarm image, which the swarm image smoke forbids; the pin check returns in its own task under a new feature id.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/promo-45389865223-0"
+    },
+    {
+      "id": "ledger-page-section-loads",
+      "reason": "The page section and swarm part loads are reverted because the page seeded about seventeen section reads at once and both hosted ledger pods were OOMKilled on the release that adds them; the page change returns on cached reads under a new feature id.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-revert-page-section-load"
     }
   ]
 }

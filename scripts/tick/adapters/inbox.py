@@ -29,9 +29,10 @@ class StoreInbox:
         deadline.live()
         return self.store.inbox(address)
 
-    def send(self, address: str, body: str, *, deadline: Deadline) -> object:
+    def send(self, address: str, body: str, *, deadline: Deadline, ref: str = "", fyi: bool = False) -> object:
+        """Send ``body`` to ``address`` as the tick, under ``ref`` and marked information only when ``fyi``."""
         deadline.live()
-        return self.store.send(self.sender, address, body)
+        return self.store.send(self.sender, address, body, ref=ref, fyi=fyi)
 
     def close(self, item_id: str, outcome: str, detail: str = "", *, deadline: Deadline) -> object:
         """Close an item with the outcome kind and its detail; the store refuses a bare done on a work item."""

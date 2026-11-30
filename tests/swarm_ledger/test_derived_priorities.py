@@ -21,7 +21,14 @@ def make_ledger():
         "phases": [{"title": "one", "description": "d"}],
         "questions": [{"text": "Which broker should the gateway use?"}],
         "followups": [],
-        "tasks": [{"title": "Wire the broker", "phase": "p1", "lane": "eng"}],
+        "tasks": [
+            {
+                "title": "Wire the broker",
+                "phase": "p1",
+                "lane": "eng",
+                "description": "word " * 40 + "\nProof: the stored outcome passes.",
+            }
+        ],
     }
     html_path, json_path = legacy_page.paths(SLUG, core)
     core.LEDGER_DIR.mkdir(parents=True, exist_ok=True)

@@ -12,6 +12,10 @@
   "expert seats": [
    "running"
   ],
+  "focus id push": [
+   "running",
+   "interval-slow"
+  ],
   "focus unclaimed": [
    "running"
   ],

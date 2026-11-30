@@ -215,10 +215,10 @@ class Context:
 def test_unfreeze_of_a_target_that_does_not_exist_is_refused() -> None:
     found, ctx = ledger_doc(record("tasks/gone", "focus")), cast(Any, Context())
     op = {"op": "freeze_clear", "id": "c1", "target": "tasks/nope"}
-    assert ledger_freezes._clear(found, op, ctx, "operator") is False
+    assert ledger_freezes._clear(found, op, ctx, "operator", "") is False
     assert ctx.refused == ["freeze_clear refused: target tasks/nope does not exist"]
     for target in ("tasks/gone", "tasks/t1", "lane:eng"):
-        assert ledger_freezes._clear(found, {**op, "target": target}, ctx, "operator") is True
+        assert ledger_freezes._clear(found, {**op, "target": target}, ctx, "operator", "") is True
     assert ctx.refused == ["freeze_clear refused: target tasks/nope does not exist"]
     assert found["freezes"] == []
 

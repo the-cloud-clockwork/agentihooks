@@ -22,12 +22,13 @@ class Outcome:
     pending: tuple[str, ...] = ()
     stored: bool = False
     reason: str = ""
+    kept: tuple[Instruction, ...] = ()
 
 
 @dataclass(frozen=True)
 class Registration:
     instruction: Instruction
     vector: Vector
-    refs: tuple[str, ...]
+    superseded: tuple[Instruction, ...]
     completed: bool = False
     reason: str = ""

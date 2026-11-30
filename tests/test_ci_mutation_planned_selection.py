@@ -43,7 +43,7 @@ def test_plan_publishes_each_file_selection_and_browser_requirement_once(tmp_pat
     values = dict(line.split("=", 1) for line in output.read_text().splitlines())
     assert json.loads((tmp_path / ".mutation-selection.json").read_text()) == {"scripts/sample.py": tests}
     assert json.loads((tmp_path / ".mutation-direct.json").read_text()) == {
-        "scripts/sample.py": ["tests/test_sample.py::test_sample"]
+        "scripts/sample.py": ["tests/test_sample.py", "tests/test_sample.py::test_sample"]
     }
     assert values["browser"] == browser
     assert calls == [(tmp_path, Path("scripts/sample.py"))]
@@ -521,9 +521,79 @@ def test_a_changed_file_without_recorded_direct_tests_names_the_test_modules_imp
     direct = {"scripts/steps.py": [], "scripts/tick.py": ["tests/test_tick.py::test_run"]}
     assert plan.first_tests(tmp_path, changes, direct) == {
         "scripts/steps.py": ["tests/test_steps.py"],
-        "scripts/tick.py": ["tests/test_tick.py::test_run"],
+        "scripts/tick.py": ["tests/test_tick.py", "tests/test_tick.py::test_run"],
     }
     assert plan.first_tests(tmp_path, {"scripts/steps.py": {1}}, {}) == {"scripts/steps.py": ["tests/test_steps.py"]}
+
+
+@pytest.mark.feature("mutation-first-tests-keeps-new-importers")
+def test_a_new_test_module_importing_a_file_with_a_recorded_direct_entry_is_added(tmp_path):
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_core.py").write_text("from scripts import core\n")
+    (tmp_path / "tests/test_fresh.py").write_text("from scripts import core\n")
+    changes = {"scripts/core.py": {1}}
+    direct = {"scripts/core.py": ["tests/test_core.py::test_g"]}
+    known = {"tests/test_core.py"}
+    assert plan.first_tests(tmp_path, changes, direct, known) == {
+        "scripts/core.py": ["tests/test_core.py::test_g", "tests/test_fresh.py"]
+    }
+
+
+@pytest.mark.feature("mutation-first-tests-keeps-new-importers")
+def test_a_test_module_the_manifest_already_names_is_not_added_or_promoted(tmp_path):
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_core.py").write_text("from scripts import core\n")
+    (tmp_path / "tests/test_fresh.py").write_text("from scripts import core\n")
+    (tmp_path / "tests/test_broad.py").write_text("from scripts import core\n")
+    changes = {"scripts/core.py": {1}}
+    direct = {"scripts/core.py": ["tests/test_core.py::test_g"]}
+    known = {"tests/test_core.py", "tests/test_broad.py"}
+    assert plan.first_tests(tmp_path, changes, direct, known) == {
+        "scripts/core.py": ["tests/test_core.py::test_g", "tests/test_fresh.py"]
+    }
+
+
+@pytest.mark.feature("mutation-first-tests-keeps-new-importers")
+def test_first_tests_excludes_a_module_reaching_the_changed_file_only_through_a_helper(tmp_path):
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_core.py").write_text("from scripts import core\n")
+    (tmp_path / "tests/helper.py").write_text("from scripts import core\n")
+    (tmp_path / "tests/test_chain.py").write_text("from tests import helper\n")
+    changes = {"scripts/core.py": {1}}
+    direct = {"scripts/core.py": ["tests/test_core.py::test_g"]}
+    assert plan.first_tests(tmp_path, changes, direct) == {
+        "scripts/core.py": ["tests/test_core.py", "tests/test_core.py::test_g"]
+    }
+
+
+@pytest.mark.feature("mutation-first-tests-keeps-new-importers")
+def test_planned_excludes_from_added_a_test_module_the_manifest_tests_index_already_names(tmp_path, monkeypatch):
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "scripts/payload.py").write_text("def f(value):\n    return value + 1\n")
+    (tmp_path / "tests/test_wide.py").write_text("from scripts import payload\n")
+    manifest = {"commit": "recorded", "lines": {}, "tests": {"tests/test_wide.py::test_it": {}}}
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
+    monkeypatch.setattr("sys.argv", ["plan", "--repository", "owner/repo"])
+    monkeypatch.setattr(plan, "own_bases", lambda *args: ["base"])
+    monkeypatch.setattr(plan, "touches_code", lambda *args: True)
+    monkeypatch.setattr(plan, "discover_changes", lambda *args: {"scripts/payload.py": {2}})
+    monkeypatch.setattr(plan, "select_tests", lambda *args: [])
+    monkeypatch.setattr(plan, "read_record", lambda repository: (({"id": 7}, manifest), ""))
+    monkeypatch.setattr(plan, "estimate", lambda *args: (0.0, 0, []))
+    monkeypatch.setattr(
+        plan,
+        "recorded_direct",
+        lambda root, manifest, changes: {"scripts/payload.py": ["tests/test_other.py::test_g"]},
+    )
+    assert plan.main() == 0
+    assert json.loads((tmp_path / ".mutation-direct.json").read_text()) == {
+        "scripts/payload.py": ["tests/test_other.py::test_g"]
+    }
 
 
 def test_a_changed_signature_adds_only_the_tests_reaching_its_function(tmp_path, monkeypatch):

@@ -3,13 +3,21 @@ import argparse
 
 def build_parser() -> argparse.ArgumentParser:
     from scripts.swarm import cli as cli_module
-    from scripts.swarm import enhance_sweep, launch_starts, master_drill, night_watch_drill, tasks_read, tick_report
+    from scripts.swarm import (
+        enhance_sweep,
+        launch_starts,
+        master_drill,
+        night_watch_drill,
+        tasks_read,
+        tick_report,
+    )
     from scripts.swarm.cli import (
         DEFAULT_MATURITY,
         MATURITIES,
         __doc__,
         cmd_blockers,
         cmd_panic,
+        cmd_reindex,
         cmd_swarm_tick,
         expert_commands,
         handoff_envelope,
@@ -71,6 +79,9 @@ def build_parser() -> argparse.ArgumentParser:
         frozen.add_argument("target")
         frozen.add_argument("--reason", default="")
         frozen.add_argument("--quote", default="")
+        if verb != "unfreeze":
+            frozen.add_argument("--as-by", default="", help=argparse.SUPPRESS)
+            frozen.add_argument("--as-at", type=int, default=0, help=argparse.SUPPRESS)
         if verb == "focus":
             frozen.add_argument("--only", action="store_true")
             place = frozen.add_mutually_exclusive_group()
@@ -195,7 +206,9 @@ def build_parser() -> argparse.ArgumentParser:
     channel.add_parser("read").add_argument("--all", action="store_true")
     culture = sub.add_parser("culture").add_subparsers(dest="action", required=True)
     culture.add_parser("set").add_argument("file")
+    culture.add_parser("add").add_argument("text")
     culture.add_parser("show")
+    sub.add_parser("reindex").set_defaults(handler=cmd_reindex)
     expert_commands.register(sub)
     say = sub.add_parser("say")
     say.add_argument("text")

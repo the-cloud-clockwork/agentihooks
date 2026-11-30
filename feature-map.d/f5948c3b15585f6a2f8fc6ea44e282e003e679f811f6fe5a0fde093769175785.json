@@ -2,9 +2,22 @@
   "id": "quick-program-forced-stop",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-quick-program-review-fixes",
-  "behaviour": "A quick program runs in its own process group and holds the pane's terminal while it runs, and the pane shell gets the terminal back when it ends. When the program exits, its runner ends what it left in that group and reaps the program only once the group is empty, before the shell returns. A forced stop asks the whole group to stop, kills any process still running after the grace period and succeeds only when all are gone, never signalling the runner or the pane shell; a program started before it led its own group is ended alone. Processes that detach into their own session have left the pane and are not followed.",
+  "behaviour": "A quick program runs in its own process group and holds the pane terminal until it ends. Its runner adopts orphaned descendants and records verified program, runner and session identities. Cleanup follows verified descendants across process group changes within that session while protecting preexisting processes and unrelated branches. Discovery traverses an intermediary that left the pane session to find its descendants still in that session, while leaving the intermediary untouched. Each signal uses a freshly verified process handle. Observed descendant identities survive unfinished runner cleanup. Stop succeeds only when every owned target is gone, and forced replacement starts afterward. A missing leader permits inventory only and refuses replacement while owned remnants survive. Detached sessions, reused identifiers and dead states are handled safely. Direct callers and old records retain process group cleanup and the legacy single process handle stop. Terminal ownership during input and shell recovery are verified with the parent handoff delayed until the child stops on SIGTTIN, independent of scheduling.",
   "seam": "scripts.quick.recipe.run_program and scripts.quick.recipe.stop, driven through a real launcher in its own session and through a pseudo terminal",
   "tests": [
+    "tests/quick/test_recipe.py::test_a_pane_stop_follows_nested_descendants_across_process_groups",
+    "tests/quick/test_recipe.py::test_a_pane_stop_refuses_each_invalid_protected_identity",
+    "tests/quick/test_recipe.py::test_a_reaped_program_with_no_survivors_still_needs_consistent_saved_identity",
+    "tests/quick/test_recipe.py::test_a_stop_observes_the_runners_final_ownership_write_before_allowing_replacement",
+    "tests/quick/test_recipe.py::test_a_runner_preserves_unfinished_descendant_identities_before_it_reaps_the_program",
+    "tests/quick/test_recipe.py::test_the_runner_ends_adopted_orphans_in_other_groups_before_the_shell_returns",
+    "tests/quick/test_recipe.py::test_a_pane_stop_never_targets_later_children_of_preexisting_protected_processes",
+    "tests/quick/test_recipe.py::test_a_pane_stop_ends_all_live_owned_groups_and_preserves_protected_and_detached_processes",
+    "tests/quick/test_recipe.py::test_a_reaped_pane_program_cannot_allow_replacement_while_another_owned_group_survives",
+    "tests/quick/test_recipe.py::test_a_pane_stop_refuses_changed_or_unreadable_ownership",
+    "tests/quick/test_recipe.py::test_a_pane_stop_verifies_each_identity_after_opening_its_handle",
+    "tests/quick/test_recipe.py::test_a_fresh_program_launch_discards_the_previous_pane_ownership",
+    "tests/quick/test_recipe.py::test_a_forced_stop_ends_children_that_change_process_group_in_the_pane_session",
     "tests/quick/test_recipe.py::test_a_forced_stop_kills_a_program_that_ignores_the_stop_signal_and_the_child_it_left",
     "tests/quick/test_recipe.py::test_a_forced_stop_lets_a_program_end_on_the_stop_signal",
     "tests/quick/test_recipe.py::test_a_forced_stop_ends_a_program_started_before_it_led_its_own_group",
@@ -16,6 +29,8 @@
     "tests/quick/test_recipe.py::test_the_runner_ends_what_its_program_left_in_its_group_before_returning",
     "tests/quick/test_recipe.py::test_the_runner_reaps_its_program_only_after_its_group_is_empty",
     "tests/quick/test_recipe.py::test_a_group_stop_still_sees_a_member_after_its_leader_is_reaped",
-    "tests/quick/test_recipe.py::test_a_group_stop_never_counts_a_process_that_reused_the_leader_pid"
+    "tests/quick/test_recipe.py::test_a_group_stop_never_counts_a_process_that_reused_the_leader_pid",
+    "tests/quick/test_recipe.py::test_a_forced_stop_finds_a_pane_child_after_its_parent_detaches",
+    "tests/quick/test_recipe.py::test_a_pane_stop_follows_descendants_below_a_parent_that_left_its_session"
   ]
 }

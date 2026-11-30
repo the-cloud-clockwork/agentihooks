@@ -2210,6 +2210,33 @@ the PushSecret `Synced`, a 48 byte key in the receiver Secret, two push deliveri
 and `ci.lab.head.push` at stream sequence 9 for an agentihooks head pushed by
 `github-merge-queue[bot]`.
 
+### Reconciliation
+
+GitHub does not deliver a refused webhook event again, so a head whose delivery the receiver could
+not record (a `503`, above) is otherwise never graded. On its first pass and then every two minutes
+(`scripts.ci_lab.reconciliation.CADENCE_MS`), the scheduler lists the open pull requests of each
+repository it serves and takes in a pull request head event for each one that is a candidate: its
+pull request was updated within the last hour (`RECENT_MS`), the lab holds no waiting entry, no live
+grade and no evidence marker for the head, and the head's commit was committed within the last day
+(`FRESH_MS`). At most four heads (`PER_PASS`) are taken in by one reconciliation, the most recently
+updated first; the rest wait for a later pass. A reconciled head goes through the same intake as a
+webhook head, and the scheduler prints `reconciled <head> of <repo>#<number>: no head event reached
+the lab` before the usual `received <head> on <lane>` line. A listing or a commit read that fails is
+named in one line, `cannot list the open pull requests of <repo>: <error>` or `cannot read the commit
+<head> of <repo>: <error>`, takes in nothing for that repository or that head, and is tried again at
+the next reconciliation.
+
+The lab reconciles a head once. Each head a reconciliation takes in is remembered at
+`agentihooks-ci:reconciled:<repository>|<head>`, a key that expires after a day (`FRESH_MS`), the
+longest its commit can stay a candidate, and a remembered head is no candidate. The key is written
+once the pass has put every reconciled head through the intake, so a pass that stops inside the
+intake remembers none and its heads are taken in again. A head two pull requests carry is taken in
+once, for the more recently updated of them. A head the scheduler then
+refuses, retires or drops for an untrusted author keeps no waiting entry, grade or evidence marker,
+so without that key every reconciliation would take it in and refuse it again, with a new failed
+`required` check run each time, and a head whose start ends the scheduler would end it again
+after every restart. The key lives in Redis, so a restarted scheduler keeps it.
+
 ### Troubleshooting
 
 | Symptom | Cause | Check |
@@ -2220,7 +2247,7 @@ and `ci.lab.head.push` at stream sequence 9 for an agentihooks head pushed by
 | A notice answers `401` | It was signed with another value, sent without the header, or its body changed after signing | Sign the bytes sent, with the value the Secret holds |
 | A notice answers `400` | A field is missing, empty or not a string, or the body is not JSON | [Send a head notice](#send-a-head-notice) |
 | A GitHub delivery answers `400` while its signature is valid | The body is not JSON, or the delivery lacks a field the receiver reads; [Heads it records](#heads-it-records) says what was recorded before the answer | `kubectl -n agentihooks-swarm logs deploy/agentihooks-swarm-github-webhook` for the delivery id, then the delivery's payload in the GitHub webhook settings |
-| A request answers `503` and the log shows `could not record the event` | The publish failed: the stream does not exist yet, or the NATS credential lacks `ci.lab.head.*` | `stream info` as above; the hub creates the stream on its next start. On `/github` the pull request observations were recorded before the failure, and a GitHub redelivery records the head |
+| A request answers `503` and the log shows `could not record the event` | The publish failed: the stream does not exist yet, or the NATS credential lacks `ci.lab.head.*`; GitHub does not deliver the refused event again | `stream info` as above; the hub creates the stream on its next start. On `/github` the pull request observations were recorded before the failure; a pull request head recovers at the scheduler's next reconciliation, [Reconciliation](#reconciliation) |
 | A `pull_request` delivery, merge queue actions included, or a completed `check_suite` delivery answers `503` with `nats: no response from stream` in its traceback | The receiver's NATS credential allows the logical `swarm.*.pull.*`, `swarm.*.merge.*` and `swarm.*.checks.completed` subjects but not their `legacy.swarm.*` form, so its unscoped events log keeps the logical subject, which no stream holds ([Existing swarms through the subject change](swarm-bus-scope.md#existing-swarms-through-the-subject-change)). The pull request observation fails first, so the lab head of the same delivery is lost too. This was the cause on 19 November 2026 (#12458) | `/connz?auth=true` on each bus node's monitoring endpoint lists the receiver connection's publish allow list, which must name the `legacy.swarm.*` form of its eight pull, merge and checks subjects; `/subsz?test=swarm.<swarm>.pull.pushed` matches nothing. Grant them to `swarm-github-webhook` in the deployment repository's `users.yaml`, as its pull request 1911 did, then redeliver from GitHub |
 
 ## Lab remote service
@@ -2543,7 +2570,12 @@ key; the builders are pure and read no file, clock or network.
    A head whose action is `closed` is not admitted or held: intake ends the work of its lane, as
    described below.
 2. Each head waits in its lane (repository, branch and class) for the quiet window, 30 seconds by
-   default; a newer head of the lane restarts it and a hotfix waits for none. A pass looks at up to
+   default; a newer head of the lane restarts it and a hotfix waits for none. While a pull request
+   head that is no plant waits out its window and its class is not paused, each pass asks ahead for
+   its test merge through `Ports.ahead`, which reads nothing, before it looks at any head and
+   however few heads it then looks at, so the read at the end of the window
+   finds the answer waiting: a head whose ask had answered by then starts on the first pass after
+   its window, and one whose ask still runs is held until it answers, as before. A pass looks at up to
    twenty four heads whose window ended (`LOOKED_AT_PER_PASS`) and starts, retires or drops at most
    eight of them (`STARTS_PER_PASS`): the most urgent class first (hotfix, pull request, queue,
    promotion, backfill) and, within a class, the head that has waited longest. A head still quiet or
@@ -2574,7 +2606,11 @@ key; the builders are pure and read no file, clock or network.
    poll stops at the first pending job of a shed class, since every job after it, one with no class
    included, ranks at or past it. The units of a shed class already leased finish as usual. Backfill
    takes only the slots workers offered free on a lease poll within the ready window after the units
-   already waiting in the queue. A newer head of the lane drops the older head's held units. Each
+   already waiting in the queue. A newer head of the lane drops the older head's held units. The
+   solo units of a grade, the type gate unit a worker runs one of at a time, are admitted and
+   enqueued ahead of its other units, each group in plan order, so the first lease a worker takes of
+   the grade holds one and a budget that admits only some units of a grade admits the solo one
+   first; the grade itself keeps its units in plan order. Each
    unit is enqueued under the class of its grade, and workers lease the most urgent class first, in
    the order of `delivery.CLASSES` (hotfix, pull request, queue, promotion, backfill), and first in
    first out inside a class. A unit that a more urgent grade enqueues again while it is still pending
@@ -2693,8 +2729,9 @@ on its first tick.
 A grade's state is one JSON document at `agentihooks-ci:grade:<run>`, where `<run>` is the grade
 key of the repository, head, base, class and grader revision. Live grades sit in
 `agentihooks-ci:grades`, held heads in `agentihooks-ci:waiting`, a lane's latest run at
-`agentihooks-ci:lane:<repository>|<lane>|<class>` and a passing merge group grade at
-`agentihooks-ci:tree:<repository>|<tree>`. Every save of a live grade, and every compaction of one,
+`agentihooks-ci:lane:<repository>|<lane>|<class>`, a passing merge group grade at
+`agentihooks-ci:tree:<repository>|<tree>` and each head a [reconciliation](#reconciliation) took in
+at `agentihooks-ci:reconciled:<repository>|<head>` for a day. Every save of a live grade, and every compaction of one,
 increments its revision in the `agentihooks-ci:revisions` hash and writes the demand record of that
 revision, a JSON object of its revision, tier, hits and job ids, to the `agentihooks-ci:records`
 hash, both under `<run>` and in one transaction with the document. A grade leaving the live set
@@ -2834,6 +2871,15 @@ forgotten `KEPT_S` (3600) seconds after a thread began it. A found merge its hea
 `FRESH_S` (30) seconds after a thread began its resolution, so a rerequest asking again inside that window grades
 that same merge instead of reading GitHub again; an absent answer or a failed resolution is read once by its head
 and forgotten, so the next pass that asks always reads GitHub again.
+`merges.Background.ask` is the ask ahead of a head still in its quiet window: it starts a resolution for a head
+that has none and reads nothing, leaves alone one that waits for a thread, still runs or found a merge, and starts
+again one that finished with no merge or failed, so a merge GitHub had not built at the first ask is asked for
+again on each pass until it is found. The answer asked ahead waits for the read at the end of the window like
+any other unread one, also past `FRESH_S`. A quiet head GitHub has no merge for, or refuses the read of, costs at
+most one read of GitHub a pass, so at most fifteen in one window of 30 seconds at one pass every 2 seconds, the
+`--interval` default, and at most `WORKERS` resolutions run at once however many heads are quiet. Only a read
+prunes the table: an answer asked ahead that no head reads, as for a head superseded inside its window, stays
+until the next read of any head finds it `KEPT_S` old.
 The scheduler names the repository by the address its webhook carried; `merges.Resolver` reads GitHub by the
 owner and name in that address, with a token scoped to pull requests read on that one repository, and asks its
 mirror by the address itself.
@@ -2917,27 +2963,25 @@ committed baseline at promotion; it runs on a push to `dev`, and on a `workflow_
 `admission` job succeeded (a plant proof), outside `STATIC_JOBS`, so the lab never discovers or
 runs it, and its verdict stays with Actions.
 
-Dev's `delivery.yaml` lists `lint` and `test-count` under `lab.authoritative`, so on a pull
-request those two Actions jobs are skipped and `Gate — Required` reads `lab/lint` and
+Dev's `delivery.yaml` lists `lint`, `type-gate` and `test-count` under `lab.authoritative`, so on a pull
+request those three Actions jobs are skipped and `Gate — Required` reads `lab/lint`, `lab/type-gate` and
 `lab/test-count` in their place. `docs` and `writer-lock` stay on Actions because lab units have no Docker
 daemon. The `semgrep` job stays too: the lab grades only its `scan`, `feature-tests` and `charts` parts, and
 an authoritative gate with no unit posts skipped, which `Gate — Required` reads as red. The Semgrep incident
 rule `lab-authoritative-gate-the-lab-cannot-grade` refuses those three names in the list, and
 `python -m scripts.feature_checks.lab_authority` prints whether a checkout still holds the list, each
-gate's authority, its lab check and the skip clause of its job, and refuses a static gate step of those
-two jobs that reads a commit id context name outside `static_gates.COMMIT_ID_FIELDS` (one equal to
+gate's authority, its lab check and the skip clause of its job, and refuses a static gate step of the
+three listed jobs that reads a commit id context name outside `static_gates.COMMIT_ID_FIELDS` (one equal to
 `github.sha` or ending in `sha`, excluding an earlier step's `steps.<id>.outputs.*`, `.outcome` or
 `.conclusion`), or whose own run text or that of an earlier step whose output it reads names `GITHUB_SHA`
 or runs `git rev-parse` in the shell, invisible to `reads` and so to the static key either way, with
-`FAIL: the checkout lacks every gate of lint and test-count reading only commit ids that its static key carries`.
-`type-gate` stays on Actions: on 2026-11-28
-`python -m scripts.ci_lab shadow report --gate type-gate --heads 50` had the lab verdict first on 42
-heads, short of the 45 the acceptance rule needs.
-Hazard: while the lab posts no `lab/lint`
-or `lab/test-count` check on pull request heads, `lab-verdict` reads each missing verdict as a
-failure once its 1200 second wait ends and `Gate — Required` fails every pull request. A gate is
+`FAIL: the checkout lacks every gate of lint, type-gate and test-count reading only commit ids that its static key carries`.
+Hazard: while the lab posts no `lab/lint`,
+`lab/type-gate` or `lab/test-count` check on pull request heads, `lab-verdict` reads each missing verdict as a
+failure once its 1200 second wait ends and `Gate — Required` fails every pull request. A unit the lab
+lost leaves its check neutral, which fails the gate until the check is requested again. A gate is
 listed only once its shadow report holds the acceptance rule over fifty heads. `AGENTIHOOKS_LAB_OFF=true` as a repository
-variable hands the two gates back to Actions without a merge.
+variable hands the three gates back to Actions without a merge.
 
 The eight lint steps that read `github.head_ref`, `github.ref_name`, `github.base_ref`,
 `github.event.before`, `github.event.merge_group.base_sha`, a network, Docker or an earlier
@@ -4463,9 +4507,34 @@ audit itself only detects the difference, not its cause.
 
 Both return the audit's `Regrade` and write nothing when every compared verdict agrees.
 
-The audit is a library. No scheduler pass, command, workflow or tick step calls `promotion_audit`
-or `sample` yet, and no `Lab` implementation exists outside `tests/ci_lab/test_audit.py`, so a
-caller supplies its own ports.
+The production command supplies the adapter and calls `promotion_audit` for an explicit development
+head and its completed promotion run. Run it with the scheduler's Redis, object storage, mirror and
+GitHub App environment settings:
+
+```bash
+python -m scripts.ci_lab audit \
+  --head "$DEV_HEAD" --run "$SOURCE_RUN" \
+  --repo "$CI_LAB_REPOSITORY" --ledger "$LEDGER_SLUG" --url "$CI_LAB_URL"
+```
+
+The adapter checks the original immutable grade evidence, its cached reports and every recorded
+unit. Fresh promotion expansion must reproduce the complete test batch inventory and its inputs.
+Every recorded unit then receives a new job key in the promotion class, with the original checkout
+and copied manifest. Completed queue jobs and stored verdicts cannot answer those fresh jobs.
+The command captures the original verdicts before enqueueing, so a concurrent reuse disable cannot
+remove a unit from comparison. Original objects remain unchanged.
+
+The command prints JSON containing the source run, audit run, head, comparison conclusion,
+immutable report path and a real `/grades/<head>` URL served by the lab. The report includes the
+expected and received unit counts and each original unit's fresh execution. Matching comparisons
+exit zero; mismatches exit one after the existing reuse disable and ledger filing behavior.
+Missing or incomplete inputs, lost execution and absent reports fail. `--timeout` bounds the wait
+in seconds, defaulting to 3600. The command is an explicit invocation; automatic promotion
+invocation remains a separate integration.
+
+Daily sampling still requires a recorded history of actual cache hits. The production adapter's
+`hits(day)` reports that history as unavailable. It never substitutes grade membership or an empty
+sample for missing history.
 
 ### Ports
 
@@ -4477,6 +4546,7 @@ caller supplies its own ports.
 | `lab` | `audit.Lab` | Lists the units to compare and grades them |
 | `tasks` | `audit.Tasks` | Files one task per differing kind with `add_task(slug, fields, by)`; `scripts.swarm.ledger_client.LedgerClient` has that method |
 | `slug` | `str` | The ledger the tasks go to |
+| `baseline` | Optional mapping from kind and key to `store.Verdict` | Compares captured verdicts when provided; otherwise reads the store as before |
 
 `audit.Lab` is a protocol of three methods:
 
@@ -5003,8 +5073,10 @@ Details: <details>
 `Culprits(repo, auth=None)` comments on and dequeues pull requests of one repository, given as
 `owner/name`. Without `auth` it mints installation tokens through `GitHubAppAuth`, which reads
 `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID` and `GITHUB_APP_PRIVATE_KEY`. Each token is asked for
-that one repository with `culprit.PERMISSIONS`, `contents: write` and `pull_requests: write`, and a
-token GitHub grants on another repository or with other levels is refused. Any object with a
+that one repository with `culprit.PERMISSIONS`, `contents: write` and `pull_requests: write`. A
+granted token is refused when it covers any repository set but that one repository, or carries
+`contents` or `pull_requests` at another level or not at all; other permissions on the token are not
+checked, so a token that also carries them is accepted. Any object with a
 `get_token()` method that returns a token can stand in as `auth`. The worker contract refuses every
 `GITHUB_APP_` variable (see [Entry points](#entry-points)), so a caller runs where the App variables
 are set, such as the scheduler, which already posts check runs through the App.
@@ -5037,8 +5109,9 @@ A token `GitHubAppAuth` cannot get raises `GitAuthRefused` instead, with the mes
 `GitHub App cannot supply scoped contents write and pull_requests write credentials: <answer>`.
 The answer is `GitHub answered <status>` when the token request answers anything but 201, and
 `GitHub answered 201 with a token outside that scope` when the granted token covers another
-repository or other levels. A missing `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID` or
-`GITHUB_APP_PRIVATE_KEY` raises `KeyError` naming it when `Culprits(repo)` is built without `auth`.
+repository set or carries `contents` or `pull_requests` at another level or not at all. A missing
+`GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID` or `GITHUB_APP_PRIVATE_KEY` raises `KeyError` naming
+it when `Culprits(repo)` is built without `auth`.
 
 ### The dequeued event carries the culprit
 
@@ -5076,10 +5149,15 @@ data carries `culprit`:
 
 A dequeue the hub learns from its GitHub poll or a webhook carries no `culprit` key, only `url`,
 `state`, `head` and `queued`. After the culprit observation the hub already records the pull
-request as not queued, so the later poll of the same dequeue publishes nothing: the one
-`merge.dequeued` event of that removal is the one with `culprit`. The `wait-ends-dequeued` reactor
-re-checks merge waits on either `merge.dequeued` event, the one with `culprit` or a polled one, the
-same way and reads no `culprit`.
+request as not queued, so a later poll that reads it out of the queue publishes nothing. A second
+`merge.dequeued` event of the same removal can still follow: `Pulls.poll` reads GitHub and then
+calls `observe`, which publishes a queue event whenever the read `queued` differs from the hub's
+record of an open pull request, with no check that the read is newer than the record. A poll that
+read the pull request as queued before GitHub removed it, and lands after the culprit observation,
+records it as queued again and publishes `merge.queued`; the next poll that reads it out of the
+queue then publishes a second `merge.dequeued`, without `culprit`. A late `enqueued` webhook
+delivery does the same. The `wait-ends-dequeued` reactor re-checks merge waits on either
+`merge.dequeued` event, the one with `culprit` or a polled one, the same way and reads no `culprit`.
 
 ### Remove a named entry
 
@@ -5116,7 +5194,7 @@ posts nothing.
 |---|---|
 | Naming | `test_the_first_entry_red_alone_is_the_culprit`, `test_an_entry_is_red_alone_when_any_unit_fails_while_another_misses_the_cache`, `test_a_red_group_green_entry_by_entry_is_an_interaction_naming_both`, `test_an_entry_with_no_units_to_grade_is_green_alone`, `test_a_miss_ahead_of_the_first_red_entry_leaves_the_group_undecided`, `test_a_miss_behind_the_culprit_does_not_hold_the_finding`, `test_a_group_of_fewer_than_two_entries_green_alone_names_nothing` |
 | Comment text | `test_the_culprit_comment_names_the_group_and_that_it_leaves_the_queue`, `test_the_interaction_comment_names_every_entry_and_the_one_that_leaves` |
-| App token and requests | `test_the_culprit_token_carries_only_pull_requests_and_contents_write`, `test_comment_posts_the_body_on_the_pull_request_and_returns_its_url`, `test_a_refused_comment_raises_naming_the_request`, `test_dequeue_removes_the_pull_request_by_its_node_id`, `test_a_graphql_error_refuses_the_dequeue`, `test_a_url_that_names_no_pull_request_refuses_the_dequeue`, `test_a_refused_graphql_answer_raises_naming_its_status` |
+| App token and requests | `test_the_culprit_token_carries_only_pull_requests_and_contents_write`, `test_a_culprit_token_granted_on_another_repository_set_is_refused`, `test_a_culprit_token_with_contents_or_pull_requests_not_at_write_is_refused`, `test_a_culprit_token_carrying_other_permissions_as_well_is_accepted`, `test_comment_posts_the_body_on_the_pull_request_and_returns_its_url`, `test_a_refused_comment_raises_naming_the_request`, `test_dequeue_removes_the_pull_request_by_its_node_id`, `test_a_graphql_error_refuses_the_dequeue`, `test_a_url_that_names_no_pull_request_refuses_the_dequeue`, `test_a_refused_graphql_answer_raises_naming_its_status` |
 | Hub event and order | `test_the_dequeue_event_of_the_removed_entry_carries_its_culprit`, `test_a_dequeue_seen_on_github_carries_no_culprit`, `test_remove_comments_on_each_named_entry_then_announces_and_dequeues_the_removed_one`, `test_remove_announces_the_culprit_before_the_dequeue_is_sent` |
 
 ### Limitations
@@ -5131,16 +5209,19 @@ posts nothing.
   and dequeues, and no event is published.
 - An undecided group, a single green entry or an empty group names nothing; the caller decides what
   to do with such a group.
+- A failed dequeue undoes nothing: when the node lookup or the dequeue raises `PostRefused`,
+  `remove` has already posted the comment on every named url and announced the removal to the hub.
+  Delete each stray comment by hand.
 
 ### Troubleshooting
 
 | Symptom | Cause | Check |
 |---|---|---|
-| `name` returns `None` for a red group | An entry ahead of the first red one misses a unit verdict, or the group has fewer than two entries and none is red alone | Read each unit's verdict with the store's `get(kind, key)`, in queue order |
+| `name` returns `None` for a red group | An entry misses a unit verdict before any entry red alone, or the group has fewer than two entries and none is red alone | Read each unit's verdict with the store's `get(kind, key)`, in queue order |
 | The interaction removes an entry that looks innocent | An interaction always removes the last entry of the group | Expected; the comment on every named pull request says which one leaves |
-| `PostRefused: GitHub has no pull request at <url>` | The url names an issue, a deleted pull request or a mistyped path | Open the url; it must end in `/pull/<number>` |
+| `PostRefused: GitHub has no pull request at <url>` | The url names an issue, a deleted pull request or a mistyped path; `remove` has already posted the comment on every named url and announced the removal before the dequeue lookup fails | Open the url; it must end in `/pull/<number>`. Delete the stray comment, which sits on whatever issue or pull request carries that number |
 | `PostRefused: POST graphql answered errors: ...` naming a queue error | The pull request already left the queue or GitHub refused the removal | The pull request's merge queue state on GitHub |
-| `GitAuthRefused` naming `contents write and pull_requests write` | GitHub refused the token request, or granted a token on another repository or with other levels | The installation's permissions and repositories |
+| `GitAuthRefused` naming `contents write and pull_requests write` | GitHub refused the token request, or granted a token that covers another repository set or carries `contents` or `pull_requests` at another level or not at all; other permissions on the token are not checked | The installation's permissions and repositories |
 | `KeyError: 'GITHUB_APP_ID'`, or the installation id or private key variable, when `Culprits` is built | A `GITHUB_APP_` variable is not set where the caller runs | The three `GITHUB_APP_` variables are set in the caller's environment |
 | A `merge.dequeued` event has no `culprit` | The hub learned the dequeue from its GitHub poll or a webhook, not from `remove` | Whether `remove` ran for that pull request; nothing calls it on `dev` yet |
 | `remove` raised but `merge.dequeued` with `culprit` was published | The dequeue was refused after the announcement | The pull request is still queued on GitHub; the next hub poll publishes `merge.queued` |
@@ -5749,7 +5830,7 @@ pull request cannot enter the merge queue. The check shows on the pull request a
 
 The Tests workflow skips its `writer-lock` job when `lab.authoritative` in `delivery.yaml` names
 `writer-lock`, and `Gate — Required` then reads the `lab/writer-lock` check run in its place
-(`.github/gate-wiring.json`). The list on `dev` names `lint` and `test-count` and never
+(`.github/gate-wiring.json`). The list on `dev` names `lint`, `type-gate` and `test-count` and never
 `writer-lock`, so Actions runs the job.
 
 #### Runner class

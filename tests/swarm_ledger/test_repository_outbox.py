@@ -15,8 +15,18 @@ CONTENT = {
     "sources": [],
     "phases": [{"title": "One", "description": "d"}],
     "tasks": [
-        {"title": "first", "phase": "p1", "lane": "eng"},
-        {"title": "second", "phase": "p1", "lane": "eng"},
+        {
+            "title": "first",
+            "phase": "p1",
+            "lane": "eng",
+            "description": "word " * 40 + "\nProof: the stored outcome passes.",
+        },
+        {
+            "title": "second",
+            "phase": "p1",
+            "lane": "eng",
+            "description": "word " * 40 + "\nProof: the stored outcome passes.",
+        },
     ],
 }
 CLAIM = {"op": "task_update", "id": "u1", "by": "eng", "item": "tasks/t2", "fields": {"state": "claimed"}}

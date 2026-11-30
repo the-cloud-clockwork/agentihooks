@@ -441,7 +441,7 @@ def _gated(session: str) -> bool:
 
 
 @pytest.mark.feature("first-read-quick-seat-header")
-@pytest.mark.parametrize("response", [QUICK_BRIEF, TRUNCATION + QUICK_BRIEF, QUICK_MASTER_BRIEF])
+@pytest.mark.parametrize("response", [QUICK_BRIEF, QUICK_MASTER_BRIEF])
 def test_quick_seat_plain_brief_output_marks(monkeypatch: pytest.MonkeyPatch, response: str) -> None:
     monkeypatch.delenv("AGENTIHOOKS_SWARM")
     monkeypatch.delenv("AGENTIHOOKS_AGENT_NAME")
@@ -450,6 +450,16 @@ def test_quick_seat_plain_brief_output_marks(monkeypatch: pytest.MonkeyPatch, re
     _mark_brief("quick", response)
     assert first_read.marker_path("quick").read_text() == "1"
     assert not _gated("quick")
+
+
+@pytest.mark.feature("first-read-full-brief")
+def test_truncated_quick_seat_brief_stays_unread(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("AGENTIHOOKS_SWARM")
+    monkeypatch.delenv("AGENTIHOOKS_AGENT_NAME")
+    monkeypatch.setenv("AGENTIHOOKS_QUICK_SEAT", "eng-1")
+    _mark_brief("quick", TRUNCATION + QUICK_BRIEF)
+    assert not first_read.marker_path("quick").exists()
+    assert _gated("quick")
 
 
 @pytest.mark.feature("first-read-quick-seat-header")

@@ -9,13 +9,16 @@ import signal
 import subprocess
 import sys
 import time
+from collections import deque
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeGuard
 
 from hooks import proc, secrets
 from scripts.quick.guard import QuickError
 from scripts.quick.registry import Seat
+from scripts.swarm_v2.supervision_processes import subreaper
 
 NATIVE = ("claude", "codex")
 PROGRAM = "program"
@@ -27,7 +30,18 @@ REAP_ROUNDS = 100
 LAUNCHER = "command.sh"
 PID = "command.pid"
 SEEN = "command.seen"
+PANE = "command.pane"
 OVERRIDE = "--engineer-command needs N=<JSON list> with N from 1 to {engineers}"
+
+
+@dataclass(frozen=True)
+class _Pane:
+    path: Path
+    leader: tuple[int, int]
+    session: tuple[int, int]
+    runner: tuple[int, int]
+    protected: frozenset[tuple[int, int]]
+    known: set[tuple[int, int]]
 
 
 def _argument_list(value: object) -> TypeGuard[list[object]]:
@@ -119,8 +133,8 @@ def script(argv: Sequence[str], exports: Mapping[str, str], pid_file: Path, dire
     name = run_program.__name__
     runner = (
         "import os; environ = dict(os.environ); from pathlib import Path; import sys; "
-        f"from {run_program.__module__} import {name}; "
-        f"sys.exit({name}(Path(sys.argv[1]), sys.argv[2:], environ))"
+        f"from {run_program.__module__} import {name}, proc; "
+        f"sys.exit({name}(Path(sys.argv[1]), sys.argv[2:], environ, tuple(proc.processes().values())))"
     )
     lines = [
         "#!/usr/bin/env bash",
@@ -136,7 +150,7 @@ def script(argv: Sequence[str], exports: Mapping[str, str], pid_file: Path, dire
 
 def forget(seat_dir: Path) -> None:
     """Drop the process the seat's previous launcher recorded, before a new one starts."""
-    for name in (PID, SEEN):
+    for name in (PID, SEEN, PANE):
         (seat_dir / name).unlink(missing_ok=True)
 
 
@@ -155,6 +169,123 @@ def record(pid_file: Path, pid: int) -> int:
     pid_file.with_name(SEEN).write_text(f"{pid} {process.start_time}")
     pid_file.write_text(str(pid))
     return process.start_time
+
+
+def _write_pane(pane: _Pane) -> None:
+    protected = (pane.leader, pane.session, pane.runner, *sorted(pane.protected))
+    before = "\n".join(f"{pid} {start}" for pid, start in protected)
+    known = "\n".join(f"{pid} {start}" for pid, start in sorted(pane.known))
+    pending = pane.path.with_name(PANE + ".pending")
+    pending.write_text(before + "\n\n" + known)
+    pending.replace(pane.path)
+
+
+def _record_pane(pid_file: Path, pid: int, protected: Sequence[proc.Process]) -> _Pane:
+    table = proc.processes(Path("/proc"))
+    leader = table[pid]
+    session = table[leader.sid]
+    runner = table[leader.ppid]
+    pane = _Pane(
+        pid_file.with_name(PANE),
+        (leader.pid, leader.start_time),
+        (session.pid, session.start_time),
+        (runner.pid, runner.start_time),
+        frozenset((found.pid, found.start_time) for found in protected if found.sid == leader.sid),
+        set(),
+    )
+    _write_pane(pane)
+    return pane
+
+
+def _pair(line: str) -> tuple[int, int]:
+    pid, start = map(int, line.split())
+    return pid, start
+
+
+def _read_pane(seat_dir: Path) -> _Pane | None:
+    try:
+        text = (seat_dir / PANE).read_text()
+    except FileNotFoundError:
+        return None
+    before, known = text.split("\n\n")
+    leader, session, runner, *protected = [_pair(line) for line in before.splitlines()]
+    if session not in protected or runner not in protected or leader in protected:
+        raise ValueError
+    return _Pane(
+        seat_dir / PANE, leader, session, runner, frozenset(protected), {_pair(line) for line in known.splitlines()}
+    )
+
+
+def _owned_roots(pane: _Pane, table: Mapping[int, proc.Process]) -> set[int]:
+    return {
+        pid
+        for pid, start in pane.known | {pane.leader}
+        if (found := table.get(pid)) is not None
+        and found.start_time == start
+        and found.sid == pane.session[0]
+        and (pid, start) not in pane.protected
+    }
+
+
+def _pane_descendants(pane: _Pane, table: Mapping[int, proc.Process]) -> list[proc.Process]:
+    children: dict[int, list[proc.Process]] = {}
+    for found in table.values():
+        children.setdefault(found.ppid, []).append(found)
+    owned = _owned_roots(pane, table)
+    pending = deque(owned)
+    if pane.runner[0] in table:
+        pending.append(pane.runner[0])
+    visited = set(pending)
+    for _ in table:
+        if not pending:
+            break
+        for found in children.get(pending.popleft(), ()):
+            if found.pid not in visited and (found.pid, found.start_time) not in pane.protected:
+                visited.add(found.pid)
+                if found.sid == pane.session[0]:
+                    owned.add(found.pid)
+                pending.append(found.pid)
+    return [found for found in table.values() if found.pid in owned and found.state not in ("Z", "X")]
+
+
+def _refresh_pane(pane: _Pane) -> None:
+    current = _read_pane(pane.path.parent)
+    if current is None or (current.leader, current.session, current.runner, current.protected) != (
+        pane.leader,
+        pane.session,
+        pane.runner,
+        pane.protected,
+    ):
+        raise ValueError
+    pane.known.update(current.known)
+
+
+def _pane_members(pane: _Pane) -> list[proc.Process]:
+    table = proc.processes(Path("/proc"))
+    _refresh_pane(pane)
+    for pid, start in (pane.leader, pane.session, pane.runner):
+        found = table.get(pid)
+        if found is not None and found.start_time != start:
+            raise ValueError
+    members = _pane_descendants(pane, table)
+    pane.known.update((found.pid, found.start_time) for found in members)
+    return members
+
+
+def _signal_pane(pane: _Pane, number: signal.Signals) -> None:
+    for member in _pane_members(pane):
+        with contextlib.suppress(ProcessLookupError):
+            descriptor = os.pidfd_open(member.pid)
+            try:
+                found = proc.processes(Path("/proc")).get(member.pid)
+                if found is not None and found.start_time == member.start_time and found.sid == pane.session[0]:
+                    signal.pidfd_send_signal(descriptor, number)
+            finally:
+                os.close(descriptor)
+
+
+def _end_pane(pane: _Pane) -> bool:
+    return _ended(lambda: [found.pid for found in _pane_members(pane)], lambda number: _signal_pane(pane, number))
 
 
 def _hand_terminal(group: int) -> None:
@@ -191,49 +322,70 @@ def _end_group(group: int, start: int) -> bool:
     return _ended(lambda: _members(group, start), lambda number: os.killpg(group, number))  # NOSONAR
 
 
-def run_program(pid_file: Path, argv: list[str], environ: Mapping[str, str]) -> int:
-    """Run the seat's program in its own process group with ``environ``, then end what it left in that group.
-
-    ``environ`` is the launcher environment copied before any agentihooks import. The program holds the pane's terminal
-    while it runs, and stays unreaped until the rest of its group is ended, for up to REAP_ROUNDS rounds of the group
-    stop, so the group id is never reused meanwhile.
-    """
+def run_program(
+    pid_file: Path,
+    argv: list[str],
+    environ: Mapping[str, str],
+    protected: Sequence[proc.Process] = (),
+) -> int:
+    """Run the program with the captured launcher environment and clean its owned pane before reaping it."""
     terminal = os.isatty(0)
+    pid_file.with_name(PANE).unlink(missing_ok=True)
+    if protected:
+        subreaper()
     with subprocess.Popen(argv, env=environ, process_group=0) as process:
+        pane = _record_pane(pid_file, process.pid, protected) if protected else None
         start = record(pid_file, process.pid)
         try:
             if terminal:
                 _hand_terminal(process.pid)
                 with contextlib.suppress(ProcessLookupError):
                     os.killpg(process.pid, signal.SIGCONT)  # NOSONAR
-            os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)
+            if protected:
+                while (exited := os.waitid(os.P_ALL, 0, os.WEXITED | os.WNOWAIT)) is not None:
+                    if exited.si_pid == process.pid:
+                        break
+                    os.waitpid(exited.si_pid, 0)
+            else:
+                os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)
             for _ in range(REAP_ROUNDS):
-                if _end_group(process.pid, start):
+                if _end_pane(pane) if pane is not None else _end_group(process.pid, start):
                     break
+            if pane is not None:
+                _write_pane(pane)
             return process.wait()
         finally:
             if terminal:
                 _hand_terminal(os.getpgrp())
 
 
-def stop(seat_dir: Path) -> bool:
-    """End the seat's program and everything still in its process group, killing what runs after STOP_GRACE_S.
+def _stop_pane(pane: _Pane, pid: int, seen: str, leader: proc.Process | None) -> bool:
+    if pane.leader[0] != pid or seen != f"{pane.leader[0]} {pane.leader[1]}":
+        return False
+    if leader is not None and leader.sid != pane.session[0]:
+        return False
+    try:
+        return not _pane_members(pane) if leader is None else _end_pane(pane)
+    except (OSError, ValueError):
+        return False
 
-    True once each one is gone. Once the runner has reaped the program it already ended the group, so a live process
-    still in it makes the stop False without a signal. The runner and the pane shell are outside the group and never
-    signalled. A program started before it led its own group is ended alone, through its pidfd.
-    """
+
+def stop(seat_dir: Path) -> bool:
+    """End the verified program's owned pane descendants before allowing a replacement."""
     try:
         pid = int((seat_dir / PID).read_text())
         seen = (seat_dir / SEEN).read_text()
+        pane = _read_pane(seat_dir)
     except (OSError, ValueError):
         return False
     table = proc.processes(Path("/proc"))
     leader = table.get(pid)
+    if leader is not None and seen != f"{pid} {leader.start_time}":
+        return False
+    if pane is not None:
+        return _stop_pane(pane, pid, seen, leader)
     if leader is None:
         return not any(found.pgid == pid and found.state not in ("Z", "X") for found in table.values())
-    if seen != f"{pid} {leader.start_time}":
-        return False
     if leader.pgid == pid:
         return _end_group(pid, leader.start_time)
     try:

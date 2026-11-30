@@ -1,5 +1,8 @@
+import json
 from collections.abc import Iterator
+from dataclasses import replace
 from typing import cast
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -63,6 +66,32 @@ def test_replacing_and_deleting_one_ref_preserves_other_namespaces(store: Vector
     assert store.nearest("culture", (0.0, 1.0), 2) == (Candidate(Instruction("ref", "other"), 1.0),)
 
 
+@pytest.mark.feature("instruction-register-engine")
+def test_delete_drops_the_checkpoint_with_the_vector(store: VectorStore) -> None:
+    completed = Registration(Instruction("ref", "text"), (1.0, 0.0), (), completed=True)
+    store.put("seat", Instruction("ref", "text"), (1.0, 0.0))
+    store.checkpoint("seat", completed)
+    store.checkpoint("seat", replace(completed, instruction=Instruction("kept", "text")))
+    store.checkpoint("culture", completed)
+
+    store.delete("seat", "ref")
+
+    assert store.registration("seat", "ref") is None
+    assert store.nearest("seat", (1.0, 0.0), 10) == ()
+    assert store.registration("seat", "kept") == replace(completed, instruction=Instruction("kept", "text"))
+    assert store.registration("culture", "ref") == completed
+
+
+@pytest.mark.feature("instruction-register-engine")
+def test_redis_delete_drops_the_checkpoint_before_the_vector() -> None:
+    client = Mock()
+
+    RedisVectorStore(cast(HashClient, client)).delete("team/seat", "ref")
+
+    key = f"{ROOT}:instruction-register:team%2Fseat"
+    assert client.mock_calls == [call.hdel(f"{key}:registrations", "ref"), call.hdel(key, "ref")]
+
+
 @pytest.mark.parametrize("k", [0, -1])
 @pytest.mark.feature("instruction-register-engine")
 def test_nonpositive_limit_returns_no_rows(store: VectorStore, k: int) -> None:
@@ -91,7 +120,8 @@ def test_mismatched_dimensions_are_reported(store: VectorStore) -> None:
 
 @pytest.mark.feature("instruction-register-engine")
 def test_checkpoints_keep_selection_completion_and_namespace_separate_from_vectors(store: VectorStore) -> None:
-    pending = Registration(Instruction("ref", "new"), (0.25, 0.75), ("a", "b"), reason="selection reason")
+    judged = (Instruction("a", "a text"), Instruction("b", "b text"))
+    pending = Registration(Instruction("ref", "new"), (0.25, 0.75), judged, reason="selection reason")
     completed = Registration(Instruction("ref", "other"), (1.0, 0.0), (), completed=True)
 
     assert store.registration("seat:a", "ref") is None
@@ -113,13 +143,27 @@ def test_redis_checkpoint_survives_adapter_reconstruction(decode: bool) -> None:
     import fakeredis
 
     client = fakeredis.FakeRedis(decode_responses=decode)
-    checkpoint = Registration(Instruction("ref", "new"), (0.5, 0.5), ("old",))
+    checkpoint = Registration(Instruction("ref", "new"), (0.5, 0.5), (Instruction("old", "old text"),))
     first = RedisVectorStore(cast(HashClient, client))
     first.checkpoint("seat", checkpoint)
 
     second = RedisVectorStore(cast(HashClient, client))
 
     assert second.registration("seat", "ref") == checkpoint
+    client.close()
+
+
+@pytest.mark.feature("instruction-register-engine")
+def test_redis_checkpoint_in_the_earlier_refs_shape_reads_as_completed_without_superseded_entries() -> None:
+    import fakeredis
+
+    client = fakeredis.FakeRedis(decode_responses=True)
+    legacy = {"text": "new", "vector": [0.5, 0.5], "refs": ["old"], "completed": False, "reason": "kept"}
+    client.hset(f"{ROOT}:instruction-register:seat:registrations", "ref", json.dumps(legacy))
+
+    assert RedisVectorStore(cast(HashClient, client)).registration("seat", "ref") == Registration(
+        Instruction("ref", "new"), (0.5, 0.5), (), completed=True, reason="kept"
+    )
     client.close()
 
 

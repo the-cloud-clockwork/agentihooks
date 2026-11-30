@@ -31,13 +31,24 @@ def test_memory_ports_satisfy_runtime_checkable_contracts() -> None:
 def test_memory_source_removal_is_idempotent_for_unknown_namespaces_and_refs() -> None:
     source = MemorySource({"seat": [Instruction("ref", "text")]})
 
-    source.remove("missing", "ref")
-    source.remove("seat", "missing")
-    source.remove("seat", "ref")
-    source.remove("seat", "ref")
+    assert source.remove("missing", Instruction("ref", "text"))
+    assert source.remove("seat", Instruction("missing", "text"))
+    assert source.remove("seat", Instruction("ref", "text"))
+    assert source.remove("seat", Instruction("ref", "text"))
 
     assert source.entries("seat") == ()
     assert source.entries("missing") == ()
+
+
+@pytest.mark.feature("instruction-register-engine")
+def test_memory_source_keeps_an_entry_whose_text_changed() -> None:
+    current = Instruction("note", "use port 9000, never 8765")
+    source = MemorySource({"seat": [current, Instruction("other", "other text")]})
+
+    assert source.remove("seat", Instruction("note", "use port 8765")) is False
+    assert source.entries("seat") == (current, Instruction("other", "other text"))
+    assert source.remove("seat", current) is True
+    assert source.entries("seat") == (Instruction("other", "other text"),)
 
 
 @pytest.mark.parametrize(
@@ -59,7 +70,7 @@ def test_fake_ports_run_a_complete_registration_search_and_reindex() -> None:
     source = MemorySource({"seat": [Instruction("old", "old"), Instruction("new", "new")]})
     store = MemoryVectorStore()
     engine = Register(
-        MemoryEmbedder({"old": (1.0, 0.0), "new": (0.0, 1.0)}), MemoryReranker(), MemoryJudge(["old"]), store, source
+        MemoryEmbedder({"old": (0.0, 1.0), "new": (0.0, 1.0)}), MemoryReranker(), MemoryJudge(["old"]), store, source
     )
 
     assert all(result.stored for result in engine.reindex("seat"))

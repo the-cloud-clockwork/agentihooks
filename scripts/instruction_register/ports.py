@@ -25,7 +25,11 @@ class VectorStore(Protocol):
 
     def put(self, namespace: str, instruction: Instruction, vector: Vector) -> None: ...
 
-    def delete(self, namespace: str, ref: str) -> None: ...
+    def references(self, namespace: str) -> Sequence[str]: ...
+
+    def delete(self, namespace: str, ref: str) -> None:
+        """Drop the ref's checkpoint and then its vector, so no completed checkpoint outlives its vector."""
+        ...
 
     def registration(self, namespace: str, ref: str) -> Registration | None: ...
 
@@ -34,8 +38,11 @@ class VectorStore(Protocol):
 
 @runtime_checkable
 class Source(Protocol):
-    def remove(self, namespace: str, ref: str) -> None:
-        """Remove an existing ref; an already absent ref succeeds for retries."""
+    def remove(self, namespace: str, instruction: Instruction) -> bool:
+        """Remove the entry while its text equals the judged text and return True.
+
+        An already absent ref succeeds for retries; an entry whose text changed stays and returns False.
+        """
         ...
 
     def entries(self, namespace: str) -> Sequence[Instruction]: ...
