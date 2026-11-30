@@ -277,7 +277,7 @@ def test_a_view_hands_its_freed_heap_back_once_per_generation(tmp_path, monkeypa
 
 
 @pytest.mark.feature("api-forgets-ledger-copies")
-def test_forget_drops_every_cached_ledger_for_its_twins_too_and_a_read_loads_it_again(tmp_path):
+def test_forget_drops_every_cached_ledger_for_its_twins_too_and_a_read_loads_it_again(tmp_path: Path) -> None:
     repo = store(tmp_path)
     twin = repo.bound(object())
     repo.create("ledger", CONTENT)

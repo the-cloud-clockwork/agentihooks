@@ -214,7 +214,7 @@ def test_the_upkeep_waits_its_interval_after_each_pass(monkeypatch: pytest.Monke
     assert waited == [7.5]
 
 
-def held_api(monkeypatch: pytest.MonkeyPatch, dropped: int = 1) -> tuple[Any, list[int], list[bool]]:
+def held_api(monkeypatch: pytest.MonkeyPatch, dropped: int = 1) -> tuple[api_service.Hold, list[int], list[bool]]:
     """A fresh API hold over a store whose forget drops ``dropped`` copies, the forget calls and the heap releases."""
     hold = api_service.Hold()
     forgot: list[int] = []
