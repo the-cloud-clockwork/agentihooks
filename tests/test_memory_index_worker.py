@@ -8,8 +8,7 @@ import pytest
 from hooks.memory import embeddings, index_worker
 from hooks.memory.archive import EvidenceRefused
 from hooks.memory.catalog import Catalog, Conflict
-from hooks.memory.embedding_process import EmbeddingRefusalError
-from hooks.memory.embeddings import EmbeddingModel
+from hooks.memory.embeddings import EmbeddingModel, EmbeddingRefusalError
 from hooks.memory.index_worker import BACKLOG, IndexWorker, Limits, Target
 from tests import sv2_idx03_cases
 from tests.sv2_idx02_cases import grant
