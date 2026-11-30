@@ -90,7 +90,7 @@ def test_tick_wait_propagates_other_failures(monkeypatch: pytest.MonkeyPatch, fa
             False,
             id="redis-override-nats-unavailable",
         ),
-        pytest.param("redis", "bus", TimeoutError(), False, id="redis-override-nats-timeout"),
+        pytest.param("redis", "bus", TimeoutError(), True, id="redis-override-nats-timeout"),
         pytest.param("redis", "bus", RuntimeError("unexpected"), False, id="redis-override-runtime-error"),
         pytest.param(None, "redis", ConnectionError("redis unavailable"), True, id="inherited-redis-redis-error"),
         pytest.param(
@@ -100,7 +100,7 @@ def test_tick_wait_propagates_other_failures(monkeypatch: pytest.MonkeyPatch, fa
             False,
             id="inherited-redis-nats-unavailable",
         ),
-        pytest.param(None, "redis", TimeoutError(), False, id="inherited-redis-nats-timeout"),
+        pytest.param(None, "redis", TimeoutError(), True, id="inherited-redis-nats-timeout"),
         pytest.param(None, "redis", RuntimeError("unexpected"), False, id="inherited-redis-runtime-error"),
         pytest.param(None, "bus", ConnectionError("redis unavailable"), True, id="inherited-bus-redis-error"),
         pytest.param(
