@@ -1,0 +1,149 @@
+import json
+from collections.abc import Iterator
+from dataclasses import replace
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import Mock
+
+import fakeredis
+import pytest
+
+from scripts.events import factory
+from scripts.events.config import BusConfig
+from scripts.events.memory import open_bus
+from scripts.hive import account_slots, registry
+from scripts.hub import preemption
+from scripts.inbox.store import InboxStore
+from scripts.swarm import preempt, readiness
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+
+pytestmark = pytest.mark.unit
+SLUG = "sw"
+
+
+@pytest.fixture
+def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
+    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=0, engine="events"))
+    holder = AgentRecord("holder", "eng", "lower", harness="claude", account="a", hive="remote")
+    store.put_agent(SLUG, holder)
+    store.claim(SLUG, "lower", holder.name, 600_000)
+    rows: dict[str, dict[str, Any]] = {
+        "lower": {"id": "lower", "lane": "eng", "state": "claimed", "claimed_by": holder.name},
+        "urgent": {"id": "urgent", "lane": "eng", "state": "open", "rank": "urgent"},
+    }
+    ledger = SimpleNamespace(
+        metadata=lambda slug: {"_meta": {"rev": 1}},
+        state=lambda slug: {"tasks": list(rows.values()), "phases": [], "freezes": []},
+    )
+    records: dict[str, dict[str, Any]] = {
+        hive: {"capabilities": ["python"], "slots": [{"harness": "claude", "account": "a", "cap": 1}]}
+        for hive in (readiness.ROOT, "remote")
+    }
+    monkeypatch.setattr(registry, "show", lambda redis, hive: records.get(hive))
+    bus: Any = open_bus(BusConfig(), clock=lambda: 1_000)
+    monkeypatch.setattr(factory, "open_bus", Mock(return_value=SimpleNamespace(state=bus.state, close=Mock())))
+    now = SimpleNamespace(ms=1_000)
+    reactor = preemption.Preemption(store, ledger, clock=lambda: now.ms)
+    yield SimpleNamespace(store=store, holder=holder, rows=rows, records=records, now=now, reactor=reactor, bus=bus)
+    bus.close()
+    store.redis.close()
+
+
+def asks(rig: SimpleNamespace) -> list[str]:
+    rig.reactor.poll()
+    rig.now.ms += preemption.INTERVAL_MS
+    rig.reactor.poll()
+    return [
+        agent.name
+        for agent in rig.store.agents(SLUG)
+        for item in InboxStore(rig.store.redis).open_items(agent.name)
+        if item.ref.startswith(f"{preempt.REF}:")
+    ]
+
+
+@pytest.mark.feature("hub-preemption-placeable-hive")
+@pytest.mark.parametrize("hive", [readiness.ROOT, ""])
+def test_workstation_task_asks_a_workstation_holder(rig: SimpleNamespace, hive: str) -> None:
+    rig.rows["urgent"]["workstation"] = True
+    rig.store.put_agent(SLUG, replace(rig.holder, hive=hive))
+
+    assert asks(rig) == ["holder"]
+
+
+@pytest.mark.feature("hub-preemption-placeable-hive")
+def test_workstation_task_never_asks_a_remote_holder(rig: SimpleNamespace) -> None:
+    rig.rows["urgent"]["workstation"] = True
+
+    assert asks(rig) == []
+    assert rig.store.claimant(SLUG, "lower") == "holder"
+
+
+@pytest.mark.feature("hub-preemption-placeable-hive")
+def test_workstation_task_skips_a_higher_ranked_remote_victim(rig: SimpleNamespace) -> None:
+    rig.rows["urgent"]["workstation"] = True
+    rig.rows["lower"]["rank"] = "high"
+    rig.store.put_agent(SLUG, replace(rig.holder, hive=readiness.ROOT))
+    rig.rows["remote-task"] = {"id": "remote-task", "lane": "eng", "state": "claimed", "claimed_by": "remote"}
+    rig.store.put_agent(SLUG, replace(rig.holder, name="remote", task="remote-task"))
+    rig.store.claim(SLUG, "remote-task", "remote", 600_000)
+
+    assert asks(rig) == ["holder"]
+
+
+@pytest.mark.feature("hub-preemption-placeable-hive")
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        ({}, ["holder"]),
+        ({"hive": "remote"}, ["holder"]),
+        ({"needs": ["python"]}, ["holder"]),
+        ({"hive": "elsewhere"}, []),
+        ({"needs": ["headed"]}, []),
+    ],
+)
+def test_remote_preemption_respects_task_placement(
+    rig: SimpleNamespace, fields: dict[str, Any], expected: list[str]
+) -> None:
+    rig.rows["urgent"].update(fields)
+
+    assert asks(rig) == expected
+
+
+@pytest.mark.feature("hub-preemption-placeable-hive")
+def test_draining_hive_is_never_asked_to_release_work(rig: SimpleNamespace) -> None:
+    rig.records["remote"]["draining"] = "yes"
+
+    assert asks(rig) == []
+
+
+@pytest.mark.feature("hub-preemption-placeable-hive")
+@pytest.mark.parametrize("cap", [None, 0, 1])
+def test_hive_accounts_must_fit_the_waiting_harness(rig: SimpleNamespace, cap: int | None) -> None:
+    rig.rows["urgent"]["requires_harness"] = "codex"
+    rig.records["remote"]["slots"] = [{"harness": "claude", "account": "a", "cap": cap}]
+
+    assert asks(rig) == []
+
+
+@pytest.mark.feature("hub-preemption-placeable-hive")
+@pytest.mark.parametrize("cap", [None, 0])
+def test_closed_compatible_account_cannot_be_released(rig: SimpleNamespace, cap: int | None) -> None:
+    rig.records["remote"]["slots"][0]["cap"] = cap
+
+    assert asks(rig) == []
+
+
+@pytest.mark.feature("hub-preemption-placeable-hive")
+@pytest.mark.parametrize(("account", "sessions", "expected"), [("a", 1, ["holder"]), ("a", 2, []), ("other", 1, [])])
+def test_preemption_credits_only_the_departing_holders_account(
+    rig: SimpleNamespace, account: str, sessions: int, expected: list[str]
+) -> None:
+    rig.store.put_agent(SLUG, replace(rig.holder, account=account))
+    value = {"holders": {}, "hives": {"remote": {"sessions": sessions, "observed": [], "expires_ms": 700_000}}}
+    key = account_slots.key("claude", "a")
+    bucket = rig.bus.state("account-slots")
+    bucket.create(key, json.dumps(value).encode())
+
+    assert asks(rig) == expected
+    assert json.loads(bucket.get(key).value) == value
