@@ -81,7 +81,7 @@ def owed_readers(who: Who, budget: Budget, readers: list[str]) -> list[str]:
 
 def owed_reason(task: str, owed: list[str]) -> str:
     """The count row reason for a launch past the spent budget that owed readers let through, empty when none did."""
-    return f"review reader {' and '.join(owed)} for task {task}, launched past the spent budget" if owed else ""
+    return f"review reader {owed[0]} for task {task}, launched past the spent budget" if owed else ""
 
 
 def ledger_readers(who: Who) -> list[str]:

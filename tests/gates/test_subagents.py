@@ -339,3 +339,18 @@ def test_a_spent_budget_with_an_unreadable_ledger_launches_a_reader_this_machine
     call = Call("Agent", {"name": "spec-reader", "prompt": "go"})
     assert [gate.decide(call, ME, state(tmp_path)).allowed for _ in range(2)] == [True, False]
     assert Budget("demo", "subagents", tmp_path).spent("t1", "spec-reader") == 1
+
+
+@pytest.mark.feature("subagent-budget-keeps-readers")
+def test_a_spent_budget_refuses_a_reader_another_launch_claimed_while_the_ledger_was_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    budget = Budget("demo", "subagents", tmp_path)
+
+    def claimed_meanwhile(who: Who) -> list[str]:
+        budget.spend(who.task, "spec-reader", 1)
+        return []
+
+    monkeypatch.setattr("scripts.gates.subagents.ledger_readers", claimed_meanwhile)
+    decision = SubagentBudget(launches=0).decide(Call("Agent", {"name": "spec-reader"}), ME, state(tmp_path))
+    assert (decision.allowed, budget.spent("t1", "spec-reader")) == (False, 1)
