@@ -287,8 +287,8 @@ def test_helpers_accept_gate_file_keyword(tmp_path: Path) -> None:
     register(root, path)
     candidate = tmp_path / "reviewed"
     candidate.write_bytes(CONTENT)
-    blob = getattr(ci_frozen, "announce")(root=root, gate_file=path, candidate=candidate)
+    blob = ci_frozen.announce(root=root, gate_file=path, candidate=candidate)
     assert (root / path).read_bytes() == REGISTERED
     commit(root)
-    getattr(ci_frozen, "land")(root=root, gate_file=path, blob=blob, base="dev")
+    ci_frozen.land(root=root, gate_file=path, blob=blob, base="dev")
     assert (root / path).read_bytes() == CONTENT
