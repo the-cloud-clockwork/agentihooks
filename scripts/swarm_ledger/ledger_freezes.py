@@ -9,6 +9,7 @@ from scripts.swarm_ledger.ledger_kinds import KINDS
 from scripts.swarm_ledger.ledger_tasks import LANES
 from scripts.swarm_ledger.op_context import OpContext
 from scripts.swarm_ledger.repository.hierarchy import project
+from scripts.swarm_ledger.repository.live_rows import ancestry, covers
 
 OPS = ("freeze_set", "freeze_clear")
 VERBS = ("freeze", "focus")
@@ -103,7 +104,7 @@ def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words
     if op.get("lock") == "on" and not write_ordered:
         ctx.refused.append(f"{op['op']} refused: a lock on {target} needs his verified words")
         return False
-    guard = next((row for row in rows if _held(row, op, graph) and not _released(row, rows, op, by, words)), None)
+    guard = next((row for row in rows if _held(row, op, doc, graph) and not _released(row, rows, op, by, words)), None)
     if guard is not None:
         ctx.refused.append(f"{op['op']} refused: {guard['verb']} {guard['target']} is operator ordered")
         return False
@@ -134,17 +135,26 @@ def _row(op: dict[str, Any], ctx: OpContext, by: str, words: str) -> dict[str, A
     return row
 
 
-def _held(row: dict[str, Any], op: dict[str, Any], graph: dict[str, Any]) -> bool:
-    """Whether the write would displace an operator ordered row, or freeze a target beneath his ordered focus."""
+def _held(row: dict[str, Any], op: dict[str, Any], doc: dict[str, Any], graph: dict[str, Any]) -> bool:
+    """Whether the write would displace an operator ordered row, or freeze work his ordered focus selects."""
     if not row.get("locked"):
         return False
-    beneath = op["verb"] == "freeze" and row["verb"] == "focus" and row["target"] in _above(op["target"], graph)
+    beneath = op["verb"] == "freeze" and row["verb"] == "focus" and _beneath(row["target"], op["target"], doc, graph)
     return beneath or _displaced(row, op, graph)
+
+
+def _beneath(focus: str, node: str, doc: dict[str, Any], graph: dict[str, Any]) -> bool:
+    """Whether a freeze on the node holds back work the focus selects: a node beneath a focused node, or for a lane or
+    kind focus a task it covers or a node above one, which the claim side ranks ahead of any selector."""
+    if not selector(focus):
+        return focus in _above(node, graph)
+    tasks: list[dict[str, Any]] = doc.get("tasks") or []
+    return any(covers(focus, task, []) and node in ancestry(task, graph) for task in tasks)
 
 
 def _released(row: dict[str, Any], rows: list[dict[str, Any]], op: dict[str, Any], by: str, words: str) -> bool:
     """Whether the write may displace, clear or rewrite the operator ordered row: his own hand, or his verified words
-    recorded after the row was written that no row already holds as its quote."""
+    recorded after the row was written, in a message that holds no row's quote, and that no row's quote holds."""
     import ledger_relay
 
     if by == "operator":
@@ -152,13 +162,15 @@ def _released(row: dict[str, Any], rows: list[dict[str, Any]], op: dict[str, Any
     if not words:
         return False
     now = time.time()
-    fresh = ledger_relay.verified(by, op["quote"], within=now - row["at"] / 1000, now=now)
-    return bool(fresh) and not any(_holds(other.get("quote") or "", fresh) for other in rows)
+    quote: str = op["quote"]
+    message = ledger_relay.recorded(by, quote, within=now - row["at"] / 1000, now=now)
+    stored = [held for held in (other.get("quote") for other in rows) if held]
+    return _holds(message, quote) and not any(_holds(held, quote) or _holds(message, held) for held in stored)
 
 
-def _holds(quote: str, words: str) -> bool:
-    """Whether the stored quote already holds the words, whatever their case and spacing."""
-    return bool(re.search(r"\s+".join(map(re.escape, words.split())), quote, re.IGNORECASE))
+def _holds(text: str, words: str) -> bool:
+    """Whether the text already holds the words, whatever their case and spacing."""
+    return bool(re.search(r"\s+".join(map(re.escape, words.split())), text, re.IGNORECASE))
 
 
 def _displaced(row: dict[str, Any], op: dict[str, Any], graph: dict[str, Any]) -> bool:

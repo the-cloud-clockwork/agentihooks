@@ -9,7 +9,7 @@ import pytest
 from hooks.context import operator_words
 from scripts.swarm import troubleshooting_crew
 from scripts.swarm_ledger import ledger_core as core
-from scripts.swarm_ledger import ledger_freezes, ledger_tasks, new_ledger
+from scripts.swarm_ledger import ledger_freezes, ledger_relay, ledger_tasks, new_ledger
 from scripts.swarm_ledger.api import resources, schemas
 from scripts.swarm_ledger.repository import rows
 from tests.swarm_ledger import legacy_page
@@ -847,3 +847,10 @@ def test_a_longer_span_of_the_message_that_ordered_another_focus_cannot_clear_hi
     state, rejected = write("freeze_clear", by=MASTER, target="plans/a", quote="clear the focus on plan a")
     assert rejected == []
     assert targets(state) == [("focus", "plans/b")]
+
+
+@pytest.mark.feature("swarm-operator-focus-hold")
+def test_the_recorded_message_is_the_whole_order_that_holds_his_quoted_words() -> None:
+    operator_words.record(MASTER, "Focus plan b next while plan a waits")
+    assert ledger_relay.recorded(MASTER, "plan b next") == "Focus plan b next while plan a waits"
+    assert ledger_relay.recorded(MASTER, "words he never said") == ""
