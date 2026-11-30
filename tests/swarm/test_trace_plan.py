@@ -1025,6 +1025,42 @@ def test_a_new_authorization_still_fails_a_passed_plan_whose_pieces_are_now_most
     assert later["reasons"] == ["2 of 3 pieces are off the task intent, more than half"]
 
 
+@pytest.mark.feature("trace-plan-authorization-keeps-size")
+def test_an_unchanged_passed_plan_rechecks_intent_without_sizing_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    pieces = [piece("a"), piece("b"), piece("c")]
+    covered(monkeypatch, 0.9, 0.9, 0.9, confidence=0.6)
+    passed = trace_plan.trace(pieces, INTENT, None)
+    fake = covered(monkeypatch, 0.0, 0.0, 0.9)
+    later = trace_plan.trace(pieces, INTENT, passed)
+    [(_, questions, _)] = fake.calls
+    assert list(questions) == ["piece_0", "piece_1", "piece_2"]
+    assert [row["kept"] for row in later["pieces"]] == [False, False, True]
+    assert (later["verdict"], later["size"], later["failures"]) == ("fail", passed["size"], 0)
+    assert later["reasons"] == ["2 of 3 pieces are off the task intent, more than half"]
+
+
+@pytest.mark.feature("trace-plan-authorization-keeps-size")
+@pytest.mark.parametrize("unchecked", [False, True])
+def test_a_new_authorization_still_sizes_a_failed_or_unchecked_plan_with_a_matching_hash(
+    monkeypatch: pytest.MonkeyPatch, unchecked: bool
+) -> None:
+    pieces = [piece("a"), piece("b"), piece("c")]
+    if unchecked:
+        monkeypatch.setattr(trace_plan, "decide", Recorder(error=ClassifierUnavailable("down")))
+    else:
+        covered(monkeypatch, 0.9, 0.9, 0.9, score=2.0, confidence=0.9)
+    previous = trace_plan.trace(pieces, INTENT, None)
+    assert previous["verdict"] == ("unchecked" if unchecked else "fail")
+    fake = covered(
+        monkeypatch, 0.9, 0.9, 0.9, score=2.0, confidence=0.9, covers=[(f"covers_{n}_0", 0.0) for n in range(3)]
+    )
+    later = trace_plan.trace(pieces, {**INTENT, "scope authorizations": [AUTHORIZED]}, previous)
+    [(_, questions, _)] = fake.calls
+    assert "size" in questions
+    assert (later["verdict"], later["size"]["level"], later["size"]["confidence"]) == ("fail", 2, 0.9)
+    assert later["failures"] == previous["failures"]
+
+
 def test_run_saves_the_pass_and_accepts_a_cut_only_after_its_follow_up_lands(ask, tmp_path):
     from scripts.swarm.store import SwarmError
 
