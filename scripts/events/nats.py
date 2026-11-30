@@ -423,6 +423,7 @@ class NatsEventLog:
             nkey.claims(nkey.parse_creds(credentials)[0])["nats"].get("pub", {}) if credentials is not None else {}
         )
         self._policies: dict[str, QueuePolicy] = {}
+        self._consumers: dict[tuple[str, str], NatsConsumer] = {}
 
     def publish(self, subject: str, event: Envelope) -> bool:
         target = (
@@ -433,9 +434,14 @@ class NatsEventLog:
         return self._loop.run(_publish(self._js, target, self._stream, event))
 
     def consumer(self, durable: str, subject: str, policy: QueuePolicy | None = None) -> NatsConsumer:
+        """Return the consumer of ``durable`` on ``subject``, binding its pull subscription on the first call only, so
+        a caller that asks again on every pass keeps one subscription on the connection."""
         policy = policy or self._policy
         if self._policies.setdefault(durable, policy) != policy:
             raise ValueError(f"durable consumer {durable!r} already has another policy")
+        bound = self._consumers.get((durable, subject))
+        if bound is not None:
+            return bound
         subscription, created = self._loop.run(
             _pull(self._js, self._stream, consumer_name(durable), subject, policy, self._provision, durable)
         )
@@ -443,6 +449,7 @@ class NatsEventLog:
             self._loop, subscription, self._js, policy, f"events.{durable}", self._swarm, self._credentials
         )
         consumer.created = created
+        self._consumers[(durable, subject)] = consumer
         return consumer
 
 
