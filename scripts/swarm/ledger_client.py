@@ -310,17 +310,8 @@ class LedgerClient:
         return self._resource(slug, "hierarchy", collection=True)
 
     def ancestors(self, slug: str, node: str) -> list[dict[str, Any]]:
-        """The hierarchy rows above one node, farthest first, or none when the hierarchy holds no such node."""
-        try:
-            rows: list[dict[str, Any]] = self._resource(slug, f"hierarchy/ancestors/{node}")
-        except urllib.error.HTTPError as exc:
-            from scripts.swarm_ledger.api.client import failure  # pyright: ignore[reportUnknownVariableType]
-
-            found: tuple[urllib.error.HTTPError, dict[str, Any]] = failure(exc)  # pyright: ignore[reportUnknownVariableType]
-            replay, error = found
-            if exc.code != 404 or error.get("code") != "resource_missing":
-                raise replay from None
-            return []
+        """The hierarchy rows above one node, farthest first; a node the hierarchy lacks is refused, never empty."""
+        rows: list[dict[str, Any]] = self._resource(slug, f"hierarchy/ancestors/{node}")
         return rows
 
     def update_task(self, slug, task_id, fields, by="swarm", if_state=(), if_match=None):

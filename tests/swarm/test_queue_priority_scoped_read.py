@@ -167,6 +167,16 @@ def test_one_queue_call_reads_the_hierarchy_once_per_task_naming_the_pull_reques
 
 
 @pytest.mark.feature("merge-priority-scoped-entitlement-read")
+def test_a_merged_task_adds_one_read_for_the_task_it_merged_into(served: Served) -> None:
+    requests = served([MERGED, TARGET], [focus("plans/a")])
+    assert entitled() is True
+    assert hierarchy_reads(requests) == [
+        "hierarchy/ancestors/tasks/t9",
+        "hierarchy/ancestors/tasks/t5",
+    ]
+
+
+@pytest.mark.feature("merge-priority-scoped-entitlement-read")
 def test_the_ancestors_read_answers_the_rows_above_a_node(served: Served) -> None:
     requests = served([SLICED], [])
     rows = ancestors("tasks/t9")
@@ -179,18 +189,8 @@ def test_the_ancestors_read_answers_the_rows_above_a_node(served: Served) -> Non
 
 
 @pytest.mark.feature("merge-priority-scoped-entitlement-read")
-def test_the_ancestors_read_of_a_node_the_hierarchy_lacks_is_empty(served: Served) -> None:
+def test_the_ancestors_read_of_a_node_the_hierarchy_lacks_is_refused(served: Served) -> None:
     served([SLICED], [])
-    assert ancestors("tasks/gone") == []
-
-
-@pytest.mark.feature("merge-priority-scoped-entitlement-read")
-@pytest.mark.parametrize(("status", "code"), [(404, "route_missing"), (400, "resource_missing")])
-def test_the_ancestors_read_raises_every_other_refusal(monkeypatch: pytest.MonkeyPatch, status: int, code: str) -> None:
-    def refusing(slug: str, path: str, payload: dict[str, Any] | None) -> dict[str, Any]:
-        raise refusal(path, status, code)
-
-    route(monkeypatch, refusing)
     with pytest.raises(HTTPError) as raised:
-        ancestors("tasks/t9")
-    assert raised.value.code == status
+        ancestors("tasks/gone")
+    assert raised.value.code == 404
