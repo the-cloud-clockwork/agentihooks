@@ -82,6 +82,7 @@ class Lifecycle:
             revision = claims.update(key, json.dumps(value).encode(), revision)
         if (value["execution"], value["generation"]) != (event.key, event.version):
             return
+        deliberate_exit.take(self.store, event.swarm, agent.name)
         if not value["returned"]:
             self._refund(event.swarm, agent)
             if not self.store.drop_agent(
@@ -206,7 +207,6 @@ class Lifecycle:
     def _return(self, pipe: Pipeline, event: Envelope, agent: AgentRecord) -> None:
         store = copy(cast(RedisStore, self.store))
         store.redis = pipe
-        deliberate_exit.take(store, event.swarm, agent.name)
         self.release(store, event.swarm, agent)
         if not self.store.authority_held(event.swarm, agent.task):
             pipe.eval(_RELEASE_CLAIM, 1, store.key(event.swarm, "claim", agent.task), agent.name)
