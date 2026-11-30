@@ -217,9 +217,7 @@ def test_judge_malformed_answers_remove_nothing(server: GatewayServer, content: 
 
 @pytest.mark.feature("instruction-register-gateway-cli")
 @pytest.mark.parametrize("layer", ["post", "chat"])
-def test_deeply_nested_answers_leave_the_judge_empty_and_the_reranker_on_its_adapter_error(
-    server: GatewayServer, layer: str
-) -> None:
+def test_deeply_nested_answers_leave_the_judge_and_the_reranker_empty(server: GatewayServer, layer: str) -> None:
     deep = "[" * 200000 + "]" * 200000
     reply: Any = (
         ('{"choices": ' + deep + "}").encode() if layer == "post" else {"choices": [{"message": {"content": deep}}]}
@@ -229,14 +227,7 @@ def test_deeply_nested_answers_leave_the_judge_empty_and_the_reranker_on_its_ada
     judge = getattr(gateway, "ChatJudge")()
     assert judge.marks("new rule", candidates()) == ()
     assert judge.judge("new rule", candidates()) == ()
-    with pytest.raises(ValueError) as error:
-        getattr(gateway, "GatewayReranker")().rerank("new rule", candidates(), 10)
-    assert type(error.value) is ValueError
-    expected = {
-        "post": "instruction gateway response nests too deeply",
-        "chat": "instruction gateway returned invalid chat JSON",
-    }
-    assert str(error.value) == expected[layer]
+    assert getattr(gateway, "GatewayReranker")().rerank("new rule", candidates(), 10) == ()
 
 
 @pytest.mark.feature("instruction-register-gateway-cli")
