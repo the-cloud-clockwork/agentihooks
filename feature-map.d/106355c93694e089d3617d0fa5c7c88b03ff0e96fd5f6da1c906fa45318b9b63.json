@@ -1,0 +1,12 @@
+{
+  "id": "ledger-export-answer-abandoned",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-export-answer-deadline",
+  "behaviour": "A warm ledger writer export answer is bound to its caller: an export the caller waits for returns its pooled connection to the idle list, an export whose caller hangs up has its running statement cancelled and its connection closed instead of pooled, and a short write takes a pool slot while an abandoned export still holds one, because exports may hold only half of the pool.",
+  "seam": "scripts.swarm_ledger.warm_writer.serve answering an export over its unix socket, observed through the Postgres Pool and Connection in scripts.swarm_ledger.repository.postgres",
+  "tests": [
+    "tests/swarm_ledger/test_export_answer_deadline.py::test_an_export_its_caller_waits_for_returns_its_connection_to_the_idle_pool",
+    "tests/swarm_ledger/test_export_answer_deadline.py::test_an_export_whose_caller_hangs_up_is_cancelled_and_its_connection_closed",
+    "tests/swarm_ledger/test_export_answer_deadline.py::test_a_short_write_takes_a_connection_while_an_abandoned_export_runs"
+  ]
+}
