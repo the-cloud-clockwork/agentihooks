@@ -10443,7 +10443,10 @@
       "seam": "scripts.gates.subagents.SubagentBudget.decide with scripts.gates.recon.valid",
       "tests": [
         "tests/gates/test_subagents.py::test_recon_scouters_before_a_valid_recon_plan_leave_the_review_readers_their_budget",
-        "tests/gates/test_subagents.py::test_only_scouter_launches_before_a_valid_recon_plan_go_uncounted"
+        "tests/gates/test_subagents.py::test_only_scouter_launches_before_a_valid_recon_plan_go_uncounted",
+        "tests/gates/test_subagents.py::test_codex_normalization_carries_only_the_exact_scouter_identity",
+        "tests/gates/test_subagents.py::test_codex_recon_scouters_leave_both_review_readers_their_budget",
+        "tests/gates/test_subagents.py::test_codex_non_scouter_launches_still_exhaust_the_ordinary_budget"
       ]
     },
     {
