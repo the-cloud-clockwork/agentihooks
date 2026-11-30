@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -10,6 +11,7 @@ from scripts.events.envelope import Envelope
 from scripts.events.memory import open_bus
 from scripts.hive import lanes, spoke
 from scripts.hub import slots
+from scripts.swarm import capacity
 from scripts.swarm_v2.runtime.base import Outcome, Status
 
 
@@ -532,6 +534,82 @@ def test_each_lane_pass_polls_every_spoke_with_the_given_timeout(monkeypatch):
 
     assert lanes.run_once("store", "bus", "runtime", "hive", ("eng",), 17, {}) == ["empty", "started"]
     assert [spoke.poll.call_args.args for spoke in polled] == [(17,), (17,)]
+
+
+class Circulating:
+    """A lane queue that puts each handed back offer straight back at its tail, the way a NATS release copy returns
+    to the stream, and fails a take that polls past its budget instead of hanging."""
+
+    def __init__(self, *events: Envelope, budget: int = 20) -> None:
+        self.waiting = [SimpleNamespace(event=event, attempt=1, term=Mock()) for event in events]
+        self.taken: list[str] = []
+        self.polls = 0
+        self.budget = budget
+
+    def take(self, timeout_ms: int) -> SimpleNamespace | None:
+        self.polls += 1
+        if self.polls > self.budget:
+            raise AssertionError(f"the lane take polled {self.polls} times without ending")
+        if not self.waiting:
+            return None
+        delivery = self.waiting.pop(0)
+        self.taken.append(delivery.event.key)
+        return delivery
+
+    def release(self, delivery: SimpleNamespace, delay_ms: int) -> None:
+        self.waiting.append(delivery)
+
+
+def lane_spokes(rows: list[capacity.Account], queues: dict[str, Circulating]) -> tuple[Any, Mock, dict]:
+    from scripts.swarm.store import SwarmConfig
+
+    config = SwarmConfig("rig", "/repo", 1, 1, engine="events")
+    store = SimpleNamespace(slugs=lambda: ["rig"], config=lambda _slug: config)
+    bus = Mock()
+    bus.for_swarm.return_value = bus
+    bus.state.return_value.get.return_value = None
+    bus.queue.side_effect = lambda name, _policy: queues[name.rsplit(".", 1)[-1]]
+    held = {
+        ("rig", lane): spoke.Spoke(
+            spoke.SpokeConfig(config, lane, "hive-a", accounts=lambda *_args, **_kwargs: list(rows)),
+            bus,
+            Mock(),
+            Mock(),
+            lambda: {"cpus": 32, "load5": 0, "available_mb": 60_000},
+            view=lambda: None,
+        )
+        for lane in queues
+    }
+    return store, bus, held
+
+
+@pytest.mark.feature("ready-take-unfit-lane-bound")
+def test_a_hive_with_room_and_no_free_account_takes_no_offer_and_polls_every_lane() -> None:
+    rows = [
+        capacity.Account("claude", "claude-a", "OPEN", 3, None, 90, 3),
+        capacity.Account("codex", "codex-a", "OPEN", 6, None, 90, 6),
+    ]
+    queues = {"review": Circulating(offer("r1", "review")), "eng": Circulating(offer("e1"))}
+    store, bus, held = lane_spokes(rows, queues)
+
+    assert lanes.run_once(store, bus, Mock(), "hive-a", ("review", "eng"), 1_000, held) == ["held", "held"]
+    assert [(queue.polls, queue.taken) for queue in queues.values()] == [(0, []), (0, [])]
+
+
+@pytest.mark.feature("ready-take-unfit-lane-bound")
+def test_a_lane_whose_offers_fit_no_free_account_hands_each_back_once_and_the_next_lane_is_polled() -> None:
+    rows = [
+        capacity.Account("claude", "claude-a", "OPEN", 3, None, 90, 3),
+        capacity.Account("codex", "codex-a", "OPEN", 0, None, 90, 6),
+    ]
+    review = offer("r1", "review")
+    review = replace(review, data={**review.data, "quota": {"requires_harness": "claude"}})
+    queues = {"review": Circulating(review), "eng": Circulating()}
+    store, bus, held = lane_spokes(rows, queues)
+
+    assert lanes.run_once(store, bus, Mock(), "hive-a", ("review", "eng"), 1_000, held) == ["held", "empty"]
+    assert (queues["review"].taken, queues["eng"].polls) == (["r1", "r1"], 1)
+    assert [delivery.event.key for delivery in queues["review"].waiting] == ["r1"]
 
 
 @pytest.mark.feature("root-hive-lane-spokes")
