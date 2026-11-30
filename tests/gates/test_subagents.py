@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from hooks.targets.normalizer import normalize_payload
 from scripts.gates import Call, Gate, Who, entry, modes
 from scripts.gates.budget import Budget
 from scripts.gates.recon import HEADINGS, RECON
@@ -187,6 +188,23 @@ def test_a_reader_launch_is_recorded_on_the_ledger_task_beside_its_local_counter
     ]
     budget = Budget("demo", "subagents", tmp_path)
     assert (budget.spent("t1", "standards-reader"), budget.spent("t1", "spec-reader")) == (1, 1)
+
+
+@pytest.mark.feature("codex-reader-launch-recorded")
+def test_a_codex_reader_launch_records_its_reader_on_the_ledger_task(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
+    monkeypatch.setattr(modes, "swarm_gates", lambda swarm, environ: {})
+    ledger = ReviewLedger(slug="demo")
+    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ledger))
+    environ = {"AGENTIHOOKS_SWARM": "demo", "AGENTIHOOKS_AGENT_NAME": ME.name, "AGENTIHOOKS_SWARM_TASK": "t1"}
+    for reader in ("standards_reader", "spec_reader"):
+        launch = {"task_name": reader, "message": "review the change"}
+        hook = {"hook_event_name": "PreToolUse", "session_id": "sid-1", "tool_name": "collaborationspawn_agent"}
+        payload = json.dumps(normalize_payload({**hook, "tool_input": launch}))
+        assert entry.main(["subagents"], io.StringIO(payload), environ, tmp_path) == 0
+    assert ledger.rows.get("t1", {}).get("review_readers") == ["spec-reader", "standards-reader"]
 
 
 class Unmoved(ReviewLedger):
