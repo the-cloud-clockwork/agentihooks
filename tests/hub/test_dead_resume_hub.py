@@ -15,7 +15,7 @@ LAUNCHED = 900_000
 
 
 @pytest.fixture
-def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
+def rig(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iterator[SimpleNamespace]:
     import fakeredis
 
     from hooks.context import context_recycle
@@ -36,8 +36,19 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
     store.create(SwarmConfig("rig", "/repo", max_eng=1, max_ci=0, engine="events", repo_origin="/hive/repo"))
     name = store.next_name("rig", "eng")
     assert store.claim("rig", "task", name, 600_000)
+    target_only = getattr(request, "param", False)
     admitted = store.start_execution(
-        "rig", AgentRecord(name, "eng", "task", seat="eng-1@rig", state="starting", started_at=LAUNCHED, hive=HIVE)
+        "rig",
+        AgentRecord(
+            name,
+            "eng",
+            "task",
+            seat="eng-1@rig",
+            state="starting",
+            started_at=LAUNCHED,
+            hive="" if target_only else HIVE,
+            runtime_target={"host_id": HIVE} if target_only else {},
+        ),
     )
     store.seats.occupy(admitted.seat, name, LAUNCHED)
     agent = replace(
@@ -520,11 +531,11 @@ def test_the_legacy_gate_admits_a_dead_agent_that_still_holds_its_seat_and_claim
 
 
 @pytest.mark.feature("hub-dead-resume")
+@pytest.mark.parametrize("rig", [True], indirect=True, ids=["runtime-target"])
 def test_the_hub_finds_the_hive_of_a_record_placed_by_runtime_target(rig: SimpleNamespace) -> None:
     from scripts.swarm import deliberate_exit
 
-    rig.agent = replace(rig.agent, hive="", runtime_target={"host_id": HIVE})
-    rig.store.put_agent("rig", rig.agent)
+    assert (rig.agent.hive, rig.agent.runtime_target) == ("", {"host_id": HIVE})
     exited = _ended(rig, "runtime-target", NOW)
     rig.life.handle(exited)
     [order] = _commands(rig)
