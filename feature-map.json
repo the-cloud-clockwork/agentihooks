@@ -15131,6 +15131,7 @@
         "tests/test_launch_troubleshooting_crew_skill.py::test_a_second_scout_adds_scouts_and_keeps_the_earlier_focus_and_lane",
         "tests/test_launch_troubleshooting_crew_skill.py::test_a_rerun_after_a_failed_launch_adds_only_the_missing_scouts",
         "tests/test_launch_troubleshooting_crew_skill.py::test_launch_asks_agents_on_other_tasks_to_hand_off",
+        "tests/test_launch_troubleshooting_crew_skill.py::test_a_launch_over_an_operator_ordered_focus_asks_for_his_words_before_any_write",
         "tests/test_launch_troubleshooting_crew_skill.py::test_fixers_wait_until_every_scout_is_done",
         "tests/test_launch_troubleshooting_crew_skill.py::test_fixers_are_added_for_the_proven_causes_and_focused",
         "tests/test_launch_troubleshooting_crew_skill.py::test_later_stages_keep_the_launch_overrides",
@@ -17658,8 +17659,8 @@
       "id": "swarm-operator-focus-sticks",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-operator-focus-sticks",
-      "behaviour": "A freeze or focus row written by the operator himself, or relayed by a master or dispatcher with his verified quoted words, is marked operator ordered. A later freeze_set that would displace it, or a freeze_clear on its target, is refused unless that write is itself operator ordered, naming the protected row; a write by the operator himself always goes through, and repositioning the same operator ordered focus with --top or --bottom keeps its mark. The master loop seat cron and the master's every-loop focus read both say an operator ordered focus is never cleared without his words.",
-      "seam": "scripts.swarm_ledger.ledger_freezes.ordered, _set, _clear and apply; scripts.swarm.cli.cmd_freeze's as_by/as_at queue; scripts.swarm.seat_crons the master loop SeatCron prompt; hooks.context.swarm_refocus.FOCUS_READ",
+      "behaviour": "A freeze or focus row written by the operator himself, or relayed by a master or dispatcher with his verified quoted words, is marked operator ordered. A later freeze_set that would displace it, or a freeze_clear on its target, is refused unless that write is itself operator ordered, naming the protected row; a write by the operator himself always goes through, and repositioning the same operator ordered focus with --top or --bottom keeps the row his. The master loop seat cron says an operator ordered focus is never cleared without his words, and the master's every-loop focus read says only his words clear his orders.",
+      "seam": "scripts.swarm_ledger.ledger_freezes.ordered, _set, _clear and apply; scripts.swarm.seat_crons the master loop SeatCron prompt; hooks.context.swarm_refocus.FOCUS_READ",
       "tests": [
         "tests/swarm_ledger/test_ledger_freezes.py::test_an_operator_ordered_focus_survives_a_masters_unverified_only_focus",
         "tests/swarm_ledger/test_ledger_freezes.py::test_an_operator_ordered_focus_is_displaced_by_a_masters_verified_only_focus",
@@ -17670,16 +17671,9 @@
         "tests/swarm_ledger/test_ledger_freezes.py::test_a_masters_unverified_focus_is_displaced_and_cleared_without_a_lock",
         "tests/swarm_ledger/test_ledger_freezes.py::test_repositioning_an_operator_ordered_focus_keeps_its_lock",
         "tests/swarm_ledger/test_ledger_freezes.py::test_repositioning_an_operator_ordered_focus_never_re_authors_it",
-        "tests/swarm_ledger/test_ledger_freezes.py::test_a_verified_write_with_as_by_and_as_at_reproduces_the_original_author_and_time",
-        "tests/swarm_ledger/test_ledger_freezes.py::test_as_by_and_as_at_are_ignored_without_verified_words",
-        "tests/swarm_ledger/test_ledger_freezes.py::test_the_api_accepts_as_by_and_as_at_on_a_freeze_set",
-        "tests/swarm_ledger/test_ledger_freezes.py::test_the_api_refuses_a_non_integer_as_at",
-        "tests/swarm_ledger/test_ledger_freezes.py::test_the_api_refuses_a_non_string_as_by",
-        "tests/swarm_ledger/test_ledger_freezes.py::test_a_malformed_as_by_or_as_at_is_refused_at_check",
         "tests/swarm_ledger/test_ledger_freezes.py::test_unfreezing_an_operator_ordered_focus_needs_verified_words",
-        "tests/swarm_ledger/test_ledger_freezes.py::test_as_by_accepts_any_valid_author_and_not_only_operator",
-        "tests/swarm_ledger/test_ledger_freezes.py::test_as_at_accepts_the_earliest_positive_timestamp",
-        "tests/swarm/test_swarm_freeze_cli.py::test_the_focus_command_passes_as_by_and_as_at"
+        "tests/swarm/test_seat_crons.py::test_the_master_loop_cron_keeps_an_operator_ordered_focus_until_his_words",
+        "tests/context/test_swarm_refocus.py::test_the_master_focus_read_leaves_operator_orders_to_his_words"
       ]
     },
     {
