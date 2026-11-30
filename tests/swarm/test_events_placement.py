@@ -205,7 +205,7 @@ def test_a_skipped_offer_is_released_for_another_hive_not_terminated() -> None:
 
 
 @pytest.mark.feature("ready-take-unfit-lane-bound")
-def test_a_take_hands_each_unfit_offer_back_once_and_ends_when_one_comes_round_again() -> None:
+def test_a_take_releases_each_unfit_offer_and_ends_when_one_comes_round_again() -> None:
     def event(key: str) -> Envelope:
         return Envelope(f"ready:{SLUG}:{key}:1", "task.ready", SLUG, "task", key, 1, 9, "readiness", {"lane": "eng"})
 

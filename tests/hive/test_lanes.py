@@ -599,7 +599,7 @@ def test_a_hive_with_room_and_no_free_account_takes_no_offer_and_opens_no_lane_q
 
 
 @pytest.mark.feature("ready-take-unfit-lane-bound")
-def test_a_lane_whose_offers_fit_no_free_account_hands_each_back_once_and_the_next_lane_is_polled() -> None:
+def test_a_lane_whose_offers_fit_no_free_account_releases_them_and_the_next_lane_is_polled() -> None:
     rows = [
         capacity.Account("claude", "claude-a", "OPEN", 3, None, 90, 3),
         capacity.Account("codex", "codex-a", "OPEN", 0, None, 90, 6),

@@ -12995,12 +12995,12 @@
       "id": "ready-take-unfit-lane-bound",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-review-take-unfit-skip",
-      "behaviour": "A hive lane spoke with admission room but no account row free under the quota exclusion answers held without opening its lane queue, and a ready take ends once an offer it handed back in the same call comes round again, so a hive that fits none of a lane's offers hands each back at most once per poll and polls its other lanes in the same pass instead of cycling one lane's release copies forever. A fit offer queued behind unfit ones is still returned in the same call.",
+      "behaviour": "A hive lane spoke with admission room but no account row free under the quota exclusion answers held without opening its lane queue, and a ready take ends once an offer it handed back in the same call comes round again, so a hive that fits none of a lane's offers releases each one it takes, ends the pass when a released offer comes round again and polls its other lanes in the same pass instead of cycling one lane's release copies forever. A fit offer queued behind unfit ones is still returned in the same call.",
       "seam": "scripts.hive.spoke.Spoke._poll through scripts.hive.lanes.run_once, scripts.swarm.offer_quota.Fit.free and scripts.swarm.readiness.take",
       "tests": [
-        "tests/swarm/test_events_placement.py::test_a_take_hands_each_unfit_offer_back_once_and_ends_when_one_comes_round_again",
+        "tests/swarm/test_events_placement.py::test_a_take_releases_each_unfit_offer_and_ends_when_one_comes_round_again",
         "tests/hive/test_lanes.py::test_a_hive_with_room_and_no_free_account_takes_no_offer_and_opens_no_lane_queue",
-        "tests/hive/test_lanes.py::test_a_lane_whose_offers_fit_no_free_account_hands_each_back_once_and_the_next_lane_is_polled",
+        "tests/hive/test_lanes.py::test_a_lane_whose_offers_fit_no_free_account_releases_them_and_the_next_lane_is_polled",
         "tests/swarm/test_offer_quota.py::test_fit_free_spares_the_master_lane_and_reads_rows_once_under_the_warning_thresholds"
       ]
     },
