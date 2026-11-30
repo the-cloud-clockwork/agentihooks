@@ -260,3 +260,31 @@ def test_a_targets_read_is_refused_outside_a_plain_tasks_read(path: str, query: 
         routes.ledger_get(handler, services, "one", path)
     assert (refused.value.status, refused.value.code) == (400, "schema_invalid")
     assert query["targets"] == "" or str(refused.value) == "Only a plain tasks read takes targets"
+
+
+@pytest.mark.feature("merge-priority-scoped-freeze-read")
+@pytest.mark.parametrize(
+    ("path", "query"),
+    [
+        ("tasks", {"task": "t1"}),
+        ("sections/tasks", {"task": "t1"}),
+        ("freezes", {"task": "t1", "state": "open"}),
+        ("freezes", {"task": ""}),
+        ("freezes", {"task": "t1", "limit": 5}),
+        ("freezes", {"task": "t1", "q": "x"}),
+        ("freezes", {"task": "t1", "offset": 0}),
+        ("freezes", {"task": "t1", "cursor": "a" * 64 + ":1"}),
+    ],
+)
+def test_a_task_scoped_freezes_read_is_refused_outside_a_plain_freezes_read(path: str, query: dict) -> None:
+    from types import SimpleNamespace
+
+    from scripts.swarm_ledger.api import routes
+    from scripts.swarm_ledger.api.errors import APIError
+
+    handler = SimpleNamespace(path=f"/api/v1/ledgers/one/{path}?{urlencode(query)}", headers={})
+    services: Any = SimpleNamespace()
+    with pytest.raises(APIError) as refused:
+        routes.ledger_get(handler, services, "one", path)
+    assert (refused.value.status, refused.value.code) == (400, "schema_invalid")
+    assert query["task"] == "" or str(refused.value) == "Only a plain freezes read takes task"

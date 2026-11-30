@@ -1,0 +1,19 @@
+{
+  "id": "merge-priority-scoped-freeze-read",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-priority-freeze-scoped",
+  "behaviour": "Automatic merge queue priority reads, once per task naming the pull request, only the freeze and focus records whose target covers that task: its own node, the slice, phase and plan above it, the task it merged into and that task's ancestors, or a lane or kind selector matching it; the ledger server answers that read from the task alone in one reply instead of paging the whole freezes collection, refuses a task the ledger lacks, accepts the task key only on a plain freezes read, and a server older than the key is answered from the whole freezes read; every entitlement rule holds beside records covering no task.",
+  "seam": "scripts.swarm.queue_priority.entitled run by scripts.swarm.queue_priority.automatic; scripts.swarm.ledger_client.LedgerClient.freezes_covering over the ledger API freezes read with the task key, scripts.swarm_ledger.api.routes.ledger_get and ledger_read",
+  "tests": [
+    "tests/swarm/test_queue_priority_scoped_read.py::test_entitlement_holds_beside_records_covering_no_task",
+    "tests/swarm/test_queue_priority_scoped_read.py::test_the_freezes_read_for_a_task_answers_only_the_records_covering_it",
+    "tests/swarm/test_queue_priority_scoped_read.py::test_the_freezes_read_for_a_task_the_ledger_lacks_is_refused",
+    "tests/swarm/test_queue_priority_scoped_read.py::test_the_route_answers_the_covering_records_with_their_revision",
+    "tests/swarm/test_queue_priority_scoped_read.py::test_the_route_refuses_a_task_the_ledger_lacks_as_missing",
+    "tests/swarm/test_queue_priority_scoped_read.py::test_a_plain_freezes_read_with_the_task_key_passes_the_gate",
+    "tests/swarm/test_queue_priority_scoped_read.py::test_entitlement_reads_only_the_freezes_covering_each_task_naming_the_pull_request",
+    "tests/swarm/test_queue_priority_scoped_read.py::test_an_older_server_refusing_the_task_key_answers_from_the_whole_freezes_read",
+    "tests/swarm/test_queue_priority_scoped_read.py::test_any_other_refusal_of_the_freezes_read_for_a_task_is_raised",
+    "tests/swarm_ledger/test_task_list.py::test_a_task_scoped_freezes_read_is_refused_outside_a_plain_freezes_read"
+  ]
+}
