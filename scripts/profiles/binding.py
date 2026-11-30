@@ -132,10 +132,10 @@ def bind_sandbox(environ: dict[str, str], pid: int, start: int, thread: str) -> 
 
 
 def bind_child(report: Path, thread: dict[str, Any]) -> None:
-    """Record a sub agent thread whose parent is the recorded planner thread or one of its recorded sub agents."""
+    """Record a sub agent thread whose parent is the recorded planner thread."""
     planner = json.loads(report.read_text()).get("sandbox_launch", {}).get("thread")
     known = {planner, *_children(report)}
-    if not planner or not thread.get("id") or thread["id"] in known or thread.get("parentThreadId") not in known:
+    if not planner or not thread.get("id") or thread["id"] in known or thread.get("parentThreadId") != planner:
         return
     descriptor = os.open(_children_path(report), os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     with os.fdopen(descriptor, "a") as children:

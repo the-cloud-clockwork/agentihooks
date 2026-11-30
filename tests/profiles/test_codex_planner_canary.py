@@ -342,25 +342,24 @@ def test_a_recorded_sub_agent_of_the_planner_validates(
     canary = binding.inspect(home, "planner", "codex")["canary"]
     planner = binding.validate(canary)
     binding.bind_child(report, {"id": "thread-scout", "parentThreadId": "thread-planner"})
-    binding.bind_child(report, {"id": "thread-deeper", "parentThreadId": "thread-scout"})
     recorded = report.read_text()
-    for thread in ("thread-scout", "thread-deeper"):
-        monkeypatch.setenv("CODEX_THREAD_ID", thread)
-        result = binding.validate(canary)
-        assert (result["pid"], result["home"], result["account"]) == (launched["pid"], str(home), "account-one")
+    monkeypatch.setenv("CODEX_THREAD_ID", "thread-scout")
+    result = binding.validate(canary)
+    assert (result["pid"], result["home"], result["account"]) == (launched["pid"], str(home), "account-one")
     assert report.read_text() == recorded
     assert json.loads(report.read_text())["sandbox_launch"] == launched
     assert binding.confirm(report, "planner", "codex", "account-one")["persona"] == planner["persona"]
 
 
-@pytest.mark.parametrize("parent", ["thread-other", None, "thread-scout"])
+@pytest.mark.parametrize("parent", ["thread-other", None, "thread-deeper", "thread-scout"])
 @pytest.mark.feature("codex-planner-sandbox-canary")
-def test_a_thread_outside_the_recorded_planner_tree_stays_refused(
+def test_a_thread_whose_parent_is_not_the_planner_thread_stays_refused(
     mounted: tuple[Path, Path, dict[str, Any]], monkeypatch: pytest.MonkeyPatch, parent: str | None
 ) -> None:
     home, report, _ = mounted
-    binding.bind_child(report, {"id": "thread-scout", "parentThreadId": parent})
-    monkeypatch.setenv("CODEX_THREAD_ID", "thread-scout")
+    binding.bind_child(report, {"id": "thread-scout", "parentThreadId": "thread-planner"})
+    binding.bind_child(report, {"id": "thread-deeper", "parentThreadId": parent})
+    monkeypatch.setenv("CODEX_THREAD_ID", "thread-deeper")
     with pytest.raises(ValueError, match=MISMATCH):
         binding.validate(binding.inspect(home, "planner", "codex")["canary"])
 
