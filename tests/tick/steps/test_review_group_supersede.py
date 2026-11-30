@@ -108,7 +108,11 @@ def test_group_pulls_match_across_repository_case() -> None:
 
 
 @pytest.mark.feature("review-group-supersede")
-@pytest.mark.parametrize("newer", [{}, {"state": "claimed", "claimed_by": "reviewer"}], ids=["open", "claimed"])
+@pytest.mark.parametrize(
+    "newer",
+    [{}, {"state": "claimed", "claimed_by": "reviewer"}, {"state": "done"}, {"out_of_scope": True}],
+    ids=["open", "claimed", "done", "out-of-scope"],
+)
 def test_the_backfill_retires_an_older_group_review_beside_a_newer_one(
     newer: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -126,3 +130,44 @@ def test_the_backfill_retires_an_older_group_review_beside_a_newer_one(
         assert {operation["status"] for operation in ledger.writes} <= {REASON}
         retired |= writes
     assert retired == {path(rows[0])}
+
+
+@pytest.mark.feature("review-group-supersede")
+@pytest.mark.parametrize("number", [7, None], ids=["resolved", "unresolved"])
+def test_group_supersede_skips_history_before_its_oldest_eligible_review(
+    monkeypatch: pytest.MonkeyPatch, number: int | None
+) -> None:
+    bus, found, ledger = open_bus(BusConfig()), store(), ClosingLedger()
+    history = [group(found, f"history-{i}", 8, state="done") for i in range(60)]
+    history += [group(found, f"scoped-{i}", 8, out_of_scope=True) for i in range(60)]
+    older, newer = group(found, "older", number), group(found, "newer", state="done")
+    calls: list[str] = []
+    original = record.group_of
+
+    def measured(found: Any, slug: str, head: str) -> record.Group | None:
+        calls.append(head)
+        return original(found, slug, head)
+
+    monkeypatch.setattr(review(), "BATCH", 1)
+    monkeypatch.setattr(record, "group_of", measured)
+    review().review_pass(bus, SLUG, doc(*history, older, newer), ledger, 0, found)
+    assert scoped(ledger) == ({path(older)} if number else set())
+    assert calls == ["older", "newer"]
+
+
+@pytest.mark.feature("review-group-supersede")
+def test_group_supersede_reads_no_groups_without_an_eligible_review(monkeypatch: pytest.MonkeyPatch) -> None:
+    bus, found, ledger = open_bus(BusConfig()), store(), ClosingLedger()
+    rows = [
+        group(found, "done", state="done"),
+        group(found, "scoped", out_of_scope=True),
+        group(found, "claimed", state="claimed", claimed_by="reviewer"),
+        task("pr", {"url": PULL}),
+    ]
+
+    def unexpected(found: Any, slug: str, head: str) -> record.Group | None:
+        pytest.fail("Historical group records must not be read without an eligible group review")
+
+    monkeypatch.setattr(record, "group_of", unexpected)
+    assert review().review_pass(bus, SLUG, doc(*rows), ledger, 0, found) == []
+    assert ledger.writes == []
