@@ -1554,9 +1554,27 @@ def test_a_runner_preserves_unfinished_descendant_identities_before_it_reaps_the
     monkeypatch.setattr(recipe.os, "close", lambda descriptor: None)
     monkeypatch.setattr(recipe.signal, "pidfd_send_signal", lambda descriptor, number: None)
 
-    def exited(*args: object) -> os.waitid_result:
-        table[7] = dataclasses.replace(table[7], state="Z")
-        return os.waitid_result((7, 0, signal.SIGCHLD, 7, os.CLD_EXITED))
+    exits = iter((31, 32, 7))
+    reaped_helpers = []
+
+    def exited(kind: int, identifier: int, options: int) -> os.waitid_result:
+        assert kind == os.P_ALL
+        assert isinstance(identifier, int)
+        assert options & os.WEXITED
+        assert options & os.WNOWAIT
+        pid = next(exits)
+        if pid == 7:
+            table[7] = dataclasses.replace(table[7], state="Z")
+        else:
+            table[pid] = dataclasses.replace(table[8], pid=pid, ppid=3, state="Z")
+        return os.waitid_result((pid, 0, signal.SIGCHLD, 7, os.CLD_EXITED))
+
+    def reap_helper(pid: int, options: int) -> tuple[int, int]:
+        assert options in (0, os.WNOHANG)
+        assert pid in (31, 32)
+        assert table.pop(pid).state == "Z"
+        reaped_helpers.append(pid)
+        return pid, 0
 
     class Program:
         def __init__(self, argv: list[str], *, env: Mapping[str, str], process_group: int) -> None:
@@ -1571,6 +1589,8 @@ def test_a_runner_preserves_unfinished_descendant_identities_before_it_reaps_the
             pass
 
         def wait(self) -> int:
+            assert set(reaped_helpers) == {31, 32}
+            assert all(pid not in table for pid in (31, 32))
             assert (tmp_path / recipe.PANE).read_text().endswith("\n\n8 80\n9 90\n13 130")
             calls.append("reaped")
             table.pop(7)
@@ -1580,6 +1600,7 @@ def test_a_runner_preserves_unfinished_descendant_identities_before_it_reaps_the
             return 7
 
     monkeypatch.setattr(recipe.os, "waitid", exited)
+    monkeypatch.setattr(recipe.os, "waitpid", reap_helper)
     monkeypatch.setattr(recipe.subprocess, "Popen", Program)
     protected = [table[1], table[3], table[4], table[20]]
     assert recipe.run_program(tmp_path / recipe.PID, ["program"], {"CAPTURED": "value"}, protected) == 7
@@ -1697,19 +1718,18 @@ def test_the_runner_reaps_adopted_helpers_while_the_program_stays_alive(tmp_path
         leader = processes[int(pid_file.read_text())]
         helpers = [processes[int(path.read_text())] for path in helper_files]
 
-        def adopted() -> bool:
-            current = proc.processes()
-            return all(
-                (found := current.get(helper.pid)) is not None
+        _until(
+            lambda: all(
+                (found := proc.processes().get(helper.pid)) is not None
                 and found.start_time == helper.start_time
                 and found.ppid == leader.ppid
                 for helper in helpers
             )
-
-        _until(adopted)
+        )
         helpers_exit.touch()
         deadline = time.monotonic() + 15
-        while True:
+        remaining = helpers
+        while remaining:
             processes = proc.processes()
             current_leader = processes.get(leader.pid)
             assert current_leader is not None
@@ -1721,12 +1741,11 @@ def test_the_runner_reaps_adopted_helpers_while_the_program_stays_alive(tmp_path
                 for helper in helpers
                 if (found := processes.get(helper.pid)) is not None and found.start_time == helper.start_time
             ]
-            if not remaining:
-                break
-            assert time.monotonic() < deadline, (
-                f"adopted helpers remain while the program lives: {[(p.pid, p.ppid, p.state) for p in remaining]}"
-            )
-            time.sleep(0.05)
+            if remaining:
+                assert time.monotonic() < deadline, (
+                    f"adopted helpers remain while the program lives: {[(p.pid, p.ppid, p.state) for p in remaining]}"
+                )
+                time.sleep(0.05)
     finally:
         helpers_exit.touch()
         leader_exit.touch()
