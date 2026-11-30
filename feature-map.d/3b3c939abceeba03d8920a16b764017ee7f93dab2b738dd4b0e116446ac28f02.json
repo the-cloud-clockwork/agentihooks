@@ -14,6 +14,8 @@
     "tests/hub/test_preemption_placement.py::test_closed_compatible_account_cannot_be_released",
     "tests/hub/test_preemption_placement.py::test_preemption_credits_only_the_departing_holders_account",
     "tests/hub/test_preemption_placement.py::test_quota_handoff_needs_an_account_other_than_its_predecessor",
-    "tests/hub/test_preemption_placement.py::test_preemption_respects_hub_quota_readings_and_release_credit"
+    "tests/hub/test_preemption_placement.py::test_preemption_respects_hub_quota_readings_and_release_credit",
+    "tests/hub/test_preemption_placement.py::test_lane_agent_must_permit_the_waiting_harness",
+    "tests/hub/test_preemption_placement.py::test_placement_hands_the_lane_and_task_to_its_probe"
   ]
 }

@@ -1,11 +1,11 @@
 import json
+import os
 from collections.abc import Iterator
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 
-import fakeredis
 import pytest
 
 from scripts.events import factory
@@ -23,6 +23,8 @@ SLUG = "sw"
 
 @pytest.fixture
 def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
+    import fakeredis
+
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     store.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=0, engine="events"))
     holder = store.start_execution(
@@ -52,10 +54,17 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
     }
     monkeypatch.setattr(registry, "show", lambda redis, hive: records.get(hive))
     quotas = [capacity.Account("claude", account, "OPEN", 0, 90, 90, cap=1) for account in ("a", "b")]
-    monkeypatch.setattr(offer_quota, "accounts", lambda *args, **kwargs: quotas)
+    now = SimpleNamespace(ms=1_000)
+
+    def accounts(
+        environ: dict[str, str], seconds: float, refresh: bool = False, redis: Any = None
+    ) -> list[capacity.Account]:
+        exact = environ == dict(os.environ) and seconds == now.ms / 1_000 and not refresh and redis is store.redis
+        return quotas if exact else []
+
+    monkeypatch.setattr(offer_quota, "accounts", accounts)
     bus: Any = open_bus(BusConfig(), clock=lambda: 1_000)
     monkeypatch.setattr(factory, "open_bus", Mock(return_value=SimpleNamespace(state=bus.state, close=Mock())))
-    now = SimpleNamespace(ms=1_000)
     reactor = preemption.Preemption(store, ledger, clock=lambda: now.ms)
     yield SimpleNamespace(store=store, holder=holder, rows=rows, records=records, now=now, reactor=reactor, bus=bus)
     bus.close()
@@ -199,3 +208,24 @@ def test_preemption_respects_hub_quota_readings_and_release_credit(
     monkeypatch.setattr(offer_quota, "accounts", lambda *args, **kwargs: [row])
 
     assert asks(rig) == expected
+
+
+@pytest.mark.feature("hub-preemption-placeable-hive")
+@pytest.mark.parametrize("slots", [False, True])
+@pytest.mark.parametrize(("lanes", "expected"), [({}, ["lower"]), ({"eng": {"agent": "codex"}}, [])])
+def test_lane_agent_must_permit_the_waiting_harness(
+    rig: SimpleNamespace, slots: bool, lanes: dict[str, Any], expected: list[str]
+) -> None:
+    rig.rows["urgent"]["requires_harness"] = "claude"
+    rig.store.update(SLUG, lanes=lanes)
+    if not slots:
+        del rig.records["remote"]["slots"]
+
+    assert asks(rig) == expected
+
+
+@pytest.mark.feature("hub-preemption-placeable-hive")
+def test_placement_hands_the_lane_and_task_to_its_probe() -> None:
+    probe = preempt.Placement(lambda lane, task, holder: True, lambda lane, task: f"{lane} {task['id']}")
+
+    assert probe("eng", {"id": "urgent"}) == "eng urgent"
