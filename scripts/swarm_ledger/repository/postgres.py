@@ -469,6 +469,8 @@ class Connection:
 
     def rollback(self) -> None:
         self._after_commit.clear()
+        if self.export is not None and self.export.abandoned:
+            return
         with mapped():
             self.raw.rollback()
 

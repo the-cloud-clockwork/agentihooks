@@ -63,7 +63,8 @@ class Raw:
         pass
 
     def rollback(self) -> None:
-        pass
+        if self.closed:
+            raise psycopg2.InterfaceError("connection already closed")
 
     def close(self) -> None:
         self.closed = True
@@ -293,7 +294,7 @@ def test_an_abandoned_export_starts_no_statement_and_closes_its_connection(
     with postgres.exporting(export):
         connection = postgres.Connection(ADDRESS)
     export.abandon()
-    with pytest.raises(postgres.sqlite3.OperationalError, match=f"^{re.escape(postgres.ABANDONED)}$"):
+    with pytest.raises(postgres.sqlite3.OperationalError, match=f"^{re.escape(postgres.ABANDONED)}$"), connection:
         call(connection)
     connection.close()
     pool = postgres.pool(ADDRESS)
