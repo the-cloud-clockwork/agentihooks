@@ -2,6 +2,38 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1326 · 2026-11-30
+
+### 2026-11-30 · 460c8713ebae · #14381 · @nestorcolt
+
+**Announce the protected grader and reuse candidates that admit merge group lab grading**
+
+This registry-only change announces two frozen-file candidates, the protected grader and the reuse module, needed for merge group lab grading, by recording their exact byte identities in FROZEN_GATES.json and storing the candidate files under tests/registry/FROZEN_CANDIDATES. It adds tests confirming the frozen check accepts exactly these bytes, with no runtime behavior change; the actual file updates land byte-for-byte in a follow-up support pull request. This is the first prerequisite step toward the queue lab cutover plan, letting the grader recognize and accept the widened lab verdict handling for merge groups once the real files are applied.
+
+### 2026-11-30 · 0b06e73f7947 · #14367 · @agenticore-app
+
+**Task revision package evidence names the merge commit that holds its recorded input**
+
+This change fixes the SV2-LDG-03 task revision package, which had pointed its "tested_commit" at a commit that never actually contained the recorded input hash (a pre-squash commit absent from dev history). The evidence files now correctly name the #14304 squash merge commit on dev that does hold that input, and a new test verifies at the recorded commit, via git, that each input's hash matches what the manifest claims, so future fixture changes without an updated commit reference will fail loudly instead of silently misrepresenting what was tested.
+
+### 2026-11-30 · 6d024a81a047 · #14250 · @agenticore-app
+
+**Close obsolete review tasks on pull and release events**
+
+This change closes out stale, unclaimed review tasks once their underlying pull request merges or closes, or once a newer release supersedes older ones for a repository, preventing abandoned reviews from quietly consuming capacity. It adds bounded backfill using hub state and known releases, and retries release cleanup without re-emitting events when a release is refused. Dispatch, review findings, caps and forge API calls are untouched, and existing creation and replay tests continue to guard against terminal events leaking into task creation or breaking deduplication.
+
+### 2026-11-30 · fe616165e31e · #14388 · @nestorcolt
+
+**Instruction register answers empty on nested rerank replies and reports every skipped registration**
+
+The instruction register reranker now returns an empty result instead of raising when a gateway reply nests too deeply to decode, matching how the judge already handles the same failure, so `instructions search` and registration no longer fail on this condition. Separately, when a note or culture line is skipped due to missing or invalid gateway settings, the register now reports every earlier entry still lacking a vector alongside the new one, instead of only the incoming entry, giving operators a complete picture of unindexed content in one pass.
+
+### 2026-11-30 · 0198c8757f34 · #14374 · @agenticore-app
+
+**The hub records which check held each hive agent exit, durably**
+
+When the hub lifecycle holds a non-deliberate hive agent exit because an outage, resume, or order check is in progress, it now writes a durable record to swarm Redis naming the agent, the check, and when the hold began and ended, so this evidence survives pod restarts and report rewrites. `agentihooks swarm status` reads and prints these records. This matters because a fourteen-minute hold was previously untraceable once logs rotated; now the hub can explain exactly which check delayed an exit and for how long, without changing any hold, resume, retire, or reclaim decisions.
+
 ## v2.17.1325 · 2026-11-30
 
 ### 2026-11-30 · 7d394ca860ee · #14384 · @agenticore-app
