@@ -39,6 +39,7 @@ def _queue(root: Path, shards: int, *, reused: bool = False, timed: bool = True)
         durations = queue / f"durations-3.12-{shard}"
         durations.mkdir(parents=True)
         (durations / "durations.json").write_text(json.dumps({f"tests/test_a.py::test_{shard}": shard}))
+        (durations / "cpu.json").write_text(json.dumps({f"tests/test_a.py::test_{shard}": shard}))
         (durations / "durations.sha256").write_text(f"sha {shard}\n")
         if timed:
             (durations / "elapsed.json").write_text(json.dumps({"seconds": shard}))
@@ -94,6 +95,7 @@ def test_every_push_leg_is_laid_out_from_the_queue_leg_it_maps_onto(tmp_path: Pa
         source = leg - 16
         assert _files(out / f"coverage-3.12-{leg}") == _files(queue / f"coverage-3.12-{source}")
         assert _files(out / f"durations-3.12-{leg}") == {
+            "cpu.json": "{}\n",
             "durations.json": "{}\n",
             "durations.sha256": f"sha {source}\n",
         }
@@ -107,7 +109,11 @@ def test_every_push_leg_is_laid_out_from_the_queue_leg_it_maps_onto(tmp_path: Pa
 def test_a_leg_above_the_queue_count_needs_no_elapsed_time_in_its_queue_leg(tmp_path: Path) -> None:
     out = tmp_path / "out"
     ci_unit_copy.layout(_queue(tmp_path, 4, timed=False), _mapped(4), out)
-    assert _files(out / "durations-3.12-5") == {"durations.json": "{}\n", "durations.sha256": "sha 1\n"}
+    assert _files(out / "durations-3.12-5") == {
+        "cpu.json": "{}\n",
+        "durations.json": "{}\n",
+        "durations.sha256": "sha 1\n",
+    }
 
 
 @pytest.mark.feature("dev-push-copies-reused-unit-results-in-one-job")
@@ -152,7 +158,11 @@ def test_a_rewritten_duplicate_leg_durations_leaves_the_queue_leg_unchanged(tmp_
     restored = _files(queue)
     out = tmp_path / "out"
     ci_unit_copy.layout(queue, _mapped(4), out)
-    assert _files(out / "durations-3.12-5") == {"durations.json": "{}\n", "durations.sha256": "sha 1\n"}
+    assert _files(out / "durations-3.12-5") == {
+        "cpu.json": "{}\n",
+        "durations.json": "{}\n",
+        "durations.sha256": "sha 1\n",
+    }
     assert _files(queue) == restored
 
 
