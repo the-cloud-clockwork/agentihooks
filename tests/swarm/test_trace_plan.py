@@ -954,7 +954,9 @@ def test_a_retrace_for_a_new_authorization_counts_no_new_failed_plan(monkeypatch
 
 
 @pytest.mark.feature("trace-plan-authorization-keeps-size")
-def test_a_new_authorization_on_a_passed_plan_asks_no_size_question_and_keeps_its_size(monkeypatch):
+def test_a_new_authorization_on_a_passed_plan_asks_no_size_question_and_keeps_its_size(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     pieces = [piece("a"), piece("b"), piece("c")]
     covered(monkeypatch, 0.9, 0.9, 0.9, confidence=0.6)
     passed = trace_plan.trace(pieces, INTENT, None)
@@ -968,7 +970,9 @@ def test_a_new_authorization_on_a_passed_plan_asks_no_size_question_and_keeps_it
 
 
 @pytest.mark.feature("trace-plan-authorization-keeps-size")
-def test_a_new_authorization_with_appended_pieces_sizes_none_of_the_finished_pieces(monkeypatch):
+def test_a_new_authorization_with_appended_pieces_sizes_none_of_the_finished_pieces(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     first = {**INTENT, "scope authorizations": [AUTHORIZED]}
     covered(monkeypatch, 0.9, 0.9, confidence=0.6, covers=[("covers_0_0", 0.0), ("covers_1_0", 0.0)])
     passed = trace_plan.trace([piece("a"), piece("b")], first, None)
@@ -984,7 +988,9 @@ def test_a_new_authorization_with_appended_pieces_sizes_none_of_the_finished_pie
 
 
 @pytest.mark.feature("trace-plan-authorization-keeps-size")
-def test_a_new_authorization_on_a_passed_plan_writes_no_trace_deny_and_never_blocks(monkeypatch, tmp_path):
+def test_a_new_authorization_on_a_passed_plan_writes_no_trace_deny_and_never_blocks(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     folder, home, ledger = tmp_path / "t1", tmp_path / "home", Ledger()
     write_plan(folder)
     first = {**INTENT, "scope authorizations": [AUTHORIZED]}
@@ -1002,7 +1008,7 @@ def test_a_new_authorization_on_a_passed_plan_writes_no_trace_deny_and_never_blo
 
 
 @pytest.mark.feature("trace-plan-authorization-keeps-size")
-def test_a_changed_piece_under_a_new_authorization_is_still_sized(monkeypatch):
+def test_a_changed_piece_under_a_new_authorization_is_still_sized(monkeypatch: pytest.MonkeyPatch) -> None:
     covered(monkeypatch, 0.9, 0.9, confidence=0.6)
     passed = trace_plan.trace([piece("a"), piece("b")], INTENT, None)
     covers = [("covers_0_0", 0.0), ("covers_1_0", 0.0)]
@@ -1015,7 +1021,9 @@ def test_a_changed_piece_under_a_new_authorization_is_still_sized(monkeypatch):
 
 
 @pytest.mark.feature("trace-plan-authorization-keeps-size")
-def test_a_new_authorization_still_fails_a_passed_plan_whose_pieces_are_now_mostly_cut(monkeypatch):
+def test_a_new_authorization_still_fails_a_passed_plan_whose_pieces_are_now_mostly_cut(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     pieces = [piece("a"), piece("b"), piece("c")]
     covered(monkeypatch, 0.9, 0.9, 0.9, confidence=0.6)
     passed = trace_plan.trace(pieces, INTENT, None)
