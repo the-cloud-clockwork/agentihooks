@@ -139,7 +139,7 @@ FIELDS = {
     "alert_close": "by target item outcome",
     "alert_raise": "by source text item",
     "time_left": "by slots ci_minutes fix_phase watched lab",
-    "freeze_set": "by verb target reason quote position only as_by as_at",
+    "freeze_set": "by verb target reason quote position only lock",
     "freeze_clear": "by target reason quote",
     "events_ack": "by rev",
     "blocker_attempt": "by item text command output",
@@ -183,8 +183,7 @@ KIND_TYPES = {
     "freeze_set": {
         "only": {"type": "boolean"},
         "position": {"enum": ["top", "bottom"]},
-        "as_by": {"type": "string", "maxLength": 64},
-        "as_at": {"type": "integer", "minimum": 1},
+        "lock": {"enum": ["on", "off"]},
     },
     "plan_add": {"artifact": {"type": "string", "maxLength": 100000}, "source": {"type": "object"}},
     "task_enhancement": {

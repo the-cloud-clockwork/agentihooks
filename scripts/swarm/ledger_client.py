@@ -141,8 +141,7 @@ class FreezeWords:
     quote: str = ""
     position: str = ""
     only: bool = False
-    as_by: str = ""
-    as_at: int = 0
+    lock: str = ""
 
 
 class LedgerClient:
