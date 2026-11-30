@@ -33,7 +33,7 @@ def parented(monkeypatch: pytest.MonkeyPatch, pid: int) -> dict[str, int]:
     return parent
 
 
-def watched(monkeypatch: pytest.MonkeyPatch, nap: Callable[[], None] = lambda: None) -> list[float]:
+def watched(monkeypatch: pytest.MonkeyPatch, *flags: str, nap: Callable[[], None] = lambda: None) -> list[float]:
     """Point main at a ledger that exists, with no credential to fetch; the waits main sleeps, in order, each one
     running nap first."""
     sleeps: list[float] = []
@@ -46,7 +46,7 @@ def watched(monkeypatch: pytest.MonkeyPatch, nap: Callable[[], None] = lambda: N
     monkeypatch.setattr(storage, "default", lambda: types.SimpleNamespace(exists=lambda slug: True))
     monkeypatch.setattr(watch_ledger, "credentials", lambda slug: {})
     monkeypatch.setattr(watch_ledger, "time", types.SimpleNamespace(sleep=sleep))
-    monkeypatch.setattr(sys, "argv", ["watch_ledger.py", SLUG, "--since-rev", "3", "--interval", "0.5"])
+    monkeypatch.setattr(sys, "argv", ["watch_ledger.py", SLUG, "--since-rev", "3", "--interval", "0.5", *flags])
     return sleeps
 
 
@@ -118,6 +118,33 @@ def test_a_watch_whose_parent_exits_mid_stream_exits_before_taking_the_next_even
         'OPERATOR rev=5 note added [n-5]: "note 5"',
     ]
     assert len(stopped(out)) == 1
+
+
+@pytest.mark.feature("ledger-watch-exits-when-its-parent-is-gone")
+def test_a_named_watch_whose_parent_exits_removes_its_beat_file_on_exit(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    parent = parented(monkeypatch, STARTER)
+    watched(monkeypatch, "--as", "watcher", nap=lambda: parent.update(pid=1))
+    exits: list[Callable[[], None]] = []
+    monkeypatch.setattr(
+        watch_ledger.atexit, "register", lambda handler, **kwargs: exits.append(lambda: handler(**kwargs))
+    )
+    monkeypatch.setattr(watch_ledger.signal, "signal", lambda *args: None)
+    monkeypatch.setattr(watch_ledger.seen, "marks_for", lambda slug, environ=None: None)
+    beat = watch_ledger.core.watch_path(SLUG, "watcher")
+    beat.unlink(missing_ok=True)
+    monkeypatch.setattr(
+        watch_ledger, "stream", scripted([[snapshot(5, "c-5")], SystemExit("the watch connected again")], [])
+    )
+    with pytest.raises(SystemExit) as raised:
+        watch_ledger.main()
+    assert raised.value.code == 0
+    assert beat.exists()
+    for handler in exits:
+        handler()
+    assert not beat.exists()
+    assert len(stopped(capsys.readouterr().out)) == 1
 
 
 @pytest.mark.feature("ledger-watch-exits-when-its-parent-is-gone")

@@ -2,11 +2,12 @@
   "id": "ledger-watch-exits-when-its-parent-is-gone",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-watch-exit-orphan",
-  "behaviour": "A ledger watch records the process that started it and exits 0 with one STOPPED line once its parent differs from that starting parent, checked before each pass and before each streamed event, so a watch orphaned by a recycled session stops instead of holding memory and CPU; a watch started with parent 1 keeps running.",
+  "behaviour": "A ledger watch records the process that started it and exits 0 with one STOPPED line and its beat file removed once its parent differs from that starting parent, checked before each pass and before each streamed event, so a watch orphaned by a recycled session stops instead of holding memory and CPU; a watch started with parent 1 keeps running.",
   "seam": "scripts.swarm_ledger.watch_ledger.main",
   "tests": [
     "tests/swarm_ledger/test_watch_ledger_orphan.py::test_a_watch_whose_parent_exits_between_passes_exits_cleanly_without_another_connect",
     "tests/swarm_ledger/test_watch_ledger_orphan.py::test_a_watch_whose_parent_exits_mid_stream_exits_before_taking_the_next_event",
+    "tests/swarm_ledger/test_watch_ledger_orphan.py::test_a_named_watch_whose_parent_exits_removes_its_beat_file_on_exit",
     "tests/swarm_ledger/test_watch_ledger_orphan.py::test_a_watch_started_with_parent_one_keeps_running"
   ]
 }
