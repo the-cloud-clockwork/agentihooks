@@ -33,13 +33,16 @@ def fail_fast() -> FailFastEmbedder:
     return FailFastEmbedder(GatewayEmbedder())
 
 
-def index_missing(engine: Register, client: Any, namespace: str, incoming: str) -> tuple[Outcome, ...]:
+def index_missing(
+    engine: Register, client: Any, namespace: str, incoming: str, embedder: Embedder | None = None
+) -> tuple[Outcome, ...]:
+    backfill = engine.embedder if embedder is None else embedder
     known = set(RedisVectorStore(client).references(namespace))
     failed: list[Outcome] = []
     for entry in engine.source.entries(namespace):
         if entry.ref != incoming and entry.ref not in known:
             try:
-                vector = engine.embedder.embed(entry.text)
+                vector = backfill.embed(entry.text)
             except Exception as error:
                 failed.append(Outcome(entry, reason=f"embed: {error}"))
                 continue
@@ -76,7 +79,7 @@ def register_note(
     except ValueError as error:
         collect(failed, (configuration_outcome(Instruction(str(number), note["text"]), error),))
         return ()
-    missing = index_missing(engine, memory.redis, source.namespace, str(number))
+    missing = index_missing(engine, memory.redis, source.namespace, str(number), fail_fast())
     outcome = engine.register(source.namespace, note["text"], str(number))
     collect(failed, (*missing, outcome))
     return tuple(int(ref) for ref in outcome.removed)
@@ -93,7 +96,7 @@ def register_culture(culture: SwarmCulture, slug: str, line: str, failed: list[O
         collect(failed, (configuration_outcome(instruction, error),))
         return
     engine.store.delete(source.namespace, instruction.ref)
-    missing = index_missing(engine, culture.redis, source.namespace, instruction.ref)
+    missing = index_missing(engine, culture.redis, source.namespace, instruction.ref, fail_fast())
     collect(failed, (*missing, engine.register(source.namespace, instruction.text, instruction.ref)))
 
 
