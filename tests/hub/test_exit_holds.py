@@ -573,14 +573,20 @@ def test_an_admitted_entry_not_live_for_this_generation_keeps_the_hold(
 
 
 @pytest.mark.feature("hub-exit-hold-release-on-live-pane")
-def test_a_hosted_entry_of_another_generation_outranks_a_live_admitted_entry(rig: SimpleNamespace) -> None:
+@pytest.mark.parametrize(
+    ("pane_state", "generations_ahead"),
+    [pytest.param("working", 1, id="another generation"), pytest.param("unknown", 0, id="pane unknown")],
+)
+def test_a_hosted_entry_not_live_for_this_generation_outranks_a_live_admitted_entry(
+    rig: SimpleNamespace, pane_state: str, generations_ahead: int
+) -> None:
     _resumed(rig, NOW + MINUTE)
     body = _admitted(rig, "working", NOW + 2 * MINUTE, rig.agent.generation)
     hosted = {
         "slug": "rig",
         "name": rig.agent.name,
-        "generation": rig.agent.generation + 1,
-        "pane": {"state": "working"},
+        "generation": rig.agent.generation + generations_ahead,
+        "pane": {"state": pane_state},
     }
     body["executions"] = {rig.agent.execution_id: hosted}
     _pass(rig, body)

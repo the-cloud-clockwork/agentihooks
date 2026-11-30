@@ -13,7 +13,7 @@
     "tests/hub/test_exit_holds.py::test_a_live_agent_with_no_hold_writes_no_record",
     "tests/hub/test_exit_holds.py::test_a_resumed_hub_admitted_agent_its_hive_reports_live_releases_its_hold",
     "tests/hub/test_exit_holds.py::test_an_admitted_entry_not_live_for_this_generation_keeps_the_hold",
-    "tests/hub/test_exit_holds.py::test_a_hosted_entry_of_another_generation_outranks_a_live_admitted_entry",
+    "tests/hub/test_exit_holds.py::test_a_hosted_entry_not_live_for_this_generation_outranks_a_live_admitted_entry",
     "tests/hub/test_exit_holds.py::test_a_report_that_lists_no_entry_for_the_execution_keeps_the_hold",
     "tests/hub/test_exit_holds.py::test_a_live_report_older_than_one_pass_interval_keeps_the_hold",
     "tests/hub/test_exit_holds.py::test_a_live_report_from_a_hive_its_start_does_not_name_keeps_the_hold",
