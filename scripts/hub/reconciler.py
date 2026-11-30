@@ -278,6 +278,7 @@ class Reconciler:
                 hive = agent.hive or agent.runtime_target.get("host_id")
                 if hive == event.data.get("hive"):
                     self._settle(self._lifecycle, snapshots, hive, event, agent, now)
+            exit_holds.release_dropped(self._store, slug, now)
         if not guard():
             return
         value = str(now).encode()
