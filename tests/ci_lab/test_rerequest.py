@@ -140,6 +140,13 @@ def test_the_notice_names_the_repository_as_the_check_run_url_spells_it() -> Non
 
 
 @pytest.mark.feature("lab-rerequest-notice")
+def test_the_notice_names_a_repository_called_runs_by_its_full_url() -> None:
+    run = check_run(html_url="https://github.com/acme/runs/runs/11")
+    _, asked, [request] = rerequested(run, url="https://github.com/acme/runs/runs/11")
+    assert (asked, body(request)["repo"]) == (["repos/acme/runs/check-runs/11"], "https://github.com/acme/runs")
+
+
+@pytest.mark.feature("lab-rerequest-notice")
 @pytest.mark.parametrize(
     ("run", "reason"),
     [
@@ -181,7 +188,7 @@ def test_a_check_run_named_other_than_by_its_github_url_reads_and_sends_nothing(
     url: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert rerequested(check_run(), url=url) == (2, [], [])
-    assert capsys.readouterr().err == f"ci lab rerequest: {rerequest.USAGE}\n"
+    assert capsys.readouterr().err == "ci lab rerequest: name the check run as https://github.com/OWNER/REPO/runs/ID\n"
 
 
 @pytest.mark.feature("lab-rerequest-notice")
@@ -222,9 +229,10 @@ def test_a_check_run_that_cannot_be_read_sends_nothing(error: Exception, capsys:
     [
         urllib.error.HTTPError(RECEIVER, 401, "Unauthorized", http.client.HTTPMessage(), None),
         urllib.error.URLError("unreachable"),
-        http.client.RemoteDisconnected("closed"),
+        http.client.BadStatusLine("garbled"),
+        ValueError("unknown url type"),
     ],
-    ids=["refused", "unreachable", "dropped"],
+    ids=["refused", "unreachable", "garbled", "bad-url"],
 )
 def test_a_notice_the_receiver_refuses_or_never_answers_exits_1(
     error: Exception, capsys: pytest.CaptureFixture[str]

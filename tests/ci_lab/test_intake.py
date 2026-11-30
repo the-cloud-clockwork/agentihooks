@@ -331,9 +331,10 @@ REREQUEST = {
 
 
 @pytest.mark.feature("lab-rerequest-notice")
-def test_a_rerequest_notice_is_the_rerequested_check_run_of_its_pull_request_head() -> None:
-    expected = head("check_run", "agenticore-app[bot]", "rerequested", pull_number=41)
-    assert webhooks.notice_event(REREQUEST) == expected
+@pytest.mark.parametrize("number", [1, 41])
+def test_a_rerequest_notice_is_the_rerequested_check_run_of_its_pull_request_head(number: int) -> None:
+    expected = head("check_run", "agenticore-app[bot]", "rerequested", pull_number=number)
+    assert webhooks.notice_event({**REREQUEST, "pull_number": number}) == expected
 
 
 @pytest.mark.feature("lab-rerequest-notice")
