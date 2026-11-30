@@ -191,6 +191,8 @@ def test_a_skipped_or_xfailed_locked_test_is_red(tmp_path, capsys, planted):
         GUARD.replace("        str(1)\n", "        stop = os._exit\n        stop(0)\n"),
         GUARD.replace("        str(1)\n", "        stop = sys.exit\n        stop(1)\n"),
         GUARD.replace("        str(1)\n", "        stop = pytest.exit\n        stop('x')\n"),
+        GUARD.replace("        str(1)\n", "        stop = exit\n        stop(1)\n"),
+        GUARD.replace("        str(1)\n", "        self.exit(0)\n"),
     ],
     ids=[
         "exit fetched by getattr",
@@ -200,6 +202,8 @@ def test_a_skipped_or_xfailed_locked_test_is_red(tmp_path, capsys, planted):
         "process exit stored before its call",
         "system exit stored before its call",
         "pytest exit stored before its call",
+        "builtin exit stored before its call",
+        "exit method call",
     ],
 )
 def test_a_called_exit_disables_a_locked_test(tmp_path: Path, capsys: pytest.CaptureFixture[str], planted: str) -> None:

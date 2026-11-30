@@ -56,6 +56,8 @@ def _nodes(statements: list[ast.AST]) -> list[ast.AST]:
 
 
 def _exits(node: ast.AST) -> bool:
+    if isinstance(node, ast.Name):
+        return node.id in EXITS
     if isinstance(node, ast.Attribute):
         return node.attr in EXITS and isinstance(node.value, ast.Name) and node.value.id in EXIT_MODULES
     if not isinstance(node, ast.Call):
