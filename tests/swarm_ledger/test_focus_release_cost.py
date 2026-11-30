@@ -8,7 +8,6 @@ from hooks.context import operator_words
 from scripts.swarm_ledger import ledger_core, ledger_freezes
 
 MASTER = "master@f2e3d4-0001"
-FEATURE = "ledger-focus-release-write-cost"
 
 
 def ledger(size: int) -> dict[str, Any]:
@@ -43,7 +42,7 @@ def write(doc: dict[str, Any], target: str, message: str, verb: str = "") -> led
     return ctx
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("ledger-focus-release-write-cost")
 def test_large_ledger_clears_one_named_locked_focus_within_budget() -> None:
     doc = ledger(6000)
     before = deepcopy(doc["freezes"])
@@ -55,7 +54,7 @@ def test_large_ledger_clears_one_named_locked_focus_within_budget() -> None:
     assert elapsed < 0.5, f"one locked focus clear used {elapsed:.3f} CPU seconds"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("ledger-focus-release-write-cost")
 def test_a_named_other_locked_title_keeps_the_requested_focus() -> None:
     doc = ledger(8)
     before = deepcopy(doc)
@@ -64,7 +63,7 @@ def test_a_named_other_locked_title_keeps_the_requested_focus() -> None:
     assert doc == before
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("ledger-focus-release-write-cost")
 def test_shared_locked_titles_keep_addressed_release_scoped() -> None:
     doc = ledger(8)
     doc["tasks"][0]["title"] = "Shared work"
@@ -75,7 +74,7 @@ def test_shared_locked_titles_keep_addressed_release_scoped() -> None:
     assert doc["freezes"] == before[1:]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("ledger-focus-release-write-cost")
 def test_selector_focus_holds_the_merged_task_ancestry() -> None:
     doc = ledger(8)
     doc["tasks"][0]["merged_into"] = "t7"
