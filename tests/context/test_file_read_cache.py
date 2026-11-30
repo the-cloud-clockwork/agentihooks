@@ -478,3 +478,13 @@ def test_sub_agent_read_without_session_records_nothing(
     payload.pop("session_id")
     file_read_cache.mark_read_result(payload)
     assert recorded == []
+
+
+@pytest.mark.feature("read-cache-per-agent")
+def test_sub_agent_read_without_session_is_never_refused(partial_read: dict[str, Any]) -> None:
+    from hooks.context import file_read_cache
+
+    file_read_cache.mark_file_read("", partial_read["tool_input"]["file_path"])
+    payload = {**partial_read, "agent_id": "scout-one"}
+    payload.pop("session_id")
+    file_read_cache.check_and_block_redundant_read(payload)
