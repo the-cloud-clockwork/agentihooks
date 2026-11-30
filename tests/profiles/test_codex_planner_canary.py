@@ -298,6 +298,7 @@ class Watched:
     def __init__(self, frames: list[dict[str, Any]], threads: dict[str, list[dict[str, Any] | None]]) -> None:
         self.frames, self.threads = frames, threads
         self.requests: list[tuple[str, dict[str, Any]]] = []
+        self.polls: list[float] = []
         self.listener: Callable[[dict[str, Any]], None] = lambda message: None
         self.closed = False
 
@@ -316,6 +317,7 @@ class Watched:
     def poll(self, timeout_s: float) -> bool:
         from scripts.codex_session import protocol
 
+        self.polls.append(timeout_s)
         if not self.frames:
             raise protocol.ProtocolError("the event stream lost the connection: ConnectionClosedOK")
         self.listener(self.frames.pop(0))
@@ -425,11 +427,12 @@ def test_the_supervisor_records_the_sub_agents_of_the_bound_planner_thread(
     opened = []
 
     def connect(endpoint: str, timeout_s: float) -> tuple[Watched, dict[str, Any]]:
-        opened.append(endpoint)
+        opened.append((endpoint, timeout_s))
         return connection, {}
 
     supervisor.record_children(watched_record(), report, connect)
-    assert opened == ["/run/cx/s"]
+    assert opened == [("/run/cx/s", supervisor.STARTUP_TIMEOUT_S)]
+    assert connection.polls == [supervisor.POLL_S] * 7
     read = {"includeTurns": False}
     assert connection.requests == [
         ("thread/resume", {"threadId": "thread-planner"}),
@@ -467,7 +470,31 @@ def test_only_a_sandboxed_planner_launch_watches_its_sub_agents(
     assert opened == []
     watch = supervisor.watch_children({"AGENTIHOOKS_PROFILE": "planner", binding.REPORT: str(report)}, record)
     assert watch is not None
+    assert watch.daemon
     watch.join(30)
     assert not watch.is_alive()
-    assert opened == ["/run/cx/s"]
-    assert "cannot open the app-server socket" in capsys.readouterr().err
+    assert supervisor.record_children(record, report) is None
+    assert opened == ["/run/cx/s", "/run/cx/s"]
+    assert capsys.readouterr().err.count("cannot open the app-server socket") == 2
+
+
+@pytest.mark.feature("codex-planner-sandbox-canary")
+def test_a_new_sub_agent_of_a_recorded_planner_is_written_once_to_a_private_file(
+    mounted: tuple[Path, Path, dict[str, Any]],
+) -> None:
+    _, report, _ = mounted
+    threads = report.with_name(report.name + binding.CHILDREN)
+    binding.bind_child(report, {"parentThreadId": "thread-planner"})
+    binding.bind_child(report, {"id": "thread-planner", "parentThreadId": "thread-planner"})
+    assert not threads.exists()
+    scout = {"id": "thread-scout", "parentThreadId": "thread-planner"}
+    binding.bind_child(report, scout)
+    binding.bind_child(report, scout)
+    assert threads.read_text() == "thread-scout\n"
+    assert threads.stat().st_mode & 0o777 == 0o600
+    unlaunched = json.loads(report.read_text())
+    del unlaunched["sandbox_launch"]
+    report.write_text(json.dumps(unlaunched))
+    threads.unlink()
+    binding.bind_child(report, {"id": "thread-scout"})
+    assert not threads.exists()

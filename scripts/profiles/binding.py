@@ -194,7 +194,7 @@ def validate(canary: str) -> dict[str, Any]:
         raise ValueError("profile canary has no launch validation request")
     report = Path(env[REPORT])
     requested = json.loads(report.read_text())
-    child = os.environ.get("CODEX_THREAD_ID", "") in _children(report)
+    child = os.environ.get("CODEX_THREAD_ID") in _children(report)
     try:
         if requested["harness"] != target or requested["profile"] != env.get("AGENTIHOOKS_PROFILE"):
             raise ValueError("live harness profile mismatch with requested choice")

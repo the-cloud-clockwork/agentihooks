@@ -445,7 +445,7 @@ def record_children(record: TransportRecord, report: Path, connect: Callable[...
     pending: list[str] = []
     connection: Any = None
     try:
-        opener = connect or cast(Callable[..., Any], protocol.connect)
+        opener = connect or protocol.connect
         connection = opener(record.endpoint_ref.removeprefix(UNIX), STARTUP_TIMEOUT_S)[0]
         connection.listener = partial(_unseen, seen, pending)
         connection.request("thread/resume", {"threadId": record.thread_id})
