@@ -5,10 +5,10 @@ name: Gate Protected
 on:
   pull_request_target:
     branches: [dev]
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, edited]
 
 concurrency:
-  group: gate-protected-${{ github.event.pull_request.number }}
+  group: gate-protected-${{ github.event.pull_request.number }}${{ github.event.action == 'edited' && github.event.changes.body == null && '-metadata' || '' }}
   cancel-in-progress: true
 
 permissions:
@@ -23,6 +23,7 @@ env:
 
 jobs:
   grade:
+    if: ${{ github.event.action != 'edited' || github.event.changes.body != null }}
     name: Gate — Protected
     runs-on: ubuntu-latest
     timeout-minutes: 25

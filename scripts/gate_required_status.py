@@ -12,6 +12,7 @@ from scripts import ci_wiring
 AGGREGATOR = ci_wiring.GATE
 PROTECTED = "Gate — Protected"
 ACTIONS_APP = 15368
+NO_GRADE = frozenset({"skipped", "cancelled"})
 DESCRIPTIONS = {
     "success": "The protected gate logic and the Tests aggregator passed this head.",
     "failure": "The protected gate logic or the Tests aggregator refused this head; see the run.",
@@ -25,11 +26,18 @@ def _api(endpoint: str) -> dict[str, Any]:
     )
 
 
-def latest(repository: str, head: str, name: str, suite: int | None = None) -> dict[str, Any] | None:
-    """Return the newest GitHub Actions check run called ``name`` on ``head``, limited to ``suite`` when given."""
+def latest(
+    repository: str, head: str, name: str, suite: int | None = None, ignored: frozenset[str] = frozenset()
+) -> dict[str, Any] | None:
+    """Return the newest GitHub Actions check run called ``name`` on ``head``, limited to ``suite`` when given and
+    passing over runs whose conclusion is in ``ignored``."""
     query = urllib.parse.urlencode({"check_name": name, "app_id": ACTIONS_APP, "per_page": 100})
     runs = _api(f"repos/{repository}/commits/{head}/check-runs?{query}")["check_runs"]
-    named = [run for run in runs if run["name"] == name and suite in (None, run["check_suite"]["id"])]
+    named = [
+        run
+        for run in runs
+        if run["name"] == name and suite in (None, run["check_suite"]["id"]) and run["conclusion"] not in ignored
+    ]
     return max(named, key=lambda run: run["id"]) if named else None
 
 
@@ -41,13 +49,16 @@ def aggregator_run(repository: str, head: str) -> dict[str, Any] | None:
 
 
 def protected_result(repository: str, head: str, polls: int = 20, interval: float = 10) -> str:
-    """Return the protected grade's result, waiting up to ``polls`` reads while its check run is still running."""
+    """Return the protected grade's result, waiting up to ``polls`` reads while its check run is still running.
+
+    A skipped or cancelled protected run is no grade: an edit that leaves the body alone skips it, and a newer grade
+    of the same pull request cancels it."""
     for _ in range(polls - 1):
-        result = _result(latest(repository, head, PROTECTED))
+        result = _result(latest(repository, head, PROTECTED, ignored=NO_GRADE))
         if result != "pending":
             return result
         time.sleep(interval)
-    return _result(latest(repository, head, PROTECTED))
+    return _result(latest(repository, head, PROTECTED, ignored=NO_GRADE))
 
 
 def _result(run: dict[str, Any] | None) -> str:
