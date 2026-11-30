@@ -2,10 +2,11 @@
   "id": "hub-exit-hold-release-on-live-pane",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-hold-release-on-resume",
-  "behaviour": "Each hub reconciler pass releases the open exit hold of a hive agent whose hive report shows it live: the report was observed after the agent's latest launch and its start event and within the last pass interval, its entry names the same swarm, agent and generation, and its pane is in a live state. A resumed agent working in its seat therefore stops showing as a held exit in swarm status, and the release carries the pass time. A pane reported unknown or ended, a report observed before the resumed launch and an entry of another generation keep the hold open, and a live agent with no hold writes no record.",
+  "behaviour": "Each hub reconciler pass releases the open exit hold of a hive agent whose hive report shows it live: the report was observed after the agent's latest launch and its start event and within the last pass interval, its entry names the same swarm, agent and generation, and its pane is in a live state. A resumed agent working in its seat therefore stops showing as a held exit in swarm status, including the hold a late exit of its old pane opened after the resume, and the release carries the pass time. A pane reported unknown or ended, a report observed before the resumed launch and an entry of another generation keep the hold open, and a live agent with no hold writes no record.",
   "seam": "scripts.hub.reconciler.Reconciler.poll over the hive reports, scripts.hub.exit_holds.note and records",
   "tests": [
     "tests/hub/test_exit_holds.py::test_a_resumed_agent_the_reconciler_sees_live_releases_its_hold",
+    "tests/hub/test_exit_holds.py::test_a_late_exit_of_the_old_pane_releases_once_the_new_pane_is_seen_live",
     "tests/hub/test_exit_holds.py::test_a_pane_the_hive_reports_unknown_keeps_the_hold",
     "tests/hub/test_exit_holds.py::test_a_report_observed_before_the_resumed_launch_keeps_the_hold",
     "tests/hub/test_exit_holds.py::test_a_live_entry_of_another_generation_keeps_the_hold",

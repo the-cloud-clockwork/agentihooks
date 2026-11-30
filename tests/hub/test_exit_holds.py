@@ -489,6 +489,18 @@ def test_a_resumed_agent_the_reconciler_sees_live_releases_its_hold(
 
 
 @pytest.mark.feature("hub-exit-hold-release-on-live-pane")
+def test_a_late_exit_of_the_old_pane_releases_once_the_new_pane_is_seen_live(rig: SimpleNamespace) -> None:
+    _resumed(rig, NOW + MINUTE)
+    _at(rig, NOW + MINUTE)
+    rig.life.handle(_ended(rig, LAUNCHED + 1))
+    seen = _next_pass(rig, "working", NOW + 2 * MINUTE)
+    assert _holds(rig) == [
+        _span("resume order unanswered", NOW, NOW + MINUTE),
+        _span("exit predates its resume", NOW + MINUTE, seen),
+    ]
+
+
+@pytest.mark.feature("hub-exit-hold-release-on-live-pane")
 def test_a_pane_the_hive_reports_unknown_keeps_the_hold(rig: SimpleNamespace) -> None:
     _resumed(rig, NOW + MINUTE)
     _next_pass(rig, "unknown", NOW + 2 * MINUTE)
