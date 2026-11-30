@@ -309,6 +309,15 @@ def test_the_route_refuses_a_task_the_ledger_lacks_as_missing(tmp_path: Path) ->
 
 
 @pytest.mark.feature("merge-priority-scoped-freeze-read")
+def test_a_plain_freezes_read_with_the_task_key_passes_the_gate(tmp_path: Path) -> None:
+    services = services_of(tmp_path, [SLICED], [focus("plans/a"), freeze("lane:ci")])
+    handler = SimpleNamespace(path=f"/api/v1/ledgers/{SLUG}/freezes?task=t9", headers={})
+    reply = routes.ledger_get(handler, services, SLUG, "freezes")
+    assert reply is not None
+    assert [(row["verb"], row["target"]) for row in reply["data"]] == [("focus", "plans/a")]
+
+
+@pytest.mark.feature("merge-priority-scoped-freeze-read")
 def test_entitlement_reads_only_the_freezes_covering_each_task_naming_the_pull_request(served: Served) -> None:
     requests = served([OTHER, SLICED], [focus("phases/p"), *UNRELATED, *(freeze(f"tasks/f{n}") for n in range(150))])
     assert entitled() is True
