@@ -780,6 +780,39 @@ def test_a_refusal_hold_outlives_thirty_minutes_and_still_expires(rig: SimpleNam
     assert 30 * 60 * 1000 < held <= admission.HOLD_MS
 
 
+def _plain_give_back_on_release(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, member: str) -> None:
+    """Admits t1 on hive-a, a pinned hive reporting member, then has hive-a give its claim back naming no refusal."""
+    from scripts.hive import registry
+
+    _released(rig, monkeypatch, member, "2.17.1330")
+    registry.beat(rig.store.redis, "hive-a", {"pinned": "yes"})
+    rig.admitter.admit(SLUG, ask())
+    assert rig.admitter.reopen(SLUG, ask()) is True
+
+
+@pytest.mark.feature("hub-holds-task-after-spawn-refusal")
+@pytest.mark.parametrize("member", ["2.17.1293", "2.17.1330", "2.17.1.dev6547+g137750268"])
+def test_a_plain_give_back_from_a_hive_that_names_its_refusals_is_admitted_again_on_that_hive(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, member: str
+) -> None:
+    _plain_give_back_on_release(rig, monkeypatch, member)
+
+    assert rig.admitter.admit(SLUG, again(rig))["hive"] == "hive-a"
+
+
+@pytest.mark.feature("hub-holds-task-after-spawn-refusal")
+@pytest.mark.parametrize("member", ["2.17.1266", "2.17.1292"])
+def test_a_plain_give_back_from_a_hive_below_named_refusals_holds_the_task_on_that_hive(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, member: str
+) -> None:
+    _plain_give_back_on_release(rig, monkeypatch, member)
+
+    answer = rig.admitter.admit(SLUG, again(rig))
+    assert answer == {"held": f"{admission.REFUSAL_HELD}: release {member} gives its spawn refusals back unnamed"}
+    assert rig.store.claimant(SLUG, "t1") is None
+    assert rig.admitter.admit(SLUG, again(rig, hive="hive-b"))["hive"] == "hive-b"
+
+
 @pytest.mark.feature("dead-offer-generation")
 def test_a_dead_lettered_reopen_with_no_admission_held_advances_the_claim_generation(rig: SimpleNamespace) -> None:
     rig.rows["t1"]["claim_generation"] = 4
