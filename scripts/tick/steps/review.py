@@ -46,6 +46,7 @@ KINDS = {
     "pull.closed": "closed",
 }
 NOUNS = {"pr": "pull request", "mq": "merge queue group", "rel": "release"}
+GROUP_REASON = "A newer merge group for this pull request supersedes this review."
 
 
 @dataclass(frozen=True)
@@ -221,6 +222,48 @@ def _close_pull(
     return actions
 
 
+def _superseded_groups(
+    doc: dict[str, Any],
+    store: RedisStore,
+    slug: str,
+    group_of: Callable[[str], record.Group | None],
+) -> dict[str, str]:
+    """Return each open, unclaimed merge group review that a later merge group review of the same pull request follows
+    in ledger order, with that pull request link."""
+    eligible = {task["id"] for task in _open_reviews(doc) if task["id"].startswith("review-mq-")}
+    if not eligible:
+        return {}
+    seen: set[str] = set()
+    superseded: dict[str, str] = {}
+    for task in reversed(doc["tasks"]):
+        pull = _pull_of(task, store, slug, group_of).lower() if task["id"].startswith("review-mq-") else ""
+        if pull in seen and task["id"] in eligible:
+            superseded[task["id"]] = pull
+        if pull:
+            seen.add(pull)
+        eligible.discard(task["id"])
+        if not eligible:
+            break
+    return superseded
+
+
+def _close_group(
+    data: dict[str, Any],
+    slug: str,
+    doc: dict[str, Any],
+    ledger: Any,
+    store: RedisStore,
+    closed: set[str],
+    group_of: Callable[[str], record.Group | None],
+) -> list[str]:
+    pull = _change("mq", data)[2].lower()
+    actions: list[str] = []
+    for task_id, superseded in _superseded_groups(doc, store, slug, group_of).items():
+        if superseded == pull:
+            actions += _scope_out(ledger, slug, task_id, GROUP_REASON, closed)
+    return actions
+
+
 def _version(tag: str) -> Version | None:
     try:
         return Version(unquote(tag))
@@ -302,10 +345,13 @@ def _backfill(
         for url, entry in zip(urls, entries, strict=True)
         if entry is not None and json.loads(entry.value).get("state") in pulls.TERMINAL
     }
+    groups = _superseded_groups(doc, store, slug, reads.group_of)
     actions: list[str] = []
     for task, url in linked:
         if task["id"] in superseded:
             reason = "A newer release supersedes this review."
+        elif task["id"] in groups:
+            reason = GROUP_REASON
         elif url.lower() in terminal:
             reason = "The tracked pull request has merged or closed."
         else:
@@ -346,6 +392,8 @@ def review_pass(
                     actions += _queue(delivery, short, slug, doc, ledger, known)
                     if short == "rel":
                         actions += _close_release(data, slug, doc, ledger, closed)
+                    elif short == "mq":
+                        actions += _close_group(data, slug, doc, ledger, store, closed, group_of)
             delivery.ack()
     return actions + _backfill(bus, slug, doc, ledger, store, closed, reads)
 

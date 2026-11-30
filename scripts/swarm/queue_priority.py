@@ -11,6 +11,7 @@ from scripts.inbox.store import InboxError, InboxStore
 from scripts.swarm import freeze, lab_control, merge_queue, queue_record, ready, staged_compatibility
 from scripts.swarm.store import RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_alerts
+from scripts.swarm_ledger.repository import hierarchy
 from scripts.swarm_ledger.repository.live_rows import ancestry, covers
 
 ALERT_SOURCE = ledger_alerts.MERGE
@@ -200,6 +201,19 @@ def request(store: RedisStore, slug: str, url: str, sender: str, tasks: list[dic
     return apply(store, slug, url, sender, tasks, journal, lift=lift)
 
 
+def lineage(ledger: Any, slug: str, task: dict[str, Any]) -> dict[str, tuple[str, str | None]]:
+    """The hierarchy nodes the ancestry of one task walks, read for that task alone: the rows above its own node and,
+    when it was merged, the merged into task's node and the rows above it."""
+    rows: list[dict[str, Any]] = ledger.ancestors(slug, f"tasks/{task['id']}")
+    merged = ledger.task(slug, task["merged_into"]) if task.get("merged_into") else None
+    if merged is not None:
+        node = f"tasks/{task['merged_into']}"
+        parent = hierarchy.parent("tasks", merged)  # pyright: ignore[reportUnknownMemberType]
+        own = {"node": node, "kind": hierarchy.KINDS["tasks"], "parent": parent}
+        rows = [*rows, own, *ledger.ancestors(slug, node)]
+    return {row["node"]: (row["kind"], row["parent"]) for row in rows}
+
+
 def entitled(ledger: Any, slug: str, tasks: list[dict[str, Any]]) -> bool:
     """Whether a task naming the pull request is urgent or sits under a focus that no nearer freeze overrides."""
     if any(task.get("rank") == "urgent" for task in tasks):
@@ -208,8 +222,7 @@ def entitled(ledger: Any, slug: str, tasks: list[dict[str, Any]]) -> bool:
     focus = [record["target"] for record in records if record.get("verb") == "focus"]
     if not focus:
         return False
-    graph = {row["node"]: (row["kind"], row["parent"]) for row in ledger.hierarchy(slug)}
-    chains = [(task, ancestry(task, graph)) for task in tasks]
+    chains = [(task, ancestry(task, lineage(ledger, slug, task))) for task in tasks]
     return any(
         any(covers(target, task, chain) for target in focus) and not freeze.frozen(task, records, chain)
         for task, chain in chains

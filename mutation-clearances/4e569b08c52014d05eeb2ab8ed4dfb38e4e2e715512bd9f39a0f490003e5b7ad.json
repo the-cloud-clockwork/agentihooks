@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x_review_pass:74897525da85dead0252c93980ef025419e343d49ecde7a4bcd0228feb2c7b2d": {
+    "reader": "standards-reader",
+    "reason": "The supplied group_of callback retains the real store and slug. The replaced forwarded store or slug argument is unused by the callback lookup path through _pull_of, and scope-out writes retain the real slug. All lookups, outputs and writes are unchanged."
+  }
+}
