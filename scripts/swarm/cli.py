@@ -81,7 +81,6 @@ from scripts.swarm import (
     expert_commands,
     expert_launch,
     failed_panes,
-    focus_push,
     git_https,
     handoff_commands,
     hive_release,
@@ -202,7 +201,7 @@ from scripts.tick.deadline import Deadline
 from scripts.tick.ports.tools import PASS_TOOLS, Tools
 from scripts.tick.sites import TICK_HOOK_KEYS, TICK_SHUT_KEYS, TICK_SITES, TickSites, run_sites
 from scripts.tick.step import Domain
-from scripts.tick.steps import Left, PassBox, budgets, hook_domains, pass_domains
+from scripts.tick.steps import Left, PassBox, budgets, focus_push, hook_domains, pass_domains
 from scripts.tick.steps import actions as actions_of
 from scripts.tick.steps import host as host_steps
 from scripts.tick.steps import report as report_steps
@@ -1406,12 +1405,6 @@ def _manual_count_step(counts):
     return {"masters_step": 0} if counts else {}
 
 
-def _drop_kept_focus_push(store: RedisStore, slug: str, changes: dict[str, Any]) -> None:
-    """Delete the swarm's kept focus push when ``changes`` turn the focus push off."""
-    if changes.get("focus_push_minutes") == 0:
-        store.redis.delete(store.key(slug, f"{focus_push.MARK}-pending"))
-
-
 def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
     changes, lanes = {}, {key: dict(value) for key, value in store.config(args.slug).lanes.items()}
     counts, pairs = _split_master_pairs(args.pairs, "masters", masters.count_of)
@@ -1460,8 +1453,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
         changes[SETTABLE[key]] = int(value)
     changes = _engine_origin(store.config(args.slug), changes)
     restored = plan_cap_floor.restored(store.config(args.slug), changes)
-    config = store.update(args.slug, **{**changes, **_pinned(changes), **restored})
-    _drop_kept_focus_push(store, args.slug, changes)
+    config = focus_push.store_settings(store, args.slug, {**changes, **_pinned(changes), **restored})
     _store_master_counts(store, args.slug, counts, hives)
     _store_master_rules(store, args.slug, rules)
     asked = any(pair.startswith("master-agent=") for pair in args.pairs)
