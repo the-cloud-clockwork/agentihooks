@@ -1,0 +1,10 @@
+{
+  "id": "successor-keeps-predecessor-branch",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-successor-keeps-predecessor-branch",
+  "behaviour": "A successor registering the predecessor pull request preserves the predecessor delivery branch and complete repository branch map.",
+  "seam": "agentihooks swarm pr",
+  "tests": [
+    "tests/swarm/test_pr_continuation.py::test_successor_registers_the_predecessor_pull_request_without_changing_delivery"
+  ]
+}
