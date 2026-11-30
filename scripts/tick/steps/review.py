@@ -230,7 +230,9 @@ def _superseded_groups(
 ) -> dict[str, str]:
     """Return each open, unclaimed merge group review that a later merge group review of the same pull request follows
     in ledger order, with that pull request link."""
-    eligible = {task["id"] for task in _open_reviews(doc)}
+    eligible = {task["id"] for task in _open_reviews(doc) if task["id"].startswith("review-mq-")}
+    if not eligible:
+        return {}
     seen: set[str] = set()
     superseded: dict[str, str] = {}
     for task in reversed(doc["tasks"]):
@@ -239,6 +241,9 @@ def _superseded_groups(
             superseded[task["id"]] = pull
         if pull:
             seen.add(pull)
+        eligible.discard(task["id"])
+        if not eligible:
+            break
     return superseded
 
 

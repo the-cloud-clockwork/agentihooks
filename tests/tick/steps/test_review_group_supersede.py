@@ -123,7 +123,12 @@ def test_the_backfill_retires_an_older_group_review_beside_a_newer_one(
     for _ in rows:
         ledger = ClosingLedger()
         review().review_pass(
-            bus, SLUG, doc(*[{**row, "out_of_scope": path(row) in retired} for row in rows]), ledger, 0, found
+            bus,
+            SLUG,
+            doc(*[{**row, "out_of_scope": row.get("out_of_scope", False) or path(row) in retired} for row in rows]),
+            ledger,
+            0,
+            found,
         )
         writes = scoped(ledger)
         assert len(writes) <= 1
