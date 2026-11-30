@@ -16,6 +16,8 @@
     "tests/swarm_ledger/test_followup_filing_frozen.py::test_followup_urgency_requires_operator_words",
     "tests/swarm_ledger/test_followup_filing_frozen.py::test_followup_focus_checks_words_before_removing_the_freeze",
     "tests/swarm_ledger/test_followup_filing_frozen.py::test_an_unquoted_phase_focus_keeps_its_followups_frozen_and_lifts_planned_work",
+    "tests/swarm_ledger/test_followup_filing_frozen.py::test_an_unquoted_write_still_drops_a_focus_on_a_followup_it_displaces",
+    "tests/swarm_ledger/test_followup_filing_frozen.py::test_a_phase_focus_that_lifts_a_slice_freeze_over_a_followup_needs_operator_words",
     "tests/swarm_ledger/test_followup_filing_frozen.py::test_unfreezing_a_followup_under_a_focus_needs_operator_words",
     "tests/swarm_ledger/test_followup_filing_frozen.py::test_unfreezing_a_task_no_focus_covers_needs_no_words",
     "tests/swarm_ledger/test_followup_filing_frozen.py::test_unfreezing_a_followup_under_its_own_kind_focus_needs_operator_words",

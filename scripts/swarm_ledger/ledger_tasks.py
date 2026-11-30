@@ -632,7 +632,7 @@ def urgent_update_refusal(op: dict[str, Any], task: dict[str, Any], doc: dict[st
     rank = fields.get("rank", task.get("rank"))
     ranked = {**task, **fields, "rank": ledger_rank.ALIASES.get(rank, rank)}
     held = {**ranked, "follow_up": task.get("follow_up") or fields.get("follow_up")}
-    relay = f"task set {task['id']} rank=urgent"
+    relay = ledger_rank.rank_route(task["id"])
     promoted = "rank" in fields and ledger_rank.urgent_promotion_refusal(held, op["by"] == ledger_rank.OPERATOR, relay)
     return promoted or ledger_rank.urgent_refusal(ranked, doc)
 

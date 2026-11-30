@@ -137,11 +137,13 @@ def _shielded(task: dict[str, Any], target: str, graph: dict[str, Any], frozen: 
 
 def _survivors(doc: dict[str, Any], op: dict[str, Any], graph: dict[str, Any], permitted: bool) -> list[dict[str, Any]]:
     """The rows the write keeps: those it does not displace and, without the operator's own hand or verified words,
-    every row on a follow up task, so an unquoted focus never lifts a follow up's freeze."""
+    every freeze on a follow up task, so an unquoted focus never lifts a follow up's freeze."""
     tasks: list[dict[str, Any]] = doc.get("tasks", [])
     held: set[str] = set() if permitted else {f"tasks/{task['id']}" for task in tasks if task.get("follow_up")}
     rows: list[dict[str, Any]] = doc.get("freezes", [])
-    return [row for row in rows if not _displaced(row, op, graph) or row["target"] in held]
+    return [
+        row for row in rows if not _displaced(row, op, graph) or (row["verb"] == "freeze" and row["target"] in held)
+    ]
 
 
 def ordered(by: str, words: str) -> bool:

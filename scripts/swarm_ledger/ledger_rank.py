@@ -67,8 +67,7 @@ def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         ctx.refused.append(refusal)
         return False
     ranked = {**task, "rank": rank}
-    relay = f"task set {task_id} rank=urgent"
-    if refusal := urgent_promotion_refusal(ranked, by == OPERATOR, relay) or urgent_refusal(ranked, doc):
+    if refusal := urgent_promotion_refusal(ranked, by == OPERATOR, rank_route(task_id)) or urgent_refusal(ranked, doc):
         ctx.refused.append(refusal)
         return False
     if task.get("rank") != rank or author(ctx, path) != by:
@@ -106,6 +105,11 @@ def promotion_refusal(task: dict[str, Any], permitted: bool, route: str = "") ->
 
 def urgent_promotion_refusal(task: dict[str, Any], permitted: bool, route: str = "") -> str:
     return promotion_refusal(task, permitted, route) if task.get("rank") == "urgent" else ""
+
+
+def rank_route(task_id: str) -> str:
+    """The command that relays the operator's words with an urgent rank on the task."""
+    return f"task set {task_id} rank=urgent"
 
 
 def urgent_refusal(task: dict, doc: dict) -> str:
