@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 from scripts.swarm import publish
+from scripts.tick.ports.source_control import ChangeRef, ChangeState
 from tests.swarm.test_publish import git, publication, repository  # noqa: F401
 
 
@@ -65,3 +66,32 @@ def test_hive_checkout_keeps_its_exact_repository_key_and_the_predecessor_delive
     assert p.task["repository_branches"] == branches
     assert git(p.repo, "ls-remote", "origin", "refs/heads/predecessor").split()[0] == result["head"]
     assert git(p.repo, "ls-remote", "origin", "refs/heads/engineer-test") == ""
+
+
+@pytest.mark.feature("successor-keeps-predecessor-branch")
+@pytest.mark.parametrize(
+    ("remote", "state", "head_repository", "expected"),
+    [
+        ("/hive/remote.git", "open", "example/repo", "predecessor"),
+        ("/hive/remote.git", "open", "fork/repo", ""),
+        ("/hive/remote.git", "open", "", ""),
+        ("git@github.com:example/repo.git", "open", "example/repo", ""),
+        ("/hive/remote.git", "closed", "example/repo", None),
+    ],
+)
+def test_an_unknown_open_head_is_read_only_from_the_pull_requests_own_repository(
+    monkeypatch: pytest.MonkeyPatch, remote: str, state: str, head_repository: str, expected: str | None
+) -> None:
+    url = "https://github.com/Example/Repo/pull/7"
+
+    def change(asked: str, refused: str) -> ChangeState:
+        assert (asked, refused) == (url, f"cannot read pull request {url}")
+        reference = ChangeRef("Example/Repo", 7)
+        return ChangeState(
+            reference, state, "a" * 40, "dev", False, url, "predecessor", head_repository=head_repository
+        )
+
+    monkeypatch.setattr(publish.stack, "change", change)
+
+    assert publish.unsettled_head(remote, {"pr_url": url}) == expected
+    assert publish.unsettled_head(remote, {"pr_url": ""}) is None

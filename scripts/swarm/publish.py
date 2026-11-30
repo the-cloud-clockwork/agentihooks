@@ -548,14 +548,17 @@ def drop_repository(task: dict, repository: Path) -> dict:
 
 def unsettled_head(remote: str, task: dict[str, object]) -> str | None:
     """Return None when the task has no pull request or its pull request is closed; otherwise the head branch its url
-    reports when the origin names no GitHub repository for the open head lookup, else an empty string."""
+    reports when the origin names no GitHub repository for the open head lookup and the head lives in the pull
+    request's own repository, else an empty string."""
     url = str(task.get("pr_url") or "")
     if not url:
         return None
     pull = stack.change(url, f"cannot read pull request {url}")
     if pull.state == "closed":
         return None
-    return pull.head_branch if publish_queue.github(remote) is None else ""
+    if publish_queue.github(remote) is not None or pull.head_repository.lower() != pull.reference.repository.lower():
+        return ""
+    return pull.head_branch
 
 
 def gate_python(repo: Path) -> str:

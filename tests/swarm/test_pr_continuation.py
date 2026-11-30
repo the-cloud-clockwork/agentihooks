@@ -60,6 +60,9 @@ def test_successor_prepares_publishes_and_registers_the_predecessor_pull_request
     remote = str(p.repo.parent / "remote.git")
     delivery = {str(p.repo): "predecessor", "/hive/bundle": "kept"}
     p.task.update(branch="predecessor", branch_repo=remote, pr_url=url, repository_branches=dict(delivery))
+    _, ledger, _ = started
+    p.task.update({key: value for key, value in ledger.rows["t1"].items() if key not in p.task})
+    ledger.rows["t1"] = p.task
 
     def open_head(origin: str, pull: str) -> str:
         assert (origin, pull) == (remote, url)
@@ -67,7 +70,10 @@ def test_successor_prepares_publishes_and_registers_the_predecessor_pull_request
 
     def change(asked: str, refused: str) -> ChangeState:
         assert (asked, refused) == (url, f"cannot read pull request {url}")
-        return ChangeState(ChangeRef("example/repo", 7), "open", "a" * 40, "dev", False, url, "predecessor")
+        reference = ChangeRef("example/repo", 7)
+        return ChangeState(
+            reference, "open", "a" * 40, "dev", False, url, "predecessor", head_repository="example/repo"
+        )
 
     monkeypatch.setattr(publish.publish_queue, "open_head", open_head)
     monkeypatch.setattr(publish.stack, "change", change)
@@ -83,8 +89,6 @@ def test_successor_prepares_publishes_and_registers_the_predecessor_pull_request
     assert git(p.repo, "ls-remote", "origin", "refs/heads/predecessor").split()[0] == result["head"]
     assert git(p.repo, "ls-remote", "origin", "refs/heads/engineer-test") == ""
 
-    _, ledger, _ = started
-    ledger.rows["t1"].update({key: p.task[key] for key in ("branch", "branch_repo", "pr_url", "repository_branches")})
     monkeypatch.setattr(cli, "pull_branch", lambda _: ("predecessor", remote, 7, result["head"]))
 
     assert run("sw", "pr", url) == 0
