@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1322 · 2026-11-30
+
+### 2026-11-30 · 84ed2eb78094 · #14356 · @nestorcolt
+
+**Catch controller wait errors from the scheduler backend**
+
+This fix corrects controller tick wait handling so it detects availability errors based on the actual scheduler backend in use, rather than global state, which previously missed Redis/NATS outage errors like JetStream 503 code 10008 when the scheduler override differed from the global backend. With this change, the controller correctly falls back to local clock waiting during scheduler storage outages instead of failing, closing issue 14355. The change is scoped tightly to the selector and its import, leaving scheduler calls, diagnostics, local sleep, and leadership handling untouched, and all 36 tests now pass.
+
 ## v2.17.1319 · 2026-11-30
 
 ### 2026-11-29 · a36ea4f2a7bd · #14349 · @nestorcolt
