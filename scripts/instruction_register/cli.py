@@ -74,13 +74,18 @@ def parser() -> argparse.ArgumentParser:
     return root
 
 
+def safe_reason(reason: str) -> str:
+    if reason in ("", "instruction gateway is not configured", "configuration failed"):
+        return reason
+    stage = reason.partition(" ")[0].removesuffix(":")
+    if stage not in ("embed", "checkpoint", "selection", "source", "vector", "store"):
+        stage = "operation"
+    return f"{stage} failed"
+
+
 def output(outcome: Outcome) -> dict[str, object]:
     data = asdict(outcome)
-    if outcome.reason:
-        stage = outcome.reason.partition(" ")[0].removesuffix(":")
-        if stage not in ("embed", "checkpoint", "selection", "source", "vector", "store"):
-            stage = "operation"
-        data["reason"] = f"{stage} failed"
+    data["reason"] = safe_reason(outcome.reason)
     return data
 
 
