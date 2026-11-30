@@ -32,11 +32,12 @@ def raised(exc: Exception) -> bytes:
     return RAISED + b"\n" + json.dumps(carried, default=str).encode()
 
 
-def hung_up(sock: socket.socket, woken: int, export: postgres.Export) -> None:
-    """Abandon ``export`` once the caller on ``sock`` hangs up, unless its answer ends first and writes to ``woken``."""
+def abandon_on_hang_up(sock: socket.socket, answered: int, export: postgres.Export) -> None:
+    """Abandon ``export`` once the caller on ``sock`` hangs up, unless its answer ends first and writes to the pipe
+    end ``answered``."""
     poller = select.poll()
     poller.register(sock, select.POLLHUP)
-    poller.register(woken, select.POLLIN)
+    poller.register(answered, select.POLLIN)
     if any(fd == sock.fileno() for fd, _ in poller.poll()):
         export.abandon()
 
@@ -49,17 +50,17 @@ def watched(sock: socket.socket, path: str) -> Generator[None]:
         yield
         return
     export = postgres.Export()
-    woken, wake = os.pipe()
-    watcher = threading.Thread(target=hung_up, args=(sock, woken, export), daemon=True)
+    answered, answering = os.pipe()
+    watcher = threading.Thread(target=abandon_on_hang_up, args=(sock, answered, export), daemon=True)
     watcher.start()
     try:
         with postgres.exporting(export):
             yield
     finally:
-        os.write(wake, b"\0")
+        os.write(answering, b"\0")
         watcher.join()
-        os.close(wake)
-        os.close(woken)
+        os.close(answering)
+        os.close(answered)
 
 
 class Answering(socketserver.StreamRequestHandler):

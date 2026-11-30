@@ -2,12 +2,15 @@
 pool slot while exports hold theirs."""
 
 import json
+import re
 import socket
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from email.message import Message
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -27,13 +30,15 @@ WAIT_S = 10.0
 
 @dataclass
 class Database:
-    """The fake Postgres server: the connections it opened, whether an export read holds until released, and whether
-    a held read ignores a cancel."""
+    """The fake Postgres server: the connections it opened, whether an export read holds until released, whether a
+    held read ignores a cancel, and whether an export answer stalls between two reads until released."""
 
     made: list["Raw"] = field(default_factory=list)
     released: threading.Event = field(default_factory=threading.Event)
     holding: bool = True
     stubborn: bool = False
+    stalling: bool = False
+    stalled: threading.Event = field(default_factory=threading.Event)
 
 
 class Raw:
@@ -90,13 +95,18 @@ class Cursor:
 
 
 def exported(
-    slug: str, path: str, payload: dict[str, Any] | None, extra: Mapping[str, str]
+    database: Database, slug: str, path: str, payload: dict[str, Any] | None, extra: Mapping[str, str]
 ) -> tuple[Message, int, bytes]:
-    """The writer's answer to one request: one export read on a pooled connection."""
+    """The writer's answer to one request: an export read on a pooled connection, and on a stalling server a second
+    read after a stall in between."""
     connection = postgres.Connection(ADDRESS)
     try:
         with connection:
             connection.execute(EXPORT_READ, (slug,))
+            if database.stalling:
+                database.stalled.set()
+                database.released.wait(WAIT_S)
+                connection.execute(EXPORT_READ, (slug,))
     finally:
         connection.close()
     return Message(), 200, b"{}"
@@ -142,7 +152,7 @@ def writer(memory_path: Path, database: Database, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(warm_writer, "revision", lambda root: "same")
     monkeypatch.setattr(ledger_server, "scheduled_wait", lambda interval, timeout=None: time.sleep(interval))
     monkeypatch.setattr(database_ledger, "services", lambda: None)
-    monkeypatch.setattr(database_ledger, "replied", exported)
+    monkeypatch.setattr(database_ledger, "replied", partial(exported, database))
     where = memory_path / "w.sock"
     stopped = threading.Event()
     served = threading.Thread(target=warm_writer.serve, args=(where, stopped, 0.05), daemon=True)
@@ -204,7 +214,7 @@ def test_a_short_write_takes_a_connection_while_an_abandoned_export_runs(
     assert until(lambda: bool(database.made) and database.made[0].running.is_set(), WAIT_S)
     abandoned.close()
     with asked(writer):
-        until(lambda: len(database.made) == 2, 0.5)
+        assert not until(lambda: len(database.made) == 2, 0.5)
         started = time.monotonic()
         connection = postgres.Connection(ADDRESS)
         try:
@@ -249,3 +259,81 @@ def test_an_export_the_full_pool_refuses_gives_back_its_export_slot(
         pool.take(export=True)
     assert pool.exporting == 0
     assert pool.opened == len(held)
+
+
+@pytest.mark.feature("ledger-export-answer-abandoned")
+def test_an_export_stalled_between_reads_closes_its_connection_once_its_caller_hangs_up(
+    database: Database, writer: Path
+) -> None:
+    database.holding = False
+    database.stalling = True
+    sock = asked(writer)
+    assert database.stalled.wait(WAIT_S)
+    raw = database.made[0]
+    sock.close()
+    assert until(lambda: raw.closed, 2.0)
+    assert not database.released.is_set()
+
+
+CALLS: dict[str, Callable[[postgres.Connection], object]] = {
+    "execute": lambda connection: connection.execute(EXPORT_READ, ("s",)),
+    "stream": lambda connection: list(connection.stream(EXPORT_READ, ("s",))),
+    "executemany": lambda connection: connection.executemany(WRITE, [(1,)]),
+    "lock_ledger": lambda connection: connection.lock_ledger("s"),
+    "commit": lambda connection: connection.commit(),
+}
+
+
+@pytest.mark.feature("ledger-export-answer-abandoned")
+@pytest.mark.parametrize("call", list(CALLS.values()), ids=list(CALLS))
+def test_an_abandoned_export_starts_no_statement_and_closes_its_connection(
+    database: Database, call: Callable[[postgres.Connection], object]
+) -> None:
+    export = postgres.Export()
+    with postgres.exporting(export):
+        connection = postgres.Connection(ADDRESS)
+    export.abandon()
+    with pytest.raises(postgres.sqlite3.OperationalError, match=f"^{re.escape(postgres.ABANDONED)}$"):
+        call(connection)
+    connection.close()
+    pool = postgres.pool(ADDRESS)
+    assert database.made[0].cancelled.is_set()
+    assert database.made[0].closed
+    assert (pool.opened, pool.exporting, pool.idle) == (0, 0, [])
+
+
+@pytest.mark.feature("ledger-export-answer-abandoned")
+def test_an_abandoned_export_takes_no_new_connection(database: Database) -> None:
+    export = postgres.Export()
+    export.abandon()
+    with (
+        postgres.exporting(export),
+        pytest.raises(postgres.sqlite3.OperationalError, match=f"^{re.escape(postgres.ABANDONED)}$"),
+    ):
+        postgres.Connection(ADDRESS)
+    assert database.made == []
+
+
+@pytest.mark.feature("ledger-export-answer-abandoned")
+def test_exports_wait_for_the_pool_to_measure_the_server_before_a_second_takes_a_slot(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opening, measured = threading.Event(), threading.Event()
+    connect = psycopg2.connect
+
+    def slow(*args: Any, **kwargs: Any) -> Raw:
+        opening.set()
+        assert measured.wait(WAIT_S)
+        return connect(*args, **kwargs)
+
+    monkeypatch.setattr(psycopg2, "connect", slow)
+    pool = postgres.Pool(ADDRESS)
+    with ThreadPoolExecutor(max_workers=2) as threads:
+        first = threads.submit(pool.take, export=True)
+        assert opening.wait(WAIT_S)
+        second = threads.submit(pool.take, export=True)
+        assert not until(lambda: pool.exporting == 2, 0.3)
+        measured.set()
+        taken = [first.result(WAIT_S), second.result(WAIT_S)]
+    assert pool.exporting == 2
+    assert taken == database.made

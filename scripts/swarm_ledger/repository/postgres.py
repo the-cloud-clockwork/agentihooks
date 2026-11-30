@@ -195,12 +195,14 @@ class Export:
         self.held: list[Any] = []
 
     def abandon(self) -> None:
-        """Mark the caller gone and cancel each statement running on this export's connections."""
+        """Mark the caller gone, then cancel the statement running on each of this export's connections and close
+        it, ending its transaction on the server at once."""
         with self.lock:
             self.abandoned = True
             for raw in self.held:
                 if not raw.closed:
                     raw.cancel()
+                    raw.close()
 
     def check(self) -> None:
         """Refuse to go on once the caller hung up."""
@@ -305,13 +307,15 @@ class Pool:
         if measuring:
             with self.lock:
                 self.lock.notify_all()
+            with self.exports:
+                self.exports.notify_all()
         return raw
 
     def admit(self, deadline: float) -> None:
         """Wait by ``deadline`` for one of the export slots, at most EXPORT_SHARE of the pool, so writes keep the
         rest."""
         with self.exports:
-            while self.cap is not None and self.exporting >= max(1, int(self.cap * EXPORT_SHARE)):
+            while self.exporting >= (1 if self.cap is None else max(1, int(self.cap * EXPORT_SHARE))):
                 left = deadline - time.monotonic()
                 if left <= 0:
                     raise sqlite3.OperationalError("ledger database pool export share exhausted")
@@ -422,6 +426,7 @@ class Connection:
 
     def lock(self, statements: tuple = ((BEGIN_IMMEDIATE, ()),)) -> object:
         """The writer lock, asked for again after each wait the server ends at its lock timeout."""
+        self._going()
         psycopg2 = errors()
         lost = psycopg2.errors.LockNotAvailable
         with mapped():
@@ -442,6 +447,7 @@ class Connection:
         return self.lock(((LEDGER_WRITE, ()), (LEDGER_ONLY, (slug,))))
 
     def executemany(self, sql: str, rows: Iterable) -> None:
+        self._going()
         with mapped(), self.raw.cursor() as cursor:
             errors().extras.execute_batch(cursor, translate(sql), list(rows))
 
@@ -453,6 +459,7 @@ class Connection:
         self._after_commit.append(operation)
 
     def commit(self) -> None:
+        self._going()
         pending, self._after_commit = self._after_commit, []
         with mapped():
             self.raw.commit()
