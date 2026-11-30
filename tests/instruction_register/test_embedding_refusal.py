@@ -1,6 +1,7 @@
 import io
 import json
 import urllib.error
+from email.message import Message
 from typing import Any
 
 import fakeredis
@@ -16,11 +17,11 @@ from scripts.instruction_register.redis_store import RedisVectorStore
 
 
 class ResponseBody(io.BytesIO):
-    def __init__(self, data: bytes, reads: list[int]) -> None:
+    def __init__(self, data: bytes, reads: list[int | None]) -> None:
         super().__init__(data)
         self.reads = reads
 
-    def read(self, size: int = -1) -> bytes:
+    def read(self, size: int | None = -1) -> bytes:
         self.reads.append(size)
         return super().read(size)
 
@@ -28,7 +29,7 @@ class ResponseBody(io.BytesIO):
 class EmbeddingHTTP:
     def __init__(self) -> None:
         self.requests: list[str] = []
-        self.reads: list[int] = []
+        self.reads: list[int | None] = []
         self.failures: dict[str, tuple[int, bytes] | Exception] = {}
 
     def open(self, request: Any, timeout: int) -> io.BytesIO:
@@ -40,7 +41,9 @@ class EmbeddingHTTP:
             raise failure
         if failure is not None:
             status, data = failure
-            raise urllib.error.HTTPError(request.full_url, status, "rejected", {}, ResponseBody(data, self.reads))
+            raise urllib.error.HTTPError(
+                request.full_url, status, "rejected", Message(), ResponseBody(data, self.reads)
+            )
         return io.BytesIO(
             json.dumps({"model": "test-embedding", "data": [{"index": 0, "embedding": [1.0, 0.0]}]}).encode()
         )
@@ -123,7 +126,7 @@ def test_backfill_skips_only_the_refused_line_and_preserves_incoming_registratio
         ("refused", False, "embed: instruction embedding refused this line")
     ]
     assert set(store.references("seat")) == {"known", "good-after"}
-    assert current.register("seat", entries[-1]).stored
+    assert current.register("seat", entries[-1].text, entries[-1].ref).stored
     assert set(store.references("seat")) == {"known", "good-after", "incoming"}
     assert http.requests == ["refused", "good-after", "incoming"]
     assert source.entries("seat") == entries
