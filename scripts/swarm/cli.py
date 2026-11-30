@@ -81,6 +81,7 @@ from scripts.swarm import (
     expert_commands,
     expert_launch,
     failed_panes,
+    focus_push,
     git_https,
     handoff_commands,
     hive_release,
@@ -1405,6 +1406,13 @@ def _manual_count_step(counts):
     return {"masters_step": 0} if counts else {}
 
 
+def _drop_kept_focus_push(store: RedisStore, slug: str, changes: dict[str, Any]) -> None:
+    """Delete the swarm's kept focus push when ``changes`` turn the focus push off, so turning it back on before a
+    tick pass sends no ids kept from before."""
+    if changes.get("focus_push_minutes") == 0:
+        store.redis.delete(store.key(slug, f"{focus_push.MARK}-pending"))
+
+
 def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
     changes, lanes = {}, {key: dict(value) for key, value in store.config(args.slug).lanes.items()}
     counts, pairs = _split_master_pairs(args.pairs, "masters", masters.count_of)
@@ -1454,6 +1462,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
     changes = _engine_origin(store.config(args.slug), changes)
     restored = plan_cap_floor.restored(store.config(args.slug), changes)
     config = store.update(args.slug, **{**changes, **_pinned(changes), **restored})
+    _drop_kept_focus_push(store, args.slug, changes)
     _store_master_counts(store, args.slug, counts, hives)
     _store_master_rules(store, args.slug, rules)
     asked = any(pair.startswith("master-agent=") for pair in args.pairs)
