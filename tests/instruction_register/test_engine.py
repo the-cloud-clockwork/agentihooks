@@ -670,6 +670,78 @@ def test_reindex_keeps_an_instruction_registered_between_its_reads(backend: str)
     client.close()
 
 
+@pytest.mark.parametrize("backend", ["memory", "redis"])
+@pytest.mark.feature("instruction-register-reindex-pending-vectors")
+def test_reindex_keeps_a_completed_same_text_checkpoint_as_it_was(backend: str) -> None:
+    import fakeredis
+
+    client = fakeredis.FakeRedis(decode_responses=True)
+    store: VectorStore = MemoryVectorStore() if backend == "memory" else RedisVectorStore(cast(HashClient, client))
+    rule = Instruction("rule", "use port 8765")
+    completed = Registration(rule, (1.0, 0.0, 0.0), (Instruction("old", "use port 80"),), completed=True)
+    store.checkpoint("seat", completed)
+    source = MemorySource({"seat": [rule]})
+    engine = Register(MemoryEmbedder({rule.text: (1.0, 0.0)}), MemoryReranker(), MemoryJudge(), store, source)
+
+    assert engine.reindex("seat") == (Outcome(rule, stored=True),)
+
+    assert store.registration("seat", rule.ref) == completed
+    client.close()
+
+
+@pytest.mark.parametrize("backend", ["memory", "redis"])
+@pytest.mark.feature("instruction-register-reindex-pending-vectors")
+def test_retry_after_a_dimension_change_reindex_stores_the_reindexed_vector(
+    backend: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import fakeredis
+
+    client = fakeredis.FakeRedis(decode_responses=True)
+    store: VectorStore = MemoryVectorStore() if backend == "memory" else RedisVectorStore(cast(HashClient, client))
+    old = Instruction("old", "use port 8765")
+    new = Instruction("new", "use port 9000")
+    source = MemorySource({"seat": [old]})
+    three = MemoryEmbedder({old.text: (1.0, 0.0, 0.0), new.text: (1.0, 0.0, 0.0)})
+    before = Register(three, MemoryReranker(), MemoryJudge([old.ref]), store, source)
+    assert before.register("seat", old.text, old.ref) == Outcome(old, stored=True)
+    source.instructions["seat"][new.ref] = new
+
+    def unavailable(namespace: str, instruction: Instruction) -> bool:
+        raise RuntimeError("source down")
+
+    with monkeypatch.context() as down:
+        down.setattr(source, "remove", unavailable)
+        interrupted = before.register("seat", new.text, new.ref)
+    assert interrupted.pending == (old.ref,)
+    two = MemoryEmbedder({old.text: (0.6, 0.8), new.text: (1.0, 0.0)})
+    after = Register(two, MemoryReranker(), MemoryJudge([old.ref]), store, source)
+
+    assert after.reindex("seat") == (Outcome(old, stored=True), Outcome(new, stored=True))
+    assert store.registration("seat", new.ref) == Registration(new, (1.0, 0.0), (old,))
+    assert after.register("seat", new.text, new.ref) == Outcome(new, (old.ref,), stored=True)
+
+    assert [candidate.instruction for candidate in after.search("seat", new.text)] == [new]
+    assert store.registration("seat", new.ref) == Registration(new, (1.0, 0.0), (old,), completed=True)
+    client.close()
+
+
+@pytest.mark.feature("instruction-register-reindex-pending-vectors")
+def test_a_checkpoint_rewrite_failure_at_reindex_reports_the_line_and_keeps_its_old_vector(ports: Mock) -> None:
+    old = Instruction("old", "old instruction")
+    other = Instruction("other", "unrelated instruction")
+    pending = Registration(old, (1.0, 0.0), (other,))
+    ports.store.checkpoint("seat", pending)
+    ports.reset_mock()
+    ports.store.checkpoint.side_effect = RuntimeError("checkpoint down")
+    ports.embedder.embed.side_effect = [(0.0, 1.0), (0.6, 0.8)]
+
+    results = register(ports).reindex("seat")
+
+    assert results == (Outcome(old, reason="checkpoint: checkpoint down"), Outcome(other, stored=True))
+    assert ports.store.registration("seat", old.ref) == pending
+    assert ports.store.nearest("seat", (1.0, 0.0), 1) == (Candidate(old, 1.0),)
+
+
 @pytest.mark.feature("instruction-register-engine")
 def test_a_failed_checkpoint_clear_after_a_selection_error_reports_the_instruction(ports: Mock) -> None:
     ports.store.checkpoint("seat", Registration(Instruction("new", "earlier text"), (0.0, 1.0), ()))
