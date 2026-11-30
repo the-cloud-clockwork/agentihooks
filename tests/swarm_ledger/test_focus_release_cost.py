@@ -1,9 +1,14 @@
 import gzip
+import importlib.util
 import json
 import os
+import subprocess
+import sys
 import time
+from collections.abc import Iterator
 from copy import deepcopy
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import pytest
@@ -14,22 +19,89 @@ from scripts.swarm_ledger import ledger_core, ledger_freezes
 MASTER = "master@f2e3d4-0001"
 
 
+def baseline(tmp_path: Path) -> tuple[str, ModuleType]:
+    revision = subprocess.check_output(["git", "merge-base", "HEAD", "origin/dev"], text=True).strip()
+    source = subprocess.check_output(["git", "show", f"{revision}:scripts/swarm_ledger/ledger_freezes.py"])
+    path = tmp_path / "baseline_freezes.py"
+    path.write_bytes(source)
+    spec = importlib.util.spec_from_file_location("focus_cost_baseline", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return revision, module
+
+
 @pytest.mark.feature("ledger-focus-release-write-cost")
 def test_focus_writes_on_a_deidentified_live_ledger_copy(tmp_path: Path) -> None:
     source = Path(__file__).with_name("focus_cost_corpus.json.gz")
     snapshot = json.loads(gzip.decompress(source.read_bytes()))
     target = next(row["target"] for row in snapshot["freezes"] if row.get("locked") and row["verb"] == "focus")
+    implementations = [("head", ledger_freezes)]
+    if os.environ.get("PROOF_REPORT_DIR"):
+        revision, module = baseline(tmp_path)
+        implementations.insert(0, (revision, module))
     report = []
-    for verb in ("", "focus"):
-        doc = deepcopy(snapshot)
-        start = time.process_time()
-        ctx = write(doc, target, f"Release {target} now after completing the ordered work", verb=verb)
-        report.append({"verb": verb or "clear", "cpu_seconds": time.process_time() - start, "refused": ctx.refused})
-        assert ctx.refused == []
-        assert len(ctx.events) == 1
+    for revision, implementation in implementations:
+        for verb in ("", "focus"):
+            doc = deepcopy(snapshot)
+            start = time.process_time()
+            ctx = write(
+                doc,
+                target,
+                f"Release {target} now after completing the ordered work",
+                verb=verb,
+                implementation=implementation,
+            )
+            report.append(
+                {
+                    "revision": revision,
+                    "verb": verb or "clear",
+                    "cpu_seconds": time.process_time() - start,
+                    "refused": ctx.refused,
+                }
+            )
+            assert ctx.refused == []
+            assert len(ctx.events) == 1
     output = Path(os.environ.get("PROOF_REPORT_DIR", str(tmp_path)))
     output.mkdir(parents=True, exist_ok=True)
     (output / "focus-write-timing.json").write_text(json.dumps(report))
+
+
+class TaskRows(list[dict[str, Any]]):
+    def __init__(self, rows: list[dict[str, Any]]) -> None:
+        super().__init__(rows)
+        self.passes = 0
+
+    def __iter__(self) -> Iterator[dict[str, Any]]:
+        self.passes += 1
+        return super().__iter__()
+
+
+@pytest.mark.feature("ledger-focus-release-write-cost")
+def test_one_focus_write_bounds_task_collection_passes_across_locked_rows() -> None:
+    doc = ledger(100)
+    tasks = TaskRows(doc["tasks"])
+    doc["tasks"] = tasks
+    ctx = write(doc, "tasks/t99", "Focus Work item 99 now", verb="focus", only=True)
+    assert ctx.refused == []
+    assert len(ctx.events) == 1
+    assert tasks.passes <= 4
+
+
+@pytest.mark.feature("ledger-focus-release-write-cost")
+def test_one_freeze_write_bounds_task_collection_passes_across_selectors() -> None:
+    doc = ledger(100)
+    tasks = TaskRows(doc["tasks"])
+    doc["tasks"] = tasks
+    doc["freezes"] = [
+        {"verb": "focus", "target": target, "locked": True, "at": 1, "quote": ""}
+        for target in ("lane:ci", "lane:plan", "kind:research", "kind:ops")
+    ]
+    ctx = write(doc, "tasks/t99", "", verb="freeze")
+    assert ctx.refused == []
+    assert len(ctx.events) == 1
+    assert tasks.passes <= 2
 
 
 def ledger(size: int) -> dict[str, Any]:
@@ -44,14 +116,21 @@ def ledger(size: int) -> dict[str, Any]:
     }
 
 
-def write(doc: dict[str, Any], target: str, message: str, verb: str = "") -> ledger_core.Context:
+def write(
+    doc: dict[str, Any],
+    target: str,
+    message: str,
+    verb: str = "",
+    only: bool = False,
+    implementation: ModuleType = ledger_freezes,
+) -> ledger_core.Context:
     operator_words.record(MASTER, message)
     ctx = ledger_core.Context(
         {"rev": 0, "stamps": {}, "members": {MASTER: {"role": "orchestrator"}}},
         int(time.time() * 1000),
         "focus-release-cost",
     )
-    op = {
+    op: dict[str, Any] = {
         "op": "freeze_set" if verb else "freeze_clear",
         "id": "write",
         "by": MASTER,
@@ -60,7 +139,11 @@ def write(doc: dict[str, Any], target: str, message: str, verb: str = "") -> led
     }
     if verb:
         op["verb"] = verb
-    ledger_freezes.apply(doc, op, ctx)
+    if verb == "focus":
+        op["position"] = "bottom"
+    if only:
+        op["only"] = True
+    implementation.apply(doc, op, ctx)
     return ctx
 
 

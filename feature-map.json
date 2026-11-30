@@ -8,6 +8,8 @@
       "behaviour": "A named locked focus clears within half a CPU second on a ledger with six thousand tasks and freeze rows, preserving other locked focuses, shared title matching and selector holds through merged task ancestry.",
       "seam": "scripts.swarm_ledger.ledger_freezes.apply",
       "tests": [
+        "tests/swarm_ledger/test_focus_release_cost.py::test_one_focus_write_bounds_task_collection_passes_across_locked_rows",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_one_freeze_write_bounds_task_collection_passes_across_selectors",
         "tests/swarm_ledger/test_focus_release_cost.py::test_focus_writes_on_a_deidentified_live_ledger_copy",
         "tests/swarm_ledger/test_focus_release_cost.py::test_large_ledger_clears_one_named_locked_focus_within_budget",
         "tests/swarm_ledger/test_focus_release_cost.py::test_a_named_other_locked_title_keeps_the_requested_focus",
