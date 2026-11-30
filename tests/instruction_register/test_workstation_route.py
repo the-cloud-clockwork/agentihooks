@@ -108,6 +108,7 @@ def test_instruction_requests_identify_agentihooks(wire: list[urllib.request.Req
     assert len(wire) == 1
     assert wire[0].get_header("User-agent") == "agentihooks"
     assert wire[0].get_header("Authorization") == "Bearer test-route-key"
+    assert wire[0].get_header("Content-type") == "application/json"
     assert wire[0].get_method() == "POST"
 
 
