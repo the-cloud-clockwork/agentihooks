@@ -9,10 +9,16 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, TypeGuard
 
-from hooks.memory.embedding_process import Provider, checked_url, no_redirect_opener, refuse_constant
+from hooks.memory.embedding_process import (
+    EmbeddingRefusalError,
+    Provider,
+    checked_url,
+    no_redirect_opener,
+    refuse_constant,
+)
 from hooks.memory.embeddings import EmbeddingModel
 from scripts.instruction_register.model import Candidate, Vector
-from scripts.instruction_register.ports import Embedder, Reranker
+from scripts.instruction_register.ports import Embedder, EmbeddingRefusal, Reranker
 
 PREFIX = "AGENTIHOOKS_INSTRUCTION_REGISTER"
 RERANK_PROMPT = (
@@ -181,6 +187,8 @@ class GatewayEmbedder(Embedder):
         )
         try:
             return tuple(provider.embed([text])[0])
+        except EmbeddingRefusalError:
+            raise EmbeddingRefusal("instruction embedding refused this line") from None
         except Exception:
             raise ValueError("instruction embedding request failed") from None
 

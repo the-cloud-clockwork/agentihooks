@@ -7,7 +7,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
-from typing import NoReturn
+from typing import Any, NoReturn
 
 from hooks.memory import archive, embeddings
 from hooks.memory.api.ingest import Grant
@@ -50,6 +50,31 @@ def no_redirect_opener() -> urllib.request.OpenerDirector:
     return opener
 
 
+class EmbeddingRefusalError(ValueError):
+    pass
+
+
+def _content_refused(error: urllib.error.HTTPError) -> bool:
+    if error.code != 400:
+        return False
+    try:
+        data = error.read((2 << 20) + 1)
+        if len(data) > 2 << 20:
+            return False
+        body: Any = json.loads(data, parse_constant=refuse_constant)
+    except (ValueError, RecursionError, OSError, http.client.HTTPException):
+        return False
+    if type(body) is not dict:
+        return False
+    detail = body.get("error")
+    if type(detail) is not dict:
+        return False
+    code = detail.get("code")
+    if code is None:
+        code = detail.get("type")
+    return code in ("content_policy_violation", "content_filter")
+
+
 @dataclass(frozen=True)
 class Provider:
     model: EmbeddingModel
@@ -68,6 +93,8 @@ class Provider:
             with no_redirect_opener().open(request, timeout=30) as response:
                 data = response.read((2 << 20) + 1)
         except urllib.error.HTTPError as error:
+            if _content_refused(error):
+                raise EmbeddingRefusalError("embedding provider refused this input") from None
             if error.code != 429 and error.code < 500:
                 raise ValueError("embedding provider refused the request") from None
             raise TransientEmbeddingError("embedding provider unavailable") from None
