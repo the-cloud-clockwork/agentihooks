@@ -80,7 +80,7 @@ def settled(exchange: Exchange, path: str, route: Callable[[], Any]) -> tuple[in
             return exchange.status, exchange.reply
         if isinstance(result, task_list.Page):
             return 200, result.text().encode()
-        if not path.endswith("export"):
+        if not api_routes.export_path(path):
             resources.bounded(result)
         status = 200
     except APIError as exc:

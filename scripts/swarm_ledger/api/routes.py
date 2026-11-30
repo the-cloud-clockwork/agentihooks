@@ -259,6 +259,11 @@ def record_path(path: str) -> bool:
     return len(parts) == 2 and parts[0] in models.RECORD_COLLECTIONS and bool(parts[1])
 
 
+def export_path(path: str) -> bool:
+    """Whether ``path``, a resource path relative to its ledger with or without a query, names an export."""
+    return urlsplit(path).path in EXPORT_PATHS
+
+
 def own_rows(path: str) -> tuple[str, ...]:
     """The stored parts a read of path needs when it needs only some of the ledger, else none."""
     record, _, thread = path.rpartition("/")
@@ -375,7 +380,7 @@ def ledger_operation(handler: object, services: Services, slug: str, path: str, 
         return admin.lifecycle(services, principal, slug, payload)
     if path == "swarm/actions":
         return admin.control(services, slug, principal, payload)
-    if path in ("export", "swarm/export"):
+    if export_path(path):
         return export(handler, services, slug, path, payload)
     if path == "operations":
         request_metrics.detailed(operation_kinds(cast(dict[str, Any], payload)))
@@ -588,7 +593,7 @@ def handle(handler: object, services: Services) -> None:
             return None
         if isinstance(result, task_list.Page):
             return handler.send(200, result.text(), "application/json")
-        if not urlsplit(handler.path).path.endswith("/export"):
+        if not export_path(urlsplit(cast(str, handler.path)).path.removeprefix("/api/v1/ledgers/").partition("/")[2]):
             resources.bounded(result)
         status = 200
     except APIError as exc:
