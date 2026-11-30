@@ -2,6 +2,7 @@ import io
 import json
 import subprocess
 from email.message import Message
+from http.client import IncompleteRead
 from urllib.error import HTTPError, URLError
 
 import pytest
@@ -260,7 +261,7 @@ def test_gateway_headers_carry_the_key_and_the_access_pair_by_name():
 @pytest.mark.parametrize(
     ("error", "message"),
     [
-        (HTTPError("u", 401, "no", Message(), io.BytesIO(b"secret k1")), "^sonnet: HTTP 401$"),
+        (HTTPError("u", 401, "no", Message(), io.BytesIO(b"")), "^sonnet: HTTP 401$"),
         (URLError("down"), "^sonnet: URLError$"),
         (TimeoutError(), "^sonnet: TimeoutError$"),
     ],
@@ -280,6 +281,130 @@ def test_ask_model_reports_transport_failures_without_the_key(error, message):
 def test_ask_model_refuses_an_unreadable_answer(payload):
     with pytest.raises(rc.ModelError, match="^sonnet: unreadable response$"):
         rc.ask_model(_change(), "https://gw", ACCESS, "sonnet", lambda request, timeout: _Response(payload))
+
+
+def _refusal(code: int, body: bytes, headers: dict[str, str] | None = None) -> HTTPError:
+    message = Message()
+    for name, value in (headers or {}).items():
+        message[name] = value
+    return HTTPError("u", code, "no", message, io.BytesIO(body))
+
+
+def _refused(error: Exception, access: dict[str, str] = ACCESS) -> str:
+    def opener(request: object, timeout: float) -> None:
+        raise error
+
+    with pytest.raises(rc.ModelError) as raised:
+        rc.ask_model(_change(), "https://gw", access, "sonnet", opener)
+    return str(raised.value)
+
+
+class _UnreadableBody(io.BytesIO):
+    def __init__(self, failure: Exception) -> None:
+        super().__init__()
+        self.failure = failure
+
+    def read(self, size: int | None = -1) -> bytes:
+        raise self.failure
+
+
+@pytest.mark.feature("release-changelog-refusal-reason")
+def test_ask_model_keeps_the_litellm_refusal_type_and_message() -> None:
+    refusal = {
+        "error": {
+            "message": "Budget has been exceeded! Key=agentihooks-changelog-prod (sk-...zz9Q) Current cost: 5.0011, "
+            "Max budget: 5.0",
+            "type": "budget_exceeded",
+            "param": None,
+            "code": "422",
+        }
+    }
+    headers = {"server": "cloudflare", "content-type": "application/json"}
+    assert _refused(_refusal(422, json.dumps(refusal).encode(), headers)) == (
+        "sonnet: HTTP 422: litellm budget_exceeded: Budget has been exceeded! Key=agentihooks-changelog-prod ([redacted]) "
+        "Current cost: 5.0011, Max budget: 5.0"
+    )
+
+
+@pytest.mark.feature("release-changelog-refusal-reason")
+def test_ask_model_quotes_the_cloudflare_block_page_and_its_ray() -> None:
+    page = (
+        b"<!DOCTYPE html><html><head><title>Attention Required! | Cloudflare</title>"
+        b"<STYLE>\nbody { color: red }\n</STYLE><script>\nvar cf = 1;\n</script ></head>"
+        b"<body><h1>Sorry, you have been blocked</h1></body></html>"
+    )
+    headers = {"server": "cloudflare", "cf-ray": "9f8e7d6c5b4e3210-FRA", "content-type": "text/html; charset=UTF-8"}
+    assert _refused(_refusal(403, page, headers)) == (
+        "sonnet: HTTP 403: Attention Required! | Cloudflare Sorry, you have been blocked, "
+        "cloudflare ray 9f8e7d6c5b4e3210-FRA"
+    )
+
+
+@pytest.mark.feature("release-changelog-refusal-reason")
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        (b'{"detail": "Not authenticated"}', '{"detail": "Not authenticated"}'),
+        (b'["refused"]', '["refused"]'),
+        (b'{"error": "flat"}', '{"error": "flat"}'),
+        (b'{"error": {"message": "no type"}}', "litellm no type"),
+        (b'{"error": {"param": null}}', '{"error": {"param": null}}'),
+        (b"refused \xff here", "refused \N{REPLACEMENT CHARACTER} here"),
+        (b"secret k1", "secret [redacted]"),
+        (b"risk-based refusal", "risk-based refusal"),
+    ],
+    ids=[
+        "detail",
+        "list",
+        "flat-error",
+        "message-only",
+        "error-says-nothing",
+        "invalid-utf8",
+        "plain-text-key",
+        "word-ending-in-sk",
+    ],
+)
+def test_ask_model_quotes_a_refusal_that_is_not_a_litellm_error_object(body: bytes, reason: str) -> None:
+    assert _refused(_refusal(401, body)) == f"sonnet: HTTP 401: {reason}"
+
+
+@pytest.mark.feature("release-changelog-refusal-reason")
+def test_ask_model_redacts_every_gateway_credential_the_refusal_echoes() -> None:
+    access = {"Authorization": "Bearer K7", "Cf-Access-Client-Id": "I5", "Cf-Access-Client-Secret": "S9"}
+    echoed = "Bearer K7 from I5 with S9 as sk-live0042 and [sk-live0043] refused"
+    body = json.dumps({"error": {"type": "auth_error", "message": echoed}}).encode()
+    assert _refused(_refusal(401, body), access) == (
+        "sonnet: HTTP 401: litellm auth_error: Bearer [redacted] from [redacted] with [redacted] as [redacted] "
+        "and [[redacted]] refused"
+    )
+
+
+@pytest.mark.feature("release-changelog-refusal-reason")
+def test_ask_model_redacts_no_empty_credential() -> None:
+    access = {"Authorization": "Bearer ", "Cf-Access-Client-Id": "", "Cf-Access-Client-Secret": ""}
+    assert _refused(_refusal(401, b"refused"), access) == "sonnet: HTTP 401: refused"
+
+
+@pytest.mark.feature("release-changelog-refusal-reason")
+def test_ask_model_bounds_a_long_refusal_to_one_line() -> None:
+    reason = _refused(_refusal(502, b"upstream\n  connect error " + b"x" * 5000))
+    assert reason.startswith("sonnet: HTTP 502: upstream connect error x")
+    assert "\n" not in reason
+    assert len(reason) == len("sonnet: HTTP 502: ") + 300
+
+
+@pytest.mark.feature("release-changelog-refusal-reason")
+@pytest.mark.parametrize("body", [b"", b"  \n "], ids=["empty", "blank"])
+def test_ask_model_keeps_the_bare_status_when_the_refusal_says_nothing(body: bytes) -> None:
+    assert _refused(_refusal(500, body)) == "sonnet: HTTP 500"
+
+
+@pytest.mark.feature("release-changelog-refusal-reason")
+@pytest.mark.parametrize(
+    "failure", [OSError("connection reset"), IncompleteRead(b"partial")], ids=["os-error", "incomplete-read"]
+)
+def test_ask_model_keeps_the_status_when_the_refusal_body_cannot_be_read(failure: Exception) -> None:
+    assert _refused(HTTPError("u", 502, "no", Message(), _UnreadableBody(failure))) == "sonnet: HTTP 502"
 
 
 def test_render_release_names_date_hash_pull_request_and_author():

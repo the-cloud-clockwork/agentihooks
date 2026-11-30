@@ -3,7 +3,9 @@
   "features": [
     {
       "id": "swarm-review-close",
-      "rules": ["review-events-omit-terminal-pulls"],
+      "rules": [
+        "review-events-omit-terminal-pulls"
+      ],
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-review-closes-with-pull",
       "behaviour": "The review pass scopes out open unclaimed pull and merge group reviews on terminal pull events or bounded hub state backfill, retires older release reviews of the same repository, and atomically preserves claimed work while keeping creation and replay behavior.",
@@ -40,28 +42,6 @@
         "tests/tick/steps/test_review_close.py::test_merge_group_repository_can_contain_the_commit_segment",
         "tests/tick/steps/test_review_close.py::test_backfill_cursor_advances_after_an_open_pull",
         "tests/tick/steps/test_review_close.py::test_backfill_fallback_deadline_limits_cursor_writes"
-      ]
-    },
-    {
-      "id": "ledger-page-section-loads",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-page-section-loads",
-      "behaviour": "Ledger sections and swarm parts start together, settle independently, show a muted unreadable line only for a failed read and recover without reloading successful siblings.",
-      "seam": "Page boot, named section and swarm reads, section render failure state and retry",
-      "tests": [
-        "tests/swarm_ledger/test_page_section_loads.py::test_successful_reads_keep_every_ledger_section_available",
-        "tests/swarm_ledger/test_page_section_loads.py::test_metadata_observation_does_not_acknowledge_unread_section_changes",
-        "tests/swarm_ledger/test_page_section_loads.py::test_a_row_patch_retries_a_failed_first_page_without_losing_untouched_rows",
-        "tests/swarm_ledger/test_page_section_loads.py::test_a_failed_reread_keeps_the_shown_rows_and_adds_one_unreadable_line",
-        "tests/swarm_ledger/test_page_section_loads.py::test_the_page_reads_named_parts_and_never_the_whole_summary_or_swarm",
-        "tests/swarm_ledger/test_page_section_loads.py::test_a_change_during_boot_reconciles_before_an_older_read_can_overwrite_it",
-        "tests/swarm_ledger/test_page_section_loads.py::test_metadata_recovery_finishes_the_complete_open_sections",
-        "tests/swarm_ledger/test_design_system.py::test_the_unreadable_section_rule_is_mirrored",
-        "tests/swarm_ledger/test_page_section_loads.py::test_the_unreadable_line_is_muted_and_a_planted_emphasis_fails",
-        "tests/swarm_ledger/test_page_section_loads.py::test_one_failed_read_leaves_every_other_section_shown",
-        "tests/swarm_ledger/test_page_section_loads.py::test_all_reads_start_and_siblings_render_while_meta_is_pending",
-        "tests/swarm_ledger/test_page_section_loads.py::test_a_failed_section_retries_without_reading_successful_siblings",
-        "tests/swarm_ledger/test_page_section_loads.py::test_one_failed_swarm_part_leaves_the_other_strips_shown"
       ]
     },
     {
@@ -2390,7 +2370,9 @@
         "tests/swarm/test_readiness.py::test_an_offer_carries_only_the_quota_restrictions_needed_before_claim",
         "tests/swarm/test_readiness.py::test_publish_refreshes_quota_metadata_without_a_new_claim_generation"
       ],
-      "rules": ["event-claim-before-account-eligibility"]
+      "rules": [
+        "event-claim-before-account-eligibility"
+      ]
     },
     {
       "id": "hub-admission-expert-room-reserve",
@@ -4678,7 +4660,9 @@
     },
     {
       "id": "tick-lost-agent-keeps-record-until-retired",
-      "rules": ["lost-reap-drops-after-refused-retire"],
+      "rules": [
+        "lost-reap-drops-after-refused-retire"
+      ],
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lost-master-recovery-pane",
       "behaviour": "A lost agent stays recorded while pane retirement refuses, records the refusal and retries next tick; successful retirement closes the pane and drops the record. Deliberate termination also preserves its record on retirement refusal.",
@@ -6280,7 +6264,9 @@
         "tests/swarm/test_dispatcher.py::test_small_lanes_keep_a_positive_focus_share",
         "tests/swarm/test_dispatcher.py::test_small_lanes_yield_focus_when_disabled_or_full"
       ],
-      "rules": ["focus-share-floor-division"]
+      "rules": [
+        "focus-share-floor-division"
+      ]
     },
     {
       "id": "swarm-review-dispatcher-lane-cap",
@@ -11913,7 +11899,7 @@
       "id": "launch-hotfix-promotion",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-stall-hotfix-route",
-      "behaviour": "A dev push of a pull request labelled launch hotfix when it entered the merge queue, whose own Gate — Required passed on its head promotes once the unit suite passes, even when unrelated promotion checks are red, and the red run still files its fixer tasks; an unlabelled pull request, a pull request whose own grade did not pass or a red unit suite never takes the route.",
+      "behaviour": "A dev push of a pull request labelled launch hotfix when it entered the merge queue, whose own Gate \u2014 Required passed on its head promotes once the unit suite passes, even when unrelated promotion checks are red, and the red run still files its fixer tasks; an unlabelled pull request, a pull request whose own grade did not pass or a red unit suite never takes the route.",
       "seam": "the Tests workflow launch-hotfix job through scripts.ci_launch_hotfix, the promote job condition, and promotion_watch.refresh",
       "tests": [
         "tests/contracts/promotion/test_workflow.py::test_a_launch_hotfix_promotes_past_a_red_promotion_dependency_in_hotfix_mode",
@@ -13726,7 +13712,9 @@
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-intake-drain",
       "behaviour": "One scheduler intake drains successive head consumer batches until a short or empty fetch or a ten second monotonic budget ends, including batches containing only completed checks, while preserving delivery order and keeping collected heads unacknowledged if a later fetch or observer fails. Remaining heads are read on the next call so release and admission can continue each pass.",
       "seam": "scripts.ci_lab.scheduler.BusInbox.heads over a paginated bus consumer and a controlled monotonic clock",
-      "rules": ["lab-intake-single-batch"],
+      "rules": [
+        "lab-intake-single-batch"
+      ],
       "tests": [
         "tests/ci_lab/test_scheduler_intake.py::test_one_intake_drains_a_backlog_larger_than_the_default_batch",
         "tests/ci_lab/test_scheduler_intake.py::test_a_short_or_empty_batch_ends_intake_without_another_fetch",
@@ -17726,6 +17714,19 @@
         "tests/tick/steps/test_thin_task_pass.py::test_cleanup_preserves_ordinary_thin_task_generation_in_the_same_pass",
         "tests/tick/steps/test_thin_task_pass.py::test_documentation_without_a_dependency_field_stays_open"
       ]
+    },
+    {
+      "id": "identity-pin-ignores-other-namespace-records",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-identity-stale-pid-name",
+      "behaviour": "The identity pin never takes a session registry name or swarm from a record stamped in another process namespace than the caller's, so a Codex sandbox command whose agent pid is 1 takes its own AGENTIHOOKS_AGENT_NAME instead of the name of an ended session the pod registered under pid 1.",
+      "seam": "scripts.gates.base.Who.from_env with hooks.context.broadcast.session_name and session_swarm",
+      "tests": [
+        "tests/gates/test_who_registry_namespace.py::test_a_command_in_the_registering_namespace_keeps_the_registry_name",
+        "tests/gates/test_who_registry_namespace.py::test_a_sandboxed_command_takes_its_own_name_over_a_pid_one_record_of_the_pod",
+        "tests/gates/test_who_registry_namespace.py::test_a_record_from_another_namespace_gives_no_name_and_no_swarm",
+        "tests/gates/test_who_registry_namespace.py::test_an_unreadable_local_namespace_refuses_stamped_records_and_keeps_unstamped_ones"
+      ]
     }
   ],
   "unmapped_rules": [
@@ -17835,6 +17836,11 @@
       "id": "swarm-image-import-pins",
       "reason": "The swarm image import pin check is reverted because its lock pins put the OpenTelemetry SDK and tree sitter into the swarm image, which the swarm image smoke forbids; the pin check returns in its own task under a new feature id.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/promo-45389865223-0"
+    },
+    {
+      "id": "ledger-page-section-loads",
+      "reason": "The page section and swarm part loads are reverted because the page seeded about seventeen section reads at once and both hosted ledger pods were OOMKilled on the release that adds them; the page change returns on cached reads under a new feature id.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-revert-page-section-load"
     }
   ]
 }

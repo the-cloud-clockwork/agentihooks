@@ -42,6 +42,11 @@ class RedisVectorStore:
         payload = json.dumps({"text": instruction.text, "vector": vector}, allow_nan=False)
         self.client.hset(self._key(namespace), instruction.ref, payload)
 
+    def references(self, namespace: str) -> tuple[str, ...]:
+        return tuple(
+            ref.decode() if isinstance(ref, bytes) else ref for ref in self.client.hgetall(self._key(namespace))
+        )
+
     def delete(self, namespace: str, ref: str) -> None:
         self.client.hdel(f"{self._key(namespace)}:registrations", ref)
         self.client.hdel(self._key(namespace), ref)
@@ -61,7 +66,7 @@ class RedisVectorStore:
         row: _CheckpointRow = json.loads(raw)
         superseded = row.get("superseded")
         if superseded is None:
-            return None
+            return Registration(Instruction(ref, row["text"]), tuple(row["vector"]), (), True, row["reason"])
         return Registration(
             Instruction(ref, row["text"]),
             tuple(row["vector"]),

@@ -82,7 +82,7 @@ def test_the_page_sends_its_cursor_in_a_header_and_reloads_without_it_after_410(
     context, page, seen = stub_page(browser, [(doc, SWARM, "first"), 410, (doc, SWARM, "second")])
     page.wait_for_function("() => document.querySelector('#swarm-state').textContent === 'running'")
     for _ in range(80):
-        if sum(streamed(r["url"]) for r in seen) >= 4:
+        if sum(is_events(r["url"]) for r in seen) >= 4:
             break
         page.wait_for_timeout(100)
     context.close()
@@ -95,6 +95,7 @@ def test_the_page_sends_its_cursor_in_a_header_and_reloads_without_it_after_410(
         "http://ledger.test/api/v1/layout",
         "http://ledger.test/api/v1/ledgers/__LEDGER_SLUG__/architecture",
         "http://ledger.test/api/v1/ledgers/__LEDGER_SLUG__/orders",
+        "http://ledger.test/api/v1/ledgers/__LEDGER_SLUG__/swarm",
         "http://ledger.test/api/v1/ledgers/__LEDGER_SLUG__/swarm/models",
     ]
 
@@ -164,26 +165,9 @@ def test_tabs_get_ledger_and_swarm_changes_without_polling_the_document(browser:
     ]
     ledger = f"/api/v1/ledgers/{SLUG}"
     allowed = {f"{ledger}/{part}" for part in ("events", "summary", "swarm", "swarm/models", "architecture")}
-    allowed.update(
-        f"{ledger}/sections/{name}"
-        for name in (
-            "priorities",
-            "questions",
-            "notes",
-            "chat",
-            "artifacts",
-            "artifact_trash",
-            "sources",
-            "plans",
-            "marks",
-            "phase_status",
-            "meta",
-        )
-    )
-    allowed.update(f"{ledger}/swarm/{name}" for name in status["value"])
     assert [path for _, path in reads if path.split("?")[0] == f"{ledger}/events"] == [f"{ledger}/events"] * 2
     assert all(
-        path.split("?")[0] in allowed
+        path in allowed
         or path in ("/api/v1/tips", f"/api/{SLUG}/session")
         or "?state=open&" in path
         or (path.startswith(f"{ledger}/swarm/") and "limit=100" in path)
