@@ -401,6 +401,11 @@ def test_unavailable_revision_is_a_cache_miss_without_redis_error(
     assert messages == []
 
 
+def _delivered_again(partial_read: dict[str, Any], identity: dict[str, str]) -> dict[str, Any]:
+    """Return a Read of exactly the lines the fixture delivered, made by the given caller."""
+    return {**partial_read, **identity, "tool_input": {**partial_read["tool_input"], "offset": 1, "limit": 402}}
+
+
 @pytest.mark.feature("read-cache-per-agent")
 @pytest.mark.parametrize(
     ("reader", "follower"),
@@ -414,7 +419,7 @@ def test_the_same_reader_rereading_its_own_lines_is_still_refused(
 
     on_post_tool_use({**partial_read, **reader})
     with pytest.raises(BlockAction, match="already in context"):
-        on_pre_tool_use({**partial_read, **follower})
+        on_pre_tool_use(_delivered_again(partial_read, follower))
 
 
 @pytest.mark.feature("read-cache-per-agent")
@@ -422,7 +427,7 @@ def test_sibling_sub_agents_of_one_session_each_read_the_same_lines(partial_read
     from hooks.hook_manager import on_post_tool_use, on_pre_tool_use
 
     on_post_tool_use({**partial_read, "agent_id": "scout-one"})
-    on_pre_tool_use({**partial_read, "agent_id": "scout-two"})
+    on_pre_tool_use(_delivered_again(partial_read, {"agent_id": "scout-two"}))
 
 
 @pytest.mark.feature("read-cache-per-agent")
@@ -437,7 +442,7 @@ def test_parent_and_sub_agent_reads_never_refuse_each_other(
     from hooks.hook_manager import on_post_tool_use, on_pre_tool_use
 
     on_post_tool_use({**partial_read, **reader})
-    on_pre_tool_use({**partial_read, **follower})
+    on_pre_tool_use(_delivered_again(partial_read, follower))
 
 
 @pytest.mark.feature("read-cache-per-agent")
