@@ -142,7 +142,7 @@ class _WriteIndex:
     @cached_property
     def names(self) -> dict[str, list[str]]:
         rows: list[dict[str, Any]] = self.doc.get("freezes") or []
-        targets = {self.target, *(row["target"] for row in rows if row.get("locked"))}
+        targets = {self.target, *(row["target"] for row in rows)}
         names = {target: [target, re.split(r"[/:]", target)[1]] for target in targets}
         for collection in {target.split("/")[0] for target in targets if "/" in target}:
             for item in self.doc.get(collection) or []:
@@ -247,8 +247,10 @@ def _released(
 
 
 def _bound(message: str, row: dict[str, Any], op: dict[str, Any], index: _WriteIndex) -> bool:
-    named = {target for target in index.names if _names(message, target, index)}
-    return not named or not named.isdisjoint((row["target"], op["target"]))
+    own = (row["target"], op["target"])
+    return any(_names(message, target, index) for target in own) or not any(
+        _names(message, target, index) for target in index.names
+    )
 
 
 def _names(text: str, target: str, index: _WriteIndex) -> bool:
