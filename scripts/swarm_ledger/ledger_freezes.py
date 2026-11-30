@@ -161,7 +161,7 @@ def ordered(by: str, words: str) -> bool:
 @dataclass
 class _WriteIndex:
     doc: dict[str, Any]
-    target: str
+    target: str = ""
     graph: dict[str, Any] = field(default_factory=dict)
     found: dict[str, frozenset[str]] = field(default_factory=dict, init=False)
 
@@ -336,7 +336,7 @@ def _exposure_refusal(doc: dict[str, Any], target: str, by: str, words: str) -> 
 def _clear(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words: str) -> bool:
     target: str = op["target"]
     rows: list[dict[str, Any]] = doc.get("freezes", [])
-    index = _WriteIndex(doc, target)
+    index = _WriteIndex(doc)
     gone = [row for row in rows if row["target"] == target]
     if not gone and not selector(target) and target not in project(doc)[0]:
         ctx.refused.append(f"{op['op']} refused: target {target} does not exist")

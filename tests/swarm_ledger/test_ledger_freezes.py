@@ -1194,7 +1194,7 @@ def test_his_words_naming_an_item_with_no_freeze_row_release_no_locked_focus(nam
 def test_his_words_naming_a_freeze_target_the_ledger_no_longer_holds_release_no_other_focus() -> None:
     doc = {"plans": [{"id": "a", "title": "Plan a"}], "freezes": [{"target": "tasks/t-gone"}, {"target": "plans/a"}]}
     kept, gone = {"target": "plans/a"}, {"target": "tasks/t-gone"}
-    index = ledger_freezes._WriteIndex(doc, "plans/a")
+    index = ledger_freezes._WriteIndex(doc)
     assert not ledger_freezes._bound("The t-gone work is done, drop that focus now", kept, kept, index)
     assert ledger_freezes._bound("The work is done, drop that focus now", kept, kept, index)
     assert ledger_freezes._bound("The t-gone work and plan a are done, drop that focus now", gone, gone, index)
