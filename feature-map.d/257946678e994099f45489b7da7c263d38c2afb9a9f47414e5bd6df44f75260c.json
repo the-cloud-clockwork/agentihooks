@@ -1,0 +1,11 @@
+{
+  "id": "watch-owner-falls-back-from-a-gone-claimant",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-operator-reply-unseen",
+  "behaviour": "An operator write on a task whose claimant is no longer a live swarm agent is owed by the orchestrator, as operator mail already routes it, so the master ledger watch prints it even while the finished claimant stays in the crew list; without a readable swarm the claimant keeps it.",
+  "seam": "scripts.swarm_ledger.ledger_gate.owner and owes with a live set from scripts.swarm.operator_mail.live_names, read by watch_ledger.Watch.live",
+  "tests": [
+    "tests/swarm_ledger/test_watch_owner.py::test_a_task_comment_whose_claimant_left_the_swarm_shows_in_the_master_watch",
+    "tests/swarm_ledger/test_watch_owner.py::test_the_owner_keeps_a_live_claimant_and_every_claimant_without_a_live_set"
+  ]
+}
