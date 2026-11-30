@@ -4,6 +4,9 @@
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-preempt-hub-placement-probe",
   "behaviour": "Hub preemption asks a holder to hand off only when its hive can serve the waiting task, respecting workstation and hive pins, capabilities, draining state, permitted harnesses, quota readings and handoff account exclusions and account capacity released by that holder.",
   "seam": "Preemption.poll handoff inbox delivery",
+  "rules": [
+    "hub-preemption-unconditional-placement"
+  ],
   "tests": [
     "tests/hub/test_preemption_placement.py::test_workstation_task_asks_a_workstation_holder",
     "tests/hub/test_preemption_placement.py::test_workstation_task_never_asks_a_remote_holder",
@@ -16,6 +19,6 @@
     "tests/hub/test_preemption_placement.py::test_quota_handoff_needs_an_account_other_than_its_predecessor",
     "tests/hub/test_preemption_placement.py::test_preemption_respects_hub_quota_readings_and_release_credit",
     "tests/hub/test_preemption_placement.py::test_lane_agent_must_permit_the_waiting_harness",
-    "tests/hub/test_preemption_placement.py::test_placement_hands_the_lane_and_task_to_its_probe"
+    "tests/hub/test_preemption_placement.py::test_one_account_slots_bus_serves_a_whole_pass"
   ]
 }

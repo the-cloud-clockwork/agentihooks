@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
+from scripts.events import factory
 from scripts.events.config import BusConfig
 from scripts.hive import placement, registry
 from scripts.hub import admission_seats, lease
@@ -23,7 +24,27 @@ def _holds(holder: AgentRecord, harness: str, account: str) -> bool:
     return harness == holder.harness and placement.account_key(account) == placement.account_key(holder.account)
 
 
-def _placement(store: Any, config: SwarmConfig, now: int) -> preempt.Placement:
+class _Slots:
+    """The account slots bucket of one preemption pass, opened on its first read and closed with the pass."""
+
+    def __init__(self) -> None:
+        self._bus: Any = None
+        self._bucket: Any = None
+
+    def __call__(self) -> Any:
+        if self._bus is None:
+            self._bus = factory.open_bus(BusConfig.from_environ())
+            self._bucket = self._bus.state("account-slots")
+        return self._bucket
+
+    def close(self) -> None:
+        if self._bus is not None:
+            self._bus.close()
+
+
+def _eligible(
+    store: Any, config: SwarmConfig, now: int, slots: _Slots
+) -> Callable[[str, dict[str, Any], AgentRecord], bool]:
     records: dict[str, Any] = {}
     environ = dict(os.environ)
     accounts: list[capacity.Account] | None = None
@@ -38,8 +59,8 @@ def _placement(store: Any, config: SwarmConfig, now: int) -> preempt.Placement:
             task, hive, readiness.declared(store, hive)
         ):
             return False
-        slots: list[dict[str, Any]] = record.get("slots") or []
-        if not slots:
+        seats: list[dict[str, Any]] = record.get("slots") or []
+        if not seats:
             return bool(offer_quota.permitted(config, lane, task))
 
         def account_fits(slot: dict[str, Any]) -> bool:
@@ -56,14 +77,14 @@ def _placement(store: Any, config: SwarmConfig, now: int) -> preempt.Placement:
 
         credited = [
             {**slot, "cap": slot["cap"] + int(_holds(holder, slot["harness"], slot["account"]))}
-            for slot in slots
+            for slot in seats
             if slot["cap"] is not None and slot["cap"] > 0 and account_fits(slot)
         ]
         return bool(credited) and admission_seats.available(
-            hive, credited, tuple(slot["harness"] for slot in credited), now
+            hive, credited, tuple(slot["harness"] for slot in credited), now, slots
         )
 
-    return preempt.Placement(eligible)
+    return eligible
 
 
 class Preemption:
@@ -109,13 +130,18 @@ class Preemption:
             return
         doc = self._source.state(slug)
         rows = {task["id"]: task for task in doc["tasks"]}
+        slots = _Slots()
         seats = preempt.Seats(
             rows,
             tick._ended,
             tick._current_owner,
             tick.ready_in_order,
-            _placement(self._store, config, now),
+            preempt._places,
             tick.claim_view,
+            eligible=_eligible(self._store, config, now, slots),
         )
-        for action in tick.skip_refused(preempt.run, slug, config, self._store, doc, now, seats):
-            print(f"hub: preemption swarm={slug}: {action}", file=sys.stderr)
+        try:
+            for action in tick.skip_refused(preempt.run, slug, config, self._store, doc, now, seats):
+                print(f"hub: preemption swarm={slug}: {action}", file=sys.stderr)
+        finally:
+            slots.close()

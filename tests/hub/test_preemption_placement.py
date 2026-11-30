@@ -225,7 +225,26 @@ def test_lane_agent_must_permit_the_waiting_harness(
 
 
 @pytest.mark.feature("hub-preemption-placeable-hive")
-def test_placement_hands_the_lane_and_task_to_its_probe() -> None:
-    probe = preempt.Placement(lambda lane, task, holder: True, lambda lane, task: f"{lane} {task['id']}")
+def test_one_account_slots_bus_serves_a_whole_pass(rig: SimpleNamespace) -> None:
+    rig.store.update(SLUG, max_eng=2)
+    other = rig.store.start_execution(
+        SLUG,
+        AgentRecord(
+            rig.store.next_name(SLUG, "eng", 1_001),
+            "eng",
+            "other",
+            harness="claude",
+            account="b",
+            hive="remote",
+            seat=f"eng-2@{SLUG}",
+        ),
+    )
+    rig.rows["other"] = {"id": "other", "lane": "eng", "state": "claimed", "claimed_by": other.name}
+    rig.store.claim(SLUG, "other", other.name, 600_000)
+    rig.rows["second"] = {"id": "second", "lane": "eng", "state": "open", "rank": "urgent"}
+    rig.records["remote"]["slots"].append({"harness": "claude", "account": "b", "cap": 1})
+    opened: Any = factory.open_bus
 
-    assert probe("eng", {"id": "urgent"}) == "eng urgent"
+    assert sorted(asks(rig)) == ["lower", "other"]
+    opened.assert_called_once_with(BusConfig.from_environ())
+    opened.return_value.close.assert_called_once_with()

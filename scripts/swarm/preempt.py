@@ -7,6 +7,7 @@ reservation back and give that seat to no other lane."""
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from scripts.inbox import store as inbox_store
@@ -35,6 +36,10 @@ TEXT = (
 )
 
 
+def _anywhere(lane: str, task: dict[str, Any], holder: AgentRecord) -> bool:
+    return True
+
+
 @dataclass(frozen=True)
 class Seats:
     rows: dict
@@ -43,6 +48,7 @@ class Seats:
     ready: Callable
     placement: Callable
     view: Callable[..., Any] | None = None
+    eligible: Callable[[str, dict[str, Any], AgentRecord], bool] = _anywhere
 
     def holds(self, agent) -> bool:
         return not self.ended(agent, self.rows) and self.owner(agent, self.rows.get(agent.task, {}))
@@ -71,19 +77,6 @@ def _places(lane: str, task: dict) -> str:
     return ""
 
 
-@dataclass(frozen=True)
-class Placement:
-    eligible: Callable[[str, dict[str, Any], AgentRecord], bool]
-    probe: Callable[[str, dict[str, Any]], str] = _places
-
-    def __call__(self, lane: str, task: dict[str, Any]) -> str:
-        return self.probe(lane, task)
-
-
-def _eligible(probe: Callable, lane: str, task: dict[str, Any], holder: AgentRecord) -> bool:
-    return not isinstance(probe, Placement) or probe.eligible(lane, task, holder)
-
-
 def probe(runtime, lane: str, task: dict) -> str:
     from scripts.swarm.profile_choice import ProfileUnresolved
     from scripts.swarm.seat_spawn import placed_elsewhere
@@ -105,7 +98,7 @@ def run(slug: str, config: Any, store: Any, doc: dict, now_ms: int, seats: Seats
         if cap and len(holders) >= cap:
             claims = claims if claims is not None else seats.claim_view(slug, store, doc, dispatched)
             full[lane] = (seats.claimable(slug, store, doc, lane, dispatched, claims), holders)
-    return step(slug, store, seats.rows, doc, full, now_ms, seats.placement)
+    return step(slug, store, seats.rows, doc, full, now_ms, seats.placement, seats.eligible)
 
 
 def yielding(store, slug: str, doc: dict, dispatched):
@@ -137,10 +130,18 @@ def preferred(task: dict, doc: dict, graph: dict, back: set[str] | None = None) 
 
 
 def step(
-    slug: str, store: RedisStore, rows: dict, doc: dict, full: dict, now_ms: int, probe: Callable = _places
+    slug: str,
+    store: RedisStore,
+    rows: dict,
+    doc: dict,
+    full: dict,
+    now_ms: int,
+    probe: Callable = _places,
+    eligible: Callable[[str, dict[str, Any], AgentRecord], bool] = _anywhere,
 ) -> list[str]:
     """full maps each lane whose every seat is busy to its claimable tasks in claim order and its live holders;
-    probe(lane, task) returns why placement refuses the task now, empty when it would place."""
+    probe(lane, task) returns why placement refuses the task now, empty when it would place; eligible(lane, task,
+    holder) says whether the holder's hive could place the task once the holder leaves."""
     from scripts.hive import placement_waits
     from scripts.swarm import claim_order
 
@@ -158,17 +159,12 @@ def step(
             if _refused(refused.get(task["id"]), lane, now_ms):
                 continue
             victim = _victim(
-                [
-                    a
-                    for a in holders
-                    if a.name not in asked
-                    and not _recent_victim(slug, store, a.task, now_ms)
-                    and _eligible(probe, lane, task, a)
-                ],
+                [a for a in holders if a.name not in asked and not _recent_victim(slug, store, a.task, now_ms)],
                 rows,
                 doc,
                 graph,
                 back,
+                partial(eligible, lane, task),
             )
             if victim is not None and not probe(lane, task):
                 asked[victim.name] = json.dumps([task["id"], now_ms])
@@ -233,8 +229,9 @@ def _victim(
     doc: dict[str, Any],
     graph: dict[str, Any],
     back: set[str],
+    fits: Callable[[AgentRecord], bool],
 ) -> AgentRecord | None:
-    lower = [a for a in holders if not preferred(rows.get(a.task, {}), doc, graph, back)]
+    lower = [a for a in holders if not preferred(rows.get(a.task, {}), doc, graph, back) and fits(a)]
     return max(lower, key=lambda a: (a.task in back, ledger_rank.order(rows[a.task]), a.started_at), default=None)
 
 
