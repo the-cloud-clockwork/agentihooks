@@ -3353,6 +3353,10 @@ after a hive rewrites its report or a hub pod is replaced.
   Two hub pods can decide the same exit at once, because the `lifecycle` and `reconciler` reactors hold separate
   leases. A decision one pod took while an outage was open can land after the other pod released the hold and
   dropped the agent, and no later reading of that exit reaches it.
+- A hub reconciler pass also releases the open span, at the pass time, once the hive's report shows the agent's
+  execution generation in a live pane, among the executions the hive hosts or, for a hub admitted agent, those it was
+  admitted to run. The report counts only when it was observed after the agent's launch and its start event and
+  within the last pass interval. This releases an `exit predates its resume` span once the resumed pane runs.
 - Each write keeps the hash at 100 exits (`ROWS`) by dropping the exits whose latest span released longest ago. An
   exit with an open span is never dropped, so open spans can take the hash past 100.
 
@@ -3364,7 +3368,8 @@ exit held  <agent>  task <task>  hive <hive>  <check>  since <HH:MM> UTC  <minut
 exit hold released  <agent>  task <task>  hive <hive>  <check>  <HH:MM> to <HH:MM> UTC
 ```
 
-The feature map entries `hub-exit-hold-record` and `hub-exit-hold-release-on-drop` list the regression tests.
+The feature map entries `hub-exit-hold-record`, `hub-exit-hold-release-on-drop` and
+`hub-exit-hold-release-on-live-pane` list the regression tests.
 
 #### Inbox wakes during an outage
 
