@@ -16,7 +16,7 @@ import pytest
 from scripts.swarm import ledger_client, merge_queue, queue_priority
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm_ledger import ledger
-from scripts.swarm_ledger.api import routes
+from scripts.swarm_ledger.api import resources, routes
 from scripts.swarm_ledger.api.client import ResourceClient
 from scripts.swarm_ledger.api.errors import APIError
 from scripts.swarm_ledger.repository import sqlite as store
@@ -286,6 +286,28 @@ def test_the_freezes_read_for_a_task_the_ledger_lacks_is_refused(served: Served)
     assert raised.value.code == 404
 
 
+def services_of(tmp_path: Path, tasks: list[dict[str, Any]], records: list[dict[str, str]]) -> Any:
+    repository = store.SQLiteLedgerRepository(tmp_path / store.DATABASE)
+    repository.import_document(SLUG, ledger_state(tasks, records, 0))
+    return as_services(SimpleNamespace(repository=repository))
+
+
+@pytest.mark.feature("merge-priority-scoped-freeze-read")
+def test_the_route_answers_the_covering_records_with_their_revision(tmp_path: Path) -> None:
+    services = services_of(tmp_path, [SLICED], [focus("plans/a"), freeze("lane:ci")])
+    reply = routes.ledger_read(services, SLUG, "freezes", {"task": "t9"})
+    assert [(row["verb"], row["target"]) for row in reply["data"]] == [("focus", "plans/a")]
+    assert reply["revision"] == resources.revision(reply["data"])
+
+
+@pytest.mark.feature("merge-priority-scoped-freeze-read")
+def test_the_route_refuses_a_task_the_ledger_lacks_as_missing(tmp_path: Path) -> None:
+    services = services_of(tmp_path, [SLICED], [focus("plans/a")])
+    with pytest.raises(APIError) as refused:
+        routes.ledger_read(services, SLUG, "freezes", {"task": "gone"})
+    assert (refused.value.status, refused.value.code, str(refused.value)) == (404, "resource_missing", "No such task")
+
+
 @pytest.mark.feature("merge-priority-scoped-freeze-read")
 def test_entitlement_reads_only_the_freezes_covering_each_task_naming_the_pull_request(served: Served) -> None:
     requests = served([OTHER, SLICED], [focus("phases/p"), *UNRELATED, *(freeze(f"tasks/f{n}") for n in range(150))])
@@ -326,14 +348,14 @@ def test_an_older_server_refusing_the_task_key_answers_from_the_whole_freezes_re
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     rows = [focus("plans/a"), freeze("tasks/t2")]
-    reads: list[tuple[str, bool]] = []
+    reads: list[tuple[str, str, bool]] = []
 
     def resource(slug: str, path: str, collection: bool = False, **_: Any) -> list[dict[str, str]]:
-        reads.append((path, collection))
+        reads.append((slug, path, collection))
         if not collection:
             raise refusal(path, 400, "schema_invalid")
         return rows
 
     monkeypatch.setattr(ledger_client, "_ledger", lambda: SimpleNamespace(resource=resource))
     assert LedgerClient().freezes_covering(SLUG, "t9") == rows
-    assert reads == [("freezes?task=t9", False), ("freezes", True)]
+    assert reads == [(SLUG, "freezes?task=t9", False), (SLUG, "freezes", True)]

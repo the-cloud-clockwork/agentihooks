@@ -8,6 +8,8 @@
     "tests/swarm/test_queue_priority_scoped_read.py::test_entitlement_holds_beside_records_covering_no_task",
     "tests/swarm/test_queue_priority_scoped_read.py::test_the_freezes_read_for_a_task_answers_only_the_records_covering_it",
     "tests/swarm/test_queue_priority_scoped_read.py::test_the_freezes_read_for_a_task_the_ledger_lacks_is_refused",
+    "tests/swarm/test_queue_priority_scoped_read.py::test_the_route_answers_the_covering_records_with_their_revision",
+    "tests/swarm/test_queue_priority_scoped_read.py::test_the_route_refuses_a_task_the_ledger_lacks_as_missing",
     "tests/swarm/test_queue_priority_scoped_read.py::test_entitlement_reads_only_the_freezes_covering_each_task_naming_the_pull_request",
     "tests/swarm/test_queue_priority_scoped_read.py::test_an_older_server_refusing_the_task_key_answers_from_the_whole_freezes_read",
     "tests/swarm/test_queue_priority_scoped_read.py::test_any_other_refusal_of_the_freezes_read_for_a_task_is_raised",
