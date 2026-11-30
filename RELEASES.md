@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1338 · 2026-11-30
+
+### 2026-11-30 · 1d1d15977434 · #14469 · @agenticore-app
+
+**Accept guarded review scope out operations in the API schema**
+
+This change updates the API schema to allow the `if_state` and `if_match` guard fields on set operations for the review pass scope-out action, which were previously being rejected before reaching domain validation. Since the schema was blocking the request outright with a "does not match its schema" error, guarded scope out operations could never succeed. Existing ownership and state checks in the domain layer remain unchanged, so claimed or already-done tasks are still correctly refused; this just lets the valid, already-correct payload reach that logic.
+
 ## v2.17.1336 · 2026-11-30
 
 ### 2026-11-30 · c0c58ff498fa · #14468 · @agenticore-app
