@@ -791,7 +791,7 @@ def _plain_give_back_on_release(rig: SimpleNamespace, monkeypatch: pytest.Monkey
 
 
 @pytest.mark.feature("hub-holds-task-after-spawn-refusal")
-@pytest.mark.parametrize("member", ["2.17.1293", "2.17.1330", "2.17.1.dev6547+g137750268"])
+@pytest.mark.parametrize("member", ["2.17.1293", "2.17.1330", "2.17.1.dev6547+g137750268", ""])
 def test_a_plain_give_back_from_a_hive_that_names_its_refusals_is_admitted_again_on_that_hive(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, member: str
 ) -> None:
