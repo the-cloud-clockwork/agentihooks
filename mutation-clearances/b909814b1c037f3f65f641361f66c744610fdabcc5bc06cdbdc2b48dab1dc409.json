@@ -1,0 +1,6 @@
+{
+  "hooks/memory/embedding_process.py:hooks.memory.embedding_process.x\u01c1Provider\u01c1embed:0956a85bdb1a2da0a065b0109ed463d591b3e92e89ee9786e8f9d4bba910f416": {
+    "reader": "standards-reader",
+    "reason": "urllib.request.Request normalizes USER-AGENT and User-Agent to User-agent, preserving the identical header key, value and emitted request."
+  }
+}

@@ -39,6 +39,7 @@ class Settings:
     dimension: int
     rerank_model: str
     judge_model: str
+    relevance_floor: float = 0.5
 
 
 def checked_gateway_url(url: str) -> str:
@@ -58,6 +59,16 @@ def checked_gateway_url(url: str) -> str:
     return checked_url(url)
 
 
+def _relevance_floor() -> float:
+    try:
+        value = float(os.environ.get(f"{PREFIX}_RELEVANCE_FLOOR", "0.5"))
+    except ValueError:
+        raise ValueError("instruction relevance floor must be finite") from None
+    if not math.isfinite(value):
+        raise ValueError("instruction relevance floor must be finite")
+    return value
+
+
 def settings() -> Settings:
     try:
         dimension = int(os.environ.get(f"{PREFIX}_EMBED_DIMENSION", "256"))
@@ -72,6 +83,7 @@ def settings() -> Settings:
         dimension,
         os.environ.get(f"{PREFIX}_RERANK_MODEL", "instruction-register-rerank"),
         os.environ.get(f"{PREFIX}_JUDGE_MODEL", "instruction-register-judge"),
+        relevance_floor=_relevance_floor(),
     )
 
 
@@ -87,7 +99,11 @@ def _post(config: Settings, payload: dict[str, Any]) -> dict[str, Any]:
     request = urllib.request.Request(
         config.url + "/chat/completions",
         data=json.dumps(payload).encode(),
-        headers={"Authorization": f"Bearer {config.key}", "Content-Type": "application/json"},
+        headers={
+            "Authorization": f"Bearer {config.key}",
+            "Content-Type": "application/json",
+            "User-Agent": "agentihooks",
+        },
     )
     try:
         with no_redirect_opener().open(request, timeout=30) as response:
@@ -161,6 +177,7 @@ class GatewayEmbedder(Embedder):
             config.url + "/embeddings",
             config.key,
             response_models=response_models,
+            user_agent="agentihooks",
         )
         try:
             return tuple(provider.embed([text])[0])
