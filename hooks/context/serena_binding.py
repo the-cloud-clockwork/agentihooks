@@ -34,7 +34,7 @@ def _root_file(session_id: str, agent_id: str) -> Path:
 
 def _prune(folder: Path) -> None:
     cutoff = time.time() - TTL_SECONDS
-    for kept in folder.glob("*.root"):
+    for kept in folder.glob("*.root*"):
         with contextlib.suppress(OSError):
             if kept.stat().st_mtime < cutoff:
                 kept.unlink()
