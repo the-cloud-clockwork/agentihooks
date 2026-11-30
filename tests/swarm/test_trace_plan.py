@@ -953,6 +953,78 @@ def test_a_retrace_for_a_new_authorization_counts_no_new_failed_plan(monkeypatch
     assert (record["verdict"], record["failures"], block) == ("fail", 1, False)
 
 
+@pytest.mark.feature("trace-plan-authorization-keeps-size")
+def test_a_new_authorization_on_a_passed_plan_asks_no_size_question_and_keeps_its_size(monkeypatch):
+    pieces = [piece("a"), piece("b"), piece("c")]
+    covered(monkeypatch, 0.9, 0.9, 0.9, confidence=0.6)
+    passed = trace_plan.trace(pieces, INTENT, None)
+    covers = [(f"covers_{n}_0", 0.0) for n in range(3)]
+    fake = covered(monkeypatch, 0.9, 0.9, 0.9, score=2.0, confidence=0.7, covers=covers)
+    later = trace_plan.trace(pieces, {**INTENT, "scope authorizations": [AUTHORIZED]}, passed)
+    [(_, questions, _)] = fake.calls
+    assert list(questions) == ["piece_0", "piece_1", "piece_2", "covers_0_0", "covers_1_0", "covers_2_0"]
+    assert (later["verdict"], later["size"], later["reasons"], later["failures"]) == ("pass", passed["size"], [], 0)
+    assert later["authorizations"] == ["c-41a905ae9d"]
+
+
+@pytest.mark.feature("trace-plan-authorization-keeps-size")
+def test_a_new_authorization_with_appended_pieces_sizes_none_of_the_finished_pieces(monkeypatch):
+    first = {**INTENT, "scope authorizations": [AUTHORIZED]}
+    covered(monkeypatch, 0.9, 0.9, confidence=0.6, covers=[("covers_0_0", 0.0), ("covers_1_0", 0.0)])
+    passed = trace_plan.trace([piece("a"), piece("b")], first, None)
+    covers = [(f"covers_{n}_{g}", 0.9 if (n, g) == (2, 1) else 0.0) for n in range(3) for g in range(2)]
+    fake = covered(monkeypatch, 0.9, 0.9, 0.0, score=2.0, confidence=0.7, covers=covers)
+    state = {**INTENT, "scope authorizations": [AUTHORIZED, SECOND]}
+    later = trace_plan.trace([piece("a"), piece("b"), piece("c")], state, passed)
+    [(_, questions, _)] = fake.calls
+    assert "size" not in questions
+    assert [key for key in questions if key.startswith("piece_")] == ["piece_0", "piece_1", "piece_2"]
+    assert (later["verdict"], later["size"]) == ("pass", passed["size"])
+    assert (later["pieces"][2]["kept"], later["pieces"][2]["authorized"]) == (True, "relay-80db2c4f89")
+
+
+@pytest.mark.feature("trace-plan-authorization-keeps-size")
+def test_a_new_authorization_on_a_passed_plan_writes_no_trace_deny_and_never_blocks(monkeypatch, tmp_path):
+    folder, home, ledger = tmp_path / "t1", tmp_path / "home", Ledger()
+    write_plan(folder)
+    first = {**INTENT, "scope authorizations": [AUTHORIZED]}
+    covered(monkeypatch, 0.9, 0.9, 0.9, confidence=0.6, covers=[(f"covers_{n}_0", 0.0) for n in range(3)])
+    passed, _ = trace_plan.run(folder, first, ledger, WHO, "enforce", home=home, now_ms=11)
+    state, plan = {**INTENT, "scope authorizations": [AUTHORIZED, SECOND]}, DOGHOUSE
+    for n, extra in ((4, "a dog bed"), (5, "a water bowl")):
+        plan += f"- {extra} | doghouse/extra{n} | the master authorized it\n"
+        write_plan(folder, plan)
+        covers = [(f"covers_{i}_{g}", 0.0) for i in range(n) for g in range(2)]
+        covered(monkeypatch, *[0.9] * n, score=2.0, confidence=0.7, covers=covers)
+        record, block = trace_plan.run(folder, state, ledger, WHO, "enforce", home=home, now_ms=11 + n)
+        assert (record["verdict"], record["failures"], block, record["size"]) == ("pass", 0, False, passed["size"])
+    assert [row for row in rows(home) if row["gate"] == "trace-plan"] == []
+
+
+@pytest.mark.feature("trace-plan-authorization-keeps-size")
+def test_a_changed_piece_under_a_new_authorization_is_still_sized(monkeypatch):
+    covered(monkeypatch, 0.9, 0.9, confidence=0.6)
+    passed = trace_plan.trace([piece("a"), piece("b")], INTENT, None)
+    covers = [("covers_0_0", 0.0), ("covers_1_0", 0.0)]
+    fake = covered(monkeypatch, 0.9, 0.9, score=2.0, confidence=0.7, covers=covers)
+    state = {**INTENT, "scope authorizations": [AUTHORIZED]}
+    later = trace_plan.trace([piece("a"), piece("b", "src/other")], state, passed)
+    [(_, questions, _)] = fake.calls
+    assert "size" in questions
+    assert (later["verdict"], later["size"]["confidence"], later["failures"]) == ("fail", 0.7, 1)
+
+
+@pytest.mark.feature("trace-plan-authorization-keeps-size")
+def test_a_new_authorization_still_fails_a_passed_plan_whose_pieces_are_now_mostly_cut(monkeypatch):
+    pieces = [piece("a"), piece("b"), piece("c")]
+    covered(monkeypatch, 0.9, 0.9, 0.9, confidence=0.6)
+    passed = trace_plan.trace(pieces, INTENT, None)
+    covered(monkeypatch, 0.0, 0.0, 0.9, covers=[(f"covers_{n}_0", 0.0) for n in range(3)])
+    later = trace_plan.trace(pieces, {**INTENT, "scope authorizations": [AUTHORIZED]}, passed)
+    assert (later["verdict"], later["failures"]) == ("fail", 0)
+    assert later["reasons"] == ["2 of 3 pieces are off the task intent, more than half"]
+
+
 def test_run_saves_the_pass_and_accepts_a_cut_only_after_its_follow_up_lands(ask, tmp_path):
     from scripts.swarm.store import SwarmError
 

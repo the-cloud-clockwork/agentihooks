@@ -1,0 +1,14 @@
+{
+  "id": "trace-plan-authorization-keeps-size",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-plan-trace-resize-on-authorization",
+  "behaviour": "A new scope authorization on a plan whose trace passed asks the intent and coverage questions again for every piece but no size question, keeps the passed size, writes no trace plan deny and counts no failed plan, so finished pieces are never sized again; a plan that is still mostly cut fails, and a changed piece is still sized with the whole plan.",
+  "seam": "trace_plan.trace and trace_plan.run with a previous passing verdict and a changed list of scope authorizations",
+  "tests": [
+    "tests/swarm/test_trace_plan.py::test_a_new_authorization_on_a_passed_plan_asks_no_size_question_and_keeps_its_size",
+    "tests/swarm/test_trace_plan.py::test_a_new_authorization_with_appended_pieces_sizes_none_of_the_finished_pieces",
+    "tests/swarm/test_trace_plan.py::test_a_new_authorization_on_a_passed_plan_writes_no_trace_deny_and_never_blocks",
+    "tests/swarm/test_trace_plan.py::test_a_changed_piece_under_a_new_authorization_is_still_sized",
+    "tests/swarm/test_trace_plan.py::test_a_new_authorization_still_fails_a_passed_plan_whose_pieces_are_now_mostly_cut"
+  ]
+}
