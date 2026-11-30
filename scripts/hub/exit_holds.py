@@ -67,15 +67,13 @@ def _record(agent: AgentRecord) -> dict[str, Any]:
 
 def _trim(store: Any, key: str) -> None:
     """Drop the exits whose latest hold released longest ago while more than ROWS exits are kept."""
-    if store.redis.hlen(key) <= ROWS:
-        return
     kept = {field: json.loads(raw) for field, raw in store.redis.hgetall(key).items()}
     released = sorted(
         (record["holds"][-1]["released_at"], field)
         for field, record in kept.items()
         if record["holds"][-1]["released_at"] is not None
     )
-    stale = [field for _, field in released[: len(kept) - ROWS]]
+    stale = [field for _, field in released[: max(len(kept) - ROWS, 0)]]
     if stale:
         store.redis.hdel(key, *stale)
 

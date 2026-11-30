@@ -65,7 +65,7 @@ class Lifecycle:
             event.version,
             event.data["task"],
             event.data["name"],
-        ) or self._holds(event, agent, claims, key, value, entry.revision):
+        ) or self._record_hold(event, agent, claims, key, value, entry.revision):
             return
         revision = entry.revision
         if value["state"] != "exiting":
@@ -91,11 +91,11 @@ class Lifecycle:
         self._settle(event, agent)
         claims.update(key, json.dumps({**value, "state": "exited"}).encode(), revision)
 
-    def _holds(
+    def _record_hold(
         self, event: Envelope, agent: AgentRecord, claims: Any, key: Any, value: dict[str, Any], revision: int
     ) -> bool:
-        """Whether a check holds ``agent``'s exit, kept with the check's name in the swarm's exit holds: the held checks
-        first, then a started claim's resume, each asked once."""
+        """Record the check holding ``agent``'s exit in the swarm's exit holds and return whether one holds it: the held
+        checks first, then a started claim's resume, each asked once."""
         from scripts.hub import lease
 
         check = self._held(event.swarm, agent, value) or (

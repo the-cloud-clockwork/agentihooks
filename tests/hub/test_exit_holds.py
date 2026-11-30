@@ -311,7 +311,7 @@ def test_an_exit_no_check_holds_writes_no_record(rig: SimpleNamespace) -> None:
 
 
 @pytest.mark.feature("hub-exit-hold-record")
-def test_the_swarm_keeps_the_newest_exits_and_never_drops_an_open_hold(
+def test_past_its_cap_the_swarm_drops_the_exit_released_longest_ago_and_never_an_open_hold(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts.hub import exit_holds
