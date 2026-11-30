@@ -8,6 +8,7 @@
     "tests/hub/test_exit_holds.py::test_a_stale_hold_another_hub_notes_after_the_agent_dropped_releases_at_the_next_pass",
     "tests/hub/test_exit_holds.py::test_a_released_hold_of_a_dropped_agent_keeps_its_release_through_a_pass",
     "tests/hub/test_exit_holds.py::test_a_held_exit_of_a_listed_agent_stays_held_through_a_pass",
-    "tests/hub/test_exit_holds.py::test_a_decision_another_hub_writes_between_the_release_read_and_write_is_read_again"
+    "tests/hub/test_exit_holds.py::test_a_decision_another_hub_writes_between_the_release_read_and_write_is_read_again",
+    "tests/hub/test_exit_holds.py::test_a_stale_hold_noted_after_the_pass_clock_releases_at_its_begin"
   ]
 }

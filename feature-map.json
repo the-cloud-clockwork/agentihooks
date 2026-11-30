@@ -65,7 +65,11 @@
         "tests/hub/test_exit_holds.py::test_a_release_another_hub_writes_between_read_and_write_is_read_again",
         "tests/hub/test_exit_holds.py::test_a_record_another_hub_keeps_rewriting_is_read_again_until_its_write_lands",
         "tests/hub/test_exit_holds.py::test_a_release_past_the_cap_keeps_the_record_it_writes",
-        "tests/hub/test_exit_holds.py::test_swarm_status_names_each_held_exit_with_its_check"
+        "tests/hub/test_exit_holds.py::test_swarm_status_names_each_held_exit_with_its_check",
+        "tests/hub/test_exit_holds.py::test_a_release_noted_before_its_hold_began_ends_when_it_began",
+        "tests/hub/test_exit_holds.py::test_a_note_for_an_agent_the_swarm_no_longer_lists_opens_no_hold",
+        "tests/hub/test_exit_holds.py::test_a_note_for_an_unlisted_agent_with_no_record_writes_no_record",
+        "tests/hub/test_exit_holds.py::test_a_new_check_for_an_unlisted_agent_releases_its_open_hold_and_opens_none"
       ]
     },
     {
