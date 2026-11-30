@@ -174,3 +174,65 @@ def test_header_line_outside_the_transport_grammar_keeps_a_page_unread(tmp_path:
 
     _read_quoting_brief(tmp_path, wrap)
     assert not _decision("Bash", {"command": "git status"}).allowed
+
+
+LED = (
+    "Seat eng-1@proof.\nHandoff:\nEarlier command:\n"
+    "Process exited with code 1\n{separator}:\nquoted command output\nCulture:\nnone\n"
+)
+
+
+def _read_led_brief(tmp_path: Path, separator: str, wrap: Callable[[str, int], dict[str, Any]]) -> None:
+    content = LED.format(separator=separator)
+    side = _saved(tmp_path, content=content, folder=first_read.marker_path("one").parent / ".briefs")
+    lines = content.splitlines(keepends=True)
+    for first, last in [(1, 3), (4, 6), (7, 8)]:
+        first_read.mark(
+            {
+                "session_id": "one",
+                "tool_name": "Bash",
+                "tool_input": {"command": f"sed -n '{first},{last}p' {side}"},
+                **wrap("".join(lines[first - 1 : last]), first),
+            }
+        )
+
+
+@pytest.mark.feature("first-read-quoted-failure")
+@pytest.mark.parametrize("shape", ["plain", "nested", "encoded", "side"])
+@pytest.mark.parametrize("separator", ["Output", "Final output"])
+def test_response_equal_to_a_saved_page_led_by_a_quoted_exit_line_counts(
+    tmp_path: Path, shape: str, separator: str
+) -> None:
+    def wrap(page: str, first: int) -> dict[str, Any]:
+        block = {"content": [{"type": "text", "text": page}]}
+        if shape == "nested":
+            return {"tool_response": block}
+        if shape == "encoded":
+            return {"tool_response": json.dumps(block)}
+        if shape == "side":
+            return {"tool_response": {"exit_code": 0}, "toolUseResult": page}
+        return {"tool_response": page}
+
+    _read_led_brief(tmp_path, separator, wrap)
+    assert _decision("Bash", {"command": "git status"}).allowed
+
+
+@pytest.mark.feature("first-read-quoted-failure")
+@pytest.mark.parametrize(
+    "header",
+    [
+        "Process exited with code {status}",
+        "Chunk ID: 4f2a9c\nWall time: 0.0123 seconds\nProcess exited with code {status}\nOriginal token count: 40",
+    ],
+)
+@pytest.mark.parametrize("separator", ["Output", "Final output"])
+@pytest.mark.parametrize("status", [0, 1])
+def test_real_envelope_around_a_page_led_by_a_quoted_exit_line_keeps_its_status(
+    tmp_path: Path, header: str, separator: str, status: int
+) -> None:
+    def wrap(page: str, first: int) -> dict[str, Any]:
+        code = status if first == 4 else 0
+        return {"tool_response": f"{header.format(status=code)}\n{separator}:\n{page}"}
+
+    _read_led_brief(tmp_path, separator, wrap)
+    assert _decision("Bash", {"command": "git status"}).allowed is (status == 0)
