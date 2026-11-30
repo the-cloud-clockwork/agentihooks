@@ -29,7 +29,7 @@ def signature(secret: bytes, body: bytes) -> str:
     return "sha256=" + hmac.new(secret, body, hashlib.sha256).hexdigest()
 
 
-def notice(url: str, secret: bytes, fields: Mapping[str, str]) -> urllib.request.Request:
+def notice(url: str, secret: bytes, fields: Mapping[str, str | int]) -> urllib.request.Request:
     """Return the POST to url of one head notice whose JSON body carries fields, signed with secret."""
     body = json.dumps(dict(fields)).encode()
     return urllib.request.Request(url, data=body, headers={SIGNATURE: signature(secret, body)})
