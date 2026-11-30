@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1329 · 2026-11-30
+
+### 2026-11-30 · f36af80e935f · #14414 · @agenticore-app
+
+**Keep instruction command failures free of private details**
+
+This change closes a gap where culture replacement, swarm reindex, culture add, and learned note registration could leak raw exception or gateway configuration details into command output. All these paths now route through the shared safe outcome helper and instruction formatter, so failures report sanitized, allowlisted stages instead of private internals, while preserving existing successful indexing, saved culture text, active learned notes, and diagnostic ordering. This closes issue #14413 and reduces the risk of sensitive data exposure in operator-facing command reports.
+
 ## v2.17.1328 · 2026-11-30
 
 ### 2026-11-30 · 4aec21c028c2 · #14404 · @agenticore-app
