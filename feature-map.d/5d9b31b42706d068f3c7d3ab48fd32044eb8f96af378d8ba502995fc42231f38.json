@@ -1,0 +1,13 @@
+{
+  "id": "merge-priority-refused-sibling-read",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-priority-sibling-refusal",
+  "behaviour": "Automatic merge queue priority judges each task naming the pull request as its hierarchy read returns and stops at the first entitled task; a task whose read is refused, for a node missing from the hierarchy, a conflict or a timeout, is skipped so a focused sibling still earns the priority, and the refusal is raised only when no other task is entitled; within one entitlement the ancestors of a node and the task a merged task merged into are read once, however many tasks name them.",
+  "seam": "scripts.swarm.queue_priority.automatic and entitled run by scripts.swarm.merge_queue.operate queue over the ledger API task targets, freezes, item and hierarchy ancestors reads",
+  "tests": [
+    "tests/swarm/test_queue_priority_sibling_refusal.py::test_a_focused_task_keeps_its_priority_when_a_sibling_read_is_refused",
+    "tests/swarm/test_queue_priority_sibling_refusal.py::test_the_first_entitled_task_answers_before_its_siblings_are_read",
+    "tests/swarm/test_queue_priority_sibling_refusal.py::test_a_refused_read_is_raised_when_no_other_task_is_entitled",
+    "tests/swarm/test_queue_priority_sibling_refusal.py::test_one_entitlement_reads_a_shared_merged_into_target_once"
+  ]
+}
