@@ -407,6 +407,10 @@ class Expander(Protocol):
         """Return whether a ref every node mirror fetches reaches the head."""
         ...
 
+    def dev_reaches(self, repo: str, head: str) -> bool:
+        """Return whether the repository's dev branch head descends from the head."""
+        ...
+
     def groups(self, repo: str) -> frozenset[str]:
         """Return the head of every merge group ref the repository lists; git fails when it cannot list them in
         time."""
@@ -2324,6 +2328,12 @@ class MirrorExpander:
         )
         if head in {line.split()[0] for line in listing.stdout.splitlines()}:
             return True
+        return self.dev_reaches(repo, head)
+
+    def dev_reaches(self, repo: str, head: str) -> bool:
+        """Return whether the repository's dev branch head, fetched into the mirror, descends from the head. The head
+        itself is never fetched, since GitHub may no longer serve a head no ref reaches; git fails when the remote
+        lists no dev branch."""
         mirror = self._mirror(repo)
         dev = self._dev_head(repo, mirror)
         return (
