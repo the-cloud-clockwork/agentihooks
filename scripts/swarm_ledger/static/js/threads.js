@@ -73,14 +73,34 @@ function entryView(path, entry, noun) {
     } } }));
   const head = h("div", { class: "entry-head" }, h("span", { class: "who", text: mine ? "You" : entry.by === "earlier" ? "earlier notes" : entry.by }),
     relayMark(entry), h("span", { text: when(entry.at) }), entry.edited_at ? h("span", { text: "edited" }) : null, entry.sending ? h("span", { text: "sending" }) : null, actions);
-  return h("div", { class: "entry" + (mine ? " mine" : "") + (entry.sending ? " sending" : ""), id: path === "notes" ? `item-notes-${entry.id}` : false }, head, entryBody(entry.text), hisWords(entry), attachmentsView(entry.attachments),
+  return h("div", { class: "entry" + (mine ? " mine" : "") + (entry.sending ? " sending" : "") + (isAnswer(entry) ? " reply" : ""), id: path === "notes" ? `item-notes-${entry.id}` : false }, head, entryBody(entry.text), hisWords(entry), attachmentsView(entry.attachments),
     path === "notes" ? commentsView(`notes/${entry.id}`, entry.comments || []) : null);
+}
+
+const answers = new WeakSet();
+
+export function threaded(list) {
+  const tops = new Set(list.filter((e) => !e.reply_to).map((e) => e.id));
+  const under = new Map();
+  for (const e of list) if (tops.has(e.reply_to)) under.set(e.reply_to, [...(under.get(e.reply_to) || []), e]);
+  const out = [];
+  for (const e of list) {
+    if (tops.has(e.reply_to)) continue;
+    out.push(e);
+    for (const answer of under.get(e.id) || []) out.push(answer);
+  }
+  for (const e of out) if (tops.has(e.reply_to)) answers.add(e);
+  return out;
+}
+
+export function isAnswer(entry) {
+  return answers.has(entry);
 }
 
 export function threadView(path, list, cls, page) {
   const noun = NOUN[path.split("/").pop()];
   const box = h("div", { class: cls });
-  const live = list.filter((e) => !e.deleted);
+  const live = threaded(list.filter((e) => !e.deleted));
   box.append(...threadPage(path, live, { idOf: (e) => `item-notes-${e.id}`, label: `older ${noun}s`, again: render,
     make: (entry) => entryView(path, entry, noun) }, page));
   if (path in composing) {

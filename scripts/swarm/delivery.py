@@ -146,7 +146,7 @@ def relay_to_page(inbox, slug, agents, ledger):
 
 def show(ledger, slug, item, sender, entry, line):
     if entry:
-        return ledger.relay_comment(slug, entry, item.text, sender, item.id)
+        return ledger.relay_comment(slug, entry, item.text, sender, item.id, line)
     return ledger.relay(slug, item.text, sender, item.id, line)
 
 

@@ -35,6 +35,18 @@ def _live(agents):
     return [a for a in agents if a.state != "finished"]
 
 
+def live_names(slug: str) -> frozenset[str] | None:
+    """The live agents of swarm slug, the only claimants an operator write reaches; None without a readable swarm."""
+    from scripts.swarm.store import connect, store_errors
+
+    try:
+        store = connect()
+        store.config(slug)
+        return frozenset(a.name for a in _live(store.agents(slug)))
+    except (SwarmError, *store_errors()):
+        return None
+
+
 def addresses(slug, event, doc, agents, held):
     live = _live(agents)
     master = masters.lead_of(slug, held)

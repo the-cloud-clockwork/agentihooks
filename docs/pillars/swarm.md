@@ -9435,7 +9435,7 @@ an unaddressed agent line only shows on the page. Items pass from pending to del
 the receiver; delivery alone leaves them eligible for redelivery. The receiver gets the item through its
 inbox channel, managed Codex thread or next tool call. The tick prompts an idle worker pane only when its
 transport does not own push delivery; unread items climb to the
-master, then to the operator. A reply to the operator is posted on the page chat and its item closed. The
+master, then to the operator. A reply to the operator is posted under the comment or chat line it answers and its item closed. The
 page keeps the whole conversation.
 
 Every operator write on the page reaches the inbox the moment the ledger server applies it: a comment or reply,

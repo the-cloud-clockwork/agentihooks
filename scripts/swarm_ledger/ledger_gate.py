@@ -4,6 +4,7 @@ Pure functions over a ledger's `_meta` and document; the CLI, the server and the
 """
 
 import re
+from collections.abc import Collection
 from typing import Any
 
 from scripts.swarm_ledger import ports
@@ -42,7 +43,9 @@ def orchestrator(members):
     return next((name for name, member in members.items() if member.get("role") == "orchestrator"), None)
 
 
-def owner(event, members, tasks=()):
+def owner(event, members, tasks=(), live: Collection[str] | None = None):
+    """The member who owes the operator a reaction to event; a claimant outside the live set falls back to the
+    orchestrator, as operator mail does, and no live set keeps every crew member eligible."""
     boss = orchestrator(members)
     target = event.get("target", "")
     if target == "chat" or target.startswith("notes/"):
@@ -52,19 +55,19 @@ def owner(event, members, tasks=()):
         named = resolve_name(mention.group(1)) if mention else None
         return named if named in members else boss
     claimer = next((t.get("claimed_by") for t in tasks if f"tasks/{t.get('id')}" == target), None)
-    if claimer in members:
+    if claimer in members and (live is None or claimer in live):
         return claimer
     for name, member in members.items():
-        if target in member.get("claims", []):
+        if target in member.get("claims", []) and (live is None or name in live):
             return name
     return boss
 
 
-def owes(event, members, name, tasks=()):
+def owes(event, members, name, tasks=(), live: Collection[str] | None = None):
     resolve_name = ports.swarm().naming.resolve_name
 
     name = resolve_name(name)
-    who = owner(event, members, tasks)
+    who = owner(event, members, tasks, live)
     return event.get("kind") == "sync requested" or who == name or who is None
 
 

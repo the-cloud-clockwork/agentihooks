@@ -41,7 +41,7 @@ import ledger_gate as gate  # noqa: E402
 import ledger_link  # noqa: E402
 
 from scripts.inbox import seen  # noqa: E402
-from scripts.swarm_ledger import ledger_closed  # noqa: E402
+from scripts.swarm_ledger import ledger_closed, ports  # noqa: E402
 from scripts.swarm_ledger.events import Expired, patch  # noqa: E402
 from scripts.swarm_ledger.events import stream as events_stream  # noqa: E402
 
@@ -114,6 +114,15 @@ class Watch:
         self.state, self.since = None, args.since_rev
         self.seed_error, self.warned = None, []
 
+    def live(self, meta: dict[str, Any]) -> frozenset[str] | None:
+        """The live swarm agents, read only when a new operator write sits on a task this named watcher may own."""
+        if self.args.all or not self.args.name:
+            return None
+        fresh = (e for e in meta.get("events", []) if e.get("rev", 0) > (self.since or 0) and e.get("by") == "operator")
+        if not any(str(e.get("target", "")).startswith("tasks/") for e in fresh):
+            return None
+        return ports.swarm().operator_mail.live_names(self.args.slug)
+
     def show(self, state):
         if self.state is None:
             say(f"WATCHING {self.source} rev {state['_meta']['rev']}")
@@ -122,6 +131,7 @@ class Watch:
         self.state = state
         meta, args = state["_meta"], self.args
         members, tasks = meta.get("members", {}), state.get("tasks", []) + ledger_closed.hidden_claims(state)
+        live = self.live(meta)
         if meta.get("events_trimmed", self.since) > self.since:
             say(
                 f"WARNING ledger history trimmed events after revision {self.since}"
@@ -131,7 +141,10 @@ class Watch:
             e
             for e in meta.get("events", [])
             if e.get("rev", 0) > self.since
-            and (args.all or (e.get("by") == "operator" and (not args.name or gate.owes(e, members, args.name, tasks))))
+            and (
+                args.all
+                or (e.get("by") == "operator" and (not args.name or gate.owes(e, members, args.name, tasks, live)))
+            )
         ]
         for event in seen.first_showing(self.marks, args.name, args.slug, fresh):
             say(line(event, state.get("chat_instructions") or core.DEFAULT_CHAT_INSTRUCTIONS))

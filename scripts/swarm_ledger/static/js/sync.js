@@ -135,7 +135,11 @@ function keepDropped(previous, next) {
     pulled[name] = older[name].length;
   }
   for (const name of new Set([...touchedPaged(seenRev), ...unsettled])) refreshClosed(name).catch(() => null);
-  seenRev = meta.rev;
+  seenRev = newestEvent(meta, seenRev);
+}
+
+export function newestEvent(m, since) {
+  return (m.events || []).reduce((top, e) => Math.max(top, e.rev || 0), since);
 }
 
 function mergeOlder(d) {
