@@ -492,7 +492,7 @@ def test_the_hub_finds_the_hive_of_a_record_placed_by_runtime_target(rig: Simple
     placed = rig.store.start_execution("rig", record)
     deliberate_exit.record(rig.store, "rig", placed.name, NOW)
     exited = replace(rig.started, type="execution.exited", key=placed.execution_id, version=placed.generation)
-    assert rig.life._resumed(exited, placed, rig.bus.state("spoke-work"), "claim", {"state": "started"}, 1) is False
+    assert rig.life._resumed(exited, placed, rig.bus.state("spoke-work"), "claim", {"state": "started"}, 1) == ""
     assert not deliberate_exit.recorded(rig.store, "rig", placed.name)
 
 

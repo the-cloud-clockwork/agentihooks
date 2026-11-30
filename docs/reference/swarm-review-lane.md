@@ -296,6 +296,14 @@ that pull request merges, unless `--filed` names a follow up. The `--must`,
 `--check` and `--judge` contract goes into the agent's prompt as its proof
 contract line.
 
+The review pass also scopes out open, unclaimed pull request and merge group
+reviews when their linked pull request merges or closes, and older release
+reviews when a newer version of the same repository is known. Bounded
+reconciliation reads hub pull tracking state and persisted release reviews to
+recover missed events or refused cleanup. Claimed reviews remain with their
+reviewer. Automatic scope out does not mark a review done or waive the manual
+proof rules above.
+
 A release review task links its release tag page, and `agentihooks review
 post` and `agentihooks review read` take that link as is. The review record
 asks the forge for the promotion pull request whose squash merge the tag

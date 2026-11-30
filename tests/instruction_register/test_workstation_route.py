@@ -17,6 +17,7 @@ from scripts.instruction_register.fakes import MemoryEmbedder, MemoryJudge, Memo
 from scripts.instruction_register.model import Candidate, Instruction
 from scripts.instruction_register.ports import Source
 from scripts.instruction_register.redis_store import RedisVectorStore
+from scripts.instruction_register.swarm_sources import culture_entries
 from scripts.swarm.instruction_cli import culture
 from scripts.swarm.learned_cli import learn
 
@@ -204,5 +205,79 @@ def test_culture_command_reports_configuration_skip(
     assert result.out == "- current guidance\n"
     assert reason in result.err
     assert store.culture.get("probe") == result.out
+    assert "test-route-key" not in result.out + result.err
+    assert "invalid-private-detail" not in result.out + result.err
+
+
+@pytest.mark.feature("instruction-register-workstation-route")
+@pytest.mark.parametrize(
+    "setting,value,reason",
+    [
+        ("KEY", "", "instruction gateway is not configured"),
+        ("EMBED_DIMENSION", "invalid-private-detail", "configuration failed"),
+        ("URL", "invalid-private-detail", "configuration failed"),
+    ],
+)
+def test_note_command_reports_every_unindexed_note_on_a_configuration_skip(
+    store: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    setting: str,
+    value: str,
+    reason: str,
+) -> None:
+    monkeypatch.setenv(f"AGENTIHOOKS_INSTRUCTION_REGISTER_{setting}", value)
+    for at, text in enumerate(("indexed guidance because kept", "earlier guidance because skipped"), 10):
+        learn(store, "eng-1@probe", "engineer@probe", argparse.Namespace(text=text, maturity="insight"), at)
+    RedisVectorStore(store.memory.redis).put(
+        "swarm:probe:seat:eng-1@probe", Instruction("1", "indexed guidance because kept"), (1.0, 0.0)
+    )
+    capsys.readouterr()
+    learn(
+        store,
+        "eng-1@probe",
+        "engineer@probe",
+        argparse.Namespace(text="new guidance because useful", maturity="insight"),
+        12,
+    )
+    result = capsys.readouterr()
+    assert json.loads(result.out)["failed"] == [
+        {"ref": "2", "text": "earlier guidance because skipped", "reason": reason},
+        {"ref": "3", "text": "new guidance because useful", "reason": reason},
+    ]
+    assert "test-route-key" not in result.out + result.err
+    assert "invalid-private-detail" not in result.out + result.err
+
+
+@pytest.mark.feature("instruction-register-workstation-route")
+@pytest.mark.parametrize(
+    "setting,value,reason",
+    [
+        ("KEY", "", "instruction gateway is not configured"),
+        ("EMBED_DIMENSION", "invalid-private-detail", "configuration failed"),
+        ("URL", "invalid-private-detail", "configuration failed"),
+    ],
+)
+def test_culture_command_reports_every_unindexed_line_on_a_configuration_skip(
+    store: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    setting: str,
+    value: str,
+    reason: str,
+) -> None:
+    monkeypatch.setenv(f"AGENTIHOOKS_INSTRUCTION_REGISTER_{setting}", value)
+    for text in ("indexed guidance", "earlier guidance"):
+        culture(store, argparse.Namespace(slug="probe", action="add", text=text), lambda path, label: "")
+    indexed = culture_entries("- indexed guidance")[0]
+    RedisVectorStore(store.culture.redis).put("swarm:probe:culture", indexed, (1.0, 0.0))
+    capsys.readouterr()
+    culture(store, argparse.Namespace(slug="probe", action="add", text="new guidance"), lambda path, label: "")
+    result = capsys.readouterr()
+    assert result.out == "- indexed guidance\n- earlier guidance\n- new guidance\n"
+    assert json.loads(result.err)["failed"] == [
+        {"ref": culture_entries("- earlier guidance")[0].ref, "text": "- earlier guidance", "reason": reason},
+        {"ref": culture_entries("- new guidance")[0].ref, "text": "- new guidance", "reason": reason},
+    ]
     assert "test-route-key" not in result.out + result.err
     assert "invalid-private-detail" not in result.out + result.err
