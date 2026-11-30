@@ -438,3 +438,92 @@ def test_the_reviewed_lab_base_is_stable_after_repository_queue_cutover(
     assert _summary(reviewed) == _summary(baseline)
     assert reviewed == head
     assert source == before
+
+
+@pytest.mark.parametrize("deferred", [False, True])
+@pytest.mark.parametrize("lab", [False, True])
+@pytest.mark.feature("protected-grader-pins-gate-names")
+def test_the_reviewed_watcher_pair_normalizes_as_a_direct_contract(deferred: bool, lab: bool) -> None:
+    rendering = _lab_watcher("runner", deferred, lab)
+    assert ci_gate_queue.watcher("runner", deferred=deferred, lab=lab) == rendering
+    workflow = {
+        "test.yml": {
+            "jobs": {
+                "gate-required": {
+                    "name": ci_gate_queue.SUMMARY_NAME,
+                    "runs-on": "runner",
+                    "needs": [
+                        "select",
+                        "split",
+                        "unit",
+                        "unit-lost",
+                        "unit-rerun",
+                        "unit-selected",
+                        "shard-check",
+                        "test-count",
+                        "coverage-ratchet",
+                        "lint",
+                        "docs",
+                        "sonar",
+                        "mutation-plan",
+                        "mutation-stats",
+                        "mutation",
+                        "swarm-image",
+                        "worker-image",
+                        "brain-smoke",
+                        "writer-lock",
+                        "kind-due",
+                        "helm-kind",
+                        "semgrep",
+                        "ledger-load",
+                        "stage-budget",
+                        "reuse",
+                        "dep-manifest",
+                        "queue-fail-fast",
+                        "install-smoke",
+                        "type-gate",
+                        "lab-verdict",
+                    ],
+                },
+                "queue-fail-fast": rendering,
+                "reuse": {"if": "github.event_name != 'merge_group' && github.event_name != 'pull_request'"},
+            },
+        },
+    }
+    before = copy.deepcopy(workflow)
+    expected = copy.deepcopy(workflow)
+    expected["test.yml"]["jobs"]["gate-required"]["name"] = "Gate — Required"
+    expected["test.yml"]["jobs"]["queue-fail-fast"]["name"] = "queue-fail-fast"
+    assert ci_gate_queue.normalize(workflow) == expected
+    assert workflow == before
+
+
+@pytest.mark.feature("protected-grader-pins-gate-names")
+def test_the_merge_group_converter_preserves_the_direct_job_contract() -> None:
+    job = {
+        "if": "github.event_name == 'pull_request'",
+        "steps": [
+            {
+                "uses": "actions/checkout@v4",
+                "with": {"ref": "${{ github.event.pull_request.base.sha }}", "persist-credentials": False},
+            },
+            {
+                "id": "authority",
+                "env": {"KEEP": "authority"},
+                "run": "python -m scripts.ci_lab_verdict authority . pull_request",
+            },
+            {
+                "id": "verdict",
+                "env": {"HEAD": "${{ github.event.pull_request.head.sha }}", "KEEP": "verdict"},
+            },
+        ],
+    }
+    before = copy.deepcopy(job)
+    convert = getattr(gate_protected, "_merge_group_lab_job")
+    assert convert(job) == _queued(job)
+    assert job == before
+    for index in range(3):
+        partial = copy.deepcopy(job)
+        partial["steps"].pop(index)
+        assert convert(partial) == partial
+    assert convert(None) is None
