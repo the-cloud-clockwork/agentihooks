@@ -2,6 +2,38 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1328 · 2026-11-30
+
+### 2026-11-30 · 4aec21c028c2 · #14404 · @agenticore-app
+
+**Bind one NATS pull subscription per durable event log consumer**
+
+This change fixes a NATS inbox leak by making `NatsEventLog.consumer` cache and reuse one pull subscription per durable and subject instead of rebinding on every call, since each bind previously created an unreleased inbox. Live monitoring showed three new subscriptions per review pass with no cleanup, accumulating roughly ninety idle subscriptions an hour on the controller's leader connection. The fix mirrors existing memory-backend behavior, is safe because nats-py replays subscriptions on reconnect and no code deletes these durables, and is covered by new tests confirming subscription counts stay flat across repeated review passes.
+
+### 2026-11-30 · 39f26783df34 · #14426 · @agenticore-app
+
+**Document automatic review cleanup (Refs #14423)**
+
+This change expands the documentation explaining how terminal pull events and newer release versions automatically scope out open, unclaimed reviews, previously covered only in a brief paragraph. It adds configuration and inspection examples, clarifies the bounded reconciliation behavior and the fifty candidate limit, describes recovery after refused writes, and links the new section into the Reference navigation alongside manual completion and shared bus setup. No runtime behavior changes; this purely helps readers understand why a review is automatically cleaned up versus left open for manual handling.
+
+### 2026-11-30 · ff94294b142b · #14391 · @agenticore-app
+
+**Accept seat brief pages that quote failed commands**
+
+This change fixes a bug where an agent's first successful read of its seat brief could be wrongly rejected if the brief text happened to quote an earlier failed command. The parser now determines success or failure from actual transport metadata and headers instead of scanning the delivered brief text for status-looking strings, so quoted command output is correctly treated as content rather than real failure signals. This matters because agents handing off work with failure context in their brief were getting incorrectly blocked from starting, even though the underlying read itself succeeded.
+
+### 2026-11-30 · 096e205993e3 · #14311 · @agenticore-app
+
+**Operator focus and orders hold until his own words clear them**
+
+This change closes a gap where crew actions could silently clear, displace, or reauthor focus and freeze rows that the operator had explicitly ordered, by requiring his own verified words, tied to the specific order record and message span, before such rows can be touched. It fixes restore, reposition, launch, and freeze paths to hold these rows until his words clear them, refuses lock claims lacking those words, prevents one message's words from clearing an unrelated row, and removes now-dead code and stale clearances, restoring correct obligations text and keeping the focus read within its prompt budget.
+
+### 2026-11-30 · d59bf5f5ba72 · #14400 · @nestorcolt
+
+**Drop a kept focus push at a zero setting and after a push period**
+
+This fixes the focus id push step so it no longer resumes a stale pending push with outdated task ids. Previously, turning `focus_push_minutes` off and back on, or letting a tick skip a full push period, could leave an old pending record that got resumed later with its original (now outdated) ids. Now a zero setting or a record one push period old or older drops the kept push and falls through to the normal cadence path, so the next push always reflects the current focused tasks. Only the step body changes; no interfaces, budgets, or scenarios are affected.
+
 ## v2.17.1327 · 2026-11-30
 
 ### 2026-11-30 · 94e7bcc4dca2 · #14393 · @agenticore-app
