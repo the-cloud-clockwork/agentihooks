@@ -17663,6 +17663,19 @@
         "tests/tick/steps/test_thin_task_pass.py::test_cleanup_preserves_ordinary_thin_task_generation_in_the_same_pass",
         "tests/tick/steps/test_thin_task_pass.py::test_documentation_without_a_dependency_field_stays_open"
       ]
+    },
+    {
+      "id": "identity-pin-ignores-other-namespace-records",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-identity-stale-pid-name",
+      "behaviour": "The identity pin never takes a session registry name or swarm from a record stamped in another process namespace than the caller's, so a Codex sandbox command whose agent pid is 1 takes its own AGENTIHOOKS_AGENT_NAME instead of the name of an ended session the pod registered under pid 1.",
+      "seam": "scripts.gates.base.Who.from_env with hooks.context.broadcast.session_name and session_swarm",
+      "tests": [
+        "tests/gates/test_who_registry_namespace.py::test_a_command_in_the_registering_namespace_keeps_the_registry_name",
+        "tests/gates/test_who_registry_namespace.py::test_a_sandboxed_command_takes_its_own_name_over_a_pid_one_record_of_the_pod",
+        "tests/gates/test_who_registry_namespace.py::test_a_record_from_another_namespace_gives_no_name_and_no_swarm",
+        "tests/gates/test_who_registry_namespace.py::test_an_unreadable_local_namespace_refuses_stamped_records_and_keeps_unstamped_ones"
+      ]
     }
   ],
   "unmapped_rules": [
