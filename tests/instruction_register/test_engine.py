@@ -787,7 +787,7 @@ def test_a_failed_checkpoint_clear_after_a_selection_error_reports_the_instructi
 
 
 @pytest.mark.parametrize(("failing", "detail"), [("store", "write down"), ("checkpoint", "checkpoint down")])
-@pytest.mark.feature("instruction-register-engine")
+@pytest.mark.feature("instruction-stage-boundaries")
 def test_a_resumed_reason_stays_verbatim_ahead_of_a_later_stage_failure(ports: Mock, failing: str, detail: str) -> None:
     new = Instruction("new", "new instruction")
     ports.store.checkpoint("seat", Registration(new, (1.0, 0.0), (), reason="XL batch selection was partial"))
