@@ -116,7 +116,7 @@ def test_reindex_reports_a_refusal_and_indexes_later_lines(http: EmbeddingHTTP) 
 def test_backfill_skips_only_the_refused_line_and_preserves_incoming_registration(http: EmbeddingHTTP) -> None:
     entries = tuple(Instruction(text, text) for text in ("known", "refused", "good-after", "incoming"))
     source = MemorySource({"seat": entries})
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client: Any = fakeredis.FakeRedis(decode_responses=True)
     store = RedisVectorStore(client)
     store.put("seat", entries[0], (0.0, 1.0))
     http.failures["refused"] = (400, content_refusal())
