@@ -1,7 +1,7 @@
 import json
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from typing import Any, cast
 
@@ -112,6 +112,7 @@ def verify(
     jobs: list[dict[str, Any]],
     shards: list[int],
     lost: Callable[[dict[str, Any]], bool] = lambda job: False,
+    lab: Mapping[str, Any] | None = None,
 ) -> bool:
     if not shards or any(type(shard) is not int or shard < 1 for shard in shards) or len(shards) != len(set(shards)):
         raise ValueError("The queue needs a nonempty unique positive shard plan")
@@ -218,14 +219,22 @@ def current(repository: str, ref: str, head: str) -> None:
         raise ValueError("The queue group is no longer current")
 
 
-def watch(repository: str, run: str, attempt: str, shards: list[int], ref: str, head: str) -> None:
-    verify([], shards)
+def watch(
+    repository: str,
+    run: str,
+    attempt: str,
+    shards: list[int],
+    ref: str,
+    head: str,
+    lab: Mapping[str, Any] | None = None,
+) -> None:
+    verify([], shards, lab=lab)
     seen: dict[str, bool] = {}
     deadline = rate_limit.deadline = time.monotonic() + DEADLINE_SECONDS
     while time.monotonic() < deadline:
         current(repository, ref, head)
         jobs = read_jobs(f"repos/{repository}/actions/runs/{run}/attempts/{attempt}/jobs", JOB_PAGE)
-        if verify(jobs, shards, lost=lambda job: logged_loss(repository, job, seen)):
+        if verify(jobs, shards, lost=lambda job: logged_loss(repository, job, seen), lab=lab):
             current(repository, ref, head)
             return
         time.sleep(POLL_SECONDS)
@@ -235,9 +244,10 @@ def watch(repository: str, run: str, attempt: str, shards: list[int], ref: str, 
 def main() -> None:
     if os.environ["GITHUB_EVENT_NAME"] != "merge_group":
         raise ValueError("The early queue gate runs only on merge_group")
+    verdict = os.environ.get("LAB_VERDICT")
     rate_limit.budget("Queue verification", "start")
     try:
-        watch(
+        bound = (
             os.environ["GITHUB_REPOSITORY"],
             os.environ["GITHUB_RUN_ID"],
             os.environ["GITHUB_RUN_ATTEMPT"],
@@ -245,6 +255,10 @@ def main() -> None:
             os.environ["GITHUB_REF"],
             os.environ["GITHUB_SHA"],
         )
+        if verdict is None:
+            watch(*bound)
+        else:
+            watch(*bound, lab=json.loads(verdict))
     finally:
         rate_limit.budget("Queue verification", "end")
         rate_limit.report("Queue verification")
