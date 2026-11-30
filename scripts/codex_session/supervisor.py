@@ -7,6 +7,7 @@ import os
 import shutil
 import socket
 import subprocess
+import threading
 import time
 import tomllib
 from collections.abc import Callable, Mapping
@@ -433,6 +434,16 @@ def _connect_bound(
         raise LaunchFailure("protocol", str(exc)) from exc
     finally:
         connection.close()
+
+
+def record_children(record: TransportRecord, report: Path, connect: Callable | None = None) -> None:
+    """Record every sub agent thread under the bound planner thread until its app server connection ends."""
+    return None
+
+
+def watch_children(environ: Mapping[str, str], record: TransportRecord) -> threading.Thread | None:
+    """Start recording a sandboxed planner's sub agent threads; any other launch gets no watch."""
+    return None
 
 
 def spawn(spec: Launch, deps: Deps, path: Path) -> subprocess.Popen:

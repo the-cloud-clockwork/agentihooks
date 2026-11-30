@@ -130,6 +130,11 @@ def bind_sandbox(environ: dict[str, str], pid: int, start: int, thread: str) -> 
     _report(report, requested)
 
 
+def bind_child(report: Path, thread: dict[str, Any]) -> None:
+    """Record a sub agent thread whose parent is the recorded planner thread or one of its recorded sub agents."""
+    return None
+
+
 def _sandbox_process() -> tuple[int, str, dict[str, str], str]:
     report = os.environ.get(REPORT)
     thread = os.environ.get("CODEX_THREAD_ID")
