@@ -430,6 +430,7 @@ class NatsEventLog:
         )
         self._policies: dict[str, QueuePolicy] = {}
         self._consumers: dict[tuple[str, str], NatsConsumer] = {}
+        self._lock = threading.Lock()
 
     def publish(self, subject: str, event: Envelope) -> bool:
         target = (
@@ -440,29 +441,30 @@ class NatsEventLog:
         return self._loop.run(_publish(self._js, target, self._stream, event))
 
     def consumer(self, durable: str, subject: str, policy: QueuePolicy | None = None) -> NatsConsumer:
-        """Return the consumer of ``durable`` on ``subject``, binding its pull subscription on the first call only, so
-        a caller that asks again on every pass keeps one subscription on the connection."""
+        """Reuse one pull binding per durable and subject until a fetch fails."""
         policy = policy or self._policy
-        if self._policies.setdefault(durable, policy) != policy:
-            raise ValueError(f"durable consumer {durable!r} already has another policy")
-        bound = self._consumers.get((durable, subject))
-        if bound is not None:
-            return bound
-        subscription, created = self._loop.run(
-            _pull(self._js, self._stream, consumer_name(durable), subject, policy, self._provision, durable)
-        )
-        consumer = NatsConsumer(
-            self._loop, subscription, self._js, policy, f"events.{durable}", self._swarm, self._credentials
-        )
-        consumer.created = created
-        consumer._on_fetch_error = functools.partial(self._discard, (durable, subject), consumer)
-        self._consumers[(durable, subject)] = consumer
-        return consumer
+        with self._lock:
+            if self._policies.setdefault(durable, policy) != policy:
+                raise ValueError(f"durable consumer {durable!r} already has another policy")
+            bound = self._consumers.get((durable, subject))
+            if bound is not None:
+                return bound
+            subscription, created = self._loop.run(
+                _pull(self._js, self._stream, consumer_name(durable), subject, policy, self._provision, durable)
+            )
+            consumer = NatsConsumer(
+                self._loop, subscription, self._js, policy, f"events.{durable}", self._swarm, self._credentials
+            )
+            consumer.created = created
+            consumer._on_fetch_error = functools.partial(self._discard, (durable, subject), consumer)
+            self._consumers[(durable, subject)] = consumer
+            return consumer
 
     def _discard(self, key: tuple[str, str], consumer: NatsConsumer) -> None:
-        if self._consumers.get(key) is consumer:
-            del self._consumers[key]
-            self._loop.run(consumer._subscription.unsubscribe())
+        with self._lock:
+            if self._consumers.get(key) is consumer:
+                del self._consumers[key]
+                self._loop.run(consumer._subscription.unsubscribe())
 
 
 @dataclass(frozen=True)
