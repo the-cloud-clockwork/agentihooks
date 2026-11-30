@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1333 · 2026-11-30
+
+### 2026-11-30 · 752cb42ff47b · #14445 · @agenticore-app
+
+**Keep grading a merge group head whose group merged**
+
+This fixes a bug where the CI lab scheduler was retiring every merge group head as soon as GitHub's merge queue deleted its `gh-readonly-queue` ref, which happens right after the group's run finishes, before the lab could post results, leaving shadow checks queued forever. The retire step now checks a new `Expander.dev_reaches` port: if the dev branch has absorbed the head (meaning the group actually merged), its grade is kept; only heads dev never reached (ejected groups) are retired as before. This restores correct grading for merged merge groups.
+
 ## v2.17.1330 · 2026-11-30
 
 ### 2026-11-30 · a1b71f4dace9 · #14424 · @agenticore-app
