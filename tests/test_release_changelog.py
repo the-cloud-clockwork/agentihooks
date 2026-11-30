@@ -3,9 +3,11 @@ import json
 import subprocess
 from email.message import Message
 from http.client import IncompleteRead
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 
 import pytest
+import yaml
 
 from scripts import release_changelog as rc
 
@@ -599,3 +601,61 @@ def test_main_explain_covers_the_whole_history_for_the_first_release(repo, monke
     section, asked = _explain(monkeypatch, tmp_path, "v1.0.1", {"p1": {"author": {"login": "a"}, "body": ""}})
     assert section.startswith(f"## v1.0.1 · 2026-10-27\n\n### 2026-10-27 · {graded[:12]} · #1 · @a\n")
     assert len(asked) == 1
+
+
+@pytest.mark.feature("changelog-explain-handoff")
+def test_hosted_explain_section_keeps_its_artifact_paths_and_access_secrets() -> None:
+    workflow = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/changelog.yml").read_text())
+    jobs = workflow["jobs"]
+    explain = jobs["explain"]
+    changelog = jobs["changelog"]
+    assert explain["runs-on"] == "ubuntu-latest"
+    assert changelog["needs"] == "explain"
+    upload = next(step for step in explain["steps"] if step.get("uses") == "./.github/actions/retry-upload")
+    download = next(step for step in changelog["steps"] if step.get("with", {}).get("name") == "changelog-section")
+    assert upload["with"]["name"] == download["with"]["name"] == "changelog-section"
+    assert upload["with"]["path"] == "${{ runner.temp }}/section.md"
+    assert upload["with"]["if-no-files-found"] == "error"
+    assert download["with"]["path"] == "${{ runner.temp }}"
+    global_settings = {key: value for key, value in workflow.items() if key != "jobs"}
+    for secret in ("CF_ACCESS_CLIENT_ID", "CF_ACCESS_CLIENT_SECRET"):
+        assert secret not in str(global_settings)
+        assert {name for name, job in jobs.items() if secret in str(job)} == {"explain"}
+        assert any(step.get("env", {}).get(secret) == "${{ secrets." + secret + " }}" for step in explain["steps"])
+
+
+@pytest.mark.feature("changelog-explain-handoff")
+def test_explained_section_download_uses_retry_with_the_artifact_read_app() -> None:
+    workflow = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/changelog.yml").read_text())
+    download = next(
+        step
+        for step in workflow["jobs"]["changelog"]["steps"]
+        if step.get("with", {}).get("name") == "changelog-section"
+    )
+    assert download["uses"] == "./.github/actions/retry-download"
+    assert download["with"]["client-id"] == "${{ secrets.TCC_CI_CLIENT_ID }}"
+    assert download["with"]["private-key"] == "${{ secrets.TCC_CI_APP_PRIVATE_KEY }}"
+
+
+@pytest.mark.feature("changelog-explain-handoff")
+@pytest.mark.parametrize(
+    "content, expected", [(None, 1), ("", 1), ("## v1.0.1\n\nA change\n", 0)], ids=["missing", "empty", "nonempty"]
+)
+def test_explained_section_download_verifies_nonempty_content(
+    tmp_path: Path, content: str | None, expected: int
+) -> None:
+    workflow = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/changelog.yml").read_text())
+    download = next(
+        step
+        for step in workflow["jobs"]["changelog"]["steps"]
+        if step.get("with", {}).get("name") == "changelog-section"
+    )
+    if content is not None:
+        (tmp_path / "section.md").write_text(content)
+    result = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-c", download["with"]["verify"]],
+        env={"RUNNER_TEMP": str(tmp_path)},
+        capture_output=True,
+        timeout=10,
+    )
+    assert result.returncode == expected
