@@ -1,7 +1,7 @@
 import json
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
@@ -576,7 +576,7 @@ def lane_spokes(rows: list[capacity.Account], queues: dict[str, Circulating]) ->
             Mock(),
             Mock(),
             lambda: {"cpus": 32, "load5": 0, "available_mb": 60_000},
-            view=lambda: None,
+            view=cast(Any, lambda: None),
         )
         for lane in queues
     }
