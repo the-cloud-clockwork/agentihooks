@@ -615,7 +615,7 @@ def test_a_grade_of_frozen_work_withdraws_only_its_active_planning() -> None:
 @pytest.mark.feature("swarm-unfrozen-task-grading")
 def test_a_grade_of_unfrozen_thin_work_resumes_its_planner_and_marks_it_needed() -> None:
     target = {"id": TARGET, "lane": "eng", "state": "open", "description": "Thin."}
-    plan = {"id": ENHANCE, "lane": "plan", "kind": "plan", "state": "claimed", "claimed_by": PLANNER}
+    plan: dict[str, Any] = {"id": ENHANCE, "lane": "plan", "kind": "plan", "state": "claimed", "claimed_by": PLANNER}
     plan.update({"enhances": TARGET, "out_of_scope": True, ledger_enhancement.WITHDRAWN: True, "claim_generation": 2})
     doc = graded(target, plan)
     ctx = Mock()
