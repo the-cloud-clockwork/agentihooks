@@ -22,6 +22,8 @@ from scripts.gates.subagents import SubagentBudget
 from scripts.gates.verdicts import Verdicts
 from scripts.swarm.ledger_events import PullRequest, pull_request
 from scripts.swarm.store import SwarmError
+from tests.swarm.client_class import client_class
+from tests.swarm.review_ledger import ReviewLedger
 
 ME = Who(name="ci@323133-0001", swarm="demo", lane="ci", task="t1")
 URL = "https://github.com/o/r/pull/7"
@@ -787,6 +789,8 @@ def test_one_head_bound_subagents_lift_lets_the_reader_it_paid_for_open_the_pull
 
     monkeypatch.setattr(lift, "_shared", no_shared)
     monkeypatch.setattr("scripts.gates.intent.pr_head", head)
+    ledger = ReviewLedger({"t1": {"id": "t1", "review_readers": ["spec-reader"]}}, slug="demo")
+    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ledger))
     env = {"AGENTIHOOKS_SWARM": "demo", "AGENTIHOOKS_AGENT_NAME": ME.name, "AGENTIHOOKS_SWARM_TASK": "t1"}
 
     def launch(reader: str) -> int:
@@ -814,6 +818,21 @@ def test_a_spent_budget_never_reads_the_head_lift_for_a_launch_that_names_no_rea
     budget = SubagentBudget(launches=0)
     decision = budget.decide(Call(tool="Agent", tool_input={"name": "helper"}), ME, state(tmp_path))
     assert (decision.allowed, asked) == (False, [])
+
+
+@pytest.mark.feature("subagent-budget-keeps-readers")
+def test_a_spent_budget_still_opens_the_pull_request_through_the_reader_it_lacked(
+    tree: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ReviewLedger(slug="demo")))
+    budget = SubagentBudget(launches=1)
+
+    def launch(name: str) -> bool:
+        call = Call("Agent", {"name": name, "prompt": "review"})
+        return budget.decide(call, ME, Verdicts("demo", "subagents", tmp_path)).allowed
+
+    assert [launch("standards-reader"), launch("helper"), launch("spec-reader")] == [True, False, True]
+    assert gate().decide(bash("gh pr ready", tree), ME, state(tmp_path)).allowed
 
 
 @pytest.mark.feature("reviewer-worker-gates")
