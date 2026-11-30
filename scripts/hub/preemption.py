@@ -1,15 +1,17 @@
 """Operator priority preemption for swarms on the events engine, which the legacy tick skips."""
 
+import os
 import sys
 import traceback
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any, cast
 
 from scripts.events.config import BusConfig
 from scripts.hive import placement, registry
 from scripts.hub import admission_seats, lease
 from scripts.hub.registry import Reactor
-from scripts.swarm import offer_quota, preempt, readiness
+from scripts.swarm import capacity, offer_quota, preempt, readiness
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, connect
 
@@ -19,6 +21,8 @@ INTERVAL_MS = 60_000
 
 def _placement(store: RedisStore, config: SwarmConfig, now: int) -> preempt.Placement:
     records: dict[str, Any] = {}
+    environ = dict(os.environ)
+    accounts: list[capacity.Account] | None = None
 
     def eligible(lane: str, task: dict, holder: AgentRecord) -> bool:
         hive = holder.hive or readiness.ROOT
@@ -36,13 +40,40 @@ def _placement(store: RedisStore, config: SwarmConfig, now: int) -> preempt.Plac
         slots: list[dict[str, Any]] = record.get("slots") or []
         if not slots:
             return True
+
+        def account_fits(slot: dict[str, Any]) -> bool:
+            nonlocal accounts
+            if accounts is None:
+                accounts = offer_quota.accounts(environ, now / 1_000, refresh=False, redis=store.redis)
+            rows = [
+                replace(
+                    row,
+                    sessions=max(
+                        0,
+                        row.sessions
+                        - int(
+                            row.harness == holder.harness
+                            and placement.account_key(row.name) == placement.account_key(holder.account)
+                        ),
+                    ),
+                )
+                for row in accounts
+                if row.harness == slot["harness"]
+                and placement.account_key(row.name) == placement.account_key(slot["account"])
+            ]
+            return bool(offer_quota.available(config, lane, task, rows, environ))
+
         credited = [
             {
                 **slot,
-                "cap": slot["cap"] + int((slot["harness"], slot["account"]) == (holder.harness, holder.account)),
+                "cap": slot["cap"]
+                + int(
+                    slot["harness"] == holder.harness
+                    and placement.account_key(slot["account"]) == placement.account_key(holder.account)
+                ),
             }
             for slot in slots
-            if slot["harness"] in harnesses and slot["cap"] is not None and slot["cap"] > 0
+            if slot["harness"] in harnesses and slot["cap"] is not None and slot["cap"] > 0 and account_fits(slot)
         ]
         return bool(credited) and admission_seats.available(hive, credited, harnesses, now)
 
