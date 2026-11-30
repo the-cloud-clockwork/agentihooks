@@ -305,7 +305,7 @@ def automatic(store: RedisStore, slug: str, url: str, ledger: Any) -> dict[str, 
         Deferred(store, slug).add(url)
         return {"url": url, "deferred": DEFERRED_NOTE}
     try:
-        return apply(store, slug, url, "swarm", tasks, queue_record.Journal(url))
+        return apply(store, slug, url, SWARM, tasks, queue_record.Journal(url))
     except (SwarmError, NoPermissionError) as exc:
         return {"url": url, "errors": [str(exc)]}
 
@@ -333,6 +333,7 @@ def undefer(store: RedisStore, slug: str, ledger: Any) -> list[str]:
 def refresh(store: RedisStore, slug: str, tasks: list[dict[str, Any]], ledger: Any = None) -> list[str]:
     try:
         with exclusive(store, slug):
-            return requeue(store, slug, tasks, ledger) + undefer(store, slug, ledger)
+            actions = requeue(store, slug, tasks, ledger)
+            return actions if ledger is None else actions + undefer(store, slug, ledger)
     except Busy as exc:
         return [f"merge queue priority waits: {exc}"]

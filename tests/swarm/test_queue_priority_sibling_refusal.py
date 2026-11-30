@@ -68,6 +68,16 @@ def refreshed(priority: SimpleNamespace) -> list[str]:
     return queue_priority.refresh(priority.store, SLUG, [], LedgerClient())
 
 
+def automatic_on_queue(priority: SimpleNamespace) -> None:
+    queue(priority, lambda: queue_priority.automatic(priority.store, SLUG, URL, LedgerClient()))
+
+
+def deferred_then_refreshed(priority: SimpleNamespace) -> None:
+    queue(priority, None)
+    queue_priority.Deferred(priority.store, SLUG).add(URL)
+    assert refreshed(priority) == [f"applied the queue priority an offline pass deferred to {URL}"]
+
+
 @pytest.fixture
 def held() -> Iterator[view.Held]:
     pass_view = view.Held(view=cast(Any, None), renew=lambda: cast(Any, None))
@@ -205,8 +215,15 @@ def test_a_deferred_priority_waits_while_the_ledger_stays_offline(
 
 
 @pytest.mark.feature("merge-priority-refused-sibling-read")
-def test_a_deferred_priority_tells_a_displaced_claimant_it_came_from_the_swarm(
-    priority: SimpleNamespace, refusing: Refusing, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "prioritize",
+    [pytest.param(automatic_on_queue, id="automatic"), pytest.param(deferred_then_refreshed, id="deferred")],
+)
+def test_a_displaced_claimant_hears_the_queue_priority_came_from_the_swarm(
+    priority: SimpleNamespace,
+    refusing: Refusing,
+    monkeypatch: pytest.MonkeyPatch,
+    prioritize: Callable[[SimpleNamespace], None],
 ) -> None:
     sent: list[tuple[Any, ...]] = []
     monkeypatch.setattr(
@@ -214,11 +231,19 @@ def test_a_deferred_priority_tells_a_displaced_claimant_it_came_from_the_swarm(
     )
     split = {**SLICED, "pr_url": URL[:-1] + "2", "split_pulls": [URL], "claimed_by": "eng@2"}
     refusing([split], [focus("phases/p")])
-    queue(priority, None)
-    queue_priority.Deferred(priority.store, SLUG).add(URL)
-    assert refreshed(priority) == [f"applied the queue priority an offline pass deferred to {URL}"]
+    prioritize(priority)
     assert entries(priority) == ["P1", "P9", "P2", "P3"]
     assert [(sender, claimant) for sender, claimant, _ in sent] == [("swarm", "eng@2")]
+
+
+@pytest.mark.feature("merge-priority-refused-sibling-read")
+def test_a_refresh_without_a_ledger_keeps_the_deferred_priority(priority: SimpleNamespace) -> None:
+    queue(priority, None)
+    deferred = queue_priority.Deferred(priority.store, SLUG)
+    deferred.add(URL)
+    assert queue_priority.refresh(priority.store, SLUG, []) == []
+    assert deferred.urls() == [URL]
+    assert entries(priority) == ["P1", "P2", "P3", "P9"]
 
 
 @pytest.mark.feature("merge-priority-refused-sibling-read")
