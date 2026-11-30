@@ -194,6 +194,7 @@ def main(
         f"endpoint={record.endpoint_ref} state={record.state}",
         flush=True,
     )
+    supervisor.watch_children(spec.environ, record)
     pump = None
     try:
         pump = subprocess.Popen(

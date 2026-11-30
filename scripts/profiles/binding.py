@@ -14,6 +14,7 @@ PERSONAS = {"claude": "CLAUDE.md", "codex": "AGENTS.md"}
 FILE = ".profile-binding.json"
 HOMES = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
 REPORT = "AGENTIHOOKS_PROFILE_REPORT"
+CHILDREN = ".threads"
 SHOW = "agentihooks profile binding"
 PROMPT = "Validate your mounted profile using the binding canary command in its instructions before continuing. Stop if validation fails."
 
@@ -132,7 +133,24 @@ def bind_sandbox(environ: dict[str, str], pid: int, start: int, thread: str) -> 
 
 def bind_child(report: Path, thread: dict[str, Any]) -> None:
     """Record a sub agent thread whose parent is the recorded planner thread or one of its recorded sub agents."""
-    return None
+    planner = json.loads(report.read_text()).get("sandbox_launch", {}).get("thread")
+    known = {planner, *_children(report)}
+    if not planner or not thread.get("id") or thread["id"] in known or thread.get("parentThreadId") not in known:
+        return
+    descriptor = os.open(_children_path(report), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    with os.fdopen(descriptor, "a") as children:
+        children.write(f"{thread['id']}\n")
+
+
+def _children_path(report: Path) -> Path:
+    return report.with_name(report.name + CHILDREN)
+
+
+def _children(report: Path) -> set[str]:
+    try:
+        return set(_children_path(report).read_text().split())
+    except FileNotFoundError:
+        return set()
 
 
 def _sandbox_process() -> tuple[int, str, dict[str, str], str]:
@@ -144,7 +162,7 @@ def _sandbox_process() -> tuple[int, str, dict[str, str], str]:
     if (
         not launch.get("pid")
         or not launch.get("start")
-        or launch.get("thread") != thread
+        or (launch.get("thread") != thread and thread not in _children(Path(report)))
         or launch.get("profile") != "planner"
         or launch.get("harness") != "codex"
         or launch.get("home") != os.environ.get("CODEX_HOME")
@@ -344,7 +362,7 @@ def inspect(home: Path, profile: str, target: str) -> dict[str, Any]:
 def record(home: Path | None = None) -> dict[str, Any]:
     account, report = None, None
     if home is None:
-        _, target, env, account = process()
+        _, target, env, account = _canary_process()
         if not env.get(HOMES[target]):
             raise ValueError(f"missing profile home: {HOMES[target]} is unset")
         home, report = Path(env[HOMES[target]]), env.get(REPORT)
