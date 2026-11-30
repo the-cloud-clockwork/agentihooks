@@ -189,8 +189,10 @@ def test_the_ancestors_read_answers_the_rows_above_a_node(served: Served) -> Non
 
 
 @pytest.mark.feature("merge-priority-scoped-entitlement-read")
-def test_the_ancestors_read_of_a_node_the_hierarchy_lacks_is_refused(served: Served) -> None:
-    served([SLICED], [])
+@pytest.mark.parametrize("node", ["tasks/gone", "tasks/t9?state=open"])
+def test_the_ancestors_read_of_a_node_the_hierarchy_lacks_is_refused(served: Served, node: str) -> None:
+    requests = served([SLICED], [])
     with pytest.raises(HTTPError) as raised:
-        ancestors("tasks/gone")
+        ancestors(node)
     assert raised.value.code == 404
+    assert len(requests) == 1

@@ -311,7 +311,7 @@ class LedgerClient:
 
     def ancestors(self, slug: str, node: str) -> list[dict[str, Any]]:
         """The hierarchy rows above one node, farthest first; a node the hierarchy lacks is refused, never empty."""
-        rows: list[dict[str, Any]] = self._resource(slug, f"hierarchy/ancestors/{node}")
+        rows: list[dict[str, Any]] = self._resource(slug, f"hierarchy/ancestors/{quote(node)}")
         return rows
 
     def update_task(self, slug, task_id, fields, by="swarm", if_state=(), if_match=None):
