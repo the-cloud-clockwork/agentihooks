@@ -134,6 +134,15 @@ def test_an_event_log_consumer_reports_its_durable_creation_time(bus: nats.NatsB
     assert bus.events.consumer("watcher", "swarm.>").created == first.created
 
 
+@pytest.mark.feature("events-consumer-one-pull-subscription")
+def test_a_repeat_event_log_consumer_reuses_its_one_pull_subscription(bus: nats.NatsBus) -> None:
+    first = bus.events.consumer("watcher", "swarm.>")
+    bound = len(bus._nc._subs)
+    again = [bus.events.consumer("watcher", "swarm.>") for _ in range(3)]
+    assert len(bus._nc._subs) == bound
+    assert all(consumer is first for consumer in again)
+
+
 @pytest.mark.feature("swarm-review-trigger")
 def test_a_consumer_reports_no_created_time_until_its_durable_creation_is_set() -> None:
     consumer = nats.NatsConsumer(mock.Mock(), mock.Mock(), mock.Mock(), LOG_POLICY, "queue.work")

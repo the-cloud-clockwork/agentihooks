@@ -1,6 +1,0 @@
-{
-  "scripts/swarm_ledger/ledger_freezes.py:scripts.swarm_ledger.ledger_freezes.x_check:caae1c22fb188d2131510698a5e48f93dd35b0d0c7365ad47b5383b53b7af1cb": {
-    "reader": "Standards",
-    "reason": "AUTHOR_RE (^[A-Za-z][\\w.@-]{0,63}$) already matches the literal string \"operator\", so AUTHOR_RE.match(as_by) is true whenever as_by == \"operator\" is true: the `or as_by == \"operator\"` disjunct can never be the reason the whole expression is true for any as_by value. Replacing its right-hand literal with another string changes no output under any input."
-  }
-}

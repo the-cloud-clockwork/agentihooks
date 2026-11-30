@@ -23,13 +23,16 @@ def _focus_id_push(cli: Any, get: Get) -> list[str]:
     deadline: Deadline = get("deadline")
     config = cast(SwarmConfig, tools.coordination.read(deadline=deadline))
     if config.focus_push_minutes == 0:
+        tools.coordination.mark(f"{focus_push.MARK}-pending", None, deadline=deadline)
         return []
     slug: str = get("slug")
     now: int = cli.now_ms()
     kept = tools.coordination.marked(f"{focus_push.MARK}-pending", deadline=deadline)
-    if kept:
-        pending = focus_push.PendingPush(**json.loads(kept))
-    else:
+    pending = focus_push.PendingPush(**json.loads(kept)) if kept else None
+    if pending and now - pending.at >= config.focus_push_minutes * focus_push.MINUTE_MS:
+        tools.coordination.mark(f"{focus_push.MARK}-pending", None, deadline=deadline)
+        pending = None
+    if pending is None:
         last = tools.coordination.marked(focus_push.MARK, deadline=deadline)
         if not focus_push.due(last, config.focus_push_minutes, now) or not (found := focus_push.ids(get("doc"))):
             return []

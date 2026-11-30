@@ -1,0 +1,14 @@
+{
+  "id": "first-read-quoted-failure",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-first-read-quoted-failure",
+  "behaviour": "Successful dictionary and process transports complete saved seat brief reads even when a full or middle page quotes a failed command, while actual transport failures remain unread.",
+  "seam": "scripts.gates.first_read.mark and FirstRead.decide",
+  "tests": [
+    "tests/gates/test_first_read_quoted_failure.py::test_saved_page_uses_transport_status",
+    "tests/gates/test_first_read_quoted_failure.py::test_json_handoff_page_remains_content"
+  ],
+  "rules": [
+    "first-read-delivered-text-status"
+  ]
+}
