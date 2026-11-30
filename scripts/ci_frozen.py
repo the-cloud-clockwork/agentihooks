@@ -14,7 +14,9 @@ def _git(root: Path, *args: str, data: bytes | None = None) -> bytes:
 
 
 def _require_frozen(root: Path, registry: dict[str, Any], path: str) -> None:
-    if path not in registry or not (root / path).resolve().is_relative_to(root.resolve()):
+    base = root.resolve()
+    target = (base / path).resolve()
+    if path not in registry or target != base / path or not target.parent.is_relative_to(base):
         raise ValueError(f"Not a frozen gate file: {path}")
 
 

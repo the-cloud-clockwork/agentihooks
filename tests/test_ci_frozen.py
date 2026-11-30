@@ -16,6 +16,8 @@ REFUSED = [
     ("../escape", True),
     ("{outside}", True),
     ("scripts/link", True),
+    ("scripts/inside", True),
+    (".", True),
 ]
 
 
@@ -61,9 +63,10 @@ def register(root: Path, path: str) -> str:
 
 
 def refused_key(root: Path, path: str, registered: bool, blobs: list[str]) -> str:
-    link = root / "scripts" / "link"
-    link.parent.mkdir(exist_ok=True)
-    link.symlink_to(root.parent / "escape")
+    scripts = root / "scripts"
+    scripts.mkdir(exist_ok=True)
+    (scripts / "link").symlink_to(root.parent / "escape")
+    (scripts / "inside").symlink_to("unregistered.py")
     key = path.format(outside=root.parent / "escape")
     if registered:
         accept(root, key, blobs)
@@ -153,7 +156,8 @@ def test_landing_refuses_paths_outside_the_registry_or_the_repository(
     assert (key in json.loads(git(root, "show", f"dev:{gate_protected.FROZEN}"))) == registered
     with pytest.raises(ValueError, match=rf"^Not a frozen gate file: {re.escape(key)}$"):
         ci_frozen.land(root, key, blob, "dev")
-    assert not (root / key).exists()
+    assert git(root, "status", "--porcelain") == b""
+    assert not (tmp_path / "escape").exists()
 
 
 @pytest.mark.feature("frozen-candidate-command-registered-files")
