@@ -106,6 +106,7 @@ class Provider:
         headers = {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"}
         if self.user_agent is not None:
             headers["User-Agent"] = self.user_agent
+        headers.update(self.headers)
         request = urllib.request.Request(self.url, data=payload, headers=headers, method="POST")
         try:
             with no_redirect_opener().open(request, timeout=30) as response:

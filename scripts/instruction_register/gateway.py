@@ -21,6 +21,10 @@ from scripts.instruction_register.model import Candidate, Vector
 from scripts.instruction_register.ports import Embedder, EmbeddingRefusal, Reranker
 
 PREFIX = "AGENTIHOOKS_INSTRUCTION_REGISTER"
+ACCESS_HEADERS = (
+    ("CF-Access-Client-Id", "SWARM_ACCESS_CLIENT_ID"),
+    ("CF-Access-Client-Secret", "SWARM_ACCESS_CLIENT_SECRET"),
+)
 RERANK_PROMPT = (
     'Return only JSON {"results": [{"index": 0, "relevance_score": 0.9}]}. '
     "Score candidates by relevance to the instruction and return the most relevant up to the limit. "
@@ -97,6 +101,13 @@ def settings() -> Settings:
     )
 
 
+def access_headers(url: str) -> dict[str, str]:
+    found = {header: os.environ.get(name, "") for header, name in ACCESS_HEADERS}
+    if urllib.parse.urlsplit(url).scheme != "https" or not all(found.values()):
+        return {}
+    return found
+
+
 def _is_object(value: object) -> TypeGuard[dict[str, Any]]:
     return isinstance(value, dict)
 
@@ -113,6 +124,7 @@ def _post(config: Settings, payload: dict[str, Any]) -> dict[str, Any]:
             "Authorization": f"Bearer {config.key}",
             "Content-Type": "application/json",
             "User-Agent": "agentihooks",
+            **access_headers(config.url),
         },
     )
     try:
@@ -190,6 +202,7 @@ class GatewayEmbedder(Embedder):
             config.key,
             response_models=response_models,
             user_agent="agentihooks",
+            headers=tuple(access_headers(config.url).items()),
         )
         try:
             return tuple(provider.embed([text])[0])
