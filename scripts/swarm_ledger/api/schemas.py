@@ -107,7 +107,8 @@ FIELDS = {
     "task_add": "by task title lane phase description depends_on territory overlays repositories kind contract proof workspace artifact profile plan_url plan_slice rank gain difficulty difficulty_source difficulty_confidence not_duplicate slice follow_up critical quote workstation requires_harness needs workflow case covers_job enhances",
     "task_update": "by item fields if_state if_match if_plan_lines_missing quote",
     "task_rank": "by item rank if_owned",
-    "task_enhancement": "by item enhancement expected",
+    "task_enhancement": "by item enhancement expected release",
+    "task_grade": "by item",
     "task_group": "by item members",
     "task_ungroup": "by item if_match",
     "task_split": "by item halves",
@@ -186,7 +187,10 @@ KIND_TYPES = {
         "lock": {"enum": ["on", "off"]},
     },
     "plan_add": {"artifact": {"type": "string", "maxLength": 100000}, "source": {"type": "object"}},
-    "task_enhancement": {"expected": {"enum": [None, "", "needed", "planned", "skipped"]}},
+    "task_enhancement": {
+        "expected": {"enum": [None, "", "needed", "planned", "skipped"]},
+        "release": {"type": "array", "items": {"type": "object"}},
+    },
     "task_rank": {"if_owned": {"type": "boolean"}},
     "time_left": {"lab": {"type": "object"}},
 }
