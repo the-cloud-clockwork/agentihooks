@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__superseded_groups:5722f7dd16fab3b11f1686274b8958e950b25e13a3a366283a662c3bab1e0393": {
+    "reader": "standards-reader",
+    "reason": "The replacement sentinel is seen only for non-group rows, which cannot be eligible. Resolved group pull strings contain /pull/ and cannot equal XXXX. The extra seen member changes no output or external call."
+  }
+}
