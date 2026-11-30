@@ -68,9 +68,7 @@ class RedisVectorStore:
         failed_stages = tuple(row.get("failed_stages", ()))
         superseded = row.get("superseded")
         if superseded is None:
-            return Registration(
-                Instruction(ref, row["text"]), tuple(row["vector"]), (), True, row["reason"], failed_stages
-            )
+            return Registration(Instruction(ref, row["text"]), tuple(row["vector"]), (), True, row["reason"])
         return Registration(
             Instruction(ref, row["text"]),
             tuple(row["vector"]),

@@ -786,6 +786,24 @@ def test_a_failed_checkpoint_clear_after_a_selection_error_reports_the_instructi
     ports.store.put.assert_not_called()
 
 
+@pytest.mark.parametrize(("failing", "detail"), [("store", "write down"), ("checkpoint", "checkpoint down")])
+@pytest.mark.feature("instruction-register-engine")
+def test_a_resumed_reason_stays_verbatim_ahead_of_a_later_stage_failure(ports: Mock, failing: str, detail: str) -> None:
+    new = Instruction("new", "new instruction")
+    ports.store.checkpoint("seat", Registration(new, (1.0, 0.0), (), reason="XL batch selection was partial"))
+    ports.reset_mock()
+    getattr(ports.store, "put" if failing == "store" else "checkpoint").side_effect = RuntimeError(detail)
+
+    result = register(ports).register("seat", "new instruction", "new")
+
+    assert result == Outcome(
+        new,
+        stored=failing == "checkpoint",
+        reason=f"XL batch selection was partial; {failing}: {detail}",
+        failed_stages=(failing,),
+    )
+
+
 @pytest.mark.feature("instruction-register-engine")
 def test_a_vector_delete_failure_after_a_refusal_reports_the_kept_instruction(ports: Mock) -> None:
     ports.reranker.rerank.return_value = (
