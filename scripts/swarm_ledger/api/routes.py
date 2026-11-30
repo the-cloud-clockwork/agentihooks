@@ -150,8 +150,7 @@ def freezes_covering(services: Services, slug: str, task: str) -> dict[str, Any]
     chain = live_rows.ancestry(found, graph)
     records: list[dict[str, Any]] = state.get("freezes") or []
     data = [row for row in records if live_rows.covers(row["target"], found, chain)]
-    reply: dict[str, Any] = resources.bounded({"data": data, "revision": resources.revision(data)})  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    return reply
+    return {"data": data, "revision": resources.revision(data)}
 
 
 def open_read(services: Services, slug: str, path: str, query: dict[str, Any]) -> dict[str, Any]:
