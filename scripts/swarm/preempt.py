@@ -1,7 +1,8 @@
 """Operator priority preemption: an urgent or focused task still claimable a tick after its lane filled asks the
-lowest ranked holder that is neither urgent nor focused, through its inbox, to push and hand off. Nothing is frozen;
-the freed seat is held for the waiting task: its lane is reserved until the task is claimed or the ask's ten minute
-window expires, so the autoscaler and the plan floor read the reservation back and give that seat to no other lane."""
+lowest ranked holder that is neither urgent nor focused, a deferred follow up before any planned work, through its
+inbox, to push and hand off. Nothing is frozen; the freed seat is held for the waiting task: its lane is reserved
+until the task is claimed or the ask's ten minute window expires, so the autoscaler and the plan floor read the
+reservation back and give that seat to no other lane."""
 
 import json
 from collections.abc import Callable
@@ -110,7 +111,12 @@ def yielding(store, slug: str, doc: dict, dispatched):
     return key
 
 
-def preferred(task: dict, doc: dict, graph: dict) -> bool:
+def preferred(task: dict, doc: dict, graph: dict, back: set[str] | None = None) -> bool:
+    from scripts.swarm import claim_order
+
+    back = claim_order.deferred(doc) if back is None else back
+    if task.get("id") in back:
+        return False
     if not task.get("id") or task.get("rank") == URGENT:
         return True
     chain = freeze.ancestry(task, graph)
@@ -123,14 +129,16 @@ def step(
     """full maps each lane whose every seat is busy to its claimable tasks in claim order and its live holders;
     probe(lane, task) returns why placement refuses the task now, empty when it would place."""
     from scripts.hive import placement_waits
+    from scripts.swarm import claim_order
 
+    back = claim_order.deferred(doc)
     graph, redis = hierarchy.project(doc)[0], store.redis
     holding = {a.name for _, holders in full.values() for a in holders}
     seen, asked = redis.smembers(store.key(slug, WAITING)), hash_pages.picked(redis, store.key(slug, ASKED), holding)
     refused = placement_waits.read(store, slug)
     waiting, actions = set(), []
     for lane, (ready, holders) in full.items():
-        for task in (t for t in ready if preferred(t, doc, graph)):
+        for task in (t for t in ready if preferred(t, doc, graph, back)):
             waiting.add(task["id"])
             if task["id"] not in seen or _pending(redis, store.key(slug, EPISODE, task["id"]), now_ms):
                 continue
@@ -141,6 +149,7 @@ def step(
                 rows,
                 doc,
                 graph,
+                back,
             )
             if victim is not None and not probe(lane, task):
                 asked[victim.name] = json.dumps([task["id"], now_ms])
@@ -199,9 +208,15 @@ def _recent_victim(slug: str, store: RedisStore, task: str, now_ms: int) -> bool
     return at is not None and now_ms - int(at) < VICTIM_MS
 
 
-def _victim(holders, rows, doc, graph):
-    lower = [a for a in holders if not preferred(rows.get(a.task, {}), doc, graph)]
-    return max(lower, key=lambda a: (ledger_rank.order(rows[a.task]), a.started_at), default=None)
+def _victim(
+    holders: list[AgentRecord],
+    rows: dict[str, Any],
+    doc: dict[str, Any],
+    graph: dict[str, Any],
+    back: set[str],
+) -> AgentRecord | None:
+    lower = [a for a in holders if not preferred(rows.get(a.task, {}), doc, graph, back)]
+    return max(lower, key=lambda a: (a.task in back, ledger_rank.order(rows[a.task]), a.started_at), default=None)
 
 
 def _ask(

@@ -1,0 +1,6 @@
+{
+  "scripts/instruction_register/gateway.py:scripts.instruction_register.gateway.x__post:f25f8413ee58a0e2785ff8cf227d105345c01149f181bb8d151bf67fa47207bf": {
+    "reader": "standards-reader",
+    "reason": "urllib.request.Request normalizes authorization to Authorization, preserving the identical header key, value and emitted request."
+  }
+}

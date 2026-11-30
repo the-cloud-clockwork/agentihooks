@@ -94,16 +94,22 @@ ending in `.svc` or `.svc.cluster.local`. For example, the cluster gateway can u
 require valid ASCII DNS labels and ports. URLs containing credentials, queries or
 fragments are refused. Service HTTP also rejects control characters. Requests have
 a thirty second timeout and a two mebibyte response limit. Redirects are refused.
-After the first failed embedding request, every later embedding in the same
-command fails at once without a request, so a gateway that hangs costs one
-timeout per command: culture set, culture add, swarm learned, the swarm reindex
-command and `agentihooks instructions reindex` still write their culture text and
-notes, and culture set and reindex list each line they could not register.
+Culture set, the swarm reindex command and `agentihooks instructions reindex`
+embed through one embedder per command: after its first failed request, every
+later embedding fails at once without a request, so a gateway that hangs costs
+one timeout. Culture add and swarm learned first index older lines that have no
+vector yet with a backfill embedder of their own, which stops the backfill after
+its first failure; the new line registers through a separate embedder and still
+gets one attempt, so they cost at most two timeouts and a line the model refuses
+never stops a later line from registering. Every one of these commands still
+writes its culture text and notes, and culture set and reindex list each line
+they could not register.
 When a line fails, swarm learned adds a `failed` list to its output and culture
 add prints a JSON report with a `failed` list on standard error beside the
 retained culture; each item names a line that was not indexed or whose
 selection failed.
-Responses nested too deeply to decode are malformed answers.
+A reply nested too deeply to decode makes the reranker and the judge answer
+empty, so the new instruction is stored and nothing is removed.
 The shared memory and ledger knowledge embedding URL checks stay unchanged.
 
 The embedding adapter reuses `hooks.memory.embedding_process.Provider`. Responses
