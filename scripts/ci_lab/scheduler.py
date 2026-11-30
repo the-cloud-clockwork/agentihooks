@@ -507,8 +507,9 @@ class State:
     one of its posts, the merge base of its head and base that a worker checks out as its base, empty when the
     base is that merge base, the test merge GitHub built for a pull request grade, empty when it named none or none
     was resolved, whether such a grade gave up waiting for one and graded the bare head against its event base
-    instead, its pull request number, 0 for every other grade, and how many tries of its own merge resolution a
-    required-frame regrade of it has spent across passes, kept at 0 once a merge resolves."""
+    instead, its pull request number, 0 for every other grade, how many tries of its own merge resolution a
+    required-frame regrade of it has spent across passes, kept at 0 once a merge resolves, and whether its request
+    was a plant, which such a regrade asks for again."""
 
     run: str
     repo: str
@@ -538,13 +539,18 @@ class State:
     required: list[str] = field(default_factory=list[str])
     pull_number: int = 0
     unmerged: int = 0
+    plant: bool = False  # pragma: no mutate
 
 
 def _parse(raw: str | bytes) -> State:
     """Read a grade state document, without the batch manifest a slot stored before manifests moved to the object
-    store."""
+    store; a document stored before grades kept their plant marker is a plant when it is a full scope pull request
+    grade, as its regrade read it then."""
     data = json.loads(raw)
     data["flags"] = Flags(**data["flags"])
+    if "plant" not in data:
+        chosen = data["outputs"].get("select", {}).get("scope")
+        data["plant"] = data["tier"] == Priority.PULL_REQUEST and chosen == "full"
     if "required" not in data:
         data["required"] = (
             [gate for gate in data["gates"] if gate not in (FAIL_FAST, *UNIT_JOBS)]
@@ -692,6 +698,12 @@ def _needs(state: State) -> dict[str, dict[str, Any]]:
 
 def _scope(state: State) -> str:
     return state.outputs.get("select", {}).get("scope", "none")
+
+
+def _spare(state: State, slot: Slot) -> bool:
+    """Whether a unit is a selected test unit of a pull request or hotfix grade, which takes only the slots workers
+    offered free after every unit waiting before it."""
+    return state.tier in YIELDING_TIERS and _scope(state) == "selected" and slot.kind == expand_tests.KIND
 
 
 def _lost(slots: Sequence[Slot]) -> str:
@@ -1606,6 +1618,7 @@ class Scheduler:
             merge_fallback=fallback,
             required=list(plan.required),
             pull_number=request.pull_number,
+            plant=request.plant,
         )
         source = self._merge_group(request, plan.tree)
         misses: list[Unit] = []
@@ -1751,11 +1764,13 @@ class Scheduler:
         """Enqueue the held units the day's budget admits, the most urgent grade first: every unit of a class not shed,
         and backfill only into the slots workers offered free after every unit already waiting in the queue, backfill
         and those admitted in this pass included, since the queue leases the most urgent class first and in order
-        inside a class, which each unit is enqueued under by its grade's tier. The solo units of a grade, which a
-        worker runs one of at a time, are admitted and enqueued ahead of its other units, each group in plan order,
-        so a worker's first lease of the grade holds one. A class the budget newly sheds is named first. The held
-        grades and their classes come from the live grade summaries, and a held grade is read only when the budget
-        admits its class at its turn, so the pass holds one at a time and reads none it would admit nothing of."""
+        inside a class, which each unit is enqueued under by its grade's tier. The selected test units of a pull
+        request or hotfix grade take the backfill rule, after every other unit the pass admits, so a wide selection
+        never waits ahead of another head's static units. The solo units of a grade, which a worker runs one of at a
+        time, are admitted and enqueued ahead of its other units, each group in plan order, so a worker's first lease
+        of the grade holds one. A class the budget newly sheds is named first. The held grades and their classes come
+        from the live grade summaries, and a held grade is read only when the budget admits its class at its turn, so
+        the pass holds one at a time and reads none it would admit nothing of."""
         actions = self._shedding()
         held = sorted((quiet.tier, run) for run, quiet in self._quiets.items() if quiet.held)
         if not held:
@@ -1767,28 +1782,40 @@ class Scheduler:
             for tier, run in held
             if budget.admits(CLASSES[tier], DEFAULT.slots, load.slots_free, waiting, self.shed)
         )
+        read: list[State] = []
         for state in filter(None, map(self.grade, admissible)):
-            admitted: list[Unit] = []
-            for slot in _solo_first(state.units.values()):
-                if slot.held and budget.admits(CLASSES[state.tier], DEFAULT.slots, load.slots_free, waiting, self.shed):
-                    slot.held = False
-                    admitted.append(
-                        Unit(slot.kind, slot.key, tuple(slot.members), manifest_digest=slot.manifest_digest)
-                    )
-                    waiting += DEFAULT.slots
-            if admitted:
-                self.queue.enqueue(
-                    admitted,
-                    state.head,
-                    {},
-                    state.merge_base or state.base,
-                    state.grader,
-                    state.tier,
-                    state.graded_commit,
-                )
-                self._keep(state)
-                actions.append(f"enqueued {len(admitted)} units of {state.run}")
+            waiting = self._enqueue(state, load, waiting, False, actions)
+            read.append(state)
+        for state in read:
+            waiting = self._enqueue(state, load, waiting, True, actions)
         return actions
+
+    def _enqueue(self, state: State, load: Load, waiting: int, spare: bool, actions: list[str]) -> int:
+        """Enqueue the held units of a grade the budget admits, its solo units first, and return the slots waiting
+        after them: the selected test units of a pull request or hotfix grade by the backfill rule when spare is set,
+        and every other unit by its grade's class when it is not."""
+        name = budget.BACKFILL if spare else CLASSES[state.tier]
+        admitted: list[Unit] = []
+        for slot in _solo_first(state.units.values()):
+            if not slot.held or _spare(state, slot) is not spare:
+                continue
+            if budget.admits(name, DEFAULT.slots, load.slots_free, waiting, self.shed):
+                slot.held = False
+                admitted.append(Unit(slot.kind, slot.key, tuple(slot.members), manifest_digest=slot.manifest_digest))
+                waiting += DEFAULT.slots
+        if admitted:
+            self.queue.enqueue(
+                admitted,
+                state.head,
+                {},
+                state.merge_base or state.base,
+                state.grader,
+                state.tier,
+                state.graded_commit,
+            )
+            self._keep(state)
+            actions.append(f"enqueued {len(admitted)} units of {state.run}")
+        return waiting
 
     def _shedding(self) -> list[str]:
         """Read the classes the day's budget sheds and name each class shed since the last pass with the share of the
@@ -1830,7 +1857,7 @@ class Scheduler:
                 Priority(state.tier),
                 "scheduler",
                 False,
-                plant=scope == "full",
+                plant=state.plant,
                 pull_number=state.pull_number,
             )
             return self._regrade(state, request, now_ms)
@@ -2083,19 +2110,21 @@ def frame(
     gates: Mapping[str, tuple[Unit, ...]],
     authoritative: Sequence[str] = (),
     plant: bool = False,
+    scope: str = "none",
 ) -> Plan:
     """Return a tier's plan: the lab's gates its `Gate — Required` rules require, and every other job they require as
     a gate without units, which passes, so only what the lab grades can turn the grade red.
 
-    A pull request or hotfix grade runs with no mutation and no test scope. Only a plant pull request runs test
-    units, so it is framed as a run of the full suite: its select scope reads full and it carries the jobs that
-    scope requires, which the rules then demand of it. Each grades under each required job the units
-    of every reusable workflow job it calls, which the expander files under the job, a slash and the called job, and
-    names each authoritative gate it runs no unit of, which it posts as skipped; a merge group grade runs only the
+    A pull request or hotfix grade runs with no mutation and the test scope its expansion chose, which its select
+    output reads and whose jobs the rules then demand: a selected scope grades its test units under unit-selected, a
+    full scope carries split, unit and shard-check and no scope carries no test job. A plant pull request is always
+    framed as a run of the full suite whose unit job holds its test units. Each grades under each required job the
+    units of every reusable workflow job it calls, which the expander files under the job, a slash and the called job,
+    and names each authoritative gate it runs no unit of, which it posts as skipped; a merge group grade runs only the
     queue suite with no lost unit rerun; both keep the authoritative gates, which post as lab/<gate>; a promotion or
     backfill grade takes every lab gate, since those rules require no job by name, and lists none.
     """
-    scope = "full" if tier == Priority.PULL_REQUEST and plant else "none"
+    scope = "full" if tier == Priority.PULL_REQUEST and plant else scope
     required = _frame_required(tier, scope)
     if tier >= Priority.PROMOTION:
         return Plan(tree, grader, dict(gates), required=required)
@@ -2200,8 +2229,8 @@ def stored_manifest(objects: Objects, unit: Unit) -> str:
 
 class MirrorExpander:
     """Units of a head read from a git mirror with ls-tree and show, the mirror fetching a sha GitHub lacks from the
-    lab remote. Only the mutation units use a temporary checkout of the head, since their builders read files from
-    disk."""
+    lab remote. Only the mutation units and the test selection of an ordinary pull request or hotfix head use a
+    temporary checkout, since their builders and the selection read files from disk."""
 
     def __init__(
         self,
@@ -2354,13 +2383,14 @@ class MirrorExpander:
     def expand(self, request: GradeRequest) -> Plan:
         """Return one unit per supported static gate outside the protected exclusion catalog, with Actions retaining
         authority for jobs with exclusions, keyed by the files each gate reads at head and at the merge base of head
-        and base, the unit job's test
-        units of a plant pull request, merge group, promotion or backfill head and the mutation stats and mutant units of a promotion or
-        backfill head, framed by the request's tier with the authoritative gates of the grader's delivery.yaml for a
-        hotfix or pull request head, with the dev commit of the manifest its test units are keyed on. The plan names
-        the merge base when it is not the base itself. A request that carries a resolved test merge reads the files,
-        tree and unit keys from that commit instead of the bare head, and its static units diff against the merge's
-        first parent instead of the merge base of head and base.
+        and base; the unit job's test units of a plant pull request, merge group, promotion or backfill head; the
+        unit-selected test units an ordinary pull request or hotfix head's change selects, through `_selected`; and
+        the mutation stats and mutant units of a promotion or backfill head. The plan is framed by the request's tier
+        and the scope such a change selects, with the authoritative gates of the grader's delivery.yaml for a hotfix
+        or pull request head and the dev commit of the manifest its test units are keyed on, and names the merge base
+        when it is not the base itself. A request that carries a resolved test merge reads the files, tree and unit
+        keys from that commit instead of the bare head, and its static units and test selection diff against the
+        merge's first parent instead of the merge base of head and base.
         """
         mirror = self._mirror(request.repo)
         grader = request.head if request.tier >= Priority.PROMOTION else request.base
@@ -2386,6 +2416,7 @@ class MirrorExpander:
             )
             gates.setdefault(gate.job, []).append(Unit(STATIC, static_key(inputs), (gate.name,)))
         commit = ""
+        selection = "none"  # pragma: no mutate
         if request.tier >= Priority.QUEUE or request.tier == Priority.PULL_REQUEST and request.plant:
             manifest, contents = self._manifest(mirror, request), self._contents(mirror, head)
             commit = manifest["commit"]
@@ -2395,6 +2426,9 @@ class MirrorExpander:
             )
             if request.tier >= Priority.PROMOTION:
                 gates.update(self._mutation(mirror, request, manifest, contents))
+        elif request.tier in YIELDING_TIERS:
+            selection, commit, selected = self._selected(mirror, request, merge_base, head, toolchain)
+            gates.setdefault(SCOPED["selected"][0], []).extend(selected)
         listed = frozenset[str]()
         if request.tier < Priority.PROMOTION:
             listed = authoritative_gates(_lab_block(self._git(mirror, "show", f"{grader}:{DELIVERY}")), request.tier)
@@ -2407,6 +2441,7 @@ class MirrorExpander:
             {job: tuple(units) for job, units in gates.items()},
             sorted(listed),
             request.plant,
+            selection,
         )
         return replace(plan, manifest=commit, merge_base=merge_base, graded_commit=request.graded_commit)
 
@@ -2512,6 +2547,32 @@ class MirrorExpander:
         }
         listed = tuple(unit for unit in suite if any(test.partition("::")[0] in changed for test in unit.members))
         return listed + expand_tests.unlisted_units(manifest, contents, changed, toolchain)
+
+    def _selected(
+        self, mirror: Mirror, request: GradeRequest, since: str, head: Mapping[str, str], toolchain: Toolchain
+    ) -> tuple[str, str, tuple[Unit, ...]]:
+        """Return the scope an ordinary pull request or hotfix head's change selects, the dev commit of the manifest
+        its test units are keyed on, empty unless that scope is selected, and those units: `ci_select.change_scope`
+        reads the change from since, the merge base or the first parent of the test merge, or else the base, to the
+        commit it grades, in a checkout of that commit, and asks for the manifest only when the change needs recorded
+        coverage; each manifest batch that holds a selected test file is a unit, and so is each selected test module
+        the manifest lists no test of."""
+        reading = request.graded_commit or request.head
+        read: list[dict[str, Any]] = []
+
+        def recorded() -> dict[str, Any]:
+            read.append(self._manifest(mirror, request))
+            return read[-1]
+
+        with self._checkout(mirror, reading) as root, scope.held_tests(root):
+            chosen, tests = ci_select.change_scope(root, since or request.base, reading, recorded)
+        if chosen != ci_select.SELECTED:
+            return chosen, "", ()
+        manifest = read[-1] if read else self._manifest(mirror, request)
+        contents = self._contents(mirror, head)
+        suite = expand_tests.units(manifest, contents, head, json.loads(contents.get(DURATIONS, b"{}")), toolchain)
+        listed = tuple(unit for unit in suite if any(test.partition("::")[0] in tests for test in unit.members))
+        return chosen, manifest["commit"], listed + expand_tests.unlisted_units(manifest, contents, tests, toolchain)
 
     def _manifest(self, mirror: Mirror, request: GradeRequest) -> dict[str, Any]:
         """Return the dependency manifest of the nearest commit on the base's first parent chain that has one stored."""

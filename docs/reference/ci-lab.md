@@ -2591,9 +2591,11 @@ key; the builders are pure and read no file, clock or network.
    process cannot hold the scheduler in a crash loop.
 3. Expansion reads the grader's test workflow and input key registry and the head and base trees
    from the git mirror with `git ls-tree` and `git show`, never a checkout, and keys one static
-   unit per gate step, described in [Static units](#static-units). A merge group, promotion or
-   backfill head also gets the `unit` job's test units, described in [Test units](#test-units),
-   and a promotion or backfill head its mutation units, described in
+   unit per gate step, described in [Static units](#static-units). A plant pull request, merge
+   group, promotion or backfill head also gets the `unit` job's test units, and an ordinary pull
+   request or hotfix head the `unit-selected` test units its change selects, picked in one
+   temporary checkout of the commit it grades; both are described in [Test units](#test-units).
+   A promotion or backfill head also gets its mutation units, described in
    [Mutation units](#mutation-units).
 4. The verdict store answers what it can. A newer head of the lane drops the older head's pending
    units, carries its leased and finished jobs and cancels its check runs. A push grade of a tree a
@@ -2606,7 +2608,12 @@ key; the builders are pure and read no file, clock or network.
    poll stops at the first pending job of a shed class, since every job after it, one with no class
    included, ranks at or past it. The units of a shed class already leased finish as usual. Backfill
    takes only the slots workers offered free on a lease poll within the ready window after the units
-   already waiting in the queue. A newer head of the lane drops the older head's held units. The
+   already waiting in the queue. The selected test units of an ordinary pull request or hotfix grade
+   take the same backfill rule, in a second round after every other unit the pass admits, and hold
+   while backfill is shed, so a wide selection never waits ahead of another head's static units; a
+   plant's test units and every other unit of those grades keep their class's rule. Once admitted
+   they are enqueued under their grade's class. A newer head of the lane drops the older head's held
+   units. The
    solo units of a grade, the type gate unit a worker runs one of at a time, are admitted and
    enqueued ahead of its other units, each group in plan order, so the first lease a worker takes of
    the grade holds one and a budget that admits only some units of a grade admits the solo one
@@ -2676,20 +2683,27 @@ key; the builders are pure and read no file, clock or network.
 
 Expansion frames a head by its class (`scripts.ci_lab.scheduler.frame`): a pull request or hotfix grade
 keeps the lab gates the pull request rules require and names every other required job as a gate without
-units, with no test scope and no mutation; a merge group grade does the same for the queue suite; a
-promotion or backfill grade keeps every lab gate. A gate without units passes, so a grade turns red only
-through what the lab grades.
+units, with the test scope its change selects and no mutation; a merge group grade does the same for the
+queue suite; a promotion or backfill grade keeps every lab gate. A gate without units passes, so a grade
+turns red only through what the lab grades.
 
-A plant pull request grade is the one pull request grade that runs test units, so it is framed as a run
-of the full suite: its select scope reads `full` and it carries the jobs that scope requires, `split`,
-`unit` and `shard-check`, beside the pull request jobs. The rules then require its `unit` job, so the
-grade folds green when every gate passes, with no test unit or with passing ones, and red when a test
-unit fails. `split` and `shard-check` hold no unit and post no check run.
+An ordinary pull request or hotfix grade's select scope is the one the Actions select step would write
+for its change, described in [Test units](#test-units). A `selected` scope carries `unit-selected` beside
+the pull request jobs with the selected test units under it, so the rules require it and a failed selected
+test turns the grade red. A `full` scope carries `split`, `unit` and `shard-check` with no unit, since
+Actions grades the whole suite, and a `none` scope carries no test job.
+
+A plant pull request grade is always framed as a run of the full suite: its select scope reads `full`
+and it carries the jobs that scope requires, `split`, `unit` and `shard-check`, beside the pull request
+jobs, with its test units under `unit`. The rules then require its `unit` job, so the grade folds green
+when every gate passes, with no test unit or with passing ones, and red when a test unit fails. `split`
+and `shard-check` hold no unit and post no check run.
 
 A pull request or hotfix grade reads `lab.authoritative` from the `delivery.yaml` of its base, the
 grader revision, so the head cannot widen it. Each listed gate the frame gives no unit, such as `unit`,
-`unit-selected`, `shard-check` or `mutation`, which those classes never expand, lands in the grade
-state's `idle` list and gets its `skipped` check run on the first pass. The `lab-verdict` job then
+`shard-check` or `mutation`, which those classes never expand, or `unit-selected` on a grade whose scope
+is not `selected`, lands in the grade state's `idle` list and gets its `skipped` check run on the first
+pass. The `lab-verdict` job then
 reads `skipped` for it instead of failing the gate when its 20 minute wait ends. `Gate — Required`
 accepts `skipped` only for a gate it does not require on that head, so a lab that skips a gate the
 head requires keeps the pull request red.
@@ -3139,7 +3153,7 @@ kubectl logs -n ci-lab deploy/ci-lab-scheduler | grep 'cannot expand'
 | `<gate> names two gate steps` | Two gate steps resolve to the same gate name |
 | `'steps'` or `'jobs'` | The called workflow has no `jobs`, or one of its jobs has neither `steps` nor `uses` |
 | A YAML parse error | A workflow file directly in `.github/workflows` at the grader revision does not parse, even one that no static job calls |
-| `no dependency manifest at or before <base>` | A merge group, promotion or backfill head needs [test units](#test-units) and no commit on the base's first parent chain has a stored or fetchable manifest |
+| `no dependency manifest at or before <base>` | A plant, merge group, promotion or backfill head needs [test units](#test-units), or an ordinary pull request or hotfix head's change needs recorded coverage or selects test units, and no commit on the base's first parent chain has a stored or fetchable manifest |
 | A `jsonschema` message, such as `0 is less than the minimum of 1` or `Additional properties are not allowed ('max' was unexpected)` | The grader revision's `delivery.yaml` breaks its schema. A hotfix, pull request or merge group head reads it for its authoritative gates and a merge group head also for its [entry limit](#configure-the-entry-limit), so every such head graded at that revision is dropped. The lines after the message name the schema rule and the instance path, such as `On instance['lab']['queue']['full_suite_entries']` |
 
 #### A head no node mirror can hold
@@ -3279,12 +3293,27 @@ parts each fit 60 seconds; when no count below the file's test count fits, every
 batch. A test that `.test_durations` does not list counts 0 seconds, and a head with no
 `.test_durations` file expands with no durations, so each of its test files is one batch.
 
-| Head | Unit job |
+| Head | Test job |
 |---|---|
-| Pull request, hotfix | No test units; the manifest is not read |
-| Plant pull request | The listed batches whose test module the plant changed and each test module it added or changed that the manifest does not list; none when it touches no test module |
+| Pull request, hotfix | `unit-selected`: the batches that hold a test file the change selects and each selected test module the manifest does not list, never a deleted one; none on a `full` or `none` scope |
+| Plant pull request | `unit`: the listed batches whose test module the plant changed and each test module it added or changed that the manifest does not list; none when it touches no test module |
 | Merge group | The batches that hold a test the group's entries invalidate, or every batch when `interaction.decide` returns `FULL` |
 | Promotion, backfill | Every batch; the verdict store is not consulted for the choice |
+
+An ordinary pull request or hotfix head selects its tests by the contract the Actions select step
+uses: `MirrorExpander._selected` cuts one temporary checkout of the commit it grades, the resolved test
+merge or else the head, under the mirror root and runs `scripts.ci_select.change_scope` in it. The
+change is the diff from the merge's first parent, or else from the merge base of the head and its base,
+the three dot diff the select step reads. A harness file, a `pyproject.toml` change that reaches the
+tests or a top level conftest gives the `full` scope, and so does a change outside the documentation
+that selects nothing; a change only documentation touches gives `none` unless it selects the tests
+that glob markdown. Neither reads the manifest. Every other change reads it once, through the same
+`StoredManifests` path as below, as the recorded coverage `ci_select.selected_tests` adds to the
+changed test modules, the tests that import a changed module and the tests that name a changed file.
+A `selected` scope keys its units on that manifest's commit; a `full` scope frames `split`, `unit` and
+`shard-check` with no lab test unit, since Actions grades the whole suite. The scope reaches the
+grade's select output, so `frame` and the required fold read it, and its units are admitted under
+the backfill rule in [Scheduler loop](#scheduler-loop) step 5.
 
 The [mutation units](#mutation-units) of a promotion or backfill head are built from the same
 manifest and test fingerprints.
@@ -3317,9 +3346,9 @@ sha still runs on the pass. A failed fetch answers once; one that found a manife
 call for `FRESH_S` (300 seconds) after the fetch started, and one that found none answers for
 `ABSENT_S` (3600 seconds), so a search that passes one commit per pass keeps its first answers until
 it has passed the last commit of its depth. The dev push artifact is kept 7 days, so a commit older
-than that is answered only from the store. A head that needs test units and finds none fails with
-`no dependency manifest at or before <base>` and is dropped with that reason, so a merge group
-never folds green on an empty unit job.
+than that is answered only from the store. A head that needs test units or recorded coverage and
+finds none fails with `no dependency manifest at or before <base>` and is dropped with that reason,
+so a merge group never folds green on an empty unit job.
 
 A test batch's manifest, the dependency records of its tests, lives in the object store at
 `lab/test/<digest>/manifest.json` beside its verdict, written once when a grade start holds the batch
@@ -3343,7 +3372,8 @@ JSON: `grade manifests moved`, `job manifests moved`, `grades stripped`, `jobs s
 
 A batch verdict lists the files the batch opened outside its tests' manifest records. The expander
 puts the `commit` of the manifest it keyed a head's test units on in the plan's `manifest`, and the
-grade's state keeps it; a pull request or hotfix grade keys no test units and keeps none. When the
+grade's state keeps it; a pull request or hotfix grade on a `full` or `none` scope keys no test units
+and keeps none. When the
 scheduler stores the verdict of a graded job whose uploaded report carries a non empty `outside`
 list, whatever its graded outcome, `note_outside` writes it as a note of that manifest commit at
 `lab/manifests/<owner>--<name>/outside/<commit>/<digest>.json`, holding the unit's tests and the
@@ -3480,7 +3510,9 @@ runs.
 
 | Guard | What it holds |
 |---|---|
-| `test_a_pull_request_or_hotfix_head_expands_no_test_units` | A pull request or hotfix head gets no test units |
+| `test_an_ordinary_head_grades_the_batches_of_the_tests_its_source_change_reaches` | A pull request or hotfix head runs only the batches of the tests its change selects, under `unit-selected` |
+| `test_a_documentation_only_ordinary_head_grades_no_test_and_reads_no_manifest` | A documentation only pull request or hotfix head gets no test units and reads no manifest |
+| `test_an_ordinary_head_the_contract_sends_to_the_full_suite_frames_its_jobs_with_no_lab_test_unit` | A full scope pull request or hotfix head frames `split`, `unit` and `shard-check` with no lab test unit |
 | `test_a_merge_group_head_runs_only_the_batches_its_entries_invalidate` | A merge group runs only the batches holding an invalidated test |
 | `test_a_merge_group_head_whose_entries_invalidate_no_test_runs_no_batch` | A group whose entries invalidate no test holds an empty `unit` job |
 | `test_a_merge_group_head_runs_every_batch_when_an_interaction_clause_holds` | Every batch runs when a clause holds |
@@ -3859,7 +3891,9 @@ For a pull request or hotfix head, `MirrorExpander.expand`:
 
 The frame holds the jobs the pull request rules require (`scheduler.PULL_REQUIRED`), each with the
 static units [filed under it](#which-grades-run-static-units), and a plant pull request also holds
-`split`, `unit` and `shard-check` with the head's test units under `unit`. A listed gate outside
+`split`, `unit` and `shard-check` with the head's test units under `unit`. An ordinary pull request
+or hotfix grade on a `selected` scope also holds `unit-selected` with the test units its change
+selects, and one on a `full` scope holds `split`, `unit` and `shard-check` with no unit. A listed gate outside
 the frame is always skipped. A listed gate inside it is skipped when the expander filed no unit for
 it, as for `docs` and `writer-lock`, which the lab never grades
 ([Jobs the lab leaves to Actions](#jobs-the-lab-leaves-to-actions)); listing either keeps every pull
@@ -3873,7 +3907,7 @@ On a pull request into `dev` listing each gate gives:
 | A gate whose job has a step in `static_gate_exclusions.json`, such as `semgrep` | None: the lab and `lab-verdict` both drop it | Reads the Actions job, which runs |
 | `docs`, `writer-lock` | `skipped`: no unit | Red: every pull request requires them |
 | `unit`, `shard-check` | `skipped` | Passes on a `selected` or `none` select scope, red on `full` |
-| `unit-selected` | `skipped` | Passes on a `full` or `none` select scope, red on `selected` |
+| `unit-selected` | On a `selected` scope, graded from the selected test units like `lint`; `skipped` on a `full` or `none` scope | Passes on `success` on `selected`, and on `skipped` on a `full` or `none` scope |
 | `mutation` | `skipped` | Red unless the mutation shard [runs inline](mutation-gate.md#when-the-shard-runs-inline) |
 
 A merge group grade reads `lab.queue.authoritative` and posts `lab/<gate>` only for listed gates

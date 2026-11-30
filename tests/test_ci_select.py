@@ -7,6 +7,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import yaml
@@ -1241,3 +1242,81 @@ def test_selection_takes_every_python_wrapper_of_a_changed_javascript_file(
         "tests/nested/test_basename.py",
         "tests/test_indirect.py",
     }
+
+
+@pytest.mark.feature("lab-scheduler-test-units")
+@pytest.mark.parametrize(
+    ("changed", "expected"),
+    [
+        (["hooks/sample.py"], ("selected", {"tests/test_sample.py"})),
+        (["tests/conftest.py"], ("full", set())),
+        (["docs/notes.md"], ("none", set())),
+        (["hooks/new.css"], ("full", set())),
+    ],
+)
+def test_scoped_names_the_scope_and_the_test_files_decide_cuts_into_legs(
+    repo: Path, changed: list[str], expected: tuple[str, set[str]]
+) -> None:
+    scope, tests = ci_select.scoped(repo, changed)
+    assert (scope, tests) == expected
+    assert decide(repo, changed) == (scope, ci_select.legs_for(repo, tests, {}, 3) if tests else [])
+
+
+@pytest.mark.feature("lab-scheduler-test-units")
+def test_change_scope_diffs_from_the_merge_base_and_reads_recorded_coverage_for_a_source_change(repo: Path) -> None:
+    asked: list[str] = []
+    manifest = {"units": ["hooks/sample.py::<module>"], "tests": {"tests/test_page.py::test_page": {"units": [0]}}}
+
+    def recorded() -> dict[str, Any]:
+        asked.append("recorded")
+        return manifest
+
+    git(repo, "switch", "-c", "change")
+    write(repo, {"hooks/sample.py": "VALUE = 3\n"})
+    git(repo, "commit", "-am", "change")
+    git(repo, "switch", "dev")
+    write(repo, {"tests/test_other.py": "import sys\n"})
+    git(repo, "commit", "-am", "dev moved")
+    git(repo, "switch", "change")
+    assert ci_select.change_scope(repo, "dev", "HEAD", recorded) == (
+        "selected",
+        {"tests/test_sample.py", "tests/test_page.py"},
+    )
+    assert asked == ["recorded"]
+
+
+@pytest.mark.feature("lab-scheduler-test-units")
+@pytest.mark.parametrize(("path", "scope"), [("docs/notes.md", "none"), ("tests/conftest.py", "full")])
+def test_change_scope_reads_no_recorded_coverage_when_documentation_or_the_harness_decides(
+    repo: Path, path: str, scope: str
+) -> None:
+    write(repo, {path: "import os\n"})
+    git(repo, "add", path)
+    git(repo, "commit", "-m", "change")
+
+    def recorded() -> dict[str, Any]:
+        pytest.fail("recorded coverage is read only when the harness and documentation rules leave the scope open")
+
+    assert ci_select.change_scope(repo, "HEAD~1", "HEAD", recorded) == (scope, set())
+
+
+@pytest.mark.feature("lab-scheduler-test-units")
+def test_recorded_coverage_with_no_test_record_selects_no_test() -> None:
+    manifest = {"units": ["hooks/sample.py::<module>"], "tests": {}}
+    assert ci_select.recorded_tests(manifest, ["hooks/sample.py"]) == set()
+
+
+@pytest.mark.feature("lab-scheduler-test-units")
+def test_main_without_a_repository_reads_no_recorded_coverage(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    write(repo, {"hooks/sample.py": "VALUE = 5\n"})
+    git(repo, "commit", "-am", "change")
+    monkeypatch.delenv("CI_SELECT_REPOSITORY", raising=False)
+
+    def record(*_: object) -> None:
+        pytest.fail("no repository names a dev run to read recorded coverage from")
+
+    monkeypatch.setattr(ci_select, "find_record", record)
+    expected = "scope=selected\nlegs=[1]\ncount=1\nfiles_1=tests/test_sample.py\n"
+    assert run_main(repo, monkeypatch, tmp_path, "pull_request") == expected

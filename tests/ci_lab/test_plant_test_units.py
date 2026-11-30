@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci_lab import intake, scheduler
+from scripts.ci_lab import expand_tests, intake, scheduler
 from scripts.ci_lab.units import Priority, Unit
 from tests.ci_lab import test_scheduler as fixtures
 from tests.ci_lab.test_intake import head
@@ -139,6 +139,55 @@ def test_a_plant_selects_changed_test_modules_whose_tests_are_class_methods(tmp_
     request = replace(suite.request(Priority.PULL_REQUEST, commit), plant=True)
     found = fixtures.Port(manifest).expander(tmp_path).expand(request)
     assert [unit.members for unit in found.gates["unit"]] == [(method,)]
+
+
+def _released(run: fixtures.Run, monkeypatch: pytest.MonkeyPatch, plant: bool) -> None:
+    monkeypatch.setattr(scheduler, "PULL_REQUIRED", (*scheduler.PULL_REQUIRED, "release-job"))
+    gates = {"lint": (fixtures.unit(1),), "release-job": (fixtures.unit(2),)}
+    run.lab.expander.plans[fixtures.HEAD_A] = scheduler.frame(
+        Priority.PULL_REQUEST, fixtures.TREE, fixtures.BASE, gates, plant=plant
+    )
+
+
+@pytest.mark.feature("lab-plant-test-units")
+@pytest.mark.parametrize("event", ["pull_request", "plant"])
+def test_a_required_frame_regrade_of_a_full_scope_grade_keeps_whether_it_grades_a_plant(
+    lab: Callable[..., fixtures.Run], monkeypatch: pytest.MonkeyPatch, event: str
+) -> None:
+    run = lab({fixtures.HEAD_A: plant_plan({"lint": (fixtures.unit(1),)})})
+    run.push(fixtures.HEAD_A, event=event, action="synchronize" if event == "pull_request" else "pushed")
+    run.tick(1000)
+    _released(run, monkeypatch, plant=True)
+    assert any(action.startswith("grading ") for action in run.tick(2000))
+    assert [request.plant for request in run.lab.expander.seen] == [event == "plant"] * 2
+
+
+@pytest.mark.feature("lab-plant-test-units")
+@pytest.mark.parametrize("plant", [False, True])
+def test_a_grade_stored_before_plant_markers_regrades_as_a_plant_only_when_its_scope_is_full(
+    lab: Callable[..., fixtures.Run], monkeypatch: pytest.MonkeyPatch, plant: bool
+) -> None:
+    gates = {"lint": (fixtures.unit(1),)}
+    framed = scheduler.frame(Priority.PULL_REQUEST, fixtures.TREE, fixtures.BASE, gates, plant=plant)
+    run = lab({fixtures.HEAD_A: framed})
+    run.push(fixtures.HEAD_A, event="pull_request", action="synchronize")
+    run.tick(1000)
+    key = scheduler.GRADES + run.grade(fixtures.HEAD_A).run
+    stored = json.loads(run.lab.client.get(key))
+    stored.pop("plant", None)
+    run.lab.client.set(key, json.dumps(stored))
+    _released(run, monkeypatch, plant)
+    run.tick(2000)
+    assert run.lab.expander.seen[-1].plant is plant
+
+
+@pytest.mark.feature("lab-plant-test-units")
+def test_a_plant_grade_enqueues_its_test_units_with_no_slot_free(lab: Callable[..., fixtures.Run]) -> None:
+    tested = fixtures.unit(2, expand_tests.KIND)
+    run = lab({fixtures.HEAD_A: plant_plan({"unit": (tested,)})})
+    run.push(fixtures.HEAD_A, event="plant")
+    run.tick(1000)
+    assert run.engine.queue.pending() == [scheduler.job_id(fixtures.HEAD_A, tested)]
 
 
 @pytest.mark.feature("lab-plant-required-verdict")

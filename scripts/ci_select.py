@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import tomllib
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict, cast
@@ -151,6 +152,8 @@ def recorded_tests(manifest: dict[str, Any], changed: list[str]) -> set[str]:
     its recorded files and the files it opened outside its record."""
     names: list[str] = manifest["units"]
     records: dict[str, Record] = manifest["tests"]
+    if not records:
+        return set()
     units = {index for index, unit in enumerate(names) if unit.partition("::")[0] in changed}
     lists = {tuple(found.get("files", [])) for found in records.values()}
     read = set(changed) - cast(set[str], cast("Any", set).intersection(*map(set, lists)))
@@ -291,6 +294,48 @@ def legs_for(root: Path, tests: set[str], durations: dict[str, float], limit: in
     return [sorted(leg) for leg in legs if leg]
 
 
+def scoped(
+    root: Path,
+    changed: list[str],
+    tree_reshaped: bool = False,
+    manifest: dict[str, Any] | None = None,
+    pyproject: bool = True,
+) -> tuple[str, set[str]]:
+    """The scope a change runs at and the test files it selects, none unless the scope is selected."""
+    if needs_full_suite(changed, pyproject):
+        return FULL, set()
+    tests = selected_tests(root, changed, tree_reshaped, manifest)
+    if not tests:
+        return (NONE if all(is_doc(path) for path in changed) else FULL), set()
+    return SELECTED, tests
+
+
+def change_scope(
+    root: Path, base: str, head: str, recorded: Callable[[], dict[str, Any] | None]
+) -> tuple[str, set[str]]:
+    """The scope and selected test files of the change from the merge base of base and head to head, read in the
+    checkout under root, asking for recorded coverage only when neither the harness nor documentation alone decides
+    the scope."""
+    changed = changed_files(root, base, head)
+    pyproject = PYPROJECT in changed and pyproject_reaches_tests(root, base, head)
+    manifest = None
+    if not needs_full_suite(changed, pyproject) and not all(is_doc(path) for path in changed):
+        manifest = recorded()
+    return scoped(root, changed, reshaped(root, base, head), manifest, pyproject)
+
+
+def _recorded(repository: str | None) -> dict[str, Any] | None:
+    """The coverage the newest dev run of the repository recorded, None without a repository or a record."""
+    if not repository:
+        return None
+    found = find_record(repository, datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    if not found:
+        return None
+    run, manifest = found
+    print(f"Recorded coverage from dev run {run['id']} adds runtime dependent tests.")
+    return manifest
+
+
 def decide(
     root: Path,
     changed: list[str],
@@ -300,12 +345,8 @@ def decide(
     manifest: dict[str, Any] | None = None,
     pyproject: bool = True,
 ) -> tuple[str, list[list[str]]]:
-    if needs_full_suite(changed, pyproject):
-        return FULL, []
-    tests = selected_tests(root, changed, tree_reshaped, manifest)
-    if not tests:
-        return (NONE if all(is_doc(path) for path in changed) else FULL), []
-    return SELECTED, legs_for(root, tests, durations, limit)
+    scope, tests = scoped(root, changed, tree_reshaped, manifest, pyproject)
+    return scope, legs_for(root, tests, durations, limit) if tests else []
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -323,16 +364,8 @@ def main(argv: list[str] | None = None) -> int:
         durations: dict[str, float] = {}
         for path in args.durations or [args.root / DURATIONS]:
             durations.update(json.loads(path.read_text()))
-        changed = changed_files(args.root, args.base, args.head)
-        pyproject = PYPROJECT in changed and pyproject_reaches_tests(args.root, args.base, args.head)
-        manifest = None
-        if args.repository and not needs_full_suite(changed, pyproject) and not all(is_doc(path) for path in changed):
-            if found := find_record(args.repository, datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")):
-                run, manifest = found
-                print(f"Recorded coverage from dev run {run['id']} adds runtime dependent tests.")
-        scope, legs = decide(
-            args.root, changed, durations, args.legs, reshaped(args.root, args.base, args.head), manifest, pyproject
-        )
+        scope, tests = change_scope(args.root, args.base, args.head, lambda: _recorded(args.repository))
+        legs = legs_for(args.root, tests, durations, args.legs) if tests else []
     outputs = {"scope": scope, "legs": json.dumps(list(range(1, len(legs) + 1))), "count": str(len(legs))}
     outputs.update({f"files_{index}": " ".join(leg) for index, leg in enumerate(legs, 1)})
     for key, value in outputs.items():
