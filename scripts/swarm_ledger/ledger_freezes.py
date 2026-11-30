@@ -8,6 +8,7 @@ from scripts.swarm_ledger import ports
 from scripts.swarm_ledger.ledger_kinds import KINDS
 from scripts.swarm_ledger.ledger_tasks import LANES
 from scripts.swarm_ledger.op_context import OpContext
+from scripts.swarm_ledger.repository.hierarchy import KINDS as NODE_COLLECTIONS
 from scripts.swarm_ledger.repository.hierarchy import project
 from scripts.swarm_ledger.repository.live_rows import SELECTORS as TASK_SELECTORS
 from scripts.swarm_ledger.repository.live_rows import ancestry
@@ -201,7 +202,7 @@ def _beneath(focus: str, node: str, doc: dict[str, Any], graph: dict[str, Any]) 
 def _released(row: dict[str, Any], doc: dict[str, Any], op: dict[str, Any], by: str, words: str) -> bool:
     """Whether the write may displace, clear or rewrite the operator ordered row: his own hand, or his verified words
     recorded after the row was written, in a message that holds no row's quote, that no row's quote holds, and that
-    names the row or the write's target whenever it names a freeze target."""
+    names the row or the write's target whenever it names a ledger item or a lane or kind selector."""
     import ledger_relay
 
     if by == "operator":
@@ -218,19 +219,26 @@ def _released(row: dict[str, Any], doc: dict[str, Any], op: dict[str, Any], by: 
 
 
 def _bound(message: str, row: dict[str, Any], op: dict[str, Any], doc: dict[str, Any]) -> bool:
-    """Whether his message is tied to the write: it names the row or the write's target, or names no freeze target."""
-    rows: list[dict[str, Any]] = doc.get("freezes") or []
-    candidates: set[str] = {*(other["target"] for other in rows), op["target"]}
-    named = {target for target in candidates if _names(message, target, doc)}
+    """Whether his message is tied to the write: it names the row or the write's target, or names no ledger item and no
+    lane or kind selector."""
+    lowered = message.lower()
+    named = {
+        target
+        for target, names in _names(doc).items()
+        if any(_word(message, name) for name in names if all(word in lowered for word in name.lower().split()))
+    }
     return not named or not named.isdisjoint((row["target"], op["target"]))
 
 
-def _names(text: str, target: str, doc: dict[str, Any]) -> bool:
-    """Whether the text names the target by its address, its bare id or the title of its ledger item."""
-    _, bare = re.split(r"[/:]", target)
-    items: list[dict[str, Any]] = doc.get(target.split("/")[0]) or []
-    titles = [item.get("title") for item in items if item.get("id") == bare]
-    return any(_word(text, name) for name in (target, bare, *titles) if isinstance(name, str))
+def _names(doc: dict[str, Any]) -> dict[str, tuple[str, ...]]:
+    """The names his words can point at: each lane and kind selector by its address or by its word beside the
+    selector's name, and each plan, phase, slice and task by its bare id or its title."""
+    names = {target: (target, " ".join(reversed(target.split(":")))) for target in SELECTORS}
+    for collection in NODE_COLLECTIONS:
+        for item in doc.get(collection) or []:
+            found = (item.get("id"), item.get("title"))
+            names[f"{collection}/{item.get('id')}"] = tuple(name for name in found if isinstance(name, str))
+    return names
 
 
 def _word(text: str, name: str) -> bool:

@@ -938,7 +938,7 @@ def test_a_bare_lane_or_kind_word_names_no_locked_selector_focus(focus: str, wor
     assert rejected
     assert targets(state) == [("freeze", "plans/b"), ("focus", focus)]
     selector, _, _ = focus.partition(":")
-    operator_words.record(MASTER, f"The {word} {selector} is done, clear its focus now")
+    operator_words.record(MASTER, f"Plan b and the {word} {selector} are done, clear its focus now")
     state, rejected = write("freeze_clear", by=MASTER, target=focus, quote="clear its focus now")
     assert rejected == []
     assert targets(state) == [("freeze", "plans/b")]
