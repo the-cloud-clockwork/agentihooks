@@ -3,7 +3,7 @@ import os
 import sys
 from collections.abc import Callable
 from dataclasses import asdict, replace
-from typing import Any, cast
+from typing import Any
 
 from scripts.events.bus import Bus
 from scripts.events.config import BIND_ENV, BusConfig
@@ -184,11 +184,19 @@ def _exited(report: dict[str, Any] | None, event: Envelope, agent: AgentRecord, 
 
 
 def _live(report: dict[str, Any] | None, event: Envelope, agent: AgentRecord, now: int) -> bool:
-    """Whether a hive report observed within this pass shows the agent's execution generation in a live pane."""
+    """Whether a hive report observed within this pass shows the agent's execution generation in a live pane, in the
+    entries of the executions the hive hosts or, for a hub admitted agent, of those it was admitted to run."""
     if report is None or not _fresh(report, event, agent, now):
         return False
-    record = report["executions"].get(agent.execution_id)
-    return record is not None and _same(record, event, agent) and record["pane"]["state"] in execution_events.LIVE
+    hosted = report["executions"].get(agent.execution_id)
+    if hosted is not None:
+        return _same(hosted, event, agent) and hosted["pane"]["state"] in execution_events.LIVE
+    admitted = report.get("admitted", {}).get(agent.execution_id)
+    return (
+        admitted is not None
+        and admitted["generation"] == agent.generation
+        and admitted["pane"]["state"] in execution_events.LIVE
+    )
 
 
 def _ending(
@@ -269,7 +277,7 @@ class Reconciler:
                     continue
                 hive = agent.hive or agent.runtime_target.get("host_id")
                 if hive == event.data.get("hive"):
-                    self._settle(snapshots, hive, event, agent, now)
+                    self._settle(self._lifecycle, snapshots, hive, event, agent, now)
         if not guard():
             return
         value = str(now).encode()
@@ -279,13 +287,19 @@ class Reconciler:
             self._state.update(COMPLETED, value, entry.revision)
 
     def _settle(
-        self, snapshots: dict[str, dict[str, Any]], hive: str, event: Envelope, agent: AgentRecord, now: int
+        self,
+        lifecycle: Lifecycle,
+        snapshots: dict[str, dict[str, Any]],
+        hive: str,
+        event: Envelope,
+        agent: AgentRecord,
+        now: int,
     ) -> None:
-        """Hand the lifecycle the exit the hive shows for ``agent``, or release the agent's open exit hold while its
+        """Hand ``lifecycle`` the exit the hive shows for ``agent``, or release the agent's open exit hold while its
         hive report shows its pane live."""
         ending = _ending(self._bus, snapshots, hive, event, agent, now)
         if ending is not None:
-            cast(Lifecycle, self._lifecycle).handle(ending)
+            lifecycle.handle(ending)
         elif _live(snapshots.get(hive), event, agent, now):
             exit_holds.note(self._store, event.swarm, agent, "", now)
 
