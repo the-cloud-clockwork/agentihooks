@@ -1954,8 +1954,8 @@ the lab. GitHub lets only the App that owns a check run rerequest it, with Check
 the `rerequested` check run only to that App's webhook. The lab's App subscribes to no webhook
 event, and the organization webhook that feeds `/github` receives only `created` and `completed`
 check runs. An agent's installation token holds Checks read and gets
-`403 Resource not accessible by integration`; OAuth and classic personal tokens cannot write checks
-at all.
+`403 Resource not accessible by integration`. A gh login, an OAuth or classic personal token, cannot
+use the endpoint at all, and GitHub answered one `404`.
 
 | Symptom | Cause | Action |
 |---|---|---|
