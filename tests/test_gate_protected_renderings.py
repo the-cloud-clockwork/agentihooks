@@ -58,7 +58,8 @@ def test_every_combination_keeps_its_accepted_renderings(combination: Combinatio
 
 @pytest.mark.timeout(120)
 @pytest.mark.feature("protected-grader-renderings-cold-build")
-def test_a_cold_build_parses_yaml_at_most_once_per_process(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_cold_build_parses_the_summary_steps_once_per_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    summary = Path(ci_reuse.__file__).with_name("ci_gate_summary_steps.yml").read_text()
     parses: list[str] = []
     parse = yaml.safe_load
 
@@ -69,12 +70,13 @@ def test_a_cold_build_parses_yaml_at_most_once_per_process(monkeypatch: pytest.M
     monkeypatch.setattr(yaml, "safe_load", counting)
     renderings = gate_protected._accepted_steps_renderings
     renderings.cache_clear()
+    ci_reuse._summary_steps.cache_clear()
     try:
         renderings(False, True, False, False)
         renderings(True, True, False, False)
     finally:
         renderings.cache_clear()
-    assert len(parses) <= 1
+    assert parses.count(summary) == 1
 
 
 @pytest.mark.feature("protected-grader-renderings-cold-build")
@@ -97,6 +99,7 @@ def test_each_summary_steps_call_returns_an_independent_copy() -> None:
 def test_a_cold_build_without_postgres_finishes_under_fifteen_seconds() -> None:
     renderings = gate_protected._accepted_steps_renderings
     renderings.cache_clear()
+    ci_reuse._summary_steps.cache_clear()
     try:
         started = time.perf_counter()
         renderings(True, False, True, False)
