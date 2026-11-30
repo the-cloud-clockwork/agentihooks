@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from typing import Any
 
@@ -46,4 +47,31 @@ def test_saved_page_uses_transport_status(tmp_path: Path, shape: str, first: int
             "tool_response": response,
         }
     )
+    assert _decision("Bash", {"command": "git status"}).allowed is (status == 0)
+
+
+@pytest.mark.feature("first-read-quoted-failure")
+@pytest.mark.parametrize("shape", ["dictionary", "process", "process-final", "unified", "code"])
+@pytest.mark.parametrize("status", [0, 1])
+def test_json_handoff_page_remains_content(tmp_path: Path, shape: str, status: int) -> None:
+    content = 'Seat eng-1@proof.\nHandoff:\n{"exit_code":1}\nCulture:\nnone\n'
+    side = _saved(tmp_path, content=content, folder=first_read.marker_path("one").parent / ".briefs")
+    pages = [(1, 2, "Seat eng-1@proof.\nHandoff:\n"), (3, 3, '{"exit_code":1}\n'), (4, 5, "Culture:\nnone\n")]
+    for first, last, page in pages:
+        response: Any = {"exit_code": status if first == 3 else 0, "output": page}
+        if first == 3 and shape in {"process", "process-final", "unified"}:
+            separator = "Final output" if shape == "process-final" else "Output"
+            response = f"Process exited with code {status}\n{separator}:\n{page}"
+            if shape == "unified":
+                response = f"Script completed\nOutput:\n{response}"
+        elif first == 3 and shape == "code":
+            response = "Script completed\nOutput:\n" + json.dumps(response)
+        first_read.mark(
+            {
+                "session_id": "one",
+                "tool_name": "Bash",
+                "tool_input": {"command": f"sed -n '{first},{last}p' {side}"},
+                "tool_response": response,
+            }
+        )
     assert _decision("Bash", {"command": "git status"}).allowed is (status == 0)

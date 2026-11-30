@@ -194,36 +194,49 @@ def _record(value: Any) -> TypeGuard[dict[str, Any]]:
     return isinstance(value, dict)
 
 
-def _result_parts(response: Any) -> list[Any]:
+def _result_parts(response: Any, shell_page: bool = False) -> list[Any]:
     if _record(response):
         return [
             response,
-            *[part for key in ("content", "text", "toolUseResult") for part in _result_parts(response.get(key))],
+            *[
+                part
+                for key in ("content", "text", "toolUseResult")
+                for part in _result_parts(response.get(key), shell_page)
+            ],
             *[response[key] for key in ("stdout", "output") if isinstance(response.get(key), str)],
         ]
     if isinstance(response, list):
         items: list[Any] = response  # pyright: ignore[reportUnknownVariableType]
-        return [part for item in items for part in _result_parts(item)]
+        return [part for item in items for part in _result_parts(item, shell_page)]
     if not isinstance(response, str):
         return []
     if _brief_output(response):
         return [response]
+    envelope = _envelope(response)
+    if envelope:
+        return _enveloped_parts(response, envelope[1], shell_page)
+    if shell_page:
+        return [response]
     try:
         decoded = json.loads(response)
     except ValueError:
-        envelope = _envelope(response)
-        return _enveloped_parts(response, envelope[1]) if envelope else [response]
+        return [response]
     return [response, *_result_parts(decoded)]
 
 
-def _enveloped_parts(response: str, body: str) -> list[Any]:
-    try:
-        decoded = json.loads(body)
-    except ValueError:
-        parts = [body]
-    else:
-        parts = _result_parts(decoded)
+def _enveloped_parts(response: str, body: str, shell_page: bool) -> list[Any]:
     status = _status(response)
+    if shell_page and status is not None:
+        parts = [body.strip()]
+    else:
+        try:
+            decoded = json.loads(body)
+        except ValueError:
+            parts = (
+                _result_parts(body.strip(), shell_page) if response.startswith("Script completed") else [body.strip()]
+            )
+        else:
+            parts = _result_parts(decoded, shell_page)
     return [response, *([{"exit_code": status}] if status is not None else []), *parts]
 
 
@@ -467,11 +480,11 @@ def mark(payload: dict[str, Any]) -> None:
     if not call.session or not _member():
         return
     response = payload.get("tool_response")
-    parts = [*_result_parts(response), *_result_parts(payload.get("toolUseResult"))]
+    page = _shell_page(call) if call.tool == "Bash" else None
+    parts = [*_result_parts(response, page is not None), *_result_parts(payload.get("toolUseResult"), page is not None)]
     if call.tool == "Read":
         _mark_read(call, parts)
         return
-    page = _shell_page(call)
     if page is not None:
         _mark_shell(call.session, page, parts)
         return
