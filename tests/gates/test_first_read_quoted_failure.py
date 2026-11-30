@@ -53,7 +53,21 @@ def test_saved_page_uses_transport_status(tmp_path: Path, shape: str, first: int
 
 
 @pytest.mark.feature("first-read-quoted-failure")
-@pytest.mark.parametrize("shape", ["dictionary", "encoded", "process", "process-final", "unified", "code"])
+@pytest.mark.parametrize(
+    "shape",
+    [
+        "dictionary",
+        "encoded",
+        "process",
+        "process-final",
+        "unified",
+        "code",
+        "nested",
+        "encoded-nested",
+        "code-nested",
+        "side",
+    ],
+)
 @pytest.mark.parametrize("status", [0, 1])
 def test_json_handoff_page_remains_content(tmp_path: Path, shape: str, status: int) -> None:
     content = 'Seat eng-1@proof.\nHandoff:\n{"exit_code":1}\nCulture:\nnone\n'
@@ -61,21 +75,26 @@ def test_json_handoff_page_remains_content(tmp_path: Path, shape: str, status: i
     pages = [(1, 2, "Seat eng-1@proof.\nHandoff:\n"), (3, 3, '{"exit_code":1}\n'), (4, 5, "Culture:\nnone\n")]
     for first, last, page in pages:
         response: Any = {"exit_code": status if first == 3 else 0, "output": page}
-        if first == 3 and shape in {"process", "process-final", "unified"}:
-            separator = "Final output" if shape == "process-final" else "Output"
-            response = f"Process exited with code {status}\n{separator}:\n{page}"
-            if shape == "unified":
+        if first == 3:
+            if shape not in {"dictionary", "encoded", "code"}:
+                separator = "Final output" if shape == "process-final" else "Output"
+                response = f"Process exited with code {status}\n{separator}:\n{page}"
+            if shape in {"nested", "encoded-nested", "code-nested"}:
+                response = {"content": [{"type": "text", "text": response}]}
+            if shape in {"encoded", "encoded-nested"}:
+                response = json.dumps(response)
+            elif shape in {"code", "code-nested"}:
+                response = "Script completed\nOutput:\n" + json.dumps(response)
+            elif shape == "unified":
                 response = f"Script completed\nOutput:\n{response}"
-        elif first == 3 and shape == "encoded":
-            response = json.dumps(response)
-        elif first == 3 and shape == "code":
-            response = "Script completed\nOutput:\n" + json.dumps(response)
-        first_read.mark(
-            {
-                "session_id": "one",
-                "tool_name": "Bash",
-                "tool_input": {"command": f"sed -n '{first},{last}p' {side}"},
-                "tool_response": response,
-            }
-        )
+        payload: dict[str, Any] = {
+            "session_id": "one",
+            "tool_name": "Bash",
+            "tool_input": {"command": f"sed -n '{first},{last}p' {side}"},
+            "tool_response": response,
+        }
+        if first == 3 and shape == "side":
+            payload["tool_response"] = {"exit_code": 0}
+            payload["toolUseResult"] = response
+        first_read.mark(payload)
     assert _decision("Bash", {"command": "git status"}).allowed is (status == 0)
