@@ -801,7 +801,7 @@ def test_a_plain_give_back_from_a_hive_that_names_its_refusals_is_admitted_again
 
 
 @pytest.mark.feature("hub-holds-task-after-spawn-refusal")
-@pytest.mark.parametrize("member", ["2.17.1266", "2.17.1292"])
+@pytest.mark.parametrize("member", ["2.17.1266", "2.17.1292", "2.17.1292rc1"])
 def test_a_plain_give_back_from_a_hive_below_named_refusals_holds_the_task_on_that_hive(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, member: str
 ) -> None:
@@ -811,6 +811,19 @@ def test_a_plain_give_back_from_a_hive_below_named_refusals_holds_the_task_on_th
     assert answer == {"held": f"{admission.REFUSAL_HELD}: release {member} gives its spawn refusals back unnamed"}
     assert rig.store.claimant(SLUG, "t1") is None
     assert rig.admitter.admit(SLUG, again(rig, hive="hive-b"))["hive"] == "hive-b"
+
+
+@pytest.mark.feature("hub-holds-task-after-spawn-refusal")
+def test_a_named_refusal_from_a_hive_below_named_refusals_holds_the_task_with_that_refusal(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive import registry
+
+    _released(rig, monkeypatch, "2.17.1266", "2.17.1330")
+    registry.beat(rig.store.redis, "hive-a", {"pinned": "yes"})
+    _refused_give_back(rig)
+
+    assert rig.admitter.admit(SLUG, again(rig)) == {"held": f"{admission.REFUSAL_HELD}: {REFUSAL}"}
 
 
 @pytest.mark.feature("dead-offer-generation")
