@@ -53,6 +53,12 @@ def test_the_same_task_with_a_free_seat_raises_a_finding_after_three_ticks(store
 
 
 @pytest.mark.feature("swarm-focus-unclaimed-lane-room")
+def test_no_scaling_reading_leaves_every_lane_a_free_seat(store: Any) -> None:
+    [found] = ticks(store, 4)
+    assert (found.subject, found.measure) == ("t1", 4)
+
+
+@pytest.mark.feature("swarm-focus-unclaimed-lane-room")
 def test_a_ceiling_with_no_live_count_for_the_lane_leaves_a_free_seat(store: Any) -> None:
     scaling(store, {"eng": 2, "review": 1}, {"eng": 2})
     [found] = ticks(store, 4)
