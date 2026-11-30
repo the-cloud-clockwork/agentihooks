@@ -16,6 +16,8 @@
         "tests/swarm_ledger/test_focus_release_cost.py::test_an_item_without_an_id_keeps_later_locked_titles_named",
         "tests/swarm_ledger/test_focus_release_cost.py::test_words_naming_an_unlocked_focus_keep_a_locked_focus",
         "tests/swarm_ledger/test_focus_release_cost.py::test_a_write_with_nothing_to_reconcile_never_copies_the_ledger",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_a_refused_thaw_undoes_planning_that_changed_rows_in_place",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_a_reconcile_changing_rows_twice_copies_the_ledger_once",
         "tests/swarm_ledger/test_focus_release_cost.py::test_shared_locked_titles_keep_addressed_release_scoped",
         "tests/swarm_ledger/test_focus_release_cost.py::test_selector_focus_holds_the_merged_task_ancestry"
       ]
