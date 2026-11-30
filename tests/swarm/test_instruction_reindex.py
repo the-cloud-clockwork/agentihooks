@@ -10,11 +10,11 @@ from scripts.inbox.seats import SeatMemory, SwarmCulture
 from scripts.instruction_register import swarm as registers
 from scripts.instruction_register.engine import Register
 from scripts.instruction_register.fakes import MemoryEmbedder, MemoryJudge, MemoryReranker
-from scripts.instruction_register.model import Instruction
+from scripts.instruction_register.model import Instruction, Outcome
 from scripts.instruction_register.ports import Embedder, Source
 from scripts.instruction_register.redis_store import RedisVectorStore
 from scripts.instruction_register.swarm import build as build_register
-from scripts.swarm import cli, instruction_cli
+from scripts.swarm import cli, instruction_cli, learned_cli
 from scripts.swarm.cli_parser import build_parser
 
 
@@ -261,3 +261,59 @@ def test_reindex_reports_safe_gateway_configuration(
     }
     assert store.culture.get("probe") == text
     assert store.memory.learned("eng-1@probe") == before
+
+
+@pytest.mark.feature("swarm-instruction-register-stores")
+@pytest.mark.parametrize("command", ["culture", "learned"])
+@pytest.mark.parametrize(
+    ("reason", "safe"),
+    [
+        ("embed: fake-private-detail", "embed failed"),
+        ("checkpoint: fake-private-detail", "checkpoint failed"),
+        ("selection: fake-private-detail", "selection failed"),
+        ("source old ref: fake-private-detail; removal unconfirmed", "source failed"),
+        ("vector old ref: fake-private-detail", "vector failed"),
+        ("store: fake-private-detail", "store failed"),
+        ("unrecognized: fake-private-detail", "operation failed"),
+        ("instruction gateway is not configured", "instruction gateway is not configured"),
+        ("configuration failed", "configuration failed"),
+        ("", ""),
+    ],
+)
+def test_swarm_instruction_diagnostics_exclude_private_exception_details(
+    store: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+    reason: str,
+    safe: str,
+) -> None:
+    def refuse(self: Register, namespace: str, text: str, ref: str) -> Outcome:
+        return Outcome(Instruction(ref, text), reason=reason)
+
+    monkeypatch.setattr(Register, "register", refuse)
+    text = "current because needed"
+    if command == "culture":
+        cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "add", text]))
+        captured = capsys.readouterr()
+        assert "fake-private-detail" not in captured.out + captured.err
+        assert captured.out == f"- {text}\n"
+        assert json.loads(captured.err) == {
+            "swarm": "probe",
+            "culture": "add",
+            "failed": [{"ref": hashlib.sha256(f"- {text}".encode()).hexdigest(), "text": f"- {text}", "reason": safe}],
+        }
+        assert store.culture.get("probe") == f"- {text}\n"
+    else:
+        args = build_parser().parse_args(["probe", "learned", text])
+        learned_cli.learn(store, "eng-1@probe", "engineer", args, 10)
+        captured = capsys.readouterr()
+        assert "fake-private-detail" not in captured.out + captured.err
+        assert captured.err == ""
+        assert json.loads(captured.out) == {
+            "seat": "eng-1@probe",
+            "learned": text,
+            "maturity": "note",
+            "failed": [{"ref": "1", "text": text, "reason": safe}],
+        }
+        assert store.memory.learned("eng-1@probe")[0]["text"] == text
