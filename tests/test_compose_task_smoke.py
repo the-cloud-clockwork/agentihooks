@@ -9,7 +9,7 @@ from scripts.hive import spoke
 from tests.test_compose_recovery_drill import (
     assert_claimable,
     assert_seat_fits,
-    call,
+    calls,
     function,
     heredoc,
     spoke_reader,
@@ -77,4 +77,5 @@ def test_the_compose_task_smoke_stand_in_takes_the_launch_report_of_its_one_laun
 
 @pytest.mark.feature("compose-smoke-seed-grading")
 def test_the_compose_task_smoke_seeds_a_task_its_spoke_may_claim() -> None:
-    assert_claimable(ast.literal_eval(call(heredoc(smoke(), STARTED), "create").args[1]), 1)
+    [seed] = calls(heredoc(smoke(), STARTED), "create")
+    assert_claimable(ast.literal_eval(seed.args[1]), 1)

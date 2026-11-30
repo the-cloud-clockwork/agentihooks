@@ -48,16 +48,16 @@ def constant(body: str, name: str) -> Any:
     return ast.literal_eval(found.value)
 
 
-def call(body: str, name: str) -> ast.Call:
-    return next(
+def calls(body: str, name: str) -> list[ast.Call]:
+    return [
         node
         for node in ast.walk(ast.parse(body))
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == name
-    )
+    ]
 
 
 def spoke_reader(body: str) -> str | None:
-    found = call(body, "SpokeConfig")
+    found = calls(body, "SpokeConfig")[0]
     return next((ast.unparse(keyword.value) for keyword in found.keywords if keyword.arg == "accounts"), None)
 
 
@@ -86,6 +86,7 @@ def assert_claimable(content: dict[str, Any], tasks: int) -> None:
     assert len(doc["tasks"]) == tasks
     for row in doc["tasks"]:
         ctx = Mock(refused=[])
+        assert claim_hold.grading({**row, "description": ""})
         assert claim_hold.grading(row) == []
         assert ledger_enhancement.assignment(doc, row, CLAIM, ctx) is False
         assert ctx.refused == []
