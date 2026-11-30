@@ -17,7 +17,7 @@ as a hive worker, it reads the ledger in process every --interval seconds instea
   OPERATOR rev=18 message added on chat [m-3c4d]: "text" | REPLY RULES: <chat_instructions>
 
 plus `SEED_ERROR <message>` when the HTML seed stops parsing, `WARNING <message>` when a word limit is broken or a
-read fails, and `STOPPED ledger watch: <reason>` before exit 1, or before exit 0 once the process that started it
+read fails, and `STOPPED ledger watch: <reason>` before exit 1, or before exit 0 once the session that started it
 is gone. Restart with --since-rev <last rev printed> to replay."""
 
 import argparse
@@ -238,11 +238,19 @@ def found(repository: Any, slug: str, interval: float) -> bool:
             delay = backoff(delay, interval)
 
 
+def session() -> int:
+    """The process of the session running this watch: its nearest ancestor that is not a shell, or its parent once the
+    session is gone and init or a subreaper adopted the shell or the watch."""
+    from hooks.context.account_sessions import agent_pid
+
+    return agent_pid()
+
+
 def orphaned(starter: int) -> None:
-    """Exit 0 once the process that started the watch is gone: its parent then differs from the one at start, whoever
-    adopted it, so a watch started with parent 1 keeps running."""
-    if os.getppid() != starter:
-        say(f"STOPPED ledger watch: its parent {starter} is gone")
+    """Exit 0 once the session that started the watch is gone: the session found now differs from the one at start,
+    so a watch started with no session above it keeps running."""
+    if session() != starter:
+        say(f"STOPPED ledger watch: the session {starter} that started it is gone")
         sys.exit(0)
 
 
@@ -254,7 +262,7 @@ def main() -> None:
     parser.add_argument("--as", dest="name")
     parser.add_argument("--since-rev", type=int)
     args = parser.parse_args()
-    starter = os.getppid()
+    starter = session()
     from scripts.swarm_ledger import storage
 
     repository = storage.default()

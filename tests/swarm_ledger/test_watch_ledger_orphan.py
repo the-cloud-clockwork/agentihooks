@@ -54,7 +54,7 @@ def hosted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
 def recycled(root: Path) -> None:
     """The session exits and init adopts its shell, which keeps the watch as its child."""
-    shutil.rmtree(root / str(SESSION))
+    shutil.rmtree(root / str(SESSION), ignore_errors=True)
     process(root, SHELL, "bash", 1)
 
 
