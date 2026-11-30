@@ -1,5 +1,6 @@
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 from scripts.swarm_ledger import ports
@@ -114,16 +115,41 @@ def frozen(doc: dict[str, Any], task: dict[str, Any]) -> bool:
     return bool(ports.swarm().freeze.frozen(task, doc.get("freezes") or [], ancestry(task, graph)))
 
 
-def freezes(doc: dict[str, Any]) -> set[str]:
+@dataclass(frozen=True)
+class FreezeIndex:
+    """The freeze rows as verb and target pairs and every task's ancestry, as a write found them before it changed its
+    rows. A freeze write changes no task and no hierarchy link, so the ancestry still holds after it."""
+
+    rows: frozenset[tuple[str, str]]
+    chains: dict[str, list[str]]
+
+
+def freeze_index(doc: dict[str, Any]) -> FreezeIndex:
     from scripts.swarm_ledger.repository import hierarchy
     from scripts.swarm_ledger.repository.live_rows import ancestry
 
     graph: dict[str, Any] = hierarchy.project(doc)[0]  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    return {
-        task["id"]
+    records: list[dict[str, Any]] = doc.get("freezes") or []
+    rows = frozenset((row["verb"], row["target"]) for row in records)
+    return FreezeIndex(rows, {task["id"]: ancestry(task, graph) for task in doc.get("tasks", [])})
+
+
+def thawed(doc: dict[str, Any], found: FreezeIndex) -> set[str]:
+    """The tasks the write thawed. A task's frozen state reads only its own fields, its ancestry and the verb and
+    target pairs, so only a task covered by a target the write added or removed is checked against both row sets."""
+    from scripts.swarm_ledger.repository.live_rows import covers
+
+    rows: list[dict[str, Any]] = doc.get("freezes") or []
+    changed = {target for _, target in found.rows ^ {(row["verb"], row["target"]) for row in rows}}
+    moved = [
+        task
         for task in doc.get("tasks", [])
-        if ports.swarm().freeze.frozen(task, doc.get("freezes") or [], ancestry(task, graph))
-    }
+        if any(covers(target, task, found.chains[task["id"]]) for target in changed)
+    ]
+    frozen = ports.swarm().freeze.frozen
+    before = [{"verb": verb, "target": target} for verb, target in found.rows]
+    was = {task["id"] for task in moved if frozen(task, before, found.chains[task["id"]])}
+    return was - {task["id"] for task in moved if frozen(task, rows, found.chains[task["id"]])}
 
 
 def withdraw(plan: dict[str, Any], ctx: OpContext) -> None:
@@ -145,15 +171,19 @@ def withdrawable(plan: dict[str, Any]) -> bool:
     return not (plan.get("done") or plan.get("state") == "done" or plan.get("out_of_scope"))
 
 
-def reconcile(doc: dict[str, Any], before: set[str], ctx: OpContext, save: Callable[[], None]) -> None:
+def reconcile(doc: dict[str, Any], found: FreezeIndex, ctx: OpContext, save: Callable[[], None]) -> None:
     """Withdraw planning for frozen work and grade thawed work, calling save before the first change in place."""
-    held = freezes(doc)
+    released = thawed(doc, found)
+    rows: list[dict[str, Any]] = doc.get("freezes") or []
+    tasks: dict[str, dict[str, Any]] = {task["id"]: task for task in doc.get("tasks", [])}
+    frozen = ports.swarm().freeze.frozen
     for plan in doc.get("tasks", []):
-        if plan.get("enhances") in held and withdrawable(plan):
+        target = tasks.get(plan.get("enhances"))
+        if target is not None and withdrawable(plan) and frozen(target, rows, found.chains[target["id"]]):
             save()
             withdraw(plan, ctx)
     for task in list(doc.get("tasks", [])):
-        if task["id"] in before - held and (problems := ports.swarm().claim_hold.grading(task)):
+        if task["id"] in released and (problems := ports.swarm().claim_hold.grading(task)):
             save()
             mark(doc, task, problems, ctx)
 
