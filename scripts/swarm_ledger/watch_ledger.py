@@ -241,9 +241,9 @@ def found(repository: Any, slug: str, interval: float) -> bool:
 def session() -> int:
     """The process of the session running this watch: its nearest ancestor that is not a shell, or its parent once the
     session is gone and init or a subreaper adopted the shell or the watch."""
-    from hooks.context.account_sessions import agent_pid
+    from scripts.swarm_ledger import ports
 
-    return agent_pid()
+    return ports.hooks().account_sessions.agent_pid()
 
 
 def orphaned(starter: int) -> None:
