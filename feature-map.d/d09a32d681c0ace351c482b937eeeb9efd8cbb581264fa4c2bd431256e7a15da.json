@@ -1,0 +1,13 @@
+{
+  "id": "api-forgets-ledger-copies",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mem-swarm-api-kill",
+  "behaviour": "The ledger API service keeps no whole ledger copy between requests: each write dispatch and each upkeep pass runs inside one hold, and when the last one in flight ends the API drops every cached ledger copy and hands the freed heap back, so a page save or alert expiry write on a large ledger never leaves its copy resident in the 1 GiB API process; copies stay while any request or pass is still in flight, the heap is released only when a copy was dropped, and a later read loads the ledger again.",
+  "seam": "scripts.swarm_ledger.repository.sqlite.SQLiteLedgerRepository.forget, scripts.swarm_ledger.api_service.Hold, holding and upkeep",
+  "tests": [
+    "tests/swarm_ledger/test_sqlite.py::test_forget_drops_every_cached_ledger_for_its_twins_too_and_a_read_loads_it_again",
+    "tests/swarm_ledger/test_api_service_routes.py::test_a_write_request_runs_in_the_hold_and_the_api_forgets_its_ledger_copies_after",
+    "tests/swarm_ledger/test_api_service_routes.py::test_an_upkeep_pass_runs_in_the_hold_and_the_api_forgets_its_ledger_copies_after",
+    "tests/swarm_ledger/test_api_service_routes.py::test_the_ledger_copies_stay_until_the_last_hold_ends_and_an_empty_forget_keeps_the_heap"
+  ]
+}

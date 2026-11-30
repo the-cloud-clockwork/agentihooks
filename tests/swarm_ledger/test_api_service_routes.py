@@ -214,6 +214,82 @@ def test_the_upkeep_waits_its_interval_after_each_pass(monkeypatch: pytest.Monke
     assert waited == [7.5]
 
 
+def held_api(monkeypatch: pytest.MonkeyPatch, dropped: int = 1) -> tuple[Any, list[int], list[bool]]:
+    """A fresh API hold over a store whose forget drops ``dropped`` copies, the forget calls and the heap releases."""
+    hold = api_service.Hold()
+    forgot: list[int] = []
+    released: list[bool] = []
+
+    def forget() -> int:
+        forgot.append(hold.count)
+        return dropped
+
+    monkeypatch.setattr(api_service, "HOLD", hold)
+    monkeypatch.setattr(api_service.server, "stored", SimpleNamespace(forget=forget))
+    monkeypatch.setattr(api_service.heap, "release", lambda: released.append(True))
+    return hold, forgot, released
+
+
+@pytest.mark.feature("api-forgets-ledger-copies")
+def test_a_write_request_runs_in_the_hold_and_the_api_forgets_its_ledger_copies_after(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built, _ = handler(monkeypatch, b"", {})
+    built.path = "/not-a-version-one-route"
+    hold, forgot, released = held_api(monkeypatch)
+    during: list[int] = []
+
+    def send(code: int, text: str, ctype: str) -> None:
+        during.append(hold.count)
+
+    monkeypatch.setattr(built, "send", send)
+    built.do_PATCH()
+    assert (during, hold.count, forgot, released) == ([1], 0, [0], [True])
+
+
+@pytest.mark.feature("api-forgets-ledger-copies")
+def test_an_upkeep_pass_runs_in_the_hold_and_the_api_forgets_its_ledger_copies_after(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stopping = threading.Event()
+    hold, forgot, released = held_api(monkeypatch)
+    during: list[int] = []
+
+    def tidy() -> None:
+        during.append(hold.count)
+
+    def idle() -> None:
+        return None
+
+    def wait(interval: float) -> None:
+        during.append(hold.count)
+        stopping.set()
+
+    monkeypatch.setattr(api_service.ledger_bin, "tidy", tidy)
+    monkeypatch.setattr(api_service, "bin_closed_without_swarm", idle)
+    monkeypatch.setattr(api_service, "expire_alerts", idle)
+    monkeypatch.setattr(api_service, "unrelayed", dict)
+    monkeypatch.setattr(api_service.server, "scheduled_wait", wait)
+    api_service.upkeep(stopping, 1.0)
+    assert (during, forgot, released) == ([1, 0], [0], [True])
+
+
+@pytest.mark.feature("api-forgets-ledger-copies")
+def test_the_ledger_copies_stay_until_the_last_hold_ends_and_an_empty_forget_keeps_the_heap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hold, forgot, released = held_api(monkeypatch)
+    with hold.held():
+        with hold.held():
+            assert hold.count == 2
+        assert forgot == []
+    assert (hold.count, forgot, released) == (0, [0], [True])
+    hold, forgot, released = held_api(monkeypatch, dropped=0)
+    with hold.held():
+        pass
+    assert (forgot, released) == ([0], [])
+
+
 def test_the_write_handler_hands_its_request_address_and_server_to_the_http_handler(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
