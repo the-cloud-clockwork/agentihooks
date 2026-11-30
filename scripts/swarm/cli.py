@@ -1629,9 +1629,11 @@ def cmd_status(store: Any, args: Any) -> None:
     held = spawn_holds(store, args.slug) + failed_panes.status_lines(store, args.slug)
     held += incidents.status_lines(store, args.slug)
     from scripts.hive import admission, placement_waits
+    from scripts.hub import exit_holds
 
     held += admission.status_lines(placement_waits.read(store, args.slug))
     held += master_refusals.status_lines(store, args.slug, now_ms())
+    held += exit_holds.status_lines(store, args.slug, now_ms())
     held += section_lines("hive admission", lambda: hive_admission(store, config.slug)["lines"])
     for line in ledger_freezes.lines(doc) + quota + held + outbox.status_lines():
         print(line)
