@@ -6,5 +6,8 @@
   "seam": "scripts.gates.first_read.mark and FirstRead.decide",
   "tests": [
     "tests/gates/test_first_read_quoted_failure.py::test_saved_page_uses_transport_status"
+  ],
+  "rules": [
+    "first-read-delivered-text-status"
   ]
 }

@@ -198,11 +198,8 @@ def _result_parts(response: Any) -> list[Any]:
     if _record(response):
         return [
             response,
-            *[
-                part
-                for key in ("content", "text", "stdout", "output", "toolUseResult")
-                for part in _result_parts(response.get(key))
-            ],
+            *[part for key in ("content", "text", "toolUseResult") for part in _result_parts(response.get(key))],
+            *[response[key] for key in ("stdout", "output") if isinstance(response.get(key), str)],
         ]
     if isinstance(response, list):
         items: list[Any] = response  # pyright: ignore[reportUnknownVariableType]
@@ -215,16 +212,27 @@ def _result_parts(response: Any) -> list[Any]:
         decoded = json.loads(response)
     except ValueError:
         envelope = _envelope(response)
-        return [response, *_result_parts(envelope[1].strip())] if envelope else [response]
+        return _enveloped_parts(response, envelope[1]) if envelope else [response]
     return [response, *_result_parts(decoded)]
 
 
+def _enveloped_parts(response: str, body: str) -> list[Any]:
+    try:
+        decoded = json.loads(body)
+    except ValueError:
+        parts = [body]
+    else:
+        parts = _result_parts(decoded)
+    status = _status(response)
+    return [response, *([{"exit_code": status}] if status is not None else []), *parts]
+
+
 def _envelope(text: str) -> tuple[str, str] | None:
-    for separator in ("\nOutput:\n", "\nFinal output:\n"):
-        header, boundary, body = text.partition(separator)
-        if boundary and (header.startswith("Script completed") or PROCESS_EXIT.search(header) is not None):
-            return header, body
-    return None
+    boundary = re.search(r"\n(?:Output|Final output):\n", text)
+    if boundary is None:
+        return None
+    header, body = text[: boundary.start()], text[boundary.end() :]
+    return (header, body) if header.startswith("Script completed") or PROCESS_EXIT.search(header) is not None else None
 
 
 def _status(text: str) -> int | None:
@@ -365,7 +373,6 @@ def _failed(parts: list[Any]) -> bool:
             any(part.get(flag) for flag in ("isError", "is_error", "interrupted", "session_id"))
             or ("exit_code" in part and (type(part["exit_code"]) is not int or part["exit_code"] != 0))
         )
-        or (isinstance(part, str) and _status(part) not in (None, 0))
         for part in parts
     )
 
