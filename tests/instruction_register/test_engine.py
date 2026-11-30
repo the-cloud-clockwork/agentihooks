@@ -64,7 +64,12 @@ def test_gateway_failure_keeps_old_instructions_and_saves_new_vector(ports: Mock
 
     result = register(ports).register("seat", "new instruction", "new")
 
-    assert result == Outcome(Instruction("new", "new instruction"), stored=True, reason="selection: gateway down")
+    assert result == Outcome(
+        Instruction("new", "new instruction"),
+        stored=True,
+        reason="selection: gateway down",
+        failed_stages=("selection",),
+    )
     ports.source.remove.assert_not_called()
     ports.store.delete.assert_not_called()
     ports.store.put.assert_called_once_with("seat", Instruction("new", "new instruction"), (1.0, 0.0))
@@ -75,7 +80,7 @@ def test_embed_failure_stores_no_vector_and_removes_nothing(ports: Mock) -> None
     ports.embedder.embed.side_effect = RuntimeError("embed down")
 
     assert register(ports).register("seat", "new instruction", "new") == Outcome(
-        Instruction("new", "new instruction"), reason="embed: embed down"
+        Instruction("new", "new instruction"), reason="embed: embed down", failed_stages=("embed",)
     )
     assert ports.mock_calls == [call.store.registration("seat", "new"), call.embedder.embed("new instruction")]
 
@@ -115,6 +120,7 @@ def test_partial_source_failure_reports_progress_and_retry_finishes(ports: Mock)
         ("old",),
         ("other",),
         reason="source other: source down; removal unconfirmed",
+        failed_stages=("source",),
     )
     ports.store.put.assert_not_called()
     ports.store.delete.assert_called_once_with("seat", "old")
@@ -135,7 +141,9 @@ def test_vector_delete_failure_reports_source_removal_and_retries_idempotently(p
 
     first = register(ports).register("seat", "new instruction", "new")
 
-    assert first == Outcome(Instruction("new", "new instruction"), ("old",), reason="vector old: redis down")
+    assert first == Outcome(
+        Instruction("new", "new instruction"), ("old",), reason="vector old: redis down", failed_stages=("vector",)
+    )
     ports.store.put.assert_not_called()
     ports.store.delete.side_effect = None
 
@@ -157,7 +165,11 @@ def test_vector_delete_failure_keeps_later_refs_pending(ports: Mock) -> None:
     result = register(ports).register("seat", "new instruction", "new")
 
     assert result == Outcome(
-        Instruction("new", "new instruction"), ("old",), ("other",), reason="vector old: redis down"
+        Instruction("new", "new instruction"),
+        ("old",),
+        ("other",),
+        reason="vector old: redis down",
+        failed_stages=("vector",),
     )
     ports.source.remove.assert_called_once_with("seat", Instruction("old", "old instruction"))
 
@@ -203,7 +215,12 @@ def test_retry_after_a_selection_error_asks_the_judge_again(ports: Mock, port: s
 
     retry = register(ports).register("seat", "new instruction", "new")
 
-    assert first == Outcome(Instruction("new", "new instruction"), stored=True, reason="selection: gateway down")
+    assert first == Outcome(
+        Instruction("new", "new instruction"),
+        stored=True,
+        reason="selection: gateway down",
+        failed_stages=("selection",),
+    )
     assert retry == Outcome(Instruction("new", "new instruction"), ("old",), stored=True)
     assert ports.judge.judge.call_count == judge_calls
     assert ports.source.entries("seat") == (Instruction("other", "unrelated instruction"),)
@@ -293,6 +310,7 @@ def test_a_failed_removal_still_reports_the_refusal_before_it(ports: Mock) -> No
         Instruction("new", "new instruction"),
         pending=("other",),
         reason="source other: source down; removal unconfirmed",
+        failed_stages=("source",),
         kept=(old,),
     )
 
@@ -343,6 +361,7 @@ def test_reregistered_ref_is_never_judged_against_its_own_vector(ports: Mock) ->
         Instruction("new", "new instruction"),
         stored=True,
         reason="selection: judge returned refs outside its candidates",
+        failed_stages=("selection",),
     )
     ports.source.remove.assert_not_called()
 
@@ -401,7 +420,7 @@ def test_reindex_embeds_source_entries_and_reports_each_failure(ports: Mock) -> 
 
     assert results == (
         Outcome(Instruction("old", "old instruction"), stored=True),
-        Outcome(Instruction("other", "unrelated instruction"), reason="embed: embed down"),
+        Outcome(Instruction("other", "unrelated instruction"), reason="embed: embed down", failed_stages=("embed",)),
     )
     ports.store.put.assert_called_once_with("seat", Instruction("old", "old instruction"), (0.5, 0.5))
     assert ports.embedder.embed.call_args_list == [call("old instruction"), call("unrelated instruction")]
@@ -470,6 +489,7 @@ def test_checkpoint_failures_stop_safely_and_report_vector_success(ports: Mock, 
     result = register(ports).register("seat", "new instruction", "new")
 
     assert result.reason == "checkpoint: checkpoint down"
+    assert result.failed_stages == ("checkpoint",)
     assert result.instruction == Instruction("new", "new instruction")
     assert result.stored is (stage == "completion")
     if stage != "completion":
@@ -488,7 +508,12 @@ def test_retry_waits_for_source_confirmation_without_changing_selection(ports: M
 
     result = register(ports).register("seat", "new instruction", "new")
 
-    assert result == Outcome(Instruction("new", "new instruction"), pending=("old",), reason="source read: read down")
+    assert result == Outcome(
+        Instruction("new", "new instruction"),
+        pending=("old",),
+        reason="source read: read down",
+        failed_stages=("source",),
+    )
     ports.source.remove.assert_not_called()
     ports.store.put.assert_not_called()
     ports.judge.judge.assert_not_called()
@@ -504,6 +529,7 @@ def test_source_removal_answering_none_is_a_pending_source_failure(ports: Mock) 
         Instruction("new", "new instruction"),
         pending=("old",),
         reason="source old: removal answered None, not True or False; removal unconfirmed",
+        failed_stages=("source",),
     )
     ports.store.delete.assert_not_called()
     ports.store.put.assert_not_called()
@@ -574,7 +600,7 @@ def test_restored_text_after_a_failed_update_stores_its_own_vector(
     with monkeypatch.context() as down:
         down.setattr(store, "nearest", unavailable)
         failed = engine.register("seat", update.text, update.ref)
-    assert failed == Outcome(update, stored=True, reason="selection: search down")
+    assert failed == Outcome(update, stored=True, reason="selection: search down", failed_stages=("selection",))
     source.instructions["seat"][first.ref] = first
 
     restored = engine.register("seat", first.text, first.ref)
@@ -636,7 +662,7 @@ def test_reindex_reports_a_checkpoint_failure_and_keeps_the_old_vector(ports: Mo
 
     results = register(ports).reindex("seat")
 
-    assert results[0] == Outcome(old, reason="checkpoint: checkpoint down")
+    assert results[0] == Outcome(old, reason="checkpoint: checkpoint down", failed_stages=("checkpoint",))
     nearest = ports.store.nearest("seat", (1.0, 0.0), 1)[0]
     assert nearest.instruction == old
     assert nearest.score == pytest.approx(1.0)
@@ -737,7 +763,10 @@ def test_a_checkpoint_rewrite_failure_at_reindex_reports_the_line_and_keeps_its_
 
     results = register(ports).reindex("seat")
 
-    assert results == (Outcome(old, reason="checkpoint: checkpoint down"), Outcome(other, stored=True))
+    assert results == (
+        Outcome(old, reason="checkpoint: checkpoint down", failed_stages=("checkpoint",)),
+        Outcome(other, stored=True),
+    )
     assert ports.store.registration("seat", old.ref) == pending
     assert ports.store.nearest("seat", (1.0, 0.0), 1) == (Candidate(old, 1.0),)
 
@@ -751,7 +780,9 @@ def test_a_failed_checkpoint_clear_after_a_selection_error_reports_the_instructi
 
     result = register(ports).register("seat", "new instruction", "new")
 
-    assert result == Outcome(Instruction("new", "new instruction"), reason="checkpoint: checkpoint down")
+    assert result == Outcome(
+        Instruction("new", "new instruction"), reason="checkpoint: checkpoint down", failed_stages=("checkpoint",)
+    )
     ports.store.put.assert_not_called()
 
 
@@ -772,5 +803,6 @@ def test_a_vector_delete_failure_after_a_refusal_reports_the_kept_instruction(po
         Instruction("new", "new instruction"),
         ("other",),
         reason="vector other: vector down",
+        failed_stages=("vector",),
         kept=(old,),
     )

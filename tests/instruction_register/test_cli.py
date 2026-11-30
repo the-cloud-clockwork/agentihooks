@@ -369,7 +369,13 @@ def test_exit_status_preserves_each_failure_signal(
     reason: str,
     expected: int,
 ) -> None:
-    outcome = Outcome(Instruction("new", "new rule"), pending=pending, stored=stored, reason=reason)
+    outcome = Outcome(
+        Instruction("new", "new rule"),
+        pending=pending,
+        stored=stored,
+        reason=reason,
+        failed_stages=("vector",) if reason else (),
+    )
     engine = Mock(spec=Register)
     engine.register.return_value = outcome
     engine.reindex.return_value = (outcome,)
@@ -390,7 +396,7 @@ def test_exit_status_preserves_each_failure_signal(
 @pytest.mark.parametrize("stage", ["embed", "checkpoint", "selection", "source", "vector", "store", "unknown"])
 @pytest.mark.feature("instruction-register-gateway-cli")
 def test_failure_stage_drops_private_details(stage: str) -> None:
-    outcome = Outcome(Instruction("new", "new rule"), reason=f"{stage}: private detail")
+    outcome = Outcome(Instruction("new", "new rule"), reason=f"{stage}: private detail", failed_stages=(stage,))
     assert cli.output(outcome)["reason"] == f"{stage if stage != 'unknown' else 'operation'} failed"
 
 
@@ -505,4 +511,76 @@ def test_cli_checkpoint_error_cannot_invent_a_store_failure(
     outcome = json.loads(captured.out)
     assert outcome["stored"] is True
     assert outcome["reason"] == "checkpoint failed"
+    assert "private" not in captured.out + captured.err
+
+
+@pytest.mark.feature("instruction-stage-boundaries")
+def test_cli_preserves_actual_selection_and_store_failures(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.instruction_register.fakes import MemoryEmbedder, MemoryJudge, MemoryReranker
+
+    instruction = Instruction("new", "new rule")
+    given = MemorySource({"rules": [instruction]})
+    store = MemoryVectorStore()
+    engine = Register(MemoryEmbedder({instruction.text: (1.0, 0.0)}), MemoryReranker(), MemoryJudge(), store, given)
+
+    def fail_selection(namespace: str, vector: tuple[float, ...], k: int) -> tuple[Candidate, ...]:
+        raise RuntimeError("private selection detail; checkpoint: embedded stage")
+
+    def fail_store(namespace: str, incoming: Instruction, vector: tuple[float, ...]) -> None:
+        raise RuntimeError("private store detail; embed: embedded stage")
+
+    monkeypatch.setattr(store, "nearest", fail_selection)
+    monkeypatch.setattr(store, "put", fail_store)
+    monkeypatch.setattr(cli, "source", lambda spec: given)
+    monkeypatch.setattr(cli, "build", lambda source: engine)
+    assert (
+        cli.main(
+            ["register", "--namespace", "rules", "--source", "fixture:make", "--ref", "new", "--text", instruction.text]
+        )
+        == 1
+    )
+    captured = capsys.readouterr()
+    outcome = json.loads(captured.out)
+    assert outcome["stored"] is False
+    assert outcome["reason"] == "selection failed; store failed"
+    assert "private" not in captured.out + captured.err
+
+
+@pytest.mark.feature("instruction-stage-boundaries")
+@pytest.mark.parametrize("completed", [False, True])
+def test_cli_replays_structured_checkpoint_stages(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], completed: bool
+) -> None:
+    from scripts.instruction_register.fakes import MemoryEmbedder, MemoryJudge, MemoryReranker
+    from scripts.instruction_register.model import Registration
+
+    instruction = Instruction("new", "new rule")
+    given = MemorySource({"rules": [instruction]})
+    store = MemoryVectorStore()
+    store.checkpoint(
+        "rules",
+        Registration(
+            instruction,
+            (1.0, 0.0),
+            (),
+            completed=completed,
+            reason="selection: private; store: embedded stage",
+            failed_stages=("selection",),
+        ),
+    )
+    engine = Register(MemoryEmbedder({instruction.text: (1.0, 0.0)}), MemoryReranker(), MemoryJudge(), store, given)
+    monkeypatch.setattr(cli, "source", lambda spec: given)
+    monkeypatch.setattr(cli, "build", lambda source: engine)
+    assert (
+        cli.main(
+            ["register", "--namespace", "rules", "--source", "fixture:make", "--ref", "new", "--text", instruction.text]
+        )
+        == 1
+    )
+    captured = capsys.readouterr()
+    outcome = json.loads(captured.out)
+    assert outcome["stored"] is True
+    assert outcome["reason"] == "selection failed"
     assert "private" not in captured.out + captured.err

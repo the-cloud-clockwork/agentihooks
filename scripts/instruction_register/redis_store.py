@@ -29,6 +29,7 @@ class _CheckpointRow(TypedDict):
     superseded: NotRequired[list[list[str]]]
     completed: bool
     reason: str
+    failed_stages: NotRequired[list[str]]
 
 
 class RedisVectorStore:
@@ -64,15 +65,19 @@ class RedisVectorStore:
         if raw is None:
             return None
         row: _CheckpointRow = json.loads(raw)
+        failed_stages = tuple(row.get("failed_stages", ()))
         superseded = row.get("superseded")
         if superseded is None:
-            return Registration(Instruction(ref, row["text"]), tuple(row["vector"]), (), True, row["reason"])
+            return Registration(
+                Instruction(ref, row["text"]), tuple(row["vector"]), (), True, row["reason"], failed_stages
+            )
         return Registration(
             Instruction(ref, row["text"]),
             tuple(row["vector"]),
             tuple(Instruction(judged, text) for judged, text in superseded),
             row["completed"],
             row["reason"],
+            failed_stages,
         )
 
     def checkpoint(self, namespace: str, registration: Registration) -> None:
@@ -83,6 +88,7 @@ class RedisVectorStore:
                 "superseded": [[judged.ref, judged.text] for judged in registration.superseded],
                 "completed": registration.completed,
                 "reason": registration.reason,
+                "failed_stages": registration.failed_stages,
             },
             allow_nan=False,
         )
