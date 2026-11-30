@@ -506,10 +506,12 @@ def _input_at(root: Path, commit: str, path: str) -> bytes:
     git = ["git", "-C", str(root)]
     shallow = subprocess.run([*git, "rev-parse", "--is-shallow-repository"], capture_output=True, text=True, check=True)
     present = subprocess.run([*git, "cat-file", "-e", f"{commit}^{{commit}}"], capture_output=True, check=False)
+    fetched = b""
     if shallow.stdout.strip() == "true" and present.returncode:
-        subprocess.run([*git, "fetch", "--no-tags", "--depth=1", "origin", commit], capture_output=True, check=False)
+        fetch = [*git, "fetch", "--no-tags", "--depth=1", "origin", commit]
+        fetched = subprocess.run(fetch, capture_output=True, check=False).stderr
     blob = subprocess.run([*git, "cat-file", "blob", f"{commit}:{path}"], capture_output=True, check=False)
-    assert blob.returncode == 0, blob.stderr.decode()
+    assert blob.returncode == 0, (fetched + blob.stderr).decode()
     return blob.stdout
 
 
@@ -527,6 +529,8 @@ def test_the_manifest_tested_commit_holds_every_recorded_input() -> None:
 def test_the_package_record_carries_its_completion_evidence():
     record = json.loads((EVIDENCE / "result.json").read_text(encoding="utf-8"))
     assert (record["package"], record["package_complete"]) == ("SV2-LDG-03", False)
+    manifest = json.loads((EVIDENCE / "manifest.json").read_text(encoding="utf-8"))
+    assert record["tested_commit"] == manifest["tested_commit"]
     assert set(record["states"]) == {"observed", "accepted", "committed", "externally_verified"}
     for name in ("interfaces", "supported_versions", "authoritative_objects", "remaining_limitations", "validation"):
         assert record[name], name
