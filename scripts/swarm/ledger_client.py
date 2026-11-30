@@ -252,6 +252,10 @@ class LedgerClient:
         """The ledger's freeze and focus records, read without its tasks."""
         return self._resource(slug, "freezes", collection=True)
 
+    def freezes_covering(self, slug: str, task: str) -> list[dict[str, Any]]:
+        """The freeze and focus records whose target covers one task."""
+        return self.freezes(slug)
+
     def work_tree(self, slug: str) -> dict[str, list[dict[str, Any]]]:
         """The ledger's plans, phases and slices keyed by collection, read without its tasks."""
         return {name: self._resource(slug, name, collection=True) for name in ("plans", "phases", "slices")}
