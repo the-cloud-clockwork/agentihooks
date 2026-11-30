@@ -18,6 +18,8 @@ from scripts.swarm_ledger.repository.live_rows import ancestry, covers
 ALERT_SOURCE = ledger_alerts.MERGE
 
 DISPLACED = "queue-priority-displaced"
+DEFERRED = "queue-priority-deferred"
+DEFERRED_NOTE = "the ledger went offline during this pass; the next queue priority refresh decides it"
 ACTIVE = "queue-priority-active"
 ACTIVE_S = 3600
 ORDER = "merge-priority-order"
@@ -41,6 +43,24 @@ class Displaced:
     def pulls(self) -> list[dict]:
         found = [json.loads(raw) for raw in self.redis.hgetall(self.key).values()]
         return sorted(found, key=lambda pull: pull["order"])
+
+
+class Deferred:
+    """The pull requests whose automatic priority a pass deferred because the ledger went offline during it."""
+
+    def __init__(self, store: RedisStore, slug: str) -> None:
+        self.redis = store.redis
+        self.key = store.key(slug, DEFERRED)
+
+    def add(self, url: str) -> None:
+        self.redis.sadd(self.key, url)
+
+    def discard(self, url: str) -> None:
+        self.redis.srem(self.key, url)
+
+    def urls(self) -> list[str]:
+        found: set[str] = self.redis.smembers(self.key)
+        return sorted(found)
 
 
 class Busy(SwarmError):
