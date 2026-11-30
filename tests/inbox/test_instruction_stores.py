@@ -655,6 +655,61 @@ def test_missing_vectors_skip_known_and_incoming_refs_and_stop_after_a_gateway_e
     assert found == {"known": "already indexed"}
 
 
+def refuse(refused: str, embedded: list[str]) -> Callable[[GatewayEmbedder, str], Vector]:
+    def embed(self: GatewayEmbedder, text: str) -> Vector:
+        embedded.append(text)
+        if text == refused:
+            raise ValueError("instruction embedding request failed")
+        return (1.0, 0.0)
+
+    return embed
+
+
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_new_note_gets_its_own_embedding_after_an_old_note_fails_to_backfill(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory = SeatMemory(client)
+    with monkeypatch.context() as unconfigured:
+        unconfigured.delenv("AGENTIHOOKS_INSTRUCTION_REGISTER_KEY")
+        assert memory.learn("eng-1@probe", "first", "refused because the model rejects it", 10) == (1, ())
+    embedded: list[str] = []
+    monkeypatch.setattr(GatewayEmbedder, "embed", refuse("refused because the model rejects it", embedded))
+    failed: list[Outcome] = []
+    assert memory.learn("eng-1@probe", "second", "new because current", 20, failed=failed) == (2, ())
+    assert memory.learn("eng-1@probe", "third", "later because needed", 30, failed=failed) == (3, ())
+    assert embedded == [
+        "refused because the model rejects it",
+        "new because current",
+        "refused because the model rejects it",
+        "later because needed",
+    ]
+    assert sorted(RedisVectorStore(client).references("swarm:probe:seat:eng-1@probe")) == ["2", "3"]
+    assert [(outcome.instruction.ref, outcome.stored) for outcome in failed] == [("1", False), ("1", False)]
+    assert all(outcome.reason.startswith("embed: ") for outcome in failed)
+
+
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_new_culture_line_gets_its_own_embedding_after_an_old_line_fails_to_backfill(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    culture = SwarmCulture(client)
+    client.set(culture.key("probe"), "# Culture\n- refused guidance\n")
+    embedded: list[str] = []
+    monkeypatch.setattr(GatewayEmbedder, "embed", refuse("- refused guidance", embedded))
+    failed: list[Outcome] = []
+    assert culture.add("probe", "new guidance", failed=failed) == "# Culture\n- refused guidance\n- new guidance\n"
+    culture.add("probe", "later guidance", failed=failed)
+    assert embedded == ["- refused guidance", "- new guidance", "- refused guidance", "- later guidance"]
+    stored = RedisVectorStore(client).nearest("swarm:probe:culture", (1.0, 0.0), 10)
+    assert sorted(item.instruction.text for item in stored) == ["- later guidance", "- new guidance"]
+    assert [(outcome.instruction.text, outcome.stored) for outcome in failed] == [
+        ("- refused guidance", False),
+        ("- refused guidance", False),
+    ]
+    assert all(outcome.reason.startswith("embed: ") for outcome in failed)
+
+
 @pytest.mark.parametrize(
     "separator", ["\n", "\r", "\r\n", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
 )
