@@ -670,9 +670,7 @@ def unguarded() -> list[dict[str, Any]]:
 
 
 @pytest.mark.feature("swarm-unfrozen-task-grading")
-@pytest.mark.parametrize(
-    "ops", [staged("add"), staged("phase", "move", "add"), staged("add", expected=None)]
-)
+@pytest.mark.parametrize("ops", [staged("add"), staged("phase", "move", "add"), staged("add", expected=None)])
 def test_a_thin_planning_batch_is_snapshotted_as_one_unit(ops: list[dict[str, Any]]) -> None:
     assert ledger_enhancement.atomic(ops) is True
 

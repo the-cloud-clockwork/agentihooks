@@ -1,4 +1,4 @@
-"""Frozen enhancement withdrawal in the thin task pass: one task grade per frozen target that still has live planning."""
+"""Frozen enhancement withdrawal in the thin task pass: one task grade per frozen target with live planning."""
 
 from collections.abc import Mapping, Sequence
 from typing import Any
