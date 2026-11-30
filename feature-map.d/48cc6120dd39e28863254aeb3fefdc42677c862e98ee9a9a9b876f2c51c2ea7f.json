@@ -22,6 +22,8 @@
     "tests/swarm_ledger/test_ledger_freezes.py::test_a_masters_freeze_on_work_outside_his_lane_focus_needs_no_words",
     "tests/swarm_ledger/test_ledger_freezes.py::test_a_longer_span_of_the_message_that_ordered_another_focus_cannot_clear_his_row",
     "tests/swarm_ledger/test_ledger_freezes.py::test_the_recorded_message_is_the_whole_order_that_holds_his_quoted_words",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_the_operator_rewrites_his_own_locked_focus_when_he_moves_it",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_his_fresh_words_let_a_master_rewrite_his_locked_focus_when_it_moves",
     "tests/swarm/test_swarm_freeze_cli.py::test_the_focus_command_passes_a_lock_claim_and_takes_no_author_override"
   ]
 }

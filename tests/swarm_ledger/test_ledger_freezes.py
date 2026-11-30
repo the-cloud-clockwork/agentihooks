@@ -854,3 +854,24 @@ def test_the_recorded_message_is_the_whole_order_that_holds_his_quoted_words() -
     operator_words.record(MASTER, "Focus plan b next while plan a waits")
     assert ledger_relay.recorded(MASTER, "plan b next") == "Focus plan b next while plan a waits"
     assert ledger_relay.recorded(MASTER, "words he never said") == ""
+
+
+@pytest.mark.feature("swarm-operator-focus-hold")
+def test_the_operator_rewrites_his_own_locked_focus_when_he_moves_it() -> None:
+    freeze("plans/a", verb="focus", reason="first")
+    state, rejected = freeze("plans/a", verb="focus", position="top", reason="second")
+    assert rejected == []
+    (row,) = state["freezes"]
+    assert (row["by"], row["reason"], row["locked"]) == ("operator", "second", True)
+
+
+@pytest.mark.feature("swarm-operator-focus-hold")
+def test_his_fresh_words_let_a_master_rewrite_his_locked_focus_when_it_moves() -> None:
+    freeze("plans/a", verb="focus", reason="first")
+    operator_words.record(MASTER, "Move plan a up for the release")
+    state, rejected = freeze(
+        "plans/a", verb="focus", by=MASTER, position="top", reason="release", quote="move plan a up"
+    )
+    assert rejected == []
+    (row,) = state["freezes"]
+    assert (row["by"], row["reason"], row["locked"], row["quote"]) == (MASTER, "release", True, "Move plan a up")

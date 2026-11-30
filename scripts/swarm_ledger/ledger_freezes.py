@@ -9,7 +9,8 @@ from scripts.swarm_ledger.ledger_kinds import KINDS
 from scripts.swarm_ledger.ledger_tasks import LANES
 from scripts.swarm_ledger.op_context import OpContext
 from scripts.swarm_ledger.repository.hierarchy import project
-from scripts.swarm_ledger.repository.live_rows import ancestry, covers
+from scripts.swarm_ledger.repository.live_rows import SELECTORS as TASK_SELECTORS
+from scripts.swarm_ledger.repository.live_rows import ancestry
 
 OPS = ("freeze_set", "freeze_clear")
 VERBS = ("freeze", "focus")
@@ -148,8 +149,9 @@ def _beneath(focus: str, node: str, doc: dict[str, Any], graph: dict[str, Any]) 
     kind focus a task that focus selects or a node above one."""
     if not selector(focus):
         return focus in _above(node, graph)
+    name, _, value = focus.partition(":")
     tasks: list[dict[str, Any]] = doc.get("tasks") or []
-    return any(covers(focus, task, []) and node in ancestry(task, graph) for task in tasks)
+    return any(TASK_SELECTORS[name](task) == value and node in ancestry(task, graph) for task in tasks)
 
 
 def _released(row: dict[str, Any], rows: list[dict[str, Any]], op: dict[str, Any], by: str, words: str) -> bool:
