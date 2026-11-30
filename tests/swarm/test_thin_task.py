@@ -1,11 +1,12 @@
 """The thin task check and the enhancement plan section grader, each rule red on its own planted fault."""
 
+import signal
 from typing import Any
 
 import pytest
 
 from scripts.swarm import slice_check
-from scripts.swarm.thin_task import section_complete, thin
+from scripts.swarm.thin_task import section_complete, stated, thin
 
 pytestmark = pytest.mark.unit
 
@@ -121,7 +122,7 @@ def test_a_full_task_is_not_thin() -> None:
 
 @pytest.mark.feature("swarm-thin-task-check")
 def test_a_description_under_forty_words_is_named_and_forty_pass() -> None:
-    forty = " ".join(["word"] * 31) + " Tests assert thin(task) returns reasons. Done when it merges"
+    forty = " ".join(["word"] * 30) + " Tests assert thin(task) returns reasons. Done when the change merges"
     assert len(forty.split()) == 40
     assert thin(task(description=forty)) == []
     shorter = " ".join(forty.split()[1:])
@@ -360,6 +361,63 @@ def test_a_partial_contract_states_no_proof(contract: dict[str, str]) -> None:
         "Task a names no territory.",
         "Task a is code work that names no seam.",
     ]
+
+
+@pytest.mark.feature("swarm-thin-proof-clauses")
+@pytest.mark.parametrize(
+    "label",
+    [
+        "We have no proof: the agent never logged anything.",
+        "Master scouter proof: CONFIRMED each cycle",
+        "Proof: TBD. Make the board better.",
+        "Proof: to be decided.",
+        "Proof: will add later.",
+        "Proof: n/a n/a",
+        "Done when.",
+        "Not done when the report names the task.",
+        "Done when not ready for review.",
+        "Done when no report is available.",
+        "Done when never checked again.",
+    ],
+    ids=[
+        "narrative",
+        "scouter",
+        "sentence",
+        "undecided",
+        "later",
+        "unavailable",
+        "empty",
+        "negated",
+        "negative",
+        "absent",
+        "never",
+    ],
+)
+def test_narrative_and_empty_proof_clauses_leave_a_task_thin(label: str) -> None:
+    assert thin(task(description=f"{BARE} {label}", territory=[])) == [
+        "Task a has no done when sentence.",
+        "Task a names no territory.",
+        "Task a is code work that names no seam.",
+    ]
+
+
+@pytest.mark.feature("swarm-thin-proof-clauses")
+def test_a_complete_contract_passes_without_borrowing_a_description_proof() -> None:
+    assert thin(task(description=BARE, territory=[], contract=CONTRACT)) == []
+
+
+@pytest.mark.feature("swarm-thin-proof-clauses")
+def test_sentence_whitespace_without_proof_is_bounded() -> None:
+    def timed_out(_signum: int, _frame: object) -> None:
+        raise TimeoutError("Proof recognition exceeded its bounded whitespace check")
+
+    previous = signal.signal(signal.SIGALRM, timed_out)
+    timer = signal.setitimer(signal.ITIMER_REAL, 2.0)
+    try:
+        assert not stated(task(description="Finish." + " " * 100_000 + "Unstated"))
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, *timer)
+        signal.signal(signal.SIGALRM, previous)
 
 
 @pytest.mark.feature("swarm-thin-task-check")

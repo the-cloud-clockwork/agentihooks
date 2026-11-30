@@ -1,6 +1,7 @@
 import dataclasses
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 
 import pytest
@@ -1325,3 +1326,22 @@ def test_a_required_workflow_that_never_started_runs_but_has_not_started():
     raw = {"state": "OPEN", "gated": True, "gate_workflows": ["tests.yml"], "mergeable": "CONFLICTING"}
     pull = ledger_events.pull_request(raw)
     assert (pull.running, pull.started, pull.mergeable) == (True, False, "CONFLICTING")
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_an_event_naming_a_recipient_reaches_it_instead_of_the_owner() -> None:
+    sent: list[tuple[str, str]] = []
+
+    def send(key: str, address: str, text: str, ref: str, fyi: bool) -> list[str]:
+        sent.append((key, address))
+        return [key]
+
+    mail = SimpleNamespace(slug="sw", owner=lambda target: "owner@sw", send=send)
+    withdrawn = {"kind": "enhancement withdrawn", "by": "swarm"}
+    events = [
+        {**withdrawn, "rev": 2, "target": "tasks/t1", "recipient": "planner@sw"},
+        {**withdrawn, "rev": 3, "target": "tasks/t2"},
+    ]
+    keys = ["event:2:enhancement withdrawn:tasks/t1", "event:3:enhancement withdrawn:tasks/t2"]
+    assert ledger_events._events(mail, events, {}, set()) == keys
+    assert sent == [(keys[0], "planner@sw"), (keys[1], "owner@sw")]

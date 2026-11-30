@@ -1,12 +1,13 @@
 """Freeze and focus records on plan nodes and on lane and kind selectors."""
 
+import copy
 import re
 import time
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any
 
-from scripts.swarm_ledger import ports
+from scripts.swarm_ledger import ledger_enhancement, ports
 from scripts.swarm_ledger.ledger_kinds import KINDS
 from scripts.swarm_ledger.ledger_tasks import LANES
 from scripts.swarm_ledger.op_context import OpContext
@@ -327,11 +328,22 @@ def _clear(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, wor
 
 
 def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
+    from scripts.swarm_ledger.repository import mutation
+
     found = author(op, ctx)
     if found is None:
         return False
     by, words = found
-    return _set(doc, op, ctx, by, words) if op["op"] == "freeze_set" else _clear(doc, op, ctx, by, words)
+    before = ledger_enhancement.freezes(doc)
+    held = (copy.deepcopy(doc), dict(ctx.stamps), len(ctx.events), ctx.dirty, len(ctx.dropped))
+    refusals = len(ctx.refused)
+    applied = _set(doc, op, ctx, by, words) if op["op"] == "freeze_set" else _clear(doc, op, ctx, by, words)
+    if applied:
+        ledger_enhancement.reconcile(doc, before, ctx)
+    if len(ctx.refused) > refusals:
+        mutation.roll_back(doc, ctx, held, [op], [])  # pyright: ignore[reportUnknownMemberType]
+        return False
+    return applied
 
 
 def lines(doc: dict) -> list[str]:

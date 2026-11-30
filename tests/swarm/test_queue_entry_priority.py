@@ -34,16 +34,20 @@ def ledger_for(
             else []
         )
 
-    return SimpleNamespace(
-        tasks_targeting=lambda slug, url: [task, *others] if (slug, url) == ("sw", URL) else [],
-        freezes=lambda slug: (
+    def freezes(slug: str) -> list[dict[str, str]]:
+        return (
             [
                 *({"verb": "focus", "target": target} for target in targets),
                 *({"verb": "freeze", "target": target} for target in frozen),
             ]
             if slug == "sw"
             else []
-        ),
+        )
+
+    return SimpleNamespace(
+        tasks_targeting=lambda slug, url: [task, *others] if (slug, url) == ("sw", URL) else [],
+        freezes=freezes,
+        freezes_covering=lambda slug, task: freezes(slug),
         ancestors=ancestors,
         notice=lambda *args: None,
     )

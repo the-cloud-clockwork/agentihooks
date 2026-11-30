@@ -50,6 +50,8 @@ def context() -> Any:
         events=events,
         stamps=stamps,
         dirty=False,
+        dropped=[],
+        author=lambda name: name,
     )
 
 
