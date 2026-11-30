@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1336 · 2026-11-30
+
+### 2026-11-30 · c0c58ff498fa · #14468 · @agenticore-app
+
+**Prepush size step skips a merge base holding the allowlist but no size grader**
+
+The prepush size step previously crashed with an unhandled CalledProcessError if the merge base held the size allowlist but lacked `scripts/size_limits.py`, since it only checked for the allowlist before running `git show` on the grader. Now `_size_step` verifies both the allowlist and the grader exist at the merge base before proceeding, skipping the step and printing the first missing path otherwise. This keeps the prepush gate running all other steps instead of aborting on a traceback when a base can't be graded for size.
+
 ## v2.17.1334 · 2026-11-30
 
 ### 2026-11-30 · 6a9e650f6c01 · #14435 · @agenticore-app
