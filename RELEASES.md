@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1318 · 2026-11-30
+
+### 2026-11-29 · e00205ed34a1 · #14302 · @nestorcolt
+
+**Identity pin ignores session records of another process namespace**
+
+This change fixes a bug where a sandboxed command sharing pid 1 with a stale, still-heartbeating registry record from another process namespace was mistakenly identified and pinned as that record's session, causing ledger and swarm commands to be wrongly refused. `_session_mark` now only names or pins a caller from a registry record when the record's stamped process namespace matches the caller's own, the same rule already applied by the heartbeat and terminate-agent, falling back to the environment-provided agent name otherwise. Legacy unstamped records and hosts where the namespace can't be read still match by pid alone, preserving existing behavior there.
+
 ## v2.17.1317 · 2026-11-30
 
 ### 2026-11-29 · adf80be2f2cd · #14346 · @agenticore-app
