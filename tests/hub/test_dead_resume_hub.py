@@ -522,15 +522,18 @@ def test_the_legacy_gate_admits_a_dead_agent_that_still_holds_its_seat_and_claim
 @pytest.mark.feature("hub-dead-resume")
 def test_the_hub_finds_the_hive_of_a_record_placed_by_runtime_target(rig: SimpleNamespace) -> None:
     from scripts.swarm import deliberate_exit
-    from scripts.swarm.store import AgentRecord
 
-    name = rig.store.next_name("rig", "eng")
-    record = AgentRecord(name, "eng", "other", seat="eng-2@rig", state="working", runtime_target={"host_id": HIVE})
-    placed = rig.store.start_execution("rig", record)
-    deliberate_exit.record(rig.store, "rig", placed.name, NOW)
-    exited = replace(rig.started, type="execution.exited", key=placed.execution_id, version=placed.generation)
-    assert rig.life._resumed(exited, placed, rig.bus.state("spoke-work"), "claim", {"state": "started"}, 1) == ""
-    assert not deliberate_exit.recorded(rig.store, "rig", placed.name)
+    rig.agent = replace(rig.agent, hive="", runtime_target={"host_id": HIVE})
+    rig.store.put_agent("rig", rig.agent)
+    exited = _ended(rig, "runtime-target", NOW)
+    rig.life.handle(exited)
+    [order] = _commands(rig)
+    assert (order.action, order.name, order.execution_id) == ("resume", rig.agent.name, rig.agent.execution_id)
+    deliberate_exit.record(rig.store, "rig", rig.agent.name, NOW)
+    rig.life.handle(exited)
+    assert len(_sent(rig)) == 1
+    assert rig.row["state"] == "open"
+    assert not deliberate_exit.recorded(rig.store, "rig", rig.agent.name)
 
 
 @pytest.mark.feature("hub-dead-resume")
