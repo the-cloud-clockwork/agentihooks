@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1323 · 2026-11-30
+
+### 2026-11-30 · e9d83a6488c8 · #14352 · @nestorcolt
+
+**Decode refusal text before redaction and keep the bare status with a ray in changelog model errors**
+
+This change hardens `refusal_reason` in the release Changelog job so a refusal body that hides a gateway credential behind JSON string escapes or HTML character references is decoded before the key and Access values are redacted, closing a path where secrets could leak into the public Actions log. It also fixes a contract mismatch: an empty or unreadable refusal body now yields no reason at all, instead of appending the Cloudflare ray to a bare status, matching the documented behavior for that case.
+
 ## v2.17.1322 · 2026-11-30
 
 ### 2026-11-30 · 84ed2eb78094 · #14356 · @nestorcolt
