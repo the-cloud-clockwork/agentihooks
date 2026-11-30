@@ -53,9 +53,11 @@ def values(environ: Mapping[str, str], opener: Callable[..., Any] = _opener) -> 
             if exc.status == 0:
                 break
             continue
-        picked = {name: record.get(field) for name, field in fields.items()}
-        if all(isinstance(value, str) and value for value in picked.values()):
-            found.update(cast(dict[str, str], picked))
+        picked = {
+            name: value for name, field in fields.items() if isinstance(value := record.get(field), str) and value
+        }
+        if len(picked) == len(fields):
+            found.update(picked)
     return found
 
 
