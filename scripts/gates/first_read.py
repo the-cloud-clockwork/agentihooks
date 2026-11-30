@@ -16,6 +16,10 @@ PAGED = "Read pages with offset and limit count once they cover every line."
 NUMBERED = re.compile(r"[ \t]*(\d+)→(.*)")
 SED_PAGE = re.compile(r"([1-9]\d*),([1-9]\d*)p")
 PROCESS_EXIT = re.compile(r"(?m)^Process exited with code (-?\d+)$")
+TRANSPORT_HEADER = re.compile(
+    r"(?:Chunk ID: \S+\n)?(?:Wall time: \d+(?:\.\d+)? seconds\n)?"
+    r"Process exited with code -?\d+(?:\nOriginal token count: \d+)?"
+)
 CODEX_TOOL_OUTPUT_TOKENS = 10000
 CODEX_BYTES_PER_TOKEN = 4
 SESSION = re.compile(r"[A-Za-z0-9_-]+")
@@ -243,7 +247,7 @@ def _envelope(text: str) -> tuple[str, str] | None:
     if boundary is None:
         return None
     header, body = text[: boundary.start()], text[boundary.end() :]
-    return (header, body) if header.startswith("Script completed") or PROCESS_EXIT.search(header) is not None else None
+    return (header, body) if header.startswith("Script completed") or TRANSPORT_HEADER.fullmatch(header) else None
 
 
 def _status(text: str) -> int | None:

@@ -2739,18 +2739,25 @@ leaves both hashes with it, and a save of a closed grade removes both with its d
 rerequested check run grades the head again under `<run>-<now_ms>`, bypassing negative verdicts in
 the store.
 
-Every pass starts by retiring the merge group grades whose merge group is gone. The hash
+Every pass starts by retiring the merge group grades whose merge group was ejected. The hash
 `agentihooks-ci:origins` holds the origin of each live grade: its class, repository, head and grade
 ref, written when the grade starts. `Scheduler._retire_groups` lists the `refs/heads/gh-readonly-queue/*`
 refs of each repository that has a live merge group grade, once per pass, and closes each such
-grade whose head no ref carries: its document and origin are deleted, the run leaves
+grade whose head no ref carries and the dev branch of its repository does not reach, an ejected
+group, even when another branch or pull request names it. The merge queue deletes a group's ref as
+soon as the group's own Actions run ends, so a head that merged with its group, which dev then
+reaches, keeps grading to its verdict. `Expander.dev_reaches` answers from the dev head fetched into
+the mirror alone. Each uncarried head is asked until it answers yes, and a yes is remembered for the
+life of the scheduler, since dev never rewinds; a no retires the grade in the same pass. A closed
+grade's document and origin are deleted, the run leaves
 `agentihooks-ci:grades` with its revision and demand record, and the pending jobs of its head are dropped, unless another live grade of any
 repository grades that head, since a job names its head alone. Its leased jobs keep their leases:
 each runs to completion, or, once its lease expires, is requeued and lost as the lost retries
 allow. Nothing is posted, no evidence is recorded and no graded head is counted. A grade pushed to
 a grade ref and a grade of any other class are never retired. When git cannot list the refs of a
-repository within `GROUPS_TIMEOUT_S`, 30 seconds, the pass retires nothing of that repository,
-names it in a `cannot list the merge groups of <repo>` action and still retires the gone grades of
+repository within `GROUPS_TIMEOUT_S`, 30 seconds, or cannot say whether dev reaches one of its
+heads, the pass retires nothing of that repository,
+names it in a `cannot list the merge groups of <repo>` action and still retires the ejected grades of
 every other repository. A live grade with no
 origin, one that started before this step existed, gets one from its document on the next pass,
 and the origin of a run that is no longer live is removed.

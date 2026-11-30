@@ -886,14 +886,14 @@ def _by_agent(mail, event):
     return not (lane_of(by) == MASTER and mail.store.names.slug_of(by) == mail.slug)
 
 
-def _events(mail, events, tasks, raised):
+def _events(mail: Any, events: list[dict[str, Any]], tasks: dict[str, Any], raised: set[str]) -> list[str]:
     sent = []
     for event in filter(lambda e: _by_agent(mail, e) and e.get("target") not in raised, events):
         text = _describe(mail.slug, event, tasks)
         if text:
             sent += mail.send(
                 f"event:{event['rev']}:{event['kind']}:{event['target']}",
-                mail.owner(event["target"]),
+                event.get("recipient") or mail.owner(event["target"]),
                 text,
                 ref=f"{mail.slug}:event:{event['target']}:{event['rev']}",
                 fyi=event["kind"] == "task done",
@@ -915,6 +915,8 @@ def _describe(slug: str, event: dict[str, Any], tasks: dict[str, dict[str, Any]]
         return f"{by} asked on ledger {slug}: {event.get('text', '')}\nAnswer it, or raise it to the operator."
     task = tasks.get(item, {})
     title = f"task {item} ({task.get('title', 'no title')})"
+    if kind == "enhancement withdrawn":
+        return f"Planning for {title} was withdrawn on ledger {slug}. Read its current target before continuing."
     if kind == "task blocked":
         return f"{by} blocked {title} on ledger {slug}. Read its last comment, then unblock, rewrite or raise it."
     if kind == "task done":
