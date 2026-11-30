@@ -5,19 +5,23 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
+from unittest.mock import Mock
 
 import pytest
 import yaml
 
 from scripts.events.envelope import Envelope
 from scripts.hive import spoke
-from scripts.swarm import capacity, offer_quota
+from scripts.swarm import capacity, claim_hold, offer_quota
 from scripts.swarm.store import SwarmConfig
+from scripts.swarm_ledger import ledger_enhancement
+from scripts.swarm_ledger.new_ledger import build_doc
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = "scripts/packaging/compose-recovery-drill.sh"
 DRILL = "DRILL=\"$(cat <<'PY'\n"
+CLAIM = {"state": "claimed", "claimed_by": "engineer@a1b2c3-0003"}
 
 
 def drill():
@@ -33,6 +37,15 @@ def function(body: str, name: str) -> str:
     source = ast.get_source_segment(body, found)
     assert source is not None
     return source
+
+
+def constant(body: str, name: str) -> Any:
+    found = next(
+        node
+        for node in ast.parse(body).body
+        if isinstance(node, ast.Assign) and [ast.unparse(target) for target in node.targets] == [name]
+    )
+    return ast.literal_eval(found.value)
 
 
 def spoke_reader(body: str) -> str | None:
@@ -62,6 +75,16 @@ def assert_seat_fits(source: str) -> None:
     assert seated(offered) and not seated.held
     seatless = offer_quota.Fit(config, "eng", lambda event: True, lambda *_args, **_kwargs: [])
     assert not seatless(offered) and seatless.held
+
+
+def assert_claimable(content: dict[str, Any], tasks: int) -> None:
+    doc = build_doc(content)
+    assert len(doc["tasks"]) == tasks
+    for row in doc["tasks"]:
+        ctx = Mock(refused=[])
+        assert claim_hold.grading(row) == []
+        assert ledger_enhancement.assignment(doc, row, CLAIM, ctx) is False
+        assert ctx.refused == []
 
 
 def test_the_swarm_image_job_runs_the_recovery_drill_on_the_built_image():
@@ -168,3 +191,24 @@ def test_the_recovery_drill_stand_in_takes_the_launch_report_of_every_launch() -
     final_settle = script.index('"t1": {"ledger": "done", "claim": null, "launches": 1,')
     gate = script.index("""'"unreported": []'""")
     assert final_settle < gate < script.index("printf 'ledger against the recorded state after reconcile")
+
+
+@pytest.mark.feature("compose-smoke-seed-grading")
+def test_the_recovery_drill_seeds_tasks_its_spoke_may_claim() -> None:
+    seeded: dict[str, Any] = {}
+
+    class Seeded(Exception):
+        pass
+
+    def create(slug: str, content: dict[str, Any], by: str) -> None:
+        seeded.update(content)
+        raise Seeded
+
+    body = heredoc(drill(), DRILL)
+    tasks = constant(body, "TASKS")
+    namespace: dict[str, object] = {"TASKS": tasks, "create": create, "slug": "recovery-drill"}
+    exec(function(body, "seed"), namespace)
+    seed = cast(Callable[[list[str]], object], namespace["seed"])
+    with pytest.raises(Seeded):
+        seed(list(tasks))
+    assert_claimable(seeded, len(tasks))
