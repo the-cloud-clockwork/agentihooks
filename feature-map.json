@@ -7898,7 +7898,9 @@
         "tests/test_gate_required_status.py::test_a_skipped_protected_run_leaves_the_grade_before_it_deciding",
         "tests/test_gate_required_status.py::test_a_cancelled_protected_run_waits_for_the_grade_that_replaces_it_to_decide",
         "tests/test_gate_required_status.py::test_a_head_whose_only_protected_run_was_cancelled_waits_for_the_grade_that_replaces_it",
-        "tests/test_gate_required_status.py::test_a_cancelled_aggregator_run_newer_than_a_passed_one_still_refuses_the_head"
+        "tests/test_gate_required_status.py::test_a_cancelled_aggregator_run_newer_than_a_passed_one_still_refuses_the_head",
+        "tests/test_gate_required_status.py::test_a_skipped_aggregator_run_newer_than_a_passed_one_still_refuses_the_head",
+        "tests/test_gate_required_status.py::test_a_head_with_no_protected_run_stays_pending"
       ]
     },
     {

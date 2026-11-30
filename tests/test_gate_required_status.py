@@ -185,6 +185,19 @@ def test_a_cancelled_aggregator_run_newer_than_a_passed_one_still_refuses_the_he
     assert _report(monkeypatch, runs).state() == "failure"
 
 
+@pytest.mark.feature("gate-protected-grades-an-edited-body")
+def test_a_skipped_aggregator_run_newer_than_a_passed_one_still_refuses_the_head(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runs = [_run("Gate — Protected", 2), _run("Gate — Required", 4), _run("Gate — Required", 9, conclusion="skipped")]
+    assert _report(monkeypatch, runs).state() == "failure"
+
+
+@pytest.mark.feature("gate-protected-grades-an-edited-body")
+def test_a_head_with_no_protected_run_stays_pending(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _report(monkeypatch, [_run("Gate — Required", 9)]).state() == "pending"
+
+
 @pytest.mark.feature("gate-required-waits-for-aggregator")
 def test_an_aggregator_from_another_tests_run_on_the_head_never_decides(monkeypatch: pytest.MonkeyPatch) -> None:
     runs = [
