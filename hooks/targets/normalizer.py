@@ -331,7 +331,6 @@ _CODEX_TOOL_NAMES = {
     "read_file": "Read",
     "request_user_input": "AskUserQuestion",
     "collaborationspawn_agent": "Agent",
-    "spawn_agent": "Agent",
 }
 
 # `*** Add File: path` / `*** Update File: path` / `*** Delete File: path`
@@ -339,12 +338,10 @@ _CODEX_PATCH_TARGET = re.compile(r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to
 
 
 def _codex_launch_names(args: Any) -> None:
-    """Fill the launch names the gates read on a Codex sub-agent launch: its task name, which Codex allows only with
-    underscores, as the hyphenated ``name`` Claude readers carry, and its agent type as ``subagent_type``."""
+    """Fill the ``name`` the gates read on a Codex sub-agent launch from its task name, which Codex allows only with
+    underscores, in the hyphenated form Claude readers carry."""
     if isinstance(args.get("task_name"), str):
         args.setdefault("name", args["task_name"].replace("_", "-"))
-    if "agent_type" in args:
-        args.setdefault("subagent_type", args["agent_type"])
 
 
 def _codex_tool_call(name: str, args: Any) -> tuple[str, dict[str, Any]]:

@@ -171,17 +171,14 @@ class TestCodexToolNames:
 
     @pytest.mark.feature("codex-reader-launch-recorded")
     def test_sub_agent_launch_maps_to_agent_with_the_names_the_gates_read(self, codex: None) -> None:
-        for name in ("collaborationspawn_agent", "spawn_agent"):
-            launch = {"task_name": "standards_reader", "agent_type": "scouter", "message": "review"}
-            payload = normalize_payload({"tool_name": name, "tool_input": launch})
-            assert payload["tool_name"] == "Agent"
-            assert payload["tool_input"] == {
-                "task_name": "standards_reader",
-                "agent_type": "scouter",
-                "message": "review",
-                "name": "standards-reader",
-                "subagent_type": "scouter",
-            }
+        launch = {"task_name": "standards_reader", "message": "review"}
+        payload = normalize_payload({"tool_name": "collaborationspawn_agent", "tool_input": launch})
+        assert payload["tool_name"] == "Agent"
+        assert payload["tool_input"] == {
+            "task_name": "standards_reader",
+            "message": "review",
+            "name": "standards-reader",
+        }
 
     def test_claude_payload_still_untouched(self, claude):
         payload = {"tool_name": "apply_patch", "tool_input": {"command": "x"}}
