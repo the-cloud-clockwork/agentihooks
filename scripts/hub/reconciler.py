@@ -10,7 +10,7 @@ from scripts.events.config import BIND_ENV, BusConfig
 from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
 from scripts.hive import execution_events, execution_stop, presence, reports
-from scripts.hub import lease
+from scripts.hub import exit_holds, lease
 from scripts.hub.lifecycle import Lifecycle
 from scripts.hub.registry import Reactor
 from scripts.swarm.store import AgentRecord, RedisStore, connect
@@ -261,6 +261,7 @@ class Reconciler:
                 )
                 if ending is not None:
                     self._lifecycle.handle(ending)
+            exit_holds.release_dropped(self._store, slug, now)
         if not guard():
             return
         value = str(now).encode()
