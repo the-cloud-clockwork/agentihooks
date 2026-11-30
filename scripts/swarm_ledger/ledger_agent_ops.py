@@ -25,7 +25,7 @@ ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 MAX_TEXT = 20000
 
 
-def _check_state(op, kind):
+def _check_state(op: dict[str, Any], kind: str) -> None:
     if kind == "join" and op.get("role", "member") not in ROLES:
         raise ValueError(f"role must be one of {ROLES}")
     if kind == "ack" and not isinstance(op.get("rev"), int):
@@ -38,6 +38,10 @@ def _check_state(op, kind):
                 raise ValueError("time left needs nonnegative whole minutes")
         elif not STATE_PATH_RE.match(str(op.get("path"))) or not isinstance(op.get("value"), bool):
             raise ValueError("set needs path <list>/<id>/done or <list>/<id>/out_of_scope and a boolean value")
+    if kind == "set" and ("if_state" in op or "if_match" in op):
+        if not op["path"].startswith("tasks/"):
+            raise ValueError("set guards require a task path")
+        ledger_tasks.check_guards(op)
     if kind == "gate_bypass" and not isinstance(op.get("unhandled"), int):
         raise ValueError("gate_bypass needs an integer unhandled")
     if kind == "gate_lift" and not GATE_RE.match(str(op.get("gate"))):
@@ -199,6 +203,8 @@ def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
 
     item = _item(doc, op["path"])
     if item is None:
+        return False
+    if ledger_tasks._guarded(item, op):
         return False
     target, field = "/".join(op["path"].split("/")[:2]), op["path"].rsplit("/", 1)[1]
     if item.get(field, False) != op["value"]:
