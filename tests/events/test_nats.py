@@ -127,11 +127,15 @@ def test_a_consumer_carries_the_queue_policy(bus):
 
 
 @pytest.mark.feature("swarm-review-trigger")
-def test_an_event_log_consumer_reports_its_durable_creation_time(bus: nats.NatsBus) -> None:
+def test_an_event_log_consumer_reports_its_durable_creation_time(bus: nats.NatsBus, url: str) -> None:
     first = bus.events.consumer("watcher", "swarm.>")
     info = bus._loop.run(bus._js.consumer_info(nats.EVENT_STREAM, "watcher"))
     assert first.created == int(info.created.timestamp() * 1000)
-    assert bus.events.consumer("watcher", "swarm.>").created == first.created
+    rebound = nats.open_bus(BusConfig(backend="nats", url=url, queue=LOG_POLICY))
+    try:
+        assert rebound.events.consumer("watcher", "swarm.>").created == first.created
+    finally:
+        rebound.close()
 
 
 @pytest.mark.feature("events-consumer-one-pull-subscription")
