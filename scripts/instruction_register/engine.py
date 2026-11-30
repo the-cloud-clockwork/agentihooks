@@ -1,7 +1,7 @@
 from dataclasses import replace
 
 from scripts.instruction_register.model import Candidate, Instruction, Outcome, Registration, Vector
-from scripts.instruction_register.ports import Embedder, Judge, Reranker, Source, VectorStore
+from scripts.instruction_register.ports import Embedder, EmbeddingRefusal, Judge, Reranker, Source, VectorStore
 
 
 class Register:
@@ -173,6 +173,8 @@ class FailFastEmbedder:
             raise ValueError(f"skipped after an earlier embedding failure: {self.failure}")
         try:
             return self.embedder.embed(text)
+        except EmbeddingRefusal:
+            raise
         except Exception as error:
             self.failure = str(error) or type(error).__name__
             raise

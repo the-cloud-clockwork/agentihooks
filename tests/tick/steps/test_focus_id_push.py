@@ -271,6 +271,69 @@ def test_a_zero_setting_stops_resuming_a_kept_push(store: RedisStore, monkeypatc
 
 
 @pytest.mark.feature("swarm-focus-id-push")
+def test_turning_the_push_back_on_sends_no_ids_kept_while_it_was_off(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = [0.0]
+    send = InboxStore.send
+
+    def slow(self: InboxStore, sender: str, address: str, text: str, **fields: Any) -> Any:
+        clock[0] = 10.0
+        return send(self, sender, address, text, **fields)
+
+    monkeypatch.setattr(InboxStore, "send", slow)
+    run(store, focused_doc(), START, monkeypatch, Deadline(5.0, lambda: clock[0]))
+    monkeypatch.setattr(InboxStore, "send", send)
+    store.update(SLUG, **{"focus_push_minutes": 0})
+    assert run(store, focused_doc(), START + MINUTE, monkeypatch) == []
+    assert store.redis.get(store.key(SLUG, "focus-push-pending")) is None
+    store.update(SLUG, **{"focus_push_minutes": 60})
+    assert run(store, focused_doc(), START + 2 * MINUTE, monkeypatch) == []
+    assert texts(store, "engineer@two") == []
+    assert len(run(store, ledger_doc([task("t6", rank="urgent")]), START + 60 * MINUTE, monkeypatch)) == 2
+    assert texts(store, "engineer@one") == [("t1 t2 t3", True), ("t6", True)]
+    assert texts(store, "engineer@two") == [("t6", True)]
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_a_kept_push_older_than_one_period_is_discarded_for_the_current_ids(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = [0.0]
+    send = InboxStore.send
+
+    def slow(self: InboxStore, sender: str, address: str, text: str, **fields: Any) -> Any:
+        clock[0] = 10.0
+        return send(self, sender, address, text, **fields)
+
+    monkeypatch.setattr(InboxStore, "send", slow)
+    run(store, focused_doc(), START, monkeypatch, Deadline(5.0, lambda: clock[0]))
+    monkeypatch.setattr(InboxStore, "send", send)
+    assert len(run(store, ledger_doc([task("t6", rank="urgent")]), START + 60 * MINUTE, monkeypatch)) == 2
+    assert texts(store, "engineer@one") == [("t1 t2 t3", True), ("t6", True)]
+    assert texts(store, "engineer@two") == [("t6", True)]
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_an_old_kept_push_is_dropped_while_no_task_is_focused_urgent_or_ordered(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = [0.0]
+    send = InboxStore.send
+
+    def slow(self: InboxStore, sender: str, address: str, text: str, **fields: Any) -> Any:
+        clock[0] = 10.0
+        return send(self, sender, address, text, **fields)
+
+    monkeypatch.setattr(InboxStore, "send", slow)
+    run(store, focused_doc(), START, monkeypatch, Deadline(5.0, lambda: clock[0]))
+    monkeypatch.setattr(InboxStore, "send", send)
+    assert run(store, ledger_doc([task("t4")]), START + 60 * MINUTE, monkeypatch) == []
+    assert texts(store, "engineer@two") == []
+    assert store.redis.get(store.key(SLUG, "focus-push-pending")) is None
+
+
+@pytest.mark.feature("swarm-focus-id-push")
 def test_no_item_is_sent_while_no_task_is_focused_urgent_or_ordered(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
