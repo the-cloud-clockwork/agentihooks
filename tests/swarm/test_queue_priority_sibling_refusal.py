@@ -26,6 +26,7 @@ from tests.swarm.test_queue_priority_scoped_read import (
     TARGET,
     entitled,
     focus,
+    freeze,
     hierarchy_reads,
     ledger_state,
     refusal,
@@ -152,7 +153,7 @@ def test_a_refused_read_is_raised_when_no_other_task_is_entitled(refusing: Refus
 def test_one_entitlement_reads_a_shared_merged_into_target_once(
     refusing: Refusing, tasks: list[dict[str, Any]], nodes: list[str]
 ) -> None:
-    requests = refusing(tasks, [focus("plans/b")])
+    requests = refusing(tasks, [focus("plans/a"), freeze("slices/s")])
     assert entitled() is False
     assert sorted(hierarchy_reads(requests)) == [f"hierarchy/ancestors/tasks/{node}" for node in nodes]
     assert requests.count("tasks/t5") == 1
@@ -180,6 +181,7 @@ def test_a_focused_task_judged_after_a_timeout_in_an_offline_pass_is_deferred_to
     assert held.offline is True
     assert "priority_error" not in result
     assert result["priority"] == {"url": URL, "deferred": queue_priority.DEFERRED_NOTE}
+    assert priority.store.redis.smembers(priority.store.key(SLUG, queue_priority.DEFERRED)) == {URL}
     assert entries(priority) == ["P1", "P2", "P3", "P9"]
     view.HELD.set(None)
     assert refreshed(priority) == [f"applied the queue priority an offline pass deferred to {URL}"]
@@ -200,6 +202,23 @@ def test_a_deferred_priority_waits_while_the_ledger_stays_offline(
     assert deferred.urls() == [URL]
     assert entries(priority) == ["P1", "P2", "P3", "P9"]
     assert requests == []
+
+
+@pytest.mark.feature("merge-priority-refused-sibling-read")
+def test_a_deferred_priority_tells_a_displaced_claimant_it_came_from_the_swarm(
+    priority: SimpleNamespace, refusing: Refusing, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sent: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(
+        queue_priority, "InboxStore", lambda redis: SimpleNamespace(send=lambda *args, **flags: sent.append(args))
+    )
+    split = {**SLICED, "pr_url": URL[:-1] + "2", "split_pulls": [URL], "claimed_by": "eng@2"}
+    refusing([split], [focus("phases/p")])
+    queue(priority, None)
+    queue_priority.Deferred(priority.store, SLUG).add(URL)
+    assert refreshed(priority) == [f"applied the queue priority an offline pass deferred to {URL}"]
+    assert entries(priority) == ["P1", "P9", "P2", "P3"]
+    assert [(sender, claimant) for sender, claimant, _ in sent] == [("swarm", "eng@2")]
 
 
 @pytest.mark.feature("merge-priority-refused-sibling-read")
