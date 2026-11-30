@@ -302,6 +302,8 @@ def test_fit_free_spares_the_master_lane_and_reads_rows_once_under_the_warning_t
     rows.append(account("codex", sessions=1, name="spare"))
     assert not full.free()
     read.assert_called_once()
+    environ, now = read.call_args.args
+    assert environ is full.environ and isinstance(now, float)
     assert read.call_args.kwargs == {"refresh": False}
     assert offer_quota.Fit(config, "plan", lambda offered: True, read).free()
 

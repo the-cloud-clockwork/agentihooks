@@ -586,7 +586,7 @@ def lane_spokes(
 
 
 @pytest.mark.feature("ready-take-unfit-lane-bound")
-def test_a_hive_with_room_and_no_free_account_takes_no_offer_and_polls_every_lane() -> None:
+def test_a_hive_with_room_and_no_free_account_takes_no_offer_and_opens_no_lane_queue() -> None:
     rows = [
         capacity.Account("claude", "claude-a", "OPEN", 3, None, 90, 3),
         capacity.Account("codex", "codex-a", "OPEN", 6, None, 90, 6),
