@@ -51,3 +51,17 @@ def test_a_master_the_start_watch_marked_working_before_its_ack_completes(setup:
     stored = setup.store.execution_registry.get(slug, outcome.value.execution.execution_id)
     assert (stored.state, stored.runtime_target, stored.pane_id) == ("working", target, "pane")
     assert outcome.value.execution == stored
+
+
+@pytest.mark.feature("hive-master-ack-after-start-watch")
+def test_a_worker_marked_working_before_its_ack_is_still_refused(setup: SimpleNamespace) -> None:
+    from dataclasses import replace
+
+    from scripts.swarm.store import SwarmError
+    from tests.hive.test_controller_launch import live_order
+
+    _, order, ack = live_order(setup)
+    admitted = setup.store.execution_registry.get("fixture", order.execution_id)
+    setup.store.execution_registry.update("fixture", replace(admitted, state="working"))
+    with pytest.raises(SwarmError, match="runtime target expected"):
+        setup.launcher.complete(order, ack)

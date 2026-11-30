@@ -349,7 +349,9 @@ def _match(check: str, expected: object, actual: object) -> None:
 
 def _unbound_working(agent: AgentRecord, order: LaunchOrder) -> bool:
     """The master start watch marks a live master working on its own hook beat before its acknowledgement binds it."""
-    return agent.state == "working" and agent.runtime_target == {"host_id": order.hive}
+    return (
+        agent.lane == placement.MASTER and agent.state == "working" and agent.runtime_target == {"host_id": order.hive}
+    )
 
 
 def release(store: RedisStore, slug: str, agent: AgentRecord) -> None:
