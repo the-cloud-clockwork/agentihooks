@@ -123,7 +123,7 @@ class Watch:
             return None
         return ports.swarm().operator_mail.live_names(self.args.slug)
 
-    def show(self, state):
+    def show(self, state: dict[str, Any]) -> None:
         if self.state is None:
             say(f"WATCHING {self.source} rev {state['_meta']['rev']}")
             if self.since is None:

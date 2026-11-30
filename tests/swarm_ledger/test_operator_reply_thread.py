@@ -92,7 +92,7 @@ def run_node(source: str, body: str) -> dict[str, Any]:
 
 def function_source(module: str, name: str) -> str:
     text = (MODULES / module).read_text(encoding="utf-8")
-    body = text.split(f"export function {name}(", 1)[1].split("\n}\n", 1)[0]
+    body = text.split(f"function {name}(", 1)[1].split("\n}\n", 1)[0]
     return f"function {name}({body}\n}}\n"
 
 

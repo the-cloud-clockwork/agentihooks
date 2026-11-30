@@ -81,8 +81,9 @@ CHAT_KEPT = 500
 SYNC_COOLDOWN_MS = 5 * 60 * 1000
 SYNC_KINDS = {"sync": "sync requested", "stats_sync": "stats sync requested"}
 DEFAULT_CHAT_INSTRUCTIONS = (
-    "Answer the inbox message this write sent you with agentihooks msg reply; the answer lands under his comment "
-    "or chat line. Plain words for the operator: no times, ids, hashes, paths or capital labels. Under 100 words unless the operator asks, in a separate message, to expand."
+    "Answer the inbox message this write sent you with agentihooks msg reply; the answer lands "
+    "under his comment or chat line. Plain words for the operator: no times, ids, hashes, paths "
+    "or capital labels. Under 100 words unless the operator asks, in a separate message, to expand."
 )
 EVENTS_KEPT = 2000
 EVENTS_CEILING = 10000
@@ -500,7 +501,7 @@ def _screened(op, worktree=None):
     return filters.screen(LEDGER_WRITE, op["text"], worktree)
 
 
-def _check_chat_address(op, chat_add):
+def _check_chat_address(op: dict[str, Any], chat_add: bool) -> None:
     answer = op["op"] == "add" and "by" in op and op["thread"].endswith("/comments")
     if ("to" in op and not (chat_add or answer)) or ("reply_to" in op and not (chat_add or (answer and "to" in op))):
         raise ValueError(

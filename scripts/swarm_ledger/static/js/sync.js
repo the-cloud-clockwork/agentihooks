@@ -138,7 +138,7 @@ function keepDropped(previous, next) {
   seenRev = newestEvent(meta, seenRev);
 }
 
-export function newestEvent(m, since) {
+function newestEvent(m, since) {
   return (m.events || []).reduce((top, e) => Math.max(top, e.rev || 0), since);
 }
 

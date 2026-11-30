@@ -4,7 +4,7 @@ Pure functions over a ledger's `_meta` and document; the CLI, the server and the
 """
 
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from typing import Any
 
 from scripts.swarm_ledger import ports
@@ -43,7 +43,12 @@ def orchestrator(members):
     return next((name for name, member in members.items() if member.get("role") == "orchestrator"), None)
 
 
-def owner(event, members, tasks=(), live: Collection[str] | None = None):
+def owner(
+    event: dict[str, Any],
+    members: dict[str, dict[str, Any]],
+    tasks: Iterable[dict[str, Any]] = (),
+    live: Collection[str] | None = None,
+) -> str | None:
     """The member who owes the operator a reaction to event; a claimant outside the live set falls back to the
     orchestrator, as operator mail does, and no live set keeps every crew member eligible."""
     boss = orchestrator(members)
@@ -63,7 +68,13 @@ def owner(event, members, tasks=(), live: Collection[str] | None = None):
     return boss
 
 
-def owes(event, members, name, tasks=(), live: Collection[str] | None = None):
+def owes(
+    event: dict[str, Any],
+    members: dict[str, dict[str, Any]],
+    name: str,
+    tasks: Iterable[dict[str, Any]] = (),
+    live: Collection[str] | None = None,
+) -> bool:
     resolve_name = ports.swarm().naming.resolve_name
 
     name = resolve_name(name)

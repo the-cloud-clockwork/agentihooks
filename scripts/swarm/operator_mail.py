@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from scripts.inbox import outbox
 from scripts.inbox.seen import write_ref
-from scripts.swarm.store import MASTER, RedisStore, SwarmError
+from scripts.swarm.store import MASTER, RedisStore, SwarmError, connect, store_errors
 from scripts.swarm_ledger.ledger_gate import IGNORED_KINDS, MENTION_RE
 from scripts.swarm_v2 import masters
 
@@ -37,8 +37,6 @@ def _live(agents):
 
 def live_names(slug: str) -> frozenset[str] | None:
     """The live agents of swarm slug, the only claimants an operator write reaches; None without a readable swarm."""
-    from scripts.swarm.store import connect, store_errors
-
     try:
         store = connect()
         store.config(slug)
