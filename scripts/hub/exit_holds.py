@@ -21,24 +21,26 @@ def note(store: Any, slug: str, agent: AgentRecord, check: str, now_ms: int) -> 
     """Keep the decision for ``agent``'s exit: ``check`` names what holds it, empty when nothing does.
 
     The same check as the open hold writes nothing, another check releases the open hold and opens its own, and a
-    decision that no longer holds releases the open hold once. The read, the write and the trim are one transaction on
-    the swarm's hash, read again whenever another hub writes it between them; each retry follows a write another hub
-    committed, so the loop ends.
+    decision that no longer holds releases the open hold once. A hold opens only for an agent ``slug`` still lists,
+    and no release ends before its hold began. The read, the write and the trim are one transaction on the swarm's
+    hash, read again whenever another hub writes it between them; each retry follows a write another hub committed,
+    so the loop ends.
     """
     from redis.exceptions import WatchError
 
-    key, field = store.key(slug, KEY), f"{agent.execution_id}:{agent.generation}"
     with store.redis.pipeline() as pipe:
         while True:
             try:
-                _write(pipe, key, field, agent, check, now_ms)
+                _write(pipe, store, slug, agent, check, now_ms)
                 return
             except WatchError:
                 continue
 
 
-def _write(pipe: Any, key: str, field: str, agent: AgentRecord, check: str, now_ms: int) -> None:
-    """Apply the decision to the exit's record while ``key`` is watched, dropping the exits past the cap with it."""
+def _write(pipe: Any, store: Any, slug: str, agent: AgentRecord, check: str, now_ms: int) -> None:
+    """Apply the decision to the exit's record while its hash is watched, dropping the exits past the cap with it; the
+    listed agents are read after the record, so a hold opens only for an agent the swarm listed then."""
+    key, field = store.key(slug, KEY), f"{agent.execution_id}:{agent.generation}"
     pipe.watch(key)
     raw = pipe.hget(key, field)
     record: dict[str, Any] = json.loads(raw) if raw else _record(agent)
@@ -46,9 +48,12 @@ def _write(pipe: Any, key: str, field: str, agent: AgentRecord, check: str, now_
     current = holds[-1] if holds and holds[-1]["released_at"] is None else None
     if (current["check"] if current else "") == check:
         return
+    opens = bool(check) and agent.name in store.listed(slug)
+    if not (current or opens):
+        return
     if current:
-        current["released_at"] = now_ms
-    if check:
+        _end(current, now_ms)
+    if opens:
         holds.append({"check": check, "began_at": now_ms, "released_at": None})
     kept = {name: json.loads(value) for name, value in pipe.hgetall(key).items()}
     stale = _stale({**kept, field: record}, field)
@@ -60,8 +65,9 @@ def _write(pipe: Any, key: str, field: str, agent: AgentRecord, check: str, now_
 
 
 def release_dropped(store: Any, slug: str, now_ms: int) -> None:
-    """Release at ``now_ms`` every open hold whose agent ``slug`` no longer lists: a decision another hub noted after
-    the exit settled and the agent was dropped, which no later lifecycle decision reaches.
+    """Release at ``now_ms``, or when it began if later, every open hold whose agent ``slug`` no longer lists: a
+    decision another hub noted after the exit settled and the agent was dropped, which no later lifecycle decision
+    reaches.
 
     The read, the release and the write are one transaction on the swarm's hash, read again whenever another hub
     writes it between them.
@@ -92,10 +98,15 @@ def _release(pipe: Any, store: Any, slug: str, now_ms: int) -> None:
     if not gone:
         return
     for record in gone.values():
-        record["holds"][-1]["released_at"] = now_ms
+        _end(record["holds"][-1], now_ms)
     pipe.multi()
     pipe.hset(key, mapping={name: json.dumps(record) for name, record in gone.items()})
     pipe.execute()
+
+
+def _end(hold: dict[str, Any], now_ms: int) -> None:
+    """Release ``hold`` at ``now_ms``, or when it began if another hub's clock began it later."""
+    hold["released_at"] = max(now_ms, hold["began_at"])
 
 
 def records(store: Any, slug: str) -> list[dict[str, Any]]:

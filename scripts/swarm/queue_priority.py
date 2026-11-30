@@ -263,7 +263,7 @@ def entitled(ledger: Any, slug: str, tasks: list[dict[str, Any]]) -> bool:
     a refusal is raised only when no other task is entitled."""
     if any(task.get("rank") == "urgent" for task in tasks):
         return True
-    records: list[dict[str, Any]] = ledger.freezes(slug)
+    records: list[dict[str, Any]] = [record for task in tasks for record in ledger.freezes_covering(slug, task["id"])]
     focus = [record["target"] for record in records if record.get("verb") == "focus"]
     if not focus:
         return False
