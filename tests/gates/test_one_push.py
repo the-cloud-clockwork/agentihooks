@@ -789,6 +789,8 @@ def test_one_head_bound_subagents_lift_lets_the_reader_it_paid_for_open_the_pull
 
     monkeypatch.setattr(lift, "_shared", no_shared)
     monkeypatch.setattr("scripts.gates.intent.pr_head", head)
+    ledger = ReviewLedger({"t1": {"id": "t1", "review_readers": ["spec-reader"]}}, slug="demo")
+    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ledger))
     env = {"AGENTIHOOKS_SWARM": "demo", "AGENTIHOOKS_AGENT_NAME": ME.name, "AGENTIHOOKS_SWARM_TASK": "t1"}
 
     def launch(reader: str) -> int:
@@ -797,9 +799,8 @@ def test_one_head_bound_subagents_lift_lets_the_reader_it_paid_for_open_the_pull
             return entry.main(["subagents"], io.StringIO(json.dumps(payload)), env, tmp_path)
 
     assert launch("standards-reader") == 0
-    assert launch("standards-reader") == 2
+    assert launch("spec-reader") == 2
     lift.lift_agent(ME, "subagents", tmp_path, pull={"url": URL, "head": "a1"})
-    assert launch("standards-reader") == 0
     assert launch("spec-reader") == 0
     assert gate().decide(bash("gh pr ready", tree), ME, state(tmp_path)).allowed
 
