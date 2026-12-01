@@ -205,6 +205,16 @@ def test_a_one_line_method_body_change_stays_inside_the_method() -> None:
     assert dep_manifest.invalidated(manifest, [("hooks/sample.py", ONE_LINE_METHOD, new)]) == ({"first"}, None)
 
 
+@pytest.mark.feature("recorded-function-units")
+def test_a_function_change_listed_after_a_non_python_change_still_selects_its_callers() -> None:
+    manifest = unit_manifest(["first", "second"], ["one", "other"])
+    changed: list[tuple[str, str | None, str | None]] = [
+        ("docs/notes.md", None, None),
+        ("hooks/sample.py", SOURCE, SOURCE.replace("return VALUE", "return VALUE + 1")),
+    ]
+    assert dep_manifest.invalidated(manifest, changed) == ({"one"}, None)
+
+
 PLANNED = "class Box:\n    value = 1\n\n\ndef configured():\n    return Box.value\n\n\ndef other(value):\n    return value + 1\n"
 
 

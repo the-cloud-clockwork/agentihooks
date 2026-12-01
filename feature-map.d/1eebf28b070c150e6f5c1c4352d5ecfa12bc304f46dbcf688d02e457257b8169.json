@@ -13,6 +13,7 @@
     "tests/ci/test_function_units.py::test_unit_selection_preserves_class_and_definition_dependencies",
     "tests/ci/test_function_units.py::test_a_class_that_appears_or_disappears_keeps_every_recorded_executor",
     "tests/ci/test_function_units.py::test_a_one_line_method_body_change_stays_inside_the_method",
+    "tests/ci/test_function_units.py::test_a_function_change_listed_after_a_non_python_change_still_selects_its_callers",
     "tests/ci/test_function_units.py::test_class_statement_drift_keeps_every_recorded_executor_in_the_mutation_plan",
     "tests/ci/test_function_units.py::test_a_class_attribute_change_keeps_functions_outside_the_class",
     "tests/ci/test_function_units.py::test_function_only_fingerprints_keep_module_and_class_inputs",
