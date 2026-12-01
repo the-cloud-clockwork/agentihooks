@@ -151,7 +151,7 @@ all arrive as inbox items. `agentihooks msg inbox` lists them,
 `agentihooks msg read <id>` shows one.
 
 - Answer and close: `agentihooks msg reply <id> "<text>"`. A reply to the
-  operator shows on the page chat.
+  operator shows under the comment or chat line it answers.
 - No work needed: `agentihooks msg reply <id> --fyi "<text>"`.
 - Work that went elsewhere: `agentihooks msg close <id> handoff <address>`,
   `agentihooks msg close <id> blocked "<what>"`, `agentihooks msg close <id> cancel "<why>"`.
