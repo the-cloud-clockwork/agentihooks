@@ -291,7 +291,7 @@ def test_an_ask_is_recorded_before_its_message_so_a_failed_tick_never_resends_it
 
 
 @pytest.mark.feature("swarm-preempt-urgent-over-focused")
-def test_urgent_focused_and_unknown_holders_are_never_asked(store: RedisStore) -> None:
+def test_focused_nonurgent_waiting_never_asks_urgent_focused_or_unknown_holders(store: RedisStore) -> None:
     rows = {**ROWS, "t3": {**ROWS["t3"], "rank": "normal"}, "t5": {"id": "t5", "phase": "p1", "state": "claimed"}}
     holders = [holder("e3", "t4"), holder("e4", "t5"), holder("e5", "gone")]
     focused = doc(
@@ -362,13 +362,14 @@ def test_focused_fallback_keeps_recent_victim_and_placement_guards(
 
 @pytest.mark.feature("swarm-preempt-urgent-over-focused")
 @pytest.mark.parametrize("deferred", [False, True])
-def test_urgent_waiting_never_asks_an_urgent_or_unknown_holder(store: RedisStore, deferred: bool) -> None:
+def test_urgent_waiting_protects_only_nondeferred_urgent_and_unknown_holders(store: RedisStore, deferred: bool) -> None:
     rows = {**ROWS, "t4": {**ROWS["t4"], "follow_up": deferred}}
     focused = {**doc({"verb": "focus", "target": "tasks/t4"}), "tasks": list(rows.values())}
     ready = full("t3", holders=[holder("e1", "t4"), holder("e2", "gone")])
     preempt.step(SLUG, store, rows, focused, ready, 1)
-    assert preempt.step(SLUG, store, rows, focused, ready, 2) == []
-    assert asks(store, "e1") == [] and asks(store, "e2") == []
+    assert len(preempt.step(SLUG, store, rows, focused, ready, 2)) == int(deferred)
+    assert len(asks(store, "e1")) == int(deferred)
+    assert asks(store, "e2") == []
 
 
 def test_a_focused_normal_task_waits_like_an_urgent_one(store):

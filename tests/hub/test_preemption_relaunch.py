@@ -25,13 +25,15 @@ SLUG = "sw"
 
 
 @pytest.fixture
-def episode(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+def episode(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iterator[Any]:
     import fakeredis
 
     monkeypatch.setattr(serena_router_daemon, "ensure", lambda: True)
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     store.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1, engine="events"))
     found = doc([task("lower"), task("higher", rank="high"), task("urgent", rank="urgent"), task("other")])
+    if getattr(request, "param", False):
+        found["freezes"] = [{"verb": "focus", "target": f"tasks/{key}"} for key in ("lower", "higher", "urgent")]
     rows = {row["id"]: row for row in found["tasks"]}
     ledger: Any = DocLedger(found)
     source: Any = SimpleNamespace(
@@ -153,6 +155,21 @@ def test_the_urgent_task_starts_on_the_freed_seat_after_one_handoff(episode: Any
     request = _spawn(episode, "urgent", Status.OK)
     agent = next(agent for agent in episode.store.agents(SLUG) if agent.name == request.name)
     assert (agent.task, agent.state, agent.seat) == ("urgent", "working", seat)
+    assert len(_asks(episode)) == 1
+
+
+@pytest.mark.feature("hub-preemption-victim-rotation")
+@pytest.mark.parametrize("episode", [True], indirect=True)
+def test_urgent_task_claims_the_seat_released_by_a_focused_nonurgent_holder(episode: Any) -> None:
+    lower = episode.store.claimant(SLUG, "lower")
+    higher = episode.store.claimant(SLUG, "higher")
+    assert preempt.take_victim(episode.store, SLUG, lower)
+    assert not preempt.take_victim(episode.store, SLUG, higher)
+    seat = _leave(episode, "lower")
+    request = _spawn(episode, "urgent", Status.OK)
+    agent = next(agent for agent in episode.store.agents(SLUG) if agent.name == request.name)
+    assert (agent.task, agent.state, agent.seat) == ("urgent", "working", seat)
+    assert episode.store.claimant(SLUG, "urgent") == request.name
     assert len(_asks(episode)) == 1
 
 
