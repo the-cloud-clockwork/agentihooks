@@ -1293,6 +1293,67 @@ def test_running_checks_on_a_pull_request_in_another_repo_still_demand_the_push(
     assert rig.stop().reason == TEMPLATE
 
 
+@pytest.mark.feature("declared-checks-wait-stop-push")
+def test_a_declared_checks_wait_holds_publication_after_an_unavailable_first_view(rig: SimpleNamespace) -> None:
+    from unittest.mock import patch
+
+    from scripts.gates.one_push import OnePush
+
+    rig.ledger.task.update(pr_url=RUNNING_URL, branch=BRANCH)
+    rig.commit()
+    wait_on(rig, {"kind": "checks", "target": RUNNING_URL})
+    views = iter((None, running_pull()))
+    rig.gate._github = lambda url: next(views)
+    with patch("scripts.gates.push_stop.push", return_value=False) as publication:
+        assert rig.stop().allowed
+        publication.assert_not_called()
+    assert rig.remote_head() == ""
+    current = running_pull()
+    gate = OnePush(
+        ledger=lambda: SimpleNamespace(task=lambda swarm, task: rig.ledger.task),
+        github=lambda url: current,
+    )
+    call = Call("Bash", {"command": f"git push origin {BRANCH}"}, cwd=str(rig.tree))
+    assert not gate.decide(call, WHO, None).allowed
+    current = running_pull(running=False)
+    assert gate.decide(call, WHO, None).allowed
+
+
+@pytest.mark.feature("declared-checks-wait-stop-push")
+@pytest.mark.parametrize(
+    "changes,target,until,dirty",
+    [
+        ({}, RUNNING_URL, NOW, False),
+        ({}, "https://github.com/o/r/pull/999", NOW + 60_000, False),
+        ({}, RUNNING_URL, NOW + 60_000, True),
+        ({"missing": True}, RUNNING_URL, NOW + 60_000, False),
+        ({"running": False}, RUNNING_URL, NOW + 60_000, False),
+        ({"red": True}, RUNNING_URL, NOW + 60_000, False),
+        ({"state": "CLOSED"}, RUNNING_URL, NOW + 60_000, False),
+        ({"queued": True}, RUNNING_URL, NOW + 60_000, False),
+        ({"started": False}, RUNNING_URL, NOW + 60_000, False),
+        ({"head_red": True}, RUNNING_URL, NOW + 60_000, False),
+        ({"mergeable": "CONFLICTING"}, RUNNING_URL, NOW + 60_000, False),
+    ],
+)
+def test_a_declared_checks_wait_preserves_publication_and_commit_obligations(
+    rig: SimpleNamespace, changes: dict[str, object], target: str, until: int, dirty: bool
+) -> None:
+    from unittest.mock import patch
+
+    rig.ledger.task["pr_url"] = RUNNING_URL
+    rig.commit()
+    if dirty:
+        (rig.tree / "dirty").write_text("uncommitted")
+    wait_on(rig, {"kind": "checks", "target": target}, until=until)
+    pull = None if changes.get("missing") else running_pull(**changes)
+    views = iter((None, pull, pull))
+    rig.gate._github = lambda url: next(views)
+    with patch("scripts.gates.push_stop.push", return_value=False):
+        assert not rig.stop().allowed
+    assert rig.remote_head() == ""
+
+
 @pytest.mark.feature("reviewer-worker-gates")
 @pytest.mark.parametrize("lane", ["eng", "ci", "review"])
 def test_worker_lanes_cannot_stop_with_uncommitted_work(rig: Any, monkeypatch: pytest.MonkeyPatch, lane: str) -> None:
