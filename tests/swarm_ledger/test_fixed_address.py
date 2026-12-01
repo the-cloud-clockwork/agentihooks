@@ -2,6 +2,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from scripts.swarm_ledger import ledger_link
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
@@ -30,3 +32,19 @@ def test_proof_links_keep_the_explicit_spare_port(monkeypatch, tmp_path):
     monkeypatch.setenv("LEDGER_DIR", str(tmp_path))
     monkeypatch.setenv("LEDGER_PORT", "8883")
     assert ledger_link.page_url("proof") == "http://127.0.0.1:8883/proof"
+
+
+@pytest.mark.feature("adopted-ledger-front-and-read-port")
+def test_the_shared_server_listens_on_its_read_port_and_admits_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LEDGER_DIR", str(Path.home() / "development-ledger"))
+    monkeypatch.setenv("LEDGER_HOST", "127.0.0.1")
+    monkeypatch.delenv("SWARM_ALLOWED_HOSTS", raising=False)
+    monkeypatch.delenv("SWARM_PUBLIC_URL", raising=False)
+    monkeypatch.delenv("LEDGER_READ_PORT", raising=False)
+    assert ledger_link.listen_port(8765) == 8765
+    assert ledger_link.allowed_hosts() == {"127.0.0.1:8765", "localhost:8765"}
+    monkeypatch.setenv("LEDGER_READ_PORT", "18765")
+    assert ledger_link.address() == ("127.0.0.1", 8765)
+    assert ledger_link.listen_port(ledger_link.address()[1]) == 18765
+    assert ledger_link.allowed_hosts() == {"127.0.0.1:8765", "localhost:8765", "127.0.0.1:18765", "localhost:18765"}
+    assert ledger_link.page_url("rig-grade-swarm") == "http://127.0.0.1:8765/rig-grade-swarm"

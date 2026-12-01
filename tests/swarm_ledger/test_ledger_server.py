@@ -502,6 +502,24 @@ def test_a_fresh_server_binds_its_own_port(monkeypatch):
         httpd.server_close()
 
 
+@pytest.mark.feature("adopted-ledger-front-and-read-port")
+def test_a_fresh_server_binds_its_read_port_when_one_is_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    import socket
+
+    with socket.socket() as spare:
+        spare.bind(("127.0.0.1", 0))
+        port = spare.getsockname()[1]
+    monkeypatch.setattr(server, "HOST", "127.0.0.1")
+    monkeypatch.setattr(server, "PORT", 8765)
+    monkeypatch.setenv("LEDGER_READ_PORT", str(port))
+    httpd = server.listening()
+    try:
+        assert httpd.socket.getsockname() == ("127.0.0.1", port)
+        assert server.PORT == 8765
+    finally:
+        httpd.server_close()
+
+
 def test_warming_loads_every_open_ledger_and_survives_a_broken_one(monkeypatch):
     loaded, entries = [], {"fine": object()}
 

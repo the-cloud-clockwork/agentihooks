@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import shlex
 import stat
 import subprocess
@@ -268,6 +269,7 @@ def test_the_adoption_override_serves_the_host_folder_as_the_host_user():
         "HOME": "${SWARM_ADOPT_HOME}",
         "LEDGER_DIR": "${SWARM_ADOPT_LEDGER_DIR}",
         "LEDGER_HOST": "127.0.0.1",
+        "LEDGER_READ_PORT": "18765",
         "LEDGER_TLS_CERT": "${LEDGER_TLS_CERT:-}",
         "LEDGER_TLS_KEY": "${LEDGER_TLS_KEY:-}",
         "PYTHONPATH": "${SWARM_ADOPT_CODE}",
@@ -282,6 +284,56 @@ def test_the_adoption_override_serves_the_host_folder_as_the_host_user():
         "${SWARM_ADOPT_HOME}/.agentihooks:${SWARM_ADOPT_HOME}/.agentihooks",
         "${SWARM_ADOPT_CODE}:${SWARM_ADOPT_CODE}:ro",
     ]
+
+
+@pytest.mark.feature("adopted-ledger-front-and-read-port")
+def test_the_adopted_stack_renders_the_front_and_api_on_the_host_network(tmp_path: Path) -> None:
+    settings = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(tmp_path),
+        "SWARM_REDIS_PASSWORD": tmp_path.name,
+        "SWARM_ADOPT_CODE": "/adopted/code",
+        "SWARM_ADOPT_UID": "1000",
+        "SWARM_ADOPT_GID": "1000",
+        "SWARM_ADOPT_HOME": "/adopted/home",
+        "SWARM_ADOPT_LEDGER_DIR": "/adopted/home/development-ledger",
+        "SWARM_ADOPT_REDIS_URL": "redis://127.0.0.1:6379/0",
+        "SWARM_PORT": "8765",
+    }
+    files = (
+        "--file",
+        str(stack_init.BUNDLED / "compose.yaml"),
+        "--file",
+        str(stack_init.BUNDLED / stack_init.ADOPTION),
+    )
+    rendered = subprocess.run(
+        ["docker", "compose", *files, "config", "--format", "json"],
+        env=settings,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    services = json.loads(rendered.stdout)["services"]
+    swarm, api, front = services["swarm"], services["api"], services["front"]
+    assert swarm["network_mode"] == api["network_mode"] == front["network_mode"] == "host"
+    assert not front.get("ports")
+    public, read, write = (
+        front["environment"]["LEDGER_PORT"],
+        swarm["environment"]["LEDGER_READ_PORT"],
+        api["environment"]["LEDGER_API_PORT"],
+    )
+    assert (public, read, write) == ("8765", "18765", "8766")
+    assert (front["environment"]["LEDGER_READ_PORT"], front["environment"]["LEDGER_API_PORT"]) == (read, write)
+    assert "LEDGER_READ_PORT" in " ".join(swarm["healthcheck"]["test"])
+    assert api["command"] == ["python", "/adopted/code/scripts/swarm_ledger/api_service.py", "--serve"]
+    assert api["environment"]["LEDGER_API_HOST"] == "127.0.0.1"
+    assert api["user"] == swarm["user"] == "1000:1000"
+    for name in ("HOME", "PYTHONPATH", "LEDGER_DIR", "AGENTIHOOKS_SWARM_REDIS_URL", "AGENTIHOOKS_BUS"):
+        assert api["environment"][name] == swarm["environment"][name], name
+    templates = {mount["target"]: mount["source"] for mount in front["volumes"]}
+    assert templates["/etc/nginx/templates/default.conf.template"] == (
+        "/adopted/code/deploy/compose/ledger-local-front.conf.template"
+    )
 
 
 def test_adopt_refuses_without_a_prepared_client_and_records_nothing(home):
