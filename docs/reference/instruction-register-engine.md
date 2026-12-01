@@ -82,7 +82,7 @@ call:
 | Variable | Default | Purpose |
 |:--|:--|:--|
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_URL` | Built in gateway | Base URL, with an optional API prefix such as `https://gateway.example.com/v1` |
-| `AGENTIHOOKS_INSTRUCTION_REGISTER_KEY` | Empty | Gateway bearer key |
+| `AGENTIHOOKS_INSTRUCTION_REGISTER_KEY` | Empty | Gateway bearer key; workstation sessions get it from OpenBao at launch |
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_MODEL` | `instruction-register-embedding` | Embedding model route |
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_DIMENSION` | `256` | Expected vector dimension |
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_RERANK_MODEL` | `instruction-register-rerank` | Chat model route for relevance scoring |
@@ -94,6 +94,17 @@ ending in `.svc` or `.svc.cluster.local`. For example, the cluster gateway can u
 require valid ASCII DNS labels and ports. URLs containing credentials, queries or
 fragments are refused. Service HTTP also rejects control characters. Requests have
 a thirty second timeout and a two mebibyte response limit. Redirects are refused.
+Requests to the built in gateway host, with any path, also carry `CF-Access-Client-Id` and `CF-Access-Client-Secret` from
+`SWARM_ACCESS_CLIENT_ID` and `SWARM_ACCESS_CLIENT_SECRET` when both are set, so a
+workstation passes the Cloudflare Access application in front of it. Requests to
+any other host, and plain HTTP, carry neither.
+
+Workstation sessions receive the key and the Access service token by reference:
+every launcher `init-agent` writes and the shell block `agentihooks init` writes
+evaluate the OpenBao export described in
+[Hosted ledger auth](hosted-ledger-auth.md#workstation-agent), which reads the key
+from record `k8s/gateway-tools` field `LITELLM_KEY`, the reference the cluster's
+ExternalSecret uses. A key already in the environment is kept.
 Culture set, the swarm reindex command and `agentihooks instructions reindex`
 embed through one embedder per command: after its first failure other than an
 explicit content refusal, every later embedding fails at once without a request,
