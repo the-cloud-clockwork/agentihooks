@@ -62,6 +62,7 @@ MOVED = {
     ("proofs.yml", "operations-cpu"): BATCH,
     ("proofs.yml", "operations-receipts"): BATCH,
     ("proofs.yml", "tests"): LIGHT,
+    ("proofs.yml", "tests-docker"): STANDARD,
     ("semgrep.yml", "charts"): LIGHT,
     ("semgrep.yml", "feature-tests"): LIGHT,
     ("semgrep.yml", "scan"): QUEUED,
@@ -346,6 +347,18 @@ def test_the_proofs_tests_job_runs_on_the_light_pool_only_for_trusted_actors(
     github: dict[str, object], runner: str
 ) -> None:
     assert resolve(workflows()["proofs.yml"]["jobs"]["tests"]["runs-on"], **github) == runner
+
+
+@pytest.mark.feature("proofs-tests-docker-job-keeps-the-docker-pool")
+def test_the_proofs_docker_tests_proof_runs_the_tests_job_on_the_docker_pool() -> None:
+    proofs = workflows()["proofs.yml"]
+    jobs = proofs["jobs"]
+    assert "tests-docker" in proofs[True]["workflow_dispatch"]["inputs"]["proof"]["options"]
+    assert jobs["tests-docker"]["if"] == "inputs.proof == 'tests-docker'"
+    assert jobs["tests-docker"]["runs-on"] == pool(STANDARD)
+    assert {key: jobs["tests-docker"][key] for key in ("timeout-minutes", "env", "steps")} == {
+        key: jobs["tests"][key] for key in ("timeout-minutes", "env", "steps")
+    }
 
 
 def test_jobs_with_service_or_job_containers_run_on_the_docker_pool():
