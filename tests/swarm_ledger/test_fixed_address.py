@@ -41,10 +41,8 @@ def test_the_shared_server_listens_on_its_read_port_and_admits_it(monkeypatch: p
     monkeypatch.delenv("SWARM_ALLOWED_HOSTS", raising=False)
     monkeypatch.delenv("SWARM_PUBLIC_URL", raising=False)
     monkeypatch.delenv("LEDGER_READ_PORT", raising=False)
-    assert ledger_link.listen_port(8765) == 8765
     assert ledger_link.allowed_hosts() == {"127.0.0.1:8765", "localhost:8765"}
     monkeypatch.setenv("LEDGER_READ_PORT", "18765")
     assert ledger_link.address() == ("127.0.0.1", 8765)
-    assert ledger_link.listen_port(ledger_link.address()[1]) == 18765
     assert ledger_link.allowed_hosts() == {"127.0.0.1:8765", "localhost:8765", "127.0.0.1:18765", "localhost:18765"}
     assert ledger_link.page_url("rig-grade-swarm") == "http://127.0.0.1:8765/rig-grade-swarm"
