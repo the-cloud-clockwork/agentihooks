@@ -6,14 +6,12 @@ import json
 import threading
 from collections.abc import Callable
 from email.message import Message
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
 from scripts.swarm_ledger import api_service
-from tests.swarm_ledger.ledger_front import Front
 
 SLUG = "rig"
 MAX_BODY: int = api_service.server.MAX_BODY
@@ -23,13 +21,10 @@ Sent = list[tuple[int, str, str]]
 
 
 def handler(
-    monkeypatch: pytest.MonkeyPatch,
-    body: bytes,
-    headers: dict[str, str],
-    kind: type[api_service.WriteHandler] = api_service.ApiHandler,
+    monkeypatch: pytest.MonkeyPatch, body: bytes, headers: dict[str, str]
 ) -> tuple[api_service.WriteHandler, Sent]:
     """A write handler reading ``body`` under ``headers``, admitted on an existing ledger, and the replies it sends."""
-    built = kind.__new__(kind)
+    built = api_service.WriteHandler.__new__(api_service.WriteHandler)
     sent: Sent = []
     message = Message()
     for name, value in headers.items():
@@ -219,142 +214,28 @@ def test_the_upkeep_waits_its_interval_after_each_pass(monkeypatch: pytest.Monke
     assert waited == [7.5]
 
 
-def held_api(monkeypatch: pytest.MonkeyPatch, dropped: int = 1) -> tuple[api_service.Hold, list[int], list[bool]]:
-    """A fresh API hold over a store whose forget drops ``dropped`` copies, the forget calls and the heap releases."""
-    hold = api_service.Hold()
-    forgot: list[int] = []
-    released: list[bool] = []
-
-    def forget() -> int:
-        forgot.append(hold.count)
-        return dropped
-
-    monkeypatch.setattr(api_service, "HOLD", hold)
-    monkeypatch.setattr(api_service.server, "stored", SimpleNamespace(forget=forget))
-    monkeypatch.setattr(api_service.heap, "release", lambda: released.append(True))
-    return hold, forgot, released
-
-
-@pytest.mark.feature("api-forgets-ledger-copies")
-@pytest.mark.parametrize("method", ["do_POST", "do_PUT", "do_PATCH"])
-def test_a_write_request_runs_in_the_hold_and_the_api_forgets_its_ledger_copies_after(
-    monkeypatch: pytest.MonkeyPatch,
-    method: str,
-) -> None:
-    built, _ = handler(monkeypatch, b"", {})
-    built.path = "/not-a-version-one-route"
-    hold, forgot, released = held_api(monkeypatch)
-    during: list[int] = []
-
-    def send(code: int, text: str, ctype: str) -> None:
-        during.append(hold.count)
-
-    monkeypatch.setattr(built, "send", send)
-    getattr(built, method)()
-    assert (during, hold.count, forgot, released) == ([1], 0, [0], [True])
-
-
-@pytest.mark.feature("api-forgets-ledger-copies")
-@pytest.mark.parametrize("method", ["do_POST", "do_PUT", "do_PATCH"])
-def test_a_combined_read_write_front_keeps_its_cache_after_a_write(
-    monkeypatch: pytest.MonkeyPatch,
-    method: str,
-) -> None:
-    built, _ = handler(monkeypatch, b"", {}, kind=Front)
-    built.path = "/not-a-version-one-route"
-    hold, forgot, released = held_api(monkeypatch)
-    getattr(built, method)()
-    assert (hold.count, forgot, released) == (0, [], [])
-
-
-@pytest.mark.feature("api-forgets-ledger-copies")
-def test_the_api_server_selects_the_handler_that_releases_its_ledger_copies(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    from scripts.swarm_ledger.repository import legacy
-
-    hold, forgot, released = held_api(monkeypatch)
-    writer = SimpleNamespace(WriterLease=lambda root: None)
-    monkeypatch.setattr(api_service.core, "LEDGER_DIR", tmp_path)
-    monkeypatch.setattr(api_service.ports, "swarm", lambda: SimpleNamespace(ledger_writer=writer))
-    monkeypatch.setattr(api_service.storage, "shared", lambda: True)
-    monkeypatch.setattr(api_service.server.stored, "migrate", lambda: None, raising=False)
-    monkeypatch.setattr(legacy, "adopt", lambda stored: None)
-    monkeypatch.setattr(api_service, "adopt_unrelayed", lambda: None)
-    monkeypatch.setattr(api_service.threading, "Thread", lambda **kwargs: SimpleNamespace(start=lambda: None))
-    monkeypatch.setattr(api_service.server, "ALLOWED_HOSTS", set())
-
-    def listening(handler: type[api_service.WriteHandler], address: tuple[str, int]) -> None:
-        assert address == (api_service.HOST, api_service.PORT)
-        built = handler.__new__(handler)
-        with built.held():
-            assert hold.count == 1
-        raise LookupError("api listener")
-
-    monkeypatch.setattr(api_service.server, "listening", listening)
-    with pytest.raises(LookupError, match="api listener"):
-        api_service.serve()
-    assert (hold.count, forgot, released) == (0, [0], [True])
-
-
-@pytest.mark.feature("api-forgets-ledger-copies")
-def test_an_upkeep_pass_runs_in_the_hold_and_the_api_forgets_its_ledger_copies_after(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_an_upkeep_pass_leaves_the_ledger_cache_alone(monkeypatch: pytest.MonkeyPatch) -> None:
     stopping = threading.Event()
-    hold, forgot, released = held_api(monkeypatch)
-    during: list[int] = []
-
-    def tidy() -> None:
-        during.append(hold.count)
+    forgotten: list[int] = []
 
     def idle() -> None:
         return None
 
     def wait(interval: float) -> None:
-        during.append(hold.count)
         stopping.set()
 
-    monkeypatch.setattr(api_service.ledger_bin, "tidy", tidy)
+    def forget() -> int:
+        forgotten.append(1)
+        return 0
+
+    monkeypatch.setattr(api_service.ledger_bin, "tidy", idle)
     monkeypatch.setattr(api_service, "bin_closed_without_swarm", idle)
     monkeypatch.setattr(api_service, "expire_alerts", idle)
     monkeypatch.setattr(api_service, "unrelayed", dict)
     monkeypatch.setattr(api_service.server, "scheduled_wait", wait)
+    monkeypatch.setattr(api_service.server.stored, "forget", forget, raising=False)
     api_service.upkeep(stopping, 1.0)
-    assert (during, forgot, released) == ([1, 0], [0], [True])
-
-
-@pytest.mark.feature("api-forgets-ledger-copies")
-def test_the_ledger_copies_stay_until_the_last_hold_ends_and_an_empty_forget_keeps_the_heap(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    hold, forgot, released = held_api(monkeypatch)
-    with hold.held():
-        with hold.held():
-            assert hold.count == 2
-        assert forgot == []
-    assert (hold.count, forgot, released) == (0, [0], [True])
-    hold, forgot, released = held_api(monkeypatch, dropped=0)
-    with hold.held():
-        pass
-    assert (forgot, released) == ([0], [])
-
-
-@pytest.mark.feature("api-forgets-ledger-copies")
-def test_holding_runs_the_dispatch_on_its_own_handler_inside_the_hold_and_keeps_its_name(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    hold, forgot, released = held_api(monkeypatch)
-    probe = SimpleNamespace(held=hold.held)
-    seen: list[tuple[object, int]] = []
-
-    def dispatch_write(handler: object) -> None:
-        seen.append((handler, hold.count))
-
-    wrapped = api_service.holding(dispatch_write)
-    wrapped(probe)
-    assert (wrapped.__name__, seen, forgot, released) == ("dispatch_write", [(probe, 1)], [0], [True])
+    assert forgotten == []
 
 
 def test_the_write_handler_hands_its_request_address_and_server_to_the_http_handler(
