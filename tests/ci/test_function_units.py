@@ -7,6 +7,7 @@ import pytest
 from coverage import CoverageData
 
 from scripts import ci_select, dep_manifest
+from scripts.ci_lab import expand_tests
 
 SOURCE = "VALUE = 1\n\ndef first():\n    return VALUE\n\ndef second():\n    return 2\n"
 CALLERS = {"tests/test_one.py", "tests/test_two.py"}
@@ -173,10 +174,45 @@ def test_a_class_attribute_change_keeps_functions_outside_the_class(tmp_path: Pa
     data.add_lines({str(source): [9]})
     data.write()
     manifest = dep_manifest.build(tmp_path / ".coverage", [], tmp_path, "base", "py3.12")
-    changes = [("hooks/sample.py", source_text, source_text.replace("value = 1", "value = 2"))]
+    changes: list[tuple[str, str | None, str | None]] = [
+        ("hooks/sample.py", source_text, source_text.replace("value = 1", "value = 2"))
+    ]
     if seam == "reuse":
         hit, _ = dep_manifest.invalidated(manifest, changes)
         files = {test.partition("::")[0] for test in hit}
     else:
         files = ci_select.recorded_tests(ci_select.scoped_record(manifest, changes), ["hooks/sample.py"])
     assert files == {"tests/test_configured.py"}
+
+
+@pytest.mark.feature("recorded-function-units")
+@pytest.mark.parametrize(
+    ("source_text", "line", "replacement", "changed"),
+    [
+        (SOURCE, 4, SOURCE.replace("VALUE = 1", "VALUE = 2"), True),
+        (SOURCE, 4, SOURCE.replace("return 2", "return 3"), False),
+        (CLASS_SOURCE, 4, CLASS_SOURCE.replace("value = 1", "value = 2"), True),
+        (CLASS_SOURCE, 4, CLASS_SOURCE.replace("return 2", "return 3"), False),
+        (
+            CLASS_SOURCE + "\ndef configured():\n    return Box.value\n",
+            9,
+            CLASS_SOURCE.replace("value = 1", "value = 2") + "\ndef configured():\n    return Box.value\n",
+            True,
+        ),
+    ],
+)
+def test_function_only_fingerprints_keep_module_and_class_inputs(
+    tmp_path: Path, source_text: str, line: int, replacement: str, changed: bool
+) -> None:
+    source = tmp_path / "hooks/sample.py"
+    source.parent.mkdir()
+    source.write_text(source_text)
+    data = CoverageData(basename=str(tmp_path / ".coverage"))
+    data.set_context("tests/test_value.py::test_value|run")
+    data.add_lines({str(source): [line]})
+    data.write()
+    manifest = dep_manifest.build(tmp_path / ".coverage", [], tmp_path, "base", "py3.12")
+    tree = {"hooks/sample.py": source_text.encode(), "tests/test_value.py": b"def test_value():\n    pass\n"}
+    before = expand_tests.fingerprints(manifest, tree)
+    after = expand_tests.fingerprints(manifest, {**tree, "hooks/sample.py": replacement.encode()})
+    assert (after != before) is changed
