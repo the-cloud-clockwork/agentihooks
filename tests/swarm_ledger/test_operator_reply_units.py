@@ -5,7 +5,7 @@ import pytest
 
 from scripts.swarm import ledger_client, operator_mail, prompt
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
-from scripts.swarm_ledger import ledger_comments, ledger_gate, watch_ledger
+from scripts.swarm_ledger import ledger_comments, ledger_core, ledger_gate, watch_ledger
 from scripts.swarm_ledger.op_context import OpContext
 
 SLUG = "replyunits"
@@ -18,8 +18,8 @@ def own_slug(slug: str) -> frozenset[str]:
     return frozenset({slug})
 
 
-def watcher(since: int) -> watch_ledger.Watch:
-    return watch_ledger.Watch(SimpleNamespace(all=False, name=BOSS, slug=SLUG, since_rev=since), None, None)
+def watcher(since: int, everything: bool = False, name: str = BOSS) -> watch_ledger.Watch:
+    return watch_ledger.Watch(SimpleNamespace(all=everything, name=name, slug=SLUG, since_rev=since), None, None)
 
 
 @pytest.mark.feature("operator-answer-threads-under-his-comment")
@@ -34,6 +34,12 @@ def test_relay_comment_sends_the_id_of_the_comment_it_answers(monkeypatch: pytes
     ledger_client.LedgerClient().relay_comment(SLUG, "tasks/t1", ANSWER, BOSS, "item-1", "c-ask")
     op = {"op": "add", "id": "item-1", "by": BOSS, "thread": "tasks/t1/comments", "text": ANSWER, "to": "operator"}
     assert sent == [[{**op, "reply_to": "c-ask"}]]
+
+
+@pytest.mark.feature("operator-answer-threads-under-his-comment")
+def test_an_answer_comment_to_the_operator_may_name_the_comment_it_answers() -> None:
+    op = {"op": "add", "thread": "phases/p1/comments", "id": "r-1", "text": ANSWER, "by": BOSS, "to": "operator"}
+    assert ledger_core.check_op({**op, "reply_to": "c-ask"}) is None
 
 
 @pytest.mark.feature("operator-answer-threads-under-his-comment")
@@ -84,12 +90,28 @@ def test_the_watch_reads_no_live_set_without_a_new_operator_task_write(
 
 
 @pytest.mark.feature("watch-owner-falls-back-from-a-gone-claimant")
-def test_the_watch_reads_the_live_set_of_its_own_swarm_for_a_new_operator_task_write(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("everything, name", [(True, BOSS), (False, "")])
+def test_an_all_or_unnamed_watch_reads_no_live_set(
+    monkeypatch: pytest.MonkeyPatch, everything: bool, name: str
 ) -> None:
     monkeypatch.setattr(operator_mail, "live_names", own_slug)
-    events = [{"rev": 1, "by": "operator", "target": "chat"}, {"rev": 6, "by": "operator", "target": "tasks/t1"}]
-    assert watcher(5).live({"events": events}) == frozenset({SLUG})
+    events = [{"rev": 1, "by": "operator", "target": "tasks/t1"}]
+    assert watcher(0, everything, name).live({"events": events}) is None
+
+
+@pytest.mark.feature("watch-owner-falls-back-from-a-gone-claimant")
+@pytest.mark.parametrize(
+    "since, events",
+    [
+        (5, [{"rev": 1, "by": "operator", "target": "chat"}, {"rev": 6, "by": "operator", "target": "tasks/t1"}]),
+        (0, [{"rev": 1, "by": "operator", "target": "tasks/t1"}]),
+    ],
+)
+def test_the_watch_reads_the_live_set_of_its_own_swarm_for_a_new_operator_task_write(
+    monkeypatch: pytest.MonkeyPatch, since: int, events: list[dict[str, Any]]
+) -> None:
+    monkeypatch.setattr(operator_mail, "live_names", own_slug)
+    assert watcher(since).live({"events": events}) == frozenset({SLUG})
 
 
 @pytest.mark.feature("operator-reply-rules-name-the-thread")

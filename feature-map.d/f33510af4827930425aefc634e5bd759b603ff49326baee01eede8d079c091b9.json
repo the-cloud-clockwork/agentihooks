@@ -10,6 +10,7 @@
     "tests/swarm_ledger/test_operator_reply_thread.py::test_an_answer_naming_no_comment_of_his_stays_unthreaded",
     "tests/swarm_ledger/test_operator_reply_thread.py::test_the_page_shows_an_answer_right_under_the_line_it_answers",
     "tests/swarm_ledger/test_operator_reply_units.py::test_relay_comment_sends_the_id_of_the_comment_it_answers",
-    "tests/swarm_ledger/test_operator_reply_units.py::test_post_answer_keeps_only_the_id_of_his_comment"
+    "tests/swarm_ledger/test_operator_reply_units.py::test_post_answer_keeps_only_the_id_of_his_comment",
+    "tests/swarm_ledger/test_operator_reply_units.py::test_an_answer_comment_to_the_operator_may_name_the_comment_it_answers"
   ]
 }

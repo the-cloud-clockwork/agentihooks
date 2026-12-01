@@ -10,6 +10,7 @@
     "tests/swarm_ledger/test_operator_reply_units.py::test_live_names_holds_only_the_agents_still_working",
     "tests/swarm_ledger/test_operator_reply_units.py::test_the_owner_takes_a_crew_claim_only_from_a_live_holder",
     "tests/swarm_ledger/test_operator_reply_units.py::test_the_watch_reads_no_live_set_without_a_new_operator_task_write",
-    "tests/swarm_ledger/test_operator_reply_units.py::test_the_watch_reads_the_live_set_of_its_own_swarm_for_a_new_operator_task_write"
+    "tests/swarm_ledger/test_operator_reply_units.py::test_the_watch_reads_the_live_set_of_its_own_swarm_for_a_new_operator_task_write",
+    "tests/swarm_ledger/test_operator_reply_units.py::test_an_all_or_unnamed_watch_reads_no_live_set"
   ]
 }
