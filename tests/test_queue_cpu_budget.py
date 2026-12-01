@@ -24,7 +24,7 @@ def _corpus(tmp_path: Path, cases: int = 240) -> tuple[Path, dict[str, float]]:
 
 
 def test_exact_request_needs_more_shards_than_a_rounded_up_cpu(tmp_path: Path) -> None:
-    root, durations = _corpus(tmp_path)
+    root, durations = _corpus(tmp_path, cases=220)
     exact = queue_shards.matrix(root, {"3.12": durations}, cpu_request=1.85)
     rounded = queue_shards.matrix(root, {"3.12": durations}, cpu_request=2.0)
     assert 20 < len(exact) <= 24
@@ -33,6 +33,21 @@ def test_exact_request_needs_more_shards_than_a_rounded_up_cpu(tmp_path: Path) -
     assert {leg["total"] for leg in exact} == {len(exact)}
     assert max(leg["predicted_seconds"] for leg in exact) < 600
     assert {leg["cpu_request"] for leg in exact} == {1.85}
+
+
+@pytest.mark.parametrize("peak", [535.0, 560.0])
+def test_selection_target_leaves_room_below_the_refusal_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], peak: float
+) -> None:
+    root, durations = _corpus(tmp_path, cases=1)
+    monkeypatch.setattr(queue_shards, "_predicted", lambda durations, count, *rest: 580.0 if count < 24 else peak)
+    plan = queue_shards.matrix(root, {"3.12": durations}, cpu_request=1.85)
+    assert len(plan) == 24
+    assert max(leg["predicted_seconds"] for leg in plan) == peak
+    assert "of 540s" in capsys.readouterr().out
+    queue_shards._require_budget(560.0)
+    with pytest.raises(SystemExit, match="600"):
+        queue_shards._require_budget(600.0)
 
 
 def test_recorded_balancing_cost_uses_the_requested_cpu_without_changing_units() -> None:
