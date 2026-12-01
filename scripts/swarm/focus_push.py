@@ -3,7 +3,7 @@ only task ids, the open focused ids the focus admits first, then the open urgent
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Any
 
 from scripts.inbox.store import InboxError
 from scripts.swarm import freeze, orders
@@ -65,12 +65,16 @@ def push(inbox: Inbox, deadline: Deadline, agents: Iterable[AgentRecord], found:
     return lines
 
 
+def _redis(store: RedisStore) -> Any:
+    return store.redis  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+
+
 def store_settings(store: RedisStore, slug: str, changes: dict[str, Any]) -> SwarmConfig:
     """Store the swarm settings ``changes``; when they set the focus push period to zero, move its off mark so a
     running pass drops the push it holds, and drop the kept push with the off mark it was kept under at once."""
     config = store.update(slug, **changes)
     if changes.get("focus_push_minutes") == 0:
-        redis = cast(Any, store.redis)  # pyright: ignore[reportUnknownMemberType]  # pragma: no mutate
+        redis = _redis(store)
         redis.incr(store.key(slug, OFF))
         redis.delete(store.key(slug, PENDING), store.key(slug, KEPT_OFF))
     return config
