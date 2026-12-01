@@ -33,6 +33,7 @@ def close(repo: SQLiteLedgerRepository, task_id: str) -> None:
 def test_a_write_drops_the_stamps_of_items_closed_over_a_week_ago(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(stamp_retention, "EVERY_REVISIONS", 1)
     clock = [NOW - 8 * DAY]
     repo = ledger(tmp_path, monkeypatch, clock)
     close(repo, "t1")
@@ -87,7 +88,7 @@ def old_stamps() -> dict[str, Any]:
 
 @pytest.mark.feature("ledger-stamp-retention")
 def test_only_the_stamps_of_items_closed_over_a_week_ago_are_dropped_and_their_rank_and_group_stay() -> None:
-    meta = {"stamps": old_stamps()}
+    meta: dict[str, Any] = {"rev": stamp_retention.EVERY_REVISIONS, "stamps": old_stamps()}
     stamp_retention.keep_stamps(doc(), meta, NOW)
     assert set(meta["stamps"]) == {
         "tasks/t-done/rank",
@@ -98,7 +99,6 @@ def test_only_the_stamps_of_items_closed_over_a_week_ago_are_dropped_and_their_r
         "notes/n-done/done",
         "chat",
     }
-    assert meta[stamp_retention.PRUNE_AT] == NOW + stamp_retention.EVERY_MS
 
 
 @pytest.mark.feature("ledger-stamp-retention")
@@ -116,30 +116,30 @@ def test_a_stamp_without_a_time_counts_as_old() -> None:
 
 
 @pytest.mark.feature("ledger-stamp-retention")
-def test_the_prune_runs_again_only_once_its_next_time_comes() -> None:
-    meta: dict[str, Any] = {"stamps": {"tasks/t-done/state": stamp(NOW - 8 * DAY)}}
-    meta[stamp_retention.PRUNE_AT] = NOW + 1
+def test_the_prune_runs_only_on_a_revision_that_is_a_multiple_of_its_period() -> None:
+    period = stamp_retention.EVERY_REVISIONS
+    meta: dict[str, Any] = {"rev": period - 1, "stamps": {"tasks/t-done/state": stamp(NOW - 8 * DAY)}}
     stamp_retention.keep_stamps(doc(), meta, NOW)
     assert "tasks/t-done/state" in meta["stamps"]
-    stamp_retention.keep_stamps(doc(), meta, NOW + 1)
-    assert meta["stamps"] == {}
-    assert meta[stamp_retention.PRUNE_AT] == NOW + 1 + stamp_retention.EVERY_MS
+    meta["rev"] = period
+    stamp_retention.keep_stamps(doc(), meta, NOW)
+    assert meta == {"rev": period, "stamps": {}}
 
 
 @pytest.mark.feature("ledger-stamp-retention")
-def test_a_backlog_over_the_cap_drains_from_the_newest_stamps_after_a_pause(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_backlog_over_the_cap_drains_from_the_last_stamps_over_later_periods(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(stamp_retention, "CAP", 2)
+    period = stamp_retention.EVERY_REVISIONS
     old = NOW - 8 * DAY
-    meta: dict[str, Any] = {"stamps": {f"tasks/t-done/f{n}": stamp(old) for n in range(4)}}
+    meta: dict[str, Any] = {"rev": period, "stamps": {f"tasks/t-done/f{n}": stamp(old) for n in range(4)}}
     stamp_retention.keep_stamps(doc(), meta, NOW)
     assert list(meta["stamps"]) == ["tasks/t-done/f0", "tasks/t-done/f1"]
-    resumed = NOW + stamp_retention.PAUSE_MS
-    assert meta[stamp_retention.PRUNE_AT] == resumed
-    stamp_retention.keep_stamps(doc(), meta, resumed - 1)
+    meta["rev"] = period + 1
+    stamp_retention.keep_stamps(doc(), meta, NOW)
     assert len(meta["stamps"]) == 2
-    stamp_retention.keep_stamps(doc(), meta, resumed)
+    meta["rev"] = 2 * period
+    stamp_retention.keep_stamps(doc(), meta, NOW)
     assert meta["stamps"] == {}
-    assert meta[stamp_retention.PRUNE_AT] == resumed + stamp_retention.EVERY_MS
 
 
 @pytest.mark.feature("ledger-stamp-retention")
@@ -151,6 +151,7 @@ def test_a_ledger_without_stamps_records_no_prune() -> None:
 
 @pytest.mark.feature("ledger-stamp-retention")
 def test_a_write_that_changes_nothing_drops_no_stamp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(stamp_retention, "EVERY_REVISIONS", 1)
     clock = [NOW - 8 * DAY]
     repo = ledger(tmp_path, monkeypatch, clock)
     close(repo, "t1")

@@ -3,12 +3,10 @@
 from typing import Any, cast
 
 RETAINED_MS = 7 * 86_400_000
-EVERY_MS = 86_400_000
-PAUSE_MS = 600_000
+EVERY_REVISIONS = 1000
 CAP = 20_000
 KEPT = ("rank", "group_members")
 COLLECTIONS = ("tasks", "followups", "phases", "questions")
-PRUNE_AT = "stamps_prune_at"
 
 
 def closed(item: object) -> bool:
@@ -38,9 +36,7 @@ def expired(doc: dict[str, Any], stamps: dict[str, Any], at: int) -> list[str]:
 
 def keep_stamps(doc: dict[str, Any], meta: dict[str, Any], at: int) -> None:
     stamps: dict[str, Any] | None = meta.get("stamps")
-    if not stamps or at < int(meta.get(PRUNE_AT) or 0):
+    if not stamps or int(meta.get("rev") or 0) % EVERY_REVISIONS:
         return
-    paths = expired(doc, stamps, at)
-    for path in paths[-CAP:]:
+    for path in expired(doc, stamps, at)[-CAP:]:
         del stamps[path]
-    meta[PRUNE_AT] = at + (EVERY_MS if len(paths) <= CAP else PAUSE_MS)
