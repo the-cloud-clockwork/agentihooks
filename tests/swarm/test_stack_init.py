@@ -350,7 +350,7 @@ def test_the_adopted_stack_renders_the_front_and_api_on_the_host_network(tmp_pat
         assert mount["read_only"] is True
     assert front["healthcheck"]["test"][0] == "CMD-SHELL"
     assert "then scheme=https" in front["healthcheck"]["test"][1]
-    assert "127.0.0.1:${LEDGER_PORT}/healthz" in front["healthcheck"]["test"][1]
+    assert "127.0.0.1:$${LEDGER_PORT}/healthz" in front["healthcheck"]["test"][1]
 
 
 def test_adopt_refuses_without_a_prepared_client_and_records_nothing(home):
