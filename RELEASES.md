@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1347 · 2026-12-01
+
+### 2026-12-01 · 76ec126acb6a · #14606 · @nestorcolt
+
+**Read the lab unit check run as the tests gate verdict in the shadow report**
+
+This change fixes the shadow acceptance report so it correctly finds the lab's verdict for the `tests` gate. Previously the report only looked for a check run named `lab-shadow/tests`, which the lab never posts since it grades unit tests under the job name `unit`, posting as `lab-shadow/unit` or `lab/unit`. As a result, every completed lab unit verdict showed up as `missing`. Now `lab()` also accepts the unit-named check runs for the `tests` gate, so finished verdicts are read correctly, while all other gates keep their existing names and behavior unchanged.
+
 ## v2.17.1346 · 2026-12-01
 
 ### 2026-12-01 · 9346932f46ed · #14554 · @agenticore-app
