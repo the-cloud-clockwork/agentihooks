@@ -1,0 +1,10 @@
+{
+  "id": "dep-escape-legacy-records",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-dep-escape-attribution",
+  "behaviour": "An escaped test record without reasons, built from an older recorder line or unpacked from an older packed manifest, still counts as an escape and reruns on any source change.",
+  "seam": "scripts.dep_manifest.build of a line without reasons, scripts.dep_manifest.unpack of a three field packed manifest, and scripts.dep_manifest.invalidated",
+  "tests": [
+    "tests/test_dep_manifest.py::test_an_escaped_record_without_reasons_still_reruns_on_any_source_change"
+  ]
+}

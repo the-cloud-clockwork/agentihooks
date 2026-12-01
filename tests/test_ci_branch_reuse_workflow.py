@@ -62,9 +62,10 @@ def _name(template: str, leg: str = "7", attempt: str = "2") -> str:
     )
 
 
-@pytest.mark.parametrize("job", LEG_JOBS)
-@pytest.mark.parametrize("name", WRITER)
-def test_the_record_and_its_uploads_run_after_a_cancel_on_same_repo_pull_requests_only(job, name):
+@pytest.mark.parametrize(
+    "job,name", [(job, name) for job in LEG_JOBS for name in WRITER if job != "unit-selected" or name == WRITER[0]]
+)
+def test_the_record_and_its_uploads_run_after_a_cancel_on_same_repo_pull_requests_only(job: str, name: str) -> None:
     step = _step(job, name)
     assert step["if"].startswith("always() && ")
     assert "cancelled()" not in step["if"]
@@ -88,9 +89,8 @@ def test_a_leg_records_whenever_its_test_step_ran_even_before_its_first_result(j
     assert not _evaluate(condition, {**SAME_REPO, "steps.tests.outcome": "skipped"})
 
 
-@pytest.mark.parametrize("job", LEG_JOBS)
-def test_a_leg_uploads_its_coverage_before_the_record_that_points_at_it(job):
-    names = [step.get("name") for step in _jobs()[job]["steps"]]
+def test_a_leg_uploads_its_coverage_before_the_record_that_points_at_it() -> None:
+    names = [step.get("name") for step in _jobs()["unit"]["steps"]]
     assert (
         names.index("Record this leg's passed tests")
         < names.index("Upload this leg's branch coverage")
@@ -110,10 +110,9 @@ def test_the_planner_names_the_jobs_and_steps_the_workflow_runs():
     )
 
 
-@pytest.mark.parametrize("job", LEG_JOBS)
-def test_both_uploads_survive_a_cancel_and_carry_the_names_the_grader_reads(job):
-    record = _step(job, "Upload this leg's branch record")
-    coverage = _step(job, "Upload this leg's branch coverage")
+def test_both_uploads_survive_a_cancel_and_carry_the_names_the_grader_reads() -> None:
+    record = _step("unit", "Upload this leg's branch record")
+    coverage = _step("unit", "Upload this leg's branch coverage")
     for upload in (record, coverage):
         assert upload["uses"] == "./.github/actions/retry-upload"
         assert upload["with"]["after-cancel"] is True
@@ -588,29 +587,6 @@ def test_combine_adds_every_carried_branch_database_that_holds_data(tmp_path):
     ]
 
 
-@pytest.mark.parametrize(
-    ("values", "recorded", "measured", "uploaded"),
-    [
-        ({}, True, True, False),
-        ({}, False, True, True),
-        ({}, True, False, True),
-        ({"github.base_ref": "main"}, True, True, True),
-        ({"github.event.pull_request.head.repo.full_name": "fork/r"}, True, True, True),
-    ],
-)
-def test_a_selected_leg_uploads_its_coverage_once_when_its_branch_coverage_carries_it(
-    values, recorded, measured, uploaded
-):
-    step = _step("unit-selected", "Upload coverage")
-    condition = (
-        step["if"]
-        .replace("hashFiles('branch-record/record.json')", repr("abc" if recorded else ""))
-        .replace("hashFiles('.coverage')", repr("def" if measured else ""))
-    )
-    assert _evaluate(condition, {**SAME_REPO, "matrix.python-version": "3.12", **values}) is uploaded
-    assert not _evaluate(condition, {**SAME_REPO, "matrix.python-version": "3.13", **values})
-
-
 def test_sonar_takes_the_branch_coverage_only_for_a_selected_scope() -> None:
     arrivals = _step("sonar", "Take each shard's coverage as it lands")
     assert arrivals["env"]["SCOPE"] == "${{ needs.select.outputs.scope }}"
@@ -692,7 +668,7 @@ def test_sonar_takes_a_lone_legs_newest_attempt_when_its_attempts_land_in_their_
 
 
 def test_a_selected_leg_stamps_the_attempt_that_measured_its_uploaded_coverage(tmp_path: Path) -> None:
-    upload = _step("unit-selected", "Upload coverage")
+    upload = _step("unit-selected", "Upload selected test records")
     stamp = _step("unit-selected", "Stamp coverage with its attempt")
     assert stamp["if"] == upload["if"]
     assert "coverage-attempt" in upload["with"]["path"].splitlines()

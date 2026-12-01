@@ -28,23 +28,28 @@ def _stamp(seconds_ago: int) -> str:
 
 
 def _run_quiet_window(
-    tmp_path: Path, quiet: str, heads: list[str], fake_sleep: bool, updated_at: str
+    tmp_path: Path, quiet: str, heads: list[str], fake_sleep: bool, updated_at: str, pull_head: str = ""
 ) -> tuple[int, int]:
-    """Run the quiet window step against a fake remote and return its exit code and remote reads."""
+    """Run the quiet window step against a fake remote and return its exit code and head branch reads."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     calls = tmp_path / "calls"
     calls.write_text("")
     git = bin_dir / "git"
+    repo, branch = "https://github.com/fork/agentihooks.git", "topic/seven"
     git.write_text(
         "#!/usr/bin/env bash\n"
-        '[[ "$*" == *"ls-remote origin refs/pull/7/head"* ]] || exit 9\n'
+        f'if [[ -n "{pull_head}" && "$*" == *"ls-remote origin refs/pull/7/head"* ]]; then\n'
+        f'  printf "%s\\trefs/pull/7/head\\n" "{pull_head}"\n'
+        "  exit 0\n"
+        "fi\n"
+        f'[[ "$*" == *"ls-remote {repo} refs/heads/{branch}"* ]] || exit 9\n'
         f'echo x >> "{calls}"\n'
         f'n=$(wc -l < "{calls}")\n'
         f"heads=({' '.join(heads)})\n"
         'head="${heads[$(( n > ${#heads[@]} ? ${#heads[@]} - 1 : n - 1 ))]}"\n'
         '[[ "$head" != fail ]] || exit 3\n'
-        'printf "%s\\trefs/pull/7/head\\n" "$head"\n'
+        f'printf "%s\\trefs/heads/{branch}\\n" "$head"\n'
     )
     git.chmod(0o755)
     if fake_sleep:
@@ -58,6 +63,8 @@ def _run_quiet_window(
         QUIET=quiet,
         PULL="7",
         HEAD_SHA="a" * 40,
+        HEAD_REPO=repo,
+        HEAD_REF=branch,
         UPDATED_AT=updated_at,
     )
     step = _quiet_window_step()
@@ -75,6 +82,8 @@ def test_quiet_window_holds_select_on_pull_requests_before_the_selection() -> No
         "QUIET": "${{ vars.AGENTIHOOKS_CI_QUIET_SECONDS }}",
         "PULL": "${{ github.event.pull_request.number }}",
         "HEAD_SHA": "${{ github.event.pull_request.head.sha }}",
+        "HEAD_REPO": "${{ github.event.pull_request.head.repo.clone_url }}",
+        "HEAD_REF": "${{ github.event.pull_request.head.ref }}",
         "UPDATED_AT": "${{ github.event.pull_request.updated_at }}",
     }
     assert "gh " not in step["run"]
@@ -112,6 +121,11 @@ def test_quiet_window_reads_once_and_holds_nothing_after_a_window_since_the_chan
 
 def test_quiet_window_stops_a_moved_head_after_a_window_since_the_change(tmp_path: Path) -> None:
     assert _run_quiet_window(tmp_path, "60", ["b" * 40], fake_sleep=True, updated_at=_stamp(120)) == (1, 1)
+
+
+def test_quiet_window_reads_the_head_branch_when_the_pull_request_ref_lags_the_push(tmp_path: Path) -> None:
+    lagging = _run_quiet_window(tmp_path, "60", ["a" * 40], fake_sleep=False, updated_at=_stamp(63), pull_head="c" * 40)
+    assert lagging == (0, 1)
 
 
 def test_quiet_window_holds_only_the_rest_of_the_window_since_the_pull_request_changed(tmp_path: Path) -> None:

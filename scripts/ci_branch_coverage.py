@@ -18,7 +18,7 @@ from scripts.ci_branch_plan import COMMIT, LEG
 from scripts.ci_budget import rate_limit
 from scripts.ci_test_plan import _api, _strings
 
-ARTIFACT = re.compile(rf"branch-coverage-3\.12-({LEG.pattern})-(\d+)", re.ASCII)
+ARTIFACT = re.compile(rf"(?:branch-coverage|durations)-3\.12-({LEG.pattern})-(\d+)", re.ASCII)
 PAGE = 100
 # Each download holds a shard's coverage database, about 50 MB, in memory.
 WORKERS = 4
@@ -126,7 +126,7 @@ def _start(
         _warn(key, error)
         return None
     if not listed:
-        _warn(key, "it kept no unexpired branch-coverage-3.12 artifact")
+        _warn(key, "it kept no unexpired branch-coverage-3.12 or durations-3.12 bundle artifact")
         return None
     started: list[tuple[str, Future[int]]] = []
     for item in listed:

@@ -1,0 +1,13 @@
+{
+  "id": "adopted-ledger-front-and-read-port",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-adopt-overlay-write-front",
+  "behaviour": "The workstation stack run with the adopt overlay serves page writes through a front: the read server binds its own read port when LEDGER_READ_PORT is set while its address stays the fixed shared port 8765 and it admits host names on the read port, its health check probes that read port, and the overlay runs the ledger API service and the nginx front on the host network from the adopted checkout, the front owning the fixed shared port 8765 and splitting reads to the read port and writes to the API port.",
+  "seam": "ledger_link.listen_port and allowed_hosts, ledger_server.listening and port_held, the adopt overlay compose file merged with the stack compose file",
+  "tests": [
+    "tests/swarm_ledger/test_fixed_address.py::test_the_shared_server_keeps_its_address_and_admits_its_read_port",
+    "tests/swarm_ledger/test_ledger_server.py::test_a_fresh_server_binds_its_read_port_when_one_is_set",
+    "tests/swarm_ledger/test_ledger_server.py::test_the_port_check_probes_the_read_port_when_one_is_set",
+    "tests/swarm/test_stack_init.py::test_the_adopted_stack_renders_the_front_and_api_on_the_host_network"
+  ]
+}

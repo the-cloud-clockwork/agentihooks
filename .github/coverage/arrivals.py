@@ -6,11 +6,13 @@ the results service, spending no GitHub REST quota. It downloads listed coverage
 into .coverage-shards and flattens each database beside it as flat-<name> for
 combine.sh. Downloads from one listing run side by side, up to WORKERS at once.
 
-A shard ends when its coverage downloads or its later flake report appears without
-coverage. A rerun counts only flake reports changed since its first listing. When
-queue_watch.py supplies a fresh queue state, only started producer time spends the
-wait budget; without that state, elapsed time counts normally. The helper returns
-after every shard ends or the deadline expires. combine.sh rejects missing coverage.
+A shard ends when its coverage or selected leg bundle downloads, or its later
+separate flake report appears without coverage. A rerun counts only separate flake
+reports changed since its first listing. A selected bundle without a database ends
+the wait and leaves combine.sh to reject its missing coverage. When queue_watch.py
+supplies a fresh queue state, only started producer time spends the wait budget;
+without that state, elapsed time counts normally. The helper returns after every
+shard ends or the deadline expires. combine.sh rejects missing coverage.
 """
 
 import base64
@@ -46,7 +48,7 @@ PART = ".part"
 SELECTED = "selected"
 MARKER = "flakes-3.12-{}"
 PLAIN = re.compile(r"coverage-3\.12-(\d+)")
-BRANCH = re.compile(r"branch-coverage-3\.12-(\d+)-\d+")
+BRANCH = re.compile(r"(?:branch-coverage|durations)-3\.12-(\d+)-\d+")
 CARRIED = "branch-*/*/.coverage*"
 DATABASES = (".coverage", "reused-coverage/.coverage")
 OWNER = ("workflow_run_backend_id", "workflow_job_run_backend_id")

@@ -268,7 +268,7 @@ def test_preemption_asks_a_deferred_followup_holder_before_planned_work() -> Non
     doc = document(
         task("first", "urgent"),
         task("planned", "low", state="claimed"),
-        task("follow", "high", follow_up=True, state="claimed"),
+        task("follow", "urgent", follow_up=True, state="claimed"),
     )
     rows = {t["id"]: t for t in doc["tasks"]}
     holders = [AgentRecord("engineer@1-1", "eng", "planned"), AgentRecord("engineer@1-2", "eng", "follow")]
