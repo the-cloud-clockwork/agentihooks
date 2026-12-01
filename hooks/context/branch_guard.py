@@ -238,6 +238,10 @@ _BLOCKED_PATTERNS = [
         "Force push (with lease) is blocked — this can destroy remote history.",
     ),
     (
+        re.compile(r"git\s+push\b[^|&;\n]*(?:(?<![\w-])--(?:follow-)?tags(?![\w-])|(?<![\w/.-])refs/tags/)"),
+        "Pushing tags is blocked — release tags are issued by CI only, through the promotion workflow.",
+    ),
+    (
         re.compile(
             r"git\s+tag\b"
             r"(?!(?=[^\n]*[ \t](?:-l|--list|--contains|--points-at|--merged|--no-merged)(?:[ \t=\n]|$))"
