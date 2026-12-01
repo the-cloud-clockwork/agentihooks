@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1346 · 2026-12-01
+
+### 2026-12-01 · 9346932f46ed · #14554 · @agenticore-app
+
+**Keep a passed plan's size when a new scope authorization lands**
+
+This change fixes a bug where approving a new scope authorization wiped out already-sized plan pieces, forcing a fully finished twelve-piece plan to be re-sized and re-blocked at the 0.70 confidence limit. Scope reuse and sizing are now separate checks: unchanged pieces from a previously passing plan keep their size, only new or changed pieces get sized, and repository questions reference absolute piece numbers. Authorization changes still fully recheck intent and coverage, and oversized or failing work is still rejected, so correctness is preserved while avoiding redundant, costly re-sizing of already-approved work.
+
 ## v2.17.1344 · 2026-12-01
 
 ### 2026-12-01 · c26cfe7ce854 · #14573 · @agenticore-app
