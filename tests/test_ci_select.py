@@ -721,8 +721,8 @@ def test_a_selection_uses_one_leg_per_leg_budget_of_stored_time(heavy: Path, tot
 
 
 @pytest.mark.feature("ci-selected-leg-budget")
-@pytest.mark.parametrize(("total", "count"), [(900.0, 1), (900.5, 2), (1800.0, 2), (1800.5, 3)])
-def test_a_selected_leg_carries_fifteen_stored_test_minutes(heavy: Path, total: float, count: int) -> None:
+@pytest.mark.parametrize(("total", "count"), [(620.0, 1), (620.5, 2), (1240.0, 2), (1240.5, 3)])
+def test_a_selected_leg_carries_620_stored_test_seconds(heavy: Path, total: float, count: int) -> None:
     durations = seconds(test_sample=total / 4, test_heavy1=total / 4, test_heavy2=total / 4, test_heavy3=total / 4)
     scope, legs = decide(heavy, ["hooks/sample.py"], durations, workflow_legs())
     assert scope == "selected"

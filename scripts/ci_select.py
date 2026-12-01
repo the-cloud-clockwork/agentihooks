@@ -53,7 +53,7 @@ TREE_CHECKS = (f"{TESTS}/test_codeowners.py", f"{TESTS}/test_ci_pull_request_api
 TICK_CATALOGUE = f"{TESTS}/test_docs_tick.py"
 TICK_STEPS = "scripts/tick/steps/"
 # Stored test seconds per leg up to the leg limit; a larger selection shares the legs and each runs longer.
-LEG_SECONDS = 900.0
+LEG_SECONDS = 620.0
 UNKNOWN_SECONDS = 10.0
 
 
