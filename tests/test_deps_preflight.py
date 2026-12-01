@@ -243,7 +243,7 @@ def test_run_install_reports_a_timeout_with_its_stderr_tail(monkeypatch):
 
 
 def test_run_install_decodes_invalid_timeout_stderr_bytes_with_replace(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fake_run(argv: tuple[str, ...], **kwargs: object) -> None:
+    def fake_run(argv, **kwargs):
         raise subprocess.TimeoutExpired(argv, kwargs["timeout"], stderr=b"bad \xff byte\nlast line")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
