@@ -34,7 +34,6 @@ def test_selected_legs_publish_every_record_in_one_cancel_safe_upload() -> None:
         "durations.json",
         "elapsed.json",
         "flakes.jsonl",
-        "coverage-attempt",
         "js-coverage/",
     } <= set(paths)
     assert "always()" in upload["if"]
@@ -87,7 +86,7 @@ def test_selected_legs_publish_a_terminal_bundle_after_preparation_failure(
     cancelled: bool, outcome: str, expected: bool
 ) -> None:
     steps = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]["unit-selected"]["steps"]
-    for name in ("Stamp coverage with its attempt", "Upload selected test records"):
+    for name in ("Prepare selected test records", "Upload selected test records"):
         step = next(step for step in steps if step.get("name") == name)
         condition = (
             step["if"]
