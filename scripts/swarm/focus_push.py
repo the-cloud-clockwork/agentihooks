@@ -8,13 +8,16 @@ from typing import Any
 from scripts.inbox.store import InboxError
 from scripts.swarm import freeze, orders
 from scripts.swarm.execution import TERMINAL_STATES
-from scripts.swarm.store import AgentRecord
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_ledger.repository import hierarchy
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports.contracts import Inbox
 
 REF = "focus-push"
 MARK = "focus-push"
+PENDING = f"{MARK}-pending"
+KEPT_OFF = f"{PENDING}-off"
+OFF = f"{MARK}-off"
 URGENT = "urgent"
 MINUTE_MS = 60_000
 
@@ -60,3 +63,13 @@ def push(inbox: Inbox, deadline: Deadline, agents: Iterable[AgentRecord], found:
             continue
         lines.append(f"pushed the focus ids to {agent.name}")
     return lines
+
+
+def store_settings(store: RedisStore, slug: str, changes: dict[str, Any]) -> SwarmConfig:
+    """Store the swarm settings ``changes``; when they set the focus push period to zero, move its off mark so a
+    running pass drops the push it holds, and drop the kept push with the off mark it was kept under at once."""
+    config = store.update(slug, **changes)
+    if changes.get("focus_push_minutes") == 0:
+        store.redis.incr(store.key(slug, OFF))
+        store.redis.delete(store.key(slug, PENDING), store.key(slug, KEPT_OFF))
+    return config

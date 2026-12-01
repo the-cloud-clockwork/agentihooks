@@ -15,25 +15,23 @@ from scripts.tick.step import Lane
 from scripts.tick.steps import CallStep, hook_domains
 from scripts.tick.steps.host import Get, held
 
-PENDING = f"{focus_push.MARK}-pending"
-OFF = f"{focus_push.MARK}-off"
-
 
 def _focus_id_push(cli: Any, get: Get) -> list[str]:
     tools: Tools | None = get("tools")
     if tools is None:
         return []
     deadline: Deadline = get("deadline")
-    off = tools.coordination.marked(OFF, deadline=deadline)
+    off = tools.coordination.marked(focus_push.OFF, deadline=deadline)
     config = cast(SwarmConfig, tools.coordination.read(deadline=deadline))
     if config.focus_push_minutes == 0:
-        tools.coordination.mark(PENDING, None, deadline=deadline)
+        tools.coordination.mark(focus_push.PENDING, None, deadline=deadline)
         return []
     slug: str = get("slug")
     now: int = cli.now_ms()
-    pending = _kept(tools.coordination.marked(PENDING, deadline=deadline), off)
+    kept = tools.coordination.marked(focus_push.PENDING, deadline=deadline)
+    pending = _kept(kept, tools.coordination.marked(focus_push.KEPT_OFF, deadline=deadline), off)
     if pending and now - pending.at >= config.focus_push_minutes * focus_push.MINUTE_MS:
-        tools.coordination.mark(PENDING, None, deadline=deadline)
+        tools.coordination.mark(focus_push.PENDING, None, deadline=deadline)
         pending = None
     if pending is None:
         last = tools.coordination.marked(focus_push.MARK, deadline=deadline)
@@ -64,35 +62,23 @@ def _resume_focus_id_push(
 
 
 def _keep(tools: Tools, deadline: Deadline, pending: focus_push.PendingPush, off: str | None) -> bool:
-    """Keep ``pending`` as the swarm's focus push, with the off mark ``off`` read when the pass began, while the push
-    is still on and no set has turned it off since; otherwise drop the kept push and return False."""
+    """Keep ``pending`` as the swarm's focus push, with the off mark ``off`` read when the pass began kept beside it,
+    while the push is still on and no set has turned it off since; otherwise drop the kept push and return False."""
     config = cast(SwarmConfig, tools.coordination.read(deadline=deadline))
-    if config.focus_push_minutes == 0 or tools.coordination.marked(OFF, deadline=deadline) != off:
-        tools.coordination.mark(PENDING, None, deadline=deadline)
+    if config.focus_push_minutes == 0 or tools.coordination.marked(focus_push.OFF, deadline=deadline) != off:
+        tools.coordination.mark(focus_push.PENDING, None, deadline=deadline)
         return False
-    kept = json.dumps({**asdict(pending), "off": off}) if pending.recipients else None
-    tools.coordination.mark(PENDING, kept, deadline=deadline)
+    kept = json.dumps(asdict(pending)) if pending.recipients else None
+    tools.coordination.mark(focus_push.KEPT_OFF, off, deadline=deadline)
+    tools.coordination.mark(focus_push.PENDING, kept, deadline=deadline)
     return True
 
 
-def _kept(kept: str | None, off: str | None) -> focus_push.PendingPush | None:
-    """The kept push ``kept`` when it was stored under the off mark ``off``, else None."""
-    if not kept:
+def _kept(kept: str | None, kept_off: str | None, off: str | None) -> focus_push.PendingPush | None:
+    """The kept push ``kept`` when the off mark ``kept_off`` it was kept under is the off mark ``off``, else None."""
+    if not kept or kept_off != off:
         return None
-    fields: dict[str, Any] = json.loads(kept)
-    if fields.pop("off", None) != off:
-        return None
-    return focus_push.PendingPush(**fields)
-
-
-def store_settings(store: Any, slug: str, changes: dict[str, Any]) -> SwarmConfig:
-    """Store the swarm settings ``changes``; when they leave the focus push off, move its off mark so a running pass
-    drops the push it holds, and drop its kept push at once."""
-    config: SwarmConfig = store.update(slug, **changes)
-    if config.focus_push_minutes == 0:
-        store.redis.incr(store.key(slug, OFF))
-        store.redis.delete(store.key(slug, PENDING))
-    return config
+    return focus_push.PendingPush(**json.loads(kept))
 
 
 registry.register(
