@@ -2,6 +2,18 @@
   "fragments": true,
   "features": [
     {
+      "id": "queue-worker-shard-plan-handoff",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-shard-collect-cost",
+      "behaviour": "Shard workers reuse the controller plan without rediscovering tests, preserving measured and unknown case selection, grouping, ordering and replacement worker fallback.",
+      "seam": "tests.conftest.pytest_configure_node and _shard_files",
+      "tests": [
+        "tests/test_shards.py::test_workers_without_a_handoff_keep_current_shard_selection",
+        "tests/test_shards.py::test_the_worker_handoff_keeps_selection_and_unknown_case_fallback",
+        "tests/test_shards.py::test_workers_receive_the_controller_plan_without_rebuilding_it"
+      ]
+    },
+    {
       "id": "events-consumer-expiry-reuse",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-nats-consumer-expiry-reuse",
