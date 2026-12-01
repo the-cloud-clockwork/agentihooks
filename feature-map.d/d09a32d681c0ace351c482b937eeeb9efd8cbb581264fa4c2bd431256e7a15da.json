@@ -9,6 +9,7 @@
     "tests/swarm_ledger/test_api_service_routes.py::test_a_write_request_runs_in_the_hold_and_the_api_forgets_its_ledger_copies_after",
     "tests/swarm_ledger/test_api_service_routes.py::test_an_upkeep_pass_runs_in_the_hold_and_the_api_forgets_its_ledger_copies_after",
     "tests/swarm_ledger/test_api_service_routes.py::test_the_ledger_copies_stay_until_the_last_hold_ends_and_an_empty_forget_keeps_the_heap",
+    "tests/swarm_ledger/test_api_service_routes.py::test_holding_runs_the_dispatch_on_its_own_handler_inside_the_hold_and_keeps_its_name",
     "tests/swarm_ledger/test_api_service_routes.py::test_a_combined_read_write_front_keeps_its_cache_after_a_write",
     "tests/swarm_ledger/test_api_service_routes.py::test_the_api_server_selects_the_handler_that_releases_its_ledger_copies"
   ]

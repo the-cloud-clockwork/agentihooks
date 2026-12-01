@@ -341,6 +341,22 @@ def test_the_ledger_copies_stay_until_the_last_hold_ends_and_an_empty_forget_kee
     assert (forgot, released) == ([0], [])
 
 
+@pytest.mark.feature("api-forgets-ledger-copies")
+def test_holding_runs_the_dispatch_on_its_own_handler_inside_the_hold_and_keeps_its_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hold, forgot, released = held_api(monkeypatch)
+    probe = SimpleNamespace(held=hold.held)
+    seen: list[tuple[object, int]] = []
+
+    def dispatch_write(handler: object) -> None:
+        seen.append((handler, hold.count))
+
+    wrapped = api_service.holding(dispatch_write)
+    wrapped(probe)
+    assert (wrapped.__name__, seen, forgot, released) == ("dispatch_write", [(probe, 1)], [0], [True])
+
+
 def test_the_write_handler_hands_its_request_address_and_server_to_the_http_handler(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
