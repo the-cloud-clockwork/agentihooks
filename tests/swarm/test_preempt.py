@@ -251,10 +251,10 @@ def test_an_urgent_task_whose_placement_stays_refused_asks_nobody_over_an_hour(s
 
     refuse(store, "t3", 1)
     for at in range(1, 60 * 60_000 + 2, 60_000):
-        assert preempt.step(SLUG, store, ROWS, doc(), full("t3"), at, probe) == []
+        assert preempt.step(SLUG, store, ROWS, doc(), full("t3"), at, preempt.Placement(probe)) == []
     assert asks(store, "e1") == asks(store, "e2") == []
     assert set(probed) == {("eng", "t3")}
-    assert len(preempt.step(SLUG, store, ROWS, doc(), full("t3"), 61 * 60_000, lambda lane, task: "")) == 1
+    assert len(preempt.step(SLUG, store, ROWS, doc(), full("t3"), 61 * 60_000)) == 1
 
 
 def test_the_probe_returns_the_runtime_refusal_and_refuses_an_unresolved_profile():
@@ -383,7 +383,11 @@ def test_run_looks_only_at_lanes_whose_every_seat_is_held(store, monkeypatch):
 
     probed = []
     seats = preempt.Seats(
-        ROWS, lambda agent, rows: agent.name == "x", lambda agent, row: True, ready, lambda *a: probed.append(a)
+        ROWS,
+        lambda agent, rows: agent.name == "x",
+        lambda agent, row: True,
+        ready,
+        preempt.Placement(lambda *a: probed.append(a) or ""),
     )
     config = store.config(SLUG)
     preempt.run(SLUG, config, store, doc(), 1, seats)
@@ -432,7 +436,7 @@ def test_run_reads_every_full_lane_from_one_claim_view(store: RedisStore, monkey
         read.append((lane, claims))
         return []
 
-    seats = preempt.Seats(ROWS, lambda *a: False, lambda *a: True, ready, preempt._places, view)
+    seats = preempt.Seats(ROWS, lambda *a: False, lambda *a: True, ready, preempt.Placement(), view)
     assert preempt.run(SLUG, store.config(SLUG), store, doc(), 1, seats) == []
     assert built == [(SLUG, True, True, (2, "t1"))]
     assert [lane for lane, _ in read] == ["eng", "ci"] and read[0][1] is read[1][1]
