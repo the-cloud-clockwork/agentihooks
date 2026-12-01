@@ -57,6 +57,7 @@ def test_a_read_only_seat_refuses_writes_placed_after_a_process_substitution(
     [
         ("cat <(git branch -D main)", "runs git branch"),
         ("diff <(git tag -d v1) x", "runs git tag"),
+        ("echo v<(git tag -d v1)", "runs git tag"),
         ("git log > >(git tag -d v1)", "runs git tag"),
         ("bash <(echo git tag -d v1)", "feeds a script to bash on its input"),
         ("cd ~/scratchpad; cd <(true); touch ../app.py", "writes ../app.py"),
@@ -80,7 +81,25 @@ def test_a_read_only_seat_still_judges_what_a_process_substitution_runs(
         'while read -r tag; do echo "$tag"; done < <(git tag -l)',
         'echo "<(rm app.py)"',
         "cat <<EOF\n<(rm app.py)\nEOF",
+        "source",
+        "source ~/scratchpad/notes.sh",
+        ". ~/scratchpad/notes.sh",
     ],
 )
 def test_a_read_only_seat_keeps_reads_through_process_substitutions(home: Path, role: str, command: str) -> None:
     assert _verdicts(home, role, command) == ("", "")
+
+
+@pytest.mark.feature("read-only-seats-refuse-ref-writes-after-process-substitution")
+@pytest.mark.parametrize("role", READ_ONLY)
+@pytest.mark.parametrize(
+    "command",
+    [
+        "source <(echo git tag -d v1)",
+        "source -- <(echo git tag -d v1)",
+        ". <(echo git branch -D main)",
+        "builtin source <(echo git tag -d v1)",
+    ],
+)
+def test_a_read_only_seat_refuses_sourcing_a_process_substitution(home: Path, role: str, command: str) -> None:
+    assert _verdicts(home, role, command) == _refused(role, "sources the output of a process substitution")
