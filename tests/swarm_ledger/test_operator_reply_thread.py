@@ -97,7 +97,11 @@ def function_source(module: str, name: str) -> str:
 
 @pytest.mark.feature("operator-answer-threads-under-his-comment")
 def test_the_page_shows_an_answer_right_under_the_line_it_answers() -> None:
-    source = "const answers = new WeakSet();\n" + function_source("threads.js", "threaded")
+    source = (
+        "const answers = new WeakSet();\n"
+        + function_source("threads.js", "threads")
+        + function_source("threads.js", "threaded")
+    )
     body = """
 const rows = [{id: "a"}, {id: "b"}, {id: "r", reply_to: "a"}, {id: "x", reply_to: "gone"}, {id: "rr", reply_to: "r"}];
 const order = threaded(rows);
@@ -106,6 +110,48 @@ out.answers = order.filter((e) => answers.has(e)).map((e) => e.id);
 """
     out = run_node(source, body)
     assert out == {"order": ["a", "r", "b", "x", "rr"], "answers": ["r"]}
+
+
+def paged_source() -> str:
+    pages = (MODULES / "pages.js").read_text(encoding="utf-8")
+    body = "\n".join(line.removeprefix("export ") for line in pages.splitlines() if not line.startswith("import "))
+    threads = "".join(function_source("threads.js", name) for name in ("threads", "threaded", "recentPage"))
+    return "const h = () => null;\nconst answers = new WeakSet();\n" + threads + body
+
+
+@pytest.mark.feature("operator-answer-threads-under-his-comment")
+def test_a_new_answer_to_an_old_comment_stays_on_the_first_comment_page() -> None:
+    body = """
+const rows = Array.from({length: 9}, (_, i) => ({id: `c${i + 1}`}));
+rows.push({id: "r", reply_to: "c1"});
+out.page = recentPage("t1/comments", rows, (e) => e.id, COMMENT_PAGE).map((e) => e.id);
+out.left = rows.length - limit("t1/comments", COMMENT_PAGE);
+"""
+    assert run_node(paged_source(), body) == {"page": ["c1", "r", "c4", "c5", "c6", "c7", "c8", "c9"], "left": 2}
+
+
+@pytest.mark.feature("operator-answer-threads-under-his-comment")
+def test_a_thread_longer_than_the_page_keeps_its_comment_above_the_newest_answers() -> None:
+    body = """
+const rows = [{id: "c1"}, ...Array.from({length: 9}, (_, i) => ({id: `a${i + 1}`, reply_to: "c1"}))];
+out.page = recentPage("t2/comments", rows, (e) => e.id, COMMENT_PAGE).map((e) => e.id);
+"""
+    assert run_node(paged_source(), body) == {"page": ["c1", "a3", "a4", "a5", "a6", "a7", "a8", "a9"]}
+
+
+@pytest.mark.feature("operator-answer-threads-under-his-comment")
+def test_a_new_answer_to_an_old_chat_line_is_on_the_chat_page_the_badge_marks_read() -> None:
+    body = """
+const rows = Array.from({length: 51}, (_, i) => ({id: `m${i + 1}`, at: i + 1}));
+rows.push({id: "r", reply_to: "m1", at: 52});
+const page = recentPage("chat", rows, () => null);
+out.head = page.slice(0, 3).map((e) => e.id);
+out.rows = page.length;
+out.newest = Math.max(...page.map((e) => e.at));
+out.answers = page.filter((e) => answers.has(e)).map((e) => e.id);
+"""
+    out = run_node(paged_source(), body)
+    assert out == {"head": ["m1", "r", "m4"], "rows": 50, "newest": 52, "answers": ["r"]}
 
 
 @pytest.mark.feature("paged-done-rows-refresh-on-late-events")

@@ -6,7 +6,7 @@ import { attachable, attaching, attachmentsView, withAttachments } from "./media
 import { render } from "./render.js";
 import { jumpTo } from "./outline.js";
 import { toggles } from "./folds.js";
-import { COMMENT_PAGE, lazy, threadPage } from "./pages.js";
+import { COMMENT_PAGE, lastPage, lazy, threadPage } from "./pages.js";
 
 export const composing = {};
 export const editing = {};
@@ -79,18 +79,31 @@ function entryView(path, entry, noun) {
 
 const answers = new WeakSet();
 
-export function threaded(list) {
+function threads(list) {
   const tops = new Set(list.filter((e) => !e.reply_to).map((e) => e.id));
-  const under = new Map();
-  for (const e of list) if (tops.has(e.reply_to)) under.set(e.reply_to, [...(under.get(e.reply_to) || []), e]);
-  const out = [];
+  const units = [];
+  const byId = new Map();
   for (const e of list) {
     if (tops.has(e.reply_to)) continue;
-    out.push(e);
-    for (const answer of under.get(e.id) || []) out.push(answer);
+    units.push([e]);
+    if (!e.reply_to) byId.set(e.id, units[units.length - 1]);
   }
-  for (const e of out) if (tops.has(e.reply_to)) answers.add(e);
-  return out;
+  for (const e of list) if (tops.has(e.reply_to)) byId.get(e.reply_to).push(e);
+  return units;
+}
+
+export function threaded(list) {
+  const units = threads(list);
+  for (const unit of units) for (const answer of unit.slice(1)) answers.add(answer);
+  return units.flat();
+}
+
+export function recentPage(key, list, idOf, page) {
+  const index = new Map(list.map((e, i) => [e, i]));
+  const latest = (unit) => Math.max(...unit.map((e) => index.get(e)));
+  const byActivity = threads(list).sort((a, b) => latest(a) - latest(b)).flatMap(([top, ...rest]) => [...rest, top]);
+  const shown = new Set(lastPage(key, byActivity, idOf, page));
+  return threaded(list).filter((e) => shown.has(e));
 }
 
 export function isAnswer(entry) {
@@ -100,9 +113,9 @@ export function isAnswer(entry) {
 export function threadView(path, list, cls, page) {
   const noun = NOUN[path.split("/").pop()];
   const box = h("div", { class: cls });
-  const live = threaded(list.filter((e) => !e.deleted));
+  const live = list.filter((e) => !e.deleted);
   box.append(...threadPage(path, live, { idOf: (e) => `item-notes-${e.id}`, label: `older ${noun}s`, again: render,
-    make: (entry) => entryView(path, entry, noun) }, page));
+    make: (entry) => entryView(path, entry, noun), pick: recentPage }, page));
   if (path in composing) {
     const close = () => { delete composing[path]; render(); };
     const line = lineBox(`compose:${path}`, composing[path], `Write a ${noun}…`, (text) => {

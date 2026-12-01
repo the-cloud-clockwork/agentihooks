@@ -3,21 +3,21 @@ import { $, grow, h, newId, store, when } from "./dom.js";
 import { doc, queue } from "./sync.js";
 import { hiddenDone } from "./state.js";
 import { attachable, attachmentsView, refreshTray, withAttachments } from "./media.js";
-import { entryBody, isAnswer, threaded, wireKeys } from "./threads.js";
-import { lastPage, limit, moreButton } from "./pages.js";
+import { entryBody, isAnswer, recentPage, wireKeys } from "./threads.js";
+import { limit, moreButton } from "./pages.js";
 
 let chatSeen = 0;
 
 export function renderChat() {
   $("chat-title").textContent = `Chat · ${doc.orchestrator || "swarm"}`;
   const log = $("chat-log");
-  const list = threaded(doc.chat.filter((e) => !e.deleted));
+  const list = doc.chat.filter((e) => !e.deleted);
   $("chat-clear").hidden = !list.length;
   if ($("chat-panel").hidden) {
     delete log.dataset.sig;
     return log.replaceChildren();
   }
-  const page = lastPage("chat", list, () => null);
+  const page = recentPage("chat", list, () => null);
   const sig = `${limit("chat")}:` + page.map((e) => `${e.id}${e.sending ? "~" : ""}`).join();
   if (log.dataset.sig === sig) return;
   const stick = log.dataset.sig === undefined || log.scrollHeight - log.scrollTop - log.clientHeight < 48;
