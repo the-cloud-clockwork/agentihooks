@@ -58,6 +58,8 @@ def test_a_test_lists_the_repository_modules_its_child_processes_import(tmp_path
     for name in ("sibling", "cached", "runner"):
         (tmp_path / f"{name}.py").write_text("VALUE = 1\n")
     (tmp_path / "fresh.py").write_text("import sibling\n")
+    (tmp_path / "pkg" / "sub").mkdir(parents=True)
+    (tmp_path / "pkg" / "dotted.py").write_text("VALUE = 1\n")
     py_compile.compile(str(tmp_path / "cached.py"), doraise=True)
     script = (
         "import subprocess, sys\n"
@@ -67,9 +69,13 @@ def test_a_test_lists_the_repository_modules_its_child_processes_import(tmp_path
         "    subprocess.run([sys.executable, '-c', 'import cached'], env={}, check=True)\n"
         "def test_module_run():\n"
         "    subprocess.run([sys.executable, '-m', 'runner'], env={}, check=True)\n"
+        "def test_parent_path_import():\n"
+        "    code = \"import sys; sys.path.insert(0, 'pkg/sub/..'); import dotted\"\n"
+        "    subprocess.run([sys.executable, '-c', code], env={}, check=True)\n"
     )
     assert recorded(tmp_path, script) == {
         "test_sample.py::test_fresh_import": ["fresh.py", "sibling.py"],
         "test_sample.py::test_cached_import": ["cached.py"],
         "test_sample.py::test_module_run": ["runner.py"],
+        "test_sample.py::test_parent_path_import": ["pkg/dotted.py"],
     }
