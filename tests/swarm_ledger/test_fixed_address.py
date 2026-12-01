@@ -35,7 +35,7 @@ def test_proof_links_keep_the_explicit_spare_port(monkeypatch, tmp_path):
 
 
 @pytest.mark.feature("adopted-ledger-front-and-read-port")
-def test_the_shared_server_listens_on_its_read_port_and_admits_it(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_shared_server_keeps_its_address_and_admits_its_read_port(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LEDGER_DIR", str(Path.home() / "development-ledger"))
     monkeypatch.setenv("LEDGER_HOST", "127.0.0.1")
     monkeypatch.delenv("SWARM_ALLOWED_HOSTS", raising=False)

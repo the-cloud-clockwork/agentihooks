@@ -296,7 +296,7 @@ ledger server, every other method to the API service.
 |---|---|---|---|
 | Compose stack from `agentihooks swarm init` | nginx service `front` on `${SWARM_BIND:-127.0.0.1}:${SWARM_PORT:-8765}` | `${SWARM_LEDGER_SCHEME:-http}://swarm:8765` | `http://api:8766` |
 | Local ledger Compose file `deploy/compose/ledger.yaml` | nginx service `front` on `127.0.0.1:${LEDGER_PORT:-8765}`, host network | `127.0.0.1:${LEDGER_READ_PORT:-18765}` | `127.0.0.1:${LEDGER_API_PORT:-8766}` |
-| Workstation stack adopted with `agentihooks swarm init --adopt` (adopt overlay) | nginx service `front` on `127.0.0.1:${SWARM_PORT:-8765}`, host network | `127.0.0.1:18765` | `127.0.0.1:8766` |
+| Workstation stack adopted with `agentihooks swarm init --adopt` (adopt overlay) | nginx service `front` on `127.0.0.1:8765`, host network | `127.0.0.1:18765` | `127.0.0.1:8766` |
 | `agentihooks-swarm` chart | Traefik `IngressRoute` `<fullname>-api` on `api.publicRoute.host` | The existing ledger ingress | `<fullname>-api` port `http` for `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS` |
 
 Clients never use the front for writes; only the browser does. A smoke check of the front must read and write
@@ -372,7 +372,7 @@ so both services admit that value. Its upstreams are loopback addresses rather t
 
 `agentihooks swarm init --adopt` adds `deploy/compose/adopt.yaml` to the stack, and the overlay runs the same three
 services on the host network from the adopted checkout: `swarm` (the ledger server) on its read port 18765, `api` on
-8766 and `front` on `SWARM_PORT` (8765), rendering `deploy/compose/ledger-local-front.conf.template`.
+8766 and `front` on 8765, the shared folder's fixed address, rendering `deploy/compose/ledger-local-front.conf.template`.
 
 The adopted ledger serves the shared ledger folder, whose address is pinned to 8765 whatever `LEDGER_PORT` says. The
 ledger server therefore binds `LEDGER_READ_PORT` when it is set and keeps 8765 as its own address for links, the

@@ -298,7 +298,7 @@ def test_the_adopted_stack_renders_the_front_and_api_on_the_host_network(tmp_pat
         "SWARM_ADOPT_HOME": "/adopted/home",
         "SWARM_ADOPT_LEDGER_DIR": "/adopted/home/development-ledger",
         "SWARM_ADOPT_REDIS_URL": "redis://127.0.0.1:6379/0",
-        "SWARM_PORT": "8765",
+        "SWARM_PORT": "9765",
     }
     files = (
         "--file",
@@ -324,7 +324,14 @@ def test_the_adopted_stack_renders_the_front_and_api_on_the_host_network(tmp_pat
     )
     assert (public, read, write) == ("8765", "18765", "8766")
     assert (front["environment"]["LEDGER_READ_PORT"], front["environment"]["LEDGER_API_PORT"]) == (read, write)
-    assert "LEDGER_READ_PORT" in " ".join(swarm["healthcheck"]["test"])
+    assert swarm["healthcheck"]["test"] == [
+        "CMD",
+        "python",
+        "-c",
+        "import os, urllib.request; from scripts.swarm_ledger.ledger_link import scheme, transport; "
+        "urllib.request.urlopen(scheme() + '://127.0.0.1:' + os.environ['LEDGER_READ_PORT'] + '/healthz', "
+        "timeout=2, **transport()).read()",
+    ]
     assert api["command"] == ["python", "/adopted/code/scripts/swarm_ledger/api_service.py", "--serve"]
     assert api["environment"]["LEDGER_API_HOST"] == "127.0.0.1"
     assert api["user"] == swarm["user"] == "1000:1000"

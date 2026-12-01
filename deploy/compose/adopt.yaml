@@ -79,7 +79,7 @@ services:
         fi
         exec /docker-entrypoint.sh nginx -g 'daemon off;'
     environment:
-      LEDGER_PORT: ${SWARM_PORT:-8765}
+      LEDGER_PORT: "8765"
       LEDGER_READ_PORT: "18765"
       LEDGER_API_PORT: "8766"
       LEDGER_TLS_CERT: ${LEDGER_TLS_CERT:-}

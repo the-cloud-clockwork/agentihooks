@@ -515,7 +515,6 @@ def test_a_fresh_server_binds_its_read_port_when_one_is_set(monkeypatch: pytest.
     httpd = server.listening()
     try:
         assert httpd.socket.getsockname() == ("127.0.0.1", port)
-        assert server.PORT == 8765
     finally:
         httpd.server_close()
 
