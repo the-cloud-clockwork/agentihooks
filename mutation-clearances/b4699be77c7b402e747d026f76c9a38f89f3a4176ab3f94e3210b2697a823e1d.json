@@ -1,0 +1,6 @@
+{
+  "scripts/ci_frozen.py:scripts.ci_frozen.x_land:984423a30d5321aa36f1bdc9c040fe079272b048a254a6f326b10804375cf778": {
+    "reader": "standards-reader",
+    "reason": "Replacing the unannounced candidate diagnostic argument with None preserves the registry membership check, ValueError rejection and ordering before reading or writing candidate contents. The required registered file refusal remains intact and exact tested."
+  }
+}
