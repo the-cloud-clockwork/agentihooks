@@ -17,6 +17,7 @@ from tests.shard_budget import step_seconds
 pytestmark = pytest.mark.unit
 
 WORKFLOW = Path(__file__).parents[1] / ".github/workflows/test.yml"
+REPLAY_WORST_TIME_RATIO = 648.4 / 420.0
 EXPRESSION = re.compile(r"\$\{\{\s*([\w.]+)\s*\}\}")
 
 
@@ -723,6 +724,11 @@ def test_a_selected_leg_carries_seven_stored_test_minutes(heavy: Path, total: fl
 
 
 @pytest.mark.feature("ci-selected-leg-budget")
+def test_a_selected_leg_budget_fits_its_test_step() -> None:
+    assert ci_select.LEG_SECONDS * REPLAY_WORST_TIME_RATIO <= step_seconds("unit-selected")
+
+
+@pytest.mark.feature("ci-selected-leg-budget")
 @pytest.mark.parametrize("extra", [0.0, 0.5])
 def test_a_selected_leg_budget_keeps_the_twenty_leg_cap(tmp_path: Path, extra: float) -> None:
     files = [f"tests/test_leg{index:02}.py" for index in range(21)]
@@ -741,8 +747,12 @@ def test_a_test_file_sums_the_stored_time_of_all_its_tests(heavy: Path) -> None:
     assert len(legs) == 2
 
 
-def test_a_leg_with_no_file_is_dropped(repo):
-    assert decide(repo, ["hooks/sample.py"], seconds(test_sample=200.0)) == ("selected", [["tests/test_sample.py"]])
+@pytest.mark.feature("ci-selected-leg-budget")
+def test_a_leg_with_no_file_is_dropped(repo: Path) -> None:
+    assert decide(repo, ["hooks/sample.py"], seconds(test_sample=ci_select.LEG_SECONDS + 20.0)) == (
+        "selected",
+        [["tests/test_sample.py"]],
+    )
 
 
 def test_a_test_file_without_stored_time_counts_its_estimate(heavy):
