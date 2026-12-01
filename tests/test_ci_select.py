@@ -17,7 +17,7 @@ from tests.shard_budget import step_seconds
 pytestmark = pytest.mark.unit
 
 WORKFLOW = Path(__file__).parents[1] / ".github/workflows/test.yml"
-REPLAY_WORST_TIME_RATIO = 648.4 / 420.0
+REPLAY_WORST_TIME_RATIO = 233.0 / 312.4
 EXPRESSION = re.compile(r"\$\{\{\s*([\w.]+)\s*\}\}")
 
 
@@ -715,8 +715,8 @@ def test_a_selection_uses_one_leg_per_leg_budget_of_stored_time(heavy: Path, tot
 
 
 @pytest.mark.feature("ci-selected-leg-budget")
-@pytest.mark.parametrize(("total", "count"), [(420.0, 1), (420.5, 2), (840.0, 2), (840.5, 3)])
-def test_a_selected_leg_carries_seven_stored_test_minutes(heavy: Path, total: float, count: int) -> None:
+@pytest.mark.parametrize(("total", "count"), [(900.0, 1), (900.5, 2), (1800.0, 2), (1800.5, 3)])
+def test_a_selected_leg_carries_fifteen_stored_test_minutes(heavy: Path, total: float, count: int) -> None:
     durations = seconds(test_sample=total / 4, test_heavy1=total / 4, test_heavy2=total / 4, test_heavy3=total / 4)
     scope, legs = decide(heavy, ["hooks/sample.py"], durations)
     assert scope == "selected"
