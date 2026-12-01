@@ -1083,6 +1083,83 @@ def test_a_new_authorization_still_sizes_a_failed_or_unchecked_plan_with_a_match
     assert later["failures"] == previous["failures"]
 
 
+@pytest.mark.feature("trace-plan-authorization-keeps-size")
+@pytest.mark.parametrize("unchecked", [False, True])
+def test_a_piece_appended_to_a_failed_or_unchecked_plan_with_a_matching_hash_asks_every_piece(
+    monkeypatch: pytest.MonkeyPatch, unchecked: bool
+) -> None:
+    pieces = [piece("a"), piece("b")]
+    if unchecked:
+        monkeypatch.setattr(trace_plan, "decide", Recorder(error=ClassifierUnavailable("down")))
+    else:
+        covered(monkeypatch, 0.9, 0.9, score=2.0, confidence=0.9)
+    previous = trace_plan.trace(pieces, INTENT, None)
+    fake = covered(monkeypatch, 0.9, 0.9, 0.9)
+    later = trace_plan.trace([*pieces, piece("c")], INTENT, previous)
+    [(state, questions, _)] = fake.calls
+    assert [row["piece"] for row in state["pieces"]] == [1, 2, 3]
+    assert list(questions) == ["piece_0", "piece_1", "piece_2", "size"]
+    assert "Judge only pieces [1, 2, 3]" in questions["size"].instructions
+    assert later["verdict"] == "pass"
+
+
+@pytest.mark.feature("trace-plan-authorization-keeps-size")
+def test_a_new_authorization_under_the_same_recon_plan_keeps_the_size_and_sizes_only_new_pieces(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pieces = [piece("a"), piece("b")]
+    covered(monkeypatch, 0.9, 0.9, confidence=0.6)
+    passed = trace_plan.trace(pieces, INTENT, None, named="tests/x.py")
+    state = {**INTENT, "scope authorizations": [AUTHORIZED]}
+    covers = [("covers_0_0", 0.0), ("covers_1_0", 0.0)]
+    fake = covered(monkeypatch, 0.9, 0.9, score=2.0, confidence=0.9, covers=covers)
+    later = trace_plan.trace(pieces, state, passed, named="tests/x.py")
+    assert "size" not in fake.calls[0][1]
+    assert (later["verdict"], later["size"]) == ("pass", passed["size"])
+    fake = covered(monkeypatch, 0.9, start=2, score=0.0, confidence=0.9, covers=[("covers_2_0", 0.0)])
+    grown = trace_plan.trace([*pieces, piece("c")], state, later, named="tests/x.py")
+    [(_, questions, _)] = fake.calls
+    assert list(questions) == ["piece_2", "covers_2_0", "size"]
+    assert "Judge only pieces [3]" in questions["size"].instructions
+    assert (grown["verdict"], grown["size"], "sizes" in grown) == ("pass", passed["size"], False)
+
+
+@pytest.mark.feature("trace-plan-authorization-keeps-size")
+def test_a_plan_retraced_whole_after_its_recon_plan_changed_drops_the_earlier_larger_size(
+    ask: Callable[..., Recorder],
+) -> None:
+    ask(0.9, 0.9, confidence=0.6)
+    passed = trace_plan.trace([piece("a"), piece("b")], INTENT, None)
+    fake = ask(0.9, 0.9, 0.9, score=0.0)
+    later = trace_plan.trace([piece("a"), piece("b"), piece("c")], INTENT, passed, named="tests/x.py")
+    assert "Judge only pieces [1, 2, 3]" in fake.calls[0][1]["size"].instructions
+    assert later["size"] == {"level": 0, "name": "trivial", "confidence": 0.9}
+
+
+@pytest.mark.feature("trace-plan-authorization-keeps-size")
+def test_a_smaller_new_piece_keeps_each_repository_size_of_a_passed_two_repository_plan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    own, other = trace_plan.parse(TWO_REPOS, "t1")
+    _, previous = _two_repo_trace(monkeypatch, (1.0, 0.6), (1.0, 0.5))
+    more = trace_plan.Piece("a rule", ("agentihooks-bundle:rules/y",), "c", BUNDLE)
+    monkeypatch.setattr(trace_plan, "decide", Recorder({"piece_2": needed(0.9), "size": size(0.0, 0.9)}))
+    record = trace_plan.trace([own, other, more], INTENT, previous)
+    assert record["sizes"] == previous["sizes"]
+    assert record["size"] == {"level": 1, "name": "one pull request", "confidence": 0.6}
+
+
+@pytest.mark.feature("trace-plan-authorization-keeps-size")
+def test_no_classifier_answer_on_a_new_authorization_keeps_each_repository_size(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, passed = _two_repo_trace(monkeypatch, (1.0, 0.6), (1.0, 0.5))
+    monkeypatch.setattr(trace_plan, "decide", Recorder(error=ClassifierUnavailable("down")))
+    state = {**INTENT, "scope authorizations": [AUTHORIZED]}
+    later = trace_plan.trace(trace_plan.parse(TWO_REPOS, "t1"), state, passed)
+    assert (later["verdict"], later["size"], later["sizes"]) == ("unchecked", passed["size"], passed["sizes"])
+
+
 def test_run_saves_the_pass_and_accepts_a_cut_only_after_its_follow_up_lands(ask, tmp_path):
     from scripts.swarm.store import SwarmError
 

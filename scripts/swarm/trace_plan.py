@@ -205,7 +205,7 @@ def _known(previous: dict, pieces: list[Piece], ids: list[str], state: dict, rec
 def _passed_prefix(previous: dict, pieces: list[Piece], state: dict, recon: str) -> bool:
     """True when passed scope rows still prefix the plan under the same task, recon and repositories."""
     rows = previous.get("pieces") or []
-    if previous.get("verdict") != PASS or len(rows) > len(pieces) or previous.get("recon", "") != recon:
+    if previous.get("verdict") != PASS or previous.get("recon", "") != recon:
         return False
     head = pieces[: len(rows)]
     return (
