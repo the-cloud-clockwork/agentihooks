@@ -86,8 +86,10 @@ def test_swarm_set_of_zero_drops_the_kept_push_at_once(env: tuple[Any, ...]) -> 
     saved = env[0]
     run(SLUG, "create", "--repo", "/repo")
     saved.redis.set(saved.key(SLUG, "focus-push-pending"), KEPT)
+    saved.redis.set(saved.key(SLUG, "focus-push-pending-off"), "1")
     assert run(SLUG, "set", "focus-push-minutes=0") == 0
     assert saved.redis.get(saved.key(SLUG, "focus-push-pending")) is None
+    assert saved.redis.get(saved.key(SLUG, "focus-push-pending-off")) is None
 
 
 @pytest.mark.feature("swarm-focus-id-push")
@@ -100,6 +102,15 @@ def test_each_swarm_set_of_zero_moves_the_focus_push_off_mark(env: tuple[Any, ..
     assert run(SLUG, "set", "focus-push-minutes=60") == 0
     assert run(SLUG, "set", "focus-push-minutes=0") == 0
     assert saved.redis.get(saved.key(SLUG, "focus-push-off")) == "2"
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_a_swarm_set_of_another_key_while_the_push_is_off_leaves_the_off_mark(env: tuple[Any, ...]) -> None:
+    saved = env[0]
+    run(SLUG, "create", "--repo", "/repo")
+    assert run(SLUG, "set", "focus-push-minutes=0") == 0
+    assert run(SLUG, "set", "max-eng-agents=3") == 0
+    assert saved.redis.get(saved.key(SLUG, "focus-push-off")) == "1"
 
 
 @pytest.mark.feature("swarm-focus-id-push")
