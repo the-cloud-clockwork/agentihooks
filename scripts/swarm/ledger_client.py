@@ -54,6 +54,9 @@ EXPORT_TIMEOUT_S = 30.0
 CLEAR_BATCH = 200
 
 
+_UNSET = object()
+
+
 def offline() -> bool:
     """Whether the pass runs from its last good view, set at its start or by any step that saw the server stop."""
     from scripts.tick import view
@@ -338,8 +341,11 @@ class LedgerClient:
         state = self._call(slug, [_op("task_update", by, item=f"tasks/{task_id}", fields=fields, **guard)])
         return next((t for t in state.get("tasks", []) if t["id"] == task_id), {})
 
-    def set_enhancement(self, slug: str, task_id: str, value: str, by: str) -> None:
-        self._call(slug, [_op("task_enhancement", by, item=f"tasks/{task_id}", enhancement=value)])
+    def set_enhancement(self, slug: str, task_id: str, value: str, by: str, *, expected: object = _UNSET) -> None:
+        fields: dict[str, Any] = {"item": f"tasks/{task_id}", "enhancement": value}
+        if expected is not _UNSET:
+            fields["expected"] = expected
+        self._call(slug, [_op("task_enhancement", by, **fields)])
 
     def rename_agent(self, slug, old, new):
         self._call(slug, [_op("agent_rename", "swarm", old=old, new=new)])

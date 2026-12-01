@@ -700,12 +700,12 @@ def _scope(state: State) -> str:
 
 def _lost(slots: Sequence[Slot]) -> str:
     """Return the line the summary of a check that concludes neutral adds for its units that ended without a
-    verdict: how many, their keys and that a rerequest of the check grades them again."""
+    verdict: how many, their keys and the command that grades them again."""
     keys = [slot.key for slot in slots if slot.outcome in UNGRADED]
     listed = ", ".join(keys)
     return (
         f"\n{len(keys)} units ended without a verdict, lost by the lab: {listed}. "
-        "A rerequest of this check grades them again."
+        "Run agentihooks ci lab rerequest on this check run url to grade them again."
     )
 
 

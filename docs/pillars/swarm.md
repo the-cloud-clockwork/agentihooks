@@ -1331,7 +1331,7 @@ The Swarm panel's controls (`start`, `pause`, `stop`, `stop --now`, `close`, `re
 | `agentihooks swarm <id> status [--json]` | Config, task counts, when the last automatic snapshot was taken (`snapshots  last automatic snapshot 2026-10-05 13:15 UTC  every 30 min  kept 4`), one row per agent with its [transport capabilities](#transport-capabilities), and the health findings. An agent's model and effort are what its running session last reported (the Claude status line, a Codex hook) once that differs from the launch, with model source `session`, so a manual `/model` or `/effort` switch shows on the next tick. It also prints the host room (`host room 3: <reason>`, or `host room None: <reason>` when capacity is unavailable; see [Local host room](#local-host-room) and [Deployed host capacity](#deployed-host-capacity)) and, when the last spawn pass stopped at that room, the hold (`holding spawns: host memory room 3, 3 spawned since it was granted: <reason>`). The host room gates every spawn in manual and auto scaling after the quota seat check; master seats pass it, as they pass workstation admission, though each master launch still counts against the room. Spawns from every swarm on the host count against the room from thirty seconds before it was granted, since a new agent takes that long to show in a reading; a room held between the load watermarks keeps its first grant time, so spawns made under it keep counting. An unknown host lets spawns pass and keeps the last known room for the next reading. An operator's own master start and restore relaunches after a reboot are not gated. |
 | `agentihooks swarm <id> autoscale [--fixture <file>] [--json]` | Read only: the autoscale decision (lane ceilings, pending raise, host room and reason) and the local slots, the smaller of `local-max-agents` and this machine's hive `max-agents` (`local_slots` in `--json`), for the live swarm, or for a fixture of accounts and host readings. It never refreshes quota or writes the stored decision; `applied` is false when the swarm runs manual scaling. `swarm create` stores `scaling=auto` and prints it, caps given at create included, so a new swarm's lane ceilings follow free quota seats, host room and ready work; a master keeps it on and reads this preview with `agentihooks balance` before stating capacity. In deployed mode it reads the Kubernetes worker namespace or reports why host room is off; see [Deployed host capacity](#deployed-host-capacity). |
 | `agentihooks swarm <id> names [--json]` | The swarm code, its herdr space and every agent name the swarm gave, each with its type, number, session id and spawn and retire times. |
-| `agentihooks swarm <id> enhance sweep [--dry-run]` | Run the thin task check over every open eng and ci task read through the ledger API and queue an enhancement plan task for each thin one through the thin task pass's own writer, one thin task every three seconds so the ledger server is not flooded. It prints one JSON document, `{"dry_run": ..., "lanes": {"eng": {"count": n, "ids": [...]}, "ci": {...}}, "actions": [...]}`; `--dry-run` prints the thin task count and ids per lane and writes nothing. A rerun is safe: a marked task leaves the selection and an existing enhancement task is never added again. |
+| `agentihooks swarm <id> enhance sweep [--dry-run]` | Grade eligible unfrozen eng and ci tasks and queue needed planning, pacing writes by three seconds. Release a held target whose current specification passes only when the caller is the operator or a master. Release validates both current records before changing either; a refusal preserves the target and its planner. JSON includes `dry_run`, `held`, `lanes`, `actions`, `counts` and `release`, whose fields are `count`, `ids`, `released` and `failed`. Dry run reports candidates without writes. Repeated runs reuse the linked planner identity. |
 | `agentihooks swarm <id> launches` | Read only: a JSON list with each current agent's `agent`, acknowledged `hive` and `launched_at` in epoch milliseconds, ordered by agent name. Reads the public events interface. Missing acknowledgements and acknowledgements for another execution have null hive and launch time. Reconstructed starts use the event timestamp when no launch timestamp is recorded. A failed read exits nonzero without printing a partial report. |
 | `agentihooks swarm <id> tasks` | Read only: one JSON document, `{"tasks": [...], "freezes": [...]}`, with every task row of the swarm and every freeze and focus record, as the swarm's ledger reads them. A tool outside agentihooks reads tasks and freezes through this command and names only the swarm. An unreachable ledger exits 1 with the reason on stderr and prints nothing on stdout. |
 | `agentihooks swarm <id> merge-path [--hours N] [--json] [--post ITEM]` | The merge path into dev of the swarm's repository over the last N hours (default 24): merges an hour, Tests runs per merge by event, cancelled head runs, reruns, enqueues, queue removals by cause, head failure rate, failed queue runs, queue cycle, standard jobs per queue run, open ready pull requests and lead time. A window GitHub cannot list in full is refused, never undercounted. `--post` writes the plain line as a ledger comment on ITEM. |
@@ -4466,8 +4466,21 @@ description, which is expected to list the rules the thin check failed. The thin
 
 A description names a seam with the word seam or seams, a backticked name, a call shape such as `refresh(`, a dotted
 or snake case name, an endpoint path, or an `agentihooks` or `python -m` command. A task is never thin when it has a
-`plan_slice`, is itself a `plan` task, or has its `enhancement` field set to `planned` or `skipped`. The check only
-returns these lines: no code on `dev` copies them into a description or creates the enhancement task.
+`plan_slice`, is itself a `plan` task, or has its `enhancement` field set to `planned` or `skipped`.
+
+A complete contract carrying `must`, `check` and `judge` independently states proof. Otherwise, a proof label
+or an affirmative done when clause must begin a line or sentence and contain at least three words within that
+clause. Narrative mentions, words borrowed from a later sentence, empty or negative completion clauses and
+placeholders such as `Proof: to be decided.`, `Proof: will add later.` and `Proof: n/a n/a` do not qualify.
+Stated proof removes the other thin failures; the forty word floor still applies.
+
+Effective unfreeze and each authoritative assignment grade the current eligible task before it becomes
+claimable. Remaining freezes still hold it, and focus receives the same grading when it actually thaws work.
+Thin work receives one linked enhancement planner and remains held. Frozen targets receive no new planning;
+their existing active enhancement planners are withdrawn, including claimed, parked and blocked work. Thaw
+reuses planning withdrawn by this lifecycle when it is still needed. Completed plans and published evidence
+remain intact. Late completion or review cannot replace a current skipped or planned decision or reopen
+withdrawn work. The periodic pass reconciles existing records; it is not the assignment enforcement boundary.
 
 For swarm `demo`, planner `planner@abcdef-0001` and target `t-login` in phase `p1`, the enhancement steps read:
 
@@ -9007,9 +9020,12 @@ make that visible.
   orders pass the reply limit the read answers `413 resource_too_large` and names the command line read
   `agentihooks api --slug <id> get focus/<item>/tasks`, which lists the tasks of one order in pages.
 - **Focus unclaimed finding.** Each tick the `focus unclaimed` step counts, for every task under a focus record
-  whose verdict is `claimable`, the consecutive ticks it stays so; any other verdict drops the count. Past three
-  ticks a `focus unclaimed` health finding names the task and the focus, and the findings pass sends it to the
-  master inbox for a verdict.
+  whose verdict is `claimable`, the consecutive ticks it stays so; any other verdict drops the count. A task whose
+  lane is at or over its ceiling in the tick's quota capacity decision is not counted and its count drops. That
+  ceiling is the live autoscaled ceiling when scaling is `auto`, and otherwise the stored lane cap, where a stored
+  zero plan cap counts as one while plan work is ready and no lane holds a reservation. A lane whose ceiling is zero
+  counts as full. Past three ticks a `focus unclaimed` health finding names the task and the focus, and the findings
+  pass sends it to the master inbox for a verdict.
 
 The master reads the focus read every loop; the master refocus block and the swarm master skill carry that
 obligation.
