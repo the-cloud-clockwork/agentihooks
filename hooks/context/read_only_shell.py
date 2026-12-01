@@ -893,8 +893,7 @@ def _first(scripts: list[str], cwd: Path | None, roots: list[Path]) -> str:
 
 
 def _script_input(words: list[str]) -> bool:
-    """Whether a shell reads its script from its input or a process substitution: no operand, or a substituted first
-    one."""
+    """Whether a shell reads its script from its input or from a process substitution given as its first operand."""
     operand = next((word for word in words[1:] if not word.startswith("-")), "")
     return not operand or operand.startswith(PROCESSES)
 
