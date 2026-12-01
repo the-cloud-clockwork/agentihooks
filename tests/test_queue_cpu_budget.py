@@ -100,8 +100,26 @@ def test_queue_split_consumes_exact_requested_millicores(tmp_path: Path, monkeyp
 @pytest.mark.feature("queue-plan-fits-requested-cpu")
 def test_required_cpu_metadata_rejects_invalid_millicores(monkeypatch: pytest.MonkeyPatch, raw: str) -> None:
     monkeypatch.setenv("CI_CPU_REQUEST_MILLICORES", raw)
-    with pytest.raises(SystemExit, match="CI_CPU_REQUEST_MILLICORES"):
+    with pytest.raises(SystemExit) as caught:
         ci_cpu_quota.requested_cpus()
+    assert str(caught.value) == "CI_CPU_REQUEST_MILLICORES must be a positive integer"
+
+
+@pytest.mark.parametrize(
+    ("raw", "cpus", "source"),
+    [(None, 1.85, "versioned queue request"), ("1", 0.001, "pod metadata"), ("1850", 1.85, "pod metadata")],
+)
+@pytest.mark.feature("queue-plan-fits-requested-cpu")
+def test_requested_cpu_records_exact_capacity_and_source(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], raw: str | None, cpus: float, source: str
+) -> None:
+    monkeypatch.delenv("CI_CPU_REQUEST_MILLICORES", raising=False)
+    if raw is not None:
+        monkeypatch.setenv("CI_CPU_REQUEST_MILLICORES", raw)
+    assert ci_cpu_quota.requested_cpus() == cpus
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == f"queue CPU request {cpus:g}: {source}\n"
 
 
 @pytest.mark.feature("queue-plan-fits-requested-cpu")
