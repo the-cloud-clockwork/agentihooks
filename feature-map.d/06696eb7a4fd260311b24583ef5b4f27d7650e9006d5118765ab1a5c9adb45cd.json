@@ -2,7 +2,7 @@
   "id": "ledger-page-bounded-section-loads",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-page-section-reland",
-  "behaviour": "The ledger page loads each section and swarm part through its own read, and a failed read blanks only its own section. The scalar list sections and a warm meta section read their cache key from the ledger generation without loading task rows, many swarm part reads of one published status share one parse, and the page seed with its change rereads at one revision stays under half a task rows dump of traced memory.",
+  "behaviour": "The ledger page loads each section and swarm part through its own read, and a failed read blanks only its own section. The page runs at most a fixed number of section reads at once, retries included. The scalar list sections and a warm meta section read their cache key from the ledger generation without loading task rows, many swarm part reads of one published status share one parse, and the page seed with its change rereads at one revision stays under half a task rows dump of traced memory.",
   "seam": "GET ledger sections/name and swarm/key from the page seed; repository generation",
   "tests": [
     "tests/swarm_ledger/test_page_section_bounds.py::test_the_repository_reads_one_ledger_generation_without_loading_its_tasks",
@@ -22,6 +22,7 @@
     "tests/swarm_ledger/test_page_section_loads.py::test_all_reads_start_and_siblings_render_while_meta_is_pending",
     "tests/swarm_ledger/test_page_section_loads.py::test_a_failed_section_retries_without_reading_successful_siblings",
     "tests/swarm_ledger/test_page_section_loads.py::test_one_failed_swarm_part_leaves_the_other_strips_shown",
-    "tests/swarm_ledger/test_design_system.py::test_the_unreadable_section_rule_is_mirrored"
+    "tests/swarm_ledger/test_design_system.py::test_the_unreadable_section_rule_is_mirrored",
+    "tests/swarm_ledger/test_page_section_loads.py::test_the_page_holds_its_section_reads_to_the_read_cap"
   ]
 }

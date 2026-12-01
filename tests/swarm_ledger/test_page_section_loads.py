@@ -283,6 +283,47 @@ def test_a_row_patch_retries_a_failed_first_page_without_losing_untouched_rows(
     assert page.locator('[data-read-error="tasks"]').count() == 0
 
 
+HELD_READS = """(() => {
+  const original = window.fetch;
+  const named = /\\/ledgers\\/[^/]+\\/(sections\\/|swarm\\/|(tasks|phases|followups|alerts|slices|freezes|notifications)\\?)/;
+  window.heldReads = [];
+  window.mostReads = 0;
+  let running = 0;
+  window.fetch = (url, options) => {
+    if (!named.test(String(url))) return original(url, options);
+    running++;
+    window.mostReads = Math.max(window.mostReads, running);
+    return new Promise((resolve) => window.heldReads.push(resolve))
+      .then(() => original(url, options))
+      .finally(() => { running--; });
+  };
+  window.releaseReads = () => { for (const resolve of window.heldReads.splice(0)) resolve(); };
+})()"""
+
+
+@pytest.mark.feature("ledger-page-bounded-section-loads")
+def test_the_page_holds_its_section_reads_to_the_read_cap(section_page: tuple[Any, dict[str, Any]]) -> None:
+    page, state = section_page
+    state["failed"].add("sections/notes")
+    page.add_init_script(HELD_READS)
+    page.goto(PAGE_URL)
+    cap = page.evaluate(
+        """async () => {
+      const main = document.querySelector("script[type=module]").src;
+      return (await import(new URL("read_state.js", main))).READS_AT_ONCE;
+    }"""
+    )
+    assert 0 < cap < len(READS)
+    page.wait_for_function(f"() => window.heldReads.length === {cap}", timeout=15000)
+    page.wait_for_timeout(500)
+    assert page.evaluate("window.heldReads.length") == cap
+    page.evaluate("() => { window.releasing = setInterval(window.releaseReads, 20); }")
+    readable_siblings(page, "notes")
+    page.wait_for_selector('[data-read-error="notes"]', state="attached", timeout=15000)
+    page.wait_for_function("() => window.heldReads.length === 0 && window.mostReads > 0", timeout=15000)
+    assert page.evaluate("window.mostReads") == cap
+
+
 @pytest.mark.feature("ledger-page-bounded-section-loads")
 def test_a_failed_reread_keeps_the_shown_rows_and_adds_one_unreadable_line(
     section_page: tuple[Any, dict[str, Any]],
