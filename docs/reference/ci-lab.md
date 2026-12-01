@@ -2795,7 +2795,15 @@ group, even when another branch or pull request names it. The merge queue delete
 soon as the group's own Actions run ends, so a head that merged with its group, which dev then
 reaches, keeps grading to its verdict. `Expander.dev_reaches` answers from the dev head fetched into
 the mirror alone. Each uncarried head is asked until it answers yes, and a yes is remembered for the
-life of the scheduler, since dev never rewinds; a no retires the grade in the same pass. A closed
+life of the scheduler, since dev never rewinds; a no retires the grade in the same pass. A merged
+head is closed too while the day's budget sheds its class, read from the previous pass, and its
+grade's last summary still holds a unit held for the budget or a waiting job the queue holds
+pending: no worker leases those before the next budget reset, which would queue them ahead of every
+live group. Such a grade prints `retired <run>: <head> merged while the queue class is shed, dropped
+<n> pending units`, and its leased jobs run on uncollected, as an ejected group's do. A merged head
+whose units have all started, or whose waiting jobs a worker leased since that summary, still grades
+to its verdict. While its class is not shed a merged grade keeps its pending units, which lease in
+enqueue order with those of later groups. A closed
 grade's document and origin are deleted, the run leaves
 `agentihooks-ci:grades` with its revision and demand record, and the pending jobs of its head are dropped, unless another live grade of any
 repository grades that head, since a job names its head alone. Its leased jobs keep their leases:
