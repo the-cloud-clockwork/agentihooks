@@ -49,11 +49,9 @@ def keep_newest(folder: Path, limit: int, keep: str | None = None) -> None:
         shutil.rmtree(path)
 
 
-def ci_samples(
-    folder: Path, version: str = "*", run: str = "*", name: str = "durations.json"
-) -> list[dict[str, float]]:
+def ci_samples(folder: Path, version: str = "*", run: str = "*") -> list[dict[str, float]]:
     samples = []
-    for path in sorted(folder.glob(f"{run}/durations-{version}-*/{name}")):
+    for path in sorted(folder.glob(f"{run}/durations-{version}-*/durations.json")):
         try:
             durations = json.loads(path.read_text()).items()
         except (ValueError, AttributeError) as error:
