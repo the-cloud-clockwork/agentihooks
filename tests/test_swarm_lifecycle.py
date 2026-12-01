@@ -2,6 +2,7 @@ import io
 import json
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -421,7 +422,7 @@ def test_the_ledger_server_admits_the_offer_the_published_status_gave_an_agent_o
     monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
     monkeypatch.setattr(ledger_server, "swarm_status", lambda slug: {"swarm": slug})
 
-    def send(agent: AgentRecord, op: str) -> tuple:
+    def send(agent: AgentRecord, op: str) -> tuple[dict[str, Any] | None, str]:
         sent = {"action": "lifecycle", "control": "drain", "agent": agent.name, "op": op}
         return api_service.lifecycle_control(
             SLUG, {**sent, **{key: offers[agent.name][key] for key in lifecycle.SEEN}}, True

@@ -2,6 +2,7 @@ import hashlib
 import json
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 from scripts.swarm import command_runner, commands, lifecycle
@@ -77,7 +78,7 @@ class World:
         rows = {f"tasks/{task}/state": {"rev": rev} for task, rev in self.data["task_revisions"].items()}
         return {"_meta": {"stamps": rows}}
 
-    def tasks(self) -> tuple:
+    def tasks(self) -> tuple[int, dict[str, Any], list[dict[str, Any]]]:
         return 1, {}, [{"id": task, "state": "claimed"} for task in self.data["task_revisions"]]
 
     def tick(self) -> list[str]:

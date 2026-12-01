@@ -4,7 +4,7 @@ from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 from urllib.parse import unquote, urlsplit
 
@@ -81,7 +81,7 @@ class Swarm:
         rows = {f"tasks/{task}/state": {"rev": rev} for task, rev in self.data["task_revisions"].items()}
         return {"_meta": {"stamps": rows}}
 
-    def tasks(self) -> tuple:
+    def tasks(self) -> tuple[int, dict[str, Any], list[dict[str, Any]]]:
         return 1, {}, [{"id": task, "state": "claimed"} for task in self.data["task_revisions"]]
 
     def launch(self, now_ms: int) -> None:
