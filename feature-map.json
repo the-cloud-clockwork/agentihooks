@@ -2,6 +2,17 @@
   "fragments": true,
   "features": [
     {
+      "id": "pr-sonar-acquires-runner-after-unit-coverage",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-pr-sonar-after-unit",
+      "behaviour": "Pull request Sonar requests its runner only after both full and selected unit coverage producers finish, while its condition permits the inactive producer to skip and preserves analysis after a producer failure.",
+      "seam": "The Tests workflow sonar job dependencies and explicit status condition",
+      "tests": [
+        "tests/test_ci_sonar_workflow.py::test_pr_sonar_waits_for_each_coverage_producer",
+        "tests/test_ci_sonar_workflow.py::test_pr_sonar_allows_the_inactive_coverage_producer_to_skip"
+      ]
+    },
+    {
       "id": "events-consumer-expiry-reuse",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-nats-consumer-expiry-reuse",
