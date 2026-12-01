@@ -2,9 +2,9 @@ import json
 from pathlib import Path
 
 import pytest
-from scripts.ci_lab.keys import StaticInputs, Toolchain, static_key
 
 from scripts.ci_lab import scheduler, static_exclusions
+from scripts.ci_lab.digests import StaticInputs, Toolchain, static_key
 from scripts.ci_lab.scheduler import GradeRequest
 from scripts.ci_lab.static_gates import StaticGate
 from scripts.ci_lab.units import Priority
