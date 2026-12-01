@@ -396,6 +396,43 @@ def test_the_ledger_server_queues_through_lifecycle_and_returns_fresh_status(sto
     assert api_service.lifecycle_control(SLUG, body(agent, "drain"), True) == (None, "no such ledger")
 
 
+@pytest.mark.feature("lifecycle-control-live-task-revisions")
+def test_the_ledger_server_admits_the_offer_the_published_status_gave_an_agent_on_a_done_task(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm import status
+    from scripts.swarm_ledger.api import task_list
+
+    monkeypatch.setattr(status, "page_quota", lambda: {})
+    finished, current = kube(store, "eng-1@life", "t-done"), kube(store, "eng-3@life", "t-open")
+    stamps = {"tasks/t-done/state": {"rev": 7}, "tasks/t-open/state": {"rev": 3}}
+    tasks = [{"id": "t-done", "state": "done", "done": True}, {"id": "t-open", "state": "claimed"}]
+    publish(store, status.status_report(store, SLUG, {"tasks": tasks, "_meta": {"stamps": stamps}})["task_revisions"])
+    offers = commands.view(store, SLUG)["lifecycle"]["agents"]
+    monkeypatch.setattr(
+        ledger_server.repository,
+        "read",
+        lambda slug, *keys: {(SLUG, STAMPS): {"_meta": {"stamps": stamps}}}[(slug, keys)],
+    )
+    monkeypatch.setattr(task_list, "rows", lambda repository, slug: (1, {}, tasks))
+    monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
+    monkeypatch.setattr(ledger_server, "swarm_status", lambda slug: {"swarm": slug})
+
+    def send(agent: AgentRecord, op: str) -> tuple:
+        sent = {"action": "lifecycle", "control": "drain", "agent": agent.name, "op": op}
+        return api_service.lifecycle_control(
+            SLUG, {**sent, **{key: offers[agent.name][key] for key in lifecycle.SEEN}}, True
+        )
+
+    assert offers[finished.name]["task_revision"] == 0
+    assert send(finished, "op-done-1") == ({"swarm": SLUG}, "")
+    assert len(queued(store)) == 1
+    stamps["tasks/t-open/state"] = {"rev": 4}
+    with pytest.raises(lifecycle.Refused) as caught:
+        send(current, "op-open-1")
+    assert str(caught.value) == STALE
+
+
 def test_submit_still_queues_one_pending_row(store):
     row = commands.submit(store, SLUG, "swarm", ["pause"])
     assert json.loads(store.redis.hget(store.key(SLUG, "commands"), row["id"]))["argv"] == ["pause"]
