@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1343 · 2026-12-01
+
+### 2026-12-01 · f5f639829703 · #14586 · @nestorcolt
+
+**Select protected gate tests for stored frozen candidates**
+
+This change fixes a gap where a pull request that only modified a stored frozen gate candidate could bypass protected registry tests, since the selector only checked changed paths and blob filenames while the candidate loader reads a directory via constants. The mapping now adds FROZEN_GATES.json and gate_protected.FROZEN as needles, so candidate edits reliably select the registry reader tests. This closes a real gap demonstrated by a prior PR that passed selected tests but failed a same-head focused proof, ensuring broken candidates are caught before the merge queue.
+
+### 2026-12-01 · 72753e8c4f04 · #14428 · @agenticore-app
+
+**Admit the reviewed merge group verdict contracts**
+
+This change extends the protected grader to recognize merge group events alongside pull requests, accepting the reviewed verdict rendering, its exact summary prefix, and a lab-aware early queue watcher, while strictly validating job fields, base/head, dependency installation, and policy membership to reject any weakened or inconsistent forms. It installs only the exact approved grader and reuse source bytes, refreshes golden fixtures, and adds regression and oracle tests. Actions queue grading and current pull request behavior are preserved unchanged, laying groundwork for a later separate change that will consume these verdicts at runtime.
+
 ## v2.17.1342 · 2026-12-01
 
 ### 2026-12-01 · 803b53365ac7 · #14594 · @agenticore-app
