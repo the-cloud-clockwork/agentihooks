@@ -121,6 +121,16 @@ def test_summary_counts_bundle_flakes_once_and_uses_the_newest_attempt(tmp_path:
 
 
 @pytest.mark.feature("selected-unit-records-bundle")
+def test_summary_keeps_distinct_bundle_legs_that_share_an_attempt(tmp_path: Path) -> None:
+    for leg, outcome in ((1, "flaky"), (2, "failed")):
+        folder = tmp_path / f"durations-3.12-{leg}-3"
+        folder.mkdir()
+        (folder / "durations.json").write_text(json.dumps({"same_test": 1}))
+        (folder / "flakes.jsonl").write_text(json.dumps({"test": "same_test", "outcome": outcome}) + "\n")
+    assert ci_gate_summary.counts(tmp_path) == {"ran": 2, "flaky": 1, "failed": 1}
+
+
+@pytest.mark.feature("selected-unit-records-bundle")
 def test_summary_does_not_resurrect_a_flake_missing_from_the_newest_bundle(tmp_path: Path) -> None:
     old = tmp_path / "durations-3.12-1-1"
     old.mkdir()

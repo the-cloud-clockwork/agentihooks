@@ -11,6 +11,7 @@
     "tests/test_ci_selected_bundle.py::test_branch_planning_accepts_bundles_and_historical_records",
     "tests/test_ci_selected_bundle.py::test_branch_coverage_reads_only_the_requested_attempt_of_bundles_and_legacy",
     "tests/test_ci_selected_bundle.py::test_summary_counts_bundle_flakes_once_and_uses_the_newest_attempt",
+    "tests/test_ci_selected_bundle.py::test_summary_keeps_distinct_bundle_legs_that_share_an_attempt",
     "tests/test_ci_selected_bundle.py::test_summary_does_not_resurrect_a_flake_missing_from_the_newest_bundle",
     "tests/test_ci_selected_bundle.py::test_sonar_normalizes_the_newest_bundle_without_losing_legacy_coverage"
   ],
