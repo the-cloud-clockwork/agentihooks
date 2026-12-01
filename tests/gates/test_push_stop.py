@@ -1345,12 +1345,13 @@ def test_a_declared_checks_wait_preserves_publication_and_commit_obligations(
     rig.commit()
     if dirty:
         (rig.tree / "dirty").write_text("uncommitted")
-    wait_on(rig, {"kind": "checks", "target": target}, at=NOW - 1, until=until)
+    wait_on(rig, {"kind": "checks", "target": target}, at=NOW - 60_000, until=until)
     pull = None if changes.get("missing") else running_pull(**changes)
     views = iter((None, pull, pull))
     rig.gate._github = lambda url: next(views)
-    with patch("scripts.gates.push_stop.push", return_value=False):
+    with patch("scripts.gates.push_stop.push", return_value=False) as publication:
         assert not rig.stop().allowed
+        publication.assert_called_once()
     assert rig.remote_head() == ""
 
 
