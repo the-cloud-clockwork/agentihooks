@@ -368,7 +368,7 @@ def stream_resources(slug: str) -> dict:
 
 
 SUMMARIES: dict[str, tuple[object, dict]] = {}
-SECTIONS: dict[tuple[str, str], tuple[tuple[Any, ...], tuple[str, bool] | None, Any, dict[str, Any]]] = {}
+SECTIONS: dict[tuple[str, str], tuple[int, tuple[str, bool] | None, Any, dict[str, Any]]] = {}
 SUMMARY_BUILDS: dict[str, threading.Lock] = {}
 
 
@@ -401,19 +401,19 @@ def ledger_section(slug: str, name: str) -> Any:
     from scripts.swarm_ledger.api import summary, task_list
 
     keys = summary.PART_READS[name]
-    stored = task_list.rows(repository, slug)
+    generation: int = repository.generation(slug)
     holds: tuple[str, bool] | None = doctor_holds(slug) if name == "marks" else None
     cache_key = (slug, name)
     with SUMMARY_BUILDS.setdefault(f"{slug}/sections/{name}", threading.Lock()):
         held = SECTIONS.get(cache_key)
-        if held is None or held[0] is not stored or held[1] != holds:
+        if held is None or held[0] != generation or held[1] != holds:
             read: dict[str, Any] = repository.read(slug, *(key for key in keys if key != "tasks"))
             parts: dict[str, Any] = {key: value for key, value in read.items() if key in keys}
             if "tasks" in keys:
-                parts["tasks"] = stored[2]
+                parts["tasks"] = task_list.rows(repository, slug)[2]
             built = summary.part(name, parts, PAGE_LIMITS) if holds is None else summary.marks_part(parts, holds)
             members: dict[str, Any] = parts.get("_meta") or {}
-            held = (stored, holds, built, members)
+            held = (generation, holds, built, members)
             SECTIONS[cache_key] = held
     result, meta = held[2], held[3]
     if name == "meta":
