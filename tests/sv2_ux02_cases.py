@@ -65,7 +65,9 @@ class World:
             patch.object(ledger_server, "swarm_store", return_value=self.store),
             patch.object(ledger_server, "swarm_status", return_value={}),
             patch.object(ledger_server.repository, "read", return_value=self.stamps()),
-            patch.object(ledger_server.repository, "task_rows", side_effect=lambda slug: {self.slug: self.tasks()}[slug]),
+            patch.object(
+                ledger_server.repository, "task_rows", side_effect=lambda slug: {self.slug: self.tasks()}[slug]
+            ),
         ):
             try:
                 api_service.lifecycle_control(self.slug, body, True)
