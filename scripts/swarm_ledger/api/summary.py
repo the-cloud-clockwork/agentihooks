@@ -17,6 +17,7 @@ GRAPH = cast(Graph, hierarchy)
 CLOSING = cast(Closing, ledger_closed)
 
 PAGED = ("tasks", "phases", "followups", "alerts", "notifications", "slices", "freezes", "artifacts", "plans")
+META_KEPT = ("rev", "updated_at", "created_at", "time_left", "stats_refresh", "seed_error", "warnings", "task_revision")
 READS = (
     *(field.name for field in fields(models.Ledger) if field.name != "tasks"),
     "time_left_minutes",
@@ -24,9 +25,8 @@ READS = (
     "policy",
     "summary",
     "size",
-    "_meta",
+    *(f"_meta.{key}" for key in (*META_KEPT, "events", "members")),
 )
-META_KEPT = ("rev", "updated_at", "created_at", "time_left", "stats_refresh", "seed_error", "warnings", "task_revision")
 CLOSED_KEPT = ("hidden", "kept", "groups")
 EVENTS_KEPT = 150
 LIST_PARTS = ("priorities", "questions", "notes", "chat", "artifacts", "artifact_trash", "sources", "plans")

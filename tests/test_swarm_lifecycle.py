@@ -460,11 +460,10 @@ def test_a_lifecycle_control_leaves_no_task_rows_in_the_api_cache_after_its_hold
     monkeypatch.setattr(ledger_server, "stored", SimpleNamespace(forget=lambda: 0))
     monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
     monkeypatch.setattr(ledger_server, "swarm_status", lambda slug: {"swarm": slug})
-    with api_service.Hold().held():
-        assert api_service.lifecycle_control(SLUG, body(agent, "drain", revisions={"t1": 3}), True) == (
-            {"swarm": SLUG},
-            "",
-        )
+    assert api_service.lifecycle_control(SLUG, body(agent, "drain", revisions={"t1": 3}), True) == (
+        {"swarm": SLUG},
+        "",
+    )
     assert task_list.HELD == {}
 
 

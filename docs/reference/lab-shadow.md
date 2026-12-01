@@ -127,9 +127,9 @@ and takes each distinct head once. For each head it reads every check run on the
   count, where the shadow recorder keeps that earlier verdict.
 - **Start of the wait.** The `started_at` of the newest `github-actions` check run named
   `lab-verdict` on the head, the job of the Tests workflow that waits for the lab's verdicts. A
-  head with no such check run, or whose newest one has not started, holds no start. Merge group
-  heads hold none: the job runs on pull requests only. The start comes from the same check run
-  listing, so it costs no extra GitHub call.
+  head with no such check run, or whose newest one has not started, holds no start. The job also
+  runs on merge group heads, from the group's protected base, but only a pull request report counts
+  the wait from its start. The start comes from the same check run listing, so it costs no extra GitHub call.
 
 A head leaves the window, and the next older head takes its place, when any Actions job of the
 gate was cancelled, is still running, or none of them graded. A unit job that the workflow reran
@@ -175,7 +175,8 @@ steps, so the count is the stricter of the two. A head with no lab verdict or no
 `lab-verdict` job is not inside. A head whose Tests run was rerun holds a newer job, so its start
 moves later.
 
-The merge group event has no such job, so its rule keeps the first three counts.
+A merge group runs the same `lab-verdict` job on its own head, but its rule keeps the first three
+counts and measures no wait.
 
 ### Windows other than 50
 

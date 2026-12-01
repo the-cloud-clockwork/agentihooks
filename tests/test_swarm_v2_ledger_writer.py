@@ -619,7 +619,9 @@ def test_the_api_service_binds_its_own_address_and_names_it_in_the_start_line(
     monkeypatch.setattr(api_service.signal, "signal", record)
     api_service.serve()
     built = cast(Mock, server.ThreadingHTTPServer)
-    built.assert_called_once_with((api_service.HOST, api_service.PORT), api_service.ApiHandler, bind_and_activate=False)
+    built.assert_called_once_with(
+        (api_service.HOST, api_service.PORT), api_service.WriteHandler, bind_and_activate=False
+    )
     thread = cast(Mock, server.threading.Thread)
     upkeep = next(call for call in thread.call_args_list if call.kwargs.get("target") == retrying(api_service.upkeep))
     assert upkeep.kwargs["daemon"] is True

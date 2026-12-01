@@ -1,6 +1,7 @@
-"""Operator priority preemption: an urgent or focused task still claimable a tick after its lane filled asks the
-lowest ranked holder that is neither urgent nor focused, a deferred follow up before any planned work, through its
-inbox, to push and hand off. Nothing is frozen; the freed seat is held for the waiting task: its lane is reserved
+"""Operator priority preemption asks a holder to push and hand off when urgent or focused work remains claimable
+one tick after its lane fills. Deferred follow ups precede planned work; nondeferred urgent holders are protected.
+Eligible unfocused holders are preferred. Urgent waiting work falls back to focused nonurgent holders.
+Nothing is frozen; the freed seat is held for the waiting task: its lane is reserved
 until the task is claimed or the ask's ten minute window expires, so the autoscaler and the plan floor read the
 reservation back and give that seat to no other lane."""
 
@@ -234,7 +235,9 @@ def _victim(
     urgent: bool,
 ) -> AgentRecord | None:
     candidates = [
-        a for a in holders if rows.get(a.task, {}).get("id") and rows[a.task].get("rank") != URGENT and fits(a)
+        a
+        for a in holders
+        if rows.get(a.task, {}).get("id") and (a.task in back or rows[a.task].get("rank") != URGENT) and fits(a)
     ]
     lower = [a for a in candidates if not preferred(rows[a.task], doc, graph, back)]
     if not lower and urgent:

@@ -1475,7 +1475,7 @@ class Scheduler:
         quiet = self._quiets.get(run)
         if quiet is None or CLASSES[quiet.tier] not in self.shed:
             return False
-        return quiet.held or "pending" in self.queue.states(quiet.waiting)
+        return quiet.held or "pending" in self.queue.states([*quiet.waiting, *quiet.started])
 
     def _dev_reaches(self, repo: str, head: str) -> bool:
         """Return whether the dev branch of the repository reaches a merge group head, asking the expander only until

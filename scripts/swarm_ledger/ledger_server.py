@@ -408,7 +408,8 @@ def ledger_section(slug: str, name: str) -> Any:
         held = SECTIONS.get(cache_key)
         if held is None or held[0] is not stored or held[1] != holds:
             read: dict[str, Any] = repository.read(slug, *(key for key in keys if key != "tasks"))
-            parts: dict[str, Any] = {key: value for key, value in read.items() if key in keys}
+            names = {key.partition(".")[0] for key in keys}
+            parts: dict[str, Any] = {key: value for key, value in read.items() if key in names}
             if "tasks" in keys:
                 parts["tasks"] = stored[2]
             built = summary.part(name, parts, PAGE_LIMITS) if holds is None else summary.marks_part(parts, holds)
@@ -939,8 +940,8 @@ def listening(
     handler: type[BaseHTTPRequestHandler] = Handler,
     address: tuple[str, int] | None = None,
 ) -> ThreadingHTTPServer:
-    """An HTTP server for ``handler`` on ``address``, the ledger server's own by default, on ``listener`` when given."""
-    server = ThreadingHTTPServer(address or (HOST, PORT), handler, bind_and_activate=False)
+    """An HTTP server for ``handler`` on ``address``, the ledger server's own read port by default, on ``listener`` when given."""
+    server = ThreadingHTTPServer(address or (HOST, ledger_link.listen_port(PORT)), handler, bind_and_activate=False)
     server.request_queue_size = 128
     if listener is None:
         server.server_bind()
@@ -1094,7 +1095,7 @@ def port_held() -> bool:
     with socket.socket() as probe:
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
-            probe.bind((HOST, PORT))
+            probe.bind((HOST, ledger_link.listen_port(PORT)))
         except OSError as exc:
             if exc.errno != errno.EADDRINUSE:
                 raise
