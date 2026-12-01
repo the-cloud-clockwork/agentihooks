@@ -45,6 +45,24 @@ def _tool(env) -> dict:
     }
 
 
+def test_npm_dep_with_several_packages_reports_missing_one_as_unsatisfied(monkeypatch):
+    installed = {"js-yaml"}
+    dep = deps_preflight.Dep(
+        id="dual-npm",
+        kind="npm",
+        check=("npm", "ls", "--global", "js-yaml", "playwright-core"),
+        install=("npm", "install", "--global", "js-yaml@^4.1.0", "playwright-core@^1.52.0"),
+    )
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        packages = set(argv[3:])
+        code = 0 if installed & packages else 1
+        return subprocess.CompletedProcess(argv, code)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert deps_preflight.satisfied(dep) is False
+
+
 def test_missing_installable_dep_is_installed_and_logged(env):
     env["write"]([_tool(env)])
     assert deps_preflight.ensure(quiet=True) == 0
