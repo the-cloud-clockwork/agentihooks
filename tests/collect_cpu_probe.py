@@ -32,7 +32,7 @@ def pytest_load_initial_conftests(early_config: Any, parser: Any, args: list[str
         add("shard_plan", started)
         return result
 
-    conftest._shard_files = plan
+    setattr(conftest, "_shard_files", plan)
     from tests.dep_inputs import DepInputs
 
     original_imports = DepInputs.module_imports
@@ -56,11 +56,14 @@ def pytest_load_initial_conftests(early_config: Any, parser: Any, args: list[str
     DepInputs.pytest_collection_finish = finish
 
 
-@pytest.hookimpl(wrapper=True, tryfirst=True)
-def pytest_configure(config: Any) -> Generator[None, None, None]:
-    started = time.process_time()
-    yield
-    add("configure", started)
+@pytest.hookimpl(tryfirst=True)
+def pytest_configure(config: Any) -> None:
+    PHASES["pre_configure"] = time.process_time() - START
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_sessionstart(session: Any) -> None:
+    add("configure", START + PHASES["pre_configure"])
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
