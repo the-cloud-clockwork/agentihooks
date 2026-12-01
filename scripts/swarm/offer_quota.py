@@ -107,3 +107,13 @@ class Fit:
         admitted = bool(available(self.config, self.lane, data["quota"], self.rows, self.environ))
         self.held = self.held or not admitted
         return admitted
+
+    def free(self) -> bool:
+        """True while an offer on the lane may still fit: the master lane reads no account, and every other lane needs
+        one account row of any harness the quota exclusion leaves free."""
+        if self.lane == MASTER:
+            return True
+        if self.rows is None:
+            self.rows = self.read(self.environ, time.time(), refresh=False)
+        thresholds = getattr(quota_handoff.Thresholds, "from_env")(self.environ)
+        return any(not getattr(quota_handoff, "exclusion")(row, thresholds) for row in self.rows)

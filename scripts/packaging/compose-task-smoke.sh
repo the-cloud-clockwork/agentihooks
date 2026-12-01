@@ -51,7 +51,11 @@ from scripts.swarm_v2.runtime.base import Outcome, SpawnRequest, Status
 
 store, slug, hive = connect(), os.environ["SLUG"], "compose-task-hive"
 create(slug, {"title": "Compose task proof", "phases": [{"title": "Run one task to done"}],
-              "tasks": [{"title": "Report the stack is up", "phase": "p1", "lane": "eng"}]}, "swarm")
+              "tasks": [{"title": "Report the stack is up", "phase": "p1", "lane": "eng", "description": (
+                  "The stand in agent reports that the compose stack is up: it runs the swarm done command with the "
+                  "docker compose command it ran and the healthy redis, nats and swarm services it saw as its proof. "
+                  "Done when the hub settles this task to done, its claim released and its execution finished.")}]},
+       "swarm")
 store.create(SwarmConfig(slug, "/data", 1, 1))
 ledger = LedgerClient(service=True)
 ledger.update_task(slug, "t1", {"kind": "ops"})

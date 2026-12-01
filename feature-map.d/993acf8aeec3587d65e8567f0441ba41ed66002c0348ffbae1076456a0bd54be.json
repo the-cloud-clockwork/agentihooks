@@ -1,0 +1,11 @@
+{
+  "id": "instruction-register-conflict-rubric",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ire-rerank-conflict-rubric",
+  "behaviour": "Instruction reranking defines conflicting or replacing culture and seat note candidates as highly relevant in either candidate order, while preserving every candidate score and the relevance floor. Rerank and judge chat requests send explicit temperature zero.",
+  "seam": "scripts.instruction_register.gateway.GatewayReranker.rerank and ChatJudge.judge",
+  "tests": [
+    "tests/instruction_register/test_gateway.py::test_rerank_request_defines_conflicting_replacements_as_relevant",
+    "tests/instruction_register/test_gateway.py::test_instruction_chat_requests_set_explicit_temperature"
+  ]
+}
