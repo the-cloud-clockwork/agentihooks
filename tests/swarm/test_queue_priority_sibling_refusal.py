@@ -91,7 +91,11 @@ def refusing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Refusing:
     monkeypatch.setattr(ledger, "REMOTE_READ_PAUSE", 0)
 
     def serve(
-        tasks: list[dict[str, Any]], records: list[dict[str, str]], node: str = "", refused: Refusal = missing
+        tasks: list[dict[str, Any]],
+        records: list[dict[str, str]],
+        node: str = "",
+        refused: Refusal = missing,
+        read: str = "hierarchy/ancestors/",
     ) -> list[str]:
         repository = store.SQLiteLedgerRepository(tmp_path / store.DATABASE)
         repository.import_document(SLUG, ledger_state(tasks, records, 0))
@@ -100,7 +104,7 @@ def refusing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Refusing:
 
         def transport(slug: str, path: str, payload: dict[str, Any] | None) -> dict[str, Any]:
             requests.append(path)
-            if node and path == f"hierarchy/ancestors/{node}":
+            if node and path == f"{read}{node}":
                 raise refused(path)
             try:
                 return routes.ledger_read(services, slug, path.partition("?")[0], routes.pagination(path))
@@ -150,6 +154,45 @@ def test_a_refused_read_is_raised_when_no_other_task_is_entitled(refusing: Refus
     with pytest.raises(HTTPError) as raised:
         entitled()
     assert raised.value.code == 404
+
+
+COVERING = "freezes?task="
+
+
+@pytest.mark.feature("merge-priority-refused-sibling-read")
+@pytest.mark.parametrize("refused", REFUSALS)
+@pytest.mark.parametrize(
+    ("tasks", "task"),
+    [
+        pytest.param([OTHER, SLICED], "t8", id="refused-sibling-first"),
+        pytest.param([SLICED, LATER], "u8", id="refused-sibling-last"),
+    ],
+)
+def test_a_focused_task_keeps_its_priority_when_a_sibling_covering_freezes_read_is_refused(
+    priority: SimpleNamespace, refusing: Refusing, tasks: list[dict[str, Any]], task: str, refused: Refusal
+) -> None:
+    refusing(tasks, [focus("phases/p")], task, refused, COVERING)
+    result = queue(priority, lambda: queue_priority.automatic(priority.store, SLUG, URL, LedgerClient()))
+    assert result["queued"] is True
+    assert "priority_error" not in result
+    assert entries(priority) == ["P1", "P9", "P2", "P3"]
+
+
+@pytest.mark.feature("merge-priority-refused-sibling-read")
+@pytest.mark.parametrize("refused", REFUSALS)
+@pytest.mark.parametrize(
+    "tasks",
+    [pytest.param([OTHER, SLICED], id="refused-task-first"), pytest.param([SLICED, OTHER], id="refused-task-last")],
+)
+def test_a_refused_covering_freezes_read_is_raised_when_no_other_task_is_entitled(
+    refusing: Refusing, tasks: list[dict[str, Any]], refused: Refusal
+) -> None:
+    requests = refusing(tasks, [focus("phases/q")], "t8", refused, COVERING)
+    injected = refused(f"{COVERING}t8")
+    with pytest.raises(type(injected)) as raised:
+        entitled()
+    assert getattr(raised.value, "code", None) == getattr(injected, "code", None)
+    assert {path for path in requests if path.startswith(COVERING)} == {f"{COVERING}t8", f"{COVERING}t9"}
 
 
 @pytest.mark.feature("merge-priority-refused-sibling-read")

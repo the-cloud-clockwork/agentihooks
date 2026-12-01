@@ -418,6 +418,43 @@ def test_locked_test_and_manifest_changes_select_the_manifest_agreement_test(rep
     assert "tests/test_locked_tests.py" in ci_select.selected_tests(repo, [changed], False)
 
 
+@pytest.fixture
+def frozen_registry_readers(repo: Path) -> set[str]:
+    names = (
+        "test_gate_protected.py",
+        "test_gate_protected_frozen.py",
+        "test_gate_protected_lab_tools.py",
+        "test_gate_required_status.py",
+        "test_ci_frozen.py",
+        "test_gate_recovery_payload.py",
+    )
+    sources = {f"tests/{name}": Path(__file__).with_name(name).read_text() for name in names}
+    write(repo, sources)
+    return set(sources)
+
+
+@pytest.mark.feature("ci-select-frozen-candidate-tests")
+@pytest.mark.parametrize("present", [True, False])
+def test_a_frozen_candidate_change_selects_the_protected_registry_readers(
+    repo: Path, frozen_registry_readers: set[str], present: bool
+) -> None:
+    candidate = "tests/registry/FROZEN_CANDIDATES/" + "a" * 40
+    if present:
+        write(repo, {candidate: "candidate\n"})
+    scope, legs = decide(repo, [candidate])
+    assert {test for leg in legs for test in leg} == frozen_registry_readers
+    assert scope == "selected"
+
+
+@pytest.mark.feature("ci-select-frozen-candidate-tests")
+def test_a_candidate_sibling_directory_does_not_select_registry_readers(
+    repo: Path, frozen_registry_readers: set[str]
+) -> None:
+    candidate = "tests/registry/FROZEN_CANDIDATES_BACKUP/" + "a" * 40
+    write(repo, {candidate: "candidate\n"})
+    assert ci_select.selected_tests(repo, [candidate], False).isdisjoint(frozen_registry_readers)
+
+
 def test_a_python_source_is_not_selected_by_its_bare_file_name(repo):
     write(repo, {"tests/test_names.py": "NAME = 'lonely.py'\n"})
     assert decide(repo, ["scripts/lonely.py"]) == ("full", [])

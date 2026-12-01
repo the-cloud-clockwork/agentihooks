@@ -758,8 +758,8 @@ def test_missing_vectors_report_each_line_they_could_not_index_and_index_the_res
     engine = Register(embedder, MemoryReranker(), MemoryJudge(), store, MemorySource({"namespace": entries}))
 
     assert swarm.index_missing(engine, client, "namespace", "incoming") == (
-        Outcome(entries[0], reason="embed: 'unavailable guidance'"),
-        Outcome(entries[1], reason="store: store down"),
+        Outcome(entries[0], reason="embed: 'unavailable guidance'", failed_stages=("embed",)),
+        Outcome(entries[1], reason="store: store down", failed_stages=("store",)),
     )
     assert vectors.references("namespace") == ("missing",)
 
@@ -783,8 +783,18 @@ def test_learned_and_culture_add_report_a_stored_line_whose_selection_failed(
     assert memory.learn("eng-1@probe", "second", "new because current", 20, failed=failed) == (2, ())
     assert culture.add("probe", "new guidance", failed=failed) == "- old guidance\n- new guidance\n"
     assert failed == [
-        Outcome(Instruction("2", "new because current"), stored=True, reason="selection: judge down"),
-        Outcome(culture_entries("- new guidance")[0], stored=True, reason="selection: judge down"),
+        Outcome(
+            Instruction("2", "new because current"),
+            stored=True,
+            reason="selection: judge down",
+            failed_stages=("selection",),
+        ),
+        Outcome(
+            culture_entries("- new guidance")[0],
+            stored=True,
+            reason="selection: judge down",
+            failed_stages=("selection",),
+        ),
     ]
 
 

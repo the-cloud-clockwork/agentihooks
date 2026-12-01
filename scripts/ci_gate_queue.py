@@ -123,12 +123,14 @@ def verify(
     return all(finished) and originals_finished and recovery_finished
 
 
-def watcher(runner: str, *, deferred: bool = False) -> dict[str, Any]:
+def watcher(runner: str, *, deferred: bool = False, lab: bool = False) -> dict[str, Any]:
     return {
         "name": GATE_NAME,
         "outputs": {"failed": "${{ steps.watch.outputs.failed }}"},
         "if": "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && (github.event_name != 'merge_group' || needs.reuse.outputs.reused != 'true') && github.event_name != 'pull_request' }}",
-        "needs": ["split", "select", "reuse", "admission"] + (["shard-check"] if deferred else []),
+        "needs": ["split", "select", "reuse", "admission"]
+        + (["shard-check"] if deferred else [])
+        + (["lab-verdict"] if lab else []),
         "runs-on": runner,
         "timeout-minutes": 60,
         "steps": [
@@ -161,6 +163,7 @@ def watcher(runner: str, *, deferred: bool = False) -> dict[str, Any]:
                 "env": {
                     "GH_TOKEN": "${{ steps.app-token.outputs.token }}",
                     "QUEUE_PLAN": "${{ format('[{0}]', needs.split.outputs.queue_312) }}",
+                    **({"LAB_VERDICT": "${{ toJSON(needs.lab-verdict) }}"} if lab else {}),
                 },
                 "run": 'python3 -m scripts.ci_gate_queue || { echo "failed=queue verification" >> "$GITHUB_OUTPUT"; exit 1; }',
             },
@@ -193,6 +196,8 @@ def normalize(workflows: dict[str, dict[Any, Any]]) -> dict[str, dict[Any, Any]]
             not in (
                 watcher(cast(str, summary.get("runs-on"))),
                 watcher(cast(str, summary.get("runs-on")), deferred=True),
+                watcher(summary.get("runs-on", ""), lab=True),
+                watcher(summary.get("runs-on", ""), deferred=True, lab=True),
             )
         ):
             raise ValueError("The early queue gate must use the exact reviewed context pair and verifier")

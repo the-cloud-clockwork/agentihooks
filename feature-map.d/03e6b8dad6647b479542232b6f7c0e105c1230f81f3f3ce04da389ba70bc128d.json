@@ -1,0 +1,10 @@
+{
+  "id": "proofs-tests-docker-job-keeps-the-docker-pool",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-proofs-tests-light-pool",
+  "behaviour": "The Proofs workflow's tests-docker proof runs the focused tests job's timeout, environment and steps on the Docker capable anton-oss pool for trusted actors and on a hosted runner otherwise, so focused tests that start Docker services keep a daemon after the tests proof moved to the light pool.",
+  "seam": "Proofs workflow tests-docker proof option and job",
+  "tests": [
+    "tests/test_ci_anton_runners.py::test_the_proofs_docker_tests_proof_runs_the_tests_job_on_the_docker_pool"
+  ]
+}
