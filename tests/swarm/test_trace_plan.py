@@ -1,6 +1,7 @@
 import hashlib
 import json
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -269,14 +270,15 @@ def test_authorized_pieces_never_count_as_cut_toward_a_failed_plan(monkeypatch):
     assert trace_plan.trace([piece("a"), piece("b"), piece("c")], state, None)["verdict"] == "fail"
 
 
-def test_a_piece_appended_under_the_same_authorizations_is_traced_alone(monkeypatch):
+def test_a_piece_appended_under_the_same_authorizations_is_traced_alone(monkeypatch: pytest.MonkeyPatch) -> None:
     state = {**INTENT, "scope authorizations": [AUTHORIZED]}
     covered(monkeypatch, 0.9, 0.0, covers=[("covers_0_0", 0.0), ("covers_1_0", 0.9)])
     passed = trace_plan.trace([piece("a"), piece("b")], state, None)
-    fake = covered(monkeypatch, 0.9, score=None, start=2, covers=[("covers_2_0", 0.0)])
+    fake = covered(monkeypatch, 0.9, start=2, covers=[("covers_2_0", 0.0)])
     later = trace_plan.trace([piece("a"), piece("b"), piece("c")], state, passed)
     [(_, questions, _)] = fake.calls
-    assert list(questions) == ["piece_2", "covers_2_0"]
+    assert list(questions) == ["piece_2", "covers_2_0", "size"]
+    assert "Judge only pieces [3]" in questions["size"].instructions
     assert later["pieces"][:2] == passed["pieces"] and later["pieces"][1]["authorized"] == "c-41a905ae9d"
 
 
@@ -288,7 +290,7 @@ def test_a_trace_without_authorizations_records_none(ask):
 # trace
 
 
-def test_trace_asks_one_needed_question_per_piece_and_one_size_question(ask):
+def test_trace_asks_one_needed_question_per_piece_and_one_size_question(ask: Callable[..., Recorder]) -> None:
     fake = ask(0.9, 0.8, 0.1)
     pieces = trace_plan.parse(DOGHOUSE, "t1")
     record = trace_plan.trace(pieces, INTENT, None, now_ms=5)
@@ -316,9 +318,10 @@ def test_trace_asks_one_needed_question_per_piece_and_one_size_question(ask):
     assert questions["piece_2"].instructions.startswith("Is piece 3, a diesel generator, needed to deliver the task?")
     assert (questions["piece_2"].true, questions["piece_2"].false) == ("the task needs it", "it serves something else")
     assert questions["size"].instructions == (
-        "How much source work is the plan's slice in the task's own repository? Judge only that repository's "
-        "pieces with nonempty areas; a piece without a repo field belongs to the task's own repository. Test only "
-        "pieces and the shared mutation clearance file are supporting proof, not additional scope."
+        "How much source work is the plan's slice in the task's own repository? "
+        f"Judge only pieces {list(range(1, len(pieces) + 1))} in that repository with nonempty areas; "
+        "a piece without a repo field belongs to the task's own repository. Test only pieces and the shared "
+        "mutation clearance file are supporting proof, not additional scope."
     )
     assert questions["size"].levels == ["trivial", "one pull request", "several pull requests", "a whole phase"]
     assert record == {
@@ -393,16 +396,19 @@ def test_scope_questions_keep_required_runner_registration_without_allowing_unre
         ),
     ],
 )
-def test_scope_input_excludes_only_shared_proof_areas(ask, areas, expected):
+def test_scope_input_excludes_only_shared_proof_areas(
+    ask: Callable[..., Recorder], areas: tuple[str, ...], expected: list[str]
+) -> None:
     fake = ask(1.0)
     pieces = [trace_plan.Piece("proof backed source change", areas, "deliver the task")]
     record = trace_plan.trace(pieces, INTENT, None, now_ms=5)
     [(state, questions, _)] = fake.calls
     assert state["pieces"][0]["areas"] == expected
     assert questions["size"].instructions == (
-        "How much source work is the plan's slice in the task's own repository? Judge only that repository's "
-        "pieces with nonempty areas; a piece without a repo field belongs to the task's own repository. Test only "
-        "pieces and the shared mutation clearance file are supporting proof, not additional scope."
+        "How much source work is the plan's slice in the task's own repository? "
+        f"Judge only pieces {list(range(1, len(pieces) + 1))} in that repository with nonempty areas; "
+        "a piece without a repo field belongs to the task's own repository. Test only pieces and the shared "
+        "mutation clearance file are supporting proof, not additional scope."
     )
     assert record["pieces"][0]["areas"] == list(areas)
     assert record["pieces"][0]["kept"] is True
@@ -580,13 +586,14 @@ def test_a_piece_appended_after_the_recon_plan_changed_retraces_every_piece(ask)
 
 
 @pytest.mark.feature("trace-plan-recon-protection")
-def test_a_piece_appended_under_the_same_recon_plan_is_traced_alone(ask):
+def test_a_piece_appended_under_the_same_recon_plan_is_traced_alone(ask: Callable[..., Recorder]) -> None:
     ask(0.95, 0.0)
     passed = trace_plan.trace([piece("a"), piece("b", "tests/x.py")], INTENT, None, named="tests/x.py")
-    fake = ask(0.95, score=None, start=2)
+    fake = ask(0.95, start=2)
     later = trace_plan.trace([piece("a"), piece("b", "tests/x.py"), piece("c")], INTENT, passed, named="tests/x.py")
     [(_, questions, _)] = fake.calls
-    assert list(questions) == ["piece_2"]
+    assert list(questions) == ["piece_2", "size"]
+    assert "Judge only pieces [3]" in questions["size"].instructions
     assert later["pieces"][:2] == passed["pieces"] and later["recon"] == passed["recon"]
 
 
@@ -701,14 +708,15 @@ def test_a_plan_grown_into_a_new_repository_is_traced_and_sized_whole(monkeypatc
     assert record["verdict"] == "fail"
 
 
-def test_a_plan_grown_inside_its_repositories_traces_only_the_new_piece(monkeypatch):
+def test_a_plan_grown_inside_its_repositories_traces_only_the_new_piece(monkeypatch: pytest.MonkeyPatch) -> None:
     own, other = trace_plan.parse(TWO_REPOS, "t1")
     _, previous = _two_repo_trace(monkeypatch, (1.0, 0.9), (1.0, 0.9))
     more = trace_plan.Piece("a rule", ("agentihooks-bundle:rules/y",), "c", BUNDLE)
-    fake = Recorder({"piece_2": needed(0.9)})
+    fake = Recorder({"piece_2": needed(0.9), "size": size(1.0, 0.9)})
     monkeypatch.setattr(trace_plan, "decide", fake)
     record = trace_plan.trace([own, other, more], INTENT, previous)
-    assert sorted(fake.calls[0][1]) == ["piece_2"]
+    assert sorted(fake.calls[0][1]) == ["piece_2", "size"]
+    assert f"slice in {BUNDLE}? Judge only pieces [3]" in fake.calls[0][1]["size"].instructions
     assert (record["verdict"], record["sizes"]) == ("pass", previous["sizes"])
 
 
@@ -760,18 +768,19 @@ def test_an_uncalibrated_answer_records_its_source(monkeypatch):
     assert (record["source"], record["calibrated"]) == ("claude-haiku", False)
 
 
-def test_a_piece_appended_to_a_passing_plan_is_traced_alone(ask):
+def test_a_piece_appended_to_a_passing_plan_is_traced_alone(ask: Callable[..., Recorder]) -> None:
     first = [piece("walls"), piece("a light")]
     ask(0.9, 0.9)
     passed = trace_plan.trace(first, INTENT, None)
     passed["filed"], passed["accepted"] = ["k"], ["j"]
-    fake = ask(0.2, score=None, start=2)
+    fake = ask(0.2, start=2)
     fake.source, fake.calibrated = "claude-haiku", False
     later = trace_plan.trace([*first, piece("a generator")], INTENT, passed, now_ms=9)
     assert (later["source"], later["calibrated"], later["at"]) == ("claude-haiku", False, 9)
     [(state, questions, _)] = fake.calls
     assert state["pieces"] == [{"piece": 3, "what": "a generator", "areas": ["src"], "why": "the task needs it"}]
-    assert list(questions) == ["piece_2"]
+    assert list(questions) == ["piece_2", "size"]
+    assert "Judge only pieces [3]" in questions["size"].instructions
     assert later["pieces"][:2] == passed["pieces"]
     assert later["pieces"][2] == {
         "what": "a generator",
