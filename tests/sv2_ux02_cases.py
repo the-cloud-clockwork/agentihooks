@@ -7,6 +7,7 @@ from unittest.mock import patch
 from scripts.swarm import command_runner, commands, lifecycle
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_ledger import api_service, ledger_server
+from scripts.swarm_ledger.api import task_list
 
 FIXTURES = Path(__file__).parent / "fixtures" / "swarm_v2"
 
@@ -64,6 +65,7 @@ class World:
             patch.object(ledger_server, "swarm_store", return_value=self.store),
             patch.object(ledger_server, "swarm_status", return_value={}),
             patch.object(ledger_server.repository, "read", return_value=self.stamps()),
+            patch.object(task_list, "rows", return_value=self.tasks()),
         ):
             try:
                 api_service.lifecycle_control(self.slug, body, True)
@@ -74,6 +76,9 @@ class World:
     def stamps(self) -> dict:
         rows = {f"tasks/{task}/state": {"rev": rev} for task, rev in self.data["task_revisions"].items()}
         return {"_meta": {"stamps": rows}}
+
+    def tasks(self) -> tuple:
+        return 1, {}, [{"id": task, "state": "claimed"} for task in self.data["task_revisions"]]
 
     def tick(self) -> list[str]:
         with patch.object(command_runner, "run", lambda argv, env: self.ran.append(argv) or ""):

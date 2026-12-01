@@ -8,6 +8,7 @@ import pytest
 from scripts.swarm import command_runner, commands, lifecycle
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_ledger import api_service, ledger_server
+from scripts.swarm_ledger.api import task_list
 
 
 def queue_class():
@@ -370,11 +371,14 @@ def test_the_status_report_publishes_each_task_state_revision(store, monkeypatch
     assert status.status_report(store, SLUG, {"tasks": []})["task_revisions"] == {}
 
 
-def test_the_ledger_server_queues_through_lifecycle_and_returns_fresh_status(store, monkeypatch):
+def test_the_ledger_server_queues_through_lifecycle_and_returns_fresh_status(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
     agent = kube(store)
     publish(store, {"t1": 3})
     stamps = {"_meta": {"stamps": {"tasks/t1/state": {"rev": 5}}}}
     monkeypatch.setattr(ledger_server.repository, "read", lambda slug, *keys: {(SLUG, STAMPS): stamps}[(slug, keys)])
+    monkeypatch.setattr(task_list, "rows", lambda repository, slug: (1, {}, [{"id": "t1", "state": "claimed"}]))
     monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
     monkeypatch.setattr(ledger_server, "swarm_status", lambda slug: {"swarm": slug})
     assert api_service.lifecycle_control(SLUG, body(agent, "drain", revisions={"t1": 5}), True) == (
@@ -401,7 +405,6 @@ def test_the_ledger_server_admits_the_offer_the_published_status_gave_an_agent_o
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts.swarm import status
-    from scripts.swarm_ledger.api import task_list
 
     monkeypatch.setattr(status, "page_quota", lambda: {})
     finished, current = kube(store, "eng-1@life", "t-done"), kube(store, "eng-3@life", "t-open")
@@ -705,10 +708,14 @@ def test_the_runner_runs_lifecycle_commands_with_the_page_environment(store, mon
     assert [env["AGENTIHOOKS_CONTROL_SOURCE"] for env in envs] == ["page", "page"]
 
 
-def test_the_ledger_server_reads_the_stamps_of_its_own_ledger(store, monkeypatch):
+def test_the_ledger_server_reads_the_stamps_of_its_own_ledger(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts.swarm.store import SwarmError
 
     first, second = kube(store), kube(store, "eng-3@life", "t3")
+    tasks = [{"id": "t1", "state": "claimed"}, {"id": "t3", "state": "claimed"}]
+    monkeypatch.setattr(task_list, "rows", lambda repository, slug: (1, {}, tasks))
     monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
     monkeypatch.setattr(ledger_server, "swarm_status", lambda slug: {"swarm": slug})
     for agent, stored in ((first, {}), (second, {"_meta": {}})):
