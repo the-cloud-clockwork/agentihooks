@@ -466,15 +466,10 @@ def test_size_runs_in_lint_graded_by_the_base_with_the_pinned_ruff() -> None:
         == f"python -m pip install --constraint .github/ci-tools/lint-tools.lock ruff=={size_limits.RUFF_VERSION}"
     )
     assert base["run"] == 'git worktree add --detach "$RUNNER_TEMP/base" "$(git merge-base "$BASE" HEAD)"'
-    assert grader["run"] in (
-        'git fetch --no-tags origin dev\ngit worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD\n',
-        'git fetch --no-tags origin "$GRADER"\ngit worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD\n',
+    assert grader["run"] == (
+        'git worktree add --detach "$RUNNER_TEMP/grader" "$(git -C "$RUNNER_TEMP/base" rev-parse HEAD)"'
     )
-    if 'origin "$GRADER"' in grader["run"]:
-        assert (
-            grader.get("env", {}).get("GRADER")
-            == "${{ github.event.pull_request.base.sha || needs.reuse.outputs.grader }}"
-        )
+    assert "env" not in grader
     assert grade["if"] == "${{ !cancelled() }}"
     assert grade["run"] == (
         'if [[ -f "$RUNNER_TEMP/grader/scripts/size_limits.py" ]]; then\n'

@@ -2,7 +2,7 @@
   "id": "lab-grade-diffs-against-merge-base",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/cut-flip-static-gates",
-  "behaviour": "A lab grade diffs against the merge base of its head and its base: its static units are keyed on the files at that merge base and each job it enqueues carries it as the base a worker checks out, while the grader, the run key and the base the grade names stay the delivered base. A head that shares no history with its base fails expansion. A pull request grade that carries a resolved test merge diffs against that merge's first parent instead, read from the already fetched merge commit, and names it as its merge base the same way.",
+  "behaviour": "A lab grade diffs against the merge base of its head and its base: its static units are keyed on the files at that merge base and each job it enqueues carries it as the base a worker checks out, while a bare head grade keeps the delivered base as its grader and named base. A head that shares no history with its base fails expansion. A pull request grade that carries a resolved test merge diffs against that merge's first parent instead, read from the already fetched merge commit, and uses that protected parent as its grader as well as its merge base.",
   "seam": "scripts.ci_lab.scheduler.MirrorExpander.expand and _graded_base over a real git repository, and Scheduler.tick over its fakes through the base each leased job carries",
   "rules": [
     "lab-static-base-read-at-delivered-base"

@@ -114,6 +114,56 @@ def test_the_counter_rolls_over_at_utc_midnight(make: Callable[[budget.Policy], 
     assert ledger.status() == budget.Status(1.0, ())
 
 
+@pytest.mark.feature("lab-scheduler-budget-classes")
+@pytest.mark.parametrize("cls", ["pull_request", "hotfix"])
+def test_exempt_spend_is_persisted_without_changing_the_sheddable_status(
+    client: Any, make: Callable[[budget.Policy], budget.Budget], clock: Clock, cls: str
+) -> None:
+    ledger = make(POLICY)
+    before = ledger.charge(1, 0.9 * 1440 * 60)
+
+    after = ledger.charge(2, 90000.0, cls)
+
+    assert after == before == ledger.status()
+    assert ledger.spent() == pytest.approx(1296.0)
+    assert ledger.spent(cls) == pytest.approx(3000.0)
+    assert make(POLICY).spent(cls) == pytest.approx(3000.0)
+    assert client.ttl(budget.day_key(clock(), cls)) == budget.TTL_S
+
+
+@pytest.mark.feature("lab-scheduler-budget-classes")
+@pytest.mark.parametrize("cls", ["queue", "promotion", "backfill"])
+def test_each_sheddable_class_charges_the_shared_daily_pool(
+    make: Callable[[budget.Policy], budget.Budget], cls: str
+) -> None:
+    ledger = make(POLICY)
+
+    status = ledger.charge(2, 30.0, cls)
+
+    assert ledger.spent() == ledger.spent(cls) == 1.0
+    assert status == ledger.status() == budget.Status(1 - 1 / 1440, ())
+
+
+@pytest.mark.feature("lab-scheduler-budget-classes")
+def test_separate_counters_roll_over_at_utc_midnight(
+    client: Any, make: Callable[[budget.Policy], budget.Budget], clock: Clock
+) -> None:
+    ledger = make(POLICY)
+    clock.now_ms = at(15, 23, 59, 59, 999)
+    ledger.charge(2, 60.0, "queue")
+    ledger.charge(3, 60.0, "pull_request")
+    ledger.charge(4, 60.0, "hotfix")
+
+    assert (ledger.spent(), ledger.spent("pull_request"), ledger.spent("hotfix")) == (2.0, 3.0, 4.0)
+    clock.now_ms = at(16, 0)
+
+    assert (ledger.spent(), ledger.spent("pull_request"), ledger.spent("hotfix")) == (0.0, 0.0, 0.0)
+    assert ledger.status() == budget.Status(1.0, ())
+    assert float(client.get("agentihooks-ci:budget:2026-11-15")) == 2.0
+    assert float(client.get("agentihooks-ci:budget:2026-11-15:pull_request")) == 3.0
+    assert float(client.get("agentihooks-ci:budget:2026-11-15:hotfix")) == 4.0
+
+
 def test_a_forced_low_budget_sheds_backfill_first_and_never_pull_request_units(
     make: Callable[[budget.Policy], budget.Budget],
 ) -> None:

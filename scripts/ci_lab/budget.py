@@ -53,9 +53,10 @@ def policy(runtime: Mapping[str, Any]) -> Policy:
     return Policy(budget["coreMinutesPerDay"], budget["shed"])
 
 
-def day_key(now_ms: int) -> str:
-    """The Redis key of the core minute counter for the UTC day holding the instant."""
-    return KEY + time.strftime("%Y-%m-%d", time.gmtime(now_ms / 1000))
+def day_key(now_ms: int, cls: str = "promotion") -> str:
+    """The UTC day counter shared by sheddable work or kept for a never shed class."""
+    key = KEY + time.strftime("%Y-%m-%d", time.gmtime(now_ms / 1000))
+    return key if cls in SHEDDABLE else f"{key}:{cls}"
 
 
 def shed(share: float, fractions: Mapping[str, float]) -> tuple[str, ...]:
@@ -117,18 +118,18 @@ class Budget:
     clock: Callable[[], int]
     policy: Policy
 
-    def charge(self, slots: int, seconds: float) -> Status:
-        """Add a finished unit's core minutes, slots times seconds, to today's counter and return the new status."""
-        key = day_key(self.clock())
+    def charge(self, slots: int, seconds: float, cls: str = "promotion") -> Status:
+        """Charge the finished class and return the sheddable pool status."""
+        key = day_key(self.clock(), cls)
         pipe = self.client.pipeline()
         pipe.incrbyfloat(key, slots * seconds / 60)
         pipe.expire(key, TTL_S)
         spent, _ = pipe.execute()
-        return assess(float(spent), self.policy)
+        return assess(float(spent), self.policy) if cls in SHEDDABLE else self.status()
 
-    def spent(self) -> float:
-        """Core minutes spent today."""
-        value = self.client.get(day_key(self.clock()))
+    def spent(self, cls: str = "promotion") -> float:
+        """Core minutes spent today in the sheddable pool or a never shed class."""
+        value = self.client.get(day_key(self.clock(), cls))
         return 0.0 if value is None else float(value)
 
     def status(self) -> Status:
