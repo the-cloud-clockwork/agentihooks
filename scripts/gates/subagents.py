@@ -1,5 +1,6 @@
 """The sub-agent budget: every sub-agent launch and continuation in a swarm task is counted, whatever its name, except
-up to RECON_CAP scouter launches made while the task's recon plan is not yet valid, which keep their own count."""
+up to RECON_CAP scouter launches made while the task's recon plan is not yet valid, which keep their own count, and one
+launch past the spent budget for each review reader the task still owes the ready check."""
 
 import sys
 from typing import TYPE_CHECKING
@@ -56,15 +57,43 @@ class SubagentBudget:
         allowed, spent = budget.spend(who.task, counter, cap)
         named = {call.tool_input.get("name"), call.tool_input.get("subagent_type")}
         readers = [reader for reader in READERS if reader in named] if call.tool in LAUNCH_TOOLS else []
-        if readers and (allowed or lift.head_lifted(state.slug, who.task, self.name, state.home)):
+        owed: list[str] = [] if allowed else owed_readers(who, budget, readers)
+        if readers and (allowed or owed or lift.head_lifted(state.slug, who.task, self.name, state.home)):
             for reader in readers:
                 budget.spend(who.task, reader, 1)
             record_on_ledger(who, readers)
-        if not allowed:
+        if not (allowed or owed):
             return Decision.deny(refusal(who.swarm, who.task, counter, cap))
-        reason = f"sub-agent {counter} {spent} of {cap} for task {who.task}"
+        reason = owed_reason(who.task, owed) or f"sub-agent {counter} {spent} of {cap} for task {who.task}"
         log.append(state.slug, log.Row.of(self.name, "count", who, call.tool, reason), state.home)
         return Decision()
+
+
+def owed_readers(who: Who, budget: Budget, readers: list[str]) -> list[str]:
+    """The review reader a launch past the spent budget still owes the ready check. Only a launch naming one reader can
+    be owed, and only while neither this machine's counter nor the ledger task records that reader; it is then claimed
+    once on its own counter."""
+    if len(readers) != 1 or budget.spent(who.task, readers[0]):  # pyright: ignore[reportUnknownMemberType]
+        return []
+    held = ledger_readers(who)
+    return [reader for reader in readers if reader not in held and budget.spend(who.task, reader, 1)[0]]
+
+
+def owed_reason(task: str, owed: list[str]) -> str:
+    """The count row reason for a launch past the spent budget that owed readers let through, empty when none did."""
+    return f"review reader {owed[0]} for task {task}, launched past the spent budget" if owed else ""
+
+
+def ledger_readers(who: Who) -> list[str]:
+    """The review readers the ledger task records as launched, or none when the ledger cannot be read."""
+    from scripts.swarm import review_rounds
+    from scripts.swarm.ledger_client import LedgerClient
+    from scripts.swarm.store import SwarmError
+
+    try:
+        return review_rounds.readers(review_rounds.held_row(who.swarm, who.task, LedgerClient()))
+    except (SwarmError, OSError):
+        return []
 
 
 def record_on_ledger(who: Who, readers: list[str]) -> None:

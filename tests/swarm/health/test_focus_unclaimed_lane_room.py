@@ -70,3 +70,12 @@ def test_a_reading_with_no_effective_counts_leaves_every_lane_a_free_seat(store:
     store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({"configured": {"eng": 2, "review": 3}}))
     [found] = ticks(store, 4)
     assert (found.subject, found.measure) == ("t1", 4)
+
+
+@pytest.mark.feature("swarm-focus-unclaimed-lane-room")
+def test_a_lane_whose_ceiling_is_zero_counts_as_full(store: Any) -> None:
+    from scripts.swarm.health import focus_unclaimed
+
+    scaling(store, {"eng": 2, "review": 0}, {"eng": 2, "review": 0})
+    assert ticks(store, 4) == []
+    assert focus_unclaimed.read(store, SLUG)["tasks"] == {}

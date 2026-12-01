@@ -9020,9 +9020,12 @@ make that visible.
   orders pass the reply limit the read answers `413 resource_too_large` and names the command line read
   `agentihooks api --slug <id> get focus/<item>/tasks`, which lists the tasks of one order in pages.
 - **Focus unclaimed finding.** Each tick the `focus unclaimed` step counts, for every task under a focus record
-  whose verdict is `claimable`, the consecutive ticks it stays so; any other verdict drops the count. Past three
-  ticks a `focus unclaimed` health finding names the task and the focus, and the findings pass sends it to the
-  master inbox for a verdict.
+  whose verdict is `claimable`, the consecutive ticks it stays so; any other verdict drops the count. A task whose
+  lane is at or over its ceiling in the tick's quota capacity decision is not counted and its count drops. That
+  ceiling is the live autoscaled ceiling when scaling is `auto`, and otherwise the stored lane cap, where a stored
+  zero plan cap counts as one while plan work is ready and no lane holds a reservation. A lane whose ceiling is zero
+  counts as full. Past three ticks a `focus unclaimed` health finding names the task and the focus, and the findings
+  pass sends it to the master inbox for a verdict.
 
 The master reads the focus read every loop; the master refocus block and the swarm master skill carry that
 obligation.
