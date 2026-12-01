@@ -16,22 +16,22 @@ pytestmark = pytest.mark.unit
 Combination = tuple[bool, bool, bool, bool]
 
 GOLDEN: dict[Combination, tuple[int, str]] = {
-    (False, False, False, False): (12288, "344463286c96355d011a4f9a93927056c486055be091ec9a5c1f331bf6a26a7b"),
-    (False, False, False, True): (4096, "172f8bb2693cad3d6ba6d7edd22c26be1a72d6b142551c1a5650731ff5e0898e"),
-    (False, False, True, False): (12288, "c9a8666bd2786d626651de061c3a42f90be21c207c7bd7bd8c10f944ac1283b4"),
-    (False, False, True, True): (4096, "a80dca8b825ed48bee3add7cb097df9323176f25d6fd0b6fecc63a5c9bd10042"),
-    (False, True, False, False): (6144, "3059611ab0e50887455192864cb16631567b2f541e0c230d1534f42e5c5852bb"),
-    (False, True, False, True): (2048, "d86d5ea961908c1520e835d0b4cd50dd9c962337c6351b3f368c998f6742917e"),
-    (False, True, True, False): (6144, "4ef50a669ea819fcb5312070dd0d2f939838467d0b76c6db38eed9bc795ee263"),
-    (False, True, True, True): (2048, "564abe9169dfb06243733bd841b0e5342f6f4c93f0cc22b66ce2490a5e819b39"),
-    (True, False, False, False): (12288, "fcc10434756c2f055264b4a07f71274eb9ca2280a03ff998f2dc6bbf75205c1d"),
-    (True, False, False, True): (4096, "9820496476bdef1021ca0e57dc230131565d80c515f4e79c4e605cae5b1b57ba"),
-    (True, False, True, False): (12288, "6fd8065b3894187a9fb08069c1aeb4859f30b4e7b73fa82d5ce2a78c2bf8873d"),
-    (True, False, True, True): (4096, "57ddfec0015c60da42d43c6de645f51a888b3850f5ea11b31f95944195456794"),
-    (True, True, False, False): (6144, "1d1e5f43fb4281689763c81ecc7e05fe58139cd602836509d18158bb4c550864"),
-    (True, True, False, True): (2048, "b36fe8d2aab019ec2c96fed71baf7753c940102b059b80ae8de10965e687bc88"),
-    (True, True, True, False): (6144, "ef31ef4a8891567d4ed76d45472d42c65c3f5ae265b75deb9f6176fe164ca3d8"),
-    (True, True, True, True): (2048, "25540d105641e3ed6edcf3849197ee6bd2c85724489278650ad2a52ae68b2a31"),
+    (False, False, False, False): (18432, "98e80edca17f221669c9a1eabb570c5ff23b4b6ecf1aec9f0b76863133606f74"),
+    (False, False, False, True): (6144, "c9fc923a545308b452c6c896727f63cac3218f8f497f12ba1e88bd4bbe76e724"),
+    (False, False, True, False): (18432, "6ea3adcbb3ef0b0ced0c6e51a1e9365701283e4121a4ef77ed5cbad87069f711"),
+    (False, False, True, True): (6144, "34368dacd579187af88a1daf10998efbfb45c4fc4183ed953b27924196d701dd"),
+    (False, True, False, False): (9216, "5ef20818014a6aaa800ff8832d86c7352897dbed385c2d117586ffca3fe11306"),
+    (False, True, False, True): (3072, "df7074460dfee1e84f53716f54a19e0a0ff7a5dafd21c390594724438e08fb67"),
+    (False, True, True, False): (9216, "ecf3f635eead8abe1b50c10b90a6366f4680270c25a5c4c96dd267282d790974"),
+    (False, True, True, True): (3072, "1375becff3c32740b757b4fe2a77acd704c0232000343e46defb8246b81eb588"),
+    (True, False, False, False): (18432, "6daa6066ba232b8d6ef3b5d6337cfbd69eae3cc34b1e67ebe58077fa40481636"),
+    (True, False, False, True): (6144, "4cf560f4e27934ff640ad371c5d6da1827c31c730dd63608e84bc9a1b590b5d5"),
+    (True, False, True, False): (18432, "bea5a91679e1def431e257ad90b243a842ff75313b3642a23612675760a5191b"),
+    (True, False, True, True): (6144, "c3812fa42788a4acc1df7bb976d9f2b6c30a599510d2cc8fcc231c3c54f35d3c"),
+    (True, True, False, False): (9216, "7da28140f0769b5033e8ad1a005e0fbbe1f9a5d9cb710e19e214bedd04d0240d"),
+    (True, True, False, True): (3072, "b7ffcd0906d09272e200aee1c9ebc18c6bc0e45f819213339b017c1c7832b8b0"),
+    (True, True, True, False): (9216, "8f99ab7e464b6b5b4a48173b77e232c019babb5b9d7882c5db3fae12c1eb3fcc"),
+    (True, True, True, True): (3072, "dc4105024c4f1490badcf6c2fe3dd3522356f3fdf6d0baa3aeb1b05133311c20"),
 }
 
 

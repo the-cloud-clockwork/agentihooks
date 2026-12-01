@@ -30,6 +30,7 @@ FOCUS_TOO_LARGE = (
 )
 TARGET_TOO_LARGE = "The tasks under {target} pass the reply limit: read them with " + PAGED_READ
 OPEN_ONLY = "State open pages the open rows of a paged section with offset and limit"
+EXPORT_PATHS = ("export", "swarm/export")
 
 
 def body(handler: object, services: Services) -> dict:
@@ -125,10 +126,6 @@ def ledger_read(services: Services, slug: str, path: str, query: dict[str, Any])
     if state == "done":
         rows = task_list.rows(services.repository, slug)[2] if path == "tasks" else collection(services, slug, path)
         return resources.closed_page({path: rows}, path, query)
-    if path == "architecture":
-        from . import architecture
-
-        return architecture.view(os.environ)
     if path == "tasks" and not query.keys() & {"state", "offset", "q"}:
         return task_list.read(services.repository, slug, query)
     keys = own_rows(path)
@@ -258,6 +255,16 @@ def record_path(path: str) -> bool:
     return len(parts) == 2 and parts[0] in models.RECORD_COLLECTIONS and bool(parts[1])
 
 
+def export_path(path: str) -> bool:
+    """Whether ``path``, a resource path relative to its ledger with or without a query, names an export."""
+    return urlsplit(path).path in EXPORT_PATHS
+
+
+def ledger_resource(url: str) -> str:
+    """The resource path of a ledger API URL relative to its ledger, without the query."""
+    return urlsplit(url).path.removeprefix("/api/v1/ledgers/").partition("/")[2]
+
+
 def own_rows(path: str) -> tuple[str, ...]:
     """The stored parts a read of path needs when it needs only some of the ledger, else none."""
     record, _, thread = path.rpartition("/")
@@ -374,15 +381,11 @@ def ledger_operation(handler: object, services: Services, slug: str, path: str, 
         return admin.lifecycle(services, principal, slug, payload)
     if path == "swarm/actions":
         return admin.control(services, slug, principal, payload)
-    if path in ("export", "swarm/export"):
+    if export_path(path):
         return export(handler, services, slug, path, payload)
     if path == "operations":
         request_metrics.detailed(operation_kinds(cast(dict[str, Any], payload)))
         return mutations.apply(services, slug, principal, payload, mutations.writer(handler.headers))
-    if path == "architecture/actions":
-        from . import architecture
-
-        return architecture.act(handler, services, slug, principal, payload, os.environ)
     raise APIError(404, "resource_missing", "No such operation resource")
 
 
@@ -587,7 +590,7 @@ def handle(handler: object, services: Services) -> None:
             return None
         if isinstance(result, task_list.Page):
             return handler.send(200, result.text(), "application/json")
-        if not urlsplit(handler.path).path.endswith("/export"):
+        if not export_path(ledger_resource(getattr(handler, "path"))):
             resources.bounded(result)
         status = 200
     except APIError as exc:

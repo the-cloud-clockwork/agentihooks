@@ -12,10 +12,10 @@ import threading
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from scripts.scheduler.service import ROOT, revision
 from scripts.swarm_ledger import ledger_server
+from scripts.swarm_ledger.api import routes
 from scripts.swarm_ledger.repository import postgres
 from scripts.tick.adapters import database_ledger
 from scripts.tick.adapters.writer_client import RAISED, connected, socket_path
@@ -46,7 +46,7 @@ def abandon_on_hang_up(sock: socket.socket, answered: int, export: postgres.Expo
 def watched(sock: socket.socket, path: str) -> Generator[None]:
     """Run an export answer so its database work stops once the caller on ``sock`` hangs up; run any other request
     as it is."""
-    if not urlsplit(path).path.endswith("export"):
+    if not routes.export_path(path):
         yield
         return
     export = postgres.Export()
@@ -137,6 +137,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run this host's warm ledger writer.")
     parser.add_argument("action", choices=["serve"])
     parser.parse_args()
+    postgres.serve_as("warm-writer")
     stopped = threading.Event()
     signal.signal(signal.SIGTERM, lambda signum, frame: stopped.set())
     return serve(socket_path(), stopped)

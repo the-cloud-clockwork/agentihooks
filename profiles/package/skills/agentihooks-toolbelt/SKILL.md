@@ -209,7 +209,7 @@ record in `~/development-ledger/ledgers.sqlite3` read and written only through
 - Only four things on the ledger page fold, each remembering its choice per
   viewer across reloads: the Ledger tab's own sections below Overview; the
   Swarm tab panels below Capacity (Quota, Hives, Overlays, Agents, Handoff
-  outcomes, Recovery, Brain context, Freezes, Architecture); the outline
+  outcomes, Brain context); the outline
   categories, with one toggle on top flipping between Expand all and
   Collapse all; and comment
   dropdowns,
@@ -296,8 +296,8 @@ ledger page chat line becomes an item from `operator` for its addressee (the mas
 when unaddressed) and stays on the page. Every other operator write on the page (comment,
 reply, answer, note, check) becomes an item too: for the agent that claimed its task, else
 for the master, whom a stopped swarm starts for it. Stable ids keep relay retries
-to one item; unconfirmed delivery can be shown again. An operator sync order reaches every live agent. A reply to `operator` is posted on the
-ledger page chat and closed done.
+to one item; unconfirmed delivery can be shown again. An operator sync order reaches every live agent. A reply to `operator` is posted under the
+comment or chat line it answers and closed done.
 
 | Trigger | Action |
 |---|---|

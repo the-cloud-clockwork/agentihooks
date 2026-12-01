@@ -1,7 +1,9 @@
 import itertools
 import os
 import re
+import socket
 import sqlite3
+import sys
 import threading
 import time
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
@@ -117,6 +119,20 @@ class Refused(sqlite3.DatabaseError):
 
 def refusal(version: int, required: int) -> str:
     return f"ledger writer version {version} is below version {required}{REFUSAL_REASON}"
+
+
+ROLE: str | None = None
+
+
+def serve_as(role: str) -> None:
+    """Name every ledger connection this process opens from now on by ``role``."""
+    global ROLE
+    ROLE = role
+
+
+def application_name() -> str:
+    """``role@host``: the role a service registered, else the program this process runs, and this host."""
+    return f"{ROLE or Path(sys.argv[0]).name}@{socket.gethostname()}"
 
 
 def url(env: Mapping[str, str]) -> str | None:
@@ -248,7 +264,7 @@ class Pool:
 
     def _open(self) -> Any:
         with mapped():
-            raw = errors().connect(self.address, **SESSION)
+            raw = errors().connect(self.address, fallback_application_name=application_name(), **SESSION)
             try:
                 if self.cap is None:
                     share = float(os.environ.get("AGENTIHOOKS_LEDGER_POOL_SHARE", "0.1"))
