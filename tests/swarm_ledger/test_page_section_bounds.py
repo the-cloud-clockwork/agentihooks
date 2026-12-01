@@ -73,6 +73,17 @@ def seed(server: Any) -> None:
         first(server, name, limit)
 
 
+def replay(server: Any, event: dict[str, Any]) -> None:
+    touched = set(event.get("patch", {}).get("o", {})) | set(event.get("rows", {}))
+    for key in touched:
+        name = "meta" if key == "_meta" else key
+        if name in FIRST or name in NEWEST:
+            first(server, name, {**FIRST, **NEWEST}[name])
+        else:
+            section(server, name)
+    assert get(server, "sections/meta")["data"]["_meta"]["rev"] == event["rev"]
+
+
 @pytest.mark.feature("ledger-page-bounded-section-loads")
 def test_the_repository_reads_one_ledger_generation_without_loading_its_tasks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -100,11 +111,13 @@ def test_scalar_sections_and_a_warm_meta_answer_without_loading_task_rows(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repository = served(tmp_path, monkeypatch).repository
+    generation = repository.generation(SLUG)
     warm = ledger_server.ledger_section(SLUG, "meta")
     monkeypatch.setattr(repository, "task_rows", refused)
     assert ledger_server.ledger_section(SLUG, "meta") == warm
     assert all(isinstance(ledger_server.ledger_section(SLUG, name), list) for name in summary.LIST_PARTS)
     assert len(ledger_server.ledger_section(SLUG, "chat")) == CHAT
+    assert repository.generation(SLUG) == generation
 
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")
@@ -156,6 +169,9 @@ def test_page_seeds_and_change_rereads_at_one_revision_peak_under_half_a_task_du
 ) -> None:
     server = served(tmp_path, monkeypatch)
     seed(server)
+    generation = server.repository.generation(SLUG)
+    revision = get(server, "sections/meta")["data"]["_meta"]["rev"]
+    event = {"rev": revision, "patch": {"o": {"_meta": {}, "chat": {}}}, "rows": {"tasks": {}}}
     rows = task_list.rows(server.repository, SLUG)[2]
     dump = len(json.dumps(rows, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode())
     barrier = threading.Barrier(TABS)
@@ -165,7 +181,7 @@ def test_page_seeds_and_change_rereads_at_one_revision_peak_under_half_a_task_du
         try:
             barrier.wait()
             seed(server)
-            seed(server)
+            replay(server, event)
         except Exception as exc:
             failures.append(exc)
 
@@ -180,4 +196,5 @@ def test_page_seeds_and_change_rereads_at_one_revision_peak_under_half_a_task_du
     finally:
         tracemalloc.stop()
     assert not failures, failures[0]
-    assert peak < dump // 2, f"{TABS} page tabs seeding twice peaked at {peak} bytes; one task rows dump is {dump}"
+    assert server.repository.generation(SLUG) == generation
+    assert peak < dump // 2, f"{TABS} page tabs seeding and replaying peaked at {peak} bytes; task rows dump is {dump}"

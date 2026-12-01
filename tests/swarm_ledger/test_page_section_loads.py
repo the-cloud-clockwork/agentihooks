@@ -290,7 +290,7 @@ HELD_READS = """(() => {
   window.mostReads = 0;
   let running = 0;
   window.fetch = (url, options) => {
-    if (!named.test(String(url))) return original(url, options);
+    if (!named.test(String(url)) || new URL(url, location.href).pathname.endsWith("/swarm/models")) return original(url, options);
     running++;
     window.mostReads = Math.max(window.mostReads, running);
     return new Promise((resolve) => window.heldReads.push(resolve))

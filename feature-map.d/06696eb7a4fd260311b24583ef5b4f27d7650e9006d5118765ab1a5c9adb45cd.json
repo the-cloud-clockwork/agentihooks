@@ -8,6 +8,7 @@
     "tests/swarm_ledger/test_page_section_bounds.py::test_the_repository_reads_one_ledger_generation_without_loading_its_tasks",
     "tests/swarm_ledger/test_page_section_bounds.py::test_scalar_sections_and_a_warm_meta_answer_without_loading_task_rows",
     "tests/swarm_ledger/test_page_section_bounds.py::test_a_task_based_section_rebuilds_after_a_write_moves_the_generation",
+    "tests/swarm_ledger/test_page_section_bounds.py::test_open_task_first_pages_at_one_generation_order_the_tasks_once",
     "tests/swarm_ledger/test_page_section_bounds.py::test_page_seeds_and_change_rereads_at_one_revision_peak_under_half_a_task_dump",
     "tests/swarm/test_swarm_part_reads.py::test_part_reads_of_one_published_status_share_one_parse",
     "tests/swarm_ledger/test_page_section_loads.py::test_successful_reads_keep_every_ledger_section_available",
