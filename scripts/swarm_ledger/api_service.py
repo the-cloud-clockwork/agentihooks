@@ -24,7 +24,7 @@ import sys
 import threading
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Generator
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from email.message import Message
 from pathlib import Path
 from typing import Any, cast
@@ -796,7 +796,7 @@ class WriteHandler(BaseHandler, Writes):
         BaseHandler.__init__(self, request, client_address, owner)
 
     def held(self) -> AbstractContextManager[None]:
-        return HOLD.held()
+        return nullcontext()
 
     @request_metrics.measured
     def do_OPTIONS(self) -> None:
@@ -932,6 +932,11 @@ class WriteHandler(BaseHandler, Writes):
         return self.send(200, json.dumps({"dir": str(core.LEDGER_DIR)}), "application/json")
 
 
+class ApiHandler(WriteHandler):
+    def held(self) -> AbstractContextManager[None]:
+        return HOLD.held()
+
+
 def upkeep(stopping: threading.Event, interval: float = UPKEEP_S) -> None:
     """The write side upkeep: bin purge, binning closed ledgers without a swarm, alert expiry and relay replay, each
     pass inside the API's hold so a ledger it loads is forgotten once nothing else is in flight."""
@@ -994,7 +999,7 @@ def serve() -> None:
     adopt_unrelayed()
     threading.Thread(target=adopt_disk_files, daemon=True).start()
     server.ALLOWED_HOSTS.update(f"{name}:{PORT}" for name in server.ledger_link.LOOPBACK)
-    httpd: Any = server.listening(handler=WriteHandler, address=(HOST, PORT))
+    httpd: Any = server.listening(handler=ApiHandler, address=(HOST, PORT))
     stopping = threading.Event()
     threading.Thread(target=server.retrying(upkeep), args=(stopping,), daemon=True).start()
 
@@ -1002,9 +1007,9 @@ def serve() -> None:
         threading.Thread(target=httpd.shutdown, daemon=True).start()
 
     signal.signal(signal.SIGTERM, stop)
-    scheme = "https" if WriteHandler.tls is not None else "http"
+    scheme = "https" if ApiHandler.tls is not None else "http"
     print(
-        f"ledger API service on {scheme}://{HOST}:{PORT} answering {answered(WriteHandler)}, dir {core.LEDGER_DIR}",
+        f"ledger API service on {scheme}://{HOST}:{PORT} answering {answered(ApiHandler)}, dir {core.LEDGER_DIR}",
         flush=True,
     )
     try:

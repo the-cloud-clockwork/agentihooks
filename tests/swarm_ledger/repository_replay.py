@@ -7,7 +7,7 @@ import sys
 import threading
 import urllib.error
 import urllib.request
-from contextlib import ExitStack, nullcontext
+from contextlib import ExitStack
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from types import ModuleType
@@ -46,9 +46,7 @@ def served() -> tuple[ModuleType, type]:
     write handler with the ledger server's reads."""
     package = importlib.import_module("scripts.swarm_ledger.ledger_server")
     writes = importlib.import_module("scripts.swarm_ledger.api_service")
-    return package, type(
-        "Replay", (writes.WriteHandler,), {"do_GET": package.Handler.do_GET, "held": staticmethod(nullcontext)}
-    )
+    return package, type("Replay", (writes.WriteHandler,), {"do_GET": package.Handler.do_GET})
 
 
 def record(root: Path, folder: Path) -> list:

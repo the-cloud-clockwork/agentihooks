@@ -6,6 +6,7 @@ import json
 import threading
 from collections.abc import Callable
 from email.message import Message
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -25,7 +26,7 @@ def handler(
     monkeypatch: pytest.MonkeyPatch,
     body: bytes,
     headers: dict[str, str],
-    kind: type[api_service.WriteHandler] = api_service.WriteHandler,
+    kind: type[api_service.WriteHandler] = api_service.ApiHandler,
 ) -> tuple[api_service.WriteHandler, Sent]:
     """A write handler reading ``body`` under ``headers``, admitted on an existing ledger, and the replies it sends."""
     built = kind.__new__(kind)
@@ -264,6 +265,37 @@ def test_a_combined_read_write_front_keeps_its_cache_after_a_write(
     hold, forgot, released = held_api(monkeypatch)
     getattr(built, method)()
     assert (hold.count, forgot, released) == (0, [], [])
+
+
+@pytest.mark.feature("api-forgets-ledger-copies")
+def test_the_api_server_selects_the_handler_that_releases_its_ledger_copies(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from scripts.swarm_ledger.repository import legacy
+
+    hold, forgot, released = held_api(monkeypatch)
+    writer = SimpleNamespace(WriterLease=lambda root: None)
+    monkeypatch.setattr(api_service.core, "LEDGER_DIR", tmp_path)
+    monkeypatch.setattr(api_service.ports, "swarm", lambda: SimpleNamespace(ledger_writer=writer))
+    monkeypatch.setattr(api_service.storage, "shared", lambda: True)
+    monkeypatch.setattr(api_service.server.stored, "migrate", lambda: None, raising=False)
+    monkeypatch.setattr(legacy, "adopt", lambda stored: None)
+    monkeypatch.setattr(api_service, "adopt_unrelayed", lambda: None)
+    monkeypatch.setattr(api_service.threading, "Thread", lambda **kwargs: SimpleNamespace(start=lambda: None))
+    monkeypatch.setattr(api_service.server, "ALLOWED_HOSTS", set())
+
+    def listening(handler: type[api_service.WriteHandler], address: tuple[str, int]) -> None:
+        assert address == (api_service.HOST, api_service.PORT)
+        built = handler.__new__(handler)
+        with built.held():
+            assert hold.count == 1
+        raise LookupError("api listener")
+
+    monkeypatch.setattr(api_service.server, "listening", listening)
+    with pytest.raises(LookupError, match="api listener"):
+        api_service.serve()
+    assert (hold.count, forgot, released) == (0, [0], [True])
 
 
 @pytest.mark.feature("api-forgets-ledger-copies")
