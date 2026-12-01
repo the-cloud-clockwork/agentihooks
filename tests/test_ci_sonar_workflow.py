@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+from typing import Any
 from pathlib import Path
 
 import pytest
@@ -172,7 +173,7 @@ def test_stage_budget_waits_for_the_actual_dev_sonar_analysis() -> None:
 @pytest.mark.parametrize("preparation", ["success", "failure", "cancelled", "skipped"])
 def test_required_gate_checks_preparation_when_it_runs(preparation: str) -> None:
     gate = _workflow()["jobs"]["gate-required"]
-    needs = {name: {"result": "skipped"} for name in gate["needs"]}
+    needs: dict[str, Any] = {name: {"result": "skipped"} for name in gate["needs"]}
     for name in (
         "select",
         "collect",
