@@ -2,6 +2,32 @@ import { RETRY_MS } from "./config.js";
 import { $, h } from "./dom.js";
 
 const reads = new Map();
+export const READS_AT_ONCE = 6;
+const queued = [];
+let reading = 0;
+
+function acquire() {
+  if (reading < READS_AT_ONCE) {
+    reading++;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => queued.push(resolve));
+}
+
+function release() {
+  const next = queued.shift();
+  if (next) next();
+  else reading--;
+}
+
+async function limited(read) {
+  await acquire();
+  try {
+    return await read();
+  } finally {
+    release();
+  }
+}
 
 export function readNames(prefix) {
   return [...reads.keys()].filter((name) => name.startsWith(prefix));
@@ -25,7 +51,7 @@ export function resourceRead(name, read, apply, redraw) {
   if (entry.running) return entry.running;
   clearTimeout(entry.timer);
   entry.again = () => resourceRead(name, read, apply, redraw);
-  entry.running = Promise.resolve().then(read).then((value) => {
+  entry.running = limited(read).then((value) => {
     if (reads.get(name) !== entry) return;
     apply(value);
     entry.failed = false;
