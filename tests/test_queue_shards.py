@@ -784,14 +784,15 @@ def test_queue_shards_carry_equal_cpu_work_once_cpu_seconds_were_measured(
 
 @pytest.mark.feature("queue-shards-balance-cpu-seconds")
 def test_every_module_the_queue_split_runs_imports_without_site_packages() -> None:
-    steps = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]["split"]["steps"]
+    root = _ROOT.parent if _ROOT.name == "mutants" else _ROOT
+    steps = yaml.safe_load((root / ".github/workflows/test.yml").read_text())["jobs"]["split"]["steps"]
     modules = {module for step in steps for module in re.findall(r"\bpython3? -m ([\w.]+)", step.get("run", ""))}
     assert {"tests.dev_durations", "tests.queue_shards"} <= modules
 
     failures: dict[str, str] = {}
     for module in sorted(modules):
         result = subprocess.run(
-            [sys.executable, "-S", "-c", f"import {module}"], cwd=_ROOT, capture_output=True, text=True
+            [sys.executable, "-S", "-c", f"import {module}"], cwd=root, capture_output=True, text=True
         )
         if result.returncode:
             failures[module] = result.stderr
