@@ -1158,7 +1158,7 @@ def test_main_budgets_on_the_given_durations_with_later_files_winning(
     write(heavy, {"hooks/sample.py": "VALUE = 8\n"})
     git(heavy, "commit", "-am", "change")
     first, second = tmp_path / "first.json", tmp_path / "second.json"
-    first.write_text(json.dumps(leg_durations(seconds(test_sample=600.0, test_heavy1=170.0))))
+    first.write_text(json.dumps(leg_durations(seconds(test_sample=600.0, test_heavy1=180.0))))
     second.write_text(json.dumps(leg_durations(seconds(test_sample=1.0))))
     output = tmp_path / "github-output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
