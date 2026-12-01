@@ -2,6 +2,38 @@
   "fragments": true,
   "features": [
     {
+      "id": "events-consumer-expiry-reuse",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-nats-consumer-expiry-reuse",
+      "behaviour": "A cached NATS event consumer recovers after the server automatically expires its idle durable, and concurrent first calls bind exactly one live pull subscription.",
+      "seam": "scripts.events.nats.NatsEventLog.consumer over a real NATS server",
+      "tests": [
+        "tests/events/test_nats.py::test_an_expired_cached_event_consumer_recovers_with_one_pull_subscription",
+        "tests/events/test_nats.py::test_concurrent_first_event_consumer_calls_bind_one_pull_subscription"
+      ]
+    },
+    {
+      "id": "ledger-focus-release-write-cost",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-focus-release-scan-cost",
+      "behaviour": "A named locked focus clears within one CPU second on a ledger with six thousand tasks and freeze rows, task collection passes stay the same whatever the count of locked rows or selector focuses, a write with nothing to reconcile never copies the ledger, preserving other locked focuses, shared title matching and selector holds through merged task ancestry.",
+      "seam": "scripts.swarm_ledger.ledger_freezes.apply",
+      "tests": [
+        "tests/swarm_ledger/test_focus_release_cost.py::test_one_focus_write_bounds_task_collection_passes_across_locked_rows",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_one_freeze_write_bounds_task_collection_passes_across_selectors",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_focus_writes_on_a_deidentified_live_ledger_copy",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_large_ledger_clears_one_named_locked_focus_within_budget",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_a_named_other_locked_title_keeps_the_requested_focus",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_an_item_without_an_id_keeps_later_locked_titles_named",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_words_naming_an_unlocked_focus_keep_a_locked_focus",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_a_write_with_nothing_to_reconcile_never_copies_the_ledger",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_a_refused_thaw_undoes_planning_that_changed_rows_in_place",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_a_reconcile_changing_rows_twice_copies_the_ledger_once",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_shared_locked_titles_keep_addressed_release_scoped",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_selector_focus_holds_the_merged_task_ancestry"
+      ]
+    },
+    {
       "id": "swarm-review-close",
       "rules": [
         "review-events-omit-terminal-pulls"
@@ -48,7 +80,7 @@
       "id": "hub-exit-hold-record",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-exit-hold-reason",
-      "behaviour": "Each time the hub lifecycle holds a hive agent exit, it keeps one durable record per exit in swarm Redis naming the agent, task, hive, execution and generation, the check that held it (an open outage naming its kinds, a pending outage resume, an unanswered or answered resume order, or an exit older than its resumed launch), when that hold began and when it released. A repeated decision keeps the first begin time, a new check releases the old span and opens its own, a release is written once, a write another hub makes between the read and the write is read again until its write lands, an exit no check holds writes nothing, and the record outlives a new controller process and a rewrite of the hive reports. Past its cap the swarm drops the exits whose latest hold released longest ago and never drops an open hold or the record it writes. Swarm status prints each open hold with its check and start and each hold released within the day.",
+      "behaviour": "Each time the hub lifecycle holds a hive agent exit, it keeps one durable record per exit in swarm Redis naming the agent, task, hive, execution and generation, the check that held it (an open outage naming its kinds, a pending outage resume, an unanswered or answered resume order, or an exit older than its resumed launch), when that hold began and when it released. A repeated decision keeps the first begin time, a new check releases the old span and opens its own, a release is written once and never ends before its hold began, a hold opens only for an agent the swarm still lists while a decision for an agent it no longer lists releases the open hold, opens none and writes nothing when no hold is open, a write another hub makes between the read and the write is read again until its write lands, an exit no check holds writes nothing, and the record outlives a new controller process and a rewrite of the hive reports. Past its cap the swarm drops the exits whose latest hold released longest ago and never drops an open hold or the record it writes. Swarm status prints each open hold with its check and start and each hold released within the day.",
       "seam": "scripts.hub.lifecycle.Lifecycle.handle on execution.exited from the lifecycle reactor and Reconciler.poll, scripts.hub.exit_holds.note, records and status_lines, and scripts.swarm.cli.cmd_status",
       "tests": [
         "tests/hub/test_exit_holds.py::test_an_open_provider_outage_hold_records_the_agent_its_check_and_when_it_began",
@@ -65,7 +97,11 @@
         "tests/hub/test_exit_holds.py::test_a_release_another_hub_writes_between_read_and_write_is_read_again",
         "tests/hub/test_exit_holds.py::test_a_record_another_hub_keeps_rewriting_is_read_again_until_its_write_lands",
         "tests/hub/test_exit_holds.py::test_a_release_past_the_cap_keeps_the_record_it_writes",
-        "tests/hub/test_exit_holds.py::test_swarm_status_names_each_held_exit_with_its_check"
+        "tests/hub/test_exit_holds.py::test_swarm_status_names_each_held_exit_with_its_check",
+        "tests/hub/test_exit_holds.py::test_a_release_noted_before_its_hold_began_ends_when_it_began",
+        "tests/hub/test_exit_holds.py::test_a_note_for_an_agent_the_swarm_no_longer_lists_opens_no_hold",
+        "tests/hub/test_exit_holds.py::test_a_note_for_an_unlisted_agent_with_no_record_writes_no_record",
+        "tests/hub/test_exit_holds.py::test_a_new_check_for_an_unlisted_agent_releases_its_open_hold_and_opens_none"
       ]
     },
     {
@@ -10445,7 +10481,10 @@
       "seam": "scripts.gates.subagents.SubagentBudget.decide with scripts.gates.recon.valid",
       "tests": [
         "tests/gates/test_subagents.py::test_recon_scouters_before_a_valid_recon_plan_leave_the_review_readers_their_budget",
-        "tests/gates/test_subagents.py::test_only_scouter_launches_before_a_valid_recon_plan_go_uncounted"
+        "tests/gates/test_subagents.py::test_only_scouter_launches_before_a_valid_recon_plan_go_uncounted",
+        "tests/gates/test_subagents.py::test_codex_normalization_carries_only_the_exact_scouter_identity",
+        "tests/gates/test_subagents.py::test_codex_recon_scouters_leave_both_review_readers_their_budget",
+        "tests/gates/test_subagents.py::test_codex_non_scouter_launches_still_exhaust_the_ordinary_budget"
       ]
     },
     {
@@ -12881,7 +12920,7 @@
       "origin": "regression",
       "ordered_at": "2026-11-21",
       "ledger_item": "ledger:rig-grade-swarm/comments/relay-6310d1adbf",
-      "behaviour": "Among the tasks a lane may claim, the hub readiness pass offers urgent and focused tasks first as before, then the tasks under an operator order, oldest order first, then the rest, each by ledger rank band. A task's order time is the earlier of its own mark and its phase's; the work an ordered task waits on, the plan task that enhances it and the lead it is merged into carry the earliest such time, through every such link in turn, and a mark that is not well formed counts as none. A waiting offer at least one dedupe window old moves behind a later offer the hub would offer before it: one of a higher class, an ordered one whose order is older or that has the same order time and a higher rank, and among the rest one of a higher rank, so a task raised to high passes the normal offers queued before it. Inside the urgent or focused class a waiting offer keeps its place, and after a move a second pass moves nothing. An order never changes which tasks are offered: under a focus an ordered task outside it is not offered, and focused offers keep their order.",
+      "behaviour": "Among the tasks a lane may claim, the hub readiness pass offers urgent and focused tasks first as before, then the tasks under an operator order, oldest order first, then the rest, each by ledger rank band. A task's order time is the earlier of its own mark and its phase's; the work an ordered task waits on, the plan task that enhances it and the lead it is merged into carry the earliest such time, through every such link in turn, and a mark that is not well formed counts as none. A waiting offer at least one dedupe window old moves behind a later offer the hub would offer before it: one of a higher class, an ordered one whose order is older or that has the same order time and a higher rank, and among the rest one of a higher rank, so a task raised to high passes the normal offers queued before it. Inside the urgent or focused class a waiting offer no focus covers moves behind a later offer a focus covers, a waiting offer moves behind a later offer of the same focus standing and a higher ledger rank, and focus record order alone moves none; after a move a second pass moves nothing. An order never changes which tasks are offered: under a focus an ordered task outside it is not offered, and an order mark leaves the order of focused offers as it is.",
       "seam": "scripts.swarm.orders.stamps, the walk it runs on (scripts.swarm.freeze.waits and reached), scripts.swarm.readiness.offers and behind, and readiness.publish on the memory work queue read back through readiness.take",
       "tests": [
         "tests/swarm/test_orders.py::test_a_ledger_with_no_order_mark_has_no_order_time",
@@ -12902,7 +12941,7 @@
         "tests/swarm/test_readiness.py::test_behind_names_the_old_waiting_offers_ahead_of_an_offer_of_a_higher_class",
         "tests/swarm/test_readiness.py::test_behind_moves_a_waiting_offer_of_the_rest_behind_a_later_offer_of_a_higher_rank",
         "tests/swarm/test_readiness.py::test_behind_moves_a_waiting_ordered_offer_behind_a_later_one_ordered_before_it_or_ranked_above_it",
-        "tests/swarm/test_readiness.py::test_behind_moves_nothing_inside_the_urgent_or_focused_class",
+        "tests/swarm/test_readiness.py::test_behind_moves_an_urgent_or_focused_offer_only_behind_a_later_one_focused_or_ranked_above_it",
         "tests/swarm/test_readiness.py::test_a_queued_task_raised_to_high_is_taken_before_the_older_normal_offers_ahead_of_it_and_moves_them_once",
         "tests/swarm/test_readiness.py::test_a_queued_task_lowered_to_low_is_taken_after_the_normal_offers_behind_it",
         "tests/swarm/test_readiness.py::test_an_ordered_offer_moves_behind_a_later_offer_whose_order_is_older",
@@ -13008,6 +13047,19 @@
         "tests/swarm/test_events_placement.py::test_refusals_by_hives_outside_its_pin_spend_none_of_an_offers_deliveries",
         "tests/swarm/test_events_placement.py::test_a_skipped_offer_is_released_for_another_hive_not_terminated",
         "tests/swarm/test_readiness.py::test_an_offer_still_queued_past_the_dedupe_window_is_not_offered_again"
+      ]
+    },
+    {
+      "id": "ready-take-unfit-lane-bound",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-review-take-unfit-skip",
+      "behaviour": "A hive lane spoke with admission room but no account row free under the quota exclusion answers held without opening its lane queue, and a ready take ends once an offer it handed back in the same call comes round again, so a hive that fits none of a lane's offers releases each one it takes, ends the pass when a released offer comes round again and polls its other lanes in the same pass instead of cycling one lane's release copies forever. A fit offer queued behind unfit ones is still returned in the same call.",
+      "seam": "scripts.hive.spoke.Spoke._poll through scripts.hive.lanes.run_once, scripts.swarm.offer_quota.Fit.free and scripts.swarm.readiness.take",
+      "tests": [
+        "tests/swarm/test_events_placement.py::test_a_take_releases_each_unfit_offer_and_ends_when_one_comes_round_again",
+        "tests/hive/test_lanes.py::test_a_hive_with_room_and_no_free_account_takes_no_offer_and_opens_no_lane_queue",
+        "tests/hive/test_lanes.py::test_a_lane_whose_offers_fit_no_free_account_releases_them_and_the_next_lane_is_polled",
+        "tests/swarm/test_offer_quota.py::test_fit_free_spares_the_master_lane_and_reads_rows_once_under_the_warning_thresholds"
       ]
     },
     {
@@ -15150,6 +15202,7 @@
         "tests/test_launch_troubleshooting_crew_skill.py::test_a_second_scout_adds_scouts_and_keeps_the_earlier_focus_and_lane",
         "tests/test_launch_troubleshooting_crew_skill.py::test_a_rerun_after_a_failed_launch_adds_only_the_missing_scouts",
         "tests/test_launch_troubleshooting_crew_skill.py::test_launch_asks_agents_on_other_tasks_to_hand_off",
+        "tests/test_launch_troubleshooting_crew_skill.py::test_a_launch_over_an_operator_ordered_focus_asks_for_his_words_before_any_write",
         "tests/test_launch_troubleshooting_crew_skill.py::test_fixers_wait_until_every_scout_is_done",
         "tests/test_launch_troubleshooting_crew_skill.py::test_fixers_are_added_for_the_proven_causes_and_focused",
         "tests/test_launch_troubleshooting_crew_skill.py::test_later_stages_keep_the_launch_overrides",
@@ -17677,8 +17730,8 @@
       "id": "swarm-operator-focus-sticks",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-operator-focus-sticks",
-      "behaviour": "A freeze or focus row written by the operator himself, or relayed by a master or dispatcher with his verified quoted words, is marked operator ordered. A later freeze_set that would displace it, or a freeze_clear on its target, is refused unless that write is itself operator ordered, naming the protected row; a write by the operator himself always goes through, and repositioning the same operator ordered focus with --top or --bottom keeps its mark. The master loop seat cron and the master's every-loop focus read both say an operator ordered focus is never cleared without his words.",
-      "seam": "scripts.swarm_ledger.ledger_freezes.ordered, _set, _clear and apply; scripts.swarm.cli.cmd_freeze's as_by/as_at queue; scripts.swarm.seat_crons the master loop SeatCron prompt; hooks.context.swarm_refocus.FOCUS_READ",
+      "behaviour": "A freeze or focus row written by the operator himself, or relayed by a master or dispatcher with his verified quoted words, is marked operator ordered. A later freeze_set that would displace it, or a freeze_clear on its target, is refused unless that write is itself operator ordered, naming the protected row; a write by the operator himself always goes through, and repositioning the same operator ordered focus with --top or --bottom keeps the row his. The master loop seat cron says an operator ordered focus is never cleared without his words, and the master's every-loop focus read says only his words clear his orders.",
+      "seam": "scripts.swarm_ledger.ledger_freezes.ordered, _set, _clear and apply; scripts.swarm.seat_crons the master loop SeatCron prompt; hooks.context.swarm_refocus.FOCUS_READ",
       "tests": [
         "tests/swarm_ledger/test_ledger_freezes.py::test_an_operator_ordered_focus_survives_a_masters_unverified_only_focus",
         "tests/swarm_ledger/test_ledger_freezes.py::test_an_operator_ordered_focus_is_displaced_by_a_masters_verified_only_focus",
@@ -17689,16 +17742,9 @@
         "tests/swarm_ledger/test_ledger_freezes.py::test_a_masters_unverified_focus_is_displaced_and_cleared_without_a_lock",
         "tests/swarm_ledger/test_ledger_freezes.py::test_repositioning_an_operator_ordered_focus_keeps_its_lock",
         "tests/swarm_ledger/test_ledger_freezes.py::test_repositioning_an_operator_ordered_focus_never_re_authors_it",
-        "tests/swarm_ledger/test_ledger_freezes.py::test_a_verified_write_with_as_by_and_as_at_reproduces_the_original_author_and_time",
-        "tests/swarm_ledger/test_ledger_freezes.py::test_as_by_and_as_at_are_ignored_without_verified_words",
-        "tests/swarm_ledger/test_ledger_freezes.py::test_the_api_accepts_as_by_and_as_at_on_a_freeze_set",
-        "tests/swarm_ledger/test_ledger_freezes.py::test_the_api_refuses_a_non_integer_as_at",
-        "tests/swarm_ledger/test_ledger_freezes.py::test_the_api_refuses_a_non_string_as_by",
-        "tests/swarm_ledger/test_ledger_freezes.py::test_a_malformed_as_by_or_as_at_is_refused_at_check",
         "tests/swarm_ledger/test_ledger_freezes.py::test_unfreezing_an_operator_ordered_focus_needs_verified_words",
-        "tests/swarm_ledger/test_ledger_freezes.py::test_as_by_accepts_any_valid_author_and_not_only_operator",
-        "tests/swarm_ledger/test_ledger_freezes.py::test_as_at_accepts_the_earliest_positive_timestamp",
-        "tests/swarm/test_swarm_freeze_cli.py::test_the_focus_command_passes_as_by_and_as_at"
+        "tests/swarm/test_seat_crons.py::test_the_master_loop_cron_keeps_an_operator_ordered_focus_until_his_words",
+        "tests/context/test_swarm_refocus.py::test_the_master_focus_read_leaves_operator_orders_to_his_words"
       ]
     },
     {

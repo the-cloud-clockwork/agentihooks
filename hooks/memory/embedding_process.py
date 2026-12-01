@@ -7,12 +7,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
-from typing import NoReturn
+from typing import Any, NoReturn, TypeGuard
 
 from hooks.memory import archive, embeddings
 from hooks.memory.api.ingest import Grant
 from hooks.memory.catalog import Catalog
-from hooks.memory.embeddings import EmbeddingModel, TransientEmbeddingError
+from hooks.memory.embeddings import EmbeddingModel, EmbeddingRefusalError, TransientEmbeddingError
 from hooks.memory.index_worker import IndexWorker, Limits, Target
 
 PREFIX = "AGENTIHOOKS_SESSION_"
@@ -50,6 +50,44 @@ def no_redirect_opener() -> urllib.request.OpenerDirector:
     return opener
 
 
+def _json_object(value: object) -> TypeGuard[dict[str, Any]]:
+    return isinstance(value, dict)
+
+
+REFUSALS = ("content_policy_violation", "content_filter")
+LITELLM_REFUSAL = "litellm.ContentPolicyViolationError:"
+
+
+def _refused_detail(detail: dict[str, Any]) -> bool:
+    """A refusal by its error object. LiteLLM writes the HTTP status string as the code, so under that code a refusal
+    is marked by its type or by the message prefix of LiteLLM's ContentPolicyViolationError."""
+    code = detail.get("code")
+    if code is None:
+        return detail.get("type") in REFUSALS
+    if code != "400":
+        return code in REFUSALS
+    message = detail.get("message")
+    return detail.get("type") in REFUSALS or (isinstance(message, str) and message.startswith(LITELLM_REFUSAL))
+
+
+def _content_refused(error: urllib.error.HTTPError) -> bool:
+    if error.code != 400:
+        return False
+    try:
+        data = error.read((2 << 20) + 1)
+        if len(data) > 2 << 20:
+            return False
+        body: Any = json.loads(data, parse_constant=refuse_constant)
+    except (ValueError, RecursionError, OSError, http.client.HTTPException):
+        return False
+    if not _json_object(body):
+        return False
+    detail = body.get("error")
+    if not _json_object(detail):
+        return False
+    return _refused_detail(detail)
+
+
 @dataclass(frozen=True)
 class Provider:
     model: EmbeddingModel
@@ -57,17 +95,21 @@ class Provider:
     token: str = field(repr=False)
     response_models: tuple[str, ...] = ()
     user_agent: str | None = None
+    headers: tuple[tuple[str, str], ...] = field(default=(), repr=False)
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         payload = json.dumps({"model": self.model.model, "input": texts}).encode()
         headers = {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"}
         if self.user_agent is not None:
             headers["User-Agent"] = self.user_agent
+        headers.update(self.headers)
         request = urllib.request.Request(self.url, data=payload, headers=headers, method="POST")
         try:
             with no_redirect_opener().open(request, timeout=30) as response:
                 data = response.read((2 << 20) + 1)
         except urllib.error.HTTPError as error:
+            if _content_refused(error):
+                raise EmbeddingRefusalError("embedding provider refused this input") from None
             if error.code != 429 and error.code < 500:
                 raise ValueError("embedding provider refused the request") from None
             raise TransientEmbeddingError("embedding provider unavailable") from None

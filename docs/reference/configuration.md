@@ -513,11 +513,11 @@ settings on each adapter call. Its command reads `REDIS_URL` at invocation time.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_URL` | Built in gateway | HTTPS API base; HTTP also accepts loopback or cluster Service hosts ending in `.svc` or `.svc.cluster.local` |
-| `AGENTIHOOKS_INSTRUCTION_REGISTER_KEY` | Empty | Gateway bearer key, passed only by environment reference |
+| `AGENTIHOOKS_INSTRUCTION_REGISTER_KEY` | Empty | Gateway bearer key, passed only by environment reference; workstation launchers and shells read it from OpenBao `k8s/gateway-tools` field `LITELLM_KEY` when unset |
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_MODEL` | `instruction-register-embedding` | Embedding route, which supplies dimension reduction; the default route accepts its alias or its known upstream model identity |
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_DIMENSION` | `256` | Expected embedding dimension; reindex after changing it or the model |
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_RERANK_MODEL` | `instruction-register-rerank` | Chat route for relevance scoring |
-| `AGENTIHOOKS_INSTRUCTION_REGISTER_JUDGE_MODEL` | `instruction-register-judge` | Chat route returning superseded candidate indices as strict JSON |
+| `AGENTIHOOKS_INSTRUCTION_REGISTER_JUDGE_MODEL` | `instruction-register-judge` | Chat route returning a keep or replace verdict per candidate index as strict JSON |
 
 ---
 

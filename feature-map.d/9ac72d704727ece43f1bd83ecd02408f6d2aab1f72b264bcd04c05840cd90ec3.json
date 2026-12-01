@@ -1,0 +1,17 @@
+{
+  "id": "swarm-operator-words-name-focus",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-operator-focus-words-bound",
+  "behaviour": "The operator's verified words release a locked freeze or focus row only for the targets they name. When his recorded message names any plan, phase, slice or task, by its address, its bare id or its title, any freeze row target the ledger no longer holds, by its bare id, or any lane or kind selector, by its address or by its word beside the selector's name such as plan lane, matched case and spacing insensitive and never inside a longer word, a master's clear, displacement or rewrite of a locked row passes only if the message names that row or the write's target, whether or not the named item carries a freeze row. The bare word of a selector such as plan, code, review or ci names nothing. A message that names no ledger item and no selector keeps the earlier rule, so the crew restore and a plain clear order still release, and an only focus whose words name its own target still displaces his locked focus.",
+  "seam": "scripts.swarm_ledger.ledger_core.check_op and sync applying freeze_set and freeze_clear, with scripts.swarm_ledger.ledger_relay.recorded",
+  "tests": [
+    "tests/swarm_ledger/test_ledger_freezes.py::test_an_only_focus_with_his_words_naming_its_own_target_displaces_his_locked_focus",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_his_later_words_naming_one_locked_focus_clear_only_that_focus",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_his_words_name_a_focus_by_its_address_id_or_title",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_an_id_inside_a_longer_word_names_no_focus",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_his_words_naming_the_writes_own_target_release_the_focus_above_it",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_a_bare_lane_or_kind_word_names_no_locked_selector_focus",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_his_words_naming_an_item_with_no_freeze_row_release_no_locked_focus",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_his_words_naming_a_freeze_target_the_ledger_no_longer_holds_release_no_other_focus"
+  ]
+}

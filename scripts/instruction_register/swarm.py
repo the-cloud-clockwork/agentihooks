@@ -44,12 +44,12 @@ def index_missing(
             try:
                 vector = backfill.embed(entry.text)
             except Exception as error:
-                failed.append(Outcome(entry, reason=f"embed: {error}"))
+                failed.append(Outcome(entry, reason=f"embed: {error}", failed_stages=("embed",)))
                 continue
             try:
                 engine.store.put(namespace, entry, vector)
             except Exception as error:
-                failed.append(Outcome(entry, reason=f"store: {error}"))
+                failed.append(Outcome(entry, reason=f"store: {error}", failed_stages=("store",)))
     return tuple(failed)
 
 
@@ -116,7 +116,7 @@ def reindex_source(
     try:
         engine = build(client, source, embedder)
     except ValueError as error:
-        return tuple(Outcome(entry, reason=str(error)) for entry in source.entries(namespace))
+        return tuple(configuration_outcome(entry, error) for entry in source.entries(namespace))
     return engine.reindex(namespace)
 
 

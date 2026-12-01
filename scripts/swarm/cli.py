@@ -1683,7 +1683,7 @@ def cmd_freeze(store: RedisStore, args: argparse.Namespace) -> None:
             "below full autonomy the master writes freezes only with the operator's words: pass them with --quote"
         )
     given: dict[str, Any] = vars(args)
-    queue = {key: given[key] for key in ("position", "only", "as_by", "as_at") if given.get(key)}
+    queue = {key: given[key] for key in ("position", "only", "lock") if given.get(key)}
     words = FreezeWords(reason=args.reason or "", quote=args.quote or "", **queue)
     LedgerClient().freeze(args.slug, args.command, args.target, by=by, words=words)
     print(json.dumps({args.command: args.target, "by": writer, **queue}))

@@ -27,6 +27,7 @@ from tests.ci_lab.test_scheduler import (
     Inbox,
     Lab,
     Run,
+    _commit,
     _no_tests,
     _unknown,
     fake_redis,
@@ -42,11 +43,22 @@ OTHER_REPO = f"{REPO}-bundle"
 class MergeGroups(Expander):
     gone: set[str | tuple[str, str]] = field(default_factory=set[str | tuple[str, str]])
     unlisted: dict[str, subprocess.SubprocessError] = field(default_factory=dict[str, subprocess.SubprocessError])
+    merged: set[str] = field(default_factory=set[str])
+    unreached: dict[str, subprocess.SubprocessError] = field(default_factory=dict[str, subprocess.SubprocessError])
+    asked: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
 
     def groups(self, repo: str) -> frozenset[str]:
         if repo in self.unlisted:
             raise self.unlisted[repo]
-        return frozenset(head for head in self.plans if not {head, (repo, head)} & self.gone)
+        return frozenset(
+            head for head in self.plans if not {head, (repo, head)} & self.gone and head not in self.merged
+        )
+
+    def dev_reaches(self, repo: str, head: str) -> bool:
+        self.asked.append((repo, head))
+        if head in self.unreached:
+            raise self.unreached[head]
+        return not {head, (repo, head)} & self.gone
 
 
 @pytest.fixture
@@ -221,6 +233,89 @@ def test_a_merge_group_grade_whose_ref_is_listed_keeps_its_units_and_its_verdict
     graded = run.grade(HEAD_B)
     assert graded.conclusion == "success"
     assert run.lab.client.get(f"{scheduler.TREES}{REPO}|{OTHER_TREE}") == graded.run
+
+
+@pytest.mark.feature("lab-retire-keeps-merged-groups")
+def test_a_merge_group_grade_whose_group_merged_keeps_grading_to_its_verdict(lab: Callable[..., Run]) -> None:
+    item = unit(1)
+    run = _queued(lab, item)
+    live = run.grade(HEAD_A).run
+    recorded = _origins(run)
+    _listing(run).merged.add(HEAD_A)
+    assert run.tick(1100) == []
+    assert run.lab.client.smembers(scheduler.LIVE) == {live}
+    assert _origins(run) == recorded
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, item)]
+    run.finish(run.lease()[0], "passed", {"seconds": 2.0})
+    run.tick(1200)
+    assert run.grade(HEAD_A).conclusion == "success"
+
+
+@pytest.mark.feature("lab-retire-keeps-merged-groups")
+def test_one_pass_retires_an_ejected_merge_group_grade_and_keeps_a_merged_one(lab: Callable[..., Run]) -> None:
+    ejected, merged = unit(1), unit(2)
+    run = lab(
+        {
+            HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (ejected,)}),
+            HEAD_B: scheduler.frame(Priority.QUEUE, OTHER_TREE, BASE, {"unit": (merged,)}),
+        }
+    )
+    run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
+    run.push(HEAD_B, lane=HEAD_B, event="merge_group", action="checks_requested")
+    run.tick(1000)
+    retired, kept = run.grade(HEAD_A).run, run.grade(HEAD_B).run
+    _listing(run).gone.add(HEAD_A)
+    _listing(run).merged.add(HEAD_B)
+    assert run.tick(1100) == [_retired(retired, 1)]
+    assert run.lab.client.smembers(scheduler.LIVE) == {kept}
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_B, merged)]
+
+
+@pytest.mark.feature("lab-retire-keeps-merged-groups")
+def test_a_merged_merge_group_head_is_asked_of_the_expander_once_across_passes(lab: Callable[..., Run]) -> None:
+    run = _queued(lab, unit(1))
+    listing = _listing(run)
+    listing.merged.add(HEAD_A)
+    listing.asked.clear()
+    run.tick(1100)
+    run.tick(1200)
+    assert listing.asked == [(REPO, HEAD_A)]
+
+
+@pytest.mark.feature("lab-retire-keeps-merged-groups")
+def test_a_reachability_check_git_cannot_answer_retires_nothing_of_its_repository(lab: Callable[..., Run]) -> None:
+    run = lab(
+        {
+            HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (unit(1),)}),
+            HEAD_B: scheduler.frame(Priority.QUEUE, OTHER_TREE, BASE, {"unit": (unit(2),)}),
+        }
+    )
+    run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
+    _elsewhere(run, HEAD_B, lane=HEAD_B)
+    run.tick(1000)
+    unanswered, ejected = run.grade(HEAD_A).run, run.grade(HEAD_B).run
+    error = subprocess.CalledProcessError(128, ["git", "ls-remote", REPO])
+    _listing(run).gone.update({HEAD_A, HEAD_B})
+    _listing(run).unreached[HEAD_A] = error
+    assert run.tick(1100) == [
+        f"cannot list the merge groups of {REPO}: {error}",
+        _retired(ejected, 1, OTHER_REPO, HEAD_B),
+    ]
+    assert run.lab.client.smembers(scheduler.LIVE) == {unanswered}
+
+
+@pytest.mark.feature("lab-retire-keeps-merged-groups")
+def test_a_head_whose_reachability_check_failed_is_retired_once_git_answers_that_no_ref_reaches_it(
+    lab: Callable[..., Run],
+) -> None:
+    run = _queued(lab, unit(1))
+    live = run.grade(HEAD_A).run
+    error = subprocess.CalledProcessError(128, ["git", "ls-remote", REPO])
+    _listing(run).gone.add(HEAD_A)
+    _listing(run).unreached[HEAD_A] = error
+    assert run.tick(1100) == [f"cannot list the merge groups of {REPO}: {error}"]
+    del _listing(run).unreached[HEAD_A]
+    assert run.tick(1200) == [_retired(live, 1)]
 
 
 @pytest.mark.feature("lab-retire-gone-merge-groups")
@@ -471,3 +566,26 @@ def test_the_mirror_expander_bounds_the_merge_group_listing_by_its_timeout(
     monkeypatch.setattr(subprocess, "run", listing)
     assert expander.groups(REPO) == frozenset({HEAD_A})
     assert listing.call_args.kwargs["timeout"] == 30.0
+
+
+@pytest.mark.feature("lab-retire-keeps-merged-groups")
+def test_the_mirror_expander_says_dev_reaches_only_heads_the_dev_head_descends_from(
+    tmp_path: Path, origin: tuple[Path, str, str]
+) -> None:
+    repo, base, head = origin
+    _git(repo, "checkout", "-q", "-b", "feature", head)
+    branched = _commit(repo, {"src/a.py": "a = 3\n"})
+    _git(repo, "checkout", "-q", "dev")
+    expander = _mirror(tmp_path)
+    expander.merge_base(f"file://{repo}", branched)
+    found = {sha: expander.dev_reaches(f"file://{repo}", sha) for sha in (head, base, branched)}
+    assert found == {head: True, base: True, branched: False}
+
+
+@pytest.mark.feature("lab-retire-keeps-merged-groups")
+def test_the_mirror_expander_fails_to_say_whether_dev_reaches_a_head_of_a_repository_git_cannot_list(
+    tmp_path: Path, origin: tuple[Path, str, str]
+) -> None:
+    missing = f"file://{tmp_path / 'missing'}"
+    with pytest.raises(subprocess.CalledProcessError):
+        _mirror(tmp_path).dev_reaches(missing, origin[2])

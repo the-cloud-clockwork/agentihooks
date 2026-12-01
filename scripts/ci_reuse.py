@@ -7,7 +7,9 @@ import re
 import subprocess
 import zipfile
 import zlib
+from copy import deepcopy
 from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path
 from typing import Any, cast
 
@@ -267,8 +269,13 @@ def split_required(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{**aggregation, "run": run}, *rest]
 
 
-def summary_steps() -> list[dict[str, Any]]:
+@cache
+def _summary_steps() -> list[dict[str, Any]]:
     return yaml.safe_load(Path(__file__).with_name("ci_gate_summary_steps.yml").read_text())
+
+
+def summary_steps() -> list[dict[str, Any]]:
+    return deepcopy(_summary_steps())
 
 
 def pipefail_summary(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:

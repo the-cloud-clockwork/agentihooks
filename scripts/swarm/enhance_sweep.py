@@ -10,7 +10,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from scripts.swarm import ledger_client, thin_task
+from scripts.swarm import claim_hold, ledger_client, thin_task
+from scripts.swarm_ledger import ledger_enhancement
 from scripts.tick.adapters.ledger import ClientLedger, resource_client
 from scripts.tick.adapters.writer_client import principal
 from scripts.tick.deadline import Deadline
@@ -107,8 +108,7 @@ def held(tasks: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _held(task: dict[str, Any]) -> bool:
-    in_lane = task.get("lane", "eng") in thin.LANES and not task.get("pr_url")
-    return _open(task) and in_lane and task.get("enhancement") == NEEDED
+    return _open(task) and bool(claim_hold.thin(task))
 
 
 def releasable(tasks: list[dict[str, Any]], unfrozen: Unfrozen) -> list[dict[str, Any]]:
@@ -127,13 +127,11 @@ def release(
     emit: Callable[[str], None] | None = None,
     wrote: bool = False,
 ) -> Released:
-    """Mark the enhancement of each releasable task skipped and scope out its open enhancement plan task, one ledger
-    write by ``by`` per task, pausing before each write after the first, or before every write when an earlier pass
-    ``wrote``; with no ``ledger``, a dry run, only the candidates are named."""
+    """Release current sufficient targets and their linked active planners through guarded ledger writes."""
     ids = tuple(task["id"] for task in releasable(tasks, unfrozen))
     if ledger is None:
         return Released(ids, (), 0, 0)
-    plans = {task["id"] for task in tasks if task.get("lane") == "plan" and _open(task)}
+    plans = {task["id"]: task for task in tasks if task.get("lane") == "plan"}
     lines: list[str] = []
     released = 0
     for index, tid in enumerate(ids):
@@ -151,31 +149,22 @@ def _open(task: dict[str, Any]) -> bool:
     return task.get("state") == "open" and not task.get("out_of_scope")
 
 
-def _releasing(tid: str, plans: set[str], by: str) -> list[dict[str, object]]:
-    """Return the guarded skip of the enhancement of task ``tid`` and the scope out of its plan task when ``plans``
-    holds it open, both by ``by``."""
-    plan = thin_task.ENHANCE.format(tid)
-    mark: dict[str, object] = {
-        "op": "task_enhancement",
-        "id": f"thin-release-{tid}",
-        "by": by,
-        "item": f"tasks/{tid}",
-        "expected": NEEDED,
-        "enhancement": SKIPPED,
-    }
-    scope: dict[str, object] = {
-        "op": "set",
-        "id": f"thin-scope-{tid}",
-        "by": by,
-        "path": f"tasks/{plan}/out_of_scope",
-        "value": True,
-    }
-    return [mark, scope] if plan in plans else [mark]
+def _releasing(tid: str, plans: dict[str, dict[str, Any]], by: str) -> list[dict[str, object]]:
+    linked = [ledger_enhancement.plan_snapshot(plan) for plan in plans.values() if plan.get("enhances") == tid]
+    return [
+        {
+            "op": "task_enhancement",
+            "id": f"thin-release-{tid}",
+            "by": by,
+            "item": f"tasks/{tid}",
+            "expected": NEEDED,
+            "enhancement": SKIPPED,
+            "release": linked,
+        }
+    ]
 
 
 def _release(ledger: Ledger, tid: str, operations: list[dict[str, object]]) -> tuple[str, bool]:
-    """Write the release ``operations`` of task ``tid`` under its own deadline; return the action line and whether
-    the write landed."""
     try:
         ledger.mutate(operations, deadline=Deadline.after(BUDGET))
     except ledger_client.LedgerRefused as refusal:

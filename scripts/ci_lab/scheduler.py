@@ -407,6 +407,10 @@ class Expander(Protocol):
         """Return whether a ref every node mirror fetches reaches the head."""
         ...
 
+    def dev_reaches(self, repo: str, head: str) -> bool:
+        """Return whether the repository's dev branch head descends from the head."""
+        ...
+
     def groups(self, repo: str) -> frozenset[str]:
         """Return the head of every merge group ref the repository lists; git fails when it cannot list them in
         time."""
@@ -696,12 +700,12 @@ def _scope(state: State) -> str:
 
 def _lost(slots: Sequence[Slot]) -> str:
     """Return the line the summary of a check that concludes neutral adds for its units that ended without a
-    verdict: how many, their keys and that a rerequest of the check grades them again."""
+    verdict: how many, their keys and the command that grades them again."""
     keys = [slot.key for slot in slots if slot.outcome in UNGRADED]
     listed = ", ".join(keys)
     return (
         f"\n{len(keys)} units ended without a verdict, lost by the lab: {listed}. "
-        "A rerequest of this check grades them again."
+        "Run agentihooks ci lab rerequest on this check run url to grade them again."
     )
 
 
@@ -874,10 +878,11 @@ class Scheduler:
         self._undrained: list[str] = []
         self._drained = False
         self._reconciliation = reconciliation.Reconciliation()
+        self._reached: set[tuple[str, str]] = set()
 
     def tick(self, now_ms: int) -> list[str]:
         """Run one pass: on the first pass retire the pull request grades whose head nothing wants, then retire the
-        merge group grades whose merge group is gone, intake, release quiet lanes, reap expired leases, drain a batch
+        merge group grades whose merge group was ejected, intake, release quiet lanes, reap expired leases, drain a batch
         of the old global done set, refresh the live grade summaries, enqueue the held units the budget admits, then
         advance every live grade, counting each finished job in the most urgent tier of the live grades holding it."""
         swept = self._sweep()
@@ -1422,11 +1427,13 @@ class Scheduler:
         self._drop(run)
 
     def _retire_groups(self) -> list[str]:
-        """Close every live merge group grade whose head no merge group ref of its repository carries, listing the
-        refs of each such repository once: the run is forgotten and the pending jobs of its head are dropped unless
-        another live grade of any repository grades that head, since a job names its head alone. Nothing is posted,
-        recorded as evidence or counted as graded. A grade pushed to a grade ref is never retired, and a listing git
-        cannot produce retires nothing of that repository and is named in the actions."""
+        """Close every live merge group grade whose head no merge group ref of its repository carries and the dev
+        branch of that repository does not reach, an ejected group, listing the refs of each such repository once: the
+        run is forgotten and the pending jobs of its head are dropped unless another live grade of any repository
+        grades that head, since a job names its head alone. Nothing is posted, recorded as evidence or counted as
+        graded. A head dev reaches merged with its group and keeps grading to its verdict. A grade pushed to a grade
+        ref is never retired, and a listing or dev reach check git cannot produce retires nothing of that repository
+        and is named in the actions."""
         origins = self._origins()
         groups = {
             run: origin for run, origin in origins.items() if origin["tier"] == Priority.QUEUE and not origin["ref"]
@@ -1436,12 +1443,17 @@ class Scheduler:
         for repo in sorted({origin["repo"] for origin in groups.values()}):
             try:
                 carried = self.ports.expander.groups(repo)
+                ejected = {
+                    run: (repo, origin["head"])
+                    for run, origin in groups.items()
+                    if origin["repo"] == repo
+                    and origin["head"] not in carried
+                    and not self._dev_reaches(repo, origin["head"])
+                }
             except (subprocess.SubprocessError, GitAuthRefused) as error:
                 actions.append(f"cannot list the merge groups of {repo}: {error}")
                 continue
-            for run, origin in groups.items():
-                if origin["repo"] == repo and origin["head"] not in carried:
-                    gone[run] = (repo, origin["head"])
+            gone.update(ejected)
         kept = {origin["head"] for run, origin in origins.items() if run not in gone}
         for run, (repo, head) in sorted(gone.items()):
             dropped = [] if head in kept else self.queue.drop(head)
@@ -1449,6 +1461,15 @@ class Scheduler:
             reason = f"no merge group ref of {repo} carries {head}"
             actions.append(f"retired {run}: {reason}, dropped {len(dropped)} pending units")
         return actions
+
+    def _dev_reaches(self, repo: str, head: str) -> bool:
+        """Return whether the dev branch of the repository reaches a merge group head, asking the expander only until
+        it answers yes, since dev never rewinds."""
+        if (repo, head) not in self._reached:
+            if not self.ports.expander.dev_reaches(repo, head):
+                return False
+            self._reached.add((repo, head))
+        return True
 
     def _sweep(self) -> list[str]:
         """Retire, once, on the first pass of a scheduler, the promotion work of pushes that named no branch, then the
@@ -2306,6 +2327,12 @@ class MirrorExpander:
         )
         if head in {line.split()[0] for line in listing.stdout.splitlines()}:
             return True
+        return self.dev_reaches(repo, head)
+
+    def dev_reaches(self, repo: str, head: str) -> bool:
+        """Return whether the repository's dev branch head, fetched into the mirror, descends from the head. The head
+        itself is never fetched, since GitHub may no longer serve a head no ref reaches; git fails when the remote
+        lists no dev branch."""
         mirror = self._mirror(repo)
         dev = self._dev_head(repo, mirror)
         return (

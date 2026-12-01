@@ -1,6 +1,9 @@
+from typing import Any
+
 import pytest
 
 from scripts.inbox.store import InboxStore
+from scripts.swarm import claim_hold, thin_task
 from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.swarm.tick import tick
 from tests.swarm.test_tick import FakeLedger, FakeRuntime
@@ -289,3 +292,73 @@ def test_a_full_lab_pool_the_swarm_reads_holds_eng_claims_and_the_same_queue_on_
     assert named == (BEHIND.format(25), "", "")
     assert held == ([], ["t2"])
     assert resumed == ("", ["t1"], ["t2"])
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize(
+    "plan,target",
+    [
+        ({"out_of_scope": True}, {}),
+        ({}, {"out_of_scope": True}),
+        ({}, {"done": True}),
+        ({}, {"state": "done"}),
+        ({}, {"enhancement": "planned"}),
+        ({}, {"enhancement": "skipped"}),
+    ],
+)
+def test_a_planner_whose_target_needs_no_more_planning_is_settled(plan: dict[str, Any], target: dict[str, Any]) -> None:
+    rows = {"t1": {"id": "t1", **target}, "t2": {"id": "t2"}}
+    assert claim_hold.settled({"id": "enhance-t1", "enhances": "t1", **plan}, rows) == claim_hold.SETTLED.format("t1")
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize(
+    "plan,target",
+    [
+        ({"enhances": ""}, {"done": True}),
+        ({"enhances": "t9"}, {}),
+        ({"enhances": "t1"}, {}),
+        ({"enhances": "t1"}, {"state": "claimed", "enhancement": "needed"}),
+        ({"enhances": "t1"}, {"state": "open", "enhancement": ""}),
+        ({"enhances": "t1", "out_of_scope": False}, {"out_of_scope": False, "done": False}),
+    ],
+)
+def test_a_planner_whose_target_still_needs_planning_is_not_settled(
+    plan: dict[str, Any], target: dict[str, Any]
+) -> None:
+    rows = {"t1": {"id": "t1", **target}, "t2": {"id": "t2", "done": True}}
+    assert claim_hold.settled({"id": "enhance-t1", **plan}, rows) == ""
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize(
+    "task",
+    [
+        {"id": "t1", "description": "Thin."},
+        {"id": "t1", "lane": "eng", "state": "open", "description": "Thin."},
+        {"id": "t1", "lane": "ci", "description": "Thin."},
+        {"id": "t1", "lane": "eng"},
+    ],
+)
+def test_open_unstarted_lab_work_is_graded_by_the_thin_check(task: dict[str, Any]) -> None:
+    problems = claim_hold.grading(task)
+    assert problems
+    assert problems == thin_task.thin({"description": "", **task})
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"lane": "plan"},
+        {"lane": "ops"},
+        {"out_of_scope": True},
+        {"done": True},
+        {"state": "claimed"},
+        {"state": "parked"},
+        {"branch": "engineer-1"},
+        {"pr_url": "https://github.com/acme/app/pull/1"},
+    ],
+)
+def test_other_work_is_not_graded_by_the_thin_check(change: dict[str, Any]) -> None:
+    assert claim_hold.grading({"id": "t1", "lane": "eng", "state": "open", "description": "Thin.", **change}) == []

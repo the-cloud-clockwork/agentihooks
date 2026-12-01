@@ -10,7 +10,7 @@ from scripts.events.config import BIND_ENV, BusConfig
 from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
 from scripts.hive import execution_events, execution_stop, presence, reports
-from scripts.hub import lease
+from scripts.hub import exit_holds, lease
 from scripts.hub.lifecycle import Lifecycle
 from scripts.hub.registry import Reactor
 from scripts.swarm.store import AgentRecord, RedisStore, connect
@@ -158,25 +158,45 @@ def event_slugs(store: RedisStore) -> list[str]:
     return list(store.slugs())
 
 
-def _exited(report: dict | None, event: Envelope, agent: AgentRecord, now: int) -> bool:
-    if report is None:
+def _fresh(report: dict[str, Any], event: Envelope, agent: AgentRecord, now: int) -> bool:
+    """Whether ``report`` was observed after the agent's launch and its start event, within the last pass interval."""
+    return max(agent.started_at, agent.launched_at, event.time, now - INTERVAL_MS) <= report["observed_at"] <= now
+
+
+def _same(record: dict[str, Any], event: Envelope, agent: AgentRecord) -> bool:
+    """Whether a hive report entry names the agent's swarm, name and generation."""
+    return (record["slug"], record["name"], record["generation"]) == (event.swarm, agent.name, agent.generation)
+
+
+def _exited(report: dict[str, Any] | None, event: Envelope, agent: AgentRecord, now: int) -> bool:
+    if report is None or not _fresh(report, event, agent, now):
         return False
     observed = report["observed_at"]
-    if not max(agent.started_at, agent.launched_at, event.time, now - INTERVAL_MS) <= observed <= now:
-        return False
     record = report["executions"].get(agent.execution_id)
     if record is not None:
-        return (record["slug"], record["name"], record["generation"]) == (
-            event.swarm,
-            agent.name,
-            agent.generation,
-        ) and record["pane"]["state"] in execution_events.ENDED
+        return _same(record, event, agent) and record["pane"]["state"] in execution_events.ENDED
     panes = report.get("pane_ids")
     if isinstance(panes, list) and bool(agent.pane_id) and agent.pane_id not in panes:
         return True
     launched = max(agent.started_at, agent.launched_at, event.time)
     hub_admitted = not agent.runtime_target
     return hub_admitted and observed - launched >= reports.STARTUP_MS and reports.unlisted(report, agent, launched)
+
+
+def _live(report: dict[str, Any] | None, event: Envelope, agent: AgentRecord, now: int) -> bool:
+    """Whether a hive report observed within this pass shows the agent's execution generation in a live pane, in the
+    entries of the executions the hive hosts or, for a hub admitted agent, of those it was admitted to run."""
+    if report is None or not _fresh(report, event, agent, now):
+        return False
+    hosted = report["executions"].get(agent.execution_id)
+    if hosted is not None:
+        return _same(hosted, event, agent) and hosted["pane"]["state"] in execution_events.LIVE
+    admitted = report.get("admitted", {}).get(agent.execution_id)
+    return (
+        admitted is not None
+        and admitted["generation"] == agent.generation
+        and admitted["pane"]["state"] in execution_events.LIVE
+    )
 
 
 def _ending(
@@ -256,11 +276,9 @@ class Reconciler:
                 if event is None:
                     continue
                 hive = agent.hive or agent.runtime_target.get("host_id")
-                ending = (
-                    _ending(self._bus, snapshots, hive, event, agent, now) if hive == event.data.get("hive") else None
-                )
-                if ending is not None:
-                    self._lifecycle.handle(ending)
+                if hive == event.data.get("hive"):
+                    self._settle(self._lifecycle, snapshots, hive, event, agent, now)
+            exit_holds.release_dropped(self._store, slug, now)
         if not guard():
             return
         value = str(now).encode()
@@ -268,6 +286,23 @@ class Reconciler:
             self._state.create(COMPLETED, value)
         else:
             self._state.update(COMPLETED, value, entry.revision)
+
+    def _settle(
+        self,
+        lifecycle: Lifecycle,
+        snapshots: dict[str, dict[str, Any]],
+        hive: str,
+        event: Envelope,
+        agent: AgentRecord,
+        now: int,
+    ) -> None:
+        """Hand ``lifecycle`` the exit the hive shows for ``agent``, or release the agent's open exit hold while its
+        hive report shows its pane live."""
+        ending = _ending(self._bus, snapshots, hive, event, agent, now)
+        if ending is not None:
+            lifecycle.handle(ending)
+        elif _live(snapshots.get(hive), event, agent, now):
+            exit_holds.note(self._store, event.swarm, agent, "", now)
 
     def _restore(self, slug: str, agent: AgentRecord, now: int) -> Envelope | None:
         # Only spokes beat presence, so a hive without one launched by push and its executions stay with the tick.
