@@ -3065,11 +3065,7 @@ jobs:
 
       - &lint-grader
         name: Check out the protected grader
-        env:
-          GRADER: ${{ github.event.pull_request.base.sha || needs.reuse.outputs.grader }}
-        run: |
-          git fetch --no-tags origin "$GRADER"
-          git worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD
+        run: git worktree add --detach "$RUNNER_TEMP/grader" "$(git -C "$RUNNER_TEMP/base" rev-parse HEAD)"
 
       # Each control grades even after an earlier one is red, so one run reports every red control.
       - name: Lint check

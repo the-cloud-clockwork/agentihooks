@@ -1,0 +1,20 @@
+{
+  "id": "ledger-watch-exits-when-its-session-is-gone",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-watch-exit-orphan",
+  "behaviour": "A ledger watch records its parent, the session that started it (its nearest ancestor that is not a shell) and that session's start time, and exits 0 with its beat file removed once its parent changes or the session process ends or a later process takes its pid, checked before each pass and before each streamed event; it prints one STOPPED line, or drops it without a traceback when nobody reads its output any more. This covers a Monitor shell left behind and adopted by init when its session recycles, and a watch whose own parent exits. A watch started with parent 1, or whose live session cannot be read, keeps running.",
+  "seam": "scripts.swarm_ledger.watch_ledger.main",
+  "tests": [
+    "tests/swarm_ledger/test_watch_ledger_orphan.py::test_a_watch_whose_session_exits_between_passes_exits_cleanly_without_another_connect",
+    "tests/swarm_ledger/test_watch_ledger_orphan.py::test_a_watch_whose_session_exits_mid_stream_exits_before_taking_the_next_event",
+    "tests/swarm_ledger/test_watch_ledger_orphan.py::test_a_watch_whose_own_parent_exits_exits_cleanly",
+    "tests/swarm_ledger/test_watch_ledger_orphan.py::test_a_named_watch_whose_session_exits_removes_its_beat_file_on_exit",
+    "tests/swarm_ledger/test_watch_ledger_orphan.py::test_a_watch_started_with_parent_one_keeps_running",
+    "tests/swarm_ledger/test_watch_ledger_orphan.py::test_a_watch_whose_session_exits_with_nobody_reading_its_output_exits_cleanly_between_passes",
+    "tests/swarm_ledger/test_watch_ledger_orphan.py::test_a_watch_whose_session_exits_mid_stream_with_nobody_reading_its_output_exits_cleanly",
+    "tests/swarm_ledger/test_watch_ledger_orphan.py::test_a_watch_keeps_running_while_its_live_session_cannot_be_read",
+    "tests/swarm_ledger/test_watch_ledger_orphan.py::test_a_watch_stops_once_a_later_process_takes_its_session_pid",
+    "tests/swarm_ledger/test_watch_ledger_orphan.py::test_the_session_start_time_is_read_past_a_command_name_holding_a_parenthesis_and_is_empty_once_it_is_gone",
+    "tests/swarm_ledger/test_watch_ledger_orphan.py::test_the_session_start_time_is_read_past_a_command_name_the_kernel_cut_inside_a_character"
+  ]
+}

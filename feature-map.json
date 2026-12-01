@@ -180,6 +180,26 @@
       ]
     },
     {
+      "id": "dep-recorder-digest-reads",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-dep-recorder-digest-reads",
+      "behaviour": "The test dependency recorder does not count the files the ledger server code digests open as inputs of the test, in the test process or in a child process, while a plain read of the same kind of file still counts.",
+      "seam": "A nested pytest session under the dependency input recorder whose tests run the server code digests over a small code folder in process and in a child process",
+      "tests": [
+        "tests/ci/test_dep_recorder.py::test_the_files_the_ledger_server_code_digests_open_are_not_test_inputs"
+      ]
+    },
+    {
+      "id": "dep-recorder-child-imports",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-dep-recorder-digest-reads",
+      "behaviour": "The test dependency recorder lists the repository modules a test's child processes import, including a module loaded from its cached bytecode and a module run as a program, so the test selects on a change to them.",
+      "seam": "A nested pytest session under the dependency input recorder whose tests start child processes that import or run modules from the session root",
+      "tests": [
+        "tests/ci/test_dep_recorder.py::test_a_test_lists_the_repository_modules_its_child_processes_import"
+      ]
+    },
+    {
       "id": "lab-scheduler-access-log-query-redaction",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2855",
@@ -1220,7 +1240,7 @@
       "id": "lab-scheduler-budget-charge",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2718",
-      "behaviour": "The CI lab scheduler charges the day's core budget for every finished unit whose worker uploaded a report: Scheduler.tick adds the unit's slots times the report's seconds to the day's core minute counter once per attempt, while a report without seconds and a unit with no report add nothing, so admission sheds a class once the spent share reaches its fraction from the next pass; the first pass of a scheduler process that finds a class newly shed returns one action naming the class and the spent share of the day's core budget, and later passes while it stays shed return none.",
+      "behaviour": "The CI lab scheduler charges the day's sheddable core budget for every finished sheddable unit whose worker uploaded a report: Scheduler.tick adds the unit's slots times the report's seconds to the day's core minute counter once per attempt, while a report without seconds and a unit with no report add nothing, so admission sheds a class once the spent share reaches its fraction from the next pass; the first pass of a scheduler process that finds a class newly shed returns one action naming the class and the spent share of the day's core budget, and later passes while it stays shed return none.",
       "seam": "scripts.ci_lab.scheduler.Scheduler.tick with a scripts.ci_lab.budget.Budget on an injected clock over fakeredis and the local object store, read through scripts.ci_lab.budget.Budget.spent and the tick actions",
       "tests": [
         "tests/ci_lab/test_scheduler.py::test_a_finished_unit_charges_its_slots_times_its_report_seconds_once_and_no_seconds_charges_nothing",
