@@ -7,7 +7,7 @@ import pytest
 from scripts.swarm import commands
 from scripts.swarm_ledger import ledger_server
 from scripts.swarm_ledger.api import resources, routes, summary
-from tests.swarm_ledger.test_api_v1 import authority_live, live, request, stored
+from tests.swarm_ledger.test_api_v1 import SLUG, authority_live, live, request, stored
 from tests.swarm_ledger.test_summary_read import document
 
 __all__ = ["authority_live", "live", "commands", "routes"]
@@ -55,8 +55,6 @@ def test_each_summary_object_has_its_own_read(live: dict[str, Any], monkeypatch:
     expected = aggregate["data"].get(name)
     if name == "marks":
         assert name not in aggregate["data"]
-        from tests.swarm_ledger.test_api_v1 import SLUG
-
         expected = summary.marks_part(state, ledger_server.doctor_holds(SLUG))
         assert expected == ledger_server.page_view(document(), "", False)["marks"]
     if name == "meta":
