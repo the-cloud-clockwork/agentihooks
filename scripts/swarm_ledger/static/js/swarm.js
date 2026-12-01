@@ -4,7 +4,7 @@ import { readRouting, writeRouting, writeSwarm } from "./api.js";
 import { renderStats } from "./stats.js";
 import { renderChatTo } from "./chat.js";
 import { appliedCaps, renderControls, renderGates, settleCaps, showNote } from "./controls.js";
-import { firstPage, moreButton } from "./pages.js";
+import { firstPage, limit, moreButton } from "./pages.js";
 import { tips } from "./state.js";
 import { renderFindingRows } from "./finding_rows.js";
 import { agentActions, reconcile, settle, titlePause } from "./lifecycle.js";
@@ -200,8 +200,11 @@ function overlayRow(sw, role) {
 function renderOverlays(sw) {
   const offered = (sw && sw.overlays_available) || [];
   $("overlays-count").textContent = `${offered.length} offered` + (tips.overlays ? ` · ${tips.overlays} max` : "");
-  $("swarm-overlays").replaceChildren(...(sw ? ROLES.map((role) => overlayRow(sw, role)) : []));
   $("overlays-apply").disabled = !sw || !!pending || !Object.keys(overlayChanges(sw)).length;
+  const signature = JSON.stringify([sw && sw.overlays_available, sw && sw.config && sw.config.overlays, overlayDraft, pending, tips.overlays]);
+  if ($("swarm-overlays").dataset.signature === signature) return;
+  $("swarm-overlays").dataset.signature = signature;
+  $("swarm-overlays").replaceChildren(...(sw ? ROLES.map((role) => overlayRow(sw, role)) : []));
 }
 
 export function inboxPending(sw) {
@@ -264,6 +267,9 @@ export function renderQuota(sw, now, force) {
   if (!sw || (!force && $("swarm-quota").contains(document.activeElement))) return;
   loadRouting();
   const quota = quotaRows(sw, now);
+  const signature = JSON.stringify([quota, routing]);
+  if (!force && $("swarm-quota").dataset.signature === signature) return;
+  $("swarm-quota").dataset.signature = signature;
   $("swarm-quota").replaceChildren(...(quota.length ? quota.map(quotaRow) : [emptyRow(13, "No quota observed yet.")]));
 }
 
@@ -359,6 +365,9 @@ function renderAgents(sw, now = Date.now()) {
   $("agents-count").textContent = finished.length ? `${live.length} live · ${finished.length} finished` : `${live.length} live`;
   const remote = remoteSwarm(sw), columns = remote ? 12 : 10, row = (a) => agentRow(a, remote);
   terminalHead(remote);
+  const signature = JSON.stringify([agents, remote, pending, swarmReadError, limit("agents")]);
+  if ($("swarm-agents").dataset.signature === signature) return;
+  $("swarm-agents").dataset.signature = signature;
   $("swarm-agents").replaceChildren(...(live.length ? live.map(row) : [emptyRow(columns, "No agents running. Start the swarm to work the open tasks.")]),
     ...firstPage("agents", finished, (a) => `agent-${a.name}`).map(row), moreRow("agents", finished.length, "more finished agents", columns, () => renderAgents(swarm)) || "");
 }

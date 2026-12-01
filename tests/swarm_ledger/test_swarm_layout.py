@@ -1040,3 +1040,24 @@ def test_swarm_tab_styles_use_only_palette_tokens():
         assert not re.search(
             r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|(?<![-\w])(white|black)(?![-\w])", rule.split("{", 1)[1]
         ), rule
+
+
+def test_a_repeated_swarm_render_with_unchanged_data_replaces_no_rows(open_page):
+    page = open_page(status(), width=1920)
+    ids = ["swarm-agents", "swarm-overlays", "swarm-quota", "swarm-hives", "swarm-handoffs", "swarm-context"]
+    changed = page.tab.evaluate(
+        """async ({ids, payload}) => {
+          const main = document.querySelector("script[type=module][src$='/js/main.js']").src;
+          const swarmModule = await import(new URL("swarm.js", main));
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          const seen = new Set();
+          const observer = new MutationObserver((records) => records.forEach((r) => seen.add(r.target.id)));
+          for (const id of ids) observer.observe(document.getElementById(id), { childList: true });
+          swarmModule.receiveSwarm(payload);
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          observer.disconnect();
+          return [...seen];
+        }""",
+        arg={"ids": ids, "payload": page.payload},
+    )
+    assert changed == []
