@@ -17,7 +17,13 @@ from tests.shard_budget import step_seconds
 pytestmark = pytest.mark.unit
 
 WORKFLOW = Path(__file__).parents[1] / ".github/workflows/test.yml"
-REPLAY_WORST_TIME_RATIO = 233.0 / 312.4
+REPLAY_LEGS = json.loads((Path(__file__).parent / "fixtures/selected_leg_replay.json").read_text())["legs"]
+REPLAY_MIN_STORED_SECONDS = 200.0
+REPLAY_WORST_TIME_RATIO = max(
+    leg["test_step_seconds"] / leg["stored_seconds"]
+    for leg in REPLAY_LEGS
+    if leg["stored_seconds"] >= REPLAY_MIN_STORED_SECONDS
+)
 EXPRESSION = re.compile(r"\$\{\{\s*([\w.]+)\s*\}\}")
 
 
