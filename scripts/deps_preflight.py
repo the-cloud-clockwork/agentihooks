@@ -136,21 +136,40 @@ def _run(argv: tuple[str, ...], timeout: float) -> bool:
         return False
 
 
+def _tail(text: str, lines: int = 10) -> str:
+    return "\n".join(text.splitlines()[-lines:])
+
+
+def _run_install(argv: tuple[str, ...], timeout: float) -> tuple[int, str]:
+    try:
+        result = subprocess.run(argv, capture_output=True, timeout=timeout, check=False)
+        return result.returncode, _tail(result.stderr.decode(errors="replace"))
+    except subprocess.TimeoutExpired as exc:
+        stderr = exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+        return -1, _tail(stderr) or f"timed out after {timeout}s"
+    except OSError as exc:
+        return -1, str(exc)
+
+
 def satisfied(dep: Dep) -> bool:
     return _run(dep.check, CHECK_TIMEOUT_SECONDS) == dep.present
 
 
-def _record(dep: Dep, ok: bool) -> None:
+def _record(dep: Dep, ok: bool, *, exit_code: int | None = None, stderr_tail: str = "") -> None:
     installs_log().parent.mkdir(parents=True, exist_ok=True)
     entry = {"ts": time.time(), "id": dep.id, "kind": dep.kind, "ok": ok, "affects_sessions": dep.affects_sessions}
+    if not ok:
+        entry["exit_code"] = exit_code
+        entry["stderr_tail"] = stderr_tail
     with installs_log().open("a") as fh:
         fh.write(json.dumps(entry) + "\n")
 
 
-def _fix(dep: Dep) -> bool:
-    ok = _run(dep.install, INSTALL_TIMEOUT_SECONDS) and satisfied(dep)
-    _record(dep, ok)
-    return ok
+def _fix(dep: Dep) -> tuple[bool, int, str]:
+    exit_code, stderr_tail = _run_install(dep.install, INSTALL_TIMEOUT_SECONDS)
+    ok = exit_code == 0 and satisfied(dep)
+    _record(dep, ok, exit_code=exit_code, stderr_tail=stderr_tail)
+    return ok, exit_code, stderr_tail
 
 
 @contextlib.contextmanager
@@ -210,8 +229,15 @@ def ensure(*, quiet: bool = False) -> int:
             action = "removing" if not dep.present else "installing"
             if not quiet:
                 print(f"[agentihooks] deps: {action} {dep.id}", file=sys.stderr)
-            if not _fix(dep) and not quiet:
-                print(f"[agentihooks] deps: {action} {dep.id} failed", file=sys.stderr)
+            ok, exit_code, stderr_tail = _fix(dep)
+            if not ok and not quiet:
+                print(
+                    f"[agentihooks] deps: {action} {dep.id} failed "
+                    f"(argv={' '.join(dep.install)!r} exit={exit_code})",
+                    file=sys.stderr,
+                )
+                if stderr_tail:
+                    print(stderr_tail, file=sys.stderr)
         for dep in missing_system:
             print(f"[agentihooks] deps: {dep.id} is missing and needs the operator: {dep.hint}", file=sys.stderr)
         if missing_system:
