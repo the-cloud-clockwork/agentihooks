@@ -53,7 +53,7 @@ def _sonar_steps() -> tuple[list[dict], list[str | None]]:
     return steps, [step.get("name") for step in steps]
 
 
-def test_sonar_starts_beside_the_shards_and_takes_each_shards_coverage_as_it_lands() -> None:
+def test_sonar_takes_each_shards_coverage_after_the_producers_finish() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     assert {"unit", "unit-selected"} <= set(jobs["sonar"]["needs"])
     steps, names = _sonar_steps()
@@ -108,7 +108,7 @@ def test_a_dev_push_analyses_sonar_only_after_every_unit_leg() -> None:
 
 
 @pytest.mark.feature("dev-push-sonar-analyses-after-every-unit-leg")
-def test_sonar_hands_a_dev_push_off_and_keeps_starting_beside_the_shards() -> None:
+def test_sonar_hands_a_dev_push_off_without_checkout_or_evidence_upload() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     assert {"unit", "unit-selected"} <= set(jobs["sonar"]["needs"])
     assert (
