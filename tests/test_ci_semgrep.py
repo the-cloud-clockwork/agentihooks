@@ -521,6 +521,20 @@ def test_the_exceptions_step_counts_each_own_rule_pattern_not_entry_and_path_exc
     assert ".semgrep/planted-allowlist.json exceptions: 1 of 1" in done.stdout
 
 
+@pytest.mark.feature("graders-follow-the-merge-base-of-the-graded-tree")
+def test_the_exceptions_step_compares_each_allowlist_with_the_merge_base_not_a_newer_dev(tmp_path: Path) -> None:
+    done = _run_exceptions_step(tmp_path, {".semgrep/planted-allowlist.json": "[]\n"}, {})
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert ".semgrep/planted-allowlist.json exceptions: 1 of 1" in done.stdout
+
+
+@pytest.mark.feature("graders-follow-the-merge-base-of-the-graded-tree")
+def test_the_exceptions_step_refuses_a_head_that_grows_an_allowlist(tmp_path: Path) -> None:
+    done = _run_exceptions_step(tmp_path, {}, {".semgrep/planted-allowlist.json": '["/kept.py", "/new.py"]\n'})
+    assert done.returncode == 1
+    assert ".semgrep/planted-allowlist.json exceptions grew: ['/new.py']" in done.stdout + done.stderr
+
+
 def test_scan_excludes_only_the_mutable_action_tag_rule():
     assert _jobs()["scan"]["steps"][-1]["env"]["EXCLUDE_RULES"].split() == [
         "yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag"

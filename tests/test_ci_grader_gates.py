@@ -11,6 +11,7 @@ import pytest
 import yaml
 
 from scripts import ci_marker_vectors
+from tests.test_ci_hosted_lanes import _evaluate
 
 pytestmark = pytest.mark.unit
 
@@ -19,6 +20,9 @@ VECTORS = "tests/fixtures/marker-idempotency-vectors.json"
 LINT_SELECT = 'select = ["E", "F", "I", "W"]'
 QUOTE_STYLE = 'quote-style = "double"'
 GRADER_CHECKOUT = "Check out the protected grader"
+BASE_CHECKOUT = "Check out the base revision"
+FLOORS = "Guard rules hold on their fixtures and at their computed floors"
+MERGE_BASE = "graders-follow-the-merge-base-of-the-graded-tree"
 FOR_LOOP = "Refuse a command substitution as a for loop word list"
 CHART_STEPS = {
     "chart_pod_templates.py": "A chart version bump leaves every pod template unchanged",
@@ -89,6 +93,61 @@ def _stale_grader(tmp_path: Path, script: str, source: str = STALE) -> Path:
     (grader / script).parent.joinpath("__init__.py").write_text("")
     (grader / script).write_text(source)
     return grader
+
+
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def _commit(repo: Path, name: str) -> str:
+    (repo / name).write_text(name)
+    _git(repo, "add", name)
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", name)
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def _pull_request(tmp_path: Path, *, moved: bool) -> tuple[Path, dict[str, str]]:
+    """Return a checkout of a pull request merge ref with an origin remote, and its event base, the dev head the merge
+    ref was built on and the dev tip the job fetches; dev moves before the push and again after it when moved."""
+    origin, repo = tmp_path / "origin.git", tmp_path / "repo"
+    _git(tmp_path, "init", "-q", "--bare", "-b", "dev", str(origin))
+    _git(origin, "config", "uploadpack.allowAnySHA1InWant", "true")
+    _git(tmp_path, "init", "-q", "-b", "dev", str(repo))
+    _git(repo, "remote", "add", "origin", str(origin))
+    event = _commit(repo, "event")
+    _git(repo, "checkout", "-q", "-b", "head")
+    _commit(repo, "own")
+    _git(repo, "checkout", "-q", "dev")
+    parent = _commit(repo, "landed") if moved else event
+    tip = _commit(repo, "later") if moved else event
+    _git(repo, "push", "-q", "origin", "dev")
+    _git(repo, "fetch", "-q", "origin")
+    _git(repo, "checkout", "-q", "--detach", parent)
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-ff", "--no-edit", "head")
+    return repo, {"event": event, "parent": parent, "tip": tip}
+
+
+def _context(event: str) -> dict[str, Any]:
+    return {"event_name": "pull_request", "base_ref": "dev", "event": {"pull_request": {"base": {"sha": event}}}}
+
+
+def _semgrep_inputs(event: str) -> dict[str, Any]:
+    caller = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]["semgrep"]
+    return {"inputs": {"base": _evaluate(caller["with"]["base"], **_context(event))}}
+
+
+def _run_step(step: dict[str, Any], repo: Path, runner: Path, context: dict[str, Any]) -> None:
+    env = {name: str(_evaluate(value, **context)) for name, value in step.get("env", {}).items()}
+    tools = f"{runner / 'bin'}{os.pathsep}{os.environ['PATH']}"
+    done = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]],
+        cwd=repo,
+        env={**os.environ, **env, "RUNNER_TEMP": str(runner), "PATH": tools},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
 
 
 @pytest.mark.feature("lint-gates-grade-from-grader")
@@ -332,3 +391,49 @@ def test_the_semgrep_scan_grades_the_code_with_the_grader_rules_and_the_head_rul
     findings = steps["Fail on findings new against the base"]
     assert ".semgrep-incidents" in findings["env"]["CONFIGS"].split()
     assert 'args+=(--config "$RUNNER_TEMP/grader/.semgrep-incidents")' in findings["run"].splitlines()
+
+
+@pytest.mark.feature(MERGE_BASE)
+@pytest.mark.parametrize("moved", [False, True], ids=["dev-unmoved", "dev-moved"])
+def test_the_lint_grader_is_the_dev_head_the_merge_ref_was_built_on(tmp_path: Path, moved: bool) -> None:
+    repo, revisions = _pull_request(tmp_path, moved=moved)
+    runner = tmp_path / "runner"
+    runner.mkdir()
+    steps = _steps("test.yml", "lint")
+    for name in (BASE_CHECKOUT, GRADER_CHECKOUT):
+        _run_step(steps[name], repo, runner, _context(revisions["event"]))
+    assert _git(runner / "base", "rev-parse", "HEAD") == revisions["parent"]
+    assert _git(runner / "grader", "rev-parse", "HEAD") == revisions["parent"]
+
+
+@pytest.mark.feature(MERGE_BASE)
+def test_lint_actions_checks_out_the_same_base_and_grader_as_lint() -> None:
+    lint, actions = _steps("test.yml", "lint"), _steps("test.yml", "lint-actions")
+    assert [actions[name] for name in (BASE_CHECKOUT, GRADER_CHECKOUT)] == [
+        lint[name] for name in (BASE_CHECKOUT, GRADER_CHECKOUT)
+    ]
+
+
+@pytest.mark.feature(MERGE_BASE)
+@pytest.mark.parametrize("moved", [False, True], ids=["dev-unmoved", "dev-moved"])
+@pytest.mark.parametrize("job", ["scan", "charts"])
+def test_each_semgrep_grader_is_the_dev_head_the_merge_ref_was_built_on(tmp_path: Path, job: str, moved: bool) -> None:
+    repo, revisions = _pull_request(tmp_path, moved=moved)
+    runner = tmp_path / "runner"
+    runner.mkdir()
+    _run_step(_steps("semgrep.yml", job)[GRADER_CHECKOUT], repo, runner, _semgrep_inputs(revisions["event"]))
+    assert _git(runner / "grader", "rev-parse", "HEAD") == revisions["parent"]
+
+
+@pytest.mark.feature(MERGE_BASE)
+@pytest.mark.parametrize("moved", [False, True], ids=["dev-unmoved", "dev-moved"])
+def test_the_charts_floors_grade_against_the_dev_head_the_merge_ref_was_built_on(tmp_path: Path, moved: bool) -> None:
+    repo, revisions = _pull_request(tmp_path, moved=moved)
+    runner = tmp_path / "runner"
+    (runner / "bin").mkdir(parents=True)
+    (runner / "bin/python").write_text('#!/usr/bin/env bash\necho "$*" > "$RUNNER_TEMP/calls"\n')
+    (runner / "bin/python").chmod(0o755)
+    _run_step(_steps("semgrep.yml", "charts")[FLOORS], repo, runner, _semgrep_inputs(revisions["event"]))
+    call = (runner / "calls").read_text().split()
+    assert call[:2] == ["scripts/ci_semgrep_floors.py", "check"]
+    assert _git(repo, "rev-parse", call[call.index("--base") + 1]) == revisions["parent"]
