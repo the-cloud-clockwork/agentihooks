@@ -1,6 +1,6 @@
 """Meta stamp retention for closed ledger items."""
 
-from typing import Any, cast
+from typing import Any, TypeGuard
 
 RETAINED_MS = 7 * 86_400_000
 EVERY_REVISIONS = 1000
@@ -9,11 +9,12 @@ KEPT = ("rank", "group_members")
 COLLECTIONS = ("tasks", "followups", "phases", "questions")
 
 
+def is_row(item: object) -> TypeGuard[dict[str, Any]]:
+    return isinstance(item, dict)
+
+
 def closed(item: object) -> bool:
-    if not isinstance(item, dict):
-        return False
-    row = cast(dict[str, Any], item)
-    return bool(row.get("done") or row.get("out_of_scope")) or row.get("state") == "done"
+    return is_row(item) and (bool(item.get("done") or item.get("out_of_scope")) or item.get("state") == "done")
 
 
 def expired(doc: dict[str, Any], stamps: dict[str, Any], at: int) -> list[str]:

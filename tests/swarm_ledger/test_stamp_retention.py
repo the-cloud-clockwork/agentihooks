@@ -61,6 +61,7 @@ def doc() -> dict[str, Any]:
             {"id": "t-out", "out_of_scope": True},
             {"id": "t-open", "state": "open"},
             {"id": "t-recent", "done": True},
+            None,
         ],
         "followups": [{"id": "f-done", "done": True}],
         "phases": [{"id": "p-done", "done": True}],
