@@ -2961,8 +2961,8 @@ UTC day.
 
 A class without a fraction sheds only when a later class in the shed order (backfill, promotion,
 queue) sheds. Queue is last, so a config without a `queue` fraction never sheds it: merged grades
-always grade to their verdict, and the admission step enqueues each held queue unit no later than the
-next pass. A complete runtime config without a `queue` fraction:
+always grade to their verdict, and the admission step enqueues each held queue unit no later than
+the next pass. A complete runtime config without a `queue` fraction:
 
 ```yaml
 classes:
@@ -3046,8 +3046,8 @@ A head with no `gh-readonly-queue` ref that dev reaches is a merged group.
   class is not shed, for example when the scheduler rolls out after
   [#14612](https://github.com/the-cloud-clockwork/agentihooks/pull/14612) takes pull request spend
   out of the sheddable share, those units lease in enqueue order with the units of live groups
-  until the class sheds again. Ranking them after live groups in
-  that case is filed as a ledger follow up.
+  until the class sheds again. Ranking them after live groups in that case is filed as a ledger
+  follow up.
 - A newly shed class takes effect one pass later. After a scheduler restart, the rule first acts on
   the second pass.
 - While the class is shed, each pass reads the live state of the waiting jobs of every uncarried
