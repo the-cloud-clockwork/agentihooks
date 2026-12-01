@@ -171,7 +171,7 @@ def test_a_lab_verdict_without_an_authoritative_object_is_refused(authoritative:
     with pytest.raises(ValueError):
         ci_gate_queue.verify(complete(), SHARDS, lab={"result": "success", "outputs": {"authoritative": authoritative}})
     if authoritative != "{":
-        with pytest.raises(ValueError, match="authoritative object"):
+        with pytest.raises(ValueError, match=r"^The lab verdict published no authoritative object$"):
             ci_gate_queue.verify(complete(), SHARDS, lab=verdict({"unit": "success"}, authoritative=authoritative))
 
 
