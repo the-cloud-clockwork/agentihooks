@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from hooks.context import read_only_shell
 from profiles.package.roles._guards import no_code_edits
 
 READ_ONLY = ("qa", "reviewer")
@@ -19,9 +20,10 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-def _reason(home: Path, role: str, command: str) -> str:
+def _verdicts(home: Path, role: str, command: str) -> tuple[str, str]:
     payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(home / "repo")}
-    return no_code_edits.deny_reason(payload, role, home)
+    found = read_only_shell.write_reason(command, home / "repo", [(home / "scratchpad").resolve()])
+    return found, no_code_edits.deny_reason(payload, role, home)
 
 
 @pytest.mark.feature("read-only-seats-query-tag-containment")
@@ -38,7 +40,7 @@ def _reason(home: Path, role: str, command: str) -> str:
     ],
 )
 def test_a_read_only_seat_lists_the_tags_containing_a_commit(home: Path, role: str, command: str) -> None:
-    assert _reason(home, role, command) == ""
+    assert _verdicts(home, role, command) == ("", "")
 
 
 @pytest.mark.feature("read-only-seats-query-tag-containment")
@@ -60,4 +62,6 @@ def test_a_read_only_seat_lists_the_tags_containing_a_commit(home: Path, role: s
     ],
 )
 def test_a_read_only_seat_refuses_tag_writes_and_substituted_operands(home: Path, role: str, command: str) -> None:
-    assert _reason(home, role, command) == f"{role} cannot write through the shell: the command runs git tag{TAIL}"
+    refused = f"{role} cannot write through the shell: the command runs git tag{TAIL}"
+
+    assert _verdicts(home, role, command) == ("runs git tag", refused)
