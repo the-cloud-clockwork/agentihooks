@@ -24,6 +24,8 @@ BASE_CHECKOUT = "Check out the base revision"
 FLOORS = "Guard rules hold on their fixtures and at their computed floors"
 SCENARIOS = {"dev-unmoved": (False, False), "dev-moved": (True, False), "head-merged-dev": (True, True)}
 EVENT_BASE_GRADERS = {
+    ("test.yml", "lab-verdict", "grader"),
+    ("test.yml", "select", "provenance-grader"),
     ("test.yml", "select", GRADER_CHECKOUT),
     ("test.yml", "sonar", "Carry the pull request runs' coverage of the reused tests"),
     ("test.yml", "sonar-after-unit", "Carry the pull request runs' coverage of the reused tests"),
@@ -162,6 +164,21 @@ def _run_step(step: dict[str, Any], repo: Path, runner: Path, context: dict[str,
         timeout=120,
     )
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+def _event_base_graders(workflows: dict[str, Any]) -> set[tuple[str, str, str]]:
+    """Return the workflow, job and step name, or checkout path, of every protected grader copy, a worktree at
+    `$RUNNER_TEMP/grader` or a checkout whose path names a grader, that reads the pull request event base."""
+    found = set()
+    for name, workflow in workflows.items():
+        for job, body in workflow.get("jobs", {}).items():
+            for step in body.get("steps") or []:
+                run, given = step.get("run", ""), step.get("with", {})
+                path = str(given.get("path", ""))
+                grader = 'worktree add --detach "$RUNNER_TEMP/grader"' in run or path.endswith("grader")
+                if grader and "github.event.pull_request.base.sha" in f"{step.get('env', {})} {given} {run}":
+                    found.add((name, job, step.get("name") or path))
+    return found
 
 
 @pytest.mark.feature("lint-gates-grade-from-grader")
@@ -458,15 +475,25 @@ def test_the_charts_floors_grade_against_the_dev_head_the_merge_ref_was_built_on
 
 @pytest.mark.feature("graders-follow-the-merge-base-of-the-graded-tree")
 def test_only_the_listed_grader_checkouts_still_read_the_pull_request_event_base() -> None:
-    found = set()
-    for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
-        for job, body in yaml.safe_load(path.read_text()).get("jobs", {}).items():
-            for step in body.get("steps") or []:
-                run = step.get("run", "")
-                read = f"{step.get('env', {})} {run}"
-                if (
-                    'worktree add --detach "$RUNNER_TEMP/grader"' in run
-                    and "github.event.pull_request.base.sha" in read
-                ):
-                    found.add((path.name, job, step.get("name", "")))
-    assert found == EVENT_BASE_GRADERS
+    workflows = {path.name: yaml.safe_load(path.read_text()) for path in (ROOT / ".github/workflows").glob("*.yml")}
+    assert _event_base_graders(workflows) == EVENT_BASE_GRADERS
+
+
+@pytest.mark.feature("graders-follow-the-merge-base-of-the-graded-tree")
+def test_the_event_base_grader_walk_finds_both_grader_forms_and_skips_a_base_tree() -> None:
+    stale = "${{ github.event.pull_request.base.sha }}"
+    steps = [
+        {
+            "name": "worktree",
+            "env": {"GRADER": stale},
+            "run": 'git worktree add --detach "$RUNNER_TEMP/grader" "$GRADER"',
+        },
+        {"uses": "actions/checkout@v4", "with": {"ref": stale, "path": "planted-grader"}},
+        {
+            "name": "merge base",
+            "run": 'git worktree add --detach "$RUNNER_TEMP/grader" "$(git merge-base "$BASE" HEAD)"',
+        },
+        {"uses": "actions/checkout@v4", "with": {"ref": stale, "path": "base"}},
+    ]
+    found = _event_base_graders({"planted.yml": {"jobs": {"planted": {"steps": steps}}}})
+    assert found == {("planted.yml", "planted", "worktree"), ("planted.yml", "planted", "planted-grader")}

@@ -371,8 +371,8 @@ graded c11f19e52f28 against merge base 5868238ae4e0: 1 protected gate problems
 The tests read the step from `.github/workflows/test.yml` and run its `run`
 text with `bash --noprofile --norc -eo pipefail`, the shell GitHub uses. They
 resolve the step's `env` with `scripts.ci_lab.expressions.interpolate` and
-run from a grader worktree at the base revision each test plants. The grader imports the
-checkout's own gate code. On the old step text, at `f223d38af`, Tests run
+run from a grader worktree at the base revision each test plants. The grader
+imports the checkout's own gate code. On the old step text, at `f223d38af`, Tests run
 43830625093 attempt 2, job
 [133185537748](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/43830625093/job/133185537748),
 failed both behind `dev` cases and blamed `gates/one.py` in the frozen edit
