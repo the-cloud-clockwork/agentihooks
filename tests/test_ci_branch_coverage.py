@@ -297,7 +297,7 @@ def test_corrupt_selected_bundle_coverage_still_warns(
     assert len(lines) == 2
     assert f"{WARNING}{name}: .coverage is unusable" in lines[0]
     assert lines[1] == _summary(commit, 0, 0, 1)
-    assert _legs(out) == []
+    assert not list(out.glob("branch-*"))
 
 
 def test_a_run_without_coverage_artifacts_is_warned_and_carries_nothing(
