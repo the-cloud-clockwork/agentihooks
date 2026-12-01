@@ -163,7 +163,7 @@ def test_tabs_get_ledger_and_swarm_changes_without_polling_the_document(browser:
         if path.startswith("/api/") and path not in ("/api/v1/layout", orders_path)
     ]
     ledger = f"/api/v1/ledgers/{SLUG}"
-    allowed = {f"{ledger}/{part}" for part in ("events", "summary", "swarm", "swarm/models")}
+    allowed = {f"{ledger}/{part}" for part in ("events", "summary", "sections/marks", "swarm", "swarm/models")}
     assert [path for _, path in reads if path.split("?")[0] == f"{ledger}/events"] == [f"{ledger}/events"] * 2
     assert all(
         path in allowed

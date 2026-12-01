@@ -185,7 +185,7 @@ function markInputsChanged(parts, rows) {
   if (!parts.tasks) return false;
   const before = new Map((held.tasks || []).map((row) => [row.id, row]));
   const fields = ["phase", "slice", "plan", "merged_into", "state", "lane", "depends_on", "parked_on", "out_of_scope", "done", "kind"];
-  return rows.tasks?.gone.length > 0 || changedRows(parts.tasks).some((row) => {
+  return rows.tasks?.gone?.length > 0 || changedRows(parts.tasks).some((row) => {
     const previous = before.get(row.id);
     return !previous || fields.some((key) => JSON.stringify(previous[key]) !== JSON.stringify(row[key]));
   });

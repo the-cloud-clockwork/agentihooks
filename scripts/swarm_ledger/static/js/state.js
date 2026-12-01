@@ -22,7 +22,8 @@ function entries(list) {
 
 function rowMarks(d) {
   return Object.fromEntries(["frozen", "held"].map((name) => {
-    const marked = new Set((d.marks?.[name] || []).filter((key) => typeof key === "string"));
+    const previous = d.marks?.[name];
+    const marked = new Set((Array.isArray(previous) ? previous : []).filter((key) => typeof key === "string"));
     for (const kind of ["plans", "phases", "slices", "tasks"]) for (const row of entries(d[kind])) {
       if (typeof row.marks?.[name] === "boolean") marked[row.marks[name] ? "add" : "delete"](`${kind}/${row.id}`);
     }

@@ -5,28 +5,8 @@
   ],
   "removed": [
     {
-      "selector": "#recovery-box",
-      "order": "Operator order relayed by the master of rig-grade-swarm: remove the Recovery, Freezes and Architecture panels from the Swarm tab when they grade below 8.5 for UX",
-      "matches": 1
-    },
-    {
-      "selector": "[data-row=\"recovery-box\"]",
-      "order": "Operator order relayed by the master of rig-grade-swarm: remove the Recovery, Freezes and Architecture panels from the Swarm tab when they grade below 8.5 for UX",
-      "matches": 1
-    },
-    {
-      "selector": "#freeze-box",
-      "order": "Operator order relayed by the master of rig-grade-swarm: remove the Recovery, Freezes and Architecture panels from the Swarm tab when they grade below 8.5 for UX",
-      "matches": 1
-    },
-    {
-      "selector": "#architecture-box",
-      "order": "Operator order relayed by the master of rig-grade-swarm: remove the Recovery, Freezes and Architecture panels from the Swarm tab when they grade below 8.5 for UX",
-      "matches": 1
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/architecture",
-      "order": "Operator order relayed by the master of rig-grade-swarm: remove the Recovery, Freezes and Architecture panels from the Swarm tab when they grade below 8.5 for UX",
+      "request": "GET /api/v1/ledgers/replay/sections/marks",
+      "order": "The operator requires frozen and held marks on open page rows so marks replies stay bounded as the ledger grows; the page no longer reads a separate marks section",
       "matches": 2
     }
   ]

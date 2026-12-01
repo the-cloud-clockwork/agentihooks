@@ -2,10 +2,13 @@
   "id": "ledger-page-reply-size",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-page-413",
-  "behaviour": "The ledger summary reply and the swarm status reply stay under the reply size cap for a production-sized ledger: the summary drops freeze marks for tasks closed beyond the page's own kept window and pages artifacts and plans like every other large collection, and the swarm reply keeps a task-state revision only for tasks that are still live, not done and not out of scope.",
-  "seam": "scripts.swarm_ledger.api.summary.build, scripts.swarm_ledger.api.summary.live_marks, scripts.swarm.lifecycle.live_revisions, scripts.swarm.status.status_report",
+  "behaviour": "The ledger summary reply and the swarm status reply stay under the reply size cap for a production-sized ledger: the summary carries no freeze marks, which the page reads through their own section read beside it, so a ledger whose marks outgrow the reply budget still answers its summary and the page keeps its Stats panel and freeze badges, keeping the badges it holds when the marks read is refused; the marks section drops freeze marks for tasks closed beyond the page's own kept window, the summary pages artifacts and plans like every other large collection, and the swarm reply keeps a task-state revision only for tasks that are still live, not done and not out of scope.",
+  "seam": "GET /api/v1/ledgers/<slug>/summary, GET /api/v1/ledgers/<slug>/sections/marks, the ledger page seed, scripts.swarm_ledger.api.summary.build, scripts.swarm_ledger.api.summary.live_marks, scripts.swarm.lifecycle.live_revisions, scripts.swarm.status.status_report",
   "tests": [
     "tests/swarm_ledger/test_summary_read.py::test_the_summary_of_a_heavily_frozen_production_ledger_fits_one_reply",
-    "tests/swarm/test_task_revisions_prune.py::test_task_revisions_of_a_production_sized_swarm_reply_fits_one_reply"
+    "tests/swarm/test_task_revisions_prune.py::test_task_revisions_of_a_production_sized_swarm_reply_fits_one_reply",
+    "tests/swarm_ledger/test_summary_marks_split.py::test_a_summary_whose_marks_would_pass_the_reply_limit_answers_without_them",
+    "tests/swarm_ledger/test_summary_marks_split.py::test_the_page_shows_stats_and_freeze_badges_when_marks_outgrow_the_summary",
+    "tests/swarm_ledger/test_summary_marks_split.py::test_a_refused_marks_read_keeps_the_freeze_badges_the_page_holds"
   ]
 }
