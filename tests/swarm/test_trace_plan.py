@@ -981,20 +981,26 @@ def test_a_new_authorization_on_a_passed_plan_asks_no_size_question_and_keeps_it
 @pytest.mark.feature("trace-plan-authorization-keeps-size")
 @pytest.mark.parametrize("authorized", [False, True])
 @pytest.mark.parametrize("changed", [False, True])
+@pytest.mark.parametrize("score", [0.0, 2.0])
 def test_new_or_changed_pieces_are_sized_without_finished_pieces(
-    monkeypatch: pytest.MonkeyPatch, authorized: bool, changed: bool
+    monkeypatch: pytest.MonkeyPatch, authorized: bool, changed: bool, score: float
 ) -> None:
     covered(monkeypatch, 0.9, 0.9, confidence=0.6)
     passed = trace_plan.trace([piece("a"), piece("b")], INTENT, None)
     pieces = [piece("a"), piece("b", "src/other")] if changed else [piece("a"), piece("b"), piece("c")]
     covers = [(f"covers_{n}_0", 0.0) for n in range(len(pieces))] if authorized else []
-    fake = covered(monkeypatch, *[0.9] * len(pieces), score=2.0, confidence=0.7, covers=covers)
+    fake = covered(monkeypatch, *[0.9] * len(pieces), score=score, confidence=0.7, covers=covers)
     state = {**INTENT, "scope authorizations": [AUTHORIZED]} if authorized else INTENT
     later = trace_plan.trace(pieces, state, passed)
     [(_, questions, _)] = fake.calls
     assert f"Judge only pieces {[2] if changed else [3]}" in questions["size"].instructions
-    assert (later["verdict"], later["size"]["level"], later["failures"]) == ("fail", 2, 1)
-    assert later["reasons"] == ["the plan is sized several pull requests at confidence 0.70, above one pull request"]
+    if score == 0.0:
+        assert (later["verdict"], later["size"], later["failures"], later["reasons"]) == ("pass", passed["size"], 0, [])
+    else:
+        assert (later["verdict"], later["size"]["level"], later["failures"]) == ("fail", 2, 1)
+        assert later["reasons"] == [
+            "the plan is sized several pull requests at confidence 0.70, above one pull request"
+        ]
 
 
 @pytest.mark.feature("trace-plan-authorization-keeps-size")

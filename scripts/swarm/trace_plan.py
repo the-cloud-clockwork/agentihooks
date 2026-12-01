@@ -203,8 +203,7 @@ def _known(previous: dict, pieces: list[Piece], ids: list[str], state: dict, rec
 
 
 def _passed_prefix(previous: dict, pieces: list[Piece], state: dict, recon: str) -> bool:
-    """True when the previous verdict passed a plan whose pieces still open this one, under the same task text,
-    recon plan and repositories, so its size still holds whatever scope authorizations were added since."""
+    """True when passed scope rows still prefix the plan under the same task, recon and repositories."""
     rows = previous.get("pieces") or []
     if previous.get("verdict") != PASS or len(rows) > len(pieces) or previous.get("recon", "") != recon:
         return False
@@ -216,7 +215,25 @@ def _passed_prefix(previous: dict, pieces: list[Piece], state: dict, recon: str)
     )
 
 
-def _params(fresh: list[Piece], start: int, sized: bool, ids: list[str], named: str) -> dict:
+def _size_slots(previous: dict, pieces: list[Piece], state: dict, recon: str) -> tuple[list[int], bool]:
+    before = [
+        Piece(row["what"], tuple(row["areas"]), row["why"], row.get("repo", "")) for row in previous.get("pieces", [])
+    ]
+    if (
+        previous.get("verdict") != PASS
+        or previous.get("recon", "") != recon
+        or previous.get("plan_hash") != plan_hash(before, state)
+        or set(repositories(pieces)) != set(repositories(before))
+    ):
+        return list(range(len(pieces))), False
+    known = {(piece.repo, piece.key) for piece in before}
+    return [i for i, piece in enumerate(pieces) if (piece.repo, piece.key) not in known], True
+
+
+def _params(
+    fresh: list[Piece], start: int, sized: bool, ids: list[str], named: str, slots: list[int] | None = None
+) -> dict:
+    selected = [(start + i, piece) for i, piece in enumerate(fresh) if sized and (slots is None or start + i in slots)]
     return {
         "pieces": [
             {"slot": start + i, "number": start + i + 1, "what": piece.what, "ruling": _ruling(piece.areas, named)}
@@ -229,10 +246,13 @@ def _params(fresh: list[Piece], start: int, sized: bool, ids: list[str], named: 
             for g, auth in enumerate(ids)
         ],
         "sized": [
-            {"repo": repo or OWN_REPO, "suffix": f"_{i}" if i else ""} for i, repo in enumerate(repositories(fresh))
-        ]
-        if sized
-        else [],
+            {
+                "repo": repo or OWN_REPO,
+                "suffix": f"_{i}" if i else "",
+                "numbers": [slot + 1 for slot, piece in selected if piece.repo == repo],
+            }
+            for i, repo in enumerate(repositories([piece for _, piece in selected]))
+        ],
     }
 
 
@@ -263,9 +283,18 @@ def _largest(sizes: list[tuple[str, dict]]) -> dict:
     return max((size for _, size in sizes), key=lambda size: (size["level"], size["confidence"]))
 
 
+def _combined_sizes(previous: dict, pieces: list[Piece], sizes: list[tuple[str, dict]]) -> list[tuple[str, dict]]:
+    stored = {
+        row["repo"]: {key: value for key, value in row.items() if key != "repo"} for row in previous.get("sizes", [])
+    }
+    if not stored and previous.get("size"):
+        stored[repositories(pieces)[0] or OWN_REPO] = previous["size"]
+    for repo, size in sizes:
+        stored[repo] = _largest([(repo, stored[repo]), (repo, size)]) if repo in stored else size
+    return list(stored.items())
+
+
 def _verdicts(definition: definitions.Definition, state: dict, params: dict, answers: dict) -> dict:
-    if not params["sized"]:
-        return {"verdict": PASS}
     off_intent = definition.thresholds["off_intent"]
     rows = [
         {
@@ -277,6 +306,7 @@ def _verdicts(definition: definitions.Definition, state: dict, params: dict, ans
             )
         }
         for piece in params["pieces"]
+        if params["pieces"][0]["slot"] == 0
     ]
     sizes = _sizes(answers, params["sized"], levels(definition))
     return {"verdict": FAIL if failures(rows, sizes, definition.thresholds["too_big_confidence"]) else PASS}
@@ -305,7 +335,7 @@ def _source_areas(areas: tuple) -> list[str]:
 def trace(pieces: list[Piece], state: dict, previous: dict | None, now_ms: int | None = None, named: str = "") -> dict:
     previous, ids, recon = previous or {}, _ids(state), _digest(named)
     known = _known(previous, pieces, ids, state, recon)
-    sized = not _passed_prefix(previous, pieces, state, recon)
+    slots, reuse_size = _size_slots(previous, pieces, state, recon)
     start, fresh = len(known), pieces[len(known) :]
     wire = [
         {"piece": start + i + 1, "what": p.what, "areas": _source_areas(p.areas), "why": p.why}
@@ -319,15 +349,15 @@ def trace(pieces: list[Piece], state: dict, previous: dict | None, now_ms: int |
         "accepted": list(previous.get("accepted", [])),
         "at": int(time.time() * 1000) if now_ms is None else now_ms,
         "authorizations": ids,
-        "sizes": [] if sized else list(previous.get("sizes", [])),
+        "sizes": list(previous.get("sizes", [])) if reuse_size else [],
         "recon": recon,
     }
-    params = _params(fresh, start, sized, ids, named)
+    params = _params(fresh, start, bool(slots), ids, named, slots)
     try:
         output = runner.run(PURPOSE, {**state, "pieces": wire}, params, decider=decide)
     except ClassifierError:
         rows = known + [_row(piece, None, None, None, named) for piece in fresh]
-        return _record(UNCHECKED, rows, None if sized else previous.get("size"), [NO_ANSWER], "", False, base)
+        return _record(UNCHECKED, rows, previous.get("size") if reuse_size else None, [NO_ANSWER], "", False, base)
     result, off_intent = output.raw, output.thresholds["off_intent"]
     rows = known + [
         _row(
@@ -339,15 +369,13 @@ def trace(pieces: list[Piece], state: dict, previous: dict | None, now_ms: int |
         )
         for i, piece in enumerate(fresh)
     ]
-    if known:
-        return _record(PASS, rows, previous.get("size"), [], result.source, result.calibrated, base)
     sizes = _sizes(result.answers, params["sized"], levels(output.definition))
-    reasons = failures(rows, sizes, output.thresholds["too_big_confidence"])
+    reasons = failures([] if known else rows, sizes, output.thresholds["too_big_confidence"])
     verdict = FAIL if reasons else PASS
     base["failures"] += verdict == FAIL and previous.get("plan_hash") != base["plan_hash"]
-    if len(sizes) > 1:
-        base["sizes"] = [{"repo": repo, **size} for repo, size in sizes]
-    size = _largest(sizes) if sizes else previous.get("size")
+    remembered = _combined_sizes(previous if reuse_size else {}, pieces, sizes)
+    base["sizes"] = [{"repo": repo, **size} for repo, size in remembered] if len(remembered) > 1 else []
+    size = _largest(remembered) if remembered else previous.get("size")
     return _record(verdict, rows, size, reasons, result.source, result.calibrated, base)
 
 
