@@ -72,15 +72,19 @@ def test_the_page_shows_stats_and_freeze_badges_when_marks_outgrow_the_summary(
     with served(ledger_server) as base, chromium() as browser:
         context = browser.new_context(viewport={"width": 1920, "height": 1080})
         context.add_cookies([{"name": f"ledger-session-{SLUG}", "value": f"page:{live['admin']}", "url": base}])
-        page = context.new_page()
-        page.on("response", note)
-        page.goto(f"{base}/{SLUG}", wait_until="commit")
         try:
-            page.wait_for_function(FROZEN_ROW, arg=f"item-tasks-{LIVE}0000", timeout=20000)
-        except Exception as exc:
-            raise AssertionError(f"no frozen task row shown; reads answered {statuses}") from exc
-        started = page.locator('[data-stat="started"] dd').inner_text()
-        context.close()
+            page = context.new_page()
+            page.on("response", note)
+            page.goto(f"{base}/{SLUG}", wait_until="commit")
+            try:
+                page.wait_for_function(FROZEN_ROW, arg=f"item-tasks-{LIVE}0000", timeout=20000)
+            except Exception as exc:
+                raise AssertionError(f"no frozen task row shown; reads answered {statuses}") from exc
+            started = page.locator('[data-stat="started"] dd').inner_text()
+            tasks = page.locator('[data-stat="tasks"] dd').inner_text()
+        finally:
+            context.close()
     assert statuses["summary"] == 200
     assert statuses["marks"] == 200
-    assert started != "—"
+    assert started not in ("", "—")
+    assert tasks != "0 / 0", tasks

@@ -55,7 +55,10 @@ def test_each_summary_object_has_its_own_read(live: dict[str, Any], monkeypatch:
     expected = aggregate["data"].get(name)
     if name == "marks":
         assert name not in aggregate["data"]
-        expected = ledger_server.page_view(document(), "", False)["marks"]
+        from tests.swarm_ledger.test_api_v1 import SLUG
+
+        expected = summary.marks_part(state, ledger_server.doctor_holds(SLUG))
+        assert expected == ledger_server.page_view(document(), "", False)["marks"]
     if name == "meta":
         expected = {
             key: value
