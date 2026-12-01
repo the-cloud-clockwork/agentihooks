@@ -1,3 +1,4 @@
+import math
 import os
 import sys
 from pathlib import Path, PurePosixPath
@@ -49,12 +50,20 @@ def worker_count(cpus: int, quota: float | None) -> int:
 
 
 def requested_cpus() -> float:
-    raise NotImplementedError
+    raw = os.environ.get("CI_CPU_REQUEST_MILLICORES", "1850")
+    if not raw.isdecimal() or int(raw) <= 0:
+        raise SystemExit("CI_CPU_REQUEST_MILLICORES must be a positive integer")
+    cpus = int(raw) / 1000
+    source = "pod metadata" if "CI_CPU_REQUEST_MILLICORES" in os.environ else "versioned queue request"
+    print(f"queue CPU request {cpus:g}: {source}", file=sys.stderr)
+    return cpus
 
 
 def main() -> None:
     cpus, quota = len(os.sched_getaffinity(0)), quota_cpus()
     workers = worker_count(cpus, quota)
+    if os.environ.get("CI_CPU_REQUEST_LIMIT"):
+        workers = min(workers, math.ceil(requested_cpus()))
     print(f"pytest workers {workers}: cpu quota {quota}, affinity {cpus}", file=sys.stderr)
     print(workers)
 
