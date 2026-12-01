@@ -42,6 +42,13 @@ def test_the_shared_server_keeps_its_address_and_admits_its_read_port(monkeypatc
     monkeypatch.delenv("SWARM_PUBLIC_URL", raising=False)
     monkeypatch.delenv("LEDGER_READ_PORT", raising=False)
     assert ledger_link.allowed_hosts() == {"127.0.0.1:8765", "localhost:8765"}
+    given = {"LEDGER_DIR": str(Path.home() / "development-ledger"), "LEDGER_READ_PORT": "28765"}
+    assert ledger_link.allowed_hosts(given) == {
+        "127.0.0.1:8765",
+        "localhost:8765",
+        "127.0.0.1:28765",
+        "localhost:28765",
+    }
     monkeypatch.setenv("LEDGER_READ_PORT", "18765")
     assert ledger_link.address() == ("127.0.0.1", 8765)
     assert ledger_link.allowed_hosts() == {"127.0.0.1:8765", "localhost:8765", "127.0.0.1:18765", "localhost:18765"}
