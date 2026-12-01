@@ -151,6 +151,10 @@ LAB_VERDICT = """if ! NEEDS=$(jq -c --arg event "${EVENT:-}" '
 fi
 """
 
+QUEUE_LAB_VERDICT = LAB_VERDICT.replace(
+    'if $event != "pull_request" then .', 'if $event != "pull_request" and $event != "merge_group" then .'
+)
+
 
 def gate_steps(
     selected: bool = False,
@@ -328,6 +332,12 @@ def lab_verdict(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Prefix the aggregation with the lab verdict that grades authoritative gates on pull requests."""
     [aggregation, *rest] = steps
     return [{**aggregation, "run": LAB_VERDICT + aggregation["run"]}, *rest]
+
+
+def queue_lab_verdict(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Prefix the aggregation with the lab verdict that grades authoritative gates on pull requests and merge groups."""
+    [aggregation, *rest] = steps
+    return [{**aggregation, "run": QUEUE_LAB_VERDICT + aggregation["run"]}, *rest]
 
 
 def reuse_job() -> dict[str, Any]:
