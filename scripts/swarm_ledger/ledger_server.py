@@ -44,6 +44,7 @@ from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 if TYPE_CHECKING:
     from scripts.swarm_ledger.api.services import Services
+    from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(1, str(Path(__file__).resolve().parents[2]))
@@ -401,7 +402,7 @@ def ledger_section(slug: str, name: str) -> Any:
     from scripts.swarm_ledger.api import summary, task_list
 
     keys = summary.PART_READS[name]
-    generation: int = repository.generation(slug)
+    generation = cast("SQLiteLedgerRepository", repository).generation(slug)
     holds: tuple[str, bool] | None = doctor_holds(slug) if name == "marks" else None
     cache_key = (slug, name)
     with SUMMARY_BUILDS.setdefault(f"{slug}/sections/{name}", threading.Lock()):
