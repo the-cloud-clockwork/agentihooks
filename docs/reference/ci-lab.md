@@ -2951,8 +2951,8 @@ grade of any repository grades the same head. Nothing is posted.
 
 #### Queue shed configuration
 
-The runtime config requires a `budget` block, so the rule has no switch of its own. It applies
-whenever that budget sheds the queue class. With the example in
+The rule has no switch of its own. It applies whenever the runtime config's `budget` block, which
+the config requires, sheds the queue class. With the example in
 [Runtime configuration](#runtime-configuration), 600 core minutes a day with `queue: 0.9`, the
 queue class sheds once 540 core minutes of the UTC day are spent. From the next pass, the merged
 grades still waiting on it are retired. The day's spend is the Redis counter
@@ -2961,8 +2961,8 @@ UTC day.
 
 A class without a fraction sheds only when a later class in the shed order (backfill, promotion,
 queue) sheds. Queue is last, so a config without a `queue` fraction never sheds it: merged grades
-always grade to their verdict, and the admission step enqueues each new queue unit in the pass that
-holds it. A complete runtime config without a `queue` fraction:
+always grade to their verdict, and the admission step enqueues each held queue unit no later than the
+next pass. A complete runtime config without a `queue` fraction:
 
 ```yaml
 classes:
@@ -3044,15 +3044,15 @@ A head with no `gh-readonly-queue` ref that dev reaches is a merged group.
   never charged to the budget.
 - The rule acts only while the queue class is shed. When merged grades hold pending units while the
   class is not shed, for example when the scheduler rolls out after
-  [#14612](https://github.com/the-cloud-clockwork/agentihooks/pull/14612) took pull request spend
-  out of the sheddable share and the class stopped shedding, those units lease in enqueue order
-  with the units of live groups until the class sheds again. Ranking them after live groups in
+  [#14612](https://github.com/the-cloud-clockwork/agentihooks/pull/14612) takes pull request spend
+  out of the sheddable share, those units lease in enqueue order with the units of live groups
+  until the class sheds again. Ranking them after live groups in
   that case is filed as a ledger follow up.
 - A newly shed class takes effect one pass later. After a scheduler restart, the rule first acts on
   the second pass.
 - While the class is shed, each pass reads the live state of the waiting jobs of every uncarried
-  merged grade with no held unit, in one `Queue.states` pipeline per grade. #14626 bounds this at
-  about 2750 waiting jobs per grade on the 1 December backlog.
+  merged grade with no held unit, in one `Queue.states` pipeline per grade. #14626 estimates at most
+  about 2750 waiting jobs per grade.
 
 #### Queue shed troubleshooting
 
