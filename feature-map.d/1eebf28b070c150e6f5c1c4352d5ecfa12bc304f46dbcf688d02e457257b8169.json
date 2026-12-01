@@ -10,6 +10,7 @@
     "tests/ci/test_function_units.py::test_a_module_level_change_keeps_every_recorded_executor",
     "tests/ci/test_function_units.py::test_a_module_level_change_invalidates_function_only_records",
     "tests/ci/test_function_units.py::test_class_bodies_and_methods_record_their_own_execution_units",
-    "tests/ci/test_function_units.py::test_unit_selection_preserves_class_and_definition_dependencies"
+    "tests/ci/test_function_units.py::test_unit_selection_preserves_class_and_definition_dependencies",
+    "tests/ci/test_function_units.py::test_a_class_attribute_change_keeps_functions_outside_the_class"
   ]
 }

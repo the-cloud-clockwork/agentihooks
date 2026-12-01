@@ -159,3 +159,24 @@ def test_unit_selection_preserves_class_and_definition_dependencies(old: str, ne
     hit, global_input = dep_manifest.invalidated(manifest, [("hooks/sample.py", old, new)])
     assert hit == expected
     assert global_input is None
+
+
+@pytest.mark.feature("recorded-function-units")
+@pytest.mark.parametrize("seam", ["reuse", "selector"])
+def test_a_class_attribute_change_keeps_functions_outside_the_class(tmp_path: Path, seam: str) -> None:
+    source_text = CLASS_SOURCE + "\ndef configured():\n    return Box.value\n"
+    source = tmp_path / "hooks/sample.py"
+    source.parent.mkdir()
+    source.write_text(source_text)
+    data = CoverageData(basename=str(tmp_path / ".coverage"))
+    data.set_context("tests/test_configured.py::test_value|run")
+    data.add_lines({str(source): [9]})
+    data.write()
+    manifest = dep_manifest.build(tmp_path / ".coverage", [], tmp_path, "base", "py3.12")
+    changes = [("hooks/sample.py", source_text, source_text.replace("value = 1", "value = 2"))]
+    if seam == "reuse":
+        hit, _ = dep_manifest.invalidated(manifest, changes)
+        files = {test.partition("::")[0] for test in hit}
+    else:
+        files = ci_select.recorded_tests(ci_select.scoped_record(manifest, changes), ["hooks/sample.py"])
+    assert files == {"tests/test_configured.py"}
