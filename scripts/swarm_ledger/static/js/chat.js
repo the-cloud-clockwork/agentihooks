@@ -1,3 +1,4 @@
+import { readNotice } from "./read_state.js";
 import { CHAT_SEEN, SWARM } from "./config.js";
 import { $, grow, h, newId, store, when } from "./dom.js";
 import { doc, queue } from "./sync.js";
@@ -9,6 +10,7 @@ import { lastPage, limit, moreButton } from "./pages.js";
 let chatSeen = 0;
 
 export function renderChat() {
+  if (readNotice("chat", "chat-log")) { delete $("chat-log").dataset.sig; return; }
   $("chat-title").textContent = `Chat · ${doc.orchestrator || "swarm"}`;
   const log = $("chat-log");
   const list = doc.chat.filter((e) => !e.deleted);

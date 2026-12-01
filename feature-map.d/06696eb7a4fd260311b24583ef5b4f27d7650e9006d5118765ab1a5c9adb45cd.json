@@ -9,6 +9,19 @@
     "tests/swarm_ledger/test_page_section_bounds.py::test_scalar_sections_and_a_warm_meta_answer_without_loading_task_rows",
     "tests/swarm_ledger/test_page_section_bounds.py::test_a_task_based_section_rebuilds_after_a_write_moves_the_generation",
     "tests/swarm_ledger/test_page_section_bounds.py::test_page_seeds_and_change_rereads_at_one_revision_peak_under_half_a_task_dump",
-    "tests/swarm/test_swarm_part_reads.py::test_part_reads_of_one_published_status_share_one_parse"
+    "tests/swarm/test_swarm_part_reads.py::test_part_reads_of_one_published_status_share_one_parse",
+    "tests/swarm_ledger/test_page_section_loads.py::test_successful_reads_keep_every_ledger_section_available",
+    "tests/swarm_ledger/test_page_section_loads.py::test_metadata_observation_does_not_acknowledge_unread_section_changes",
+    "tests/swarm_ledger/test_page_section_loads.py::test_a_row_patch_retries_a_failed_first_page_without_losing_untouched_rows",
+    "tests/swarm_ledger/test_page_section_loads.py::test_a_failed_reread_keeps_the_shown_rows_and_adds_one_unreadable_line",
+    "tests/swarm_ledger/test_page_section_loads.py::test_the_page_reads_named_parts_and_never_the_whole_summary_or_swarm",
+    "tests/swarm_ledger/test_page_section_loads.py::test_a_change_during_boot_reconciles_before_an_older_read_can_overwrite_it",
+    "tests/swarm_ledger/test_page_section_loads.py::test_metadata_recovery_finishes_the_complete_open_sections",
+    "tests/swarm_ledger/test_page_section_loads.py::test_the_unreadable_line_is_muted_and_a_planted_emphasis_fails",
+    "tests/swarm_ledger/test_page_section_loads.py::test_one_failed_read_leaves_every_other_section_shown",
+    "tests/swarm_ledger/test_page_section_loads.py::test_all_reads_start_and_siblings_render_while_meta_is_pending",
+    "tests/swarm_ledger/test_page_section_loads.py::test_a_failed_section_retries_without_reading_successful_siblings",
+    "tests/swarm_ledger/test_page_section_loads.py::test_one_failed_swarm_part_leaves_the_other_strips_shown",
+    "tests/swarm_ledger/test_design_system.py::test_the_unreadable_section_rule_is_mirrored"
   ]
 }
