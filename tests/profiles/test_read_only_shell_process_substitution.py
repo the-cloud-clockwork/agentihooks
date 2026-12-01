@@ -81,9 +81,6 @@ def test_a_read_only_seat_still_judges_what_a_process_substitution_runs(
         'while read -r tag; do echo "$tag"; done < <(git tag -l)',
         'echo "<(rm app.py)"',
         "cat <<EOF\n<(rm app.py)\nEOF",
-        "source",
-        "source ~/scratchpad/notes.sh",
-        ". ~/scratchpad/notes.sh",
     ],
 )
 def test_a_read_only_seat_keeps_reads_through_process_substitutions(home: Path, role: str, command: str) -> None:
@@ -103,3 +100,10 @@ def test_a_read_only_seat_keeps_reads_through_process_substitutions(home: Path, 
 )
 def test_a_read_only_seat_refuses_sourcing_a_process_substitution(home: Path, role: str, command: str) -> None:
     assert _verdicts(home, role, command) == _refused(role, "sources the output of a process substitution")
+
+
+@pytest.mark.feature("read-only-seats-refuse-ref-writes-after-process-substitution")
+@pytest.mark.parametrize("role", READ_ONLY)
+@pytest.mark.parametrize("command", ["source", "source ~/scratchpad/notes.sh", ". ~/scratchpad/notes.sh"])
+def test_a_read_only_seat_keeps_sourcing_a_plain_script(home: Path, role: str, command: str) -> None:
+    assert _verdicts(home, role, command) == ("", "")

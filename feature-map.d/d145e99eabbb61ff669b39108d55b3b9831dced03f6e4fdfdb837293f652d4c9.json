@@ -8,6 +8,7 @@
     "tests/profiles/test_read_only_shell_process_substitution.py::test_a_read_only_seat_refuses_writes_placed_after_a_process_substitution",
     "tests/profiles/test_read_only_shell_process_substitution.py::test_a_read_only_seat_still_judges_what_a_process_substitution_runs",
     "tests/profiles/test_read_only_shell_process_substitution.py::test_a_read_only_seat_keeps_reads_through_process_substitutions",
-    "tests/profiles/test_read_only_shell_process_substitution.py::test_a_read_only_seat_refuses_sourcing_a_process_substitution"
+    "tests/profiles/test_read_only_shell_process_substitution.py::test_a_read_only_seat_refuses_sourcing_a_process_substitution",
+    "tests/profiles/test_read_only_shell_process_substitution.py::test_a_read_only_seat_keeps_sourcing_a_plain_script"
   ]
 }
