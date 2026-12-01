@@ -6,7 +6,7 @@ from typing import Any
 
 import ledger_priorities  # pyright: ignore[reportMissingImports]
 
-from scripts.swarm_ledger import request_metrics
+from scripts.swarm_ledger import ledger_enhancement, ports, request_metrics
 
 from . import mutation, outbox, refresh
 from .entry import thawed
@@ -149,6 +149,35 @@ def read(connection: Any, slug: str, parts: Parts) -> Rows:
     return rows
 
 
+def claim_context(connection: Any, slug: str, rows: Rows, task: Doc) -> Parts:
+    from . import hierarchy
+
+    extra: list[list[Any]] = [["freezes"]]
+    linked = [name for name in (task.get("enhances"), task.get("merged_into")) if name]
+    for name in linked:
+        parts = task_parts(name)
+        extra.append(parts)
+        rows.update(read(connection, slug, (parts,)))
+    state: Doc = assemble(rows)  # pyright: ignore[reportAssignmentType]
+    roots = [task, *(row for row in state.get("tasks", []) if row["id"] in linked)]
+    seen: set[str] = set()
+    for root in roots:
+        parent = hierarchy.parent("tasks", root)  # pyright: ignore[reportUnknownMemberType]
+        for _ in range(hierarchy.CHAIN):
+            if not parent or parent in seen:
+                break
+            seen.add(parent)
+            collection, item_id = parent.split("/", 1)  # pragma: no mutate
+            parts = [collection, ["id", item_id, 0]]
+            extra.append(parts)
+            rows.update(read(connection, slug, (parts,)))
+            state = assemble(rows)  # pyright: ignore[reportAssignmentType]
+            node = next((row for row in state.get(collection, []) if row["id"] == item_id), None)
+            parent = hierarchy.parent(collection, node) if node is not None else None  # pyright: ignore[reportUnknownMemberType]
+    rows.update(read(connection, slug, (["freezes"],)))
+    return tuple(extra)
+
+
 def update(repository: Any, connection: Any, slug: str, op: Doc, gate: Any) -> Written | None:
     task_id: str = op["item"].split("/")[1]
     parts = keys(task_id, op["fields"])
@@ -159,6 +188,13 @@ def update(repository: Any, connection: Any, slug: str, op: Doc, gate: Any) -> W
     task = row_of(state, task_id)
     if task is None or not admitted(connection, slug, state, task, op):
         return None
+    response_keys = tuple(state)
+    assigning = ledger_enhancement.assigning(task, op["fields"])
+    if assigning and ports.swarm().claim_hold.grading({**task, "state": "open"}):
+        return None
+    if assigning:
+        parts = (*parts, *claim_context(connection, slug, rows, task))
+        state = assemble(rows)  # pyright: ignore[reportAssignmentType]
     dependencies: list[str] = [*(task.get("depends_on") or []), *(task.get("parked_on") or [])]
     named = tuple(task_parts(name) for name in dependencies)
     if named:
@@ -170,6 +206,10 @@ def update(repository: Any, connection: Any, slug: str, op: Doc, gate: Any) -> W
     rejected, ctx = mutation.narrow(slug, state, repository.domain, op, gate)
     persist(repository, connection, slug, (rows, partial_containers(parts)), (before, state), ctx)
     written = row_of(state, task_id)
+    response = {key: state[key] for key in response_keys}
+    response["tasks"] = [row for row in state["tasks"] if row["id"] in (task_id, *dependencies)]
+    state.clear()
+    state.update(response)
     return Written({} if written is None else written, rejected, state)
 
 

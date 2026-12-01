@@ -85,8 +85,14 @@ def view():
     )
 
 
-def seed(offered):
-    tasks = [{"title": f"Drill task {n}", "phase": "p1", "lane": "eng"} for n in range(1, len(TASKS) + 1)]
+def seed(offered: list[str]) -> list[str]:
+    tasks = [
+        {"title": f"Drill task {n}", "phase": "p1", "lane": "eng", "description": (
+            "The stand in hive takes this drill task from its offer on NATS, and the stand in agent finishes it or "
+            "dies around a cold JetStream backup and restore while the hub reopens or settles it from the recorded "
+            "state. Done when the hub settles this task to done with every launch it recorded exited.")}
+        for n in range(1, len(TASKS) + 1)
+    ]
     create(slug, {"title": "Recovery drill", "phases": [{"title": "Survive a JetStream restore"}], "tasks": tasks}, "swarm")
     store.create(SwarmConfig(slug, "/data", len(TASKS), 1, engine="events"))
     for task in TASKS:

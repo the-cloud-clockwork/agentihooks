@@ -184,9 +184,9 @@ def test_main_verdict_fails_a_gate_the_lab_lost_a_unit_of_and_names_the_rereques
     assert output.read_text() == published
     assert capsys.readouterr().out == published + (
         "::error::The lab lost a unit of lab/lint and posted no verdict: "
-        "rerequest the lab/lint check to grade it again.\n"
+        "run agentihooks ci lab rerequest on the lab/lint check run url to grade it again.\n"
         "::error::The lab lost a unit of lab/test-count and posted no verdict: "
-        "rerequest the lab/test-count check to grade it again.\n"
+        "run agentihooks ci lab rerequest on the lab/test-count check run url to grade it again.\n"
     )
 
 

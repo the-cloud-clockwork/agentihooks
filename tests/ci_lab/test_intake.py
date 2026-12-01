@@ -320,6 +320,63 @@ def test_a_head_notice_missing_a_field_is_refused() -> None:
         webhooks.notice_event({"repo": REPO, "head": HEAD, "base": BASE})
 
 
+REREQUEST = {
+    "repo": REPO,
+    "head": HEAD,
+    "base": BASE,
+    "actor": "agenticore-app[bot]",
+    "action": "rerequested",
+    "pull_number": 41,
+}
+
+
+@pytest.mark.feature("lab-rerequest-notice")
+@pytest.mark.parametrize("number", [1, 41])
+def test_a_rerequest_notice_is_the_rerequested_check_run_of_its_pull_request_head(number: int) -> None:
+    expected = head("check_run", "agenticore-app[bot]", "rerequested", pull_number=number)
+    assert webhooks.notice_event({**REREQUEST, "pull_number": number}) == expected
+
+
+@pytest.mark.feature("lab-rerequest-notice")
+def test_a_rerequest_notice_asks_for_a_pull_request_grade_that_bypasses_cached_negative_verdicts() -> None:
+    request = intake.request_from(webhooks.notice_event(REREQUEST))
+    assert (request.tier, request.bypass_negative, request.pull_number) == (Priority.PULL_REQUEST, True, 41)
+
+
+@pytest.mark.feature("lab-rerequest-notice")
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"action": "pushed"},
+        {"action": "synchronize"},
+        {"pull_number": 0},
+        {"pull_number": -1},
+        {"pull_number": "41"},
+        {"pull_number": True},
+        {"pull_number": 41.0},
+        {"pull_number": None},
+    ],
+)
+def test_a_notice_with_another_action_or_without_a_pull_request_number_is_refused(changes: dict[str, Any]) -> None:
+    with pytest.raises(ValueError) as refused:
+        webhooks.notice_event({**REREQUEST, **changes})
+    assert str(refused.value) == "a lab rerequest notice names action rerequested and a pull request number"
+
+
+@pytest.mark.feature("lab-rerequest-notice")
+def test_a_rerequest_notice_without_a_pull_request_number_is_refused() -> None:
+    notice = {key: value for key, value in REREQUEST.items() if key != "pull_number"}
+    with pytest.raises(ValueError) as refused:
+        webhooks.notice_event(notice)
+    assert str(refused.value) == "a lab rerequest notice names action rerequested and a pull request number"
+
+
+@pytest.mark.feature("lab-rerequest-notice")
+def test_a_notice_naming_a_pull_request_number_without_an_action_stays_a_pushed_notice() -> None:
+    notice = {key: value for key, value in REREQUEST.items() if key != "action"}
+    assert webhooks.notice_event(notice) == head("notice", "agenticore-app[bot]", "pushed")
+
+
 @pytest.mark.parametrize(
     ("event", "tier", "bypass"),
     [
