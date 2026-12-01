@@ -1,0 +1,6 @@
+{
+  "scripts/dep_manifest.py:scripts.dep_manifest.x_affected_units:cc01616e978e84564296e3c0111411c78591d8f7736a7cbcaec8e56a93c8d843": {
+    "reader": "standards_reader",
+    "reason": "Equivalent. Units come only from build() as relative::qualified, where the path is repository relative and the qualified name is an identifier chain or <module>, so neither side can hold ::. Consumers already require one separator: expand_tests _unit_keys unpacks name.split(\"::\") into exactly two names, so left and right partition return the same path."
+  }
+}
