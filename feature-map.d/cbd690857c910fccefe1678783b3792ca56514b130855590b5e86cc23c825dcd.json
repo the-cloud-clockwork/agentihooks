@@ -12,6 +12,7 @@
     "tests/swarm_ledger/test_stamp_retention.py::test_the_prune_runs_only_on_a_revision_that_is_a_multiple_of_its_period",
     "tests/swarm_ledger/test_stamp_retention.py::test_a_backlog_over_the_cap_drains_from_the_last_stamps_over_later_periods",
     "tests/swarm_ledger/test_stamp_retention.py::test_a_ledger_without_stamps_records_no_prune",
-    "tests/swarm_ledger/test_stamp_retention.py::test_a_write_that_changes_nothing_drops_no_stamp"
+    "tests/swarm_ledger/test_stamp_retention.py::test_a_write_that_changes_nothing_drops_no_stamp",
+    "tests/swarm_ledger/test_stamp_retention.py::test_the_narrow_claim_write_drops_no_stamp_and_the_next_full_write_does"
   ]
 }

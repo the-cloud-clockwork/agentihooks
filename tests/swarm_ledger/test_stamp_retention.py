@@ -7,7 +7,9 @@ import pytest
 
 from scripts.swarm_ledger.repository import sqlite, stamp_retention
 from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
+from tests.swarm_ledger.narrow_write_cases import claim_op
 from tests.swarm_ledger.test_repository_outbox import CONTENT
+from tests.swarm_ledger.test_task_update_narrow_write import LARGE, large
 
 NOW = 1_800_000_000_000
 DAY = 86_400_000
@@ -160,3 +162,19 @@ def test_a_write_that_changes_nothing_drops_no_stamp(tmp_path: Path, monkeypatch
     _, rejected = repo.apply_ops("ledger", changes=[{"path": "tasks/missing/done", "value": True}])
     assert rejected == ["tasks/missing/done"]
     assert "tasks/t1/done" in stamps(repo)
+
+
+@pytest.mark.feature("ledger-stamp-retention")
+def test_the_narrow_claim_write_drops_no_stamp_and_the_next_full_write_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(stamp_retention, "EVERY_REVISIONS", 1)
+    repo = large(tmp_path, tasks=3)
+    clock = [NOW - 8 * DAY]
+    monkeypatch.setattr(repo.domain, "now_ms", lambda: clock[0])
+    repo.apply_ops(LARGE, changes=[{"path": "tasks/t1/done", "value": True}])
+    clock[0] = NOW
+    assert repo.apply_task_update(LARGE, claim_op("t2")) is not None
+    assert "tasks/t1/done" in repo.read(LARGE, "_meta.stamps")["_meta"]["stamps"]
+    repo.apply_ops(LARGE, ops=[CHAT])
+    assert "tasks/t1/done" not in repo.read(LARGE, "_meta.stamps")["_meta"]["stamps"]
