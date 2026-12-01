@@ -1791,11 +1791,11 @@ class Scheduler:
         and backfill only into the slots workers offered free after every unit already waiting in the queue, backfill
         and those admitted in this pass included, since the queue leases the most urgent class first and in order
         inside a class, which each unit is enqueued under by its grade's tier; the units of a head dev already reaches
-        are demoted behind every live merge group's. The solo units of a grade, which a
-        worker runs one of at a time, are admitted and enqueued ahead of its other units, each group in plan order,
-        so a worker's first lease of the grade holds one. A class the budget newly sheds is named first. The held
-        grades and their classes come from the live grade summaries, and a held grade is read only when the budget
-        admits its class at its turn, so the pass holds one at a time and reads none it would admit nothing of."""
+        are demoted behind every live merge group's. The solo units of a grade, which a worker runs one of at a time,
+        are admitted and enqueued ahead of its other units, each group in plan order, so a worker's first lease of the
+        grade holds one. A class the budget newly sheds is named first. The held grades and their classes come from the
+        live grade summaries, and a held grade is read only when the budget admits its class at its turn, so the pass
+        holds one at a time and reads none it would admit nothing of."""
         actions = self._shedding()
         held = sorted((quiet.tier, run) for run, quiet in self._quiets.items() if quiet.held)
         if not held:

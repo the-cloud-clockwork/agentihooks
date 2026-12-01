@@ -2674,8 +2674,8 @@ key; the builders are pure and read no file, clock or network.
    one page.
 6. Expired leases requeue while `lab.retry.lost` of the repository's dev `delivery.yaml` allows (once by
    default); the next loss is `lost`. A requeued or retried job takes a fresh sequence number and keeps
-   its demote mark, so a merged head's job goes back behind every live merge group's. A job that settles, `done` when its worker completes it or `lost`
-   when reaping gives up, keeps its job hash and its head's done set for `Settings.retention_ms`
+   its demote mark, so a merged head's job goes back behind every live merge group's. A job that
+   settles, `done` when its worker completes it or `lost` when reaping gives up, keeps its job hash and its head's done set for `Settings.retention_ms`
    (`queue.RETENTION_MS`, six hours) and then expires; a requeue or a retry clears the expiry. No
    transition writes the old global done set `agentihooks-ci:queue:done` any more: each pass drains at
    most `DRAINED_PER_PASS` (500) of the jobs it still names, giving each done or lost one the same
