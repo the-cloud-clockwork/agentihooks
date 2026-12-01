@@ -1798,10 +1798,10 @@ def test_selected_legs_record_elapsed_time_and_their_job_and_preserve_pytest_sta
     assert elapsed["seconds"] >= 0
 
 
-def test_selected_legs_upload_elapsed_time_beside_their_durations():
+def test_selected_legs_upload_elapsed_time_beside_their_durations() -> None:
     steps = _workflow()["jobs"]["unit-selected"]["steps"]
-    upload = next(step for step in steps if step.get("name") == "Upload selected test durations")
-    assert upload["with"]["path"].split() == ["durations.json", "elapsed.json"]
+    upload = next(step for step in steps if step.get("name") == "Upload selected test records")
+    assert {"durations.json", "elapsed.json"} <= set(upload["with"]["path"].split())
 
 
 def _selected_step(name: str) -> dict:
