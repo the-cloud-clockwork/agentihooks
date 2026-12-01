@@ -93,9 +93,7 @@ def test_every_answer_takes_another_path_as_a_plain_request(path: str, monkeypat
 
 @pytest.mark.feature("ledger-export-paths-agree")
 @pytest.mark.parametrize("path", CONTRACT_EXPORTS)
-def test_an_export_path_dropped_from_the_constant_is_a_plain_request_to_every_answer(
-    path: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_every_answer_reads_the_export_paths_constant(path: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(routes, "EXPORT_PATHS", tuple(kept for kept in routes.EXPORT_PATHS if kept != path))
     assert answered(path, monkeypatch) == dict.fromkeys(ANSWERS, False)
 

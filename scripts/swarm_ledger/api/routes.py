@@ -264,6 +264,11 @@ def export_path(path: str) -> bool:
     return urlsplit(path).path in EXPORT_PATHS
 
 
+def export_url(url: str) -> bool:
+    """Whether ``url``, a ledger API URL with or without a query, names an export of its ledger."""
+    return export_path(urlsplit(url).path.removeprefix("/api/v1/ledgers/").partition("/")[2])
+
+
 def own_rows(path: str) -> tuple[str, ...]:
     """The stored parts a read of path needs when it needs only some of the ledger, else none."""
     record, _, thread = path.rpartition("/")
@@ -593,7 +598,7 @@ def handle(handler: object, services: Services) -> None:
             return None
         if isinstance(result, task_list.Page):
             return handler.send(200, result.text(), "application/json")
-        if not export_path(urlsplit(cast(str, handler.path)).path.removeprefix("/api/v1/ledgers/").partition("/")[2]):
+        if not export_url(getattr(handler, "path")):
             resources.bounded(result)
         status = 200
     except APIError as exc:
