@@ -257,16 +257,33 @@ def lineage(
     return {row["node"]: (row["kind"], row["parent"]) for row in rows}
 
 
+def covering(
+    ledger: Any, slug: str, tasks: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], OSError | None]:
+    """The tasks whose covering freezes read answered, the freeze and focus records covering them and the last
+    refusal: a task whose read is refused is left out, never judged without the records that cover it."""
+    answered: list[dict[str, Any]] = []
+    records: list[dict[str, Any]] = []
+    refused: OSError | None = None
+    for task in tasks:
+        try:
+            rows: list[dict[str, Any]] = ledger.freezes_covering(slug, task["id"])
+        except OSError as exc:
+            refused = exc
+            continue
+        answered.append(task)
+        records.extend(rows)
+    return answered, records, refused
+
+
 def entitled(ledger: Any, slug: str, tasks: list[dict[str, Any]]) -> bool:
     """Whether a task naming the pull request is urgent or sits under a focus that no nearer freeze overrides. Each task
-    is judged as its hierarchy read returns, each node is read once, and a task whose read is refused is passed over;
-    a refusal is raised only when no other task is entitled."""
+    is judged as its hierarchy read returns, each node is read once, and a task whose covering freezes or hierarchy
+    read is refused is passed over; a refusal is raised only when no other task is entitled."""
     if any(task.get("rank") == "urgent" for task in tasks):
         return True
-    records: list[dict[str, Any]] = [record for task in tasks for record in ledger.freezes_covering(slug, task["id"])]
+    judged, records, refused = covering(ledger, slug, tasks)
     focus = [record["target"] for record in records if record.get("verb") == "focus"]
-    if not focus:
-        return False
 
     @remembered
     def above(node: str) -> list[dict[str, Any]]:
@@ -276,8 +293,7 @@ def entitled(ledger: Any, slug: str, tasks: list[dict[str, Any]]) -> bool:
     def item(task_id: str) -> dict[str, Any] | None:
         return ledger.task(slug, task_id)
 
-    refused: OSError | None = None
-    for task in tasks:
+    for task in judged if focus else []:
         try:
             graph = lineage(above, item, task)
         except OSError as exc:

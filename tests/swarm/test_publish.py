@@ -1457,6 +1457,7 @@ def test_stacked_delivery_publishes_its_current_branch_with_one_push(publication
     git(root, "push", "origin", "HEAD:predecessor")
     pr_url = "https://github.com/example/repo/pull/7"
     publication.task.update(branch="predecessor", pr_url=pr_url, state="pr")
+    _stub_pull_request(monkeypatch, "closed")
     if cwd == "worktree":
         monkeypatch.chdir(root)
     pushes = []

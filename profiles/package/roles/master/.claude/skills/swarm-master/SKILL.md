@@ -115,7 +115,10 @@ ledger refuses the write when they do not, instead of writing it unlocked;
   holds its tasks. Clear it only when it carries no operator order, or his
   words say to — an operator ordered focus is never cleared without them. A
   `focus unclaimed` finding names a focused, claimable task no agent took for
-  more than three ticks.
+  more than three ticks. A task whose lane is at or over its ceiling in the
+  tick's quota capacity decision, the live autoscaled ceiling under `auto`
+  scaling, is not counted, so a focused task waiting in a full lane raises no
+  finding.
 
 ## Join
 

@@ -2,6 +2,38 @@
   "fragments": true,
   "features": [
     {
+      "id": "events-consumer-expiry-reuse",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-nats-consumer-expiry-reuse",
+      "behaviour": "A cached NATS event consumer recovers after the server automatically expires its idle durable, and concurrent first calls bind exactly one live pull subscription.",
+      "seam": "scripts.events.nats.NatsEventLog.consumer over a real NATS server",
+      "tests": [
+        "tests/events/test_nats.py::test_an_expired_cached_event_consumer_recovers_with_one_pull_subscription",
+        "tests/events/test_nats.py::test_concurrent_first_event_consumer_calls_bind_one_pull_subscription"
+      ]
+    },
+    {
+      "id": "ledger-focus-release-write-cost",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-focus-release-scan-cost",
+      "behaviour": "A named locked focus clears within one CPU second on a ledger with six thousand tasks and freeze rows, task collection passes stay the same whatever the count of locked rows or selector focuses, a write with nothing to reconcile never copies the ledger, preserving other locked focuses, shared title matching and selector holds through merged task ancestry.",
+      "seam": "scripts.swarm_ledger.ledger_freezes.apply",
+      "tests": [
+        "tests/swarm_ledger/test_focus_release_cost.py::test_one_focus_write_bounds_task_collection_passes_across_locked_rows",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_one_freeze_write_bounds_task_collection_passes_across_selectors",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_focus_writes_on_a_deidentified_live_ledger_copy",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_large_ledger_clears_one_named_locked_focus_within_budget",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_a_named_other_locked_title_keeps_the_requested_focus",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_an_item_without_an_id_keeps_later_locked_titles_named",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_words_naming_an_unlocked_focus_keep_a_locked_focus",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_a_write_with_nothing_to_reconcile_never_copies_the_ledger",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_a_refused_thaw_undoes_planning_that_changed_rows_in_place",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_a_reconcile_changing_rows_twice_copies_the_ledger_once",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_shared_locked_titles_keep_addressed_release_scoped",
+        "tests/swarm_ledger/test_focus_release_cost.py::test_selector_focus_holds_the_merged_task_ancestry"
+      ]
+    },
+    {
       "id": "swarm-review-close",
       "rules": [
         "review-events-omit-terminal-pulls"
@@ -878,7 +910,7 @@
       "id": "gate-required-split-jobs",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/cut-flip-static-gates",
-      "behaviour": "The protected grader accepts the Gate Required aggregation that requires the collect and lint-actions jobs only in its exact reviewed rendering and only when the gate needs name both jobs; a head that names one of them is refused whatever its steps, and an aggregation that does not hold the pull request, merge group and dev push job lists once each has no split rendering. That rendering requires both to succeed on pull requests, collect to succeed and lint-actions to be skipped on merge groups, and lets both be skipped on a dev push, so a skipped or cancelled run of either on a pull request is red.",
+      "behaviour": "The protected grader accepts the Gate Required aggregation that requires the collect and lint-actions jobs only in its exact reviewed rendering and only when the gate needs name both jobs; a head that names one of them is refused whatever its steps, and an aggregation that does not hold the pull request, merge group and dev push job lists once each has no split rendering. That rendering requires both to succeed on pull requests, collect to succeed and lint-actions to be skipped on merge groups, and lets both be skipped on a dev push, so a skipped or cancelled run of either on a pull request is red. Its exact queue lab prefix substitutes results only for explicitly authoritative gates on merge groups, preserves pull request behavior and refuses missing or weakened verdicts; support admission leaves Actions queue grading active.",
       "seam": "scripts.ci_reuse.split_required over scripts.ci_reuse.gate_steps, scripts.gate_protected.grade and scripts.ci_gate_queue.normalize",
       "tests": [
         "tests/test_gate_protected_split.py::test_split_admission_requires_the_exact_reviewed_aggregation_and_both_jobs",
@@ -891,7 +923,13 @@
         "tests/test_ci_gate_queue.py::test_the_early_gate_accepts_the_split_jobs_only_together",
         "tests/test_ci_gate_queue.py::test_the_early_gate_refuses_a_gate_that_names_no_needs",
         "tests/test_gate_protected_split.py::test_an_unchanged_gate_is_graded_against_the_renderings_of_its_own_needs",
-        "tests/test_gate_protected_split.py::test_the_split_renderings_are_the_unsplit_ones_of_the_same_gate_that_hold_the_job_lists"
+        "tests/test_gate_protected_split.py::test_the_split_renderings_are_the_unsplit_ones_of_the_same_gate_that_hold_the_job_lists",
+        "tests/test_gate_protected_lab_queue.py::test_the_merge_group_job_and_the_queue_lab_aggregation_grade_green_together",
+        "tests/test_gate_protected_lab_queue.py::test_a_hand_edited_queue_lab_aggregation_is_red",
+        "tests/test_gate_protected_lab_queue.py::test_the_queue_lab_verdict_widens_only_the_substitution_event",
+        "tests/test_gate_protected_lab_queue.py::test_the_queue_lab_aggregation_only_prefixes_the_reviewed_aggregation",
+        "tests/test_gate_protected_lab_queue.py::test_the_queue_lab_aggregation_takes_authoritative_lab_results_on_merge_groups",
+        "tests/test_gate_protected_lab_queue.py::test_the_repository_summary_with_the_queue_lab_verdict_grades_merge_groups_from_the_lab"
       ]
     },
     {
@@ -2611,6 +2649,17 @@
         "tests/test_ci_select.py::test_a_markdown_only_change_selects_the_tests_that_glob_markdown",
         "tests/test_ci_select.py::test_a_markdown_change_skips_tests_that_glob_other_files",
         "tests/test_ci_select.py::test_a_source_change_does_not_select_the_tests_that_glob_markdown"
+      ]
+    },
+    {
+      "id": "ci-select-frozen-candidate-tests",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-select-frozen-candidate-tests",
+      "behaviour": "A stored frozen candidate change selects the protected registry readers, including the candidate directory walk, before the merge queue. Candidate deletion preserves those readers; a similarly named sibling directory adds none.",
+      "seam": "scripts.ci_select.selected_tests through scripts.ci_select.decide",
+      "tests": [
+        "tests/test_ci_select.py::test_a_frozen_candidate_change_selects_the_protected_registry_readers",
+        "tests/test_ci_select.py::test_a_candidate_sibling_directory_does_not_select_registry_readers"
       ]
     },
     {
@@ -10443,7 +10492,10 @@
       "seam": "scripts.gates.subagents.SubagentBudget.decide with scripts.gates.recon.valid",
       "tests": [
         "tests/gates/test_subagents.py::test_recon_scouters_before_a_valid_recon_plan_leave_the_review_readers_their_budget",
-        "tests/gates/test_subagents.py::test_only_scouter_launches_before_a_valid_recon_plan_go_uncounted"
+        "tests/gates/test_subagents.py::test_only_scouter_launches_before_a_valid_recon_plan_go_uncounted",
+        "tests/gates/test_subagents.py::test_codex_normalization_carries_only_the_exact_scouter_identity",
+        "tests/gates/test_subagents.py::test_codex_recon_scouters_leave_both_review_readers_their_budget",
+        "tests/gates/test_subagents.py::test_codex_non_scouter_launches_still_exhaust_the_ordinary_budget"
       ]
     },
     {
@@ -10539,10 +10591,23 @@
       "id": "protected-grader-pins-gate-names",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-protected-pin-gate-names",
-      "behaviour": "The protected grader refuses a head that changes the reviewed name of the required gate pair, so an added need on the required gate is refused whether the head writes the gate names as expressions or plain text, and the canonical head still grades green.",
-      "seam": "gate_protected.grade",
+      "behaviour": "The protected grader refuses a head that changes the reviewed name of the required gate pair, so an added need on the required gate is refused whether the head writes the gate names as expressions or plain text, and the canonical head still grades green. The reviewed event aware lab verdict rendering keeps its protected event base, exact dependency install, trust, conditions and fields; partial, weakened or unreviewed forms are refused. Both existing watcher forms and their exact lab dependency and serialized verdict variation are admitted; inconsistent dependencies and environment or extra fields are rejected.",
+      "seam": "gate_protected.grade, ci_gate_queue.watcher and ci_gate_queue.normalize",
       "tests": [
-        "tests/test_ci_gate_queue.py::test_protected_grading_refuses_an_added_gate_need_whatever_form_the_gate_names_take"
+        "tests/test_ci_gate_queue.py::test_protected_grading_refuses_an_added_gate_need_whatever_form_the_gate_names_take",
+        "tests/test_gate_protected_lab_queue.py::test_the_repository_lab_job_is_the_reviewed_pull_request_rendering",
+        "tests/test_gate_protected_lab_queue.py::test_the_exact_merge_group_rendering_of_the_repository_lab_job_grades_green",
+        "tests/test_gate_protected_lab_queue.py::test_a_pinned_base_takes_its_merge_group_rendering_and_keeps_its_pin",
+        "tests/test_gate_protected_lab_queue.py::test_a_queued_base_keeps_its_merge_group_rendering",
+        "tests/test_gate_protected_lab_queue.py::test_a_partial_merge_group_rendering_is_red",
+        "tests/test_gate_protected_lab_queue.py::test_the_merge_group_rendering_cannot_change_any_other_field",
+        "tests/test_gate_protected_lab_queue.py::test_an_unreviewed_base_gains_no_merge_group_rendering",
+        "tests/test_gate_protected_lab_queue.py::test_the_merge_group_rendering_leaves_the_reviewed_job_unchanged",
+        "tests/test_gate_protected_lab_queue.py::test_only_the_exact_lab_watcher_dependency_and_environment_are_admitted",
+        "tests/test_gate_protected_lab_queue.py::test_the_lab_watcher_refuses_inconsistent_or_weakened_fields",
+        "tests/test_gate_protected_lab_queue.py::test_the_reviewed_lab_base_is_stable_after_repository_queue_cutover",
+        "tests/test_gate_protected_lab_queue.py::test_the_reviewed_watcher_pair_normalizes_as_a_direct_contract",
+        "tests/test_gate_protected_lab_queue.py::test_the_merge_group_converter_preserves_the_direct_job_contract"
       ]
     },
     {
@@ -17753,6 +17818,17 @@
         "tests/gates/test_who_registry_namespace.py::test_a_sandboxed_command_takes_its_own_name_over_a_pid_one_record_of_the_pod",
         "tests/gates/test_who_registry_namespace.py::test_a_record_from_another_namespace_gives_no_name_and_no_swarm",
         "tests/gates/test_who_registry_namespace.py::test_an_unreadable_local_namespace_refuses_stamped_records_and_keeps_unstamped_ones"
+      ]
+    },
+    {
+      "id": "hub-exit-marker-replacement-fence",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-exit-marker-replacement-fence",
+      "origin": "regression",
+      "behaviour": "An old exiting replay preserves a same name successor deliberate exit marker; the successor retires without resuming, and a replacement during retirement keeps its marker when the transaction aborts.",
+      "seam": "scripts.hub.lifecycle.Lifecycle.handle expected execution retirement transaction and deliberate exit marker",
+      "tests": [
+        "tests/hub/test_lifecycle.py::test_an_old_exiting_replay_preserves_a_successors_deliberate_exit",
+        "tests/hub/test_lifecycle.py::test_a_replacement_during_slot_return_aborts_the_whole_retirement"
       ]
     }
   ],
