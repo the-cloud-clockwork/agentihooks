@@ -1,6 +1,6 @@
 {
   "id": "queue-plan-fits-requested-cpu",
-  "origin": "task",
+  "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-shard-cpu-fit",
   "behaviour": "Queue plans use the exact requested runner CPU, reject unsafe deadlines at every shard count, and execute all planned tests and coverage slices beyond twenty shards while other worker callers keep their sizing.",
   "seam": "Queue CPU request metadata, sizing, matrix admission and executed statement slices",

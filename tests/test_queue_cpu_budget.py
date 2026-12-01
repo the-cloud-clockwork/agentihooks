@@ -7,7 +7,6 @@ import yaml
 from scripts import ci_cpu_quota
 from tests import queue_shards
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("queue-plan-fits-requested-cpu")]
 _ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -23,6 +22,7 @@ def _corpus(tmp_path: Path, cases: int = 240) -> tuple[Path, dict[str, float]]:
     return root, durations
 
 
+@pytest.mark.feature("queue-plan-fits-requested-cpu")
 def test_exact_request_needs_more_shards_than_a_rounded_up_cpu(tmp_path: Path) -> None:
     root, durations = _corpus(tmp_path, cases=220)
     exact = queue_shards.matrix(root, {"3.12": durations}, cpu_request=1.85)
@@ -36,6 +36,7 @@ def test_exact_request_needs_more_shards_than_a_rounded_up_cpu(tmp_path: Path) -
 
 
 @pytest.mark.parametrize("peak", [535.0, 560.0])
+@pytest.mark.feature("queue-plan-fits-requested-cpu")
 def test_selection_target_leaves_room_below_the_refusal_budget(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], peak: float
 ) -> None:
@@ -50,6 +51,7 @@ def test_selection_target_leaves_room_below_the_refusal_budget(
         queue_shards._require_budget(600.0)
 
 
+@pytest.mark.feature("queue-plan-fits-requested-cpu")
 def test_recorded_balancing_cost_uses_the_requested_cpu_without_changing_units() -> None:
     nodes = [f"tests/test_budget.py::test_case_{i}" for i in range(10)]
     durations = dict.fromkeys(nodes, 153.60013121187174)
@@ -59,6 +61,7 @@ def test_recorded_balancing_cost_uses_the_requested_cpu_without_changing_units()
 
 @pytest.mark.parametrize("count", [1, 24])
 @pytest.mark.parametrize("predicted", [600.0, 720.0, 900.0])
+@pytest.mark.feature("queue-plan-fits-requested-cpu")
 def test_every_combined_plan_rejects_the_safe_deadline_at_any_count(
     monkeypatch: pytest.MonkeyPatch, count: int, predicted: float
 ) -> None:
@@ -71,6 +74,7 @@ def test_every_combined_plan_rejects_the_safe_deadline_at_any_count(
         queue_shards.main(["combine", "--plans", json.dumps(plan)[1:-1]])
 
 
+@pytest.mark.feature("queue-plan-fits-requested-cpu")
 def test_queue_split_consumes_exact_requested_millicores(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root, _ = _corpus(tmp_path)
     monkeypatch.setenv("CI_CPU_REQUEST_MILLICORES", "1850")
@@ -93,12 +97,14 @@ def test_queue_split_consumes_exact_requested_millicores(tmp_path: Path, monkeyp
 
 
 @pytest.mark.parametrize("raw", ["", "0", "-1", "1.85", "unknown"])
+@pytest.mark.feature("queue-plan-fits-requested-cpu")
 def test_required_cpu_metadata_rejects_invalid_millicores(monkeypatch: pytest.MonkeyPatch, raw: str) -> None:
     monkeypatch.setenv("CI_CPU_REQUEST_MILLICORES", raw)
     with pytest.raises(SystemExit, match="CI_CPU_REQUEST_MILLICORES"):
         ci_cpu_quota.requested_cpus()
 
 
+@pytest.mark.feature("queue-plan-fits-requested-cpu")
 def test_only_queue_workers_use_the_requested_cpu_ceiling(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -115,6 +121,7 @@ def test_only_queue_workers_use_the_requested_cpu_ceiling(
     assert "1.85" in captured.err
 
 
+@pytest.mark.feature("queue-plan-fits-requested-cpu")
 def test_queue_coverage_slices_follow_the_actual_plan_total() -> None:
     workflow = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
     step = next(s for s in workflow["jobs"]["unit"]["steps"] if s.get("name") == "Summarize the executed lines")

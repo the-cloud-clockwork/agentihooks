@@ -30,7 +30,7 @@ def matrix(
     files = discover_test_files(root)
     grouped = grouped_files(root, files)
     sizes = source_sizes(root, files)
-    target = STEP_SECONDS * 5 / 6 if cpu_request is not None else min(TARGET_SECONDS, STEP_SECONDS / 2)
+    target = STEP_SECONDS * 3 / 4 if cpu_request is not None else min(TARGET_SECONDS, STEP_SECONDS / 2)
     capacity = cpu_request if cpu_request is not None else WORKERS / SLOWDOWN
     result = []
     for version, durations in versions.items():
