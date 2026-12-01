@@ -61,7 +61,11 @@ def test_selected_legs_publish_a_terminal_bundle_after_preparation_failure(
     steps = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]["unit-selected"]["steps"]
     for name in ("Stamp coverage with its attempt", "Upload selected test records"):
         step = next(step for step in steps if step.get("name") == name)
-        condition = step["if"].replace("always()", "True").replace("!cancelled()", repr(not cancelled))
+        condition = (
+            step["if"]
+            .removeprefix("always() && ")
+            .replace("!cancelled()", "('yes' == 'no')" if cancelled else "('yes' == 'yes')")
+        )
         assert _evaluate(condition, {"matrix.python-version": "3.12", "steps.tests.outcome": outcome}) is expected
 
 
