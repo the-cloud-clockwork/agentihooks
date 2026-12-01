@@ -218,6 +218,12 @@ def test_the_longest_chain_of_budgets_to_gate_required_fits_fifteen_minutes() ->
     collected = {**ci_budget.BUDGETS, **ci_budget.COLLECTED_BUDGETS, **skipped}
 
     def chain(job: str, budgets: dict[str, int]) -> int:
+        if (
+            job == ci_budget.SELF
+            and jobs[job]["if"]
+            == "${{ always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}"
+        ):
+            return 0
         needs = jobs[job].get("needs", [])
         needs = [needs] if isinstance(needs, str) else needs
         return budgets[job] + max((chain(need, budgets) for need in needs), default=0)

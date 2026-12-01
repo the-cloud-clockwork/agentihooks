@@ -168,6 +168,57 @@ def test_stage_budget_waits_for_the_actual_dev_sonar_analysis() -> None:
     assert "always()" in report["if"]
 
 
+@pytest.mark.feature("pr-sonar-acquires-runner-after-unit-coverage")
+@pytest.mark.parametrize("preparation", ["success", "failure", "cancelled", "skipped"])
+def test_required_gate_checks_preparation_when_it_runs(preparation: str) -> None:
+    gate = _workflow()["jobs"]["gate-required"]
+    needs = {name: {"result": "skipped"} for name in gate["needs"]}
+    for name in (
+        "select",
+        "collect",
+        "test-count",
+        "lint",
+        "lint-actions",
+        "type-gate",
+        "docs",
+        "semgrep",
+        "sonar",
+        "writer-lock",
+        "unit-selected",
+        "lab-verdict",
+    ):
+        needs[name] = {"result": "success"}
+    needs["select"]["outputs"] = {"scope": "selected"}
+    needs["sonar-prepare"] = {"result": preparation}
+    outcome = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", gate["steps"][0]["run"]],
+        env={**os.environ, "NEEDS": json.dumps(needs), "EVENT": "pull_request", "MUTATION": "false"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (outcome.returncode == 0) == (preparation in {"success", "skipped"}), outcome.stdout + outcome.stderr
+
+
+@pytest.mark.feature("pr-sonar-acquires-runner-after-unit-coverage")
+def test_required_gate_keeps_the_off_pr_preparation_skip() -> None:
+    script = _workflow()["jobs"]["gate-required"]["steps"][0]["run"]
+    needs = {
+        "unit": {"result": "success"},
+        "lint": {"result": "success"},
+        "sonar": {"result": "success"},
+        "sonar-prepare": {"result": "skipped"},
+    }
+    outcome = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", script],
+        env={**os.environ, "NEEDS": json.dumps(needs), "EVENT": "push"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert outcome.returncode == 0, outcome.stdout + outcome.stderr
+
+
 def test_sonar_gives_dev_push_runs_ninety_minutes_and_keeps_sixty_elsewhere() -> None:
     assert (
         _workflow()["jobs"]["sonar"]["timeout-minutes"]
