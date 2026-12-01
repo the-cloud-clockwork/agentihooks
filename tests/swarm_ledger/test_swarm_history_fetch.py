@@ -42,8 +42,8 @@ def test_a_swarm_page_load_fetches_no_history_rows(browser):
     context.route("**/*", route)
     serve_modules(context)
     page = context.new_page()
-    page.goto(URL)
-    page.wait_for_request(lambda r: urlsplit(r.url).path.endswith("/swarm/agents"), timeout=5000)
+    with page.expect_request(lambda r: urlsplit(r.url).path.endswith("/swarm/agents"), timeout=5000):
+        page.goto(URL)
     context.close()
     assert "agents" in requested
     assert "history" not in requested

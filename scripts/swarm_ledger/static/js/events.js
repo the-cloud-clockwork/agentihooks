@@ -9,6 +9,7 @@ import { loadOrders } from "./orders.js";
 let eventCursor = null;
 let snapshot = null;
 const latest = { swarm: null };
+const PAGE_UNSHOWN_COLLECTIONS = ["history"];
 
 function onStreamEvent(name, data) {
   let changed = name === "snapshot" || name === "ledger" || name === "swarm";
@@ -40,7 +41,7 @@ export async function loadSwarm() {
   if (!resp.ok) return;
   const reply = await resp.json();
   const status = { ...reply.data };
-  for (const name of reply.collections || []) {
+  for (const name of (reply.collections || []).filter((name) => !PAGE_UNSHOWN_COLLECTIONS.includes(name))) {
     status[name] = [];
     let cursor = null;
     do {
