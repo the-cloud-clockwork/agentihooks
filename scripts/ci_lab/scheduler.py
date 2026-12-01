@@ -1431,9 +1431,9 @@ class Scheduler:
         branch of that repository does not reach, an ejected group, listing the refs of each such repository once: the
         run is forgotten and the pending jobs of its head are dropped unless another live grade of any repository
         grades that head, since a job names its head alone. Nothing is posted, recorded as evidence or counted as
-        graded. A head dev reaches merged with its group and keeps grading to its verdict, unless, as the previous pass
-        left them, its class is shed and its summary still holds a unit held for the budget or a job no worker started:
-        no worker leases those before the next budget reset, which would queue them ahead of every live group, so that
+        graded. A head dev reaches merged with its group and keeps grading to its verdict, unless the previous pass shed
+        its class and its summary still holds a unit held for the budget or a waiting job the queue holds pending: no
+        worker leases those before the next budget reset, which would queue them ahead of every live group, so that
         grade is closed the same way. A grade pushed to a grade ref is never retired, and a listing or dev reach check
         git cannot produce retires nothing of that repository and is named in the actions."""
         origins = self._origins()
@@ -1469,10 +1469,13 @@ class Scheduler:
         return actions
 
     def _stranded(self, run: str) -> bool:
-        """Return whether a live grade's last summary holds a unit held for the budget or a job no worker started while
-        the last pass shed its class, so no worker can lease them before the next budget reset."""
+        """Return whether the last pass shed a live grade's class while its last summary holds a unit held for the
+        budget or a waiting job the queue still holds pending, which no worker leases before the next budget reset; a
+        waiting job a worker leased since that summary, or whose record is gone, waits on nothing."""
         quiet = self._quiets.get(run)
-        return quiet is not None and CLASSES[quiet.tier] in self.shed and (quiet.held or bool(quiet.waiting))
+        if quiet is None or CLASSES[quiet.tier] not in self.shed:
+            return False
+        return quiet.held or "pending" in self.queue.states(quiet.waiting)
 
     def _dev_reaches(self, repo: str, head: str) -> bool:
         """Return whether the dev branch of the repository reaches a merge group head, asking the expander only until
