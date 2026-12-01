@@ -212,7 +212,7 @@ def test_required_gate_keeps_the_off_pr_preparation_skip() -> None:
     }
     outcome = subprocess.run(
         ["bash", "-euo", "pipefail", "-c", script],
-        env={**os.environ, "NEEDS": json.dumps(needs), "EVENT": "push"},
+        env={**os.environ, "NEEDS": json.dumps(needs), "EVENT": "push", "MUTATION": "false"},
         capture_output=True,
         text=True,
         check=False,
