@@ -21,7 +21,7 @@ from scripts.tick.adapters import database_ledger
 CONTRACT = Path(__file__).with_name("api_contract.md")
 CONTRACT_EXPORTS = tuple(re.findall(r"POST `/([\w/]*export)`", CONTRACT.read_text()))
 PLAIN = ("metadata", "tasks", "swarm/agents")
-ANSWERS = ("router", "HTTP reply", "ledger answer", "warm writer", "warm writer with a query")
+ANSWERS = ("router", "HTTP reply", "ledger answer", "ledger exchange", "warm writer", "warm writer with a query")
 SERVICES: Any = SimpleNamespace()
 
 
@@ -61,6 +61,21 @@ def ledger_unbounded(path: str, monkeypatch: pytest.MonkeyPatch) -> bool:
     return not checked
 
 
+def exchange_answers(reply: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the route code answer every in process exchange with ``reply``."""
+    found = SimpleNamespace(policy=SimpleNamespace(allowed_hosts=("ledger",)))
+    monkeypatch.setattr(database_ledger, "services", lambda: found)
+    monkeypatch.setattr(database_ledger, "routes", SimpleNamespace(dispatch=lambda exchange, services: reply))
+
+
+def exchange_unbounded(path: str, monkeypatch: pytest.MonkeyPatch) -> bool:
+    """Whether the in process exchange of a full API request for ``path`` skips the reply bound."""
+    checked = bounds(monkeypatch)
+    exchange_answers({"data": {}}, monkeypatch)
+    database_ledger.exchanged("POST", f"/api/v1/ledgers/s/{path}", {}, {})
+    return not checked
+
+
 def watched(path: str) -> bool:
     """Whether the warm writer answers a request for ``path`` under the hang up watcher of an export."""
     caller, writer = socket.socketpair()
@@ -74,6 +89,7 @@ def answered(path: str, monkeypatch: pytest.MonkeyPatch) -> dict[str, bool]:
         "router": routed(path, monkeypatch),
         "HTTP reply": http_unbounded(path, monkeypatch),
         "ledger answer": ledger_unbounded(path, monkeypatch),
+        "ledger exchange": exchange_unbounded(path, monkeypatch),
         "warm writer": watched(path),
         "warm writer with a query": watched(f"{path}?since=1"),
     }
@@ -101,3 +117,10 @@ def test_every_answer_reads_the_export_paths_constant(path: str, monkeypatch: py
 @pytest.mark.feature("ledger-export-paths-agree")
 def test_the_export_paths_are_the_exports_the_api_contract_names() -> None:
     assert sorted(routes.EXPORT_PATHS) == sorted(CONTRACT_EXPORTS)
+
+
+@pytest.mark.feature("ledger-export-paths-agree")
+def test_a_swarm_export_above_the_reply_limit_passes_the_in_process_exchange(monkeypatch: pytest.MonkeyPatch) -> None:
+    status = {"data": {"agents": "x" * resources.MAX_REPLY}}
+    exchange_answers(status, monkeypatch)
+    assert database_ledger.exchanged("POST", "/api/v1/ledgers/s/swarm/export", {}, {}) == status
