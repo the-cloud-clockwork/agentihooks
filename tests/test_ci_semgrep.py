@@ -352,7 +352,7 @@ def test_source_control_allowlist_is_graded_against_the_caller_base() -> None:
     step = next(step for step in steps if step.get("name") == "Rule exceptions only shrink")
     assert step["env"]["BASE"] == "${{ inputs.base }}"
     assert "for list in .semgrep/*-allowlist.json; do" in step["run"]
-    assert 'git show "$BASE:$list"' in step["run"]
+    assert 'git show "$baseline:$list"' in step["run"]
     assert "current <= previous" in step["run"]
     lists = sorted(path.name for path in (_ROOT / ".semgrep").glob("*-allowlist.json"))
     assert lists == ["source-control-allowlist.json", "tick-unbounded-read-allowlist.json"]
@@ -593,13 +593,13 @@ def test_charts_grade_the_guard_rules_against_the_base_floors():
     assert install["env"] == {"SEMGREP_VERSION": "1.177.0"}
     assert guard["env"] == {"BASE": "${{ inputs.base }}"}
     assert guard["run"].splitlines() == [
-        'git fetch --no-tags --depth=1 origin "${BASE#origin/}"',
+        'base="$(git merge-base "$BASE" HEAD)"',
         "grader=scripts/ci_semgrep_floors.py",
-        "if git cat-file -e FETCH_HEAD:scripts/ci_semgrep_floors.py; then",
+        'if git cat-file -e "$base:scripts/ci_semgrep_floors.py"; then',
         '  grader="$RUNNER_TEMP/ci_semgrep_floors.py"',
-        '  git show FETCH_HEAD:scripts/ci_semgrep_floors.py > "$grader"',
+        '  git show "$base:scripts/ci_semgrep_floors.py" > "$grader"',
         "fi",
-        'python "$grader" check --base FETCH_HEAD',
+        'python "$grader" check --base "$base"',
     ]
     assert steps.index(install) < steps.index(guard) < len(steps) - 1
 
@@ -725,7 +725,7 @@ def test_exactly_one_step_per_ratchet_grades_against_the_base():
         (job, step)
         for job, body in _jobs().items()
         for step in body.get("steps", [])
-        if "check --base FETCH_HEAD" in step.get("run", "") or "--baseline-commit" in step.get("run", "")
+        if 'check --base "$base"' in step.get("run", "") or "--baseline-commit" in step.get("run", "")
     ]
     assert [(job, step["name"]) for job, step in ratchets] == [
         ("scan", "New test waits keep a bound of ten seconds or more"),

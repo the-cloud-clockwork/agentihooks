@@ -22,7 +22,6 @@ QUOTE_STYLE = 'quote-style = "double"'
 GRADER_CHECKOUT = "Check out the protected grader"
 BASE_CHECKOUT = "Check out the base revision"
 FLOORS = "Guard rules hold on their fixtures and at their computed floors"
-MERGE_BASE = "graders-follow-the-merge-base-of-the-graded-tree"
 FOR_LOOP = "Refuse a command substitution as a for loop word list"
 CHART_STEPS = {
     "chart_pod_templates.py": "A chart version bump leaves every pod template unchanged",
@@ -370,8 +369,7 @@ def test_each_semgrep_job_checks_out_the_caller_base_as_the_grader(job: str, gra
     steps = _steps("semgrep.yml", job)
     checkout = steps[GRADER_CHECKOUT]
     assert checkout["env"] == {"BASE": "${{ inputs.base }}"}
-    assert checkout["run"].splitlines()[-1] == 'git worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD'
-    assert '"${BASE#origin/}"' in checkout["run"]
+    assert checkout["run"] == 'git worktree add --detach "$RUNNER_TEMP/grader" "$(git merge-base "$BASE" HEAD)"'
     reads = sorted(
         name for name, step in steps.items() if name != GRADER_CHECKOUT and "$RUNNER_TEMP/grader" in step.get("run", "")
     )
@@ -393,7 +391,7 @@ def test_the_semgrep_scan_grades_the_code_with_the_grader_rules_and_the_head_rul
     assert 'args+=(--config "$RUNNER_TEMP/grader/.semgrep-incidents")' in findings["run"].splitlines()
 
 
-@pytest.mark.feature(MERGE_BASE)
+@pytest.mark.feature("graders-follow-the-merge-base-of-the-graded-tree")
 @pytest.mark.parametrize("moved", [False, True], ids=["dev-unmoved", "dev-moved"])
 def test_the_lint_grader_is_the_dev_head_the_merge_ref_was_built_on(tmp_path: Path, moved: bool) -> None:
     repo, revisions = _pull_request(tmp_path, moved=moved)
@@ -406,7 +404,7 @@ def test_the_lint_grader_is_the_dev_head_the_merge_ref_was_built_on(tmp_path: Pa
     assert _git(runner / "grader", "rev-parse", "HEAD") == revisions["parent"]
 
 
-@pytest.mark.feature(MERGE_BASE)
+@pytest.mark.feature("graders-follow-the-merge-base-of-the-graded-tree")
 def test_lint_actions_checks_out_the_same_base_and_grader_as_lint() -> None:
     lint, actions = _steps("test.yml", "lint"), _steps("test.yml", "lint-actions")
     assert [actions[name] for name in (BASE_CHECKOUT, GRADER_CHECKOUT)] == [
@@ -414,7 +412,7 @@ def test_lint_actions_checks_out_the_same_base_and_grader_as_lint() -> None:
     ]
 
 
-@pytest.mark.feature(MERGE_BASE)
+@pytest.mark.feature("graders-follow-the-merge-base-of-the-graded-tree")
 @pytest.mark.parametrize("moved", [False, True], ids=["dev-unmoved", "dev-moved"])
 @pytest.mark.parametrize("job", ["scan", "charts"])
 def test_each_semgrep_grader_is_the_dev_head_the_merge_ref_was_built_on(tmp_path: Path, job: str, moved: bool) -> None:
@@ -425,7 +423,7 @@ def test_each_semgrep_grader_is_the_dev_head_the_merge_ref_was_built_on(tmp_path
     assert _git(runner / "grader", "rev-parse", "HEAD") == revisions["parent"]
 
 
-@pytest.mark.feature(MERGE_BASE)
+@pytest.mark.feature("graders-follow-the-merge-base-of-the-graded-tree")
 @pytest.mark.parametrize("moved", [False, True], ids=["dev-unmoved", "dev-moved"])
 def test_the_charts_floors_grade_against_the_dev_head_the_merge_ref_was_built_on(tmp_path: Path, moved: bool) -> None:
     repo, revisions = _pull_request(tmp_path, moved=moved)
