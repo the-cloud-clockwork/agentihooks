@@ -145,8 +145,7 @@ class DepInputs:
         elif event in ESCAPES and test is not self.shared:
             reason = (event, self.origin(sys._getframe(1)), bool(self.setting_up))
             test[1].add(reason)
-            for fixture in self.setting_up:
-                self.escaping.setdefault(fixture, set()).add(reason)
+            self.escaping.update((fixture, {reason, *self.escaping.get(fixture, ())}) for fixture in self.setting_up)
 
     @pytest.hookimpl(hookwrapper=True)
     def pytest_make_collect_report(self, collector: pytest.Collector) -> Iterator[None]:
