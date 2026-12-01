@@ -2221,7 +2221,7 @@ jobs:
           jq -r 'select(.crashes) | "::warning title=Worker crash::\(.test) crashed its worker \(.crashes) time(s) in run \(.run)"' flakes.jsonl
 
       - name: Stamp coverage with its attempt
-        if: &upload-selected-records always() && matrix.python-version == '3.12' && steps.tests.outcome != 'skipped' && steps.tests.outcome != ''
+        if: &upload-selected-records always() && matrix.python-version == '3.12' && (!cancelled() || steps.tests.outcome != 'skipped' && steps.tests.outcome != '')
         run: |
           if [[ -f .coverage ]]; then echo "$GITHUB_RUN_ATTEMPT" > coverage-attempt; fi
           if [[ -f branch-record/record.json ]]; then cp branch-record/record.json record.json; fi

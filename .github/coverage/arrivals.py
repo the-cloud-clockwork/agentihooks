@@ -4,9 +4,10 @@ The sonar job starts beside the shards. This runs inside an actions/github-scrip
 hands it the job's runtime token, and asks the results service download-artifact uses for this
 run's artifacts every few seconds. It holds no GitHub token for that listing, so it spends no
 REST quota there. Each shard's coverage is downloaded into .coverage-shards when it is listed. A
-shard ends when its coverage is taken, or when its flake report, uploaded after its coverage, is
-listed with no coverage of it; a rerun counts only a flake report that changed since its first
-listing. While shards still run it flattens the databases it holds as flat-<name> beside them,
+shard ends when its coverage or selected leg bundle is taken, or when its separate flake report,
+uploaded after its coverage, is listed with no coverage of it; a rerun counts only a separate
+flake report that changed since its first listing. A selected bundle without coverage ends the
+wait and leaves combine.sh to reject its missing database. While shards still run it flattens the databases it holds as flat-<name> beside them,
 which combine.sh takes as they are. A shard job still queued for a runner does not spend the
 wait: this module takes no GitHub token and makes no API call of its own, so a sibling script,
 queue_watch.py, polls the run's job states separately with the App token the sonar job already

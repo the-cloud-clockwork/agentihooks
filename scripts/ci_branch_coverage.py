@@ -126,7 +126,7 @@ def _start(
         _warn(key, error)
         return None
     if not listed:
-        _warn(key, "it kept no unexpired branch-coverage-3.12 artifact")
+        _warn(key, "it kept no unexpired branch-coverage-3.12 or durations-3.12 bundle artifact")
         return None
     started: list[tuple[str, Future[int]]] = []
     for item in listed:

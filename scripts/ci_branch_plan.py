@@ -228,7 +228,8 @@ def considered(args: argparse.Namespace) -> tuple[list[tuple[dict[str, Any], set
                     raise Barrier(f"it was still {run['status']} after waiting {args.wait_seconds} seconds")
                 items, required, _ = listings[run["id"]].result()
                 if missing := sorted(required - {item["name"] for item in items}):
-                    raise Barrier(f"started test legs left no {', '.join(missing)}")
+                    candidates = [f"{name} or durations-3.12-{name.removeprefix(PREFIX)}" for name in missing]
+                    raise Barrier(f"started test legs left no {', '.join(candidates)}")
                 if requests + len(items) > REQUESTS:
                     print(f"Stopped at pull request run {run['id']}: its records would pass {REQUESTS} GitHub requests")
                     break
