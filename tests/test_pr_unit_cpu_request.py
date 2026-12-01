@@ -90,6 +90,7 @@ def test_full_pr_planner_uses_the_runtime_worker_count(
     ci_cpu_quota.main()
     assert capsys.readouterr().out == f"{expected}\n"
     conftest._shard_files(config)
+    assert planner.call_args is not None
     assert planner.call_args.args[3] == expected
 
 
