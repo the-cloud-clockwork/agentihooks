@@ -13,6 +13,7 @@
     "tests/ci/test_function_units.py::test_unit_selection_preserves_class_and_definition_dependencies",
     "tests/ci/test_function_units.py::test_a_class_attribute_change_keeps_functions_outside_the_class",
     "tests/ci/test_function_units.py::test_function_only_fingerprints_keep_module_and_class_inputs",
-    "tests/ci/test_function_units.py::test_a_recorded_body_change_uses_the_pull_request_merge_base"
+    "tests/ci/test_function_units.py::test_a_recorded_body_change_uses_the_pull_request_merge_base",
+    "tests/ci/test_function_units.py::test_a_returned_closure_keeps_its_enclosing_function_inputs"
   ]
 }

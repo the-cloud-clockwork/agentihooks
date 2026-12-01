@@ -239,3 +239,35 @@ def test_a_recorded_body_change_uses_the_pull_request_merge_base(
         selected(tmp_path, monkeypatch, capsys, SOURCE.replace("return VALUE", "return VALUE + 1"), move_base=True)
         == CALLERS
     )
+
+
+@pytest.mark.feature("recorded-function-units")
+@pytest.mark.parametrize("seam", ["reuse", "selector", "fingerprint"])
+@pytest.mark.parametrize("captured", [True, False])
+def test_a_returned_closure_keeps_its_enclosing_function_inputs(tmp_path: Path, seam: str, captured: bool) -> None:
+    source_text = "def factory():\n    limit = 1\n    def value():\n        return limit\n    return value\n\nvalue = factory()\n\ndef other():\n    return 5\n"
+    source = tmp_path / "hooks/sample.py"
+    source.parent.mkdir()
+    source.write_text(source_text)
+    data = CoverageData(basename=str(tmp_path / ".coverage"))
+    data.set_context("tests/test_value.py::test_value|run")
+    data.add_lines({str(source): [4]})
+    data.write()
+    manifest = dep_manifest.build(tmp_path / ".coverage", [], tmp_path, "base", "py3.12")
+    assert manifest["units"] == ["hooks/sample.py::factory.value"]
+    replacement = (
+        source_text.replace("limit = 1", "limit = 2") if captured else source_text.replace("return 5", "return 6")
+    )
+    changes: list[tuple[str, str | None, str | None]] = [("hooks/sample.py", source_text, replacement)]
+    if seam == "fingerprint":
+        tree = {"hooks/sample.py": source_text.encode(), "tests/test_value.py": b"def test_value():\n    pass\n"}
+        before = expand_tests.fingerprints(manifest, tree)
+        after = expand_tests.fingerprints(manifest, {**tree, "hooks/sample.py": replacement.encode()})
+        assert (after != before) is captured
+    else:
+        if seam == "reuse":
+            hit, _ = dep_manifest.invalidated(manifest, changes)
+            files = {test.partition("::")[0] for test in hit}
+        else:
+            files = ci_select.recorded_tests(ci_select.scoped_record(manifest, changes), ["hooks/sample.py"])
+        assert files == ({"tests/test_value.py"} if captured else set())
