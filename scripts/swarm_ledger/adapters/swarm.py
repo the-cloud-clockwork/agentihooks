@@ -173,18 +173,6 @@ class Swarm(ports.Swarm):
         return masters
 
     @property
-    def architecture(self):
-        from scripts.swarm_v2 import architecture
-
-        return architecture
-
-    @property
-    def operator_auth(self):
-        from scripts.swarm_v2 import operator_auth
-
-        return operator_auth
-
-    @property
     def task_specs(self):
         from scripts.swarm_v2.api import tasks
 

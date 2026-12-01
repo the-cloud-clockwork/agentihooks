@@ -143,7 +143,6 @@ on the same host; the ledger server answers only the read, stream and `OPTIONS` 
 | `GET`/`PATCH routing/settings`, `GET`/`PATCH hives/*`, `GET monitor` | `routing.settings`, `hives.route`, `monitor.route` | Read and write, Redis | App server |
 | `POST proof-ledgers/*` | `proofs.route` | Command | App server |
 | `GET`/`POST migrations/{slug}` | `storage_migration.hosted.route` | Import and capture | API, operator principal only |
-| `GET`/`POST architecture`, `architecture/actions` | `architecture.view`, `architecture.act` | File read and write | App server |
 | `GET`/`PUT layout`, `GET tips` | `admin.layout`, `page_tips.values` | Page settings | API (layout is per viewer data); tips move into frontend static files |
 | `POST bin/actions`, legacy `POST /api/bin` | `admin.bin_action` | Write and swarm stop | App server (it also stops a running swarm) |
 | `POST ledgers/{slug}/agent-token` | `routes.agent_token` | Credential exchange | Auth service |

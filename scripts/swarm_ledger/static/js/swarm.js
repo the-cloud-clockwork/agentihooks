@@ -1,19 +1,17 @@
 import { SLUG } from "./config.js";
-import { $, age, clock, h, newId, span } from "./dom.js";
+import { $, age, h, span } from "./dom.js";
 import { readRouting, writeRouting, writeSwarm } from "./api.js";
 import { renderStats } from "./stats.js";
 import { renderChatTo } from "./chat.js";
 import { appliedCaps, renderControls, renderGates, settleCaps, showNote } from "./controls.js";
 import { firstPage, moreButton } from "./pages.js";
-import { doc, queue } from "./sync.js";
 import { tips } from "./state.js";
 import { renderFindingRows } from "./finding_rows.js";
-import { snowflake, targetText } from "./freezes.js";
 import { agentActions, reconcile, settle, titlePause } from "./lifecycle.js";
 import { renderHives } from "./hives.js";
 import { agentCellTips, joinCell } from "./agent_cells.js";
 import { capacityShown, liveAgents, renderRoles } from "./roles.js";
-import { renderHandoffs, renderRecovery } from "./recovery.js";
+import { renderHandoffs } from "./recovery.js";
 import { renderContext } from "./context.js";
 import { holdNote, releaseNote } from "./status_note.js";
 
@@ -326,7 +324,6 @@ export function renderSwarm(sw) {
   renderRoles(sw);
   titlePause(sw);
   if ($("swarm").hidden) return renderStats();
-  renderFreezes();
   if (!sw) {
     terminalHead(false);
     $("swarm-agents").replaceChildren(emptyRow(10, "No agents running. Start the swarm to work the open tasks."));
@@ -346,7 +343,6 @@ export function renderSwarm(sw) {
   renderHives();
   renderDoctor(sw, now);
   renderHandoffs(sw.handoffs || [], sw);
-  renderRecovery(sw);
   renderContext(sw);
   renderStats();
 }
@@ -365,20 +361,4 @@ function renderAgents(sw, now = Date.now()) {
   terminalHead(remote);
   $("swarm-agents").replaceChildren(...(live.length ? live.map(row) : [emptyRow(columns, "No agents running. Start the swarm to work the open tasks.")]),
     ...firstPage("agents", finished, (a) => `agent-${a.name}`).map(row), moreRow("agents", finished.length, "more finished agents", columns, () => renderAgents(swarm)) || "");
-}
-
-function freezeRow(r) {
-  const end = r.verb === "focus" ? "end focus" : "unfreeze", target = targetText(doc, r.target);
-  const row = cells(snowflake(r.verb === "focus" ? "Focus" : "Frozen"), r.verb, target, r.by, r.at ? clock(r.at) : "—",
-    h("button", { class: "sw-btn", type: "button", "aria-label": `${end} ${target}`, text: end,
-      on: { click: () => queue({ op: "freeze_clear", id: newId("freeze"), target: r.target }) } }));
-  row.cells[2].title = target;
-  return row;
-}
-
-function renderFreezes() {
-  const rows = doc.freezes, count = (verb) => rows.filter((r) => r.verb === verb).length;
-  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-  $("freeze-count").textContent = `${plural(count("freeze"), "freeze", "freezes")} · ${plural(count("focus"), "focus", "focuses")}`;
-  $("swarm-freezes").replaceChildren(...(rows.length ? rows.map(freezeRow) : [emptyRow(6, "Nothing is frozen.")]));
 }
