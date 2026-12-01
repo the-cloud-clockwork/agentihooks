@@ -151,7 +151,20 @@ def _run_install(argv: tuple[str, ...], timeout: float) -> tuple[int, str]:
         return -1, str(exc)
 
 
+_NPM_LIST_GLOBAL: tuple[str, ...] = ("npm", "ls", "--global")
+
+
+def _npm_packages(check: tuple[str, ...]) -> tuple[str, ...]:
+    prefix_len = len(_NPM_LIST_GLOBAL)
+    return check[prefix_len:] if check[:prefix_len] == _NPM_LIST_GLOBAL else ()
+
+
 def satisfied(dep: Dep) -> bool:
+    if dep.kind == "npm":
+        packages = _npm_packages(dep.check)
+        if len(packages) > 1:
+            prefix = dep.check[: len(dep.check) - len(packages)]
+            return all(_run((*prefix, pkg), CHECK_TIMEOUT_SECONDS) for pkg in packages) == dep.present
     return _run(dep.check, CHECK_TIMEOUT_SECONDS) == dep.present
 
 
