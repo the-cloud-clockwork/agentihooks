@@ -155,7 +155,7 @@ def satisfied(dep: Dep) -> bool:
     return _run(dep.check, CHECK_TIMEOUT_SECONDS) == dep.present
 
 
-def _record(dep: Dep, ok: bool, *, exit_code: int | None = None, stderr_tail: str = "") -> None:
+def _record(dep: Dep, ok: bool, *, exit_code: int = 0, stderr_tail: str = "") -> None:
     installs_log().parent.mkdir(parents=True, exist_ok=True)
     entry = {"ts": time.time(), "id": dep.id, "kind": dep.kind, "ok": ok, "affects_sessions": dep.affects_sessions}
     if not ok:
@@ -232,8 +232,7 @@ def ensure(*, quiet: bool = False) -> int:
             ok, exit_code, stderr_tail = _fix(dep)
             if not ok and not quiet:
                 print(
-                    f"[agentihooks] deps: {action} {dep.id} failed "
-                    f"(argv={' '.join(dep.install)!r} exit={exit_code})",
+                    f"[agentihooks] deps: {action} {dep.id} failed (argv={' '.join(dep.install)!r} exit={exit_code})",
                     file=sys.stderr,
                 )
                 if stderr_tail:
