@@ -180,6 +180,26 @@
       ]
     },
     {
+      "id": "dep-recorder-digest-reads",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-dep-recorder-digest-reads",
+      "behaviour": "The test dependency recorder does not count the files the ledger server code digests open as inputs of the test, in the test process or in a child process, while a plain read of the same kind of file still counts.",
+      "seam": "A nested pytest session under the dependency input recorder whose tests run the server code digests over a small code folder in process and in a child process",
+      "tests": [
+        "tests/ci/test_dep_recorder.py::test_the_files_the_ledger_server_code_digests_open_are_not_test_inputs"
+      ]
+    },
+    {
+      "id": "dep-recorder-child-imports",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-dep-recorder-digest-reads",
+      "behaviour": "The test dependency recorder lists the repository modules a test's child processes import, including a module loaded from its cached bytecode and a module run as a program, so the test selects on a change to them.",
+      "seam": "A nested pytest session under the dependency input recorder whose tests start child processes that import or run modules from the session root",
+      "tests": [
+        "tests/ci/test_dep_recorder.py::test_a_test_lists_the_repository_modules_its_child_processes_import"
+      ]
+    },
+    {
       "id": "lab-scheduler-access-log-query-redaction",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2855",
