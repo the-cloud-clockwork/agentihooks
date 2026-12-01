@@ -90,13 +90,13 @@ def changed_units(old: str | None, new: str | None) -> set[str]:
     return {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
 
 
-def _class_names(source: str | None) -> set[str]:
+def ambient_units(source: str | None) -> set[str]:
     try:
         tree = ast.parse(source or "")
     except SyntaxError:
-        return set()
+        return {MODULE}
     starts = {node.lineno for node in ast.walk(tree) if isinstance(node, ast.ClassDef)}
-    return {name for start, _, _, name in _spans(tree) if start in starts}
+    return {MODULE} | {name for start, _, _, name in _spans(tree) if start in starts}
 
 
 def affected_units(units: list[str], changed: list[tuple[str, str | None, str | None]]) -> set[int]:
@@ -105,19 +105,11 @@ def affected_units(units: list[str], changed: list[tuple[str, str | None, str | 
         if not path.endswith(".py"):
             continue
         names = changed_units(old, new)
-        classes = _class_names(old) | _class_names(new)
+        ambient = ambient_units(old) | ambient_units(new)
         affected.update(
             index
             for index, unit in enumerate(units)
-            if unit.partition("::")[0] == path
-            and (
-                MODULE in names
-                or unit.partition("::")[2] == MODULE
-                and bool(names & classes)
-                or any(
-                    unit.partition("::")[2] == name or unit.partition("::")[2].startswith(name + ".") for name in names
-                )
-            )
+            if unit.partition("::")[0] == path and (unit.partition("::")[2] in names or bool(names & ambient))
         )
     return affected
 
