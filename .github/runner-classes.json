@@ -46,7 +46,7 @@
   "promote.yml/promote": "hosted",
   "proofs.yml/operations-cpu": "batch",
   "proofs.yml/operations-receipts": "batch",
-  "proofs.yml/tests": "standard",
+  "proofs.yml/tests": "light",
   "publish-pypi.yml/publish": "hosted",
   "publish-pypi.yml/verify": "hosted",
   "queue-retry.yml/retry": "hosted",
