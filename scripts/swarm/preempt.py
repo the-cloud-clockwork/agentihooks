@@ -165,6 +165,7 @@ def step(
                 graph,
                 back,
                 partial(placement.eligible, lane, task),
+                task.get("rank") == URGENT,
             )
             if victim is not None and not placement.probe(lane, task):
                 asked[victim.name] = json.dumps([task["id"], now_ms])
@@ -230,8 +231,12 @@ def _victim(
     graph: dict[str, Any],
     back: set[str],
     fits: Callable[[AgentRecord], bool],
+    urgent: bool,
 ) -> AgentRecord | None:
-    lower = [a for a in holders if not preferred(rows.get(a.task, {}), doc, graph, back) and fits(a)]
+    candidates = [a for a in holders if rows.get(a.task, {}).get("id") and rows[a.task].get("rank") != URGENT]
+    lower = [a for a in candidates if not preferred(rows[a.task], doc, graph, back) and fits(a)]
+    if not lower and urgent:
+        lower = [a for a in candidates if preferred(rows[a.task], doc, graph, back) and fits(a)]
     return max(lower, key=lambda a: (a.task in back, ledger_rank.order(rows[a.task]), a.started_at), default=None)
 
 
