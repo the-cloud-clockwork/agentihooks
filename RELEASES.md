@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1342 · 2026-12-01
+
+### 2026-12-01 · 803b53365ac7 · #14594 · @agenticore-app
+
+**Fit queue shard plans to requested CPU and reject unsafe deadlines**
+
+This change fixes the queue shard planner to budget test time against the real CPU allotment of about 1.85 cores rather than the previously assumed 2.37, which had caused repeated shard timeouts in CI. It now targets a 540 second runtime, allows up to twenty four shards, and outright rejects any plan predicting 600 seconds or more instead of silently accepting it. Worker counts are rounded up from that request within quota and affinity limits, and coverage reporting uses the real queue total. The result is accurate, safer shard sizing and fewer flaky timeout failures.
+
 ## v2.17.1338 · 2026-11-30
 
 ### 2026-11-30 · 1d1d15977434 · #14469 · @agenticore-app
