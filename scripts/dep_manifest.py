@@ -84,6 +84,26 @@ def changed_units(old: str | None, new: str | None) -> set[str]:
     return {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
 
 
+def affected_units(units: list[str], changed: list[tuple[str, str | None, str | None]]) -> set[int]:
+    affected: set[int] = set()
+    for path, old, new in changed:
+        if not path.endswith(".py"):
+            continue
+        names = changed_units(old, new)
+        affected.update(
+            index
+            for index, unit in enumerate(units)
+            if unit.partition("::")[0] == path
+            and (
+                MODULE in names
+                or any(
+                    unit.partition("::")[2] == name or unit.partition("::")[2].startswith(name + ".") for name in names
+                )
+            )
+        )
+    return affected
+
+
 def _test_id(context: str) -> str:
     return context.rsplit("|", 1)[0]
 
@@ -104,12 +124,11 @@ def _executed(coverage_file: Path, root: Path) -> tuple[dict[str, set[str]], dic
             by_line = line_units((root / relative).read_text(encoding="utf-8"))
         except SyntaxError:
             by_line = {}
-        module = f"{relative}::{MODULE}"
         for line, contexts in data.contexts_by_lineno(measured).items():
             unit = f"{relative}::{by_line.get(line, MODULE)}"
             for context in filter(None, contexts):
                 test = _test_id(context)
-                executed.setdefault(test, set()).update((unit, module))
+                executed.setdefault(test, set()).add(unit)
                 lines.setdefault(test, {}).setdefault(relative, []).append(line)
     return executed, {
         test: {path: sorted(set(found)) for path, found in paths.items()} for test, paths in lines.items()
@@ -248,8 +267,7 @@ def invalidated(
     for path, old, new in changed:
         if global_input(path, old, new, manifest.get("version")):
             return set(tests), path
-    index = {name: number for number, name in enumerate(manifest["units"])}
-    units: set[int] = set()
+    units = affected_units(manifest["units"], changed)
     hit: set[str] = set()
     source_changed = False
     for path, old, new in changed:
@@ -257,7 +275,6 @@ def invalidated(
         if path.startswith(MEASURED):
             source_changed = True
             if path.endswith(".py"):
-                units.update(index[f"{path}::{name}"] for name in changed_units(old, new) if f"{path}::{name}" in index)
                 continue
         if path.startswith("tests/") and path.endswith(".py"):
             source_changed = True

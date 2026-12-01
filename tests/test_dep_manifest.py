@@ -140,14 +140,13 @@ def _units(manifest, test):
     return {manifest["units"][number] for number in manifest["tests"][test]["units"]}
 
 
-def test_the_manifest_holds_the_functions_each_test_executed(tmp_path):
+def test_the_manifest_holds_the_functions_each_test_executed(tmp_path: Path) -> None:
     manifest = _measure(tmp_path)
     assert manifest["commit"] == "abc" and manifest["environment"] == "py3.12-x"
-    assert _units(manifest, "tests/test_a.py::test_double") == {"hooks/sample.py::double", "hooks/sample.py::<module>"}
+    assert _units(manifest, "tests/test_a.py::test_double") == {"hooks/sample.py::double"}
     assert _units(manifest, "tests/test_b.py::test_grow[1]") == {
         "hooks/sample.py::Box.grow",
         "hooks/sample.py::Box.grow.inner",
-        "hooks/sample.py::<module>",
     }
     assert manifest["tests"]["tests/test_c.py::test_nothing"] == {
         "units": [],
