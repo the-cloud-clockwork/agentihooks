@@ -1094,7 +1094,7 @@ def port_held() -> bool:
     with socket.socket() as probe:
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
-            probe.bind((HOST, PORT))
+            probe.bind((HOST, ledger_link.listen_port(PORT)))
         except OSError as exc:
             if exc.errno != errno.EADDRINUSE:
                 raise
