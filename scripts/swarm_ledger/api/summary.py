@@ -43,7 +43,7 @@ TASK_STATES = {"pr": 0, "claimed": 1, "open": 2, "blocked": 3}
 RANKS = ("urgent", "high", "normal", "low")
 
 
-def build(parts: dict[str, Any], tasks: list[Any], holds: tuple[str, bool], limits: dict[str, Any]) -> dict[str, Any]:
+def build(parts: dict[str, Any], tasks: list[Any], limits: dict[str, Any]) -> dict[str, Any]:
     state = {**parts, "tasks": tasks}
     meta = meta_part(state, limits)
     kept = {
@@ -53,7 +53,6 @@ def build(parts: dict[str, Any], tasks: list[Any], holds: tuple[str, bool], limi
     }
     return {
         **kept,
-        "marks": marks_part(state, holds),
         "phase_status": phase_part(state),
         "sections": meta["sections"],
         "_meta": meta["_meta"],

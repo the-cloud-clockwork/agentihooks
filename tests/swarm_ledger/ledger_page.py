@@ -96,10 +96,11 @@ def open_body(ledger: dict | None = None, swarm: dict | None = None) -> str:
 
 
 def summary_of(view: dict) -> dict:
-    """The summary read of a served page view: every part but the paged sections, with their open counts."""
+    """The summary read of a served page view: every part but the paged sections and the freeze marks, with the
+    open counts of the paged sections."""
     from scripts.swarm_ledger.api import summary
 
-    data = {key: value for key, value in view.items() if key not in summary.PAGED}
+    data = {key: value for key, value in view.items() if key not in (*summary.PAGED, "marks")}
     data["sections"] = {name: summary.section(name, view.get(name) or []) for name in summary.PAGED}
     return data
 
@@ -126,16 +127,17 @@ def served_ledger(ledger):
 
 
 def is_events(url: str) -> bool:
-    """Whether url is a ledger feed request of the page: the event stream, the summary or an open section read."""
+    """Whether url is a ledger feed request of the page: the event stream, the summary, the marks read or an open
+    section read."""
     parts = urlsplit(url)
     if not parts.path.startswith("/api/v1/ledgers/"):
         return False
-    return parts.path.endswith(("/events", "/summary")) or "state=open" in parts.query
+    return parts.path.endswith(("/events", "/summary", "/sections/marks")) or "state=open" in parts.query
 
 
 def fulfill_events(route: Any, ledger: dict | None = None, swarm: dict | None = None) -> None:
-    """Answer the event stream with one open frame, after which the page reconnects, and the summary and open
-    section reads from the served ledger."""
+    """Answer the event stream with one open frame, after which the page reconnects, and the summary, marks and
+    open section reads from the served ledger."""
     parts = urlsplit(route.request.url)
     if parts.path.endswith("/events"):
         return route.fulfill(body=open_body(ledger, swarm), content_type="text/event-stream")
@@ -144,6 +146,8 @@ def fulfill_events(route: Any, ledger: dict | None = None, swarm: dict | None = 
     view = served_ledger(ledger)
     if parts.path.endswith("/summary"):
         return route.fulfill(json={"data": summary_of(view), "revision": "r"})
+    if parts.path.endswith("/sections/marks"):
+        return route.fulfill(json={"data": view["marks"], "revision": "r"})
     return route.fulfill(json=view_page(view, parts.path.rsplit("/", 1)[1]))
 
 

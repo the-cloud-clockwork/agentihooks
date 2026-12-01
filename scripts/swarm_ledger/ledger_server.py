@@ -391,7 +391,7 @@ def ledger_summary(slug: str) -> dict:
         if held is not None and held[0] is stored:
             return held[1]
         parts = repository.read(slug, *summary.READS)
-        built = summary.build(parts, stored[2], doctor_holds(slug), PAGE_LIMITS)
+        built = summary.build(parts, stored[2], PAGE_LIMITS)
         built["_meta"].update(page_version=served_version(), crew=active_crew(parts.get("_meta") or {}, core.now_ms()))
         SUMMARIES[slug] = (stored, built)
         return built
