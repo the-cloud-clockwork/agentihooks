@@ -161,9 +161,11 @@ def actions(runs: Sequence[Mapping[str, Any]], gate: str, static: Collection[str
 
 def lab(runs: Sequence[Mapping[str, Any]], gate: str, app: str, listed: bool = False) -> Verdict | None:
     """Return the lab App's newest verdict on the gate, or None when it posted no completed pass or fail: its
-    lab-shadow/<gate> check run and, for a listed gate, also the lab/<gate> check run it posts under authority."""
+    lab-shadow/<gate> check run and, for a listed gate, also the lab/<gate> check run it posts under authority. The
+    tests gate also takes those check runs of the unit job, the name the lab posts the unit suite under."""
     prefixes = (shadow.LAB_NAME, LISTED_NAME) if listed else (shadow.LAB_NAME,)
-    names = {f"{prefix}{gate}" for prefix in prefixes}
+    jobs = (gate, shadow.UNIT) if gate == shadow.TESTS else (gate,)
+    names = {f"{prefix}{job}" for prefix in prefixes for job in jobs}
     posted = [run for run in runs if run["name"] in names and run["app"]["slug"] == app]
     if not posted:
         return None
