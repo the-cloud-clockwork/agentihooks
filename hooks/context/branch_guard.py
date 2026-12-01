@@ -240,7 +240,7 @@ _BLOCKED_PATTERNS = [
     (
         re.compile(
             r"git\s+tag\b"
-            r"(?![ \t]*(?:\n|$)|[ \t]+(?:-l|--list|--contains)(?:=[^\s]+)?"
+            r"(?![ \t]+(?:-l|--list|--contains)(?:=[^\s]+)?"
             r"(?:[ \t]+(?:(?:-l|--list|--contains)(?:=[^\s]+)?|[^-\s]\S*))*[ \t]*(?:\n|$))"
         ),
         "Git tagging is blocked — tags and releases should not be created locally.\n\n"
