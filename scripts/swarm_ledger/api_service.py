@@ -24,7 +24,7 @@ import sys
 import threading
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from email.message import Message
 from pathlib import Path
 from typing import Any, cast
@@ -117,7 +117,7 @@ def holding(dispatch: Callable[[Any], None]) -> Callable[[Any], None]:
 
     @functools.wraps(dispatch)
     def held(handler: Any) -> None:
-        with HOLD.held():
+        with handler.held():
             return dispatch(handler)
 
     return held
@@ -794,6 +794,9 @@ class WriteHandler(BaseHandler, Writes):
     def __init__(self, request: Any, client_address: Any, owner: Any) -> None:
         """Handle one request that ``owner``, the HTTP server that accepted it, hands this handler."""
         BaseHandler.__init__(self, request, client_address, owner)
+
+    def held(self) -> AbstractContextManager[None]:
+        return HOLD.held()
 
     @request_metrics.measured
     def do_OPTIONS(self) -> None:

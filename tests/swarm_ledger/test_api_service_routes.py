@@ -12,6 +12,7 @@ from typing import Any, cast
 import pytest
 
 from scripts.swarm_ledger import api_service
+from tests.swarm_ledger.ledger_front import Front
 
 SLUG = "rig"
 MAX_BODY: int = api_service.server.MAX_BODY
@@ -21,10 +22,13 @@ Sent = list[tuple[int, str, str]]
 
 
 def handler(
-    monkeypatch: pytest.MonkeyPatch, body: bytes, headers: dict[str, str]
+    monkeypatch: pytest.MonkeyPatch,
+    body: bytes,
+    headers: dict[str, str],
+    kind: type[api_service.WriteHandler] = api_service.WriteHandler,
 ) -> tuple[api_service.WriteHandler, Sent]:
     """A write handler reading ``body`` under ``headers``, admitted on an existing ledger, and the replies it sends."""
-    built = api_service.WriteHandler.__new__(api_service.WriteHandler)
+    built = kind.__new__(kind)
     sent: Sent = []
     message = Message()
     for name, value in headers.items():
@@ -231,8 +235,10 @@ def held_api(monkeypatch: pytest.MonkeyPatch, dropped: int = 1) -> tuple[api_ser
 
 
 @pytest.mark.feature("api-forgets-ledger-copies")
+@pytest.mark.parametrize("method", ["do_POST", "do_PUT", "do_PATCH"])
 def test_a_write_request_runs_in_the_hold_and_the_api_forgets_its_ledger_copies_after(
     monkeypatch: pytest.MonkeyPatch,
+    method: str,
 ) -> None:
     built, _ = handler(monkeypatch, b"", {})
     built.path = "/not-a-version-one-route"
@@ -243,8 +249,21 @@ def test_a_write_request_runs_in_the_hold_and_the_api_forgets_its_ledger_copies_
         during.append(hold.count)
 
     monkeypatch.setattr(built, "send", send)
-    built.do_PATCH()
+    getattr(built, method)()
     assert (during, hold.count, forgot, released) == ([1], 0, [0], [True])
+
+
+@pytest.mark.feature("api-forgets-ledger-copies")
+@pytest.mark.parametrize("method", ["do_POST", "do_PUT", "do_PATCH"])
+def test_a_combined_read_write_front_keeps_its_cache_after_a_write(
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+) -> None:
+    built, _ = handler(monkeypatch, b"", {}, kind=Front)
+    built.path = "/not-a-version-one-route"
+    hold, forgot, released = held_api(monkeypatch)
+    getattr(built, method)()
+    assert (hold.count, forgot, released) == (0, [], [])
 
 
 @pytest.mark.feature("api-forgets-ledger-copies")
