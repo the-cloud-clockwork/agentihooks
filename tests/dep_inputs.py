@@ -24,6 +24,7 @@ LOADERS = (
     f"{os.sep}_pytest{os.sep}assertion{os.sep}",
     "linecache.py",
 )
+DIGEST = f"{os.sep}scripts{os.sep}swarm_ledger{os.sep}server_code.py"
 
 
 def loading(frame: FrameType | None) -> bool:
@@ -32,6 +33,13 @@ def loading(frame: FrameType | None) -> bool:
     while frame is not None and frame.f_code.co_filename.endswith(HELPERS):
         frame = frame.f_back
     return frame is not None and any(loader in frame.f_code.co_filename for loader in LOADERS)
+
+
+def digesting(frame: FrameType | None) -> bool:
+    """Whether the code that opened a file, past pathlib and tokenize helpers, is the ledger server code digest."""
+    while frame is not None and frame.f_code.co_filename.endswith(HELPERS):
+        frame = frame.f_back
+    return frame is not None and frame.f_code.co_filename.endswith(DIGEST)
 
 
 class DepInputs:
@@ -110,6 +118,8 @@ class DepInputs:
                 except OSError:
                     return
                 if opened.startswith(self.own):
+                    return
+                if digesting(sys._getframe(1)):
                     return
                 if opened.endswith(".py") and (test is self.shared or loading(sys._getframe(1))):
                     return
