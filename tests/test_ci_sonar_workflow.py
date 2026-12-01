@@ -23,7 +23,7 @@ def test_sonar_remains_required_during_promotion_trigger_rollout() -> None:
     jobs = workflow["jobs"]
     assert "sonar" in jobs["gate-required"]["needs"]
     sonar = jobs["sonar"]
-    assert sonar["needs"] == ["select", "reuse", "admission", "lab-verdict", "collect"]
+    assert sonar["needs"] == ["select", "reuse", "admission", "lab-verdict", "collect", "unit", "unit-selected"]
     assert sonar["if"] in (
         "${{ !cancelled() && (github.event_name != 'merge_group' || needs.reuse.outputs.reused != 'true') }}",
         "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && (github.event_name != 'merge_group' || needs.reuse.outputs.reused != 'true') }}",
@@ -47,6 +47,20 @@ def test_sonar_runs_when_test_count_is_skipped_or_failed() -> None:
     assert condition.startswith("${{ !cancelled() && ")
     assert "test-count" not in condition
     assert "collect" not in condition
+
+
+@pytest.mark.feature("pr-sonar-acquires-runner-after-unit-coverage")
+@pytest.mark.parametrize("producer", ["unit", "unit-selected"])
+def test_pr_sonar_waits_for_each_coverage_producer(producer: str) -> None:
+    assert producer in _workflow()["jobs"]["sonar"]["needs"]
+
+
+@pytest.mark.feature("pr-sonar-acquires-runner-after-unit-coverage")
+def test_pr_sonar_allows_the_inactive_coverage_producer_to_skip() -> None:
+    condition = _workflow()["jobs"]["sonar"]["if"]
+    assert condition.startswith("${{ !cancelled() && ")
+    assert "unit" not in condition
+    assert "success()" not in condition
 
 
 def test_sonar_gives_dev_push_runs_ninety_minutes_and_keeps_sixty_elsewhere() -> None:

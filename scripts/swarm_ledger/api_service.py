@@ -23,10 +23,11 @@ import ssl
 import sys
 import threading
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from email.message import Message
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -36,6 +37,7 @@ from scripts.swarm_ledger import ledger_blockers as blockers_module
 from scripts.swarm_ledger import ledger_server as served
 from scripts.swarm_ledger import ledger_task_duplicates as duplicates_module
 from scripts.swarm_ledger.api.services import Services
+from scripts.swarm_ledger.repository import heap
 
 server: Any = cast(Any, served)
 core: Any = server.core
@@ -82,6 +84,49 @@ TRIMMED = (
 RELAY, ALERTS = "relay", "alerts"
 UNRELAYED = "ledger-unrelayed.json"
 REPLAY_EVERY = 5
+
+
+class Held(Protocol):
+    """What runs a write request or upkeep pass inside a hold: the API's releasing hold or a borrowed handler's."""
+
+    def held(self) -> AbstractContextManager[None]: ...
+
+
+class Hold:
+    """The write requests and upkeep passes in flight; once the last one ends the API forgets its cached ledger
+    copies and hands the freed heap back, so no whole ledger outlives the request that loaded it."""
+
+    def __init__(self) -> None:
+        self.count = 0
+        self.guard = threading.Lock()
+
+    @contextmanager
+    def held(self) -> Generator[None]:
+        """Count one request or pass in flight for the body of the with block."""
+        with self.guard:
+            self.count += 1
+        try:
+            yield
+        finally:
+            with self.guard:
+                self.count -= 1
+                dropped = server.stored.forget() if self.count == 0 else 0
+            if dropped:
+                heap.release()
+
+
+HOLD = Hold()
+
+
+def holding(dispatch: Callable[[Any], None]) -> Callable[[Any], None]:
+    """Run one write dispatch inside the API's hold; the wrapper keeps the dispatch's name for request metrics."""
+
+    @functools.wraps(dispatch)
+    def held(handler: Held) -> None:
+        with handler.held():
+            return dispatch(handler)
+
+    return held
 
 
 def model_pairs(body: dict[str, Any]) -> list[str]:
@@ -449,9 +494,21 @@ def adopt_unrelayed() -> None:
     path.unlink()
 
 
+def inbox_answers() -> bool:
+    """Whether the inbox's Redis answers, so a relay replay loads no ledger while it is down."""
+    from scripts.inbox.store import connect
+
+    try:
+        return bool(connect().redis.ping())
+    except Exception:
+        return False
+
+
 def replay_unrelayed() -> None:
     """Relay again every revision the inbox could not take, from the stored ledger, once Redis answers."""
     replays: dict[str, Callable[[str, dict[str, Any]], list[Any]]] = {RELAY: relay_to_inbox, ALERTS: deliver_alerts}
+    if not inbox_answers():
+        return
     for kind, slugs in unrelayed().items():
         for slug in list(slugs):
             try:
@@ -756,6 +813,9 @@ class WriteHandler(BaseHandler, Writes):
         """Handle one request that ``owner``, the HTTP server that accepted it, hands this handler."""
         BaseHandler.__init__(self, request, client_address, owner)
 
+    def held(self) -> AbstractContextManager[None]:
+        return nullcontext()
+
     @request_metrics.measured
     def do_OPTIONS(self) -> None:
         """Answer a CORS preflight for a write route, which Traefik sends here with every non-GET method."""
@@ -779,6 +839,7 @@ class WriteHandler(BaseHandler, Writes):
         return self.send(404, "the ledger API service takes writes; read from the ledger server", "text/plain")
 
     @request_metrics.measured
+    @holding
     def do_POST(self) -> None:
         """Apply one POST write: a version one API operation, an upload, the page session, a bin action or the probe."""
         if self.path.startswith("/api/v1/"):
@@ -820,6 +881,7 @@ class WriteHandler(BaseHandler, Writes):
         return self.send(200, json.dumps({"binned": sorted(ledger_bin.entries()), **reply}), "application/json")
 
     @request_metrics.measured
+    @holding
     def do_PATCH(self) -> None:
         """Apply one PATCH write of the version one API."""
         from scripts.swarm_ledger import api
@@ -829,6 +891,7 @@ class WriteHandler(BaseHandler, Writes):
         return api.handle(self, services())
 
     @request_metrics.measured
+    @holding
     def do_PUT(self) -> None:
         """Apply one PUT write: a version one API save, the layout, a swarm control or a legacy page save."""
         if self.path.startswith("/api/v1/"):
@@ -887,25 +950,32 @@ class WriteHandler(BaseHandler, Writes):
         return self.send(200, json.dumps({"dir": str(core.LEDGER_DIR)}), "application/json")
 
 
+class ApiHandler(WriteHandler):
+    def held(self) -> AbstractContextManager[None]:
+        return HOLD.held()
+
+
 def upkeep(stopping: threading.Event, interval: float = UPKEEP_S) -> None:
-    """The write side upkeep: bin purge, binning closed ledgers without a swarm, alert expiry and relay replay."""
+    """The write side upkeep: bin purge, binning closed ledgers without a swarm, alert expiry and relay replay, each
+    pass inside the API's hold so a ledger it loads is forgotten once nothing else is in flight."""
     for passes in itertools.count():
         if stopping.is_set():
             return
-        try:
-            ledger_bin.tidy()
-        except OSError as exc:
-            sys.stderr.write(f"bin purge: {exc}\n")
-        if passes % BIN_SWEEP_EVERY == 0:
-            bin_closed_without_swarm()
-        if passes and passes % BIN_SWEEP_EVERY == 0:
-            expire_alerts()
-        if passes % REPLAY_EVERY == 0:
+        with HOLD.held():
             try:
-                if unrelayed():
-                    replay_unrelayed()
-            except Exception as exc:
-                sys.stderr.write(f"unrelayed replay: {exc}\n")
+                ledger_bin.tidy()
+            except OSError as exc:
+                sys.stderr.write(f"bin purge: {exc}\n")
+            if passes % BIN_SWEEP_EVERY == 0:
+                bin_closed_without_swarm()
+            if passes and passes % BIN_SWEEP_EVERY == 0:
+                expire_alerts()
+            if passes % REPLAY_EVERY == 0:
+                try:
+                    if unrelayed():
+                        replay_unrelayed()
+                except Exception as exc:
+                    sys.stderr.write(f"unrelayed replay: {exc}\n")
         server.scheduled_wait(interval)
 
 
@@ -947,7 +1017,7 @@ def serve() -> None:
     adopt_unrelayed()
     threading.Thread(target=adopt_disk_files, daemon=True).start()
     server.ALLOWED_HOSTS.update(f"{name}:{PORT}" for name in server.ledger_link.LOOPBACK)
-    httpd: Any = server.listening(handler=WriteHandler, address=(HOST, PORT))
+    httpd: Any = server.listening(handler=ApiHandler, address=(HOST, PORT))
     stopping = threading.Event()
     threading.Thread(target=server.retrying(upkeep), args=(stopping,), daemon=True).start()
 
@@ -955,9 +1025,9 @@ def serve() -> None:
         threading.Thread(target=httpd.shutdown, daemon=True).start()
 
     signal.signal(signal.SIGTERM, stop)
-    scheme = "https" if WriteHandler.tls is not None else "http"
+    scheme = "https" if ApiHandler.tls is not None else "http"
     print(
-        f"ledger API service on {scheme}://{HOST}:{PORT} answering {answered(WriteHandler)}, dir {core.LEDGER_DIR}",
+        f"ledger API service on {scheme}://{HOST}:{PORT} answering {answered(ApiHandler)}, dir {core.LEDGER_DIR}",
         flush=True,
     )
     try:
@@ -978,7 +1048,9 @@ def main(argv: list[str] | None = None) -> None:
     if not args.serve:
         parser.error("--serve is the only mode")
     from scripts.swarm_ledger import composition
+    from scripts.swarm_ledger.repository import postgres
 
+    postgres.serve_as("ledger-api")
     composition.wire()
     serve()
 

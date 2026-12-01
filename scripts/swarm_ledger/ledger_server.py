@@ -77,7 +77,7 @@ from scripts.swarm_ledger import (  # noqa: E402
 )
 from scripts.swarm_ledger.events import Hub  # noqa: E402
 from scripts.swarm_ledger.events.publishing import publishing  # noqa: E402
-from scripts.swarm_ledger.repository import hierarchy  # noqa: E402
+from scripts.swarm_ledger.repository import hierarchy, postgres  # noqa: E402
 from scripts.swarm_ledger.server_code import CODE_DIRS, code_digest, code_stamp  # noqa: E402
 
 HOST, PORT = ledger_link.address()
@@ -1206,7 +1206,7 @@ def reload(wait: float = RELOAD_WAIT_S) -> str | None:
     return ensure()
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--ensure", action="store_true")
@@ -1214,6 +1214,7 @@ def main():
     group.add_argument("--stop", action="store_true")
     group.add_argument("--reload", action="store_true")
     args = parser.parse_args()
+    postgres.serve_as("ledger-server")
     composition.wire()
     if args.serve:
         signal.signal(signal.SIGHUP, request_reload)

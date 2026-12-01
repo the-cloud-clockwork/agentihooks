@@ -162,3 +162,9 @@ def test_module_prints_a_worker_count_within_this_container():
     if quota is not None:
         assert workers <= max(1, int(quota))
     assert f"pytest workers {workers}" in result.stderr
+
+
+@pytest.mark.feature("queue-shards-balance-wall-seconds")
+@pytest.mark.parametrize(("cpus", "workers"), [(1.85, 2), (2.5, 3), (2.0, 2), (0.5, 1)])
+def test_the_queue_worker_count_rounds_the_cpu_request_up(cpus: float, workers: int) -> None:
+    assert ci_cpu_quota.request_workers(cpus) == workers
