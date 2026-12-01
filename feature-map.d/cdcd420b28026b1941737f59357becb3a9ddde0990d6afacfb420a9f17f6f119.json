@@ -1,0 +1,11 @@
+{
+  "id": "pr-unit-workers-use-cpu-request",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-pr-unit-workers-from-request",
+  "behaviour": "Pull request selected, full and rerun unit legs size pytest workers from the pod CPU request while queue request sizing and other helper callers keep their existing behavior.",
+  "seam": "Tests workflow unit step environments and pytest worker arguments",
+  "tests": [
+    "tests/test_pr_unit_cpu_request.py::test_unit_legs_keep_the_worker_helper",
+    "tests/test_pr_unit_cpu_request.py::test_pull_request_unit_legs_enable_the_request_limit"
+  ]
+}
