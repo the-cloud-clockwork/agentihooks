@@ -233,10 +233,10 @@ def _victim(
     fits: Callable[[AgentRecord], bool],
     urgent: bool,
 ) -> AgentRecord | None:
-    candidates = [a for a in holders if rows.get(a.task, {}).get("id") and rows[a.task].get("rank") != URGENT]
-    lower = [a for a in candidates if not preferred(rows[a.task], doc, graph, back) and fits(a)]
+    candidates = [a for a in holders if rows.get(a.task, {}).get("id") and rows[a.task].get("rank") != URGENT and fits(a)]
+    lower = [a for a in candidates if not preferred(rows[a.task], doc, graph, back)]
     if not lower and urgent:
-        lower = [a for a in candidates if preferred(rows[a.task], doc, graph, back) and fits(a)]
+        lower = candidates
     return max(lower, key=lambda a: (a.task in back, ledger_rank.order(rows[a.task]), a.started_at), default=None)
 
 
