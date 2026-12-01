@@ -910,7 +910,7 @@
       "id": "gate-required-split-jobs",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/cut-flip-static-gates",
-      "behaviour": "The protected grader accepts the Gate Required aggregation that requires the collect and lint-actions jobs only in its exact reviewed rendering and only when the gate needs name both jobs; a head that names one of them is refused whatever its steps, and an aggregation that does not hold the pull request, merge group and dev push job lists once each has no split rendering. That rendering requires both to succeed on pull requests, collect to succeed and lint-actions to be skipped on merge groups, and lets both be skipped on a dev push, so a skipped or cancelled run of either on a pull request is red.",
+      "behaviour": "The protected grader accepts the Gate Required aggregation that requires the collect and lint-actions jobs only in its exact reviewed rendering and only when the gate needs name both jobs; a head that names one of them is refused whatever its steps, and an aggregation that does not hold the pull request, merge group and dev push job lists once each has no split rendering. That rendering requires both to succeed on pull requests, collect to succeed and lint-actions to be skipped on merge groups, and lets both be skipped on a dev push, so a skipped or cancelled run of either on a pull request is red. Its exact queue lab prefix substitutes results only for explicitly authoritative gates on merge groups, preserves pull request behavior and refuses missing or weakened verdicts; support admission leaves Actions queue grading active.",
       "seam": "scripts.ci_reuse.split_required over scripts.ci_reuse.gate_steps, scripts.gate_protected.grade and scripts.ci_gate_queue.normalize",
       "tests": [
         "tests/test_gate_protected_split.py::test_split_admission_requires_the_exact_reviewed_aggregation_and_both_jobs",
@@ -923,7 +923,13 @@
         "tests/test_ci_gate_queue.py::test_the_early_gate_accepts_the_split_jobs_only_together",
         "tests/test_ci_gate_queue.py::test_the_early_gate_refuses_a_gate_that_names_no_needs",
         "tests/test_gate_protected_split.py::test_an_unchanged_gate_is_graded_against_the_renderings_of_its_own_needs",
-        "tests/test_gate_protected_split.py::test_the_split_renderings_are_the_unsplit_ones_of_the_same_gate_that_hold_the_job_lists"
+        "tests/test_gate_protected_split.py::test_the_split_renderings_are_the_unsplit_ones_of_the_same_gate_that_hold_the_job_lists",
+        "tests/test_gate_protected_lab_queue.py::test_the_merge_group_job_and_the_queue_lab_aggregation_grade_green_together",
+        "tests/test_gate_protected_lab_queue.py::test_a_hand_edited_queue_lab_aggregation_is_red",
+        "tests/test_gate_protected_lab_queue.py::test_the_queue_lab_verdict_widens_only_the_substitution_event",
+        "tests/test_gate_protected_lab_queue.py::test_the_queue_lab_aggregation_only_prefixes_the_reviewed_aggregation",
+        "tests/test_gate_protected_lab_queue.py::test_the_queue_lab_aggregation_takes_authoritative_lab_results_on_merge_groups",
+        "tests/test_gate_protected_lab_queue.py::test_the_repository_summary_with_the_queue_lab_verdict_grades_merge_groups_from_the_lab"
       ]
     },
     {
@@ -10574,10 +10580,23 @@
       "id": "protected-grader-pins-gate-names",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-protected-pin-gate-names",
-      "behaviour": "The protected grader refuses a head that changes the reviewed name of the required gate pair, so an added need on the required gate is refused whether the head writes the gate names as expressions or plain text, and the canonical head still grades green.",
-      "seam": "gate_protected.grade",
+      "behaviour": "The protected grader refuses a head that changes the reviewed name of the required gate pair, so an added need on the required gate is refused whether the head writes the gate names as expressions or plain text, and the canonical head still grades green. The reviewed event aware lab verdict rendering keeps its protected event base, exact dependency install, trust, conditions and fields; partial, weakened or unreviewed forms are refused. Both existing watcher forms and their exact lab dependency and serialized verdict variation are admitted; inconsistent dependencies and environment or extra fields are rejected.",
+      "seam": "gate_protected.grade, ci_gate_queue.watcher and ci_gate_queue.normalize",
       "tests": [
-        "tests/test_ci_gate_queue.py::test_protected_grading_refuses_an_added_gate_need_whatever_form_the_gate_names_take"
+        "tests/test_ci_gate_queue.py::test_protected_grading_refuses_an_added_gate_need_whatever_form_the_gate_names_take",
+        "tests/test_gate_protected_lab_queue.py::test_the_repository_lab_job_is_the_reviewed_pull_request_rendering",
+        "tests/test_gate_protected_lab_queue.py::test_the_exact_merge_group_rendering_of_the_repository_lab_job_grades_green",
+        "tests/test_gate_protected_lab_queue.py::test_a_pinned_base_takes_its_merge_group_rendering_and_keeps_its_pin",
+        "tests/test_gate_protected_lab_queue.py::test_a_queued_base_keeps_its_merge_group_rendering",
+        "tests/test_gate_protected_lab_queue.py::test_a_partial_merge_group_rendering_is_red",
+        "tests/test_gate_protected_lab_queue.py::test_the_merge_group_rendering_cannot_change_any_other_field",
+        "tests/test_gate_protected_lab_queue.py::test_an_unreviewed_base_gains_no_merge_group_rendering",
+        "tests/test_gate_protected_lab_queue.py::test_the_merge_group_rendering_leaves_the_reviewed_job_unchanged",
+        "tests/test_gate_protected_lab_queue.py::test_only_the_exact_lab_watcher_dependency_and_environment_are_admitted",
+        "tests/test_gate_protected_lab_queue.py::test_the_lab_watcher_refuses_inconsistent_or_weakened_fields",
+        "tests/test_gate_protected_lab_queue.py::test_the_reviewed_lab_base_is_stable_after_repository_queue_cutover",
+        "tests/test_gate_protected_lab_queue.py::test_the_reviewed_watcher_pair_normalizes_as_a_direct_contract",
+        "tests/test_gate_protected_lab_queue.py::test_the_merge_group_converter_preserves_the_direct_job_contract"
       ]
     },
     {
