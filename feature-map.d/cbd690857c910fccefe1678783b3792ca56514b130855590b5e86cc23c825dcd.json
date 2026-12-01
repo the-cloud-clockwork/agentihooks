@@ -8,7 +8,7 @@
     "tests/swarm_ledger/test_stamp_retention.py::test_a_write_drops_the_stamps_of_items_closed_over_a_week_ago",
     "tests/swarm_ledger/test_stamp_retention.py::test_only_the_stamps_of_items_closed_over_a_week_ago_are_dropped_and_their_rank_and_group_stay",
     "tests/swarm_ledger/test_stamp_retention.py::test_an_item_closed_exactly_a_week_ago_keeps_its_stamps_until_a_moment_later",
-    "tests/swarm_ledger/test_stamp_retention.py::test_a_stamp_without_a_time_counts_as_old",
+    "tests/swarm_ledger/test_stamp_retention.py::test_a_stamp_without_a_time_counts_as_time_zero",
     "tests/swarm_ledger/test_stamp_retention.py::test_the_prune_runs_only_on_a_revision_that_is_a_multiple_of_its_period",
     "tests/swarm_ledger/test_stamp_retention.py::test_a_backlog_over_the_cap_drains_from_the_last_stamps_over_later_periods",
     "tests/swarm_ledger/test_stamp_retention.py::test_a_ledger_without_stamps_records_no_prune",

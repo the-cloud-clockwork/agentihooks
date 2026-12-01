@@ -75,6 +75,7 @@ def old_stamps() -> dict[str, Any]:
         "tasks/t-done/state": stamp(old),
         "tasks/t-done/rank": stamp(old),
         "tasks/t-done/group_members": stamp(old),
+        "tasks/t-done/group_members/history": stamp(old),
         "tasks/t-finished/pr_url": stamp(old),
         "tasks/t-finished/plan/lines": stamp(old),
         "tasks/t-out/out_of_scope": stamp(old),
@@ -113,9 +114,11 @@ def test_an_item_closed_exactly_a_week_ago_keeps_its_stamps_until_a_moment_later
 
 
 @pytest.mark.feature("ledger-stamp-retention")
-def test_a_stamp_without_a_time_counts_as_old() -> None:
+def test_a_stamp_without_a_time_counts_as_time_zero() -> None:
     stamps = {"tasks/t-done/state": {"rev": 1, "by": "eng"}}
     assert stamp_retention.expired(doc(), stamps, NOW) == ["tasks/t-done/state"]
+    assert stamp_retention.expired(doc(), stamps, stamp_retention.RETAINED_MS + 1) == ["tasks/t-done/state"]
+    assert stamp_retention.expired(doc(), stamps, stamp_retention.RETAINED_MS) == []
 
 
 @pytest.mark.feature("ledger-stamp-retention")
