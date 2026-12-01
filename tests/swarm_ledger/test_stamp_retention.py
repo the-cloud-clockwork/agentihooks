@@ -74,6 +74,7 @@ def old_stamps() -> dict[str, Any]:
         "tasks/t-done/rank": stamp(old),
         "tasks/t-done/group_members": stamp(old),
         "tasks/t-finished/pr_url": stamp(old),
+        "tasks/t-finished/plan/lines": stamp(old),
         "tasks/t-out/out_of_scope": stamp(old),
         "tasks/t-open/state": stamp(old),
         "tasks/t-recent/state": stamp(old),
