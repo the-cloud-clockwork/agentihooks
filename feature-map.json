@@ -2,15 +2,15 @@
   "fragments": true,
   "features": [
     {
-      "id": "pr-sonar-acquires-runner-after-unit-coverage",
+      "id": "queue-worker-shard-plan-handoff",
       "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-pr-sonar-after-unit",
-      "behaviour": "Pull request Sonar requests a light pool runner only after both full and selected unit coverage producers finish, while its condition permits the inactive producer to skip and preserves analysis after a producer failure. Dev analysis keeps its standard pool.",
-      "seam": "The Tests workflow sonar job dependencies, explicit status condition and classified runner route",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-shard-collect-cost",
+      "behaviour": "Shard workers reuse the controller plan without rediscovering tests, preserving measured and unknown case selection, grouping, ordering and replacement worker fallback.",
+      "seam": "tests.conftest.pytest_configure_node and _shard_files",
       "tests": [
-        "tests/test_ci_sonar_workflow.py::test_pr_sonar_waits_for_each_coverage_producer",
-        "tests/test_ci_sonar_workflow.py::test_pr_sonar_allows_the_inactive_coverage_producer_to_skip",
-        "tests/test_sonar_coverage.py::test_pr_sonar_uses_light_pool_while_dev_analysis_keeps_standard_pool"
+        "tests/test_shards.py::test_workers_without_a_handoff_keep_current_shard_selection",
+        "tests/test_shards.py::test_the_worker_handoff_keeps_selection_and_unknown_case_fallback",
+        "tests/test_shards.py::test_workers_receive_the_controller_plan_without_rebuilding_it"
       ]
     },
     {
@@ -189,6 +189,26 @@
       "seam": "The dependency manifest workflow build step with real coverage shard databases and dependency input reports",
       "tests": [
         "tests/test_dep_manifest.py::test_the_manifest_job_preserves_records_and_releases_coverage"
+      ]
+    },
+    {
+      "id": "dep-recorder-digest-reads",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-dep-recorder-digest-reads",
+      "behaviour": "The test dependency recorder does not count the files the ledger server code digests open as inputs of the test, in the test process or in a child process, while a plain read of the same kind of file still counts.",
+      "seam": "A nested pytest session under the dependency input recorder whose tests run the server code digests over a small code folder in process and in a child process",
+      "tests": [
+        "tests/ci/test_dep_recorder.py::test_the_files_the_ledger_server_code_digests_open_are_not_test_inputs"
+      ]
+    },
+    {
+      "id": "dep-recorder-child-imports",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-dep-recorder-digest-reads",
+      "behaviour": "The test dependency recorder lists the repository modules a test's child processes import, including a module loaded from its cached bytecode and a module run as a program, so the test selects on a change to them.",
+      "seam": "A nested pytest session under the dependency input recorder whose tests start child processes that import or run modules from the session root",
+      "tests": [
+        "tests/ci/test_dep_recorder.py::test_a_test_lists_the_repository_modules_its_child_processes_import"
       ]
     },
     {
@@ -1232,7 +1252,7 @@
       "id": "lab-scheduler-budget-charge",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2718",
-      "behaviour": "The CI lab scheduler charges the day's core budget for every finished unit whose worker uploaded a report: Scheduler.tick adds the unit's slots times the report's seconds to the day's core minute counter once per attempt, while a report without seconds and a unit with no report add nothing, so admission sheds a class once the spent share reaches its fraction from the next pass; the first pass of a scheduler process that finds a class newly shed returns one action naming the class and the spent share of the day's core budget, and later passes while it stays shed return none.",
+      "behaviour": "The CI lab scheduler charges the day's sheddable core budget for every finished sheddable unit whose worker uploaded a report: Scheduler.tick adds the unit's slots times the report's seconds to the day's core minute counter once per attempt, while a report without seconds and a unit with no report add nothing, so admission sheds a class once the spent share reaches its fraction from the next pass; the first pass of a scheduler process that finds a class newly shed returns one action naming the class and the spent share of the day's core budget, and later passes while it stays shed return none.",
       "seam": "scripts.ci_lab.scheduler.Scheduler.tick with a scripts.ci_lab.budget.Budget on an injected clock over fakeredis and the local object store, read through scripts.ci_lab.budget.Budget.spent and the tick actions",
       "tests": [
         "tests/ci_lab/test_scheduler.py::test_a_finished_unit_charges_its_slots_times_its_report_seconds_once_and_no_seconds_charges_nothing",
@@ -14336,13 +14356,14 @@
       "id": "lab-shadow-acceptance-report",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/cut-shadow-report",
-      "behaviour": "python -m scripts.ci_lab shadow report --gate GATE reads the newest completed Tests runs of the event, pull_request unless --event merge_group, and joins each distinct head's github-actions jobs of the gate with its lab-shadow check run from the lab App named by --app or AGENTIHOOKS_LAB_APP, never the lab/<gate> check run of a listed gate, refusing to run without one; a head whose jobs of the gate were cancelled, still run or never graded leaves the window, a unit job the workflow reran after a lost runner counts by its rerun, and the report prints one row per head with each verdict, whether the lab verdict completed first and whether the two disagree, then the counts, and exits 0 only when the window holds the asked heads, no mismatch, a lab verdict on 48 and a lab verdict first on 45 of every 50, rounded up. For the pull_request event each head also keeps when its newest github-actions lab-verdict job started, a lab verdict is inside the wait when it completed no later than the wait of that job after its start, each row ends with the seconds from that start to the lab verdict, and the rule also asks for a lab verdict inside the wait on 48 of every 50, rounded up; the merge_group report keeps three counts and five columns.",
+      "behaviour": "python -m scripts.ci_lab shadow report --gate GATE reads the newest completed Tests runs of the event, pull_request unless --event merge_group, and joins each distinct head's github-actions jobs of the gate with its lab-shadow check run from the lab App named by --app or AGENTIHOOKS_LAB_APP, for the tests gate also lab-shadow/unit, the name the lab posts the unit suite under, never the lab/<gate> check run of a listed gate, refusing to run without one; a head whose jobs of the gate were cancelled, still run or never graded leaves the window, a unit job the workflow reran after a lost runner counts by its rerun, and the report prints one row per head with each verdict, whether the lab verdict completed first and whether the two disagree, then the counts, and exits 0 only when the window holds the asked heads, no mismatch, a lab verdict on 48 and a lab verdict first on 45 of every 50, rounded up. For the pull_request event each head also keeps when its newest github-actions lab-verdict job started, a lab verdict is inside the wait when it completed no later than the wait of that job after its start, each row ends with the seconds from that start to the lab verdict, and the rule also asks for a lab verdict inside the wait on 48 of every 50, rounded up; the merge_group report keeps three counts and five columns.",
       "seam": "scripts.ci_lab.shadow_report actions, lab, head, inside, rule, tally, holds, render, collect, claims and main through python -m scripts.ci_lab shadow report --gate",
       "tests": [
         "tests/ci_lab/test_shadow_report.py::test_a_lab_verdict_that_disagrees_with_actions_is_a_mismatch_that_fails_the_rule",
         "tests/ci_lab/test_shadow_report.py::test_a_head_without_a_lab_verdict_counts_against_presence",
         "tests/ci_lab/test_shadow_report.py::test_the_acceptance_report_reads_the_lab_verdict_only_under_the_shadow_name",
         "tests/ci_lab/test_shadow_report.py::test_a_listed_gate_reads_the_newest_lab_verdict_under_either_name",
+        "tests/ci_lab/test_shadow_report.py::test_the_tests_gate_reads_the_lab_verdict_under_the_unit_job_name",
         "tests/ci_lab/test_shadow_report.py::test_a_cancelled_actions_job_takes_its_head_out_of_the_window",
         "tests/ci_lab/test_shadow_report.py::test_a_lab_verdict_completing_after_the_actions_jobs_is_late",
         "tests/ci_lab/test_shadow_report.py::test_a_lost_runners_unit_job_counts_by_its_rerun",
@@ -17830,6 +17851,17 @@
         "tests/gates/test_who_registry_namespace.py::test_a_sandboxed_command_takes_its_own_name_over_a_pid_one_record_of_the_pod",
         "tests/gates/test_who_registry_namespace.py::test_a_record_from_another_namespace_gives_no_name_and_no_swarm",
         "tests/gates/test_who_registry_namespace.py::test_an_unreadable_local_namespace_refuses_stamped_records_and_keeps_unstamped_ones"
+      ]
+    },
+    {
+      "id": "hub-exit-marker-replacement-fence",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-exit-marker-replacement-fence",
+      "origin": "regression",
+      "behaviour": "An old exiting replay preserves a same name successor deliberate exit marker; the successor retires without resuming, and a replacement during retirement keeps its marker when the transaction aborts.",
+      "seam": "scripts.hub.lifecycle.Lifecycle.handle expected execution retirement transaction and deliberate exit marker",
+      "tests": [
+        "tests/hub/test_lifecycle.py::test_an_old_exiting_replay_preserves_a_successors_deliberate_exit",
+        "tests/hub/test_lifecycle.py::test_a_replacement_during_slot_return_aborts_the_whole_retirement"
       ]
     }
   ],
