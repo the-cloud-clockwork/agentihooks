@@ -356,11 +356,16 @@ def lifecycle_control(slug: str, body: dict[str, Any], operator: bool) -> tuple[
     swarm: Any = ports.swarm()
     try:
         stamps = server.repository.read(slug, "_meta.stamps").get("_meta", {}).get("stamps", {})
+        tasks = server.repository.task_rows(slug)[2]
     except KeyError:
         return None, "no such ledger"
     try:
         swarm.lifecycle.request(
-            server.swarm_store(), slug, body, operator=operator, task_revisions=swarm.lifecycle.revisions(stamps)
+            server.swarm_store(),
+            slug,
+            body,
+            operator=operator,
+            task_revisions=swarm.lifecycle.live_revisions(stamps, tasks),
         )
     except swarm.store.SwarmError as exc:
         return None, str(exc)
