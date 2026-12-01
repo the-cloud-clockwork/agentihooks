@@ -99,7 +99,7 @@ def test_successor_lands_stored_candidate_without_another_announcement(tmp_path)
 
 
 @pytest.mark.parametrize("fault", ["uncommitted", "unaccepted", "missing", "corrupted"])
-def test_landing_refuses_invalid_stored_candidates(tmp_path, fault):
+def test_landing_refuses_invalid_stored_candidates(tmp_path: Path, fault: str) -> None:
     from scripts import ci_frozen
 
     root = frozen_repo(tmp_path)
@@ -116,8 +116,10 @@ def test_landing_refuses_invalid_stored_candidates(tmp_path, fault):
     if fault == "unaccepted":
         blob = git(root, "hash-object", "--stdin", data=b"unannounced").decode()
     before = (root / WORKFLOW).read_bytes()
-    with pytest.raises((ValueError, subprocess.CalledProcessError)):
+    with pytest.raises((ValueError, subprocess.CalledProcessError)) as exc:
         ci_frozen.land(root, WORKFLOW, blob, "dev")
+    if fault == "unaccepted":
+        assert str(exc.value) == f"Candidate not announced for {WORKFLOW}: {blob}"
     assert (root / WORKFLOW).read_bytes() == before
 
 
