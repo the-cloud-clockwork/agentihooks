@@ -54,7 +54,9 @@ def _units(found: dict, test: str) -> set[str]:
     return {manifest["units"][number] for number in manifest["tests"][test]["units"]}
 
 
-def test_a_killed_leg_keeps_only_passed_tests_whose_worker_coverage_and_inputs_survived(tmp_path, capsys):
+def test_a_killed_leg_keeps_only_passed_tests_whose_worker_coverage_and_inputs_survived(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     leg = _leg(tmp_path)
     _coverage(
         leg / ".coverage.runner.pid41.Xabcx",
@@ -91,7 +93,7 @@ def test_a_killed_leg_keeps_only_passed_tests_whose_worker_coverage_and_inputs_s
     assert "kept 1 of 3 passed tests" in capsys.readouterr().out
 
 
-def test_a_complete_leg_keeps_every_passed_test_with_inputs_under_its_normalized_id(tmp_path):
+def test_a_complete_leg_keeps_every_passed_test_with_inputs_under_its_normalized_id(tmp_path: Path) -> None:
     leg = _leg(tmp_path)
     (leg / "elapsed.json").write_text('{"seconds": 12}')
     _coverage(

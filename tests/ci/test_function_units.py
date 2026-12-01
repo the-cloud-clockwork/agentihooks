@@ -8,6 +8,7 @@ from coverage import CoverageData
 
 from scripts import ci_select, dep_manifest
 from scripts.ci_lab import expand_tests
+from scripts.ci_mutation import plan
 
 SOURCE = "VALUE = 1\n\ndef first():\n    return VALUE\n\ndef second():\n    return 2\n"
 CALLERS = {"tests/test_one.py", "tests/test_two.py"}
@@ -202,6 +203,44 @@ def test_a_one_line_method_body_change_stays_inside_the_method() -> None:
     manifest = unit_manifest(["Box", "Box.first", "other"], ["class", "first", "other"])
     new = ONE_LINE_METHOD.replace("return 1", "return 2")
     assert dep_manifest.invalidated(manifest, [("hooks/sample.py", ONE_LINE_METHOD, new)]) == ({"first"}, None)
+
+
+PLANNED = "class Box:\n    value = 1\n\n\ndef configured():\n    return Box.value\n\n\ndef other(value):\n    return value + 1\n"
+
+
+@pytest.mark.feature("recorded-function-units")
+def test_class_statement_drift_keeps_every_recorded_executor_in_the_mutation_plan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "pyproject.toml").write_text('[tool.mutmut]\nsource_paths = ["scripts/"]\n')
+    (tmp_path / "scripts/core.py").write_text(PLANNED)
+    (tmp_path / "tests/conftest.py").write_text("")
+    (tmp_path / "tests/test_core.py").write_text(
+        "from scripts.core import configured, other\n\n\ndef test_configured():\n    pass\n\n\ndef test_other():\n    pass\n"
+    )
+    git(tmp_path, "init", "-b", "probe")
+    git(tmp_path, "config", "user.name", "CI")
+    git(tmp_path, "config", "user.email", "ci@example.invalid")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-m", "Recorded")
+    commit = git(tmp_path, "rev-parse", "HEAD")
+    (tmp_path / "scripts/core.py").write_text(PLANNED.replace("value = 1", "value = 2").replace("+ 1", "+ 2"))
+    git(tmp_path, "commit", "-am", "Head")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("mutmut.configuration._config", None)
+    manifest = {
+        "commit": commit,
+        "units": ["scripts/core.py::configured", "scripts/core.py::other"],
+        "tests": {
+            "tests/test_core.py::test_configured": {"units": [0], "escapes": False},
+            "tests/test_core.py::test_other": {"units": [1], "escapes": False},
+        },
+    }
+    selection: dict[str, list[str]] = {}
+    plan.estimate(tmp_path, {"scripts/core.py": {10}}, selection, manifest)
+    assert selection == {"scripts/core.py": ["tests/test_core.py::test_configured", "tests/test_core.py::test_other"]}
 
 
 @pytest.mark.feature("recorded-function-units")
