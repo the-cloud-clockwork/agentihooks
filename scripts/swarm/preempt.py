@@ -233,7 +233,9 @@ def _victim(
     fits: Callable[[AgentRecord], bool],
     urgent: bool,
 ) -> AgentRecord | None:
-    candidates = [a for a in holders if rows.get(a.task, {}).get("id") and rows[a.task].get("rank") != URGENT and fits(a)]
+    candidates = [
+        a for a in holders if rows.get(a.task, {}).get("id") and rows[a.task].get("rank") != URGENT and fits(a)
+    ]
     lower = [a for a in candidates if not preferred(rows[a.task], doc, graph, back)]
     if not lower and urgent:
         lower = candidates
