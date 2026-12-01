@@ -7,7 +7,19 @@ import pytest
 
 from scripts.swarm_ledger import ledger_server
 from scripts.swarm_ledger.api import resources
-from tests.swarm_ledger.ledger_page import chromium, served
+from tests.swarm_ledger.ledger_page import (
+    PAGE_URL,
+    chromium,
+    is_events,
+    ledger_state,
+    open_body,
+    serve_modules,
+    served,
+    served_ledger,
+    shell_html,
+    summary_of,
+    view_page,
+)
 from tests.swarm_ledger.test_api_v1 import authority_live, live, request, stored
 from tests.swarm_ledger.test_ledger_authority import SLUG
 from tests.swarm_ledger.test_summary_read import document
@@ -25,7 +37,7 @@ FROZEN_ROW = """(id) => {
 
 def marked_document() -> dict[str, Any]:
     """A ledger whose frozen marks and chat each take more than half the reply budget, so a summary holding both
-    passes the reply limit while either part fits on its own."""
+    exceeds the reply limit while either part fits on its own."""
     state = document()
     state["freezes"] = [
         {"id": "fz-lane", "verb": "freeze", "target": "lane:eng", "by": "operator", "at": 1, "reason": ""}
@@ -54,7 +66,8 @@ def test_a_summary_whose_marks_would_pass_the_reply_limit_answers_without_them(
     status, marks = request(live, "GET", "sections/marks")
     assert status == 200, marks
     assert f"{LIVE}0000" in {node.partition("/")[2] for node in marks["data"]["frozen"]}
-    assert resources.reply_size(reply) + resources.reply_size(marks) > resources.MAX_REPLY
+    holding = {**reply["data"], "marks": marks["data"]}
+    assert resources.reply_size({"data": holding, "revision": resources.revision(holding)}) > resources.MAX_REPLY
 
 
 @pytest.mark.feature("ledger-page-reply-size")
@@ -81,10 +94,58 @@ def test_the_page_shows_stats_and_freeze_badges_when_marks_outgrow_the_summary(
             except Exception as exc:
                 raise AssertionError(f"no frozen task row shown; reads answered {statuses}") from exc
             started = page.locator('[data-stat="started"] dd').inner_text()
+            phases = page.locator('[data-stat="phases"] dd').inner_text()
             tasks = page.locator('[data-stat="tasks"] dd').inner_text()
         finally:
             context.close()
     assert statuses["summary"] == 200
     assert statuses["marks"] == 200
     assert started not in ("", "—")
-    assert tasks != "0 / 0", tasks
+    assert phases.startswith("1 / 2"), phases
+    assert tasks.startswith("1 / ") and tasks != "1 / 0", tasks
+
+
+@pytest.mark.feature("ledger-page-reply-size")
+def test_a_refused_marks_read_keeps_the_freeze_badges_the_page_holds() -> None:
+    doc = document()
+    doc["marks"] = {"frozen": ["tasks/t-open"], "held": []}
+    served_state = {"rev": 1, "marks": 200}
+    reads = {"summary": 0, "marks": 0}
+
+    def answer(route: Any) -> None:
+        path = urlsplit(route.request.url).path
+        view = served_ledger(ledger_state(doc, served_state["rev"]))
+        if path.endswith("/events"):
+            return route.fulfill(body=open_body(view), content_type="text/event-stream")
+        if path.endswith("/summary"):
+            reads["summary"] += 1
+            return route.fulfill(json={"data": summary_of(view), "revision": "r"})
+        if path.endswith("/sections/marks"):
+            reads["marks"] += 1
+            if served_state["marks"] != 200:
+                return route.fulfill(status=served_state["marks"], body="refused")
+            return route.fulfill(json={"data": view["marks"], "revision": "r"})
+        return route.fulfill(json=view_page(view, path.rsplit("/", 1)[1]))
+
+    with chromium() as browser:
+        page = browser.new_page(viewport={"width": 1920, "height": 1080})
+        try:
+            page.route(PAGE_URL, lambda route: route.fulfill(body=shell_html(), content_type="text/html"))
+            serve_modules(page)
+            page.route(lambda url: is_events(url), answer)
+            page.goto(PAGE_URL)
+            page.wait_for_function(FROZEN_ROW, arg="item-tasks-t-open", timeout=20000)
+            seeded = dict(reads)
+            served_state.update(rev=2, marks=500)
+            for _ in range(80):
+                if reads["summary"] > seeded["summary"] and reads["marks"] > seeded["marks"]:
+                    break
+                page.wait_for_timeout(250)
+            page.wait_for_timeout(500)
+            still = page.evaluate(FROZEN_ROW, "item-tasks-t-open")
+            started = page.locator('[data-stat="started"] dd').inner_text()
+        finally:
+            page.close()
+    assert reads["summary"] > seeded["summary"] and reads["marks"] > seeded["marks"], reads
+    assert still
+    assert started not in ("", "—")
