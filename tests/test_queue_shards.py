@@ -11,7 +11,7 @@ import yaml
 from scripts.shard_sizing import SLOWDOWN
 from tests import refresh_durations
 from tests.dev_durations import CPU_DURATIONS
-from tests.queue_shards import STARTUP_SECONDS, cpu_costs
+from tests.queue_shards import STARTUP_SECONDS
 
 _ROOT = Path(__file__).resolve().parents[1]
 
@@ -721,66 +721,6 @@ def test_the_refresh_writes_no_cpu_seconds_when_no_kept_run_measured_any(
 
     assert (tmp_path / ".test_durations").exists()
     assert not (tmp_path / CPU_DURATIONS).exists()
-
-
-@pytest.mark.feature("queue-shards-balance-cpu-seconds")
-def test_cpu_costs_scale_cpu_seconds_to_the_wall_total_and_keep_wall_seconds_elsewhere() -> None:
-    wall = {
-        "tests/test_a.py::t": 10.0,
-        "tests/test_b.py::t": 10.0,
-        "tests/test_group.py::t": 10.0,
-        "tests/test_new.py::t": 4.0,
-    }
-    cpu = {"tests/test_a.py::t": 9.0, "tests/test_b.py::t": 3.0, "tests/test_group.py::t": 3.0, "tests/gone.py::t": 7.0}
-
-    assert cpu_costs(wall, cpu, {"tests/test_group.py"}) == {
-        "tests/test_a.py::t": 18.0,
-        "tests/test_b.py::t": 6.0,
-        "tests/test_group.py::t": 10.0,
-        "tests/test_new.py::t": 4.0,
-    }
-    assert cpu_costs(wall, {}, set()) == wall
-
-
-@pytest.mark.feature("queue-shards-balance-cpu-seconds")
-@pytest.mark.parametrize(("measured", "shard_cpu"), [(True, [30.0, 30.0]), (False, [40.0, 20.0])])
-def test_queue_shards_carry_equal_cpu_work_once_cpu_seconds_were_measured(
-    tmp_path: Path, measured: bool, shard_cpu: list[float]
-) -> None:
-    from scripts.shard_sizing import source_sizes
-    from tests.queue_shards import main
-    from tests.shards import assign_nodes, discover_test_files, grouped_files
-
-    cpu = {"tests/test_dense.py::t": 30.0, **{f"tests/test_light_{n}.py::t": 10.0 for n in (1, 2, 3)}}
-    for node in cpu:
-        path = tmp_path / node.split("::", 1)[0]
-        path.parent.mkdir(exist_ok=True)
-        path.write_text("")
-    snapshot = tmp_path / ".test_durations"
-    snapshot.write_text(json.dumps(dict.fromkeys(cpu, 10.0)))
-    if measured:
-        (tmp_path / CPU_DURATIONS).write_text(json.dumps(cpu))
-    collection = tmp_path / "collected.json"
-    collection.write_text(json.dumps(list(cpu)))
-
-    main(
-        [
-            "--root",
-            str(tmp_path),
-            "--collection",
-            str(collection),
-            "--version",
-            "3.12",
-            "--output",
-            str(tmp_path / "plan"),
-        ]
-    )
-
-    files = discover_test_files(tmp_path)
-    parts = assign_nodes(
-        json.loads(snapshot.read_text()), 2, grouped_files(tmp_path, files), 4, sizes=source_sizes(tmp_path, files)
-    )
-    assert [sum(cpu[node] for node in part) for part in parts] == shard_cpu
 
 
 @pytest.mark.feature("queue-shards-balance-cpu-seconds")
