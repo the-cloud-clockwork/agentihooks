@@ -27,7 +27,7 @@ from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from email.message import Message
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -86,6 +86,12 @@ UNRELAYED = "ledger-unrelayed.json"
 REPLAY_EVERY = 5
 
 
+class Held(Protocol):
+    """What runs a write request or upkeep pass inside a hold: the API's releasing hold or a borrowed handler's."""
+
+    def held(self) -> AbstractContextManager[None]: ...
+
+
 class Hold:
     """The write requests and upkeep passes in flight; once the last one ends the API forgets its cached ledger
     copies and hands the freed heap back, so no whole ledger outlives the request that loaded it."""
@@ -116,7 +122,7 @@ def holding(dispatch: Callable[[Any], None]) -> Callable[[Any], None]:
     """Run one write dispatch inside the API's hold; the wrapper keeps the dispatch's name for request metrics."""
 
     @functools.wraps(dispatch)
-    def held(handler: Any) -> None:
+    def held(handler: Held) -> None:
         with handler.held():
             return dispatch(handler)
 
