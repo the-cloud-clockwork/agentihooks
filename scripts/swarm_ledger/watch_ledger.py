@@ -252,7 +252,7 @@ def born(pid: int) -> str | None:
     """The start time of process pid, field 22 of its stat: empty once pid is gone, None when its stat cannot be
     read."""
     try:
-        return (PROC / str(pid) / "stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[19]
+        return (PROC / str(pid) / "stat").read_bytes().rsplit(b")", 1)[1].split()[19].decode()
     except FileNotFoundError:
         return ""
     except OSError:
