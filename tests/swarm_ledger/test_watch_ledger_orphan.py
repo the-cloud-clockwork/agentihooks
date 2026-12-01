@@ -307,3 +307,24 @@ def test_a_watch_stops_once_a_later_process_takes_its_session_pid(
     assert raised.value.code == 0
     assert cursors == [None]
     assert stopped(out) == [f"STOPPED ledger watch: the session {SESSION} that started it is gone"]
+
+
+@pytest.mark.feature("ledger-watch-exits-when-its-session-is-gone")
+def test_the_session_start_time_is_read_past_a_command_name_holding_a_parenthesis_and_is_empty_once_it_is_gone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    root = hosted(monkeypatch, tmp_path)
+    process(root, SESSION, "a) b (c", 1, start=300)
+    assert watch_ledger.born(SESSION) == "300"
+    recycled(root)
+    assert watch_ledger.born(SESSION) == ""
+
+
+@pytest.mark.feature("ledger-watch-exits-when-its-session-is-gone")
+def test_the_session_start_time_is_read_past_a_command_name_the_kernel_cut_inside_a_character(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    root = hosted(monkeypatch, tmp_path)
+    zeros = b" ".join([b"0"] * 17)
+    (root / str(SESSION) / "stat").write_bytes(b"%d (watch-\xe2\x82) S 1 %s 300\n" % (SESSION, zeros))
+    assert watch_ledger.born(SESSION) == "300"
