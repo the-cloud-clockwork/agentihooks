@@ -181,9 +181,11 @@ def test_the_queue_watch_token_stays_under_its_one_hour_lifetime() -> None:
     assert module.BOUND < 60 * 60
 
 
-def test_sonar_waits_for_the_shards_on_a_standard_runner_so_its_scan_keeps_its_cpu() -> None:
+@pytest.mark.feature("pr-sonar-acquires-runner-after-unit-coverage")
+def test_pr_sonar_uses_light_pool_while_dev_analysis_keeps_standard_pool() -> None:
     classes = json.loads((ROOT / ".github/runner-classes.json").read_text())
-    assert classes["test.yml/sonar"] == "standard"
+    assert classes["test.yml/sonar"] == "light"
+    assert classes["test.yml/sonar-after-unit"] == "standard"
 
 
 def test_a_shard_uploads_its_flake_report_after_its_coverage() -> None:
