@@ -186,13 +186,112 @@ def test_ensure_reports_a_failed_install_with_argv_exit_code_and_stderr_tail(env
     assert "fail-install.sh" in err
     assert "exit=7" in err
     assert "line-12" in err
+    assert "line-02" not in err
     assert "line-01" not in err
+    script = env["manifest"].parent / "fail-install.sh"
+    assert repr(f"sh {script}") in err
     logged = [json.loads(line) for line in deps_preflight.installs_log().read_text().splitlines()]
     assert logged[-1]["id"] == "flaky-tool"
     assert logged[-1]["ok"] is False
     assert logged[-1]["exit_code"] == 7
     assert "line-12" in logged[-1]["stderr_tail"]
     assert "line-01" not in logged[-1]["stderr_tail"]
+
+
+def test_ensure_quiet_hides_a_failed_tool_install(env, capsys):
+    env["write"]([_failing_tool(env)])
+    assert deps_preflight.ensure(quiet=True) == 0
+    assert capsys.readouterr().err == ""
+
+
+def test_tail_keeps_the_last_n_lines_joined_by_a_single_newline():
+    text = "\n".join(f"line{n}" for n in range(1, 15))
+    assert deps_preflight._tail(text) == "\n".join(f"line{n}" for n in range(5, 15))
+    assert deps_preflight._tail(text, lines=3) == "line12\nline13\nline14"
+
+
+def test_run_install_calls_subprocess_with_capture_timeout_and_no_check(monkeypatch):
+    captured = {}
+
+    def fake_run(argv, **kwargs):
+        captured.update(kwargs)
+        return subprocess.CompletedProcess(argv, 0, stdout=b"", stderr=b"")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    deps_preflight._run_install(("true",), 42)
+    assert captured == {"capture_output": True, "timeout": 42, "check": False}
+
+
+def test_run_install_decodes_invalid_stderr_bytes_with_replace(monkeypatch):
+    def fake_run(argv, **kwargs):
+        return subprocess.CompletedProcess(argv, 3, stdout=b"", stderr=b"bad \xff byte")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    code, tail = deps_preflight._run_install(("x",), 1)
+    assert code == 3
+    assert "bad" in tail and "byte" in tail
+
+
+def test_run_install_reports_a_timeout_with_its_stderr_tail(monkeypatch):
+    def fake_run(argv, **kwargs):
+        raise subprocess.TimeoutExpired(argv, kwargs["timeout"], stderr=b"stuck\n")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    code, tail = deps_preflight._run_install(("x",), 5)
+    assert code == -1
+    assert tail == "stuck"
+
+
+def test_run_install_reports_a_timeout_with_no_stderr(monkeypatch):
+    def fake_run(argv, **kwargs):
+        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    code, tail = deps_preflight._run_install(("x",), 5)
+    assert code == -1
+    assert tail == "timed out after 5s"
+
+
+def test_run_install_reports_an_os_error(monkeypatch):
+    def fake_run(argv, **kwargs):
+        raise FileNotFoundError("no such file: ghost-binary")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    code, tail = deps_preflight._run_install(("ghost-binary",), 1)
+    assert code == -1
+    assert tail == "no such file: ghost-binary"
+
+
+def test_record_defaults_exit_code_and_stderr_tail_when_omitted(env):
+    dep = deps_preflight.Dep(id="t", kind="uv-tool", check=("true",), install=("true",))
+    deps_preflight._record(dep, False)
+    logged = json.loads(deps_preflight.installs_log().read_text().splitlines()[-1])
+    assert logged["exit_code"] == 0
+    assert logged["stderr_tail"] == ""
+
+
+def test_fix_runs_the_install_with_the_install_timeout(env, monkeypatch):
+    captured = {}
+
+    def fake_run_install(argv, timeout):
+        captured["argv"] = argv
+        captured["timeout"] = timeout
+        return 0, ""
+
+    monkeypatch.setattr(deps_preflight, "_run_install", fake_run_install)
+    monkeypatch.setattr(deps_preflight, "satisfied", lambda dep: True)
+    dep = deps_preflight.Dep(id="t", kind="uv-tool", check=("true",), install=("true",))
+    deps_preflight._fix(dep)
+    assert captured["timeout"] == deps_preflight.INSTALL_TIMEOUT_SECONDS
+
+
+def test_fix_is_not_ok_when_the_install_exits_nonzero_even_if_already_satisfied(env):
+    env["marker"].touch()
+    env["write"]([{**_tool(env), "install": ["sh", "-c", "exit 3"]}])
+    dep = deps_preflight.declared()[0]
+    ok, exit_code, _ = deps_preflight._fix(dep)
+    assert ok is False
+    assert exit_code == 3
 
 
 def test_sync_pulls_the_tool_source_and_reports_what_it_installed(env, monkeypatch, capsys):
