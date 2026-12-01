@@ -55,7 +55,7 @@ def _sonar_steps() -> tuple[list[dict], list[str | None]]:
 
 def test_sonar_starts_beside_the_shards_and_takes_each_shards_coverage_as_it_lands() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-    assert not {"unit", "unit-selected"} & set(jobs["sonar"]["needs"])
+    assert {"unit", "unit-selected"} <= set(jobs["sonar"]["needs"])
     steps, names = _sonar_steps()
     arrivals = steps[names.index("Take each shard's coverage as it lands")]
     assert arrivals["uses"] == "actions/github-script@v7"
@@ -85,7 +85,7 @@ def test_sonar_starts_beside_the_shards_and_takes_each_shards_coverage_as_it_lan
 def test_a_dev_push_analyses_sonar_only_after_every_unit_leg() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     sonar, after = jobs["sonar"], jobs["sonar-after-unit"]
-    assert after["needs"] == [*sonar["needs"], "unit"]
+    assert after["needs"] == ["select", "reuse", "admission", "lab-verdict", "collect", "unit"]
     assert after["steps"] == sonar["steps"]
     shared = ("runs-on", "timeout-minutes", "outputs", "permissions")
     assert {key: after[key] for key in shared} == {key: sonar[key] for key in shared}
@@ -107,7 +107,7 @@ def test_a_dev_push_analyses_sonar_only_after_every_unit_leg() -> None:
 @pytest.mark.feature("dev-push-sonar-analyses-after-every-unit-leg")
 def test_sonar_hands_a_dev_push_off_and_keeps_starting_beside_the_shards() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-    assert not {"unit", "unit-selected"} & set(jobs["sonar"]["needs"])
+    assert {"unit", "unit-selected"} <= set(jobs["sonar"]["needs"])
     assert (
         jobs["sonar"]["env"]["SONAR_HAND_OFF"] == "${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}"
     )
