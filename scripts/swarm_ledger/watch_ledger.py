@@ -32,6 +32,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Generator, Iterator
+from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -50,6 +51,7 @@ IN_PROCESS = "in-process"
 EXPORTS: dict[Any, Any] = {}
 BACKOFF_CAP_S = 30.0
 REFUSALS = {401: None, 403: "forbidden", 404: "ledger_missing"}
+PROC = Path("/proc")
 
 
 def credentials(slug: str) -> dict[str, str]:
@@ -246,12 +248,28 @@ def session() -> int:
     return ports.hooks().account_sessions.agent_pid()
 
 
-def orphaned(starter: int) -> None:
-    """Exit 0 once the session that started the watch is gone: the session found now differs from the one at start,
-    so a watch started with no session above it keeps running."""
-    if session() != starter:
+def born(pid: int) -> str | None:
+    """The start time of process pid, field 22 of its stat: empty once pid is gone, None when its stat cannot be read."""
+    try:
+        return (PROC / str(pid) / "stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[19]
+    except (FileNotFoundError, ProcessLookupError):
+        return ""
+    except OSError:
+        return None
+
+
+def orphaned(parent: int, starter: int, start: str | None) -> None:
+    """Exit 0 once the session that started the watch is gone: the watch's parent changed, or the session ended or a
+    later process took its pid. A session whose stat cannot be read counts as running. A STOPPED line nobody reads any
+    more is dropped, and stdout then points at the null device so the exit flush cannot fail."""
+    now = born(starter)
+    if os.getppid() == parent and (None in (start, now) or now == start):
+        return
+    try:
         say(f"STOPPED ledger watch: the session {starter} that started it is gone")
-        sys.exit(0)
+    except OSError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+    sys.exit(0)
 
 
 def main() -> None:
@@ -263,6 +281,7 @@ def main() -> None:
     parser.add_argument("--since-rev", type=int)
     args = parser.parse_args()
     starter = session()
+    origin = os.getppid(), starter, born(starter)
     from scripts.swarm_ledger import storage
 
     repository = storage.default()
@@ -283,7 +302,7 @@ def main() -> None:
         signal.signal(signal.SIGTERM, stop)
     headers, cursor, failure, delay, refused_once = None, None, None, args.interval, False
     while not stopping:
-        orphaned(starter)
+        orphaned(*origin)
         alive(beat)
         pause = args.interval
         try:
@@ -291,7 +310,7 @@ def main() -> None:
             if stopping:
                 continue
             for name, data, event_id in stream(args.slug, cursor, headers):
-                orphaned(starter)
+                orphaned(*origin)
                 alive(beat)
                 watch.take(name, data)
                 cursor, failure, delay, refused_once = event_id or cursor, None, args.interval, False

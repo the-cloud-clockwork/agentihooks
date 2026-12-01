@@ -50,7 +50,7 @@ def hosted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     process(root, SHELL, "bash", SESSION)
     monkeypatch.setattr(os, "getppid", lambda: SHELL)
     monkeypatch.setattr(account_sessions, "agent_pid", functools.partial(account_sessions.agent_pid, proc=root))
-    monkeypatch.setattr(watch_ledger, "PROC", root, raising=False)
+    monkeypatch.setattr(watch_ledger, "PROC", root)
     return root
 
 
