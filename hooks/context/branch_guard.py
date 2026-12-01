@@ -240,8 +240,9 @@ _BLOCKED_PATTERNS = [
     (
         re.compile(
             r"git\s+push\b[^|&;\n]*"
-            r"(?:(?<![\w-])--(?:ta(?:gs?)?|fol(?:l(?:o(?:w(?:-(?:t(?:a(?:gs?)?)?)?)?)?)?)?)(?![\w-])"
-            r"|(?<![\w/.-])refs/tags/)"
+            r"(?:(?<![\w-])--(?:ta(?:gs?)?|fol(?:l(?:o(?:w(?:-(?:t(?:a(?:gs?)?)?)?)?)?)?)?"
+            r"|m(?:i(?:r(?:r(?:o(?:r)?)?)?)?)?)(?![\w-])"
+            r"|(?<![\w/.-])refs/tags/|(?<![\w/.-])tag[ \t]+[^-\s])"
         ),
         "Pushing tags is blocked — release tags are issued by CI only, through the promotion workflow.",
     ),
