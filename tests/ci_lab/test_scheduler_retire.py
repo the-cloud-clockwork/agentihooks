@@ -512,6 +512,32 @@ def test_units_a_restarted_scheduler_admits_for_a_merged_head_lease_after_a_live
     assert restarted.engine.queue.pending() == [scheduler.job_id(HEAD_B, live), scheduler.job_id(HEAD_A, merged)]
 
 
+@pytest.mark.feature("lab-lease-live-groups-first")
+def test_a_merged_head_whose_demote_failed_is_asked_and_demoted_again_on_the_next_pass(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _queued(lab, unit(1))
+    demote = run.engine.queue.demote
+    calls: list[str] = []
+
+    def failing(head: str) -> list[str]:
+        calls.append(head)
+        if len(calls) == 1:
+            raise ConnectionError("the lab Redis went away")
+        return demote(head)
+
+    monkeypatch.setattr(run.engine.queue, "demote", failing)
+    listing = _listing(run)
+    listing.merged.add(HEAD_A)
+    listing.asked.clear()
+    with pytest.raises(ConnectionError):
+        run.tick(1100)
+    run.tick(1200)
+    run.tick(1300)
+    assert calls == [HEAD_A, HEAD_A]
+    assert listing.asked == [(REPO, HEAD_A), (REPO, HEAD_A)]
+
+
 @pytest.mark.feature("lab-retire-gone-merge-groups")
 @pytest.mark.parametrize(
     "error",
