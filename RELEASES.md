@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1344 · 2026-12-01
+
+### 2026-12-01 · c26cfe7ce854 · #14573 · @agenticore-app
+
+**Name frozen candidate inputs gate files and refresh clearances**
+
+This change renames the `workflow` parameter, help text, and CLI positionals for the frozen candidate announce and land commands to `gate_file`, better reflecting that they accept registered gate files rather than generic workflows. It also pins the exact unannounced-candidate refusal message in a test, which now kills a surviving diagnostic mutant without needing a new clearance file, and removes the now-stale exact clearance left over from an earlier rewrite. Argument order is unchanged, so positional callers keep working, and a scan found no scripts or docs relying on the old `workflow=` keyword, so this should be safe to merge.
+
 ## v2.17.1343 · 2026-12-01
 
 ### 2026-12-01 · f5f639829703 · #14586 · @nestorcolt
