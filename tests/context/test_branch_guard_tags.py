@@ -15,7 +15,6 @@ def _disable_bypass_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize(
     "command",
     [
-        "git tag",
         "git tag --contains HEAD",
         "git tag --contains=HEAD",
         "git tag -l",
@@ -36,6 +35,10 @@ def test_read_only_tag_query_allowed(command: str) -> None:
 @pytest.mark.parametrize(
     "command",
     [
+        "git tag",
+        'git tag "$(cat VERSION)"',
+        'git tag "v$(date +%Y.%m.%d)"',
+        'git tag "${PREFIX}$(cat VERSION)"',
         "git tag v1.2.3",
         "git tag -a v1.2.3 -m release",
         "git tag -s v1.2.3 -m release",
