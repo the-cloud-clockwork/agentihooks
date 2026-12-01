@@ -164,7 +164,7 @@ def marks_page(marks: dict[str, Any], query: dict[str, Any]) -> dict[str, Any]:
         "frozen": [key for key in reply["data"] if key in frozen],
         "held": [key for key in reply["data"] if key in held],
     }
-    return bounded({**reply, "data": data, "revision": revision(data)})
+    return cast(dict[str, Any], bounded({**reply, "data": data, "revision": revision(data)}))
 
 
 COLLECTIONS = models.COLLECTIONS
