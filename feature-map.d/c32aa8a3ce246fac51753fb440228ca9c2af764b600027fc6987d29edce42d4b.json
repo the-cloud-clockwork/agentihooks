@@ -1,0 +1,10 @@
+{
+  "id": "lab-scheduler-budget-classes",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-pr-budget-apart",
+  "behaviour": "Completed pull request and hotfix attempts keep their measured core seconds in class metrics without spending the daily sheddable pool, so spending more than the entire daily budget on either class leaves the queue admitted and unshed. Repeated scheduler passes count each completed attempt once.",
+  "seam": "Scheduler.tick with a Budget on an injected clock over fakeredis and local objects, observed through Budget.spent/status, queue leases and the class core seconds metric",
+  "tests": [
+    "tests/ci_lab/test_scheduler_budget_classes.py::test_pull_request_and_hotfix_spend_never_sheds_queue"
+  ]
+}
