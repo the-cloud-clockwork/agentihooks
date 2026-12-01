@@ -90,6 +90,11 @@ def changed_units(old: str | None, new: str | None) -> set[str]:
     return {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
 
 
+def unit_dependencies(unit: str) -> set[str]:
+    parts = unit.split(".")
+    return {".".join(parts[:end]) for end in range(1, len(parts) + 1)}
+
+
 def ambient_units(source: str | None) -> set[str]:
     try:
         tree = ast.parse(source or "")
@@ -109,7 +114,8 @@ def affected_units(units: list[str], changed: list[tuple[str, str | None, str | 
         affected.update(
             index
             for index, unit in enumerate(units)
-            if unit.partition("::")[0] == path and (unit.partition("::")[2] in names or bool(names & ambient))
+            if unit.partition("::")[0] == path
+            and (bool(unit_dependencies(unit.partition("::")[2]) & names) or bool(names & ambient))
         )
     return affected
 

@@ -95,10 +95,15 @@ def _unit_keys(units: Sequence[str], tree: Mapping[str, bytes]) -> list[str | No
         path: {name: hashes[path][name] for name in dep_manifest.ambient_units(source) if name in hashes[path]}
         for path, source in sources.items()
     }
-    return [
-        _digest({"unit": hashes[path][unit], "ambient": ambient[path]}) if unit in hashes.get(path, {}) else None
-        for path, unit in pairs
-    ]
+    keys: list[str | None] = []
+    for path, unit in pairs:
+        if unit not in hashes.get(path, {}):
+            keys.append(None)
+            continue
+        parents = dep_manifest.unit_dependencies(unit) - {unit}
+        scoped = {**ambient[path], **{name: hashes[path][name] for name in parents if name in hashes[path]}}
+        keys.append(_digest({"unit": hashes[path][unit], "ambient": scoped}))
+    return keys
 
 
 def broad(record: Mapping[str, Any]) -> bool:
