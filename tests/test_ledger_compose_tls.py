@@ -173,7 +173,7 @@ def front_stack(tmp_path: Path, certificate_pair: tuple[bool, bool], ca_source: 
         compose_file.write_text(json.dumps(stack))
         command = ["docker", "compose", "-p", f"ledger-tls-{uuid4().hex[:12]}", "-f", str(compose_file)]
         try:
-            started = compose(command, "up", "-d")
+            started = compose(command, "up", "-d", "--wait")
             assert started.returncode == 0, started.stderr
             yield command
         finally:
