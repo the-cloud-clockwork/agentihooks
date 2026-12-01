@@ -267,20 +267,26 @@ def test_reindex_reports_safe_gateway_configuration(
 @pytest.mark.feature("swarm-instruction-register-stores")
 @pytest.mark.parametrize("command", ["culture", "learned"])
 @pytest.mark.parametrize(
-    ("reason", "safe"),
+    ("reason", "failed_stages", "safe"),
     [
-        ("embed: fake-private-detail", "embed failed"),
-        ("embed: fake-private-detail from store", "embed failed"),
-        ("checkpoint: fake-private-detail", "checkpoint failed"),
-        ("selection: fake-private-detail", "selection failed"),
-        ("selection: fake-private-detail; store: fake-private-detail", "selection failed; store failed"),
-        ("source old ref: fake-private-detail; removal unconfirmed", "source failed"),
-        ("vector old ref: fake-private-detail", "vector failed"),
-        ("store: fake-private-detail", "store failed"),
-        ("unrecognized: fake-private-detail", "operation failed"),
-        ("instruction gateway is not configured", "instruction gateway is not configured"),
-        ("configuration failed", "configuration failed"),
-        ("", ""),
+        ("embed: fake-private-detail", ("embed",), "embed failed"),
+        ("embed: fake-private-detail from store", ("embed",), "embed failed"),
+        ("checkpoint: fake-private-detail", ("checkpoint",), "checkpoint failed"),
+        ("checkpoint: fake-private-detail; store: fake-private-detail", ("checkpoint",), "checkpoint failed"),
+        ("selection: fake-private-detail", ("selection",), "selection failed"),
+        (
+            "selection: fake-private-detail; store: fake-private-detail",
+            ("selection", "store"),
+            "selection failed; store failed",
+        ),
+        ("source old ref: fake-private-detail; removal unconfirmed", ("source",), "source failed"),
+        ("vector old ref: fake-private-detail", ("vector",), "vector failed"),
+        ("store: fake-private-detail", ("store",), "store failed"),
+        ("unrecognized: fake-private-detail", (), "operation failed"),
+        ("store: fake-private-detail", (), "operation failed"),
+        ("instruction gateway is not configured", (), "instruction gateway is not configured"),
+        ("configuration failed", (), "configuration failed"),
+        ("", (), ""),
     ],
 )
 def test_swarm_instruction_diagnostics_exclude_private_exception_details(
@@ -289,10 +295,11 @@ def test_swarm_instruction_diagnostics_exclude_private_exception_details(
     capsys: pytest.CaptureFixture[str],
     command: str,
     reason: str,
+    failed_stages: tuple[str, ...],
     safe: str,
 ) -> None:
     def refuse(self: Register, namespace: str, text: str, ref: str) -> Outcome:
-        return Outcome(Instruction(ref, text), reason=reason)
+        return Outcome(Instruction(ref, text), reason=reason, failed_stages=failed_stages)
 
     monkeypatch.setattr(Register, "register", refuse)
     text = "current because needed"
@@ -320,4 +327,7 @@ def test_swarm_instruction_diagnostics_exclude_private_exception_details(
             "failed": [{"ref": "1", "text": text, "reason": safe}],
         }
         assert store.memory.learned("eng-1@probe")[0]["text"] == text
-    assert instruction_output(Outcome(Instruction("incoming", text), reason=reason))["reason"] == safe
+    assert (
+        instruction_output(Outcome(Instruction("incoming", text), reason=reason, failed_stages=failed_stages))["reason"]
+        == safe
+    )

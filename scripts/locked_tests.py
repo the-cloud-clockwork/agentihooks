@@ -20,6 +20,9 @@ MANIFEST = Path("tests/LOCKED_MANIFEST.json")
 FIELDS = ("assertions", "calls", "cases")
 TEXTS = "texts"
 DISABLING = {"skip", "skipif", "xfail", "importorskip", "exit", "_exit", "skipTest", "SkipTest"}
+EXITS = {"exit", "_exit"}
+EXIT_MODULES = {"os", "pytest", "sys"}
+SKIPS = DISABLING - EXITS
 CHECKING_CALLS = {"raises", "warns", "deprecated_call", "fail"}
 CONFIGS = (
     "conftest.py",
@@ -52,9 +55,25 @@ def _nodes(statements: list[ast.AST]) -> list[ast.AST]:
     return [node for statement in statements for node in ast.walk(statement)]
 
 
+def _exits(node: ast.AST) -> bool:
+    if isinstance(node, ast.Name):
+        return node.id in EXITS
+    if isinstance(node, ast.Attribute):
+        return node.attr in EXITS and isinstance(node.value, ast.Name) and node.value.id in EXIT_MODULES
+    if not isinstance(node, ast.Call):
+        return False
+    name = _named(node.func)
+    return name in EXITS or (
+        name == "getattr" and any(isinstance(arg, ast.Constant) and arg.value in EXITS for arg in node.args[1:2])
+    )
+
+
 def _disables(nodes: list[ast.AST], skippers: set[str]) -> bool:
-    names = DISABLING | skippers
-    return any(_named(node) in names or (isinstance(node, ast.Constant) and node.value in DISABLING) for node in nodes)
+    names = SKIPS | skippers
+    return any(
+        _named(node) in names or (isinstance(node, ast.Constant) and node.value in SKIPS) or _exits(node)
+        for node in nodes
+    )
 
 
 def _checks(nodes: list[ast.AST], helpers: frozenset[str]) -> list[ast.AST]:

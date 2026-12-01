@@ -246,7 +246,7 @@ def test_preemption_classifies_followups_once_per_pass(monkeypatch: pytest.Monke
     rows = {t["id"]: t for t in doc["tasks"]}
     holders = [AgentRecord("engineer@1-1", "eng", "holder1"), AgentRecord("engineer@1-2", "eng", "holder2")]
     full = {"eng": (doc["tasks"][:3], holders)}
-    preempt.step("sw", store, rows, doc, full, 1, lambda *_: "")
+    preempt.step("sw", store, rows, doc, full, 1)
     calls: list[dict[str, Any]] = []
     classify = claim_order.deferred
 
@@ -255,7 +255,7 @@ def test_preemption_classifies_followups_once_per_pass(monkeypatch: pytest.Monke
         return classify(found)
 
     monkeypatch.setattr(claim_order, "deferred", counted)
-    actions = preempt.step("sw", store, rows, doc, full, 2, lambda *_: "")
+    actions = preempt.step("sw", store, rows, doc, full, 2)
     assert len(actions) == 2
     assert calls == [doc]
 
@@ -273,7 +273,7 @@ def test_preemption_asks_a_deferred_followup_holder_before_planned_work() -> Non
     rows = {t["id"]: t for t in doc["tasks"]}
     holders = [AgentRecord("engineer@1-1", "eng", "planned"), AgentRecord("engineer@1-2", "eng", "follow")]
     full = {"eng": (doc["tasks"][:1], holders)}
-    preempt.step("sw", store, rows, doc, full, 1, lambda *_: "")
-    preempt.step("sw", store, rows, doc, full, 2, lambda *_: "")
+    preempt.step("sw", store, rows, doc, full, 1)
+    preempt.step("sw", store, rows, doc, full, 2)
     assert preempt.take_victim(store, "sw", "engineer@1-2")
     assert not preempt.take_victim(store, "sw", "engineer@1-1")

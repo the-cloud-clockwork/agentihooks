@@ -342,6 +342,7 @@ def test_one_launch_naming_both_readers_records_the_second_when_the_first_fails(
 def test_a_refused_reader_launch_is_not_recorded_on_the_ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ledger = ReviewLedger(slug="demo")
     monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ledger))
+    Budget("demo", "subagents", tmp_path).spend("t1", "spec-reader", 1)
     decision = SubagentBudget(launches=0).decide(Call("Agent", {"name": "spec-reader"}), ME, state(tmp_path))
     assert (decision.allowed, ledger.writes) == (False, [])
 
@@ -357,3 +358,74 @@ def test_a_launch_naming_no_reader_never_reaches_the_ledger(tmp_path: Path, monk
     monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", Made)
     assert SubagentBudget().decide(launch(), ME, state(tmp_path)).allowed
     assert made == []
+
+
+@pytest.mark.feature("subagent-budget-keeps-readers")
+def test_a_spent_budget_launches_each_reader_the_task_lacks_once_and_nothing_else(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ledger = ReviewLedger(slug="demo")
+    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ledger))
+    gate = SubagentBudget(launches=1)
+    spec = Call("Agent", {"name": "spec-reader", "prompt": "go"})
+    standards = Call("Task", {"subagent_type": "standards-reader"})
+    calls = [launch(), spec, spec, launch("anything-else"), standards, standards, launch("Explore", tool="Task")]
+    decisions = [gate.decide(call, ME, state(tmp_path)) for call in calls]
+    assert [d.allowed for d in decisions] == [True, True, False, False, True, False, False]
+    assert {d.reason for d in decisions if not d.allowed} == {refusal("demo", "t1", "launches", 1)}
+    assert ledger.rows["t1"]["review_readers"] == ["spec-reader", "standards-reader"]
+    budget = Budget("demo", "subagents", tmp_path)
+    assert [budget.spent("t1", name) for name in ("launches", "spec-reader", "standards-reader")] == [1, 1, 1]
+    assert [(r["kind"], r["tool"], r["reason"]) for r in rows(tmp_path)] == [
+        ("count", "Agent", "sub-agent launches 1 of 1 for task t1"),
+        ("count", "Agent", "review reader spec-reader for task t1, launched past the spent budget"),
+        ("count", "Task", "review reader standards-reader for task t1, launched past the spent budget"),
+    ]
+
+
+@pytest.mark.feature("subagent-budget-keeps-readers")
+def test_a_spent_budget_refuses_a_reader_the_ledger_task_already_records(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ledger = ReviewLedger({"t1": {"id": "t1", "review_readers": ["spec-reader"]}}, slug="demo")
+    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ledger))
+    decision = SubagentBudget(launches=0).decide(Call("Agent", {"name": "spec-reader"}), ME, state(tmp_path))
+    assert (decision.allowed, ledger.writes) == (False, [])
+    assert Budget("demo", "subagents", tmp_path).spent("t1", "spec-reader") == 0
+
+
+@pytest.mark.feature("subagent-budget-keeps-readers")
+def test_a_spent_budget_refuses_a_launch_naming_both_readers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ledger = ReviewLedger(slug="demo")
+    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ledger))
+    gate = SubagentBudget(launches=0)
+    Budget("demo", "subagents", tmp_path).spend("t1", "spec-reader", 1)
+    call = Call("Agent", {"name": "spec-reader", "subagent_type": "standards-reader", "prompt": "go"})
+    assert (gate.decide(call, ME, state(tmp_path)).allowed, ledger.writes) == (False, [])
+    assert Budget("demo", "subagents", tmp_path).spent("t1", "standards-reader") == 0
+
+
+@pytest.mark.feature("subagent-budget-keeps-readers")
+def test_a_spent_budget_with_an_unreadable_ledger_launches_a_reader_this_machine_lacks_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(Unreachable()))
+    gate = SubagentBudget(launches=0)
+    call = Call("Agent", {"name": "spec-reader", "prompt": "go"})
+    assert [gate.decide(call, ME, state(tmp_path)).allowed for _ in range(2)] == [True, False]
+    assert Budget("demo", "subagents", tmp_path).spent("t1", "spec-reader") == 1
+
+
+@pytest.mark.feature("subagent-budget-keeps-readers")
+def test_a_spent_budget_refuses_a_reader_another_launch_claimed_while_the_ledger_was_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    budget = Budget("demo", "subagents", tmp_path)
+
+    def claimed_meanwhile(who: Who) -> list[str]:
+        budget.spend(who.task, "spec-reader", 1)
+        return []
+
+    monkeypatch.setattr("scripts.gates.subagents.ledger_readers", claimed_meanwhile)
+    decision = SubagentBudget(launches=0).decide(Call("Agent", {"name": "spec-reader"}), ME, state(tmp_path))
+    assert (decision.allowed, budget.spent("t1", "spec-reader")) == (False, 1)

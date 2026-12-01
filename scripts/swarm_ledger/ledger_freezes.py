@@ -377,13 +377,13 @@ def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     if found is None:
         return False
     by, words = found
-    before = ledger_enhancement.freezes(doc)
+    index = ledger_enhancement.freeze_index(doc)
     undo = _Undo(dict(doc))
     held = (dict(ctx.stamps), len(ctx.events), ctx.dirty, len(ctx.dropped))
     refusals = len(ctx.refused)
     applied = _set(doc, op, ctx, by, words) if op["op"] == "freeze_set" else _clear(doc, op, ctx, by, words)
     if applied:
-        ledger_enhancement.reconcile(doc, before, ctx, undo.save)
+        ledger_enhancement.reconcile(doc, index, ctx, undo.save)
     if len(ctx.refused) > refusals:
         mutation.roll_back(doc, ctx, (undo.doc, *held), [op], [])  # pyright: ignore[reportUnknownMemberType]
         return False

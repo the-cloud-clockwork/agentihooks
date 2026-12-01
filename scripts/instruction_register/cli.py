@@ -74,17 +74,23 @@ def parser() -> argparse.ArgumentParser:
     return root
 
 
-def safe_reason(reason: str) -> str:
+def safe_reason(reason: str, failed_stages: tuple[str, ...] = ()) -> str:
+    if failed_stages:
+        known = [
+            stage
+            for stage in failed_stages
+            if stage in ("embed", "checkpoint", "selection", "source", "vector", "store")
+        ]
+        return "; ".join(f"{stage} failed" for stage in known) or "operation failed"
     if reason in ("", "instruction gateway is not configured", "configuration failed"):
         return reason
-    words = (part.partition(" ")[0].removesuffix(":") for part in reason.split("; "))
-    known = [word for word in words if word in ("embed", "checkpoint", "selection", "source", "vector", "store")]
-    return "; ".join(f"{stage} failed" for stage in known) or "operation failed"
+    return "operation failed"
 
 
 def output(outcome: Outcome) -> dict[str, object]:
     data = asdict(outcome)
-    data["reason"] = safe_reason(outcome.reason)
+    data.pop("failed_stages")
+    data["reason"] = safe_reason(outcome.reason, outcome.failed_stages)
     return data
 
 
