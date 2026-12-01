@@ -2,7 +2,7 @@ import json
 import threading
 import tracemalloc
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -44,7 +44,7 @@ def refused(*args: object, **kwargs: object) -> Any:
 def get(server: Any, path: str) -> dict[str, Any]:
     handler = Handler(f"/api/v1/ledgers/{SLUG}/{path}")
     routes.handle(handler, server)
-    status, body = handler.sent
+    status, body = cast(tuple[int, str], handler.sent)
     assert status == 200, f"{path} answered {status}: {body[:200]}"
     return json.loads(body)
 
@@ -88,7 +88,9 @@ def test_the_repository_reads_one_ledger_generation_without_loading_its_tasks(
     assert repository.generation(SLUG) == after
     with pytest.raises(sqlite.Missing):
         repository.generation("absent")
-    assert PostgresLedgerRepository.generation is sqlite.SQLiteLedgerRepository.generation
+    assert getattr(PostgresLedgerRepository, "generation", None) is getattr(
+        sqlite.SQLiteLedgerRepository, "generation", 0
+    )
 
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")
