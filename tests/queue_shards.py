@@ -20,7 +20,13 @@ TARGET_SECONDS = 195
 MAX_SHARDS = 16
 
 
-def matrix(root: Path, versions: dict[str, dict[str, float]], counts: dict[str, int] | None = None) -> list[dict]:
+def matrix(
+    root: Path,
+    versions: dict[str, dict[str, float]],
+    counts: dict[str, int] | None = None,
+    cpu_request: float | None = None,
+) -> list[dict]:
+    del cpu_request
     files = discover_test_files(root)
     grouped = grouped_files(root, files)
     sizes = source_sizes(root, files)
@@ -73,7 +79,14 @@ def _predicted(durations: dict[str, float], count: int, grouped: dict[str, str],
     return STARTUP_SECONDS + peak
 
 
-def _seconds(part: list[str], durations: dict[str, float], grouped: dict[str, str], sizes: dict[str, int]) -> float:
+def _seconds(
+    part: list[str],
+    durations: dict[str, float],
+    grouped: dict[str, str],
+    sizes: dict[str, int],
+    cpu_request: float | None = None,
+) -> float:
+    del cpu_request
     serial = {}
     files = {node.split("::", 1)[0] for node in part}
     for node in part:

@@ -48,6 +48,10 @@ def worker_count(cpus: int, quota: float | None) -> int:
     return max(1, min(cpus, int(quota))) if quota is not None else max(1, cpus)
 
 
+def requested_cpus() -> float:
+    raise NotImplementedError
+
+
 def main() -> None:
     cpus, quota = len(os.sched_getaffinity(0)), quota_cpus()
     workers = worker_count(cpus, quota)

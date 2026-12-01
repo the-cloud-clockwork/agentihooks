@@ -1,0 +1,16 @@
+{
+  "id": "queue-plan-fits-requested-cpu",
+  "origin": "task",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-shard-cpu-fit",
+  "behaviour": "Queue plans use the exact requested runner CPU, reject unsafe deadlines at every shard count, and execute all planned tests and coverage slices beyond twenty shards while other worker callers keep their sizing.",
+  "seam": "Queue CPU request metadata, sizing, matrix admission and executed statement slices",
+  "tests": [
+    "tests/test_queue_cpu_budget.py::test_exact_request_needs_more_shards_than_a_rounded_up_cpu",
+    "tests/test_queue_cpu_budget.py::test_recorded_balancing_cost_uses_the_requested_cpu_without_changing_units",
+    "tests/test_queue_cpu_budget.py::test_every_combined_plan_rejects_the_safe_deadline_at_any_count",
+    "tests/test_queue_cpu_budget.py::test_queue_split_consumes_exact_requested_millicores",
+    "tests/test_queue_cpu_budget.py::test_required_cpu_metadata_rejects_invalid_millicores",
+    "tests/test_queue_cpu_budget.py::test_only_queue_workers_use_the_requested_cpu_ceiling",
+    "tests/test_queue_cpu_budget.py::test_queue_coverage_slices_follow_the_actual_plan_total"
+  ]
+}
