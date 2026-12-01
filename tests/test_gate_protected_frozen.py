@@ -27,10 +27,10 @@ def test_the_queue_lab_support_candidates_are_stored_and_announced() -> None:
 
 @pytest.fixture
 def queue_lab_base(tmp_path: Path) -> Path:
-    """Return a repository whose dev holds the real registry and today's frozen grader and reuse module."""
+    """Return a repository whose frozen base differs from both the accepted and planted content."""
     _git(tmp_path, "init", "-q", "-b", "dev")
     _commit(tmp_path, {"test.yml": _workflow()}, {}, "base")
-    frozen = {path: (_ROOT / path).read_text() for path in _QUEUE_LAB_CANDIDATES}
+    frozen = {path: (_ROOT / path).read_text() + "\n\n" for path in _QUEUE_LAB_CANDIDATES}
     _put(tmp_path, {**frozen, gate_protected.FROZEN: (_ROOT / gate_protected.FROZEN).read_text()}, "freeze")
     _git(tmp_path, "checkout", "-q", "-b", "pr")
     return tmp_path
@@ -45,6 +45,7 @@ def _candidate(frozen_path: str) -> str:
 def test_landing_a_queue_lab_support_candidate_is_green(
     queue_lab_base: Path, capsys: pytest.CaptureFixture[str], frozen_path: str
 ) -> None:
+    assert _git(queue_lab_base, "rev-parse", f"dev:{frozen_path}") != _QUEUE_LAB_CANDIDATES[frozen_path]
     head = _put(queue_lab_base, {frozen_path: _candidate(frozen_path)}, "land")
     assert _git(queue_lab_base, "rev-parse", f"{head}:{frozen_path}") == _QUEUE_LAB_CANDIDATES[frozen_path]
     code, out = _frozen_grade(queue_lab_base, head, capsys)

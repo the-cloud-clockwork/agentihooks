@@ -23,6 +23,7 @@ class Outcome:
     stored: bool = False
     reason: str = ""
     kept: tuple[Instruction, ...] = ()
+    failed_stages: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -32,3 +33,4 @@ class Registration:
     superseded: tuple[Instruction, ...]
     completed: bool = False
     reason: str = ""
+    failed_stages: tuple[str, ...] = ()

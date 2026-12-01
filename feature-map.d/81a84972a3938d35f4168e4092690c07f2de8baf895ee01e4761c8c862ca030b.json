@@ -1,0 +1,13 @@
+{
+  "id": "ready-focused-urgent-offer-precedes-focused-normal-offers",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ready-urgent-ahead-of-focused",
+  "behaviour": "Inside the urgent or focused class the hub readiness pass keeps each task's ledger rank: a waiting focused offer at least one dedupe window old moves behind a later focused offer of a higher rank, so a focused task raised to urgent is taken before the focused non urgent offers queued ahead of it. Focus record order alone never moves an offer, and a later urgent offer no focus covers leaves a waiting focused offer in place, as the shared claim order puts focused work first.",
+  "seam": "scripts.swarm.readiness.behind over a snapshot, and readiness.publish on the memory work queue read back through readiness.take",
+  "tests": [
+    "tests/swarm/test_readiness.py::test_behind_never_moves_a_focused_offer_by_focus_record_order_alone",
+    "tests/swarm/test_readiness.py::test_behind_leaves_a_waiting_focused_offer_ahead_of_a_later_unfocused_urgent_one",
+    "tests/swarm/test_readiness.py::test_behind_moves_a_waiting_focused_offer_behind_a_later_focused_one_of_a_higher_rank",
+    "tests/swarm/test_readiness.py::test_a_queued_focused_task_raised_to_urgent_is_taken_before_the_older_focused_offers_ahead_of_it"
+  ]
+}

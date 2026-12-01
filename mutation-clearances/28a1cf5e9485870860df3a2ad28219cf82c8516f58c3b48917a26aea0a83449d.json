@@ -1,0 +1,6 @@
+{
+  "scripts/hub/lifecycle.py:scripts.hub.lifecycle.x\u01c1Lifecycle\u01c1_return:6aefece63a38548867403788fd19b07f80f1387c0eb21037ab4c1946e8ec1159": {
+    "reader": "standards-reader",
+    "reason": "The Standards reader ruled the cast runtime neutral. typing.cast returns self.store unchanged for both RedisStore and None; copy therefore receives the same object and marker retirement behavior is identical."
+  }
+}

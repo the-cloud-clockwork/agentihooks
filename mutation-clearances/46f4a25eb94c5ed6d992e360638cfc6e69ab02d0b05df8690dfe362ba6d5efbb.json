@@ -1,0 +1,6 @@
+{
+  "scripts/instruction_register/engine.py:scripts.instruction_register.engine.x\u01c1Register\u01c1_select:d99ff75dc28ea019825fed4663ae15885a81aa79ce53d72438a1a667f036c2c1": {
+    "reader": "standards-reader",
+    "reason": "Register.register reads only reason and failed_stages from the failed selection Registration and saves with its own local instruction and vector. The failed Registration's instruction, vector and superseded are never read, checkpointed or returned, so the mutant changes no output."
+  }
+}

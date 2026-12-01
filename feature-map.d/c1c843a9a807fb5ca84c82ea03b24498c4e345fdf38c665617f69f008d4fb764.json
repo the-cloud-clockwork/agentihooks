@@ -1,0 +1,17 @@
+{
+  "id": "instruction-register-rate-every-candidate",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ire-rate-every-candidate",
+  "behaviour": "The gateway reranker asks for one relevance score per candidate index and leaves an unscored candidate, or a row with no score or a null one, out of the ranked result, below the relevance floor; the gateway judge asks for a keep or replace verdict per candidate index and removes only a candidate with exactly one replace verdict, so a missing, unknown or repeated verdict keeps it, and a row that is not an object or names no candidate index removes nothing; an unrelated instruction survives registration whether it is listed first or second, and under a rerank answer that scores only the first candidate the judge sees only that candidate and the unscored one is kept.",
+  "seam": "scripts.instruction_register.gateway.GatewayReranker.rerank and scripts.instruction_register.gateway.ChatJudge.judge as scripts.instruction_register.engine.Register.register reads them",
+  "tests": [
+    "tests/instruction_register/test_rate_every_candidate.py::test_reranker_leaves_an_unscored_candidate_out_and_asks_for_every_index",
+    "tests/instruction_register/test_rate_every_candidate.py::test_a_rerank_row_without_a_score_drops_alone",
+    "tests/instruction_register/test_rate_every_candidate.py::test_judge_keeps_a_candidate_without_one_clear_replace_verdict",
+    "tests/instruction_register/test_rate_every_candidate.py::test_a_judge_row_with_a_bad_index_or_shape_keeps_every_candidate",
+    "tests/instruction_register/test_rate_every_candidate.py::test_a_candidate_the_reranker_leaves_unscored_is_kept",
+    "tests/instruction_register/test_rate_every_candidate.py::test_a_candidate_the_judge_gives_no_verdict_is_kept",
+    "tests/instruction_register/test_rate_every_candidate.py::test_an_unrelated_line_survives_registration_in_either_order",
+    "tests/instruction_register/test_rate_every_candidate.py::test_the_run_five_rerank_answer_sends_only_the_first_candidate_to_the_judge"
+  ]
+}
