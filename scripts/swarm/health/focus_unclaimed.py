@@ -18,7 +18,8 @@ def read(store: RedisStore, slug: str) -> dict[str, Any]:
 
 
 def full_lanes(store: RedisStore, slug: str) -> frozenset[str]:
-    """The lanes whose effective count sits at or over their configured ceiling in the tick's scaling reading."""
+    """The lanes whose effective count sits at or over their quota capacity ceiling, autoscaled under auto scaling, in
+    the tick's scaling reading."""
     reading = capacity.read(store, slug)
     live: dict[str, int] = reading.get("effective", {})
     ceilings: dict[str, int] = reading.get("configured", {})

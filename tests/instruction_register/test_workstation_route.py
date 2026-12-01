@@ -44,9 +44,9 @@ def wire(monkeypatch: pytest.MonkeyPatch) -> list[urllib.request.Request]:
             reply = {"model": body["model"], "data": [{"index": 0, "embedding": [1.0, 0.0]}]}
         else:
             content = (
-                {"results": [{"index": 0, "relevance_score": 0.8}]}
+                {"scores": [{"index": 0, "relevance_score": 0.8}]}
                 if body["model"] == "route-rerank"
-                else {"superseded": [0]}
+                else {"verdicts": [{"index": 0, "verdict": "replace"}]}
             )
             reply = {"choices": [{"message": {"content": json.dumps(content)}}]}
         return io.BytesIO(json.dumps(reply).encode())

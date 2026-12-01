@@ -89,7 +89,7 @@ def test_successful_empty_judgment_completes_registration(
     source, store, command = registration
     server.responses["/chat/completions:test-judge"] = (
         200,
-        {"choices": [{"message": {"content": '{"superseded": []}'}}]},
+        {"choices": [{"message": {"content": '{"verdicts": []}'}}]},
     )
     assert cli.main(command) == 0
     outcome = json.loads(capsys.readouterr().out)
