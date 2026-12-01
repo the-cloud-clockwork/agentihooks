@@ -4,10 +4,10 @@ from typing import Any
 import pytest
 
 from scripts.swarm_ledger.api import resources
-from tests.swarm_ledger.test_api_v1 import live, request, stored
+from tests.swarm_ledger.test_api_v1 import authority_live, live, request, stored
 from tests.swarm_ledger.test_summary_read import document
 
-__all__ = ["live"]
+__all__ = ["authority_live", "live"]
 
 
 def marked_document(count: int) -> dict[str, Any]:
