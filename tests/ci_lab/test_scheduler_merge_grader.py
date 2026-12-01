@@ -8,7 +8,7 @@ from scripts.ci_lab.digests import StaticInputs, Toolchain, static_key
 from scripts.ci_lab.scheduler import GradeRequest
 from scripts.ci_lab.static_gates import StaticGate
 from scripts.ci_lab.units import Priority
-from tests.ci_lab.test_scheduler import ACTOR, LOCK, _blob
+from tests.ci_lab.test_scheduler import ACTOR, LOCK, _blob, _git
 from tests.ci_lab.test_scheduler import origin as origin
 from tests.ci_lab.test_scheduler_merge_base import _expander, _moved, _tree
 from tests.ci_lab.test_scheduler_merge_resolution import _synthetic_merge
@@ -24,7 +24,7 @@ def test_resolved_merge_uses_its_parent_for_every_protected_static_grader_read(
     tmp_path: Path, origin: tuple[Path, str, str], monkeypatch: pytest.MonkeyPatch, tier: Priority
 ) -> None:
     repo, event_base, head = origin
-    delivery = json.loads(_blob(repo, event_base, "delivery.yaml"))
+    delivery = json.loads(_git(repo, "show", f"{event_base}:delivery.yaml"))
     delivery["lab"]["authoritative"] = list(JOBS)
     parent = _moved(
         repo,
