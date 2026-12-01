@@ -158,10 +158,14 @@ def test_an_event_log_rebinds_after_its_durable_is_deleted(bus: nats.NatsBus) ->
     [delivery] = first.fetch(1, 500)
     delivery.ack()
     bound = len(bus._nc._subs)
+    assert isinstance(first, nats.NatsConsumer)
+    subscription = first._subscription
     bus._loop.run(bus._js.delete_consumer(nats.EVENT_STREAM, nats.consumer_name(durable)))
     with pytest.raises(APIError):
         first.fetch(1, 100)
     rebound = bus.events.consumer(durable, subject)
+    assert rebound is first
+    assert first._subscription is subscription
     bus.events.publish("swarm.s.task.claimed", event("after"))
     deliveries = rebound.fetch(10, 500)
     assert "after" in [delivery.event.id for delivery in deliveries]
