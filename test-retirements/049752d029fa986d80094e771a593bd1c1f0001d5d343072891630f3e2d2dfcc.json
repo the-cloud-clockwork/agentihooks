@@ -1,6 +1,0 @@
-{
-  "tests/swarm_ledger/test_sqlite.py::test_forget_drops_every_cached_ledger_for_its_twins_too_and_a_read_loads_it_again": {
-    "reader": "Standards reader",
-    "reason": "This revert removes the inbox_answers() guard and the repository forget() method the test exercised; the behaviour it checked no longer exists in scripts.swarm_ledger.api_service and repository.sqlite, reverted back to their pre-#14568 shape."
-  }
-}

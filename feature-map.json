@@ -17874,11 +17874,6 @@
   ],
   "retired": [
     {
-      "id": "api-forgets-ledger-copies",
-      "reason": "The ledger API's forget-on-release cache drop is reverted: it fired on almost every write or upkeep pass and drove the dev promotion hierarchy-cpu grade red (write p50 ratio to 5.93-7.26x, busiest CPU window to 2.81-3.43x against a 1.25x margin). The memory goal it served is covered by issue #14561, reopened by this revert.",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/promo-46650826245-0"
-    },
-    {
       "id": "monitor-every-interface-hive",
       "reason": "The HOME monitor no longer reads herdr pane counts; rows and the total count registered swarm seats, covered by monitor-counts-registered-seats.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2506"
