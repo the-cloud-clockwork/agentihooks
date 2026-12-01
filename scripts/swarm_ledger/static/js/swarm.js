@@ -342,7 +342,7 @@ export function renderSwarm(sw) {
   renderQuota(sw, now);
   renderHives();
   renderDoctor(sw, now);
-  renderHandoffs(sw.handoffs || []);
+  renderHandoffs(sw.handoffs || [], sw);
   renderContext(sw);
   renderStats();
 }

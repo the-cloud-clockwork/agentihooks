@@ -145,8 +145,10 @@ def test_the_route_refuses_state_or_offset_before_any_other_read(path):
 
 
 def test_the_ledger_holds_no_architecture_resource() -> None:
+    entry = SimpleNamespace(state=doc(), views=None)
+    services: Any = SimpleNamespace(repository=SimpleNamespace(current=lambda slug: entry))
     with pytest.raises(APIError) as caught:
-        resources.read(doc(), "architecture")
+        routes.ledger_read(services, "s", "architecture", {})
     assert (caught.value.status, caught.value.code) == (404, "resource_missing")
 
 

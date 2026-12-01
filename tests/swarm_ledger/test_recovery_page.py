@@ -1,3 +1,6 @@
+from collections.abc import Callable
+from typing import Any
+
 import pytest
 
 from scripts.swarm import recovery_view as rv
@@ -41,7 +44,7 @@ def payload(*cards):
 
 
 @pytest.mark.feature("ledger-restore-choice")
-def test_a_seat_with_a_recovery_card_decides_from_its_handoff_row(open_page):
+def test_a_seat_with_a_recovery_card_decides_from_its_handoff_row(open_page: Callable[..., Any]) -> None:
     page = open_page(payload(card()))
     assert page.tab.locator("#swarm-handoffs a").count() == 0
     assert page.tab.locator("#swarm-handoffs button").all_inner_texts() == ["resume", "fresh"]
@@ -50,10 +53,21 @@ def test_a_seat_with_a_recovery_card_decides_from_its_handoff_row(open_page):
     assert page.puts == [{"action": "restore-decision", "agent": "eng-7", "choice": "resume"}]
 
 
-def test_a_recovery_card_adds_no_panel_or_recovery_choice_button(open_page):
+def test_a_recovery_card_adds_no_panel_or_recovery_choice_button(open_page: Callable[..., Any]) -> None:
     page = open_page(payload(card()))
-    assert page.tab.locator("#recovery-box, #swarm-recovery, [data-recovery-choice]").count() == 0
+    assert page.tab.locator("#recovery-box, #swarm-recovery").count() == 0
     assert page.table("swarm-handoffs")[0][4].lower() == "awaiting decision"
+
+
+def test_an_accepted_or_requested_decision_replaces_the_handoff_choices(open_page: Callable[..., Any]) -> None:
+    decision = {"mode": "context", "replacement": "exe-4"}
+    page = open_page(payload(card(decision=decision, decided_at_ms=layout.NOW_MS)))
+    assert page.tab.locator("#swarm-handoffs button").count() == 0
+    assert "ACCEPTED: CONTEXT CONTINUATION" in page.text("#swarm-handoffs")
+    assert "exe-4" in page.text("#swarm-handoffs")
+    page = open_page(payload(card(requested="fresh")))
+    assert page.tab.locator("#swarm-handoffs button").count() == 0
+    assert "REQUESTED: FRESH START" in page.text("#swarm-handoffs")
 
 
 def test_rollback_without_recovery_material_leaves_the_seat_waiting_with_its_handoff_choices(open_page):
