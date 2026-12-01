@@ -795,7 +795,7 @@ The same planner serves every sharded unit run:
 
 | Caller | Runs on | What it plans |
 |---|---|---|
-| `--shard N/M` collection, `_shard_files` and `pytest_collection_modifyitems` in `tests/conftest.py` | Each `unit (<python>, <shard>)` job, with `--dist loadgroup` and one worker per usable CPU (`scripts.ci_cpu_quota`); the plan itself assumes four | Which test files the shard collects and which collected tests it keeps |
+| `--shard N/M` collection, `_shard_files` and `pytest_collection_modifyitems` in `tests/conftest.py` | Each `unit (<python>, <shard>)` job, with `--dist loadgroup`; pull request shards use the same request rounded down worker count for planning and execution, queue shards keep request rounded up sizing, and other sharded runs plan with four | Which test files the shard collects and which collected tests it keeps |
 | `tests.queue_shards` | The merge group `split` job | The predicted slowest shard used for [queue shard sizing](#queue-shard-sizing) |
 
 ### How a grouped file is placed
@@ -837,7 +837,7 @@ The planner has no setting of its own. Its inputs are:
 | Group membership | Any `pytest.mark.xdist_group(...)` call in a test file, read from source with `ast` |
 | Stored durations | `.test_durations` at the repository root, which each unit job rewrites from the latest dev durations of its Python version (`tests.dev_durations.adopt`: the shared file overlaid with `.test_durations-<version>`) when a dev durations cache exists |
 | Shard count | `--shard N/M`: 20 for the 3.12 unit job, or the queue plan's `total` on merge groups |
-| Workers | 4 in the planner call in `tests/conftest.py` and `WORKERS` in `tests/queue_shards.py` |
+| Workers | Pull request full shards use `scripts.ci_cpu_quota.active_workers`, also used by pytest execution: pod request rounded down with a minimum of one, capped by CPU quota and affinity. Missing pod metadata leaves runtime sizing unchanged. Queue plans and their reruns keep `request_workers`, the request rounded up (2 for 1850 millicores). Other sharded runs plan with four |
 | Source size cost | `SECONDS_PER_SOURCE_BYTE` in `scripts/shard_sizing.py` |
 
 To keep a set of tests together, put them in one file with one group:

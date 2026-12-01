@@ -59,13 +59,25 @@ def requested_cpus() -> float:
     return cpus
 
 
-def main() -> None:
+def request_workers(cpus: float) -> int:
+    return math.ceil(cpus)
+
+
+def active_workers() -> int:
     cpus, quota = len(os.sched_getaffinity(0)), quota_cpus()
     workers = worker_count(cpus, quota)
-    if os.environ.get("CI_CPU_REQUEST_LIMIT"):
-        workers = min(workers, math.ceil(requested_cpus()))
+    mode = os.environ.get("CI_CPU_REQUEST_LIMIT")
+    if mode == "floor":
+        if "CI_CPU_REQUEST_MILLICORES" in os.environ:
+            workers = min(workers, max(1, math.floor(requested_cpus())))
+    elif mode:
+        workers = min(workers, request_workers(requested_cpus()))
     print(f"pytest workers {workers}: cpu quota {quota}, affinity {cpus}", file=sys.stderr)
-    print(workers)
+    return workers
+
+
+def main() -> None:
+    print(active_workers())
 
 
 if __name__ == "__main__":
