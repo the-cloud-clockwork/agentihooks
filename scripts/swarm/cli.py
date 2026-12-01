@@ -81,6 +81,7 @@ from scripts.swarm import (
     expert_commands,
     expert_launch,
     failed_panes,
+    focus_push,
     git_https,
     handoff_commands,
     hive_release,
@@ -130,9 +131,7 @@ from scripts.swarm import (
     waits,
 )
 from scripts.swarm import ledger_client as ledger_client
-from scripts.swarm import (
-    queue_exit as queue_exit,
-)
+from scripts.swarm import queue_exit as queue_exit
 from scripts.swarm import refresh_job as refresh_job
 from scripts.swarm import snapshot_job as snapshot_job
 from scripts.swarm.cli_parser import build_parser
@@ -1453,7 +1452,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
         changes[SETTABLE[key]] = int(value)
     changes = _engine_origin(store.config(args.slug), changes)
     restored = plan_cap_floor.restored(store.config(args.slug), changes)
-    config = store.update(args.slug, **{**changes, **_pinned(changes), **restored})
+    config = focus_push.store_settings(store, args.slug, {**changes, **_pinned(changes), **restored})
     _store_master_counts(store, args.slug, counts, hives)
     _store_master_rules(store, args.slug, rules)
     asked = any(pair.startswith("master-agent=") for pair in args.pairs)

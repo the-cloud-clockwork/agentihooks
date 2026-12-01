@@ -2,7 +2,7 @@ import json
 from collections.abc import Callable
 from copy import copy
 from dataclasses import asdict
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from scripts.events.bus import Bus
 from scripts.events.envelope import Envelope
@@ -15,6 +15,9 @@ from scripts.swarm.dead_resume import FRESH_NOTICE, RESUME_TEXT
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.resume import RECOVERY_ATTEMPTS
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError, connect
+
+if TYPE_CHECKING:
+    from redis.client import Pipeline
 
 _RELEASE_CLAIM = """
 if redis.call("get", KEYS[1]) == ARGV[1] then
@@ -80,7 +83,6 @@ class Lifecycle:
             revision = claims.update(key, json.dumps(value).encode(), revision)
         if (value["execution"], value["generation"]) != (event.key, event.version):
             return
-        deliberate_exit.take(self.store, event.swarm, agent.name)
         if not value["returned"]:
             self._refund(event.swarm, agent)
             if not self.store.drop_agent(
@@ -202,9 +204,10 @@ class Lifecycle:
         rows = {dep: self.ledger.task(slug, dep) or {} for dep in row.get("parked_on") or []}
         tick._refund_parked(slug, self.store, {**rows, agent.task: row}, agent)
 
-    def _return(self, pipe, event: Envelope, agent: AgentRecord) -> None:
-        store = copy(self.store)
+    def _return(self, pipe: "Pipeline", event: Envelope, agent: AgentRecord) -> None:
+        store = copy(cast(RedisStore, self.store))
         store.redis = pipe
+        deliberate_exit.take(store, event.swarm, agent.name)
         self.release(store, event.swarm, agent)
         if not self.store.authority_held(event.swarm, agent.task):
             pipe.eval(_RELEASE_CLAIM, 1, store.key(event.swarm, "claim", agent.task), agent.name)

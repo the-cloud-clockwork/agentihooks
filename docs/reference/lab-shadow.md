@@ -70,7 +70,10 @@ The same check on a hive, where `gh` needs the fresh App token:
 python -m scripts.github_app_cli exec -- python -m scripts.ci_lab shadow report --gate lint --app "$AGENTIHOOKS_LAB_APP"
 ```
 
-Judge the unit and mutation gates on merge group heads, the runs the merge queue grades:
+Judge the unit and mutation gates on merge group heads, the runs the merge queue grades. An
+ordinary pull request head carries no lab unit verdict: the lab expands test units only for merge
+group, promotion, backfill and plant pull request heads, so a pull request report of `tests` reads
+every head `missing`:
 
 ```bash
 python -m scripts.ci_lab shadow report --gate tests --event merge_group
@@ -115,7 +118,9 @@ and takes each distinct head once. For each head it reads every check run on the
   conclusions grade nothing. It completed when the last graded job completed.
 - **Lab verdict.** The newest `lab-shadow/<gate>` check run posted by the lab App, the same trust
   the shadow recorder applies; a check run of that name from any other App, a workflow token
-  included, is ignored.
+  included, is ignored. The lab grades the unit suite under the workflow job `unit`, so for the
+  `tests` gate the report also reads `lab-shadow/unit`, the run the shadow recorder files under
+  `tests`, and the newest of the two names by id counts.
   `success` is `pass`, `failure` and `timed_out` are `fail`. Any other conclusion, a run still in
   progress or no run at all leaves the lab verdict missing. The report reads only the newest run
   by id: when it was cancelled or is still running, an earlier verdict of the same name does not
@@ -193,7 +198,8 @@ below 10 every lab verdict must also come first. Phase 4 of the grading lab plan
 
 A live run at dev `3be36adff` of
 `python -m scripts.ci_lab shadow report --gate tests --heads 3 --event merge_group --app <lab App slug>`.
-The merge group heads carried no `lab-shadow/tests` check runs, so it exits 1:
+The merge group heads held no lab unit verdict, under `lab-shadow/tests` or `lab-shadow/unit`,
+when it ran, so it exits 1:
 
 ```text
 gate tests event merge_group
@@ -252,6 +258,7 @@ against 0, 2 first verdicts against 4, and 2 verdicts inside the wait against 4.
 | Symptom | Cause | What to do |
 |---|---|---|
 | Every row shows `missing` | The lab is not posting `lab-shadow/<gate>` check runs on these heads | Check the lab scheduler and worker are live and grading in shadow |
+| Every `tests` row of a merge group report shows `missing` while the heads hold `lab-shadow/unit` runs that stay `queued` until a later grade cancels them | The lab sheds the queue class once the day's core budget passes the queue's shed fraction, and a shed class leases no unit, so the unit grade never completes | Read `ci_lab_class_shed{class="queue"}` and `ci_lab_budget_fraction` on the scheduler metrics; the queue leases again when the day's counter resets at 00:00 UTC or once `budget` in the lab runtime config grows |
 | One head shows `missing` although it has a `lab-shadow/<gate>` check run | The run came from another App or a workflow token, or the newest run of that name is still in progress or concluded `cancelled`, `skipped` or `neutral` | `gh api 'repos/<repo>/commits/<sha>/check-runs?check_name=lab-shadow/<gate>'` shows each run's `app.slug`, `status` and `conclusion` |
 | `lab verdict inside the wait` below its threshold while `lab verdict first` holds | Lab verdicts land more than 1200 seconds after the `lab-verdict` job starts, while Actions jobs wait longer still for a runner | Read the `seconds` column for the slow heads, then the lab's queue wait and worker capacity. The gate stays on GitHub Actions until the count holds |
 | A row has no `seconds` although it has a lab verdict | The head holds no started `lab-verdict` job from `github-actions`: the job was skipped, has not started, or the head is older than the job | `gh api 'repos/<repo>/commits/<sha>/check-runs?check_name=lab-verdict'` shows its `status` and `started_at` |

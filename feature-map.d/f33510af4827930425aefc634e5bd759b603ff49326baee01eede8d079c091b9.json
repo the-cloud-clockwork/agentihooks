@@ -1,0 +1,20 @@
+{
+  "id": "operator-answer-threads-under-his-comment",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-operator-reply-unseen",
+  "behaviour": "A master inbox reply to an operator comment is posted by the delivery pass on that same entry naming the comment it answers, the ledger keeps that id only when it names one of his comments in the thread, and the page shows each answer right under the comment or chat line it answers, leaving an answer to a missing or nested line in time order; a comment or chat page picks its threads by their newest entry, so a new answer to an older line stays on the first page with that line above it.",
+  "seam": "scripts.swarm.delivery.show and LedgerClient.relay_comment, scripts.swarm_ledger.ledger_comments.post_answer, the page threads.js threaded and recentPage used by threadView through pages.js threadPage and by chat.js renderChat",
+  "tests": [
+    "tests/swarm_ledger/test_operator_reply_thread.py::test_the_delivery_pass_relays_an_entry_answer_naming_the_comment_it_answers",
+    "tests/swarm_ledger/test_operator_reply_thread.py::test_an_answer_to_his_comment_keeps_the_id_of_the_comment_it_answers",
+    "tests/swarm_ledger/test_operator_reply_thread.py::test_an_answer_naming_no_comment_of_his_stays_unthreaded",
+    "tests/swarm_ledger/test_operator_reply_thread.py::test_the_page_shows_an_answer_right_under_the_line_it_answers",
+    "tests/swarm_ledger/test_operator_reply_thread.py::test_a_new_answer_to_an_old_comment_stays_on_the_first_comment_page",
+    "tests/swarm_ledger/test_operator_reply_thread.py::test_a_thread_longer_than_the_page_keeps_its_comment_above_the_newest_answers",
+    "tests/swarm_ledger/test_operator_reply_thread.py::test_a_new_answer_to_an_old_chat_line_counts_unread_until_the_chat_page_shows_it",
+    "tests/swarm_ledger/test_operator_reply_thread.py::test_a_jump_to_a_comment_behind_the_page_opens_the_page_that_holds_it",
+    "tests/swarm_ledger/test_operator_reply_units.py::test_relay_comment_sends_the_id_of_the_comment_it_answers",
+    "tests/swarm_ledger/test_operator_reply_units.py::test_post_answer_keeps_only_the_id_of_his_comment",
+    "tests/swarm_ledger/test_operator_reply_units.py::test_an_answer_comment_to_the_operator_may_name_the_comment_it_answers"
+  ]
+}

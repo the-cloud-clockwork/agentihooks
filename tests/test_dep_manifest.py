@@ -295,7 +295,7 @@ def test_the_inputs_plugin_records_files_a_child_process_reads_for_its_test_only
     assert not (Path(sysconfig.get_path("purelib")) / f"agentihooks-dep-inputs-{name}.pth").exists()
 
 
-def test_the_inputs_plugin_records_python_files_a_child_process_reads_as_data_but_not_its_imports(tmp_path):
+def test_the_inputs_plugin_records_python_files_a_child_process_reads_as_data_and_imports(tmp_path):
     (tmp_path / "source.py").write_text("VALUE = 1\n")
     (tmp_path / "helper.py").write_text("VALUE = 2\n")
     (tmp_path / "test_sample.py").write_text(
@@ -316,7 +316,7 @@ def test_the_inputs_plugin_records_python_files_a_child_process_reads_as_data_bu
     lines = [json.loads(line) for report in out.glob("*.jsonl") for line in report.read_text().splitlines()]
     assert {line["test"]: line["files"] for line in lines} == {
         "test_sample.py::test_child_reads_source": ["source.py"],
-        "test_sample.py::test_child_imports_helper": [],
+        "test_sample.py::test_child_imports_helper": ["helper.py"],
     }
 
 
