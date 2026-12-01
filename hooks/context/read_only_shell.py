@@ -262,6 +262,7 @@ GIT_LISTINGS: dict[str, frozenset[str]] = {
     "submodule": frozenset({"status"}),
 }
 BARE_LISTINGS = frozenset({"branch", "tag", "remote", "reflog", "submodule"})
+EXPANSIONS = frozenset("$`{")
 GIT_VALUES = frozenset({"-C", "--git-dir", "--work-tree", "--namespace"})
 GH_WRITES = frozenset({("pr", "checkout"), ("pr", "co"), ("repo", "clone")})
 GH_VALUES = frozenset({"-R", "--repo", "--hostname"})
@@ -812,7 +813,7 @@ def _git_read(subcommand: str, args: list[str]) -> bool:
 def _tag_read(args: list[str], listing: frozenset[str]) -> bool:
     """Whether git tag *args* only list tags: a listing option, every option listed, no expanded operand."""
     options = [arg for arg in args if arg.startswith("-")]
-    literal = not any("$" in arg or "`" in arg for arg in args)
+    literal = not any(mark in arg for arg in args for mark in EXPANSIONS)
     return literal and bool(options) and all(arg in listing or arg.startswith("--contains=") for arg in options)
 
 

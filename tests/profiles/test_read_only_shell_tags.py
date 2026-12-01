@@ -39,7 +39,7 @@ def _verdicts(home: Path, role: str, command: str) -> tuple[str, str]:
         "git tag --list 'v1.*'",
     ],
 )
-def test_a_read_only_seat_lists_the_tags_containing_a_commit(home: Path, role: str, command: str) -> None:
+def test_a_read_only_seat_lists_tags_and_the_tags_containing_a_commit(home: Path, role: str, command: str) -> None:
     assert _verdicts(home, role, command) == ("", "")
 
 
@@ -58,6 +58,8 @@ def test_a_read_only_seat_lists_the_tags_containing_a_commit(home: Path, role: s
         "git tag --contains=$(git rev-parse HEAD)",
         "git tag --contains `git rev-parse HEAD`",
         'git tag -l "$PATTERN"',
+        "git tag --contains HEAD {-d,}v1",
+        "git tag --list {-d,}v1",
         "git tag -- --contains",
     ],
 )
