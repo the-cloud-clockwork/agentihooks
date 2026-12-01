@@ -59,15 +59,6 @@ def test_a_new_connection_sends_the_shared_session_settings_unchanged(sent: list
 
 
 @pytest.mark.feature("ledger-connection-names-role-and-host")
-def test_a_connection_opened_after_a_role_is_registered_names_that_role_and_the_host(
-    sent: list[dict[str, Any]],
-) -> None:
-    postgres.serve_as("warm-writer")
-    postgres.Pool(ADDRESS).take()
-    assert sent[0]["fallback_application_name"] == "warm-writer@hive-3"
-
-
-@pytest.mark.feature("ledger-connection-names-role-and-host")
 def test_a_connection_with_no_registered_role_names_the_program_and_the_host(
     sent: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -81,47 +72,43 @@ def test_a_connection_with_no_registered_role_names_the_program_and_the_host(
     ]
 
 
-@pytest.mark.feature("ledger-connection-names-role-and-host")
-def test_the_name_is_only_a_fallback_so_an_application_name_in_the_address_or_environment_wins(
-    sent: list[dict[str, Any]],
-) -> None:
-    postgres.serve_as("ledger-api")
+def serving(sent: list[dict[str, Any]]) -> str:
     postgres.Pool(ADDRESS).take()
-    assert "application_name" not in sent[0]
-    assert sent[0]["fallback_application_name"] == "ledger-api@hive-3"
+    assert "application_name" not in sent[-1]
+    return sent[-1]["fallback_application_name"]
 
 
 @pytest.mark.feature("ledger-connection-names-role-and-host")
-def test_the_ledger_server_registers_its_role_before_it_serves(
+def test_the_ledger_server_names_its_connections_by_its_role_and_host(
     sent: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     names: list[str] = []
     monkeypatch.setattr(sys, "argv", ["agentihooks ledger serve", "--serve"])
     monkeypatch.setattr(composition, "wire", lambda: None)
-    monkeypatch.setattr(ledger_server, "serve", lambda: names.append(postgres.application_name()))
+    monkeypatch.setattr(ledger_server, "serve", lambda: names.append(serving(sent)))
     ledger_server.main()
     assert names == ["ledger-server@hive-3"]
 
 
 @pytest.mark.feature("ledger-connection-names-role-and-host")
-def test_the_ledger_api_service_registers_its_role_before_it_serves(
+def test_the_ledger_api_service_names_its_connections_by_its_role_and_host(
     sent: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     names: list[str] = []
     monkeypatch.setattr(composition, "wire", lambda: None)
-    monkeypatch.setattr(api_service, "serve", lambda: names.append(postgres.application_name()))
+    monkeypatch.setattr(api_service, "serve", lambda: names.append(serving(sent)))
     api_service.main(["--serve"])
     assert names == ["ledger-api@hive-3"]
 
 
 @pytest.mark.feature("ledger-connection-names-role-and-host")
-def test_the_warm_writer_registers_its_role_before_it_serves(
+def test_the_warm_writer_names_its_connections_by_its_role_and_host(
     sent: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     names: list[str] = []
 
     def serve(path: object, stopped: object) -> int:
-        names.append(postgres.application_name())
+        names.append(serving(sent))
         return 0
 
     monkeypatch.setattr(sys, "argv", ["agentihooks ledger writer", "serve"])

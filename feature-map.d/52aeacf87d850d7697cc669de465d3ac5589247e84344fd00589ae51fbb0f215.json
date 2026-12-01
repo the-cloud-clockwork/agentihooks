@@ -6,11 +6,9 @@
   "seam": "The keyword arguments the Postgres repository pool passes to psycopg2.connect when it opens a connection, and the role each of the three service entry points registers before it serves",
   "tests": [
     "tests/swarm_ledger/test_postgres_application_name.py::test_a_new_connection_sends_the_shared_session_settings_unchanged",
-    "tests/swarm_ledger/test_postgres_application_name.py::test_a_connection_opened_after_a_role_is_registered_names_that_role_and_the_host",
     "tests/swarm_ledger/test_postgres_application_name.py::test_a_connection_with_no_registered_role_names_the_program_and_the_host",
-    "tests/swarm_ledger/test_postgres_application_name.py::test_the_name_is_only_a_fallback_so_an_application_name_in_the_address_or_environment_wins",
-    "tests/swarm_ledger/test_postgres_application_name.py::test_the_ledger_server_registers_its_role_before_it_serves",
-    "tests/swarm_ledger/test_postgres_application_name.py::test_the_ledger_api_service_registers_its_role_before_it_serves",
-    "tests/swarm_ledger/test_postgres_application_name.py::test_the_warm_writer_registers_its_role_before_it_serves"
+    "tests/swarm_ledger/test_postgres_application_name.py::test_the_ledger_server_names_its_connections_by_its_role_and_host",
+    "tests/swarm_ledger/test_postgres_application_name.py::test_the_ledger_api_service_names_its_connections_by_its_role_and_host",
+    "tests/swarm_ledger/test_postgres_application_name.py::test_the_warm_writer_names_its_connections_by_its_role_and_host"
   ]
 }
