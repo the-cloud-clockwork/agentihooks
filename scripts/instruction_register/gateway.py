@@ -155,6 +155,7 @@ def _chat(config: Settings, model: str, prompt: str, data: dict[str, Any]) -> di
         config,
         {
             "model": model,
+            "temperature": 0,
             "response_format": {"type": "json_object"},
             "messages": [
                 {"role": "system", "content": prompt},
