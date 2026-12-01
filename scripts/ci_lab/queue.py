@@ -68,7 +68,8 @@ if redis.call('HSETNX', KEYS[1], 'head', ARGV[2]) == 0 then
     local held = rank_of(KEYS[1])
     if placed and rank < held then
       redis.call('HSET', KEYS[1], 'rank', rank)
-      redis.call('ZADD', KEYS[2], score(tonumber(placed), rank) - score(0, held), ARGV[1])
+      redis.call('ZADD', KEYS[2], score(tonumber(placed) - lag_of(KEYS[1]), rank) - score(0, held), ARGV[1])
+      redis.call('HDEL', KEYS[1], 'lag')
     end
     return 0
   end
