@@ -1,0 +1,154 @@
+import json
+import threading
+import tracemalloc
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from scripts.swarm_ledger import ledger_server
+from scripts.swarm_ledger.api import routes, summary, task_list
+from tests.swarm_ledger.test_task_list_memory import SLUG, TASKS, Handler, document, services
+
+pytestmark = pytest.mark.unit
+
+TABS = 4
+CHAT = 2000
+OBJECTS = ("meta", "marks", "phase_status")
+FIRST = {"tasks": 20, "phases": 40, "followups": 50, "alerts": 50, "slices": 100, "freezes": 100}
+NEWEST = {"notifications": 50}
+
+
+def served(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
+
+    doc = document(TASKS)
+    doc["chat"] = doc["chat"][:CHAT]
+    repository = SQLiteLedgerRepository(tmp_path / "ledger.sqlite3")
+    repository.import_document(SLUG, doc)
+    monkeypatch.setattr(ledger_server, "repository", repository)
+    monkeypatch.setattr(ledger_server, "SECTIONS", {})
+    monkeypatch.setattr(ledger_server, "SUMMARY_BUILDS", {})
+    monkeypatch.setattr(task_list, "HELD", {})
+    monkeypatch.setattr(ledger_server, "doctor_holds", lambda slug: ("", False))
+    monkeypatch.setattr(ledger_server.core, "now_ms", lambda: 1)
+    server: Any = services(repository)
+    server.ledger.section = ledger_server.ledger_section
+    return server
+
+
+def refused(*args: object, **kwargs: object) -> Any:
+    raise AssertionError("task rows were loaded")
+
+
+def get(server: Any, path: str) -> dict[str, Any]:
+    handler = Handler(f"/api/v1/ledgers/{SLUG}/{path}")
+    routes.handle(handler, server)
+    status, body = handler.sent
+    assert status == 200, f"{path} answered {status}: {body[:200]}"
+    return json.loads(body)
+
+
+def section(server: Any, name: str) -> None:
+    if name in OBJECTS:
+        get(server, f"sections/{name}")
+        return
+    offset: int | None = 0
+    while offset is not None:
+        offset = get(server, f"sections/{name}?offset={offset}&limit=100")["next_offset"]
+
+
+def first(server: Any, name: str, limit: int) -> None:
+    reply = get(server, f"{name}?state=open&offset=0&limit={limit}")
+    if name in NEWEST and reply.get("total", 0) > limit:
+        get(server, f"{name}?state=open&offset={reply['total'] - limit}&limit={limit}")
+
+
+def seed(server: Any) -> None:
+    for name in (*OBJECTS, *summary.LIST_PARTS):
+        section(server, name)
+    for name, limit in {**FIRST, **NEWEST}.items():
+        first(server, name, limit)
+
+
+@pytest.mark.feature("ledger-page-bounded-section-loads")
+def test_the_repository_reads_one_ledger_generation_without_loading_its_tasks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm_ledger.repository import sqlite
+    from scripts.swarm_ledger.repository.postgres import PostgresLedgerRepository
+
+    repository = served(tmp_path, monkeypatch).repository
+    before = repository.task_rows(SLUG)[0]
+    repository.apply_ops(SLUG, ops=[{"op": "join", "id": "generation-join", "by": "engineer"}])
+    after = repository.task_rows(SLUG)[0]
+    assert after > before
+    monkeypatch.setattr(repository, "task_rows", refused)
+    monkeypatch.setattr(sqlite, "read_partial", refused)
+    assert repository.generation(SLUG) == after
+    with pytest.raises(sqlite.Missing):
+        repository.generation("absent")
+    assert PostgresLedgerRepository.generation is sqlite.SQLiteLedgerRepository.generation
+
+
+@pytest.mark.feature("ledger-page-bounded-section-loads")
+def test_scalar_sections_and_a_warm_meta_answer_without_loading_task_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = served(tmp_path, monkeypatch).repository
+    warm = ledger_server.ledger_section(SLUG, "meta")
+    monkeypatch.setattr(repository, "task_rows", refused)
+    assert ledger_server.ledger_section(SLUG, "meta") == warm
+    assert all(isinstance(ledger_server.ledger_section(SLUG, name), list) for name in summary.LIST_PARTS)
+    assert len(ledger_server.ledger_section(SLUG, "chat")) == CHAT
+
+
+@pytest.mark.feature("ledger-page-bounded-section-loads")
+@pytest.mark.parametrize("name", ["meta", "marks", "phase_status"])
+def test_a_task_based_section_rebuilds_after_a_write_moves_the_generation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    repository = served(tmp_path, monkeypatch).repository
+    ledger_server.ledger_section(SLUG, name)
+    builds: list[str] = []
+    part, marks_part = summary.part, summary.marks_part
+    monkeypatch.setattr(summary, "part", lambda *args: builds.append(args[0]) or part(*args))
+    monkeypatch.setattr(summary, "marks_part", lambda *args: builds.append("marks") or marks_part(*args))
+    ledger_server.ledger_section(SLUG, name)
+    assert builds == []
+    repository.apply_ops(SLUG, ops=[{"op": "join", "id": "rebuild-join", "by": "engineer"}])
+    ledger_server.ledger_section(SLUG, name)
+    assert builds == [name]
+
+
+@pytest.mark.feature("ledger-page-bounded-section-loads")
+def test_page_seeds_and_change_rereads_at_one_revision_peak_under_half_a_task_dump(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = served(tmp_path, monkeypatch)
+    seed(server)
+    rows = task_list.rows(server.repository, SLUG)[2]
+    dump = len(json.dumps(rows, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode())
+    barrier = threading.Barrier(TABS)
+    failures: list[BaseException] = []
+
+    def tab() -> None:
+        try:
+            barrier.wait()
+            seed(server)
+            seed(server)
+        except Exception as exc:
+            failures.append(exc)
+
+    threads = [threading.Thread(target=tab) for _ in range(TABS)]
+    tracemalloc.start()
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert not failures, failures[0]
+    assert peak < dump // 2, f"{TABS} page tabs seeding twice peaked at {peak} bytes; one task rows dump is {dump}"
