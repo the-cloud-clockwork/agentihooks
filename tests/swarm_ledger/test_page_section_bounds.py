@@ -6,7 +6,7 @@ from typing import Any, cast
 
 import pytest
 
-from scripts.swarm_ledger import ledger_server
+from scripts.swarm_ledger import ledger_core, ledger_server
 from scripts.swarm_ledger.api import routes, summary, task_list
 from tests.swarm_ledger.test_task_list_memory import SLUG, TASKS, Handler, document, services
 
@@ -24,8 +24,9 @@ def served(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
 
     doc = document(TASKS)
     doc["chat"] = doc["chat"][:CHAT]
+    doc["_meta"].update(stamps={}, members={}, events=[])
     repository = SQLiteLedgerRepository(tmp_path / "ledger.sqlite3")
-    repository.import_document(SLUG, doc)
+    repository.import_document(SLUG, cast(dict[str, Any], ledger_core.normalize(doc)))
     monkeypatch.setattr(ledger_server, "repository", repository)
     monkeypatch.setattr(ledger_server, "SECTIONS", {})
     monkeypatch.setattr(ledger_server, "SUMMARY_BUILDS", {})
