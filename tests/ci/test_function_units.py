@@ -116,3 +116,46 @@ def test_a_module_level_change_invalidates_function_only_records() -> None:
     )
     assert hit == {"one", "other"}
     assert global_input is None
+
+
+CLASS_SOURCE = "class Box:\n    value = 1\n    def first(self):\n        return self.value\n    def other(self):\n        return 2\n"
+
+
+@pytest.mark.feature("recorded-function-units")
+def test_class_bodies_and_methods_record_their_own_execution_units(tmp_path: Path) -> None:
+    source = tmp_path / "hooks/sample.py"
+    source.parent.mkdir()
+    source.write_text(CLASS_SOURCE)
+    data = CoverageData(basename=str(tmp_path / ".coverage"))
+    for test, lines in {"class": [2, 3, 5], "method": [4]}.items():
+        data.set_context(f"tests/test_{test}.py::test_value|run")
+        data.add_lines({str(source): lines})
+    data.write()
+    manifest = dep_manifest.build(tmp_path / ".coverage", [], tmp_path, "base", "py3.12")
+    found = manifest["tests"]["tests/test_class.py::test_value"]
+    assert [manifest["units"][index] for index in found["units"]] == ["hooks/sample.py::Box"]
+    method = manifest["tests"]["tests/test_method.py::test_value"]
+    assert [manifest["units"][index] for index in method["units"]] == ["hooks/sample.py::Box.first"]
+
+
+@pytest.mark.feature("recorded-function-units")
+@pytest.mark.parametrize(
+    ("old", "new", "expected"),
+    [
+        (CLASS_SOURCE, CLASS_SOURCE.replace("return self.value", "return self.value + 1"), {"first"}),
+        (CLASS_SOURCE, CLASS_SOURCE.replace("value = 1", "value = 2"), {"class", "first", "other", "legacy"}),
+        (SOURCE, SOURCE.replace("def first():", "def first(value=1):"), {"module", "function"}),
+        (SOURCE, SOURCE.replace("def first():\n    return VALUE\n\n", ""), {"module", "function"}),
+    ],
+)
+def test_unit_selection_preserves_class_and_definition_dependencies(old: str, new: str, expected: set[str]) -> None:
+    names = ["Box", "Box.first", "Box.other", "<module>"] if old == CLASS_SOURCE else ["<module>", "first"]
+    tests = ["class", "first", "other", "legacy"] if old == CLASS_SOURCE else ["module", "function"]
+    manifest = {
+        "version": 2,
+        "units": [f"hooks/sample.py::{name}" for name in names],
+        "tests": {test: {"units": [index], "files": [], "escapes": False} for index, test in enumerate(tests)},
+    }
+    hit, global_input = dep_manifest.invalidated(manifest, [("hooks/sample.py", old, new)])
+    assert hit == expected
+    assert global_input is None
