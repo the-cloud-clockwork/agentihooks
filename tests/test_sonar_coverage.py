@@ -30,7 +30,7 @@ def test_sonar_uses_all_shards_without_running_tests_again() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     jobs = workflow["jobs"]
     scan = jobs["sonar"]
-    assert scan["needs"] == ["select", "reuse", "admission", "lab-verdict", "collect"]
+    assert scan["needs"] == ["select", "reuse", "admission", "lab-verdict", "collect", "unit", "unit-selected"]
     merge = next(step for step in scan["steps"] if step.get("name") == "Merge shard coverage")
     assert "pytest" not in merge["run"]
     assert "combine.sh" in merge["run"]
@@ -101,7 +101,10 @@ def test_a_dev_push_analyses_sonar_only_after_every_unit_leg() -> None:
     assert sonar["name"] == (
         "${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'sonar hand off' || 'sonar' }}"
     )
-    assert ci_budget.BUDGETS["sonar-after-unit"] == ci_budget.BUDGETS["sonar"]
+    assert {key: ci_budget.BUDGETS[key] for key in ("sonar", "sonar-after-unit")} == {
+        "sonar": 240,
+        "sonar-after-unit": 570,
+    }
 
 
 @pytest.mark.feature("dev-push-sonar-analyses-after-every-unit-leg")

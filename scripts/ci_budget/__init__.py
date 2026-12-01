@@ -34,7 +34,7 @@ BUDGETS = {
     "lint": 240,
     "lint-actions": 240,
     "docs": 120,
-    "sonar": 570,
+    "sonar": 240,
     "sonar-after-unit": 570,
     "dep-manifest": 120,
     "coverage-ratchet": 90,
