@@ -8,7 +8,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-from tests.dev_durations import CPU_DURATIONS
 from tests.duration_coverage import collected_tests, validate_coverage
 
 _ROOT = Path(__file__).parent.parent
@@ -99,7 +98,6 @@ def parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> None:
     args = parser().parse_args(argv)
     candidates = {}
-    spent: dict[str, float] = {}
     collected = collected_tests(_ROOT)
     with tempfile.TemporaryDirectory() as tmp:
         if args.ci or args.ci_run:
@@ -113,7 +111,6 @@ def main(argv: list[str] | None = None) -> None:
             for version in VERSIONS:
                 candidates[f".test_durations-{version}"] = ci_medians(folder, version, args.ci_run, collected)
             merged = ci_medians(folder, "*", args.ci_run, collected)
-            spent = median_durations(ci_samples(folder, name="cpu.json"))
         else:
             merged = median_durations(local_samples(Path(tmp)))
     candidates[".test_durations"] = merged
@@ -124,8 +121,6 @@ def main(argv: list[str] | None = None) -> None:
             durations.setdefault(node, fallback)
     for name, durations in candidates.items():
         (_ROOT / name).write_text(json.dumps(durations, indent=4, sort_keys=True) + "\n")
-    if spent := {node: seconds for node, seconds in spent.items() if node in merged}:
-        (_ROOT / CPU_DURATIONS).write_text(json.dumps(spent, indent=4, sort_keys=True) + "\n")
 
 
 def missing_shards(folder: Path, run: str) -> list[str]:
