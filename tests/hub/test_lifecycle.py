@@ -294,14 +294,73 @@ def test_a_delayed_exit_cannot_retire_a_same_name_successor(rig):
     assert rig.store.redis.get(rig.store.key("rig", "claim", "task")) == replacement.name
 
 
-def test_a_replacement_during_slot_return_aborts_the_whole_retirement(rig):
+@pytest.mark.feature("hub-exit-marker-replacement-fence")
+@pytest.mark.parametrize("returned", [False, True])
+def test_an_old_exiting_replay_preserves_a_successors_deliberate_exit(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, returned: bool
+) -> None:
+    from hooks.context import context_recycle
+    from scripts.hive.orders import Orders
+    from scripts.swarm import deliberate_exit
+    from scripts.swarm.store import SwarmConfig
+
+    monkeypatch.setattr(context_recycle, "_used", lambda _session: 0)
+    rig.store.create(SwarmConfig("rig", "/repo", max_eng=1, max_ci=0, engine="events"))
+    rig.agent = replace(rig.agent, hive="hive", conversation_id="conversation", pane_id="pane", launched_at=50)
+    replacement = successor(rig)
+    rig.store.seats.occupy(replacement.seat, replacement.name, 50)
+    rig.row["claim_generation"] = 8
+    claims = rig.bus.state("spoke-work")
+    claims.update(
+        "claim",
+        json.dumps(
+            {"state": "exiting", "claim_revision": 1, "execution": "execution", "generation": 3, "returned": returned}
+        ).encode(),
+        1,
+    )
+    claims.create("successor-claim", json.dumps({"state": "started", "claim_revision": 1}).encode())
+    own_exit = replace(
+        rig.event,
+        id="successor-exit",
+        key=replacement.execution_id,
+        version=replacement.generation,
+        data={**rig.event.data, "claim_key": "successor-claim", "task_generation": 8},
+    )
+    assert rig.react._owned(own_exit, replacement)
+    deliberate_exit.record(rig.store, "rig", replacement.name, 90)
+
+    rig.react.handle(rig.event)
+
+    assert deliberate_exit.recorded(rig.store, "rig", replacement.name)
+    assert rig.store.execution_registry.get("rig", replacement.execution_id) == replacement
+    assert rig.store.redis.get(rig.store.key("rig", "claim", "task")) == replacement.name
+    assert rig.ledger.writes == rig.returned == []
+
+    rig.react.handle(own_exit)
+    rig.react.handle(own_exit)
+
+    prefix = Orders(rig.store.redis).command_receipt("hive", "")
+    assert list(rig.store.redis.scan_iter(f"{prefix}resume:*")) == []
+    assert not deliberate_exit.recorded(rig.store, "rig", replacement.name)
+    assert rig.returned == [("rig", replacement)]
+    assert len(rig.ledger.writes) == 1
+    assert rig.row["state"] == "open"
+    assert json.loads(claims.get("successor-claim").value)["state"] == "exited"
+    assert rig.store.redis.hget(rig.store.key("rig", "agents"), replacement.name) is None
+
+
+@pytest.mark.feature("hub-exit-marker-replacement-fence")
+def test_a_replacement_during_slot_return_aborts_the_whole_retirement(rig: SimpleNamespace) -> None:
+    from scripts.swarm import deliberate_exit
+
     slots = reservation.LaunchSlots(rig.store.redis)
     assert slots.reserve("claude:a", "execution", 1, 10000)
     replacements = []
 
-    def race(store, slug, agent):
+    def race(store: RedisStore, slug: str, agent: AgentRecord) -> None:
         lifecycle.release_slot(store, slug, agent)
         replacements.append(successor(rig))
+        deliberate_exit.record(rig.store, slug, agent.name, 90)
 
     lifecycle.Lifecycle(rig.bus, rig.store, rig.ledger, release=race).handle(rig.event)
     assert len(replacements) == 1
@@ -309,6 +368,7 @@ def test_a_replacement_during_slot_return_aborts_the_whole_retirement(rig):
     assert not slots.reserve("claude:a", "other", 1, 10000)
     assert rig.store.execution_registry.get("rig", "successor") == replacements[0]
     assert rig.store.redis.get(rig.store.key("rig", "claim", "task")) == rig.agent.name
+    assert deliberate_exit.recorded(rig.store, "rig", rig.agent.name)
 
 
 def test_a_new_task_claim_generation_is_never_reopened_by_the_old_exit(rig):

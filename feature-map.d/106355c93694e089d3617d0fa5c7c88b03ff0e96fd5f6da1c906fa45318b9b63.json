@@ -1,0 +1,19 @@
+{
+  "id": "ledger-export-answer-abandoned",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-export-answer-deadline",
+  "behaviour": "A warm ledger writer export answer is bound to its caller: an export the caller waits for returns its pooled connection to the idle list, an export whose caller hangs up has its running statement cancelled and its connection closed instead of pooled, and a short write takes a pool slot while an abandoned export still holds one, because exports may hold only half of the pool.",
+  "seam": "scripts.swarm_ledger.warm_writer.serve answering an export over its unix socket, observed through the Postgres Pool and Connection in scripts.swarm_ledger.repository.postgres",
+  "tests": [
+    "tests/swarm_ledger/test_export_answer_deadline.py::test_an_export_its_caller_waits_for_returns_its_connection_to_the_idle_pool",
+    "tests/swarm_ledger/test_export_answer_deadline.py::test_an_export_whose_caller_hangs_up_is_cancelled_and_its_connection_closed",
+    "tests/swarm_ledger/test_export_answer_deadline.py::test_a_short_write_takes_a_connection_while_an_abandoned_export_runs",
+    "tests/swarm_ledger/test_export_answer_deadline.py::test_exports_hold_at_most_half_the_pool_and_a_write_takes_the_rest",
+    "tests/swarm_ledger/test_export_answer_deadline.py::test_an_export_the_full_pool_refuses_gives_back_its_export_slot",
+    "tests/swarm_ledger/test_export_answer_deadline.py::test_an_export_stalled_between_reads_closes_its_connection_once_its_caller_hangs_up",
+    "tests/swarm_ledger/test_export_answer_deadline.py::test_an_abandoned_export_starts_no_statement_and_closes_its_connection",
+    "tests/swarm_ledger/test_export_answer_deadline.py::test_an_abandoned_export_takes_no_new_connection",
+    "tests/swarm_ledger/test_export_answer_deadline.py::test_exports_wait_for_the_pool_to_measure_the_server_before_a_second_takes_a_slot",
+    "tests/swarm_ledger/test_export_answer_deadline.py::test_a_pool_of_two_waits_out_the_checkout_deadline_for_its_one_export_slot"
+  ]
+}

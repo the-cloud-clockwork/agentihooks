@@ -7,6 +7,7 @@ reservation back and give that seat to no other lane."""
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from scripts.inbox import store as inbox_store
@@ -35,13 +36,30 @@ TEXT = (
 )
 
 
+def _places(lane: str, task: dict) -> str:
+    return ""
+
+
+def _anywhere(lane: str, task: dict[str, Any], holder: AgentRecord) -> bool:
+    return True
+
+
+@dataclass(frozen=True)
+class Placement:
+    """probe(lane, task) says why placement refuses the task now, empty when it would place; eligible(lane, task,
+    holder) says whether the holder's hive could place the task once the holder leaves."""
+
+    probe: Callable[[str, dict[str, Any]], str] = _places
+    eligible: Callable[[str, dict[str, Any], AgentRecord], bool] = _anywhere
+
+
 @dataclass(frozen=True)
 class Seats:
     rows: dict
     ended: Callable
     owner: Callable
     ready: Callable
-    placement: Callable
+    placement: Placement
     view: Callable[..., Any] | None = None
 
     def holds(self, agent) -> bool:
@@ -65,10 +83,6 @@ class Seats:
         extra: dict[str, Any] = {"claims": claims} if claims is not None else {}
         ready: Callable[..., list[dict[str, Any]]] = self.ready
         return ready(slug, store, self.rows, doc, lane, dispatched, **extra)
-
-
-def _places(lane: str, task: dict) -> str:
-    return ""
 
 
 def probe(runtime, lane: str, task: dict) -> str:
@@ -124,10 +138,10 @@ def preferred(task: dict, doc: dict, graph: dict, back: set[str] | None = None) 
 
 
 def step(
-    slug: str, store: RedisStore, rows: dict, doc: dict, full: dict, now_ms: int, probe: Callable = _places
+    slug: str, store: RedisStore, rows: dict, doc: dict, full: dict, now_ms: int, placement: Placement = Placement()
 ) -> list[str]:
     """full maps each lane whose every seat is busy to its claimable tasks in claim order and its live holders;
-    probe(lane, task) returns why placement refuses the task now, empty when it would place."""
+    placement probes each waiting task and the holders whose hives could take it."""
     from scripts.hive import placement_waits
     from scripts.swarm import claim_order
 
@@ -150,8 +164,9 @@ def step(
                 doc,
                 graph,
                 back,
+                partial(placement.eligible, lane, task),
             )
-            if victim is not None and not probe(lane, task):
+            if victim is not None and not placement.probe(lane, task):
                 asked[victim.name] = json.dumps([task["id"], now_ms])
                 redis.hset(store.key(slug, ASKED), victim.name, asked[victim.name])
                 redis.hset(store.key(slug, VICTIMS), victim.name, task["id"])
@@ -214,8 +229,9 @@ def _victim(
     doc: dict[str, Any],
     graph: dict[str, Any],
     back: set[str],
+    fits: Callable[[AgentRecord], bool],
 ) -> AgentRecord | None:
-    lower = [a for a in holders if not preferred(rows.get(a.task, {}), doc, graph, back)]
+    lower = [a for a in holders if not preferred(rows.get(a.task, {}), doc, graph, back) and fits(a)]
     return max(lower, key=lambda a: (a.task in back, ledger_rank.order(rows[a.task]), a.started_at), default=None)
 
 
