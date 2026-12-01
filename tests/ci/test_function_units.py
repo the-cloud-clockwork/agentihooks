@@ -200,8 +200,8 @@ def test_a_class_that_appears_or_disappears_keeps_every_recorded_executor(old: s
 @pytest.mark.feature("recorded-function-units")
 def test_a_one_line_method_body_change_stays_inside_the_method() -> None:
     manifest = unit_manifest(["Box", "Box.first", "other"], ["class", "first", "other"])
-    changed = [("hooks/sample.py", ONE_LINE_METHOD, ONE_LINE_METHOD.replace("return 1", "return 2"))]
-    assert dep_manifest.invalidated(manifest, changed) == ({"first"}, None)
+    new = ONE_LINE_METHOD.replace("return 1", "return 2")
+    assert dep_manifest.invalidated(manifest, [("hooks/sample.py", ONE_LINE_METHOD, new)]) == ({"first"}, None)
 
 
 @pytest.mark.feature("recorded-function-units")
