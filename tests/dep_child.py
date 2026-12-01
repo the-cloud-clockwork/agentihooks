@@ -71,8 +71,7 @@ def follow(children: str, root: str) -> None:
             return
         try:
             path = os.path.normpath(args[0].co_filename)
-            if path.startswith(root) and path not in seen:
-                seen.add(path)
+            if path.startswith(root):
                 os.write(descriptor, os.fsencode(path + "\n"))
         except (OSError, ValueError):
             pass
