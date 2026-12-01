@@ -124,6 +124,7 @@ def build(coverage_file: Path, inputs: list[Path], root: Path, commit: str, envi
         test: {"units": sorted(index[name] for name in found), "files": [], "escapes": False}
         for test, found in executed.items()
     }
+    shared: dict[tuple[tuple[Any, ...], ...], list[list[Any]]] = {}
     for report in inputs:
         for line in filter(str.strip, report.read_text().splitlines()):
             seen = json.loads(line)
@@ -131,8 +132,8 @@ def build(coverage_file: Path, inputs: list[Path], root: Path, commit: str, envi
             test["files"] = sorted(set(test["files"]) | set(seen["files"]))
             test["escapes"] = test["escapes"] or seen["escapes"]
             if "reasons" in seen:
-                merged = {tuple(reason) for reason in [*test.get("reasons", ()), *seen["reasons"]]}
-                test["reasons"] = sorted([list(reason) for reason in merged])
+                merged = tuple(sorted({tuple(reason) for reason in [*test.get("reasons", ()), *seen["reasons"]]}))
+                test["reasons"] = shared.setdefault(merged, [list(reason) for reason in merged])
     return {
         "version": 2,
         "commit": commit,

@@ -1454,6 +1454,7 @@ def test_the_build_unions_each_tests_escape_reasons_across_reports_and_keeps_a_l
                 {"test": "t::merged", "files": ["x"], "escapes": True, "reasons": [fixture, system]},
                 {"test": "t::unknown", "files": [], "escapes": True},
                 {"test": "t::clean", "files": [], "escapes": False},
+                {"test": "t::same", "files": [], "escapes": True, "reasons": [fixture, system, dynamic]},
             )
         )
     )
@@ -1464,8 +1465,10 @@ def test_the_build_unions_each_tests_escape_reasons_across_reports_and_keeps_a_l
     assert manifest["tests"] == {
         "t::clean": {"units": [], "files": [], "escapes": False},
         "t::merged": {"units": [], "files": ["x"], "escapes": True, "reasons": [dynamic, system, fixture]},
+        "t::same": {"units": [], "files": [], "escapes": True, "reasons": [dynamic, system, fixture]},
         "t::unknown": {"units": [], "files": [], "escapes": True},
     }
+    assert manifest["tests"]["t::same"]["reasons"] is manifest["tests"]["t::merged"]["reasons"]
 
 
 def test_changes_list_both_sides_of_a_rename_and_fail_on_an_unknown_revision(tmp_path: Path) -> None:
