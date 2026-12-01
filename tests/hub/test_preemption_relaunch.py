@@ -33,7 +33,7 @@ def episode(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> 
     store.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1, engine="events"))
     found = doc([task("lower"), task("higher", rank="high"), task("urgent", rank="urgent"), task("other")])
     if getattr(request, "param", False):
-        found["freezes"] = [{"verb": "focus", "target": f"tasks/{key}"} for key in ("lower", "higher")]
+        found["freezes"] = [{"verb": "focus", "target": f"tasks/{key}"} for key in ("lower", "higher", "urgent")]
     rows = {row["id"]: row for row in found["tasks"]}
     ledger: Any = DocLedger(found)
     source: Any = SimpleNamespace(
