@@ -1,5 +1,6 @@
 """A ledger watch exits cleanly once the session that started it is gone, also when only its shell is left and init
-adopted that shell, and keeps running when it started with parent 1."""
+adopted that shell, when a later process took the session's pid and when nobody reads its output any more; it keeps
+running when it started with parent 1 and when its live session cannot be read."""
 
 import functools
 import os
@@ -8,7 +9,7 @@ import sys
 import types
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 import pytest
 
@@ -33,12 +34,12 @@ def snapshot(rev: int, cursor: str) -> tuple[str, dict[str, Any], str]:
     return "snapshot", {"ledger": ledger(rev)}, cursor
 
 
-def process(root: Path, pid: int, comm: str, ppid: int) -> None:
-    """Write one process into a fake /proc: its command name and its parent."""
+def process(root: Path, pid: int, comm: str, ppid: int, start: int = 100) -> None:
+    """Write one process into a fake /proc: its command name, its parent and its start time, field 22 of its stat."""
     folder = root / str(pid)
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "comm").write_text(f"{comm}\n")
-    (folder / "stat").write_text(f"{pid} ({comm}) S {ppid} 0 0\n")
+    (folder / "stat").write_text(f"{pid} ({comm}) S {ppid} {' '.join(['0'] * 17)} {start}\n")
 
 
 def hosted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
@@ -49,6 +50,7 @@ def hosted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     process(root, SHELL, "bash", SESSION)
     monkeypatch.setattr(os, "getppid", lambda: SHELL)
     monkeypatch.setattr(account_sessions, "agent_pid", functools.partial(account_sessions.agent_pid, proc=root))
+    monkeypatch.setattr(watch_ledger, "PROC", root, raising=False)
     return root
 
 
@@ -95,6 +97,22 @@ def operator_lines(out: str) -> list[str]:
 
 def stopped(out: str) -> list[str]:
     return [text for text in out.splitlines() if text.startswith("STOPPED ledger watch:")]
+
+
+def deaf(monkeypatch: pytest.MonkeyPatch) -> TextIO:
+    """Point stdout at a pipe whose reader has closed, as the Monitor socket is once its session is gone; that stream."""
+    read, write = os.pipe()
+    os.close(read)
+    closed = os.fdopen(write, "w")
+    monkeypatch.setattr(sys, "stdout", closed)
+    return closed
+
+
+def exit_flush(stream: TextIO) -> None:
+    """Write, flush and close stream as the interpreter does at exit; raises when that flush would fail."""
+    stream.write("exit flush\n")
+    stream.flush()
+    stream.close()
 
 
 @pytest.mark.feature("ledger-watch-exits-when-its-session-is-gone")
@@ -199,3 +217,92 @@ def test_a_watch_started_with_parent_one_keeps_running(
     assert operator_lines(out)[-1] == 'OPERATOR rev=6 note added [n-6]: "note 6"'
     assert sleeps == [0.5, 0.5]
     assert stopped(out) == []
+
+
+@pytest.mark.feature("ledger-watch-exits-when-its-session-is-gone")
+def test_a_watch_whose_session_exits_with_nobody_reading_its_output_exits_cleanly_between_passes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    root = hosted(monkeypatch, tmp_path)
+    streams: list[TextIO] = []
+
+    def gone() -> None:
+        recycled(root)
+        streams.append(deaf(monkeypatch))
+
+    watched(monkeypatch, nap=gone)
+    cursors: list[str | None] = []
+    outcomes = [[snapshot(5, "c-5")], SystemExit("the watch connected again")]
+    monkeypatch.setattr(watch_ledger, "stream", scripted(outcomes, cursors))
+    with pytest.raises(SystemExit) as raised:
+        watch_ledger.main()
+    assert raised.value.code == 0
+    assert cursors == [None]
+    exit_flush(streams[0])
+
+
+@pytest.mark.feature("ledger-watch-exits-when-its-session-is-gone")
+def test_a_watch_whose_session_exits_mid_stream_with_nobody_reading_its_output_exits_cleanly(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    root = hosted(monkeypatch, tmp_path)
+    watched(monkeypatch)
+    streams: list[TextIO] = []
+    cursors: list[str | None] = []
+
+    def frames() -> Iterator[Any]:
+        yield snapshot(5, "c-5")
+        recycled(root)
+        streams.append(deaf(monkeypatch))
+        yield snapshot(6, "c-6")
+
+    monkeypatch.setattr(watch_ledger, "stream", scripted([frames(), SystemExit("the watch connected again")], cursors))
+    with pytest.raises(SystemExit) as raised:
+        watch_ledger.main()
+    assert raised.value.code == 0
+    assert cursors == [None]
+    exit_flush(streams[0])
+
+
+@pytest.mark.feature("ledger-watch-exits-when-its-session-is-gone")
+def test_a_watch_keeps_running_while_its_live_session_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    root = hosted(monkeypatch, tmp_path)
+    sleeps = watched(monkeypatch)
+    cursors: list[str | None] = []
+
+    def frames() -> Iterator[Any]:
+        yield snapshot(5, "c-5")
+        for name in ("comm", "stat"):
+            (root / str(SESSION) / name).unlink()
+            (root / str(SESSION) / name).mkdir()
+        yield snapshot(6, "c-6")
+
+    outcomes = [frames(), [snapshot(7, "c-7")], SystemExit("end of script")]
+    monkeypatch.setattr(watch_ledger, "stream", scripted(outcomes, cursors))
+    with pytest.raises(SystemExit) as raised:
+        watch_ledger.main()
+    out = capsys.readouterr().out
+    assert raised.value.code == "end of script"
+    assert cursors == [None, "c-6", "c-7"]
+    assert operator_lines(out)[-1] == 'OPERATOR rev=7 note added [n-7]: "note 7"'
+    assert sleeps == [0.5, 0.5]
+    assert stopped(out) == []
+
+
+@pytest.mark.feature("ledger-watch-exits-when-its-session-is-gone")
+def test_a_watch_stops_once_a_later_process_takes_its_session_pid(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    root = hosted(monkeypatch, tmp_path)
+    watched(monkeypatch, nap=lambda: process(root, SESSION, "claude", 1, start=200))
+    cursors: list[str | None] = []
+    outcomes = [[snapshot(5, "c-5")], SystemExit("the watch connected again")]
+    monkeypatch.setattr(watch_ledger, "stream", scripted(outcomes, cursors))
+    with pytest.raises(SystemExit) as raised:
+        watch_ledger.main()
+    out = capsys.readouterr().out
+    assert raised.value.code == 0
+    assert cursors == [None]
+    assert stopped(out) == [f"STOPPED ledger watch: the session {SESSION} that started it is gone"]
