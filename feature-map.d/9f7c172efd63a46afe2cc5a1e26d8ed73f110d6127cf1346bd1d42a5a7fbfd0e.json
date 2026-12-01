@@ -8,6 +8,11 @@
     "tests/test_ci_sonar_workflow.py::test_pr_sonar_waits_for_each_coverage_producer",
     "tests/test_ci_sonar_workflow.py::test_pr_sonar_allows_the_inactive_coverage_producer_to_skip",
     "tests/test_sonar_coverage.py::test_pr_sonar_uses_light_pool_while_dev_analysis_keeps_standard_pool",
-    "tests/test_ci_budget.py::test_sonar_report_preserves_the_dev_analysis_budget"
+    "tests/test_ci_budget.py::test_sonar_report_preserves_the_dev_analysis_budget",
+    "tests/test_ci_sonar_workflow.py::test_pr_sonar_prepares_reused_coverage_beside_the_unit_producers",
+    "tests/test_ci_sonar_workflow.py::test_pr_sonar_carries_protected_coverage_only_in_the_preparation_job",
+    "tests/test_ci_sonar_workflow.py::test_pr_sonar_preparation_uploads_hidden_coverage_and_an_empty_completion_marker",
+    "tests/test_ci_sonar_workflow.py::test_pr_sonar_rejects_failed_preparation_before_downloading_coverage",
+    "tests/test_ci_sonar_workflow.py::test_pr_sonar_requires_the_prepared_coverage_marker_before_arrivals"
   ]
 }
