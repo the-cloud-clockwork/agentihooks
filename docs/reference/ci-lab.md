@@ -95,7 +95,10 @@ positive. Shed fractions and `auditShare` range from 0 to 1; `moduleSweeps` is a
 the daily budget spent; reaching it sheds that class and every less urgent class. In this
 example, backfill is shed at half the daily budget remaining, promotion at a quarter and queue
 at a tenth; each stays shed as the remaining budget falls further.
-Hotfix and pull request work remain admitted. The budget resets on the next UTC day. Until
+Only queue, promotion and backfill work spend this budget. Hotfix and pull request core
+minutes are counted in separate daily counters and remain visible in the per class
+`ci_lab_core_seconds_total` metric. They do not reduce the sheddable budget.
+Hotfix and pull request work remain admitted. All counters roll over on the next UTC day. Until
 then the queued units of a shed class wait in the queue, and its running units finish. See
 [Scheduler loop](#scheduler-loop) for admission rules.
 
