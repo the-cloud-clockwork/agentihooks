@@ -74,7 +74,11 @@ def test_each_summary_object_has_its_own_read(live: dict[str, Any], monkeypatch:
         }
     status, reply = request(live, "GET", f"sections/{name}")
     assert status == 200
-    assert reply == {"data": expected, "revision": resources.revision(expected)}
+    assert reply["data"] == expected
+    assert reply["revision"] == resources.revision(expected)
+    if name == "marks":
+        assert reply["total"] == len(set(expected["frozen"]) | set(expected["held"]))
+        assert reply["next_offset"] is None
 
 
 @pytest.mark.feature("ledger-section-reads")

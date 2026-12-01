@@ -89,7 +89,7 @@ def test_open_read_tasks_path_reads_task_rows_and_folds_in_the_frozen_marks(monk
 
 
 @pytest.mark.feature("ledger-summary-read")
-def test_open_read_non_tasks_path_skips_marks_and_uses_an_empty_frozen_set(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_open_read_non_graph_path_skips_marks_and_uses_an_empty_frozen_set(monkeypatch: pytest.MonkeyPatch) -> None:
     captured: dict[str, Any] = {}
     monkeypatch.setattr(routes, "collection", lambda services, slug, path: ["row-a"])
 
@@ -100,8 +100,8 @@ def test_open_read_non_tasks_path_skips_marks_and_uses_an_empty_frozen_set(monke
     monkeypatch.setattr(routes.summary, "view_rows", fake_view_rows)
     monkeypatch.setattr(routes.resources, "open_page", lambda view, query: view)
     services = cast(Any, SimpleNamespace())
-    result = routes.open_read(services, "slug-x", "phases", {})
-    assert captured["args"] == ("phases", ["row-a"], set())
+    result = routes.open_read(services, "slug-x", "followups", {})
+    assert captured["args"] == ("followups", ["row-a"], set())
     assert result == []
 
 
