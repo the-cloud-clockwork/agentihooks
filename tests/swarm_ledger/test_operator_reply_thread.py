@@ -140,18 +140,31 @@ out.page = recentPage("t2/comments", rows, (e) => e.id, COMMENT_PAGE).map((e) =>
 
 
 @pytest.mark.feature("operator-answer-threads-under-his-comment")
-def test_a_new_answer_to_an_old_chat_line_is_on_the_chat_page_the_badge_marks_read() -> None:
+def test_a_new_answer_to_an_old_chat_line_counts_unread_until_the_chat_page_shows_it() -> None:
     body = """
-const rows = Array.from({length: 51}, (_, i) => ({id: `m${i + 1}`, at: i + 1}));
-rows.push({id: "r", reply_to: "m1", at: 52});
+const rows = Array.from({length: 51}, (_, i) => ({id: `m${i + 1}`, by: "master", at: i + 1}));
+rows.push({id: "r", by: "master", reply_to: "m1", at: 52});
+out.unread = unreadCount(rows, 51);
 const page = recentPage("chat", rows, () => null);
 out.head = page.slice(0, 3).map((e) => e.id);
 out.rows = page.length;
-out.newest = Math.max(...page.map((e) => e.at));
+out.newestShown = Math.max(...page.map((e) => e.at)) === Math.max(...rows.map((e) => e.at));
 out.answers = page.filter((e) => answers.has(e)).map((e) => e.id);
 """
+    out = run_node(paged_source() + function_source("chat.js", "unreadCount"), body)
+    assert out == {"unread": 1, "head": ["m1", "r", "m4"], "rows": 50, "newestShown": True, "answers": ["r"]}
+
+
+@pytest.mark.feature("operator-answer-threads-under-his-comment")
+def test_a_jump_to_a_comment_behind_the_page_opens_the_page_that_holds_it() -> None:
+    body = """
+const rows = Array.from({length: 9}, (_, i) => ({id: `c${i + 1}`}));
+rows.push({id: "r", reply_to: "c1"});
+wanted.id = "c2";
+out.page = recentPage("t3/comments", rows, (e) => e.id, COMMENT_PAGE).map((e) => e.id);
+"""
     out = run_node(paged_source(), body)
-    assert out == {"head": ["m1", "r", "m4"], "rows": 50, "newest": 52, "answers": ["r"]}
+    assert out == {"page": ["c1", "r", "c2", "c3", "c4", "c5", "c6", "c7", "c8", "c9"]}
 
 
 @pytest.mark.feature("paged-done-rows-refresh-on-late-events")

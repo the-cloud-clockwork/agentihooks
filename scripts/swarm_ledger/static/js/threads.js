@@ -100,8 +100,8 @@ export function threaded(list) {
 
 export function recentPage(key, list, idOf, page) {
   const index = new Map(list.map((e, i) => [e, i]));
-  const latest = (unit) => Math.max(...unit.map((e) => index.get(e)));
-  const byActivity = threads(list).sort((a, b) => latest(a) - latest(b)).flatMap(([top, ...rest]) => [...rest, top]);
+  const ranked = threads(list).map((unit) => [Math.max(...unit.map((e) => index.get(e))), unit]);
+  const byActivity = ranked.sort((a, b) => a[0] - b[0]).flatMap(([, [top, ...rest]]) => [...rest, top]);
   const shown = new Set(lastPage(key, byActivity, idOf, page));
   return threaded(list).filter((e) => shown.has(e));
 }
