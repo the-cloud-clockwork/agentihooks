@@ -3090,12 +3090,13 @@
       "id": "hub-preemption-victim-rotation",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-preempt-victim-rotation",
-      "behaviour": "Preemption skips a victim task for thirty minutes across successor holders, new waiting tasks and store reconstruction. It asks another eligible holder or nobody when only recent victims remain. At exactly thirty minutes the task is eligible again; remaining holders keep their rank and newest start order, and urgent holders stay exempt and focused nonurgent holders yield only to urgent waiting work when no eligible unfocused holder exists.",
+      "behaviour": "Preemption skips a victim task for thirty minutes across successor holders, new waiting tasks and store reconstruction. It asks another eligible holder or nobody when only recent victims remain. At exactly thirty minutes the task is eligible again; remaining holders keep their rank and newest start order, and nondeferred urgent holders stay exempt and focused nonurgent holders yield only to urgent waiting work when no eligible unfocused holder exists.",
       "seam": "preempt.step through the hub relaunch fixture; victim task history; thirty minute boundary",
       "tests": [
         "tests/hub/test_preemption_relaunch.py::test_recent_victim_task_rotates_to_other_holder",
         "tests/hub/test_preemption_relaunch.py::test_recent_victim_task_waits_for_thirty_minutes",
-        "tests/hub/test_preemption_relaunch.py::test_victim_task_history_survives_claim_refund_and_expires"
+        "tests/hub/test_preemption_relaunch.py::test_victim_task_history_survives_claim_refund_and_expires",
+        "tests/hub/test_preemption_relaunch.py::test_urgent_task_claims_the_seat_released_by_a_focused_nonurgent_holder"
       ],
       "rules": [
         "preempt-repeated-victim-task"
