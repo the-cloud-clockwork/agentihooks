@@ -240,8 +240,9 @@ _BLOCKED_PATTERNS = [
     (
         re.compile(
             r"git\s+tag\b"
-            r"(?![ \t]+(?:-l|--list|--contains)(?:=[^\s]+)?"
-            r"(?:[ \t]+(?:(?:-l|--list|--contains)(?:=[^\s]+)?|[^-\s]\S*))*[ \t]*(?:\n|$))"
+            r"(?!(?=[^\n]*[ \t](?:-l|--list|--contains|--points-at|--merged|--no-merged)(?:[ \t=\n]|$))"
+            r"(?:[ \t]+(?:(?:-l|--list|--contains|--points-at|--merged|--no-merged)(?:=[^\s]+)?"
+            r"|--(?:sort|exclude)(?:=[^\s]+|[ \t]+-?[^-\s]\S*)|[^-\s]\S*))+[ \t]*(?:\n|$))"
         ),
         "Git tagging is blocked — tags and releases should not be created locally.\n\n"
         "Recommended approach: create a GitHub Actions workflow with workflow_dispatch\n"
