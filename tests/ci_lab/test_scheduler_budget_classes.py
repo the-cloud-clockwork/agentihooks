@@ -32,4 +32,5 @@ def test_pull_request_and_hotfix_spend_never_sheds_queue(lab: Callable[..., Run]
     assert next_grant.unit == queued
     run.tick(1300)
     assert spending.spent() == 0.0
+    assert spending.spent(cls) == 220.0
     assert f'ci_lab_core_seconds_total{{class="{cls}"}} 13200.0' in run.engine.registry.render()

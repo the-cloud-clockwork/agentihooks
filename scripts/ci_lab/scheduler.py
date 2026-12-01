@@ -1885,7 +1885,7 @@ class Scheduler:
         if uploaded is not None and self.queue.tally(job):
             metrics.observe_unit(self.registry, CLASSES[tier], job.unit.kind, job.requirement.slots, uploaded[0])
             if self.spending is not None:
-                self.spending.charge(job.requirement.slots, float(uploaded[0].get("seconds") or 0.0))
+                self.spending.charge(job.requirement.slots, float(uploaded[0].get("seconds") or 0.0), CLASSES[tier])
         if not self._rerun(job):
             slot.outcome = job.outcome
             self._remember(job, uploaded, state)
