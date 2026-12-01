@@ -60,16 +60,27 @@ def fresh(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.feature("ledger-page-reply-size")
 def test_a_summary_whose_marks_would_pass_the_reply_limit_answers_without_them(
-    live: dict, monkeypatch: pytest.MonkeyPatch
+    live: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fresh(monkeypatch)
     status, reply = request(live, "GET", "summary")
     assert status == 200, reply
     assert "marks" not in reply["data"]
-    status, marks = request(live, "GET", "sections/marks")
-    assert status == 200, marks
-    assert f"{LIVE}0000" in {node.partition("/")[2] for node in marks["data"]["frozen"]}
-    holding = {**reply["data"], "marks": marks["data"]}
+    found: dict[str, set[str]] = {"frozen": set(), "held": set()}
+    offset = 0
+    while True:
+        status, marks = request(live, "GET", f"sections/marks?offset={offset}&limit=100")
+        assert status == 200, marks
+        assert resources.reply_size(marks) <= resources.MAX_REPLY
+        for key in found:
+            found[key].update(marks["data"][key])
+        if marks["next_offset"] is None:
+            break
+        assert marks["next_offset"] > offset
+        offset = marks["next_offset"]
+    assert sum(len(nodes) for nodes in found.values()) == marks["total"]
+    assert f"{LIVE}0000" in {node.partition("/")[2] for node in found["frozen"]}
+    holding = {**reply["data"], "marks": {key: sorted(nodes) for key, nodes in found.items()}}
     assert resources.reply_size({"data": holding, "revision": resources.revision(holding)}) > resources.MAX_REPLY
 
 
