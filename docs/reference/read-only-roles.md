@@ -106,7 +106,8 @@ commands inside `$(...)`, backticks, `<(...)`, `bash -c` scripts and `eval`, and
 the substitutions inside unquoted heredoc bodies. It refuses the first simple
 command that writes outside the allowed folders. A process substitution stays
 part of the command it sits in, so `git tag <(true) -d v1` is one `git tag`
-command and is refused.
+command and is refused. `source <(...)` and `. <(...)` are refused, because
+they run the output of the command inside.
 
 ### Redirects
 

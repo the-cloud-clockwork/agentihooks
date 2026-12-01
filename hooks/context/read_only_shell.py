@@ -11,6 +11,7 @@ from typing import NamedTuple
 from hooks.context.credential_guard import HEREDOC, strip_heredocs
 
 SHELLS = frozenset({"bash", "sh", "zsh", "dash"})
+SOURCES = frozenset({"source", "."})
 WRAPPERS: dict[str, frozenset[str]] = {
     "sudo": frozenset({"-u", "-g"}),
     "env": frozenset({"-u"}),
@@ -334,10 +335,10 @@ def _word_end(command: str, start: int) -> int:
 
 def _run_end(command: str, start: int) -> int:
     """The index just past the operator run at *start*, which stops before a word or a process substitution."""
-    end = start + 1
-    while end < len(command) and command[end] in OPERATORS and not command.startswith(PROCESSES, end):
-        end += 1
-    return end
+    for end in range(start + 1, len(command)):
+        if command[end] not in OPERATORS or command.startswith(PROCESSES, end):
+            return end
+    return len(command)
 
 
 def _tokens(command: str) -> Iterator[tuple[bool, str]]:
@@ -892,10 +893,21 @@ def _first(scripts: list[str], cwd: Path | None, roots: list[Path]) -> str:
     return ""
 
 
+def _operands(words: list[str]) -> list[str]:
+    """The words after the command name in *words* that are not options."""
+    return [word for word in words[1:] if not word.startswith("-")]
+
+
 def _script_input(words: list[str]) -> bool:
     """Whether a shell reads its script from its input or from a process substitution given as its first operand."""
-    operand = next((word for word in words[1:] if not word.startswith("-")), "")
-    return not operand or operand.startswith(PROCESSES)
+    operands = _operands(words)
+    return not operands or operands[0].startswith(PROCESSES)
+
+
+def _sourced(words: list[str]) -> bool:
+    """Whether source or the dot command runs the output of a process substitution given as its first operand."""
+    operands = _operands(words)
+    return "".join(words[:1]) in SOURCES and bool(operands) and operands[0].startswith(PROCESSES)
 
 
 def _nested_reason(words: list[str], cwd: Path | None, roots: list[Path]) -> str:
@@ -904,6 +916,8 @@ def _nested_reason(words: list[str], cwd: Path | None, roots: list[Path]) -> str
         return "deletes files with find -delete"
     if head in SHELLS and _script_input(words):
         return f"feeds a script to {head} on its input"
+    if _sourced(words):
+        return "sources the output of a process substitution"
     return _first(_nested(words), cwd, roots)
 
 
