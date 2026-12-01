@@ -1657,7 +1657,7 @@ def test_unit_shards_upload_their_durations_for_the_refresh() -> None:
     assert upload.get("if") in (None, "${{ !cancelled() && hashFiles('durations.json') != '' }}")
     assert upload["uses"] == "./.github/actions/retry-upload" or upload["uses"].startswith("actions/upload-artifact@")
     assert upload["with"]["name"] == "durations-${{ matrix.python-version }}-${{ matrix.shard }}"
-    assert upload["with"]["path"].split() == ["durations.json", "cpu.json", "durations.sha256", "elapsed.json"]
+    assert upload["with"]["path"].split() == ["durations.json", "durations.sha256", "elapsed.json"]
 
 
 _UNFINISHED_QUEUE_LEGS = (
@@ -2956,10 +2956,10 @@ def test_lint_keeps_the_pinned_archive_on_the_same_antoncore_app():
     assert 'echo "$ANTONCORE_REVISION"' in check["run"]
 
 
-@pytest.mark.feature("queue-shards-balance-cpu-seconds")
-def test_unit_shards_record_cpu_seconds_and_upload_them_beside_their_durations() -> None:
+@pytest.mark.feature("queue-shards-balance-wall-seconds")
+def test_unit_shards_store_their_durations_without_recording_cpu_seconds() -> None:
     steps = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]["unit"]["steps"]
     run = next(step for step in steps if step.get("name") == "Run tests")["run"]
-    upload = next(step for step in steps if step.get("name") == "Upload durations")
-    assert "--store-durations --durations-path durations.json -p tests.cpu_record --cpu-path cpu.json " in run
-    assert "cpu.json" in upload["with"]["path"].split()
+    assert "--store-durations --durations-path durations.json " in run
+    assert "tests.cpu_record" not in run
+    assert "--cpu-path" not in run

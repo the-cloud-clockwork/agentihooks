@@ -2,13 +2,17 @@
   "id": "queue-shards-balance-wall-seconds",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-shard-wall-balance",
-  "behaviour": "Merge queue unit shards balance on stored wall seconds with the worker count each queue shard runs. The queue planner keeps the stored wall seconds as its balancing costs and writes them into the snapshot the shards read, even when CPU seconds were restored, and splits every candidate shard count with the runner CPU request rounded up as the worker count, or four without a request. Every queue shard and its rerun partition their tests with that same worker count and consume the queue shard count variable so the tests they run never see it, while every other sharded run keeps four workers.",
-  "seam": "tests.queue_shards.main and _predicted, tests.conftest._shard_files, scripts.ci_cpu_quota.request_workers",
+  "behaviour": "Merge queue unit shards balance on stored wall seconds with the worker count each queue shard runs. The queue planner keeps the stored wall seconds as its balancing costs and writes them into the snapshot the shards read, and splits every candidate shard count with the runner CPU request rounded up as the worker count, or four without a request. Every queue shard and its rerun partition their tests with that same worker count and consume the queue shard count variable so the tests they run never see it, while every other sharded run keeps four workers. Unit shards record no CPU seconds, the dev durations refresh writes only wall durations even from runs that left CPU seconds, the queue split adopts no restored CPU seconds file, and every module the queue split runs imports without site packages.",
+  "seam": "tests.queue_shards.main and _predicted, tests.conftest._shard_files, scripts.ci_cpu_quota.request_workers, tests.refresh_durations.main, tests.dev_durations.main, the unit Run tests step and its Upload durations path list",
   "tests": [
     "tests/test_queue_shards.py::test_the_queue_planner_splits_with_the_workers_a_queue_shard_runs",
     "tests/test_queue_shards.py::test_a_queue_shard_partitions_with_the_workers_its_cpu_request_gives",
     "tests/test_queue_shards.py::test_the_queue_planner_prices_the_partition_each_queue_shard_runs",
-    "tests/test_queue_shards.py::test_the_queue_planner_balances_the_stored_wall_seconds_when_cpu_seconds_were_restored",
-    "tests/test_ci_cpu_quota.py::test_the_queue_worker_count_rounds_the_cpu_request_up"
+    "tests/test_queue_shards.py::test_the_queue_planner_balances_the_stored_wall_seconds",
+    "tests/test_ci_cpu_quota.py::test_the_queue_worker_count_rounds_the_cpu_request_up",
+    "tests/test_queue_shards.py::test_the_refresh_writes_only_the_wall_durations",
+    "tests/test_queue_shards.py::test_every_module_the_queue_split_runs_imports_without_site_packages",
+    "tests/test_dev_durations.py::test_main_adopts_the_restored_wall_durations_and_no_restored_cpu_seconds",
+    "tests/test_ci_workflow.py::test_unit_shards_store_their_durations_without_recording_cpu_seconds"
   ]
 }

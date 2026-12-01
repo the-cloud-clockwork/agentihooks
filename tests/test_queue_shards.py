@@ -10,7 +10,6 @@ import yaml
 
 from scripts.shard_sizing import SLOWDOWN
 from tests import refresh_durations
-from tests.dev_durations import CPU_DURATIONS
 from tests.queue_shards import STARTUP_SECONDS
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -688,42 +687,26 @@ def test_queue_sizing_consumes_reuse_after_deselection():
     assert "--reused" in sizing["run"]
 
 
-@pytest.mark.feature("queue-shards-balance-cpu-seconds")
-def test_the_refresh_keeps_the_median_cpu_seconds_of_the_kept_runs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    samples = tmp_path / "samples"
-    for run, seconds in [("10", 99.0), ("11", 1.0), ("12", 9.0), ("13", 2.0)]:
-        folder = samples / run / "durations-3.12-1"
-        folder.mkdir(parents=True)
-        (folder / "durations.json").write_text(json.dumps({"tests/t.py::test_a@serial": 1.0}))
-        spent = {"tests/t.py::test_a@serial": seconds, "tests/gone.py::test_b": 5.0}
-        (folder / "cpu.json").write_text(json.dumps(spent))
-    monkeypatch.setattr(refresh_durations, "_ROOT", tmp_path)
-    monkeypatch.setattr(refresh_durations, "collected_tests", lambda root: ["tests/t.py::test_a"])
-
-    refresh_durations.main(["--samples", str(samples), "--ci-run", "13", "--ci", "3"])
-
-    assert json.loads((tmp_path / CPU_DURATIONS).read_text()) == {"tests/t.py::test_a": 2.0}
-
-
-@pytest.mark.feature("queue-shards-balance-cpu-seconds")
-def test_the_refresh_writes_no_cpu_seconds_when_no_kept_run_measured_any(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.feature("queue-shards-balance-wall-seconds")
+@pytest.mark.parametrize("left_cpu_seconds", [False, True], ids=["wall", "wall-and-cpu"])
+def test_the_refresh_writes_only_the_wall_durations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, left_cpu_seconds: bool
 ) -> None:
     folder = tmp_path / "samples" / "13" / "durations-3.12-1"
     folder.mkdir(parents=True)
     (folder / "durations.json").write_text(json.dumps({"tests/t.py::test_a": 1.0}))
+    if left_cpu_seconds:
+        (folder / "cpu.json").write_text(json.dumps({"tests/t.py::test_a": 2.0}))
     monkeypatch.setattr(refresh_durations, "_ROOT", tmp_path)
     monkeypatch.setattr(refresh_durations, "collected_tests", lambda root: ["tests/t.py::test_a"])
 
     refresh_durations.main(["--samples", str(tmp_path / "samples"), "--ci-run", "13", "--ci", "3"])
 
-    assert (tmp_path / ".test_durations").exists()
-    assert not (tmp_path / CPU_DURATIONS).exists()
+    assert json.loads((tmp_path / ".test_durations").read_text()) == {"tests/t.py::test_a": 1.0}
+    assert not (tmp_path / ".test_durations.cpu").exists()
 
 
-@pytest.mark.feature("queue-shards-balance-cpu-seconds")
+@pytest.mark.feature("queue-shards-balance-wall-seconds")
 def test_every_module_the_queue_split_runs_imports_without_site_packages() -> None:
     root = _ROOT.parent if _ROOT.name == "mutants" else _ROOT
     steps = yaml.safe_load((root / ".github/workflows/test.yml").read_text())["jobs"]["split"]["steps"]
@@ -871,7 +854,7 @@ def test_the_queue_planner_prices_the_partition_each_queue_shard_runs(
 
 
 @pytest.mark.feature("queue-shards-balance-wall-seconds")
-def test_the_queue_planner_balances_the_stored_wall_seconds_when_cpu_seconds_were_restored(
+def test_the_queue_planner_balances_the_stored_wall_seconds(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from tests.queue_shards import main, matrix
@@ -883,7 +866,6 @@ def test_the_queue_planner_balances_the_stored_wall_seconds_when_cpu_seconds_wer
         path.write_text("")
     snapshot = tmp_path / ".test_durations"
     snapshot.write_text(json.dumps(wall))
-    (tmp_path / CPU_DURATIONS).write_text(json.dumps({**wall, "tests/test_dense.py::t": 30.0}))
     collection = tmp_path / "collected.json"
     collection.write_text(json.dumps(list(wall)))
     output = tmp_path / "plan"
