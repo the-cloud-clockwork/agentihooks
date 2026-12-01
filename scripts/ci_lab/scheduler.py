@@ -2397,6 +2397,8 @@ class MirrorExpander:
         head, base = self._files(mirror, reading), self._files(mirror, request.base)
         if request.graded_commit:
             merge_base, diffed = self._graded_base(mirror, request.graded_commit)
+            if request.tier < Priority.QUEUE:
+                grader, base = merge_base, diffed
         else:
             merge_base, diffed = self._diffed(mirror, request, base)
         workflow = self._git(mirror, "show", f"{grader}:{WORKFLOW.as_posix()}")
