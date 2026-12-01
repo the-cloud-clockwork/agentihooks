@@ -863,7 +863,7 @@ def test_a_file_over_its_leg_share_with_an_unstored_test_pytest_may_skip_stays_w
 
 def test_a_split_file_ignores_stored_tests_its_source_no_longer_has(heavy):
     write(heavy, {"tests/test_heavy1.py": "from hooks import sample\ndef test_a(): pass\ndef test_b(): pass\n"})
-    durations = {f"tests/test_heavy1.py::{name}": 200.0 for name in ("test_a", "test_b", "test_gone")}
+    durations = leg_durations({f"tests/test_heavy1.py::{name}": 200.0 for name in ("test_a", "test_b", "test_gone")})
     _, legs = decide(heavy, ["hooks/sample.py"], durations)
     units = {unit for leg in legs for unit in leg}
     assert {"tests/test_heavy1.py::test_a", "tests/test_heavy1.py::test_b"} <= units
