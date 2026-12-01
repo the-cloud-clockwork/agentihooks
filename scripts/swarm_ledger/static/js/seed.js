@@ -33,6 +33,16 @@ async function openPage(name, offset, limit) {
   return reply;
 }
 
+async function openPages(name, limit) {
+  const rows = [];
+  while (rows.length < limit) {
+    const reply = await openPage(name, rows.length, Math.min(OPEN_PAGE, limit - rows.length));
+    rows.push(...reply.data);
+    if (reply.next_offset === null || !reply.data.length) break;
+  }
+  return [name, rows];
+}
+
 function same(older, newer) {
   if (!Array.isArray(older) || !Array.isArray(newer)) return newer;
   const before = new Map(older.map((row) => [row && row.id, row]));
@@ -51,7 +61,7 @@ function countLoaded(name, row) {
 
 async function seedOnce() {
   const summary = readSummary().then(answer);
-  const pages = Object.entries(FIRST).map(([name, limit]) => openPage(name, 0, limit).then((reply) => [name, reply.data]));
+  const pages = Object.entries(FIRST).map(([name, limit]) => openPages(name, Math.max(limit, openRead[name] || 0)));
   try {
     const { data } = await summary;
     const newestPages = Object.entries(NEWEST).map(([name, limit]) => {
@@ -60,6 +70,7 @@ async function seedOnce() {
     });
     const server = { ...data };
     delete server.sections;
+    delete server.marks;
     for (const [name, rows] of [...(await Promise.all(pages)), ...(await Promise.all(newestPages))]) {
       positions[name] = new Map();
       loadedStates[name] = {};
@@ -139,7 +150,7 @@ function refreshSummary() {
       if (!held || seeding) return;
       sections = data.sections || sections;
       const next = { ...held };
-      for (const [key, value] of Object.entries(data)) if (key !== "sections") next[key] = same(held[key], value);
+      for (const [key, value] of Object.entries(data)) if (!["sections", "marks"].includes(key)) next[key] = same(held[key], value);
       next._meta = { ...data._meta, rev: heldRev };
       held = next;
       receiveLedger(held);
@@ -165,6 +176,21 @@ export function receiveSnapshot(ledger) {
   resume();
 }
 
+function changedRows(part) {
+  return part.v || [...(part.u || []), ...(part.add || [])];
+}
+
+function markInputsChanged(parts, rows) {
+  if (["freezes", "plans", "phases", "slices", "marks"].some((key) => key in parts)) return true;
+  if (!parts.tasks) return false;
+  const before = new Map((held.tasks || []).map((row) => [row.id, row]));
+  const fields = ["phase", "slice", "plan", "merged_into", "state", "lane", "depends_on", "parked_on", "out_of_scope", "done", "kind"];
+  return rows.tasks?.gone.length > 0 || changedRows(parts.tasks).some((row) => {
+    const previous = before.get(row.id);
+    return !previous || fields.some((key) => JSON.stringify(previous[key]) !== JSON.stringify(row[key]));
+  });
+}
+
 export function receiveChange(change) {
   newest = Math.max(newest, change.rev);
   if (!held || seeding || heldRev >= change.rev) return;
@@ -174,12 +200,16 @@ export function receiveChange(change) {
   }
   const parts = (change.patch && change.patch.o) || {};
   const rows = change.rows || {};
+  const refreshMarks = markInputsChanged(parts, rows);
   const next = { ...held };
   for (const [name, ids] of Object.entries(rows)) {
     const part = parts[name] || {};
-    const bodies = new Map((part.v || [...(part.u || []), ...(part.add || [])]).map((row) => [row.id, row]));
+    const bodies = new Map(changedRows(part).map((row) => [row.id, row]));
     const gone = new Set(ids.gone);
-    const list = (held[name] || []).filter((row) => !gone.has(row.id)).map((row) => bodies.get(row.id) || row);
+    const list = (held[name] || []).filter((row) => !gone.has(row.id)).map((row) => {
+      const body = bodies.get(row.id);
+      return body ? { ...body, ...(body.marks === undefined && row.marks ? { marks: row.marks } : {}) } : row;
+    });
     const known = new Set(list.map((row) => row.id));
     const added = ids.u.filter((id) => !known.has(id) && bodies.has(id)).map((id) => bodies.get(id));
     for (const row of added) countLoaded(name, row);
@@ -190,7 +220,8 @@ export function receiveChange(change) {
   heldRev = change.rev;
   receiveLedger(held);
   resume();
-  if (Object.keys(parts).some((key) => !(key in rows))) refreshSummary();
+  if (refreshMarks) seed();
+  else if (Object.keys(parts).some((key) => !(key in rows))) refreshSummary();
 }
 
 export function remoteComments(key) {
