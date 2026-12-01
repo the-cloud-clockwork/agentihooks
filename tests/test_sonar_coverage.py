@@ -188,11 +188,9 @@ def test_a_shard_uploads_its_flake_report_after_its_coverage() -> None:
     unit = [step.get("name") for step in jobs["unit"]["steps"]]
     assert unit.index("Upload coverage") < unit.index("Record flaky tests") < unit.index("Upload the flake report")
     selected = [step.get("name") for step in jobs["unit-selected"]["steps"]]
-    assert (
-        selected.index("Upload this leg's branch coverage")
-        < selected.index("Upload coverage")
-        < selected.index("Upload selected test flakes")
-    )
+    assert selected.index("Record flaky tests") < selected.index("Upload selected test records")
+    upload = jobs["unit-selected"]["steps"][selected.index("Upload selected test records")]
+    assert {".coverage", "flakes.jsonl"} <= set(upload["with"]["path"].split())
 
 
 def test_combine_takes_each_report_flattened_as_it_landed(tmp_path: Path) -> None:

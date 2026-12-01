@@ -33,6 +33,12 @@ def _jobs() -> dict:
 
 
 def _step(job: str, name: str) -> dict:
+    if job == "unit-selected" and name in (
+        "Upload coverage",
+        "Upload this leg's branch record",
+        "Upload this leg's branch coverage",
+    ):
+        name = "Upload selected test records"
     return next(step for step in _jobs()[job]["steps"] if step.get("name") == name)
 
 
@@ -58,18 +64,24 @@ def _name(template: str, leg: str = "7", attempt: str = "2") -> str:
     return (
         template.replace("${{ matrix.python-version }}", "3.12")
         .replace("${{ env.LEG }}", leg)
+        .replace("${{ matrix.leg }}", leg)
         .replace("${{ github.run_attempt }}", attempt)
     )
 
 
 @pytest.mark.parametrize("job", LEG_JOBS)
 @pytest.mark.parametrize("name", WRITER)
-def test_the_record_and_its_uploads_run_after_a_cancel_on_same_repo_pull_requests_only(job, name):
+def test_the_record_and_its_uploads_run_after_a_cancel_on_same_repo_pull_requests_only(job: str, name: str) -> None:
     step = _step(job, name)
     assert step["if"].startswith("always() && ")
     assert "cancelled()" not in step["if"]
     condition = re.sub(r" && hashFiles\('[^']+'\) != ''$", "", step["if"].removeprefix("always() && "))
     ran = {**SAME_REPO, "steps.tests.outcome": "cancelled"}
+    if job == "unit-selected" and name != WRITER[0]:
+        assert "github.event_name == 'pull_request'" in _jobs()[job]["if"]
+        assert _evaluate(condition, {**ran, "matrix.python-version": "3.12"})
+        assert not _evaluate(condition, {**ran, "matrix.python-version": "3.12", "steps.tests.outcome": "skipped"})
+        return
     assert _evaluate(condition, ran)
     for event in ("merge_group", "push", "workflow_dispatch"):
         assert not _evaluate(condition, {**ran, "github.event_name": event})
@@ -89,8 +101,13 @@ def test_a_leg_records_whenever_its_test_step_ran_even_before_its_first_result(j
 
 
 @pytest.mark.parametrize("job", LEG_JOBS)
-def test_a_leg_uploads_its_coverage_before_the_record_that_points_at_it(job):
+def test_a_leg_uploads_its_coverage_before_the_record_that_points_at_it(job: str) -> None:
     names = [step.get("name") for step in _jobs()[job]["steps"]]
+    if job == "unit-selected":
+        assert names.index("Record this leg's passed tests") < names.index("Upload selected test records")
+        assert "Upload this leg's branch coverage" not in names
+        assert "Upload this leg's branch record" not in names
+        return
     assert (
         names.index("Record this leg's passed tests")
         < names.index("Upload this leg's branch coverage")
@@ -111,19 +128,26 @@ def test_the_planner_names_the_jobs_and_steps_the_workflow_runs():
 
 
 @pytest.mark.parametrize("job", LEG_JOBS)
-def test_both_uploads_survive_a_cancel_and_carry_the_names_the_grader_reads(job):
+def test_both_uploads_survive_a_cancel_and_carry_the_names_the_grader_reads(job: str) -> None:
     record = _step(job, "Upload this leg's branch record")
     coverage = _step(job, "Upload this leg's branch coverage")
     for upload in (record, coverage):
         assert upload["uses"] == "./.github/actions/retry-upload"
         assert upload["with"]["after-cancel"] is True
         assert upload["if"].startswith("always() && ")
-        assert upload["with"]["retention-days"] == 7
-    assert record["with"]["path"] == "branch-record/record.json"
-    assert _name(record["with"]["name"]).startswith(PREFIX)
-    assert LEG.fullmatch(_name(record["with"]["name"]).removeprefix(PREFIX).rsplit("-", 1)[0])
-    assert ARTIFACT.fullmatch(_name(coverage["with"]["name"]))
-    assert coverage["with"]["path"].split() == [".coverage", ".coverage.*", "elapsed.json", "js-coverage/"]
+        assert upload["with"]["retention-days"] == (14 if job == "unit-selected" else 7)
+    if job == "unit-selected":
+        assert record == coverage
+        assert "record.json" in record["with"]["path"].split()
+        assert _name(record["with"]["name"]) == "durations-3.12-7-2"
+        assert ARTIFACT.fullmatch(_name(coverage["with"]["name"]))
+        assert {".coverage", ".coverage.*", "elapsed.json", "js-coverage/"} <= set(coverage["with"]["path"].split())
+    else:
+        assert record["with"]["path"] == "branch-record/record.json"
+        assert _name(record["with"]["name"]).startswith(PREFIX)
+        assert LEG.fullmatch(_name(record["with"]["name"]).removeprefix(PREFIX).rsplit("-", 1)[0])
+        assert ARTIFACT.fullmatch(_name(coverage["with"]["name"]))
+        assert coverage["with"]["path"].split() == [".coverage", ".coverage.*", "elapsed.json", "js-coverage/"]
     assert coverage["with"]["include-hidden-files"] is True
 
 
@@ -589,26 +613,30 @@ def test_combine_adds_every_carried_branch_database_that_holds_data(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("values", "recorded", "measured", "uploaded"),
+    ("values", "recorded", "measured"),
     [
-        ({}, True, True, False),
-        ({}, False, True, True),
-        ({}, True, False, True),
-        ({"github.base_ref": "main"}, True, True, True),
-        ({"github.event.pull_request.head.repo.full_name": "fork/r"}, True, True, True),
+        ({}, True, True),
+        ({}, False, True),
+        ({}, True, False),
+        ({"github.base_ref": "main"}, True, True),
+        ({"github.event.pull_request.head.repo.full_name": "fork/r"}, True, True),
     ],
 )
 def test_a_selected_leg_uploads_its_coverage_once_when_its_branch_coverage_carries_it(
-    values, recorded, measured, uploaded
-):
+    values: dict[str, str], recorded: bool, measured: bool
+) -> None:
     step = _step("unit-selected", "Upload coverage")
     condition = (
         step["if"]
+        .removeprefix("always() && ")
         .replace("hashFiles('branch-record/record.json')", repr("abc" if recorded else ""))
         .replace("hashFiles('.coverage')", repr("def" if measured else ""))
     )
-    assert _evaluate(condition, {**SAME_REPO, "matrix.python-version": "3.12", **values}) is uploaded
-    assert not _evaluate(condition, {**SAME_REPO, "matrix.python-version": "3.13", **values})
+    ran = {**SAME_REPO, "steps.tests.outcome": "success", **values}
+    assert _evaluate(condition, {**ran, "matrix.python-version": "3.12"})
+    assert not _evaluate(condition, {**ran, "matrix.python-version": "3.13"})
+    uploads = [s for s in _jobs()["unit-selected"]["steps"] if s.get("uses") == "./.github/actions/retry-upload"]
+    assert uploads == [step]
 
 
 def test_sonar_takes_the_branch_coverage_only_for_a_selected_scope() -> None:

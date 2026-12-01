@@ -2210,10 +2210,6 @@ jobs:
 
       - *record-leg
 
-      - *upload-branch-coverage
-
-      - *upload-record
-
       - name: Record flaky tests
         if: ${{ !cancelled() }}
         shell: bash
@@ -2224,42 +2220,30 @@ jobs:
           jq -r 'select(.outcome == "flaky") | "::warning title=Flaky test::\(.test) passed on attempt \(.attempts) in run \(.run)"' flakes.jsonl
           jq -r 'select(.crashes) | "::warning title=Worker crash::\(.test) crashed its worker \(.crashes) time(s) in run \(.run)"' flakes.jsonl
 
-      # Sonar takes a leg's branch coverage in place of this artifact, so a leg uploads its database once.
       - name: Stamp coverage with its attempt
-        if: &upload-selected-coverage matrix.python-version == '3.12' && (github.base_ref != 'dev' || github.event.pull_request.head.repo.full_name != github.repository || hashFiles('branch-record/record.json') == '' || hashFiles('.coverage') == '')
-        run: if [[ -f .coverage ]]; then echo "$GITHUB_RUN_ATTEMPT" > coverage-attempt; fi
+        if: &upload-selected-records always() && matrix.python-version == '3.12' && steps.tests.outcome != 'skipped' && steps.tests.outcome != ''
+        run: |
+          if [[ -f .coverage ]]; then echo "$GITHUB_RUN_ATTEMPT" > coverage-attempt; fi
+          if [[ -f branch-record/record.json ]]; then cp branch-record/record.json record.json; fi
 
-      - name: Upload coverage
-        if: *upload-selected-coverage
+      - name: Upload selected test records
+        if: *upload-selected-records
         uses: ./.github/actions/retry-upload
         with:
-          name: coverage-${{ matrix.python-version }}-${{ matrix.leg }}
+          name: durations-${{ matrix.python-version }}-${{ matrix.leg }}-${{ github.run_attempt }}
           path: |
             .coverage
+            .coverage.*
             coverage-attempt
             js-coverage/
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Upload selected test durations
-        if: ${{ !cancelled() && hashFiles('durations.json') != '' }}
-        uses: ./.github/actions/retry-upload
-        with:
-          name: durations-${{ matrix.python-version }}-${{ matrix.leg }}
-          path: |
+            record.json
             durations.json
             elapsed.json
-          retention-days: 14
-
-      - name: Upload selected test flakes
-        if: ${{ !cancelled() }}
-        uses: ./.github/actions/retry-upload
-        with:
-          name: flakes-${{ matrix.python-version }}-${{ matrix.leg }}
-          path: flakes.jsonl
+            flakes.jsonl
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
+          after-cancel: true
 
       - name: Check every selected test ran once or was reused
         if: steps.reuse.outputs.graded == 'true'
@@ -2599,20 +2583,23 @@ jobs:
             mkdir .coverage-shards
             mv .coverage-lone .coverage-shards/coverage-3.12-1
           fi
-          declare -A latest
-          for folder in .coverage-shards/branch-coverage-3.12-*; do
-            [[ "$folder" =~ branch-coverage-3\.12-([0-9]+)-([0-9]+)$ && -f "$folder/.coverage" ]] || continue
-            if (( BASH_REMATCH[2] > ${latest[${BASH_REMATCH[1]}]:-0} )); then latest[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}; fi
+          declare -A latest folders
+          for folder in .coverage-shards/{branch-coverage,durations}-3.12-*; do
+            [[ "$folder" =~ (branch-coverage|durations)-3\.12-([0-9]+)-([0-9]+)$ && -f "$folder/.coverage" ]] || continue
+            if (( BASH_REMATCH[3] > ${latest[${BASH_REMATCH[2]}]:-0} )); then
+              latest[${BASH_REMATCH[2]}]=${BASH_REMATCH[3]}
+              folders[${BASH_REMATCH[2]}]="$folder"
+            fi
           done
           for leg in "${!latest[@]}"; do
             shard=".coverage-shards/coverage-3.12-$leg"
             uploaded=$(cat "$shard/coverage-attempt" 2>/dev/null || echo 0)
             if (( latest[$leg] > uploaded )); then
               rm -rf "$shard"
-              mv ".coverage-shards/branch-coverage-3.12-$leg-${latest[$leg]}" "$shard"
+              mv "${folders[$leg]}" "$shard"
             fi
           done
-          rm -rf .coverage-shards/branch-coverage-3.12-*
+          rm -rf .coverage-shards/{branch-coverage,durations}-3.12-*
 
       # The merge runs while the proxy starts; the scan waits for it below.
       - name: Merge shard coverage
