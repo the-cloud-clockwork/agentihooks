@@ -154,17 +154,23 @@ def _run_install(argv: tuple[str, ...], timeout: float) -> tuple[int, str]:
 _NPM_LIST_GLOBAL: tuple[str, ...] = ("npm", "ls", "--global")
 
 
-def _npm_packages(check: tuple[str, ...]) -> tuple[str, ...]:
+def _npm_packages(check: tuple[str, ...]) -> tuple[tuple[str, ...], tuple[str, ...]]:
     prefix_len = len(_NPM_LIST_GLOBAL)
-    return check[prefix_len:] if check[:prefix_len] == _NPM_LIST_GLOBAL else ()
+    if check[:prefix_len] != _NPM_LIST_GLOBAL:
+        return (), ()
+    rest = check[prefix_len:]
+    flags = tuple(token for token in rest if token.startswith("-"))
+    packages = tuple(token for token in rest if not token.startswith("-"))
+    return flags, packages
 
 
 def satisfied(dep: Dep) -> bool:
     if dep.kind == "npm":
-        packages = _npm_packages(dep.check)
+        flags, packages = _npm_packages(dep.check)
         if len(packages) > 1:
-            prefix = dep.check[: len(dep.check) - len(packages)]
-            return all(_run((*prefix, pkg), CHECK_TIMEOUT_SECONDS) for pkg in packages) == dep.present
+            prefix = (*_NPM_LIST_GLOBAL, *flags)
+            results = [_run((*prefix, pkg), CHECK_TIMEOUT_SECONDS) for pkg in packages]
+            return all(results) if dep.present else not any(results)
     return _run(dep.check, CHECK_TIMEOUT_SECONDS) == dep.present
 
 
