@@ -1431,9 +1431,10 @@ class Scheduler:
         branch of that repository does not reach, an ejected group, listing the refs of each such repository once: the
         run is forgotten and the pending jobs of its head are dropped unless another live grade of any repository
         grades that head, since a job names its head alone. Nothing is posted, recorded as evidence or counted as
-        graded. A head dev reaches merged with its group and keeps grading to its verdict. A grade pushed to a grade
-        ref is never retired, and a listing or dev reach check git cannot produce retires nothing of that repository
-        and is named in the actions."""
+        graded. A head dev reaches merged with its group and keeps grading to its verdict, unless its units wait on a
+        shed class: no worker leases them before the next budget reset, which would queue them ahead of every live
+        group, so that grade is closed the same way. A grade pushed to a grade ref is never retired, and a listing or
+        dev reach check git cannot produce retires nothing of that repository and is named in the actions."""
         origins = self._origins()
         groups = {
             run: origin for run, origin in origins.items() if origin["tier"] == Priority.QUEUE and not origin["ref"]
@@ -1448,7 +1449,7 @@ class Scheduler:
                     for run, origin in groups.items()
                     if origin["repo"] == repo
                     and origin["head"] not in carried
-                    and not self._dev_reaches(repo, origin["head"])
+                    and (not self._dev_reaches(repo, origin["head"]) or self._stranded(run))
                 }
             except (subprocess.SubprocessError, GitAuthRefused) as error:
                 actions.append(f"cannot list the merge groups of {repo}: {error}")
@@ -1458,9 +1459,19 @@ class Scheduler:
         for run, (repo, head) in sorted(gone.items()):
             dropped = [] if head in kept else self.queue.drop(head)
             self._forget(run)
-            reason = f"no merge group ref of {repo} carries {head}"
+            reason = (
+                f"{head} merged while the {CLASSES[Priority.QUEUE]} class is shed"
+                if (repo, head) in self._reached
+                else f"no merge group ref of {repo} carries {head}"
+            )
             actions.append(f"retired {run}: {reason}, dropped {len(dropped)} pending units")
         return actions
+
+    def _stranded(self, run: str) -> bool:
+        """Return whether a live grade's last summary holds a unit held for the budget or a job no worker started while
+        the last pass shed its class, so no worker can lease them before the next budget reset."""
+        quiet = self._quiets.get(run)
+        return quiet is not None and CLASSES[quiet.tier] in self.shed and (quiet.held or bool(quiet.waiting))
 
     def _dev_reaches(self, repo: str, head: str) -> bool:
         """Return whether the dev branch of the repository reaches a merge group head, asking the expander only until
