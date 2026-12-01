@@ -1,3 +1,4 @@
+import threading
 from dataclasses import fields
 from typing import Any, Protocol, TypeGuard, cast
 
@@ -15,6 +16,9 @@ class Closing(Protocol):
 
 GRAPH = cast(Graph, hierarchy)
 CLOSING = cast(Closing, ledger_closed)
+ORDERS_KEPT = 4
+ORDERS: dict[tuple[int, frozenset[str]], tuple[list[Any], list[tuple[int, dict[str, Any]]]]] = {}
+ORDERS_LOCK = threading.Lock()
 
 PAGED = ("tasks", "phases", "followups", "alerts", "notifications", "slices", "freezes", "artifacts", "plans")
 READS = (
@@ -131,6 +135,25 @@ def is_row(value: object) -> TypeGuard[dict[str, Any]]:
 
 
 def view_rows(name: str, rows: list[Any], frozen: set[str]) -> list[tuple[int, dict[str, Any]]]:
+    """The page rows of one collection in page order; the task order is held per stored task rows object and frozen
+    set, so open first page reads at one generation order the tasks once."""
+    if name != "tasks":
+        return ordered_view(name, rows, frozen)
+    key = (id(rows), frozenset(frozen))
+    with ORDERS_LOCK:
+        held = ORDERS.get(key)
+    if held is not None and held[0] is rows:
+        return held[1]
+    built = ordered_view(name, rows, frozen)
+    with ORDERS_LOCK:
+        ORDERS.pop(key, None)
+        ORDERS[key] = (rows, built)
+        while len(ORDERS) > ORDERS_KEPT:
+            del ORDERS[next(iter(ORDERS))]
+    return built
+
+
+def ordered_view(name: str, rows: list[Any], frozen: set[str]) -> list[tuple[int, dict[str, Any]]]:
     shown = [(at, row) for at, row in enumerate(rows) if is_row(row)]
     ended = [at for at, row in shown if closed(name, row)]
     dropped = set(ended[: len(ended) - ledger_closed.KEPT])
