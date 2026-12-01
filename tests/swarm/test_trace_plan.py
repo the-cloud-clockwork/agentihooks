@@ -865,7 +865,7 @@ def run(folder, ledger, home, mode="observe", now_ms=11):
     return trace_plan.run(folder, INTENT, ledger, WHO, mode, home=home, now_ms=now_ms)
 
 
-def test_run_files_each_cut_piece_once_and_writes_the_verdict(ask, tmp_path):
+def test_run_files_each_cut_piece_once_and_writes_the_verdict(ask: Callable[..., Recorder], tmp_path: Path) -> None:
     folder, home, ledger = tmp_path / "t1", tmp_path / "home", Ledger()
     write_plan(folder)
     ask(0.9, 0.8, 0.1)
@@ -885,7 +885,7 @@ def test_run_files_each_cut_piece_once_and_writes_the_verdict(ask, tmp_path):
         "reason": "cut: a diesel generator",
     }
     write_plan(folder, DOGHOUSE + "- a dog bed | doghouse/bed | the dog sleeps on it\n")
-    fake = ask(0.9, score=None, start=3)
+    fake = ask(0.9, start=3)
     record, _ = run(folder, ledger, home)
     assert len(fake.calls) == 1
     assert ledger.followups == ["Cut from the plan: a diesel generator"]
@@ -1186,13 +1186,13 @@ def test_a_cut_identity_is_stable_and_names_swarm_task_and_piece():
     assert trace_plan.cut_id(other, key) != trace_plan.cut_id(WHO, key)
 
 
-def test_a_later_cut_is_filed_beside_the_earlier_one(ask, tmp_path):
+def test_a_later_cut_is_filed_beside_the_earlier_one(ask: Callable[..., Recorder], tmp_path: Path) -> None:
     folder, home, ledger = tmp_path / "t1", tmp_path / "home", Ledger()
     write_plan(folder)
     ask(0.9, 0.8, 0.1)
     run(folder, ledger, home)
     write_plan(folder, DOGHOUSE + "- a dog bed | doghouse/bed | the dog sleeps on it\n")
-    ask(0.1, score=None, start=3)
+    ask(0.1, start=3)
     record, _ = run(folder, ledger, home)
     assert record["accepted"] == [
         "a diesel generator | power/generator | it powers the light",
