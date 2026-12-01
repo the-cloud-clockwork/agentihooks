@@ -249,10 +249,11 @@ def session() -> int:
 
 
 def born(pid: int) -> str | None:
-    """The start time of process pid, field 22 of its stat: empty once pid is gone, None when its stat cannot be read."""
+    """The start time of process pid, field 22 of its stat: empty once pid is gone, None when its stat cannot be
+    read."""
     try:
         return (PROC / str(pid) / "stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[19]
-    except (FileNotFoundError, ProcessLookupError):
+    except FileNotFoundError:
         return ""
     except OSError:
         return None

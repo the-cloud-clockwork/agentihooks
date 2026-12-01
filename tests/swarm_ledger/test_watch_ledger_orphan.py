@@ -100,7 +100,8 @@ def stopped(out: str) -> list[str]:
 
 
 def deaf(monkeypatch: pytest.MonkeyPatch) -> TextIO:
-    """Point stdout at a pipe whose reader has closed, as the Monitor socket is once its session is gone; that stream."""
+    """Point stdout at a pipe whose reader has closed, as the Monitor socket is once its session is gone; that
+    stream."""
     read, write = os.pipe()
     os.close(read)
     closed = os.fdopen(write, "w")
