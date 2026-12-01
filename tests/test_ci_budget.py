@@ -291,10 +291,10 @@ def test_cli_requires_both_files(tmp_path, dropped):
         main(args[:index] + args[index + 2 :])
 
 
-def test_stage_budget_runs_after_every_gate_need_and_gate_required_needs_it():
+def test_stage_budget_runs_after_every_gate_need_and_gate_required_needs_it() -> None:
     jobs = _workflow_jobs()
     job, gate = jobs[ci_budget.SELF], jobs["gate-required"]
-    assert set(job["needs"]) == set(gate["needs"]) - {ci_budget.SELF, ci_budget.WATCHER}
+    assert set(job["needs"]) == (set(gate["needs"]) - {ci_budget.SELF, ci_budget.WATCHER}) | {"sonar-after-unit"}
     assert ci_budget.SELF in gate["needs"]
     assert job["if"] in (
         "${{ always() }}",

@@ -71,7 +71,8 @@ def test_sonar_takes_each_shards_coverage_after_the_producers_finish() -> None:
     }
     order = [
         "Install coverage",
-        "Carry the pull request runs' coverage of the reused tests",
+        "Download prepared pull request coverage",
+        "Verify prepared pull request coverage",
         "Take each shard's coverage as it lands",
         "Take each selected leg's latest branch coverage",
         "Merge shard coverage",

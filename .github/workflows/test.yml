@@ -2427,10 +2427,93 @@ jobs:
           REPORT: ${{ github.event_name == 'push' && '--report' || '' }}
         run: python3 -m tests.shard_budget $REPORT shard-reports/durations-*/durations.json
 
+  sonar-prepare:
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.select.result == 'success' && needs.select.outputs.scope != 'none' && needs.select.outputs.sonar != 'skip' && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['sonar'] != true }}
+    needs: [select, reuse, admission, lab-verdict, collect]
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    env:
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: maintenance.auto
+      GIT_CONFIG_VALUE_0: "false"
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install coverage
+        run: python -m pip install --constraint .github/test-requirements.lock coverage==7.17.0 PyYAML==6.0.3
+
+      - name: Mint the token that reads the pull request runs' coverage
+        id: app-token
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-actions: read
+
+      - name: Download the pull request runs' test plan
+        id: download-the-pull-request-runs-test-plan
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with: &sonar-download-the-pull-request-runs-test-plan
+          pattern: "{reused-branch,reused}-3.12"
+          path: ${{ runner.temp }}/branch-plan
+
+      - name: Download the pull request runs' test plan, wait before attempt 2
+        if: steps.download-the-pull-request-runs-test-plan.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Download the pull request runs' test plan failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Download the pull request runs' test plan, attempt 2
+        if: steps.download-the-pull-request-runs-test-plan.outcome == 'failure'
+        uses: actions/download-artifact@v8.0.2
+        with: *sonar-download-the-pull-request-runs-test-plan
+
+      - name: Carry the pull request runs' coverage of the reused tests
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GRADER: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/grader" "$GRADER"
+          cd "$RUNNER_TEMP/grader"
+          if [[ ! -f scripts/ci_branch_coverage.py ]]; then
+            echo "The grader cannot carry the pull request runs' coverage."
+            exit 0
+          fi
+          python -m scripts.ci_branch_coverage --repository "$GITHUB_REPOSITORY" \
+            --plan "$RUNNER_TEMP/branch-plan/reused-branch-3.12/reused-branch.json" \
+            --deselected "$RUNNER_TEMP/branch-plan/reused-3.12/reused.json" \
+            --repo "$GITHUB_WORKSPACE" --out "$GITHUB_WORKSPACE/.coverage-shards"
+
+      - name: Mark carried coverage ready
+        run: |
+          mkdir -p .coverage-shards
+          touch .coverage-shards/.prepared
+
+      - name: Upload prepared pull request coverage
+        uses: ./.github/actions/retry-upload
+        with:
+          name: sonar-carried-coverage
+          path: .coverage-shards/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
   sonar:
     name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'sonar hand off' || 'sonar' }}
     if: ${{ !cancelled() && needs.select.result == 'success' && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'merge_group' && needs.select.outputs.sonar != 'skip' && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['sonar'] != true }}
-    needs: [select, reuse, admission, lab-verdict, collect, unit, unit-selected]
+    needs: [select, reuse, admission, lab-verdict, collect, unit, unit-selected, sonar-prepare]
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 90 || 60 }}
     outputs:
@@ -2486,16 +2569,6 @@ jobs:
         if: steps.source.outputs.test_only != 'true'
         run: python -m pip install --constraint .github/test-requirements.lock coverage==7.17.0 PyYAML==6.0.3
 
-      - name: Mint the token that reads the pull request runs' coverage
-        id: app-token
-        if: &branch-carry github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.select.outputs.scope != 'none' && steps.source.outputs.test_only != 'true'
-        uses: actions/create-github-app-token@v3.2.0
-        with:
-          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
-          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
-          repositories: ${{ github.event.repository.name }}
-          permission-actions: read
-
       - name: Mint the token that reads this run's job states
         id: jobs-token
         if: &jobs-token github.event_name == 'push' && github.ref == 'refs/heads/dev' && needs.select.outputs.scope != 'none' && steps.source.outputs.test_only != 'true'
@@ -2516,44 +2589,26 @@ jobs:
           python .github/coverage/queue_watch.py "$PREFIX" > queue-watch.log 2>&1 &
           echo "pid=$!" >> "$GITHUB_OUTPUT"
 
-      - name: Download the pull request runs' test plan
-        id: download-the-pull-request-runs-test-plan
-        if: *branch-carry
-        continue-on-error: true
-        uses: actions/download-artifact@v8.0.2
-        with: &sonar-download-the-pull-request-runs-test-plan
-          pattern: "{reused-branch,reused}-3.12"
-          path: ${{ runner.temp }}/branch-plan
-
-      - name: Download the pull request runs' test plan, wait before attempt 2
-        if: steps.download-the-pull-request-runs-test-plan.outcome == 'failure'
-        shell: bash
-        run: |
-          echo "::warning::Download the pull request runs' test plan failed, as an artifact service outage does; retrying it once in 30 seconds."
-          sleep 30
-
-      - name: Download the pull request runs' test plan, attempt 2
-        if: steps.download-the-pull-request-runs-test-plan.outcome == 'failure'
-        uses: actions/download-artifact@v8.0.2
-        with: *sonar-download-the-pull-request-runs-test-plan
-
-      # The protected base's code filters the earlier runs' coverage, so a change cannot move it onto its own lines.
-      - name: Carry the pull request runs' coverage of the reused tests
-        if: *branch-carry
+      - name: Require prepared pull request coverage
+        if: &branch-carry github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.select.outputs.scope != 'none' && steps.source.outputs.test_only != 'true'
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          GRADER: ${{ github.event.pull_request.base.sha }}
+          PREPARATION_RESULT: ${{ needs.sonar-prepare.result }}
         run: |
-          git worktree add --detach "$RUNNER_TEMP/grader" "$GRADER"
-          cd "$RUNNER_TEMP/grader"
-          if [[ ! -f scripts/ci_branch_coverage.py ]]; then
-            echo "The grader cannot carry the pull request runs' coverage."
-            exit 0
+          if [[ "$PREPARATION_RESULT" != success ]]; then
+            echo "::error::Pull request coverage preparation did not succeed."
+            exit 1
           fi
-          python -m scripts.ci_branch_coverage --repository "$GITHUB_REPOSITORY" \
-            --plan "$RUNNER_TEMP/branch-plan/reused-branch-3.12/reused-branch.json" \
-            --deselected "$RUNNER_TEMP/branch-plan/reused-3.12/reused.json" \
-            --repo "$GITHUB_WORKSPACE" --out "$GITHUB_WORKSPACE/.coverage-shards"
+
+      - name: Download prepared pull request coverage
+        if: *branch-carry
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: sonar-carried-coverage
+          path: .coverage-shards
+
+      - name: Verify prepared pull request coverage
+        if: *branch-carry
+        run: test -f .coverage-shards/.prepared
 
       - name: Take each shard's coverage as it lands
         if: needs.select.outputs.scope != 'none' && steps.source.outputs.test_only != 'true'
@@ -3841,7 +3896,7 @@ jobs:
 
   # Reports only: it fails when it cannot read the run, never because a stage ran slow.
   stage-budget:
-    needs: [select, split, unit, unit-lost, unit-rerun, unit-selected, shard-check, test-count, collect, coverage-ratchet, lint, lint-actions, type-gate, docs, sonar, dep-manifest, mutation-plan, mutation-stats, mutation, swarm-image, worker-image, brain-smoke, writer-lock, install-smoke, kind-due, helm-kind, semgrep, ledger-load, reuse, lab-verdict]
+    needs: [select, split, unit, unit-lost, unit-rerun, unit-selected, shard-check, test-count, collect, coverage-ratchet, lint, lint-actions, type-gate, docs, sonar, sonar-after-unit, dep-manifest, mutation-plan, mutation-stats, mutation, swarm-image, worker-image, brain-smoke, writer-lock, install-smoke, kind-due, helm-kind, semgrep, ledger-load, reuse, lab-verdict]
     if: ${{ always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 3
