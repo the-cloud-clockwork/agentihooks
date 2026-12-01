@@ -81,6 +81,7 @@ def task_rows(entry_of) -> object:
 
 
 def serve_document(monkeypatch, repository: object, document: dict) -> None:
+    from scripts.swarm_ledger import ledger_server
     from scripts.swarm_ledger.api import summary, task_list
 
     entry = SimpleNamespace(generation=1, state=document, views={})
@@ -90,3 +91,4 @@ def serve_document(monkeypatch, repository: object, document: dict) -> None:
     monkeypatch.setattr(repository, "generation", lambda slug: entry.generation)
     monkeypatch.setattr(task_list, "HELD", {})
     monkeypatch.setattr(summary, "ORDERS", {})
+    monkeypatch.setattr(ledger_server, "SECTIONS", {})
