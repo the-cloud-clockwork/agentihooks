@@ -143,9 +143,15 @@ class DepInputs:
                 if self.collecting:
                     self.loose.add(opened)
         elif event in ESCAPES and test is not self.shared:
-            reason = (event, self.origin(sys._getframe(1)), bool(self.setting_up))
-            test[1].add(reason)
-            self.escaping.update((fixture, {reason, *self.escaping.get(fixture, ())}) for fixture in self.setting_up)
+            self.escape(test[1], event, sys._getframe(1))
+
+    def escape(self, reasons: set[Reason], event: str, frame: FrameType | None) -> None:
+        """Add why a process start escapes the running test or module: its event, the repository code that started
+        it, and whether a shared fixture being set up carries it on to every test that uses that fixture."""
+        reason = (event, self.origin(frame), any(fixture.scope != "function" for fixture in self.setting_up))
+        reasons.add(reason)
+        for fixture in self.setting_up:
+            self.escaping.setdefault(fixture.argname, set()).add(reason)
 
     @pytest.hookimpl(hookwrapper=True)
     def pytest_make_collect_report(self, collector: pytest.Collector) -> Iterator[None]:
@@ -190,7 +196,8 @@ class DepInputs:
                 break
 
     def module_imports(self, path: str) -> tuple[set[str], set[Reason]]:
-        """Repository files a module's imports and parent packages load now, and the reasons it imports by name."""
+        """Repository files a module's imports and parent packages load now, and a reason for each way it imports by
+        name."""
         if path not in self.parsed:
             from scripts.ci_mutation.scope import imported_names
 
@@ -229,8 +236,10 @@ class DepInputs:
         return reads, escapes
 
     @pytest.hookimpl(hookwrapper=True)
-    def pytest_fixture_setup(self, fixturedef, request):
-        self.setting_up.append(fixturedef.argname)
+    def pytest_fixture_setup(
+        self, fixturedef: pytest.FixtureDef[object], request: pytest.FixtureRequest
+    ) -> Iterator[None]:
+        self.setting_up.append(fixturedef)
         try:
             yield
         finally:

@@ -612,7 +612,7 @@ def test_collection_workflow_inputs_belong_only_to_the_module_that_reads_them(tm
 
 
 @pytest.mark.feature("dep-escape-reasons")
-def test_each_process_kind_names_the_repository_module_that_started_it_and_whether_a_fixture_carried_it(
+def test_each_process_kind_names_the_repository_module_that_started_it_and_whether_a_shared_fixture_carried_it(
     tmp_path: Path,
 ) -> None:
     (tmp_path / "spawner.py").write_text(
@@ -627,6 +627,8 @@ def test_each_process_kind_names_the_repository_module_that_started_it_and_wheth
         "import subprocess, sys\nimport pytest\n"
         "@pytest.fixture(scope='session')\n"
         "def server():\n    subprocess.run([sys.executable, '-c', 'pass'], check=True)\n"
+        "@pytest.fixture\n"
+        "def fresh():\n    subprocess.run([sys.executable, '-c', 'pass'], check=True)\n"
     )
     (tmp_path / "test_kinds.py").write_text(
         "import spawner\n"
@@ -636,6 +638,7 @@ def test_each_process_kind_names_the_repository_module_that_started_it_and_wheth
         "def test_fork():\n    spawner.fork()\n"
         "def test_first(server):\n    pass\n"
         "def test_second(server):\n    pass\n"
+        "def test_fresh(fresh):\n    pass\n"
         "def test_plain():\n    pass\n"
     )
     rows = {row["test"].split("::")[1]: row for row in _recorded_inputs(tmp_path, ["test_kinds.py"])}
@@ -646,6 +649,7 @@ def test_each_process_kind_names_the_repository_module_that_started_it_and_wheth
         "test_fork": (True, [["os.fork", "spawner.py", False]]),
         "test_first": (True, [["subprocess.Popen", "conftest.py", True]]),
         "test_second": (True, [["subprocess.Popen", "conftest.py", True]]),
+        "test_fresh": (True, [["subprocess.Popen", "conftest.py", False]]),
         "test_plain": (False, None),
     }
 
