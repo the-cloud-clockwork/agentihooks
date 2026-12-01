@@ -353,12 +353,10 @@ def swarm_control(slug: str, argv: list[str], command: str = "swarm") -> tuple[d
 
 def lifecycle_control(slug: str, body: dict[str, Any], operator: bool) -> tuple[dict[str, Any] | None, str]:
     """Request one lifecycle change of the swarm, answering the swarm status or the refusal."""
-    from scripts.swarm_ledger.api import task_list
-
     swarm: Any = ports.swarm()
     try:
         stamps = server.repository.read(slug, "_meta.stamps").get("_meta", {}).get("stamps", {})
-        tasks = task_list.rows(server.repository, slug)[2]
+        tasks = server.repository.task_rows(slug)[2]
     except KeyError:
         return None, "no such ledger"
     try:

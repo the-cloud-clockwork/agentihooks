@@ -379,7 +379,9 @@ def test_the_ledger_server_queues_through_lifecycle_and_returns_fresh_status(
     publish(store, {"t1": 3})
     stamps = {"_meta": {"stamps": {"tasks/t1/state": {"rev": 5}}}}
     monkeypatch.setattr(ledger_server.repository, "read", lambda slug, *keys: {(SLUG, STAMPS): stamps}[(slug, keys)])
-    monkeypatch.setattr(task_list, "rows", lambda repository, slug: (1, {}, [{"id": "t1", "state": "claimed"}]))
+    monkeypatch.setattr(
+        ledger_server.repository, "task_rows", lambda slug: {SLUG: (1, {}, [{"id": "t1", "state": "claimed"}])}[slug]
+    )
     monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
     monkeypatch.setattr(ledger_server, "swarm_status", lambda slug: {"swarm": slug})
     assert api_service.lifecycle_control(SLUG, body(agent, "drain", revisions={"t1": 5}), True) == (
@@ -402,15 +404,20 @@ def test_the_ledger_server_queues_through_lifecycle_and_returns_fresh_status(
 
 
 @pytest.mark.feature("lifecycle-control-live-task-revisions")
+@pytest.mark.parametrize(
+    "dropped",
+    [{"state": "done", "done": True}, {"state": "claimed", "out_of_scope": True}],
+    ids=["done", "out_of_scope"],
+)
 def test_the_ledger_server_admits_the_offer_the_published_status_gave_an_agent_on_a_done_task(
-    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, dropped: dict[str, Any]
 ) -> None:
     from scripts.swarm import status
 
     monkeypatch.setattr(status, "page_quota", lambda: {})
     finished, current = kube(store, "eng-1@life", "t-done"), kube(store, "eng-3@life", "t-open")
     stamps = {"tasks/t-done/state": {"rev": 7}, "tasks/t-open/state": {"rev": 3}}
-    tasks = [{"id": "t-done", "state": "done", "done": True}, {"id": "t-open", "state": "claimed"}]
+    tasks = [{"id": "t-done", **dropped}, {"id": "t-open", "state": "claimed"}]
     publish(store, status.status_report(store, SLUG, {"tasks": tasks, "_meta": {"stamps": stamps}})["task_revisions"])
     offers = commands.view(store, SLUG)["lifecycle"]["agents"]
     monkeypatch.setattr(
@@ -418,7 +425,7 @@ def test_the_ledger_server_admits_the_offer_the_published_status_gave_an_agent_o
         "read",
         lambda slug, *keys: {(SLUG, STAMPS): {"_meta": {"stamps": stamps}}}[(slug, keys)],
     )
-    monkeypatch.setattr(task_list, "rows", lambda repository, slug: (1, {}, tasks))
+    monkeypatch.setattr(ledger_server.repository, "task_rows", lambda slug: {SLUG: (1, {}, tasks)}[slug])
     monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
     monkeypatch.setattr(ledger_server, "swarm_status", lambda slug: {"swarm": slug})
 
@@ -740,7 +747,7 @@ def test_the_ledger_server_reads_the_stamps_of_its_own_ledger(
 
     first, second = kube(store), kube(store, "eng-3@life", "t3")
     tasks = [{"id": "t1", "state": "claimed"}, {"id": "t3", "state": "claimed"}]
-    monkeypatch.setattr(task_list, "rows", lambda repository, slug: (1, {}, tasks))
+    monkeypatch.setattr(ledger_server.repository, "task_rows", lambda slug: {SLUG: (1, {}, tasks)}[slug])
     monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
     monkeypatch.setattr(ledger_server, "swarm_status", lambda slug: {"swarm": slug})
     for agent, stored in ((first, {}), (second, {"_meta": {}})):

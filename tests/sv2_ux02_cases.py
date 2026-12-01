@@ -8,7 +8,6 @@ from unittest.mock import patch
 from scripts.swarm import command_runner, commands, lifecycle
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_ledger import api_service, ledger_server
-from scripts.swarm_ledger.api import task_list
 
 FIXTURES = Path(__file__).parent / "fixtures" / "swarm_v2"
 
@@ -66,7 +65,7 @@ class World:
             patch.object(ledger_server, "swarm_store", return_value=self.store),
             patch.object(ledger_server, "swarm_status", return_value={}),
             patch.object(ledger_server.repository, "read", return_value=self.stamps()),
-            patch.object(task_list, "rows", return_value=self.tasks()),
+            patch.object(ledger_server.repository, "task_rows", side_effect=lambda slug: {self.slug: self.tasks()}[slug]),
         ):
             try:
                 api_service.lifecycle_control(self.slug, body, True)

@@ -12,7 +12,6 @@ from scripts.swarm import command_runner, commands, lifecycle
 from scripts.swarm import context_view as cv
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_ledger import api_service, ledger_server
-from scripts.swarm_ledger.api import task_list
 from scripts.swarm_v2.herdr import visibility
 from scripts.swarm_v2.herdr.visibility import View
 from tests.swarm_ledger.ledger_page import fulfill_events, is_events, ledger_state, loaded, serve_modules, shell_html
@@ -69,7 +68,7 @@ class Swarm:
             patch.object(ledger_server, "swarm_store", return_value=self.store),
             patch.object(ledger_server, "swarm_status", return_value={}),
             patch.object(ledger_server.repository, "read", return_value=self.stamps()),
-            patch.object(task_list, "rows", return_value=self.tasks()),
+            patch.object(ledger_server.repository, "task_rows", side_effect=lambda slug: {self.slug: self.tasks()}[slug]),
         ):
             try:
                 api_service.lifecycle_control(self.slug, body, operator)
