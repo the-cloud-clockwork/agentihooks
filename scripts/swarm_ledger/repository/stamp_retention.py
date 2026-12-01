@@ -40,7 +40,7 @@ def expired(doc: dict[str, Any], stamps: dict[str, Any], at: int, decided: Colle
 
 def keep_stamps(doc: dict[str, Any], meta: dict[str, Any], at: int) -> None:
     stamps: dict[str, Any] | None = meta.get("stamps")
-    if not stamps or int(meta.get("rev") or 0) % EVERY_REVISIONS:
+    if not stamps or meta["rev"] % EVERY_REVISIONS:
         return
     for path in expired(doc, stamps, at, meta.get(DECISIONS) or {})[-CAP:]:
         del stamps[path]
