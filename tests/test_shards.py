@@ -697,6 +697,7 @@ def _handoff_selected(config: SimpleNamespace, nodes: list[str]) -> list[str]:
 def test_workers_without_a_handoff_keep_current_shard_selection(tmp_path: Path, shard: str) -> None:
     nodes = _handoff_files(tmp_path)
     controller = _handoff_config(tmp_path, shard)
+    controller.workerinput = {}
     expected = _handoff_selected(controller, nodes)
     worker = _handoff_config(tmp_path, shard)
     worker.workerinput = {}
