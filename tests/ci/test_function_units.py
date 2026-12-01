@@ -175,6 +175,35 @@ def test_unit_selection_preserves_class_and_definition_dependencies(old: str, ne
     assert global_input is None
 
 
+LOCAL_SOURCE = "def factory():\n    return 1\n\n\ndef other():\n    return 2\n"
+LOCAL_CLASS = (
+    "def factory():\n    class Local:\n        size = 1\n    return Local.size\n\n\ndef other():\n    return 2\n"
+)
+ONE_LINE_METHOD = "class Box:\n    def first(self): return 1\n    value = 1\n\n\ndef other():\n    return 2\n"
+
+
+def unit_manifest(names: list[str], tests: list[str]) -> dict[str, Any]:
+    return {
+        "version": 2,
+        "units": [f"hooks/sample.py::{name}" for name in names],
+        "tests": {test: {"units": [index], "files": [], "escapes": False} for index, test in enumerate(tests)},
+    }
+
+
+@pytest.mark.feature("recorded-function-units")
+@pytest.mark.parametrize(("old", "new"), [(LOCAL_SOURCE, LOCAL_CLASS), (LOCAL_CLASS, LOCAL_SOURCE)])
+def test_a_class_that_appears_or_disappears_keeps_every_recorded_executor(old: str, new: str) -> None:
+    manifest = unit_manifest(["factory", "other"], ["factory", "other"])
+    assert dep_manifest.invalidated(manifest, [("hooks/sample.py", old, new)]) == ({"factory", "other"}, None)
+
+
+@pytest.mark.feature("recorded-function-units")
+def test_a_one_line_method_body_change_stays_inside_the_method() -> None:
+    manifest = unit_manifest(["Box", "Box.first", "other"], ["class", "first", "other"])
+    changed = [("hooks/sample.py", ONE_LINE_METHOD, ONE_LINE_METHOD.replace("return 1", "return 2"))]
+    assert dep_manifest.invalidated(manifest, changed) == ({"first"}, None)
+
+
 @pytest.mark.feature("recorded-function-units")
 @pytest.mark.parametrize("seam", ["reuse", "selector"])
 def test_a_class_attribute_change_keeps_functions_outside_the_class(tmp_path: Path, seam: str) -> None:
