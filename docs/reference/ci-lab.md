@@ -2898,15 +2898,16 @@ one that ended without one.
 Expansion keys one `static` unit per gate step of the static jobs of the grader revision's Tests
 workflow: `lint`, `type-gate`, `semgrep` and `test-count`, the jobs
 `scripts.ci_lab.static_gates.STATIC_JOBS` names. The grader revision is the head of a promotion or
-backfill grade and the base of every other grade, whether or not the grade carries a graded commit.
+backfill grade, the test merge first parent of a resolved pull request or hotfix grade, and the delivered base
+of every other grade.
 `scripts.ci_lab.scheduler.MirrorExpander.expand`
 reads three inputs at that revision from the git mirror and passes them to
 `scripts.ci_lab.static_gates.discover`:
 
 A pull request or hotfix head resolved against the test merge GitHub built for its pull request reads its static
 gate's head files and its tree from that merge commit instead of the bare head, and its units diff against the
-merge's first parent instead of the git merge base of head and base; the grader revision a gate's workflow,
-registry and delivery.yaml come from stays the event's own base regardless. `MirrorExpander.bundle` answers a
+merge's first parent instead of the git merge base of head and base. That same protected parent supplies the
+grader workflow, registry, reusable workflows, exclusion catalog and delivery authority. `MirrorExpander.bundle` answers a
 worker's request for the graded commit's git bundle from whichever served repository's store under its root holds
 it. The bundle excludes the merge's first parent only, the base its units already diff against, so it carries the
 commits of the head side and is prerequisite on that parent and on the fork point of the head, never on the pushed
@@ -2994,9 +2995,9 @@ for its pull request diffs against that merge's first parent instead, and reads 
 tree and unit keys from the merge commit rather than the bare head; the context a static unit's
 steps read gives `github.sha` as that merge and `inputs.base`/`github.event.pull_request.base.sha`
 as the merge's first parent, since that is the base the job and lease carry for such a grade,
-while `github.event.pull_request.head.sha` stays the head and the grader stays the event's own
-base. The grader, the run key and the base a grade names stay the delivered
-base, and a head that shares no history with its base fails expansion. The plan groups units by
+while `github.event.pull_request.head.sha` stays the head and the grader follows the merge's first
+parent. A bare head grade keeps the delivered base as its grader; the base a grade names stays the
+delivered base. A head that shares no history with its base fails expansion. The plan groups units by
 label, so each label is one gate with its own check run.
 
 On dev, `python -m scripts.ci_lab.static_gates --root .` lists 31 gate steps:
@@ -3904,7 +3905,8 @@ poll instead of failing the gate when its 20 minute wait ends. Pull request
 For a pull request or hotfix head, `MirrorExpander.expand`:
 
 1. Reads `lab.authoritative` from `delivery.yaml` at the grader revision, which for these classes is
-   the base (`authoritative_gates`). A head that edits the list changes nothing until it merges.
+   the resolved test merge first parent when available, otherwise the delivered base (`authoritative_gates`).
+   A head that edits the list changes nothing until it merges.
 2. Drops each gate whose job has a step in `tests/ci_lab/static_gate_exclusions.json` at the
    grader revision (`static_exclusions.authority`). The authority step of `lab-verdict` drops the
    same gates, so an excluded gate stays on Actions on both sides.
@@ -6062,8 +6064,8 @@ job that workflow holds. The JSON result and summary row include `green_run` and
 alias for the threshold pin plant; its full gate identity is unchanged.
 
 Static execution reads `tests/ci_lab/static_gate_exclusions.json` from the protected
-grader revision. Pull requests and hotfixes use their base; promotion and backfill
-use the integrated head. Only exact gate name matches are excluded. Each affected
+grader revision. Resolved pull requests and hotfixes use their test merge first parent; bare head
+grades use the delivered base, and promotion and backfill use the integrated head. Only exact gate name matches are excluded. Each affected
 calling job keeps Actions authority. The protected Actions readers apply the same
 calling job filter for pull requests and merge groups. A missing catalog preserves existing plans,
 and malformed policy refuses expansion. The protected catalog records the reason
