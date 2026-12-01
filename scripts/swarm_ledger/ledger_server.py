@@ -408,7 +408,8 @@ def ledger_section(slug: str, name: str) -> Any:
         held = SECTIONS.get(cache_key)
         if held is None or held[0] is not stored or held[1] != holds:
             read: dict[str, Any] = repository.read(slug, *(key for key in keys if key != "tasks"))
-            parts: dict[str, Any] = {key: value for key, value in read.items() if key in keys}
+            names = {key.partition(".")[0] for key in keys}
+            parts: dict[str, Any] = {key: value for key, value in read.items() if key in names}
             if "tasks" in keys:
                 parts["tasks"] = stored[2]
             built = summary.part(name, parts, PAGE_LIMITS) if holds is None else summary.marks_part(parts, holds)
