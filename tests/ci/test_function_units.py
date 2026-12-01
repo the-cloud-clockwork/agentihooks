@@ -37,7 +37,11 @@ def git(root: Path, *args: str) -> str:
 
 
 def selected(
-    root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], replacement: str
+    root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    replacement: str,
+    move_base: bool = False,
 ) -> set[str]:
     manifest = measured(root)
     (root / "tests").mkdir()
@@ -53,6 +57,15 @@ def selected(
     (root / "hooks/sample.py").write_text(replacement)
     git(root, "add", "hooks/sample.py")
     git(root, "commit", "-m", "Change")
+    if move_base:
+        git(root, "branch", "advanced", base)
+        git(root, "switch", "advanced")
+        (root / "hooks/sample.py").write_text(replacement)
+        (root / "base-note.txt").write_text("Another base commit\n")
+        git(root, "add", "hooks/sample.py", "base-note.txt")
+        git(root, "commit", "-m", "Advance base independently")
+        base = git(root, "rev-parse", "HEAD")
+        git(root, "switch", "probe")
     monkeypatch.setattr(ci_select, "find_record", lambda *args: ({"id": 1}, manifest))
     assert (
         ci_select.main(
@@ -216,3 +229,13 @@ def test_function_only_fingerprints_keep_module_and_class_inputs(
     before = expand_tests.fingerprints(manifest, tree)
     after = expand_tests.fingerprints(manifest, {**tree, "hooks/sample.py": replacement.encode()})
     assert (after != before) is changed
+
+
+@pytest.mark.feature("recorded-function-units")
+def test_a_recorded_body_change_uses_the_pull_request_merge_base(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert (
+        selected(tmp_path, monkeypatch, capsys, SOURCE.replace("return VALUE", "return VALUE + 1"), move_base=True)
+        == CALLERS
+    )
