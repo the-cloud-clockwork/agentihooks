@@ -1431,10 +1431,11 @@ class Scheduler:
         branch of that repository does not reach, an ejected group, listing the refs of each such repository once: the
         run is forgotten and the pending jobs of its head are dropped unless another live grade of any repository
         grades that head, since a job names its head alone. Nothing is posted, recorded as evidence or counted as
-        graded. A head dev reaches merged with its group and keeps grading to its verdict, unless its units wait on a
-        shed class: no worker leases them before the next budget reset, which would queue them ahead of every live
-        group, so that grade is closed the same way. A grade pushed to a grade ref is never retired, and a listing or
-        dev reach check git cannot produce retires nothing of that repository and is named in the actions."""
+        graded. A head dev reaches merged with its group and keeps grading to its verdict, unless, as the previous pass
+        left them, its class is shed and its summary still holds a unit held for the budget or a job no worker started:
+        no worker leases those before the next budget reset, which would queue them ahead of every live group, so that
+        grade is closed the same way. A grade pushed to a grade ref is never retired, and a listing or dev reach check
+        git cannot produce retires nothing of that repository and is named in the actions."""
         origins = self._origins()
         groups = {
             run: origin for run, origin in origins.items() if origin["tier"] == Priority.QUEUE and not origin["ref"]

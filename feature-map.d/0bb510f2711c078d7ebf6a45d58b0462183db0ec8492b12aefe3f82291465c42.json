@@ -12,6 +12,7 @@
     "tests/ci_lab/test_scheduler_retire.py::test_a_head_whose_reachability_check_failed_is_retired_once_git_answers_that_no_ref_reaches_it",
     "tests/ci_lab/test_scheduler_retire.py::test_a_merged_merge_group_grade_whose_pending_units_wait_on_the_shed_queue_class_is_retired",
     "tests/ci_lab/test_scheduler_retire.py::test_a_merged_merge_group_grade_whose_units_the_shed_queue_class_holds_is_retired_before_the_reset",
+    "tests/ci_lab/test_scheduler_retire.py::test_a_restarted_scheduler_keeps_a_merged_merge_group_grade_until_a_pass_reads_its_summary_and_the_shed",
     "tests/ci_lab/test_scheduler_retire.py::test_a_merged_merge_group_grade_whose_units_all_started_grades_to_its_verdict_while_queue_is_shed",
     "tests/ci_lab/test_scheduler_retire.py::test_a_carried_merge_group_grade_keeps_its_held_units_through_the_shed_and_the_reset_enqueues_them",
     "tests/ci_lab/test_scheduler_retire.py::test_the_mirror_expander_says_dev_reaches_only_heads_the_dev_head_descends_from",

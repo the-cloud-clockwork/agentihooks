@@ -372,6 +372,26 @@ def test_a_merged_merge_group_grade_whose_units_the_shed_queue_class_holds_is_re
 
 
 @pytest.mark.feature("lab-retire-keeps-merged-groups")
+def test_a_restarted_scheduler_keeps_a_merged_merge_group_grade_until_a_pass_reads_its_summary_and_the_shed(
+    lab: Callable[..., Run],
+) -> None:
+    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (unit(1),)})}, spend=SHED_QUEUE)
+    run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
+    run.tick(1000)
+    live = run.grade(HEAD_A).run
+    _listing(run).merged.add(HEAD_A)
+    _shed(run)
+    restarted = Run(run.lab, run.lab.build(0, Policy(), run.engine.spending))
+    assert restarted.tick(1100) == [
+        "shed backfill with 0.60 of the day's core budget spent",
+        "shed promotion with 0.60 of the day's core budget spent",
+        "shed queue with 0.60 of the day's core budget spent",
+    ]
+    assert restarted.lab.client.smembers(scheduler.LIVE) == {live}
+    assert restarted.tick(1200) == [_stranded(live, 1)]
+
+
+@pytest.mark.feature("lab-retire-keeps-merged-groups")
 def test_a_merged_merge_group_grade_whose_units_all_started_grades_to_its_verdict_while_queue_is_shed(
     lab: Callable[..., Run],
 ) -> None:
