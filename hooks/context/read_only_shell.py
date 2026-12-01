@@ -907,7 +907,7 @@ def _script_input(words: list[str]) -> bool:
 def _sourced(words: list[str]) -> bool:
     """Whether source or the dot command runs the output of a process substitution given as its first operand."""
     operands = _operands(words)
-    return "".join(words[:1]) in SOURCES and bool(operands) and operands[0].startswith(PROCESSES)
+    return bool(operands) and words[0] in SOURCES and operands[0].startswith(PROCESSES)
 
 
 def _nested_reason(words: list[str], cwd: Path | None, roots: list[Path]) -> str:
