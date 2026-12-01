@@ -31,7 +31,7 @@ def test_unit_legs_keep_the_worker_helper(job: str) -> None:
 @pytest.mark.parametrize(
     "job,event,expected",
     [
-        ("unit", "pull_request", "floor"),
+        ("unit", "pull_request", "request"),
         ("unit", "merge_group", "1"),
         ("unit", "push", ""),
         ("unit", "workflow_dispatch", ""),
@@ -70,13 +70,40 @@ def test_pr_workers_round_the_pod_request_down(
 
 
 @pytest.mark.feature("pr-unit-workers-use-cpu-request")
-@pytest.mark.parametrize("quota,expected", [(5.0, 1), (0.5, 1)])
-def test_full_pr_planner_uses_the_runtime_worker_count(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], quota: float, expected: int
+@pytest.mark.parametrize("millicores,quota,expected", [("1850", 5.0, 2), ("1850", 1.5, 1), (None, 5.0, 5)])
+def test_full_pr_workers_use_the_pod_request_when_available(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    millicores: str | None,
+    quota: float,
+    expected: int,
 ) -> None:
     monkeypatch.setattr(ci_cpu_quota, "quota_cpus", lambda: quota)
     monkeypatch.setattr(ci_cpu_quota.os, "sched_getaffinity", lambda _: set(range(16)))
-    monkeypatch.setenv("CI_CPU_REQUEST_LIMIT", "floor")
+    monkeypatch.setenv("CI_CPU_REQUEST_LIMIT", "request")
+    if millicores is None:
+        monkeypatch.delenv("CI_CPU_REQUEST_MILLICORES", raising=False)
+    else:
+        monkeypatch.setenv("CI_CPU_REQUEST_MILLICORES", millicores)
+    ci_cpu_quota.main()
+    assert capsys.readouterr().out == f"{expected}\n"
+
+
+@pytest.mark.feature("pr-unit-workers-use-cpu-request")
+@pytest.mark.parametrize(
+    "mode,quota,expected", [("floor", 5.0, 1), ("floor", 0.5, 1), ("request", 5.0, 2), ("request", 1.5, 1)]
+)
+def test_full_pr_planner_uses_the_runtime_worker_count(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    mode: str,
+    quota: float,
+    expected: int,
+) -> None:
+    monkeypatch.setattr(ci_cpu_quota, "quota_cpus", lambda: quota)
+    monkeypatch.setattr(ci_cpu_quota.os, "sched_getaffinity", lambda _: set(range(16)))
+    monkeypatch.setenv("CI_CPU_REQUEST_LIMIT", mode)
     monkeypatch.setenv("CI_CPU_REQUEST_MILLICORES", "1850")
     monkeypatch.delenv("QUEUE_SHARDS", raising=False)
     (tmp_path / "tests").mkdir()
