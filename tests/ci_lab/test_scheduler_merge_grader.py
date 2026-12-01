@@ -24,6 +24,8 @@ def test_resolved_merge_uses_its_parent_for_every_protected_static_grader_read(
     tmp_path: Path, origin: tuple[Path, str, str], monkeypatch: pytest.MonkeyPatch, tier: Priority
 ) -> None:
     repo, event_base, head = origin
+    delivery = json.loads(_blob(repo, event_base, "delivery.yaml"))
+    delivery["lab"]["authoritative"] = list(JOBS)
     parent = _moved(
         repo,
         event_base,
@@ -31,7 +33,7 @@ def test_resolved_merge_uses_its_parent_for_every_protected_static_grader_read(
             ".github/workflows/test.yml": WORKFLOW,
             ".github/input-keys.json": json.dumps(REGISTRY),
             ".github/workflows/scan.yaml": "jobs: {current: {}}\n",
-            "delivery.yaml": json.dumps({"lab": {"authoritative": list(JOBS)}}),
+            "delivery.yaml": json.dumps(delivery),
         },
     )
     merge = _synthetic_merge(repo, parent, head, monkeypatch)
