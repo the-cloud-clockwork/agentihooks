@@ -43,7 +43,7 @@ def _run_quiet_window(
         f'  printf "%s\\trefs/pull/7/head\\n" "{pull_head}"\n'
         "  exit 0\n"
         "fi\n"
-        f'[[ "$*" == *"{branch_read}"* || "$*" == *"ls-remote origin refs/pull/7/head"* ]] || exit 9\n'
+        f'[[ "$*" == *"{branch_read}"* ]] || exit 9\n'
         f'echo x >> "{calls}"\n'
         f'n=$(wc -l < "{calls}")\n'
         f"heads=({' '.join(heads)})\n"
@@ -82,6 +82,8 @@ def test_quiet_window_holds_select_on_pull_requests_before_the_selection() -> No
         "QUIET": "${{ vars.AGENTIHOOKS_CI_QUIET_SECONDS }}",
         "PULL": "${{ github.event.pull_request.number }}",
         "HEAD_SHA": "${{ github.event.pull_request.head.sha }}",
+        "HEAD_REPO": "${{ github.event.pull_request.head.repo.clone_url }}",
+        "HEAD_REF": "${{ github.event.pull_request.head.ref }}",
         "UPDATED_AT": "${{ github.event.pull_request.updated_at }}",
     }
     assert "gh " not in step["run"]
