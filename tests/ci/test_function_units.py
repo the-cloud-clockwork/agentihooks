@@ -1,0 +1,118 @@
+import json
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+from coverage import CoverageData
+
+from scripts import ci_select, dep_manifest
+
+SOURCE = "VALUE = 1\n\ndef first():\n    return VALUE\n\ndef second():\n    return 2\n"
+CALLERS = {"tests/test_one.py", "tests/test_two.py"}
+ALL = CALLERS | {"tests/test_other.py", "tests/test_importer.py"}
+
+
+def measured(root: Path) -> dict[str, Any]:
+    package = root / "hooks"
+    package.mkdir()
+    source = package / "sample.py"
+    source.write_text(SOURCE)
+    data = CoverageData(basename=str(root / ".coverage"))
+    for test, lines in {
+        "tests/test_one.py": [4],
+        "tests/test_two.py": [4],
+        "tests/test_other.py": [7],
+        "tests/test_importer.py": [1, 3, 6],
+    }.items():
+        data.set_context(f"{test}::test_value|run")
+        data.add_lines({str(source): lines})
+    data.write()
+    return dep_manifest.build(root / ".coverage", [], root, "base", "py3.12")
+
+
+def git(root: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(root), *args], check=True, text=True, capture_output=True).stdout.strip()
+
+
+def selected(
+    root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], replacement: str
+) -> set[str]:
+    manifest = measured(root)
+    (root / "tests").mkdir()
+    for test in ALL:
+        (root / test).write_text("def test_value():\n    pass\n")
+    (root / ".test_durations").write_text(json.dumps({}))
+    git(root, "init", "-b", "probe")
+    git(root, "config", "user.name", "CI")
+    git(root, "config", "user.email", "ci@example.invalid")
+    git(root, "add", "hooks/sample.py", "tests", ".test_durations")
+    git(root, "commit", "-m", "Base")
+    base = git(root, "rev-parse", "HEAD")
+    (root / "hooks/sample.py").write_text(replacement)
+    git(root, "add", "hooks/sample.py")
+    git(root, "commit", "-m", "Change")
+    monkeypatch.setattr(ci_select, "find_record", lambda *args: ({"id": 1}, manifest))
+    assert (
+        ci_select.main(
+            [
+                "--root",
+                str(root),
+                "--base",
+                base,
+                "--head",
+                "HEAD",
+                "--event",
+                "pull_request",
+                "--legs",
+                "20",
+                "--repository",
+                "example/repo",
+            ]
+        )
+        == 0
+    )
+    return {
+        test
+        for line in capsys.readouterr().out.splitlines()
+        if line.startswith("files_")
+        for test in line.partition("=")[2].split()
+    }
+
+
+@pytest.mark.feature("recorded-function-units")
+def test_recorded_function_calls_do_not_acquire_a_module_unit(tmp_path: Path) -> None:
+    manifest = measured(tmp_path)
+    found = manifest["tests"]["tests/test_one.py::test_value"]
+    assert [manifest["units"][index] for index in found["units"]] == ["hooks/sample.py::first"]
+
+
+@pytest.mark.feature("recorded-function-units")
+def test_a_function_body_change_selects_every_caller_and_drops_import_only_tests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert selected(tmp_path, monkeypatch, capsys, SOURCE.replace("return VALUE", "return VALUE + 1")) == CALLERS
+
+
+@pytest.mark.feature("recorded-function-units")
+def test_a_module_level_change_keeps_every_recorded_executor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert selected(tmp_path, monkeypatch, capsys, SOURCE.replace("VALUE = 1", "VALUE = 2")) == ALL
+
+
+@pytest.mark.feature("recorded-function-units")
+def test_a_module_level_change_invalidates_function_only_records() -> None:
+    manifest = {
+        "version": 2,
+        "units": ["hooks/sample.py::first", "hooks/sample.py::second"],
+        "tests": {
+            "one": {"units": [0], "files": [], "escapes": False},
+            "other": {"units": [1], "files": [], "escapes": False},
+        },
+    }
+    hit, global_input = dep_manifest.invalidated(
+        manifest, [("hooks/sample.py", SOURCE, SOURCE.replace("VALUE = 1", "VALUE = 2"))]
+    )
+    assert hit == {"one", "other"}
+    assert global_input is None
