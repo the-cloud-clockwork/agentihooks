@@ -32,6 +32,10 @@ FROZEN_ROW = """(id) => {
   const row = document.getElementById(id);
   return !!row && row.classList.contains("frozen");
 }"""
+STATS_SHOWN = """() => {
+  const dd = document.querySelector('[data-stat="started"] dd');
+  return !!dd && !["", "—"].includes(dd.textContent.trim());
+}"""
 
 
 def marked_document() -> dict[str, Any]:
@@ -90,8 +94,9 @@ def test_the_page_shows_stats_and_freeze_badges_when_marks_outgrow_the_summary(
             page.goto(f"{base}/{SLUG}", wait_until="commit")
             try:
                 page.wait_for_function(FROZEN_ROW, arg=f"item-tasks-{LIVE}0000", timeout=20000)
+                page.wait_for_function(STATS_SHOWN, timeout=10000)
             except Exception as exc:
-                raise AssertionError(f"no frozen task row shown; reads answered {statuses}") from exc
+                raise AssertionError(f"no frozen task row or Stats shown; reads answered {statuses}") from exc
             started = page.locator('[data-stat="started"] dd').inner_text()
             phases = page.locator('[data-stat="phases"] dd').inner_text()
             tasks = page.locator('[data-stat="tasks"] dd').inner_text()
@@ -134,6 +139,7 @@ def test_a_refused_marks_read_keeps_the_freeze_badges_the_page_holds() -> None:
             page.route(lambda url: is_events(url), answer)
             page.goto(PAGE_URL)
             page.wait_for_function(FROZEN_ROW, arg="item-tasks-t-open", timeout=20000)
+            page.wait_for_function(STATS_SHOWN, timeout=10000)
             seeded = dict(reads)
             served_state.update(rev=served_state["rev"] + 1, marks=500)
             for _ in range(80):
