@@ -288,6 +288,10 @@ class Queue:
             self._drop(keys=[_job(job), *keys], args=[job], client=pipe)
         return [job for job, dropped in zip(jobs, pipe.execute()) if dropped]
 
+    def demote(self, head: str) -> list[str]:
+        """Return the jobs of the head moved behind every live merge group's queue class jobs."""
+        return []
+
     def pending(self) -> list[str]:
         return list(self.client.zrange(_key("pending"), 0, -1))
 

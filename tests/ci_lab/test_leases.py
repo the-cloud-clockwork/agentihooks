@@ -274,6 +274,20 @@ def test_a_lease_stops_reading_the_pending_order_at_the_first_job_of_a_shed_clas
     assert [page["num"] for page in pages] == [queue.PAGE]
 
 
+@pytest.mark.feature("lab-lease-live-groups-first")
+def test_a_lease_grants_live_merge_group_work_before_a_demoted_heads_and_a_shed_queue_class_still_stops_it(
+    jobs: queue.Queue, lab: leases.Leases, clock: Clock
+) -> None:
+    jobs.enqueue([unit("m")], "merged", {}, rank=2)
+    jobs.enqueue([unit("l")], "live", {}, rank=2)
+    jobs.enqueue([unit("r1")], "pull", {}, rank=1)
+    jobs.demote("merged")
+
+    assert [grant.job for grant in shedding(jobs, clock, "queue").lease("w1", 4, frozenset(), 0)] == ["pull:test:r1"]
+    assert [grant.job for grant in lab.lease("w2", 1, frozenset(), 0)] == ["live:test:l"]
+    assert jobs.pending() == ["merged:test:m"]
+
+
 def test_long_poll_waits_until_work_arrives(jobs: queue.Queue, clock: Clock) -> None:
     def arrive(ms: int) -> None:
         clock.sleep(ms)

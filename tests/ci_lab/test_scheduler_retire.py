@@ -464,6 +464,54 @@ def test_a_carried_merge_group_grade_keeps_its_held_units_through_the_shed_and_t
     assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, item)]
 
 
+@pytest.mark.feature("lab-lease-live-groups-first")
+def test_a_merged_merge_group_grade_queued_first_leases_after_a_live_group_queued_later(
+    lab: Callable[..., Run],
+) -> None:
+    merged, live = unit(1), unit(2)
+    run = lab(
+        {
+            HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (merged,)}),
+            HEAD_B: scheduler.frame(Priority.QUEUE, OTHER_TREE, BASE, {"unit": (live,)}),
+        }
+    )
+    run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
+    run.tick(1000)
+    run.push(HEAD_B, lane=HEAD_B, event="merge_group", action="checks_requested")
+    run.tick(1050)
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, merged), scheduler.job_id(HEAD_B, live)]
+    _listing(run).merged.add(HEAD_A)
+    run.tick(1100)
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_B, live), scheduler.job_id(HEAD_A, merged)]
+    assert [grant.job for grant in run.lease()] == [scheduler.job_id(HEAD_B, live)]
+
+
+@pytest.mark.feature("lab-lease-live-groups-first")
+def test_units_a_restarted_scheduler_admits_for_a_merged_head_lease_after_a_live_group_queued_later(
+    lab: Callable[..., Run],
+) -> None:
+    merged, live = unit(1), unit(2)
+    run = lab(
+        {
+            HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (merged,)}),
+            HEAD_B: scheduler.frame(Priority.QUEUE, OTHER_TREE, BASE, {"unit": (live,)}),
+        },
+        spend=SHED_QUEUE,
+    )
+    _shed(run)
+    run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
+    run.tick(1000)
+    assert [slot.held for slot in run.grade(HEAD_A).units.values()] == [True]
+    _listing(run).merged.add(HEAD_A)
+    restarted = Run(run.lab, run.lab.build(0, Policy(), run.engine.spending))
+    restarted.tick(DAY_MS + 1000)
+    restarted.tick(DAY_MS + 1100)
+    assert restarted.engine.queue.pending() == [scheduler.job_id(HEAD_A, merged)]
+    restarted.push(HEAD_B, lane=HEAD_B, event="merge_group", action="checks_requested")
+    restarted.tick(DAY_MS + 1200)
+    assert restarted.engine.queue.pending() == [scheduler.job_id(HEAD_B, live), scheduler.job_id(HEAD_A, merged)]
+
+
 @pytest.mark.feature("lab-retire-gone-merge-groups")
 @pytest.mark.parametrize(
     "error",
