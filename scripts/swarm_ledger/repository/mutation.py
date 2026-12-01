@@ -8,6 +8,7 @@ import ledger_plans
 import ledger_priorities
 
 from .events import keep_events
+from .stamp_retention import keep_stamps
 
 
 def apply(
@@ -44,6 +45,8 @@ def apply(
     del doc["chat"][: -core.CHAT_KEPT]
     size = core.warnings(doc)
     finish(doc, ctx, core, meta, size, ctx.refused[:unowned], created)
+    if ctx.changed:
+        keep_stamps(doc, meta, ctx.at)
     state["_meta"] = meta
     return rejected, ctx
 
