@@ -837,6 +837,8 @@ jobs:
           QUIET: ${{ vars.AGENTIHOOKS_CI_QUIET_SECONDS }}
           PULL: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.clone_url }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
           UPDATED_AT: ${{ github.event.pull_request.updated_at }}
         run: |
           whole='^(0|[1-9][0-9]?)$'
@@ -859,8 +861,8 @@ jobs:
             pause=$((deadline - SECONDS))
             [[ "$pause" -le 5 ]] || pause=5
             [[ "$pause" -le 0 ]] || sleep "$pause"
-            if ! head="$(timeout 20 git -C "$GITHUB_WORKSPACE" ls-remote origin "refs/pull/$PULL/head")"; then
-              echo "::error::Cannot read the head of pull request $PULL from origin"
+            if ! head="$(timeout 20 git -C "$GITHUB_WORKSPACE" ls-remote "$HEAD_REPO" "refs/heads/$HEAD_REF")"; then
+              echo "::error::Cannot read branch $HEAD_REF of pull request $PULL from $HEAD_REPO"
               exit 1
             fi
             head="${head%%[[:space:]]*}"
