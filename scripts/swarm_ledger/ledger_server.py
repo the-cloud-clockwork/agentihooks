@@ -940,8 +940,8 @@ def listening(
     handler: type[BaseHTTPRequestHandler] = Handler,
     address: tuple[str, int] | None = None,
 ) -> ThreadingHTTPServer:
-    """An HTTP server for ``handler`` on ``address``, the ledger server's own by default, on ``listener`` when given."""
-    server = ThreadingHTTPServer(address or (HOST, PORT), handler, bind_and_activate=False)
+    """An HTTP server for ``handler`` on ``address``, the ledger server's own read port by default, on ``listener`` when given."""
+    server = ThreadingHTTPServer(address or (HOST, ledger_link.listen_port(PORT)), handler, bind_and_activate=False)
     server.request_queue_size = 128
     if listener is None:
         server.server_bind()
@@ -1095,7 +1095,7 @@ def port_held() -> bool:
     with socket.socket() as probe:
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
-            probe.bind((HOST, PORT))
+            probe.bind((HOST, ledger_link.listen_port(PORT)))
         except OSError as exc:
             if exc.errno != errno.EADDRINUSE:
                 raise
