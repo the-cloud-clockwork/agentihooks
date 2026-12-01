@@ -49,7 +49,6 @@ ORDER += (
     "recovery",
     "context",
     "hives",
-    "architecture",
     "status_note",
     "controls",
     "orders",

@@ -1,4 +1,8 @@
+import io
+import json
+from email.message import Message
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -130,7 +134,7 @@ def test_the_query_string_refuses_another_state_or_a_bad_offset(query):
     assert caught.value.status == 400
 
 
-@pytest.mark.parametrize("path", ["architecture", "hierarchy", "swarm", "swarm/agents", "events"])
+@pytest.mark.parametrize("path", ["hierarchy", "swarm", "swarm/agents", "events"])
 def test_the_route_refuses_state_or_offset_before_any_other_read(path):
     for query in ("state=done", "offset=3", "q=router"):
         handler = SimpleNamespace(path=f"/api/v1/ledgers/s/{path}?{query}", headers={})
@@ -138,3 +142,26 @@ def test_the_route_refuses_state_or_offset_before_any_other_read(path):
             routes.ledger_get(handler, None, "s", path)
         assert caught.value.status == 400
         assert caught.value.envelope() == REFUSED
+
+
+def test_the_ledger_holds_no_architecture_resource() -> None:
+    entry = SimpleNamespace(state=doc(), views=None)
+    services: Any = SimpleNamespace(repository=SimpleNamespace(current=lambda slug: entry))
+    with pytest.raises(APIError) as caught:
+        routes.ledger_read(services, "s", "architecture", {})
+    assert (caught.value.status, caught.value.code) == (404, "resource_missing")
+
+
+def test_an_architecture_action_is_no_operation_resource() -> None:
+    raw = json.dumps({"action": "rollback", "to": 1}).encode()
+    headers = Message()
+    headers["Content-Type"] = "application/json"
+    headers["Content-Length"] = str(len(raw))
+    handler = SimpleNamespace(command="POST", headers=headers, rfile=io.BytesIO(raw))
+    services: Any = SimpleNamespace(
+        policy=SimpleNamespace(max_body=1000), ledger=SimpleNamespace(core=SimpleNamespace(loads=json.loads))
+    )
+    with pytest.raises(APIError) as caught:
+        routes.ledger_operation(handler, services, "s", "architecture/actions", "")
+    assert (caught.value.status, caught.value.code) == (404, "resource_missing")
+    assert str(caught.value) == "No such operation resource"

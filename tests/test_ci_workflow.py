@@ -1294,22 +1294,19 @@ def test_shard_verification_starts_from_the_plan_and_prefetches_complete_reports
 
 def test_queue_verifier_and_shard_check_wait_for_the_units_instead_of_holding_a_runner() -> None:
     jobs = _workflow()["jobs"]
-    assert jobs["queue-fail-fast"] == ci_gate_queue.watcher(jobs["gate-required"]["runs-on"], deferred=True)
+    assert jobs["queue-fail-fast"] == ci_gate_queue.watcher(jobs["gate-required"]["runs-on"], deferred=True, lab=True)
     condition = jobs["shard-check"]["if"]
     assert "(needs.unit-lost.result == 'success' || needs.unit-lost.result == 'skipped')" in condition
     assert "(needs.unit-rerun.result == 'success' || needs.unit-rerun.result == 'skipped')" in condition
     assert jobs["queue-fail-fast"]["if"].startswith("${{ !cancelled() ")
 
 
-def test_queue_gate_is_the_early_verifier_and_the_standard_gate_summarizes_queue_runs():
+def test_queue_gate_is_the_early_verifier_and_the_standard_gate_summarizes_queue_runs() -> None:
     workflow = _workflow()
     jobs = workflow["jobs"]
     summary = jobs["gate-required"]
     assert summary["name"] == ci_gate_queue.SUMMARY_NAME
-    assert jobs["queue-fail-fast"] in (
-        ci_gate_queue.watcher(summary["runs-on"]),
-        ci_gate_queue.watcher(summary["runs-on"], deferred=True),
-    )
+    assert jobs["queue-fail-fast"] == ci_gate_queue.watcher(summary["runs-on"], deferred=True, lab=True)
     normalized = ci_gate_queue.normalize({"test.yml": workflow})["test.yml"]["jobs"]
     assert normalized["gate-required"]["name"] == "Gate — Required"
     assert normalized["queue-fail-fast"]["name"] == "queue-fail-fast"

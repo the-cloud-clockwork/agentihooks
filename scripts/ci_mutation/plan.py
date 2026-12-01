@@ -31,7 +31,7 @@ from scripts.dep_manifest import (
     _git,
     _show,
     _spans,
-    changed_units,
+    affected_units,
     line_units,
     node,
 )
@@ -151,7 +151,6 @@ def recorded_tests(root: Path, manifest: dict, path: str, lines: set[int]) -> se
 def record_drift(root: Path, manifest: dict) -> tuple[set[str], set[int], set[str]] | None:
     if manifest.get("commit") is None:
         return None
-    index = {unit: number for number, unit in enumerate(manifest["units"])}
     tests, units, paths = set(), set(), set()
     for path, old, new in recorded_changes(root, manifest["commit"], "HEAD"):
         if path.startswith(".github/workflows/"):
@@ -166,7 +165,7 @@ def record_drift(root: Path, manifest: dict) -> tuple[set[str], set[int], set[st
         elif path in GLOBAL_FILES or (path.endswith(".py") and not path.startswith(MEASURED)):
             return None
         elif path.endswith(".py"):
-            units.update(index[unit] for name in changed_units(old, new) if (unit := f"{path}::{name}") in index)
+            units.update(affected_units(manifest["units"], [(path, old, new)]))
         else:
             paths.add(path)
     return tests, units, paths

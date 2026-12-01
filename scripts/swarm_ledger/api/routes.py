@@ -126,10 +126,6 @@ def ledger_read(services: Services, slug: str, path: str, query: dict[str, Any])
     if state == "done":
         rows = task_list.rows(services.repository, slug)[2] if path == "tasks" else collection(services, slug, path)
         return resources.closed_page({path: rows}, path, query)
-    if path == "architecture":
-        from . import architecture
-
-        return architecture.view(os.environ)
     if path == "tasks" and not query.keys() & {"state", "offset", "q"}:
         return task_list.read(services.repository, slug, query)
     keys = own_rows(path)
@@ -390,10 +386,6 @@ def ledger_operation(handler: object, services: Services, slug: str, path: str, 
     if path == "operations":
         request_metrics.detailed(operation_kinds(cast(dict[str, Any], payload)))
         return mutations.apply(services, slug, principal, payload, mutations.writer(handler.headers))
-    if path == "architecture/actions":
-        from . import architecture
-
-        return architecture.act(handler, services, slug, principal, payload, os.environ)
     raise APIError(404, "resource_missing", "No such operation resource")
 
 

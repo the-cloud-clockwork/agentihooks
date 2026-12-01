@@ -31,12 +31,10 @@ def _spans(tree: ast.AST) -> list[tuple[int, int, int, str]]:
 
     def visit(node: ast.AST, prefix: str) -> None:
         for child in ast.iter_child_nodes(node):
-            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 name = prefix + child.name
                 spans.append((child.lineno, child.body[0].lineno, cast(int, child.end_lineno), name))
                 visit(child, name + ".")
-            elif isinstance(child, ast.ClassDef):
-                visit(child, prefix + child.name + ".")
             else:
                 visit(child, prefix)
 
@@ -65,14 +63,22 @@ def unit_hashes(source: str) -> dict[str, str]:
     source = source.replace("\r\n", "\n").replace("\r", "\n")
     lines = source.split("\n")
     try:
-        spans = _spans(ast.parse(source))
+        tree = ast.parse(source)
+        spans = _spans(tree)
     except SyntaxError:
         return {MODULE: hashlib.sha256(source.encode()).hexdigest()}
+    classes = {node.lineno for node in ast.walk(tree) if isinstance(node, ast.ClassDef)}
+    scopes = line_units(source)
     parts: dict[str, list[str]] = {}
     inside: set[int] = set()
-    for start, _, end, name in spans:
-        parts.setdefault(name, []).append("\n".join(lines[start - 1 : end]))
-        inside.update(range(start, end + 1))
+    for start, body, end, name in spans:
+        text = "\n".join(
+            lines[number - 1]
+            for number in range(start, end + 1)
+            if start not in classes or number < body or scopes.get(number) == name
+        )
+        parts.setdefault(name, []).append(text)
+        inside.update(range(body, end + 1))
     code = _code_lines(source)
     parts[MODULE] = ["\n".join(line for number, line in enumerate(lines, 1) if number in code - inside)]
     return {name: hashlib.sha256("\0".join(texts).encode()).hexdigest() for name, texts in parts.items()}
@@ -82,6 +88,36 @@ def changed_units(old: str | None, new: str | None) -> set[str]:
     before = unit_hashes(old) if old is not None else {}
     after = unit_hashes(new) if new is not None else {}
     return {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
+
+
+def unit_dependencies(unit: str) -> set[str]:
+    parts = unit.split(".")
+    return {".".join(parts[:end]) for end in range(1, len(parts) + 1)}
+
+
+def ambient_units(source: str | None) -> set[str]:
+    try:
+        tree = ast.parse(source or "")
+    except SyntaxError:
+        return {MODULE}
+    starts = {node.lineno for node in ast.walk(tree) if isinstance(node, ast.ClassDef)}
+    return {MODULE} | {name for start, _, _, name in _spans(tree) if start in starts}
+
+
+def affected_units(units: list[str], changed: list[tuple[str, str | None, str | None]]) -> set[int]:
+    affected: set[int] = set()
+    for path, old, new in changed:
+        if not path.endswith(".py"):
+            continue
+        names = changed_units(old, new)
+        ambient = ambient_units(old) | ambient_units(new)
+        affected.update(
+            index
+            for index, unit in enumerate(units)
+            if unit.partition("::")[0] == path
+            and (bool(unit_dependencies(unit.partition("::")[2]) & names) or bool(names & ambient))
+        )
+    return affected
 
 
 def _test_id(context: str) -> str:
@@ -104,12 +140,11 @@ def _executed(coverage_file: Path, root: Path) -> tuple[dict[str, set[str]], dic
             by_line = line_units((root / relative).read_text(encoding="utf-8"))
         except SyntaxError:
             by_line = {}
-        module = f"{relative}::{MODULE}"
         for line, contexts in data.contexts_by_lineno(measured).items():
             unit = f"{relative}::{by_line.get(line, MODULE)}"
             for context in filter(None, contexts):
                 test = _test_id(context)
-                executed.setdefault(test, set()).update((unit, module))
+                executed.setdefault(test, set()).add(unit)
                 lines.setdefault(test, {}).setdefault(relative, []).append(line)
     return executed, {
         test: {path: sorted(set(found)) for path, found in paths.items()} for test, paths in lines.items()
@@ -248,8 +283,7 @@ def invalidated(
     for path, old, new in changed:
         if global_input(path, old, new, manifest.get("version")):
             return set(tests), path
-    index = {name: number for number, name in enumerate(manifest["units"])}
-    units: set[int] = set()
+    units = affected_units(manifest["units"], changed)
     hit: set[str] = set()
     source_changed = False
     for path, old, new in changed:
@@ -257,7 +291,6 @@ def invalidated(
         if path.startswith(MEASURED):
             source_changed = True
             if path.endswith(".py"):
-                units.update(index[f"{path}::{name}"] for name in changed_units(old, new) if f"{path}::{name}" in index)
                 continue
         if path.startswith("tests/") and path.endswith(".py"):
             source_changed = True

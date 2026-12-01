@@ -32,8 +32,6 @@ class Swarm(Protocol):
     ledger_writer: Any
     master_fence: Any
     masters: Any
-    architecture: Any
-    operator_auth: Any
     task_specs: Any
     authority: Any
 

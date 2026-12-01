@@ -3,6 +3,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -10,7 +11,7 @@ import yaml
 from scripts.shard_sizing import SLOWDOWN
 from tests import refresh_durations
 from tests.dev_durations import CPU_DURATIONS
-from tests.queue_shards import STARTUP_SECONDS, cpu_costs
+from tests.queue_shards import STARTUP_SECONDS
 
 _ROOT = Path(__file__).resolve().parents[1]
 
@@ -723,66 +724,6 @@ def test_the_refresh_writes_no_cpu_seconds_when_no_kept_run_measured_any(
 
 
 @pytest.mark.feature("queue-shards-balance-cpu-seconds")
-def test_cpu_costs_scale_cpu_seconds_to_the_wall_total_and_keep_wall_seconds_elsewhere() -> None:
-    wall = {
-        "tests/test_a.py::t": 10.0,
-        "tests/test_b.py::t": 10.0,
-        "tests/test_group.py::t": 10.0,
-        "tests/test_new.py::t": 4.0,
-    }
-    cpu = {"tests/test_a.py::t": 9.0, "tests/test_b.py::t": 3.0, "tests/test_group.py::t": 3.0, "tests/gone.py::t": 7.0}
-
-    assert cpu_costs(wall, cpu, {"tests/test_group.py"}) == {
-        "tests/test_a.py::t": 18.0,
-        "tests/test_b.py::t": 6.0,
-        "tests/test_group.py::t": 10.0,
-        "tests/test_new.py::t": 4.0,
-    }
-    assert cpu_costs(wall, {}, set()) == wall
-
-
-@pytest.mark.feature("queue-shards-balance-cpu-seconds")
-@pytest.mark.parametrize(("measured", "shard_cpu"), [(True, [30.0, 30.0]), (False, [40.0, 20.0])])
-def test_queue_shards_carry_equal_cpu_work_once_cpu_seconds_were_measured(
-    tmp_path: Path, measured: bool, shard_cpu: list[float]
-) -> None:
-    from scripts.shard_sizing import source_sizes
-    from tests.queue_shards import main
-    from tests.shards import assign_nodes, discover_test_files, grouped_files
-
-    cpu = {"tests/test_dense.py::t": 30.0, **{f"tests/test_light_{n}.py::t": 10.0 for n in (1, 2, 3)}}
-    for node in cpu:
-        path = tmp_path / node.split("::", 1)[0]
-        path.parent.mkdir(exist_ok=True)
-        path.write_text("")
-    snapshot = tmp_path / ".test_durations"
-    snapshot.write_text(json.dumps(dict.fromkeys(cpu, 10.0)))
-    if measured:
-        (tmp_path / CPU_DURATIONS).write_text(json.dumps(cpu))
-    collection = tmp_path / "collected.json"
-    collection.write_text(json.dumps(list(cpu)))
-
-    main(
-        [
-            "--root",
-            str(tmp_path),
-            "--collection",
-            str(collection),
-            "--version",
-            "3.12",
-            "--output",
-            str(tmp_path / "plan"),
-        ]
-    )
-
-    files = discover_test_files(tmp_path)
-    parts = assign_nodes(
-        json.loads(snapshot.read_text()), 2, grouped_files(tmp_path, files), 4, sizes=source_sizes(tmp_path, files)
-    )
-    assert [sum(cpu[node] for node in part) for part in parts] == shard_cpu
-
-
-@pytest.mark.feature("queue-shards-balance-cpu-seconds")
 def test_every_module_the_queue_split_runs_imports_without_site_packages() -> None:
     root = _ROOT.parent if _ROOT.name == "mutants" else _ROOT
     steps = yaml.safe_load((root / ".github/workflows/test.yml").read_text())["jobs"]["split"]["steps"]
@@ -797,3 +738,161 @@ def test_every_module_the_queue_split_runs_imports_without_site_packages() -> No
         if result.returncode:
             failures[module] = result.stderr
     assert failures == {}
+
+
+def _grouped_queue_repo(root: Path) -> dict[str, float]:
+    tests = root / "tests"
+    tests.mkdir()
+    (tests / "test_group.py").write_text('import pytest\npytestmark = pytest.mark.xdist_group("g")\n')
+    for name in ("a", "b", "c", "d"):
+        (tests / f"test_{name}.py").write_text("")
+    durations = {
+        "tests/test_group.py::t": 40.0,
+        "tests/test_a.py::t": 50.0,
+        "tests/test_b.py::t": 50.0,
+        "tests/test_c.py::t": 40.0,
+        "tests/test_d.py::t": 30.0,
+    }
+    (root / ".test_durations").write_text(json.dumps(durations))
+    return durations
+
+
+def _priced_partitions(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, list[list[str]]]]:
+    from tests import queue_shards
+
+    priced: list[tuple[int, list[list[str]]]] = []
+    assign = queue_shards.assign_nodes
+
+    def recorded(
+        durations: dict[str, float],
+        shards: int,
+        grouped: set[str] | dict[str, str],
+        workers: int,
+        sizes: dict[str, int] | None = None,
+    ) -> list[list[str]]:
+        parts = assign(durations, shards, grouped, workers, sizes=sizes)
+        priced.append((workers, parts))
+        return parts
+
+    monkeypatch.setattr(queue_shards, "assign_nodes", recorded)
+    return priced
+
+
+def _queue_shard_config(root: Path, shard: str) -> SimpleNamespace:
+    def option(name: str) -> str:
+        return shard
+
+    return SimpleNamespace(getoption=option, stash=pytest.Stash(), rootpath=root)
+
+
+@pytest.mark.feature("queue-shards-balance-wall-seconds")
+@pytest.mark.parametrize(("cpu_request", "workers"), [(1.85, 2), (2.5, 3), (2.0, 2), (None, 4)])
+def test_the_queue_planner_splits_with_the_workers_a_queue_shard_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cpu_request: float | None, workers: int
+) -> None:
+    from tests.queue_shards import matrix
+
+    durations = _grouped_queue_repo(tmp_path)
+    priced = _priced_partitions(monkeypatch)
+
+    matrix(tmp_path, {"3.12": durations}, cpu_request=cpu_request)
+
+    assert priced
+    assert {used for used, _ in priced} == {workers}
+
+
+@pytest.mark.feature("queue-shards-balance-wall-seconds")
+@pytest.mark.parametrize(
+    ("queue_shards", "shards"),
+    [
+        (
+            "2",
+            {
+                "tests/test_group.py::t": 0,
+                "tests/test_b.py::t": 0,
+                "tests/test_a.py::t": 1,
+                "tests/test_c.py::t": 1,
+                "tests/test_d.py::t": 1,
+            },
+        ),
+        (
+            None,
+            {
+                "tests/test_group.py::t": 0,
+                "tests/test_d.py::t": 0,
+                "tests/test_a.py::t": 1,
+                "tests/test_b.py::t": 1,
+                "tests/test_c.py::t": 1,
+            },
+        ),
+    ],
+)
+def test_a_queue_shard_partitions_with_the_workers_its_cpu_request_gives(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, queue_shards: str | None, shards: dict[str, int]
+) -> None:
+    import os
+
+    from tests import conftest
+
+    _grouped_queue_repo(tmp_path)
+    monkeypatch.setenv("CI_CPU_REQUEST_MILLICORES", "1850")
+    if queue_shards is None:
+        monkeypatch.delenv("QUEUE_SHARDS", raising=False)
+    else:
+        monkeypatch.setenv("QUEUE_SHARDS", queue_shards)
+    config = _queue_shard_config(tmp_path, "1/2")
+
+    conftest._shard_files(config)
+
+    assert config.stash[conftest.NODE_SHARDS] == shards
+    assert "QUEUE_SHARDS" not in os.environ
+
+
+@pytest.mark.feature("queue-shards-balance-wall-seconds")
+def test_the_queue_planner_prices_the_partition_each_queue_shard_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests import conftest
+    from tests.queue_shards import matrix
+
+    durations = _grouped_queue_repo(tmp_path)
+    priced = _priced_partitions(monkeypatch)
+    monkeypatch.setenv("CI_CPU_REQUEST_MILLICORES", "1850")
+    monkeypatch.setenv("QUEUE_SHARDS", "2")
+    config = _queue_shard_config(tmp_path, "2/2")
+
+    matrix(tmp_path, {"3.12": durations}, {"3.12": 2}, cpu_request=1.85)
+    conftest._shard_files(config)
+
+    assert len(priced) == 1
+    assert config.stash[conftest.NODE_SHARDS] == {
+        node: shard for shard, part in enumerate(priced[0][1]) for node in part
+    }
+
+
+@pytest.mark.feature("queue-shards-balance-wall-seconds")
+def test_the_queue_planner_balances_the_stored_wall_seconds_when_cpu_seconds_were_restored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from tests.queue_shards import main, matrix
+
+    wall = {"tests/test_dense.py::t": 10.0, **{f"tests/test_light_{n}.py::t": 10.0 for n in (1, 2, 3)}}
+    for node in wall:
+        path = tmp_path / node.split("::", 1)[0]
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("")
+    snapshot = tmp_path / ".test_durations"
+    snapshot.write_text(json.dumps(wall))
+    (tmp_path / CPU_DURATIONS).write_text(json.dumps({**wall, "tests/test_dense.py::t": 30.0}))
+    collection = tmp_path / "collected.json"
+    collection.write_text(json.dumps(list(wall)))
+    output = tmp_path / "plan"
+    monkeypatch.setenv("CI_CPU_REQUEST_MILLICORES", "1850")
+
+    main(["--root", str(tmp_path), "--collection", str(collection), "--version", "3.12", "--output", str(output)])
+
+    assert json.loads(snapshot.read_text()) == wall
+    assert "Balancing on stored wall seconds for 4 tests with 2 workers per queue shard" in capsys.readouterr().out
+    assert json.loads("[" + output.read_text().strip().split("=", 1)[1] + "]") == matrix(
+        tmp_path, {"3.12": wall}, cpu_request=1.85
+    )

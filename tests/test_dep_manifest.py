@@ -80,17 +80,18 @@ def _deselect_in_test_count(
     return json.loads((runner / "reused.json").read_text()), dep_manifest.deselect(reused, collected)
 
 
-def test_lines_map_to_the_innermost_function_and_definitions_to_their_scope():
+def test_lines_map_to_the_innermost_function_and_definitions_to_their_scope() -> None:
     units = dep_manifest.line_units(SOURCE)
     assert units[7] == "double"
     assert units[15] == "Box.grow.inner"
     assert units[14] == units[17] == "Box.grow"
-    assert 6 not in units and 11 not in units and 13 not in units
+    assert units[11] == units[13] == "Box"
+    assert 6 not in units
 
 
-def test_a_body_change_moves_only_its_function_and_a_new_function_moves_nothing():
+def test_a_body_change_moves_its_function_and_a_new_definition_moves_its_scope() -> None:
     assert dep_manifest.changed_units(SOURCE, SOURCE.replace("value * 2", "value * 3")) == {"double"}
-    assert dep_manifest.changed_units(SOURCE, SOURCE + "\n\ndef added():\n    return 1\n") == {"added"}
+    assert dep_manifest.changed_units(SOURCE, SOURCE + "\n\ndef added():\n    return 1\n") == {"added", "<module>"}
     assert dep_manifest.changed_units(SOURCE, SOURCE.replace("LIMIT = 3", "LIMIT = 4")) == {"<module>"}
     assert dep_manifest.changed_units(SOURCE, SOURCE.replace("value + 1", "value + 2")) == {
         "Box.grow",
@@ -140,14 +141,13 @@ def _units(manifest, test):
     return {manifest["units"][number] for number in manifest["tests"][test]["units"]}
 
 
-def test_the_manifest_holds_the_functions_each_test_executed(tmp_path):
+def test_the_manifest_holds_the_functions_each_test_executed(tmp_path: Path) -> None:
     manifest = _measure(tmp_path)
     assert manifest["commit"] == "abc" and manifest["environment"] == "py3.12-x"
-    assert _units(manifest, "tests/test_a.py::test_double") == {"hooks/sample.py::double", "hooks/sample.py::<module>"}
+    assert _units(manifest, "tests/test_a.py::test_double") == {"hooks/sample.py::double"}
     assert _units(manifest, "tests/test_b.py::test_grow[1]") == {
         "hooks/sample.py::Box.grow",
         "hooks/sample.py::Box.grow.inner",
-        "hooks/sample.py::<module>",
     }
     assert manifest["tests"]["tests/test_c.py::test_nothing"] == {
         "units": [],
@@ -410,10 +410,10 @@ def test_the_manifest_job_preserves_records_and_releases_coverage(tmp_path: Path
         "version": 2,
         "commit": "fixture",
         "environment": "py3.12-fixture",
-        "units": ["hooks/sample.py::<module>", "hooks/sample.py::double", "hooks/sample.py::increment"],
+        "units": ["hooks/sample.py::double", "hooks/sample.py::increment"],
         "tests": {
-            first: {"units": [0, 1], "files": ["docs/input.json"], "escapes": False},
-            second: {"units": [0, 2], "files": ["docs/input.json"], "escapes": False},
+            first: {"units": [0], "files": ["docs/input.json"], "escapes": False},
+            second: {"units": [1], "files": ["docs/input.json"], "escapes": False},
         },
         "lines": {first: {"hooks/sample.py": [2]}, second: {"hooks/sample.py": [6]}},
     }
@@ -1012,7 +1012,7 @@ def test_a_non_ascii_function_keeps_its_unit_name_under_a_latin_1_locale(
 
     monkeypatch.setattr(Path, "read_text", latin_1_locale)
     manifest = dep_manifest.build(tmp_path / ".coverage", [], tmp_path, "abc", "env")
-    assert manifest["units"] == ["hooks/sample.py::<module>", "hooks/sample.py::café"]
+    assert manifest["units"] == ["hooks/sample.py::café"]
 
 
 def _changed_repository(root: Path) -> None:
@@ -1273,7 +1273,6 @@ def test_the_build_keeps_ids_with_bars_skips_missing_files_and_maps_broken_sourc
     assert _units(manifest, "tests/test_m.py::test_x[a|b]") == {
         "hooks/broken.py::<module>",
         "hooks/sample.py::double",
-        "hooks/sample.py::<module>",
     }
     assert manifest["tests"]["tests/test_n.py::test_y"] == {"units": [], "files": ["f"], "escapes": False}
 

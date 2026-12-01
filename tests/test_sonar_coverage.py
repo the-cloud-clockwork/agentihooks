@@ -30,7 +30,7 @@ def test_sonar_uses_all_shards_without_running_tests_again() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     jobs = workflow["jobs"]
     scan = jobs["sonar"]
-    assert scan["needs"] == ["select", "reuse", "admission", "lab-verdict", "collect"]
+    assert scan["needs"] == ["select", "reuse", "admission", "lab-verdict", "collect", "unit", "unit-selected"]
     merge = next(step for step in scan["steps"] if step.get("name") == "Merge shard coverage")
     assert "pytest" not in merge["run"]
     assert "combine.sh" in merge["run"]
@@ -53,9 +53,9 @@ def _sonar_steps() -> tuple[list[dict], list[str | None]]:
     return steps, [step.get("name") for step in steps]
 
 
-def test_sonar_starts_beside_the_shards_and_takes_each_shards_coverage_as_it_lands() -> None:
+def test_sonar_takes_each_shards_coverage_after_the_producers_finish() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-    assert not {"unit", "unit-selected"} & set(jobs["sonar"]["needs"])
+    assert {"unit", "unit-selected"} <= set(jobs["sonar"]["needs"])
     steps, names = _sonar_steps()
     arrivals = steps[names.index("Take each shard's coverage as it lands")]
     assert arrivals["uses"] == "actions/github-script@v7"
@@ -85,9 +85,9 @@ def test_sonar_starts_beside_the_shards_and_takes_each_shards_coverage_as_it_lan
 def test_a_dev_push_analyses_sonar_only_after_every_unit_leg() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     sonar, after = jobs["sonar"], jobs["sonar-after-unit"]
-    assert after["needs"] == [*sonar["needs"], "unit"]
+    assert after["needs"] == ["select", "reuse", "admission", "lab-verdict", "collect", "unit"]
     assert after["steps"] == sonar["steps"]
-    shared = ("runs-on", "timeout-minutes", "outputs", "permissions")
+    shared = ("timeout-minutes", "outputs", "permissions")
     assert {key: after[key] for key in shared} == {key: sonar[key] for key in shared}
     assert after["env"] == {key: value for key, value in sonar["env"].items() if key != "SONAR_HAND_OFF"}
     assert "||" not in after["if"]
@@ -101,13 +101,16 @@ def test_a_dev_push_analyses_sonar_only_after_every_unit_leg() -> None:
     assert sonar["name"] == (
         "${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'sonar hand off' || 'sonar' }}"
     )
-    assert ci_budget.BUDGETS["sonar-after-unit"] == ci_budget.BUDGETS["sonar"]
+    assert {key: ci_budget.BUDGETS[key] for key in ("sonar", "sonar-after-unit")} == {
+        "sonar": 240,
+        "sonar-after-unit": 570,
+    }
 
 
 @pytest.mark.feature("dev-push-sonar-analyses-after-every-unit-leg")
-def test_sonar_hands_a_dev_push_off_and_keeps_starting_beside_the_shards() -> None:
+def test_sonar_hands_a_dev_push_off_without_checkout_or_evidence_upload() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-    assert not {"unit", "unit-selected"} & set(jobs["sonar"]["needs"])
+    assert {"unit", "unit-selected"} <= set(jobs["sonar"]["needs"])
     assert (
         jobs["sonar"]["env"]["SONAR_HAND_OFF"] == "${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}"
     )
@@ -178,9 +181,11 @@ def test_the_queue_watch_token_stays_under_its_one_hour_lifetime() -> None:
     assert module.BOUND < 60 * 60
 
 
-def test_sonar_waits_for_the_shards_on_a_standard_runner_so_its_scan_keeps_its_cpu() -> None:
+@pytest.mark.feature("pr-sonar-acquires-runner-after-unit-coverage")
+def test_pr_sonar_uses_light_pool_while_dev_analysis_keeps_standard_pool() -> None:
     classes = json.loads((ROOT / ".github/runner-classes.json").read_text())
-    assert classes["test.yml/sonar"] == "standard"
+    assert classes["test.yml/sonar"] == "light"
+    assert classes["test.yml/sonar-after-unit"] == "standard"
 
 
 def test_a_shard_uploads_its_flake_report_after_its_coverage() -> None:

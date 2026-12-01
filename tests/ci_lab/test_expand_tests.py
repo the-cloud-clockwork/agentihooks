@@ -119,7 +119,7 @@ def test_lockfile_removal_rekeys_every_test(repository: Path) -> None:
     [
         ("scripts/alpha.py", ALPHA.replace("return 1", "return 10").encode(), {FIRST, SPAWN}),
         ("scripts/alpha.py", ALPHA.replace("return 1", "return '\xff'").encode("latin-1"), {FIRST, SPAWN}),
-        ("scripts/alpha.py", ALPHA + "\n\ndef third():\n    return 3\n", {SPAWN}),
+        ("scripts/alpha.py", ALPHA + "\n\ndef third():\n    return 3\n", {FIRST, SECOND, SPAWN}),
         ("scripts/alpha.py", "LIMIT = 2\n\n\n" + ALPHA, {FIRST, SECOND, SPAWN}),
         ("scripts/data.json", '{"changed": true}\n', {RUN, SPAWN}),
         ("hooks/beta.py", None, {RUN, ONE, SPAWN}),
@@ -220,7 +220,7 @@ def test_fingerprints_are_golden() -> None:
         },
     }
     assert expand_tests.fingerprints(manifest, tree) == {
-        "tests/test_alpha.py::test_first": "ed5f3ba8a40286607a29357d071cc0a880c91abd882b321d70b64b723311c74f",
+        "tests/test_alpha.py::test_first": "6a4998e184ee1e04dcea0786ef40de9dfd75ef0b21e10258a3ea1713f85d86fa",
         "tests/test_alpha.py::test_second": "f0b37256e2d223dbdeb48a0dc09112641b9ceeebe91963ffcc955a652f3131ee",
     }
 
