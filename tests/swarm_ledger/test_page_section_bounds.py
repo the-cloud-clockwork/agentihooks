@@ -26,6 +26,7 @@ def served(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     doc["chat"] = doc["chat"][:CHAT]
     doc["_meta"].update(stamps={}, members={}, events=[])
     repository = SQLiteLedgerRepository(tmp_path / "ledger.sqlite3")
+    repository.adopts = False
     repository.import_document(SLUG, cast(dict[str, Any], ledger_core.normalize(doc)))
     monkeypatch.setattr(ledger_server, "repository", repository)
     monkeypatch.setattr(ledger_server, "SECTIONS", {})
@@ -122,6 +123,31 @@ def test_a_task_based_section_rebuilds_after_a_write_moves_the_generation(
     repository.apply_ops(SLUG, ops=[{"op": "join", "id": "rebuild-join", "by": "engineer"}])
     ledger_server.ledger_section(SLUG, name)
     assert builds == [name]
+
+
+@pytest.mark.feature("ledger-page-bounded-section-loads")
+def test_open_task_first_pages_at_one_generation_order_the_tasks_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = served(tmp_path, monkeypatch)
+    first(server, "tasks", FIRST["tasks"])
+    orders: list[int] = []
+    page_order = summary.page_order
+
+    def counted(rows: list[tuple[int, dict[str, Any]]], frozen: set[str]) -> list[tuple[int, dict[str, Any]]]:
+        orders.append(len(rows))
+        return page_order(rows, frozen)
+
+    monkeypatch.setattr(summary, "page_order", counted)
+    for _ in range(3):
+        first(server, "tasks", FIRST["tasks"])
+    assert orders == []
+    server.repository.apply_ops(
+        SLUG, ops=[{"op": "task_rank", "id": "order-rank", "item": "tasks/t7", "rank": "urgent"}]
+    )
+    reply = get(server, f"tasks?state=open&offset=0&limit={FIRST['tasks']}")
+    assert len(orders) == 1
+    assert reply["data"][0]["id"] == "t7"
 
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")
