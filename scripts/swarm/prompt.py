@@ -152,8 +152,8 @@ def build_master(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
             else []
         ),
         "- Answer every operator chat message. Messages from the page reach this session as inbox messages from "
-        'operator: answer each with agentihooks msg reply <id> "<text>", which shows the answer on the page and '
-        "closes the message. Answer what the operator types in this pane here.",
+        'operator: answer each with agentihooks msg reply <id> "<text>", which shows the answer under his comment '
+        "or chat line on the page and closes the message. Answer what the operator types in this pane here.",
         "- A message that needs no work, such as a thanks, a confirmation or a reply that asks for nothing, carries "
         '--fyi: agentihooks msg send <address> --fyi "<text>", agentihooks msg reply <id> --fyi "<text>" or '
         f'{me} say "<text>" --to <agent name> --fyi. Information closes on read or confirmed receipt. '
