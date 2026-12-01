@@ -87,7 +87,7 @@ def test_a_killed_leg_keeps_only_passed_tests_whose_worker_coverage_and_inputs_s
     }
     assert "lines" not in found["manifest"]
     assert found["manifest"]["commit"] == "c0ffee" and found["manifest"]["environment"] == "venv-key"
-    assert _units(found, "tests/test_x.py::test_a") == {"hooks/sample.py::first", "hooks/sample.py::<module>"}
+    assert _units(found, "tests/test_x.py::test_a") == {"hooks/sample.py::first"}
     assert "kept 1 of 3 passed tests" in capsys.readouterr().out
 
 
@@ -108,7 +108,7 @@ def test_a_complete_leg_keeps_every_passed_test_with_inputs_under_its_normalized
     _inputs(tmp_path, "tests/test_x.py::test_a", "tests/test_x.py::test_b@slow")
     found = _record(tmp_path)
     assert found["passed"] == ["tests/test_x.py::test_a", "tests/test_x.py::test_b"]
-    assert _units(found, "tests/test_x.py::test_b@slow") == {"hooks/sample.py::second", "hooks/sample.py::<module>"}
+    assert _units(found, "tests/test_x.py::test_b@slow") == {"hooks/sample.py::second"}
 
 
 def test_coverage_without_per_test_contexts_proves_no_pass(tmp_path):
