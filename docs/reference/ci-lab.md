@@ -2800,8 +2800,8 @@ live group. Such a grade prints `retired <run>: <head> merged while the queue cl
 <n> pending units`, and its leased jobs run on uncollected, as an ejected group's do. A merged head
 whose units have all started, or whose waiting jobs a worker leased since that summary, still grades
 to its verdict. While its class is not shed a merged grade keeps its pending units, which lease in
-enqueue order with those of later groups. [Merge group grades on a shed day](#merge-group-grades-on-a-shed-day)
-walks through a shed day: the runtime config, the action lines, the outcome of each grade state and
+enqueue order with those of later groups. [Merge group grades while the queue class is shed](#merge-group-grades-while-the-queue-class-is-shed)
+walks through such a day: the runtime config, the action lines, the outcome of each grade state and
 the live checks. A closed
 grade's document and origin are deleted, the run leaves
 `agentihooks-ci:grades` with its revision and demand record, and the pending jobs of its head are dropped, unless another live grade of any
@@ -2900,7 +2900,7 @@ and mutation units only, so the other jobs the lab does not run yet pass by thei
 rerequested grade reuses the finished jobs of its own head that ended with a verdict, and reruns
 one that ended without one.
 
-### Merge group grades on a shed day
+### Merge group grades while the queue class is shed
 
 A merge group grade whose group merged keeps grading to its verdict, except while the day's core
 budget sheds the queue class and the grade still has work no worker can start. While the queue class
@@ -2910,26 +2910,24 @@ queue. At the next UTC day the budget resets and `Scheduler._admit` enqueues eve
 pass. Workers lease the most urgent class first and the oldest job first inside it, so the units of
 groups that already merged would run before the units of every live merge group.
 
-This happened on 1 December. The 00:20Z reset raised `ci_lab_units_queued{class="queue"}` from 0 to
-109932 in one pass, and every one of those units came from merge groups that had merged into dev
-the day before. The queue class was shed again at 01:55Z. At 09:07Z, 97975 units were still pending
-over 37 merged heads while three merge groups were live, a predicted queue wait of 1175700 seconds.
-The retire step now closes such a grade with `Scheduler._stranded`.
+[Issue #14623](https://github.com/the-cloud-clockwork/agentihooks/issues/14623) records this on
+1 December: the 00:20Z reset raised `ci_lab_units_queued{class="queue"}` from 0 to 109932 in one
+pass, and at 09:07Z 97975 queue units were still pending, every one of them from 37 merge groups
+that had merged into dev the day before, while three merge groups were live. The retire step now
+closes such a grade with `Scheduler._stranded`, delivered by
+[#14626](https://github.com/the-cloud-clockwork/agentihooks/pull/14626).
 
 #### When a merged grade is retired
 
-The retire step runs first in every pass, before the pass reads the budget. It therefore uses what
-the previous pass stored: the classes `Scheduler._shedding` found shed, and each live grade's
-summary, which `Scheduler._survey` refreshes before admission. A live queue class grade with no
-grade ref, whose head no `gh-readonly-queue` ref carries and which the dev branch reaches, is
-retired when both of these hold:
+The merge group retire step runs before intake and admission in every pass, so it reads what the
+previous pass stored: the classes `Scheduler._shedding` found shed, and each live grade's summary,
+which `Scheduler._survey` refreshes before admission. A merged grade, as the retire paragraph above
+defines it, is retired when both of these hold:
 
 - the previous pass found its class shed;
-- its summary holds a unit held for the budget, or a waiting job that `Queue.states` reads as
-  `pending` in this pass.
-
-A waiting job a worker leased after the summary was taken, or whose record is gone, waits on
-nothing and does not count.
+- its summary holds a unit held for the budget, or a waiting job that `Queue.states` still reads as
+  `pending` in this pass. A waiting job a worker leased after the summary, or whose record is gone,
+  does not count.
 
 | Merge group grade | Queue class | Outcome |
 |---|---|---|
@@ -2947,7 +2945,7 @@ A retired merged grade is closed like an ejected one. Its document and origin ar
 leaves `agentihooks-ci:grades`, and the pending jobs of its head are dropped unless another live
 grade of any repository grades the same head. Nothing is posted.
 
-#### Shed day configuration
+#### Queue shed configuration
 
 The rule has no switch of its own. It applies whenever the runtime config's budget sheds the queue
 class. With the example in [Runtime configuration](#runtime-configuration), 600 core minutes a day
@@ -2956,10 +2954,10 @@ next pass, the merged grades still waiting on it are retired. The day's spend is
 `agentihooks-ci:budget:<YYYY-MM-DD>`, keyed by UTC date, so the reset is the first pass of the next
 UTC day.
 
-A `budget.shed` with no `queue` threshold never sheds the queue class: a class without a fraction
-sheds only behind a later class in the shed order (backfill, promotion, queue), and queue is last.
-With this config, merged grades always grade to their verdict, and queue units are never held for
-the budget:
+A class without a fraction sheds only when a later class in the shed order (backfill, promotion,
+queue) sheds. Queue is last, so a config without a `queue` fraction never sheds it: merged grades
+always grade to their verdict, and queue units are never held for the budget. The `budget` block of
+such a runtime config, with `classes` and `backfill` as in the full example:
 
 ```yaml
 budget:
@@ -2969,10 +2967,10 @@ budget:
     promotion: 0.75
 ```
 
-Validate a changed file with `python -m scripts.ci_lab runtime "$CI_LAB_RUNTIME_CONFIG"` before
+Validate the changed file with `python -m scripts.ci_lab runtime "$CI_LAB_RUNTIME_CONFIG"` before
 mounting it. The scheduler reads the file at startup.
 
-#### A shed day in the scheduler log
+#### Queue shed in the scheduler log
 
 With the example budget, one day reads as follows in the scheduler log. A pass that crosses several
 thresholds at once prints one `shed` line per newly shed class, each with the same share.
@@ -2998,7 +2996,7 @@ max(ci_lab_queue_wait_seconds{class="queue"})
 ```
 
 With few live merge groups, `ci_lab_units_queued{class="queue"}` stays near the units those groups
-still have to run. The scheduler log names every shed, retirement and reset admission:
+still have to run. The scheduler log names every shed, retirement and admission of held units:
 
 ```bash
 kubectl logs -n ci-lab deploy/ci-lab-scheduler \
@@ -3017,14 +3015,14 @@ git merge-base --is-ancestor "$HEAD_SHA" origin/dev && echo merged
 
 A head with no `gh-readonly-queue` ref that dev reaches is a merged group.
 
-#### Shed day limits
+#### Queue shed limits
 
 - A merged grade retired this way gets no lab verdict. Check runs it already posted stay as last
   posted, no evidence is recorded and no graded head is counted.
 - Its leased jobs run to completion uncollected. Their verdicts are lost, and their core minutes are
   never charged to the budget.
 - The rule acts only while the queue class is shed. When merged grades hold pending units while the
-  class is not shed, for example after a scheduler restart on an unshed day, those units lease in
+  class is not shed, for example after a scheduler restart, those units lease in
   enqueue order with the units of live groups until the class sheds again. Ranking them after live
   groups in that case is a separate follow up.
 - A newly shed class takes effect one pass later. After a scheduler restart, the rule first acts on
@@ -3033,12 +3031,12 @@ A head with no `gh-readonly-queue` ref that dev reaches is a merged group.
   merged grade with no held unit, in one `Queue.states` pipeline per grade. On the 1 December
   backlog a grade held up to about 2750 waiting jobs.
 
-#### Shed day troubleshooting
+#### Queue shed troubleshooting
 
 | Symptom | Check | Cause and action |
 |---|---|---|
-| `ci_lab_units_queued{class="queue"}` is far above what the live merge groups need | Count pending jobs by head and test each head against the refs and dev, as above | Merged groups still hold pending units. While `ci_lab_class_shed{class="queue"}` is 1, the next pass retires them. When it is 0, they lease in enqueue order (see [Shed day limits](#shed-day-limits)) |
-| No `merged while the queue class is shed` line on a shed day with a merged backlog | The scheduler version: whether the running image carries `Scheduler._stranded` | An image without it keeps every merged grade, and the next reset enqueues their held units ahead of live groups. Roll a release that carries pull request 14626 |
+| `ci_lab_units_queued{class="queue"}` is far above what the live merge groups need | Count pending jobs by head and test each head against the refs and dev, as above | Merged groups still hold pending units. While `ci_lab_class_shed{class="queue"}` is 1, the next pass retires them. When it is 0, they lease in enqueue order (see [Queue shed limits](#queue-shed-limits)) |
+| No `merged while the queue class is shed` line while the queue class is shed and merged groups hold units | Whether the running scheduler image has `Scheduler._stranded` | An image without it keeps every merged grade, and the next reset enqueues their held units ahead of live groups. Roll a release that carries [#14626](https://github.com/the-cloud-clockwork/agentihooks/pull/14626) |
 | A merged grade keeps grading while the queue class is shed | `redis-cli -u "$CI_LAB_REDIS_URL" GET agentihooks-ci:grade:<run> \| jq '.units[] \| {kind, held, started}'` and `SCARD agentihooks-ci:queue:head:<head>:pending` | Expected when no unit is `held` and the head has no pending job: only a held unit or a pending job retires a merged grade |
 | `cannot list the merge groups of <repo>` | Git access from the scheduler to the repository | The pass retires nothing of that repository, merged or ejected, and the next pass tries again |
 
