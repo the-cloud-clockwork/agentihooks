@@ -342,7 +342,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.repository and not needs_full_suite(changed, pyproject) and not all(is_doc(path) for path in changed):
             if found := find_record(args.repository, datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")):
                 run, manifest = found
-                manifest = scoped_record(manifest, dep_manifest.changes(args.root, args.base, args.head))
+                merge_base = (
+                    subprocess.check_output(["git", "merge-base", args.base, args.head], cwd=args.root).decode().strip()
+                )
+                manifest = scoped_record(manifest, dep_manifest.changes(args.root, merge_base, args.head))
                 print(f"Recorded coverage from dev run {run['id']} adds runtime dependent tests.")
         scope, legs = decide(
             args.root, changed, durations, args.legs, reshaped(args.root, args.base, args.head), manifest, pyproject
