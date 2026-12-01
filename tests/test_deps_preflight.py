@@ -164,6 +164,37 @@ def test_ensure_with_every_declared_dependency_installed_runs_no_install(env, tm
     assert deps_preflight.ensure(quiet=True) == 0
 
 
+def _failing_tool(env) -> dict:
+    marker, calls = env["marker"], env["calls"]
+    script = env["manifest"].parent / "fail-install.sh"
+    lines = "\n".join(f'echo "line-{n:02d}" >&2' for n in range(1, 13))
+    script.write_text(f"#!/bin/sh\n{lines}\nexit 7\n")
+    script.chmod(0o755)
+    return {
+        "id": "flaky-tool",
+        "kind": "uv-tool",
+        "check": ["sh", "-c", f"echo x >> {calls}; test -e {marker}"],
+        "install": ["sh", str(script)],
+    }
+
+
+def test_ensure_reports_a_failed_install_with_argv_exit_code_and_stderr_tail(env, capsys):
+    env["write"]([_failing_tool(env)])
+    assert deps_preflight.ensure() == 0
+    err = capsys.readouterr().err
+    assert "flaky-tool" in err
+    assert "fail-install.sh" in err
+    assert "exit=7" in err
+    assert "line-12" in err
+    assert "line-01" not in err
+    logged = [json.loads(line) for line in deps_preflight.installs_log().read_text().splitlines()]
+    assert logged[-1]["id"] == "flaky-tool"
+    assert logged[-1]["ok"] is False
+    assert logged[-1]["exit_code"] == 7
+    assert "line-12" in logged[-1]["stderr_tail"]
+    assert "line-01" not in logged[-1]["stderr_tail"]
+
+
 def test_sync_pulls_the_tool_source_and_reports_what_it_installed(env, monkeypatch, capsys):
     pulled = []
     monkeypatch.setattr(tool_deps, "call", lambda argv: "dev" if "rev-parse" in argv else "")
@@ -230,9 +261,15 @@ def test_fleet_plugins_are_the_present_claude_plugins(env, tmp_path):
     assert deps_preflight.fleet_plugins(None) == []
 
 
-def test_launch_runs_the_preflight_before_taking_the_route_lock():
+def test_launch_does_not_run_the_preflight():
     source = inspect.getsource(install.cmd_claude)
-    assert source.index("deps_ensure()") < source.index("route_lock = _token_lock(")
+    assert "deps_preflight" not in source
+    assert "deps_ensure" not in source
+
+
+def test_init_runs_the_preflight_once_after_installing_settings():
+    source = inspect.getsource(install.cmd_init_unified)
+    assert source.index("install_global(global_args)") < source.index("deps_preflight.ensure()")
 
 
 def test_session_start_kick_spawns_only_when_stale(tmp_path, monkeypatch):
