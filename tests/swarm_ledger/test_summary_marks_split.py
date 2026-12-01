@@ -11,7 +11,6 @@ from tests.swarm_ledger.ledger_page import (
     PAGE_URL,
     chromium,
     is_events,
-    ledger_state,
     open_body,
     serve_modules,
     served,
@@ -109,12 +108,12 @@ def test_the_page_shows_stats_and_freeze_badges_when_marks_outgrow_the_summary(
 def test_a_refused_marks_read_keeps_the_freeze_badges_the_page_holds() -> None:
     doc = document()
     doc["marks"] = {"frozen": ["tasks/t-open"], "held": []}
-    served_state = {"rev": 1, "marks": 200}
+    served_state = {"rev": doc["_meta"]["rev"], "marks": 200}
     reads = {"summary": 0, "marks": 0}
 
     def answer(route: Any) -> None:
         path = urlsplit(route.request.url).path
-        view = served_ledger(ledger_state(doc, served_state["rev"]))
+        view = served_ledger({**doc, "_meta": {**doc["_meta"], "rev": served_state["rev"]}})
         if path.endswith("/events"):
             return route.fulfill(body=open_body(view), content_type="text/event-stream")
         if path.endswith("/summary"):
@@ -136,7 +135,7 @@ def test_a_refused_marks_read_keeps_the_freeze_badges_the_page_holds() -> None:
             page.goto(PAGE_URL)
             page.wait_for_function(FROZEN_ROW, arg="item-tasks-t-open", timeout=20000)
             seeded = dict(reads)
-            served_state.update(rev=2, marks=500)
+            served_state.update(rev=served_state["rev"] + 1, marks=500)
             for _ in range(80):
                 if reads["summary"] > seeded["summary"] and reads["marks"] > seeded["marks"]:
                     break
