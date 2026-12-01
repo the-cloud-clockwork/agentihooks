@@ -1048,7 +1048,9 @@ def main(argv: list[str] | None = None) -> None:
     if not args.serve:
         parser.error("--serve is the only mode")
     from scripts.swarm_ledger import composition
+    from scripts.swarm_ledger.repository import postgres
 
+    postgres.serve_as("ledger-api")
     composition.wire()
     serve()
 
