@@ -4,6 +4,7 @@ import re
 import subprocess
 import threading
 import zipfile
+from pathlib import Path
 
 import pytest
 from coverage import CoverageData
@@ -257,14 +258,19 @@ def test_each_unusable_artifact_is_named_and_the_usable_ones_add_up(tmp_path, mo
     assert _arcs(out / "branch-5" / "5-1" / ".coverage.w2") == {"hooks/a.py": {(-4, 5), (5, -4)}}
 
 
-def test_a_run_without_coverage_artifacts_is_warned_and_carries_nothing(tmp_path, monkeypatch, capsys):
+def test_a_run_without_coverage_artifacts_is_warned_and_carries_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     repo, commit = _repo(tmp_path)
     items = [_item(11, "branch-coverage-3.12-2-1", expired=True), _item(12, "coverage-3.12-2")]
     _github(monkeypatch, {1: items}, {})
     status, out = _carry(tmp_path, repo, commit)
     assert status == 0
     assert not out.exists()
-    assert capsys.readouterr().out == f"{WARNING}it kept no unexpired branch-coverage-3.12 artifact{NOT_CARRIED}\n"
+    assert (
+        capsys.readouterr().out
+        == f"{WARNING}it kept no unexpired branch-coverage-3.12 or durations-3.12 bundle artifact{NOT_CARRIED}\n"
+    )
 
 
 def test_a_commit_that_cannot_be_fetched_skips_its_run(tmp_path, monkeypatch, capsys):

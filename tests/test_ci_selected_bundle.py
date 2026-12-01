@@ -10,6 +10,7 @@ import yaml
 
 from scripts import ci_branch_coverage, ci_branch_plan, ci_gate_summary
 from tests.test_ci_branch_plan import ENVIRONMENT, PULL, _record, _run
+from tests.test_ci_branch_reuse_workflow import _evaluate
 from tests.test_sonar_arrivals import Service, _arrive, arrivals
 
 pytestmark = pytest.mark.unit
@@ -40,6 +41,28 @@ def test_selected_legs_publish_every_record_in_one_cancel_safe_upload() -> None:
     assert upload["with"]["after-cancel"] is True
     assert upload["with"]["include-hidden-files"] is True
     assert upload["with"]["retention-days"] == 14
+
+
+@pytest.mark.feature("selected-unit-records-bundle")
+@pytest.mark.parametrize(
+    ("cancelled", "outcome", "expected"),
+    [
+        (False, "skipped", True),
+        (False, "", True),
+        (False, "success", True),
+        (True, "skipped", False),
+        (True, "", False),
+        (True, "cancelled", True),
+    ],
+)
+def test_selected_legs_publish_a_terminal_bundle_after_preparation_failure(
+    cancelled: bool, outcome: str, expected: bool
+) -> None:
+    steps = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]["unit-selected"]["steps"]
+    for name in ("Stamp coverage with its attempt", "Upload selected test records"):
+        step = next(step for step in steps if step.get("name") == name)
+        condition = step["if"].replace("always()", "True").replace("!cancelled()", repr(not cancelled))
+        assert _evaluate(condition, {"matrix.python-version": "3.12", "steps.tests.outcome": outcome}) is expected
 
 
 @pytest.mark.feature("selected-unit-records-bundle")
@@ -92,6 +115,19 @@ def test_branch_planning_accepts_bundles_and_historical_records(monkeypatch: pyt
         ci_branch_plan._invalid(record, "durations-3.12-1-2", run, args)
         == "its leg and attempt do not match the artifact"
     )
+
+
+@pytest.mark.feature("selected-unit-records-bundle")
+def test_a_missing_branch_record_warning_names_legacy_and_bundled_records(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = _run(7)
+    monkeypatch.setattr(ci_branch_plan, "_settled", lambda actions, args: ([run], 1))
+    monkeypatch.setattr(ci_branch_plan, "_listing", lambda actions, prior: ([], {"branch-record-3.12-1-1"}, 1))
+    assert ci_branch_plan.considered(argparse.Namespace(repository="owner/repo")) == ([], set())
+    warning = capsys.readouterr().out
+    assert "branch-record-3.12-1-1" in warning
+    assert "durations-3.12-1-1" in warning
 
 
 @pytest.mark.feature("selected-unit-records-bundle")
