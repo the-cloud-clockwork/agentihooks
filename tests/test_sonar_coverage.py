@@ -87,7 +87,7 @@ def test_a_dev_push_analyses_sonar_only_after_every_unit_leg() -> None:
     sonar, after = jobs["sonar"], jobs["sonar-after-unit"]
     assert after["needs"] == ["select", "reuse", "admission", "lab-verdict", "collect", "unit"]
     assert after["steps"] == sonar["steps"]
-    shared = ("runs-on", "timeout-minutes", "outputs", "permissions")
+    shared = ("timeout-minutes", "outputs", "permissions")
     assert {key: after[key] for key in shared} == {key: sonar[key] for key in shared}
     assert after["env"] == {key: value for key, value in sonar["env"].items() if key != "SONAR_HAND_OFF"}
     assert "||" not in after["if"]

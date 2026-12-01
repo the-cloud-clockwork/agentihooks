@@ -6,7 +6,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-pr-sonar-after-unit",
       "behaviour": "Pull request Sonar requests a light pool runner only after both full and selected unit coverage producers finish, while its condition permits the inactive producer to skip and preserves analysis after a producer failure. Dev analysis keeps its standard pool.",
-      "seam": "The Tests workflow sonar job dependencies and explicit status condition",
+      "seam": "The Tests workflow sonar job dependencies, explicit status condition and classified runner route",
       "tests": [
         "tests/test_ci_sonar_workflow.py::test_pr_sonar_waits_for_each_coverage_producer",
         "tests/test_ci_sonar_workflow.py::test_pr_sonar_allows_the_inactive_coverage_producer_to_skip",
