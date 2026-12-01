@@ -1,0 +1,6 @@
+{
+  "tests/swarm_ledger/test_relay_outage.py::test_a_replay_loads_no_ledger_while_redis_is_down_and_relays_once_it_answers": {
+    "reader": "Standards reader",
+    "reason": "This revert removes the inbox_answers() guard and the repository forget() method the test exercised; the behaviour it checked no longer exists in scripts.swarm_ledger.api_service and repository.sqlite, reverted back to their pre-#14568 shape."
+  }
+}
