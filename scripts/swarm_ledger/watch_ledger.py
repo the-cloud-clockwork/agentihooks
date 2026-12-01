@@ -119,7 +119,7 @@ class Watch:
         if self.args.all or not self.args.name:
             return None
         fresh = (e for e in meta.get("events", []) if e.get("rev", 0) > (self.since or 0) and e.get("by") == "operator")
-        if not any(str(e.get("target", "")).startswith("tasks/") for e in fresh):
+        if not any(str(e.get("target")).startswith("tasks/") for e in fresh):
             return None
         return ports.swarm().operator_mail.live_names(self.args.slug)
 

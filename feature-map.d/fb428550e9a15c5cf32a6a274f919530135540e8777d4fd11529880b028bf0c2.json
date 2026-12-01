@@ -6,6 +6,7 @@
   "seam": "scripts.swarm.prompt master opening text, the two skill inbox sections, the pillar doc inbox section and ledger_core.DEFAULT_CHAT_INSTRUCTIONS",
   "tests": [
     "tests/swarm/test_operator_reply_rules.py::test_no_rule_sends_a_reply_to_the_operator_to_page_chat",
-    "tests/swarm/test_operator_reply_rules.py::test_the_watch_reply_rules_answer_with_msg_reply_under_his_line"
+    "tests/swarm/test_operator_reply_rules.py::test_the_watch_reply_rules_answer_with_msg_reply_under_his_line",
+    "tests/swarm_ledger/test_operator_reply_units.py::test_the_master_prompt_answers_the_operator_under_his_line"
   ]
 }
