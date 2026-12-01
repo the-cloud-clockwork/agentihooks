@@ -253,7 +253,7 @@ GIT_READS = frozenset(
 )
 GIT_LISTINGS: dict[str, frozenset[str]] = {
     "branch": frozenset({"--show-current", "-a", "-r", "-v", "-vv", "-l", "--list", "--all", "--remotes"}),
-    "tag": frozenset({"-l", "--list"}),
+    "tag": frozenset({"-l", "--list", "--contains"}),
     "remote": frozenset({"-v", "get-url", "show"}),
     "config": frozenset({"--get", "--get-all", "--get-regexp", "--list", "-l"}),
     "stash": frozenset({"list", "show"}),
@@ -804,7 +804,16 @@ def _git_read(subcommand: str, args: list[str]) -> bool:
         return subcommand in BARE_LISTINGS
     if subcommand == "branch":
         return all(arg in listing for arg in args)
+    if subcommand == "tag":
+        return _tag_read(args, listing)
     return args[0] in listing
+
+
+def _tag_read(args: list[str], listing: frozenset[str]) -> bool:
+    """Whether git tag *args* only list tags: a listing option, every option listed, no expanded operand."""
+    options = [arg for arg in args if arg.startswith("-")]
+    literal = not any("$" in arg or "`" in arg for arg in args)
+    return literal and bool(options) and all(arg in listing or arg.startswith("--contains=") for arg in options)
 
 
 def _git_reason(words: list[str]) -> str:
