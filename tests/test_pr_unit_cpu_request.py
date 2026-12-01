@@ -15,7 +15,7 @@ def _step(job: str) -> dict[str, Any]:
 @pytest.mark.parametrize("job", ["unit", "unit-selected", "unit-rerun"])
 def test_unit_legs_keep_the_worker_helper(job: str) -> None:
     command = _step(job)["run"]
-    assert 'workers=$(python -m scripts.ci_cpu_quota)' in command
+    assert "workers=$(python -m scripts.ci_cpu_quota)" in command
     assert '-n "$workers"' in command
     assert "-n auto" not in command
 
@@ -28,6 +28,5 @@ def test_pull_request_unit_legs_enable_the_request_limit(job: str) -> None:
         assert flag == "1"
     else:
         assert flag == (
-            "${{ (github.event_name == 'merge_group' || github.event_name == 'pull_request') "
-            "&& '1' || '' }}"
+            "${{ (github.event_name == 'merge_group' || github.event_name == 'pull_request') && '1' || '' }}"
         )
