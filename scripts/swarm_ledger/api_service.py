@@ -36,6 +36,7 @@ from scripts.swarm_ledger import ledger_blockers as blockers_module
 from scripts.swarm_ledger import ledger_server as served
 from scripts.swarm_ledger import ledger_task_duplicates as duplicates_module
 from scripts.swarm_ledger.api.services import Services
+from scripts.swarm_ledger.repository import postgres
 
 server: Any = cast(Any, served)
 core: Any = server.core
@@ -979,6 +980,7 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("--serve is the only mode")
     from scripts.swarm_ledger import composition
 
+    postgres.serve_as("ledger-api")
     composition.wire()
     serve()
 
