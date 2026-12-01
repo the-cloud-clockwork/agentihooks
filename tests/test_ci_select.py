@@ -745,7 +745,9 @@ def test_a_selected_leg_budget_matches_its_documentation(reference: str) -> None
     else:
         feature = json.loads(entry_path(root / "feature-map.json", "ci-selected-leg-budget").read_text())
         assert feature["id"] == "ci-selected-leg-budget"
-        match = re.search(r"\bselected unit legs carry ([0-9]+(?:\.[0-9]+)?) stored test seconds\b", feature["behaviour"])
+        match = re.search(
+            r"\bselected unit legs carry ([0-9]+(?:\.[0-9]+)?) stored test seconds\b", feature["behaviour"]
+        )
     assert match is not None, f"{reference} does not state the selected leg budget"
     assert float(match.group(1)) == ci_select.LEG_SECONDS, reference
 
