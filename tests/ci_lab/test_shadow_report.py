@@ -10,7 +10,7 @@ import pytest
 
 import scripts.ci_lab.__main__ as cli
 from scripts import ci_lab_verdict
-from scripts.ci_lab import checks, shadow, shadow_report
+from scripts.ci_lab import checks, scheduler, shadow, shadow_report
 
 HEAD = "a" * 40
 OTHER = "b" * 40
@@ -158,6 +158,8 @@ def test_a_listed_gate_reads_the_newest_lab_verdict_under_either_name() -> None:
 
 @pytest.mark.feature("lab-shadow-acceptance-report")
 def test_the_tests_gate_reads_the_lab_verdict_under_the_unit_job_name() -> None:
+    assert scheduler.UNIT_JOBS[0] == shadow.UNIT
+    assert shadow.gate_of(shadow.UNIT, NONE) == shadow.TESTS
     unit = lab(shadow.UNIT, "failure", 5)
     assert unit["name"] == checks.name(shadow.UNIT, shadow=True) == "lab-shadow/unit"
     assert shadow_report.lab([unit], shadow.TESTS, APP) == shadow_report.Verdict("fail", at(5))
