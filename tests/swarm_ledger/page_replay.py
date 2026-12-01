@@ -90,7 +90,12 @@ CAPTURE = """() => {
 }"""
 
 
-FEED = {f"/api/v1/ledgers/{SLUG}", f"/api/v1/ledgers/{SLUG}/summary", f"/api/v1/ledgers/{SLUG}/swarm"}
+FEED = {
+    f"/api/v1/ledgers/{SLUG}",
+    f"/api/v1/ledgers/{SLUG}/summary",
+    f"/api/v1/ledgers/{SLUG}/sections/marks",
+    f"/api/v1/ledgers/{SLUG}/swarm",
+}
 PAGED = ("tasks", "phases", "followups", "alerts", "notifications", "slices", "freezes")
 
 
@@ -113,7 +118,7 @@ def closed_row(name: str, row: dict) -> bool:
 
 
 def summary_of(state: dict) -> dict:
-    data = {key: value for key, value in state.items() if key not in PAGED}
+    data = {key: value for key, value in state.items() if key not in (*PAGED, "marks")}
     data["sections"] = {}
     for name in PAGED:
         states: dict[str, int] = {}
@@ -179,6 +184,9 @@ class FakeApi:
             return route.fulfill(body=body, content_type="text/event-stream")
         if path == f"/api/v1/ledgers/{SLUG}/summary":
             return route.fulfill(json={"data": summary_of(self.state()), "revision": "r"})
+        if path == f"/api/v1/ledgers/{SLUG}/sections/marks":
+            marks = self.state().get("marks") or {"frozen": [], "held": []}
+            return route.fulfill(json={"data": marks, "revision": "r"})
         if "state=open" in urllib.parse.urlsplit(request.url).query:
             rows = self.state().get(path.rsplit("/", 1)[1]) or []
             data = [{**row, "position": at} for at, row in enumerate(rows)]

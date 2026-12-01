@@ -138,7 +138,7 @@ def test_ledger_summary_reuses_the_cached_build_for_unchanged_stored_rows(monkey
     monkeypatch.setattr(ledger_server, "served_version", lambda: "page-token")
     builds: list[int] = []
 
-    def fake_build(parts: dict[str, Any], tasks: Any, holds: Any, limits: Any) -> dict[str, Any]:
+    def fake_build(parts: dict[str, Any], tasks: Any, limits: Any) -> dict[str, Any]:
         builds.append(len(builds))
         return {"_meta": {}}
 
@@ -164,7 +164,7 @@ def test_ledger_summary_keeps_a_separate_build_lock_for_each_slug(monkeypatch: p
 
 
 @pytest.mark.feature("ledger-summary-read")
-def test_ledger_summary_builds_meta_page_version_crew_and_limits_from_doctor_holds(
+def test_ledger_summary_builds_meta_page_version_crew_and_limits_without_doctor_holds(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     slug = "ledger-meta"
@@ -184,7 +184,7 @@ def test_ledger_summary_builds_meta_page_version_crew_and_limits_from_doctor_hol
     monkeypatch.setattr(ledger_server, "served_version", lambda: "page-token")
     limits_seen: list[Any] = []
 
-    def fake_build(parts: dict[str, Any], tasks: Any, holds: Any, limits: Any) -> dict[str, Any]:
+    def fake_build(parts: dict[str, Any], tasks: Any, limits: Any) -> dict[str, Any]:
         limits_seen.append(limits)
         return {"_meta": {}}
 
@@ -193,4 +193,4 @@ def test_ledger_summary_builds_meta_page_version_crew_and_limits_from_doctor_hol
     assert built["_meta"]["page_version"] == "page-token"
     assert [row["last_seen"] for row in built["_meta"]["crew"]] == [5]
     assert limits_seen == [ledger_server.PAGE_LIMITS]
-    assert holds_calls == [slug]
+    assert holds_calls == []

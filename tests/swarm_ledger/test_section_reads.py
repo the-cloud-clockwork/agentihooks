@@ -16,12 +16,11 @@ __all__ = ["authority_live", "live", "commands", "routes"]
 @pytest.mark.feature("ledger-section-reads")
 def test_summary_reply_preserves_the_complete_existing_shape() -> None:
     parts = {"title": "Report", "overview": "Intent", "sources": ["plan.md"], "questions": [], "_meta": {"rev": 9}}
-    assert summary.build(parts, [], ("", False), ledger_server.PAGE_LIMITS) == {
+    assert summary.build(parts, [], ledger_server.PAGE_LIMITS) == {
         "title": "Report",
         "overview": "Intent",
         "sources": ["plan.md"],
         "questions": [],
-        "marks": {"frozen": [], "held": []},
         "phase_status": {},
         "sections": {name: {"open": 0, "states": {}} for name in summary.PAGED},
         "_meta": {"rev": 9, "closed": {}, "limits": ledger_server.PAGE_LIMITS, "events": []},
@@ -54,6 +53,9 @@ def test_each_summary_object_has_its_own_read(live: dict[str, Any], monkeypatch:
     status, aggregate = request(live, "GET", "summary")
     assert status == 200
     expected = aggregate["data"].get(name)
+    if name == "marks":
+        assert name not in aggregate["data"]
+        expected = ledger_server.page_view(document(), "", False)["marks"]
     if name == "meta":
         expected = {
             key: value
@@ -68,7 +70,6 @@ def test_each_summary_object_has_its_own_read(live: dict[str, Any], monkeypatch:
                 "artifact_trash",
                 "sources",
                 "plans",
-                "marks",
                 "phase_status",
             }
         }
@@ -297,7 +298,6 @@ def test_question_part_keeps_the_same_closed_window(monkeypatch: pytest.MonkeyPa
     built = summary.build(
         {key: value for key, value in state.items() if key != "tasks"},
         state["tasks"],
-        ("", False),
         ledger_server.PAGE_LIMITS,
     )
     stored(monkeypatch, state)
@@ -366,7 +366,7 @@ def test_missing_and_empty_list_parts_remain_empty(monkeypatch: pytest.MonkeyPat
     stored(monkeypatch, {})
     assert ledger_server.ledger_section("proof", "notes") == []
     assert ledger_server.ledger_section("proof", "questions") == []
-    assert summary.build({"notes": None}, [], ("", False), {})["notes"] is None
+    assert summary.build({"notes": None}, [], {})["notes"] is None
 
 
 @pytest.mark.feature("ledger-section-reads")
