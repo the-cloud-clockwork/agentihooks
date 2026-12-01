@@ -3,7 +3,7 @@ only task ids, the open focused ids the focus admits first, then the open urgent
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from scripts.inbox.store import InboxError
 from scripts.swarm import freeze, orders
@@ -70,6 +70,7 @@ def store_settings(store: RedisStore, slug: str, changes: dict[str, Any]) -> Swa
     running pass drops the push it holds, and drop the kept push with the off mark it was kept under at once."""
     config = store.update(slug, **changes)
     if changes.get("focus_push_minutes") == 0:
-        store.redis.incr(store.key(slug, OFF))
-        store.redis.delete(store.key(slug, PENDING), store.key(slug, KEPT_OFF))
+        redis = cast(Any, store.redis)  # pyright: ignore[reportUnknownMemberType]  # pragma: no mutate
+        redis.incr(store.key(slug, OFF))
+        redis.delete(store.key(slug, PENDING), store.key(slug, KEPT_OFF))
     return config
