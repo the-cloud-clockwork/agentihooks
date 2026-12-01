@@ -2,7 +2,7 @@
   "id": "ledger-stamp-retention",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-meta-stamp-rows-growth",
-  "behaviour": "A full ledger write that changes the ledger, on every thousandth revision, drops the meta stamp records of tasks, followups, phases and questions closed (done, state done or out of scope) whose newest stamp is older than seven days, so the stamps map stops growing with every item ever closed. A write drops at most a capped batch, the last expired stamps in map order first, and a backlog drains over later periods. Open items, items closed within the week, top level stamps and the rank and group stamps of closed items are kept, a write that changes nothing drops nothing, and no new meta key is stored.",
+  "behaviour": "A full ledger write that changes the ledger and whose revision is a multiple of 1000 drops the meta stamp records of tasks, followups, phases and questions closed (done, state done or out of scope) whose newest stamp is older than seven days, so the stamps map stops growing with every item ever closed. A multiple that the claim shaped narrow task write takes skips that period. A run drops at most a capped batch, the last expired stamps in map order first, and a backlog drains over later periods. Open items, items closed within the week, top level stamps and the rank and group stamps of closed items are kept, a write that changes nothing drops nothing, and no new meta key is stored.",
   "seam": "scripts.swarm_ledger.repository.mutation.apply through SQLiteLedgerRepository.apply_ops, and scripts.swarm_ledger.repository.stamp_retention.keep_stamps and expired",
   "tests": [
     "tests/swarm_ledger/test_stamp_retention.py::test_a_write_drops_the_stamps_of_items_closed_over_a_week_ago",
