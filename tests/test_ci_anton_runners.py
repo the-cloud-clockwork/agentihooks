@@ -61,7 +61,7 @@ MOVED = {
     ("mutation-replay.yml", "verify"): LIGHT,
     ("proofs.yml", "operations-cpu"): BATCH,
     ("proofs.yml", "operations-receipts"): BATCH,
-    ("proofs.yml", "tests"): STANDARD,
+    ("proofs.yml", "tests"): LIGHT,
     ("semgrep.yml", "charts"): LIGHT,
     ("semgrep.yml", "feature-tests"): LIGHT,
     ("semgrep.yml", "scan"): QUEUED,
@@ -335,6 +335,17 @@ def test_only_the_hosted_explain_job_carries_the_changelog_model_key() -> None:
     assert carriers == ["explain"]
     assert jobs["explain"]["runs-on"] == "ubuntu-latest"
     assert jobs["changelog"]["needs"] == "explain"
+
+
+@pytest.mark.feature("proofs-tests-job-runs-on-the-light-pool")
+@pytest.mark.parametrize(
+    ("github", "runner"),
+    [(github, LIGHT) for github in TRUSTED_EVENTS] + [(github, "ubuntu-latest") for github in UNTRUSTED_EVENTS],
+)
+def test_the_proofs_tests_job_runs_on_the_light_pool_only_for_trusted_actors(
+    github: dict[str, object], runner: str
+) -> None:
+    assert resolve(workflows()["proofs.yml"]["jobs"]["tests"]["runs-on"], **github) == runner
 
 
 def test_jobs_with_service_or_job_containers_run_on_the_docker_pool():
