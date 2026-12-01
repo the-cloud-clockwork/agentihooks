@@ -164,10 +164,12 @@ def _shard_files(config: Any) -> frozenset[str]:
         }
         sizes = source_sizes(config.rootpath, files)
         queue = os.environ.pop("QUEUE_SHARDS", "")
-        if os.environ.get("CI_CPU_REQUEST_LIMIT") == "floor":
+        if queue:
+            workers = request_workers(requested_cpus())
+        elif os.environ.get("CI_CPU_REQUEST_LIMIT") in {"floor", "request"}:
             workers = active_workers()
         else:
-            workers = request_workers(requested_cpus()) if queue else 4
+            workers = 4
         parts = assign_nodes(measured, shards, grouped_files(config.rootpath, files), workers, sizes=sizes)
         config.stash[NODE_SHARDS] = {node: shard for shard, part in enumerate(parts) for node in part}
         owners = {}
