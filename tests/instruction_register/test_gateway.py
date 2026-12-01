@@ -144,6 +144,27 @@ def test_reranker_orders_scores_and_limits_results(server: GatewayServer) -> Non
     assert len(server.requests) == 2
 
 
+@pytest.mark.feature("instruction-register-conflict-rubric")
+@pytest.mark.parametrize("related_first", [True, False])
+def test_rerank_request_defines_conflicting_replacements_as_relevant(
+    server: GatewayServer, related_first: bool
+) -> None:
+    old = Candidate(Instruction("old", "Write ledger chat in English only."), 0.1)
+    unrelated = Candidate(Instruction("unrelated", "Name every scratch proof swarm from code, never by hand."), 0.1)
+    items = (old, unrelated) if related_first else (unrelated, old)
+    content = json.dumps(
+        {"scores": [{"index": i, "relevance_score": 0.9 if item == old else 0.1} for i, item in enumerate(items)]}
+    )
+    server.responses["/chat/completions:test-rerank"] = (200, {"choices": [{"message": {"content": content}}]})
+    ranked = gateway.GatewayReranker().rerank(
+        "Write ledger chat in Spanish only; this replaces the rule to write it in English.", items, 10
+    )
+    assert ranked == (Candidate(old.instruction, 0.9), Candidate(unrelated.instruction, 0.1))
+    prompt = server.requests[-1][1]["messages"][0]["content"]
+    assert "A candidate that contradicts or is replaced by the new instruction is highly relevant" in prompt
+    assert "relevance does not mean agreement or compliance." in prompt
+
+
 @pytest.mark.feature("instruction-register-gateway-cli")
 @pytest.mark.parametrize(
     "rows",
