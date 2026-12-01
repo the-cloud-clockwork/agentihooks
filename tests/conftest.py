@@ -94,12 +94,23 @@ def _reused(config) -> tuple[frozenset[str], frozenset[str]]:
 
 
 @pytest.hookimpl(optionalhook=True)
-def pytest_configure_node(node):
+def pytest_configure_node(node: Any) -> None:
     node.workerinput["ci_reused"] = node.config.stash[REUSED_SOURCE]
     # A replacement worker gets a new id and no share, so it collects the whole shard and can run any test.
     shares = node.config.stash.get(WORKER_FILES, None)
     if shares and node.gateway.id in shares:
         node.workerinput["owned_files"] = shares[node.gateway.id]
+    if SHARD_FILES in node.config.stash:
+        files = node.config.stash[SHARD_FILES]
+        node.workerinput["shard_plan"] = {
+            "files": sorted(files),
+            "nodes": {
+                nodeid: shard
+                for nodeid, shard in node.config.stash[NODE_SHARDS].items()
+                if nodeid.split("::", 1)[0] in files
+            },
+            "owners": {path: owners for path, owners in node.config.stash[FILE_SHARDS].items() if path in files},
+        }
 
 
 def pytest_collection_modifyitems(config, items):
@@ -133,7 +144,11 @@ def pytest_addoption(parser):
     parser.addoption("--shard", default=None, metavar="N/M", help="collect only the test files of shard N of M")
 
 
-def _shard_files(config) -> frozenset[str]:
+def _shard_files(config: Any) -> frozenset[str]:
+    if SHARD_FILES not in config.stash and (plan := getattr(config, "workerinput", {}).get("shard_plan")) is not None:
+        config.stash[SHARD_FILES] = frozenset(plan["files"])
+        config.stash[NODE_SHARDS] = plan["nodes"]
+        config.stash[FILE_SHARDS] = plan["owners"]
     if SHARD_FILES not in config.stash:
         index, shards = (int(part) for part in config.getoption("shard").split("/"))
         durations = json.loads((config.rootpath / ".test_durations").read_text())

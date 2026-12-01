@@ -420,8 +420,10 @@ class LedgerClient:
             op["reply_to"] = reply_to
         _accepted(slug, LedgerClient(service=True)._call(slug, [op]))
 
-    def relay_comment(self, slug, entry, text, by, op_id):
+    def relay_comment(self, slug: str, entry: str, text: str, by: str, op_id: str, reply_to: str = "") -> None:
         op = {**_op("add", by, thread=f"{entry}/comments", text=text, to="operator"), "id": op_id}
+        if reply_to:
+            op["reply_to"] = reply_to
         _accepted(slug, LedgerClient(service=True)._call(slug, [op]))
 
     def notify(self, slug, text):
