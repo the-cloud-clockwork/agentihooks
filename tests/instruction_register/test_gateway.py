@@ -144,6 +144,59 @@ def test_reranker_orders_scores_and_limits_results(server: GatewayServer) -> Non
     assert len(server.requests) == 2
 
 
+@pytest.mark.feature("instruction-register-conflict-rubric")
+@pytest.mark.parametrize("related_first", [True, False])
+@pytest.mark.parametrize(
+    ("old_text", "new_text", "unrelated_text"),
+    [
+        pytest.param(
+            "Write ledger chat in English only.",
+            "Write ledger chat in Spanish only; this replaces the rule to write it in English.",
+            "Name every scratch proof swarm from code, never by hand.",
+            id="culture",
+        ),
+        pytest.param(
+            "Run focused gateway tests in CI because local test runs consume shared workstation capacity.",
+            "Run focused gateway tests and relevance floor tests in CI because this replaces the older gateway test note.",
+            "Use code to generate scratch proof swarm names because hand written names can collide.",
+            id="seat-note",
+        ),
+    ],
+)
+def test_rerank_request_defines_conflicting_replacements_as_relevant(
+    server: GatewayServer, related_first: bool, old_text: str, new_text: str, unrelated_text: str
+) -> None:
+    old = Candidate(Instruction("old", old_text), 0.1)
+    unrelated = Candidate(Instruction("unrelated", unrelated_text), 0.1)
+    items = (old, unrelated) if related_first else (unrelated, old)
+    content = json.dumps(
+        {"scores": [{"index": i, "relevance_score": 0.9 if item == old else 0.1} for i, item in enumerate(items)]}
+    )
+    server.responses["/chat/completions:test-rerank"] = (200, {"choices": [{"message": {"content": content}}]})
+    ranked = gateway.GatewayReranker().rerank(new_text, items, 10)
+    assert ranked == (Candidate(old.instruction, 0.9), Candidate(unrelated.instruction, 0.1))
+    payload = server.requests[-1][1]
+    assert json.loads(payload["messages"][1]["content"]) == {
+        "instruction": new_text,
+        "candidates": [{"index": i, "text": item.instruction.text} for i, item in enumerate(items)],
+    }
+    prompt = payload["messages"][0]["content"]
+    assert "A candidate that contradicts or is replaced by the new instruction is highly relevant" in prompt
+    assert "relevance does not mean agreement or compliance." in prompt
+
+
+@pytest.mark.feature("instruction-register-conflict-rubric")
+@pytest.mark.parametrize("consumer", ["rerank", "judge"])
+def test_instruction_chat_requests_set_explicit_temperature(server: GatewayServer, consumer: str) -> None:
+    if consumer == "rerank":
+        gateway.GatewayReranker().rerank("new rule", candidates(), 10)
+    else:
+        gateway.ChatJudge().judge("new rule", candidates())
+    payload = server.requests[-1][1]
+    assert payload["model"] == f"test-{consumer}"
+    assert payload["temperature"] == 0
+
+
 @pytest.mark.feature("instruction-register-gateway-cli")
 @pytest.mark.parametrize(
     "rows",

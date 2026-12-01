@@ -17819,6 +17819,17 @@
         "tests/gates/test_who_registry_namespace.py::test_a_record_from_another_namespace_gives_no_name_and_no_swarm",
         "tests/gates/test_who_registry_namespace.py::test_an_unreadable_local_namespace_refuses_stamped_records_and_keeps_unstamped_ones"
       ]
+    },
+    {
+      "id": "hub-exit-marker-replacement-fence",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-exit-marker-replacement-fence",
+      "origin": "regression",
+      "behaviour": "An old exiting replay preserves a same name successor deliberate exit marker; the successor retires without resuming, and a replacement during retirement keeps its marker when the transaction aborts.",
+      "seam": "scripts.hub.lifecycle.Lifecycle.handle expected execution retirement transaction and deliberate exit marker",
+      "tests": [
+        "tests/hub/test_lifecycle.py::test_an_old_exiting_replay_preserves_a_successors_deliberate_exit",
+        "tests/hub/test_lifecycle.py::test_a_replacement_during_slot_return_aborts_the_whole_retirement"
+      ]
     }
   ],
   "unmapped_rules": [
