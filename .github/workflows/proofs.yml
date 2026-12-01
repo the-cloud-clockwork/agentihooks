@@ -8,13 +8,13 @@ on:
         type: choice
         required: true
         default: tests
-        options: [tests, mutation, mutation-deadlines, mutation-replay, semgrep, worker-image, swarm-image, brain-smoke, helm-kind, github-access, row-memory, operations-cpu, operations-receipts]
+        options: [tests, tests-docker, mutation, mutation-deadlines, mutation-replay, semgrep, worker-image, swarm-image, brain-smoke, helm-kind, github-access, row-memory, operations-cpu, operations-receipts]
       base:
         description: Base revision for mutation or Semgrep scope
         required: true
         default: origin/dev
       tests:
-        description: Space separated test paths or node ids under tests for the tests proof
+        description: Space separated test paths or node ids under tests for the tests and tests-docker proofs
         required: false
         default: ''
       browser:
@@ -254,13 +254,13 @@ jobs:
     if: inputs.proof == 'tests'
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 15
-    env:
+    env: &focused-tests-env
       TEST_PATHS: ${{ inputs.tests }}
       EXISTING_ONLY: ${{ inputs.existing_only }}
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright
       PYTHONNOUSERSITE: '1'
       UV_CONSTRAINT: ${{ github.workspace }}/.github/test-constraints.txt
-    steps:
+    steps: &focused-tests-steps
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -373,3 +373,10 @@ jobs:
           path: test-results/*.png
           if-no-files-found: ignore
           retention-days: 7
+
+  tests-docker:
+    if: inputs.proof == 'tests-docker'
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    env: *focused-tests-env
+    steps: *focused-tests-steps
