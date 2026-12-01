@@ -7,6 +7,7 @@ import pytest
 
 from scripts.swarm_ledger.repository import sqlite, stamp_retention
 from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
+from scripts.swarm_v2 import master_fence
 from tests.swarm_ledger.narrow_write_cases import claim_op
 from tests.swarm_ledger.test_repository_outbox import CONTENT
 from tests.swarm_ledger.test_task_update_narrow_write import LARGE, large
@@ -104,6 +105,23 @@ def test_only_the_stamps_of_items_closed_over_a_week_ago_are_dropped_and_their_r
         "notes/n-done/done",
         "chat",
     }
+
+
+@pytest.mark.feature("ledger-stamp-retention")
+def test_a_closed_item_a_master_decided_keeps_its_owner_for_a_reopen_after_expiry_and_prune() -> None:
+    record = {"seat": "master@sw", "rev": 5}
+    meta: dict[str, Any] = {
+        "rev": stamp_retention.EVERY_REVISIONS,
+        "master_decisions": {"followups/f-done": record},
+        "stamps": {
+            "followups/f-done/done": {"at": NOW - 8 * DAY, "rev": 5, "by": "master@sw"},
+            "phases/p-done/done": stamp(NOW - 8 * DAY),
+        },
+    }
+    assert master_fence.current(record, "followups/f-done", meta["stamps"], 0)
+    stamp_retention.keep_stamps(doc(), meta, NOW)
+    assert list(meta["stamps"]) == ["followups/f-done/done"]
+    assert master_fence.current(record, "followups/f-done", meta["stamps"], 0)
 
 
 @pytest.mark.feature("ledger-stamp-retention")
