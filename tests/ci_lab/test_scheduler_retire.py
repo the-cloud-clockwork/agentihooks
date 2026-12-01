@@ -423,11 +423,29 @@ def test_a_merged_merge_group_grade_whose_waiting_job_a_worker_leased_since_its_
     _shed(run)
     run.tick(1100)
     grant = run.lease()[0]
-    assert run.tick(1200) == []
+    assert run.tick(1200) == [f"posted unit in_progress on {HEAD_A}", f"posted required in_progress on {HEAD_A}"]
     assert run.lab.client.smembers(scheduler.LIVE) == {live}
     run.finish(grant, "passed", {"seconds": 2.0})
     run.tick(1300)
     assert run.grade(HEAD_A).conclusion == "success"
+
+
+@pytest.mark.feature("lab-retire-keeps-merged-groups")
+def test_a_merged_merge_group_grade_with_a_started_and_a_pending_unit_is_retired_whole_while_queue_is_shed(
+    lab: Callable[..., Run],
+) -> None:
+    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (unit(1), unit(2))})}, spend=SHED_QUEUE)
+    run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
+    run.tick(1000)
+    live = run.grade(HEAD_A).run
+    [grant] = run.lease()
+    run.tick(1050)
+    _listing(run).merged.add(HEAD_A)
+    _shed(run)
+    run.tick(1100)
+    assert run.tick(1200) == [_stranded(live, 1)]
+    assert run.engine.queue.pending() == []
+    assert run.engine.queue.leased() == [grant.job]
 
 
 @pytest.mark.feature("lab-retire-keeps-merged-groups")

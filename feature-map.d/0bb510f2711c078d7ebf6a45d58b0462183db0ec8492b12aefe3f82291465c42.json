@@ -15,6 +15,7 @@
     "tests/ci_lab/test_scheduler_retire.py::test_a_restarted_scheduler_keeps_a_merged_merge_group_grade_until_a_pass_reads_its_summary_and_the_shed",
     "tests/ci_lab/test_scheduler_retire.py::test_a_merged_merge_group_grade_whose_units_all_started_grades_to_its_verdict_while_queue_is_shed",
     "tests/ci_lab/test_scheduler_retire.py::test_a_merged_merge_group_grade_whose_waiting_job_a_worker_leased_since_its_summary_keeps_grading",
+    "tests/ci_lab/test_scheduler_retire.py::test_a_merged_merge_group_grade_with_a_started_and_a_pending_unit_is_retired_whole_while_queue_is_shed",
     "tests/ci_lab/test_scheduler_retire.py::test_a_carried_merge_group_grade_keeps_its_held_units_through_the_shed_and_the_reset_enqueues_them",
     "tests/ci_lab/test_scheduler_retire.py::test_the_mirror_expander_says_dev_reaches_only_heads_the_dev_head_descends_from",
     "tests/ci_lab/test_scheduler_retire.py::test_the_mirror_expander_fails_to_say_whether_dev_reaches_a_head_of_a_repository_git_cannot_list"
