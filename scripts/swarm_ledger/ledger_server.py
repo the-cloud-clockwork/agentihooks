@@ -1206,7 +1206,7 @@ def reload(wait: float = RELOAD_WAIT_S) -> str | None:
     return ensure()
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--ensure", action="store_true")
