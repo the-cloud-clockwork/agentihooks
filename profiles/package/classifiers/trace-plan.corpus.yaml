@@ -397,6 +397,7 @@ cases:
     sized:
     - repo: the task's own repository
       suffix: ''
+      numbers: [1]
   expected:
     verdict: pass
   control: false
@@ -820,6 +821,7 @@ cases:
     sized:
     - repo: the task's own repository
       suffix: ''
+      numbers: [1, 2, 3]
   expected:
     verdict: pass
   control: false
@@ -1233,6 +1235,7 @@ cases:
     sized:
     - repo: the task's own repository
       suffix: ''
+      numbers: [1]
   expected:
     verdict: pass
   control: false
@@ -1711,6 +1714,7 @@ cases:
     sized:
     - repo: the task's own repository
       suffix: ''
+      numbers: [1, 2, 3, 4, 5, 6, 7, 8]
   expected:
     verdict: pass
   control: false
@@ -2137,6 +2141,7 @@ cases:
     sized:
     - repo: the task's own repository
       suffix: ''
+      numbers: [1]
   expected:
     verdict: pass
   control: false
@@ -2566,6 +2571,7 @@ cases:
     sized:
     - repo: the task's own repository
       suffix: ''
+      numbers: [1, 2, 3]
   expected:
     verdict: pass
   control: false
@@ -3022,6 +3028,7 @@ cases:
     sized:
     - repo: the task's own repository
       suffix: ''
+      numbers: [1, 2, 3, 4, 5, 6]
   expected:
     verdict: pass
   control: false
@@ -3462,6 +3469,7 @@ cases:
     sized:
     - repo: the task's own repository
       suffix: ''
+      numbers: [1, 2, 3]
   expected:
     verdict: pass
   control: false
@@ -3913,6 +3921,7 @@ cases:
     sized:
     - repo: the task's own repository
       suffix: ''
+      numbers: [1, 2, 3, 4, 5]
   expected:
     verdict: pass
   control: false
@@ -4353,6 +4362,7 @@ cases:
     sized:
     - repo: the task's own repository
       suffix: ''
+      numbers: [1, 2, 3]
   expected:
     verdict: pass
   control: false
@@ -4813,6 +4823,7 @@ cases:
     sized:
     - repo: the task's own repository
       suffix: ''
+      numbers: [1, 2, 3, 4, 5, 6]
   expected:
     verdict: pass
   control: false
@@ -5251,6 +5262,7 @@ cases:
     sized:
     - repo: the task's own repository
       suffix: ''
+      numbers: [1, 2, 3]
   expected:
     verdict: pass
   control: false

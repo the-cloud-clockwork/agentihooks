@@ -173,6 +173,8 @@ def selected_tests(
     needles: set[str] = set()
     for path in changed:
         needles.add(path)
+        if path.startswith("tests/registry/FROZEN_CANDIDATES/"):
+            needles.update({"FROZEN_GATES.json", "gate_protected.FROZEN"})
         if Path(path).suffix == ".js" or Path(path).suffix == ".py" and Path(path).parts[0] in (*SOURCES, TESTS):
             tests.update(select_tests(root, Path(path)))
         else:
