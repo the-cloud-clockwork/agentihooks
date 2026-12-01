@@ -412,6 +412,25 @@ def test_a_merged_merge_group_grade_whose_units_all_started_grades_to_its_verdic
 
 
 @pytest.mark.feature("lab-retire-keeps-merged-groups")
+def test_a_merged_merge_group_grade_whose_waiting_job_a_worker_leased_since_its_summary_keeps_grading(
+    lab: Callable[..., Run],
+) -> None:
+    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (unit(1),)})}, spend=SHED_QUEUE)
+    run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
+    run.tick(1000)
+    live = run.grade(HEAD_A).run
+    _listing(run).merged.add(HEAD_A)
+    _shed(run)
+    run.tick(1100)
+    grant = run.lease()[0]
+    assert run.tick(1200) == []
+    assert run.lab.client.smembers(scheduler.LIVE) == {live}
+    run.finish(grant, "passed", {"seconds": 2.0})
+    run.tick(1300)
+    assert run.grade(HEAD_A).conclusion == "success"
+
+
+@pytest.mark.feature("lab-retire-keeps-merged-groups")
 def test_a_carried_merge_group_grade_keeps_its_held_units_through_the_shed_and_the_reset_enqueues_them(
     lab: Callable[..., Run],
 ) -> None:
