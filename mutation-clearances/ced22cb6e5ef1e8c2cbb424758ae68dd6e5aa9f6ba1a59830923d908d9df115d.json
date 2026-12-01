@@ -1,0 +1,6 @@
+{
+  "scripts/deps_preflight.py:scripts.deps_preflight.x_satisfied:29eee99d33e0f4a755dba15542c154a553f9e81ca4216ea2a2db225dab1aec11": {
+    "reader": "standards_reader",
+    "reason": "Mutates `if len(packages) > 1:` to `if len(packages) >= 1:`. For len(packages) == 1, prefix == dep.check[:-1] and packages == (dep.check[-1],), so (*prefix, pkg) reconstructs dep.check exactly; all(_run((*prefix, pkg), CHECK_TIMEOUT_SECONDS) for pkg in packages) then equals _run(dep.check, CHECK_TIMEOUT_SECONDS), the same call the `> 1` branch's fallthrough makes. For len(packages) == 0 both conditions are false. No input distinguishes the two conditions; equivalent mutant."
+  }
+}
