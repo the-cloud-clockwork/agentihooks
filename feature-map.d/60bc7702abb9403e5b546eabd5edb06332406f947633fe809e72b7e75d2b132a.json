@@ -9,6 +9,7 @@
     "tests/test_ci_grader_gates.py::test_lint_actions_checks_out_the_same_base_and_grader_as_lint",
     "tests/test_ci_grader_gates.py::test_each_semgrep_grader_is_the_dev_head_the_merge_ref_was_built_on",
     "tests/test_ci_grader_gates.py::test_the_charts_floors_grade_against_the_dev_head_the_merge_ref_was_built_on",
+    "tests/test_ci_grader_gates.py::test_only_the_listed_grader_checkouts_still_read_the_pull_request_event_base",
     "tests/test_ci_semgrep.py::test_the_exceptions_step_compares_each_allowlist_with_the_merge_base_not_a_newer_dev",
     "tests/test_ci_semgrep.py::test_the_exceptions_step_refuses_a_head_that_grows_an_allowlist"
   ]

@@ -22,6 +22,16 @@ QUOTE_STYLE = 'quote-style = "double"'
 GRADER_CHECKOUT = "Check out the protected grader"
 BASE_CHECKOUT = "Check out the base revision"
 FLOORS = "Guard rules hold on their fixtures and at their computed floors"
+SCENARIOS = {"dev-unmoved": (False, False), "dev-moved": (True, False), "head-merged-dev": (True, True)}
+EVENT_BASE_GRADERS = {
+    ("test.yml", "select", GRADER_CHECKOUT),
+    ("test.yml", "sonar", "Carry the pull request runs' coverage of the reused tests"),
+    ("test.yml", "sonar-after-unit", "Carry the pull request runs' coverage of the reused tests"),
+    ("test.yml", "type-gate", GRADER_CHECKOUT),
+    ("test.yml", "mutation-plan", GRADER_CHECKOUT),
+    ("test.yml", "mutation-stats", "Check out the protected mutation grader"),
+    ("test.yml", "mutation-shard", "Check out the protected mutation grader"),
+}
 FOR_LOOP = "Refuse a command substitution as a for loop word list"
 CHART_STEPS = {
     "chart_pod_templates.py": "A chart version bump leaves every pod template unchanged",
@@ -105,9 +115,10 @@ def _commit(repo: Path, name: str) -> str:
     return _git(repo, "rev-parse", "HEAD")
 
 
-def _pull_request(tmp_path: Path, *, moved: bool) -> tuple[Path, dict[str, str]]:
+def _pull_request(tmp_path: Path, *, moved: bool, merged: bool) -> tuple[Path, dict[str, str]]:
     """Return a checkout of a pull request merge ref with an origin remote, and its event base, the dev head the merge
-    ref was built on and the dev tip the job fetches; dev moves before the push and again after it when moved."""
+    ref was built on and the dev tip the job fetches; dev moves before the push and again after it when moved, and the
+    head merges the moved dev before the push when merged."""
     origin, repo = tmp_path / "origin.git", tmp_path / "repo"
     _git(tmp_path, "init", "-q", "--bare", "-b", "dev", str(origin))
     _git(origin, "config", "uploadpack.allowAnySHA1InWant", "true")
@@ -118,6 +129,10 @@ def _pull_request(tmp_path: Path, *, moved: bool) -> tuple[Path, dict[str, str]]
     _commit(repo, "own")
     _git(repo, "checkout", "-q", "dev")
     parent = _commit(repo, "landed") if moved else event
+    if merged:
+        _git(repo, "checkout", "-q", "head")
+        _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-edit", "dev")
+        _git(repo, "checkout", "-q", "dev")
     tip = _commit(repo, "later") if moved else event
     _git(repo, "push", "-q", "origin", "dev")
     _git(repo, "fetch", "-q", "origin")
@@ -392,9 +407,9 @@ def test_the_semgrep_scan_grades_the_code_with_the_grader_rules_and_the_head_rul
 
 
 @pytest.mark.feature("graders-follow-the-merge-base-of-the-graded-tree")
-@pytest.mark.parametrize("moved", [False, True], ids=["dev-unmoved", "dev-moved"])
-def test_the_lint_grader_is_the_dev_head_the_merge_ref_was_built_on(tmp_path: Path, moved: bool) -> None:
-    repo, revisions = _pull_request(tmp_path, moved=moved)
+@pytest.mark.parametrize("moved,merged", list(SCENARIOS.values()), ids=list(SCENARIOS))
+def test_the_lint_grader_is_the_dev_head_the_merge_ref_was_built_on(tmp_path: Path, moved: bool, merged: bool) -> None:
+    repo, revisions = _pull_request(tmp_path, moved=moved, merged=merged)
     runner = tmp_path / "runner"
     runner.mkdir()
     steps = _steps("test.yml", "lint")
@@ -413,10 +428,12 @@ def test_lint_actions_checks_out_the_same_base_and_grader_as_lint() -> None:
 
 
 @pytest.mark.feature("graders-follow-the-merge-base-of-the-graded-tree")
-@pytest.mark.parametrize("moved", [False, True], ids=["dev-unmoved", "dev-moved"])
+@pytest.mark.parametrize("moved,merged", list(SCENARIOS.values()), ids=list(SCENARIOS))
 @pytest.mark.parametrize("job", ["scan", "charts"])
-def test_each_semgrep_grader_is_the_dev_head_the_merge_ref_was_built_on(tmp_path: Path, job: str, moved: bool) -> None:
-    repo, revisions = _pull_request(tmp_path, moved=moved)
+def test_each_semgrep_grader_is_the_dev_head_the_merge_ref_was_built_on(
+    tmp_path: Path, job: str, moved: bool, merged: bool
+) -> None:
+    repo, revisions = _pull_request(tmp_path, moved=moved, merged=merged)
     runner = tmp_path / "runner"
     runner.mkdir()
     _run_step(_steps("semgrep.yml", job)[GRADER_CHECKOUT], repo, runner, _semgrep_inputs(revisions["event"]))
@@ -424,9 +441,11 @@ def test_each_semgrep_grader_is_the_dev_head_the_merge_ref_was_built_on(tmp_path
 
 
 @pytest.mark.feature("graders-follow-the-merge-base-of-the-graded-tree")
-@pytest.mark.parametrize("moved", [False, True], ids=["dev-unmoved", "dev-moved"])
-def test_the_charts_floors_grade_against_the_dev_head_the_merge_ref_was_built_on(tmp_path: Path, moved: bool) -> None:
-    repo, revisions = _pull_request(tmp_path, moved=moved)
+@pytest.mark.parametrize("moved,merged", list(SCENARIOS.values()), ids=list(SCENARIOS))
+def test_the_charts_floors_grade_against_the_dev_head_the_merge_ref_was_built_on(
+    tmp_path: Path, moved: bool, merged: bool
+) -> None:
+    repo, revisions = _pull_request(tmp_path, moved=moved, merged=merged)
     runner = tmp_path / "runner"
     (runner / "bin").mkdir(parents=True)
     (runner / "bin/python").write_text('#!/usr/bin/env bash\necho "$*" > "$RUNNER_TEMP/calls"\n')
@@ -435,3 +454,19 @@ def test_the_charts_floors_grade_against_the_dev_head_the_merge_ref_was_built_on
     call = (runner / "calls").read_text().split()
     assert call[:2] == ["scripts/ci_semgrep_floors.py", "check"]
     assert _git(repo, "rev-parse", call[call.index("--base") + 1]) == revisions["parent"]
+
+
+@pytest.mark.feature("graders-follow-the-merge-base-of-the-graded-tree")
+def test_only_the_listed_grader_checkouts_still_read_the_pull_request_event_base() -> None:
+    found = set()
+    for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        for job, body in yaml.safe_load(path.read_text()).get("jobs", {}).items():
+            for step in body.get("steps") or []:
+                run = step.get("run", "")
+                read = f"{step.get('env', {})} {run}"
+                if (
+                    'worktree add --detach "$RUNNER_TEMP/grader"' in run
+                    and "github.event.pull_request.base.sha" in read
+                ):
+                    found.add((path.name, job, step.get("name", "")))
+    assert found == EVENT_BASE_GRADERS
