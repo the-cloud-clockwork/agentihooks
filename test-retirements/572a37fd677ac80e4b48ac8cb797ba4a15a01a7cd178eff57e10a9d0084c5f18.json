@@ -1,0 +1,6 @@
+{
+  "tests/test_cpu_record.py::test_each_test_records_its_own_and_its_childrens_cpu_seconds_summed_over_reruns[0]": {
+    "reader": "Standards reader",
+    "reason": "Standards review round two approved deleting the CPU recording plugin and its tests after confirming no CPU record reader remains. These subprocess tests cover only the removed plugin CPU accumulation and optional output behavior."
+  }
+}
