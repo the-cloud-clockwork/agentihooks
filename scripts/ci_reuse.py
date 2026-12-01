@@ -248,6 +248,34 @@ def test_only_sonar(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{**aggregation, "run": run}, *rest]
 
 
+def sonar_preparation(steps: list[dict[str, Any]], reverse: bool = False) -> list[dict[str, Any]] | None:
+    if not isinstance(steps, list) or not steps or not isinstance(steps[0], dict):
+        return None
+    [aggregation, *rest] = steps
+    run = aggregation.get("run")
+    if not isinstance(run, str):
+        return None
+    selected = '+ (if $scope == "full" then ["split", "unit", "shard-check"]'
+    skipped = 'or (.key == "helm-kind" and .value.result == "skipped" and $kind == "false")'
+    changes = (
+        (
+            selected,
+            '+ (if has("sonar-prepare") and ."sonar-prepare".result != "skipped" then ["sonar-prepare"] else [] end)\n      '
+            + selected,
+        ),
+        (
+            skipped,
+            skipped + ' or (.key == "sonar-prepare" and .value.result == "skipped" and $event != "pull_request")',
+        ),
+    )
+    for before, after in changes:
+        old, new = (after, before) if reverse else (before, after)
+        if run.count(old) != 1:
+            return None
+        run = run.replace(old, new, 1)
+    return [{**aggregation, "run": run}, *rest]
+
+
 def ledger_required(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     [aggregation, *rest] = steps
     return [{**aggregation, "run": aggregation["run"].replace(*LEDGER_REQUIRED)}, *rest]

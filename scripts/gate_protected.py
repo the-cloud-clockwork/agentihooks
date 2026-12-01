@@ -216,6 +216,9 @@ def _aggregator_problems(
         return [f"The head moves {GATE} from {base_file}/{base_id} to {head_file}/{head_id}."]
     needs = ci_wiring.needs_of(head_job)
     split = ci_gate_queue.SPLIT & needs
+    head_steps = head_job.get("steps")
+    if "sonar-prepare" in needs:
+        head_steps = ci_reuse.sonar_preparation(head_steps, reverse=True)
     problems = [
         f"The head's {GATE} drops the base need {need}."
         for need in sorted(ci_wiring.needs_of(base_job) - needs - retired)
@@ -238,8 +241,7 @@ def _aggregator_problems(
         and not (
             field == "steps"
             and base_id == "gate-required"
-            and head_job.get("steps")
-            in _accepted_steps_renderings("type-gate" in needs, postgres, "docs" in needs, bool(split))
+            and head_steps in _accepted_steps_renderings("type-gate" in needs, postgres, "docs" in needs, bool(split))
         )
         and not (field == "runs-on" and head_job.get(field) in runners(policy))
     ]

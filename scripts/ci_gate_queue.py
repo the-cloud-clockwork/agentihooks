@@ -234,7 +234,11 @@ def normalize(workflows: dict[str, dict[Any, Any]]) -> dict[str, dict[Any, Any]]
             raise ValueError("The early queue gate requires the existing whole queue reuse exclusion")
         expected = REQUIRED | SKIPPED | {"unit", "unit-lost", "unit-rerun", "queue-fail-fast"}
         announced = expected | ANNOUNCED
-        if set(summary.get("needs", [])) - LAB_VERDICT not in (expected, announced, announced | SPLIT):
+        if set(summary.get("needs", [])) - LAB_VERDICT - {"sonar-prepare"} not in (
+            expected,
+            announced,
+            announced | SPLIT,
+        ):
             raise ValueError("The early queue gate must preserve the reviewed graded inventory")
         summary["name"] = "Gate — Required"
         early["name"] = "queue-fail-fast"

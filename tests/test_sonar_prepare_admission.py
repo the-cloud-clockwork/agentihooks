@@ -1,15 +1,16 @@
+import json
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 
-from scripts import ci_gate_queue, ci_reuse, ci_wiring, gate_protected
+from scripts import ci_gate_queue, ci_reuse, ci_runner_trust, ci_wiring, gate_protected
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 Workflows = dict[str, dict[str, Any]]
-State = tuple[Workflows, ci_wiring.Wiring]
+State = tuple[Workflows, ci_wiring.Wiring, object]
 PREPARATION = "sonar-prepare"
 REQUIRED = '+ (if has("sonar-prepare") and ."sonar-prepare".result != "skipped" then ["sonar-prepare"] else [] end)'
 SKIPPED = ' or (.key == "sonar-prepare" and .value.result == "skipped" and $event != "pull_request")'
@@ -18,7 +19,8 @@ SKIPPED = ' or (.key == "sonar-prepare" and .value.result == "skipped" and $even
 @pytest.fixture(scope="module")
 def protected_state() -> State:
     workflows, config = gate_protected.load(ROOT, "HEAD")
-    return workflows, cast(ci_wiring.Wiring, config)
+    actors = json.loads((ROOT / ci_runner_trust.ACTORS).read_text())
+    return workflows, cast(ci_wiring.Wiring, config), actors
 
 
 def _prepared(workflows: Workflows) -> Workflows:
@@ -47,8 +49,8 @@ def _prepared(workflows: Workflows) -> Workflows:
 
 
 def _grade(state: State, head: Workflows, base: Workflows | None = None) -> list[str]:
-    workflows, config = state
-    return gate_protected.grade(workflows if base is None else base, config, head, config)
+    workflows, config, actors = state
+    return gate_protected.grade(workflows if base is None else base, config, head, config, actors)
 
 
 @pytest.mark.feature("sonar-preparation-protected-admission")
@@ -141,7 +143,7 @@ def test_preparation_does_not_relax_other_protected_fields(protected_state: Stat
     head = _prepared(protected_state[0])
     jobs = head["test.yml"]["jobs"]
     if fault == "watcher":
-        jobs["queue-fail-fast"]["steps"][0]["run"] += "\n"
+        jobs["queue-fail-fast"]["timeout-minutes"] += 1
     elif fault == "reuse":
         jobs["reuse"]["if"] = True
     else:
