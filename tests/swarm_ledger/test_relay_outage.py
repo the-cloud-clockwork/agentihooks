@@ -189,7 +189,9 @@ def test_a_held_revision_of_a_ledger_that_is_gone_is_dropped_and_the_next_ledger
 
 
 @pytest.mark.feature("api-forgets-ledger-copies")
-def test_a_replay_loads_no_ledger_while_redis_is_down_and_relays_once_it_answers(outage, monkeypatch):
+def test_a_replay_loads_no_ledger_while_redis_is_down_and_relays_once_it_answers(
+    outage: Outage, monkeypatch: pytest.MonkeyPatch
+) -> None:
     make_ledger()
     state, _ = core.sync(SLUG)
     rev = state["_meta"]["rev"]
