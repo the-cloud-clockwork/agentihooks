@@ -8888,7 +8888,7 @@
       "tests": [
         "tests/swarm_ledger/test_handoff_outcomes.py::test_page_restore_choice_routes_to_the_matching_command",
         "tests/swarm_ledger/test_handoff_outcomes.py::test_bad_restore_choices_are_refused",
-        "tests/swarm_ledger/test_recovery_page.py::test_a_choice_is_sent_as_a_restore_decision_and_the_handoff_row_points_to_recovery"
+        "tests/swarm_ledger/test_recovery_page.py::test_a_seat_with_a_recovery_card_decides_from_its_handoff_row"
       ]
     },
     {

@@ -303,8 +303,6 @@ export function wireSwarm() {
       return renderSwarm(swarm);
     }
     if (event.target.closest("#overlays-apply:not(:disabled)")) return swarmControl({ action: "set", overlays: overlayChanges(swarm) }, "overlays");
-    const recovery = event.target.closest("button[data-recovery-choice]");
-    if (recovery && !recovery.disabled) return swarmControl({ action: "restore-decision", agent: recovery.dataset.agent, choice: recovery.dataset.recoveryChoice });
     const restore = event.target.closest("button[data-restore-choice]");
     if (restore && !restore.disabled) return swarmControl({ action: "restore-decision", agent: restore.dataset.agent, choice: restore.dataset.restoreChoice });
     const btn = event.target.closest("button[data-swarm]");
