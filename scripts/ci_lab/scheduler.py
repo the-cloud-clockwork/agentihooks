@@ -1479,11 +1479,13 @@ class Scheduler:
 
     def _dev_reaches(self, repo: str, head: str) -> bool:
         """Return whether the dev branch of the repository reaches a merge group head, asking the expander only until
-        it answers yes, since dev never rewinds."""
+        it answers yes, since dev never rewinds. The first yes demotes the head's queue class jobs, so every live merge
+        group's units lease before them."""
         if (repo, head) not in self._reached:
             if not self.ports.expander.dev_reaches(repo, head):
                 return False
             self._reached.add((repo, head))
+            self.queue.demote(head)
         return True
 
     def _sweep(self) -> list[str]:
@@ -1787,7 +1789,8 @@ class Scheduler:
         """Enqueue the held units the day's budget admits, the most urgent grade first: every unit of a class not shed,
         and backfill only into the slots workers offered free after every unit already waiting in the queue, backfill
         and those admitted in this pass included, since the queue leases the most urgent class first and in order
-        inside a class, which each unit is enqueued under by its grade's tier. The solo units of a grade, which a
+        inside a class, which each unit is enqueued under by its grade's tier; the units of a head dev already reaches
+        are demoted behind every live merge group's. The solo units of a grade, which a
         worker runs one of at a time, are admitted and enqueued ahead of its other units, each group in plan order,
         so a worker's first lease of the grade holds one. A class the budget newly sheds is named first. The held
         grades and their classes come from the live grade summaries, and a held grade is read only when the budget
@@ -1822,6 +1825,8 @@ class Scheduler:
                     state.tier,
                     state.graded_commit,
                 )
+                if (state.repo, state.head) in self._reached:
+                    self.queue.demote(state.head)
                 self._keep(state)
                 actions.append(f"enqueued {len(admitted)} units of {state.run}")
         return actions

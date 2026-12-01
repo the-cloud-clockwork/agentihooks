@@ -2656,8 +2656,11 @@ key; the builders are pure and read no file, clock or network.
    first; the grade itself keeps its units in plan order. Each
    unit is enqueued under the class of its grade, and workers lease the most urgent class first, in
    the order of `delivery.CLASSES` (hotfix, pull request, queue, promotion, backfill), and first in
-   first out inside a class. A unit that a more urgent grade enqueues again while it is still pending
-   moves to that class and keeps its place there by its sequence number; a leased job is left alone,
+   first out inside a class, except that the queue class jobs of a merge group head the dev branch
+   already reaches lease after every other queue class job, first in first out among themselves:
+   `Queue.demote` marks them with `queue.LAG`, half a class band, and moves the pending ones that far
+   back, which keeps them ahead of promotion work. A unit that a more urgent grade enqueues again
+   while it is still pending moves to that class and keeps its place there by its sequence number; a leased job is left alone,
    and so is a finished one that ended with a verdict, while a finished job that ended without a
    verdict, lost, crashed or unable to run, is replaced by a fresh pending job with its attempts
    reset, so a grade that needs the unit, a rerequest included, runs it again. A job enqueued with
@@ -2666,7 +2669,8 @@ key; the builders are pure and read no file, clock or network.
    `queue.PAGE` (64) jobs at a time, so a poll that fills its free slots from the first page reads
    one page.
 6. Expired leases requeue while `lab.retry.lost` of the repository's dev `delivery.yaml` allows (once by
-   default); the next loss is `lost`. A job that settles, `done` when its worker completes it or `lost`
+   default); the next loss is `lost`. A requeued or retried job takes a fresh sequence number and keeps
+   its demote mark, so a merged head's job goes back behind every live merge group's. A job that settles, `done` when its worker completes it or `lost`
    when reaping gives up, keeps its job hash and its head's done set for `Settings.retention_ms`
    (`queue.RETENTION_MS`, six hours) and then expires; a requeue or a retry clears the expiry. No
    transition writes the old global done set `agentihooks-ci:queue:done` any more: each pass drains at
@@ -2799,8 +2803,9 @@ pending: no worker leases those before the next budget reset, which would queue 
 live group. Such a grade prints `retired <run>: <head> merged while the queue class is shed, dropped
 <n> pending units`, and its leased jobs run on uncollected, as an ejected group's do. A merged head
 whose units have all started, or whose waiting jobs a worker leased since that summary, still grades
-to its verdict. While its class is not shed a merged grade keeps its pending units, which lease in
-enqueue order with those of later groups. A closed
+to its verdict. While its class is not shed a merged grade keeps its pending units, and the first yes
+from `Expander.dev_reaches` demotes every queue class job of its head, as does each later admission of
+its held units, so they lease after every live group's units, in enqueue order among themselves. A closed
 grade's document and origin are deleted, the run leaves
 `agentihooks-ci:grades` with its revision and demand record, and the pending jobs of its head are dropped, unless another live grade of any
 repository grades that head, since a job names its head alone. Its leased jobs keep their leases:
