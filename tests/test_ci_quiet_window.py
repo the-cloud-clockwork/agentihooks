@@ -30,26 +30,26 @@ def _stamp(seconds_ago: int) -> str:
 def _run_quiet_window(
     tmp_path: Path, quiet: str, heads: list[str], fake_sleep: bool, updated_at: str, pull_head: str = ""
 ) -> tuple[int, int]:
-    """Run the quiet window step against a fake remote whose pull request ref can lag, and return its exit code and head reads."""
+    """Run the quiet window step against a fake remote and return its exit code and head branch reads."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     calls = tmp_path / "calls"
     calls.write_text("")
     git = bin_dir / "git"
-    branch_read = "ls-remote https://github.com/fork/agentihooks.git refs/heads/topic/seven"
+    repo, branch = "https://github.com/fork/agentihooks.git", "topic/seven"
     git.write_text(
         "#!/usr/bin/env bash\n"
         f'if [[ -n "{pull_head}" && "$*" == *"ls-remote origin refs/pull/7/head"* ]]; then\n'
         f'  printf "%s\\trefs/pull/7/head\\n" "{pull_head}"\n'
         "  exit 0\n"
         "fi\n"
-        f'[[ "$*" == *"{branch_read}"* ]] || exit 9\n'
+        f'[[ "$*" == *"ls-remote {repo} refs/heads/{branch}"* ]] || exit 9\n'
         f'echo x >> "{calls}"\n'
         f'n=$(wc -l < "{calls}")\n'
         f"heads=({' '.join(heads)})\n"
         'head="${heads[$(( n > ${#heads[@]} ? ${#heads[@]} - 1 : n - 1 ))]}"\n'
         '[[ "$head" != fail ]] || exit 3\n'
-        'printf "%s\\trefs/heads/topic/seven\\n" "$head"\n'
+        f'printf "%s\\trefs/heads/{branch}\\n" "$head"\n'
     )
     git.chmod(0o755)
     if fake_sleep:
@@ -63,8 +63,8 @@ def _run_quiet_window(
         QUIET=quiet,
         PULL="7",
         HEAD_SHA="a" * 40,
-        HEAD_REPO="https://github.com/fork/agentihooks.git",
-        HEAD_REF="topic/seven",
+        HEAD_REPO=repo,
+        HEAD_REF=branch,
         UPDATED_AT=updated_at,
     )
     step = _quiet_window_step()
