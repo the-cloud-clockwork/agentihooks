@@ -494,9 +494,21 @@ def adopt_unrelayed() -> None:
     path.unlink()
 
 
+def inbox_answers() -> bool:
+    """Whether the inbox's Redis answers, so a relay replay loads no ledger while it is down."""
+    from scripts.inbox.store import connect
+
+    try:
+        return bool(connect().redis.ping())
+    except Exception:
+        return False
+
+
 def replay_unrelayed() -> None:
     """Relay again every revision the inbox could not take, from the stored ledger, once Redis answers."""
     replays: dict[str, Callable[[str, dict[str, Any]], list[Any]]] = {RELAY: relay_to_inbox, ALERTS: deliver_alerts}
+    if not inbox_answers():
+        return
     for kind, slugs in unrelayed().items():
         for slug in list(slugs):
             try:
