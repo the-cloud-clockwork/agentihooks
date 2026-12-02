@@ -333,3 +333,42 @@ def test_command_accepts_valid_content_and_names_planted_prose(tmp_path: Path, c
         assert result.stdout.splitlines() == ["Changelog fragments: 1 added, 0 problems"]
     else:
         assert f"::error::{name}: " in result.stdout
+
+
+@pytest.mark.feature("changelog-fragment-opening-heading")
+def test_diagnostic_order_follows_relative_filenames(tmp_path: Path) -> None:
+    base, head = _trees(
+        tmp_path,
+        {
+            "changelog.d/a.md": "- Prose.\n",
+            "changelog.d/a/entry.md": "- Prose.\n",
+        },
+    )
+    assert grade(Path(base), Path(head), "eng-1", False) == (
+        ["changelog.d/a.md", "changelog.d/a/entry.md"],
+        [
+            "changelog.d/a.md: a pull request from the branch eng-1 adds its fragment as changelog.d/eng-1.md",
+            f"changelog.d/a.md: {UNHEADED}",
+            "changelog.d/a/entry.md: a pull request from the branch eng-1 adds its fragment as changelog.d/eng-1.md",
+            f"changelog.d/a/entry.md: {UNHEADED}",
+        ],
+    )
+
+
+@pytest.mark.feature("changelog-fragment-opening-heading")
+@pytest.mark.parametrize("valid", [False, True])
+def test_a_fragment_replacing_a_directory_is_added(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], valid: bool
+) -> None:
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    base, head = _trees(tmp_path, {})
+    name = "changelog.d/eng-1.md"
+    _tree(Path(base), {f"{name}/child.md": "### Fixed\n\n- Prior nested fragment.\n"})
+    _tree(Path(head), {name: "### Fixed\n\n- Valid fragment.\n" if valid else "- Planted prose.\n"})
+    problems = [] if valid else [f"{name}: {UNHEADED}"]
+    assert grade(Path(base), Path(head), "eng-1", True) == ([name], problems)
+    assert main(["--base", base, "--head", head, "--branch", "eng-1"]) == (0 if valid else 1)
+    assert capsys.readouterr().out.splitlines() == [
+        f"Changelog fragments: 1 added, {len(problems)} problems",
+        *(f"::error::{problem}" for problem in problems),
+    ]
