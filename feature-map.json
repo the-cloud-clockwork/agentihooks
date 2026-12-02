@@ -17876,6 +17876,18 @@
         "tests/hub/test_lifecycle.py::test_an_old_exiting_replay_preserves_a_successors_deliberate_exit",
         "tests/hub/test_lifecycle.py::test_a_replacement_during_slot_return_aborts_the_whole_retirement"
       ]
+    },
+    {
+      "id": "type-baseline-existing-files",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-type-baseline-deleted-files",
+      "behaviour": "Both strict type grade modes reject every current baseline entry whose source is missing or is a directory before measurement, naming every missing source in sorted order. Legacy and per source records with zero or positive counts are checked. Existing sources stay green and obsolete comparison baseline entries do not block cleanup.",
+      "seam": "scripts.type_gate.main for ordinary and whole tree grading before measurement",
+      "tests": [
+        "tests/test_type_gate_baseline_paths.py::test_missing_baseline_files_are_named_before_measurement",
+        "tests/test_type_gate_baseline_paths.py::test_existing_baseline_files_stay_green",
+        "tests/test_type_gate_baseline_paths.py::test_deleted_comparison_baseline_files_do_not_block_cleanup"
+      ]
     }
   ],
   "unmapped_rules": [
