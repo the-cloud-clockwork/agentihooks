@@ -54,6 +54,7 @@ def test_first_difference_reports_reordered_object_keys(
 ) -> None:
     assert page_replay_proof.first_difference(base, head) == expected
 
+
 @pytest.mark.feature("page-equivalence-scroll-settling")
 @pytest.mark.parametrize("offsets", [(2556, 2557), (2557, 2556)])
 def test_capture_equates_adjacent_scroll_offsets(scrolling_page: Page, offsets: tuple[int, int]) -> None:
