@@ -180,6 +180,7 @@ from scripts.swarm_ledger import (
     ledger_route,
     ledger_workspace,
     plan_shape,
+    task_branches,
     workflow_task,
 )
 from scripts.swarm_v2 import front_door, master_scale, masters
@@ -2083,12 +2084,12 @@ def cmd_publish(store, args):
     print(json.dumps(publication_command(store, args)))
 
 
-def cmd_branch(store, args):
+def cmd_branch(store: RedisStore, args: argparse.Namespace) -> None:
     agent = _worker(store, args)
     ledger = LedgerClient()
     row = ledger.task(args.slug, agent.task) or {}
     branch = worktree_branch(row.get("branch"))
-    fields = {"branch": branch, "branch_repo": origin_repo()}
+    fields = task_branches.branch_fields(row, branch, origin_repo(), lambda: store.config(args.slug).repo)
     ledger.update_task(args.slug, agent.task, fields, by=agent.name)
     carried = {"pr_url": row["pr_url"]} if row.get("pr_url") else {}
     print(json.dumps({"task": agent.task, **fields, **carried}))
