@@ -1,10 +1,11 @@
+import json
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 
-from scripts import ci_gate_queue, ci_reuse, ci_wiring, gate_protected
+from scripts import ci_gate_queue, ci_reuse, ci_runner_trust, ci_wiring, gate_protected
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,7 +49,8 @@ def _prepared(workflows: Workflows) -> Workflows:
 
 def _grade(state: State, head: Workflows, base: Workflows | None = None) -> list[str]:
     workflows, config = state
-    return gate_protected.grade(workflows if base is None else base, config, head, config)
+    actors = json.loads((ROOT / ci_runner_trust.ACTORS).read_text())
+    return gate_protected.grade(workflows if base is None else base, config, head, config, actors)
 
 
 @pytest.mark.feature("sonar-preparation-protected-admission")
@@ -141,7 +143,7 @@ def test_preparation_does_not_relax_other_protected_fields(protected_state: Stat
     head = _prepared(protected_state[0])
     jobs = head["test.yml"]["jobs"]
     if fault == "watcher":
-        jobs["queue-fail-fast"]["steps"][0]["run"] += "\n"
+        jobs["queue-fail-fast"]["timeout-minutes"] = 1
     elif fault == "reuse":
         jobs["reuse"]["if"] = True
     else:
