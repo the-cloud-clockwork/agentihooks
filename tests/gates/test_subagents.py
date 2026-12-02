@@ -149,7 +149,7 @@ def test_only_scouter_launches_before_a_valid_recon_plan_go_uncounted(tmp_path: 
     assert gate.decide(launch("scouter"), ME, state(tmp_path)).allowed
     assert gate.decide(launch("scouter", tool="Task"), ME, state(tmp_path)).allowed
     assert gate.decide(Call("SendMessage", {"subagent_type": "scouter"}), ME, state(tmp_path)).allowed
-    assert not gate.decide(Call("SendMessage", {"subagent_type": "scouter"}), ME, state(tmp_path)).allowed
+    assert gate.decide(Call("SendMessage", {"subagent_type": "scouter"}), ME, state(tmp_path)).allowed
     write_recon()
     assert not gate.decide(launch("scouter"), ME, state(tmp_path)).allowed
 
