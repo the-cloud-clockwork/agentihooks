@@ -14,7 +14,11 @@ case "$1" in
     mode="$2"
     [[ "$mode" == control || "$mode" == quota ]]
     api() {
-      curl --fail --silent --show-error --max-time 30 -H "Authorization: Bearer $SONAR_READ_TOKEN" "http://127.0.0.1:9000/api/$1"
+      case "$1" in
+        ce/*|qualitygates/project_status*) token="$SONAR_TOKEN" ;;
+        *) token="$SONAR_READ_TOKEN" ;;
+      esac
+      curl --fail --silent --show-error --max-time 30 -H "Authorization: Bearer $token" "http://127.0.0.1:9000/api/$1"
     }
     task=$(sed -n 's/^ceTaskId=//p' .scannerwork/report-task.txt)
     [[ -n "$task" ]]

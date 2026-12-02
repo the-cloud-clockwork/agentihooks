@@ -62,3 +62,50 @@ def test_the_probe_rejects_changed_analysis_results(tmp_path: Path) -> None:
         check=False,
     )
     assert result.returncode != 0
+
+
+def test_exact_task_reads_use_the_scan_token_and_findings_use_the_read_token(tmp_path: Path) -> None:
+    curl = tmp_path / "curl"
+    curl.write_text("""#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\\n' "$*" >> calls
+case "${!#}" in
+  */ce/task?*) printf '%s\\n' '{"task":{"status":"SUCCESS","analysisId":"analysis"}}' ;;
+  */qualitygates/project_status?*) printf '%s\\n' '{"projectStatus":{"status":"OK","conditions":[]}}' ;;
+  */measures/component?*) printf '%s\\n' '{"component":{"measures":[]}}' ;;
+  */issues/search?*) printf '%s\\n' '{"issues":[],"paging":{"total":0}}' ;;
+  */hotspots/search?*) printf '%s\\n' '{"hotspots":[],"paging":{"total":0}}' ;;
+  */project_analyses/search?*) printf '%s\\n' '{"analyses":[{"key":"base","revision":"base"}]}' ;;
+  */qualityprofiles/search?*) printf '%s\\n' '{"profiles":[{"key":"profile","activeRuleCount":1}]}' ;;
+  *) exit 1 ;;
+esac
+""")
+    curl.chmod(0o755)
+    git = tmp_path / "git"
+    git.write_text('#!/usr/bin/env bash\nset -euo pipefail\nprintf "%s\\n" source-revision\n')
+    git.chmod(0o755)
+    (tmp_path / ".scannerwork").mkdir()
+    (tmp_path / ".scannerwork/report-task.txt").write_text("ceTaskId=task\n")
+    (tmp_path / "coverage.xml").write_text("<coverage/>\n")
+    (tmp_path / "sonar-project.properties").write_text("sonar.projectKey=agentihooks\n")
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "snapshot", "control"],
+        cwd=tmp_path,
+        env=os.environ
+        | {
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "SONAR_TOKEN": "scan-sentinel",
+            "SONAR_READ_TOKEN": "browse-sentinel",
+            "SONAR_PR": "dispatch-phase-proof",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    calls = (tmp_path / "calls").read_text().splitlines()
+    for call in calls:
+        if "/ce/task?" in call or "/qualitygates/project_status?" in call:
+            assert "Bearer scan-sentinel" in call
+        else:
+            assert "Bearer browse-sentinel" in call

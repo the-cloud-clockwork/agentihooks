@@ -6,6 +6,7 @@
   "seam": "The focused Proofs dispatch and scanner probe arguments and analysis comparison",
   "tests": [
     "tests/test_ci_sonar_phase_proof.py::test_the_probe_changes_only_jvm_processor_reporting",
-    "tests/test_ci_sonar_phase_proof.py::test_the_probe_rejects_changed_analysis_results"
+    "tests/test_ci_sonar_phase_proof.py::test_the_probe_rejects_changed_analysis_results",
+    "tests/test_ci_sonar_phase_proof.py::test_exact_task_reads_use_the_scan_token_and_findings_use_the_read_token"
   ]
 }
