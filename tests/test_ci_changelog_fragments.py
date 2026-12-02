@@ -1,11 +1,14 @@
 import json
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 import yaml
 
-from scripts.ci_changelog_fragments import SECTIONS, expected_name, heading_problems, main, section
+from scripts.ci_changelog_fragments import SECTIONS, expected_name, grade, heading_problems, main, section
 
 ROOT = Path(__file__).resolve().parents[1]
 RED_FIXTURE = ROOT / "tests/fixtures/ci_changelog_fragments/red.md"
@@ -219,3 +222,113 @@ def test_a_pull_request_that_adds_only_a_misnamed_fragment_is_red_naming_both(
         "changelog.d/team-eng-1.md",
         "::error::changelog.d/team-eng-1.md: a pull request from the branch team/eng-1 adds no fragment at this path",
     ]
+
+
+@pytest.mark.feature("changelog-fragment-opening-heading")
+@pytest.mark.parametrize("changed", [False, True])
+@pytest.mark.parametrize(
+    "opening",
+    ["### Added", "### Changed", "### Deprecated", "### Removed", "### Fixed", "### Security", "###\tFixed  "],
+)
+def test_selected_fragments_accept_allowed_first_lines(tmp_path: Path, changed: bool, opening: str) -> None:
+    base, head = _trees(tmp_path, {})
+    name = "changelog.d/old.md" if changed else "changelog.d/eng-1.md"
+    _tree(Path(head), {name: f"{opening}\n\n- An entry.\n\n## Changed\n\n- Later entry.\n"})
+    assert grade(Path(base), Path(head), "eng-1", not changed) == ([] if changed else [name], [])
+
+
+@pytest.mark.feature("changelog-fragment-opening-heading")
+@pytest.mark.parametrize("changed", [False, True])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "- Prose first.\n\n### Fixed\n\n- Later entry.\n",
+        "\n### Fixed\n\n- An entry.\n",
+        " \t\n### Fixed\n\n- An entry.\n",
+        "",
+        "## Fixed\n\n- An entry.\n",
+        "# Fixed\n\n- An entry.\n",
+        "#### Fixed\n\n- An entry.\n",
+        "###Fixed\n\n- An entry.\n",
+        " ### Fixed\n\n- An entry.\n",
+        "### fixed\n\n- An entry.\n",
+        "### Unknown\n\n- An entry.\n",
+        "### Fixed\n\n### Unknown\n\n- An entry.\n",
+    ],
+)
+def test_selected_fragments_reject_invalid_headings(tmp_path: Path, changed: bool, text: str) -> None:
+    base, head = _trees(tmp_path, {})
+    name = "changelog.d/old.md" if changed else "changelog.d/eng-1.md"
+    _tree(Path(head), {name: text})
+    fragments, problems = grade(Path(base), Path(head), "eng-1", not changed)
+    assert fragments == ([] if changed else [name])
+    assert problems
+    assert all(problem.startswith(f"{name}: ") for problem in problems)
+
+
+@pytest.mark.feature("changelog-fragment-opening-heading")
+@pytest.mark.parametrize("in_base", [False, True])
+@pytest.mark.parametrize("name", ["changelog.d/README.md", "changelog.d/notes.txt"])
+def test_only_changed_markdown_fragments_are_graded(tmp_path: Path, in_base: bool, name: str) -> None:
+    base, head = _trees(tmp_path, {})
+    if in_base:
+        _tree(Path(base), {name: "Previous nonfragment.\n"})
+    else:
+        (Path(base) / name).unlink(missing_ok=True)
+    _tree(Path(head), {name: "Changed nonfragment.\n"})
+    _tree(Path(base), {"changelog.d/removed.md": "- Removed prose.\n"})
+    for tree in (base, head):
+        (Path(tree) / "changelog.d/unchanged.md").write_bytes(b"- Legacy prose.\xff\n")
+    assert grade(Path(base), Path(head), "eng-1", False) == ([], [])
+
+
+@pytest.mark.feature("changelog-fragment-opening-heading")
+@pytest.mark.parametrize("changed", [False, True])
+@pytest.mark.parametrize("valid", [False, True])
+def test_command_accepts_valid_content_and_names_planted_prose(tmp_path: Path, changed: bool, valid: bool) -> None:
+    base, head = _trees(tmp_path, {"changelog.d/eng-1.md": "### Fixed\n\n- Branch entry.\n"})
+    name = "changelog.d/old.md" if changed else "changelog.d/eng-1.md"
+    text = "### Fixed\n\n- Valid entry.\n" if valid else "- Planted prose.\n\n### Fixed\n\n- Later entry.\n"
+    _tree(Path(head), {name: text})
+    command = [
+        sys.executable,
+        "-m",
+        "scripts.ci_changelog_fragments",
+        "--base",
+        base,
+        "--head",
+        head,
+        "--branch",
+        "eng-1",
+    ]
+    result = subprocess.run(
+        command,
+        cwd=ROOT,
+        env=dict(os.environ, GITHUB_EVENT_NAME="pull_request"),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if report_dir := os.environ.get("PROOF_REPORT_DIR"):
+        report = Path(report_dir) / f"changelog-{'changed' if changed else 'new'}-{'valid' if valid else 'prose'}.json"
+        report.parent.mkdir(parents=True, exist_ok=True)
+        report.write_text(
+            json.dumps(
+                {
+                    "checker_revision": os.environ.get("GITHUB_SHA"),
+                    "command": command,
+                    "fragment": name,
+                    "content": text,
+                    "returncode": result.returncode,
+                    "stdout": result.stdout,
+                    "stderr": result.stderr,
+                },
+                indent=2,
+            )
+        )
+    assert result.stderr == ""
+    assert result.returncode == (0 if valid else 1)
+    if valid:
+        assert result.stdout.splitlines() == ["Changelog fragments: 1 added, 0 problems"]
+    else:
+        assert f"::error::{name}: " in result.stdout
