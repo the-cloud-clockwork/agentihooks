@@ -8,7 +8,8 @@
       "behaviour": "Carrying a few reused tests retains exact import and test coverage in a compact database without unrelated test pages.",
       "seam": "scripts.reused_coverage.keep",
       "tests": [
-        "tests/test_reused_coverage.py::test_few_reused_tests_keep_compact_exact_coverage"
+        "tests/test_reused_coverage.py::test_few_reused_tests_keep_compact_exact_coverage",
+        "tests/coverage_carry_replay.py::test_coverage_carry_acceptance_rejects_loss_or_no_improvement"
       ]
     },
     {
@@ -19,19 +20,6 @@
       "seam": "scripts.ci_branch_coverage.main",
       "tests": [
         "tests/test_ci_branch_coverage.py::test_an_artifact_without_reused_tests_keeps_its_unique_import_coverage"
-      ]
-    },
-    {
-      "id": "small-reuse-fast-rerun",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-coverage-carry-small-reuse",
-      "behaviour": "A small branch reuse set whose recorded execution cost is below the carry cost runs again without transferring earlier coverage artifacts.",
-      "seam": "scripts.ci_branch_plan.main",
-      "tests": [
-        "tests/test_ci_branch_plan.py::test_a_small_fast_branch_reuse_set_runs_again_without_a_coverage_carry",
-        "tests/test_ci_branch_plan.py::test_unknown_or_expensive_branch_reuse_keeps_its_coverage_carry",
-        "tests/test_ci_branch_plan.py::test_small_reruns_bound_the_whole_set_count_and_total_execution_cost",
-        "tests/test_ci_branch_plan.py::test_unreadable_or_missing_measured_cost_keeps_branch_reuse"
       ]
     },
     {

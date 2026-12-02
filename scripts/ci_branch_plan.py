@@ -274,29 +274,6 @@ def _refused(args: argparse.Namespace) -> str | None:
     return None
 
 
-def _rerun_small(entries: list[dict[str, Any]], root: str) -> list[dict[str, Any]]:
-    tests = {test for entry in entries for test in entry["tests"]}
-    if not 0 < len(tests) <= 16:
-        return entries
-    try:
-        measured = cast("object", json.loads((Path(root) / ".test_durations").read_text()))
-    except (OSError, ValueError):
-        return entries
-    if not isinstance(measured, dict):
-        return entries
-    durations = cast("dict[str, object]", measured)
-    elapsed = 0.0
-    for test in tests:
-        value = durations.get(test)
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value:
-            return entries
-        elapsed += value
-    if elapsed > 5:
-        return entries
-    print(f"Rerunning {len(tests)} tests with {elapsed:.3f} recorded seconds instead of carrying branch coverage")
-    return []
-
-
 def branch_plan(args: argparse.Namespace) -> dict[str, Any]:
     if reason := _refused(args):
         print(f"::notice title=No branch record::{reason}")
@@ -304,7 +281,7 @@ def branch_plan(args: argparse.Namespace) -> dict[str, Any]:
     dev: set[str] = set()
     if args.dev_plan and args.dev_plan.is_file():
         dev = _nodes(json.loads(args.dev_plan.read_text())["tests"])
-    entries = _rerun_small(choose(*considered(args), dev), args.root)
+    entries = choose(*considered(args), dev)
     for entry in entries:
         print(f"Pull request run {entry['run']} on {entry['commit']}: {len(entry['tests'])} reused")
     if not entries:

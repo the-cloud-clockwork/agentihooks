@@ -287,62 +287,6 @@ def test_each_reused_test_is_attributed_to_the_newest_run_that_passed_it(tmp_pat
     assert re.fullmatch(r"The branch planner made \d+ GitHub API calls\n", captured.err)
 
 
-@pytest.mark.feature("small-reuse-fast-rerun")
-def test_a_small_fast_branch_reuse_set_runs_again_without_a_coverage_carry(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repo: tuple[Path, dict[str, str]]
-) -> None:
-    root, commits = repo
-    earlier = _run(102)
-    _github(monkeypatch, [earlier], {102: [_record(earlier, commits["record"], passed=["test_h"])]})
-    (root / ".test_durations").write_text(json.dumps({_ids("test_h")[0]: 0.25}))
-    assert _plan(tmp_path, root) == EMPTY
-
-
-@pytest.mark.feature("small-reuse-fast-rerun")
-@pytest.mark.parametrize("seconds", [None, -1, True, 5.01, float("nan"), float("inf"), "0.25"])
-def test_unknown_or_expensive_branch_reuse_keeps_its_coverage_carry(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repo: tuple[Path, dict[str, str]], seconds: object
-) -> None:
-    root, commits = repo
-    earlier = _run(102)
-    _github(monkeypatch, [earlier], {102: [_record(earlier, commits["record"], passed=["test_h"])]})
-    (root / ".test_durations").write_text(json.dumps({_ids("test_h")[0]: seconds}))
-    assert _plan(tmp_path, root)["tests"] == _ids("test_h")
-
-
-@pytest.mark.feature("small-reuse-fast-rerun")
-@pytest.mark.parametrize(
-    "count,seconds,rerun", [(1, 5, True), (2, 2.5, True), (2, 2.501, False), (16, 0, True), (17, 0, False)]
-)
-def test_small_reruns_bound_the_whole_set_count_and_total_execution_cost(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    repo: tuple[Path, dict[str, str]],
-    count: int,
-    seconds: float,
-    rerun: bool,
-) -> None:
-    root, commits = repo
-    earlier = _run(102)
-    names = [f"test_h_{index}" for index in range(count)]
-    record = _record(earlier, commits["record"], passed=names, depends={name: ["h"] for name in names})
-    _github(monkeypatch, [earlier], {102: [record]})
-    (root / ".test_durations").write_text(json.dumps({test: seconds for test in _ids(*names)}))
-    assert _plan(tmp_path, root)["tests"] == ([] if rerun else sorted(_ids(*names)))
-
-
-@pytest.mark.feature("small-reuse-fast-rerun")
-@pytest.mark.parametrize("durations", ["not json", "[]", "{}"])
-def test_unreadable_or_missing_measured_cost_keeps_branch_reuse(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repo: tuple[Path, dict[str, str]], durations: str
-) -> None:
-    root, commits = repo
-    earlier = _run(102)
-    _github(monkeypatch, [earlier], {102: [_record(earlier, commits["record"], passed=["test_h"])]})
-    (root / ".test_durations").write_text(durations)
-    assert _plan(tmp_path, root)["tests"] == _ids("test_h")
-
-
 def test_a_test_claimed_by_a_newer_run_is_never_claimed_again(tmp_path, monkeypatch, repo):
     root, commits = repo
     runs = [_run(103), _run(102), _run(101)]
