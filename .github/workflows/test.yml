@@ -2491,7 +2491,12 @@ jobs:
           socket="$RUNNER_TEMP/sonar-source.sock"
           workers=$(python .github/coverage/../../scripts/ci_cpu_quota.py)
           python .github/coverage/prepared_xml.py .github/coverage/coverage.ini "$workers" coverage.xml "$socket" > "$socket.log" 2>&1 &
-          echo "pid=$!" >> "$GITHUB_OUTPUT"
+          parser_pid=$!
+          echo "pid=$parser_pid" >> "$GITHUB_OUTPUT"
+          while [[ ! -S "$socket" ]]; do
+            kill -0 "$parser_pid" 2> /dev/null || { cat "$socket.log"; exit 1; }
+            sleep 0.1
+          done
           echo "socket=$socket" >> "$GITHUB_OUTPUT"
 
       - name: Mint the token that reads the pull request runs' coverage

@@ -110,7 +110,8 @@ def finish(address: Path) -> int:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.settimeout(300)
         connection.connect(str(address))
-        status = connection.recv(32)
+        with connection.makefile("rb") as stream:
+            status = stream.read()
     if not status:
         raise RuntimeError("The source parser returned no status")
     return int(status)
