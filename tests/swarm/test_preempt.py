@@ -637,3 +637,22 @@ def test_multiple_asks_keep_their_own_selected_metadata(store: RedisStore) -> No
         {"lanes": {}, "holder_focused": False, "holder_rank": None, "waiting_rank": "urgent"},
         {"lanes": {}, "holder_focused": False, "holder_rank": "high", "waiting_rank": "urgent"},
     ]
+
+
+@pytest.mark.feature("swarm-preempt-decision-snapshot")
+def test_a_freeze_does_not_mark_the_selected_holder_focused(store: RedisStore) -> None:
+    document = doc({"verb": "freeze", "target": "tasks/t2"})
+    ready = full("t3")
+    assert preempt.step(SLUG, store, ROWS, document, ready, 1) == []
+    actions = preempt.step(SLUG, store, ROWS, document, ready, 2)
+    sent = asks(store, "e2")
+    assert len(sent) == 1 and asks(store, "e1") == []
+    assert [action.split(" decision=", 1)[0] for action in actions] == [
+        f"asked e2 to hand off task t2 for urgent task t3 as message {sent[0].id}"
+    ]
+    assert json.loads(actions[0].split(" decision=", 1)[1]) == {
+        "lanes": {},
+        "holder_focused": False,
+        "holder_rank": None,
+        "waiting_rank": "urgent",
+    }
