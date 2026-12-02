@@ -498,12 +498,14 @@ def test_the_python_coverage_xml_runs_in_parts_beside_each_other(tmp_path: Path)
     assert ET.parse(tmp_path / "coverage.xml").getroot().get("lines-valid") == "2"
 
 
+@pytest.mark.feature("sonar-coverage-xml-parts-without-garbage-collector")
 def test_a_failed_coverage_xml_part_fails_the_merge_with_its_code(tmp_path: Path) -> None:
     result = _stubbed_combine_tree(tmp_path, xml_exit=5, parts=2)
     assert result.returncode == 5, result.stdout + result.stderr
     assert not (tmp_path / "coverage.xml").exists()
 
 
+@pytest.mark.feature("sonar-coverage-xml-parts-without-garbage-collector")
 def test_each_coverage_xml_part_runs_without_the_cyclic_garbage_collector(tmp_path: Path) -> None:
     result = _stubbed_combine_tree(tmp_path, parts=2)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -523,6 +525,7 @@ def _xml_shape(path: Path) -> tuple[dict[str, str], list[str | None], list[objec
     return head, [source.text for source in root.iter("source")], packages
 
 
+@pytest.mark.feature("sonar-coverage-xml-parts-without-garbage-collector")
 def test_the_parallel_coverage_xml_equals_the_single_report_across_packages(tmp_path: Path) -> None:
     sources = {
         "hooks/__init__.py": "",
