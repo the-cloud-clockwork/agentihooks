@@ -44,7 +44,6 @@ from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 if TYPE_CHECKING:
     from scripts.swarm_ledger.api.services import Services
-    from scripts.swarm_ledger.repository import LedgerRepository
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(1, str(Path(__file__).resolve().parents[2]))
@@ -175,7 +174,7 @@ def publish_snapshot(slug: str, state: dict) -> None:
 
 
 stored = storage.default()
-repository = cast("LedgerRepository", publishing(stored, publish_snapshot))
+repository = publishing(stored, publish_snapshot)
 
 
 def all_summaries():
@@ -399,7 +398,7 @@ def ledger_summary(slug: str) -> dict:
 
 
 def stored_ledgers() -> Publishing:
-    return repository
+    return cast("Publishing", repository)
 
 
 def ledger_section(slug: str, name: str) -> Any:
