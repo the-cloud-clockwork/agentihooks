@@ -392,12 +392,16 @@ def test_the_report_command_reads_live_heads_through_the_github_api(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     runs = f"repos/{REPOSITORY}/actions/workflows/test.yml/runs?event=merge_group&status=completed"
-    checks = f"repos/{REPOSITORY}/commits/{HEAD}/check-runs?filter=latest"
+    checks = f"repos/{REPOSITORY}/commits/{HEAD}/check-runs?filter=all"
+    jobs = f"repos/{REPOSITORY}/actions/runs/91/attempts/2/jobs?per_page=100&page=1"
     answers = {
-        f"{runs}&per_page=100&page=1": {"workflow_runs": [{"head_sha": HEAD}] * 100},
+        f"{runs}&per_page=100&page=1": {"workflow_runs": [{"head_sha": HEAD, "id": 91, "run_attempt": 2}] * 100},
         f"{runs}&per_page=100&page=2": {"workflow_runs": []},
+        jobs: {"jobs": [job("lint", minute=10)]},
         f"{checks}&per_page=100&page=1": {"check_runs": [job(f"other {index}") for index in range(100)]},
-        f"{checks}&per_page=100&page=2": {"check_runs": [job("lint", minute=10), lab("lint", minute=6)]},
+        f"{checks}&per_page=100&page=2": {
+            "check_runs": [{**lab("lint", minute=6), "output": {"title": "queue grade completed"}}]
+        },
     }
     calls: list[tuple[list[str], dict[str, object]]] = []
 
@@ -419,8 +423,8 @@ def test_the_report_command_reads_live_heads_through_the_github_api(
         "gate lint event merge_group\nhead          actions  lab      order  agreement\naaaaaaaaaaaa  pass"
     )
     assert out.endswith("rule holds\n")
-    first_page, second_page, first_checks, second_checks = ([path] for path in answers)
-    assert [args for args, _ in calls] == [first_page, first_checks, second_checks]
+    first_page, second_page, job_page, first_checks, second_checks = ([path] for path in answers)
+    assert [args for args, _ in calls] == [first_page, job_page, first_checks, second_checks]
     assert all(options == {"timeout": 30.0, "text": True} for _, options in calls)
     calls.clear()
     flagged = ["shadow", "report", "--gate=lint", "--heads", "2", "--event", "merge_group", "--app", APP]
@@ -429,7 +433,7 @@ def test_the_report_command_reads_live_heads_through_the_github_api(
         "heads 1 of 2\nlab verdict present 1 of at least 2\nmismatches 0 of at most 0\n"
         "lab verdict first 1 of at least 2\nrule fails\n"
     )
-    assert [args for args, _ in calls] == [first_page, first_checks, second_checks, second_page]
+    assert [args for args, _ in calls] == [first_page, job_page, first_checks, second_checks, second_page]
 
 
 @pytest.mark.feature("lab-shadow-acceptance-report")
@@ -482,10 +486,18 @@ def test_the_report_command_names_its_repository_and_refuses_an_empty_window(
 def window_of(event: str, lab_minute: int) -> dict[str, dict[str, Any]]:
     runs = f"repos/{REPOSITORY}/actions/workflows/test.yml/runs?event={event}&status=completed"
     found = [job("lint", minute=40), lab("lint", minute=lab_minute), waiting(0)]
-    return {
-        f"{runs}&per_page=100&page=1": {"workflow_runs": [{"head_sha": HEAD}]},
+    result = {
+        f"{runs}&per_page=100&page=1": {"workflow_runs": [{"head_sha": HEAD, "id": 91, "run_attempt": 2}]},
         f"repos/{REPOSITORY}/commits/{HEAD}/check-runs?filter=latest&per_page=100&page=1": {"check_runs": found},
     }
+    if event == "merge_group":
+        result[f"repos/{REPOSITORY}/actions/runs/91/attempts/2/jobs?per_page=100&page=1"] = {
+            "jobs": [found[0], found[2]]
+        }
+        result[f"repos/{REPOSITORY}/commits/{HEAD}/check-runs?filter=all&per_page=100&page=1"] = {
+            "check_runs": [{**found[1], "output": {"title": "queue grade completed"}}]
+        }
+    return result
 
 
 def lint_is_static(root: Path) -> frozenset[str]:
