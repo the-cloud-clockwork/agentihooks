@@ -1092,7 +1092,7 @@ def refuse_plain_objects(fields):
 
 
 def _task_set_objects(fields: dict[str, Any]) -> dict[str, Any]:
-    for name in ledger_tasks.OBJECT_FIELDS.intersection(fields):
+    for name in set(ledger_tasks.OBJECT_FIELDS).intersection(fields):
         value = fields[name]
         if isinstance(value, dict):
             continue
