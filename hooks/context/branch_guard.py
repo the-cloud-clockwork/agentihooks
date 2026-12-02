@@ -349,6 +349,72 @@ def _check_pr_creation(check_text: str, command: str, session_id: str) -> None:
         log("branch_guard: PR creation allowed", {"count": new_count, "base": base, "session_id": session_id})
 
 
+def _enables_tag_config(setting: str) -> bool:
+    key, separator, value = setting.partition("=")
+    if not re.fullmatch(r"push\.followtags|remote\..+\.mirror", key, re.IGNORECASE):
+        return False
+    return not separator or bool(re.fullmatch(r"true|yes|on|[+-]?0*[1-9][0-9]*", value, re.IGNORECASE))
+
+
+def _writes_tag_config(arguments: list[str]) -> bool:
+    read_modes = {
+        "--get",
+        "--get-all",
+        "--get-regexp",
+        "--get-urlmatch",
+        "--get-color",
+        "--get-colorbool",
+        "--list",
+        "-l",
+        "--unset",
+        "--unset-all",
+        "--rename-section",
+        "--remove-section",
+        "--edit",
+        "-e",
+        "get",
+        "list",
+        "unset",
+        "rename-section",
+        "remove-section",
+        "edit",
+    }
+    tokens = iter(arguments)
+    for token in tokens:
+        if token in read_modes:
+            return False
+        if token in {"--file", "-f", "--blob", "--type", "--default", "--value"}:
+            next(tokens, "")
+        elif token != "set" and not token.startswith("-"):
+            return _enables_tag_config(f"{token}={next(tokens, '')}")
+    return False
+
+
+def _git_sends_tags_via_config(arguments: list[str]) -> bool:
+    tokens = iter(arguments)
+    settings = []
+    for token in tokens:
+        if token == "-c":
+            settings.append(next(tokens, ""))
+        elif token.startswith("-c"):
+            settings.append(token[2:])
+        elif token in {"-C", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix"}:
+            next(tokens, "")
+        elif not token.startswith("-"):
+            if token == "push":
+                return any(_enables_tag_config(setting) for setting in settings)
+            return token == "config" and _writes_tag_config(list(tokens))
+    return False
+
+
+def _check_tag_config(command_lines: str) -> None:
+    for line in command_lines.splitlines():
+        words = line.split()
+        for index, word in enumerate(words):
+            if Path(word).name == "git" and _git_sends_tags_via_config(words[index + 1 :]):
+                raise BlockAction("BLOCKED: Pushing tags is blocked; release tags are issued by CI only.")
+
+
 def check_branch_guard(payload: dict) -> None:
     """Raise BlockAction if the Bash command targets main/master, or creates a
     branch without an active branch-creation signal (§14).
@@ -368,6 +434,7 @@ def check_branch_guard(payload: dict) -> None:
     from hooks.context._strip import strip_non_command_content
 
     check_text = _command_lines(strip_non_command_content(command))
+    _check_tag_config(check_text)
 
     try:
         from hooks.context.controls_toggle import is_controls_disabled
