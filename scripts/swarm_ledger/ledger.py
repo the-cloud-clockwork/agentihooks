@@ -126,7 +126,15 @@ import watch_ledger  # noqa: E402
 
 from scripts.gates.base import Who
 from scripts.inbox import outbox
-from scripts.swarm_ledger import ledger_phases, ledger_plans, ledger_task_duplicates, ports, storage, workflow_task
+from scripts.swarm_ledger import (
+    ledger_phases,
+    ledger_plans,
+    ledger_task_duplicates,
+    ports,
+    storage,
+    task_branches,
+    workflow_task,
+)
 from scripts.swarm_ledger.repository import postgres
 
 repository = storage.default()
@@ -1033,7 +1041,7 @@ def _task_set_fields(values: list[str]) -> dict[str, Any]:
     return _task_set_objects(fields)
 
 
-def task_branch_fields(args: argparse.Namespace, fields: dict) -> dict:
+def task_branch_fields(args: argparse.Namespace, fields: dict[str, Any]) -> dict[str, Any]:
     if "branch" not in fields:
         return fields
     swarm = ports.swarm()
@@ -1042,11 +1050,11 @@ def task_branch_fields(args: argparse.Namespace, fields: dict) -> dict:
     except swarm.store.SwarmError:
         return fields
     task = resource(args.slug, f"tasks/{args.id}")
-    branches = {**task.get("repository_branches", {}), **fields.get("repository_branches", {})}
+    branches = task_branches.set_branch(
+        {**task.get("repository_branches", {}), **fields.get("repository_branches", {})}, repo, fields["branch"]
+    )
     if fields["branch"]:
         branches[repo] = fields["branch"]
-    else:
-        branches.pop(repo, None)
     return {**fields, "repository_branches": branches}
 
 
