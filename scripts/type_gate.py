@@ -182,6 +182,11 @@ def load(tree: Path) -> dict[str, int] | None:
     return counts
 
 
+def _validate_baseline(head: Path, baseline: dict[str, int]) -> None:
+    if missing := sorted(path for path in baseline if not (head / path).is_file()):
+        raise GradeError(f"{BASELINE} names missing source files: {', '.join(missing)}")
+
+
 def changed(base: Path, head: Path, paths: set[str]) -> set[str]:
     """Return the paths whose contents differ between the base and head trees."""
     return {path for path in paths if _contents(base / path) != _contents(head / path)}
@@ -341,6 +346,7 @@ def _grade_tree(head: Path) -> int:
     measured error is growth.
     """
     base = load(head) or {}
+    _validate_baseline(head, base)
     counts = measure(head)
     return _report(counts, base, _growth(base, counts, None))
 
@@ -364,6 +370,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.tree:
             return _grade_tree(args.head)
         recorded = load(args.head)
+        _validate_baseline(args.head, recorded or {})
         base = load(args.base)
         touched = checked = None
         if base is not None:
