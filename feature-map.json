@@ -2,6 +2,16 @@
   "fragments": true,
   "features": [
     {
+      "id": "lab-slot-admission",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-budget-remove",
+      "behaviour": "Every lab class leases work when slots are available after a historical daily allowance was spent. Finished attempts preserve runtime accounting without writing daily budget counters.",
+      "seam": "scripts.ci_lab.scheduler.Scheduler.tick and scripts.ci_lab.leases.Leases.lease",
+      "tests": [
+        "tests/ci_lab/test_scheduler.py::test_every_class_leases_with_room_after_the_former_daily_allowance_was_spent"
+      ]
+    },
+    {
       "id": "queue-worker-shard-plan-handoff",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-shard-collect-cost",
