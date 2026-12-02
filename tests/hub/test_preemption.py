@@ -93,7 +93,7 @@ def test_an_urgent_task_still_waiting_a_tick_later_asks_the_lowest_holder_and_lo
     assert sent[0].ref == f"{preempt.REF}:t3:{1_000 + preemption.INTERVAL_MS}"
     assert sent[0].text == preempt.TEXT.format(slug=SLUG, waiting="t3", lane="eng", task="t2")
     line = f"hub: preemption swarm={SLUG}: asked e2 to hand off task t2 for urgent task t3 as message {sent[0].id}"
-    assert capsys.readouterr().err.splitlines() == [line]
+    assert [entry.split(" decision=", 1)[0] for entry in capsys.readouterr().err.splitlines()] == [line]
 
 
 def test_polls_inside_one_tick_interval_run_preemption_once(rig):

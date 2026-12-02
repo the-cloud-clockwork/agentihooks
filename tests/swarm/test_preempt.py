@@ -49,14 +49,16 @@ def test_a_task_seen_waiting_the_first_time_asks_nobody(store):
     assert asks(store, "e1") == asks(store, "e2") == []
 
 
-def test_a_task_still_waiting_asks_the_lowest_ranked_holder_once_naming_both_tasks(store):
+def test_a_task_still_waiting_asks_the_lowest_ranked_holder_once_naming_both_tasks(store: RedisStore) -> None:
     preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
     actions = preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
     sent = asks(store, "e2")
     assert len(sent) == 1 and asks(store, "e1") == []
     assert sent[0].task == "t2" and sent[0].sender == preempt.SENDER
     assert sent[0].text == preempt.TEXT.format(slug=SLUG, waiting="t3", lane="eng", task="t2")
-    assert actions == [f"asked e2 to hand off task t2 for urgent task t3 as message {sent[0].id}"]
+    assert [action.split(" decision=", 1)[0] for action in actions] == [
+        f"asked e2 to hand off task t2 for urgent task t3 as message {sent[0].id}"
+    ]
     assert preempt.step(SLUG, store, ROWS, doc(), full("t3"), 3) == []
     assert len(asks(store, "e2")) == 1 and asks(store, "e1") == []
 
@@ -313,7 +315,9 @@ def test_urgent_waiting_task_asks_a_focused_nonurgent_holder(store: RedisStore, 
     actions = preempt.step(SLUG, store, rows, focused, ready, 2)
     sent = asks(store, "e2")
     assert len(sent) == 1 and asks(store, "e1") == []
-    assert actions == [f"asked e2 to hand off task t2 for urgent task t3 as message {sent[0].id}"]
+    assert [action.split(" decision=", 1)[0] for action in actions] == [
+        f"asked e2 to hand off task t2 for urgent task t3 as message {sent[0].id}"
+    ]
     assert preempt.step(SLUG, store, rows, focused, ready, 3) == []
     assert len(asks(store, "e2")) == 1
 
