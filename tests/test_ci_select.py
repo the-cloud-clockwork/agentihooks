@@ -12,6 +12,7 @@ import pytest
 import yaml
 
 from scripts import ci_select, locked_tests
+from scripts.feature_map import entry_path
 from tests.shard_budget import step_seconds
 
 pytestmark = pytest.mark.unit
@@ -732,6 +733,23 @@ def test_a_selected_leg_carries_620_stored_test_seconds(heavy: Path, total: floa
 @pytest.mark.feature("ci-selected-leg-budget")
 def test_a_selected_leg_budget_fits_its_test_step() -> None:
     assert ci_select.LEG_SECONDS * REPLAY_WORST_TIME_RATIO <= step_seconds("unit-selected")
+
+
+@pytest.mark.feature("ci-selected-leg-budget")
+@pytest.mark.parametrize("reference", ["delivery-tiers", "feature-map"])
+def test_a_selected_leg_budget_matches_its_documentation(reference: str) -> None:
+    root = Path(__file__).resolve().parents[1]
+    if reference == "delivery-tiers":
+        text = (root / "docs/reference/delivery-tiers.md").read_text()
+        match = re.search(r"^\| `selected` \|[^\n]*?about ([0-9]+(?:\.[0-9]+)?) stored seconds", text, re.MULTILINE)
+    else:
+        feature = json.loads(entry_path(root / "feature-map.json", "ci-selected-leg-budget").read_text())
+        assert feature["id"] == "ci-selected-leg-budget"
+        match = re.search(
+            r"\bselected unit legs carry ([0-9]+(?:\.[0-9]+)?) stored test seconds\b", feature["behaviour"]
+        )
+    assert match is not None, f"{reference} does not state the selected leg budget"
+    assert float(match.group(1)) == ci_select.LEG_SECONDS, reference
 
 
 @pytest.mark.feature("ci-selected-leg-budget")

@@ -460,14 +460,14 @@ def test_a_base_without_a_baseline_measures_and_records_every_source(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     base = _tree(tmp_path / "base", {"hooks/a.py": ""})
-    head = _tree(tmp_path / "head", {"hooks/a.py": ""}, {"hooks/a.py": 1, "hooks/gone.py": 3})
+    head = _tree(tmp_path / "head", {"hooks/a.py": ""}, {"hooks/a.py": 1, "hooks/__init__.py": 3})
     commands = _fake_checker(monkeypatch, [{"file": str(head / "hooks/a.py"), "severity": "error"}])
     measured = tmp_path / "out" / "TYPE_BASELINE.json"
     assert type_gate.main(["--base", str(base), "--head", str(head), "--measured", str(measured)]) == 1
     assert [command[-2:] for command in commands] == [["hooks/__init__.py", "hooks/a.py"]]
     assert measured.read_text() == '{\n  "hooks/a.py": 1\n}\n'
     assert capsys.readouterr().out.endswith(
-        f"::error::{type_gate.BASELINE} records 3 type errors in hooks/gone.py, the head has 0; "
+        f"::error::{type_gate.BASELINE} records 3 type errors in hooks/__init__.py, the head has 0; "
         "run python -m scripts.type_gate --write\n"
     )
 
