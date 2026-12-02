@@ -269,7 +269,7 @@ _SHELLS = frozenset({"bash", "sh", "zsh", "dash"})
 _SHELL_SCRIPT_FLAG = re.compile(r"-[A-Za-z]*c[A-Za-z]*")
 
 
-def _command_lines(command: str) -> str:
+def _command_lines(command: str, *, commands: list[list[str]] | None = None) -> str:
     """One line per simple command, shell -c scripts included; a quoted string with spaces is dropped."""
     lexer = shlex.shlex(command, posix=True, punctuation_chars=_COMMAND_SEPARATORS)
     lexer.whitespace = _INLINE_WHITESPACE
@@ -279,17 +279,27 @@ def _command_lines(command: str) -> str:
         tokens = list(lexer)
     except ValueError:
         return command
-    lines, words, script_next = [], [], False
+    lines: list[str] = []
+    words: list[str] = []
+    arguments: list[str] = []
+    script_next = False
     for token in tokens:
         if token and not token.strip(_COMMAND_SEPARATORS):
             lines.append(" ".join(words))
             words = []
+            if commands is not None:
+                commands.append(arguments)
+            arguments = []
         elif script_next:
-            lines.append(_command_lines(token))
-        elif not _WHITESPACE.search(token):
-            words.append(token)
+            lines.append(_command_lines(token, commands=commands))
+        else:
+            arguments.append(token)
+            if not _WHITESPACE.search(token):
+                words.append(token)
         script_next = _SHELL_SCRIPT_FLAG.fullmatch(token) and any(Path(word).name in _SHELLS for word in words)
     lines.append(" ".join(words))
+    if commands is not None:
+        commands.append(arguments)
     return "\n".join(lines)
 
 
@@ -392,7 +402,7 @@ def _writes_tag_config(arguments: list[str]) -> bool:
 
 def _git_sends_tags_via_config(arguments: list[str]) -> bool:
     tokens = iter(arguments)
-    settings = []
+    settings: list[str] = []
     for token in tokens:
         if token == "-c":
             settings.append(next(tokens, ""))
@@ -407,9 +417,8 @@ def _git_sends_tags_via_config(arguments: list[str]) -> bool:
     return False
 
 
-def _check_tag_config(command_lines: str) -> None:
-    for line in command_lines.splitlines():
-        words = line.split()
+def _check_tag_config(commands: list[list[str]]) -> None:
+    for words in commands:
         for index, word in enumerate(words):
             if Path(word).name == "git" and _git_sends_tags_via_config(words[index + 1 :]):
                 raise BlockAction("BLOCKED: Pushing tags is blocked; release tags are issued by CI only.")
@@ -433,8 +442,9 @@ def check_branch_guard(payload: dict) -> None:
 
     from hooks.context._strip import strip_non_command_content
 
-    check_text = _command_lines(strip_non_command_content(command))
-    _check_tag_config(check_text)
+    commands: list[list[str]] = []
+    check_text = _command_lines(strip_non_command_content(command), commands=commands)
+    _check_tag_config(commands)
 
     try:
         from hooks.context.controls_toggle import is_controls_disabled
