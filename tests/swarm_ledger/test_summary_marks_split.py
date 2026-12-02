@@ -67,18 +67,19 @@ def test_a_summary_whose_marks_would_pass_the_reply_limit_answers_without_them(
     assert status == 200, reply
     assert "marks" not in reply["data"]
     found: dict[str, set[str]] = {"frozen": set(), "held": set()}
-    offset = 0
-    while True:
+    offset: int | None = 0
+    total = 0
+    while offset is not None:
         status, marks = request(live, "GET", f"sections/marks?offset={offset}&limit=100")
         assert status == 200, marks
         assert resources.reply_size(marks) <= resources.MAX_REPLY
         for key in found:
             found[key].update(marks["data"][key])
-        if marks["next_offset"] is None:
-            break
-        assert marks["next_offset"] > offset
-        offset = marks["next_offset"]
-    assert sum(len(nodes) for nodes in found.values()) == marks["total"]
+        next_offset = marks["next_offset"]
+        assert next_offset is None or next_offset > offset
+        offset = next_offset
+        total = marks["total"]
+    assert sum(len(nodes) for nodes in found.values()) == total
     assert f"{LIVE}0000" in {node.partition("/")[2] for node in found["frozen"]}
     holding = {**reply["data"], "marks": {key: sorted(nodes) for key, nodes in found.items()}}
     assert resources.reply_size({"data": holding, "revision": resources.revision(holding)}) > resources.MAX_REPLY
