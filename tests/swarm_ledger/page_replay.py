@@ -11,7 +11,10 @@ from collections.abc import Collection
 from contextlib import ExitStack
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from typing import Any, cast
 from unittest.mock import patch
+
+from tests.swarm_ledger.ledger_page import view_page
 
 INPUTS = json.loads(Path(__file__).with_name("page_replay.json").read_text())
 SLUG = "replay"
@@ -163,7 +166,7 @@ class FakeApi:
         )
         return path
 
-    def handle(self, route):
+    def handle(self, route: Any) -> None:
         request = route.request
         path = self.note(request)
         if path.startswith(f"/api/v1/ledgers/{SLUG}/files/"):
@@ -188,9 +191,7 @@ class FakeApi:
             marks = self.state().get("marks") or {"frozen": [], "held": []}
             return route.fulfill(json={"data": marks, "revision": "r"})
         if "state=open" in urllib.parse.urlsplit(request.url).query:
-            rows = self.state().get(path.rsplit("/", 1)[1]) or []
-            data = [{**row, "position": at} for at, row in enumerate(rows)]
-            return route.fulfill(json={"data": data, "revision": "r", "total": len(data), "next_offset": None})
+            return route.fulfill(json=view_page(cast(dict[str, Any], self.state()), path.rsplit("/", 1)[1]))
         if path == "/api/v1/layout":
             return route.fulfill(json={"data": {}})
         if path == f"/api/v1/ledgers/{SLUG}/uploads/media":

@@ -35,10 +35,6 @@ export function readSummary() {
   return fetch(`${API_V1}/summary`, { cache: "no-store" });
 }
 
-export function readMarks() {
-  return fetch(`${API_V1}/sections/marks`, { cache: "no-store" });
-}
-
 export function readOpen(name, offset, limit) {
   return fetch(`${API_V1}/${name}?state=open&offset=${offset}&limit=${limit}`, { cache: "no-store" });
 }

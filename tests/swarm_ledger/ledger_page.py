@@ -105,9 +105,16 @@ def summary_of(view: dict) -> dict:
     return data
 
 
-def view_page(view: dict, name: str) -> dict:
-    """Every row a served page view holds for one section, in stored order, as one open read page."""
-    rows = [{**row, "position": at} for at, row in enumerate(view.get(name) or []) if isinstance(row, dict)]
+def view_page(view: dict[str, Any], name: str) -> dict[str, Any]:
+    marks = {key: set((view.get("marks") or {}).get(key) or []) for key in ("frozen", "held")}
+    rows = []
+    for at, row in enumerate(view.get(name) or []):
+        if not isinstance(row, dict):
+            continue
+        item = {**row, "position": at}
+        if name in ("plans", "phases", "slices", "tasks"):
+            item["marks"] = row.get("marks", {key: f"{name}/{row['id']}" in nodes for key, nodes in marks.items()})
+        rows.append(item)
     return {"data": rows, "revision": "r", "total": len(rows), "next_offset": None}
 
 
