@@ -2,6 +2,18 @@
   "fragments": true,
   "features": [
     {
+      "id": "sonar-coverage-xml-parts-without-garbage-collector",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-sonar-coverage-parse-overlap",
+      "behaviour": "Parallel Sonar XML workers disable cyclic garbage collection while preserving complete package coverage and directory balanced partitions.",
+      "seam": ".github/coverage/parallel_xml.py",
+      "tests": [
+        "tests/test_sonar_coverage.py::test_each_coverage_xml_part_runs_without_the_cyclic_garbage_collector",
+        "tests/test_sonar_coverage.py::test_the_parallel_coverage_xml_equals_the_single_report_across_packages",
+        "tests/test_sonar_coverage.py::test_the_xml_split_keeps_each_folder_whole_and_balances_the_parts_by_size"
+      ]
+    },
+    {
       "id": "queue-worker-shard-plan-handoff",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-shard-collect-cost",
