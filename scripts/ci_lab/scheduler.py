@@ -1773,34 +1773,16 @@ class Scheduler:
         return [f"drained {len(batch)} jobs of the old done set, {settled} settled, {len(self._undrained)} left"]
 
     def _admit(self, now_ms: int) -> list[str]:
-        """Enqueue the held units the day's budget admits, the most urgent grade first: every unit of a class not shed,
-        and backfill only into the slots workers offered free after every unit already waiting in the queue, backfill
-        and those admitted in this pass included, since the queue leases the most urgent class first and in order
-        inside a class, which each unit is enqueued under by its grade's tier. The solo units of a grade, which a
-        worker runs one of at a time, are admitted and enqueued ahead of its other units, each group in plan order,
-        so a worker's first lease of the grade holds one. A class the budget newly sheds is named first. The held
-        grades and their classes come from the live grade summaries, and a held grade is read only when the budget
-        admits its class at its turn, so the pass holds one at a time and reads none it would admit nothing of."""
-        actions = self._shedding()
+        actions: list[str] = []
         held = sorted((quiet.tier, run) for run, quiet in self._quiets.items() if quiet.held)
-        if not held:
-            return actions
-        load = self.load(now_ms)
-        waiting = sum(load.pending_slots.values())
-        admissible = (
-            run
-            for tier, run in held
-            if budget.admits(CLASSES[tier], DEFAULT.slots, load.slots_free, waiting, self.shed)
-        )
-        for state in filter(None, map(self.grade, admissible)):
+        for state in filter(None, map(self.grade, (run for _, run in held))):
             admitted: list[Unit] = []
             for slot in _solo_first(state.units.values()):
-                if slot.held and budget.admits(CLASSES[state.tier], DEFAULT.slots, load.slots_free, waiting, self.shed):
+                if slot.held:
                     slot.held = False
                     admitted.append(
                         Unit(slot.kind, slot.key, tuple(slot.members), manifest_digest=slot.manifest_digest)
                     )
-                    waiting += DEFAULT.slots
             if admitted:
                 self.queue.enqueue(
                     admitted,
@@ -1883,13 +1865,10 @@ class Scheduler:
             slot.started = slot.started or job.state == "leased"
 
     def _finished(self, slot: Slot, job: Job, tier: int, state: State) -> None:
-        """Count the finished attempt once in the tier's class from its report and charge its core time to the day's
-        budget, then take its outcome into the slot, storing its verdict, unless the retry policy runs it again."""
+        """Count the finished attempt once, then retain its outcome unless the retry policy runs it again."""
         uploaded = self._uploaded(job)
         if uploaded is not None and self.queue.tally(job):
             metrics.observe_unit(self.registry, CLASSES[tier], job.unit.kind, job.requirement.slots, uploaded[0])
-            if self.spending is not None:
-                self.spending.charge(job.requirement.slots, float(uploaded[0].get("seconds") or 0.0), CLASSES[tier])
         if not self._rerun(job):
             slot.outcome = job.outcome
             self._remember(job, uploaded, state)
