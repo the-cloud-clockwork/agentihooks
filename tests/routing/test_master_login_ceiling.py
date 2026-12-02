@@ -90,7 +90,7 @@ def test_workers_keep_their_ordinary_week_floor_on_a_master_login(
     if week_used > 95.0:
         with pytest.raises((balancer.RoutingError, codex_router.RoutingError)):
             _select_worker(monkeypatch, harness, environ, week_used)
-        return
-    account, cap = _select_worker(monkeypatch, harness, environ, week_used)
-    assert account == "shared"
-    assert cap is not None and cap > 0
+    else:
+        account, cap = _select_worker(monkeypatch, harness, environ, week_used)
+        assert account == "shared"
+        assert cap is not None and cap > 0
