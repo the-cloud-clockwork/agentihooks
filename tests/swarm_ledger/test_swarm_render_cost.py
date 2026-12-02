@@ -5,6 +5,8 @@ from typing import Any
 import pytest
 from playwright.sync_api import Browser
 
+from tests.swarm_ledger.test_context_page import FIXTURE, answer, item
+from tests.swarm_ledger.test_context_page import payload as context_payload
 from tests.swarm_ledger.test_hives_panel import HivesPage
 from tests.swarm_ledger.test_swarm_layout import NOW_MS, status
 from tests.swarm_ledger.test_swarm_layout import open_page as open_page
@@ -179,3 +181,73 @@ def test_demo_tables_fit_and_follow_desktop_column_rules(open_page: Callable[...
         assert geometry["layout"] == "fixed", (table_id, geometry)
         assert all(value in {"left", "start"} for value in geometry["alignment"]), (table_id, geometry)
         assert geometry["grips"] == geometry["columns"] - 1, (table_id, geometry)
+
+
+@pytest.mark.parametrize("kind", ["agents", "seats"])
+def test_deep_link_page_expansion_settles_before_the_next_render(open_page: Callable[..., Any], kind: str) -> None:
+    payload = status()
+    if kind == "agents":
+        payload["agents"] = [
+            {**payload["agents"][1], "name": f"finished-{i}", "status": "finished", "state_since": NOW_MS + i}
+            for i in range(55)
+        ]
+        target, table = "agent-finished-0", "swarm-agents"
+    else:
+        payload["handoffs"] = [
+            {
+                "seat": f"eng-{i}@rig",
+                "at": NOW_MS,
+                "reason": "recycle",
+                "continuity": "confirmed",
+                "binding": "live",
+                "successor": "eng-new",
+                "awaiting": "",
+            }
+            for i in range(55)
+        ]
+        target, table = "seat-eng-54@rig", "swarm-handoffs"
+    page = open_page(payload)
+    result = page.tab.evaluate(
+        """async ({payload, target, table}) => {
+          const main = document.querySelector("script[type=module][src$='/js/main.js']").src;
+          const { wanted } = await import(new URL('pages.js', main));
+          const { receiveSwarm } = await import(new URL('swarm.js', main));
+          wanted.id = target;
+          receiveSwarm(structuredClone(payload));
+          const shown = !!document.getElementById(target);
+          const parent = document.getElementById(table), first = parent.firstChild;
+          const observer = new MutationObserver(() => {});
+          observer.observe(parent, { childList: true, subtree: true });
+          receiveSwarm(structuredClone(payload));
+          const changes = observer.takeRecords().length;
+          observer.disconnect();
+          return { shown, changes, retained: first === parent.firstChild };
+        }""",
+        {"payload": payload, "target": target, "table": table},
+    )
+    assert result == {"shown": True, "changes": 0, "retained": True}
+
+
+def test_context_revocation_settles_without_a_second_replacement(open_page: Callable[..., Any]) -> None:
+    page = open_page(context_payload())
+    answer(page, {"session:s-41": (200, {"data": {**FIXTURE["evidence"]["session:s-41"], "ref": "session:s-41"}})})
+    item(page, 3).locator("button").click()
+    item(page, 3).locator(".ctx-evidence").wait_for()
+    result = page.tab.evaluate(
+        """async (payload) => {
+          const main = document.querySelector("script[type=module][src$='/js/main.js']").src;
+          const { renderContext } = await import(new URL('context.js', main));
+          renderContext(payload);
+          const parent = document.getElementById('swarm-context'), first = parent.firstChild;
+          const observer = new MutationObserver(() => {});
+          observer.observe(parent, { childList: true, subtree: true });
+          renderContext(structuredClone(payload));
+          const changes = observer.takeRecords().length;
+          observer.disconnect();
+          return { changes, retained: first === parent.firstChild, text: parent.textContent };
+        }""",
+        context_payload(revoked=True),
+    )
+    assert result["changes"] == 0 and result["retained"]
+    assert "unavailable: the session was deleted by its owner" in result["text"]
+    assert "queue refused" not in result["text"]
