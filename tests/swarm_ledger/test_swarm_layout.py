@@ -1040,4 +1040,3 @@ def test_swarm_tab_styles_use_only_palette_tokens():
         assert not re.search(
             r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|(?<![-\w])(white|black)(?![-\w])", rule.split("{", 1)[1]
         ), rule
-
