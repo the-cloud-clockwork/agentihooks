@@ -277,6 +277,7 @@ def test_only_changed_markdown_fragments_are_graded(tmp_path: Path, in_base: boo
         (Path(base) / name).unlink(missing_ok=True)
     _tree(Path(head), {name: "Changed nonfragment.\n"})
     _tree(Path(base), {"changelog.d/removed.md": "- Removed prose.\n"})
+    (Path(head) / "changelog.d/not-a-fragment.md").mkdir()
     for tree in (base, head):
         (Path(tree) / "changelog.d/unchanged.md").write_bytes(b"- Legacy prose.\xff\n")
     assert grade(Path(base), Path(head), "eng-1", False) == ([], [])
