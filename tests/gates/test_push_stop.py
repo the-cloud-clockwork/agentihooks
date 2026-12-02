@@ -1127,6 +1127,7 @@ def test_a_running_inbox_wait_publishes_even_when_another_swarm_is_paused(
     assert Progress(rig.store.redis, SLUG).read(ME).outcome == "pushed"
     assert len(rig.ledger.comments) == 1
 
+
 @pytest.mark.feature("paused-swarm-holds-stop-publication")
 @pytest.mark.parametrize("dirty", [False, True])
 def test_a_pause_config_redis_error_keeps_publication_and_dirty_work_obligations(
