@@ -252,9 +252,6 @@ def evaluate(session_id: str) -> Decision | None:
     primary_ceiling = (
         reservation.primary_login_ceiling(account, os.environ) if master_seat and harness == "claude" else None
     )
-    floors = [QUOTA_HANDOFF_WEEK_PCT, *([primary_ceiling] if primary_ceiling is not None else [])]
-    if five_used < QUOTA_HANDOFF_5H_PCT and week_used < min(floors):
-        return None
     ceiling = _own_ceiling(master_seat)
     if primary_ceiling is not None:
         ceiling = primary_ceiling if ceiling is None else min(ceiling, primary_ceiling)

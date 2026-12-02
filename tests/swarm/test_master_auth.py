@@ -331,3 +331,18 @@ def test_a_resumed_master_keeps_its_desired_route(tmp_path):
     config.slug = "proof"
     master = replace(agent, lane="master", task="master", route_kind="subscription", desired_route_kind="interactive")
     assert runtime.resume(config, master, "resume").desired_route_kind == "interactive"
+
+
+@pytest.mark.feature("hive-launch-master-lane-unreserved")
+@pytest.mark.parametrize(
+    ("harness", "five", "week", "cap", "state"),
+    [("claude", 90.0, 25.0, 6, "OPEN"), ("claude", 8.0, 25.0, 6, "DRAIN"), ("codex", 5.0, 25.0, 2, "OPEN")],
+)
+def test_unreserved_rows_regain_the_state_of_their_original_cap(
+    harness: str, five: float, week: float, cap: int, state: str
+) -> None:
+    from scripts.swarm.capacity import Account, unreserved
+
+    held = Account(harness, "held", "CLOSED", 0, five, week, 0, reserved="held", unreserved_cap=cap)
+    row = unreserved([held])[0]
+    assert (row.cap, row.state, row.reserved) == (cap, state, "")

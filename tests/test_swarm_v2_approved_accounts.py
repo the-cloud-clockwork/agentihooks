@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from hooks.context import account_sessions
@@ -216,6 +218,25 @@ def test_the_fleet_rows_are_one_claude_row_per_approved_key_with_its_fleet_held_
         capacity.Account("claude", "akey", "OPEN", 1, None, None, 2),
         capacity.Account("claude", "bkey", "OPEN", 0, None, None, 2),
     ]
+
+
+@pytest.mark.feature("worker-routes-past-master-reservation")
+@pytest.mark.parametrize("slot", [1, 2, 3, 4, 5])
+def test_fleet_workers_share_every_declared_master_login_without_a_ceiling(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, slot: int
+) -> None:
+    from scripts.swarm import store as swarm_store
+    from tests.routing.test_master_login_ceiling import _worker_environment
+
+    environ = _worker_environment(monkeypatch, tmp_path, "claude", slot, 1)
+    store, route = _route({"shared"})
+    monkeypatch.setattr(swarm_store, "redis_client", lambda environ: store.redis)
+    _observe(store, "shared", week_used=78.0)
+    rows = approved.FleetAccounts(route, 6)(environ, NOW_MS / 1000, refresh=False)
+    assert len(rows) == 1
+    assert (rows[0].name, rows[0].state, rows[0].reserved) == ("shared", "OPEN", "")
+    assert rows[0].cap is not None and rows[0].cap > 0
+    assert route.choose(6, lane="eng") == "shared"
 
 
 def test_an_observed_key_offers_its_quota_band_past_the_launch_cap_with_its_windows():
