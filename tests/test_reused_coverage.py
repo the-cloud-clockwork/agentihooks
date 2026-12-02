@@ -219,10 +219,14 @@ def test_the_carried_source_rejects_writes_after_attachment(tmp_path: Path, monk
                 attached.append(True)
             return cursor
 
-    def connect(path: Path, *, uri: bool = False) -> sqlite3.Connection:
-        return real_connect(path, uri=uri, factory=ReadOnlyConnection)
+    def connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        if args and args[0] == tmp_path / "out.coverage":
+            kwargs["factory"] = ReadOnlyConnection
+        return real_connect(*args, **kwargs)
 
     monkeypatch.setattr(reused_coverage.sqlite3, "connect", connect)
+    with sqlite3.connect(tmp_path / "other.sqlite", 0.5, check_same_thread=False) as other:
+        assert type(other) is sqlite3.Connection
     assert reused_coverage.keep(source, tmp_path / "out.coverage", set(), {}) == 0
     assert attached == [True]
     assert source.read_bytes() == before
