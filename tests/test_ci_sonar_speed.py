@@ -454,7 +454,14 @@ def _scanner_zip(path):
         archive.writestr(info, '#!/usr/bin/env bash\necho "$0 $*" > "$SCAN_LOG"\n')
 
 
-def _scan(tmp_path, cached, partial=False, checksum=None, node=""):
+def _scan(
+    tmp_path: Path,
+    cached: bool,
+    partial: bool = False,
+    checksum: str | None = None,
+    node: str = "",
+    event: str = "pull_request",
+) -> tuple[subprocess.CompletedProcess[str], Path, str]:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     tool_cache = tmp_path / "toolcache"
@@ -486,6 +493,7 @@ def _scan(tmp_path, cached, partial=False, checksum=None, node=""):
         ARGS="-Dsonar.pullrequest.key=7 -Dsonar.pullrequest.base=dev",
         SCAN_LOG=str(tmp_path / "scan"),
         SONAR_NODE=node,
+        GITHUB_EVENT_NAME=event,
     )
     downloads = (tmp_path / "downloads").read_text() if (tmp_path / "downloads").exists() else ""
     return result, scanner, downloads
@@ -505,6 +513,23 @@ def test_a_restored_scanner_runs_without_a_download(tmp_path):
         "-Dsonar.pullrequest.key=7",
         "-Dsonar.pullrequest.base=dev",
     ]
+
+
+@pytest.mark.feature("pr-sonar-text-threads-fit-cpu-quota")
+@pytest.mark.parametrize("event", ["pull_request", "push", "workflow_dispatch"])
+def test_text_threads_follow_cpu_quota_only_on_pull_requests(tmp_path: Path, event: str) -> None:
+    result, _, _ = _scan(tmp_path, cached=True, event=event)
+    assert result.returncode == 0, result.stdout + result.stderr
+    args = (tmp_path / "scan").read_text().split()
+    quota = subprocess.run(
+        ["python", str(_ROOT / "scripts/ci_cpu_quota.py")], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    assert [arg for arg in args if arg.startswith("-Dsonar.text.threads=")] == (
+        [f"-Dsonar.text.threads={quota}"] if event == "pull_request" else []
+    )
+    assert f"-Dsonar.python.analysis.threads={quota}" in args
+    assert "-Dsonar.pullrequest.key=7" in args
+    assert "-Dsonar.pullrequest.base=dev" in args
 
 
 def test_the_scanner_heap_is_raised_and_its_pauses_logged():
