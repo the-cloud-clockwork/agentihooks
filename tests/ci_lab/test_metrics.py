@@ -381,6 +381,26 @@ def test_metrics_route_observes_the_load_and_renders_every_family() -> None:
         assert f"# TYPE {name} " in text
 
 
+@pytest.mark.feature("lab-metrics-no-budget")
+def test_metrics_and_capacity_routes_do_not_expose_a_daily_budget() -> None:
+    load = Load({"queue": (60.0,), "promotion": (30.0,)}, {}, slots_total=1, slots_busy=0)
+    registry = metrics.Registry()
+    status, _, body = metrics.respond(lambda: load, registry, "GET", "/metrics")
+    text = body.decode()
+    assert status == 200
+    assert "ci_lab_budget_fraction" not in text
+    assert "ci_lab_class_shed" not in text
+    assert "\nci_lab_slots_total 1.0\n" in text
+    assert 'ci_lab_units_queued{class="promotion"} 1.0' in text
+    status, _, body = metrics.respond(lambda: load, registry, "GET", "/capacity")
+    document = json.loads(body)
+    assert status == 200
+    assert "budget_fraction" not in document
+    assert "shed" not in document
+    assert document["slots"] == {"total": 1, "busy": 0, "free": 1}
+    assert document["classes"]["queue"]["pending"] == 1
+
+
 @pytest.mark.parametrize(
     ("method", "target", "status", "body"),
     [

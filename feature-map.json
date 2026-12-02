@@ -2,6 +2,16 @@
   "fragments": true,
   "features": [
     {
+      "id": "lab-metrics-no-budget",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-budget-remove",
+      "behaviour": "Lab metrics and capacity routes expose queue and slot state without daily budget or class shedding fields.",
+      "seam": "scripts.ci_lab.metrics.respond on GET /metrics and GET /capacity",
+      "tests": [
+        "tests/ci_lab/test_metrics.py::test_metrics_and_capacity_routes_do_not_expose_a_daily_budget"
+      ]
+    },
+    {
       "id": "lab-runtime-no-budget",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-budget-remove",
