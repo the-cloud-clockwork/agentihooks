@@ -22,7 +22,7 @@ UNIT = {DURATION_JOB, "split", "unit", "shard-check", "test-count", "collect", "
     if "test-summary" in yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     else set()
 )
-QUEUE = UNIT | {"queue-fail-fast"}
+QUEUE = UNIT | {"queue-fail-fast", "lab-verdict"}
 PULL_REQUEST = (
     UNIT
     | {
@@ -236,13 +236,13 @@ LAB_GATES = (
 
 
 @pytest.mark.parametrize("gate", LAB_GATES)
-def test_an_authoritative_gate_skips_only_on_pull_requests(gate: str) -> None:
+def test_an_authoritative_gate_skips_on_pull_requests_and_merge_groups(gate: str) -> None:
     held = json.dumps({gate: True})
     scope = "selected" if gate == "unit-selected" else "full"
     assert jobs_for("pull_request", scope=scope, authoritative=held) == jobs_for("pull_request", scope=scope) - {gate}
     assert gate in jobs_for("pull_request", scope=scope, authoritative=json.dumps({gate: False}))
-    for event in ("merge_group", "push"):
-        assert jobs_for(event, authoritative=held) == jobs_for(event)
+    assert jobs_for("merge_group", authoritative=held) == jobs_for("merge_group") - {gate}
+    assert jobs_for("push", authoritative=held) == jobs_for("push")
 
 
 def test_every_lab_gate_needs_the_lab_verdict_and_reads_its_authority() -> None:
@@ -310,7 +310,7 @@ def test_the_retired_queue_baseline_leaves_the_workflow_and_the_gate_takes_the_p
         for summary in (False, True)
         for rerun in (list, ci_reuse.lost_rerun)
         for finish in (list, ci_reuse.pipefail_summary)
-        for lab in (list, ci_reuse.lab_verdict)
+        for lab in (list, ci_reuse.lab_verdict, ci_reuse.queue_lab_verdict)
     ]
 
 

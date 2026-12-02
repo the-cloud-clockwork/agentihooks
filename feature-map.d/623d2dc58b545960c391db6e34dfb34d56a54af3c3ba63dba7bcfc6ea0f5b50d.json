@@ -1,0 +1,21 @@
+{
+  "id": "selected-unit-records-bundle",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-unit-leg-upload-bundle",
+  "behaviour": "Each selected unit leg uploads one artifact carrying coverage, branch records, durations and flakes; every reader preserves legacy records, cancellation evidence and newest attempt semantics.",
+  "seam": "Tests selected uploads, Sonar arrivals and normalization, branch plan and coverage readers, and gate summary counting",
+  "tests": [
+    "tests/test_ci_selected_bundle.py::test_selected_legs_publish_every_record_in_one_cancel_safe_upload",
+    "tests/test_ci_selected_bundle.py::test_selected_legs_publish_a_terminal_bundle_after_preparation_failure",
+    "tests/test_ci_selected_bundle.py::test_selected_bundles_arrive_without_changing_full_unit_scope",
+    "tests/test_ci_selected_bundle.py::test_a_bundle_without_coverage_ends_its_leg_and_leaves_coverage_missing",
+    "tests/test_ci_selected_bundle.py::test_branch_planning_accepts_bundles_and_historical_records",
+    "tests/test_ci_selected_bundle.py::test_a_missing_branch_record_warning_names_legacy_and_bundled_records",
+    "tests/test_ci_selected_bundle.py::test_branch_coverage_reads_only_the_requested_attempt_of_bundles_and_legacy",
+    "tests/test_ci_selected_bundle.py::test_summary_counts_bundle_flakes_once_and_uses_the_newest_attempt",
+    "tests/test_ci_selected_bundle.py::test_summary_keeps_distinct_bundle_legs_that_share_an_attempt",
+    "tests/test_ci_selected_bundle.py::test_summary_does_not_resurrect_a_flake_missing_from_the_newest_bundle",
+    "tests/test_ci_selected_bundle.py::test_sonar_normalizes_the_newest_bundle_without_losing_legacy_coverage"
+  ],
+  "rules": []
+}

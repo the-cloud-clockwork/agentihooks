@@ -29,7 +29,6 @@ HEIGHT_ROWS = (
     "overlays-box",
     "agents-box",
     "handoff-box",
-    "recovery-box",
     "context-box",
 )
 HANDOFFS = [

@@ -1,19 +1,18 @@
-"""Take each unit shard's coverage as its artifact lands, so the merge starts at the last shard's end.
+"""Collect unit coverage from the current run\'s artifact service.
 
-The sonar job starts beside the shards. This runs inside an actions/github-script step, which
-hands it the job's runtime token, and asks the results service download-artifact uses for this
-run's artifacts every few seconds. It holds no GitHub token for that listing, so it spends no
-REST quota there. Each shard's coverage is downloaded into .coverage-shards when it is listed. A
-shard ends when its coverage is taken, or when its flake report, uploaded after its coverage, is
-listed with no coverage of it; a rerun counts only a flake report that changed since its first
-listing. While shards still run it flattens the databases it holds as flat-<name> beside them,
-which combine.sh takes as they are. A shard job still queued for a runner does not spend the
-wait: this module takes no GitHub token and makes no API call of its own, so a sibling script,
-queue_watch.py, polls the run's job states separately with the App token the sonar job already
-mints, and leaves its answer in QUEUE_STATE on disk; only time with a fresh "started" answer
-counts against the wait, and a missing or stale answer counts it as before. It returns once
-every shard ended or the wait ran out, and leaves naming a shard without coverage to combine.sh.
-The artifacts one listing offers download side by side, at most WORKERS at once.
+Sonar starts after its unit producer jobs finish. This helper runs inside an
+actions/github-script step with the job runtime token and lists artifacts through
+the results service, spending no GitHub REST quota. It downloads listed coverage
+into .coverage-shards and flattens each database beside it as flat-<name> for
+combine.sh. Downloads from one listing run side by side, up to WORKERS at once.
+
+A shard ends when its coverage or selected leg bundle downloads, or its later
+separate flake report appears without coverage. A rerun counts only separate flake
+reports changed since its first listing. A selected bundle without a database ends
+the wait and leaves combine.sh to reject its missing coverage. When queue_watch.py
+supplies a fresh queue state, only started producer time spends the wait budget;
+without that state, elapsed time counts normally. The helper returns after every
+shard ends or the deadline expires. combine.sh rejects missing coverage.
 """
 
 import base64
@@ -49,7 +48,7 @@ PART = ".part"
 SELECTED = "selected"
 MARKER = "flakes-3.12-{}"
 PLAIN = re.compile(r"coverage-3\.12-(\d+)")
-BRANCH = re.compile(r"branch-coverage-3\.12-(\d+)-\d+")
+BRANCH = re.compile(r"(?:branch-coverage|durations)-3\.12-(\d+)-\d+")
 CARRIED = "branch-*/*/.coverage*"
 DATABASES = (".coverage", "reused-coverage/.coverage")
 OWNER = ("workflow_run_backend_id", "workflow_job_run_backend_id")

@@ -1,4 +1,4 @@
-import { readOpen, readSummary, readThread } from "./api.js";
+import { readMarks, readOpen, readSummary, readThread } from "./api.js";
 import { closedRow, receiveLedger, resume } from "./sync.js";
 
 const FIRST = { tasks: 20, phases: 40, followups: 50, alerts: 50, slices: 100, freezes: 100, artifacts: 50, plans: 50 };
@@ -27,6 +27,12 @@ function noteThreads(name, rows) {
   for (const row of rows) if (row.comments_count && !Array.isArray(row.comments)) remote[`${name}/${row.id}`] = row.comments_count;
 }
 
+async function marksOr(kept) {
+  try {
+    return (await answer(await readMarks())).data;
+  } catch (e) { return kept; }
+}
+
 async function openPage(name, offset, limit) {
   const reply = await answer(await readOpen(name, offset, limit));
   noteThreads(name, reply.data);
@@ -51,6 +57,7 @@ function countLoaded(name, row) {
 
 async function seedOnce() {
   const summary = readSummary().then(answer);
+  const marks = marksOr(held && held.marks);
   const pages = Object.entries(FIRST).map(([name, limit]) => openPage(name, 0, limit).then((reply) => [name, reply.data]));
   try {
     const { data } = await summary;
@@ -58,7 +65,7 @@ async function seedOnce() {
       const offset = Math.max(0, ((data.sections || {})[name] || { open: 0 }).open - limit);
       return openPage(name, offset, limit).then((reply) => [name, reply.data]);
     });
-    const server = { ...data };
+    const server = { ...data, marks: await marks };
     delete server.sections;
     for (const [name, rows] of [...(await Promise.all(pages)), ...(await Promise.all(newestPages))]) {
       positions[name] = new Map();
@@ -135,11 +142,14 @@ function refreshSummary() {
   clearTimeout(summaryTimer);
   summaryTimer = setTimeout(async () => {
     try {
+      const marks = marksOr(null);
       const { data } = await answer(await readSummary());
+      const fresh = await marks;
       if (!held || seeding) return;
       sections = data.sections || sections;
       const next = { ...held };
       for (const [key, value] of Object.entries(data)) if (key !== "sections") next[key] = same(held[key], value);
+      if (fresh) next.marks = fresh;
       next._meta = { ...data._meta, rev: heldRev };
       held = next;
       receiveLedger(held);

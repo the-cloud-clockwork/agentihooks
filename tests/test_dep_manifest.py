@@ -8,7 +8,7 @@ import sys
 import sysconfig
 from collections.abc import Iterator
 from pathlib import Path
-from types import FrameType
+from types import FrameType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -16,6 +16,7 @@ import yaml
 from coverage import CoverageData
 
 from scripts import dep_manifest
+from tests.dep_inputs import ESCAPES, DepInputs
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "test.yml"
@@ -80,17 +81,18 @@ def _deselect_in_test_count(
     return json.loads((runner / "reused.json").read_text()), dep_manifest.deselect(reused, collected)
 
 
-def test_lines_map_to_the_innermost_function_and_definitions_to_their_scope():
+def test_lines_map_to_the_innermost_function_and_definitions_to_their_scope() -> None:
     units = dep_manifest.line_units(SOURCE)
     assert units[7] == "double"
     assert units[15] == "Box.grow.inner"
     assert units[14] == units[17] == "Box.grow"
-    assert 6 not in units and 11 not in units and 13 not in units
+    assert units[11] == units[13] == "Box"
+    assert 6 not in units
 
 
-def test_a_body_change_moves_only_its_function_and_a_new_function_moves_nothing():
+def test_a_body_change_moves_its_function_and_a_new_definition_moves_its_scope() -> None:
     assert dep_manifest.changed_units(SOURCE, SOURCE.replace("value * 2", "value * 3")) == {"double"}
-    assert dep_manifest.changed_units(SOURCE, SOURCE + "\n\ndef added():\n    return 1\n") == {"added"}
+    assert dep_manifest.changed_units(SOURCE, SOURCE + "\n\ndef added():\n    return 1\n") == {"added", "<module>"}
     assert dep_manifest.changed_units(SOURCE, SOURCE.replace("LIMIT = 3", "LIMIT = 4")) == {"<module>"}
     assert dep_manifest.changed_units(SOURCE, SOURCE.replace("value + 1", "value + 2")) == {
         "Box.grow",
@@ -140,14 +142,13 @@ def _units(manifest, test):
     return {manifest["units"][number] for number in manifest["tests"][test]["units"]}
 
 
-def test_the_manifest_holds_the_functions_each_test_executed(tmp_path):
+def test_the_manifest_holds_the_functions_each_test_executed(tmp_path: Path) -> None:
     manifest = _measure(tmp_path)
     assert manifest["commit"] == "abc" and manifest["environment"] == "py3.12-x"
-    assert _units(manifest, "tests/test_a.py::test_double") == {"hooks/sample.py::double", "hooks/sample.py::<module>"}
+    assert _units(manifest, "tests/test_a.py::test_double") == {"hooks/sample.py::double"}
     assert _units(manifest, "tests/test_b.py::test_grow[1]") == {
         "hooks/sample.py::Box.grow",
         "hooks/sample.py::Box.grow.inner",
-        "hooks/sample.py::<module>",
     }
     assert manifest["tests"]["tests/test_c.py::test_nothing"] == {
         "units": [],
@@ -261,11 +262,12 @@ def test_the_inputs_plugin_records_opened_files_and_escapes(tmp_path):
         capture_output=True,
     )
     lines = [json.loads(line) for report in out.glob("*.jsonl") for line in report.read_text().splitlines()]
+    fixture, body = ["subprocess.Popen", "test_sample.py", True], ["subprocess.Popen", "test_sample.py", False]
     assert sorted(lines, key=lambda line: line["test"]) == [
-        {"test": "test_sample.py::test_first", "files": ["shared.txt"], "escapes": True},
+        {"test": "test_sample.py::test_first", "files": ["shared.txt"], "escapes": True, "reasons": [fixture]},
         {"test": "test_sample.py::test_reads", "files": ["data.txt", "shared.txt"], "escapes": False},
-        {"test": "test_sample.py::test_second", "files": ["shared.txt"], "escapes": True},
-        {"test": "test_sample.py::test_spawns", "files": ["shared.txt"], "escapes": True},
+        {"test": "test_sample.py::test_second", "files": ["shared.txt"], "escapes": True, "reasons": [fixture]},
+        {"test": "test_sample.py::test_spawns", "files": ["shared.txt"], "escapes": True, "reasons": [body]},
     ]
 
 
@@ -287,9 +289,10 @@ def test_the_inputs_plugin_records_files_a_child_process_reads_for_its_test_only
         capture_output=True,
     )
     lines = [json.loads(line) for report in out.glob("*.jsonl") for line in report.read_text().splitlines()]
+    spawned = [["subprocess.Popen", "test_sample.py", False]]
     assert sorted(lines, key=lambda line: line["test"]) == [
-        {"test": "test_sample.py::test_child_reads", "files": ["child.txt"], "escapes": True},
-        {"test": "test_sample.py::test_child_reads_nothing", "files": [], "escapes": True},
+        {"test": "test_sample.py::test_child_reads", "files": ["child.txt"], "escapes": True, "reasons": spawned},
+        {"test": "test_sample.py::test_child_reads_nothing", "files": [], "escapes": True, "reasons": spawned},
     ]
     name = hashlib.sha256(str(out / "children").encode()).hexdigest()[:16]
     assert not (Path(sysconfig.get_path("purelib")) / f"agentihooks-dep-inputs-{name}.pth").exists()
@@ -410,10 +413,10 @@ def test_the_manifest_job_preserves_records_and_releases_coverage(tmp_path: Path
         "version": 2,
         "commit": "fixture",
         "environment": "py3.12-fixture",
-        "units": ["hooks/sample.py::<module>", "hooks/sample.py::double", "hooks/sample.py::increment"],
+        "units": ["hooks/sample.py::double", "hooks/sample.py::increment"],
         "tests": {
-            first: {"units": [0, 1], "files": ["docs/input.json"], "escapes": False},
-            second: {"units": [0, 2], "files": ["docs/input.json"], "escapes": False},
+            first: {"units": [0], "files": ["docs/input.json"], "escapes": False},
+            second: {"units": [1], "files": ["docs/input.json"], "escapes": False},
         },
         "lines": {first: {"hooks/sample.py": [2]}, second: {"hooks/sample.py": [6]}},
     }
@@ -598,12 +601,111 @@ def test_collection_workflow_inputs_belong_only_to_the_module_that_reads_them(tm
                 "test": "test_consumer.py::test_cached",
                 "files": [] if shared_import == "dynamic" else [".github/workflows/smoke.yml"],
                 "escapes": shared_import == "dynamic",
+                **({"reasons": [["importlib", "test_consumer.py", False]]} if shared_import == "dynamic" else {}),
             }
         ]
     )
     assert sorted(rows, key=lambda row: row["test"]) == expected + [
         {"test": "test_reader.py::test_reads", "files": [".github/workflows/smoke.yml"], "escapes": False},
         {"test": "test_unrelated.py::test_other", "files": [], "escapes": False},
+    ]
+
+
+@pytest.mark.feature("dep-escape-reasons")
+def test_each_process_kind_names_the_repository_module_that_started_it_and_whether_a_shared_fixture_carried_it(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "spawner.py").write_text(
+        "import os, subprocess, sys\n"
+        "def popen():\n    subprocess.run([sys.executable, '-c', 'pass'], check=True)\n"
+        "def system():\n    os.system('true')\n"
+        "def posix_spawn():\n"
+        "    os.waitpid(os.posix_spawn(sys.executable, [sys.executable, '-c', 'pass'], dict(os.environ)), 0)\n"
+        "def fork():\n    pid = os.fork()\n    if pid == 0:\n        os._exit(0)\n    os.waitpid(pid, 0)\n"
+    )
+    (tmp_path / "conftest.py").write_text(
+        "import subprocess, sys\nimport pytest\n"
+        "@pytest.fixture(scope='session')\n"
+        "def server():\n    subprocess.run([sys.executable, '-c', 'pass'], check=True)\n"
+        "@pytest.fixture\n"
+        "def fresh():\n    subprocess.run([sys.executable, '-c', 'pass'], check=True)\n"
+    )
+    (tmp_path / "test_kinds.py").write_text(
+        "import spawner\n"
+        "def test_popen():\n    spawner.popen()\n"
+        "def test_system():\n    spawner.system()\n"
+        "def test_posix_spawn():\n    spawner.posix_spawn()\n"
+        "def test_fork():\n    spawner.fork()\n"
+        "def test_first(server):\n    pass\n"
+        "def test_second(server):\n    pass\n"
+        "def test_fresh(fresh):\n    pass\n"
+        "def test_plain():\n    pass\n"
+    )
+    rows = {row["test"].split("::")[1]: row for row in _recorded_inputs(tmp_path, ["test_kinds.py"])}
+    assert {test: (row["escapes"], row.get("reasons")) for test, row in rows.items()} == {
+        "test_popen": (True, [["subprocess.Popen", "spawner.py", False]]),
+        "test_system": (True, [["os.system", "spawner.py", False]]),
+        "test_posix_spawn": (True, [["os.posix_spawn", "spawner.py", False]]),
+        "test_fork": (True, [["os.fork", "spawner.py", False]]),
+        "test_first": (True, [["subprocess.Popen", "conftest.py", True]]),
+        "test_second": (True, [["subprocess.Popen", "conftest.py", True]]),
+        "test_fresh": (True, [["subprocess.Popen", "conftest.py", False]]),
+        "test_plain": (False, None),
+    }
+
+
+@pytest.mark.feature("dep-escape-reasons")
+@pytest.mark.parametrize("kind", sorted(ESCAPES))
+def test_every_process_event_the_recorder_escapes_on_is_recorded_with_its_kind_and_the_calling_module(
+    tmp_path: Path, kind: str
+) -> None:
+    recorder = DepInputs(tmp_path / "inputs", ROOT)
+    recorder.children.mkdir(parents=True)
+    item: Any = SimpleNamespace(nodeid="absent.py::test_absent", fixturenames=[])
+    protocol = recorder.pytest_runtest_protocol(item, None)
+    next(protocol)
+    recorder.audit(kind, ())
+    next(protocol, None)
+    assert [json.loads(line) for line in recorder.finished.read_text().splitlines()] == [
+        {
+            "test": "absent.py::test_absent",
+            "files": [],
+            "escapes": True,
+            "reasons": [[kind, "tests/test_dep_manifest.py", False]],
+        }
+    ]
+
+
+@pytest.mark.feature("dep-escape-reasons")
+def test_dynamic_imports_and_collection_spawns_reach_each_importer_named_by_the_module_they_come_from(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "loader.py").write_text("import importlib\nVALUE = importlib.import_module('json').__name__\n")
+    (tmp_path / "builtin.py").write_text("NAME = __import__('json').__name__\n")
+    (tmp_path / "middle.py").write_text("import builtin\nimport loader\n")
+    (tmp_path / "boot.py").write_text(
+        "import subprocess, sys\nsubprocess.run([sys.executable, '-c', 'pass'], check=True)\n"
+    )
+    (tmp_path / "test_chain.py").write_text(
+        "import middle\ndef test_chain():\n    assert middle.loader.VALUE == middle.builtin.NAME\n"
+    )
+    (tmp_path / "test_boot.py").write_text("import boot\ndef test_boot():\n    assert boot\n")
+    (tmp_path / "test_clean.py").write_text("def test_clean():\n    pass\n")
+    rows = _recorded_inputs(tmp_path, ["test_boot.py", "test_chain.py", "test_clean.py"])
+    assert sorted(rows, key=lambda row: row["test"]) == [
+        {
+            "test": "test_boot.py::test_boot",
+            "files": [],
+            "escapes": True,
+            "reasons": [["subprocess.Popen", "boot.py", False]],
+        },
+        {
+            "test": "test_chain.py::test_chain",
+            "files": [],
+            "escapes": True,
+            "reasons": [["__import__", "builtin.py", False], ["importlib", "loader.py", False]],
+        },
+        {"test": "test_clean.py::test_clean", "files": [], "escapes": False},
     ]
 
 
@@ -921,6 +1023,46 @@ def test_a_packed_manifest_keeps_each_test_outside_list_and_unpacks_the_three_fi
     }
 
 
+@pytest.mark.feature("dep-escape-reasons")
+def test_a_packed_manifest_stores_each_reason_list_once_with_its_tests_beside_entries_older_readers_unpack() -> None:
+    dynamic = [["importlib", "scripts/__init__.py", False]]
+    fixture = [["os.system", "", True], ["subprocess.Popen", "tests/conftest.py", True]]
+    manifest = {
+        "version": 2,
+        "commit": "c",
+        "units": [],
+        "tests": {
+            "tests/test_a.py::test_one": {"units": [], "files": ["x"], "escapes": True, "reasons": dynamic},
+            "tests/test_a.py::test_two": {
+                "units": [],
+                "files": ["x"],
+                "escapes": True,
+                "outside": ["docs/a.md"],
+                "reasons": dynamic,
+            },
+            "tests/test_b.py::test_b": {"units": [], "files": ["x"], "escapes": True, "reasons": fixture},
+            "tests/test_c.py::test_unknown": {"units": [], "files": ["x"], "escapes": True},
+            "tests/test_c.py::test_clean": {"units": [], "files": ["x"], "escapes": False},
+        },
+    }
+    packed = dep_manifest.pack(json.loads(json.dumps(manifest)))
+    assert packed["tests"] == {
+        "tests/test_a.py::test_one": [[], 0, True],
+        "tests/test_a.py::test_two": [[], 0, True, 1],
+        "tests/test_b.py::test_b": [[], 0, True],
+        "tests/test_c.py::test_unknown": [[], 0, True],
+        "tests/test_c.py::test_clean": [[], 0, False],
+    }
+    assert list(packed)[-1] == "reasons"
+    assert packed["reasons"] == [
+        [dynamic, ["tests/test_a.py::test_one", "tests/test_a.py::test_two"]],
+        [fixture, ["tests/test_b.py::test_b"]],
+    ]
+    assert dep_manifest.unpack(json.loads(json.dumps(packed))) == manifest
+    unknown = {"commit": "c", "units": [], "tests": {"t": {"units": [], "files": [], "escapes": True}}}
+    assert list(dep_manifest.pack(unknown)) == ["commit", "units", "tests", "files", "spans"]
+
+
 def test_the_build_writes_the_packed_manifest_only_when_asked_and_the_workflow_uploads_it(tmp_path, monkeypatch):
     built = {"version": 2, "commit": "c", "units": [], "tests": {"t": {"units": [], "files": ["x"], "escapes": False}}}
     monkeypatch.setattr(dep_manifest, "build", lambda *args: built)
@@ -1012,7 +1154,7 @@ def test_a_non_ascii_function_keeps_its_unit_name_under_a_latin_1_locale(
 
     monkeypatch.setattr(Path, "read_text", latin_1_locale)
     manifest = dep_manifest.build(tmp_path / ".coverage", [], tmp_path, "abc", "env")
-    assert manifest["units"] == ["hooks/sample.py::<module>", "hooks/sample.py::café"]
+    assert manifest["units"] == ["hooks/sample.py::café"]
 
 
 def _changed_repository(root: Path) -> None:
@@ -1074,6 +1216,25 @@ def test_a_change_to_another_workflow_reruns_only_the_tests_that_escape() -> Non
     tests = {"a": {"units": [], "files": [], "escapes": True}, "b": {"units": [], "files": [], "escapes": False}}
     manifest = {"version": 2, "commit": "c", "units": [], "tests": tests}
     assert dep_manifest.invalidated(manifest, [(".github/workflows/other.yml", None, None)]) == ({"a"}, None)
+
+
+@pytest.mark.feature("dep-escape-legacy-records")
+def test_an_escaped_record_without_reasons_still_reruns_on_any_source_change(tmp_path: Path) -> None:
+    report = tmp_path / "inputs.jsonl"
+    report.write_text(json.dumps({"test": "tests/test_a.py::test_built", "files": [], "escapes": True}) + "\n")
+    built = dep_manifest.build(tmp_path / ".coverage", [report], tmp_path, "c", "e")
+    legacy = {
+        "version": 2,
+        "commit": "c",
+        "units": ["hooks/a.py::f"],
+        "tests": {"tests/test_a.py::test_packed": [[], 0, True], "tests/test_a.py::test_bound": [[0], 0, False]},
+        "files": [[]],
+        "spans": [],
+    }
+    unpacked = dep_manifest.unpack(legacy)
+    for manifest, escaped in ((built, "tests/test_a.py::test_built"), (unpacked, "tests/test_a.py::test_packed")):
+        assert manifest["tests"][escaped] == {"units": [], "files": [], "escapes": True}
+        assert dep_manifest.invalidated(manifest, [("hooks/b.py", "X = 1\n", "X = 2\n")]) == ({escaped}, None)
 
 
 def test_the_share_walks_first_parent_merges_and_reports_each_reusable_share(tmp_path: Path) -> None:
@@ -1273,9 +1434,40 @@ def test_the_build_keeps_ids_with_bars_skips_missing_files_and_maps_broken_sourc
     assert _units(manifest, "tests/test_m.py::test_x[a|b]") == {
         "hooks/broken.py::<module>",
         "hooks/sample.py::double",
-        "hooks/sample.py::<module>",
     }
     assert manifest["tests"]["tests/test_n.py::test_y"] == {"units": [], "files": ["f"], "escapes": False}
+
+
+@pytest.mark.feature("dep-escape-reasons")
+def test_the_build_unions_each_tests_escape_reasons_across_reports_and_keeps_a_line_without_them_unknown(
+    tmp_path: Path,
+) -> None:
+    fixture = ["subprocess.Popen", "tests/conftest.py", True]
+    system = ["os.system", "hooks/b.py", False]
+    dynamic = ["importlib", "scripts/__init__.py", False]
+    first, second = tmp_path / "a.jsonl", tmp_path / "b.jsonl"
+    first.write_text(
+        "".join(
+            json.dumps(line) + "\n"
+            for line in (
+                {"test": "t::merged", "files": ["x"], "escapes": True, "reasons": [fixture, system]},
+                {"test": "t::unknown", "files": [], "escapes": True},
+                {"test": "t::clean", "files": [], "escapes": False},
+                {"test": "t::same", "files": [], "escapes": True, "reasons": [fixture, system, dynamic]},
+            )
+        )
+    )
+    second.write_text(
+        json.dumps({"test": "t::merged", "files": [], "escapes": True, "reasons": [system, dynamic]}) + "\n"
+    )
+    manifest = dep_manifest.build(tmp_path / ".coverage", [first, second], tmp_path, "c", "e")
+    assert manifest["tests"] == {
+        "t::clean": {"units": [], "files": [], "escapes": False},
+        "t::merged": {"units": [], "files": ["x"], "escapes": True, "reasons": [dynamic, system, fixture]},
+        "t::same": {"units": [], "files": [], "escapes": True, "reasons": [dynamic, system, fixture]},
+        "t::unknown": {"units": [], "files": [], "escapes": True},
+    }
+    assert manifest["tests"]["t::same"]["reasons"] is manifest["tests"]["t::merged"]["reasons"]
 
 
 def test_changes_list_both_sides_of_a_rename_and_fail_on_an_unknown_revision(tmp_path: Path) -> None:

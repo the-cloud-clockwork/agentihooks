@@ -124,7 +124,6 @@
     [".add", "Write a new entry here. Enter sends it, Esc cancels."],
     ['.freeze[aria-pressed="true"]', "Lift this freeze. Items under it keep their own freezes."],
     [".freeze", "Freeze this item and everything under it. Claimed work finishes; nothing new is claimed."],
-    ["#swarm-freezes button", "End this freeze or focus so the work it held can be claimed again."],
     ['.scope[aria-pressed="true"]', "Bring this item back in scope."],
     [".scope", "Mark this item out of scope. It stays on the ledger but no longer counts as open work."],
     [".act.del", "Move this ledger to the bin. Its swarm stops; the bin keeps it {bin_days} days."],
