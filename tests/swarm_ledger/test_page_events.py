@@ -137,6 +137,11 @@ def note(n):
 @pytest.mark.feature("ledger-orders-panel")
 def test_tabs_get_ledger_and_swarm_changes_without_polling_the_document(browser: Any, live: Any) -> None:
     base, status = live
+    server.HUB.open(
+        SLUG,
+        lambda: {**server.stream_resources(SLUG), "ledger": server.ledger_view(server.repository.export_document(SLUG), SLUG)},
+    )
+    server.HUB.close(SLUG)
     context = browser.new_context(viewport={"width": 1440, "height": 900})
     requests = []
     context.on("request", lambda r: requests.append((r.method, r.url.removeprefix(base))))
@@ -151,7 +156,7 @@ def test_tabs_get_ledger_and_swarm_changes_without_polling_the_document(browser:
     for tab in tabs:
         tab.wait_for_function("() => document.body.textContent.includes('streamed note 1')", timeout=5000)
         tab.wait_for_function("() => document.querySelector('#swarm-state').textContent === 'paused'", timeout=5000)
-    time.sleep(3)
+    tabs[0].wait_for_timeout(3000)
     orders_path = f"/api/v1/ledgers/{SLUG}/orders"
     orders_reads = [method for method, path in requests if path == orders_path]
     assert 2 <= len(orders_reads) <= 6
