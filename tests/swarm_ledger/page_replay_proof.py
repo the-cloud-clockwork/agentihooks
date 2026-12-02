@@ -14,8 +14,8 @@ JsonValue: TypeAlias = dict[str, "JsonValue"] | list["JsonValue"] | str | int | 
 
 def first_difference(base: JsonValue, head: JsonValue, path: str = "$") -> str | None:
     if isinstance(base, dict) and isinstance(head, dict):
-        if base.keys() != head.keys():
-            return f"{path}: keys {sorted(base)} != {sorted(head)}"
+        if list(base) != list(head):
+            return f"{path}: keys {list(base)} != {list(head)}"
         for key, value in base.items():
             found = first_difference(value, head[key], f"{path}.{key}")
             if found is not None:
