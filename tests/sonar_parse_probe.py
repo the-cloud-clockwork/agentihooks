@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from types import ModuleType
 
+import pytest
 from coverage import Coverage, __version__
 
 
@@ -19,6 +20,7 @@ def _load(path: Path) -> ModuleType:
     return module
 
 
+@pytest.mark.timeout(300)
 def test_recorded_source_parse_profile(tmp_path: Path) -> None:
     root = Path(__file__).resolve().parents[1]
     reports = Path(os.environ["PROOF_REPORT_DIR"]) / "sonar-parse"
