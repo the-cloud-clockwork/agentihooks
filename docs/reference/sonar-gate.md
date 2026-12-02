@@ -111,9 +111,11 @@ The merge produces `coverage.xml`, a TOTAL line naming the lines and branches
 it covers, and `lcov.info`. `.github/coverage/parallel_xml.py` writes the XML
 with one `coverage xml` process per part, as many parts as
 `scripts/ci_cpu_quota.py` allows. Each part runs the `python -m coverage` entry
-through `runpy` with the cyclic garbage collector off; the collector spent about
-a third of a part's CPU rescanning objects that live until the part ends, and
-the report is unchanged. It splits the measured files by directory, so
+through `runpy` with the cyclic garbage collector off: the parser tokens and
+report nodes a part builds stay alive until it exits, so collections only
+rescanned them. On the coverage data of pull request run 46767434147 with two
+CPUs, the two parts used about 30 percent less CPU and wrote the same report.
+It splits the measured files by directory, so
 every package lands whole in one part, puts each directory on the part with
 the fewest source bytes so far, and joins the parts sorted by package with the
 root totals summed. The joined report carries the same files, packages, lines
