@@ -1,7 +1,6 @@
 from pathlib import Path
 from unittest.mock import Mock
 
-import fakeredis
 import pytest
 
 from scripts.routing import aggregate
@@ -17,6 +16,8 @@ from tests.routing.test_master_login_ceiling import NOW, _worker_environment
 def test_capacity_ignores_the_old_master_closure_without_reading_or_renewing_it(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, harness: str, reader: str, backend: str
 ) -> None:
+    import fakeredis
+
     environ = _worker_environment(monkeypatch, tmp_path, harness, 1, 1)
     client = fakeredis.FakeRedis(decode_responses=True)
     key = f"swarm:reserved-closed:{harness}:shared"
