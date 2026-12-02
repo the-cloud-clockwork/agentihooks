@@ -109,8 +109,13 @@ For a flip pull request, paste the command, its exit code and the whole standard
 ## Which heads it reads
 
 The report lists completed runs of the Tests workflow (`test.yml`) for the event, newest first,
-and takes each distinct head once. For each head it reads every check run on the commit with
-`filter=latest`, so a job attempt that was rerun counts by its newest attempt.
+and takes each distinct head once. A pull request report reads commit check runs with
+`filter=latest`. A merge group report keeps the selected Tests run id and attempt and reads
+Actions jobs from that exact attempt. It reads commit checks with `filter=all`, keeps lab
+checks whose output title identifies a `queue grade`, then chooses the newest eligible lab check.
+A promotion grade on the same head cannot replace a queue grade. Lab grade ids do not carry an
+Actions run or numeric attempt; the pairing uses the selected Actions attempt and newest queue
+grade on that head.
 
 - **Actions verdict.** Every `github-actions` check run that `scripts.ci_lab.shadow.gate_of` maps
   to the gate, the same mapping the shadow recorder uses. The verdict is `fail` when any of them
@@ -140,9 +145,10 @@ having lost their runner. When any unit shard failed without a lost runner signa
 `scripts.ci_unit_rerun` reruns none, so a rerun never hides a shard that failed on a live runner.
 
 The report reads at most 10 pages of 100 Tests runs, the newest 1000, and at most 10 pages of 100
-check runs per head. It stops listing once the window is full, so a 50 head report makes at least
-51 GitHub API calls: one per page of runs and at least one per head it reads, including heads that
-leave the window.
+check runs per head and 100 pages of 10 jobs per selected Actions attempt. It stops listing once the window is full, so a 50 head report makes at least
+51 GitHub API calls for pull requests and 101 for merge groups: one per page of runs,
+at least one check listing per head, and one selected attempt jobs listing per merge group head.
+Heads that leave the window also cost these reads.
 
 ## The acceptance rule
 
@@ -222,7 +228,9 @@ with exit code 1. An argument error exits 2.
 A pull request report adds a `seconds` column, the seconds from the start of the head's
 `lab-verdict` job to its lab verdict, rounded up and empty when the head lacks either, and the line
 `lab verdict inside the wait <n> of at least <m>` after the `lab verdict first` line. A merge group report
-keeps the five columns and three counts above.
+keeps the five columns and three counts above. Queue comparisons also print a `source` line
+with the full head, Actions run id and attempt, selected lab check id and lab grade external id.
+A missing queue check prints `missing` for its lab provenance.
 
 ### Reading a table with lab verdicts
 

@@ -2,6 +2,32 @@
   "fragments": true,
   "features": [
     {
+      "id": "small-reuse-compact-coverage",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-coverage-carry-small-reuse",
+      "behaviour": "Carrying a few reused tests retains exact import and test coverage in a compact database without unrelated test pages.",
+      "seam": "scripts.reused_coverage.keep",
+      "tests": [
+        "tests/test_reused_coverage.py::test_few_reused_tests_keep_compact_exact_coverage",
+        "tests/test_reused_coverage.py::test_carried_coverage_preserves_complete_sonar_reports",
+        "tests/test_reused_coverage.py::test_the_coverage_sqlite_runtime_enables_uri_paths",
+        "tests/test_reused_coverage.py::test_a_missing_coverage_source_is_never_created",
+        "tests/test_reused_coverage.py::test_the_carried_source_rejects_writes_after_attachment",
+        "tests/test_reused_coverage.py::test_coverage_attachment_faults_fail_the_readonly_protection",
+        "tests/test_reused_coverage.py::test_coverage_carry_acceptance_rejects_loss_or_no_improvement"
+      ]
+    },
+    {
+      "id": "small-reuse-import-coverage",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-coverage-carry-small-reuse",
+      "behaviour": "Coverage carry preserves unique import time arcs from artifacts that contain none of the reused tests.",
+      "seam": "scripts.ci_branch_coverage.main",
+      "tests": [
+        "tests/test_ci_branch_coverage.py::test_an_artifact_without_reused_tests_keeps_its_unique_import_coverage"
+      ]
+    },
+    {
       "id": "queue-worker-shard-plan-handoff",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-shard-collect-cost",
@@ -10533,7 +10559,7 @@
       "id": "subagent-recon-scouters",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-recon-plan-gate",
-      "behaviour": "Up to eight scouter launches on a swarm task pass the sub agent budget uncounted, each with a count row naming it, while the task's recon.md is not yet a valid recon plan; any other launch, every continuation and a scouter launch after the recon plan is valid count as before, so a task with a spent recon still launches its review readers.",
+      "behaviour": "Up to eight scouter launches on a swarm task pass the sub agent budget uncounted, each with a count row naming it, while the task's recon.md is not yet a valid recon plan; recon scouter continuations before a valid plan and review reader continuations do not spend the ordinary continuation budget or launch entitlements, and all other calls retain their task limits.",
       "seam": "scripts.gates.subagents.SubagentBudget.decide with scripts.gates.recon.valid",
       "tests": [
         "tests/gates/test_subagents.py::test_recon_scouters_before_a_valid_recon_plan_leave_the_review_readers_their_budget",
@@ -17636,7 +17662,8 @@
         "tests/swarm_ledger/test_page_events.py::test_tabs_get_ledger_and_swarm_changes_without_polling_the_document",
         "tests/swarm_ledger/test_page_events.py::test_the_page_sends_its_cursor_in_a_header_and_reloads_without_it_after_410",
         "tests/swarm_ledger/test_page_modules.py::test_the_source_view_for_text_checks_covers_every_module",
-        "tests/swarm_ledger/test_single_page.py::test_approved_columns_overview_tabs_and_stats"
+        "tests/swarm_ledger/test_single_page.py::test_approved_columns_overview_tabs_and_stats",
+        "tests/swarm_ledger/test_page_orders_events.py::test_cold_start_revision_frame_keeps_each_tabs_required_orders_reads"
       ]
     },
     {
@@ -17900,6 +17927,41 @@
         "tests/test_type_gate_baseline_paths.py::test_missing_baseline_files_are_named_before_measurement",
         "tests/test_type_gate_baseline_paths.py::test_existing_baseline_files_stay_green",
         "tests/test_type_gate_baseline_paths.py::test_deleted_comparison_baseline_files_do_not_block_cleanup"
+      ]
+    },
+    {
+      "id": "lab-queue-report-event-scope",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-report-event-scope",
+      "behaviour": "The queue shadow acceptance report retains the selected Tests run and attempt, reads Actions jobs only from that attempt, reads all lab check attempts and chooses the newest queue grade before comparing verdicts. Promotion grades cannot supply or hide a queue verdict, genuine disagreement remains visible, and each comparison retains its run, attempt and lab check provenance without changing authority. Attempt jobs use ten item pages while commit checks keep hundred item pages, and the jobs read retains capacity for a thousand jobs.",
+      "seam": "scripts.ci_lab.shadow_report collect, heads_of, head, lab and report rows through the GitHub Actions and Checks API",
+      "tests": [
+        "tests/ci_lab/test_queue_report.py::test_queue_report_filters_events_before_choosing_the_newest_lab_grade",
+        "tests/ci_lab/test_queue_report.py::test_promotion_alone_cannot_supply_a_queue_verdict",
+        "tests/ci_lab/test_queue_report.py::test_the_newest_queue_grade_wins_with_no_fallback_to_an_older_verdict",
+        "tests/ci_lab/test_queue_report.py::test_actions_are_read_from_the_selected_run_and_attempt",
+        "tests/ci_lab/test_queue_report.py::test_a_failed_or_cancelled_selected_attempt_is_never_replaced_by_another_event",
+        "tests/ci_lab/test_queue_report.py::test_the_public_head_iterator_still_returns_distinct_sha_strings",
+        "tests/ci_lab/test_queue_report.py::test_authoritative_checks_cannot_replace_shadow_queue_provenance",
+        "tests/ci_lab/test_queue_report.py::test_missing_lab_grade_identity_stays_missing_in_the_provenance",
+        "tests/ci_lab/test_queue_report.py::test_attempt_jobs_use_small_pages_and_keep_the_final_shard_beyond_one_hundred"
+      ]
+    },
+    {
+      "id": "changelog-fragment-opening-heading",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-changelog-heading-rule",
+      "behaviour": "New and content changed Markdown fragments open on their first physical line with an allowed level three heading; invalid fragments name their file and fail the command.",
+      "seam": "scripts.ci_changelog_fragments.grade and scripts.ci_changelog_fragments.main",
+      "tests": [
+        "tests/test_ci_changelog_fragments.py::test_selected_fragments_accept_allowed_first_lines",
+        "tests/test_ci_changelog_fragments.py::test_selected_fragments_reject_invalid_headings",
+        "tests/test_ci_changelog_fragments.py::test_only_changed_markdown_fragments_are_graded",
+        "tests/test_ci_changelog_fragments.py::test_command_accepts_valid_content_and_names_planted_prose",
+        "tests/test_ci_changelog_fragments.py::test_diagnostic_order_follows_relative_filenames",
+        "tests/test_ci_changelog_fragments.py::test_a_fragment_replacing_a_directory_is_added",
+        "tests/test_ci_changelog_fragments.py::test_unchanged_fragments_do_not_end_the_scan",
+        "tests/test_ci_changelog_fragments.py::test_nested_readme_is_a_fragment"
       ]
     }
   ],

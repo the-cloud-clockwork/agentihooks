@@ -1,3 +1,7 @@
+import argparse
+import json
+from typing import Any
+
 import pytest
 
 from scripts.swarm_ledger import ledger, ledger_tasks, new_ledger
@@ -249,3 +253,102 @@ def test_task_help_explains_explicit_repository_selection(capsys):
     output = capsys.readouterr().out
     text = output.split("\n  --repositories REPOSITORIES", 1)[1].split("\n  --rank", 1)[0]
     assert " ".join(text.split()) == "comma separated absolute local repository paths; defaults to the swarm repository"
+
+
+@pytest.mark.feature("task-set-object-values")
+def test_task_set_persists_repository_branch_object(monkeypatch: pytest.MonkeyPatch) -> None:
+    add = {"op": "task_add", "id": "add", "by": "swarm", "task": "t1", "title": "branch fix", "lane": "eng"}
+    core.check_op(add)
+    _, rejected = core.sync(SLUG, ops=[add])
+    assert rejected == []
+    branches = {"/workspace/agentihooks": "fix=objects", "/workspace/bundle": "bundle-work"}
+    stored = {}
+
+    def send(args: argparse.Namespace, kind: str, **fields: Any) -> None:
+        op = {"op": kind, "id": "update", "by": args.name, **fields}
+        core.check_op(op)
+        state, refused = core.sync(args.slug, ops=[op])
+        assert refused == []
+        stored.update(state["tasks"][0])
+
+    monkeypatch.setattr(ledger, "send", send)
+    args = ledger.build_parser().parse_args(
+        ["--slug", SLUG, "--as", "swarm", "task", "set", "t1", f"repository_branches={json.dumps(branches)}"]
+    )
+    ledger.cmd_task(args)
+    assert stored["repository_branches"] == branches
+
+
+@pytest.mark.feature("task-set-object-values")
+@pytest.mark.parametrize("name", sorted(ledger_tasks.OBJECT_FIELDS))
+def test_task_set_sends_whole_object_fields(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    sent = []
+    monkeypatch.setattr(ledger, "send", lambda args, kind, **fields: sent.append(fields))
+    args = ledger.build_parser().parse_args(
+        ["--slug", SLUG, "--as", "swarm", "task", "set", "t1", f'{name}={{"key":"value=kept"}}']
+    )
+    ledger.cmd_task(args)
+    assert sent == [{"item": "tasks/t1", "fields": {name: {"key": "value=kept"}}}]
+
+
+@pytest.mark.feature("task-set-object-values")
+@pytest.mark.parametrize("value", ["broken", "{", "[]", "null", "1", '"text"'])
+@pytest.mark.parametrize("name", sorted(ledger_tasks.OBJECT_FIELDS))
+def test_task_set_refuses_invalid_object_values(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
+    sent = []
+    monkeypatch.setattr(ledger, "send", lambda args, kind, **fields: sent.append(fields))
+    args = ledger.build_parser().parse_args(["--slug", SLUG, "--as", "swarm", "task", "set", "t1", f"{name}={value}"])
+    with pytest.raises(SystemExit) as error:
+        ledger.cmd_task(args)
+    assert name in str(error.value.code)
+    assert sent == []
+
+
+@pytest.mark.feature("task-set-object-values")
+def test_task_set_preserves_scalar_dotted_and_list_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent = []
+    monkeypatch.setattr(ledger, "send", lambda args, kind, **fields: sent.append(fields))
+    args = ledger.build_parser().parse_args(
+        [
+            "--slug",
+            SLUG,
+            "--as",
+            "swarm",
+            "task",
+            "set",
+            "t1",
+            'description={"literal":true}',
+            "proof.evidence=E=kept",
+            "proof.output=O",
+            "repositories=/workspace/hooks,/workspace/bundle",
+            "artifact=yes",
+            "workstation=no",
+        ]
+    )
+    ledger.cmd_task(args)
+    assert sent == [
+        {
+            "item": "tasks/t1",
+            "fields": {
+                "description": '{"literal":true}',
+                "proof": {"evidence": "E=kept", "output": "O"},
+                "repositories": ["/workspace/hooks", "/workspace/bundle"],
+                "artifact": True,
+                "workstation": False,
+            },
+        }
+    ]
+
+
+@pytest.mark.feature("task-set-object-values")
+@pytest.mark.parametrize("whole", sorted(ledger_tasks.OBJECT_FIELDS))
+def test_task_set_combines_whole_and_dotted_object_fields(monkeypatch: pytest.MonkeyPatch, whole: str) -> None:
+    sent = []
+    monkeypatch.setattr(ledger, "send", lambda args, kind, **fields: sent.append(fields))
+    values = [
+        f'{name}={{"key":"value"}}' if name == whole else f"{name}.key=value"
+        for name in sorted(ledger_tasks.OBJECT_FIELDS)
+    ]
+    args = ledger.build_parser().parse_args(["--slug", SLUG, "--as", "swarm", "task", "set", "t1", *values])
+    ledger.cmd_task(args)
+    assert sent == [{"item": "tasks/t1", "fields": {name: {"key": "value"} for name in ledger_tasks.OBJECT_FIELDS}}]

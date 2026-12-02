@@ -163,6 +163,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         ".github/coverage/combine.sh",
         ".github/coverage/flatten.py",
         ".github/coverage/parallel_xml.py",
+        ".github/coverage/prepared_xml.py",
         ".github/coverage/proxy.py",
         ".github/coverage/queue_watch.py",
         ".github/coverage/sonar-retry.sh",
@@ -621,7 +622,7 @@ def test_sonar_takes_this_runs_coverage_through_the_runtime_token_as_the_shards_
         "SHARDS": "${{ needs.select.outputs.scope == 'selected' && needs.select.outputs.count || 20 }}",
         "SCOPE": "${{ needs.select.outputs.scope }}",
     }
-    assert merge["env"] == shards
+    assert merge["env"] == {**shards, "SOURCE_PARSE_SOCKET": "${{ steps.source-parse.outputs.socket }}"}
     assert arrivals["env"] == {**shards, "ARRIVALS": "${{ github.workspace }}/.github/coverage/arrivals.py"}
     assert 'bash .github/coverage/combine.sh --downloaded "$SHARDS" ||' in merge["run"]
     assert not API_CALL.search((ROOT / ".github/coverage/arrivals.py").read_text())

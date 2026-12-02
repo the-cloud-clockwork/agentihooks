@@ -14,6 +14,7 @@ from scripts.hive import account_slots
 from scripts.hub import admission, admission_seats, slots
 from scripts.swarm import admission_view, model_catalog
 from scripts.swarm.store import RedisStore, SwarmConfig
+from scripts.tick.steps import agents as agents_step
 from tests.helpers import store_seed
 from tests.helpers.narrow_ledger import DocLedger
 from tests.swarm.test_readiness import doc, snapshot, task
@@ -182,6 +183,42 @@ def test_a_hub_admitted_codex_launch_adopts_the_admitted_execution(rig: Any, mon
         APP_SERVER_TRANSPORT,
         "hive-a",
     )
+
+
+@pytest.mark.feature("hub-pending-admission-preserves-codex-launch")
+def test_a_pending_hub_admission_still_launches_codex_after_an_unknown_runtime_observation(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.codex_session import supervisor
+    from scripts.swarm import commands
+    from scripts.swarm.pane import PaneObservation
+    from scripts.swarm.store import APP_SERVER_TRANSPORT, AgentRecord
+
+    rig.store.update(SLUG, codex_inbox_transport=APP_SERVER_TRANSPORT)
+    admitted = rig.admitter.admit(SLUG, ask())
+    pending = rig.store.execution(SLUG, admitted["task"]["execution_id"])
+    monkeypatch.setattr(commands, "hive_id", lambda: "hub")
+    runtime = SimpleNamespace(observe=lambda agent: PaneObservation("unknown"))
+    rows = {"t1": {**rig.rows["t1"], "state": "claimed", "claimed_by": pending.name}}
+    judging = agents_step._Reaping(SLUG, rig.store, rig.ledger, runtime, rows, set(), 8_000)
+
+    agents_step._reap_agent(judging, pending)
+
+    monkeypatch.setattr(commands, "hive_id", lambda: admitted["hive"])
+    launch = supervisor.Launch(
+        SLUG,
+        AgentRecord(pending.name, "eng", "t1", seat=pending.seat),
+        "/repo",
+        "",
+        {},
+        execution_id=pending.execution_id,
+    )
+    adopted = supervisor.admit(rig.store, launch, supervisor.Deps())
+
+    assert (adopted.execution_id, adopted.generation) == (pending.execution_id, pending.generation)
+    assert (adopted.state, adopted.harness, adopted.transport) == ("starting", "codex", APP_SERVER_TRANSPORT)
+    assert rig.store.claimant(SLUG, "t1") == pending.name
+    assert len(rig.store.executions(SLUG, pending.seat)) == 1
 
 
 LAUNCH = {"harness": "codex", "profile": "engineer", "account": "work", "model": "gpt-5", "effort": "high"}
