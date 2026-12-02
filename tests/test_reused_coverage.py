@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -70,6 +71,127 @@ def test_few_reused_tests_keep_compact_exact_coverage(tmp_path: Path, arcs: bool
             )
     assert source.read_bytes() == original
     assert out.stat().st_size < source.stat().st_size / 8
+
+
+@pytest.mark.feature("small-reuse-compact-coverage")
+def test_carried_coverage_preserves_complete_sonar_reports(tmp_path: Path) -> None:
+    sources = {
+        "hooks/imports.py": "\nvalue = 1\n",
+        "hooks/unrelated.py": "value = 2\n",
+        "hooks/branchy.py": "def pick(flag):\n    if flag:\n        return 1\n    return 2\n",
+        "scripts/fresh.py": "value = 3\n",
+        "scripts/client.js": "function showCoverageFixture(value) {\n  return value + 'distinct coverage fixture result';\n}\n",
+    }
+    for name, text in sources.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    source = tmp_path / "source.coverage"
+    _record(
+        source,
+        {
+            "": {"hooks/imports.py": [(-1, 1), (1, -1)], "hooks/branchy.py": [(-1, 1), (1, -1)]},
+            "tests/test_a.py::kept|run": {"hooks/branchy.py": [(-1, 2), (2, 3), (3, -1)]},
+            "tests/test_a.py::other|run": {"hooks/branchy.py": [(-1, 2), (2, 4), (4, -1)]},
+        },
+    )
+    unrelated = tmp_path / "unrelated.coverage"
+    _record(unrelated, {"": {"hooks/unrelated.py": [(-1, 1), (1, -1)]}})
+    captures = tmp_path / "captures"
+    (captures / "sources").mkdir(parents=True)
+    script = sources["scripts/client.js"]
+    (captures / "sources/s.js").write_text(script)
+    for name, test, count in (
+        ("capture-browser-kept.json", "tests/test_a.py::kept (call)", 1),
+        ("capture-node-import.json", "", 1),
+        ("capture-node-other.json", "tests/test_a.py::other (call)", 100),
+    ):
+        (captures / name).write_text(
+            json.dumps(
+                {
+                    "test": test,
+                    "result": [
+                        {
+                            "source": "s",
+                            "functions": [
+                                {
+                                    "ranges": [
+                                        {
+                                            "startOffset": 0,
+                                            "endOffset": len(script),
+                                            "count": count,
+                                        }
+                                    ]
+                                }
+                            ],
+                        }
+                    ],
+                }
+            )
+        )
+    clock = tmp_path / "clock"
+    clock.mkdir()
+    (clock / "sitecustomize.py").write_text(
+        "import coverage.xmlreport\nfrom types import SimpleNamespace\n"
+        "coverage.xmlreport.time = SimpleNamespace(time=lambda: 1700000000)\n"
+    )
+    reports = []
+    for mode in ("expected", "actual"):
+        shards = tmp_path / ".coverage-shards"
+        if shards.exists():
+            shutil.rmtree(shards)
+        fresh = shards / "coverage-3.12-1/.coverage"
+        fresh.parent.mkdir(parents=True)
+        _record(fresh, {"": {"scripts/fresh.py": [(-1, 1), (1, -1)]}})
+        carried = shards / "branch-fixture/1"
+        carried.mkdir(parents=True)
+        if mode == "expected":
+            _record(
+                carried / ".coverage",
+                {
+                    "": {
+                        "hooks/imports.py": [(-2, 2), (2, -2)],
+                        "hooks/unrelated.py": [(-1, 1), (1, -1)],
+                        "hooks/branchy.py": [(-1, 1), (1, -1), (-1, 2), (2, 3), (3, -1)],
+                    }
+                },
+            )
+            js = carried / "js-coverage"
+            (js / "sources").mkdir(parents=True)
+            shutil.copyfile(captures / "sources/s.js", js / "sources/s.js")
+            for name in ("capture-browser-kept.json", "capture-node-import.json"):
+                shutil.copyfile(captures / name, js / name)
+        else:
+            reused_coverage.keep(
+                source, carried / ".coverage-one", {"tests/test_a.py::kept"}, {"hooks/imports.py": {1: 2}}
+            )
+            reused_coverage.keep(unrelated, carried / ".coverage-two", {"tests/test_a.py::kept"}, {})
+            assert reused_coverage.keep_captures(captures, carried / "js-coverage", {"tests/test_a.py::kept"}) == 2
+        environment = dict(
+            os.environ, SCOPE="selected", PYTHONPATH=os.pathsep.join((str(clock), os.environ.get("PYTHONPATH", "")))
+        )
+        result = subprocess.run(
+            ["bash", str(ROOT / ".github/coverage/combine.sh"), "--downloaded", "1"],
+            cwd=tmp_path,
+            env=environment,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        reports.append(((tmp_path / "coverage.xml").read_bytes(), (tmp_path / "lcov.info").read_bytes()))
+    assert reports[0] == reports[1]
+    assert b'filename="hooks/branchy.py"' in reports[1][0]
+    assert b'condition-coverage="50% (1/2)"' in reports[1][0]
+    assert b"SF:scripts/client.js" in reports[1][1]
+    assert b"DA:2,2" in reports[1][1]
+
+
+@pytest.mark.feature("small-reuse-compact-coverage")
+def test_the_coverage_sqlite_runtime_enables_uri_paths() -> None:
+    with sqlite3.connect(":memory:") as db:
+        options = {row[0] for row in db.execute("pragma compile_options")}
+    assert "USE_URI" in options
 
 
 @pytest.mark.feature("small-reuse-compact-coverage")
