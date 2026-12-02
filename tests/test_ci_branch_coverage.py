@@ -187,6 +187,26 @@ def test_the_reused_tests_coverage_and_captures_are_carried_onto_this_heads_line
     assert "The branch coverage carry made " in output.err
 
 
+@pytest.mark.feature("small-reuse-import-coverage")
+def test_an_artifact_without_reused_tests_keeps_its_unique_import_coverage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, commit = _repo(tmp_path)
+    imports = tmp_path / "imports.coverage"
+    data = CoverageData(basename=str(imports))
+    data.set_context("")
+    data.add_arcs({"hooks/imported.py": [(-1, 1), (1, -1)]})
+    data.write()
+    _github(
+        monkeypatch,
+        {1: [_item(11, "durations-3.12-1-1"), _item(12, "durations-3.12-2-1")]},
+        {11: _archive({".coverage": _database(tmp_path)}), 12: _archive({".coverage": imports.read_bytes()})},
+    )
+    status, out = _carry(tmp_path, repo, commit, tests=(REUSED,), branch=(REUSED,))
+    assert status == 0
+    assert _arcs(out / "branch-5" / "2-1" / ".coverage") == {"hooks/imported.py": {(-1, 1), (1, -1)}}
+
+
 def test_only_the_planned_attempts_coverage_is_carried_from_a_rerun(tmp_path, monkeypatch, capsys):
     repo, commit = _repo(tmp_path)
     failed = _archive({".coverage": _database(tmp_path, {f"{REUSED}|run": [(-5, 5), (5, -5)]})})
