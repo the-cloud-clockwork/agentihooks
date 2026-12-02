@@ -10,7 +10,7 @@ from scripts.routing import place, reservation
 from scripts.routing.settings import FileSettings
 from scripts.swarm import store as swarm_store
 
-NOW = 1_000.0
+NOW = 1_000
 
 
 def _unreachable_store(environ: Mapping[str, str]) -> None:
