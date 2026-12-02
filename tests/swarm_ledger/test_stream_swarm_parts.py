@@ -251,22 +251,26 @@ def test_live_whole_value_swarm_patches_keep_read_parts_and_granular_deletes_rem
 
 @pytest.mark.feature("ledger-stream-swarm-parts")
 @pytest.mark.parametrize("first", ["swarm", "events"])
+@pytest.mark.parametrize("part", ["agents", "quota_capacity"])
 def test_initial_swarm_reads_and_partial_streams_share_parts_in_either_order(
-    browser: Any, live: Any, first: str
+    browser: Any, live: Any, first: str, part: str
 ) -> None:
     base, status = live
     full = {
         **status["value"],
         "agents": [{"name": "engineer readable", "lane": "eng", "status": "working", "profile": "frontend"}],
     }
-    partial = {"config": {**full["config"], "state": "paused"}, "tasks": full["tasks"]}
+    full["config"] = {**full["config"], "scaling": "auto", "max_eng": 1}
+    full["quota_capacity"] = {"autoscale": {"ceilings": {"eng": 7}}}
+    partial = {"config": {**full["config"], "state": "paused"}, "tasks": full["tasks"], "quota": []}
     context = browser.new_context(viewport={"width": 1920, "height": 1080})
     pending: dict[str, Any] = {}
 
     def hold(route: Any) -> None:
         name = route.request.url.split("?")[0].rsplit("/", 1)[1]
-        if name in {"config", "agents", "events"}:
+        if name in {"config", part, "events"}:
             pending[name] = route
+            route.request.frame.evaluate("name => { (window.heldSwarmReads ||= {})[name] = true; }", name)
         else:
             route.fulfill(status=200, json={"data": full.get(name, {})})
 
@@ -275,9 +279,10 @@ def test_initial_swarm_reads_and_partial_streams_share_parts_in_either_order(
     page = context.new_page()
     page.goto(f"{base}/{SLUG}", wait_until="domcontentloaded")
     page.locator("#tab-swarm").click()
+    page.wait_for_function("part => ['config', part, 'events'].every(name => window.heldSwarmReads?.[name])", arg=part)
     if first == "swarm":
         pending["config"].fulfill(status=200, json={"data": full["config"]})
-        pending["agents"].fulfill(status=200, json={"data": full["agents"]})
+        pending[part].fulfill(status=200, json={"data": full[part]})
         page.wait_for_function(
             "() => document.querySelector('#swarm-agents').textContent.includes('engineer readable')"
         )
@@ -285,10 +290,11 @@ def test_initial_swarm_reads_and_partial_streams_share_parts_in_either_order(
     page.wait_for_function("() => document.querySelector('#swarm-state').textContent === 'paused'")
     if first == "events":
         pending["config"].fulfill(status=200, json={"data": full["config"]})
-        pending["agents"].fulfill(status=200, json={"data": full["agents"]})
+        pending[part].fulfill(status=200, json={"data": full[part]})
     page.wait_for_function(
         "() => document.querySelector('#swarm-state').textContent === 'paused' && "
-        "document.querySelector('#swarm-agents').textContent.includes('engineer readable')",
+        "document.querySelector('#swarm-agents').textContent.includes('engineer readable') && "
+        "document.querySelector('#cap-eng').value === '7'",
         timeout=5000,
     )
     context.close()
@@ -304,23 +310,23 @@ def test_a_stream_deletion_invalidates_a_pending_part_reply(browser: Any, live: 
 
     def hold(route: Any) -> None:
         name = route.request.url.split("?")[0].rsplit("/", 1)[1]
-        if name == "agents":
+        if name in {"agents", "events"}:
             pending[name] = route
+            route.request.frame.evaluate("name => { (window.heldSwarmReads ||= {})[name] = true; }", name)
         else:
             route.fulfill(status=200, json={"data": status["value"].get(name, {})})
 
     context.route(f"{base}/api/v1/ledgers/{SLUG}/swarm/*", hold)
-    context.route(
-        f"{base}/api/v1/ledgers/{SLUG}/events",
-        lambda route: route.fulfill(
-            status=200,
-            content_type="text/event-stream",
-            body=open_body(DOC, partial) + f"event: swarm\ndata: {json.dumps(deletion)}\n\n",
-        ),
-    )
+    context.route(f"{base}/api/v1/ledgers/{SLUG}/events", hold)
     page = context.new_page()
     page.goto(f"{base}/{SLUG}", wait_until="domcontentloaded")
     page.locator("#tab-swarm").click()
+    page.wait_for_function("() => ['agents', 'events'].every(name => window.heldSwarmReads?.[name])")
+    pending["events"].fulfill(
+        status=200,
+        content_type="text/event-stream",
+        body=open_body(DOC, partial) + f"event: swarm\ndata: {json.dumps(deletion)}\n\n",
+    )
     page.wait_for_function("() => document.querySelector('#swarm-state').textContent === 'paused'")
     pending["agents"].fulfill(
         status=200, json={"data": [{"name": "stale engineer", "lane": "eng", "status": "working"}]}
@@ -346,14 +352,18 @@ def test_one_failed_source_keeps_the_other_parts_on_the_scratch_page(
     monkeypatch.setitem(PUBLISHED, "status", published)
     refuse(sources["top_bottleneck"])
     monkeypatch.setattr(server, "swarm_status", read_swarm_status)
+    assert len(server.stream_swarm(SLUG, None)["agents"]) == 4
+    assert len(server.swarm_part(SLUG, "agents")["agents"]) == 4
     context = browser.new_context(viewport={"width": 1920, "height": 1080})
     page = context.new_page()
     page.goto(f"{base}/{SLUG}")
     page.locator("#tab-swarm").click()
-    page.wait_for_function("() => document.querySelector('#swarm-agents').textContent.includes('proof engineer 4')")
-    assert page.locator("#swarm-state").text_content() == "running"
-    assert sources["top_bottleneck"].called
-    output = Path("test-results")
-    output.mkdir(exist_ok=True)
-    page.screenshot(path=str(output / "stream-one-source-failing-1920.png"))
-    context.close()
+    try:
+        page.wait_for_function("() => document.querySelector('#swarm-agents').textContent.includes('proof engineer 4')")
+        assert page.locator("#swarm-state").text_content() == "running"
+        assert sources["top_bottleneck"].called
+    finally:
+        output = Path("test-results")
+        output.mkdir(exist_ok=True)
+        page.screenshot(path=str(output / "stream-one-source-failing-1920.png"))
+        context.close()
