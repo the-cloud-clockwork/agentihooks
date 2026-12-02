@@ -2089,11 +2089,7 @@ def cmd_branch(store: RedisStore, args: argparse.Namespace) -> None:
     ledger = LedgerClient()
     row = ledger.task(args.slug, agent.task) or {}
     branch = worktree_branch(row.get("branch"))
-    fields: dict[str, Any] = {"branch": branch, "branch_repo": origin_repo()}
-    if row.get("repository_branches"):
-        fields["repository_branches"] = task_branches.set_branch(
-            row["repository_branches"], fields["branch_repo"] or store.config(args.slug).repo, branch
-        )
+    fields = task_branches.branch_fields(row, branch, origin_repo(), store.config(args.slug).repo)
     ledger.update_task(args.slug, agent.task, fields, by=agent.name)
     carried = {"pr_url": row["pr_url"]} if row.get("pr_url") else {}
     print(json.dumps({"task": agent.task, **fields, **carried}))
