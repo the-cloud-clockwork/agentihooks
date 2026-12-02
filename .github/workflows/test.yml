@@ -3354,8 +3354,17 @@ jobs:
         id: pr_release_lint
         if: ${{ !cancelled() }}
         env:
+          GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
+          selected=""
+          for probe in {1..72}; do
+            selected="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '.jobs[] | select((.name | startswith("unit-selected (")) and (.status == "queued" or .status == "in_progress")) | .name')"
+            [[ -n "$selected" ]] && break
+            sleep 5
+          done
+          [[ -n "$selected" ]] || { echo '::error::The planted failure could not observe selected jobs.'; exit 1; }
+          echo "Selected jobs exist before the planted release note failure."
           cd "$RUNNER_TEMP/grader"
           python -m scripts.ci_changelog_fragments --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE" --branch "$BRANCH"
 
