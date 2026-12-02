@@ -35,18 +35,22 @@ def test_recorded_source_parse_profile(tmp_path: Path) -> None:
     module = _load(root / ".github/coverage/parallel_xml.py")
     fixed_clock = "import coverage.xmlreport; coverage.xmlreport.time.time = lambda: 1700000000; "
     entry = module.PART_ENTRY
-    module.PART_ENTRY = (
-        fixed_clock
-        + "import atexit,cProfile,os; probe=cProfile.Profile(); probe.enable(); "
-        + f"atexit.register(probe.dump_stats, {str(reports / 'worker-')!r} + str(os.getpid())); "
-        + entry
+    setattr(
+        module,
+        "PART_ENTRY",
+        (
+            fixed_clock
+            + "import atexit,cProfile,os; probe=cProfile.Profile(); probe.enable(); "
+            + f"atexit.register(probe.dump_stats, {str(reports / 'worker-')!r} + str(os.getpid())); "
+            + entry
+        ),
     )
     started = time.perf_counter()
     assert module.main(str(config), 2, tmp_path / "profile.xml") == 0
     elapsed = time.perf_counter() - started
     stats = pstats.Stats(*[str(path) for path in sorted(reports.glob("worker-*"))])
     by_file: dict[str, float] = {}
-    for (filename, _, _), (_, _, own, _, _) in stats.stats.items():
+    for (filename, _, _), (_, _, own, _, _) in vars(stats)["stats"].items():
         name = Path(filename).name
         by_file[name] = by_file.get(name, 0) + own
     summary = {
@@ -60,7 +64,7 @@ def test_recorded_source_parse_profile(tmp_path: Path) -> None:
         "worker_self_seconds": dict(sorted(by_file.items(), key=lambda item: -item[1])),
     }
     stats.sort_stats("cumulative").print_stats(30)
-    module.PART_ENTRY = fixed_clock + entry
+    setattr(module, "PART_ENTRY", fixed_clock + entry)
     timings = []
     expected = (tmp_path / "profile.xml").read_bytes()
     for index in range(5):
