@@ -18,13 +18,8 @@ from tests.shard_budget import step_seconds
 pytestmark = pytest.mark.unit
 
 WORKFLOW = Path(__file__).parents[1] / ".github/workflows/test.yml"
-REPLAY_LEGS = json.loads((Path(__file__).parent / "fixtures/selected_leg_replay.json").read_text())["legs"]
+REPLAY_PATH = Path(__file__).parent / "fixtures/selected_leg_replay.json"
 REPLAY_MIN_STORED_SECONDS = 200.0
-REPLAY_WORST_TIME_RATIO = max(
-    leg["test_step_seconds"] / leg["stored_seconds"]
-    for leg in REPLAY_LEGS
-    if leg["stored_seconds"] >= REPLAY_MIN_STORED_SECONDS
-)
 EXPRESSION = re.compile(r"\$\{\{\s*([\w.]+)\s*\}\}")
 
 
@@ -730,9 +725,31 @@ def test_a_selected_leg_carries_620_stored_test_seconds(heavy: Path, total: floa
     assert len(legs) == count
 
 
+def selected_leg_replay_ratio(path: Path) -> float:
+    return max(
+        leg["test_step_seconds"] / leg["stored_seconds"]
+        for leg in json.loads(path.read_text())["legs"]
+        if leg["stored_seconds"] >= REPLAY_MIN_STORED_SECONDS
+    )
+
+
 @pytest.mark.feature("ci-selected-leg-budget")
 def test_a_selected_leg_budget_fits_its_test_step() -> None:
-    assert ci_select.LEG_SECONDS * REPLAY_WORST_TIME_RATIO <= step_seconds("unit-selected")
+    assert ci_select.LEG_SECONDS * selected_leg_replay_ratio(REPLAY_PATH) <= step_seconds("unit-selected")
+
+
+@pytest.mark.feature("ci-selected-leg-budget")
+def test_a_selected_leg_fixture_cannot_lower_its_worst_time_ratio(tmp_path: Path) -> None:
+    replay = json.loads(REPLAY_PATH.read_text())
+    slowest = max(
+        (leg for leg in replay["legs"] if leg["stored_seconds"] >= REPLAY_MIN_STORED_SECONDS),
+        key=lambda leg: leg["test_step_seconds"] / leg["stored_seconds"],
+    )
+    replay["legs"].remove(slowest)
+    edited = tmp_path / REPLAY_PATH.name
+    edited.write_text(json.dumps(replay))
+    with pytest.raises(AssertionError, match="selected leg replay ratio"):
+        selected_leg_replay_ratio(edited)
 
 
 @pytest.mark.feature("ci-selected-leg-budget")
