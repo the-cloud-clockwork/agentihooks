@@ -159,7 +159,10 @@ def open_read(services: Services, slug: str, path: str, query: dict[str, Any]) -
     marks: dict[str, Any] = services.ledger.section(slug, "marks")
     frozen = set(marks.get("frozen") or [])
     held = set(marks.get("held") or [])
-    marked = [
+    ordered = summary.view_rows(path, rows, frozen)
+    start: int = query.get("offset", 0)
+    stop: int = start + query.get("limit", resources.OPEN_LIMIT)
+    window = [
         (
             at,
             {
@@ -167,9 +170,9 @@ def open_read(services: Services, slug: str, path: str, query: dict[str, Any]) -
                 "marks": {"frozen": f"{path}/{row.get('id')}" in frozen, "held": f"{path}/{row.get('id')}" in held},
             },
         )
-        for at, row in summary.view_rows(path, rows, frozen)
+        for at, row in ordered[start:stop]
     ]
-    return resources.open_page(marked, query)
+    return resources.open_page([*ordered[:start], *window, *ordered[stop:]], query)
 
 
 def section_read(services: Services, slug: str, name: str, query: dict[str, Any]) -> dict[str, Any]:
