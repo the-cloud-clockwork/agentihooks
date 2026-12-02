@@ -300,3 +300,32 @@ def test_the_status_fills_the_capacity_fraction_and_shed_classes() -> None:
     shown = capacity.document(observed)
     assert shown["budget_fraction"] == 0.25
     assert shown["shed"] == ["promotion", "backfill"]
+
+
+@pytest.mark.feature("lab-queue-budget")
+def test_queue_remains_admitted_after_the_sheddable_budget_is_spent(
+    make: Callable[[budget.Policy], budget.Budget],
+) -> None:
+    ledger = make(POLICY)
+
+    status = ledger.charge(1, 1440 * 60)
+
+    assert status == budget.Status(0.0, ("backfill", "promotion"))
+    assert budget.admits("queue", 1, 8, 0, status.shed)
+    assert not budget.admits("promotion", 1, 8, 0, status.shed)
+    assert not budget.admits("backfill", 1, 8, 0, status.shed)
+
+
+@pytest.mark.feature("lab-queue-budget")
+def test_queue_spend_has_its_own_persisted_daily_counter(
+    client: Any, make: Callable[[budget.Policy], budget.Budget], clock: Clock
+) -> None:
+    ledger = make(POLICY)
+    before = ledger.charge(1, 1440 * 60)
+
+    after = ledger.charge(2, 90000.0, "queue")
+
+    assert after == before == ledger.status()
+    assert ledger.spent() == 1440.0
+    assert ledger.spent("queue") == make(POLICY).spent("queue") == 3000.0
+    assert client.ttl(budget.day_key(clock(), "queue")) == budget.TTL_S
