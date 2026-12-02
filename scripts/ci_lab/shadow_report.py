@@ -16,7 +16,7 @@ import math
 import subprocess
 import sys
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
@@ -315,21 +315,18 @@ def queue_head(
     checks = [
         check
         for check in check_runs(fetch, repository, sha, all_attempts=True)
-        if str(check.get("output", {}).get("title", "")).startswith("queue grade ")
+        if str(check.get("output", {}).get("title")).startswith("queue grade ")
     ]
     graded = head(sha, [*jobs, *checks], gate, sources)
     if graded is None:
         return None
     newest = lab_check(checks, gate, sources.lab_app)
-    return Head(
-        sha,
-        graded.actions,
-        graded.lab,
-        graded.started,
-        run_id,
-        attempt,
-        int(newest["id"]) if newest is not None else None,
-        str(newest.get("external_id", "")) if newest is not None else "",
+    return replace(
+        graded,
+        run_id=run_id,
+        run_attempt=attempt,
+        lab_check_id=int(newest["id"]) if newest is not None else None,
+        lab_grade=str(newest.get("external_id", "")) if newest is not None else "",
     )
 
 

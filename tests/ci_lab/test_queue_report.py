@@ -132,3 +132,29 @@ def test_the_public_head_iterator_still_returns_distinct_sha_strings() -> None:
         return {"workflow_runs": [{"head_sha": HEAD}, {"head_sha": HEAD}, {"head_sha": "b" * 40}]}
 
     assert list(shadow_report.heads_of(fetch, REPO, "merge_group")) == [HEAD, "b" * 40]
+
+
+@pytest.mark.feature("lab-queue-report-event-scope")
+def test_authoritative_checks_cannot_replace_shadow_queue_provenance() -> None:
+    authoritative = {**grade(30, "queue"), "name": "lab/unit"}
+    heads, _ = collect([grade(20, "queue", "failure"), authoritative])
+    assert heads[0].lab is not None
+    assert heads[0].lab.outcome == "fail"
+    assert heads[0].lab_check_id == 20
+    assert heads[0].lab_grade == "grade-v1-queue-20"
+    heads, _ = collect([authoritative])
+    assert heads[0].lab is None
+    assert heads[0].lab_check_id is None
+    assert heads[0].lab_grade == ""
+
+
+@pytest.mark.feature("lab-queue-report-event-scope")
+def test_missing_lab_grade_identity_stays_missing_in_the_provenance() -> None:
+    posted = grade(20, "queue")
+    del posted["external_id"]
+    heads, _ = collect([posted])
+    assert heads[0].lab is not None
+    assert heads[0].lab_check_id == 20
+    assert heads[0].lab_grade == ""
+    report = shadow_report.render("tests", "merge_group", heads, shadow_report.rule(1, "merge_group"))
+    assert f"source {HEAD} actions run 91 attempt 2 lab check 20 grade missing" in report
