@@ -2923,18 +2923,19 @@ groups were live. It closes such a grade with `Scheduler._stranded`.
 
 #### When a merged grade is retired
 
-The merge group retire step runs before intake and admission in every pass, so it reads what the
-previous pass stored: the classes `Scheduler._shedding` found shed, and each live grade's summary,
-which `Scheduler._survey` refreshes before admission. A merged grade, as the retire paragraph above
-defines it, is retired when both of these hold:
+`Scheduler._stranded` retired a merged grade when both of these held, reading what the previous
+pass stored: the classes `Scheduler._shedding` found shed, and each live grade's summary, which
+`Scheduler._survey` refreshes before admission:
 
 - the previous pass found its class shed;
-- its summary holds a unit held for the budget, or a waiting job that `Queue.states` still reads as
-  `pending` in this pass. A waiting job a worker leased after the summary, or whose record is gone,
-  does not count.
+- its summary held a unit held for the budget, or a waiting job that `Queue.states` still read as
+  `pending` in this pass. A waiting job a worker leased after the summary, or whose record was gone,
+  did not count.
 
-Current budget policy never sheds queue work. The shed-specific rows below describe legacy
-scheduler behavior retained for an explicitly supplied queue shed state.
+Current budget policy never sheds queue work, so this condition could never hold even before its
+removal: `Scheduler._stranded` was deleted as dead code in
+[#14738](https://github.com/the-cloud-clockwork/agentihooks/pull/14738). The shed-specific rows
+below describe that removed legacy scheduler behavior.
 
 | Merge group grade | Queue class | Outcome |
 |---|---|---|
@@ -3044,16 +3045,16 @@ A head with no `gh-readonly-queue` ref that dev reaches is a merged group.
   posted, no evidence is recorded and no graded head is counted.
 - Its leased jobs run to completion uncollected. Their verdicts are lost, and their core minutes are
   never charged to the budget.
-- The rule acts only while the queue class is shed. When merged grades hold pending units while the
-  class is not shed, for example when the scheduler rolls out after
+- The removed rule acted only while the queue class was shed, a state current budget policy can
+  never reach (see [Queue shed configuration](#queue-shed-configuration)). When merged grades hold
+  pending units, for example when the scheduler rolls out after
   [#14612](https://github.com/the-cloud-clockwork/agentihooks/pull/14612) takes pull request spend
-  out of the sheddable share, those units lease in enqueue order with the units of live groups
-  until the class sheds again. Ranking them after live groups in that case is filed as a ledger
-  follow up.
-- A newly shed class takes effect one pass later. After a scheduler restart, the rule first acts on
+  out of the sheddable share, those units lease in enqueue order with the units of live groups.
+  Ranking them after live groups in that case is filed as a ledger follow up.
+- A newly shed class took effect one pass later; after a scheduler restart, the rule first acted on
   the second pass.
-- While the class is shed, each pass reads the live state of the waiting jobs of every uncarried
-  merged grade with no held unit, in one `Queue.states` pipeline per grade. #14626 estimates at most
+- While the class was shed, each pass read the live state of the waiting jobs of every uncarried
+  merged grade with no held unit, in one `Queue.states` pipeline per grade. #14626 estimated at most
   about 2750 waiting jobs per grade.
 
 #### Queue shed troubleshooting
