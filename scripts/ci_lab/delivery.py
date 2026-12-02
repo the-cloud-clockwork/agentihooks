@@ -20,7 +20,7 @@ OUTPUT = "GITHUB_OUTPUT"
 ALL_MUTANTS = "all"
 PROG = "python -m scripts.ci_lab"
 CLASSES = ("hotfix", "pull_request", "queue", "promotion", "backfill")
-SHEDDABLE = ("backfill", "promotion", "queue")
+SHEDDABLE = ("backfill", "promotion")
 FRACTION = {"type": "number", "minimum": 0, "maximum": 1}
 GATE_NAMES = {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": True}
 LAB_SCHEMA = {
@@ -67,7 +67,7 @@ RUNTIME_SCHEMA = {
                 "coreMinutesPerDay": {"type": "number", "exclusiveMinimum": 0},
                 "shed": {
                     "type": "object",
-                    "propertyNames": {"enum": list(SHEDDABLE)},
+                    "propertyNames": {"enum": list(SHEDDABLE) + ["queue"]},
                     "additionalProperties": FRACTION,
                 },
             },

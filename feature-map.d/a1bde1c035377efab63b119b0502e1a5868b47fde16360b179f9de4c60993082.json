@@ -10,8 +10,5 @@
     "tests/ci_lab/test_leases.py::test_a_lease_with_queue_shed_grants_only_hotfix_and_pull_request_work",
     "tests/ci_lab/test_leases.py::test_a_lease_stops_reading_the_pending_order_at_the_first_job_of_a_shed_class",
     "tests/ci_lab/test_scheduler_seat_keeping.py::test_main_gives_leases_the_classes_its_daily_core_budget_sheds"
-  ],
-  "rules": [
-    "lab-lease-take-without-shed-check"
   ]
 }

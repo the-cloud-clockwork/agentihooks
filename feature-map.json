@@ -2,6 +2,32 @@
   "fragments": true,
   "features": [
     {
+      "id": "small-reuse-compact-coverage",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-coverage-carry-small-reuse",
+      "behaviour": "Carrying a few reused tests retains exact import and test coverage in a compact database without unrelated test pages.",
+      "seam": "scripts.reused_coverage.keep",
+      "tests": [
+        "tests/test_reused_coverage.py::test_few_reused_tests_keep_compact_exact_coverage",
+        "tests/test_reused_coverage.py::test_carried_coverage_preserves_complete_sonar_reports",
+        "tests/test_reused_coverage.py::test_the_coverage_sqlite_runtime_enables_uri_paths",
+        "tests/test_reused_coverage.py::test_a_missing_coverage_source_is_never_created",
+        "tests/test_reused_coverage.py::test_the_carried_source_rejects_writes_after_attachment",
+        "tests/test_reused_coverage.py::test_coverage_attachment_faults_fail_the_readonly_protection",
+        "tests/test_reused_coverage.py::test_coverage_carry_acceptance_rejects_loss_or_no_improvement"
+      ]
+    },
+    {
+      "id": "small-reuse-import-coverage",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-coverage-carry-small-reuse",
+      "behaviour": "Coverage carry preserves unique import time arcs from artifacts that contain none of the reused tests.",
+      "seam": "scripts.ci_branch_coverage.main",
+      "tests": [
+        "tests/test_ci_branch_coverage.py::test_an_artifact_without_reused_tests_keeps_its_unique_import_coverage"
+      ]
+    },
+    {
       "id": "queue-worker-shard-plan-handoff",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-shard-collect-cost",
@@ -774,7 +800,7 @@
       "id": "ledger-summary-read",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-cold-load-api",
-      "behaviour": "The ledger page's first reads answer from narrow database reads: the summary read gives every part of the page but its paged sections, with counts per state of each paged section, phase status, freeze marks and closed row counts equal to what the page view derives, and an open rows read pages the open rows of one section in page order without comment bodies. Neither builds the whole ledger page view.",
+      "behaviour": "The ledger page's first reads answer from narrow database reads: the summary read gives every part of the page but its paged sections, with counts per state of each paged section, phase status and closed row counts equal to what the page view derives, and no freeze marks, which the marks section read carries, and an open rows read pages the open rows of one section in page order without comment bodies. Neither builds the whole ledger page view.",
       "seam": "GET /api/v1/ledgers/<slug>/summary, GET /api/v1/ledgers/<slug>/<section>?state=open and scripts.swarm_ledger.api.summary.build",
       "tests": [
         "tests/swarm_ledger/test_api_v1.py::test_sdk_collections_and_tick_readers_cross_page_boundaries",
@@ -804,12 +830,12 @@
         "tests/swarm_ledger/test_open_read_bounds.py::test_open_page_stops_before_an_oversized_second_row_and_returns_the_rows_already_selected",
         "tests/swarm_ledger/test_open_read_bounds.py::test_open_page_refuses_an_oversized_first_row_with_resource_too_large",
         "tests/swarm_ledger/test_open_read_bounds.py::test_open_read_tasks_path_reads_task_rows_and_folds_in_the_frozen_marks",
-        "tests/swarm_ledger/test_open_read_bounds.py::test_open_read_non_tasks_path_skips_marks_and_uses_an_empty_frozen_set",
+        "tests/swarm_ledger/test_open_read_bounds.py::test_open_read_non_graph_path_skips_marks_and_uses_an_empty_frozen_set",
         "tests/swarm_ledger/test_open_read_bounds.py::test_active_crew_keeps_members_with_future_last_seen_and_drops_those_missing_it_at_the_window_boundary",
         "tests/swarm_ledger/test_open_read_bounds.py::test_active_crew_keeps_a_member_seen_exactly_at_the_window_start",
         "tests/swarm_ledger/test_open_read_bounds.py::test_ledger_summary_reuses_the_cached_build_for_unchanged_stored_rows",
         "tests/swarm_ledger/test_open_read_bounds.py::test_ledger_summary_keeps_a_separate_build_lock_for_each_slug",
-        "tests/swarm_ledger/test_open_read_bounds.py::test_ledger_summary_builds_meta_page_version_crew_and_limits_from_doctor_holds",
+        "tests/swarm_ledger/test_open_read_bounds.py::test_ledger_summary_builds_meta_page_version_crew_and_limits_without_doctor_holds",
         "tests/swarm_ledger/test_artifact_sanity.py::test_feed_answers_404_for_a_path_it_does_not_recognize",
         "tests/swarm_ledger/test_artifact_sanity.py::test_feed_routes_a_path_naming_swarm_in_the_middle_to_the_swarm_route",
         "tests/swarm_ledger/test_artifact_sanity.py::test_feed_answers_a_named_swarm_part_as_missing",
@@ -1968,6 +1994,17 @@
       "seam": "The shipped local Compose front and API healthcheck exercised in a scratch Compose project with HTTP and HTTPS services",
       "tests": [
         "tests/test_ledger_compose_tls.py::test_local_compose_front_reads_and_writes_with_service_tls"
+      ]
+    },
+    {
+      "id": "local-front-tls-listener",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-local-front-tls",
+      "behaviour": "The workstation front listens on HTTPS at the printed page address when both certificate paths are set and HTTP otherwise, with read only certificate mounts and nginx request variables preserved.",
+      "seam": "Rendered local front configuration and certificate mounts in the shipped Compose stack",
+      "tests": [
+        "tests/test_ledger_compose_tls.py::test_local_front_renders_listener_for_certificate_pair",
+        "tests/test_ledger_compose_file.py::test_local_front_mounts_configured_certificate_files_read_only"
       ]
     },
     {
@@ -10522,7 +10559,7 @@
       "id": "subagent-recon-scouters",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-recon-plan-gate",
-      "behaviour": "Up to eight scouter launches on a swarm task pass the sub agent budget uncounted, each with a count row naming it, while the task's recon.md is not yet a valid recon plan; any other launch, every continuation and a scouter launch after the recon plan is valid count as before, so a task with a spent recon still launches its review readers.",
+      "behaviour": "Up to eight scouter launches on a swarm task pass the sub agent budget uncounted, each with a count row naming it, while the task's recon.md is not yet a valid recon plan; recon scouter continuations before a valid plan and review reader continuations do not spend the ordinary continuation budget or launch entitlements, and all other calls retain their task limits.",
       "seam": "scripts.gates.subagents.SubagentBudget.decide with scripts.gates.recon.valid",
       "tests": [
         "tests/gates/test_subagents.py::test_recon_scouters_before_a_valid_recon_plan_leave_the_review_readers_their_budget",
@@ -17625,7 +17662,8 @@
         "tests/swarm_ledger/test_page_events.py::test_tabs_get_ledger_and_swarm_changes_without_polling_the_document",
         "tests/swarm_ledger/test_page_events.py::test_the_page_sends_its_cursor_in_a_header_and_reloads_without_it_after_410",
         "tests/swarm_ledger/test_page_modules.py::test_the_source_view_for_text_checks_covers_every_module",
-        "tests/swarm_ledger/test_single_page.py::test_approved_columns_overview_tabs_and_stats"
+        "tests/swarm_ledger/test_single_page.py::test_approved_columns_overview_tabs_and_stats",
+        "tests/swarm_ledger/test_page_orders_events.py::test_cold_start_revision_frame_keeps_each_tabs_required_orders_reads"
       ]
     },
     {
@@ -17864,6 +17902,66 @@
       "tests": [
         "tests/hub/test_lifecycle.py::test_an_old_exiting_replay_preserves_a_successors_deliberate_exit",
         "tests/hub/test_lifecycle.py::test_a_replacement_during_slot_return_aborts_the_whole_retirement"
+      ]
+    },
+    {
+      "id": "ledger-page-row-marks",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-marks-read-page-rows",
+      "behaviour": "Frozen and held marks travel on open page rows and the marks reply stays bounded as open items grow.",
+      "seam": "Ledger API marks and open collection reads, and page effective row states",
+      "tests": [
+        "tests/swarm_ledger/test_marks_page_rows.py::test_frozen_and_held_marks_preserve_effective_ancestor_state",
+        "tests/swarm_ledger/test_marks_page_rows.py::test_fixed_page_marks_bytes_stay_flat_as_open_items_grow",
+        "tests/swarm_ledger/test_marks_page_rows.py::test_open_page_rows_carry_marks_within_the_reply_budget",
+        "tests/swarm_ledger/test_marks_page_browser.py::test_row_marks_survive_real_open_paging_and_a_freeze_refresh"
+      ]
+    },
+    {
+      "id": "type-baseline-existing-files",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-type-baseline-deleted-files",
+      "behaviour": "Both strict type grade modes reject every current baseline entry whose source is missing or is a directory before measurement, naming every missing source in sorted order. Legacy and per source records with zero or positive counts are checked. Existing sources stay green and obsolete comparison baseline entries do not block cleanup.",
+      "seam": "scripts.type_gate.main for ordinary and whole tree grading before measurement",
+      "tests": [
+        "tests/test_type_gate_baseline_paths.py::test_missing_baseline_files_are_named_before_measurement",
+        "tests/test_type_gate_baseline_paths.py::test_existing_baseline_files_stay_green",
+        "tests/test_type_gate_baseline_paths.py::test_deleted_comparison_baseline_files_do_not_block_cleanup"
+      ]
+    },
+    {
+      "id": "lab-queue-report-event-scope",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-report-event-scope",
+      "behaviour": "The queue shadow acceptance report retains the selected Tests run and attempt, reads Actions jobs only from that attempt, reads all lab check attempts and chooses the newest queue grade before comparing verdicts. Promotion grades cannot supply or hide a queue verdict, genuine disagreement remains visible, and each comparison retains its run, attempt and lab check provenance without changing authority. Attempt jobs use ten item pages while commit checks keep hundred item pages, and the jobs read retains capacity for a thousand jobs.",
+      "seam": "scripts.ci_lab.shadow_report collect, heads_of, head, lab and report rows through the GitHub Actions and Checks API",
+      "tests": [
+        "tests/ci_lab/test_queue_report.py::test_queue_report_filters_events_before_choosing_the_newest_lab_grade",
+        "tests/ci_lab/test_queue_report.py::test_promotion_alone_cannot_supply_a_queue_verdict",
+        "tests/ci_lab/test_queue_report.py::test_the_newest_queue_grade_wins_with_no_fallback_to_an_older_verdict",
+        "tests/ci_lab/test_queue_report.py::test_actions_are_read_from_the_selected_run_and_attempt",
+        "tests/ci_lab/test_queue_report.py::test_a_failed_or_cancelled_selected_attempt_is_never_replaced_by_another_event",
+        "tests/ci_lab/test_queue_report.py::test_the_public_head_iterator_still_returns_distinct_sha_strings",
+        "tests/ci_lab/test_queue_report.py::test_authoritative_checks_cannot_replace_shadow_queue_provenance",
+        "tests/ci_lab/test_queue_report.py::test_missing_lab_grade_identity_stays_missing_in_the_provenance",
+        "tests/ci_lab/test_queue_report.py::test_attempt_jobs_use_small_pages_and_keep_the_final_shard_beyond_one_hundred"
+      ]
+    },
+    {
+      "id": "changelog-fragment-opening-heading",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-changelog-heading-rule",
+      "behaviour": "New and content changed Markdown fragments open on their first physical line with an allowed level three heading; invalid fragments name their file and fail the command.",
+      "seam": "scripts.ci_changelog_fragments.grade and scripts.ci_changelog_fragments.main",
+      "tests": [
+        "tests/test_ci_changelog_fragments.py::test_selected_fragments_accept_allowed_first_lines",
+        "tests/test_ci_changelog_fragments.py::test_selected_fragments_reject_invalid_headings",
+        "tests/test_ci_changelog_fragments.py::test_only_changed_markdown_fragments_are_graded",
+        "tests/test_ci_changelog_fragments.py::test_command_accepts_valid_content_and_names_planted_prose",
+        "tests/test_ci_changelog_fragments.py::test_diagnostic_order_follows_relative_filenames",
+        "tests/test_ci_changelog_fragments.py::test_a_fragment_replacing_a_directory_is_added",
+        "tests/test_ci_changelog_fragments.py::test_unchanged_fragments_do_not_end_the_scan",
+        "tests/test_ci_changelog_fragments.py::test_nested_readme_is_a_fragment"
       ]
     }
   ],

@@ -1,3 +1,5 @@
+import { readFailed, readPending } from "./read_state.js";
+import { swarmNotices } from "./swarm_notices.js";
 import { SLUG } from "./config.js";
 import { $, age, h, span } from "./dom.js";
 import { readRouting, writeRouting, writeSwarm } from "./api.js";
@@ -330,10 +332,11 @@ export function renderSwarm(sw) {
     sw && (openFindings(sw).length || sw.tasks.blocked) ? h("span", { class: "attention-dot", "aria-label": "Needs attention" }) : null].filter(Boolean));
   renderGates(sw);
   renderControls();
-  capacityShown(sw, swarmReadError);
-  renderRoles(sw);
+  const known = sw && !readPending("swarm/config") && !readFailed("swarm/config") ? sw : null;
+  capacityShown(known, swarmReadError);
+  renderRoles(known);
   titlePause(sw);
-  if ($("swarm").hidden) return renderStats();
+  if ($("swarm").hidden) { swarmNotices(); return renderStats(); }
   if (!sw) {
     terminalHead(false);
     $("swarm-agents").replaceChildren(emptyRow(10, "No agents running. Start the swarm to work the open tasks."));
@@ -354,6 +357,7 @@ export function renderSwarm(sw) {
   renderDoctor(sw, now);
   renderHandoffs(sw.handoffs || [], sw);
   renderContext(sw);
+  swarmNotices();
   renderStats();
 }
 

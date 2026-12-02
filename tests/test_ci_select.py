@@ -12,18 +12,14 @@ import pytest
 import yaml
 
 from scripts import ci_select, locked_tests
+from scripts.feature_map import entry_path
 from tests.shard_budget import step_seconds
 
 pytestmark = pytest.mark.unit
 
 WORKFLOW = Path(__file__).parents[1] / ".github/workflows/test.yml"
-REPLAY_LEGS = json.loads((Path(__file__).parent / "fixtures/selected_leg_replay.json").read_text())["legs"]
+REPLAY_PATH = Path(__file__).parent / "fixtures/selected_leg_replay.json"
 REPLAY_MIN_STORED_SECONDS = 200.0
-REPLAY_WORST_TIME_RATIO = max(
-    leg["test_step_seconds"] / leg["stored_seconds"]
-    for leg in REPLAY_LEGS
-    if leg["stored_seconds"] >= REPLAY_MIN_STORED_SECONDS
-)
 EXPRESSION = re.compile(r"\$\{\{\s*([\w.]+)\s*\}\}")
 
 
@@ -729,9 +725,50 @@ def test_a_selected_leg_carries_620_stored_test_seconds(heavy: Path, total: floa
     assert len(legs) == count
 
 
+def selected_leg_replay_ratio(path: Path) -> float:
+    ratio = max(
+        leg["test_step_seconds"] / leg["stored_seconds"]
+        for leg in json.loads(path.read_text())["legs"]
+        if leg["stored_seconds"] >= REPLAY_MIN_STORED_SECONDS
+    )
+    assert ratio == 291 / 385.4, "selected leg replay ratio changed; recalibrate its recorded worst ratio"
+    return ratio
+
+
 @pytest.mark.feature("ci-selected-leg-budget")
 def test_a_selected_leg_budget_fits_its_test_step() -> None:
-    assert ci_select.LEG_SECONDS * REPLAY_WORST_TIME_RATIO <= step_seconds("unit-selected")
+    assert ci_select.LEG_SECONDS * selected_leg_replay_ratio(REPLAY_PATH) <= step_seconds("unit-selected")
+
+
+@pytest.mark.feature("ci-selected-leg-budget")
+def test_a_selected_leg_fixture_cannot_lower_its_worst_time_ratio(tmp_path: Path) -> None:
+    replay = json.loads(REPLAY_PATH.read_text())
+    slowest = max(
+        (leg for leg in replay["legs"] if leg["stored_seconds"] >= REPLAY_MIN_STORED_SECONDS),
+        key=lambda leg: leg["test_step_seconds"] / leg["stored_seconds"],
+    )
+    replay["legs"].remove(slowest)
+    edited = tmp_path / REPLAY_PATH.name
+    edited.write_text(json.dumps(replay))
+    with pytest.raises(AssertionError, match="selected leg replay ratio"):
+        selected_leg_replay_ratio(edited)
+
+
+@pytest.mark.feature("ci-selected-leg-budget")
+@pytest.mark.parametrize("reference", ["delivery-tiers", "feature-map"])
+def test_a_selected_leg_budget_matches_its_documentation(reference: str) -> None:
+    root = Path(__file__).resolve().parents[1]
+    if reference == "delivery-tiers":
+        text = (root / "docs/reference/delivery-tiers.md").read_text()
+        match = re.search(r"^\| `selected` \|[^\n]*?about ([0-9]+(?:\.[0-9]+)?) stored seconds", text, re.MULTILINE)
+    else:
+        feature = json.loads(entry_path(root / "feature-map.json", "ci-selected-leg-budget").read_text())
+        assert feature["id"] == "ci-selected-leg-budget"
+        match = re.search(
+            r"\bselected unit legs carry ([0-9]+(?:\.[0-9]+)?) stored test seconds\b", feature["behaviour"]
+        )
+    assert match is not None, f"{reference} does not state the selected leg budget"
+    assert float(match.group(1)) == ci_select.LEG_SECONDS, reference
 
 
 @pytest.mark.feature("ci-selected-leg-budget")

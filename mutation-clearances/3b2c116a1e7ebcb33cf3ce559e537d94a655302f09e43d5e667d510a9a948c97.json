@@ -1,0 +1,6 @@
+{
+  "scripts/swarm_ledger/api/resources.py:scripts.swarm_ledger.api.resources.x_marks_page:e3ed064498de9eee550e2a3d3d6180644a49e1c850e060dc8d7aed7fdba11e3c": {
+    "reader": "standards-reader",
+    "reason": "Equivalent on dc9c65c81a: typing.cast returns its second argument unchanged at runtime, so the type argument cannot change output. Reader ruling: https://github.com/the-cloud-clockwork/agentihooks/pull/14709#issuecomment-7331157224"
+  }
+}

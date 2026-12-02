@@ -43,7 +43,14 @@ done
 for pid in "${flattening[@]}"; do wait "$pid"; done
 python -m coverage combine --rcfile="$config" "$flat"/.coverage.*
 workers=$(python "$(dirname "$0")/../../scripts/ci_cpu_quota.py")
-python "$(dirname "$0")/parallel_xml.py" "$config" "$workers" coverage.xml
+if [[ -n "${SOURCE_PARSE_SOCKET:-}" ]]; then
+    xml_status=0
+    python "$(dirname "$0")/prepared_xml.py" --finish "$SOURCE_PARSE_SOCKET" || xml_status=$?
+    cat "$SOURCE_PARSE_SOCKET.log"
+    if (( xml_status )); then exit "$xml_status"; fi
+else
+    python "$(dirname "$0")/parallel_xml.py" "$config" "$workers" coverage.xml
+fi
 lcov_status=0
 wait "$lcov_pid" || lcov_status=$?
 cat "$lcov_log"
