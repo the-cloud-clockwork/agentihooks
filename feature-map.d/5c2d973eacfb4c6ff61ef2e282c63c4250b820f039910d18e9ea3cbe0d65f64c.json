@@ -1,0 +1,14 @@
+{
+  "id": "subagent-mandated-continuations",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-subagent-continue-exempt",
+  "behaviour": "Mandated recon scouter and review reader continuations pass after eight ordinary continuations without spending shared continuations or launch entitlements; ordinary and post recon scouter continuations remain capped.",
+  "seam": "SubagentBudget.decide for SendMessage and normalized Codex continuation entry calls",
+  "tests": [
+    "tests/gates/test_subagent_continuation_exemptions.py::test_recon_continuations_preserve_the_shared_and_recon_launch_budgets",
+    "tests/gates/test_subagent_continuation_exemptions.py::test_recorded_reader_continuations_preserve_launch_entitlements",
+    "tests/gates/test_subagent_continuation_exemptions.py::test_reader_messages_do_not_claim_an_owed_launch",
+    "tests/gates/test_subagent_continuation_exemptions.py::test_other_continuations_are_still_refused_after_eight",
+    "tests/gates/test_subagent_continuation_exemptions.py::test_codex_mandated_continuations_pass_the_gate_after_eight"
+  ]
+}

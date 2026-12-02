@@ -34,7 +34,8 @@ def test_sonar_uses_all_shards_without_running_tests_again() -> None:
     merge = next(step for step in scan["steps"] if step.get("name") == "Merge shard coverage")
     assert "pytest" not in merge["run"]
     assert "combine.sh" in merge["run"]
-    assert set(merge["env"]) == {"SHARDS", "SCOPE"}
+    assert set(merge["env"]) == {"SHARDS", "SCOPE", "SOURCE_PARSE_SOCKET"}
+    assert merge["env"]["SOURCE_PARSE_SOCKET"] == "${{ steps.source-parse.outputs.socket }}"
     assert "sonar" in jobs["gate-required"]["needs"]
     assert not (ROOT / ".github/workflows/sonar-scan.yml").exists()
 

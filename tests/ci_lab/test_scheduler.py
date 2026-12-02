@@ -1476,7 +1476,8 @@ def test_the_exposition_counts_each_finished_attempts_core_seconds_once_in_its_m
     assert run.lab.client.smembers(scheduler.LIVE) == set()
     spending = run.engine.spending
     assert spending is not None
-    assert spending.spent() == pytest.approx(70.0 / 60)
+    assert spending.spent() == pytest.approx(10.0 / 60)
+    assert spending.spent("queue") == 1.0
 
 
 @pytest.mark.feature("lab-scheduler-metrics")
