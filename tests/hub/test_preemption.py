@@ -108,11 +108,11 @@ def test_hub_logs_the_selected_snapshot_after_send(
 ) -> None:
     found = rows()
     document = {"tasks": list(found.values()), "phases": [], "freezes": [{"verb": "focus", "target": "lane:eng"}]}
-    ledger = rig.reactor._source
-    monkeypatch.setattr(ledger, "state", lambda slug: document)
     rig.store.update(SLUG, max_ci=2, max_plan=0, max_review=0)
     poll_at(rig, 1_000)
     assert capsys.readouterr().err == ""
+    ledger = rig.reactor._source
+    monkeypatch.setattr(ledger, "state", lambda slug: document)
     original = InboxStore.send
 
     def forbidden(*args: Any, **kwargs: Any) -> Any:
