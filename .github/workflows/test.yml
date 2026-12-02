@@ -2599,10 +2599,24 @@ jobs:
 
       - name: Download prepared pull request coverage
         if: *branch-carry
+        id: download-prepared-pull-request-coverage
+        continue-on-error: true
         uses: actions/download-artifact@v8.0.2
-        with:
+        with: &sonar-download-prepared-pull-request-coverage
           name: sonar-carried-coverage
           path: .coverage-shards
+
+      - name: Download prepared pull request coverage, wait before attempt 2
+        if: steps.download-prepared-pull-request-coverage.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Download prepared pull request coverage failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Download prepared pull request coverage, attempt 2
+        if: steps.download-prepared-pull-request-coverage.outcome == 'failure'
+        uses: actions/download-artifact@v8.0.2
+        with: *sonar-download-prepared-pull-request-coverage
 
       - name: Verify prepared pull request coverage
         if: *branch-carry
