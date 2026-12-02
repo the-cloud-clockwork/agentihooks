@@ -1,0 +1,6 @@
+{
+  "tests/test_cpu_record.py::test_a_run_without_a_cpu_path_writes_no_cpu_file": {
+    "reader": "Standards reader",
+    "reason": "Standards review round two approved deleting the CPU recording plugin and its tests after confirming no CPU record reader remains. These subprocess tests cover only the removed plugin CPU accumulation and optional output behavior."
+  }
+}

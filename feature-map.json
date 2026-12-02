@@ -18033,6 +18033,11 @@
       "id": "ledger-page-section-loads",
       "reason": "The page section and swarm part loads are reverted because the page seeded about seventeen section reads at once and both hosted ledger pods were OOMKilled on the release that adds them; the page change returns on cached reads under a new feature id.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-revert-page-section-load"
+    },
+    {
+      "id": "queue-shards-balance-cpu-seconds",
+      "reason": "Nothing read the CPU seconds record once the queue planner balanced on stored wall seconds, so the unit shards no longer record it, the refresh no longer writes it and the split no longer adopts it, covered by queue-shards-balance-wall-seconds.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-cpu-seconds-retire"
     }
   ]
 }
