@@ -398,11 +398,15 @@ def ledger_summary(slug: str) -> dict:
         return built
 
 
+def stored_ledgers() -> "LedgerRepository":
+    return repository
+
+
 def ledger_section(slug: str, name: str) -> Any:
     from scripts.swarm_ledger.api import summary, task_list
 
     keys = summary.PART_READS[name]
-    generation = cast("LedgerRepository", repository).generation(slug)
+    generation = stored_ledgers().generation(slug)
     holds: tuple[str, bool] | None = doctor_holds(slug) if name == "marks" else None
     cache_key = (slug, name)
     with SUMMARY_BUILDS.setdefault(f"{slug}/sections/{name}", threading.Lock()):

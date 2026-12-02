@@ -99,8 +99,9 @@ def test_the_repository_reads_one_ledger_generation_without_loading_its_tasks(
     monkeypatch.setattr(repository, "task_rows", refused)
     monkeypatch.setattr(sqlite, "read_partial", refused)
     assert repository.generation(SLUG) == after
-    with pytest.raises(sqlite.Missing):
+    with pytest.raises(sqlite.Missing) as missing:
         repository.generation("absent")
+    assert missing.value.args == ("absent",)
     assert getattr(PostgresLedgerRepository, "generation", None) is getattr(
         sqlite.SQLiteLedgerRepository, "generation", 0
     )
@@ -179,6 +180,14 @@ def test_the_task_order_holds_one_order_per_stored_rows_up_to_its_bound(monkeypa
         for rows in stores:
             assert summary.view_rows("tasks", rows, set())[0][1]["id"] == rows[0]["id"]
     assert built == [id(rows) for rows in stores]
+
+
+@pytest.mark.feature("ledger-page-bounded-section-loads")
+def test_the_task_order_drops_closed_tasks_beyond_the_kept_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(summary, "ORDERS", {})
+    rows = [{"id": f"c-{n}", "state": "done"} for n in range(12)] + [{"id": "open-1", "state": "open"}]
+    kept = summary.view_rows("tasks", rows, set())
+    assert [row["id"] for _, row in kept] == [f"c-{n}" for n in range(2, 12)] + ["open-1"]
 
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")

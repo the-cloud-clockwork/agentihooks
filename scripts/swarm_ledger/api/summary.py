@@ -137,7 +137,7 @@ def view_rows(name: str, rows: list[Any], frozen: set[str]) -> list[tuple[int, d
     """The page rows of one collection in page order; the task order is held per stored task rows object and frozen
     set, so open first page reads at one generation order the tasks once."""
     if name != "tasks":
-        return ordered_view(name, rows, frozen)
+        return kept_rows(name, rows)
     key = (id(rows), frozenset(frozen))
     with ORDERS_LOCK:
         held = ORDERS.get(key)
@@ -145,18 +145,21 @@ def view_rows(name: str, rows: list[Any], frozen: set[str]) -> list[tuple[int, d
         return held[1]
     built = ordered_view(name, rows, frozen)
     with ORDERS_LOCK:
-        ORDERS.pop(key, None)
         ORDERS[key] = (rows, built)
         while len(ORDERS) > ORDERS_KEPT:
             del ORDERS[next(iter(ORDERS))]
     return built
 
 
-def ordered_view(name: str, rows: list[Any], frozen: set[str]) -> list[tuple[int, dict[str, Any]]]:
+def kept_rows(name: str, rows: list[Any]) -> list[tuple[int, dict[str, Any]]]:
     shown = [(at, row) for at, row in enumerate(rows) if is_row(row)]
     ended = [at for at, row in shown if closed(name, row)]
     dropped = set(ended[: len(ended) - ledger_closed.KEPT])
-    kept = [(at, row) for at, row in shown if at not in dropped]
+    return [(at, row) for at, row in shown if at not in dropped]
+
+
+def ordered_view(name: str, rows: list[Any], frozen: set[str]) -> list[tuple[int, dict[str, Any]]]:
+    kept = kept_rows(name, rows)
     if name != "tasks":
         return kept
     ending = [(at, row) for at, row in kept if closed(name, row)]
