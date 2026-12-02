@@ -135,7 +135,10 @@ def note(n):
 
 
 @pytest.mark.feature("ledger-orders-panel")
-def test_tabs_get_ledger_and_swarm_changes_without_polling_the_document(browser: Any, live: Any) -> None:
+@pytest.mark.parametrize("_iteration", range(30))
+def test_tabs_get_ledger_and_swarm_changes_without_polling_the_document(
+    browser: Any, live: Any, _iteration: int
+) -> None:
     base, status = live
     server.HUB.open(
         SLUG,
