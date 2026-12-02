@@ -226,6 +226,7 @@ def test_live_whole_value_swarm_patches_keep_read_parts_and_granular_deletes_rem
     requests = []
     context.on("request", lambda request: requests.append(request.url))
     page = context.new_page()
+    page.on("pageerror", lambda error: print(str(error)))
     page.goto(f"{base}/{SLUG}")
     page.locator("#tab-swarm").click()
     page.wait_for_function("() => document.querySelector('#swarm-agents').textContent.includes('engineer readable')")
@@ -271,12 +272,15 @@ def test_initial_swarm_reads_and_partial_streams_share_parts_in_either_order(
         if name in {"config", part, "events"}:
             pending[name] = route
             route.request.frame.evaluate("name => { (window.heldSwarmReads ||= {})[name] = true; }", name)
+        elif name in full:
+            route.fulfill(status=200, json={"data": full[name]})
         else:
-            route.fulfill(status=200, json={"data": full.get(name, {})})
+            route.fulfill(status=404, json={"error": "unknown part"})
 
     context.route(f"{base}/api/v1/ledgers/{SLUG}/swarm/*", hold)
     context.route(f"{base}/api/v1/ledgers/{SLUG}/events", hold)
     page = context.new_page()
+    page.on("pageerror", lambda error: print(str(error)))
     page.goto(f"{base}/{SLUG}", wait_until="domcontentloaded")
     page.locator("#tab-swarm").click()
     page.wait_for_function("part => ['config', part, 'events'].every(name => window.heldSwarmReads?.[name])", arg=part)
@@ -313,12 +317,15 @@ def test_a_stream_deletion_invalidates_a_pending_part_reply(browser: Any, live: 
         if name in {"agents", "events"}:
             pending[name] = route
             route.request.frame.evaluate("name => { (window.heldSwarmReads ||= {})[name] = true; }", name)
+        elif name in status["value"]:
+            route.fulfill(status=200, json={"data": status["value"][name]})
         else:
-            route.fulfill(status=200, json={"data": status["value"].get(name, {})})
+            route.fulfill(status=404, json={"error": "unknown part"})
 
     context.route(f"{base}/api/v1/ledgers/{SLUG}/swarm/*", hold)
     context.route(f"{base}/api/v1/ledgers/{SLUG}/events", hold)
     page = context.new_page()
+    page.on("pageerror", lambda error: print(str(error)))
     page.goto(f"{base}/{SLUG}", wait_until="domcontentloaded")
     page.locator("#tab-swarm").click()
     page.wait_for_function("() => ['agents', 'events'].every(name => window.heldSwarmReads?.[name])")
@@ -358,6 +365,7 @@ def test_one_failed_source_keeps_the_other_parts_on_the_scratch_page(
     assert len(server.swarm_part(SLUG, "agents")["agents"]) == 4
     context = browser.new_context(viewport={"width": 1920, "height": 1080})
     page = context.new_page()
+    page.on("pageerror", lambda error: print(str(error)))
     page.goto(f"{base}/{SLUG}")
     page.locator("#tab-swarm").click()
     try:

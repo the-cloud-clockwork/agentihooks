@@ -16,7 +16,7 @@ const SWARM_PARTS = ["config", "tasks", "agents", "quota", "quota_capacity", "do
 
 function swarmFrame(status) {
   if (!status) return receiveSwarm(null);
-  for (const name of Object.keys(status)) clearReads(`swarm/${name}`);
+  for (const name of Object.keys(status)) clearReads(`swarm/${name}`, false, true);
   latest.swarm = { config: {}, tasks: {}, ...latest.swarm, ...status };
   receiveSwarm(latest.swarm);
 }
@@ -39,7 +39,7 @@ function onStreamEvent(name, data) {
     const patched = applyPatch(latest.swarm, data.patch);
     if ("v" in data.patch) swarmFrame(patched);
     else {
-      for (const name of Object.keys(data.patch?.o || {})) clearReads(`swarm/${name}`);
+      for (const name of Object.keys(data.patch?.o || {})) clearReads(`swarm/${name}`, false, true);
       latest.swarm = patched;
       receiveSwarm(latest.swarm);
     }
