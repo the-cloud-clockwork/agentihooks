@@ -174,7 +174,7 @@ def publish_snapshot(slug: str, state: dict) -> None:
 
 
 stored = storage.default()
-repository = publishing(stored, publish_snapshot)
+repository: Publishing = publishing(stored, publish_snapshot)
 
 
 def all_summaries():
