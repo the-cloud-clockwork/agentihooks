@@ -21,6 +21,10 @@ not name.
   every item with where its work went.
 - Live sessions — also "claude-ai", live login, live agent, interactive
   agent, "launch it in claude-ai" — are `--agent claude -- --route claude-ai`.
+- Run bare `agentihooks seat brief` first; the first read gate refuses every
+  other tool until it has run.
+- A command, gate, setting or swarm control's meaning and limits are in the
+  AgentiHooks docs; read it via `read-docs`, never from memory.
 
 ## Swarm, small ledger or nothing
 
