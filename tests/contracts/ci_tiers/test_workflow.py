@@ -251,7 +251,8 @@ LAB_GATES = (
 def test_an_authoritative_gate_skips_on_pull_requests_and_merge_groups(gate: str) -> None:
     held = json.dumps({gate: True})
     scope = "selected" if gate == "unit-selected" else "full"
-    assert jobs_for("pull_request", scope=scope, authoritative=held) == jobs_for("pull_request", scope=scope) - {gate}
+    skipped = {gate} | ({"sonar-prepare"} if gate == "sonar" else set())
+    assert jobs_for("pull_request", scope=scope, authoritative=held) == jobs_for("pull_request", scope=scope) - skipped
     assert gate in jobs_for("pull_request", scope=scope, authoritative=json.dumps({gate: False}))
     assert jobs_for("merge_group", authoritative=held) == jobs_for("merge_group") - {gate}
     assert jobs_for("push", authoritative=held) == jobs_for("push")

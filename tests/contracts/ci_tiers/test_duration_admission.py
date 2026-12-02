@@ -47,7 +47,7 @@ def legacy(workflows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return base
 
 
-def combined(base: dict[str, dict], promotion: bool = True) -> dict[str, dict]:
+def combined(base: dict[str, dict[str, Any]], promotion: bool = True) -> dict[str, dict[str, Any]]:
     head = copy.deepcopy(base)
     jobs = head["test.yml"]["jobs"]
     durations = jobs.pop("durations")
@@ -67,6 +67,11 @@ def combined(base: dict[str, dict], promotion: bool = True) -> dict[str, dict]:
         .replace('["durations", "split",', '["select", "split",')
         .replace('["durations", "select",', '["select",')
     )
+    gate = head["test.yml"]["jobs"]["gate-required"]
+    if "sonar-prepare" in gate["needs"]:
+        prepared = ci_reuse.sonar_preparation(gate["steps"])
+        assert prepared is not None
+        gate["steps"] = prepared
     return head
 
 
