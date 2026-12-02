@@ -177,15 +177,44 @@ def test_the_auth_service_refuses_a_session_without_the_operator(auth: dict) -> 
     assert not cookie
 
 
-def test_edge_mode_without_an_auth_service_opens_no_session(live: dict, monkeypatch: MonkeyPatch) -> None:
+def test_edge_mode_without_an_auth_service_refuses_a_missing_assertion(live: dict, monkeypatch: MonkeyPatch) -> None:
     monkeypatch.delenv("AGENTIHOOKS_AUTH_URL", raising=False)
     monkeypatch.setenv("SWARM_AUTH_MODE", "edge")
     with allowed(live):
         status, cookie, body = open_session(live)
 
-    assert status == 503
+    assert status == 403
     assert body == b"no operator session"
     assert not cookie
+
+
+def test_edge_mode_without_an_auth_service_refuses_an_invalid_assertion(live: dict, monkeypatch: MonkeyPatch) -> None:
+    monkeypatch.delenv("AGENTIHOOKS_AUTH_URL", raising=False)
+    monkeypatch.setenv("SWARM_AUTH_MODE", "edge")
+    with (
+        allowed(live),
+        patch.object(authority, "access_operator", lambda assertion: assertion == "operator-assertion"),
+    ):
+        status, cookie, body = open_session(live, **{"Cf-Access-Jwt-Assertion": "forged"})
+
+    assert status == 403
+    assert body == b"no operator session"
+    assert not cookie
+
+
+def test_edge_mode_without_an_auth_service_opens_the_access_assertion(live: dict, monkeypatch: MonkeyPatch) -> None:
+    monkeypatch.delenv("AGENTIHOOKS_AUTH_URL", raising=False)
+    monkeypatch.setenv("SWARM_AUTH_MODE", "edge")
+    name = f"ledger-session-{SLUG}"
+    with (
+        allowed(live),
+        patch.object(authority, "access_operator", lambda assertion: assertion == "operator-assertion"),
+    ):
+        status, cookie, body = open_session(live, **{"Cf-Access-Jwt-Assertion": "operator-assertion"})
+
+    assert status == 200
+    assert cookie[name].value == ""
+    assert json.loads(body) == {"expires_in": None}
 
 
 def test_local_mode_with_an_auth_service_keeps_the_page_session(live: dict, monkeypatch: MonkeyPatch) -> None:
@@ -336,7 +365,7 @@ def test_a_session_without_an_operator_answers_in_plain_text(live: dict, monkeyp
     with allowed(live):
         status, headers, body = raw_session(live)
 
-    assert (status, body) == (503, b"no operator session")
+    assert (status, body) == (403, b"no operator session")
     assert dict(headers)["Content-Type"] == "text/plain"
 
 
