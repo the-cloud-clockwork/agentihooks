@@ -726,11 +726,13 @@ def test_a_selected_leg_carries_620_stored_test_seconds(heavy: Path, total: floa
 
 
 def selected_leg_replay_ratio(path: Path) -> float:
-    return max(
+    ratio = max(
         leg["test_step_seconds"] / leg["stored_seconds"]
         for leg in json.loads(path.read_text())["legs"]
         if leg["stored_seconds"] >= REPLAY_MIN_STORED_SECONDS
     )
+    assert ratio == 291 / 385.4, "selected leg replay ratio changed; recalibrate its recorded worst ratio"
+    return ratio
 
 
 @pytest.mark.feature("ci-selected-leg-budget")
