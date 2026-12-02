@@ -78,8 +78,12 @@ services:
     command:
       - |
         export LEDGER_SCHEME=http
+        export LEDGER_TLS_LISTEN=''
+        export LEDGER_TLS_CONFIG=''
         if [ -n "$$LEDGER_TLS_CERT" ] && [ -n "$$LEDGER_TLS_KEY" ]; then
           export LEDGER_SCHEME=https
+          export LEDGER_TLS_LISTEN=' ssl'
+          export LEDGER_TLS_CONFIG='ssl_certificate /etc/nginx/tls/cert.pem; ssl_certificate_key /etc/nginx/tls/key.pem;'
         fi
         exec /docker-entrypoint.sh nginx -g 'daemon off;'
     environment:
@@ -88,9 +92,23 @@ services:
       LEDGER_API_PORT: ${LEDGER_API_PORT:-8766}
       LEDGER_TLS_CERT: ${LEDGER_TLS_CERT:-}
       LEDGER_TLS_KEY: ${LEDGER_TLS_KEY:-}
-      NGINX_ENVSUBST_FILTER: ^LEDGER_(PORT|READ_PORT|API_PORT|SCHEME)$$
+      NGINX_ENVSUBST_FILTER: ^LEDGER_(PORT|READ_PORT|API_PORT|SCHEME|TLS_LISTEN|TLS_CONFIG)$$
     volumes:
       - ${LEDGER_CODE}/deploy/compose/ledger-local-front.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ${LEDGER_TLS_CERT:-/dev/null}:/etc/nginx/tls/cert.pem:ro
+      - ${LEDGER_TLS_KEY:-/dev/null}:/etc/nginx/tls/key.pem:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          scheme=http;
+          if [ -n "$$LEDGER_TLS_CERT" ] && [ -n "$$LEDGER_TLS_KEY" ]; then scheme=https; fi;
+          wget --no-check-certificate -q -O- "$$scheme://127.0.0.1:$${LEDGER_PORT}/healthz"
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
+      start_interval: 1s
     restart: unless-stopped
     depends_on:
       ledger:
