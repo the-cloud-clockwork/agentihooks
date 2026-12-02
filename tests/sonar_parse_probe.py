@@ -103,8 +103,7 @@ def _prepared(script: Path, config: Path, output: Path, address: Path) -> tuple[
     entry = (
         "import coverage.xmlreport; coverage.xmlreport.time.time = lambda: 1700000000; "
         "import runpy,sys; script=sys.argv.pop(1); "
-        f"sys.path.insert(0, {str('/home/unused')!r}); "
-        "from pathlib import Path; sys.path[0]=str(Path(script).parent); "
+        "from pathlib import Path; sys.path.insert(0, str(Path(script).parent)); "
         "runpy.run_path(script, run_name='__main__')"
     )
     started = time.perf_counter()
