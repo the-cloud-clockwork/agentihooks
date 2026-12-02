@@ -1,0 +1,180 @@
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from playwright.sync_api import Browser
+
+from tests.swarm_ledger.test_hives_panel import HivesPage
+from tests.swarm_ledger.test_swarm_layout import NOW_MS, open_page as open_page, status
+
+pytestmark = pytest.mark.feature("ledger-swarm-render-cost")
+
+
+@pytest.mark.parametrize("populated", [False, True])
+def test_identical_status_preserves_every_swarm_descendant(open_page: Callable[..., Any], populated: bool) -> None:
+    payload = status()
+    if populated:
+        payload.update(
+            doctor={"slug": "rig-doctor", "state": "running", "last_check": NOW_MS - 60_000, "findings": 1},
+            findings=[
+                {
+                    "kind": "stale claim",
+                    "subject": "eng-58",
+                    "evidence": ["claim", "nudged"],
+                    "last_outcome": "waiting",
+                    "rows_total": 1,
+                    "rows": [
+                        {"at": NOW_MS, "kind": "progress", "target": "pb10", "text": "working", "required": "task"}
+                    ],
+                }
+            ],
+            handoffs=[
+                {
+                    "seat": "eng-1@rig",
+                    "at": NOW_MS,
+                    "reason": "recycle",
+                    "continuity": "confirmed",
+                    "binding": "live",
+                    "successor": "eng-2",
+                    "awaiting": "",
+                }
+            ],
+            context={
+                "cards": [
+                    {
+                        "task": "pb10",
+                        "brain": "swarm",
+                        "purpose": "implement",
+                        "receipt": "receipt",
+                        "receipt_state": "fresh",
+                        "delivery": ["delivered"],
+                        "items": [],
+                        "omitted": 0,
+                    }
+                ]
+            },
+        )
+    page = open_page(payload, width=1920)
+    page.tab.wait_for_function("document.getElementById('hives-count').textContent === '—'")
+    result = page.tab.evaluate(
+        """async (payload) => {
+          const main = document.querySelector("script[type=module][src$='/js/main.js']").src;
+          const { receiveSwarm } = await import(new URL("swarm.js", main));
+          const roots = [document.getElementById('swarm'), document.getElementById('tab-swarm')];
+          const input = document.getElementById('cap-eng');
+          input.focus(); input.setSelectionRange(0, 1);
+          const nodes = roots.flatMap((root) => [...root.querySelectorAll('*')]);
+          const mutations = [];
+          const observer = new MutationObserver((records) => mutations.push(...records.map((r) => r.target.id || r.target.className)));
+          for (const root of roots) observer.observe(root, { childList: true, subtree: true });
+          for (let i = 0; i < 3; i++) receiveSwarm(structuredClone(payload));
+          await Promise.resolve();
+          observer.disconnect();
+          return { mutations, retained: nodes.every((node) => node.isConnected),
+            focus: document.activeElement === input, selection: [input.selectionStart, input.selectionEnd] };
+        }""",
+        payload,
+    )
+    assert result == {"mutations": [], "retained": True, "focus": True, "selection": [0, 1]}
+
+
+def test_changed_quota_and_displayed_time_invalidate_only_affected_rows(
+    open_page: Callable[..., Any],
+) -> None:
+    page = open_page(status(), width=1920)
+    result = page.tab.evaluate(
+        """async (payload) => {
+          const main = document.querySelector("script[type=module][src$='/js/main.js']").src;
+          const { receiveSwarm } = await import(new URL("swarm.js", main));
+          const agents = document.getElementById('swarm-agents').firstChild;
+          const quota = document.getElementById('swarm-quota').firstChild;
+          const overlays = document.getElementById('swarm-overlays').firstChild;
+          const changed = structuredClone(payload);
+          changed.quota.rows[0].five_hour_left = 17;
+          receiveSwarm(changed);
+          const independent = agents.isConnected && overlays.isConnected && !quota.isConnected;
+          const quotaText = document.getElementById('swarm-quota').textContent;
+          const laterQuota = document.getElementById('swarm-quota').firstChild;
+          const now = Date.now(); Date.now = () => now + 60000;
+          receiveSwarm(structuredClone(changed));
+          return { independent, quotaText, agesChanged: !agents.isConnected,
+            resetsChanged: !laterQuota.isConnected, overlayKept: overlays.isConnected };
+        }""",
+        page.payload,
+    )
+    assert result["independent"] and "17%" in result["quotaText"]
+    assert result["agesChanged"] and result["resetsChanged"] and result["overlayKept"]
+
+
+def test_identical_periodic_hive_reads_preserve_existing_rows(browser: Browser) -> None:
+    page = HivesPage(browser, status(), 1920)
+    try:
+        page.tab.locator("#hive-desk").wait_for()
+        result = page.tab.evaluate(
+            """async () => {
+              const main = document.querySelector("script[type=module][src$='/js/main.js']").src;
+              const { renderHives } = await import(new URL("hives.js", main));
+              const first = document.getElementById('hive-desk');
+              const original = window.fetch;
+              let finish;
+              const completed = new Promise((resolve) => { finish = resolve; });
+              window.fetch = async (...args) => {
+                const reply = await original(...args);
+                if (String(args[0]).includes('/api/v1/hives')) {
+                  const read = reply.json.bind(reply);
+                  reply.json = async () => { const data = await read(); setTimeout(finish, 0); return data; };
+                }
+                return reply;
+              };
+              const now = Date.now(); Date.now = () => now + 16000;
+              renderHives();
+              await completed;
+              window.fetch = original;
+              return first === document.getElementById('hive-desk');
+            }"""
+        )
+        assert result
+        assert page.errors == []
+    finally:
+        page.context.close()
+
+
+@pytest.mark.parametrize("remote", [False, True])
+def test_demo_tables_fit_and_follow_desktop_column_rules(open_page: Callable[..., Any], remote: bool) -> None:
+    payload = status()
+    payload["quota"]["rows"][0]["account"] = "nestorcolt_gmail_personal"
+    payload["agents"][1].update(name="engineer-323133-20812", profile="frontend", overlays=["brain", "swarm-brain"])
+    if remote:
+        payload["executions"] = {
+            "engineer-323133-20812": {
+                "backend": "hive",
+                "generation": 3,
+                "pool": "development",
+                "observed": "working",
+                "seen_at": NOW_MS,
+                "terminal_behind": False,
+            }
+        }
+    page = open_page(payload, width=1920)
+    page.tab.set_viewport_size({"width": 1920, "height": 1080})
+    output = Path("test-results")
+    output.mkdir(exist_ok=True)
+    page.tab.screenshot(path=str(output / f"swarm-tab-{'remote' if remote else 'local'}-1920.png"))
+    for table_id in ["quota-table", "agents-table"]:
+        page.tab.locator(f"#{table_id}").scroll_into_view_if_needed()
+        page.tab.screenshot(path=str(output / f"swarm-{table_id}-{'remote' if remote else 'local'}-1920.png"))
+        geometry = page.tab.eval_on_selector(
+            f"#{table_id}",
+            """(table) => ({
+              overflow: table.parentElement.scrollWidth > table.parentElement.clientWidth,
+              layout: getComputedStyle(table).tableLayout,
+              alignment: [...table.querySelectorAll('th, td')].map((cell) => getComputedStyle(cell).textAlign),
+              grips: table.querySelectorAll('thead th [role="separator"]').length,
+              columns: table.querySelectorAll('thead th').length,
+            })""",
+        )
+        assert not geometry["overflow"], (table_id, geometry)
+        assert geometry["layout"] == "fixed", (table_id, geometry)
+        assert all(value in {"left", "start"} for value in geometry["alignment"]), (table_id, geometry)
+        assert geometry["grips"] == geometry["columns"], (table_id, geometry)
