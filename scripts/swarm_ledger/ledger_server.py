@@ -288,7 +288,9 @@ def page_session(slug: str, headers: email.message.Message) -> tuple[int, str | 
         return auth_session(url, slug, headers)
     if edge:
         return (
-            (200, "", None) if authority.access_operator(headers.get("Cf-Access-Jwt-Assertion")) else (403, None, None)
+            (200, None, None)
+            if authority.access_operator(headers.get("Cf-Access-Jwt-Assertion"))
+            else (403, None, None)
         )
     if not switch.legacy(os.environ):
         return 503, None, None

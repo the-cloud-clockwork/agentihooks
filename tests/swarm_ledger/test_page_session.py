@@ -213,7 +213,7 @@ def test_edge_mode_without_an_auth_service_opens_the_access_assertion(live: dict
         status, cookie, body = open_session(live, **{"Cf-Access-Jwt-Assertion": "operator-assertion"})
 
     assert status == 200
-    assert cookie[name].value == ""
+    assert name not in cookie
     assert json.loads(body) == {"expires_in": None}
 
 
@@ -224,7 +224,21 @@ def test_edge_mode_without_an_auth_service_issues_no_credential(monkeypatch: Mon
     headers["Cf-Access-Jwt-Assertion"] = "operator-assertion"
 
     with patch.object(server.authority, "access_operator", lambda assertion: assertion == "operator-assertion"):
-        assert server.page_session(SLUG, headers) == (200, "", None)
+        assert server.page_session(SLUG, headers) == (200, None, None)
+
+
+def test_a_200_with_no_credential_sends_no_set_cookie_header(live: dict, monkeypatch: MonkeyPatch) -> None:
+    monkeypatch.delenv("AGENTIHOOKS_AUTH_URL", raising=False)
+    monkeypatch.setenv("SWARM_AUTH_MODE", "edge")
+    with (
+        allowed(live),
+        patch.object(server, "page_session", return_value=(200, None, None)),
+    ):
+        status, headers, body = raw_session(live)
+
+    assert status == 200
+    assert "Set-Cookie" not in dict(headers)
+    assert json.loads(body) == {"expires_in": None}
 
 
 def test_local_mode_with_an_auth_service_keeps_the_page_session(live: dict, monkeypatch: MonkeyPatch) -> None:
