@@ -118,6 +118,7 @@ def test_required_gate_runs_after_parallel_unit_and_lint() -> None:
         | {
             "collect",
             "lint-actions",
+            "pr-cheap-checks",
             "swarm-image",
             "worker-image",
             "shard-check",

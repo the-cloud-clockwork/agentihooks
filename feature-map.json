@@ -17962,6 +17962,27 @@
         "tests/test_ci_changelog_fragments.py::test_unchanged_fragments_do_not_end_the_scan",
         "tests/test_ci_changelog_fragments.py::test_nested_readme_is_a_fragment"
       ]
+    },
+    {
+      "id": "pr-cheap-fail-fast",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-pr-cheap-fail-fast",
+      "behaviour": "A trusted observer cancels only the same pull request Tests attempt after a completed lint, format or release note failure, preserving the failed check, independent test failures and parallel green execution.",
+      "seam": "GitHub Actions workflow run metadata and cancellation",
+      "tests": [
+        "tests/test_ci_pr_cheap_fail_fast.py::test_selected_tests_keep_parallel_dependencies_and_independent_failure_signal",
+        "tests/test_ci_pr_cheap_fail_fast.py::test_a_completed_cheap_failure_cancels_only_its_run",
+        "tests/test_ci_pr_cheap_fail_fast.py::test_other_failures_and_successful_cheap_checks_do_not_cancel",
+        "tests/test_ci_pr_cheap_fail_fast.py::test_only_pull_request_runs_are_eligible",
+        "tests/test_ci_pr_cheap_fail_fast.py::test_a_new_attempt_and_a_completed_run_are_not_cancelled",
+        "tests/test_ci_pr_cheap_fail_fast.py::test_a_running_failed_job_finishes_before_cancellation_preserves_its_failure",
+        "tests/test_ci_pr_cheap_fail_fast.py::test_a_failure_after_the_first_page_is_not_missed",
+        "tests/test_ci_pr_cheap_fail_fast.py::test_green_cheap_jobs_end_observation_without_waiting_for_units",
+        "tests/test_ci_pr_cheap_fail_fast.py::test_privileged_observation_uses_only_metadata_from_the_named_workflow",
+        "tests/test_ci_pr_cheap_fail_fast.py::test_a_prompt_shared_cheap_job_does_not_wait_for_later_controls",
+        "tests/test_ci_pr_cheap_fail_fast.py::test_prompt_checks_share_the_canonical_steps_without_later_controls",
+        "tests/test_ci_pr_cheap_fail_fast.py::test_feature_and_runner_classes_remain_active"
+      ]
     }
   ],
   "unmapped_rules": [
@@ -18076,24 +18097,6 @@
       "id": "ledger-page-section-loads",
       "reason": "The page section and swarm part loads are reverted because the page seeded about seventeen section reads at once and both hosted ledger pods were OOMKilled on the release that adds them; the page change returns on cached reads under a new feature id.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-revert-page-section-load"
-    },
-    {
-      "id": "pr-cheap-fail-fast",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-pr-cheap-fail-fast",
-      "behaviour": "A trusted observer cancels only the same pull request Tests attempt after a completed lint, format or release note failure, preserving the failed check, independent test failures and parallel green execution.",
-      "seam": "GitHub Actions workflow run metadata and cancellation",
-      "tests": [
-        "tests/test_ci_pr_cheap_fail_fast.py::test_selected_tests_keep_parallel_dependencies_and_independent_failure_signal",
-        "tests/test_ci_pr_cheap_fail_fast.py::test_a_completed_cheap_failure_cancels_only_its_run",
-        "tests/test_ci_pr_cheap_fail_fast.py::test_other_failures_and_successful_cheap_checks_do_not_cancel",
-        "tests/test_ci_pr_cheap_fail_fast.py::test_only_pull_request_runs_are_eligible",
-        "tests/test_ci_pr_cheap_fail_fast.py::test_a_new_attempt_and_a_completed_run_are_not_cancelled",
-        "tests/test_ci_pr_cheap_fail_fast.py::test_a_running_failed_job_finishes_before_cancellation_preserves_its_failure",
-        "tests/test_ci_pr_cheap_fail_fast.py::test_a_failure_after_the_first_page_is_not_missed",
-        "tests/test_ci_pr_cheap_fail_fast.py::test_green_cheap_jobs_end_observation_without_waiting_for_units",
-        "tests/test_ci_pr_cheap_fail_fast.py::test_privileged_observation_uses_only_metadata_from_the_named_workflow"
-      ]
     }
   ]
 }

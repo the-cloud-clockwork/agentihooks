@@ -9,13 +9,14 @@ permissions:
   actions: write
 
 concurrency:
-  group: pr-cheap-fail-fast-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
+  group: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && format('pr-cheap-fail-fast-{0}-{1}', github.event.workflow_run.id, github.event.workflow_run.run_attempt) || format('hosted-lane-{0}', ((endsWith(github.run_id, '0') || endsWith(github.run_id, '1') || endsWith(github.run_id, '2')) && 'a') || ((endsWith(github.run_id, '3') || endsWith(github.run_id, '4') || endsWith(github.run_id, '5')) && 'b') || 'c') }}
+  queue: max
   cancel-in-progress: false
 
 jobs:
   cancel:
     if: github.event.workflow_run.event == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 35
     steps:
       - uses: actions/github-script@v8
@@ -32,6 +33,7 @@ jobs:
               ['select', new Set(['Lint before shard admission', 'Format before shard admission'])],
               ['lint', new Set(['Lint check', 'Format check'])],
               ['lint-actions', new Set(['Refuse changelog fragments named off the branch or opening without a section heading'])],
+              ['pr-cheap-checks', new Set(['Lint check', 'Format check', 'Refuse changelog fragments named off the branch or opening without a section heading'])],
             ]);
             for (let poll = 0; poll < 180; poll++) {
               const { data: run } = await github.rest.actions.getWorkflowRun(args);
@@ -49,7 +51,7 @@ jobs:
                 await github.rest.actions.cancelWorkflowRun(args);
                 return;
               }
-              if ([...cheap.keys()].every(name => jobs.some(job => job.name === name && job.status === 'completed'))) return;
+              if (['select', 'pr-cheap-checks'].every(name => jobs.some(job => job.name === name && job.status === 'completed'))) return;
               await new Promise(resolve => setTimeout(resolve, 10000));
             }
             core.setFailed('Cheap check observation exceeded thirty minutes.');

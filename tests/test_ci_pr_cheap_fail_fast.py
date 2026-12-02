@@ -15,6 +15,9 @@ CHEAP = [
     ("lint", "Lint check"),
     ("lint", "Format check"),
     ("lint-actions", RELEASE),
+    ("pr-cheap-checks", "Lint check"),
+    ("pr-cheap-checks", "Format check"),
+    ("pr-cheap-checks", RELEASE),
 ]
 pytestmark = [pytest.mark.unit, pytest.mark.feature("pr-cheap-fail-fast")]
 
@@ -121,6 +124,7 @@ def test_green_cheap_jobs_end_observation_without_waiting_for_units() -> None:
     calls = _observe(
         [
             _job("select"),
+            _job("pr-cheap-checks"),
             _job("lint", outcome="skipped"),
             _job("lint-actions"),
             _job("unit-selected (3.12, 1)", status="in_progress"),
@@ -139,3 +143,34 @@ def test_privileged_observation_uses_only_metadata_from_the_named_workflow() -> 
     assert len(job["steps"]) == 1
     assert job["steps"][0]["uses"] == "actions/github-script@v8"
     assert "needs" not in job
+
+
+def test_a_prompt_shared_cheap_job_does_not_wait_for_later_controls() -> None:
+    calls = _observe(
+        [
+            _job("lint-actions", RELEASE, "failure", "in_progress"),
+            _job("pr-cheap-checks", RELEASE, "failure"),
+        ]
+    )
+    assert not any(name == "sleep" for name, _ in calls)
+    assert len([name for name, _ in calls if name == "cancel"]) == 1
+
+
+def test_prompt_checks_share_the_canonical_steps_without_later_controls() -> None:
+    jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    steps = jobs["pr-cheap-checks"]["steps"]
+    lint = next(step for step in jobs["lint"]["steps"] if step.get("name") == "Lint check")
+    formatting = next(step for step in jobs["lint"]["steps"] if step.get("name") == "Format check")
+    release = next(step for step in jobs["lint-actions"]["steps"] if step.get("name") == RELEASE)
+    assert steps[steps.index(lint) :] == [lint, formatting, release]
+    assert jobs["pr-cheap-checks"]["permissions"] == {"contents": "read"}
+    assert "pr-cheap-checks" in jobs["gate-required"]["needs"]
+
+
+def test_feature_and_runner_classes_remain_active() -> None:
+    mapping = json.loads((ROOT / "feature-map.json").read_text())
+    assert any(feature["id"] == "pr-cheap-fail-fast" for feature in mapping["features"])
+    assert not any(feature["id"] == "pr-cheap-fail-fast" for feature in mapping["retired"])
+    classes = json.loads((ROOT / ".github/runner-classes.json").read_text())
+    assert classes["pr-cheap-fail-fast.yml/cancel"] == "light"
+    assert classes["test.yml/pr-cheap-checks"] == "light"
