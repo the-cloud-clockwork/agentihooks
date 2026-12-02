@@ -193,7 +193,7 @@ def test_edge_mode_without_an_auth_service_refuses_an_invalid_assertion(live: di
     monkeypatch.setenv("SWARM_AUTH_MODE", "edge")
     with (
         allowed(live),
-        patch.object(authority, "access_operator", lambda assertion: assertion == "operator-assertion"),
+        patch.object(server.authority, "access_operator", lambda assertion: assertion == "operator-assertion"),
     ):
         status, cookie, body = open_session(live, **{"Cf-Access-Jwt-Assertion": "forged"})
 
@@ -208,7 +208,7 @@ def test_edge_mode_without_an_auth_service_opens_the_access_assertion(live: dict
     name = f"ledger-session-{SLUG}"
     with (
         allowed(live),
-        patch.object(authority, "access_operator", lambda assertion: assertion == "operator-assertion"),
+        patch.object(server.authority, "access_operator", lambda assertion: assertion == "operator-assertion"),
     ):
         status, cookie, body = open_session(live, **{"Cf-Access-Jwt-Assertion": "operator-assertion"})
 
