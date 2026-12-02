@@ -368,7 +368,7 @@ def _writes_tag_config(arguments: list[str]) -> bool:
     index = 0
     for _ in arguments:
         if index >= len(arguments):
-            break
+            return False
         token = arguments[index]
         if re.fullmatch(r"--(?:get(?:-[a-z]+)?|list|unset(?:-all)?|rename-section|remove-section|edit)|-[le]", token):
             return False
@@ -386,7 +386,7 @@ def _git_sends_tags_via_config(arguments: list[str]) -> bool:
     index = 0
     for _ in arguments:
         if index >= len(arguments):
-            break
+            return False
         token = arguments[index]
         if token == "-c":
             index += 1
