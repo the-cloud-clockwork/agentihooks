@@ -126,7 +126,9 @@ def test_a_remainder_past_one_wave_of_six_minute_jobs_takes_the_lowest_stage_wal
     replanned = probed.probed_plan(merged, 1080)
     assert replanned["shards"] == measured.BATCH_RUNNERS == 3
     assert max(replanned["shard_worker_seconds"]) == pytest.approx(745.6)
-    assert measured.stage_wall(measured.BATCH_RUNNERS, replanned["shard_worker_seconds"]) == pytest.approx(180 + 745.6 / 3)
+    assert measured.stage_wall(measured.BATCH_RUNNERS, replanned["shard_worker_seconds"]) == pytest.approx(
+        180 + 745.6 / 3
+    )
 
 
 def test_the_stage_wall_pays_a_job_setup_once_per_wave_of_the_batch_runner_pool() -> None:
