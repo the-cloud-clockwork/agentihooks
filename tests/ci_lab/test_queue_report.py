@@ -113,7 +113,7 @@ def test_actions_are_read_from_the_selected_run_and_attempt() -> None:
     assert getattr(heads[0], "lab_check_id", None) == 20
     assert getattr(heads[0], "lab_grade", None) == "grade-v1-queue-20"
     report = shadow_report.render("tests", "merge_group", heads, shadow_report.rule(1, "merge_group"))
-    assert "actions run 91 attempt 2 lab check 20 grade grade-v1-queue-20" in report
+    assert f"source {HEAD} actions run 91 attempt 2 lab check 20 grade grade-v1-queue-20" in report
 
 
 @pytest.mark.feature("lab-queue-report-event-scope")
@@ -123,3 +123,12 @@ def test_a_failed_or_cancelled_selected_attempt_is_never_replaced_by_another_eve
     assert shadow_report.tally(heads).mismatches == 1
     heads, _ = collect([grade(20, "queue")], [action("cancelled")], [action("success", run_id=99)])
     assert heads == []
+
+
+@pytest.mark.feature("lab-queue-report-event-scope")
+def test_the_public_head_iterator_still_returns_distinct_sha_strings() -> None:
+    def fetch(path: str) -> dict[str, Any]:
+        assert "event=merge_group&status=completed" in path
+        return {"workflow_runs": [{"head_sha": HEAD}, {"head_sha": HEAD}, {"head_sha": "b" * 40}]}
+
+    assert list(shadow_report.heads_of(fetch, REPO, "merge_group")) == [HEAD, "b" * 40]
