@@ -931,13 +931,7 @@ def test_a_master_on_the_primary_login_at_90_percent_used_gets_no_handoff(monkey
 
 
 @pytest.mark.feature("master-primary-login-reserve-2pct")
-def test_a_master_at_2_percent_left_with_only_the_api_open_is_never_handed_to_it(monkeypatch):
-    only_main = [qp.Candidate("main", 10.0, 98.0, 1, 0.0, 6, login=True)]
-    decision = _master_at(monkeypatch, 98.0, others=only_main)
-    assert (decision.action, decision.target) == ("stop", None)
-
-
-def test_a_master_on_the_spent_reserved_account_is_never_handed_to_the_api(monkeypatch):
+def test_a_master_on_the_spent_reserved_account_is_never_handed_to_the_api(monkeypatch: pytest.MonkeyPatch) -> None:
     only_main = [qp.Candidate("main", 10.0, 98.0, 1, 0.0, 6, login=True)]
     decision = _master_at(monkeypatch, 98.0, others=only_main)
     assert (decision.action, decision.target) == ("stop", None)
