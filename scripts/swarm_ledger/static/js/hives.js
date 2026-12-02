@@ -1,6 +1,7 @@
 import { $, h } from "./dom.js";
 import { readHives, writeHive } from "./api.js";
 import { showNote } from "./controls.js";
+import { unchanged } from "./render_cycle.js";
 import { label, pending, renderQuota, swarm, swarmControl } from "./swarm.js";
 
 const HIVES_READ_MS = 15000;
@@ -55,15 +56,11 @@ function hiveRow(hive) {
   return h("tr", { id: `hive-${hive.id}` }, ...values.map((v) => (v.nodeType ? h("td", {}, v) : h("td", { text: v }))));
 }
 
-let hivesSignature = null;
-
 export function renderHives(force) {
   loadHives();
   if ($("swarm").hidden || (!force && $("swarm-hives").contains(document.activeElement))) return;
   const list = hives || [];
-  const signature = JSON.stringify([hives !== null, list, hivesFailed, pending, swarm && swarm.config && swarm.config.slug]);
-  if (!force && hivesSignature === signature) return;
-  hivesSignature = signature;
+  if (unchanged($("swarm-hives"), [hives !== null, list, hivesFailed, pending, swarm && swarm.config.slug], force)) return;
   $("hives-count").textContent = hivesFailed ? "—" : `${list.filter((hive) => hive.live).length} live · ${list.length} ${list.length === 1 ? "hive" : "hives"}`;
   $("swarm-hives").replaceChildren(...(list.length ? list.map(hiveRow)
     : [h("tr", { class: "sw-empty" }, h("td", { colspan: "9", text: hivesFailed ? "Could not read hives." : hives ? "No hives registered." : "Reading hives…" }))]));

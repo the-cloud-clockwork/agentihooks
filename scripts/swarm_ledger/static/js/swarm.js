@@ -315,20 +315,24 @@ function tickText(sw, now) {
   return completed ? `tick ${age(now - completed)} ago` : "tick not recorded";
 }
 
-let headerSignature = null, alertsSignature = null;
+let alertsSignature = null;
+
+function headerValues(sw) {
+  const state = sw ? sw.config.state : "unavailable", name = (sw && (sw.config.name || sw.config.slug)) || SLUG;
+  const tick = tickText(sw, Date.now()), attention = !!(sw && (openFindings(sw).length || sw.tasks.blocked));
+  return { state, name, tick, attention };
+}
 
 export function renderSwarm(sw) {
   swarm = sw;
-  const state = sw ? sw.config.state : "unavailable";
-  const header = JSON.stringify([state, sw && (sw.config.name || sw.config.slug), tickText(sw, Date.now()), !!(sw && (openFindings(sw).length || sw.tasks.blocked))]);
-  if (headerSignature !== header) {
-    headerSignature = header;
+  const { state, name, tick, attention } = headerValues(sw);
+  if (!unchanged($("tab-swarm"), [state, name, tick, attention])) {
     $("swarm-state").className = `sw-state ${state}`;
     $("swarm-state").textContent = state;
-    $("swarm-name").textContent = (sw && (sw.config.name || sw.config.slug)) || SLUG;
-    $("swarm-tick").textContent = tickText(sw, Date.now());
+    $("swarm-name").textContent = name;
+    $("swarm-tick").textContent = tick;
     $("tab-swarm").replaceChildren(...["Swarm ", h("span", { class: $("swarm-state").className, text: state }),
-      sw && (openFindings(sw).length || sw.tasks.blocked) ? h("span", { class: "attention-dot", "aria-label": "Needs attention" }) : null].filter(Boolean));
+      attention ? h("span", { class: "attention-dot", "aria-label": "Needs attention" }) : null].filter(Boolean));
   }
   renderGates(sw);
   renderControls();

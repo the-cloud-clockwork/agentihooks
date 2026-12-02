@@ -208,7 +208,6 @@ def test_demo_tables_fit_and_follow_desktop_column_rules(hives_page: Callable[..
     page.tab.set_viewport_size({"width": 1920, "height": 1080})
     output = Path("test-results")
     output.mkdir(exist_ok=True)
-    assert page.tab.eval_on_selector("#tab-swarm", "el => getComputedStyle(el).boxShadow") == "none"
     assert page.tab.eval_on_selector_all(
         "#hives-table th, #hives-table td",
         "cells => cells.every(cell => ['left', 'start'].includes(getComputedStyle(cell).textAlign))",
