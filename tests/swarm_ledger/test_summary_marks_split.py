@@ -10,14 +10,11 @@ from scripts.swarm_ledger.api import resources
 from tests.swarm_ledger.ledger_page import (
     PAGE_URL,
     chromium,
+    fulfill_events,
     is_events,
-    open_body,
     serve_modules,
     served,
-    served_ledger,
     shell_html,
-    summary_of,
-    view_page,
 )
 from tests.swarm_ledger.test_api_v1 import authority_live, live, request, stored
 from tests.swarm_ledger.test_ledger_authority import SLUG
@@ -114,7 +111,7 @@ def test_the_page_shows_stats_and_freeze_badges_when_marks_outgrow_the_summary(
             tasks = page.locator('[data-stat="tasks"] dd').inner_text()
         finally:
             context.close()
-    assert statuses["summary"] == 200
+    assert statuses["meta"] == 200
     assert "marks" not in statuses
     assert started not in ("", "—")
     assert phases.startswith("1 / 2"), phases
@@ -126,22 +123,16 @@ def test_a_refused_marks_read_keeps_the_freeze_badges_the_page_holds() -> None:
     doc = document()
     doc["marks"] = {"frozen": ["tasks/t-open"], "held": []}
     served_state = {"rev": doc["_meta"]["rev"], "marks": 200}
-    reads = {"summary": 0, "marks": 0}
+    reads = {"meta": 0, "marks": 0}
 
     def answer(route: Any) -> None:
         path = urlsplit(route.request.url).path
-        view = served_ledger({**doc, "_meta": {**doc["_meta"], "rev": served_state["rev"]}})
-        if path.endswith("/events"):
-            return route.fulfill(body=open_body(view), content_type="text/event-stream")
-        if path.endswith("/summary"):
-            reads["summary"] += 1
-            return route.fulfill(json={"data": summary_of(view), "revision": "r"})
-        if path.endswith("/sections/marks"):
-            reads["marks"] += 1
-            if served_state["marks"] != 200:
-                return route.fulfill(status=served_state["marks"], body="refused")
-            return route.fulfill(json={"data": view["marks"], "revision": "r"})
-        return route.fulfill(json=view_page(view, path.rsplit("/", 1)[1]))
+        name = path.rsplit("/", 1)[1]
+        if "/sections/" in path and name in reads:
+            reads[name] += 1
+        if name == "marks" and served_state["marks"] != 200:
+            return route.fulfill(status=served_state["marks"], body="refused")
+        return fulfill_events(route, {**doc, "_meta": {**doc["_meta"], "rev": served_state["rev"]}})
 
     with chromium() as browser:
         page = browser.new_page(viewport={"width": 1920, "height": 1080})
@@ -155,7 +146,7 @@ def test_a_refused_marks_read_keeps_the_freeze_badges_the_page_holds() -> None:
             seeded = dict(reads)
             served_state.update(rev=served_state["rev"] + 1, marks=500)
             for _ in range(80):
-                if reads["summary"] > seeded["summary"]:
+                if reads["meta"] > seeded["meta"]:
                     break
                 page.wait_for_timeout(250)
             page.wait_for_timeout(500)
@@ -163,7 +154,7 @@ def test_a_refused_marks_read_keeps_the_freeze_badges_the_page_holds() -> None:
             started = page.locator('[data-stat="started"] dd').inner_text()
         finally:
             page.close()
-    assert reads["summary"] > seeded["summary"], reads
+    assert reads["meta"] > seeded["meta"], reads
     assert reads["marks"] == seeded["marks"] == 0
     assert still
     assert started not in ("", "—")

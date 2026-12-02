@@ -771,6 +771,15 @@ class SQLiteLedgerRepository:
             row = connection.execute(TOKEN, (slug,)).fetchone()
         return None if row is None else row[0]
 
+    def generation(self, slug: str) -> int:
+        """The ledger's stored generation, read without loading its rows."""
+        self._adopt(slug)
+        with self._reader() as connection:
+            row = connection.execute(GENERATION, (slug,)).fetchone()
+        if row is None:
+            raise Missing(slug)
+        return row[0]
+
     def task_rows(self, slug: str, since: tuple | None = None) -> tuple:
         """(generation, `_meta` task revision fields, task rows) as stored now, reusing each row of since that no
         write reached; since is a tuple this returned earlier."""
