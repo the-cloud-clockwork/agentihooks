@@ -66,9 +66,9 @@ def sources(monkeypatch: pytest.MonkeyPatch) -> dict[str, Mock]:
         "quota": (quota_refresh, "latest", None),
         "last_tick_activity": (tick_activity, "read", {"stage": "done"}),
         "top_bottleneck": (commands.bottleneck_status, "report", {"reason": "none"}),
-        "commands": (commands, "rows", [{"id": "command"}]),
-        "terminals": (commands.visibility, "read", {"panes": []}),
-        "lifecycle": (lifecycle, "view", {"seats": []}),
+        "commands": (commands, "rows", []),
+        "terminals": (commands.visibility, "read", {}),
+        "lifecycle": (lifecycle, "view", {"agents": {}, "controls": [], "operations": []}),
         "recovery": (recovery_view, "view", {"waiting": []}),
         "context": (context_view, "view", {"loaded": True}),
     }
@@ -77,7 +77,7 @@ def sources(monkeypatch: pytest.MonkeyPatch) -> dict[str, Mock]:
         mocks[key] = Mock(return_value=value)
         monkeypatch.setattr(module, attribute, mocks[key])
     monkeypatch.setattr(context_view, "enabled", lambda environ: True)
-    monkeypatch.setattr(commands.execution_card, "cards", lambda agents, terminals: ([{"execution": 1}], []))
+    monkeypatch.setattr(commands.execution_card, "cards", lambda agents, terminals: ({}, 0))
     monkeypatch.setattr(server, "swarm_store", lambda: store)
     monkeypatch.setattr(server, "HUB", Hub())
     mocks["store"] = Mock(return_value=store)
@@ -177,25 +177,26 @@ def test_the_stream_part_names_are_the_page_swarm_parts() -> None:
 
 
 @pytest.mark.feature("ledger-stream-swarm-parts")
-def test_an_empty_or_partial_stream_swarm_keeps_the_parts_already_read(browser: Any) -> None:
+@pytest.mark.parametrize("partial", [False, True])
+def test_an_empty_or_partial_stream_swarm_keeps_the_parts_already_read(browser: Any, partial: bool) -> None:
     doc = {**DOC, "_meta": {"rev": 3}}
     full = {
         **SWARM,
         "agents": [{"name": "engineer readable", "lane": "eng", "status": "working", "profile": "frontend"}],
     }
     paused = {"config": {**SWARM["config"], "state": "paused"}, "tasks": {}}
-    context, page, _ = stub_page(browser, [(doc, full, "full"), (doc, None, "empty"), (doc, paused, "partial")])
+    context, page, _ = stub_page(browser, [(doc, full, "full"), (doc, paused if partial else None, "next")])
     page.locator("#tab-swarm").click()
     page.wait_for_function("() => document.querySelector('#swarm-agents').textContent.includes('engineer readable')")
-    page.wait_for_function(
-        "() => document.querySelector('#swarm-note').textContent.includes('Last observed state shown')"
-    )
-    page.wait_for_function("() => document.querySelector('#swarm-state').textContent === 'paused'", timeout=10000)
-    agents = page.locator("#swarm-agents").text_content()
-    note = page.locator("#swarm-note").text_content()
+    if partial:
+        page.wait_for_function("() => document.querySelector('#swarm-state').textContent === 'paused'", timeout=10000)
+        assert page.locator("#swarm-note").text_content() == ""
+    else:
+        page.wait_for_function(
+            "() => document.querySelector('#swarm-note').textContent.includes('Last observed state shown')"
+        )
+    assert "engineer readable" in (page.locator("#swarm-agents").text_content() or "")
     context.close()
-    assert "engineer readable" in (agents or "")
-    assert note == ""
 
 
 @pytest.mark.feature("ledger-stream-swarm-parts")
@@ -357,7 +358,6 @@ def test_one_failed_source_keeps_the_other_parts_on_the_scratch_page(
         ],
     }
     monkeypatch.setitem(PUBLISHED, "status", published)
-    sources["commands"].return_value = []
     refuse(sources["top_bottleneck"])
     monkeypatch.setattr(server, "swarm_status", read_swarm_status)
     streamed = server.stream_swarm(SLUG, None)
