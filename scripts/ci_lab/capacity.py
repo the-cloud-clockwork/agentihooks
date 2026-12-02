@@ -79,6 +79,4 @@ def document(load: Load) -> dict[str, object]:
         "classes": classes,
         "slots": {"total": load.slots_total, "busy": load.slots_busy, "free": free},
         "utilisation": utilisation(load),
-        "budget_fraction": load.budget_fraction,
-        "shed": [name for name in CLASSES if name in load.shed],
     }
