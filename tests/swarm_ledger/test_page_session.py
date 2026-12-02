@@ -191,6 +191,20 @@ def test_edge_mode_without_an_auth_service_refuses_a_missing_assertion(live: dic
     assert not cookie
 
 
+@pytest.mark.feature("ledger-local-page-session-legacy-off")
+def test_local_mode_without_an_auth_service_and_legacy_refuses_a_session(
+    live: dict[str, object], monkeypatch: MonkeyPatch
+) -> None:
+    monkeypatch.delenv("AGENTIHOOKS_AUTH_URL", raising=False)
+    monkeypatch.delenv("SWARM_AUTH_MODE", raising=False)
+    monkeypatch.setenv("AGENTIHOOKS_AUTH_LEGACY", "off")
+    with allowed(live):
+        status, cookie, _ = open_session(live)
+
+    assert status == 503
+    assert not cookie
+
+
 @pytest.mark.feature("ledger-edge-page-session")
 def test_edge_mode_without_an_auth_service_refuses_an_invalid_assertion(live: dict, monkeypatch: MonkeyPatch) -> None:
     monkeypatch.delenv("AGENTIHOOKS_AUTH_URL", raising=False)
