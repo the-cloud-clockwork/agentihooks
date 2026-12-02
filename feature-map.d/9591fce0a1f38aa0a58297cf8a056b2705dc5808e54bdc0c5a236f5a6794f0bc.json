@@ -10,6 +10,7 @@
     "tests/swarm_ledger/test_swarm_render_cost.py::test_identical_periodic_hive_reads_preserve_existing_rows",
     "tests/swarm_ledger/test_swarm_render_cost.py::test_demo_tables_fit_and_follow_desktop_column_rules",
     "tests/swarm_ledger/test_swarm_render_cost.py::test_deep_link_page_expansion_settles_before_the_next_render",
-    "tests/swarm_ledger/test_swarm_render_cost.py::test_context_revocation_settles_without_a_second_replacement"
+    "tests/swarm_ledger/test_swarm_render_cost.py::test_context_revocation_settles_without_a_second_replacement",
+    "tests/swarm_ledger/test_swarm_render_cost.py::test_unchanged_failed_reads_and_empty_recovery_preserve_panel_state"
   ]
 }

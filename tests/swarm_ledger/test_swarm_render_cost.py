@@ -252,3 +252,46 @@ def test_context_revocation_settles_without_a_second_replacement(open_page: Call
     assert result["changes"] == 0 and result["retained"]
     assert "unavailable: the session was deleted by its owner" in result["text"]
     assert "queue refused" not in result["text"]
+
+
+@pytest.mark.parametrize(
+    "part, target",
+    [
+        ("agents", "swarm-agents"),
+        ("quota", "swarm-quota"),
+        ("recovery", "swarm-handoffs"),
+        ("context", "context-box"),
+        ("findings", "swarm-alert"),
+    ],
+)
+def test_unchanged_failed_reads_and_empty_recovery_preserve_panel_state(
+    open_page: Callable[..., Any], part: str, target: str
+) -> None:
+    payload = status(agents=[], quota={"rows": []}, handoffs=[], context=None)
+    page = open_page(payload)
+    result = page.tab.evaluate(
+        """async ({payload, part, target}) => {
+          const main = document.querySelector("script[type=module][src$='/js/main.js']").src;
+          const { receiveSwarm } = await import(new URL('swarm.js', main));
+          const { resourceRead } = await import(new URL('read_state.js', main));
+          const name = `swarm/${part}`, parent = document.getElementById(target);
+          const redraw = () => receiveSwarm(structuredClone(payload));
+          await resourceRead(name, () => Promise.reject(new Error('unreadable')), () => {}, redraw);
+          const notice = document.querySelector(`[data-read-error="${name}"]`);
+          const observer = new MutationObserver(() => {});
+          observer.observe(parent, { childList: true, subtree: true });
+          redraw();
+          const failureChanges = observer.takeRecords().length;
+          const noticeKept = notice === document.querySelector(`[data-read-error="${name}"]`);
+          await resourceRead(name, () => Promise.resolve(null), () => {}, redraw);
+          const recovered = !document.querySelector(`[data-read-error="${name}"]`) &&
+            (['context', 'findings'].includes(part) ? parent.hidden : !!parent.children.length);
+          observer.takeRecords();
+          redraw();
+          const successChanges = observer.takeRecords().length;
+          observer.disconnect();
+          return { failureChanges, noticeKept, recovered, successChanges };
+        }""",
+        {"payload": payload, "part": part, "target": target},
+    )
+    assert result == {"failureChanges": 0, "noticeKept": True, "recovered": True, "successChanges": 0}
