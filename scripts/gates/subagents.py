@@ -21,9 +21,16 @@ RECON_SCOUTS = "recon-scouters"
 RECON_CAP = 8
 
 
-def refusal(slug, task, counter, cap):
+def refusal(slug: str, task: str, counter: str, cap: int) -> str:
+    reader_hint = (
+        "One fresh launch remains allowed for each still-owed review reader named standards-reader or spec-reader; "
+        "launch each reader separately. "
+        if counter == "continuations"
+        else ""
+    )
     return (
-        f"the sub-agent budget for task {task} is spent: {cap} of {cap} {counter}. Merge with the ruled findings, "
+        f"the sub-agent budget for task {task} is spent: {cap} of {cap} {counter}. {reader_hint}"
+        "Merge with the ruled findings, "
         f'file the spec finding as a follow-up, or block with agentihooks swarm {slug} block "<why>"'
     )
 

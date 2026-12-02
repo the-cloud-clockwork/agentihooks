@@ -17,6 +17,7 @@ GRAPH = cast(Graph, hierarchy)
 CLOSING = cast(Closing, ledger_closed)
 
 PAGED = ("tasks", "phases", "followups", "alerts", "notifications", "slices", "freezes", "artifacts", "plans")
+META_KEPT = ("rev", "updated_at", "created_at", "time_left", "stats_refresh", "seed_error", "warnings", "task_revision")
 READS = (
     *(field.name for field in fields(models.Ledger) if field.name != "tasks"),
     "time_left_minutes",
@@ -24,9 +25,8 @@ READS = (
     "policy",
     "summary",
     "size",
-    "_meta",
+    *(f"_meta.{key}" for key in (*META_KEPT, "events", "members")),
 )
-META_KEPT = ("rev", "updated_at", "created_at", "time_left", "stats_refresh", "seed_error", "warnings", "task_revision")
 CLOSED_KEPT = ("hidden", "kept", "groups")
 EVENTS_KEPT = 150
 LIST_PARTS = ("priorities", "questions", "notes", "chat", "artifacts", "artifact_trash", "sources", "plans")
@@ -43,7 +43,7 @@ TASK_STATES = {"pr": 0, "claimed": 1, "open": 2, "blocked": 3}
 RANKS = ("urgent", "high", "normal", "low")
 
 
-def build(parts: dict[str, Any], tasks: list[Any], holds: tuple[str, bool], limits: dict[str, Any]) -> dict[str, Any]:
+def build(parts: dict[str, Any], tasks: list[Any], limits: dict[str, Any]) -> dict[str, Any]:
     state = {**parts, "tasks": tasks}
     meta = meta_part(state, limits)
     kept = {
@@ -53,7 +53,6 @@ def build(parts: dict[str, Any], tasks: list[Any], holds: tuple[str, bool], limi
     }
     return {
         **kept,
-        "marks": marks_part(state, holds),
         "phase_status": phase_part(state),
         "sections": meta["sections"],
         "_meta": meta["_meta"],

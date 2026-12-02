@@ -93,7 +93,6 @@ def test_the_page_sends_its_cursor_in_a_header_and_reloads_without_it_after_410(
     assert sorted(r["url"] for r in seen if "/api/" in r["url"] and not is_events(r["url"])) == [
         "http://ledger.test/api/__LEDGER_SLUG__/session",
         "http://ledger.test/api/v1/layout",
-        "http://ledger.test/api/v1/ledgers/__LEDGER_SLUG__/architecture",
         "http://ledger.test/api/v1/ledgers/__LEDGER_SLUG__/orders",
         "http://ledger.test/api/v1/ledgers/__LEDGER_SLUG__/swarm",
         "http://ledger.test/api/v1/ledgers/__LEDGER_SLUG__/swarm/models",
@@ -164,7 +163,7 @@ def test_tabs_get_ledger_and_swarm_changes_without_polling_the_document(browser:
         if path.startswith("/api/") and path not in ("/api/v1/layout", orders_path)
     ]
     ledger = f"/api/v1/ledgers/{SLUG}"
-    allowed = {f"{ledger}/{part}" for part in ("events", "summary", "swarm", "swarm/models", "architecture")}
+    allowed = {f"{ledger}/{part}" for part in ("events", "summary", "sections/marks", "swarm", "swarm/models")}
     assert [path for _, path in reads if path.split("?")[0] == f"{ledger}/events"] == [f"{ledger}/events"] * 2
     assert all(
         path in allowed

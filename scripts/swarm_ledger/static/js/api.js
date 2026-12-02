@@ -35,6 +35,10 @@ export function readSummary() {
   return fetch(`${API_V1}/summary`, { cache: "no-store" });
 }
 
+export function readMarks() {
+  return fetch(`${API_V1}/sections/marks`, { cache: "no-store" });
+}
+
 export function readOpen(name, offset, limit) {
   return fetch(`${API_V1}/${name}?state=open&offset=${offset}&limit=${limit}`, { cache: "no-store" });
 }
@@ -58,14 +62,6 @@ export function searchClosed(name, text, offset = 0) {
 
 export function readOrders() {
   return fetch(`${API_V1}/orders`, { cache: "no-store" });
-}
-
-export function readArchitecture() {
-  return fetch(`${API_V1}/architecture`, { cache: "no-store" });
-}
-
-export function writeArchitecture(body) {
-  return fetch(`${API_V1}/architecture/actions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 }
 
 export function readArtifact(id) {

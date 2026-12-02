@@ -137,6 +137,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run this host's warm ledger writer.")
     parser.add_argument("action", choices=["serve"])
     parser.parse_args()
+    postgres.serve_as("warm-writer")
     stopped = threading.Event()
     signal.signal(signal.SIGTERM, lambda signum, frame: stopped.set())
     return serve(socket_path(), stopped)

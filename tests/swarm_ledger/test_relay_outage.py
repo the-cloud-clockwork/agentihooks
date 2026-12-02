@@ -188,6 +188,30 @@ def test_a_held_revision_of_a_ledger_that_is_gone_is_dropped_and_the_next_ledger
     assert api_service.unrelayed() == {}
 
 
+@pytest.mark.feature("api-forgets-ledger-copies")
+def test_a_replay_loads_no_ledger_while_redis_is_down_and_relays_once_it_answers(
+    outage: Outage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_ledger()
+    state, _ = core.sync(SLUG)
+    rev = state["_meta"]["rev"]
+    api_service.unrelayed_on(api_service.RELAY, SLUG, rev)
+    real = ledger_server.repository.get_document
+    loaded: list[str] = []
+
+    def get_document(slug: str) -> dict:
+        loaded.append(slug)
+        return real(slug)
+
+    monkeypatch.setattr(ledger_server.repository, "get_document", get_document)
+    outage.down()
+    api_service.replay_unrelayed()
+    assert (loaded, api_service.unrelayed()) == ([], {api_service.RELAY: {SLUG: [rev]}})
+    outage.down(False)
+    api_service.replay_unrelayed()
+    assert (loaded, api_service.unrelayed()) == ([SLUG], {})
+
+
 def test_an_alert_held_during_the_outage_goes_out_with_the_next_write_after_recovery(outage):
     make_ledger()
     outage.down()

@@ -2096,6 +2096,10 @@ def cmd_init_unified(args: argparse.Namespace) -> None:
     install_global(global_args)
     _rerender_profile_homes(install_target)
 
+    from scripts import deps_preflight
+
+    deps_preflight.ensure()
+
     # --- Update bashrc block (agentienv + agenti alias + PATH) ---
     # Always write — the block is self-guarding (agentienv checks for the
     # env file at runtime) and the alias/PATH lines must land regardless.
@@ -5345,13 +5349,6 @@ def cmd_claude(extra_args: list[str]) -> None:
     _load_claude_runtime_env()
     claude_bin = shutil.which("claude") or "claude"
     include_fable = route_requires_fable(extra_args, CLAUDE_HOME / "settings.json")
-    # Before the route lock: an install must not hold every other launch waiting.
-    try:
-        from scripts.deps_preflight import ensure as deps_ensure
-
-        deps_ensure()
-    except Exception as exc:  # noqa: BLE001 - a broken manifest must not stop a launch
-        print(f"[agentihooks] deps: preflight skipped: {exc}", file=sys.stderr)
     route_lock = _token_lock(os.environ)
     try:
         if route in ROUTE_LAUNCHERS:

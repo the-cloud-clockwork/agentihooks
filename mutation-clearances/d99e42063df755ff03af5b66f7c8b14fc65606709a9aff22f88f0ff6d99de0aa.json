@@ -1,0 +1,6 @@
+{
+  "scripts/ci_gate_queue.py:scripts.ci_gate_queue.x_lab_results:8d7d3c0c73f9070065ca77019dfbdb6c8a480056567a3ef8fcd86fc0b9b863a9": {
+    "reader": "standards-reader",
+    "reason": "typing.cast returns its second argument unchanged and never evaluates or reads its first argument, so cast(None, authority) yields the same object as the original; cast is imported from typing at ci_gate_queue.py:6 and is not shadowed anywhere in the module."
+  }
+}

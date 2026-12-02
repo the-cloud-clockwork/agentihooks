@@ -311,11 +311,16 @@ def lifecycle_control(slug: str, body: dict[str, Any], operator: bool) -> tuple[
     swarm: Any = ports.swarm()
     try:
         stamps = server.repository.read(slug, "_meta.stamps").get("_meta", {}).get("stamps", {})
+        tasks = server.repository.task_rows(slug)[2]
     except KeyError:
         return None, "no such ledger"
     try:
         swarm.lifecycle.request(
-            server.swarm_store(), slug, body, operator=operator, task_revisions=swarm.lifecycle.revisions(stamps)
+            server.swarm_store(),
+            slug,
+            body,
+            operator=operator,
+            task_revisions=swarm.lifecycle.live_revisions(stamps, tasks),
         )
     except swarm.store.SwarmError as exc:
         return None, str(exc)
@@ -449,9 +454,21 @@ def adopt_unrelayed() -> None:
     path.unlink()
 
 
+def inbox_answers() -> bool:
+    """Whether the inbox's Redis answers, so a relay replay loads no ledger while it is down."""
+    from scripts.inbox.store import connect
+
+    try:
+        return bool(connect().redis.ping())
+    except Exception:
+        return False
+
+
 def replay_unrelayed() -> None:
     """Relay again every revision the inbox could not take, from the stored ledger, once Redis answers."""
     replays: dict[str, Callable[[str, dict[str, Any]], list[Any]]] = {RELAY: relay_to_inbox, ALERTS: deliver_alerts}
+    if not inbox_answers():
+        return
     for kind, slugs in unrelayed().items():
         for slug in list(slugs):
             try:
@@ -978,7 +995,9 @@ def main(argv: list[str] | None = None) -> None:
     if not args.serve:
         parser.error("--serve is the only mode")
     from scripts.swarm_ledger import composition
+    from scripts.swarm_ledger.repository import postgres
 
+    postgres.serve_as("ledger-api")
     composition.wire()
     serve()
 

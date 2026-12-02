@@ -104,7 +104,10 @@ A `cd` in a pipeline or in the background moves nothing, so
 The shell reader splits the command line into simple commands, including the
 commands inside `$(...)`, backticks, `<(...)`, `bash -c` scripts and `eval`, and
 the substitutions inside unquoted heredoc bodies. It refuses the first simple
-command that writes outside the allowed folders.
+command that writes outside the allowed folders. A process substitution stays
+part of the command it sits in, so `git tag <(true) -d v1` is one `git tag`
+command and is refused. `source <(...)` and `. <(...)` are refused, because
+they run the output of the command inside.
 
 ### Redirects
 
@@ -149,7 +152,7 @@ These subcommands pass only in their listing forms:
 | Subcommand | Listing forms |
 |---|---|
 | `branch` | no arguments, or only `--show-current`, `-a`, `-r`, `-v`, `-vv`, `-l`, `--list`, `--all`, `--remotes` |
-| `tag` | no arguments, `-l`, `--list` |
+| `tag` | no arguments, or at least one of `-l`, `--list`, `--contains`, `--contains=<commit>` and no other option, with plain operands; an operand holding `$`, a backtick or a brace is refused |
 | `remote` | no arguments, `-v`, `get-url`, `show` |
 | `config` | `--get`, `--get-all`, `--get-regexp`, `--list`, `-l` |
 | `stash` | `list`, `show` |

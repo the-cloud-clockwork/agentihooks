@@ -13,7 +13,6 @@ import { openHash, startLayout, wireRail, wireStatsDrawer, wireTabs } from "./la
 import { showChat, wireChat, wireChatInput } from "./chat.js";
 import { refreshQuota, wireSwarm } from "./controls.js";
 import { connectEvents, loadSwarm } from "./events.js";
-import { loadArchitecture } from "./architecture.js";
 import { keepSession, loadTips } from "./api.js";
 import { tips } from "./state.js";
 import { toggleFrozenView } from "./frozen_view.js";
@@ -107,7 +106,6 @@ function start() {
 
 await keepSession();
 wireSwarm();
-loadArchitecture();
 window.addEventListener("pagehide", () => flush(true));
 document.addEventListener("visibilitychange", () => { if (document.hidden) flush(true); });
 start();

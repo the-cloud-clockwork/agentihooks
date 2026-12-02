@@ -12,12 +12,19 @@ import pytest
 import yaml
 
 from scripts import ci_select, locked_tests
+from scripts.feature_map import entry_path
 from tests.shard_budget import step_seconds
 
 pytestmark = pytest.mark.unit
 
 WORKFLOW = Path(__file__).parents[1] / ".github/workflows/test.yml"
-REPLAY_WORST_TIME_RATIO = 648.4 / 420.0
+REPLAY_LEGS = json.loads((Path(__file__).parent / "fixtures/selected_leg_replay.json").read_text())["legs"]
+REPLAY_MIN_STORED_SECONDS = 200.0
+REPLAY_WORST_TIME_RATIO = max(
+    leg["test_step_seconds"] / leg["stored_seconds"]
+    for leg in REPLAY_LEGS
+    if leg["stored_seconds"] >= REPLAY_MIN_STORED_SECONDS
+)
 EXPRESSION = re.compile(r"\$\{\{\s*([\w.]+)\s*\}\}")
 
 
@@ -715,10 +722,10 @@ def test_a_selection_uses_one_leg_per_leg_budget_of_stored_time(heavy: Path, tot
 
 
 @pytest.mark.feature("ci-selected-leg-budget")
-@pytest.mark.parametrize(("total", "count"), [(420.0, 1), (420.5, 2), (840.0, 2), (840.5, 3)])
-def test_a_selected_leg_carries_seven_stored_test_minutes(heavy: Path, total: float, count: int) -> None:
+@pytest.mark.parametrize(("total", "count"), [(620.0, 1), (620.5, 2), (1240.0, 2), (1240.5, 3)])
+def test_a_selected_leg_carries_620_stored_test_seconds(heavy: Path, total: float, count: int) -> None:
     durations = seconds(test_sample=total / 4, test_heavy1=total / 4, test_heavy2=total / 4, test_heavy3=total / 4)
-    scope, legs = decide(heavy, ["hooks/sample.py"], durations)
+    scope, legs = decide(heavy, ["hooks/sample.py"], durations, workflow_legs())
     assert scope == "selected"
     assert len(legs) == count
 
@@ -726,6 +733,23 @@ def test_a_selected_leg_carries_seven_stored_test_minutes(heavy: Path, total: fl
 @pytest.mark.feature("ci-selected-leg-budget")
 def test_a_selected_leg_budget_fits_its_test_step() -> None:
     assert ci_select.LEG_SECONDS * REPLAY_WORST_TIME_RATIO <= step_seconds("unit-selected")
+
+
+@pytest.mark.feature("ci-selected-leg-budget")
+@pytest.mark.parametrize("reference", ["delivery-tiers", "feature-map"])
+def test_a_selected_leg_budget_matches_its_documentation(reference: str) -> None:
+    root = Path(__file__).resolve().parents[1]
+    if reference == "delivery-tiers":
+        text = (root / "docs/reference/delivery-tiers.md").read_text()
+        match = re.search(r"^\| `selected` \|[^\n]*?about ([0-9]+(?:\.[0-9]+)?) stored seconds", text, re.MULTILINE)
+    else:
+        feature = json.loads(entry_path(root / "feature-map.json", "ci-selected-leg-budget").read_text())
+        assert feature["id"] == "ci-selected-leg-budget"
+        match = re.search(
+            r"\bselected unit legs carry ([0-9]+(?:\.[0-9]+)?) stored test seconds\b", feature["behaviour"]
+        )
+    assert match is not None, f"{reference} does not state the selected leg budget"
+    assert float(match.group(1)) == ci_select.LEG_SECONDS, reference
 
 
 @pytest.mark.feature("ci-selected-leg-budget")
@@ -857,7 +881,7 @@ def test_a_file_over_its_leg_share_with_an_unstored_test_pytest_may_skip_stays_w
 
 def test_a_split_file_ignores_stored_tests_its_source_no_longer_has(heavy):
     write(heavy, {"tests/test_heavy1.py": "from hooks import sample\ndef test_a(): pass\ndef test_b(): pass\n"})
-    durations = {f"tests/test_heavy1.py::{name}": 200.0 for name in ("test_a", "test_b", "test_gone")}
+    durations = leg_durations({f"tests/test_heavy1.py::{name}": 200.0 for name in ("test_a", "test_b", "test_gone")})
     _, legs = decide(heavy, ["hooks/sample.py"], durations)
     units = {unit for leg in legs for unit in leg}
     assert {"tests/test_heavy1.py::test_a", "tests/test_heavy1.py::test_b"} <= units
