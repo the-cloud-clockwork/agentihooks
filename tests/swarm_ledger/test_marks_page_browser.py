@@ -21,7 +21,10 @@ __all__ = ["browser"]
 
 
 @pytest.mark.feature("ledger-page-row-marks")
-def test_row_marks_survive_real_open_paging_and_a_freeze_refresh(browser: Any) -> None:
+@pytest.mark.parametrize(("field", "before", "after"), [("enhances", "t00001", "t00002"), ("rank", "normal", "urgent")])
+def test_row_marks_survive_real_open_paging_and_a_freeze_refresh(
+    browser: Any, field: str, before: str, after: str
+) -> None:
     state = ledger_state(
         {
             "title": "Page row marks",
@@ -38,6 +41,11 @@ def test_row_marks_survive_real_open_paging_and_a_freeze_refresh(browser: Any) -
         },
         rev=9,
     )
+    changed = state["tasks"][21]
+    changed[field] = before
+    if field == "enhances":
+        changed["lane"] = "plan"
+    state["tasks"][2]["marks"] = {"frozen": False, "held": False}
     reads = []
     context = browser.new_context(viewport={"width": 1920, "height": 1080})
 
@@ -46,7 +54,8 @@ def test_row_marks_survive_real_open_paging_and_a_freeze_refresh(browser: Any) -
         if route.request.url == PAGE_URL:
             return route.fulfill(body=shell_html(), content_type="text/html")
         if parts.path.endswith("/events"):
-            return route.fulfill(body=open_body(state), content_type="text/event-stream")
+            opened = {**state, "_meta": {**state["_meta"], "rev": 9}}
+            return route.fulfill(body=open_body(opened), content_type="text/event-stream")
         if parts.path.endswith("/summary"):
             return route.fulfill(json={"data": summary_of(state), "revision": "r"})
         if "/sections/marks" in parts.path:
@@ -65,6 +74,19 @@ def test_row_marks_survive_real_open_paging_and_a_freeze_refresh(browser: Any) -
     context.route("**/*", answer)
     serve_modules(context)
     tab = context.new_page()
+
+    def deliver(parts: dict[str, Any], rows: dict[str, Any]) -> None:
+        previous = state["_meta"]["rev"]
+        state["_meta"]["rev"] += 1
+        tab.evaluate(
+            """async change => {
+                const main = document.querySelector('script[type=module]').src;
+                const seed = await import(new URL('seed.js', main));
+                seed.receiveChange(change);
+            }""",
+            {"from": previous, "rev": state["_meta"]["rev"], "patch": {"o": parts}, "rows": rows},
+        )
+
     tab.goto(PAGE_URL)
     loaded(tab)
     tab.click("#tasks-box > summary")
@@ -73,16 +95,19 @@ def test_row_marks_survive_real_open_paging_and_a_freeze_refresh(browser: Any) -
     tab.locator('button[data-open="tasks"]').click()
     expect(tab.locator("#item-tasks-t00020")).to_have_class(re.compile(r"\bfrozen\b"))
     expect(tab.locator("#item-tasks-t00021")).to_have_class(re.compile(r"\bheld\b"))
+    for value, is_held in ((after, False), (before, True)):
+        changed[field] = value
+        changed["marks"] = {"frozen": False, "held": is_held}
+        raw = {key: value for key, value in changed.items() if key != "marks"}
+        deliver({"tasks": {"u": [raw]}}, {"tasks": {"u": [changed["id"]], "gone": []}})
+        row = tab.locator("#item-tasks-t00021")
+        if is_held:
+            expect(row).to_have_class(re.compile(r"\bheld\b"))
+        else:
+            expect(row).not_to_have_class(re.compile(r"\bheld\b"))
     for row in state["tasks"]:
         row["marks"] = {"frozen": False, "held": False}
-    state["_meta"]["rev"] = 10
-    tab.evaluate(
-        """async () => {
-            const main = document.querySelector('script[type=module]').src;
-            const seed = await import(new URL('seed.js', main));
-            seed.receiveChange({from: 9, rev: 10, patch: {o: {freezes: {v: []}}}, rows: {}});
-        }"""
-    )
+    deliver({"freezes": {"v": []}}, {})
     expect(tab.locator("#item-tasks-t00020")).not_to_have_class(re.compile(r"\bfrozen\b"))
     expect(tab.locator("#item-tasks-t00021")).not_to_have_class(re.compile(r"\bheld\b"))
     assert reads == []
