@@ -338,3 +338,32 @@ def test_task_set_preserves_scalar_dotted_and_list_values(monkeypatch: pytest.Mo
             },
         }
     ]
+
+
+@pytest.mark.feature("task-branch-repository-aliases")
+@pytest.mark.parametrize("branch", ["recorded", ""])
+def test_task_branch_updates_every_repository_alias(monkeypatch: pytest.MonkeyPatch, branch: str) -> None:
+    from types import SimpleNamespace
+
+    sent = []
+    task = {
+        "branch": "predecessor",
+        "repository_branches": {
+            "/old/agentihooks": "stale",
+            "/prior/AGENTIHOOKS": "predecessor",
+            "/current/agentihooks": "predecessor",
+            "/workspace/bundle": "predecessor",
+        },
+    }
+    store = SimpleNamespace(config=lambda slug: SimpleNamespace(repo="/current/agentihooks"))
+    monkeypatch.setattr(ledger.ports, "swarm", lambda: SimpleNamespace(store=SimpleNamespace(connect=lambda: store)))
+    monkeypatch.setattr(ledger, "resource", lambda slug, path: task)
+    monkeypatch.setattr(ledger, "send", lambda args, kind, **fields: sent.append(fields))
+    args = ledger.build_parser().parse_args(["--slug", SLUG, "--as", "swarm", "task", "set", "t1", f"branch={branch}"])
+    ledger.cmd_task(args)
+    expected = {"/workspace/bundle": "predecessor"}
+    if branch:
+        expected.update(
+            {"/old/agentihooks": "recorded", "/prior/AGENTIHOOKS": "recorded", "/current/agentihooks": "recorded"}
+        )
+    assert sent == [{"item": "tasks/t1", "fields": {"branch": branch, "repository_branches": expected}}]
