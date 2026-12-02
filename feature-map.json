@@ -2921,17 +2921,25 @@
       ]
     },
     {
-      "id": "fleet-worker-reserved-master-ceiling",
+      "id": "hive-launch-master-lane-unreserved",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2443",
-      "behaviour": "Hosted fleet worker rows apply the same live master reservation ceilings as the quota hook so dispatcher and worker lane choices fall through to Codex or name the refused account.",
-      "seam": "FleetAccounts through HerdrRuntime worker account selection and Reservation ceiling",
+      "behaviour": "A hive launch's master lane recovers an account capacity marks reserved through capacity.unreserved, while every other lane keeps the reserved row closed.",
+      "seam": "HiveLaunch._select through capacity.unreserved for the master lane",
       "tests": [
-        "tests/test_swarm_v2_approved_accounts.py::test_fleet_worker_rows_match_the_quota_hooks_reserved_ceiling",
-        "tests/test_swarm_v2_approved_accounts.py::test_fleet_worker_choice_falls_through_reserved_claude_to_codex_or_names_its_refusal",
-        "tests/test_swarm_v2_approved_accounts.py::test_fleet_launch_picker_cannot_restore_a_reserved_account_as_a_fallback",
-        "tests/test_swarm_v2_approved_accounts.py::test_fleet_launch_picker_keeps_the_reserved_account_for_the_master_lane",
         "tests/hive/test_master_swarms.py::test_hive_launch_offers_the_reserved_account_to_the_master_lane_only"
+      ]
+    },
+    {
+      "id": "worker-routes-past-master-reservation",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-drop-worker-reservation",
+      "behaviour": "A worker's Claude or Codex account cap and quota-handoff decision no longer close at the 50/60/70 percent week ceiling a live master's presence used to set; only the account's own session band and the ordinary week-floor handoff still apply.",
+      "seam": "claude_quota_balancer.account_cap, codex_router.account_cap and hooks.context.quota_policy.evaluate with no reservation ceiling",
+      "tests": [
+        "tests/routing/test_sources.py::test_the_claude_token_source_caps_a_worker_past_the_old_three_tier_ceiling",
+        "tests/routing/test_sources.py::test_the_codex_source_caps_a_worker_past_the_old_three_tier_ceiling",
+        "tests/context/test_quota_policy.py::test_evaluate_gives_a_worker_no_handoff_past_the_old_three_tier_ceiling"
       ]
     },
     {

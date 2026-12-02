@@ -258,7 +258,6 @@ def test_aggregate_retains_the_complete_unreported_reservation_slot(redis, accou
 
 
 def test_global_capacity_preserves_api_policy_and_future_reset_fields(redis, monkeypatch):
-    from scripts.routing import reservation
     from scripts.swarm import capacity
 
     environ = {"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}
@@ -287,26 +286,9 @@ def test_global_capacity_preserves_api_policy_and_future_reset_fields(redis, mon
             {"codex-api-max-sessions": 4, "codex-api-weight": 3} if client is redis and env == environ else {}
         ),
     )
-    monkeypatch.setattr(
-        reservation,
-        "current",
-        lambda harness, env: reservation.Reservation("claude", "one", 1) if harness == "claude" else None,
-    )
     rows = capacity.accounts(environ, 100)
     assert rows == [
-        capacity.Account(
-            "claude",
-            "one",
-            "CLOSED",
-            2,
-            80,
-            30,
-            0,
-            300,
-            five_resets_at=200,
-            reserved="reserved for 1 live master: workers stop at 70% of the week",
-            unreserved_cap=6,
-        ),
+        capacity.Account("claude", "one", "OPEN", 2, 80, 30, 6, 300, five_resets_at=200),
         capacity.Account("codex", "one", "OPEN", 1, None, None, 4, kind="api", weight=3),
     ]
     registry.beat(redis, "a", {"slots": [{"harness": "claude", "account": "one", "kind": "subscription", "cap": 6}]})
@@ -322,7 +304,6 @@ def test_global_capacity_preserves_api_policy_and_future_reset_fields(redis, mon
             }
         ),
     )
-    monkeypatch.setattr(reservation, "current", lambda harness, env: None)
     assert capacity.accounts(environ, 100) == [capacity.Account("claude", "one", "OPEN", 2, 100, 100, 12)]
 
 
