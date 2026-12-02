@@ -170,9 +170,9 @@ def open_read(services: Services, slug: str, path: str, query: dict[str, Any]) -
                 "marks": {"frozen": f"{path}/{row.get('id')}" in frozen, "held": f"{path}/{row.get('id')}" in held},
             },
         )
-        for at, row in ordered[start:stop]
+        for at, row in ordered
     ]
-    return resources.open_page([*ordered[:start], *window, *ordered[stop:]], query)
+    return resources.open_page([*window[:start], *window[start:stop], *window[stop:]], query)
 
 
 def section_read(services: Services, slug: str, name: str, query: dict[str, Any]) -> dict[str, Any]:
