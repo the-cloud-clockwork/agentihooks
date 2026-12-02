@@ -2484,6 +2484,21 @@ jobs:
         if: steps.source.outputs.test_only != 'true'
         run: python -m pip install --constraint .github/test-requirements.lock coverage==7.17.0 PyYAML==6.0.3
 
+      - name: Prepare Python sources for the coverage merge
+        id: source-parse
+        if: github.event_name == 'pull_request' && needs.select.outputs.scope != 'none' && steps.source.outputs.test_only != 'true'
+        run: |
+          socket="$RUNNER_TEMP/sonar-source.sock"
+          workers=$(python .github/coverage/../../scripts/ci_cpu_quota.py)
+          python .github/coverage/prepared_xml.py .github/coverage/coverage.ini "$workers" coverage.xml "$socket" > "$socket.log" 2>&1 &
+          parser_pid=$!
+          echo "pid=$parser_pid" >> "$GITHUB_OUTPUT"
+          while [[ ! -S "$socket" ]]; do
+            kill -0 "$parser_pid" 2> /dev/null || { cat "$socket.log"; exit 1; }
+            sleep 0.1
+          done
+          echo "socket=$socket" >> "$GITHUB_OUTPUT"
+
       - name: Mint the token that reads the pull request runs' coverage
         id: app-token
         if: &branch-carry github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.select.outputs.scope != 'none' && steps.source.outputs.test_only != 'true'
@@ -2606,6 +2621,7 @@ jobs:
         env:
           SHARDS: ${{ needs.select.outputs.scope == 'selected' && needs.select.outputs.count || 20 }}
           SCOPE: ${{ needs.select.outputs.scope }}
+          SOURCE_PARSE_SOCKET: ${{ steps.source-parse.outputs.socket }}
         run: |
           [[ "${SONAR_TEST_ONLY:-false}" != true ]] || exit 0
           (
@@ -2824,6 +2840,12 @@ jobs:
         env:
           PROXY_PID: ${{ steps.proxy.outputs.pid }}
         run: kill "$PROXY_PID"
+
+      - name: Stop the source parser
+        if: always() && steps.source-parse.outputs.pid != ''
+        env:
+          PID: ${{ steps.source-parse.outputs.pid }}
+        run: kill "$PID" 2> /dev/null || true
 
   sonar-after-unit:
     name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'sonar' || 'sonar-after-unit' }}
