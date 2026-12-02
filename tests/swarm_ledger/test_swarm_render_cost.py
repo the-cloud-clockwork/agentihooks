@@ -9,6 +9,7 @@ from tests.swarm_ledger.test_context_page import FIXTURE, answer, item
 from tests.swarm_ledger.test_context_page import payload as context_payload
 from tests.swarm_ledger.test_hives_panel import HivesPage
 from tests.swarm_ledger.test_swarm_layout import NOW_MS, status
+from tests.swarm_ledger.test_swarm_layout import browser as browser
 from tests.swarm_ledger.test_swarm_layout import open_page as open_page
 
 pytestmark = pytest.mark.feature("ledger-swarm-render-cost")
