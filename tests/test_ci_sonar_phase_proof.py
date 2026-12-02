@@ -86,6 +86,7 @@ esac
     git.chmod(0o755)
     (tmp_path / ".scannerwork").mkdir()
     (tmp_path / ".scannerwork/report-task.txt").write_text("ceTaskId=task\n")
+    (tmp_path / "control-before-base.json").write_text('{"analyses":[{"key":"base"}]}')
     (tmp_path / "coverage.xml").write_text("<coverage/>\n")
     (tmp_path / "sonar-project.properties").write_text("sonar.projectKey=agentihooks\n")
     result = subprocess.run(

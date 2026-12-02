@@ -1,7 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+api() {
+  case "$1" in
+    ce/*|qualitygates/project_status*) token="$SONAR_TOKEN" ;;
+    *) token="$SONAR_READ_TOKEN" ;;
+  esac
+  curl --fail --silent --show-error --max-time 30 -H "Authorization: Bearer $token" "http://127.0.0.1:9000/api/$1"
+}
+
 case "$1" in
+  baseline)
+    mode="$2"
+    [[ "$mode" == control || "$mode" == quota ]]
+    api 'project_analyses/search?project=agentihooks&branch=dev&ps=1' > "$mode-before-base.json"
+    jq -e '.analyses | length > 0' "$mode-before-base.json"
+    ;;
   scan)
     mode="$2"
     [[ "$mode" == control || "$mode" == quota ]]
@@ -9,17 +23,14 @@ case "$1" in
     args=(-Dsonar.projectBaseDir=. "-Dsonar.python.analysis.threads=$SONAR_THREADS" "-Dsonar.pullrequest.key=$SONAR_PR" "-Dsonar.pullrequest.branch=$SONAR_PR" -Dsonar.pullrequest.base=dev)
     [[ ! -x "${SONAR_NODE:-}" ]] || args+=("-Dsonar.nodejs.executable=$SONAR_NODE")
     "$SCANNER" "${args[@]}" 2>&1 | tee "$mode-scanner.log"
+    if grep -E 'Cannot read coverage report|Line [0-9]+ is out of range' "$mode-scanner.log"; then
+      echo '::error::The scanner did not import the fixed coverage input.'
+      exit 1
+    fi
     ;;
   snapshot)
     mode="$2"
     [[ "$mode" == control || "$mode" == quota ]]
-    api() {
-      case "$1" in
-        ce/*|qualitygates/project_status*) token="$SONAR_TOKEN" ;;
-        *) token="$SONAR_READ_TOKEN" ;;
-      esac
-      curl --fail --silent --show-error --max-time 30 -H "Authorization: Bearer $token" "http://127.0.0.1:9000/api/$1"
-    }
     task=$(sed -n 's/^ceTaskId=//p' .scannerwork/report-task.txt)
     [[ -n "$task" ]]
     for attempt in {1..120}; do
@@ -51,6 +62,9 @@ case "$1" in
     api 'qualityprofiles/search?project=agentihooks' > "$mode-profiles.json"
     jq -e '.analyses | length > 0' "$mode-base.json"
     jq -e '.profiles | length > 0' "$mode-profiles.json"
+    before=$(jq -er '.analyses[0].key' "$mode-before-base.json")
+    after=$(jq -er '.analyses[0].key' "$mode-base.json")
+    [[ "$before" == "$after" ]] || { echo '::error::The baseline changed during the scan.'; exit 1; }
     git rev-parse HEAD > "$mode-inputs"
     sha256sum coverage.xml sonar-project.properties >> "$mode-inputs"
     if [[ -f lcov.info ]]; then sha256sum lcov.info >> "$mode-inputs"; fi

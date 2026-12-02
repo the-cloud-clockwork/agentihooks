@@ -28,6 +28,7 @@ def pool(label):
 
 
 MOVED = {
+    ("proofs.yml", "sonar-phases"): LIGHT,
     ("changelog.yml", "changelog"): LIGHT,
     ("changelog-seed.yml", "seed"): LIGHT,
     ("chaos.yml", "chaos"): STANDARD,

@@ -381,10 +381,10 @@ jobs:
 
   sonar-phases:
     if: inputs.proof == 'sonar-phases'
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 10
     strategy:
-      max-parallel: 1
+      max-parallel: 5
       fail-fast: true
       matrix:
         include:
@@ -416,6 +416,17 @@ jobs:
           run-id: ${{ inputs.sonar_run }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/phase-inputs
+      - name: Keep the committed probe and read the matching source revision
+        id: source
+        run: |
+          cp .github/coverage/sonar-phase-proof.sh "$RUNNER_TEMP/sonar-phase-proof.sh"
+          revision=$(sed -n 's/^head=//p' "$RUNNER_TEMP/phase-inputs/sonar-scope.txt")
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.source.outputs.revision }}
+          fetch-depth: 0
       - name: Prepare identical scanner inputs
         env:
           REF_NAME: ${{ github.ref_name }}
@@ -448,24 +459,32 @@ jobs:
           python .github/coverage/proxy.py > "$RUNNER_TEMP/sonar-proxy.log" 2>&1 &
           echo "pid=$!" >> "$GITHUB_OUTPUT"
           bash .github/coverage/sonar-retry.sh 'Sonar status' -- curl --fail --silent --show-error --max-time 10 http://127.0.0.1:9000/api/system/status
+      - name: Read the baseline before the first scan
+        env:
+          MODE: ${{ matrix.first }}
+        run: bash "$RUNNER_TEMP/sonar-phase-proof.sh" baseline "$MODE"
       - name: SonarQube Scan first (${{ matrix.first }})
         env:
           MODE: ${{ matrix.first }}
-        run: bash .github/coverage/sonar-phase-proof.sh scan "$MODE"
+        run: bash "$RUNNER_TEMP/sonar-phase-proof.sh" scan "$MODE"
       - name: Read first exact analysis
         env:
           MODE: ${{ matrix.first }}
-        run: bash .github/coverage/sonar-phase-proof.sh snapshot "$MODE"
+        run: bash "$RUNNER_TEMP/sonar-phase-proof.sh" snapshot "$MODE"
+      - name: Read the baseline before the second scan
+        env:
+          MODE: ${{ matrix.second }}
+        run: bash "$RUNNER_TEMP/sonar-phase-proof.sh" baseline "$MODE"
       - name: SonarQube Scan second (${{ matrix.second }})
         env:
           MODE: ${{ matrix.second }}
-        run: bash .github/coverage/sonar-phase-proof.sh scan "$MODE"
+        run: bash "$RUNNER_TEMP/sonar-phase-proof.sh" scan "$MODE"
       - name: Read second exact analysis
         env:
           MODE: ${{ matrix.second }}
-        run: bash .github/coverage/sonar-phase-proof.sh snapshot "$MODE"
+        run: bash "$RUNNER_TEMP/sonar-phase-proof.sh" snapshot "$MODE"
       - name: Require unchanged analysis results
-        run: bash .github/coverage/sonar-phase-proof.sh compare
+        run: bash "$RUNNER_TEMP/sonar-phase-proof.sh" compare
       - name: Retain every observation
         if: always()
         uses: actions/upload-artifact@v4
