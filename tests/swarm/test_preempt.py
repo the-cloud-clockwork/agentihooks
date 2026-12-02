@@ -591,7 +591,7 @@ def test_step_captures_selected_metadata_before_send(
     follow_up: bool,
     focused: bool,
 ) -> None:
-    rows = {key: {**row, "phase": "p1", "lane": "eng"} for key, row in ROWS.items()}
+    rows = {key: {**row, "phase": "p1", "lane": "eng", "follow_up": False} for key, row in ROWS.items()}
     for task_id, rank in (("t2", holder_rank), ("t3", waiting_rank)):
         rows[task_id].pop("rank", None)
         if rank is not None:
