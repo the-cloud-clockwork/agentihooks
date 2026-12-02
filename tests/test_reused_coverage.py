@@ -5,8 +5,8 @@ import sqlite3
 import subprocess
 import sys
 import warnings
-from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 from typing import Any
 
 import pytest
@@ -212,7 +212,7 @@ def test_the_carried_source_rejects_writes_after_attachment(tmp_path: Path, monk
     real_connect = sqlite3.connect
 
     class ReadOnlyConnection(sqlite3.Connection):
-        def execute(self, sql: str, parameters: Mapping[str, object] | Sequence[object] = ()) -> sqlite3.Cursor:
+        def execute(self, sql: str, parameters: Any = ()) -> sqlite3.Cursor:
             cursor = super().execute(sql, parameters)
             if sql.lower().startswith("attach database"):
                 with pytest.raises(sqlite3.OperationalError, match="readonly"):
@@ -245,10 +245,11 @@ def test_coverage_attachment_faults_fail_the_readonly_protection(
 ) -> None:
     import inspect
 
-    original = inspect.getsource(reused_coverage.keep)
+    function = getattr(reused_coverage, "x_keep__mutmut_orig", reused_coverage.keep)
+    original = inspect.getsource(function).replace("def x_keep__mutmut_orig(", "def keep(", 1)
     assert original.count(before) == 1
     namespace = dict(vars(reused_coverage))
-    exec(compile(original.replace(before, after), reused_coverage.__file__, "exec"), namespace)
+    exec(compile(original.replace(before, after), "<coverage-attachment-fault>", "exec"), namespace)
     monkeypatch.setattr(reused_coverage, "keep", namespace["keep"])
     with pytest.raises((sqlite3.Error, pytest.fail.Exception)):
         test_the_carried_source_rejects_writes_after_attachment(tmp_path, monkeypatch)
