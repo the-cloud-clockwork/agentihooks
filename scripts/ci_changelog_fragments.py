@@ -43,7 +43,7 @@ def added(base: Path, head: Path) -> list[str]:
     files = sorted(
         path.relative_to(head).as_posix()
         for path in (head / FOLDER).rglob("*.md")
-        if path.is_file() and path.name != "README.md"
+        if path.is_file() and path != head / FOLDER / "README.md"
     )
     return [name for name in files if not (base / name).is_file()]
 
@@ -56,7 +56,7 @@ def grade(base: Path, head: Path, branch: str, required: bool) -> tuple[list[str
     fragments = added(base, head)
     problems: list[str] = []
     for path in sorted((head / FOLDER).rglob("*.md"), key=Path.as_posix):
-        if not path.is_file() or path.name == "README.md":
+        if not path.is_file() or path == head / FOLDER / "README.md":
             continue
         name = path.relative_to(head).as_posix()
         if name not in fragments and path.read_bytes() == (base / name).read_bytes():
