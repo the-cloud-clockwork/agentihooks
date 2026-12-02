@@ -893,6 +893,21 @@ def test_a_master_hands_off_at_98_percent_of_the_week_to_the_claude_ai_login_wit
     assert _master_at(monkeypatch, 97.9, logins=[("third", 20.0)]) is None
 
 
+@pytest.mark.feature("master-floor-agrees-with-handoff-week-line")
+@pytest.mark.parametrize("threshold", [99.0, 100.0])
+def test_a_nonprimary_master_keeps_its_handoff_floor_above_the_configured_threshold(
+    monkeypatch: pytest.MonkeyPatch, threshold: float
+) -> None:
+    from scripts.routing import reservation
+
+    monkeypatch.setattr(qp, "QUOTA_HANDOFF_WEEK_PCT", threshold)
+    monkeypatch.setattr(reservation, "primary_login_ceiling", lambda account, environ: None)
+    decision = _master_at(monkeypatch, 98.0, logins=[("second", 20.0)])
+    assert decision is not None
+    assert (decision.action, decision.trigger, decision.target.account) == ("handoff", "week", "second")
+    assert _master_at(monkeypatch, 97.9, logins=[("second", 20.0)]) is None
+
+
 def test_a_master_on_the_reserved_account_at_2_percent_hands_off_to_an_open_account(monkeypatch):
     from scripts.routing import reservation
 
