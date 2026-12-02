@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1353 · 2026-12-02
+
+### 2026-12-02 · aa9518d6e561 · #14766 · @agenticore-app
+
+**Match queue report grades to the selected event and attempt**
+
+The queue acceptance report previously compared each head's selected Actions run and attempt against commit-wide latest checks, letting a newer promotion grade mask real disagreements. This change pins Actions to the exact selected run and attempt, then reads all lab attempts for that head and picks the newest queue class grade, so comparisons are correctly scoped. It also fixes a job pagination bug (now ten-item pages for Actions jobs, matching the shard verifier, with the original thousand-job cap) that caused HTTP 502s. Existing regression coverage, including mismatches, missing verdicts, and cancellations, is preserved, and lab authority itself is unchanged.
+
 ## v2.17.1351 · 2026-12-02
 
 ### 2026-12-02 · 89a9a3712bd8 · #14728 · @nestorcolt
