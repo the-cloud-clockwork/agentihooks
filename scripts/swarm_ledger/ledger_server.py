@@ -398,7 +398,7 @@ def ledger_summary(slug: str) -> dict:
 
 
 def stored_ledgers() -> Publishing:
-    return repository
+    return cast("Publishing", repository)
 
 
 def ledger_section(slug: str, name: str) -> Any:
