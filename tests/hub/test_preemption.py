@@ -81,12 +81,16 @@ def test_a_hub_started_at_time_zero_preempts_one_interval_later(rig):
     assert len(asks(rig.store, "e2")) == 1
 
 
-def test_an_urgent_task_still_waiting_a_tick_later_asks_the_lowest_holder_and_logs_it(rig, capsys):
+def test_an_urgent_task_still_waiting_a_tick_later_asks_the_lowest_holder_and_logs_it(
+    rig: SimpleNamespace, capsys: pytest.CaptureFixture[str]
+) -> None:
     poll_at(rig, 1_000)
     assert asks(rig.store, "e1") == asks(rig.store, "e2") == []
     poll_at(rig, 1_000 + preemption.INTERVAL_MS)
     sent = asks(rig.store, "e2")
     assert len(sent) == 1 and asks(rig.store, "e1") == []
+    assert sent[0].task == "t2" and sent[0].sender == preempt.SENDER
+    assert sent[0].ref == f"{preempt.REF}:t3:{1_000 + preemption.INTERVAL_MS}"
     assert sent[0].text == preempt.TEXT.format(slug=SLUG, waiting="t3", lane="eng", task="t2")
     line = f"hub: preemption swarm={SLUG}: asked e2 to hand off task t2 for urgent task t3 as message {sent[0].id}"
     assert capsys.readouterr().err.splitlines() == [line]
