@@ -197,7 +197,6 @@ def test_tabs_get_ledger_and_swarm_changes_without_polling_the_document(
     for tab in tabs:
         tab.wait_for_function("() => document.body.textContent.includes('streamed note 2')", timeout=5000)
         tab.wait_for_function("() => window.orderReads.settled === 4 && window.orderReads.pending === 0")
-        tab.evaluate("ledger => setInterval(() => fetch(ledger), 3000)", f"/api/v1/ledgers/{SLUG}")
         tab.clock.fast_forward(3000)
         tab.wait_for_function("() => window.pendingReads === 0 && window.orderReads.pending === 0")
     assert len([method for method, path in requests if path == orders_path]) == 8
