@@ -287,7 +287,9 @@ def page_session(slug: str, headers: email.message.Message) -> tuple[int, str | 
     if url and (edge or headers.get("Cf-Access-Jwt-Assertion")):
         return auth_session(url, slug, headers)
     if edge:
-        return (200, "", None) if authority.access_operator(headers.get("Cf-Access-Jwt-Assertion")) else (403, None, None)
+        return (
+            (200, "", None) if authority.access_operator(headers.get("Cf-Access-Jwt-Assertion")) else (403, None, None)
+        )
     if not switch.legacy(os.environ):
         return 503, None, None
     credential = cast("str | None", repository.token(slug))
