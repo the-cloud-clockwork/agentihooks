@@ -1000,8 +1000,8 @@ def _task_add_fields(args: argparse.Namespace) -> dict[str, Any]:
     return lists
 
 
-def _task_set_fields(values):
-    fields = dict(value.split("=", 1) for value in values if "=" in value)
+def _task_set_fields(values: list[str]) -> dict[str, Any]:
+    fields: dict[str, Any] = dict(value.split("=", 1) for value in values if "=" in value)
     if len(fields) != len(values):
         sys.exit("task set takes FIELD=VALUE pairs")
     for key in (
@@ -1030,7 +1030,7 @@ def _task_set_fields(values):
         if not isinstance(fields.get(name, {}), dict):
             sys.exit(f"task set takes {name}=VALUE or {name}.KEY=VALUE pairs, not both")
         fields.setdefault(name, {})[sub] = fields.pop(dotted)
-    return fields
+    return _task_set_objects(fields)
 
 
 def task_branch_fields(args: argparse.Namespace, fields: dict) -> dict:
@@ -1089,6 +1089,22 @@ def refuse_plain_objects(fields):
             sys.exit(
                 f"task set takes one {name}.KEY=VALUE pair per key among {allowed}, e.g. {example}, not {name}=VALUE"
             )
+
+
+def _task_set_objects(fields: dict[str, Any]) -> dict[str, Any]:
+    for name in ledger_tasks.OBJECT_FIELDS.intersection(fields):
+        value = fields[name]
+        if isinstance(value, dict):
+            continue
+        try:
+            decoded = json.loads(value)
+        except json.JSONDecodeError:
+            decoded = None
+        if not isinstance(decoded, dict):
+            refuse_plain_objects({name: value})
+            sys.exit(f"task set takes {name} as a JSON object")
+        fields[name] = decoded
+    return fields
 
 
 def cmd_prompt(args):
