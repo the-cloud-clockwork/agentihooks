@@ -55,15 +55,17 @@ function receipt(card) {
   return h("span", { class: "ctx-tags", title: card.receipt || card.receipt_state }, label(card.receipt_state));
 }
 
+let contextSignature = null;
+
 export function renderContext(sw) {
   latest = sw;
   const off = !!sw && sw.context === null;
   for (const el of [$("context-box"), document.querySelector('[data-row="context-box"]')]) el.hidden = off;
   const cards = contextCards(sw);
   $("context-count").textContent = cards.length ? `${cards.length} ${cards.length === 1 ? "task" : "tasks"}` : "none delivered";
-  const signature = JSON.stringify([cards, [...opened]]);
-  if ($("swarm-context").dataset.signature === signature) return;
-  $("swarm-context").dataset.signature = signature;
+  const signature = JSON.stringify([!!sw, cards, [...opened]]);
+  if (contextSignature === signature) return;
+  contextSignature = signature;
   $("swarm-context").replaceChildren(...(cards.length
     ? cards.map((card) => withId(cells(idCell(card.task), card.brain, card.purpose, receipt(card),
       h("div", { class: "sw-lines" }, ...card.delivery.map((text) => h("span", { text }))),

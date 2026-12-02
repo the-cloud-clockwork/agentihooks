@@ -7,7 +7,7 @@ import { appliedCaps, renderControls, renderGates, settleCaps, showNote } from "
 import { firstPage, limit, moreButton } from "./pages.js";
 import { tips } from "./state.js";
 import { renderFindingRows } from "./finding_rows.js";
-import { agentActions, reconcile, settle, titlePause } from "./lifecycle.js";
+import { agentActions, reconcile, settle, titlePause, unresolved } from "./lifecycle.js";
 import { renderHives } from "./hives.js";
 import { agentCellTips, joinCell } from "./agent_cells.js";
 import { capacityShown, liveAgents, renderRoles } from "./roles.js";
@@ -197,13 +197,15 @@ function overlayRow(sw, role) {
       : h("span", { class: "sw-ovl-none", text: "no overlay in the bundle wears this role" }));
 }
 
+let overlaysSignature = null;
+
 function renderOverlays(sw) {
   const offered = (sw && sw.overlays_available) || [];
   $("overlays-count").textContent = `${offered.length} offered` + (tips.overlays ? ` · ${tips.overlays} max` : "");
   $("overlays-apply").disabled = !sw || !!pending || !Object.keys(overlayChanges(sw)).length;
-  const signature = JSON.stringify([sw && sw.overlays_available, sw && sw.config && sw.config.overlays, overlayDraft, pending, tips.overlays]);
-  if ($("swarm-overlays").dataset.signature === signature) return;
-  $("swarm-overlays").dataset.signature = signature;
+  const signature = JSON.stringify([!!sw, sw && sw.overlays_available, sw && sw.config && sw.config.overlays, overlayDraft, pending, tips.overlays]);
+  if (overlaysSignature === signature) return;
+  overlaysSignature = signature;
   $("swarm-overlays").replaceChildren(...(sw ? ROLES.map((role) => overlayRow(sw, role)) : []));
 }
 
@@ -263,13 +265,15 @@ function quotaRow(q) {
     q.master ? label("master", "master") : h("span"));
 }
 
+let quotaSignature = null;
+
 export function renderQuota(sw, now, force) {
   if (!sw || (!force && $("swarm-quota").contains(document.activeElement))) return;
   loadRouting();
   const quota = quotaRows(sw, now);
   const signature = JSON.stringify([quota, routing]);
-  if (!force && $("swarm-quota").dataset.signature === signature) return;
-  $("swarm-quota").dataset.signature = signature;
+  if (!force && quotaSignature === signature) return;
+  quotaSignature = signature;
   $("swarm-quota").replaceChildren(...(quota.length ? quota.map(quotaRow) : [emptyRow(13, "No quota observed yet.")]));
 }
 
@@ -360,14 +364,16 @@ function terminalHead(remote) {
   if (remote !== !!found) document.dispatchEvent(new Event("columns"));
 }
 
+let agentsSignature = null;
+
 function renderAgents(sw, now = Date.now()) {
   const agents = agentRows(sw, now), live = agents.filter((a) => !a.finished), finished = agents.filter((a) => a.finished).sort((x, y) => y.since - x.since);
   $("agents-count").textContent = finished.length ? `${live.length} live · ${finished.length} finished` : `${live.length} live`;
   const remote = remoteSwarm(sw), columns = remote ? 12 : 10, row = (a) => agentRow(a, remote);
   terminalHead(remote);
-  const signature = JSON.stringify([agents, remote, pending, swarmReadError, limit("agents")]);
-  if ($("swarm-agents").dataset.signature === signature) return;
-  $("swarm-agents").dataset.signature = signature;
+  const signature = JSON.stringify([agents, remote, pending, swarmReadError, limit("agents"), unresolved()]);
+  if (agentsSignature === signature) return;
+  agentsSignature = signature;
   $("swarm-agents").replaceChildren(...(live.length ? live.map(row) : [emptyRow(columns, "No agents running. Start the swarm to work the open tasks.")]),
     ...firstPage("agents", finished, (a) => `agent-${a.name}`).map(row), moreRow("agents", finished.length, "more finished agents", columns, () => renderAgents(swarm)) || "");
 }

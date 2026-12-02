@@ -7,12 +7,14 @@ function decided(card) {
   return card && card.requested ? label(card.requested_text, "pending") : null;
 }
 
+let handoffsSignature = null;
+
 export function renderHandoffs(rows, sw) {
   const cards = new Map(((sw && sw.recovery && sw.recovery.cards) || []).map((card) => [card.seat, card]));
   $("handoff-count").textContent = `${rows.length} ${rows.length === 1 ? "seat" : "seats"}`;
   const signature = JSON.stringify([rows, (sw && sw.recovery && sw.recovery.cards) || [], pending, limit("seats")]);
-  if ($("swarm-handoffs").dataset.signature === signature) return;
-  $("swarm-handoffs").dataset.signature = signature;
+  if (handoffsSignature === signature) return;
+  handoffsSignature = signature;
   $("swarm-handoffs").replaceChildren(...(rows.length ? firstPage("seats", rows, (r) => `seat-${r.seat}`).map((r) => withId(cells(idCell(seatText(r.seat)), clock(r.at), r.reason,
     r.continuity ? label(r.continuity) : "—", r.binding ? h("span", {}, label(r.binding), r.bound_at && ` ${clock(r.bound_at)}`) : "—",
     r.awaiting ? decided(cards.get(r.seat)) || h("span", { class: "sw-ctl" }, ...(r.resume_available === false ? ["fresh"] : ["resume", "fresh"]).map((choice) => h("button", { class: "sw-btn", type: "button",

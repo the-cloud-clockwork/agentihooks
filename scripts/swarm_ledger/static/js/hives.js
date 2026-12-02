@@ -55,14 +55,16 @@ function hiveRow(hive) {
   return h("tr", { id: `hive-${hive.id}` }, ...values.map((v) => (v.nodeType ? h("td", {}, v) : h("td", { text: v }))));
 }
 
+let hivesSignature = null;
+
 export function renderHives(force) {
   loadHives();
   if ($("swarm").hidden || (!force && $("swarm-hives").contains(document.activeElement))) return;
   const list = hives || [];
   $("hives-count").textContent = hivesFailed ? "—" : `${list.filter((hive) => hive.live).length} live · ${list.length} ${list.length === 1 ? "hive" : "hives"}`;
   const signature = JSON.stringify([list, hivesFailed, pending, swarm && swarm.config && swarm.config.slug]);
-  if (!force && $("swarm-hives").dataset.signature === signature) return;
-  $("swarm-hives").dataset.signature = signature;
+  if (!force && hivesSignature === signature) return;
+  hivesSignature = signature;
   $("swarm-hives").replaceChildren(...(list.length ? list.map(hiveRow)
     : [h("tr", { class: "sw-empty" }, h("td", { colspan: "9", text: hivesFailed ? "Could not read hives." : hives ? "No hives registered." : "Reading hives…" }))]));
 }
