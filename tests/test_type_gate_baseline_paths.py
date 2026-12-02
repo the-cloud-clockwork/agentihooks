@@ -49,7 +49,7 @@ def test_missing_baseline_files_are_named_before_measurement(
     assert "::error::" in output
     assert "hooks/also_gone.py" in output
     assert "hooks/gone.py" in output
-    assert output.index("hooks/also_gone.py") < output.index("hooks/gone.py")
+    assert "hooks/also_gone.py, hooks/gone.py" in output
 
 
 @pytest.mark.feature("type-baseline-existing-files")
