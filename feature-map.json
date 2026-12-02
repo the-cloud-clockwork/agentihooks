@@ -2,6 +2,32 @@
   "fragments": true,
   "features": [
     {
+      "id": "small-reuse-compact-coverage",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-coverage-carry-small-reuse",
+      "behaviour": "Carrying a few reused tests retains exact import and test coverage in a compact database without unrelated test pages.",
+      "seam": "scripts.reused_coverage.keep",
+      "tests": [
+        "tests/test_reused_coverage.py::test_few_reused_tests_keep_compact_exact_coverage",
+        "tests/test_reused_coverage.py::test_carried_coverage_preserves_complete_sonar_reports",
+        "tests/test_reused_coverage.py::test_the_coverage_sqlite_runtime_enables_uri_paths",
+        "tests/test_reused_coverage.py::test_a_missing_coverage_source_is_never_created",
+        "tests/test_reused_coverage.py::test_the_carried_source_rejects_writes_after_attachment",
+        "tests/test_reused_coverage.py::test_coverage_attachment_faults_fail_the_readonly_protection",
+        "tests/test_reused_coverage.py::test_coverage_carry_acceptance_rejects_loss_or_no_improvement"
+      ]
+    },
+    {
+      "id": "small-reuse-import-coverage",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-coverage-carry-small-reuse",
+      "behaviour": "Coverage carry preserves unique import time arcs from artifacts that contain none of the reused tests.",
+      "seam": "scripts.ci_branch_coverage.main",
+      "tests": [
+        "tests/test_ci_branch_coverage.py::test_an_artifact_without_reused_tests_keeps_its_unique_import_coverage"
+      ]
+    },
+    {
       "id": "queue-worker-shard-plan-handoff",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-shard-collect-cost",
