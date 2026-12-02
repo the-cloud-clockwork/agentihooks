@@ -152,6 +152,7 @@ def auth(live: dict, monkeypatch: MonkeyPatch) -> Iterator[dict]:
         thread.join(timeout=2)
 
 
+@pytest.mark.feature("ledger-edge-page-session")
 def test_the_auth_service_issues_the_signed_operator_session(auth: dict) -> None:
     with allowed(auth):
         status, cookie, _ = open_session(auth, **{"Cf-Access-Jwt-Assertion": "operator-assertion"})
@@ -168,6 +169,7 @@ def test_the_auth_service_issues_the_signed_operator_session(auth: dict) -> None
     assert write(auth, **{"Cf-Access-Jwt-Assertion": "operator-assertion"}) == 403
 
 
+@pytest.mark.feature("ledger-edge-page-session")
 def test_the_auth_service_refuses_a_session_without_the_operator(auth: dict) -> None:
     with allowed(auth):
         status, cookie, body = open_session(auth, **{"Cf-Access-Jwt-Assertion": "someone"})
@@ -177,6 +179,7 @@ def test_the_auth_service_refuses_a_session_without_the_operator(auth: dict) -> 
     assert not cookie
 
 
+@pytest.mark.feature("ledger-edge-page-session")
 def test_edge_mode_without_an_auth_service_refuses_a_missing_assertion(live: dict, monkeypatch: MonkeyPatch) -> None:
     monkeypatch.delenv("AGENTIHOOKS_AUTH_URL", raising=False)
     monkeypatch.setenv("SWARM_AUTH_MODE", "edge")
@@ -188,6 +191,7 @@ def test_edge_mode_without_an_auth_service_refuses_a_missing_assertion(live: dic
     assert not cookie
 
 
+@pytest.mark.feature("ledger-edge-page-session")
 def test_edge_mode_without_an_auth_service_refuses_an_invalid_assertion(live: dict, monkeypatch: MonkeyPatch) -> None:
     monkeypatch.delenv("AGENTIHOOKS_AUTH_URL", raising=False)
     monkeypatch.setenv("SWARM_AUTH_MODE", "edge")
@@ -202,6 +206,7 @@ def test_edge_mode_without_an_auth_service_refuses_an_invalid_assertion(live: di
     assert not cookie
 
 
+@pytest.mark.feature("ledger-edge-page-session")
 def test_edge_mode_without_an_auth_service_opens_the_access_assertion(live: dict, monkeypatch: MonkeyPatch) -> None:
     monkeypatch.delenv("AGENTIHOOKS_AUTH_URL", raising=False)
     monkeypatch.setenv("SWARM_AUTH_MODE", "edge")
@@ -217,6 +222,7 @@ def test_edge_mode_without_an_auth_service_opens_the_access_assertion(live: dict
     assert json.loads(body) == {"expires_in": None}
 
 
+@pytest.mark.feature("ledger-edge-page-session")
 def test_edge_mode_without_an_auth_service_issues_no_credential(monkeypatch: MonkeyPatch) -> None:
     monkeypatch.delenv("AGENTIHOOKS_AUTH_URL", raising=False)
     monkeypatch.setenv("SWARM_AUTH_MODE", "edge")
@@ -227,6 +233,7 @@ def test_edge_mode_without_an_auth_service_issues_no_credential(monkeypatch: Mon
         assert server.page_session(SLUG, headers) == (200, None, None)
 
 
+@pytest.mark.feature("ledger-edge-page-session")
 def test_a_200_with_no_credential_sends_no_set_cookie_header(live: dict, monkeypatch: MonkeyPatch) -> None:
     monkeypatch.delenv("AGENTIHOOKS_AUTH_URL", raising=False)
     monkeypatch.setenv("SWARM_AUTH_MODE", "edge")
@@ -241,6 +248,7 @@ def test_a_200_with_no_credential_sends_no_set_cookie_header(live: dict, monkeyp
     assert json.loads(body) == {"expires_in": None}
 
 
+@pytest.mark.feature("ledger-edge-page-session")
 def test_local_mode_with_an_auth_service_keeps_the_page_session(live: dict, monkeypatch: MonkeyPatch) -> None:
     monkeypatch.setenv("AGENTIHOOKS_AUTH_URL", "http://127.0.0.1:9")
     monkeypatch.delenv("SWARM_AUTH_MODE", raising=False)
@@ -383,6 +391,7 @@ def test_a_refused_session_answers_in_plain_text(live: dict, slug: str, extra: d
     assert dict(headers)["Content-Type"] == "text/plain"
 
 
+@pytest.mark.feature("ledger-edge-page-session")
 def test_a_session_without_an_operator_answers_in_plain_text(live: dict, monkeypatch: MonkeyPatch) -> None:
     monkeypatch.delenv("AGENTIHOOKS_AUTH_URL", raising=False)
     monkeypatch.setenv("SWARM_AUTH_MODE", "edge")
@@ -466,6 +475,7 @@ def test_a_failed_auth_exchange_opens_no_session(failure: Exception, status: int
         assert server.auth_session("http://auth", "sw", email.message.Message()) == (status, None, None)
 
 
+@pytest.mark.feature("ledger-edge-page-session")
 def test_an_operator_assertion_goes_to_the_auth_service_outside_edge_mode(monkeypatch: MonkeyPatch) -> None:
     monkeypatch.setenv("AGENTIHOOKS_AUTH_URL", "http://auth")
     monkeypatch.delenv("SWARM_AUTH_MODE", raising=False)
@@ -480,6 +490,7 @@ def test_an_operator_assertion_goes_to_the_auth_service_outside_edge_mode(monkey
 @pytest.mark.parametrize(
     ("credential", "expected"), [("stored", (200, "page:stored", None)), (None, (503, None, None))]
 )
+@pytest.mark.feature("ledger-edge-page-session")
 def test_the_legacy_page_session_carries_the_stored_credential(
     monkeypatch: MonkeyPatch, credential: str | None, expected: tuple
 ) -> None:
