@@ -288,7 +288,7 @@ def _rerun_small(entries: list[dict[str, Any]], root: str) -> list[dict[str, Any
     elapsed = 0.0
     for test in tests:
         value = durations.get(test)
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 5:
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value:
             return entries
         elapsed += value
     if elapsed > 5:

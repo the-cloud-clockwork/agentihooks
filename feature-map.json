@@ -19,7 +19,9 @@
       "seam": "scripts.ci_branch_plan.main",
       "tests": [
         "tests/test_ci_branch_plan.py::test_a_small_fast_branch_reuse_set_runs_again_without_a_coverage_carry",
-        "tests/test_ci_branch_plan.py::test_unknown_or_expensive_branch_reuse_keeps_its_coverage_carry"
+        "tests/test_ci_branch_plan.py::test_unknown_or_expensive_branch_reuse_keeps_its_coverage_carry",
+        "tests/test_ci_branch_plan.py::test_small_reruns_bound_the_whole_set_count_and_total_execution_cost",
+        "tests/test_ci_branch_plan.py::test_unreadable_or_missing_measured_cost_keeps_branch_reuse"
       ]
     },
     {
