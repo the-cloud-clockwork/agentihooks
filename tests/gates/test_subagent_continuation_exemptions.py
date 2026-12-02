@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from hooks.targets.normalizer import normalize_payload
-from scripts.gates import Call, entry, modes
+from scripts.gates import Call, entry, log, modes
 from scripts.gates.budget import Budget
 from scripts.gates.subagents import SubagentBudget
 from scripts.gates.verdicts import Verdicts
@@ -28,6 +28,18 @@ def test_recon_continuations_preserve_the_shared_and_recon_launch_budgets(tmp_pa
     spend_continuations(gate, state)
     for _ in range(9):
         assert gate.decide(Call("SendMessage", {field: "scouter"}), ME, state).allowed
+    counted = log.recent("demo", home=tmp_path)
+    assert len(counted) == 17
+    assert [{key: row[key] for key in ("gate", "kind", "agent", "task", "tool", "reason")} for row in counted[8:]] == [
+        {
+            "gate": "subagents",
+            "kind": "count",
+            "agent": "engineer@1-1",
+            "task": "t1",
+            "tool": "SendMessage",
+            "reason": "mandated scouter continuation for task t1, not counted",
+        }
+    ] * 9
     assert budget.spent("t1", "continuations") == 8
     assert budget.spent("t1", "recon-scouters") == 0
     assert budget.spent("t1", "launches") == 0
