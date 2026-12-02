@@ -122,12 +122,12 @@ def test_the_parser_waits_for_coverage_and_returns_the_worker_status(
             process.terminate()
             assert process.wait(timeout=10) != 0
             assert not socket.exists()
-            return
-        _data()
-        result = subprocess.run([sys.executable, script, "--finish", str(socket)], capture_output=True, text=True)
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert process.wait(timeout=10) == 0
-        assert (tmp_path / "coverage.xml").is_file()
+        else:
+            _data()
+            result = subprocess.run([sys.executable, script, "--finish", str(socket)], capture_output=True, text=True)
+            assert result.returncode == 0, result.stdout + result.stderr
+            assert process.wait(timeout=10) == 0
+            assert (tmp_path / "coverage.xml").is_file()
     finally:
         if process.poll() is None:
             process.terminate()
