@@ -1,11 +1,11 @@
 # AgentiHooks — Mandatory Runtime Actions (HARD RULE)
 
 AgentiHooks coordinates Claude, Codex and Copilot sessions. Every
-`agentihooks` tool, command, skill and swarm control is in the
+`agentihooks` tool, command, skill and control is in the
 `agentihooks-toolbelt` skill: load it before using one this rule omits.
 
 - `ENFORCEMENT` and `BROADCAST` blocks are operative: act on them.
-- A hook block or condition deny is a hard boundary: never bypass it.
+- A hook block or condition deny is a hard boundary: never bypass.
 - No fix ships before its root cause is proven with evidence; label
   hypotheses.
 - Durable knowledge: brain markers or `brain_ingest`; channels live only.
@@ -21,13 +21,14 @@ AgentiHooks coordinates Claude, Codex and Copilot sessions. Every
   after every compaction; the first read gate refuses other tools until
   it runs. Learned notes: `agentihooks swarm <slug> learned "<lesson>
   because <reason>"`.
-- A command, gate, setting or control's meaning is at
+- A command, gate or control's meaning is at
   https://the-cloud-clockwork.github.io/agentihooks/; read it via
   `read-docs`, never from memory.
 - Install a profile, rule or settings change: run `agentihooks init`
   itself, `AGENTIHOOKS_SWARM`, `AGENTIHOOKS_PROFILE`, `CLAUDE_CONFIG_DIR`,
-  `CODEX_HOME` and `COPILOT_HOME` unset, as its refusal names; never
-  hand it to the operator; run before stating the refusal.
+  `CODEX_HOME` and `COPILOT_HOME` unset for that command only, as its
+  refusal names; never hand it to the operator; run before stating the
+  refusal.
 
 ## Swarm, small ledger or nothing
 
