@@ -19,6 +19,7 @@ def test_the_probe_changes_only_jvm_processor_reporting(tmp_path: Path) -> None:
     scanner.chmod(0o755)
     env = os.environ | {
         "SCANNER": str(scanner),
+        "SONAR_SOURCE_SHA": "source-revision",
         "SONAR_THREADS": "2",
         "SONAR_SCANNER_JAVA_OPTS": "-Xmx3g",
         "SONAR_PR": "dispatch-phase-proof",

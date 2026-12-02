@@ -20,7 +20,7 @@ case "$1" in
     mode="$2"
     [[ "$mode" == control || "$mode" == quota ]]
     [[ "$mode" != quota ]] || export SONAR_SCANNER_JAVA_OPTS="$SONAR_SCANNER_JAVA_OPTS -XX:ActiveProcessorCount=$SONAR_THREADS"
-    args=(-Dsonar.projectBaseDir=. "-Dsonar.python.analysis.threads=$SONAR_THREADS" "-Dsonar.pullrequest.key=$SONAR_PR" "-Dsonar.pullrequest.branch=$SONAR_PR" -Dsonar.pullrequest.base=dev)
+    args=(-Dsonar.projectBaseDir=. "-Dsonar.scm.revision=$SONAR_SOURCE_SHA" "-Dsonar.python.analysis.threads=$SONAR_THREADS" "-Dsonar.pullrequest.key=$SONAR_PR" "-Dsonar.pullrequest.branch=$SONAR_PR" -Dsonar.pullrequest.base=dev)
     [[ ! -x "${SONAR_NODE:-}" ]] || args+=("-Dsonar.nodejs.executable=$SONAR_NODE")
     "$SCANNER" "${args[@]}" 2>&1 | tee "$mode-scanner.log"
     if grep -E 'Cannot read coverage report|Line [0-9]+ is out of range' "$mode-scanner.log"; then

@@ -436,6 +436,8 @@ jobs:
           cp "$RUNNER_TEMP/phase-inputs/coverage.xml" coverage.xml
           if [[ -f "$RUNNER_TEMP/phase-inputs/lcov.info" ]]; then cp "$RUNNER_TEMP/phase-inputs/lcov.info" lcov.info; fi
           echo "SONAR_PR=dispatch-${REF_NAME//\//-}-phase-$SAMPLE" >> "$GITHUB_ENV"
+          revision=$(git rev-parse HEAD)
+          echo "SONAR_SOURCE_SHA=$revision" >> "$GITHUB_ENV"
           threads=$(python scripts/ci_cpu_quota.py)
           echo "SONAR_THREADS=$threads" >> "$GITHUB_ENV"
           scanner="$RUNNER_TOOL_CACHE/sonar-scanner-cli/$SONAR_SCANNER_VERSION/linux-x64"
