@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1351 · 2026-12-02
+
+### 2026-12-02 · 89a9a3712bd8 · #14728 · @nestorcolt
+
+**Announce strictly typed Sonar preparation candidate**
+
+This change registers a new frozen candidate for the Sonar preparation module, loosening the `steps` parameter's annotation from `list[dict[str, Any]]` to `object` so the strict type checker reports zero errors instead of two, while leaving both runtime isinstance checks and the active source untouched. It only updates the frozen registry and candidate pointer, a prerequisite step before the actual source file is admitted in a later pull request, enabling the upcoming Sonar speed fix to proceed on a verified, strictly typed base.
+
 ## v2.17.1347 · 2026-12-01
 
 ### 2026-12-01 · 76ec126acb6a · #14606 · @nestorcolt
