@@ -132,11 +132,15 @@ def test_pr_sonar_rejects_failed_preparation_before_downloading_coverage(result:
     steps = _workflow()["jobs"]["sonar"]["steps"]
     guard = next(step for step in steps if step.get("name") == "Require prepared pull request coverage")
     download = next(step for step in steps if (step.get("with") or {}).get("name") == "sonar-carried-coverage")
+    retry = next(step for step in steps if step.get("name") == "Download prepared pull request coverage, attempt 2")
     assert guard["env"] == {"PREPARATION_RESULT": "${{ needs.sonar-prepare.result }}"}
     assert guard["if"] == download["if"]
-    assert "continue-on-error" not in download
+    assert download["continue-on-error"] is True
+    assert "continue-on-error" not in retry
+    assert retry["if"] == f"steps.{download['id']}.outcome == 'failure'"
+    assert retry["with"] == download["with"]
     assert download["with"]["path"] == ".coverage-shards"
-    assert steps.index(guard) < steps.index(download)
+    assert steps.index(guard) < steps.index(download) < steps.index(retry)
     outcome = subprocess.run(
         ["bash", "-euo", "pipefail", "-c", guard["run"]], env={**os.environ, "PREPARATION_RESULT": result}, check=False
     )
