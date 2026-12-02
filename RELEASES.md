@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1358 · 2026-12-02
+
+### 2026-12-02 · c9520c9f7722 · #14807 · @nestorcolt
+
+**Retire the obsolete fleet worker reservation incident rule**
+
+This change removes the fleet-accounts-without-master-reservation incident rule and its fixture, replacing them with a changelog entry noting the policy's retirement. It exists because the protected scan loads incident rules from both the merge base and the head branch, so simply deleting the rule in the actual behavior-removal pull request wouldn't stop it from being flagged. This retirement must land in dev first so the upcoming worker reservation removal change can pass checks cleanly; no runtime routing, quotas, or handoff logic are affected.
+
 ## v2.17.1357 · 2026-12-02
 
 ### 2026-12-02 · f0dff99c7138 · #14774 · @agenticore-app
