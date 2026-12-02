@@ -423,7 +423,7 @@ jobs:
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
-      actions: write
+      actions: read
       contents: read
     outputs:
       key: ${{ steps.stored.outputs.cache-matched-key }}
@@ -808,32 +808,12 @@ jobs:
         run: git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
 
       - name: Lint before shard admission
-        id: pr_admission_lint
         if: github.event_name == 'pull_request'
         run: python -m ruff check hooks/ scripts/ tests/
 
-      - name: Cancel remaining pull request jobs after Lint before shard admission
-        if: ${{ failure() && github.event_name == 'pull_request' && steps.pr_admission_lint.outcome == 'failure' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CHEAP_CHECK: Lint before shard admission
-        run: |
-          echo "::error::$CHEAP_CHECK failed; cancelling remaining pull request jobs."
-          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
-
       - name: Format before shard admission
-        id: pr_admission_format
         if: github.event_name == 'pull_request'
         run: python -m ruff format --check hooks/ scripts/ tests/
-
-      - name: Cancel remaining pull request jobs after Format before shard admission
-        if: ${{ failure() && github.event_name == 'pull_request' && steps.pr_admission_format.outcome == 'failure' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CHEAP_CHECK: Format before shard admission
-        run: |
-          echo "::error::$CHEAP_CHECK failed; cancelling remaining pull request jobs."
-          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
       - name: Size before shard admission
         if: github.event_name == 'pull_request'

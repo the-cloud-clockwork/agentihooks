@@ -10,8 +10,6 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE = "Refuse changelog fragments named off the branch or opening without a section heading"
 CHEAP = [
-    ("select", "Lint before shard admission"),
-    ("select", "Format before shard admission"),
     ("lint", "Lint check"),
     ("lint", "Format check"),
     ("lint-actions", RELEASE),
@@ -102,12 +100,14 @@ def test_selected_tests_keep_parallel_dependencies_and_independent_failure_signa
     assert jobs["unit-selected"]["needs"] == ["select", "lab-verdict"]
     assert jobs["unit-selected"]["strategy"]["fail-fast"] is False
     assert jobs["unit-selected"]["permissions"] == {"contents": "read"}
+    assert jobs["select"]["permissions"] == {"actions": "read", "contents": "read"}
+    assert "needs.select.result == 'success'" in jobs["unit-selected"]["if"]
     assert "pr-cheap-checks" not in jobs
     assert "pr-cheap-checks" not in jobs["gate-required"]["needs"]
     assert not (ROOT / ".github/workflows/pr-cheap-fail-fast.yml").exists()
 
 
-def test_only_the_five_named_cheap_checks_can_cancel() -> None:
+def test_only_the_three_named_cheap_checks_can_cancel() -> None:
     jobs = _jobs()
     found = [
         (job, step["env"]["CHEAP_CHECK"])
