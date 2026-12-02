@@ -5,9 +5,32 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import TypeAlias
+
+JsonValue: TypeAlias = dict[str, "JsonValue"] | list["JsonValue"] | str | int | float | bool | None
 
 
-def test_page_replay_driver_rejects_the_chat_fault(tmp_path):
+def first_difference(base: JsonValue, head: JsonValue, path: str = "$") -> str | None:
+    if isinstance(base, dict) and isinstance(head, dict):
+        if base.keys() != head.keys():
+            return f"{path}: keys {sorted(base)} != {sorted(head)}"
+        for key, value in base.items():
+            found = first_difference(value, head[key], f"{path}.{key}")
+            if found is not None:
+                return found
+        return None
+    if isinstance(base, list) and isinstance(head, list):
+        if len(base) != len(head):
+            return f"{path}: length {len(base)} != {len(head)}"
+        for index, (left, right) in enumerate(zip(base, head, strict=True)):
+            found = first_difference(left, right, f"{path}[{index}]")
+            if found is not None:
+                return found
+        return None
+    return None if type(base) is type(head) and base == head else f"{path}: {base!r} != {head!r}"
+
+
+def test_page_replay_driver_rejects_the_chat_fault(tmp_path: Path) -> None:
     root = Path(__file__).resolve().parents[2]
     subprocess.run(
         [
@@ -49,6 +72,17 @@ def test_page_replay_driver_rejects_the_chat_fault(tmp_path):
     print(result.stderr)
     for log in sorted(logs.glob("*.log")):
         print(f"{log.name}: {log.read_text()}")
+    report = Path(os.environ.get("PROOF_REPORT_DIR", str(tmp_path / "reports"))) / "ledger-equivalence"
+    report.mkdir(parents=True, exist_ok=True)
+    snapshots = {}
+    for snapshot in sorted(tmp_path.glob("*-page.json")):
+        shutil.copy2(snapshot, report / snapshot.name)
+        snapshots[snapshot.stem] = json.loads(snapshot.read_text())
+    if "base-page" in snapshots and "head-page" in snapshots:
+        difference = first_difference(snapshots["base-page"], snapshots["head-page"])
+        message = difference or "identical base and head snapshots"
+        (report / "first-difference.txt").write_text(message + "\n")
+        print(message)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "planted chat fault rejected" in result.stdout
     clean = json.loads((tmp_path / "head-page.json").read_text())
