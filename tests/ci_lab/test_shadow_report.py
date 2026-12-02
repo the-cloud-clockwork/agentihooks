@@ -393,7 +393,7 @@ def test_the_report_command_reads_live_heads_through_the_github_api(
 ) -> None:
     runs = f"repos/{REPOSITORY}/actions/workflows/test.yml/runs?event=merge_group&status=completed"
     checks = f"repos/{REPOSITORY}/commits/{HEAD}/check-runs?filter=all"
-    jobs = f"repos/{REPOSITORY}/actions/runs/91/attempts/2/jobs?per_page=100&page=1"
+    jobs = f"repos/{REPOSITORY}/actions/runs/91/attempts/2/jobs?per_page=10&page=1"
     answers = {
         f"{runs}&per_page=100&page=1": {"workflow_runs": [{"head_sha": HEAD, "id": 91, "run_attempt": 2}] * 100},
         f"{runs}&per_page=100&page=2": {"workflow_runs": []},
@@ -491,7 +491,7 @@ def window_of(event: str, lab_minute: int) -> dict[str, dict[str, Any]]:
         f"repos/{REPOSITORY}/commits/{HEAD}/check-runs?filter=latest&per_page=100&page=1": {"check_runs": found},
     }
     if event == "merge_group":
-        result[f"repos/{REPOSITORY}/actions/runs/91/attempts/2/jobs?per_page=100&page=1"] = {
+        result[f"repos/{REPOSITORY}/actions/runs/91/attempts/2/jobs?per_page=10&page=1"] = {
             "jobs": [found[0], found[2]]
         }
         result[f"repos/{REPOSITORY}/commits/{HEAD}/check-runs?filter=all&per_page=100&page=1"] = {

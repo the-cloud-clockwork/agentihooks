@@ -111,7 +111,7 @@ def test_actions_are_read_from_the_selected_run_and_attempt() -> None:
     assert heads[0].actions.outcome == "pass"
     assert getattr(heads[0], "run_id", None) == 91
     assert getattr(heads[0], "run_attempt", None) == 2
-    assert f"repos/{REPO}/actions/runs/91/attempts/2/jobs?per_page=100&page=1" in calls
+    assert f"repos/{REPO}/actions/runs/91/attempts/2/jobs?per_page=10&page=1" in calls
     assert getattr(heads[0], "lab_check_id", None) == 20
     assert getattr(heads[0], "lab_grade", None) == "grade-v1-queue-20"
     report = shadow_report.render("tests", "merge_group", heads, shadow_report.rule(1, "merge_group"))

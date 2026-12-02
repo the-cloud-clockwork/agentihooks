@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import scripts.ci_budget.rate_limit
+from scripts.ci_gate_shards import JOB_PAGE
 from scripts.ci_lab import shadow
 from scripts.ci_lab.webhooks import CHECK_PREFIX
 from scripts.ci_lab_verdict import WAIT_S
@@ -277,12 +278,12 @@ def render(gate: str, event: str, heads: Sequence[Head], window: Rule) -> str:
     return "".join(f"{text}\n" for text in lines)
 
 
-def pages(fetch: Fetch, path: str, field: str) -> Iterator[Mapping[str, Any]]:
+def pages(fetch: Fetch, path: str, field: str, per_page: int = PER_PAGE) -> Iterator[Mapping[str, Any]]:
     separator = "&" if "?" in path else "?"
-    for page in range(1, PAGES + 1):
-        items = fetch(f"{path}{separator}per_page={PER_PAGE}&page={page}")[field]
+    for page in range(1, PAGES * PER_PAGE // per_page + 1):
+        items = fetch(f"{path}{separator}per_page={per_page}&page={page}")[field]
         yield from items
-        if len(items) < PER_PAGE:
+        if len(items) < per_page:
             return
 
 
@@ -311,7 +312,7 @@ def queue_head(
     sha = str(run["head_sha"])
     run_id, attempt = int(run["id"]), int(run["run_attempt"])
     path = f"repos/{repository}/actions/runs/{run_id}/attempts/{attempt}/jobs"
-    jobs = [{**job, "app": {"slug": shadow.ACTIONS}} for job in pages(fetch, path, "jobs")]
+    jobs = [{**job, "app": {"slug": shadow.ACTIONS}} for job in pages(fetch, path, "jobs", per_page=JOB_PAGE)]
     checks = [
         check
         for check in check_runs(fetch, repository, sha, all_attempts=True)
