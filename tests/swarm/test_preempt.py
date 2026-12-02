@@ -568,3 +568,69 @@ def test_run_captures_every_lane_before_send(store: RedisStore, monkeypatch: pyt
         "plan": {"held": 1, "cap": 0},
         "review": {"held": 0, "cap": 1},
     }
+
+
+@pytest.mark.feature("swarm-preempt-decision-snapshot")
+@pytest.mark.parametrize(
+    "targets,holder_rank,waiting_rank,follow_up,focused",
+    [
+        ((), None, "urgent", False, False),
+        (("tasks/t2",), "normal", "urgent", False, True),
+        (("phases/p1",), "high", "urgent", False, True),
+        (("lane:eng",), "low", "urgent", False, True),
+        (("tasks/t2",), "urgent", "urgent", True, True),
+        (("tasks/t3",), None, None, False, False),
+    ],
+)
+def test_step_captures_selected_metadata_before_send(
+    store: RedisStore,
+    monkeypatch: pytest.MonkeyPatch,
+    targets: tuple[str, ...],
+    holder_rank: str | None,
+    waiting_rank: str | None,
+    follow_up: bool,
+    focused: bool,
+) -> None:
+    rows = {key: {**row, "phase": "p1", "lane": "eng"} for key, row in ROWS.items()}
+    for task_id, rank in (("t2", holder_rank), ("t3", waiting_rank)):
+        rows[task_id].pop("rank", None)
+        if rank is not None:
+            rows[task_id]["rank"] = rank
+    rows["t2"]["follow_up"] = follow_up
+    document = {
+        "tasks": list(rows.values()),
+        "phases": [{"id": "p1"}],
+        "freezes": [{"verb": "focus", "target": target} for target in targets],
+    }
+    ready = {"eng": ([rows["t3"]], [holder("e2", "t2")])}
+    assert preempt.step(SLUG, store, rows, document, ready, 1) == []
+    original = InboxStore.send
+
+    def send(inbox: InboxStore, *args: Any, **kwargs: Any) -> Any:
+        rows["t2"]["rank"] = "critical"
+        rows["t3"]["rank"] = "low"
+        document["freezes"].clear()
+        document["phases"].clear()
+        return original(inbox, *args, **kwargs)
+
+    monkeypatch.setattr(InboxStore, "send", send)
+    actions = preempt.step(SLUG, store, rows, document, ready, 2)
+    assert len(actions) == 1
+    assert json.loads(actions[0].split(" decision=", 1)[1]) == {
+        "lanes": {},
+        "holder_focused": focused,
+        "holder_rank": holder_rank,
+        "waiting_rank": waiting_rank,
+    }
+
+
+@pytest.mark.feature("swarm-preempt-decision-snapshot")
+def test_multiple_asks_keep_their_own_selected_metadata(store: RedisStore) -> None:
+    ready = full("t3", "t4")
+    assert preempt.step(SLUG, store, ROWS, doc(), ready, 1) == []
+    actions = preempt.step(SLUG, store, ROWS, doc(), ready, 2)
+    assert len(actions) == 2
+    assert [json.loads(action.split(" decision=", 1)[1]) for action in actions] == [
+        {"lanes": {}, "holder_focused": False, "holder_rank": None, "waiting_rank": "urgent"},
+        {"lanes": {}, "holder_focused": False, "holder_rank": "high", "waiting_rank": "urgent"},
+    ]
