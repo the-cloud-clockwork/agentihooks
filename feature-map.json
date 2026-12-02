@@ -2,6 +2,16 @@
   "fragments": true,
   "features": [
     {
+      "id": "small-reuse-compact-coverage",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-coverage-carry-small-reuse",
+      "behaviour": "Carrying a few reused tests retains exact import and test coverage in a compact database without unrelated test pages.",
+      "seam": "scripts.reused_coverage.keep",
+      "tests": [
+        "tests/test_reused_coverage.py::test_few_reused_tests_keep_compact_exact_coverage"
+      ]
+    },
+    {
       "id": "small-reuse-import-coverage",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-coverage-carry-small-reuse",

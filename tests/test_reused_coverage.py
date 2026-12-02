@@ -33,6 +33,45 @@ def _arcs(path: Path) -> dict[str, set[tuple[int, int]]]:
     return {name: set(data.arcs(name)) for name in data.measured_files()}
 
 
+@pytest.mark.feature("small-reuse-compact-coverage")
+@pytest.mark.parametrize("arcs", [True, False])
+def test_few_reused_tests_keep_compact_exact_coverage(tmp_path: Path, arcs: bool) -> None:
+    source = tmp_path / "source.coverage"
+    data = CoverageData(basename=str(source))
+    for context, values in (("", [1]), ("tests/test_a.py::test_kept|run", [2])):
+        data.set_context(context)
+        if arcs:
+            data.add_arcs({"hooks/kept.py": [(value, value + 1) for value in values]})
+        else:
+            data.add_lines({"hooks/kept.py": values})
+    data.add_file_tracers({"hooks/kept.py": "plugin"})
+    data.set_context("tests/test_a.py::test_other|run")
+    if arcs:
+        data.add_arcs({"hooks/other.py": [(value, value + 1) for value in range(20_000)]})
+    else:
+        data.add_lines({"hooks/other.py": range(1, 8_000_000, 256)})
+    data.write()
+    original = source.read_bytes()
+    out = tmp_path / "kept.coverage"
+    assert reused_coverage.keep(source, out, {"tests/test_a.py::test_kept"}, {}) == 1
+    kept = CoverageData(basename=str(out))
+    kept.read()
+    assert kept.measured_files() == {"hooks/kept.py"}
+    assert kept.measured_contexts() == {"", "tests/test_a.py::test_kept|run"}
+    assert kept.lines("hooks/kept.py") == ([1, 2, 3] if arcs else [1, 2])
+    assert kept.file_tracer("hooks/kept.py") == "plugin"
+    if arcs:
+        assert set(kept.arcs("hooks/kept.py") or []) == {(1, 2), (2, 3)}
+    with sqlite3.connect(source) as before, sqlite3.connect(out) as after:
+        for table in ("coverage_schema", "meta", "tracer"):
+            assert (
+                before.execute(f"select * from {table}").fetchall()
+                == after.execute(f"select * from {table}").fetchall()
+            )
+    assert source.read_bytes() == original
+    assert out.stat().st_size < source.stat().st_size / 8
+
+
 def _steps(job: str) -> dict[str, dict]:
     return {step.get("name"): step for step in yaml.safe_load(WORKFLOW.read_text())["jobs"][job]["steps"]}
 
