@@ -1127,6 +1127,29 @@ def test_a_running_inbox_wait_publishes_even_when_another_swarm_is_paused(
     assert Progress(rig.store.redis, SLUG).read(ME).outcome == "pushed"
     assert len(rig.ledger.comments) == 1
 
+@pytest.mark.feature("paused-swarm-holds-stop-publication")
+@pytest.mark.parametrize("dirty", [False, True])
+def test_a_pause_config_redis_error_keeps_publication_and_dirty_work_obligations(
+    monkeypatch: pytest.MonkeyPatch, rig: SimpleNamespace, dirty: bool
+) -> None:
+    from redis.exceptions import RedisError
+
+    def broken(slug: str) -> NoReturn:
+        raise RedisError("configuration unavailable")
+
+    monkeypatch.setattr(rig.store, "config", broken)
+    rig.ledger.task["pr_url"] = RUNNING_URL
+    head = rig.commit()
+    if dirty:
+        (rig.tree / "work").write_text("uncommitted")
+    result = rig.stop()
+    assert result.allowed is not dirty
+    if dirty:
+        assert TEMPLATE in result.reason
+    assert rig.remote_head() == head
+    assert Progress(rig.store.redis, SLUG).read(ME).outcome == "pushed"
+    assert len(rig.ledger.comments) == 1
+
 
 def with_task(rig, state):
     rig.ledger.state = lambda slug: {

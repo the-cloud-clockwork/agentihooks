@@ -8,6 +8,7 @@
     "tests/gates/test_push_stop.py::test_a_paused_inbox_wait_holds_publication_until_the_same_swarm_resumes",
     "tests/gates/test_push_stop.py::test_a_paused_inbox_wait_still_requires_dirty_work_to_be_committed",
     "tests/gates/test_push_stop.py::test_a_paused_swarm_without_a_live_wait_retains_the_work_refusal",
-    "tests/gates/test_push_stop.py::test_a_running_inbox_wait_publishes_even_when_another_swarm_is_paused"
+    "tests/gates/test_push_stop.py::test_a_running_inbox_wait_publishes_even_when_another_swarm_is_paused",
+    "tests/gates/test_push_stop.py::test_a_pause_config_redis_error_keeps_publication_and_dirty_work_obligations"
   ]
 }
