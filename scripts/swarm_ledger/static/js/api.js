@@ -32,7 +32,7 @@ export function readContextEvidence(task, ref) {
 }
 
 export function readSection(name, offset = 0, limit = 100) {
-  const query = ["meta", "marks", "phase_status"].includes(name) ? "" : `?offset=${offset}&limit=${limit}`;
+  const query = ["meta", "phase_status"].includes(name) ? "" : `?offset=${offset}&limit=${limit}`;
   return fetch(`${API_V1}/sections/${name}${query}`, { cache: "no-store" });
 }
 

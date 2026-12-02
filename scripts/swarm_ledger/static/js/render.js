@@ -309,7 +309,7 @@ function listInto(id, items, make, idOf = (i) => `item-${id}-${i.id}`, tail = nu
 function sectionNotices(name, direct) {
   if (direct) readNotice(name, name, false);
   if (name === "phases") for (const part of ["plans", "slices", "phase_status"]) readNotice(part, "phases", false);
-  if (name === "outline") for (const part of ["marks", "freezes"]) readNotice(part, "outline", false);
+  if (name === "outline") readNotice("freezes", "outline", false);
   if (name === "stats") readNotice("meta", "overview", false);
 }
 

@@ -91,14 +91,14 @@ backfill:
 All three top level fields, `classes`, `budget` and `backfill`, are required; unknown fields
 are refused. Classes must be unique names from the list above, and the daily budget must be
 positive. Shed fractions and `auditShare` range from 0 to 1; `moduleSweeps` is a boolean. Only
-`backfill`, `promotion` and `queue` may have shed thresholds. Each threshold is the fraction of
-the daily budget spent; reaching it sheds that class and every less urgent class. In this
-example, backfill is shed at half the daily budget remaining, promotion at a quarter and queue
-at a tenth; each stays shed as the remaining budget falls further.
-Only queue, promotion and backfill work spend this budget. Hotfix and pull request core
+`backfill` and `promotion` have active shed thresholds. A legacy `queue` threshold is accepted
+but has no effect. Each threshold is the fraction of the daily budget spent; reaching it
+sheds that class and every less urgent sheddable class. In this example, backfill is shed at half
+the daily budget remaining and promotion at a quarter; each stays shed as the remaining budget falls further.
+Only promotion and backfill work spend this budget. Queue, hotfix and pull request core
 minutes are counted in separate daily counters and remain visible in the per class
 `ci_lab_core_seconds_total` metric. They do not reduce the sheddable budget.
-Hotfix and pull request work remain admitted. All counters roll over on the next UTC day. Until
+Queue, hotfix and pull request work remain admitted. All counters roll over on the next UTC day. Until
 then the queued units of a shed class wait in the queue, and its running units finish. See
 [Scheduler loop](#scheduler-loop) for admission rules.
 
@@ -645,7 +645,7 @@ inhibit_rules:
 |---|---|---|---|---|
 | `CILabQueueWaitHigh` | The predicted wait of the hotfix, pull request or queue class is over 1200 seconds, the 20 minute default past which the [lab behind claim hold](swarm-thresholds.md#lab-behind-claim-hold) holds new eng claims. A [wait the lab cannot predict](#a-wait-the-lab-cannot-predict) reads `+Inf` and fires it too, while the claim hold reads that wait as 0. Promotion and backfill never fire it | 10 minutes | class | Slots busy against slots total, and whether the worker pool sits at its maximum |
 | `CILabWorkersPending` | At least one `ci-lab-worker-*` pod in `ci-lab` is Pending | 15 minutes | the pool | The `cluster-autoscaler-oci-status` ConfigMap for the CI pool, and whether no CI node can make room by preempting pods below a worker's priority, see [Worker scheduling priority](#worker-scheduling-priority) |
-| `CILabBudgetShedding` | `ci_lab_class_shed` is 1 for a class: the share of the day's core budget spent reached that class's shed fraction or a more urgent class's, so its units wait for the budget to reset. Only backfill, promotion and queue shed | 5 minutes | class | Budget left on the dashboard and the shed fractions in the runtime config at `CI_LAB_RUNTIME_CONFIG` |
+| `CILabBudgetShedding` | `ci_lab_class_shed` is 1 for a class: the share of the day's core budget spent reached that class's shed fraction or a more urgent class's, so its units wait for the budget to reset. Only backfill and promotion shed | 5 minutes | class | Budget left on the dashboard and the shed fractions in the runtime config at `CI_LAB_RUNTIME_CONFIG` |
 | `CILabPullRequestBlockedByCap` | Pull request units are queued, every slot is busy, and any HorizontalPodAutoscaler in `ci-lab`, in the deployed chart the one KEDA builds from the [worker ScaledObject](#packing), wants at least its maximum replicas. An autoscaler at its maximum in another namespace does not count | 10 minutes | the pool; its value is the queued pull request units | The worker maximum and the CI node cap; raising either is the operator's elasticity budget |
 | `CILabSchedulerBlind` | Prometheus holds no `ci_lab_slots_wanted` series while the `ci-lab-scheduler` Deployment asks for at least one replica. A scheduler scaled to zero, or no Deployment, keeps it silent | 10 minutes | the scheduler | The scheduler's scrape target and port `9108`; the worker ScaledObject sizes the worker pool from this gauge and holds `elasticity.floorWorkers` while it is missing |
 | `CILabCacheMissRatioHigh` | The git or uv node cache missed more than half its lookups over 30 minutes, with at least 10 misses. A cache with misses and no hit series counts its hits as 0. The verdict cache never fires it | 15 minutes | cache | The node cache DaemonSet on the CI nodes and the age of its git mirror |
@@ -2933,6 +2933,9 @@ defines it, is retired when both of these hold:
   `pending` in this pass. A waiting job a worker leased after the summary, or whose record is gone,
   does not count.
 
+Current budget policy never sheds queue work. The shed-specific rows below describe legacy
+scheduler behavior retained for an explicitly supplied queue shed state.
+
 | Merge group grade | Queue class | Outcome |
 |---|---|---|
 | A `gh-readonly-queue` ref carries its head | Any | Keeps grading. Its held units wait for the reset, and `enqueued <n> units of <run>` adds them to the queue then |
@@ -2951,18 +2954,16 @@ grade of any repository grades the same head. Nothing is posted.
 
 #### Queue shed configuration
 
-The rule has no switch of its own. It applies whenever the runtime config's `budget` block, which
-the config requires, sheds the queue class. With the example in
-[Runtime configuration](#runtime-configuration), 600 core minutes a day with `queue: 0.9`, the
-queue class sheds once 540 core minutes of the UTC day are spent. From the next pass, the merged
-grades still waiting on it are retired. The day's spend is the Redis counter
-`agentihooks-ci:budget:<YYYY-MM-DD>`, keyed by UTC date, so the reset is the first pass of the next
-UTC day.
+Queue work never sheds, even after the day's shared pool is spent. Existing `queue` shed
+thresholds still validate but are ignored. Queue completion minutes use the separate daily Redis
+counter `agentihooks-ci:budget:<YYYY-MM-DD>:queue`; only promotion and backfill spend the shared
+`agentihooks-ci:budget:<YYYY-MM-DD>` counter. Existing mixed historical spending stays intact,
+and queue admission recovers immediately after the new scheduler starts without clearing it.
 
-A class without a fraction sheds only when a later class in the shed order (backfill, promotion,
-queue) sheds. Queue is last, so a config without a `queue` fraction never sheds it: merged grades
-always grade to their verdict, and the admission step enqueues each held queue unit no later than
-the next pass. A complete runtime config without a `queue` fraction:
+A class without a fraction sheds only when a later class in the shed order (backfill, promotion)
+sheds. Queue is outside that order, so merged grades keep grading to their verdict and the
+admission step enqueues each held queue unit no later than the next pass. A complete runtime
+config without the inactive legacy `queue` fraction:
 
 ```yaml
 classes:
@@ -2986,8 +2987,9 @@ mounting it. The scheduler reads the file at startup.
 
 #### Queue shed in the scheduler log
 
-With the example budget, one day reads as follows in the scheduler log. A pass that crosses several
-thresholds at once prints one `shed` line per newly shed class, each with the same share.
+Older scheduler releases could shed queue work. The following log describes that legacy state;
+current budget policy produces only the backfill and promotion shed lines. A pass that crosses
+several active thresholds at once prints one `shed` line per newly shed class, each with the same share.
 
 | When | Action line | What happened |
 |---|---|---|

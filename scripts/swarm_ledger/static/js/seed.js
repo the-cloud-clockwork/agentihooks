@@ -2,16 +2,17 @@ import { readOpen, readSection, readThread } from "./api.js";
 import { clearReads, readFailed, readPending, resourceRead, retryReads } from "./read_state.js";
 import { closedRow, doc, meta, receiveLedger, resume } from "./sync.js";
 
-const FIRST = { tasks: 20, phases: 40, followups: 50, alerts: 50, slices: 100, freezes: 100 };
+const FIRST = { tasks: 20, phases: 40, followups: 50, alerts: 50, slices: 100, freezes: 100, plans: 50 };
 const NEWEST = { notifications: 50 };
-const PARTS = ["priorities", "questions", "notes", "chat", "artifacts", "artifact_trash", "sources", "plans", "marks", "phase_status"];
+const PARTS = ["priorities", "questions", "notes", "chat", "artifacts", "artifact_trash", "sources", "phase_status"];
+const GRAPH = ["plans", "phases", "slices", "tasks"];
 const pendingSummary = new Set();
 let booting = false;
 let shown = false;
 let generation = 0;
 const versions = {};
 const completing = {};
-const COMPLETE = ["slices", "freezes"];
+const COMPLETE = ["slices", "freezes", "plans"];
 const OPEN_PAGE = 50;
 const OPEN = "open";
 const OUT = "out";
@@ -40,6 +41,16 @@ async function openPage(name, offset, limit) {
   const reply = await answer(await readOpen(name, offset, limit));
   noteThreads(name, reply.data);
   return reply;
+}
+
+async function openPages(name, limit) {
+  const rows = [];
+  while (rows.length < limit) {
+    const reply = await openPage(name, rows.length, Math.min(OPEN_PAGE, limit - rows.length));
+    rows.push(...reply.data);
+    if (reply.next_offset === null || reply.next_offset === undefined || !reply.data.length) break;
+  }
+  return { data: rows };
 }
 
 function same(older, newer) {
@@ -93,8 +104,9 @@ function loadPart(name) {
 function loadFirst(name, limit) {
   const turn = generation, version = versions[name];
   return resourceRead(`ledger/${name}`, async () => {
+    if (!(name in NEWEST)) return openPages(name, Math.max(limit, openRead[name] || 0));
     const first = await openPage(name, 0, limit);
-    return name in NEWEST && first.total > limit ? openPage(name, first.total - limit, limit) : first;
+    return first.total > limit ? openPage(name, first.total - limit, limit) : first;
   }, (reply) => {
     if (turn !== generation || version !== versions[name]) return;
     positions[name] = new Map();
@@ -218,6 +230,21 @@ export function receiveSnapshot(ledger) {
   resume();
 }
 
+function changedRows(part) {
+  return part.v || [...(part.u || []), ...(part.add || [])];
+}
+
+function markInputsChanged(parts, rows) {
+  if (["freezes", "plans", "phases", "slices", "marks"].some((key) => key in parts)) return true;
+  if (!parts.tasks) return false;
+  const before = new Map((held.tasks || []).map((row) => [row.id, row]));
+  const fields = ["phase", "slice", "plan", "merged_into", "state", "lane", "depends_on", "parked_on", "enhances", "rank", "out_of_scope", "done", "kind"];
+  return rows.tasks?.gone?.length > 0 || changedRows(parts.tasks).some((row) => {
+    const previous = before.get(row.id);
+    return !previous || fields.some((key) => JSON.stringify(previous[key]) !== JSON.stringify(row[key]));
+  });
+}
+
 export function receiveChange(change) {
   newest = Math.max(newest, change.rev);
   const parts = (change.patch && change.patch.o) || {};
@@ -227,7 +254,7 @@ export function receiveChange(change) {
   if (booting) {
     eventRev = change.rev;
     for (const key of touched) clearReads(`ledger/${key === "_meta" ? "meta" : key}`, true);
-    refreshSummary(touched);
+    refreshSummary([...touched, ...(markInputsChanged(parts, rows) ? GRAPH : [])]);
     return;
   }
   if (!held) return;
@@ -242,6 +269,7 @@ export function receiveChange(change) {
     return;
   }
   eventRev = change.rev;
+  const refreshMarks = markInputsChanged(parts, rows);
   const reload = touched.filter((key) => readFailed(`ledger/${key}`) || readPending(`ledger/${key}`));
   for (const key of touched) {
     const name = key === "_meta" ? "meta" : key;
@@ -251,9 +279,12 @@ export function receiveChange(change) {
   const next = { ...held };
   for (const [name, ids] of Object.entries(rows)) {
     const part = parts[name] || {};
-    const bodies = new Map((part.v || [...(part.u || []), ...(part.add || [])]).map((row) => [row.id, row]));
+    const bodies = new Map(changedRows(part).map((row) => [row.id, row]));
     const gone = new Set(ids.gone);
-    const list = (held[name] || []).filter((row) => !gone.has(row.id)).map((row) => bodies.get(row.id) || row);
+    const list = (held[name] || []).filter((row) => !gone.has(row.id)).map((row) => {
+      const body = bodies.get(row.id);
+      return body ? { ...body, ...(body.marks === undefined && row.marks ? { marks: row.marks } : {}) } : row;
+    });
     const known = new Set(list.map((row) => row.id));
     const added = ids.u.filter((id) => !known.has(id) && bodies.has(id)).map((id) => bodies.get(id));
     for (const row of added) countLoaded(name, row);
@@ -264,7 +295,7 @@ export function receiveChange(change) {
   heldRev = change.rev;
   receiveLedger(held);
   resume();
-  refreshSummary([...Object.keys(parts).filter((key) => !(key in rows)), ...reload]);
+  refreshSummary([...Object.keys(parts).filter((key) => !(key in rows)), ...reload, ...(refreshMarks ? GRAPH : [])]);
 }
 
 export function remoteComments(key) {

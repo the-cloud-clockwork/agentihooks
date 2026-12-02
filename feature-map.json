@@ -804,7 +804,7 @@
         "tests/swarm_ledger/test_open_read_bounds.py::test_open_page_stops_before_an_oversized_second_row_and_returns_the_rows_already_selected",
         "tests/swarm_ledger/test_open_read_bounds.py::test_open_page_refuses_an_oversized_first_row_with_resource_too_large",
         "tests/swarm_ledger/test_open_read_bounds.py::test_open_read_tasks_path_reads_task_rows_and_folds_in_the_frozen_marks",
-        "tests/swarm_ledger/test_open_read_bounds.py::test_open_read_non_tasks_path_skips_marks_and_uses_an_empty_frozen_set",
+        "tests/swarm_ledger/test_open_read_bounds.py::test_open_read_non_graph_path_skips_marks_and_uses_an_empty_frozen_set",
         "tests/swarm_ledger/test_open_read_bounds.py::test_active_crew_keeps_members_with_future_last_seen_and_drops_those_missing_it_at_the_window_boundary",
         "tests/swarm_ledger/test_open_read_bounds.py::test_active_crew_keeps_a_member_seen_exactly_at_the_window_start",
         "tests/swarm_ledger/test_open_read_bounds.py::test_ledger_summary_reuses_the_cached_build_for_unchanged_stored_rows",
@@ -17875,6 +17875,19 @@
       "tests": [
         "tests/hub/test_lifecycle.py::test_an_old_exiting_replay_preserves_a_successors_deliberate_exit",
         "tests/hub/test_lifecycle.py::test_a_replacement_during_slot_return_aborts_the_whole_retirement"
+      ]
+    },
+    {
+      "id": "ledger-page-row-marks",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-marks-read-page-rows",
+      "behaviour": "Frozen and held marks travel on open page rows and the marks reply stays bounded as open items grow.",
+      "seam": "Ledger API marks and open collection reads, and page effective row states",
+      "tests": [
+        "tests/swarm_ledger/test_marks_page_rows.py::test_frozen_and_held_marks_preserve_effective_ancestor_state",
+        "tests/swarm_ledger/test_marks_page_rows.py::test_fixed_page_marks_bytes_stay_flat_as_open_items_grow",
+        "tests/swarm_ledger/test_marks_page_rows.py::test_open_page_rows_carry_marks_within_the_reply_budget",
+        "tests/swarm_ledger/test_marks_page_browser.py::test_row_marks_survive_real_open_paging_and_a_freeze_refresh"
       ]
     },
     {

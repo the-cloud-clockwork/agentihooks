@@ -9,9 +9,9 @@ from tests.swarm_ledger.ledger_page import PAGE_URL, ledger_state, serve_modules
 from tests.swarm_ledger.test_caps_columns import browser as chromium_browser
 
 browser = chromium_browser
-LISTS = ("priorities", "questions", "notes", "chat", "artifacts", "artifact_trash", "sources", "plans")
-OBJECTS = ("marks", "phase_status", "meta")
-OPEN = ("tasks", "phases", "followups", "alerts", "slices", "freezes", "notifications")
+LISTS = ("priorities", "questions", "notes", "chat", "artifacts", "artifact_trash", "sources")
+OBJECTS = ("phase_status", "meta")
+OPEN = ("tasks", "phases", "followups", "alerts", "slices", "freezes", "notifications", "plans")
 DOC = {
     "title": "Independent sections",
     "overview": "Working sections stay available",

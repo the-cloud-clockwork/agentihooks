@@ -15,8 +15,8 @@ pytestmark = pytest.mark.unit
 
 TABS = 4
 CHAT = 2000
-OBJECTS = ("meta", "marks", "phase_status")
-FIRST = {"tasks": 20, "phases": 40, "followups": 50, "alerts": 50, "slices": 100, "freezes": 100}
+OBJECTS = ("meta", "phase_status")
+FIRST = {"tasks": 20, "phases": 40, "followups": 50, "alerts": 50, "slices": 100, "freezes": 100, "plans": 50}
 NEWEST = {"notifications": 50}
 
 
@@ -68,7 +68,7 @@ def first(server: Any, name: str, limit: int) -> None:
 
 
 def seed(server: Any) -> None:
-    for name in (*OBJECTS, *summary.LIST_PARTS):
+    for name in (*OBJECTS, *(part for part in summary.LIST_PARTS if part not in FIRST)):
         section(server, name)
     for name, limit in {**FIRST, **NEWEST}.items():
         first(server, name, limit)
