@@ -598,31 +598,30 @@ def test_sonar_takes_the_branch_coverage_only_for_a_selected_scope() -> None:
 
 def test_sonar_takes_each_legs_newest_branch_coverage_over_an_older_uploaded_attempt(tmp_path: Path) -> None:
     shards = tmp_path / ".coverage-shards"
-    for folder, text, stamp in (
-        ("branch-coverage-3.12-1-1", "old", ""),
-        ("branch-coverage-3.12-1-2", "new", ""),
-        ("branch-coverage-3.12-2-1", "branch", ""),
-        ("coverage-3.12-2", "uploaded", "1"),
-        ("branch-coverage-3.12-3-2", "newer", ""),
-        ("coverage-3.12-3", "older", "1"),
-        ("branch-coverage-3.12-4-1", "measured", ""),
-        ("coverage-3.12-4", "", ""),
-        ("branch-coverage-3.12-5-1", "kept", ""),
-        ("branch-coverage-3.12-5-2", "", ""),
-        ("branch-coverage-3.12-12-1", "twelve", ""),
+    for folder, text in (
+        ("branch-coverage-3.12-1-2", "old"),
+        ("durations-3.12-1-10", "new"),
+        ("branch-coverage-3.12-2-1", "branch"),
+        ("durations-3.12-2-2", "bundle"),
+        ("coverage-3.12-2", "uploaded"),
+        ("branch-coverage-3.12-3-2", "newer"),
+        ("coverage-3.12-3", "older"),
+        ("branch-coverage-3.12-4-1", "measured"),
+        ("coverage-3.12-4", ""),
+        ("branch-coverage-3.12-5-1", "kept"),
+        ("branch-coverage-3.12-5-2", ""),
+        ("branch-coverage-3.12-12-1", "twelve"),
     ):
         (shards / folder / "js-coverage").mkdir(parents=True)
         if text:
             (shards / folder / ".coverage").write_text(text)
-        if stamp:
-            (shards / folder / "coverage-attempt").write_text(f"{stamp}\n")
     run = _step("sonar", "Take each selected leg's latest branch coverage")["run"]
     subprocess.run(["bash", "-e", "-c", run], cwd=tmp_path, check=True)
     legs = (1, 2, 3, 4, 5, 12)
     assert sorted(path.name for path in shards.iterdir()) == sorted(f"coverage-3.12-{leg}" for leg in legs)
     assert [(shards / f"coverage-3.12-{leg}/.coverage").read_text() for leg in legs] == [
         "new",
-        "uploaded",
+        "bundle",
         "newer",
         "measured",
         "kept",
@@ -667,16 +666,16 @@ def test_sonar_takes_a_lone_legs_newest_attempt_when_its_attempts_land_in_their_
     assert (shards / "coverage-3.12-1/.coverage").read_text() == "new"
 
 
-def test_a_selected_leg_stamps_the_attempt_that_measured_its_uploaded_coverage(tmp_path: Path) -> None:
+@pytest.mark.feature("selected-bundle-review-regressions")
+def test_a_selected_leg_prepares_its_branch_record_for_the_bundle(tmp_path: Path) -> None:
     upload = _step("unit-selected", "Upload selected test records")
-    stamp = _step("unit-selected", "Stamp coverage with its attempt")
-    assert stamp["if"] == upload["if"]
-    assert "coverage-attempt" in upload["with"]["path"].splitlines()
+    prepare = _step("unit-selected", "Prepare selected test records")
+    assert prepare["if"] == upload["if"]
     names = [step.get("name") for step in _jobs()["unit-selected"]["steps"]]
-    assert names.index(stamp["name"]) + 1 == names.index(upload["name"])
-    environment = {**os.environ, "GITHUB_RUN_ATTEMPT": "3"}
-    subprocess.run(["bash", "-e", "-c", stamp["run"]], cwd=tmp_path, env=environment, check=True)
-    assert not (tmp_path / "coverage-attempt").exists()
-    (tmp_path / ".coverage").write_text("database")
-    subprocess.run(["bash", "-e", "-c", stamp["run"]], cwd=tmp_path, env=environment, check=True)
-    assert (tmp_path / "coverage-attempt").read_text() == "3\n"
+    assert names.index(prepare["name"]) + 1 == names.index(upload["name"])
+    subprocess.run(["bash", "-e", "-c", prepare["run"]], cwd=tmp_path, check=True)
+    assert not (tmp_path / "record.json").exists()
+    (tmp_path / "branch-record").mkdir()
+    (tmp_path / "branch-record/record.json").write_text('{"attempt":3}')
+    subprocess.run(["bash", "-e", "-c", prepare["run"]], cwd=tmp_path, check=True)
+    assert (tmp_path / "record.json").read_text() == '{"attempt":3}'

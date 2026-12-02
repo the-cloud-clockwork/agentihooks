@@ -110,7 +110,12 @@ metadata. It leaves the downloaded shard databases intact.
 The merge produces `coverage.xml`, a TOTAL line naming the lines and branches
 it covers, and `lcov.info`. `.github/coverage/parallel_xml.py` writes the XML
 with one `coverage xml` process per part, as many parts as
-`scripts/ci_cpu_quota.py` allows. It splits the measured files by directory, so
+`scripts/ci_cpu_quota.py` allows. Each part runs the `python -m coverage` entry
+through `runpy` with the cyclic garbage collector off: the parser tokens and
+report nodes a part builds stay alive until it exits, so collections only
+rescanned them. On the coverage data of pull request run 46767434147 with two
+CPUs, the two parts used about 30 percent less CPU and wrote the same report.
+It splits the measured files by directory, so
 every package lands whole in one part, puts each directory on the part with
 the fewest source bytes so far, and joins the parts sorted by package with the
 root totals summed. The joined report carries the same files, packages, lines
@@ -158,14 +163,20 @@ the `sonar` job requests its light runner; a same-repository pull request also
 requires successful preparation and downloads its completed coverage before
 taking shard artifacts.
 
-A shard ends when its coverage is taken, or when its flake report is listed with
-no coverage of it beside. `unit` and `unit-selected` upload the flake report after
-their coverage, so a listed flake report means no more coverage is coming. A
-rerun attempt counts only a flake report whose artifact changed since the
-wait's first listing. Coverage that an earlier attempt left counts at once. A
-shard that leaves neither coverage nor a flake report, such as one that lost
-its runner or ran past its job timeout, holds the wait to its deadline, and so
-does listed coverage that never downloads. The wait gives up after 44 minutes.
+A full unit shard ends when its coverage is taken, or when its final separate
+flake report is listed without coverage beside it. A rerun counts only a flake
+report whose artifact changed since the wait's first listing. Coverage from an
+earlier attempt counts at once.
+
+A selected leg publishes one `durations-3.12-<leg>-<attempt>` bundle containing
+its coverage and surviving records, retained for 14 days. The downloaded bundle
+also ends its leg when it has no coverage, such as after preparation failed
+before tests began. Sonar chooses coverage by the newest attempt encoded in the
+artifact name, accepts historical `branch-coverage-3.12-*` artifacts, and
+normalizes them into the numbered coverage folders without an attempt stamp.
+A shard with no coverage or terminal artifact, such as one that lost its runner
+or ran past its job timeout, holds the wait to its deadline. Listed coverage
+that never downloads does the same. The wait gives up after 44 minutes.
 It never fails the job itself, so a shard still missing reaches `combine.sh`,
 which names it.
 
@@ -189,7 +200,7 @@ The workflow supplies the merge inputs:
 | Input | Current meaning |
 |---|---|
 | `SHARDS` | Full scope uses 20; selected scope uses the selection job's shard count. Every numbered primary shard database must be present and nonempty. |
-| `SCOPE` | `selected` passes `--selected` to the JavaScript LCOV builder and lets the coverage wait take `branch-coverage-3.12-<leg>-<attempt>`. Scope `none` skips the coverage wait and the merge; only `full` builds the dependency manifest. |
+| `SCOPE` | `selected` passes `--selected` to the JavaScript LCOV builder and lets the coverage wait take `durations-3.12-<leg>-<attempt>` bundles and historical `branch-coverage-3.12-<leg>-<attempt>` artifacts. Scope `none` skips the coverage wait and the merge; only `full` builds the dependency manifest. |
 | Download layout | `.coverage-shards/coverage-3.12-<shard>/.coverage`; each shard's optional `reused-coverage/.coverage` is included when nonempty. A `flat-<name>` beside a database is its flat copy from the coverage wait. |
 | Coverage configuration | `.github/coverage/coverage.ini` enables branch coverage and relative filenames and includes `hooks/*` and `scripts/*` in reports. |
 | Scanner report settings | `sonar.python.coverage.reportPaths=coverage.xml` and `sonar.javascript.lcov.reportPaths=lcov.info`. |

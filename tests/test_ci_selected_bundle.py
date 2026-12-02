@@ -34,13 +34,40 @@ def test_selected_legs_publish_every_record_in_one_cancel_safe_upload() -> None:
         "durations.json",
         "elapsed.json",
         "flakes.jsonl",
-        "coverage-attempt",
         "js-coverage/",
     } <= set(paths)
     assert "always()" in upload["if"]
     assert upload["with"]["after-cancel"] is True
     assert upload["with"]["include-hidden-files"] is True
     assert upload["with"]["retention-days"] == 14
+
+
+@pytest.mark.feature("selected-bundle-review-regressions")
+def test_selected_records_use_the_artifact_attempt_without_a_stamp(tmp_path: Path) -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
+    steps = workflow["jobs"]["unit-selected"]["steps"]
+    upload = next(step for step in steps if step.get("name") == "Upload selected test records")
+    prepare = steps[steps.index(upload) - 1]
+    assert "coverage-attempt" not in upload["with"]["path"].splitlines()
+    assert "coverage-attempt" not in prepare["run"]
+    normalize = next(
+        step
+        for step in workflow["jobs"]["sonar"]["steps"]
+        if step.get("name") == "Take each selected leg's latest branch coverage"
+    )
+    assert "coverage-attempt" not in normalize["run"]
+    assert prepare["if"] == upload["if"]
+    (tmp_path / "branch-record").mkdir()
+    (tmp_path / "branch-record/record.json").write_text('{"attempt":3}')
+    (tmp_path / ".coverage").write_text("database")
+    subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", prepare["run"]],
+        cwd=tmp_path,
+        env={**os.environ, "GITHUB_RUN_ATTEMPT": "3"},
+        check=True,
+    )
+    assert (tmp_path / "record.json").read_text() == '{"attempt":3}'
+    assert not (tmp_path / "coverage-attempt").exists()
 
 
 @pytest.mark.feature("selected-unit-records-bundle")
@@ -59,7 +86,7 @@ def test_selected_legs_publish_a_terminal_bundle_after_preparation_failure(
     cancelled: bool, outcome: str, expected: bool
 ) -> None:
     steps = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]["unit-selected"]["steps"]
-    for name in ("Stamp coverage with its attempt", "Upload selected test records"):
+    for name in ("Prepare selected test records", "Upload selected test records"):
         step = next(step for step in steps if step.get("name") == name)
         condition = (
             step["if"]

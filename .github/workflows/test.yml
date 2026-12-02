@@ -2223,10 +2223,9 @@ jobs:
           jq -r 'select(.outcome == "flaky") | "::warning title=Flaky test::\(.test) passed on attempt \(.attempts) in run \(.run)"' flakes.jsonl
           jq -r 'select(.crashes) | "::warning title=Worker crash::\(.test) crashed its worker \(.crashes) time(s) in run \(.run)"' flakes.jsonl
 
-      - name: Stamp coverage with its attempt
+      - name: Prepare selected test records
         if: &upload-selected-records always() && matrix.python-version == '3.12' && (!cancelled() || steps.tests.outcome != 'skipped' && steps.tests.outcome != '')
         run: |
-          if [[ -f .coverage ]]; then echo "$GITHUB_RUN_ATTEMPT" > coverage-attempt; fi
           if [[ -f branch-record/record.json ]]; then cp branch-record/record.json record.json; fi
 
       - name: Upload selected test records
@@ -2237,7 +2236,6 @@ jobs:
           path: |
             .coverage
             .coverage.*
-            coverage-attempt
             js-coverage/
             record.json
             durations.json
@@ -2651,11 +2649,8 @@ jobs:
           done
           for leg in "${!latest[@]}"; do
             shard=".coverage-shards/coverage-3.12-$leg"
-            uploaded=$(cat "$shard/coverage-attempt" 2>/dev/null || echo 0)
-            if (( latest[$leg] > uploaded )); then
-              rm -rf "$shard"
-              mv "${folders[$leg]}" "$shard"
-            fi
+            rm -rf "$shard"
+            mv "${folders[$leg]}" "$shard"
           done
           rm -rf .coverage-shards/{branch-coverage,durations}-3.12-*
 

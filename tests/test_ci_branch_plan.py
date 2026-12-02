@@ -619,6 +619,33 @@ def test_a_started_test_leg_without_its_record_hides_its_run_and_every_older_run
     assert (warning in capsys.readouterr().out) == barrier
 
 
+@pytest.mark.feature("selected-bundle-review-regressions")
+def test_a_selected_bundle_missing_its_record_blocks_its_run_and_every_older_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    repo: tuple[Path, dict[str, str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root, commits = repo
+    newer, older = _run(102), _run(101)
+    records = {
+        102: [
+            _record(newer, commits["record"], passed=["test_x"], depends={**DEPENDS, "test_x": []}),
+            ("branch-record-3.12-2-1", _zip({}, "flakes.jsonl")),
+        ],
+        101: [_record(older, commits["record"], passed=["test_h"])],
+    }
+    _, artifacts = _github(monkeypatch, [newer, older], records)
+    for items in artifacts.values():
+        for item in items:
+            item["name"] = item["name"].replace("branch-record-", "durations-")
+    assert _plan(tmp_path, root)["tests"] == []
+    warning = capsys.readouterr().out
+    assert "durations-3.12-2-1" in warning
+    assert "record.json" in warning
+    assert "neither it nor any older run is reused" in warning
+
+
 def test_an_expired_record_of_a_started_leg_counts_as_missing(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

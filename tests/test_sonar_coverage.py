@@ -443,7 +443,9 @@ def _stubbed_combine_tree(
         _RENDEZVOUS
         + f"""
 if sys.argv[1] == "xml":
+    import gc
     out = Path(sys.argv[sys.argv.index("-o") + 1])
+    Path(f"{{out.stem}}.collector").write_text(str(gc.isenabled()))
     meet("xml.started", "lcov.started", "the JS conversion never ran beside the XML")
     Path(f"{{out}}.part").touch()
     deadline = time.monotonic() + 5
@@ -506,10 +508,18 @@ def test_the_python_coverage_xml_runs_in_parts_beside_each_other(tmp_path: Path)
     assert ET.parse(tmp_path / "coverage.xml").getroot().get("lines-valid") == "2"
 
 
+@pytest.mark.feature("sonar-coverage-xml-parts-without-garbage-collector")
 def test_a_failed_coverage_xml_part_fails_the_merge_with_its_code(tmp_path: Path) -> None:
     result = _stubbed_combine_tree(tmp_path, xml_exit=5, parts=2)
     assert result.returncode == 5, result.stdout + result.stderr
     assert not (tmp_path / "coverage.xml").exists()
+
+
+@pytest.mark.feature("sonar-coverage-xml-parts-without-garbage-collector")
+def test_each_coverage_xml_part_runs_without_the_cyclic_garbage_collector(tmp_path: Path) -> None:
+    result = _stubbed_combine_tree(tmp_path, parts=2)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert sorted(path.read_text() for path in tmp_path.glob("*.collector")) == ["False", "False"]
 
 
 def _xml_shape(path: Path) -> tuple[dict[str, str], list[str | None], list[object]]:
@@ -525,6 +535,7 @@ def _xml_shape(path: Path) -> tuple[dict[str, str], list[str | None], list[objec
     return head, [source.text for source in root.iter("source")], packages
 
 
+@pytest.mark.feature("sonar-coverage-xml-parts-without-garbage-collector")
 def test_the_parallel_coverage_xml_equals_the_single_report_across_packages(tmp_path: Path) -> None:
     sources = {
         "hooks/__init__.py": "",
@@ -570,6 +581,17 @@ cov.save()
     joined, single = _xml_shape(tmp_path / "coverage.xml"), _xml_shape(tmp_path / "expected.xml")
     assert len(single[2]) == 4
     assert joined == single
+    one = subprocess.run(
+        [sys.executable, str(ROOT / ".github/coverage/parallel_xml.py"), config, "1", "one.xml"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert one.returncode == 0, one.stdout + one.stderr
+    stamp = re.compile(rb' timestamp="\d+"')
+    assert stamp.sub(b"", (tmp_path / "one.xml").read_bytes()) == stamp.sub(
+        b"", (tmp_path / "expected.xml").read_bytes()
+    )
 
 
 def test_the_xml_split_keeps_each_folder_whole_and_balances_the_parts_by_size(
