@@ -17901,6 +17901,24 @@
         "tests/test_type_gate_baseline_paths.py::test_existing_baseline_files_stay_green",
         "tests/test_type_gate_baseline_paths.py::test_deleted_comparison_baseline_files_do_not_block_cleanup"
       ]
+    },
+    {
+      "id": "lab-queue-report-event-scope",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-report-event-scope",
+      "behaviour": "The queue shadow acceptance report retains the selected Tests run and attempt, reads Actions jobs only from that attempt, reads all lab check attempts and chooses the newest queue grade before comparing verdicts. Promotion grades cannot supply or hide a queue verdict, genuine disagreement remains visible, and each comparison retains its run, attempt and lab check provenance without changing authority. Attempt jobs use ten item pages while commit checks keep hundred item pages, and the jobs read retains capacity for a thousand jobs.",
+      "seam": "scripts.ci_lab.shadow_report collect, heads_of, head, lab and report rows through the GitHub Actions and Checks API",
+      "tests": [
+        "tests/ci_lab/test_queue_report.py::test_queue_report_filters_events_before_choosing_the_newest_lab_grade",
+        "tests/ci_lab/test_queue_report.py::test_promotion_alone_cannot_supply_a_queue_verdict",
+        "tests/ci_lab/test_queue_report.py::test_the_newest_queue_grade_wins_with_no_fallback_to_an_older_verdict",
+        "tests/ci_lab/test_queue_report.py::test_actions_are_read_from_the_selected_run_and_attempt",
+        "tests/ci_lab/test_queue_report.py::test_a_failed_or_cancelled_selected_attempt_is_never_replaced_by_another_event",
+        "tests/ci_lab/test_queue_report.py::test_the_public_head_iterator_still_returns_distinct_sha_strings",
+        "tests/ci_lab/test_queue_report.py::test_authoritative_checks_cannot_replace_shadow_queue_provenance",
+        "tests/ci_lab/test_queue_report.py::test_missing_lab_grade_identity_stays_missing_in_the_provenance",
+        "tests/ci_lab/test_queue_report.py::test_attempt_jobs_use_small_pages_and_keep_the_final_shard_beyond_one_hundred"
+      ]
     }
   ],
   "unmapped_rules": [
