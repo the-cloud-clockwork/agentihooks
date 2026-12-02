@@ -63,12 +63,20 @@ class MergeGroups(Expander):
         return not {head, (repo, head)} & self.gone
 
 
+class LegacyQueueBudget(budget.Budget):
+    def status(self) -> budget.Status:
+        status = super().status()
+        if self.spent() < self.policy.core_minutes_per_day * self.policy.fractions["queue"]:
+            return status
+        return budget.Status(status.fraction, ("backfill", "promotion", "queue"))
+
+
 @pytest.fixture
 def lab(tmp_path: Path) -> Callable[..., Run]:
     def make(plans: dict[str, scheduler.Plan], spend: budget.Policy | None = None) -> Run:
         client = fake_redis()
         state = Lab(client, LocalObjects(tmp_path / "objects"), Inbox(), MergeGroups(plans))
-        spending = None if spend is None else budget.Budget(client, lambda: state.now, spend)
+        spending = None if spend is None else LegacyQueueBudget(client, lambda: state.now, spend)
         return Run(state, state.build(0, Policy(), spending))
 
     return make

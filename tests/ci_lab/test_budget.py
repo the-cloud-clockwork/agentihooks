@@ -15,7 +15,7 @@ RUNTIME = {
     "backfill": {"auditShare": 0.05, "moduleSweeps": True},
 }
 POLICY = budget.Policy(1440, {"backfill": 0.6, "promotion": 0.8, "queue": 0.95})
-EVERY_SHEDDABLE = ("backfill", "promotion", "queue")
+EVERY_SHEDDABLE = ("backfill", "promotion")
 
 
 def at(day: int, hour: int, minute: int = 0, second: int = 0, ms: int = 0) -> int:
@@ -115,7 +115,7 @@ def test_the_counter_rolls_over_at_utc_midnight(make: Callable[[budget.Policy], 
 
 
 @pytest.mark.feature("lab-scheduler-budget-classes")
-@pytest.mark.parametrize("cls", ["pull_request", "hotfix"])
+@pytest.mark.parametrize("cls", ["pull_request", "hotfix", "queue"])
 def test_exempt_spend_is_persisted_without_changing_the_sheddable_status(
     client: Any, make: Callable[[budget.Policy], budget.Budget], clock: Clock, cls: str
 ) -> None:
@@ -132,7 +132,7 @@ def test_exempt_spend_is_persisted_without_changing_the_sheddable_status(
 
 
 @pytest.mark.feature("lab-scheduler-budget-classes")
-@pytest.mark.parametrize("cls", ["queue", "promotion", "backfill"])
+@pytest.mark.parametrize("cls", ["promotion", "backfill"])
 def test_each_sheddable_class_charges_the_shared_daily_pool(
     make: Callable[[budget.Policy], budget.Budget], cls: str
 ) -> None:
@@ -150,7 +150,7 @@ def test_separate_counters_roll_over_at_utc_midnight(
 ) -> None:
     ledger = make(POLICY)
     clock.now_ms = at(15, 23, 59, 59, 999)
-    ledger.charge(2, 60.0, "queue")
+    ledger.charge(2, 60.0, "promotion")
     ledger.charge(3, 60.0, "pull_request")
     ledger.charge(4, 60.0, "hotfix")
 
@@ -191,7 +191,8 @@ def test_an_overspent_day_sheds_every_sheddable_class_and_still_admits_pull_requ
     status = ledger.charge(16, 10 * 1440 * 60)
 
     assert status == budget.Status(0.0, EVERY_SHEDDABLE)
-    assert [name for name in ("queue", "promotion", "backfill") if budget.admits(name, 1, 8, 0, status.shed)] == []
+    assert [name for name in ("promotion", "backfill") if budget.admits(name, 1, 8, 0, status.shed)] == []
+    assert budget.admits("queue", 1, 8, 0, status.shed)
     assert budget.admits("pull_request", 1, 8, 0, status.shed)
     assert budget.admits("hotfix", 1, 8, 0, status.shed)
 
@@ -218,7 +219,7 @@ def test_classes_shed_in_order_once_the_spent_share_reaches_their_fraction(share
     [
         (0.6, {"backfill": 0.9, "promotion": 0.5}, ("backfill", "promotion")),
         (0.5, {"queue": 0.7}, ()),
-        (0.7, {"queue": 0.7}, EVERY_SHEDDABLE),
+        (0.7, {"queue": 0.7}, ()),
         (0.0, {"backfill": 0.0}, ("backfill",)),
         (100.0, {}, ()),
     ],
