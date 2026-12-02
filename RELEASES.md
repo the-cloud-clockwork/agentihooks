@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1356 · 2026-12-02
+
+### 2026-12-02 · 1c68a7f227ea · #14797 · @nestorcolt
+
+**Require section headings on new and changed changelog fragments**
+
+This change updates the changelog fragment checker so that any new or modified Markdown fragment under changelog.d must begin with a recognized level-three heading (Added, Changed, Deprecated, Removed, Fixed, or Security); the checker now reports the offending filename and heading issue instead of silently stripping blank lines and skipping changed historical files. It closes a gap where leading blank lines were tolerated and edited legacy fragments went unchecked, turning recurring manual review findings into a deterministic, automated lint failure while leaving branch naming checks, release note parsing, and existing frozen fragments untouched.
+
 ## v2.17.1355 · 2026-12-02
 
 ### 2026-12-02 · 22cd71351139 · #14800 · @nestorcolt
