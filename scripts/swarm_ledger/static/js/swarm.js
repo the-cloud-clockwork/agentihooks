@@ -16,6 +16,7 @@ import { capacityShown, liveAgents, renderRoles } from "./roles.js";
 import { renderHandoffs } from "./recovery.js";
 import { renderContext } from "./context.js";
 import { holdNote, releaseNote } from "./status_note.js";
+import { unchanged } from "./render_cycle.js";
 
 const LIVE_LANES = [["eng", "max_eng"], ["ci", "max_ci"], ["plan", "max_plan"]];
 const ROLES = ["master", "engineer", "planner", "qa", "cicd", "documentation"];
@@ -199,13 +200,9 @@ function overlayRow(sw, role) {
       : h("span", { class: "sw-ovl-none", text: "no overlay in the bundle wears this role" }));
 }
 
-let overlaysSignature = null;
-
 function renderOverlays(sw) {
   const offered = (sw && sw.overlays_available) || [];
-  const signature = JSON.stringify([!!sw, sw && sw.overlays_available, sw && sw.config && sw.config.overlays, overlayDraft, pending, tips.overlays]);
-  if (overlaysSignature === signature) return;
-  overlaysSignature = signature;
+  if (unchanged($("swarm-overlays"), [!!sw, sw && sw.overlays_available, sw && sw.config && sw.config.overlays, overlayDraft, pending, tips.overlays])) return;
   $("overlays-count").textContent = `${offered.length} offered` + (tips.overlays ? ` · ${tips.overlays} max` : "");
   $("overlays-apply").disabled = !sw || !!pending || !Object.keys(overlayChanges(sw)).length;
   $("swarm-overlays").replaceChildren(...(sw ? ROLES.map((role) => overlayRow(sw, role)) : []));
@@ -267,15 +264,11 @@ function quotaRow(q) {
     q.master ? label("master", "master") : h("span")));
 }
 
-let quotaSignature = null;
-
 export function renderQuota(sw, now, force) {
   if (!sw || (!force && $("swarm-quota").contains(document.activeElement))) return;
   loadRouting();
   const quota = quotaRows(sw, now);
-  const signature = JSON.stringify([quota, routing, readFailed("swarm/quota")]);
-  if (!force && quotaSignature === signature) return;
-  quotaSignature = signature;
+  if (unchanged($("swarm-quota"), [quota, routing, readFailed("swarm/quota")], force)) return;
   $("swarm-quota").replaceChildren(...(quota.length ? quota.map(quotaRow) : [emptyRow(13, "No quota observed yet.")]));
 }
 
@@ -299,13 +292,9 @@ function sessionCell(q) {
   return h("span", { class: "sw-sessions-value", text: String(q.sessions) });
 }
 
-let doctorSignature = null;
-
 function renderDoctor(sw, now) {
   const doctor = sw.doctor || {}, on = doctorOn(sw);
-  const signature = JSON.stringify([on, doctor.slug, doctor.state, doctor.findings, doctor.last_check && span(now - doctor.last_check)]);
-  if (doctorSignature === signature) return;
-  doctorSignature = signature;
+  if (unchanged($("doctor-state"), [on, doctor.slug, doctor.state, doctor.findings, doctor.last_check && span(now - doctor.last_check)])) return;
   $("doctor-dot").replaceChildren(label(on ? "on" : "off", on ? "on" : "off"));
   $("doctor-state").replaceChildren(on ? h("a", { href: "/" + doctor.slug, text: doctor.state }) : "not running");
   $("doctor-check").textContent = `last check ${on && doctor.last_check ? `${span(now - doctor.last_check)} ago` : "—"}`;

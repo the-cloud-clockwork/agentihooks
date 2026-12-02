@@ -13,10 +13,9 @@ from tests.swarm_ledger.test_swarm_layout import NOW_MS, status
 from tests.swarm_ledger.test_swarm_layout import browser as browser
 from tests.swarm_ledger.test_swarm_layout import open_page as open_page
 
-pytestmark = pytest.mark.feature("ledger-swarm-render-cost")
-
 
 @pytest.mark.parametrize("populated", [False, True])
+@pytest.mark.feature("ledger-swarm-render-cost")
 def test_identical_status_preserves_every_swarm_descendant(open_page: Callable[..., Any], populated: bool) -> None:
     payload = status()
     if populated:
@@ -84,6 +83,7 @@ def test_identical_status_preserves_every_swarm_descendant(open_page: Callable[.
     assert result == {"mutations": [], "retained": True, "focus": True, "selection": [0, 1]}
 
 
+@pytest.mark.feature("ledger-swarm-render-cost")
 def test_changed_quota_and_displayed_time_invalidate_only_affected_rows(
     open_page: Callable[..., Any],
 ) -> None:
@@ -112,6 +112,7 @@ def test_changed_quota_and_displayed_time_invalidate_only_affected_rows(
     assert result["agesChanged"] and result["resetsChanged"] and result["overlayKept"]
 
 
+@pytest.mark.feature("ledger-swarm-render-cost")
 def test_identical_periodic_hive_reads_preserve_existing_rows(browser: Browser) -> None:
     page = HivesPage(browser, status(), 1920)
     try:
@@ -146,6 +147,7 @@ def test_identical_periodic_hive_reads_preserve_existing_rows(browser: Browser) 
 
 
 @pytest.mark.parametrize("remote", [False, True])
+@pytest.mark.feature("ledger-swarm-render-cost")
 def test_demo_tables_fit_and_follow_desktop_column_rules(hives_page: Callable[..., Any], remote: bool) -> None:
     payload = status()
     payload["quota"]["rows"][0]["account"] = "nestorcolt_gmail_personal"
@@ -206,6 +208,11 @@ def test_demo_tables_fit_and_follow_desktop_column_rules(hives_page: Callable[..
     page.tab.set_viewport_size({"width": 1920, "height": 1080})
     output = Path("test-results")
     output.mkdir(exist_ok=True)
+    assert page.tab.eval_on_selector("#tab-swarm", "el => getComputedStyle(el).boxShadow") == "none"
+    assert page.tab.eval_on_selector_all(
+        "#hives-table th, #hives-table td",
+        "cells => cells.every(cell => ['left', 'start'].includes(getComputedStyle(cell).textAlign))",
+    )
     page.tab.screenshot(path=str(output / f"swarm-tab-{'remote' if remote else 'local'}-1920.png"))
     for table_id in ["quota-table", "agents-table"]:
         page.tab.locator(f"#{table_id}").scroll_into_view_if_needed()
@@ -234,6 +241,7 @@ def test_demo_tables_fit_and_follow_desktop_column_rules(hives_page: Callable[..
 
 
 @pytest.mark.parametrize("kind", ["agents", "seats"])
+@pytest.mark.feature("ledger-swarm-render-cost")
 def test_deep_link_page_expansion_settles_before_the_next_render(open_page: Callable[..., Any], kind: str) -> None:
     payload = status()
     if kind == "agents":
@@ -278,6 +286,7 @@ def test_deep_link_page_expansion_settles_before_the_next_render(open_page: Call
     assert result == {"shown": True, "changes": 0, "retained": True}
 
 
+@pytest.mark.feature("ledger-swarm-render-cost")
 def test_context_revocation_settles_without_a_second_replacement(open_page: Callable[..., Any]) -> None:
     page = open_page(context_payload())
     answer(page, {"session:s-41": (200, {"data": {**FIXTURE["evidence"]["session:s-41"], "ref": "session:s-41"}})})
@@ -313,6 +322,7 @@ def test_context_revocation_settles_without_a_second_replacement(open_page: Call
         ("findings", "swarm-alert"),
     ],
 )
+@pytest.mark.feature("ledger-swarm-render-cost")
 def test_unchanged_failed_reads_and_empty_recovery_preserve_panel_state(
     open_page: Callable[..., Any], part: str, target: str
 ) -> None:
