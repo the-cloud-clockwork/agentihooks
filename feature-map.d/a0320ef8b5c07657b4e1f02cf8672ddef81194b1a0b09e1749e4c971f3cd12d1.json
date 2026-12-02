@@ -1,0 +1,10 @@
+{
+  "id": "swarm-preempt-decision-snapshot",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-preempt-log-snapshot",
+  "behaviour": "Successful hub preemption records preserve every configured lane held count and effective cap plus selected holder focus and both ranks captured before sending the inbox ask.",
+  "seam": "preempt.run and preempt.step action strings and Preemption._preempt stderr",
+  "tests": [
+    "tests/swarm/test_preempt.py::test_run_captures_every_lane_before_send"
+  ]
+}

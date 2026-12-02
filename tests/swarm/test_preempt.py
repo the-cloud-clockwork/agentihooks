@@ -1,3 +1,4 @@
+import json
 from typing import Any
 
 import pytest
@@ -514,3 +515,52 @@ def test_run_reads_every_full_lane_from_one_claim_view(store: RedisStore, monkey
     assert preempt.run(SLUG, store.config(SLUG), store, doc(), 1, seats) == []
     assert built == [(SLUG, True, True, (2, "t1"))]
     assert [lane for lane, _ in read] == ["eng", "ci"] and read[0][1] is read[1][1]
+
+
+@pytest.mark.feature("swarm-preempt-decision-snapshot")
+def test_run_captures_every_lane_before_send(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import capacity
+
+    monkeypatch.setattr(preempt.dispatcher, "claim_key", lambda *args: None)
+    caps = {"eng": 2, "ci": 2, "plan": 0, "review": 1}
+    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({"effective": caps}))
+    for name, task, lane in (
+        ("e1", "t1", "eng"),
+        ("e2", "t2", "eng"),
+        ("c1", "t9", "ci"),
+        ("p1", "t8", "plan"),
+        ("dead", "t7", "review"),
+        ("stale", "t6", "review"),
+    ):
+        store.put_agent(SLUG, holder(name, task, lane=lane))
+    seats = preempt.Seats(
+        ROWS,
+        lambda agent, rows: agent.name == "dead",
+        lambda agent, row: agent.name != "stale",
+        lambda *args: [ROWS["t3"]],
+        preempt.Placement(),
+    )
+    config = store.config(SLUG)
+    assert preempt.run(SLUG, config, store, doc(), 1, seats) == []
+    original = InboxStore.send
+
+    def forbidden(*args: Any, **kwargs: Any) -> Any:
+        pytest.fail("Decision state was read after send")
+
+    def send(inbox: InboxStore, *args: Any, **kwargs: Any) -> Any:
+        store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({"effective": {"eng": 99}}))
+        store.put_agent(SLUG, holder("late", "t5"))
+        monkeypatch.setattr(capacity, "read", forbidden)
+        monkeypatch.setattr(store, "agents", forbidden)
+        return original(inbox, *args, **kwargs)
+
+    monkeypatch.setattr(InboxStore, "send", send)
+    actions = preempt.run(SLUG, config, store, doc(), 2, seats)
+    assert len(actions) == 1
+    decision = json.loads(actions[0].split(" decision=", 1)[1])
+    assert decision["lanes"] == {
+        "eng": {"held": 2, "cap": 2},
+        "ci": {"held": 1, "cap": 2},
+        "plan": {"held": 1, "cap": 0},
+        "review": {"held": 0, "cap": 1},
+    }
