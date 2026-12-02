@@ -139,7 +139,10 @@ def test_tabs_get_ledger_and_swarm_changes_without_polling_the_document(browser:
     base, status = live
     server.HUB.open(
         SLUG,
-        lambda: {**server.stream_resources(SLUG), "ledger": server.ledger_view(server.repository.export_document(SLUG), SLUG)},
+        lambda: {
+            **server.stream_resources(SLUG),
+            "ledger": server.ledger_view(server.repository.export_document(SLUG), SLUG),
+        },
     )
     server.HUB.close(SLUG)
     context = browser.new_context(viewport={"width": 1440, "height": 900})
