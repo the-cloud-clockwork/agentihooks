@@ -52,3 +52,15 @@ def test_part_reads_of_one_published_status_share_one_parse(monkeypatch: pytest.
     assert commands.part(cast(Any, store), "parse-proof", "agents") == {"agents": [{"id": "second-agents"}]}
     assert commands.part(cast(Any, store), "parse-proof", "tasks") == {"tasks": [{"id": "second-tasks"}]}
     assert len(parsed) == 2
+
+
+@pytest.mark.feature("ledger-page-bounded-section-loads")
+def test_shared_parses_keep_only_the_newest_published_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(commands, "PUBLISHED", {})
+    names = [f"ledger-{n}" for n in range(commands.PUBLISHED_KEPT + 1)]
+    raw = {f"{name}:published": published(name) for name in names}
+    store = SimpleNamespace(redis=SimpleNamespace(get=raw.get), key=lambda slug, name: f"{slug}:{name}")
+    for name in names:
+        status = commands.shared_published(cast(Any, store), name)["status"]
+        assert status["agents"] == [{"id": f"{name}-agents"}]
+    assert list(commands.PUBLISHED) == [f"{name}:published" for name in names[1:]]

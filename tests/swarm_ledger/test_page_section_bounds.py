@@ -164,6 +164,37 @@ def test_open_task_first_pages_at_one_generation_order_the_tasks_once(
 
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")
+def test_the_task_order_holds_one_order_per_stored_rows_up_to_its_bound(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(summary, "ORDERS", {})
+    stores = [[{"id": f"t{n}", "title": "Held", "state": "open"}] for n in range(summary.ORDERS_KEPT)]
+    built: list[int] = []
+    ordered = summary.ordered_view
+
+    def counted(name: str, rows: list[Any], frozen: set[str]) -> list[tuple[int, dict[str, Any]]]:
+        built.append(id(rows))
+        return ordered(name, rows, frozen)
+
+    monkeypatch.setattr(summary, "ordered_view", counted)
+    for _ in range(2):
+        for rows in stores:
+            assert summary.view_rows("tasks", rows, set())[0][1]["id"] == rows[0]["id"]
+    assert built == [id(rows) for rows in stores]
+
+
+@pytest.mark.feature("ledger-page-bounded-section-loads")
+def test_a_generation_read_adopts_only_the_legacy_ledger_it_names(tmp_path: Path) -> None:
+    from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
+
+    for name in ("alpha", "beta"):
+        legacy = {"title": name, "tasks": [{"id": "t1", "title": name}], "_meta": {"rev": 1}}
+        (tmp_path / f"{name}.json").write_text(json.dumps(legacy))
+    repository = SQLiteLedgerRepository(tmp_path / "ledgers.sqlite3")
+    generation = repository.generation("alpha")
+    assert (tmp_path / "beta.json").exists() and not (tmp_path / "alpha.json").exists()
+    assert generation == repository.task_rows("alpha")[0]
+
+
+@pytest.mark.feature("ledger-page-bounded-section-loads")
 def test_page_seeds_and_change_rereads_at_one_revision_peak_under_half_a_task_dump(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
