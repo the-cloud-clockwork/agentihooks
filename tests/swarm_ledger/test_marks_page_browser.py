@@ -11,9 +11,9 @@ from tests.swarm_ledger.ledger_page import (
     ledger_state,
     loaded,
     open_body,
+    section_reply,
     serve_modules,
     shell_html,
-    summary_of,
 )
 from tests.swarm_ledger.test_freeze_page import browser
 
@@ -56,11 +56,11 @@ def test_row_marks_survive_real_open_paging_and_a_freeze_refresh(
         if parts.path.endswith("/events"):
             opened = {**state, "_meta": {**state["_meta"], "rev": 9}}
             return route.fulfill(body=open_body(opened), content_type="text/event-stream")
-        if parts.path.endswith("/summary"):
-            return route.fulfill(json={"data": summary_of(state), "revision": "r"})
         if "/sections/marks" in parts.path:
             reads.append(parts.path)
             return route.fulfill(status=503, json={"error": "No bulk marks read"})
+        if "/sections/" in parts.path:
+            return route.fulfill(json=section_reply(state, parts.path.rsplit("/", 1)[1]))
         query = parse_qs(parts.query)
         if query.get("state") == ["open"]:
             name = parts.path.rsplit("/", 1)[1]
