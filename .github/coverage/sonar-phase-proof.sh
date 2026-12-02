@@ -34,6 +34,10 @@ case "$1" in
       while true; do
         api "$collection/search?projectKey=agentihooks&componentKeys=agentihooks&pullRequest=$SONAR_PR&ps=500&p=$page" > "$mode-$collection-$page.json"
         total=$(jq -er '.paging.total // .total' "$mode-$collection-$page.json")
+        count=$(jq -er --arg collection "$collection" '.[$collection] | length' "$mode-$collection-$page.json")
+        expected=$((total - (page - 1) * 500))
+        (( expected <= 500 )) || expected=500
+        [[ "$count" == "$expected" ]]
         (( page * 500 < total )) || break
         page=$((page + 1))
       done
@@ -41,6 +45,8 @@ case "$1" in
     done
     api 'project_analyses/search?project=agentihooks&branch=dev&ps=1' > "$mode-base.json"
     api 'qualityprofiles/search?project=agentihooks' > "$mode-profiles.json"
+    jq -e '.analyses | length > 0' "$mode-base.json"
+    jq -e '.profiles | length > 0' "$mode-profiles.json"
     git rev-parse HEAD > "$mode-inputs"
     sha256sum coverage.xml sonar-project.properties >> "$mode-inputs"
     if [[ -f lcov.info ]]; then sha256sum lcov.info >> "$mode-inputs"; fi

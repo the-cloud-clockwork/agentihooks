@@ -385,7 +385,7 @@ jobs:
     timeout-minutes: 10
     strategy:
       max-parallel: 1
-      fail-fast: false
+      fail-fast: true
       matrix:
         include:
           - {sample: 1, first: control, second: quota}
