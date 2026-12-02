@@ -18,7 +18,8 @@
       "behaviour": "A small branch reuse set whose recorded execution cost is below the carry cost runs again without transferring earlier coverage artifacts.",
       "seam": "scripts.ci_branch_plan.main",
       "tests": [
-        "tests/test_ci_branch_plan.py::test_a_small_fast_branch_reuse_set_runs_again_without_a_coverage_carry"
+        "tests/test_ci_branch_plan.py::test_a_small_fast_branch_reuse_set_runs_again_without_a_coverage_carry",
+        "tests/test_ci_branch_plan.py::test_unknown_or_expensive_branch_reuse_keeps_its_coverage_carry"
       ]
     },
     {
