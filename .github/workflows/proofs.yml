@@ -397,7 +397,7 @@ jobs:
       SONAR_PHASE_RUN: ${{ inputs.sonar_run }}
       SONAR_SCANNER_VERSION: 7.2.0.5079
       SONAR_SCANNER_SHA256: da9f4e64a3d555f08ce38b5469ebd91fe2b311af473f7001a5ee5c1fd58b004b
-      SONAR_SCANNER_JAVA_OPTS: -Xmx3g -Xlog:gc:file=${{ runner.temp }}/sonar-gc.log
+      SONAR_SCANNER_JAVA_OPTS: -Xmx3g
       SONAR_HOST_URL: http://127.0.0.1:9000
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
       SONAR_READ_TOKEN: ${{ secrets.SONAR_READ_TOKEN }}
@@ -421,6 +421,7 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           SAMPLE: ${{ matrix.sample }}
         run: |
+          printf 'SONAR_SCANNER_JAVA_OPTS=-Xmx3g -Xlog:gc:file=%s/sonar-gc.log\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
           cp "$RUNNER_TEMP/phase-inputs/coverage.xml" coverage.xml
           if [[ -f "$RUNNER_TEMP/phase-inputs/lcov.info" ]]; then cp "$RUNNER_TEMP/phase-inputs/lcov.info" lcov.info; fi
           echo "SONAR_PR=dispatch-${REF_NAME//\//-}-phase-$SAMPLE" >> "$GITHUB_ENV"
