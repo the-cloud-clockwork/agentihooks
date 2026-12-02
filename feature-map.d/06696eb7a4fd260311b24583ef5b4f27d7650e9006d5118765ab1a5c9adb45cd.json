@@ -31,6 +31,7 @@
     "tests/swarm_ledger/test_page_section_bounds.py::test_a_generation_read_adopts_only_the_legacy_ledger_it_names",
     "tests/swarm_ledger/test_page_section_bounds.py::test_a_task_order_rebuilt_for_a_reused_rows_id_is_evicted_last",
     "tests/swarm_ledger/test_page_section_bounds.py::test_a_reseed_after_a_snapshot_renders_once_with_the_read_freeze",
-    "tests/swarm_ledger/test_marks_page_rows.py::test_an_open_read_marks_every_row_of_its_page_window"
+    "tests/swarm_ledger/test_marks_page_rows.py::test_an_open_read_marks_every_row_of_its_page_window",
+    "tests/swarm_ledger/test_marks_page_rows.py::test_an_open_read_leaves_rows_outside_its_window_unmarked"
   ]
 }
