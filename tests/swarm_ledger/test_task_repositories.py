@@ -338,3 +338,17 @@ def test_task_set_preserves_scalar_dotted_and_list_values(monkeypatch: pytest.Mo
             },
         }
     ]
+
+
+@pytest.mark.feature("task-set-object-values")
+@pytest.mark.parametrize("whole", sorted(ledger_tasks.OBJECT_FIELDS))
+def test_task_set_combines_whole_and_dotted_object_fields(monkeypatch: pytest.MonkeyPatch, whole: str) -> None:
+    sent = []
+    monkeypatch.setattr(ledger, "send", lambda args, kind, **fields: sent.append(fields))
+    values = [
+        f'{name}={{"key":"value"}}' if name == whole else f"{name}.key=value"
+        for name in sorted(ledger_tasks.OBJECT_FIELDS)
+    ]
+    args = ledger.build_parser().parse_args(["--slug", SLUG, "--as", "swarm", "task", "set", "t1", *values])
+    ledger.cmd_task(args)
+    assert sent == [{"item": "tasks/t1", "fields": {name: {"key": "value"} for name in ledger_tasks.OBJECT_FIELDS}}]

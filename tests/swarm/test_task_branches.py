@@ -15,66 +15,83 @@ SLUG = "task-repositories"
 
 
 @pytest.mark.feature("task-branch-repository-aliases")
-@pytest.mark.parametrize("origin", ["https://github.com/o/agentihooks.git", "git@github.com:o/agentihooks.git", ""])
+@pytest.mark.parametrize(
+    ("origin", "repository"),
+    [
+        ("https://github.com/o/agentihooks.git", "agentihooks"),
+        ("git@github.com:o/agentihooks.git", "agentihooks"),
+        ("", "agentihooks"),
+        ("https://github.com/o/agentihooks.git/", "agentihooks"),
+        ("https://github.com/o/projectX.git", "projectX"),
+    ],
+)
 def test_swarm_branch_updates_every_repository_alias(
     env: tuple[Any, Any, Any],
     seat: Callable[..., AgentRecord],
     monkeypatch: pytest.MonkeyPatch,
     origin: str,
+    repository: str,
 ) -> None:
     _, ledger, _ = env
-    run("sw", "create", "--repo", "/current/agentihooks")
+    run("sw", "create", "--repo", f"/current/{repository}")
     started(env, seat)
     ledger.rows["t1"].update(
         {
             "branch": "predecessor",
             "repository_branches": {
-                "/old/agentihooks": "stale",
-                "/prior/AGENTIHOOKS": "predecessor",
-                "/current/agentihooks": "predecessor",
+                f"/old/{repository}": "stale",
+                f"/prior/{repository.upper()}": "predecessor",
+                f"/current/{repository}": "predecessor",
+                f"/trailing/{repository}/": "predecessor",
                 "/workspace/bundle": "predecessor",
             },
         }
     )
     monkeypatch.setattr(cli, "worktree_branch", lambda recorded: "engineer-a1b2c3-0001")
     monkeypatch.setattr(cli, "origin_repo", lambda: origin)
-
     assert run("sw", "--as", "engineer@a1b2c3-0001", "branch") == 0
-
     assert ledger.rows["t1"]["branch"] == "engineer-a1b2c3-0001"
     assert ledger.rows["t1"]["branch_repo"] == origin
     assert ledger.rows["t1"]["repository_branches"] == {
-        "/old/agentihooks": "engineer-a1b2c3-0001",
-        "/prior/AGENTIHOOKS": "engineer-a1b2c3-0001",
-        "/current/agentihooks": "engineer-a1b2c3-0001",
+        f"/old/{repository}": "engineer-a1b2c3-0001",
+        f"/prior/{repository.upper()}": "engineer-a1b2c3-0001",
+        f"/current/{repository}": "engineer-a1b2c3-0001",
+        f"/trailing/{repository}/": "engineer-a1b2c3-0001",
         "/workspace/bundle": "predecessor",
     }
 
 
 @pytest.mark.feature("task-branch-repository-aliases")
 @pytest.mark.parametrize("branch", ["recorded", ""])
-def test_task_branch_updates_every_repository_alias(monkeypatch: pytest.MonkeyPatch, branch: str) -> None:
+@pytest.mark.parametrize(("repository", "other"), [("agentihooks", "bundle"), ("ss", "ß")])
+def test_task_branch_updates_every_repository_alias(
+    monkeypatch: pytest.MonkeyPatch, branch: str, repository: str, other: str
+) -> None:
     from types import SimpleNamespace
 
     sent = []
     task = {
         "branch": "predecessor",
         "repository_branches": {
-            "/old/agentihooks": "stale",
-            "/prior/AGENTIHOOKS": "predecessor",
-            "/current/agentihooks": "predecessor",
-            "/workspace/bundle": "predecessor",
+            f"/old/{repository}": "stale",
+            f"/prior/{repository.upper()}": "predecessor",
+            f"/current/{repository}": "predecessor",
+            f"/workspace/{other}": "predecessor",
         },
     }
-    store = SimpleNamespace(config=lambda slug: SimpleNamespace(repo="/current/agentihooks"))
+    store = SimpleNamespace(config=lambda slug: SimpleNamespace(repo=f"/current/{repository}"))
     monkeypatch.setattr(ledger.ports, "swarm", lambda: SimpleNamespace(store=SimpleNamespace(connect=lambda: store)))
     monkeypatch.setattr(ledger, "resource", lambda slug, path: task)
     monkeypatch.setattr(ledger, "send", lambda args, kind, **fields: sent.append(fields))
     args = ledger.build_parser().parse_args(["--slug", SLUG, "--as", "swarm", "task", "set", "t1", f"branch={branch}"])
     ledger.cmd_task(args)
-    expected = {"/workspace/bundle": "predecessor"}
+    expected = {f"/workspace/{other}": "predecessor"}
     if branch:
         expected.update(
-            {"/old/agentihooks": "recorded", "/prior/AGENTIHOOKS": "recorded", "/current/agentihooks": "recorded"}
+            {
+                f"/old/{repository}": "recorded",
+                f"/prior/{repository.upper()}": "recorded",
+                f"/current/{repository}": "recorded",
+            }
         )
     assert sent == [{"item": "tasks/t1", "fields": {"branch": branch, "repository_branches": expected}}]
