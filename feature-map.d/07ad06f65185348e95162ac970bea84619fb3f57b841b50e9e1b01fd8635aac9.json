@@ -58,6 +58,11 @@
     "tests/swarm/test_instruction_reindex.py::test_reindex_helper_reports_gateway_failure_and_retains_source",
     "tests/inbox/test_instruction_stores.py::test_missing_vectors_report_each_line_they_could_not_index_and_index_the_rest",
     "tests/inbox/test_instruction_stores.py::test_learned_and_culture_add_report_a_stored_line_whose_selection_failed",
-    "tests/inbox/test_instruction_stores.py::test_unconfigured_reindex_reports_the_entries_of_the_requested_namespace"
+    "tests/inbox/test_instruction_stores.py::test_unconfigured_reindex_reports_the_entries_of_the_requested_namespace",
+    "tests/inbox/test_instruction_stores.py::test_new_note_gets_its_own_embedding_after_an_old_note_fails_to_backfill",
+    "tests/inbox/test_instruction_stores.py::test_new_culture_line_gets_its_own_embedding_after_an_old_line_fails_to_backfill",
+    "tests/swarm/test_instruction_reindex.py::test_culture_set_reports_safe_gateway_configuration",
+    "tests/swarm/test_instruction_reindex.py::test_reindex_reports_safe_gateway_configuration",
+    "tests/swarm/test_instruction_reindex.py::test_swarm_instruction_diagnostics_exclude_private_exception_details"
   ]
 }

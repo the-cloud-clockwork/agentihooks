@@ -11,6 +11,7 @@ from typing import NamedTuple
 from hooks.context.credential_guard import HEREDOC, strip_heredocs
 
 SHELLS = frozenset({"bash", "sh", "zsh", "dash"})
+SOURCES = frozenset({"source", "."})
 WRAPPERS: dict[str, frozenset[str]] = {
     "sudo": frozenset({"-u", "-g"}),
     "env": frozenset({"-u"}),
@@ -253,7 +254,7 @@ GIT_READS = frozenset(
 )
 GIT_LISTINGS: dict[str, frozenset[str]] = {
     "branch": frozenset({"--show-current", "-a", "-r", "-v", "-vv", "-l", "--list", "--all", "--remotes"}),
-    "tag": frozenset({"-l", "--list"}),
+    "tag": frozenset({"-l", "--list", "--contains"}),
     "remote": frozenset({"-v", "get-url", "show"}),
     "config": frozenset({"--get", "--get-all", "--get-regexp", "--list", "-l"}),
     "stash": frozenset({"list", "show"}),
@@ -262,6 +263,7 @@ GIT_LISTINGS: dict[str, frozenset[str]] = {
     "submodule": frozenset({"status"}),
 }
 BARE_LISTINGS = frozenset({"branch", "tag", "remote", "reflog", "submodule"})
+EXPANSIONS = frozenset("$`{")
 GIT_VALUES = frozenset({"-C", "--git-dir", "--work-tree", "--namespace"})
 GH_WRITES = frozenset({("pr", "checkout"), ("pr", "co"), ("repo", "clone")})
 GH_VALUES = frozenset({"-R", "--repo", "--hostname"})
@@ -271,6 +273,8 @@ DEVICES = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"})
 SEPARATORS = frozenset(";|()\n")
 OPERATOR_CHARS = ";|()\n&<>"
 OPERATORS = frozenset(OPERATOR_CHARS)
+PROCESSES = ("<(", ">(")
+SUBSTITUTIONS = ("$(", *PROCESSES)
 QUOTES = "'\""
 TICKED = "'\"`"
 ESCAPES = "'\"\\"
@@ -318,14 +322,22 @@ def _word_end(command: str, start: int) -> int:
     for index in range(start, len(command)):
         if index < resume:
             continue
-        if command[index] in OPERATORS or command[index].isspace():
-            return index
-        if command.startswith("$(", index):
+        if command.startswith(SUBSTITUTIONS, index):
             resume = _paren_end(command, index + 1)
+        elif command[index] in OPERATORS or command[index].isspace():
+            return index
         elif command[index] in TICKED:
             resume = _quote_end(command, index)
         else:
             resume = index + (2 if command[index] == "\\" else 1)
+    return len(command)
+
+
+def _run_end(command: str, start: int) -> int:
+    """The index just past the operator run at *start*, which stops before a word or a process substitution."""
+    for end in range(start + 1, len(command)):
+        if command[end] not in OPERATORS or command.startswith(PROCESSES, end):
+            return end
     return len(command)
 
 
@@ -335,8 +347,8 @@ def _tokens(command: str) -> Iterator[tuple[bool, str]]:
     for index in range(len(command)):
         if index < resume:
             continue
-        if command[index] in OPERATORS:
-            resume = len(command) - len(command[index + 1 :].lstrip(OPERATOR_CHARS))
+        if command[index] in OPERATORS and not command.startswith(PROCESSES, index):
+            resume = _run_end(command, index)
             yield True, command[index:resume]
             continue
         if command[index].isspace():
@@ -357,8 +369,8 @@ def _operator(run: str) -> tuple[bool, str]:
     return ends, "into" if redirect else ""
 
 
-def _substitutions(word: str) -> list[str]:
-    """The commands *word* runs through $(...) or backticks, outside single quotes."""
+def _substitutions(word: str, processes: tuple[str, ...] = ()) -> list[str]:
+    """The commands *word* runs through $(...), backticks or an unquoted one of *processes*, outside single quotes."""
     found: list[str] = []
     quoted, resume = False, 0
     for index in range(len(word)):
@@ -368,7 +380,7 @@ def _substitutions(word: str) -> list[str]:
             quoted = not quoted
         elif word[index] == "'" and not quoted:
             resume = _quote_end(word, index)
-        elif word.startswith("$(", index):
+        elif word.startswith("$(", index) or (not quoted and word.startswith(processes, index)):
             resume = _paren_end(word, index + 1)
             found.append(word[index + 2 : resume - 1])
         elif word[index] == "`":
@@ -425,7 +437,7 @@ def _simple_commands(command: str) -> list[Simple]:
             if ends:
                 commands.append(Simple([], [], [], depth, _piped(text)))
             continue
-        commands[-1].scripts.extend(_substitutions(text))
+        commands[-1].scripts.extend(_substitutions(text, PROCESSES))
         word = _unquoted(text)
         if pending == "out" or (pending == "dup" and not _fd(word)):
             commands[-1].targets.append(word)
@@ -469,7 +481,7 @@ def _unwrapped(words: list[str]) -> list[str]:
 def _dynamic(value: str) -> bool:
     """Whether the shell expands *value* at run time: a variable, a substitution or a glob that can match a parent."""
     globbed = any(part[:1] == "." and any(char in part for char in "*?[") for part in value.split("/"))
-    return "$" in value or "`" in value or globbed
+    return "$" in value or "`" in value or any(mark in value for mark in PROCESSES) or globbed
 
 
 def _located(value: str, base: Path | None) -> Path | None:
@@ -485,8 +497,13 @@ def _located(value: str, base: Path | None) -> Path | None:
         return None
 
 
+def _process(value: str) -> bool:
+    """Whether *value* is one whole process substitution, a pipe the shell names under /dev/fd."""
+    return value.startswith(PROCESSES) and _paren_end(value, 1) == len(value)
+
+
 def _within(value: str, base: Path | None, roots: list[Path]) -> bool:
-    if value in DEVICES:
+    if value in DEVICES or _process(value):
         return True
     target = _located(value, base)
     return target is not None and any(target.is_relative_to(root) for root in roots)
@@ -804,7 +821,16 @@ def _git_read(subcommand: str, args: list[str]) -> bool:
         return subcommand in BARE_LISTINGS
     if subcommand == "branch":
         return all(arg in listing for arg in args)
+    if subcommand == "tag":
+        return _tag_read(args, listing)
     return args[0] in listing
+
+
+def _tag_read(args: list[str], listing: frozenset[str]) -> bool:
+    """Whether git tag *args* only list tags: a listing option, every option listed, no expanded operand."""
+    options = [arg for arg in args if arg.startswith("-")]
+    literal = not any(mark in arg for arg in args for mark in EXPANSIONS)
+    return literal and bool(options) and all(arg in listing or arg.startswith("--contains=") for arg in options)
 
 
 def _git_reason(words: list[str]) -> str:
@@ -867,12 +893,31 @@ def _first(scripts: list[str], cwd: Path | None, roots: list[Path]) -> str:
     return ""
 
 
+def _operands(words: list[str]) -> list[str]:
+    """The words after the command name in *words* that are not options."""
+    return [word for word in words[1:] if not word.startswith("-")]
+
+
+def _script_input(words: list[str]) -> bool:
+    """Whether a shell reads its script from its input or from a process substitution given as its first operand."""
+    operands = _operands(words)
+    return not operands or operands[0].startswith(PROCESSES)
+
+
+def _sourced(words: list[str]) -> bool:
+    """Whether source or the dot command runs the output of a process substitution given as its first operand."""
+    operands = _operands(words)
+    return bool(operands) and words[0] in SOURCES and operands[0].startswith(PROCESSES)
+
+
 def _nested_reason(words: list[str], cwd: Path | None, roots: list[Path]) -> str:
     head = _name(words)
     if head == "find" and "-delete" in words:
         return "deletes files with find -delete"
-    if head in SHELLS and all(word.startswith("-") for word in words[1:]):
+    if head in SHELLS and _script_input(words):
         return f"feeds a script to {head} on its input"
+    if _sourced(words):
+        return "sources the output of a process substitution"
     return _first(_nested(words), cwd, roots)
 
 

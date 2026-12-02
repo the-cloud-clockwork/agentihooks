@@ -56,9 +56,11 @@ def page_parts() -> list[str]:
 @pytest.fixture
 def sources(monkeypatch: pytest.MonkeyPatch) -> dict[str, Mock]:
     store = SimpleNamespace(
-        redis=SimpleNamespace(get=lambda key: json.dumps(PUBLISHED), exists=lambda key: True),
+        redis=SimpleNamespace(
+            get=lambda key: json.dumps(PUBLISHED) if key == "published" else None, exists=lambda key: True
+        ),
         key=lambda slug, name: name,
-        config=lambda slug: SimpleNamespace(state="running", autonomy="delegate"),
+        config=lambda slug: SimpleNamespace(state="running", autonomy="delegate", template=""),
     )
     readers = {
         "quota": (quota_refresh, "latest", None),
@@ -259,34 +261,72 @@ def test_initial_swarm_reads_and_partial_streams_share_parts_in_either_order(
     }
     partial = {"config": {**full["config"], "state": "paused"}, "tasks": full["tasks"]}
     context = browser.new_context(viewport={"width": 1920, "height": 1080})
-    pending = {}
+    pending: dict[str, Any] = {}
 
     def hold(route: Any) -> None:
-        pending[route.request.url.rsplit("/", 1)[1]] = route
+        name = route.request.url.split("?")[0].rsplit("/", 1)[1]
+        if name in {"config", "agents", "events"}:
+            pending[name] = route
+        else:
+            route.fulfill(status=200, json={"data": full.get(name, {})})
 
-    for part in ("swarm", "events"):
-        context.route(f"{base}/api/v1/ledgers/{SLUG}/{part}", hold)
+    context.route(f"{base}/api/v1/ledgers/{SLUG}/swarm/*", hold)
+    context.route(f"{base}/api/v1/ledgers/{SLUG}/events", hold)
     page = context.new_page()
     page.goto(f"{base}/{SLUG}", wait_until="domcontentloaded")
     page.locator("#tab-swarm").click()
-    responses = {
-        "swarm": {"content_type": "application/json", "body": json.dumps({"data": full, "collections": []})},
-        "events": {"content_type": "text/event-stream", "body": open_body(DOC, partial)},
-    }
-    pending[first].fulfill(status=200, **responses[first])
     if first == "swarm":
+        pending["config"].fulfill(status=200, json={"data": full["config"]})
+        pending["agents"].fulfill(status=200, json={"data": full["agents"]})
         page.wait_for_function(
             "() => document.querySelector('#swarm-agents').textContent.includes('engineer readable')"
         )
-    else:
-        page.wait_for_function("() => document.querySelector('#swarm-state').textContent === 'paused'")
-    other = "events" if first == "swarm" else "swarm"
-    pending[other].fulfill(status=200, **responses[other])
+    pending["events"].fulfill(status=200, content_type="text/event-stream", body=open_body(DOC, partial))
+    page.wait_for_function("() => document.querySelector('#swarm-state').textContent === 'paused'")
+    if first == "events":
+        pending["config"].fulfill(status=200, json={"data": full["config"]})
+        pending["agents"].fulfill(status=200, json={"data": full["agents"]})
     page.wait_for_function(
         "() => document.querySelector('#swarm-state').textContent === 'paused' && "
         "document.querySelector('#swarm-agents').textContent.includes('engineer readable')",
         timeout=5000,
     )
+    context.close()
+
+
+@pytest.mark.feature("ledger-stream-swarm-parts")
+def test_a_stream_deletion_invalidates_a_pending_part_reply(browser: Any, live: Any) -> None:
+    base, status = live
+    context = browser.new_context(viewport={"width": 1920, "height": 1080})
+    pending: dict[str, Any] = {}
+    partial = {"config": {**status["value"]["config"], "state": "paused"}, "tasks": {}}
+    deletion = {"patch": {"o": {"agents": {"d": 1}}}}
+
+    def hold(route: Any) -> None:
+        name = route.request.url.split("?")[0].rsplit("/", 1)[1]
+        if name == "agents":
+            pending[name] = route
+        else:
+            route.fulfill(status=200, json={"data": status["value"].get(name, {})})
+
+    context.route(f"{base}/api/v1/ledgers/{SLUG}/swarm/*", hold)
+    context.route(
+        f"{base}/api/v1/ledgers/{SLUG}/events",
+        lambda route: route.fulfill(
+            status=200,
+            content_type="text/event-stream",
+            body=open_body(DOC, partial) + f"event: swarm\ndata: {json.dumps(deletion)}\n\n",
+        ),
+    )
+    page = context.new_page()
+    page.goto(f"{base}/{SLUG}", wait_until="domcontentloaded")
+    page.locator("#tab-swarm").click()
+    page.wait_for_function("() => document.querySelector('#swarm-state').textContent === 'paused'")
+    pending["agents"].fulfill(
+        status=200, json={"data": [{"name": "stale engineer", "lane": "eng", "status": "working"}]}
+    )
+    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    assert "stale engineer" not in (page.locator("#swarm-agents").text_content() or "")
     context.close()
 
 

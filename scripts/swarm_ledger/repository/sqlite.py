@@ -48,6 +48,7 @@ DATABASE = "ledgers.sqlite3"
 BEGIN = "BEGIN"
 REGISTRY = "SELECT path,value FROM registry WHERE slug=?"
 PATH_END = "\x7f"
+META_EVENTS = encode(["_meta", "events"])
 PER_LEDGER = (*TABLES, "ledgers", "revisions", "seed_base", "seed_deltas", "events", "row_changes")
 GENERATION_SHIFT = 20
 CHANGES_KEPT = 256
@@ -136,16 +137,29 @@ def partial_rows(connection: Any, slug: str, keys: tuple[list[Any], ...]) -> dic
     return rows
 
 
-def read_partial(connection: Any, slug: str, keys: tuple) -> dict:
-    """Rows under each key path only, assembled; `_meta.events` is filled from the events table."""
+def fetched(
+    connection: Any, slug: str, keys: tuple[list[Any], ...]
+) -> tuple[dict[str, tuple[Any, ...]], list[dict[str, object]] | None]:
+    """The stored rows under each key path and, when they hold `_meta.events`, the event log rows, both read in the
+    caller's transaction."""
     rows = partial_rows(connection, slug, keys)
+    return rows, read_events(connection, slug) if META_EVENTS in rows else None
+
+
+def assembled(slug: str, rows: dict[str, tuple[Any, ...]], events: list[dict[str, object]] | None) -> dict:
+    """The parts `rows` hold, with `_meta.events` filled from `events`."""
     if "[]" not in rows:
         raise Missing(slug)
     state = assemble(rows)
     meta = state.get("_meta")
     if isinstance(meta, dict) and "events" in meta:
-        meta["events"] = read_events(connection, slug)
+        meta["events"] = events
     return state
+
+
+def read_partial(connection: Any, slug: str, keys: tuple) -> dict:
+    """Rows under each key path only, assembled; `_meta.events` is filled from the events table."""
+    return assembled(slug, *fetched(connection, slug, keys))
 
 
 def key_parts(key: str) -> list:
@@ -631,6 +645,14 @@ class SQLiteLedgerRepository:
             if current is None or current.generation < entry.generation:
                 self._cache[self._key(slug)] = entry
 
+    def forget(self) -> int:
+        """Drop every cached ledger copy in place, for the twins sharing this cache too, and return how many were
+        dropped; the next read of a ledger loads it again."""
+        with self._guard:
+            dropped = len(self._cache)
+            self._cache.clear()
+        return dropped
+
     def _cached(self) -> dict:
         with self._guard:
             return {key[1]: entry for key, entry in self._cache.items() if key[0] == str(self.path)}
@@ -740,13 +762,23 @@ class SQLiteLedgerRepository:
         self._adopt(slug)
         with self.connect() as connection, connection:
             connection.execute(BEGIN)
-            return read_partial(connection, slug, tuple(key_parts(key) for key in keys))
+            rows, events = fetched(connection, slug, tuple(key_parts(key) for key in keys))
+        return assembled(slug, rows, events)
 
     def token(self, slug: str) -> str | None:
         self._adopt(slug)
         with self._reader() as connection:
             row = connection.execute(TOKEN, (slug,)).fetchone()
         return None if row is None else row[0]
+
+    def generation(self, slug: str) -> int:
+        """The ledger's stored generation, read without loading its rows."""
+        self._adopt(slug)
+        with self._reader() as connection:
+            row = connection.execute(GENERATION, (slug,)).fetchone()
+        if row is None:
+            raise Missing(slug)
+        return row[0]
 
     def task_rows(self, slug: str, since: tuple | None = None) -> tuple:
         """(generation, `_meta` task revision fields, task rows) as stored now, reusing each row of since that no

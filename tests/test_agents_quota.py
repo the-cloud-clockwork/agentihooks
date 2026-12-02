@@ -972,6 +972,25 @@ def test_every_cached_account_stays_while_none_is_newer_than_the_others():
     assert agents_quota.current_observations(cached) == cached
 
 
+def test_page_quota_keeps_cached_rows_when_no_tokens_discovered(monkeypatch):
+    from hooks.context import account_sessions
+    from scripts import claude_quota_balancer, codex_router
+
+    agents_quota._page_cache.clear()
+    _tokens(monkeypatch)
+    window = QuotaWindow(used=8.0)
+    cached = [(100.0, ProbeResult(name, "ok", "OK", 78.0, window, window)) for name in ("acct1", "acct2")]
+    monkeypatch.setattr(claude_quota_balancer, "cached_observations", lambda: cached)
+    monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **_: {})
+    monkeypatch.setattr(account_sessions, "codex_sessions_by_account", lambda: {})
+    monkeypatch.setattr(codex_router, "accounts", lambda environ: [])
+    monkeypatch.setattr(codex_router, "quotas", lambda pool, environ: {})
+    monkeypatch.setattr(agents_quota, "api_rows", lambda source, harness, now: [])
+    monkeypatch.setattr(agents_quota, "_masters", lambda harness="": {})
+    rows = agents_quota.page_quota(now=100.0)["rows"]
+    assert sorted(r["account"] for r in rows) == ["acct1", "acct2"]
+
+
 def test_page_quota_without_a_cached_reading_has_no_probe_time(monkeypatch):
     from hooks.context import account_sessions
     from scripts import claude_quota_balancer, codex_router

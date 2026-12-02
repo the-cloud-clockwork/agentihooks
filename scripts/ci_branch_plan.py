@@ -76,12 +76,16 @@ def _started(job: dict[str, Any]) -> bool:
 
 def _listing(actions: str, run: dict[str, Any]) -> tuple[list[dict[str, Any]], set[str], int]:
     listed, pages = _paged(f"{actions}/runs/{run['id']}/artifacts", "artifacts")
+    available = {item["name"] for item in listed if not item["expired"]}
     required: set[str] = set()
     for attempt in range(1, run["run_attempt"] + 1):
         jobs, more = _paged(f"{actions}/runs/{run['id']}/attempts/{attempt}/jobs", "jobs")
         pages += more
-        legs = [(LEG_JOB.fullmatch(job["name"]), job) for job in jobs]
-        required |= {f"{PREFIX}{leg[1]}-{job['run_attempt']}" for leg, job in legs if leg and _started(job)}
+        for job in jobs:
+            if (leg := LEG_JOB.fullmatch(job["name"])) and _started(job):
+                legacy = f"{PREFIX}{leg[1]}-{job['run_attempt']}"
+                bundle = f"durations-3.12-{leg[1]}-{job['run_attempt']}"
+                required.add(bundle if job["name"].startswith("unit-selected ") and bundle in available else legacy)
     return [item for item in listed if item["name"] in required and not item["expired"]], required, pages
 
 
@@ -110,7 +114,10 @@ def _invalid(record: object, name: str, run: dict[str, Any], args: argparse.Name
     expected = {"run": run["id"], "head": run["head_sha"], "pull": args.pull, "environment": args.environment}
     if differed := [key for key, value in expected.items() if record[key] != value]:
         return f"{', '.join(differed)} differed from its run"
-    if not 1 <= record["attempt"] <= run["run_attempt"] or name != f"{PREFIX}{record['leg']}-{record['attempt']}":
+    if not 1 <= record["attempt"] <= run["run_attempt"] or name not in {
+        f"{PREFIX}{record['leg']}-{record['attempt']}",
+        f"durations-3.12-{record['leg']}-{record['attempt']}",
+    }:
         return "its leg and attempt do not match the artifact"
     if not COMMIT.fullmatch(record["commit"]) or record["manifest"].get("commit") != record["commit"]:
         return "its manifest does not describe its commit"
@@ -221,7 +228,8 @@ def considered(args: argparse.Namespace) -> tuple[list[tuple[dict[str, Any], set
                     raise Barrier(f"it was still {run['status']} after waiting {args.wait_seconds} seconds")
                 items, required, _ = listings[run["id"]].result()
                 if missing := sorted(required - {item["name"] for item in items}):
-                    raise Barrier(f"started test legs left no {', '.join(missing)}")
+                    candidates = [f"{name} or durations-3.12-{name.removeprefix(PREFIX)}" for name in missing]
+                    raise Barrier(f"started test legs left no {', '.join(candidates)}")
                 if requests + len(items) > REQUESTS:
                     print(f"Stopped at pull request run {run['id']}: its records would pass {REQUESTS} GitHub requests")
                     break

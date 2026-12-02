@@ -1,0 +1,19 @@
+{
+  "id": "review-group-supersede",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-review-superseded-group",
+  "behaviour": "A newer merge group of a pull request retires the older group's open review: on a merge group requested event and in the bounded backfill, the review pass scopes out every open, unclaimed merge group review whose group record names the same repository and pull number and which a later merge group review of that pull follows in ledger order, while claimed reviews, a newer review after a redelivered older event, reviews of other pulls, other repositories, pull request reviews and groups with no record or no pull number stay open.",
+  "seam": "scripts.tick.steps.review.review_pass over an in memory bus, a fake Redis store holding merge group records and a recording ledger",
+  "tests": [
+    "tests/tick/steps/test_review_group_supersede.py::test_a_group_event_leaves_reviews_of_other_pulls_and_unresolved_groups_open",
+    "tests/tick/steps/test_review_group_supersede.py::test_a_group_event_naming_no_pull_leaves_unresolved_groups_open",
+    "tests/tick/steps/test_review_group_supersede.py::test_a_claimed_older_group_review_is_left_alone",
+    "tests/tick/steps/test_review_group_supersede.py::test_a_redelivered_older_group_event_never_retires_the_newer_review",
+    "tests/tick/steps/test_review_group_supersede.py::test_two_group_events_for_one_pull_leave_only_the_newer_review_open",
+    "tests/tick/steps/test_review_group_supersede.py::test_a_newer_group_event_retires_the_older_open_review_of_its_pull",
+    "tests/tick/steps/test_review_group_supersede.py::test_group_pulls_match_across_repository_case",
+    "tests/tick/steps/test_review_group_supersede.py::test_the_backfill_retires_an_older_group_review_beside_a_newer_one",
+    "tests/tick/steps/test_review_group_supersede.py::test_group_supersede_skips_history_before_its_oldest_eligible_review",
+    "tests/tick/steps/test_review_group_supersede.py::test_group_supersede_reads_no_groups_without_an_eligible_review"
+  ]
+}

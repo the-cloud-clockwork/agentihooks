@@ -1,0 +1,12 @@
+{
+  "id": "branch-guard-refuses-tag-pushes",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-guard-tag-ref-push",
+  "behaviour": "The branch guard refuses a push with the tags, follow tags or mirror flag, written whole or as an abbreviation git accepts, or a refspec naming a tag ref directly or through the tag keyword, including under bypass mode, since release tags are issued by CI only, while ordinary branch pushes, the no follow tags flag and tag reads stay allowed.",
+  "seam": "hooks.context.branch_guard.check_branch_guard",
+  "tests": [
+    "tests/context/test_branch_guard_tag_push.py::test_ordinary_push_allowed",
+    "tests/context/test_branch_guard_tag_push.py::test_tag_push_blocked",
+    "tests/context/test_branch_guard_tag_push.py::test_tag_push_blocked_under_bypass"
+  ]
+}

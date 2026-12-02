@@ -2,18 +2,22 @@ import json
 from collections.abc import Callable
 from copy import copy
 from dataclasses import asdict
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from scripts.events.bus import Bus
 from scripts.events.envelope import Envelope
 from scripts.hive.launch import release as release_slot
 from scripts.hive.orders import DONE, RESUME_DEADLINE_MS, CommandOrder, Orders
+from scripts.hub import exit_holds
 from scripts.hub.registry import Reactor
 from scripts.swarm import dead_resume, deliberate_exit
 from scripts.swarm.dead_resume import FRESH_NOTICE, RESUME_TEXT
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.resume import RECOVERY_ATTEMPTS
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError, connect
+
+if TYPE_CHECKING:
+    from redis.client import Pipeline
 
 _RELEASE_CLAIM = """
 if redis.call("get", KEYS[1]) == ARGV[1] then
@@ -59,17 +63,12 @@ class Lifecycle:
             agent = self.store.execution_registry.get(event.swarm, event.key)
         except SwarmError:
             return
-        if (
-            (agent.execution_id, agent.generation, agent.task, agent.name)
-            != (
-                event.key,
-                event.version,
-                event.data["task"],
-                event.data["name"],
-            )
-            or self._held(event.swarm, agent, value)
-            or (value["state"] == "started" and self._resumed(event, agent, claims, key, value, entry.revision))
-        ):
+        if (agent.execution_id, agent.generation, agent.task, agent.name) != (
+            event.key,
+            event.version,
+            event.data["task"],
+            event.data["name"],
+        ) or self._record_hold(event, agent, claims, key, value, entry.revision):
             return
         revision = entry.revision
         if value["state"] != "exiting":
@@ -95,8 +94,22 @@ class Lifecycle:
         self._settle(event, agent)
         claims.update(key, json.dumps({**value, "state": "exited"}).encode(), revision)
 
-    def _held(self, slug: str, agent: AgentRecord, value: dict[str, Any]) -> bool:
-        """True while a pending outage resume, or an outage the tick shared, holds ``agent`` before its slot returned.
+    def _record_hold(
+        self, event: Envelope, agent: AgentRecord, claims: Any, key: Any, value: dict[str, Any], revision: int
+    ) -> bool:
+        """Record the check holding ``agent``'s exit in the swarm's exit holds and return whether one holds it: the held
+        checks first, then a started claim's resume, each asked once."""
+        from scripts.hub import lease
+
+        check = self._held(event.swarm, agent, value) or (
+            self._resumed(event, agent, claims, key, value, revision) if value["state"] == "started" else ""
+        )
+        exit_holds.note(self.store, event.swarm, agent, check, lease.wall_ms())
+        return bool(check)
+
+    def _held(self, slug: str, agent: AgentRecord, value: dict[str, Any]) -> str:
+        """The check holding ``agent`` before its slot returned: a pending outage resume, or an outage the tick shared,
+        named with its kinds; empty while neither holds it.
 
         A shared outage never holds a finished agent, one whose task is done or one whose exit was deliberate.
         """
@@ -105,19 +118,22 @@ class Lifecycle:
 
         store = cast(RedisStore, self.store)
         if value.get("returned"):
-            return False
+            return ""
         if resume.recovery_pending(store, slug, agent):
-            return True
-        if agent.state == "finished" or not outage.shared_open(store, slug, lease.wall_ms()):
-            return False
+            return "outage resume pending"
+        shared = [] if agent.state == "finished" else outage.shared_open(store, slug, lease.wall_ms())
+        if not shared:
+            return ""
         row: dict[str, Any] = cast(Any, self.ledger).task(slug, agent.task) or {}
-        finished = bool(row.get("done")) or row.get("state") == "done"
-        return not finished and not deliberate_exit.recorded(store, slug, agent.name)
+        if row.get("done") or row.get("state") == "done" or deliberate_exit.recorded(store, slug, agent.name):
+            return ""
+        return f"open {', '.join(sorted(record['kind'] for record in shared))} outage"
 
-    def _resumed(self, event: Envelope, agent: AgentRecord, claims: Any, key: Any, value: Any, revision: int) -> bool:
+    def _resumed(self, event: Envelope, agent: AgentRecord, claims: Any, key: Any, value: Any, revision: int) -> str:
         """Order the agent's hive to reopen its own conversation in its seat, at most RECOVERY_ATTEMPTS times per
-        execution and only while it holds its claim, claim generation and seat; True while that resume is ordered and
-        unanswered or the exit predates it, False when the exit goes on to drop the agent and reopen its task."""
+        execution and only while it holds its claim, claim generation and seat; the check holding the exit while that
+        resume is ordered and unanswered, answered done or newer than the exit, empty when the exit goes on to drop the
+        agent and reopen its task."""
         record: Any = agent
         envelope: Any = event
         held: Any = self.store
@@ -126,25 +142,25 @@ class Lifecycle:
         store: RedisStore = held
         hive: str = agent.hive or target.get("host_id") or ""
         if not hive or data.get("reason"):
-            return False
-        if deliberate_exit.take(store, event.swarm, agent.name):
-            return False
+            return ""
+        if deliberate_exit.recorded(store, event.swarm, agent.name):
+            return ""
         orders, pending = Orders(held.redis), value.get("resume")
         if pending and (pending["launched_at"], pending["pane_id"]) == (agent.launched_at, agent.pane_id):
             ack = orders.command(hive, CommandOrder(**pending["order"]))
             if ack is None and event.time - pending["ordered_at"] < RESUME_DEADLINE_MS:
-                return True
+                return "resume order unanswered"
             if ack is not None and ack.status == DONE:
-                return True
+                return "resume order done"
             failure = ack.failure if ack is not None else "its hive never answered"
             ledger: Any = self.ledger
             ledger.notify(event.swarm, FRESH_NOTICE.format(name=agent.name, reason=f"resume failed: {failure}"))
-            return False
+            return ""
         if pending and event.time < agent.launched_at:
-            return True
+            return "exit predates its resume"
         attempts: int = value.get("resumes", 0)
         if attempts >= RECOVERY_ATTEMPTS or not self._owned(event, agent):
-            return False
+            return ""
         order = CommandOrder(
             f"resume:{agent.execution_id}:{agent.generation}:{attempts + 1}",
             "resume",
@@ -164,7 +180,7 @@ class Lifecycle:
         }
         claims.update(key, json.dumps({**value, "resumes": attempts + 1, "resume": resume}).encode(), revision)
         orders.command(hive, order)
-        return True
+        return "resume order unanswered"
 
     def _owned(self, event: Envelope, agent: AgentRecord) -> bool:
         """Whether the dead agent may reopen: the swarm runs, its task row still names it at the exit's claim
@@ -188,9 +204,10 @@ class Lifecycle:
         rows = {dep: self.ledger.task(slug, dep) or {} for dep in row.get("parked_on") or []}
         tick._refund_parked(slug, self.store, {**rows, agent.task: row}, agent)
 
-    def _return(self, pipe, event: Envelope, agent: AgentRecord) -> None:
-        store = copy(self.store)
+    def _return(self, pipe: "Pipeline", event: Envelope, agent: AgentRecord) -> None:
+        store = copy(cast(RedisStore, self.store))
         store.redis = pipe
+        deliberate_exit.take(store, event.swarm, agent.name)
         self.release(store, event.swarm, agent)
         if not self.store.authority_held(event.swarm, agent.task):
             pipe.eval(_RELEASE_CLAIM, 1, store.key(event.swarm, "claim", agent.task), agent.name)

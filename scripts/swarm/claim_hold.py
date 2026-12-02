@@ -69,10 +69,25 @@ def thin(task: dict[str, Any]) -> str:
     return THIN.format(thin_task.ENHANCE.format(task["id"]))
 
 
+def grading(task: dict[str, Any]) -> list[str]:
+    eligible = task.get("lane", LAB_LANE) in THIN_LANES and not task.get("out_of_scope") and not task.get("done")
+    if not eligible or task.get("state", "open") != "open" or task.get("branch") or task.get("pr_url"):
+        return []
+    return thin_task.thin({"description": "", **task})  # pragma: no mutate
+
+
 def settled(task: dict[str, Any], rows: dict[str, Any]) -> str:
-    """Why a claim stays off an enhancement plan task whose target task is done: nothing is left to plan."""
     target = task.get("enhances")
-    if not target or rows.get(target, {}).get("state") != "done":
+    if not target:
+        return ""
+    row = rows.get(target, {})
+    if not (
+        task.get("out_of_scope")
+        or row.get("out_of_scope")
+        or row.get("done")
+        or row.get("state") == "done"
+        or row.get("enhancement") in ("planned", "skipped")
+    ):
         return ""
     return SETTLED.format(target)
 

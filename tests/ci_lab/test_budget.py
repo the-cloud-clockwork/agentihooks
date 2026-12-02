@@ -15,7 +15,7 @@ RUNTIME = {
     "backfill": {"auditShare": 0.05, "moduleSweeps": True},
 }
 POLICY = budget.Policy(1440, {"backfill": 0.6, "promotion": 0.8, "queue": 0.95})
-EVERY_SHEDDABLE = ("backfill", "promotion", "queue")
+EVERY_SHEDDABLE = ("backfill", "promotion")
 
 
 def at(day: int, hour: int, minute: int = 0, second: int = 0, ms: int = 0) -> int:
@@ -114,6 +114,56 @@ def test_the_counter_rolls_over_at_utc_midnight(make: Callable[[budget.Policy], 
     assert ledger.status() == budget.Status(1.0, ())
 
 
+@pytest.mark.feature("lab-scheduler-budget-classes")
+@pytest.mark.parametrize("cls", ["pull_request", "hotfix", "queue"])
+def test_exempt_spend_is_persisted_without_changing_the_sheddable_status(
+    client: Any, make: Callable[[budget.Policy], budget.Budget], clock: Clock, cls: str
+) -> None:
+    ledger = make(POLICY)
+    before = ledger.charge(1, 0.9 * 1440 * 60)
+
+    after = ledger.charge(2, 90000.0, cls)
+
+    assert after == before == ledger.status()
+    assert ledger.spent() == pytest.approx(1296.0)
+    assert ledger.spent(cls) == pytest.approx(3000.0)
+    assert make(POLICY).spent(cls) == pytest.approx(3000.0)
+    assert client.ttl(budget.day_key(clock(), cls)) == budget.TTL_S
+
+
+@pytest.mark.feature("lab-scheduler-budget-classes")
+@pytest.mark.parametrize("cls", ["promotion", "backfill"])
+def test_each_sheddable_class_charges_the_shared_daily_pool(
+    make: Callable[[budget.Policy], budget.Budget], cls: str
+) -> None:
+    ledger = make(POLICY)
+
+    status = ledger.charge(2, 30.0, cls)
+
+    assert ledger.spent() == ledger.spent(cls) == 1.0
+    assert status == ledger.status() == budget.Status(1 - 1 / 1440, ())
+
+
+@pytest.mark.feature("lab-scheduler-budget-classes")
+def test_separate_counters_roll_over_at_utc_midnight(
+    client: Any, make: Callable[[budget.Policy], budget.Budget], clock: Clock
+) -> None:
+    ledger = make(POLICY)
+    clock.now_ms = at(15, 23, 59, 59, 999)
+    ledger.charge(2, 60.0, "promotion")
+    ledger.charge(3, 60.0, "pull_request")
+    ledger.charge(4, 60.0, "hotfix")
+
+    assert (ledger.spent(), ledger.spent("pull_request"), ledger.spent("hotfix")) == (2.0, 3.0, 4.0)
+    clock.now_ms = at(16, 0)
+
+    assert (ledger.spent(), ledger.spent("pull_request"), ledger.spent("hotfix")) == (0.0, 0.0, 0.0)
+    assert ledger.status() == budget.Status(1.0, ())
+    assert float(client.get("agentihooks-ci:budget:2026-11-15")) == 2.0
+    assert float(client.get("agentihooks-ci:budget:2026-11-15:pull_request")) == 3.0
+    assert float(client.get("agentihooks-ci:budget:2026-11-15:hotfix")) == 4.0
+
+
 def test_a_forced_low_budget_sheds_backfill_first_and_never_pull_request_units(
     make: Callable[[budget.Policy], budget.Budget],
 ) -> None:
@@ -141,7 +191,8 @@ def test_an_overspent_day_sheds_every_sheddable_class_and_still_admits_pull_requ
     status = ledger.charge(16, 10 * 1440 * 60)
 
     assert status == budget.Status(0.0, EVERY_SHEDDABLE)
-    assert [name for name in ("queue", "promotion", "backfill") if budget.admits(name, 1, 8, 0, status.shed)] == []
+    assert [name for name in ("promotion", "backfill") if budget.admits(name, 1, 8, 0, status.shed)] == []
+    assert budget.admits("queue", 1, 8, 0, status.shed)
     assert budget.admits("pull_request", 1, 8, 0, status.shed)
     assert budget.admits("hotfix", 1, 8, 0, status.shed)
 
@@ -168,7 +219,7 @@ def test_classes_shed_in_order_once_the_spent_share_reaches_their_fraction(share
     [
         (0.6, {"backfill": 0.9, "promotion": 0.5}, ("backfill", "promotion")),
         (0.5, {"queue": 0.7}, ()),
-        (0.7, {"queue": 0.7}, EVERY_SHEDDABLE),
+        (0.7, {"queue": 0.7}, ()),
         (0.0, {"backfill": 0.0}, ("backfill",)),
         (100.0, {}, ()),
     ],
@@ -207,8 +258,8 @@ def test_backfill_never_raises_slots_wanted() -> None:
 
 
 def test_a_shed_class_keeps_its_running_slots_wanted_but_not_its_pending_ones() -> None:
-    running = {"queue": 2, "hotfix": 1}
-    pending = {"queue": 5, "pull_request": 1}
+    running = {"promotion": 2, "hotfix": 1}
+    pending = {"promotion": 5, "pull_request": 1}
 
     assert budget.slots_wanted(running, pending, ()) == 9
     assert budget.slots_wanted(running, pending, EVERY_SHEDDABLE) == 4
@@ -250,3 +301,32 @@ def test_the_status_fills_the_capacity_fraction_and_shed_classes() -> None:
     shown = capacity.document(observed)
     assert shown["budget_fraction"] == 0.25
     assert shown["shed"] == ["promotion", "backfill"]
+
+
+@pytest.mark.feature("lab-queue-budget")
+def test_queue_remains_admitted_after_the_sheddable_budget_is_spent(
+    make: Callable[[budget.Policy], budget.Budget],
+) -> None:
+    ledger = make(POLICY)
+
+    status = ledger.charge(1, 1440 * 60)
+
+    assert status == budget.Status(0.0, ("backfill", "promotion"))
+    assert budget.admits("queue", 1, 8, 0, status.shed)
+    assert not budget.admits("promotion", 1, 8, 0, status.shed)
+    assert not budget.admits("backfill", 1, 8, 0, status.shed)
+
+
+@pytest.mark.feature("lab-queue-budget")
+def test_queue_spend_has_its_own_persisted_daily_counter(
+    client: Any, make: Callable[[budget.Policy], budget.Budget], clock: Clock
+) -> None:
+    ledger = make(POLICY)
+    before = ledger.charge(1, 1440 * 60)
+
+    after = ledger.charge(2, 90000.0, "queue")
+
+    assert after == before == ledger.status()
+    assert ledger.spent() == 1440.0
+    assert ledger.spent("queue") == make(POLICY).spent("queue") == 3000.0
+    assert client.ttl(budget.day_key(clock(), "queue")) == budget.TTL_S

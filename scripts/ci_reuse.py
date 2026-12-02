@@ -7,7 +7,9 @@ import re
 import subprocess
 import zipfile
 import zlib
+from copy import deepcopy
 from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path
 from typing import Any, cast
 
@@ -149,6 +151,10 @@ LAB_VERDICT = """if ! NEEDS=$(jq -c --arg event "${EVENT:-}" '
 fi
 """
 
+QUEUE_LAB_VERDICT = LAB_VERDICT.replace(
+    'if $event != "pull_request" then .', 'if $event != "pull_request" and $event != "merge_group" then .'
+)
+
 
 def gate_steps(
     selected: bool = False,
@@ -263,8 +269,13 @@ def split_required(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{**aggregation, "run": run}, *rest]
 
 
-def summary_steps() -> list[dict[str, Any]]:
+@cache
+def _summary_steps() -> list[dict[str, Any]]:
     return yaml.safe_load(Path(__file__).with_name("ci_gate_summary_steps.yml").read_text())
+
+
+def summary_steps() -> list[dict[str, Any]]:
+    return deepcopy(_summary_steps())
 
 
 def pipefail_summary(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -321,6 +332,12 @@ def lab_verdict(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Prefix the aggregation with the lab verdict that grades authoritative gates on pull requests."""
     [aggregation, *rest] = steps
     return [{**aggregation, "run": LAB_VERDICT + aggregation["run"]}, *rest]
+
+
+def queue_lab_verdict(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Prefix the aggregation with the lab verdict that grades authoritative gates on pull requests and merge groups."""
+    [aggregation, *rest] = steps
+    return [{**aggregation, "run": QUEUE_LAB_VERDICT + aggregation["run"]}, *rest]
 
 
 def reuse_job() -> dict[str, Any]:

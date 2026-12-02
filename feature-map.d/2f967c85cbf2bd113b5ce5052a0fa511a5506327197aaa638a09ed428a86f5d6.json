@@ -1,0 +1,11 @@
+{
+  "id": "declared-checks-wait-stop-push",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-wait-honored-stop-push",
+  "behaviour": "A live declared wait on the task pull request's running checks preserves committed unpublished work when the initial check view is unavailable. Stop passes without publication while OnePush refuses the task branch until checks finish. Expired, unrelated, unavailable, dirty, resolved, failed, closed, queued and unstarted cases retain publication and commit obligations.",
+  "seam": "scripts.gates.push_stop.PushStop.decide and scripts.gates.one_push.OnePush.decide",
+  "tests": [
+    "tests/gates/test_push_stop.py::test_a_declared_checks_wait_holds_publication_after_an_unavailable_first_view",
+    "tests/gates/test_push_stop.py::test_a_declared_checks_wait_preserves_publication_and_commit_obligations"
+  ]
+}

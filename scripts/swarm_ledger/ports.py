@@ -14,6 +14,7 @@ class Swarm(Protocol):
     claim_hold: Any
     focus_check: Any
     order_check: Any
+    orders: Any
     idle: Any
     lease: Any
     model_catalog: Any
@@ -31,8 +32,6 @@ class Swarm(Protocol):
     ledger_writer: Any
     master_fence: Any
     masters: Any
-    architecture: Any
-    operator_auth: Any
     task_specs: Any
     authority: Any
 

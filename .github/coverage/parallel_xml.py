@@ -3,7 +3,8 @@
 The measured files are split by directory into parts of about equal source size, so
 every package lands whole in one part. The parts run beside each other and are joined
 into one report sorted by package, with the root totals summed. A TOTAL line names the
-lines and branches covered.
+lines and branches covered. Each part runs the python -m coverage entry with the cyclic
+garbage collector off.
 """
 
 import shutil
@@ -18,6 +19,7 @@ from coverage import Coverage
 from coverage.xmlreport import rate
 
 TOTALS = ("lines-valid", "lines-covered", "branches-valid", "branches-covered")
+PART_ENTRY = "import gc, runpy; gc.disable(); runpy.run_module('coverage', run_name='__main__', alter_sys=True)"
 
 
 def size(files: list[str]) -> int:
@@ -66,7 +68,7 @@ def main(config: str, workers: int, out: Path) -> int:
         reports = [Path(folder) / f"{index}.xml" for index in range(len(parts))]
         running = [
             subprocess.Popen(
-                [sys.executable, "-m", "coverage", "xml", "-q", f"--rcfile={config}", "-o", str(report), *part]
+                [sys.executable, "-c", PART_ENTRY, "xml", "-q", f"--rcfile={config}", "-o", str(report), *part]
             )
             for report, part in zip(reports, parts)
         ]

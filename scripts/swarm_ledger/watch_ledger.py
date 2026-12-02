@@ -17,8 +17,8 @@ as a hive worker, it reads the ledger in process every --interval seconds instea
   OPERATOR rev=18 message added on chat [m-3c4d]: "text" | REPLY RULES: <chat_instructions>
 
 plus `SEED_ERROR <message>` when the HTML seed stops parsing, `WARNING <message>` when a word limit is broken or a
-read fails, and `STOPPED ledger watch: <reason>` before exit 1. Restart with --since-rev <last rev printed> to replay.
-"""
+read fails, and `STOPPED ledger watch: <reason>` before exit 1, or before exit 0 once the session that started it
+is gone. Restart with --since-rev <last rev printed> to replay."""
 
 import argparse
 import atexit
@@ -32,6 +32,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Generator, Iterator
+from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -41,7 +42,7 @@ import ledger_gate as gate  # noqa: E402
 import ledger_link  # noqa: E402
 
 from scripts.inbox import seen  # noqa: E402
-from scripts.swarm_ledger import ledger_closed  # noqa: E402
+from scripts.swarm_ledger import ledger_closed, ports  # noqa: E402
 from scripts.swarm_ledger.events import Expired, patch  # noqa: E402
 from scripts.swarm_ledger.events import stream as events_stream  # noqa: E402
 
@@ -50,6 +51,7 @@ IN_PROCESS = "in-process"
 EXPORTS: dict[Any, Any] = {}
 BACKOFF_CAP_S = 30.0
 REFUSALS = {401: None, 403: "forbidden", 404: "ledger_missing"}
+PROC = Path("/proc")
 
 
 def credentials(slug: str) -> dict[str, str]:
@@ -114,7 +116,16 @@ class Watch:
         self.state, self.since = None, args.since_rev
         self.seed_error, self.warned = None, []
 
-    def show(self, state):
+    def live(self, meta: dict[str, Any]) -> frozenset[str] | None:
+        """The live swarm agents, read only when a new operator write sits on a task this named watcher may own."""
+        if self.args.all or not self.args.name:
+            return None
+        fresh = (e for e in meta.get("events", []) if e.get("rev", 0) > (self.since or 0) and e.get("by") == "operator")
+        if not any(str(e.get("target")).startswith("tasks/") for e in fresh):
+            return None
+        return ports.swarm().operator_mail.live_names(self.args.slug)
+
+    def show(self, state: dict[str, Any]) -> None:
         if self.state is None:
             say(f"WATCHING {self.source} rev {state['_meta']['rev']}")
             if self.since is None:
@@ -122,6 +133,7 @@ class Watch:
         self.state = state
         meta, args = state["_meta"], self.args
         members, tasks = meta.get("members", {}), state.get("tasks", []) + ledger_closed.hidden_claims(state)
+        live = self.live(meta)
         if meta.get("events_trimmed", self.since) > self.since:
             say(
                 f"WARNING ledger history trimmed events after revision {self.since}"
@@ -131,7 +143,10 @@ class Watch:
             e
             for e in meta.get("events", [])
             if e.get("rev", 0) > self.since
-            and (args.all or (e.get("by") == "operator" and (not args.name or gate.owes(e, members, args.name, tasks))))
+            and (
+                args.all
+                or (e.get("by") == "operator" and (not args.name or gate.owes(e, members, args.name, tasks, live)))
+            )
         ]
         for event in seen.first_showing(self.marks, args.name, args.slug, fresh):
             say(line(event, state.get("chat_instructions") or core.DEFAULT_CHAT_INSTRUCTIONS))
@@ -238,6 +253,39 @@ def found(repository: Any, slug: str, interval: float) -> bool:
             delay = backoff(delay, interval)
 
 
+def session() -> int:
+    """The process of the session running this watch: its nearest ancestor that is not a shell, or its parent once the
+    session is gone and init or a subreaper adopted the shell or the watch."""
+    from scripts.swarm_ledger import ports
+
+    return ports.hooks().account_sessions.agent_pid()
+
+
+def born(pid: int) -> str | None:
+    """The start time of process pid, field 22 of its stat: empty once pid is gone, None when its stat cannot be
+    read."""
+    try:
+        return (PROC / str(pid) / "stat").read_bytes().rsplit(b")", 1)[1].split()[19].decode()
+    except FileNotFoundError:
+        return ""
+    except OSError:
+        return None
+
+
+def orphaned(parent: int, starter: int, start: str | None) -> None:
+    """Exit 0 once the session that started the watch is gone: the watch's parent changed, or the session ended or a
+    later process took its pid. A session whose stat cannot be read counts as running. A STOPPED line nobody reads any
+    more is dropped, and stdout then points at the null device so the exit flush cannot fail."""
+    now = born(starter)
+    if os.getppid() == parent and (None in (start, now) or now == start):
+        return
+    try:
+        say(f"STOPPED ledger watch: the session {starter} that started it is gone")
+    except OSError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+    sys.exit(0)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("slug")
@@ -246,6 +294,8 @@ def main() -> None:
     parser.add_argument("--as", dest="name")
     parser.add_argument("--since-rev", type=int)
     args = parser.parse_args()
+    starter = session()
+    origin = os.getppid(), starter, born(starter)
     from scripts.swarm_ledger import storage
 
     repository = storage.default()
@@ -266,6 +316,7 @@ def main() -> None:
         signal.signal(signal.SIGTERM, stop)
     headers, cursor, failure, delay, refused_once = None, None, None, args.interval, False
     while not stopping:
+        orphaned(*origin)
         alive(beat)
         pause = args.interval
         try:
@@ -273,6 +324,7 @@ def main() -> None:
             if stopping:
                 continue
             for name, data, event_id in stream(args.slug, cursor, headers):
+                orphaned(*origin)
                 alive(beat)
                 watch.take(name, data)
                 cursor, failure, delay, refused_once = event_id or cursor, None, args.interval, False

@@ -16,6 +16,7 @@
     "tests/swarm_ledger/test_stream_swarm_parts.py::test_fallback_reads_only_page_parts_and_keeps_unused_previous_values",
     "tests/swarm_ledger/test_stream_swarm_parts.py::test_live_whole_value_swarm_patches_keep_read_parts_and_granular_deletes_remove_them",
     "tests/swarm_ledger/test_stream_swarm_parts.py::test_initial_swarm_reads_and_partial_streams_share_parts_in_either_order",
+    "tests/swarm_ledger/test_stream_swarm_parts.py::test_a_stream_deletion_invalidates_a_pending_part_reply",
     "tests/swarm_ledger/test_stream_swarm_parts.py::test_one_failed_source_keeps_the_other_parts_on_the_scratch_page"
   ]
 }

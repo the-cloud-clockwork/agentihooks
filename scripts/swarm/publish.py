@@ -378,6 +378,15 @@ def open_pull_head(root: Path, task: dict, branch: str, remote: str) -> str:
     return head
 
 
+def continued(root: Path, task: dict[str, Any], delivery: str) -> str:
+    """Return the recorded delivery branch when the origin names no GitHub repository for the open head lookup and the
+    task's pull request, read by its url, is open on that branch."""
+    remote = git(root, "remote", "get-url", "origin")
+    if delivery != task.get("branch") or publish_queue.github(remote) is not None:
+        return ""
+    return delivery if unsettled_head(remote, task) == delivery else ""
+
+
 def prepare(slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient) -> dict:
     task = task_row(slug, agent, ledger)
     fields, cleared = [], {}
@@ -410,7 +419,7 @@ def prepare(slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient) -> d
             delivery = head or target_branch(root, scoped, checkout["branch"], scoped if retired else task)
             if delivery != checkout["branch"]:
                 git(root, "branch", f"--set-upstream-to=origin/{delivery}")
-            checkout["branch"] = head or checkout["branch"]
+            checkout["branch"] = head or continued(root, scoped, delivery) or checkout["branch"]
             fields.append({**checkout, "repository": str(repository)})
         except SwarmError as exc:
             raise PublicationRefusal(repository, refusal_branch(repository, scoped), str(exc)) from exc
@@ -506,15 +515,20 @@ def descends(root: Path, branch: str) -> bool:
     ).returncode
 
 
-def delivery_branch(root: Path, task: dict, branch: str) -> str:
+def delivery_branch(root: Path, task: dict[str, Any], branch: str, agent: AgentRecord) -> str:
     recorded = task.get("branch")
     if recorded and branch != recorded:
+        own = re.compile(rf"{re.escape(naming.plain(agent.name))}(?:-\d+)?")
+        if own.fullmatch(branch) and own.fullmatch(recorded):
+            return branch
         remote = git(root, "remote", "get-url", "origin")
         delivered = publish_queue.open_head(remote, task.get("pr_url", ""))
+        if not delivered and cut_from(root, recorded):
+            delivered = unsettled_head(remote, task)
+            if delivered is None:
+                return branch
         if delivered == recorded and descends(root, recorded):
             return recorded
-        if not delivered and cut_from(root, recorded) and settled(task):
-            return branch
         raise SwarmError(f"current worktree {root} branch {branch} differs from registered branch {recorded}")
     return branch
 
@@ -535,11 +549,19 @@ def drop_repository(task: dict, repository: Path) -> dict:
     }
 
 
-def settled(task: dict[str, object]) -> bool:
+def unsettled_head(remote: str, task: dict[str, object]) -> str | None:
+    """Return None when the task has no pull request or its pull request is closed; otherwise the head branch its url
+    reports when the origin names no GitHub repository for the open head lookup and the head lives in the pull
+    request's own repository, else an empty string."""
     url = str(task.get("pr_url") or "")
     if not url:
-        return True
-    return stack.change(url, f"cannot read pull request {url}").state == "closed"
+        return None
+    pull = stack.change(url, f"cannot read pull request {url}")
+    if pull.state == "closed":
+        return None
+    if publish_queue.github(remote) is not None or pull.head_repository.lower() != pull.reference.repository.lower():
+        return ""
+    return pull.head_branch
 
 
 def gate_python(repo: Path) -> str:
@@ -626,7 +648,7 @@ def publish(
         retry = shlex.join(
             ["agentihooks", "swarm", slug, "publish", "--message", message, *route_flags(lab), "--", *files]
         )
-        fields["branch"] = delivery_branch(root, scoped, fields["branch"])
+        fields["branch"] = delivery_branch(root, scoped, fields["branch"], agent)
         ledger.update_task(
             slug, agent.task, branch_record(fields, primary, drop_repository(task, primary)), by=agent.name
         )

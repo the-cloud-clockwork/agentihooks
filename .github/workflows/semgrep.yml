@@ -48,9 +48,7 @@ jobs:
       - name: Check out the protected grader
         env:
           BASE: ${{ inputs.base }}
-        run: |
-          git fetch --no-tags origin "${BASE#origin/}"
-          git worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD
+        run: git worktree add --detach "$RUNNER_TEMP/grader" "$(git merge-base "$BASE" HEAD)"
 
       - name: Own rules hold on their fixtures and the code
         env:
@@ -89,12 +87,13 @@ jobs:
           BASE: ${{ inputs.base }}
         run: |
           git rev-parse --verify --quiet "$BASE^{commit}" > /dev/null || { echo "cannot read base $BASE" >&2; exit 1; }
+          baseline="$(git merge-base "$BASE" HEAD)"
           for list in .semgrep/*-allowlist.json; do
-            if ! git cat-file -e "$BASE:$list" 2>/dev/null; then
+            if ! git cat-file -e "$baseline:$list" 2>/dev/null; then
               echo "The base holds no $list; the head list starts it"
               continue
             fi
-            previous="$(git show "$BASE:$list")"
+            previous="$(git show "$baseline:$list")"
             LIST="$list" PREVIOUS="$previous" python - <<'PY'
           import json
           import os
@@ -108,7 +107,6 @@ jobs:
           print(f"{os.environ['LIST']} exceptions: {len(current)} of {len(previous)}")
           PY
           done
-          baseline="$(git merge-base "$BASE" HEAD)"
           BASELINE="$baseline" python - <<'PY'
           import os
           import subprocess
@@ -247,6 +245,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -272,21 +271,19 @@ jobs:
       - name: Check out the protected grader
         env:
           BASE: ${{ inputs.base }}
-        run: |
-          git fetch --no-tags --depth=1 origin "${BASE#origin/}"
-          git worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD
+        run: git worktree add --detach "$RUNNER_TEMP/grader" "$(git merge-base "$BASE" HEAD)"
 
       - name: Guard rules hold on their fixtures and at their computed floors
         env:
           BASE: ${{ inputs.base }}
         run: |
-          git fetch --no-tags --depth=1 origin "${BASE#origin/}"
+          base="$(git merge-base "$BASE" HEAD)"
           grader=scripts/ci_semgrep_floors.py
-          if git cat-file -e FETCH_HEAD:scripts/ci_semgrep_floors.py; then
+          if git cat-file -e "$base:scripts/ci_semgrep_floors.py"; then
             grader="$RUNNER_TEMP/ci_semgrep_floors.py"
-            git show FETCH_HEAD:scripts/ci_semgrep_floors.py > "$grader"
+            git show "$base:scripts/ci_semgrep_floors.py" > "$grader"
           fi
-          python "$grader" check --base FETCH_HEAD
+          python "$grader" check --base "$base"
 
       - name: A chart version bump leaves every pod template unchanged
         run: |

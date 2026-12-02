@@ -244,7 +244,7 @@ On a pull request, the `select` job in `.github/workflows/test.yml` runs `script
 | Scope | When | What runs |
 |---|---|---|
 | `full` | The change touches a harness file or a `conftest.py`, or no test was selected and the change is not documentation only | `split`, `unit` and `shard-check`, the whole suite |
-| `selected` | One or more tests were selected | `unit-selected`, one job per leg of about 180 stored seconds, at most twenty legs (the `unit` shard count); a larger selection shares those twenty legs, each running longer, on the `files_<leg>` line of the `selection` artifact the `select` job uploads |
+| `selected` | One or more tests were selected | `unit-selected`, one job per leg of about 620 stored seconds, at most twenty legs (the `unit` shard count); a larger selection shares those twenty legs, each running longer, on the `files_<leg>` line of the `selection` artifact the `select` job uploads |
 | `none` | Every changed file is documentation (`docs/` or a `.md` file) | no unit tests |
 
 The merge queue always runs the whole suite. `tests/test_suite_speed.py` holds two whole suite checks that read every test module mentioning `fakeredis`:
@@ -795,7 +795,7 @@ The same planner serves every sharded unit run:
 
 | Caller | Runs on | What it plans |
 |---|---|---|
-| `--shard N/M` collection, `_shard_files` and `pytest_collection_modifyitems` in `tests/conftest.py` | Each `unit (<python>, <shard>)` job, with `--dist loadgroup` and one worker per usable CPU (`scripts.ci_cpu_quota`); the plan itself assumes four | Which test files the shard collects and which collected tests it keeps |
+| `--shard N/M` collection, `_shard_files` and `pytest_collection_modifyitems` in `tests/conftest.py` | Each `unit (<python>, <shard>)` job, with `--dist loadgroup` and one worker per usable CPU (`scripts.ci_cpu_quota`), capped on merge groups at the CPU request rounded up; a merge group shard plans with that capped count, every other sharded run with four | Which test files the shard collects and which collected tests it keeps |
 | `tests.queue_shards` | The merge group `split` job | The predicted slowest shard used for [queue shard sizing](#queue-shard-sizing) |
 
 ### How a grouped file is placed
@@ -837,7 +837,7 @@ The planner has no setting of its own. Its inputs are:
 | Group membership | Any `pytest.mark.xdist_group(...)` call in a test file, read from source with `ast` |
 | Stored durations | `.test_durations` at the repository root, which each unit job rewrites from the latest dev durations of its Python version (`tests.dev_durations.adopt`: the shared file overlaid with `.test_durations-<version>`) when a dev durations cache exists |
 | Shard count | `--shard N/M`: 20 for the 3.12 unit job, or the queue plan's `total` on merge groups |
-| Workers | 4 in the planner call in `tests/conftest.py` and `WORKERS` in `tests/queue_shards.py` |
+| Workers | `scripts.ci_cpu_quota.request_workers`, the queue runner's CPU request rounded up (2 for 1850 millicores), in `tests/queue_shards.py` and in `tests/conftest.py` for a shard of a queue plan (`QUEUE_SHARDS` set); 4 for every other sharded run and for a plan without a CPU request (`WORKERS`) |
 | Source size cost | `SECONDS_PER_SOURCE_BYTE` in `scripts/shard_sizing.py` |
 
 To keep a set of tests together, put them in one file with one group:
@@ -1309,7 +1309,7 @@ $ python -m scripts.gate_protected --base origin/dev --head HEAD
 graded HEAD against merge base fad7e9be3aac: 0 protected gate problems
 ```
 
-The Tests `lint` job runs `python -m scripts.gate_protected --head <pull request head>` with no `--base`, from its grader checkout at the event base, so `--base` is that checkout's `HEAD`. [Protected gate step in lint](grader-gate-steps.md#protected-gate-step-in-lint) describes that step.
+The Tests `lint` job runs `python -m scripts.gate_protected --head <pull request head>` with no `--base`, from its grader checkout at the first parent of the pull request merge commit, the `dev` head that merge was built on, so `--base` is that checkout's `HEAD`. [Protected gate step in lint](grader-gate-steps.md#protected-gate-step-in-lint) describes that step.
 
 ### Changing the pinned names or the inventory
 

@@ -1380,7 +1380,7 @@ def test_a_finished_unit_charges_its_slots_times_its_report_seconds_once_and_no_
     timed, untimed, unreported = unit(1), unit(2), unit(3)
     run = lab({HEAD_B: plan({"lint": (timed, untimed, unreported)})}, spend=LOW_BUDGET)
     run.engine.queue.enqueue([timed], HEAD_B, {timed.key: queue.Requirement(slots=2)})
-    run.push(HEAD_B, lane="pr-2", event="pull_request", action="synchronize")
+    run.push(HEAD_B, lane="promotion")
     run.tick(1000)
     first, second, third = run.lease(slots=4)
     assert (first.slots, second.slots, third.slots) == (2, 1, 1)
@@ -1402,7 +1402,7 @@ def test_the_first_pass_after_finished_units_shed_a_class_names_it_with_the_spen
     pulled, swept = unit(1), unit(2)
     run = lab({HEAD_B: plan({"lint": (pulled,)}), HEAD_A: plan({"lint": (swept,)})}, spend=LOW_BUDGET)
     run.engine.queue.offer("worker", 8, 1000)
-    run.push(HEAD_B, lane="pr-2", event="pull_request", action="synchronize")
+    run.push(HEAD_B, lane="promotion")
     run.tick(1000)
     (grant,) = run.lease()
     run.finish(grant, "passed", {"seconds": 3600.0})
@@ -1476,7 +1476,8 @@ def test_the_exposition_counts_each_finished_attempts_core_seconds_once_in_its_m
     assert run.lab.client.smembers(scheduler.LIVE) == set()
     spending = run.engine.spending
     assert spending is not None
-    assert spending.spent() == pytest.approx(70.0 / 60)
+    assert spending.spent() == pytest.approx(10.0 / 60)
+    assert spending.spent("queue") == 1.0
 
 
 @pytest.mark.feature("lab-scheduler-metrics")

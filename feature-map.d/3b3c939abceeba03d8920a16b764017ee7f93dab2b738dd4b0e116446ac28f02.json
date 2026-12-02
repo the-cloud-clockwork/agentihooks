@@ -1,0 +1,25 @@
+{
+  "id": "hub-preemption-placeable-hive",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-preempt-hub-placement-probe",
+  "behaviour": "Hub preemption asks a holder to hand off only when its hive can serve the waiting task, respecting workstation and hive pins, capabilities, draining state, permitted harnesses, quota readings and handoff account exclusions and account capacity released by that holder.",
+  "seam": "Preemption.poll handoff inbox delivery and admission_seats.available with a held account bucket",
+  "rules": [
+    "hub-preemption-unconditional-placement"
+  ],
+  "tests": [
+    "tests/hub/test_preemption_placement.py::test_workstation_task_asks_a_workstation_holder",
+    "tests/hub/test_preemption_placement.py::test_workstation_task_never_asks_a_remote_holder",
+    "tests/hub/test_preemption_placement.py::test_workstation_task_skips_a_higher_ranked_remote_victim",
+    "tests/hub/test_preemption_placement.py::test_remote_preemption_respects_task_placement",
+    "tests/hub/test_preemption_placement.py::test_draining_hive_is_never_asked_to_release_work",
+    "tests/hub/test_preemption_placement.py::test_hive_accounts_must_fit_the_waiting_harness",
+    "tests/hub/test_preemption_placement.py::test_closed_compatible_account_cannot_be_released",
+    "tests/hub/test_preemption_placement.py::test_preemption_credits_only_the_departing_holders_account",
+    "tests/hub/test_preemption_placement.py::test_quota_handoff_needs_an_account_other_than_its_predecessor",
+    "tests/hub/test_preemption_placement.py::test_preemption_respects_hub_quota_readings_and_release_credit",
+    "tests/hub/test_preemption_placement.py::test_lane_agent_must_permit_the_waiting_harness",
+    "tests/hub/test_preemption_placement.py::test_one_account_slots_bus_serves_a_whole_pass",
+    "tests/hub/test_preemption_placement.py::test_open_account_bucket_checks_live_hive_occupancy"
+  ]
+}

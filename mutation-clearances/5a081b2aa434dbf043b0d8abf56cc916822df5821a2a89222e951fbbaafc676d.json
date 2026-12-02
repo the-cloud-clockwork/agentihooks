@@ -1,0 +1,6 @@
+{
+  "scripts/instruction_register/gateway.py:scripts.instruction_register.gateway.x__post:0c8e26ea5a580383d790871f877622a263dfdb1d9895f4b1c3dff08c4ea5c337": {
+    "reader": "standards-reader",
+    "reason": "urllib.request.Request normalizes content-type and Content-Type to Content-type, preserving the identical header key, value and emitted request."
+  }
+}

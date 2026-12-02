@@ -89,7 +89,14 @@ seat that cannot work it idles. To keep the operator's batch first while
 other work continues, mark it as his order. An operator ordered focus — set
 by him directly or relayed with his verified words — is cleared, displaced
 or re-authored only by his words; the ledger refuses any other write that
-tries.
+tries. His words count only when he said them after that row was written, in
+a message that carries no row's order. A freeze on anything beneath his
+focus, or on a task his lane or kind focus selects or anything above one,
+needs them too. The queue place is not guarded: `--top` or
+`--bottom` without his words moves his focus and leaves the row his. A
+relayed write whose words verify lands as his order; add `--lock on` and the
+ledger refuses the write when they do not, instead of writing it unlocked;
+`--lock off` writes the row unlocked.
 
 - "Focus only this plan": `agentihooks swarm <slug> focus plans/<id> --only
   --quote "<his words>"` drops every other focus.
@@ -108,7 +115,10 @@ tries.
   holds its tasks. Clear it only when it carries no operator order, or his
   words say to — an operator ordered focus is never cleared without them. A
   `focus unclaimed` finding names a focused, claimable task no agent took for
-  more than three ticks.
+  more than three ticks. A task whose lane is at or over its ceiling in the
+  tick's quota capacity decision, the live autoscaled ceiling under `auto`
+  scaling, is not counted, so a focused task waiting in a full lane raises no
+  finding.
 
 ## Join
 
@@ -141,7 +151,7 @@ all arrive as inbox items. `agentihooks msg inbox` lists them,
 `agentihooks msg read <id>` shows one.
 
 - Answer and close: `agentihooks msg reply <id> "<text>"`. A reply to the
-  operator shows on the page chat.
+  operator shows under the comment or chat line it answers.
 - No work needed: `agentihooks msg reply <id> --fyi "<text>"`.
 - Work that went elsewhere: `agentihooks msg close <id> handoff <address>`,
   `agentihooks msg close <id> blocked "<what>"`, `agentihooks msg close <id> cancel "<why>"`.

@@ -1294,22 +1294,19 @@ def test_shard_verification_starts_from_the_plan_and_prefetches_complete_reports
 
 def test_queue_verifier_and_shard_check_wait_for_the_units_instead_of_holding_a_runner() -> None:
     jobs = _workflow()["jobs"]
-    assert jobs["queue-fail-fast"] == ci_gate_queue.watcher(jobs["gate-required"]["runs-on"], deferred=True)
+    assert jobs["queue-fail-fast"] == ci_gate_queue.watcher(jobs["gate-required"]["runs-on"], deferred=True, lab=True)
     condition = jobs["shard-check"]["if"]
     assert "(needs.unit-lost.result == 'success' || needs.unit-lost.result == 'skipped')" in condition
     assert "(needs.unit-rerun.result == 'success' || needs.unit-rerun.result == 'skipped')" in condition
     assert jobs["queue-fail-fast"]["if"].startswith("${{ !cancelled() ")
 
 
-def test_queue_gate_is_the_early_verifier_and_the_standard_gate_summarizes_queue_runs():
+def test_queue_gate_is_the_early_verifier_and_the_standard_gate_summarizes_queue_runs() -> None:
     workflow = _workflow()
     jobs = workflow["jobs"]
     summary = jobs["gate-required"]
     assert summary["name"] == ci_gate_queue.SUMMARY_NAME
-    assert jobs["queue-fail-fast"] in (
-        ci_gate_queue.watcher(summary["runs-on"]),
-        ci_gate_queue.watcher(summary["runs-on"], deferred=True),
-    )
+    assert jobs["queue-fail-fast"] == ci_gate_queue.watcher(summary["runs-on"], deferred=True, lab=True)
     normalized = ci_gate_queue.normalize({"test.yml": workflow})["test.yml"]["jobs"]
     assert normalized["gate-required"]["name"] == "Gate — Required"
     assert normalized["queue-fail-fast"]["name"] == "queue-fail-fast"
@@ -1660,10 +1657,7 @@ def test_unit_shards_upload_their_durations_for_the_refresh() -> None:
     assert upload.get("if") in (None, "${{ !cancelled() && hashFiles('durations.json') != '' }}")
     assert upload["uses"] == "./.github/actions/retry-upload" or upload["uses"].startswith("actions/upload-artifact@")
     assert upload["with"]["name"] == "durations-${{ matrix.python-version }}-${{ matrix.shard }}"
-    assert upload["with"]["path"].split() in (
-        ["durations.json", "durations.sha256"],
-        ["durations.json", "durations.sha256", "elapsed.json"],
-    )
+    assert upload["with"]["path"].split() == ["durations.json", "cpu.json", "durations.sha256", "elapsed.json"]
 
 
 _UNFINISHED_QUEUE_LEGS = (
@@ -1804,10 +1798,10 @@ def test_selected_legs_record_elapsed_time_and_their_job_and_preserve_pytest_sta
     assert elapsed["seconds"] >= 0
 
 
-def test_selected_legs_upload_elapsed_time_beside_their_durations():
+def test_selected_legs_upload_elapsed_time_beside_their_durations() -> None:
     steps = _workflow()["jobs"]["unit-selected"]["steps"]
-    upload = next(step for step in steps if step.get("name") == "Upload selected test durations")
-    assert upload["with"]["path"].split() == ["durations.json", "elapsed.json"]
+    upload = next(step for step in steps if step.get("name") == "Upload selected test records")
+    assert {"durations.json", "elapsed.json"} <= set(upload["with"]["path"].split())
 
 
 def _selected_step(name: str) -> dict:
@@ -2960,3 +2954,12 @@ def test_lint_keeps_the_pinned_archive_on_the_same_antoncore_app():
     check = next(s for s in steps if s.get("name", "").startswith("Run every Swarm Ledger dashboard query"))
     assert check["env"]["ANTONCORE_REVISION"] == "${{ steps.antoncore-checkout.outputs.revision }}"
     assert 'echo "$ANTONCORE_REVISION"' in check["run"]
+
+
+@pytest.mark.feature("queue-shards-balance-cpu-seconds")
+def test_unit_shards_record_cpu_seconds_and_upload_them_beside_their_durations() -> None:
+    steps = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]["unit"]["steps"]
+    run = next(step for step in steps if step.get("name") == "Run tests")["run"]
+    upload = next(step for step in steps if step.get("name") == "Upload durations")
+    assert "--store-durations --durations-path durations.json -p tests.cpu_record --cpu-path cpu.json " in run
+    assert "cpu.json" in upload["with"]["path"].split()

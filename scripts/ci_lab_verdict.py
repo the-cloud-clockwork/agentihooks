@@ -6,7 +6,7 @@ merge groups and nothing on any other event. `verdict` waits for the head's comp
 lab App named by AGENTIHOOKS_LAB_APP and publishes `lab_<gate>` for each authoritative gate: success or skipped as
 posted, so the lab marks a gate this pull request does not run as skipped, and failure for any other conclusion or a
 verdict absent or pending at the deadline. A check the lab completed as neutral lost a unit and holds no verdict: its
-gate fails like any other and the step prints an error that names the check and the rerequest that grades it again.
+gate fails like any other and the step prints an error that names the check and the command that grades it again.
 """
 
 import json
@@ -30,7 +30,10 @@ COMPLETED = "completed"
 PASSED = ("success", "skipped")
 FAILURE = "failure"
 NEUTRAL = "neutral"
-LOST = "::error::The lab lost a unit of {check} and posted no verdict: rerequest the {check} check to grade it again."
+LOST = (
+    "::error::The lab lost a unit of {check} and posted no verdict: "
+    "run agentihooks ci lab rerequest on the {check} check run url to grade it again."
+)
 POLL_S = 15.0
 WAIT_S = 1200.0
 TIMEOUT_S = 30.0

@@ -25,7 +25,7 @@ ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 MAX_TEXT = 20000
 
 
-def _check_state(op, kind):
+def _check_state(op: dict[str, Any], kind: str) -> None:
     if kind == "join" and op.get("role", "member") not in ROLES:
         raise ValueError(f"role must be one of {ROLES}")
     if kind == "ack" and not isinstance(op.get("rev"), int):
@@ -38,23 +38,29 @@ def _check_state(op, kind):
                 raise ValueError("time left needs nonnegative whole minutes")
         elif not STATE_PATH_RE.match(str(op.get("path"))) or not isinstance(op.get("value"), bool):
             raise ValueError("set needs path <list>/<id>/done or <list>/<id>/out_of_scope and a boolean value")
+    if kind == "set" and ("if_state" in op or "if_match" in op):
+        if not op["path"].startswith("tasks/"):
+            raise ValueError("set guards require a task path")
+        ledger_tasks.check_guards(op)
     if kind == "gate_bypass" and not isinstance(op.get("unhandled"), int):
         raise ValueError("gate_bypass needs an integer unhandled")
     if kind == "gate_lift" and not GATE_RE.match(str(op.get("gate"))):
         raise ValueError("gate_lift needs the gate's name")
 
 
-def _check_text(op, kind, task_ids):
+def _check_followup_flags(op: dict[str, Any]) -> None:
+    for flag in ("needs_operator", "critical"):
+        if flag in op and (op.get("list") != "followups" or not isinstance(op[flag], bool)):
+            raise ValueError(f"{flag} is a boolean flag on a follow-up")
+
+
+def _check_text(op: dict[str, Any], kind: str, task_ids: Any) -> None:
     if kind == "add_item" and (
         op.get("list") not in ("followups", "questions") or not _text(op.get("text")) or "/" in op["id"]
     ):
         raise ValueError("add_item needs list followups|questions, text and an id without '/'")
-    if (
-        kind == "add_item"
-        and "needs_operator" in op
-        and (op["list"] != "followups" or not isinstance(op["needs_operator"], bool))
-    ):
-        raise ValueError("needs_operator is a boolean flag on a follow-up")
+    if kind == "add_item":
+        _check_followup_flags(op)
     if (
         kind == "add_item"
         and "not_duplicate" in op
@@ -198,6 +204,8 @@ def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     item = _item(doc, op["path"])
     if item is None:
         return False
+    if ledger_tasks._guarded(item, op):
+        return False
     target, field = "/".join(op["path"].split("/")[:2]), op["path"].rsplit("/", 1)[1]
     if item.get(field, False) != op["value"]:
         if field == "needs_operator":
@@ -222,13 +230,14 @@ def _add_item(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         return True
     item = {"id": op["id"], "text": op["text"], "comments": []}
     item.update({"done": False} if op["list"] == "followups" else {"answers": []})
-    for field in ("hive", "task", "not_duplicate"):
+    for field in ("hive", "task", "not_duplicate", "critical"):
         if field in op:
             item[field] = op[field]
     if op.get("needs_operator"):
         item["needs_operator"] = True
     items.append(item)
-    ctx.record(op["by"], "added", f"{op['list']}/{op['id']}", text=op["text"])
+    marks = {"critical": op["critical"]} if "critical" in op else {}
+    ctx.record(op["by"], "added", f"{op['list']}/{op['id']}", text=op["text"], **marks)
     return True
 
 

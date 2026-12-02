@@ -201,20 +201,25 @@ def test_publication_commits_explicit_files_before_grading_and_pushing(publicati
     assert git(worktree, "rev-parse", "--abbrev-ref", "@{upstream}") == "origin/engineer-test"
 
 
+@pytest.mark.feature("swarm-publish-prerequisite-branch")
 @pytest.mark.parametrize("record_repository_branch", [False, True])
 def test_publish_from_second_worktree_pushes_and_records_its_branch(
-    publication, tmp_path, monkeypatch, record_repository_branch
-):
+    publication: SimpleNamespace,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    record_repository_branch: bool,
+) -> None:
     from scripts.swarm import publish
 
     first = publication.root
     git(first, "push", "origin", "HEAD:engineer-test")
-    first_head = git(first, "rev-parse", "HEAD")
     second = tmp_path / "second"
     git(first, "worktree", "add", "-b", "engineer-test-2", str(second))
-    publication.task["branch"] = "engineer-test-2"
+    git(first, "commit", "--allow-empty", "-qm", "Retain first branch work")
+    git(first, "push", "origin", "HEAD:engineer-test")
+    first_head = git(first, "rev-parse", "HEAD")
     if record_repository_branch:
-        publication.task["repository_branches"] = {str(publication.repo): "engineer-test-2"}
+        publication.task["repository_branches"] = {str(publication.repo): "engineer-test"}
     (second / "chosen.txt").write_text("after")
     monkeypatch.chdir(second)
 
@@ -229,6 +234,48 @@ def test_publish_from_second_worktree_pushes_and_records_its_branch(
     assert git(second, "ls-remote", "origin", "refs/heads/engineer-test-2").split()[0] == head
     assert git(first, "ls-remote", "origin", "refs/heads/engineer-test").split()[0] == first_head
     assert git(second, "rev-parse", "--abbrev-ref", "@{upstream}") == "origin/engineer-test-2"
+
+
+@pytest.mark.feature("swarm-publish-prerequisite-branch")
+def test_publish_from_plain_holder_branch_preserves_its_numbered_branch(
+    publication: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm import publish
+
+    p = publication
+    retained = git(p.root, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Numbered branch work")
+    git(p.root, "push", "origin", f"{retained}:refs/heads/engineer-test-2")
+    p.task.update(branch="engineer-test-2", repository_branches={str(p.repo): "engineer-test-2"})
+    monkeypatch.chdir(p.root)
+
+    result = publish.publish("swarm", p.agent, str(p.repo), p.ledger, "Publish plain branch", ["chosen.txt"])
+
+    assert result["branch"] == p.task["branch"] == "engineer-test"
+    assert p.task["repository_branches"] == {str(p.repo): "engineer-test"}
+    assert git(p.root, "ls-remote", "origin", "refs/heads/engineer-test").split()[0] == result["head"]
+    assert git(p.root, "ls-remote", "origin", "refs/heads/engineer-test-2").split()[0] == retained
+
+
+@pytest.mark.feature("swarm-publish-prerequisite-branch")
+@pytest.mark.parametrize("branch", ["foreign", "engineer-test-other", "engineer-test-2-extra", "engineer-test2"])
+def test_publish_refuses_foreign_worktree_branches_before_mutation(
+    publication: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, branch: str
+) -> None:
+    from scripts.swarm import publish
+
+    p = publication
+    git(p.root, "switch", "-c", branch)
+    before = git(p.root, "rev-parse", "HEAD")
+    monkeypatch.chdir(p.root)
+
+    with pytest.raises(publish.SwarmError, match="does not belong to this task"):
+        publish.publish("swarm", p.agent, str(p.repo), p.ledger, "Refuse foreign branch", ["chosen.txt"])
+
+    assert git(p.root, "rev-parse", "HEAD") == before
+    assert git(p.root, "diff", "--cached") == ""
+    assert (p.root / "chosen.txt").read_text() == "after"
+    assert p.updates == []
+    assert git(p.root, "ls-remote", "origin", f"refs/heads/{branch}") == ""
 
 
 @pytest.mark.parametrize("repository_branch", [False, True])
@@ -1457,6 +1504,7 @@ def test_stacked_delivery_publishes_its_current_branch_with_one_push(publication
     git(root, "push", "origin", "HEAD:predecessor")
     pr_url = "https://github.com/example/repo/pull/7"
     publication.task.update(branch="predecessor", pr_url=pr_url, state="pr")
+    _stub_pull_request(monkeypatch, "closed")
     if cwd == "worktree":
         monkeypatch.chdir(root)
     pushes = []
