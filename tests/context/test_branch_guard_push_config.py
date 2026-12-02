@@ -16,6 +16,12 @@ def _disable_bypass_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
     "command",
     [
         "git push origin HEAD",
+        "git",
+        "git -c",
+        "git -C",
+        "git config",
+        "git config --global",
+        "git config --type",
         "git config push.followTags",
         "git config --get push.followTags",
         "git config --get push.followTags true",
@@ -79,8 +85,9 @@ def test_safe_config_commands_allowed(command: str) -> None:
     ],
 )
 def test_tag_enabling_config_writes_blocked(command: str) -> None:
-    with pytest.raises(BlockAction, match="Pushing tags is blocked"):
+    with pytest.raises(BlockAction, match="Pushing tags is blocked") as refusal:
         check_branch_guard({"tool_input": {"command": command}, "session_id": "tag-config"})
+    assert str(refusal.value) == "BLOCKED: Pushing tags is blocked; release tags are issued by CI only."
 
 
 @pytest.mark.feature("branch-guard-push-config-tags")

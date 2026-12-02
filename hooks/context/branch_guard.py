@@ -279,10 +279,8 @@ def _command_lines(command: str, *, commands: list[list[str]] | None = None) -> 
         tokens = list(lexer)
     except ValueError:
         return command
-    lines: list[str] = []
-    words: list[str] = []
+    lines, words, script_next = [], [], False
     arguments: list[str] = []
-    script_next = False
     for token in tokens:
         if token and not token.strip(_COMMAND_SEPARATORS):
             lines.append(" ".join(words))
@@ -361,59 +359,45 @@ def _check_pr_creation(check_text: str, command: str, session_id: str) -> None:
 
 def _enables_tag_config(setting: str) -> bool:
     key, separator, value = setting.partition("=")
-    if not re.fullmatch(r"push\.followtags|remote\..+\.mirror", key, re.IGNORECASE):
+    if not re.fullmatch(r"push\.followtags|remote\..+\.mirror", key.lower()):
         return False
-    return not separator or bool(re.fullmatch(r"true|yes|on|[+-]?0*[1-9][0-9]*", value, re.IGNORECASE))
+    return not separator or bool(re.fullmatch(r"true|yes|on|[+-]?0*[1-9][0-9]*", value.lower()))
 
 
 def _writes_tag_config(arguments: list[str]) -> bool:
-    read_modes = {
-        "--get",
-        "--get-all",
-        "--get-regexp",
-        "--get-urlmatch",
-        "--get-color",
-        "--get-colorbool",
-        "--list",
-        "-l",
-        "--unset",
-        "--unset-all",
-        "--rename-section",
-        "--remove-section",
-        "--edit",
-        "-e",
-        "get",
-        "list",
-        "unset",
-        "rename-section",
-        "remove-section",
-        "edit",
-    }
-    tokens = iter(arguments)
-    for token in tokens:
-        if token in read_modes:
+    index = 0
+    while index < len(arguments):
+        token = arguments[index]
+        if re.fullmatch(r"--(?:get(?:-[a-z]+)?|list|unset(?:-all)?|rename-section|remove-section|edit)|-[le]", token):
             return False
-        if token in {"--file", "-f", "--blob", "--type", "--default", "--value"}:
-            next(tokens, "")
-        elif token != "set" and not token.startswith("-"):
-            return _enables_tag_config(f"{token}={next(tokens, '')}")
+        if re.fullmatch(r"-f|--(?:file|blob|type|default|value)", token):
+            index += 2
+        elif token == "set" or token.startswith("-"):
+            index += 1
+        else:
+            return index + 1 < len(arguments) and _enables_tag_config(f"{token}={arguments[index + 1]}")
     return False
 
 
 def _git_sends_tags_via_config(arguments: list[str]) -> bool:
-    tokens = iter(arguments)
     settings: list[str] = []
-    for token in tokens:
+    index = 0
+    while index < len(arguments):
+        token = arguments[index]
         if token == "-c":
-            settings.append(next(tokens, ""))
+            index += 1
+            if index >= len(arguments):
+                return False
+            settings.append(arguments[index])
         elif token.startswith("-c"):
             settings.append(token[2:])
-        elif token in {"-C", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix"}:
-            next(tokens, "")
+        elif re.fullmatch(r"-C|--(?:git-dir|work-tree|namespace|config-env|super-prefix)", token):
+            index += 1
         elif not token.startswith("-"):
             if token == "push":
                 return any(_enables_tag_config(setting) for setting in settings)
-            return token == "config" and _writes_tag_config(list(tokens))
+            return token == "config" and _writes_tag_config(arguments[index + 1 :])
+        index += 1
     return False
 
 
