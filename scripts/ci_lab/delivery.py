@@ -5,8 +5,7 @@ import json
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import cast
-from typing import Any
+from typing import Any, cast
 
 import jsonschema
 import yaml
@@ -146,7 +145,7 @@ def load_runtime(path: Path) -> Mapping[str, object]:
     document = yaml.safe_load(path.read_text())
     if isinstance(document, dict):
         cast(dict[str, object], document).pop("budget", None)
-    return runtime(document)
+    return runtime(cast(Mapping[str, object], document))
 
 
 def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
