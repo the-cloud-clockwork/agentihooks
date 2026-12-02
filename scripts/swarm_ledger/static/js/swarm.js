@@ -273,7 +273,7 @@ export function renderQuota(sw, now, force) {
   if (!sw || (!force && $("swarm-quota").contains(document.activeElement))) return;
   loadRouting();
   const quota = quotaRows(sw, now);
-  const signature = JSON.stringify([quota, routing]);
+  const signature = JSON.stringify([quota, routing, readFailed("swarm/quota")]);
   if (!force && quotaSignature === signature) return;
   quotaSignature = signature;
   $("swarm-quota").replaceChildren(...(quota.length ? quota.map(quotaRow) : [emptyRow(13, "No quota observed yet.")]));
@@ -358,7 +358,7 @@ export function renderSwarm(sw) {
     return;
   }
   const now = Date.now(), open = openFindings(sw);
-  const alerts = JSON.stringify([open.length, open.map((f) => f.kind), staleClaims(sw), liveCaps(sw)]);
+  const alerts = JSON.stringify([open.length, open.map((f) => f.kind), staleClaims(sw), liveCaps(sw), readFailed("swarm/findings")]);
   if (alertsSignature !== alerts) {
     alertsSignature = alerts;
     $("swarm-alert").hidden = !open.length;
@@ -392,7 +392,7 @@ function renderAgents(sw, now = Date.now()) {
   const agents = agentRows(sw, now), live = agents.filter((a) => !a.finished), finished = agents.filter((a) => a.finished).sort((x, y) => y.since - x.since);
   const shown = firstPage("agents", finished, (a) => `agent-${a.name}`);
   const remote = remoteSwarm(sw), columns = remote ? 12 : 10, row = (a) => agentRow(a, remote);
-  const signature = JSON.stringify([agents, remote, pending, swarmReadError, limit("agents"), unresolved()]);
+  const signature = JSON.stringify([agents, remote, pending, swarmReadError, limit("agents"), unresolved(), readFailed("swarm/agents")]);
   if (agentsSignature === signature) return;
   agentsSignature = signature;
   $("agents-count").textContent = finished.length ? `${live.length} live · ${finished.length} finished` : `${live.length} live`;

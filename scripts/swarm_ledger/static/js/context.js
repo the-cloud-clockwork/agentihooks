@@ -1,5 +1,6 @@
 import { $, h } from "./dom.js";
 import { readContextEvidence } from "./api.js";
+import { readFailed } from "./read_state.js";
 import { cells, emptyRow, idCell, label, withId } from "./swarm.js";
 
 const opened = new Map();
@@ -61,7 +62,7 @@ export function renderContext(sw) {
   const off = !!sw && sw.context === null;
   const cards = contextCards(sw);
   for (const card of cards) for (const item of card.items) if (item.unavailable) opened.delete(`${card.task}|${item.ref}`);
-  const signature = JSON.stringify([!!sw, off, cards, [...opened]]);
+  const signature = JSON.stringify([!!sw, off, cards, [...opened], readFailed("swarm/context")]);
   if (contextSignature === signature) return;
   contextSignature = signature;
   for (const el of [$("context-box"), document.querySelector('[data-row="context-box"]')]) el.hidden = off;

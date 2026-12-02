@@ -1,5 +1,6 @@
 import { $, clock, h } from "./dom.js";
 import { firstPage, limit } from "./pages.js";
+import { readFailed } from "./read_state.js";
 import { cells, emptyRow, idCell, label, moreRow, pending, seatText, withId } from "./swarm.js";
 
 function decided(card) {
@@ -11,7 +12,7 @@ let handoffsSignature = null;
 
 export function renderHandoffs(rows, sw) {
   const shown = firstPage("seats", rows, (r) => `seat-${r.seat}`);
-  const signature = JSON.stringify([rows, (sw && sw.recovery && sw.recovery.cards) || [], pending, limit("seats")]);
+  const signature = JSON.stringify([rows, (sw && sw.recovery && sw.recovery.cards) || [], pending, limit("seats"), readFailed("swarm/recovery"), readFailed("swarm/handoffs")]);
   if (handoffsSignature === signature) return;
   handoffsSignature = signature;
   const cards = new Map(((sw && sw.recovery && sw.recovery.cards) || []).map((card) => [card.seat, card]));
