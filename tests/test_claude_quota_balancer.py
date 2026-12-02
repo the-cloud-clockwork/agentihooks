@@ -1510,7 +1510,6 @@ def test_agenti_outside_a_swarm_launches_on_the_open_account_when_swarm_agents_f
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from scripts import install
-    from scripts.routing import reservation
 
     for name, value in _three(monkeypatch).items():
         monkeypatch.setenv(name, value)
@@ -1521,7 +1520,6 @@ def test_agenti_outside_a_swarm_launches_on_the_open_account_when_swarm_agents_f
     monkeypatch.setattr("scripts.deps_preflight.ensure", lambda: None)
     monkeypatch.setattr(install.shutil, "which", lambda name: "/opt/claude")
     monkeypatch.setattr(balancer, "route_requires_fable", lambda *args: False)
-    monkeypatch.setattr(reservation, "for_worker", lambda harness, environ: None)
     monkeypatch.setattr("hooks.context.account_sessions.sessions_by_account", lambda: {"BEST": 6, "MID": 6, "LOW": 6})
     launched: dict[str, str] = {}
 

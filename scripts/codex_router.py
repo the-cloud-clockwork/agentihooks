@@ -19,7 +19,6 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from hooks.context.account_sessions import (
     API_ACCOUNT,
@@ -41,9 +40,6 @@ from scripts import (
 from scripts.codex_quota import CodexQuota
 from scripts.routing import codex_api, envs, place
 from scripts.routing.slots import API, INTERACTIVE, SUBSCRIPTION, Slot
-
-if TYPE_CHECKING:
-    from scripts.routing.reservation import Reservation
 
 TOKEN_ENV = envs.CODEX_TOKEN_ENV
 PROBE_ARGS = ["exec", "--json", "--skip-git-repo-check", "Reply with the single word ok."]
@@ -522,7 +518,6 @@ class CodexAccountSource:
     run: Callable | None = None
     sessions: Mapping[str, int] = field(default_factory=dict)
     refresh: bool = True
-    held: "Reservation | None" = None
 
     def _run(self) -> tuple[Callable, ...]:
         return () if self.run is None else (self.run,)
@@ -551,14 +546,8 @@ class CodexAccountSource:
                 kind=account.kind,
             )
             for account in pool
-            if account.signed_in
-            and (cap := self._cap(account.name, quota := readings.get(account.name), now)) is not None
+            if account.signed_in and (cap := account_cap(quota := readings.get(account.name), now)) is not None
         ]
-
-    def _cap(self, name: str, quota: "CodexQuota | None", now: float) -> int | None:
-        if self.held is not None and quota is not None and self.held.closes(name, quota.seven_day.used):
-            return 0
-        return account_cap(quota, now)
 
     def slots(self, environ: Mapping[str, str], now: float) -> list[Slot]:
         pool = self.pool(environ)
@@ -598,12 +587,7 @@ def select(
     by_name = {account.name: account for account in pool}
     api, weight = place.api_side(codex_api.CodexApiSource(sessions), "codex", environ or {}, now)
     pool_live = sum(sessions.get(account.name, 0) for account in pool)
-    from scripts.routing import reservation
-
-    held = reservation.for_worker("codex", environ or {})
-    seat = place.place(
-        api, CodexAccountSource(sessions=sessions, held=held).offer(pool, quotas, now), weight, pool_live
-    )
+    seat = place.place(api, CodexAccountSource(sessions=sessions).offer(pool, quotas, now), weight, pool_live)
     if seat is None:
         refused = [text for account in token_accounts(environ or {}) if (text := refusal(account, environ or {}))]
         no_seat = "no signed in Codex account has a fresh reading and a free session under its quota band"
