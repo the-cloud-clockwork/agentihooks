@@ -286,7 +286,7 @@ def pages(fetch: Fetch, path: str, field: str) -> Iterator[Mapping[str, Any]]:
             return
 
 
-def heads_of(fetch: Fetch, repository: str, event: str) -> Iterator[Mapping[str, Any]]:
+def runs_of(fetch: Fetch, repository: str, event: str) -> Iterator[Mapping[str, Any]]:
     seen: set[str] = set()
     runs = f"repos/{repository}/actions/workflows/{WORKFLOW}/runs?event={event}&status=completed"
     for run in pages(fetch, runs, "workflow_runs"):
@@ -294,6 +294,10 @@ def heads_of(fetch: Fetch, repository: str, event: str) -> Iterator[Mapping[str,
         if sha not in seen:
             seen.add(sha)
             yield run
+
+
+def heads_of(fetch: Fetch, repository: str, event: str) -> Iterator[str]:
+    return (str(run["head_sha"]) for run in runs_of(fetch, repository, event))
 
 
 def check_runs(fetch: Fetch, repository: str, sha: str, all_attempts: bool = False) -> list[Mapping[str, Any]]:
@@ -331,7 +335,7 @@ def queue_head(
 
 def collect(fetch: Fetch, repository: str, event: str, gate: str, sources: shadow.Sources, count: int) -> list[Head]:
     found: list[Head] = []
-    for run in heads_of(fetch, repository, event):
+    for run in runs_of(fetch, repository, event):
         sha = str(run["head_sha"])
         graded = (
             queue_head(fetch, repository, run, gate, sources)
