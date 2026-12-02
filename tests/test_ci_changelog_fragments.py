@@ -372,3 +372,43 @@ def test_a_fragment_replacing_a_directory_is_added(
         f"Changelog fragments: 1 added, {len(problems)} problems",
         *(f"::error::{problem}" for problem in problems),
     ]
+
+
+@pytest.mark.feature("changelog-fragment-opening-heading")
+def test_unchanged_fragments_do_not_end_the_scan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    name = "changelog.d/z.md"
+    base, head = _trees(tmp_path, {name: "- Planted prose after unchanged old.md.\n"})
+    assert grade(Path(base), Path(head), "z", True) == ([name], [f"{name}: {UNHEADED}"])
+    assert main(["--base", base, "--head", head, "--branch", "z"]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "Changelog fragments: 1 added, 1 problems",
+        f"::error::{name}: {UNHEADED}",
+    ]
+
+
+@pytest.mark.feature("changelog-fragment-opening-heading")
+@pytest.mark.parametrize("changed", [False, True])
+@pytest.mark.parametrize("valid", [False, True])
+def test_nested_readme_is_a_fragment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], changed: bool, valid: bool
+) -> None:
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    branch = "changelog.d/eng-1.md"
+    nested = "changelog.d/notes/README.md"
+    base, head = _trees(tmp_path, {branch: "### Fixed\n\n- Branch fragment.\n"})
+    if changed:
+        _tree(Path(base), {nested: "### Added\n\n- Historical nested fragment.\n"})
+    _tree(Path(head), {nested: "### Fixed\n\n- Valid nested entry.\n" if valid else "- Planted nested prose.\n"})
+    fragments = [branch] if changed else [branch, nested]
+    problems = [] if changed else [f"{nested}: a pull request from the branch eng-1 adds its fragment as {branch}"]
+    if not valid:
+        problems.append(f"{nested}: {UNHEADED}")
+    assert grade(Path(base), Path(head), "eng-1", True) == (fragments, problems)
+    assert main(["--base", base, "--head", head, "--branch", "eng-1"]) == int(bool(problems))
+    assert capsys.readouterr().out.splitlines() == [
+        f"Changelog fragments: {len(fragments)} added, {len(problems)} problems",
+        *(f"::error::{problem}" for problem in problems),
+    ]

@@ -17932,7 +17932,9 @@
         "tests/test_ci_changelog_fragments.py::test_only_changed_markdown_fragments_are_graded",
         "tests/test_ci_changelog_fragments.py::test_command_accepts_valid_content_and_names_planted_prose",
         "tests/test_ci_changelog_fragments.py::test_diagnostic_order_follows_relative_filenames",
-        "tests/test_ci_changelog_fragments.py::test_a_fragment_replacing_a_directory_is_added"
+        "tests/test_ci_changelog_fragments.py::test_a_fragment_replacing_a_directory_is_added",
+        "tests/test_ci_changelog_fragments.py::test_unchanged_fragments_do_not_end_the_scan",
+        "tests/test_ci_changelog_fragments.py::test_nested_readme_is_a_fragment"
       ]
     }
   ],
