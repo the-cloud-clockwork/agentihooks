@@ -423,7 +423,7 @@ jobs:
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
-      actions: read
+      actions: write
       contents: read
     outputs:
       key: ${{ steps.stored.outputs.cache-matched-key }}
@@ -808,12 +808,32 @@ jobs:
         run: git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
 
       - name: Lint before shard admission
+        id: pr_admission_lint
         if: github.event_name == 'pull_request'
         run: python -m ruff check hooks/ scripts/ tests/
 
+      - name: Cancel remaining pull request jobs after Lint before shard admission
+        if: ${{ failure() && github.event_name == 'pull_request' && steps.pr_admission_lint.outcome == 'failure' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHEAP_CHECK: Lint before shard admission
+        run: |
+          echo "::error::$CHEAP_CHECK failed; cancelling remaining pull request jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
+
       - name: Format before shard admission
+        id: pr_admission_format
         if: github.event_name == 'pull_request'
         run: python -m ruff format --check hooks/ scripts/ tests/
+
+      - name: Cancel remaining pull request jobs after Format before shard admission
+        if: ${{ failure() && github.event_name == 'pull_request' && steps.pr_admission_format.outcome == 'failure' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHEAP_CHECK: Format before shard admission
+        run: |
+          echo "::error::$CHEAP_CHECK failed; cancelling remaining pull request jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
       - name: Size before shard admission
         if: github.event_name == 'pull_request'
@@ -3035,6 +3055,7 @@ jobs:
       GIT_CONFIG_KEY_0: maintenance.auto
       GIT_CONFIG_VALUE_0: "false"
     permissions:
+      actions: write
       contents: read
     steps:
       - &lint-checkout
@@ -3054,8 +3075,7 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
 
-      - &pr-install-ruff
-        name: Install ruff
+      - name: Install ruff
         run: python -m pip install --constraint .github/ci-tools/lint-tools.lock ruff==0.15.12
 
       - &lint-pyyaml
@@ -3079,17 +3099,35 @@ jobs:
         run: git worktree add --detach "$RUNNER_TEMP/grader" "$(git -C "$RUNNER_TEMP/base" rev-parse HEAD)"
 
       # Each control grades even after an earlier one is red, so one run reports every red control.
-      - &pr-lint-check
-        name: Lint check
+      - name: Lint check
+        id: pr_lint
         if: ${{ !cancelled() }}
         run: |
           python -P -m ruff check --config "$RUNNER_TEMP/grader/pyproject.toml" hooks/ scripts/ tests/
           python -P -m ruff check hooks/ scripts/ tests/
 
-      - &pr-format-check
-        name: Format check
+      - name: Cancel remaining pull request jobs after Lint check
+        if: ${{ failure() && github.event_name == 'pull_request' && steps.pr_lint.outcome == 'failure' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHEAP_CHECK: Lint check
+        run: |
+          echo "::error::$CHEAP_CHECK failed; cancelling remaining pull request jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
+
+      - name: Format check
+        id: pr_format
         if: ${{ !cancelled() }}
         run: python -P -m ruff format --check --config "$RUNNER_TEMP/grader/pyproject.toml" hooks/ scripts/ tests/
+
+      - name: Cancel remaining pull request jobs after Format check
+        if: ${{ failure() && github.event_name == 'pull_request' && steps.pr_format.outcome == 'failure' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHEAP_CHECK: Format check
+        run: |
+          echo "::error::$CHEAP_CHECK failed; cancelling remaining pull request jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
       - name: Check every pull request job is a need of Gate Required
         if: ${{ !cancelled() }}
@@ -3285,6 +3323,7 @@ jobs:
       GIT_CONFIG_VALUE_0: "false"
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright
     permissions:
+      actions: write
       contents: read
     steps:
       - *lint-checkout
@@ -3331,14 +3370,23 @@ jobs:
           cd "$RUNNER_TEMP/grader"
           python -m scripts.ci_marker_vectors --root "$GITHUB_WORKSPACE" "$vectors"
 
-      - &pr-release-check
-        name: Refuse changelog fragments named off the branch or opening without a section heading
+      - name: Refuse changelog fragments named off the branch or opening without a section heading
+        id: pr_release_lint
         if: ${{ !cancelled() }}
         env:
           BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           cd "$RUNNER_TEMP/grader"
           python -m scripts.ci_changelog_fragments --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE" --branch "$BRANCH"
+
+      - name: Cancel remaining pull request jobs after Refuse changelog fragments named off the branch or opening without a section heading
+        if: ${{ failure() && github.event_name == 'pull_request' && steps.pr_release_lint.outcome == 'failure' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHEAP_CHECK: Refuse changelog fragments named off the branch or opening without a section heading
+        run: |
+          echo "::error::$CHEAP_CHECK failed; cancelling remaining pull request jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
       # The lab scheduler reads a head with the discovery code of main until the next release, so main's copy reads it here too.
       # Only the pull request that introduces the check meets a grader without it; its own copy grades.
@@ -3532,24 +3580,6 @@ jobs:
             fi
           done
           exit "$failed"
-
-  pr-cheap-checks:
-    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-    needs: [reuse, admission]
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - *lint-checkout
-      - *lint-python
-      - *pr-install-ruff
-      - *lint-pyyaml
-      - *lint-base
-      - *lint-grader
-      - *pr-lint-check
-      - *pr-format-check
-      - *pr-release-check
 
   type-gate:
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'merge_group' && github.event_name != 'push' && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['type-gate'] != true }}
@@ -3883,7 +3913,7 @@ jobs:
 
   # Reports only: it fails when it cannot read the run, never because a stage ran slow.
   stage-budget:
-    needs: [select, split, unit, unit-lost, unit-rerun, unit-selected, shard-check, test-count, collect, coverage-ratchet, lint, lint-actions, pr-cheap-checks, type-gate, docs, sonar, dep-manifest, mutation-plan, mutation-stats, mutation, swarm-image, worker-image, brain-smoke, writer-lock, install-smoke, kind-due, helm-kind, semgrep, ledger-load, reuse, lab-verdict]
+    needs: [select, split, unit, unit-lost, unit-rerun, unit-selected, shard-check, test-count, collect, coverage-ratchet, lint, lint-actions, type-gate, docs, sonar, dep-manifest, mutation-plan, mutation-stats, mutation, swarm-image, worker-image, brain-smoke, writer-lock, install-smoke, kind-due, helm-kind, semgrep, ledger-load, reuse, lab-verdict]
     if: ${{ always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 3
@@ -3957,7 +3987,7 @@ jobs:
 
   gate-required:
     name: ${{ github.event_name == 'merge_group' && 'Queue gate summary' || 'Gate — Required' }}
-    needs: [select, split, unit, unit-lost, unit-rerun, unit-selected, shard-check, test-count, collect, coverage-ratchet, lint, lint-actions, pr-cheap-checks, type-gate, docs, sonar, dep-manifest, mutation-plan, mutation-stats, mutation, swarm-image, worker-image, brain-smoke, writer-lock, install-smoke, kind-due, helm-kind, semgrep, ledger-load, stage-budget, reuse, queue-fail-fast, lab-verdict]
+    needs: [select, split, unit, unit-lost, unit-rerun, unit-selected, shard-check, test-count, collect, coverage-ratchet, lint, lint-actions, type-gate, docs, sonar, dep-manifest, mutation-plan, mutation-stats, mutation, swarm-image, worker-image, brain-smoke, writer-lock, install-smoke, kind-due, helm-kind, semgrep, ledger-load, stage-budget, reuse, queue-fail-fast, lab-verdict]
     if: ${{ always() }}
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 5
@@ -3997,7 +4027,7 @@ jobs:
               | (if $event == "merge_group" then
                 ["select", "split", "shard-check", "test-count", "collect"]
               else
-                ["select", "collect", "test-count", "lint", "lint-actions", "pr-cheap-checks", "type-gate", "docs", "semgrep", "sonar", "writer-lock"]
+                ["select", "collect", "test-count", "lint", "lint-actions", "type-gate", "docs", "semgrep", "sonar", "writer-lock"]
                 - (if .select.outputs.sonar == "skip" then ["sonar"] else [] end)
                 + (if $scope == "full" then ["split", "unit", "shard-check"] elif $scope == "selected" then ["unit-selected"] else [] end)
                 + (if $mutation == "true" then ["mutation-plan", "mutation-stats"] + (if $inline == "true" then [] else ["mutation"] end) else [] end)
@@ -4020,7 +4050,7 @@ jobs:
             echo "::error::A push or dispatch run never reuses a queue result."
             exit 1
           fi
-          if ! jq -e --arg event "${EVENT:-}" --arg mutation "$MUTATION" --arg inline "${INLINE:-}" --arg kind "${KIND:-}" '(.select.outputs.scope // "") as $scope | ($event != "pull_request" or $scope != "selected" or ."unit-selected".result == "success") and all(to_entries[]; .value.result == "success" or ((.key == "mutation" or .key == "mutation-plan" or .key == "mutation-stats") and .value.result == "skipped" and $mutation == "false") or (.key == "mutation" and .value.result == "skipped" and $inline == "true") or (.key == "helm-kind" and .value.result == "skipped" and $kind == "false") or ((.key == "unit-lost" or .key == "unit-rerun") and .value.result == "skipped" and $event != "merge_group") or (.key == "queue-baseline" and .value.result == "skipped" and $event != "merge_group") or ((.key == "type-gate" or .key == "lint" or .key == "lint-actions" or .key == "collect" or .key == "semgrep" or .key == "test-count") and .value.result == "skipped" and $event == "push") or ((.key == "split" or .key == "unit" or .key == "shard-check" or .key == "coverage-ratchet") and .value.result == "skipped" and $event == "pull_request" and ($scope == "selected" or $scope == "none")) or (.key == "pr-cheap-checks" and .value.result == "skipped" and $event != "pull_request") or (.key == "unit-selected" and .value.result == "skipped" and ($event != "pull_request" or $scope == "full" or $scope == "none")))' <<< "$NEEDS"; then
+          if ! jq -e --arg event "${EVENT:-}" --arg mutation "$MUTATION" --arg inline "${INLINE:-}" --arg kind "${KIND:-}" '(.select.outputs.scope // "") as $scope | ($event != "pull_request" or $scope != "selected" or ."unit-selected".result == "success") and all(to_entries[]; .value.result == "success" or ((.key == "mutation" or .key == "mutation-plan" or .key == "mutation-stats") and .value.result == "skipped" and $mutation == "false") or (.key == "mutation" and .value.result == "skipped" and $inline == "true") or (.key == "helm-kind" and .value.result == "skipped" and $kind == "false") or ((.key == "unit-lost" or .key == "unit-rerun") and .value.result == "skipped" and $event != "merge_group") or (.key == "queue-baseline" and .value.result == "skipped" and $event != "merge_group") or ((.key == "type-gate" or .key == "lint" or .key == "lint-actions" or .key == "collect" or .key == "semgrep" or .key == "test-count") and .value.result == "skipped" and $event == "push") or ((.key == "split" or .key == "unit" or .key == "shard-check" or .key == "coverage-ratchet") and .value.result == "skipped" and $event == "pull_request" and ($scope == "selected" or $scope == "none")) or (.key == "unit-selected" and .value.result == "skipped" and ($event != "pull_request" or $scope == "full" or $scope == "none")))' <<< "$NEEDS"; then
             echo "::error::Every required gate must succeed."
             exit 1
           fi
