@@ -11450,11 +11450,11 @@
       "id": "controller-quota-read-once",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/dapp3-quota-read-once",
-      "behaviour": "The controller scans the hive quota reports once per tick pass and every later quota or reservation read in that pass reuses the scan; outside a pass each read scans.",
-      "seam": "aggregate.read under the tick pass, reached by capacity.accounts, capacity.hive_accounts and reservation.current",
+      "behaviour": "The controller scans the hive quota reports once per tick pass and every later quota read in that pass reuses the scan; outside a pass each read scans once, with no reservation read to double it.",
+      "seam": "aggregate.read under the tick pass, reached by capacity.accounts and capacity.hive_accounts",
       "tests": [
         "tests/swarm/test_quota_pass_read.py::test_one_pass_makes_one_hive_quota_read_for_every_account",
-        "tests/swarm/test_quota_pass_read.py::test_reads_outside_a_pass_stay_fresh"
+        "tests/swarm/test_quota_pass_read.py::test_one_scan_per_read_with_no_reservation"
       ]
     },
     {
@@ -11683,6 +11683,7 @@
       "seam": "scripts.routing.reservation.primary_reserved, primary_login_ceiling and MASTER_LEAVES through hooks.context.quota_policy.evaluate",
       "tests": [
         "tests/context/test_quota_policy.py::test_a_master_on_the_primary_login_at_90_percent_used_gets_no_handoff",
+        "tests/context/test_quota_policy.py::test_a_master_at_2_percent_left_with_only_the_api_open_is_never_handed_to_it",
         "tests/routing/test_reservation.py::test_primary_reserved_holds_room_until_2_percent_of_the_week_is_left"
       ]
     },
@@ -17937,6 +17938,11 @@
     "feature-stale-nudge-recorded"
   ],
   "retired": [
+    {
+      "id": "worker-ceiling-every-master-login-slot",
+      "reason": "The master week ceiling that stopped workers at 70, 60 or 50 percent of a login's week is gone on every declared master login slot, not only the default one; the operator ordered the whole reservation ceiling removed so a worker routes on its own session band and week floor alone.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-drop-worker-reservation"
+    },
     {
       "id": "monitor-every-interface-hive",
       "reason": "The HOME monitor no longer reads herdr pane counts; rows and the total count registered swarm seats, covered by monitor-counts-registered-seats.",

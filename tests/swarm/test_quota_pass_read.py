@@ -68,11 +68,11 @@ def test_one_pass_makes_one_hive_quota_read_for_every_account(scans: Mock) -> No
 
 
 @pytest.mark.feature("controller-quota-read-once")
-def test_reads_outside_a_pass_stay_fresh(scans: Mock) -> None:
+def test_one_scan_per_read_with_no_reservation(scans: Mock) -> None:
     read = capacity.hive_accounts(cast(RedisStore, _Store()))
     read(ENVIRON, 100, refresh=False)
     read(ENVIRON, 101, refresh=False)
-    assert scans.call_count == 4
+    assert scans.call_count == 2
 
 
 @pytest.mark.feature("controller-hive-refusal")

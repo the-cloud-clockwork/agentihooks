@@ -82,6 +82,7 @@ def test_the_claude_token_source_gives_the_child_only_its_own_token():
         balancer.ClaudeTokenSource().child_env(Slot("claude", "z", 6, 0), environ)
 
 
+@pytest.mark.feature("worker-routes-past-master-reservation")
 def test_the_claude_token_source_caps_a_worker_past_the_old_three_tier_ceiling():
     result = _result("shared_account", 0, 78)
     expected = session_bands.worker_cap(100, 22, {})
@@ -139,6 +140,7 @@ def test_the_codex_source_gives_the_child_only_the_slot_credentials():
     assert str(empty.value) == "Codex account 'zulu' has no token; available: none"
 
 
+@pytest.mark.feature("worker-routes-past-master-reservation")
 def test_the_codex_source_caps_a_worker_past_the_old_three_tier_ceiling():
     quota = _quota(78)
     expected = session_bands.week_cap(session_bands.left(78, NOW + 600, NOW))

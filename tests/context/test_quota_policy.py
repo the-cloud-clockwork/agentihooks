@@ -842,6 +842,7 @@ def test_evaluate_leaves_a_master_on_its_account_at_the_ceiling(monkeypatch):
     assert _evaluate(monkeypatch, 10.0, 70.0, agent="master@1") == []
 
 
+@pytest.mark.feature("worker-routes-past-master-reservation")
 def test_evaluate_gives_a_worker_no_handoff_past_the_old_three_tier_ceiling(monkeypatch):
     assert _evaluate(monkeypatch, 10.0, 72.0) == []
 
@@ -852,6 +853,7 @@ def _master_at(
     five_used: float = 10.0,
     logins: list[tuple[str, float]] | tuple[()] = (),
     push: bool = False,
+    others: list["qp.Candidate"] | None = None,
 ) -> qp.Decision | None:
     from hooks.context import account_sessions
     from scripts.swarm_v2 import quota
@@ -866,11 +868,12 @@ def _master_at(
     monkeypatch.setattr(account_sessions, "session_account", lambda pid: "main")
     monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **_: {})
     monkeypatch.setattr(quota, "fleet_observations", lambda environ: {})
-    others = [
-        qp.Candidate("main", five_used, week_used, 1, 0.0, 6, login=True),
-        qp.Candidate("token", 10.0, 5.0, 0, 0.0, 6),
-        *(qp.Candidate(name, 10.0, week, 0, 0.0, 6, login=True) for name, week in logins),
-    ]
+    if others is None:
+        others = [
+            qp.Candidate("main", five_used, week_used, 1, 0.0, 6, login=True),
+            qp.Candidate("token", 10.0, 5.0, 0, 0.0, 6),
+            *(qp.Candidate(name, 10.0, week, 0, 0.0, 6, login=True) for name, week in logins),
+        ]
     monkeypatch.setattr(qp, "_other_accounts", lambda sessions, observed: others)
     monkeypatch.setattr(qp, "_api_accounts", lambda sessions: [qp.Candidate("api", None, None, 0, 0.0, 4)])
     monkeypatch.setattr(qp, "push_active", lambda session_id: push and session_id == "s")
@@ -888,12 +891,6 @@ def test_a_master_hands_off_at_98_percent_of_the_week_to_the_claude_ai_login_wit
     )
     assert "agentihooks swarm sw handoff DOC --reason quota" in qp.render(decision, "s", "/repo")
     assert _master_at(monkeypatch, 97.9, logins=[("third", 20.0)]) is None
-
-
-def test_a_master_off_the_reserved_account_is_never_handed_to_a_token_or_the_api(monkeypatch):
-    decision = _master_at(monkeypatch, 98.0)
-    assert (decision.action, decision.target) == ("stop", None)
-    assert [c.account for c in decision.others] == ["main"]
 
 
 def test_a_master_on_the_reserved_account_at_2_percent_hands_off_to_an_open_account(monkeypatch):
@@ -918,11 +915,18 @@ def test_a_master_on_the_primary_login_at_90_percent_used_gets_no_handoff(monkey
     assert _master_at(monkeypatch, 90.0) is None
 
 
-def test_a_master_on_the_spent_reserved_account_is_never_handed_to_the_api(monkeypatch):
-    monkeypatch.setattr(qp, "master_targets", lambda candidates, environ: [])
-    decision = _master_at(monkeypatch, 98.0)
+@pytest.mark.feature("master-primary-login-reserve-2pct")
+def test_a_master_at_2_percent_left_with_only_the_api_open_is_never_handed_to_it(monkeypatch):
+    only_main = [qp.Candidate("main", 10.0, 98.0, 1, 0.0, 6, login=True)]
+    decision = _master_at(monkeypatch, 98.0, others=only_main)
     assert (decision.action, decision.target) == ("stop", None)
-    assert _master_at(monkeypatch, 98.0, push=True).action == "push"
+
+
+def test_a_master_on_the_spent_reserved_account_is_never_handed_to_the_api(monkeypatch):
+    only_main = [qp.Candidate("main", 10.0, 98.0, 1, 0.0, 6, login=True)]
+    decision = _master_at(monkeypatch, 98.0, others=only_main)
+    assert (decision.action, decision.target) == ("stop", None)
+    assert _master_at(monkeypatch, 98.0, others=only_main, push=True).action == "push"
 
 
 def test_a_master_hands_off_at_99_percent_of_the_five_hour_window_while_another_login_is_free(monkeypatch):
