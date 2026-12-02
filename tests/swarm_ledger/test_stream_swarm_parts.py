@@ -352,7 +352,9 @@ def test_one_failed_source_keeps_the_other_parts_on_the_scratch_page(
     monkeypatch.setitem(PUBLISHED, "status", published)
     refuse(sources["top_bottleneck"])
     monkeypatch.setattr(server, "swarm_status", read_swarm_status)
-    assert len(server.stream_swarm(SLUG, None)["agents"]) == 4
+    streamed = server.stream_swarm(SLUG, None)
+    assert streamed is not None
+    assert len(streamed["agents"]) == 4
     assert len(server.swarm_part(SLUG, "agents")["agents"]) == 4
     context = browser.new_context(viewport={"width": 1920, "height": 1080})
     page = context.new_page()
