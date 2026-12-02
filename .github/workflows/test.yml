@@ -2447,7 +2447,16 @@ jobs:
         if: env.SONAR_HAND_OFF != 'true'
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'pull_request' && 1 || 0 }}
+
+      - name: Fetch complete Sonar history for the pull request
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags --no-recurse-submodules --unshallow origin \
+            "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF" "$GITHUB_SHA"
+          [[ "$(git rev-parse --is-shallow-repository)" == false ]]
 
       - name: Decide whether Sonar has changed source
         id: source
