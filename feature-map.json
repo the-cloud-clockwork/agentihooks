@@ -2,6 +2,17 @@
   "fragments": true,
   "features": [
     {
+      "id": "sonar-checkout-required-history",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-sonar-checkout-depth",
+      "behaviour": "Pull request Sonar fetches complete scan and named target ancestry without unrelated refs or tags, preserving the event revision, merge base, changed lines and blame. Promotion retains its full checkout.",
+      "seam": "The Sonar checkout and pull request history fetch in the Tests workflow",
+      "tests": [
+        "tests/test_ci_sonar_checkout.py::test_pr_checkout_preserves_full_blame_and_target_without_unrelated_refs",
+        "tests/test_ci_sonar_checkout.py::test_history_fetch_is_pr_only_and_checkout_keeps_event_revision"
+      ]
+    },
+    {
       "id": "queue-worker-shard-plan-handoff",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-shard-collect-cost",
