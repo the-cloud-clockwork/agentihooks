@@ -2,6 +2,26 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1357 · 2026-12-02
+
+### 2026-12-02 · f0dff99c7138 · #14774 · @agenticore-app
+
+**Stabilize two tab orders read counts at initialization**
+
+This change fixes a flaky test setup where a tab's initial subscription opened with a null revision before a valid one, causing an extra orders read and inflating the expected count to seven across two tabs. By publishing the existing fixture revision before subscriptions start, the race is removed and the original six-read bound is preserved. A new sentinel phase with a controlled idle check adds a separate, stricter eight-read assertion after four settled reads per tab, giving stronger protection against regressions without altering production behavior.
+
+### 2026-12-02 · bdf7e5de6fb9 · #14802 · @nestorcolt
+
+**Retire obsolete lab daily budget incident rules**
+
+This change removes the two obsolete incident rules enforcing daily budget charging and class shedding, along with their fixtures, clearing the way for the upcoming scheduler PR (#14799) to drop the actual budget logic. Since the protected grader checks base rules, the scheduler change couldn't land until these rules were retired here first. No scheduler behavior changes in this PR; all five existing lease tests and current scheduler functionality remain intact, with chart cleanup to follow afterward.
+
+### 2026-12-02 · 376ec3586a9b · #14758 · @nestorcolt
+
+**Reduce retained coverage filtering for small reuse sets**
+
+When carrying coverage forward from earlier test runs for a small set of reused tests, the tool previously copied the entire source coverage database and deleted unrelated rows, which was slow and wasteful for sparse reuse. This change instead writes a compact database containing only the retained tests plus all import coverage, preserving existing artifact selection and coverage remapping. Measurements show consistent speedups in both the carrier step and paired preparation, with identical final report bytes, lines, and arcs, while keeping protections against missing source data intact.
+
 ## v2.17.1356 · 2026-12-02
 
 ### 2026-12-02 · 1c68a7f227ea · #14797 · @nestorcolt
