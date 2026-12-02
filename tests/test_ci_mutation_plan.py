@@ -421,16 +421,16 @@ def test_a_plan_whose_estimate_exceeds_the_shard_budget_at_the_limit_gets_more_s
     assert shard_capacity(3, 1080) == 3 * (1080 - 180) == 2700
     costs = {f"scripts.sample.x__mutmut_{index}": 160.0 for index in range(176)}
     planned = plan_shards(costs, limit=10, budget=1080)
-    assert planned["shards"] == 11
-    assert max(planned["shard_worker_seconds"]) == 2560 <= 3 * (1080 - 180)
-    assert plan_shards({str(index): 5000 for index in range(11)}, budget=1080)["shards"] == 11
-    assert plan_shards({str(index): 5000 for index in range(90)}, budget=1080)["shards"] == SHARD_CEILING == 12
+    assert planned["shards"] == 10
+    assert max(planned["shard_worker_seconds"]) == 2880
+    assert plan_shards({str(index): 5000 for index in range(11)}, budget=1080)["shards"] == 10
+    assert plan_shards({str(index): 5000 for index in range(90)}, limit=5, budget=1080)["shards"] == SHARD_CEILING == 6
     assert plan_shards({"a": 5000, "b": 5000}, budget=1080)["shards"] == 2
-    assert plan.shard_count(3 * 900 * 11, 500, 120, 10) == 11
-    assert plan.shard_count(3 * 900 * 11 + 1, 500, 120, 10) == 12
-    assert plan.shard_count(3 * 900 * 15, 12, 120, 10) == 12
-    assert plan.shard_count(3 * 1080 * 100, 500, 120, 10) == SHARD_CEILING
-    assert plan.shard_count(3 * 900 * 20, 500, 120, 10) == 12
+    assert plan.shard_count(3 * 900 * 11, 500, 120, 10) == 10
+    assert plan.shard_count(3 * 900 * 11 + 1, 500, 120, 10) == 10
+    assert plan.shard_count(3 * 900 * 15, 12, 120, 10) == 10
+    assert plan.shard_count(3 * 1080 * 100, 500, 120, 5) == SHARD_CEILING
+    assert plan.shard_count(3 * 900 * 20, 500, 120, 10) == 10
     assert plan.shard_count(3 * 120 * 4, 500, 120, 10) == 4
     assert plan_shards({"a": 3241, "b": 1}, target=10**6, limit=1)["shards"] == 2
     assert plan_shards({"a": 2700, "b": 1, "c": 1}, target=10**6, limit=1)["shards"] == 2
@@ -446,12 +446,12 @@ def test_a_plan_over_the_runner_pool_grades_every_mutant_in_a_second_wave(monkey
     from scripts.ci_mutation.measured import BATCH_RUNNERS, budget_overrun, plan_shards, shard_capacity
 
     monkeypatch.setenv("MUTATION_SHARD_CPU_QUOTA", "3")
-    costs = {f"scripts.sample.x__mutmut_{index}": 170.0 for index in range(180)}
-    planned = plan_shards(costs, budget=1080)
-    assert planned["estimated_worker_seconds"] == 30600 > BATCH_RUNNERS * shard_capacity(3, 1080) == 16200
-    assert planned["shards"] == 12 > BATCH_RUNNERS
+    costs = {f"scripts.sample.x__mutmut_{index}": 170.0 for index in range(90)}
+    planned = plan_shards(costs, limit=6, budget=1080)
+    assert planned["estimated_worker_seconds"] == 15300 > BATCH_RUNNERS * shard_capacity(3, 1080) == 8100
+    assert planned["shards"] == 6 > BATCH_RUNNERS
     assert sorted(planned["assignments"]) == sorted(costs)
-    assert set(planned["assignments"].values()) == set(range(12))
+    assert set(planned["assignments"].values()) == set(range(6))
     assert max(planned["shard_worker_seconds"]) == 2550
     assert budget_overrun(planned, 1080) == ""
 
@@ -463,7 +463,7 @@ def test_the_planner_sizes_shards_and_waves_by_the_batch_runner_pool() -> None:
     assert plan.SHARD_CEILING == plan.RUNNER_WAVES * plan.BATCH_RUNNERS
     assert measured.stage_wall(plan.BATCH_RUNNERS, [0.0]) == plan.SHARD_SETUP_SECONDS
     assert measured.stage_wall(plan.BATCH_RUNNERS + 1, [0.0]) == 2 * plan.SHARD_SETUP_SECONDS
-    assert plan.shard_count(10**9, 10**6, 240, 10) == plan.SHARD_CEILING
+    assert plan.shard_count(10**9, 10**6, 240, 5) == plan.SHARD_CEILING
 
 
 def test_a_mutant_whose_tests_outlast_one_slice_runs_the_fast_head_with_each_slice_on_its_own_shard():
@@ -789,8 +789,8 @@ def test_measured_cli_fails_at_plan_time_when_the_shard_ceiling_cannot_fit_the_b
     assert (
         "::error title=Mutation plan over budget::The slowest mutation shard needs 31000 worker seconds,"
         " 10333 seconds on 3 workers, against the 1080 second shard budget less 180 seconds of setup. The change"
-        " needs 310000 worker seconds and 12 shards in 2 waves of 6 runners hold at most 32400, so split it into"
-        " at least 10 pull requests." in text
+        " needs 310000 worker seconds and 6 shards in 2 waves of 3 runners hold at most 16200, so split it into"
+        " at least 20 pull requests." in text
     )
 
 
