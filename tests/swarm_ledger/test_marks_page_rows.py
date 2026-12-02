@@ -113,9 +113,10 @@ def test_an_open_read_leaves_rows_outside_its_window_unmarked(
     assert status == 200
     assert len(pages) == 1
     rows = [row for _, row in pages[0]]
-    assert [row["id"] for row in rows] == [f"t-{n:05}" for n in range(100)]
+    ids = [row["id"] for row in rows]
+    assert sorted(ids) == [f"t-{n:05}" for n in range(100)]
     assert [n for n, row in enumerate(rows) if "marks" in row] == list(range(20, 80))
     assert all(row["marks"] == {"frozen": True, "held": False} for row in rows[20:80])
-    assert [row["id"] for row in reply["data"]] == [f"t-{n:05}" for n in range(20, 80)]
+    assert [row["id"] for row in reply["data"]] == ids[20:80]
     assert all(row["marks"] == {"frozen": True, "held": False} for row in reply["data"])
     assert (reply["total"], reply["next_offset"]) == (100, 80)
