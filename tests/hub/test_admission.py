@@ -14,6 +14,7 @@ from scripts.hive import account_slots
 from scripts.hub import admission, admission_seats, slots
 from scripts.swarm import admission_view, model_catalog
 from scripts.swarm.store import RedisStore, SwarmConfig
+from scripts.tick.steps import agents as agents_step
 from tests.helpers import store_seed
 from tests.helpers.narrow_ledger import DocLedger
 from tests.swarm.test_readiness import doc, snapshot, task
@@ -192,7 +193,6 @@ def test_a_pending_hub_admission_still_launches_codex_after_an_unknown_runtime_o
     from scripts.swarm import commands
     from scripts.swarm.pane import PaneObservation
     from scripts.swarm.store import APP_SERVER_TRANSPORT, AgentRecord
-    from scripts.tick.steps import agents
 
     rig.store.update(SLUG, codex_inbox_transport=APP_SERVER_TRANSPORT)
     admitted = rig.admitter.admit(SLUG, ask())
@@ -200,9 +200,9 @@ def test_a_pending_hub_admission_still_launches_codex_after_an_unknown_runtime_o
     monkeypatch.setattr(commands, "hive_id", lambda: "hub")
     runtime = SimpleNamespace(observe=lambda agent: PaneObservation("unknown"))
     rows = {"t1": {**rig.rows["t1"], "state": "claimed", "claimed_by": pending.name}}
-    judging = agents._Reaping(SLUG, rig.store, rig.ledger, runtime, rows, set(), 8_000)
+    judging = agents_step._Reaping(SLUG, rig.store, rig.ledger, runtime, rows, set(), 8_000)
 
-    agents._reap_agent(judging, pending)
+    agents_step._reap_agent(judging, pending)
 
     monkeypatch.setattr(commands, "hive_id", lambda: admitted["hive"])
     launch = supervisor.Launch(
