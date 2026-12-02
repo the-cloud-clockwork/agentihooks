@@ -251,7 +251,7 @@ def test_only_sonar(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def sonar_preparation(steps: object, reverse: bool = False) -> list[dict[str, Any]] | None:
     if not isinstance(steps, list) or not steps or not isinstance(steps[0], dict):
         return None
-    [aggregation, *rest] = steps
+    [aggregation, *rest] = cast("list[dict[str, Any]]", steps)
     run = aggregation.get("run")
     if not isinstance(run, str):
         return None
