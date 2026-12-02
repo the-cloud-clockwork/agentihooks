@@ -5,6 +5,7 @@ import sqlite3
 import subprocess
 import sys
 import warnings
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -211,7 +212,7 @@ def test_the_carried_source_rejects_writes_after_attachment(tmp_path: Path, monk
     real_connect = sqlite3.connect
 
     class ReadOnlyConnection(sqlite3.Connection):
-        def execute(self, sql: str, parameters: tuple[object, ...] = ()) -> sqlite3.Cursor:
+        def execute(self, sql: str, parameters: Mapping[str, object] | Sequence[object] = ()) -> sqlite3.Cursor:
             cursor = super().execute(sql, parameters)
             if sql.lower().startswith("attach database"):
                 with pytest.raises(sqlite3.OperationalError, match="readonly"):
@@ -226,6 +227,31 @@ def test_the_carried_source_rejects_writes_after_attachment(tmp_path: Path, monk
     assert reused_coverage.keep(source, tmp_path / "out.coverage", set(), {}) == 0
     assert attached == [True]
     assert source.read_bytes() == before
+
+
+@pytest.mark.feature("small-reuse-compact-coverage")
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("where type = 'table'", "where type = 'TABLE'"),
+        ('"?mode=ro"', '"?mode=invalid"'),
+        ('"?mode=ro"', '""'),
+        ('"?mode=ro"', '"?mode=rw"'),
+    ],
+    ids=["table-literal", "invalid-mode", "removed-readonly", "writable-mode"],
+)
+def test_coverage_attachment_faults_fail_the_readonly_protection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before: str, after: str
+) -> None:
+    import inspect
+
+    original = inspect.getsource(reused_coverage.keep)
+    assert original.count(before) == 1
+    namespace = dict(vars(reused_coverage))
+    exec(compile(original.replace(before, after), reused_coverage.__file__, "exec"), namespace)
+    monkeypatch.setattr(reused_coverage, "keep", namespace["keep"])
+    with pytest.raises((sqlite3.Error, pytest.fail.Exception)):
+        test_the_carried_source_rejects_writes_after_attachment(tmp_path, monkeypatch)
 
 
 @pytest.mark.feature("small-reuse-compact-coverage")
