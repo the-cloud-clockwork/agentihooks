@@ -17662,7 +17662,8 @@
         "tests/swarm_ledger/test_page_events.py::test_tabs_get_ledger_and_swarm_changes_without_polling_the_document",
         "tests/swarm_ledger/test_page_events.py::test_the_page_sends_its_cursor_in_a_header_and_reloads_without_it_after_410",
         "tests/swarm_ledger/test_page_modules.py::test_the_source_view_for_text_checks_covers_every_module",
-        "tests/swarm_ledger/test_single_page.py::test_approved_columns_overview_tabs_and_stats"
+        "tests/swarm_ledger/test_single_page.py::test_approved_columns_overview_tabs_and_stats",
+        "tests/swarm_ledger/test_page_orders_events.py::test_cold_start_revision_frame_keeps_each_tabs_required_orders_reads"
       ]
     },
     {
