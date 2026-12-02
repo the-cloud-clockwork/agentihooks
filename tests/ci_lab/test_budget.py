@@ -258,8 +258,8 @@ def test_backfill_never_raises_slots_wanted() -> None:
 
 
 def test_a_shed_class_keeps_its_running_slots_wanted_but_not_its_pending_ones() -> None:
-    running = {"queue": 2, "hotfix": 1}
-    pending = {"queue": 5, "pull_request": 1}
+    running = {"promotion": 2, "hotfix": 1}
+    pending = {"promotion": 5, "pull_request": 1}
 
     assert budget.slots_wanted(running, pending, ()) == 9
     assert budget.slots_wanted(running, pending, EVERY_SHEDDABLE) == 4
