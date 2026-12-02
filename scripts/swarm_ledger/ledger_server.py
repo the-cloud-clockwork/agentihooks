@@ -278,14 +278,17 @@ def page_session(slug: str, headers: email.message.Message) -> tuple[int, str | 
     """The status, session credential and lifetime for a page session on the ledger.
 
     With an auth service and an operator assertion, or in edge mode, the credential is the auth service's signed
-    operator token; otherwise it is the page credential, only while legacy credentials are on and outside edge mode,
-    where the page credential is never read.
+    operator token; outside an auth service, edge mode answers from the request's own Access assertion, with no
+    credential issued since the edge authorizes every request on its own; otherwise it is the page credential, only
+    while legacy credentials are on and outside edge mode, where the page credential is never read.
     """
     url = os.environ.get("AGENTIHOOKS_AUTH_URL")
     edge = os.environ.get("SWARM_AUTH_MODE") == "edge"
     if url and (edge or headers.get("Cf-Access-Jwt-Assertion")):
         return auth_session(url, slug, headers)
-    if edge or not switch.legacy(os.environ):
+    if edge:
+        return (200, "", None) if authority.access_operator(headers.get("Cf-Access-Jwt-Assertion")) else (403, None, None)
+    if not switch.legacy(os.environ):
         return 503, None, None
     credential = cast("str | None", repository.token(slug))
     return (200, f"page:{credential}", None) if credential else (503, None, None)
