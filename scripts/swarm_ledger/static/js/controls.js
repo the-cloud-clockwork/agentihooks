@@ -16,6 +16,7 @@ const LANE_STEP = /^(eng|ci|plan)_(up|down)$/;
 
 let models = {};
 let applied = null;
+let controlsSignature = null;
 
 async function loadModels() {
   try {
@@ -152,9 +153,13 @@ function renderFocus(config) {
 
 export function renderControls() {
   const config = swarm ? swarm.config : {};
-  renderFocus(config);
   const auto = config.scaling === "auto", ceilings = swarm ? laneCeilings(swarm) : {};
   if (auto) for (const key of Object.keys(ceilings)) delete capDraft[key];
+  const signature = JSON.stringify([!!swarm, config, swarm && swarm.compact_limit, swarm && swarm.master_affinity, swarm && swarm.gate_modes,
+    swarm && swarm.commands, ceilings, capDraft, models, pageLimits(), pending, applied, doctorOn(swarm)]);
+  if (controlsSignature === signature) return;
+  controlsSignature = signature;
+  renderFocus(config);
   const changes = swarm ? capChanges(capValues(swarm), capDraft, pageLimits(), models) : { body: {}, bad: [] };
   const off = swarm ? { ...swarmControls(config.state), ...capBounds(capCurrent(), pageLimits()), apply: !unsent(changes.body) && !changes.bad.length } : swarmControls("");
   for (const btn of [...$("swarm-box").querySelectorAll("button[data-swarm]"), ...$("closed-banner").querySelectorAll("button[data-swarm]")]) {

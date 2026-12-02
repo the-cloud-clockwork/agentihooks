@@ -10,8 +10,8 @@ function loadHives() {
   if (hivesRead || Date.now() - hivesAt < HIVES_READ_MS) return;
   hivesAt = Date.now();
   hivesRead = readHives().then((resp) => (resp.ok ? resp.json() : Promise.reject(resp.status)))
-    .then((reply) => { hives = reply.data; hivesFailed = false; renderHives(true); renderQuota(swarm, Date.now()); })
-    .catch(() => { hivesFailed = true; renderHives(true); })
+    .then((reply) => { hives = reply.data; hivesFailed = false; renderHives(); renderQuota(swarm, Date.now()); })
+    .catch(() => { hivesFailed = true; renderHives(); })
     .finally(() => { hivesRead = null; });
 }
 
@@ -61,10 +61,10 @@ export function renderHives(force) {
   loadHives();
   if ($("swarm").hidden || (!force && $("swarm-hives").contains(document.activeElement))) return;
   const list = hives || [];
-  $("hives-count").textContent = hivesFailed ? "—" : `${list.filter((hive) => hive.live).length} live · ${list.length} ${list.length === 1 ? "hive" : "hives"}`;
-  const signature = JSON.stringify([list, hivesFailed, pending, swarm && swarm.config && swarm.config.slug]);
+  const signature = JSON.stringify([hives !== null, list, hivesFailed, pending, swarm && swarm.config && swarm.config.slug]);
   if (!force && hivesSignature === signature) return;
   hivesSignature = signature;
+  $("hives-count").textContent = hivesFailed ? "—" : `${list.filter((hive) => hive.live).length} live · ${list.length} ${list.length === 1 ? "hive" : "hives"}`;
   $("swarm-hives").replaceChildren(...(list.length ? list.map(hiveRow)
     : [h("tr", { class: "sw-empty" }, h("td", { colspan: "9", text: hivesFailed ? "Could not read hives." : hives ? "No hives registered." : "Reading hives…" }))]));
 }

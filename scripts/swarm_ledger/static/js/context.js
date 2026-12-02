@@ -40,7 +40,6 @@ function collapse(key) {
 
 function itemLine(card, item) {
   const key = `${card.task}|${item.ref}`;
-  if (item.unavailable) opened.delete(key);
   const tags = item.labels.map((text) => label(text));
   const text = item.unavailable ? `unavailable: ${item.unavailable}` : item.summary;
   const shown = opened.has(key);
@@ -60,12 +59,13 @@ let contextSignature = null;
 export function renderContext(sw) {
   latest = sw;
   const off = !!sw && sw.context === null;
-  for (const el of [$("context-box"), document.querySelector('[data-row="context-box"]')]) el.hidden = off;
   const cards = contextCards(sw);
-  $("context-count").textContent = cards.length ? `${cards.length} ${cards.length === 1 ? "task" : "tasks"}` : "none delivered";
-  const signature = JSON.stringify([!!sw, cards, [...opened]]);
+  for (const card of cards) for (const item of card.items) if (item.unavailable) opened.delete(`${card.task}|${item.ref}`);
+  const signature = JSON.stringify([!!sw, off, cards, [...opened]]);
   if (contextSignature === signature) return;
   contextSignature = signature;
+  for (const el of [$("context-box"), document.querySelector('[data-row="context-box"]')]) el.hidden = off;
+  $("context-count").textContent = cards.length ? `${cards.length} ${cards.length === 1 ? "task" : "tasks"}` : "none delivered";
   $("swarm-context").replaceChildren(...(cards.length
     ? cards.map((card) => withId(cells(idCell(card.task), card.brain, card.purpose, receipt(card),
       h("div", { class: "sw-lines" }, ...card.delivery.map((text) => h("span", { text }))),

@@ -203,11 +203,11 @@ let overlaysSignature = null;
 
 function renderOverlays(sw) {
   const offered = (sw && sw.overlays_available) || [];
-  $("overlays-count").textContent = `${offered.length} offered` + (tips.overlays ? ` · ${tips.overlays} max` : "");
-  $("overlays-apply").disabled = !sw || !!pending || !Object.keys(overlayChanges(sw)).length;
   const signature = JSON.stringify([!!sw, sw && sw.overlays_available, sw && sw.config && sw.config.overlays, overlayDraft, pending, tips.overlays]);
   if (overlaysSignature === signature) return;
   overlaysSignature = signature;
+  $("overlays-count").textContent = `${offered.length} offered` + (tips.overlays ? ` · ${tips.overlays} max` : "");
+  $("overlays-apply").disabled = !sw || !!pending || !Object.keys(overlayChanges(sw)).length;
   $("swarm-overlays").replaceChildren(...(sw ? ROLES.map((role) => overlayRow(sw, role)) : []));
 }
 
@@ -262,9 +262,9 @@ function routingInput(q, field) {
 
 function quotaRow(q) {
   const api = q.kind === "api";
-  return cells(idCell(q.account), q.harness, label(q.kind), q.state === "—" ? q.state : label(q.state), q.five, q.fiveReset, q.seven, q.sevenReset, q.routing, sessionCell(q),
+  return agentCellTips(cells(idCell(q.account), q.harness, label(q.kind), q.state === "—" ? q.state : label(q.state), q.five, q.fiveReset, q.seven, q.sevenReset, q.routing, sessionCell(q),
     api ? routingInput(q, "weight") : q.weight == null ? "—" : `${q.weight}%`, api ? routingInput(q, "cap") : q.cap,
-    q.master ? label("master", "master") : h("span"));
+    q.master ? label("master", "master") : h("span")));
 }
 
 let quotaSignature = null;
@@ -299,8 +299,13 @@ function sessionCell(q) {
   return h("span", { class: "sw-sessions-value", text: String(q.sessions) });
 }
 
+let doctorSignature = null;
+
 function renderDoctor(sw, now) {
   const doctor = sw.doctor || {}, on = doctorOn(sw);
+  const signature = JSON.stringify([on, doctor.slug, doctor.state, doctor.findings, doctor.last_check && span(now - doctor.last_check)]);
+  if (doctorSignature === signature) return;
+  doctorSignature = signature;
   $("doctor-dot").replaceChildren(label(on ? "on" : "off", on ? "on" : "off"));
   $("doctor-state").replaceChildren(on ? h("a", { href: "/" + doctor.slug, text: doctor.state }) : "not running");
   $("doctor-check").textContent = `last check ${on && doctor.last_check ? `${span(now - doctor.last_check)} ago` : "—"}`;
@@ -321,15 +326,21 @@ function tickText(sw, now) {
   return completed ? `tick ${age(now - completed)} ago` : "tick not recorded";
 }
 
+let headerSignature = null, alertsSignature = null;
+
 export function renderSwarm(sw) {
   swarm = sw;
   const state = sw ? sw.config.state : "unavailable";
-  $("swarm-state").className = `sw-state ${state}`;
-  $("swarm-state").textContent = state;
-  $("swarm-name").textContent = (sw && (sw.config.name || sw.config.slug)) || SLUG;
-  $("swarm-tick").textContent = tickText(sw, Date.now());
-  $("tab-swarm").replaceChildren(...["Swarm ", h("span", { class: $("swarm-state").className, text: state }),
-    sw && (openFindings(sw).length || sw.tasks.blocked) ? h("span", { class: "attention-dot", "aria-label": "Needs attention" }) : null].filter(Boolean));
+  const header = JSON.stringify([state, sw && (sw.config.name || sw.config.slug), tickText(sw, Date.now()), !!(sw && (openFindings(sw).length || sw.tasks.blocked))]);
+  if (headerSignature !== header) {
+    headerSignature = header;
+    $("swarm-state").className = `sw-state ${state}`;
+    $("swarm-state").textContent = state;
+    $("swarm-name").textContent = (sw && (sw.config.name || sw.config.slug)) || SLUG;
+    $("swarm-tick").textContent = tickText(sw, Date.now());
+    $("tab-swarm").replaceChildren(...["Swarm ", h("span", { class: $("swarm-state").className, text: state }),
+      sw && (openFindings(sw).length || sw.tasks.blocked) ? h("span", { class: "attention-dot", "aria-label": "Needs attention" }) : null].filter(Boolean));
+  }
   renderGates(sw);
   renderControls();
   const known = sw && !readPending("swarm/config") && !readFailed("swarm/config") ? sw : null;
@@ -338,17 +349,24 @@ export function renderSwarm(sw) {
   titlePause(sw);
   if ($("swarm").hidden) { swarmNotices(); return renderStats(); }
   if (!sw) {
-    terminalHead(false);
-    $("swarm-agents").replaceChildren(emptyRow(10, "No agents running. Start the swarm to work the open tasks."));
+    if (agentsSignature !== "unavailable") {
+      agentsSignature = "unavailable";
+      terminalHead(false);
+      $("swarm-agents").replaceChildren(emptyRow(10, "No agents running. Start the swarm to work the open tasks."));
+    }
     renderOverlays(sw);
     return;
   }
   const now = Date.now(), open = openFindings(sw);
-  $("swarm-alert").hidden = !open.length;
-  $("alert-count").textContent = `${open.length} ${open.length === 1 ? "finding" : "findings"} open`;
-  $("alert-kinds").textContent = [...new Set(open.map((f) => f.kind))].join(" · ");
-  $("alert-stale").replaceChildren(...staleClaims(sw).map((text) => h("span", { text })));
-  $("alert-live").replaceChildren(...liveCaps(sw).map((text) => h("span", { text })));
+  const alerts = JSON.stringify([open.length, open.map((f) => f.kind), staleClaims(sw), liveCaps(sw)]);
+  if (alertsSignature !== alerts) {
+    alertsSignature = alerts;
+    $("swarm-alert").hidden = !open.length;
+    $("alert-count").textContent = `${open.length} ${open.length === 1 ? "finding" : "findings"} open`;
+    $("alert-kinds").textContent = [...new Set(open.map((f) => f.kind))].join(" · ");
+    $("alert-stale").replaceChildren(...staleClaims(sw).map((text) => h("span", { text })));
+    $("alert-live").replaceChildren(...liveCaps(sw).map((text) => h("span", { text })));
+  }
   renderFindingRows(open);
   renderAgents(sw, now);
   renderOverlays(sw);
@@ -372,12 +390,13 @@ let agentsSignature = null;
 
 function renderAgents(sw, now = Date.now()) {
   const agents = agentRows(sw, now), live = agents.filter((a) => !a.finished), finished = agents.filter((a) => a.finished).sort((x, y) => y.since - x.since);
-  $("agents-count").textContent = finished.length ? `${live.length} live · ${finished.length} finished` : `${live.length} live`;
+  const shown = firstPage("agents", finished, (a) => `agent-${a.name}`);
   const remote = remoteSwarm(sw), columns = remote ? 12 : 10, row = (a) => agentRow(a, remote);
-  terminalHead(remote);
   const signature = JSON.stringify([agents, remote, pending, swarmReadError, limit("agents"), unresolved()]);
   if (agentsSignature === signature) return;
   agentsSignature = signature;
+  $("agents-count").textContent = finished.length ? `${live.length} live · ${finished.length} finished` : `${live.length} live`;
+  terminalHead(remote);
   $("swarm-agents").replaceChildren(...(live.length ? live.map(row) : [emptyRow(columns, "No agents running. Start the swarm to work the open tasks.")]),
-    ...firstPage("agents", finished, (a) => `agent-${a.name}`).map(row), moreRow("agents", finished.length, "more finished agents", columns, () => renderAgents(swarm)) || "");
+    ...shown.map(row), moreRow("agents", finished.length, "more finished agents", columns, () => renderAgents(swarm)) || "");
 }
