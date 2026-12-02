@@ -8,7 +8,7 @@ on:
         type: choice
         required: true
         default: tests
-        options: [tests, tests-docker, mutation, mutation-deadlines, mutation-replay, semgrep, worker-image, swarm-image, brain-smoke, helm-kind, github-access, row-memory, operations-cpu, operations-receipts, sonar-phases]
+        options: [tests, tests-docker, mutation, mutation-deadlines, mutation-replay, semgrep, worker-image, swarm-image, brain-smoke, helm-kind, github-access, row-memory, operations-cpu, operations-receipts]
       base:
         description: Base revision for mutation or Semgrep scope
         required: true
@@ -27,11 +27,6 @@ on:
         type: boolean
         required: false
         default: false
-
-      sonar_run:
-        description: Existing successful Sonar run whose coverage inputs stay fixed for the phase comparison
-        required: false
-        default: ''
 
 concurrency:
   group: ${{ format('focused-proof-{0}', github.run_id) }}
@@ -378,132 +373,6 @@ jobs:
           path: test-results/*.png
           if-no-files-found: ignore
           retention-days: 7
-
-  sonar-phases:
-    if: inputs.proof == 'sonar-phases'
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
-    timeout-minutes: 10
-    strategy:
-      max-parallel: 5
-      fail-fast: true
-      matrix:
-        include:
-          - {sample: 1, first: control, second: quota}
-          - {sample: 2, first: quota, second: control}
-          - {sample: 3, first: control, second: quota}
-          - {sample: 4, first: quota, second: control}
-          - {sample: 5, first: control, second: quota}
-    env:
-      SONAR_PHASE_RUN: ${{ inputs.sonar_run }}
-      SONAR_SCANNER_VERSION: 7.2.0.5079
-      SONAR_SCANNER_SHA256: da9f4e64a3d555f08ce38b5469ebd91fe2b311af473f7001a5ee5c1fd58b004b
-      SONAR_SCANNER_JAVA_OPTS: -Xmx3g
-      SONAR_HOST_URL: http://127.0.0.1:9000
-      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-      SONAR_READ_TOKEN: ${{ secrets.SONAR_READ_TOKEN }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Require a fixed coverage input
-        run: '[[ "$SONAR_PHASE_RUN" =~ ^[0-9]+$ ]]'
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          name: sonar-report
-          run-id: ${{ inputs.sonar_run }}
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/phase-inputs
-      - name: Keep the committed probe and read the matching source revision
-        id: source
-        run: |
-          cp .github/coverage/sonar-phase-proof.sh "$RUNNER_TEMP/sonar-phase-proof.sh"
-          revision=$(sed -n 's/^head=//p' "$RUNNER_TEMP/phase-inputs/sonar-scope.txt")
-          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
-          echo "revision=$revision" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ steps.source.outputs.revision }}
-          fetch-depth: 0
-      - name: Prepare identical scanner inputs
-        env:
-          REF_NAME: ${{ github.ref_name }}
-          SAMPLE: ${{ matrix.sample }}
-        run: |
-          printf 'SONAR_SCANNER_JAVA_OPTS=-Xmx3g -Xlog:gc:file=%s/sonar-gc.log\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
-          cp "$RUNNER_TEMP/phase-inputs/coverage.xml" coverage.xml
-          if [[ -f "$RUNNER_TEMP/phase-inputs/lcov.info" ]]; then cp "$RUNNER_TEMP/phase-inputs/lcov.info" lcov.info; fi
-          echo "SONAR_PR=dispatch-${REF_NAME//\//-}-phase-$SAMPLE" >> "$GITHUB_ENV"
-          revision=$(git rev-parse HEAD)
-          echo "SONAR_SOURCE_SHA=$revision" >> "$GITHUB_ENV"
-          threads=$(python scripts/ci_cpu_quota.py)
-          echo "SONAR_THREADS=$threads" >> "$GITHUB_ENV"
-          scanner="$RUNNER_TOOL_CACHE/sonar-scanner-cli/$SONAR_SCANNER_VERSION/linux-x64"
-          if [[ ! -x "$scanner/bin/sonar-scanner" ]]; then
-            archive="$RUNNER_TEMP/sonar-scanner.zip"
-            curl --fail --silent --show-error --location --retry 3 -o "$archive" \
-              "https://binaries.sonarsource.com/Distribution/sonar-scanner-cli/sonar-scanner-cli-$SONAR_SCANNER_VERSION-linux-x64.zip"
-            sha256sum --check --strict <<< "$SONAR_SCANNER_SHA256  $archive"
-            unzip -q -o "$archive" -d "$RUNNER_TEMP"
-            mkdir -p "$scanner"
-            cp -a "$RUNNER_TEMP/sonar-scanner-$SONAR_SCANNER_VERSION-linux-x64/." "$scanner/"
-          fi
-          echo "SCANNER=$scanner/bin/sonar-scanner" >> "$GITHUB_ENV"
-      - name: Start Cloudflare Access proxy
-        id: proxy
-        env:
-          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
-          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
-        run: |
-          python .github/coverage/proxy.py > "$RUNNER_TEMP/sonar-proxy.log" 2>&1 &
-          echo "pid=$!" >> "$GITHUB_OUTPUT"
-          bash .github/coverage/sonar-retry.sh 'Sonar status' -- curl --fail --silent --show-error --max-time 10 http://127.0.0.1:9000/api/system/status
-      - name: Read the baseline before the first scan
-        env:
-          MODE: ${{ matrix.first }}
-        run: bash "$RUNNER_TEMP/sonar-phase-proof.sh" baseline "$MODE"
-      - name: SonarQube Scan first (${{ matrix.first }})
-        env:
-          MODE: ${{ matrix.first }}
-        run: bash "$RUNNER_TEMP/sonar-phase-proof.sh" scan "$MODE"
-      - name: Read first exact analysis
-        env:
-          MODE: ${{ matrix.first }}
-        run: bash "$RUNNER_TEMP/sonar-phase-proof.sh" snapshot "$MODE"
-      - name: Read the baseline before the second scan
-        env:
-          MODE: ${{ matrix.second }}
-        run: bash "$RUNNER_TEMP/sonar-phase-proof.sh" baseline "$MODE"
-      - name: SonarQube Scan second (${{ matrix.second }})
-        env:
-          MODE: ${{ matrix.second }}
-        run: bash "$RUNNER_TEMP/sonar-phase-proof.sh" scan "$MODE"
-      - name: Read second exact analysis
-        env:
-          MODE: ${{ matrix.second }}
-        run: bash "$RUNNER_TEMP/sonar-phase-proof.sh" snapshot "$MODE"
-      - name: Require unchanged analysis results
-        run: bash "$RUNNER_TEMP/sonar-phase-proof.sh" compare
-      - name: Retain every observation
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: sonar-phases-${{ matrix.sample }}
-          path: |
-            control*.json
-            quota*.json
-            *-scanner.log
-            *-inputs
-          if-no-files-found: error
-          retention-days: 7
-      - name: Stop the diagnostic proxy
-        if: always() && steps.proxy.outputs.pid != ''
-        env:
-          PID: ${{ steps.proxy.outputs.pid }}
-        run: kill "$PID"
 
   tests-docker:
     if: inputs.proof == 'tests-docker'
