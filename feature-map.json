@@ -28,10 +28,16 @@
       "id": "lab-slot-admission",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-budget-remove",
-      "behaviour": "Every lab class leases work when slots are available after a historical daily allowance was spent. Finished attempts preserve runtime accounting without writing daily budget counters.",
+      "behaviour": "Every lab class leases work when slots are available after historical daily spend. Queue priority, backfill slot use, supersession and exactly once runtime accounting remain covered without daily counter writes.",
       "seam": "scripts.ci_lab.scheduler.Scheduler.tick and scripts.ci_lab.leases.Leases.lease",
       "tests": [
-        "tests/ci_lab/test_scheduler_budget_classes.py::test_every_class_leases_with_room_after_the_former_daily_allowance_was_spent"
+        "tests/ci_lab/test_scheduler_budget_classes.py::test_every_class_leases_with_room_after_the_former_daily_allowance_was_spent",
+        "tests/ci_lab/test_scheduler_budget_classes.py::test_finished_urgent_work_keeps_runtime_metrics_and_queue_admission",
+        "tests/ci_lab/test_scheduler_budget_classes.py::test_merge_group_leases_after_historical_spend_and_counts_slot_seconds_once",
+        "tests/ci_lab/test_scheduler.py::test_backfill_leases_only_slots_left_after_more_urgent_units",
+        "tests/ci_lab/test_scheduler.py::test_a_newer_backfill_head_drops_the_pending_units_of_the_older_one",
+        "tests/ci_lab/test_scheduler_seat_keeping.py::test_main_leases_work_after_the_legacy_daily_budget_was_spent",
+        "tests/ci_lab/test_metrics.py::test_backfill_slots_never_raise_the_slots_wanted_gauge"
       ]
     },
     {
@@ -1122,19 +1128,6 @@
       ]
     },
     {
-      "id": "lab-scheduler-budget",
-      "origin": "inventory",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/lab-budget-live-proof",
-      "behaviour": "The CI lab scheduler admits units through the day's core budget: Scheduler.tick holds every unit a grade sends to the queue and enqueues the held units the budget admits, the most urgent grade first; a shed class enqueues nothing until the budget resets the next UTC day, while every pull request unit is still enqueued; backfill takes only the slots workers offered free after the units already waiting; a newer head of the lane drops the older head's held units without enqueuing them; and ci_lab_slots_wanted counts the running slots of every class but backfill plus the waiting slots, so backfill never raises it.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.tick with a scripts.ci_lab.budget.Budget on an injected clock over fakeredis and the local object store, scripts.ci_lab.metrics.observe_load, and scripts.ci_lab.scheduler.build and main passing one Budget to the scheduler and listen",
-      "tests": [
-        "tests/ci_lab/test_scheduler.py::test_a_forced_low_budget_enqueues_no_backfill_unit_and_still_enqueues_every_pull_request_unit",
-        "tests/ci_lab/test_scheduler.py::test_backfill_takes_only_the_slots_left_free_after_the_units_waiting_in_other_classes",
-        "tests/ci_lab/test_scheduler.py::test_a_newer_backfill_head_drops_the_held_units_of_the_older_one",
-        "tests/ci_lab/test_metrics.py::test_backfill_slots_never_raise_the_slots_wanted_gauge_and_a_shed_class_keeps_its_running_slots"
-      ]
-    },
-    {
       "id": "lab-retire-gone-merge-groups",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-retire-gone-merge-groups",
@@ -1280,17 +1273,6 @@
         "tests/ci_lab/test_leases.py::test_only_a_static_gate_of_a_named_job_is_a_unit_a_worker_runs_one_at_a_time",
         "tests/ci_lab/test_leases.py::test_every_discovered_gate_that_runs_the_type_checker_is_held_to_one_a_worker",
         "tests/ci_lab/test_run_static.py::test_a_step_runs_one_type_checker_at_a_time_unless_its_env_names_another_count"
-      ]
-    },
-    {
-      "id": "lab-scheduler-budget-charge",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t2718",
-      "behaviour": "The CI lab scheduler charges the day's sheddable core budget for every finished sheddable unit whose worker uploaded a report: Scheduler.tick adds the unit's slots times the report's seconds to the day's core minute counter once per attempt, while a report without seconds and a unit with no report add nothing, so admission sheds a class once the spent share reaches its fraction from the next pass; the first pass of a scheduler process that finds a class newly shed returns one action naming the class and the spent share of the day's core budget, and later passes while it stays shed return none.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.tick with a scripts.ci_lab.budget.Budget on an injected clock over fakeredis and the local object store, read through scripts.ci_lab.budget.Budget.spent and the tick actions",
-      "tests": [
-        "tests/ci_lab/test_scheduler.py::test_a_finished_unit_charges_its_slots_times_its_report_seconds_once_and_no_seconds_charges_nothing",
-        "tests/ci_lab/test_scheduler.py::test_the_first_pass_after_finished_units_shed_a_class_names_it_with_the_spent_share_once"
       ]
     },
     {
@@ -2513,7 +2495,9 @@
         "tests/swarm/test_readiness.py::test_an_offer_carries_only_the_quota_restrictions_needed_before_claim",
         "tests/swarm/test_readiness.py::test_publish_refreshes_quota_metadata_without_a_new_claim_generation"
       ],
-      "rules": ["event-claim-before-account-eligibility"]
+      "rules": [
+        "event-claim-before-account-eligibility"
+      ]
     },
     {
       "id": "hub-admission-expert-room-reserve",
@@ -4813,7 +4797,9 @@
     },
     {
       "id": "tick-lost-agent-keeps-record-until-retired",
-      "rules": ["lost-reap-drops-after-refused-retire"],
+      "rules": [
+        "lost-reap-drops-after-refused-retire"
+      ],
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lost-master-recovery-pane",
       "behaviour": "A lost agent stays recorded while pane retirement refuses, records the refusal and retries next tick; successful retirement closes the pane and drops the record. Deliberate termination also preserves its record on retirement refusal.",
@@ -6415,7 +6401,9 @@
         "tests/swarm/test_dispatcher.py::test_small_lanes_keep_a_positive_focus_share",
         "tests/swarm/test_dispatcher.py::test_small_lanes_yield_focus_when_disabled_or_full"
       ],
-      "rules": ["focus-share-floor-division"]
+      "rules": [
+        "focus-share-floor-division"
+      ]
     },
     {
       "id": "swarm-review-dispatcher-lane-cap",
@@ -13890,7 +13878,9 @@
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-intake-drain",
       "behaviour": "One scheduler intake drains successive head consumer batches until a short or empty fetch or a ten second monotonic budget ends, including batches containing only completed checks, while preserving delivery order and keeping collected heads unacknowledged if a later fetch or observer fails. Remaining heads are read on the next call so release and admission can continue each pass.",
       "seam": "scripts.ci_lab.scheduler.BusInbox.heads over a paginated bus consumer and a controlled monotonic clock",
-      "rules": ["lab-intake-single-batch"],
+      "rules": [
+        "lab-intake-single-batch"
+      ],
       "tests": [
         "tests/ci_lab/test_scheduler_intake.py::test_one_intake_drains_a_backlog_larger_than_the_default_batch",
         "tests/ci_lab/test_scheduler_intake.py::test_a_short_or_empty_batch_ends_intake_without_another_fetch",
@@ -14035,12 +14025,12 @@
       "id": "lab-scheduler-service",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-ci-lab-scheduler-service",
-      "behaviour": "The agentihooks ci-lab-scheduler command runs the CI lab scheduler service and keeps the offline self test behind --self-test; the service reads the runtime config at CI_LAB_RUNTIME_CONFIG before it connects, serves the lease API, GET /capacity and GET /grades/<sha> on the scheduler port and GET /metrics on the metrics port, both from one load built from the pending and leased queue jobs, the classes of the live grades holding them, the free slots workers offered on a lease poll within the ready window and the day's core budget; a grade lookup returns every open and closed grade of one full commit sha and refuses anything else; the swarm image carries the locked git package the mirror expander runs.",
+      "behaviour": "The agentihooks ci-lab-scheduler command runs the CI lab scheduler service and keeps the offline self test behind --self-test; the service reads the runtime config at CI_LAB_RUNTIME_CONFIG before it connects, serves the lease API, GET /capacity and GET /grades/<sha> on the scheduler port and GET /metrics on the metrics port, both from one load built from the pending and leased queue jobs, the classes of the live grades holding them, the free slots workers offered on a lease poll within the ready window; a grade lookup returns every open and closed grade of one full commit sha and refuses anything else; the swarm image carries the locked git package the mirror expander runs.",
       "seam": "scripts.ci_lab.contract.scheduler, scripts.ci_lab.scheduler.main and listen, scripts.ci_lab.service.Routes, scripts.ci_lab.scheduler.Scheduler.load and grades_of over fakeredis and the local object store, scripts.ci_lab.leases.Leases.lease offers and the root Dockerfile shell packages",
       "tests": [
         "tests/ci_lab/test_contract.py::test_the_scheduler_command_runs_the_service_and_keeps_the_self_test",
         "tests/ci_lab/test_scheduler.py::test_main_reads_the_runtime_config_serves_both_ports_and_runs_the_passes",
-        "tests/ci_lab/test_scheduler.py::test_listen_serves_leases_capacity_grades_and_metrics_from_one_budgeted_load",
+        "tests/ci_lab/test_scheduler.py::test_listen_serves_leases_capacity_grades_and_metrics_from_one_load",
         "tests/ci_lab/test_scheduler.py::test_the_load_counts_each_job_once_in_the_most_urgent_class_of_the_live_grades_holding_it",
         "tests/ci_lab/test_scheduler.py::test_the_load_counts_leased_slots_and_the_free_slots_workers_offered_within_the_ready_window",
         "tests/ci_lab/test_scheduler.py::test_the_grades_of_a_commit_are_its_live_grades_and_the_closed_ones_its_evidence_names",
@@ -14070,7 +14060,7 @@
       "id": "lab-scheduler-metrics",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2642",
-      "behaviour": "After a scheduler pass the lab scheduler's GET /metrics on 9108 sets every contract metric queue, lease and worker state answers: slots wanted from the running and waiting slots per class and the shed classes, workers whose lease poll is inside the ready window, leased units past their estimate from the lease start the claim stores, core seconds of each finished attempt counted once in the most urgent class of the live grades holding it, the last unit duration per kind, verdict store hits and misses per placed unit, git and uv cache hits and misses from the caches a worker writes into each unit report, grades closed by class and conclusion, and expired leases requeued or lost. The metrics route observes the load and returns every contract family as valid typed Prometheus samples with escaped labels and signed infinite values.",
+      "behaviour": "After a scheduler pass the lab scheduler's GET /metrics on 9108 sets every contract metric queue, lease and worker state answers: slots wanted from the running and waiting slots per class, workers whose lease poll is inside the ready window, leased units past their estimate from the lease start the claim stores, core seconds of each finished attempt counted once in the most urgent class of the live grades holding it, the last unit duration per kind, verdict store hits and misses per placed unit, git and uv cache hits and misses from the caches a worker writes into each unit report, grades closed by class and conclusion, and expired leases requeued or lost. The metrics route observes the load and returns every contract family as valid typed Prometheus samples with escaped labels and signed infinite values.",
       "seam": "scripts.ci_lab.scheduler.Scheduler.tick and listen read through GET /metrics over fakeredis and the local object store, scripts.ci_lab.metrics.observe_load and observe_unit, scripts.ci_lab.queue.Queue.claim and tally, scripts.ci_lab.leases.Leases.lease, scripts.ci_lab.worktrees.Worktrees.lease and own, scripts.ci_lab.caches.report and read, scripts.ci_lab.metrics.respond and Registry.render",
       "tests": [
         "tests/ci_lab/test_scheduler.py::test_the_exposition_asks_for_the_running_and_waiting_slots_after_a_pass",
@@ -14092,7 +14082,8 @@
         "tests/ci_lab/test_caches.py::test_a_report_counts_git_hits_and_misses_per_revision_and_uv_per_venv",
         "tests/ci_lab/test_caches.py::test_read_takes_each_cache_a_unit_report_carries_and_nothing_from_an_older_worker",
         "tests/ci_lab/test_metrics.py::test_metrics_route_observes_the_load_and_renders_every_family",
-        "tests/ci_lab/test_metrics.py::test_every_sample_line_is_valid_exposition"
+        "tests/ci_lab/test_metrics.py::test_every_sample_line_is_valid_exposition",
+        "tests/ci_lab/test_scheduler.py::test_a_finished_unit_counts_slot_seconds_once_and_untimed_reports_add_nothing"
       ]
     },
     {
@@ -17673,17 +17664,6 @@
       ]
     },
     {
-      "id": "lab-budget-docs",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t2714",
-      "behaviour": "The CI lab reference states the day's core budget the way scripts.ci_lab.budget reads it: each shed threshold of the runtime configuration example is the share of the budget spent at which that class sheds together with every less urgent class, in the shed order backfill, promotion, queue, at the budget left the example prose names; the threshold rule and the CILabBudgetShedding alert both measure a shed fraction against the budget spent, never the budget left; a docs copy with the thresholds written as shares left, swapped between classes or read against the budget left fails the check.",
-      "seam": "The CI lab reference page's runtime configuration example, its threshold rule and the CILabBudgetShedding alert row, read against scripts.ci_lab.delivery.runtime, scripts.ci_lab.budget.policy and scripts.ci_lab.budget.assess",
-      "tests": [
-        "tests/ci_lab/test_budget_docs.py::test_the_published_lab_budget_docs_match_the_shed_thresholds_in_code",
-        "tests/ci_lab/test_budget_docs.py::test_a_docs_copy_with_the_thresholds_swapped_fails_the_check"
-      ]
-    },
-    {
       "id": "lane-grader-admits-dedicated-tests-dispatch-lanes",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-tests-dispatch-own-lane",
@@ -18066,6 +18046,36 @@
       "id": "ledger-page-section-loads",
       "reason": "The page section and swarm part loads are reverted because the page seeded about seventeen section reads at once and both hosted ledger pods were OOMKilled on the release that adds them; the page change returns on cached reads under a new feature id.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-revert-page-section-load"
+    },
+    {
+      "id": "lab-budget-docs",
+      "reason": "The operator removed daily compute budgeting and class shedding. Slot admission, budget free runtime configuration and metrics are covered by lab-slot-admission, lab-runtime-no-budget and lab-metrics-no-budget.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-budget-remove"
+    },
+    {
+      "id": "lab-lease-shed-class",
+      "reason": "The operator removed daily compute budgeting and class shedding. Slot admission, budget free runtime configuration and metrics are covered by lab-slot-admission, lab-runtime-no-budget and lab-metrics-no-budget.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-budget-remove"
+    },
+    {
+      "id": "lab-queue-budget",
+      "reason": "The operator removed daily compute budgeting and class shedding. Slot admission, budget free runtime configuration and metrics are covered by lab-slot-admission, lab-runtime-no-budget and lab-metrics-no-budget.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-budget-remove"
+    },
+    {
+      "id": "lab-scheduler-budget",
+      "reason": "The operator removed daily compute budgeting and class shedding. Slot admission, budget free runtime configuration and metrics are covered by lab-slot-admission, lab-runtime-no-budget and lab-metrics-no-budget.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-budget-remove"
+    },
+    {
+      "id": "lab-scheduler-budget-charge",
+      "reason": "The operator removed daily compute budgeting and class shedding. Slot admission, budget free runtime configuration and metrics are covered by lab-slot-admission, lab-runtime-no-budget and lab-metrics-no-budget.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-budget-remove"
+    },
+    {
+      "id": "lab-scheduler-budget-classes",
+      "reason": "The operator removed daily compute budgeting and class shedding. Slot admission, budget free runtime configuration and metrics are covered by lab-slot-admission, lab-runtime-no-budget and lab-metrics-no-budget.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-budget-remove"
     }
   ]
 }

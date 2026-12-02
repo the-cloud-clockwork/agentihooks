@@ -41,7 +41,6 @@ import yaml
 from hooks.secrets import redact
 from scripts import ci_select, dep_manifest
 from scripts.ci_lab import (
-    budget,
     caches,
     contract,
     control,
@@ -860,17 +859,13 @@ class Scheduler:
 
     _swept = False
 
-    def __init__(
-        self, client: Any, objects: Objects, ports: Ports, settings: Settings, spending: budget.Budget | None = None
-    ) -> None:
+    def __init__(self, client: Any, objects: Objects, ports: Ports, settings: Settings) -> None:
         self.client = client
         self.objects = objects
         self.store = Store(client, objects)
         self.queue = Queue(client)
         self.ports = ports
         self.settings = settings
-        self.spending = spending
-        self.shed: tuple[str, ...] = ()
         self.registry = metrics.Registry()
         self.held: defaultdict[str, int] = defaultdict(int)
         self._demand_cache: dict[str, tuple[str, _Demand]] = {}
@@ -1797,20 +1792,6 @@ class Scheduler:
                 actions.append(f"enqueued {len(admitted)} units of {state.run}")
         return actions
 
-    def _shedding(self) -> list[str]:
-        """Read the classes the day's budget sheds and name each class shed since the last pass with the share of the
-        day's core minutes spent."""
-        if self.spending is None:
-            return []
-        spent = self.spending.spent()
-        shed = budget.assess(spent, self.spending.policy).shed
-        share = spent / self.spending.policy.core_minutes_per_day
-        newly = [
-            f"shed {name} with {share:.2f} of the day's core budget spent" for name in shed if name not in self.shed
-        ]
-        self.shed = shed
-        return newly
-
     def _advance(self, run: str, tiers: Mapping[str, int], now_ms: int) -> list[str]:
         """Collect a grade's finished jobs, each counted in its tier, post its check runs and close it once every unit
         is final and every check run is posted, counting the closed grade. A grade whose summary leaves nothing to
@@ -2625,10 +2606,8 @@ def _shadow_observer(
     return observe
 
 
-def build(
-    environ: Mapping[str, str], client: Any, objects: Objects, consumer: Consumer, spending: budget.Budget
-) -> Scheduler:
-    """Return the service's scheduler over its clients and the day's budget, trusting the runner trust list of the
+def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: Consumer) -> Scheduler:
+    """Return the service's scheduler over its clients, trusting the runner trust list of the
     repository's dev, serving the repositories the environment lists or else that one repository, its mirrors
     falling back to the lab remote the environment names. Once `AGENTIHOOKS_LAB_APP` names the lab's GitHub App, its
     bus inbox hands each completed check of the repository to a shadow recorder on the scheduler's registry; without
@@ -2672,7 +2651,7 @@ def build(
     expander.serve(named(listing, repository))
     listed = served(listing, repository)
     settings = Settings(expander.trusted(repository), retries=expander.retries(repository), served=listed)
-    scheduler = Scheduler(client, objects, ports, settings, spending)
+    scheduler = Scheduler(client, objects, ports, settings)
     app = environ.get(shadow_report.LAB_APP)
     if app:
         sources = shadow.Sources(expander.static_jobs(repository), app)
@@ -2711,22 +2690,18 @@ def listen(
     scheduler: Scheduler,
     leases: Leases,
     routes: lease_api.ControlRoutes,
-    spending: budget.Budget,
     clock: Callable[[], int],
     ports: tuple[int, int, int],
     mirror: Path | None = None,
 ) -> tuple[ThreadingHTTPServer, ThreadingHTTPServer, ThreadingHTTPServer]:
     """Bind the lease, capacity, grades, control and metrics routes, then start the first load build.
-    Both capacity ports serve the same cached budgeted load, refreshed by the metrics
+    Both capacity ports serve the same cached load, refreshed by the metrics
     serve loop after REFRESH_MS; no read waits for a build, so before the first one
     finishes capacity answers 503 and a scrape the registry alone. Grade lookups remain
     per request. Each scrape observes load and mirror ages. The caller runs each serve_forever.
     """
 
-    def snapshot(now_ms: int) -> Load:
-        return budget.observe(scheduler.load(now_ms), spending.status())
-
-    latest = metrics.Latest(snapshot, clock, REFRESH_MS)
+    latest = metrics.Latest(scheduler.load, clock, REFRESH_MS)
 
     def scrape() -> Load | None:
         if mirror is not None:
@@ -2791,12 +2766,11 @@ def _run_service(environ: Mapping[str, str], interval_s: float, passes: int) -> 
     from scripts.events.config import BusConfig
     from scripts.events.factory import open_bus
 
-    runtime = load_runtime(Path(environ[contract.RUNTIME_CONFIG]))
+    _ = load_runtime(Path(environ[contract.RUNTIME_CONFIG]))
     client: Any = cast(Any, redis.Redis).from_url(environ[contract.REDIS_URL], decode_responses=True)
     objects = storage(environ)
     heads = open_bus(replace(BusConfig.from_environ(environ), provision=False)).lab_heads
-    spending = budget.Budget(client, _now_ms, budget.policy(runtime))
-    scheduler = build(environ, client, objects, heads.consumer(DURABLE, SUBJECT), spending)
+    scheduler = build(environ, client, objects, heads.consumer(DURABLE, SUBJECT))
     relaying = relay.build(environ, scheduler, heads.consumer(relay.DURABLE, relay.SUBJECT))
     if environ.get(REINDEX_ON_START) == "true":
         print(f"reindexed {scheduler.store.reindex()} verdicts", flush=True)
@@ -2812,11 +2786,10 @@ def _run_service(environ: Mapping[str, str], interval_s: float, passes: int) -> 
         environ.get(IMAGE, ""),
         pod_images(scheduler.ports.pods),
         scheduler.settings.retention_ms,
-        shed=lambda: spending.status().shed,
     )
     routes = lease_api.ControlRoutes(client, environ.get(contract.CONTROL_TOKEN, ""), _now_ms)
     ports = (contract.SCHEDULER_PORT, contract.CONTROL_PORT, contract.METRICS_PORT)
-    for server in listen(scheduler, leases, routes, spending, _now_ms, ports, Path(environ[contract.GIT_MIRROR])):
+    for server in listen(scheduler, leases, routes, _now_ms, ports, Path(environ[contract.GIT_MIRROR])):
         Thread(target=server.serve_forever, daemon=True).start()
     return serve(scheduler, relaying, interval_s, passes, time.time, time.sleep)
 

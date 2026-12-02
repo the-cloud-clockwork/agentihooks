@@ -20,7 +20,6 @@ OUTPUT = "GITHUB_OUTPUT"
 ALL_MUTANTS = "all"
 PROG = "python -m scripts.ci_lab"
 CLASSES = ("hotfix", "pull_request", "queue", "promotion", "backfill")
-SHEDDABLE = ("backfill", "promotion")
 FRACTION = {"type": "number", "minimum": 0, "maximum": 1}
 GATE_NAMES = {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": True}
 LAB_SCHEMA = {
