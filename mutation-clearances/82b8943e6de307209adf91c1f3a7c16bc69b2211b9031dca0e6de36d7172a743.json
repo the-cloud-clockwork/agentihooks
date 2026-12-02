@@ -1,0 +1,6 @@
+{
+  "scripts/swarm_ledger/ledger_server.py:scripts.swarm_ledger.ledger_server.x_page_session:87751fc972240c23c168c39c74309b30804e112a0817f9033532be0238f4bb5d": {
+    "reader": "standards-reader-14736",
+    "reason": "headers.get() on email.message.Message matches header names case-insensitively (confirmed: Message().get() returns the stored value regardless of the lookup key's case); mutating the literal case of the Cf-Access-Jwt-Assertion lookup key cannot change page_session's return value"
+  }
+}
