@@ -72,6 +72,23 @@ def test_few_reused_tests_keep_compact_exact_coverage(tmp_path: Path, arcs: bool
     assert out.stat().st_size < source.stat().st_size / 8
 
 
+@pytest.mark.feature("small-reuse-compact-coverage")
+def test_a_missing_coverage_source_is_never_created(tmp_path: Path) -> None:
+    source = tmp_path / "missing.coverage"
+    with pytest.raises((OSError, sqlite3.Error)):
+        reused_coverage.keep(source, tmp_path / "out.coverage", set(), {})
+    assert not source.exists()
+
+
+@pytest.mark.feature("small-reuse-compact-coverage")
+@pytest.mark.parametrize("equal,before,after", [(False, 2.0, 1.0), (True, 1.0, 2.0), (True, 1.0, 1.0)])
+def test_coverage_carry_acceptance_rejects_loss_or_no_improvement(equal: bool, before: float, after: float) -> None:
+    from tests.coverage_carry_replay import _accepted
+
+    with pytest.raises(AssertionError):
+        _accepted({"equal": equal, "before_seconds": before, "after_seconds": after})
+
+
 def _steps(job: str) -> dict[str, dict]:
     return {step.get("name"): step for step in yaml.safe_load(WORKFLOW.read_text())["jobs"][job]["steps"]}
 

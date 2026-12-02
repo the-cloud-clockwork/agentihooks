@@ -70,13 +70,6 @@ def _accepted(report: dict[str, Any]) -> None:
     assert report["after_seconds"] < report["before_seconds"], report
 
 
-@pytest.mark.feature("small-reuse-compact-coverage")
-@pytest.mark.parametrize("equal,before,after", [(False, 2.0, 1.0), (True, 1.0, 2.0), (True, 1.0, 1.0)])
-def test_coverage_carry_acceptance_rejects_loss_or_no_improvement(equal: bool, before: float, after: float) -> None:
-    with pytest.raises(AssertionError):
-        _accepted({"equal": equal, "before_seconds": before, "after_seconds": after})
-
-
 @pytest.mark.xdist_group("coverage-carry-replay")
 @pytest.mark.parametrize("run", RUNS)
 def test_recorded_pull_request_carry_against_rerun(tmp_path: Path, run: int) -> None:

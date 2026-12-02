@@ -9,7 +9,8 @@
       "seam": "scripts.reused_coverage.keep",
       "tests": [
         "tests/test_reused_coverage.py::test_few_reused_tests_keep_compact_exact_coverage",
-        "tests/coverage_carry_replay.py::test_coverage_carry_acceptance_rejects_loss_or_no_improvement"
+        "tests/test_reused_coverage.py::test_a_missing_coverage_source_is_never_created",
+        "tests/test_reused_coverage.py::test_coverage_carry_acceptance_rejects_loss_or_no_improvement"
       ]
     },
     {
