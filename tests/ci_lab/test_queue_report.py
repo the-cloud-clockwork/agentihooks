@@ -1,4 +1,6 @@
+import subprocess
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -158,3 +160,34 @@ def test_missing_lab_grade_identity_stays_missing_in_the_provenance() -> None:
     assert heads[0].lab_grade == ""
     report = shadow_report.render("tests", "merge_group", heads, shadow_report.rule(1, "merge_group"))
     assert f"source {HEAD} actions run 91 attempt 2 lab check 20 grade missing" in report
+
+
+@pytest.mark.feature("lab-queue-report-event-scope")
+def test_attempt_jobs_use_small_pages_and_keep_the_final_shard_beyond_one_hundred() -> None:
+    requests: list[str] = []
+    jobs = [{**action(), "name": f"unit (3.12, {index})"} for index in range(1, 103)]
+    jobs[-1]["conclusion"] = "failure"
+
+    def fetch(path: str) -> dict[str, Any]:
+        requests.append(path)
+        if "/workflows/test.yml/runs?" in path:
+            return {"workflow_runs": [{"head_sha": HEAD, "id": 91, "run_attempt": 2}]}
+        if "/check-runs?" in path:
+            assert "filter=all&per_page=100&page=1" in path
+            return {"check_runs": [grade(20, "queue", "failure")]}
+        query = parse_qs(urlsplit(path).query)
+        size = int(query["per_page"][0])
+        if size > 25:
+            raise subprocess.CalledProcessError(1, ["gh", "api", path], stderr="gh: Server Error (HTTP 502)")
+        page = int(query["page"][0])
+        return {"jobs": jobs[(page - 1) * size : page * size]}
+
+    heads = shadow_report.collect(fetch, REPO, "merge_group", "tests", SOURCES, 1)
+    assert len(heads) == 1
+    assert heads[0].actions.outcome == "fail"
+    assert heads[0].lab is not None
+    assert heads[0].lab.outcome == "fail"
+    assert shadow_report.tally(heads).mismatches == 0
+    assert [path for path in requests if "/attempts/2/jobs?" in path] == [
+        f"repos/{REPO}/actions/runs/91/attempts/2/jobs?per_page=10&page={page}" for page in range(1, 12)
+    ]
