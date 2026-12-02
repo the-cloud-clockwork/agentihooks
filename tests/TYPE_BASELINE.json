@@ -196,6 +196,7 @@
   "hooks/targets/notify_shim.py": 1,
   "hooks/telemetry.py": 20,
   "hooks/tool_memory.py": 180,
+  "hooks/type_baseline_missing.py": 0,
   "scripts/agents/cli.py": 12,
   "scripts/agents_quota.py": 4,
   "scripts/auth/service.py": 14,
