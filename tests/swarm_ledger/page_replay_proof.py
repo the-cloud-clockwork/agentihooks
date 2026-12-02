@@ -7,6 +7,8 @@ import time
 from pathlib import Path
 from typing import TypeAlias
 
+import pytest
+
 JsonValue: TypeAlias = dict[str, "JsonValue"] | list["JsonValue"] | str | int | float | bool | None
 
 
@@ -30,7 +32,8 @@ def first_difference(base: JsonValue, head: JsonValue, path: str = "$") -> str |
     return None if type(base) is type(head) and base == head else f"{path}: {base!r} != {head!r}"
 
 
-def test_page_replay_driver_rejects_the_chat_fault(tmp_path: Path) -> None:
+@pytest.mark.parametrize("layout_fault", [False, True])
+def test_page_replay_driver_rejects_the_chat_fault(tmp_path: Path, layout_fault: bool) -> None:
     root = Path(__file__).resolve().parents[2]
     subprocess.run(
         [
@@ -47,8 +50,14 @@ def test_page_replay_driver_rejects_the_chat_fault(tmp_path: Path) -> None:
         check=True,
         timeout=120,
     )
-    for name in ("base", "head"):
-        (tmp_path / name).symlink_to(root, target_is_directory=True)
+    (tmp_path / "base").symlink_to(root, target_is_directory=True)
+    if layout_fault:
+        head = tmp_path / "head"
+        shutil.copytree(root / "scripts", head / "scripts", ignore=shutil.ignore_patterns("__pycache__", ".coverage*"))
+        css = head / "scripts/swarm_ledger/static/css/ledger.css"
+        css.write_text(css.read_text() + "\n#main-content { transform: translateY(1px); }\n")
+    else:
+        (tmp_path / "head").symlink_to(root, target_is_directory=True)
     fault = tmp_path / "fault-chat"
     shutil.copytree(root / "scripts", fault / "scripts", ignore=shutil.ignore_patterns("__pycache__", ".coverage*"))
     chat = fault / "scripts/swarm_ledger/static/js/chat.js"
@@ -72,7 +81,8 @@ def test_page_replay_driver_rejects_the_chat_fault(tmp_path: Path) -> None:
     print(result.stderr)
     for log in sorted(logs.glob("*.log")):
         print(f"{log.name}: {log.read_text()}")
-    report = Path(os.environ.get("PROOF_REPORT_DIR", str(tmp_path / "reports"))) / "ledger-equivalence"
+    case = "ledger-equivalence-layout" if layout_fault else "ledger-equivalence"
+    report = Path(os.environ.get("PROOF_REPORT_DIR", str(tmp_path / "reports"))) / case
     report.mkdir(parents=True, exist_ok=True)
     snapshots = {}
     for snapshot in sorted(tmp_path.glob("*-page.json")):
@@ -83,6 +93,17 @@ def test_page_replay_driver_rejects_the_chat_fault(tmp_path: Path) -> None:
         message = difference or "identical base and head snapshots"
         (report / "first-difference.txt").write_text(message + "\n")
         print(message)
+    if layout_fault:
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "base-page.json head-page.json differ" in result.stdout
+        before = snapshots["base-page"][0]["page"]
+        shifted = snapshots["head-page"][0]["page"]
+        assert before["html"] == shifted["html"]
+        base_box = next(box for box in before["boxes"] if box[0] == "main-content")
+        head_box = next(box for box in shifted["boxes"] if box[0] == "main-content")
+        assert head_box == [*base_box[:2], base_box[2] + 1, *base_box[3:]]
+        print("planted one pixel document shift rejected")
+        return
     assert result.returncode == 0, result.stdout + result.stderr
     assert "planted chat fault rejected" in result.stdout
     clean = json.loads((tmp_path / "head-page.json").read_text())

@@ -83,15 +83,16 @@ CAPTURE = """() => {
   }
   const fields = [...document.querySelectorAll("input, textarea, select")].filter(kept).map((el) =>
     [el.id || el.dataset.focus || el.getAttribute("aria-label") || el.tagName, el.value, !!el.checked, !!el.disabled]);
+  const main = document.getElementById("main-content");
   const boxes = [...document.querySelectorAll("[id]")].filter((el) => el.tagName !== "SCRIPT" && kept(el)).map((el) => {
     const r = el.getBoundingClientRect();
-    return [el.id, Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)];
+    const scroll = el !== main && main.contains(el) && el.getClientRects().length ? main.scrollTop : 0;
+    return [el.id, Math.round(r.x), Math.round(r.y + scroll), Math.round(r.width), Math.round(r.height)];
   });
   const active = document.activeElement;
   return { title: document.title, hash: location.hash, html: body.outerHTML, fields, boxes,
     storage: Object.fromEntries(Object.entries(storage).sort()),
-    focus: active ? active.id || (active.dataset && active.dataset.focus) || active.tagName : "",
-    scroll: document.getElementById("main-content").scrollTop };
+    focus: active ? active.id || (active.dataset && active.dataset.focus) || active.tagName : "" };
 }"""
 
 
