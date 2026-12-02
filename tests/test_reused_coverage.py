@@ -203,6 +203,32 @@ def test_a_missing_coverage_source_is_never_created(tmp_path: Path) -> None:
 
 
 @pytest.mark.feature("small-reuse-compact-coverage")
+def test_the_carried_source_rejects_writes_after_attachment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = tmp_path / "source.coverage"
+    _record(source, {"": {"hooks/source.py": [(-1, 1), (1, -1)]}})
+    before = source.read_bytes()
+    attached = []
+    real_connect = sqlite3.connect
+
+    class ReadOnlyConnection(sqlite3.Connection):
+        def execute(self, sql: str, parameters: tuple[object, ...] = ()) -> sqlite3.Cursor:
+            cursor = super().execute(sql, parameters)
+            if sql.lower().startswith("attach database"):
+                with pytest.raises(sqlite3.OperationalError, match="readonly"):
+                    super().execute("insert into original.meta values ('write_probe', 'forbidden')")
+                attached.append(True)
+            return cursor
+
+    def connect(path: Path, *, uri: bool = False) -> sqlite3.Connection:
+        return real_connect(path, uri=uri, factory=ReadOnlyConnection)
+
+    monkeypatch.setattr(reused_coverage.sqlite3, "connect", connect)
+    assert reused_coverage.keep(source, tmp_path / "out.coverage", set(), {}) == 0
+    assert attached == [True]
+    assert source.read_bytes() == before
+
+
+@pytest.mark.feature("small-reuse-compact-coverage")
 @pytest.mark.parametrize("equal,before,after", [(False, 2.0, 1.0), (True, 1.0, 2.0), (True, 1.0, 1.0)])
 def test_coverage_carry_acceptance_rejects_loss_or_no_improvement(equal: bool, before: float, after: float) -> None:
     from tests.coverage_carry_replay import _accepted

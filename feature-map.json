@@ -12,6 +12,7 @@
         "tests/test_reused_coverage.py::test_carried_coverage_preserves_complete_sonar_reports",
         "tests/test_reused_coverage.py::test_the_coverage_sqlite_runtime_enables_uri_paths",
         "tests/test_reused_coverage.py::test_a_missing_coverage_source_is_never_created",
+        "tests/test_reused_coverage.py::test_the_carried_source_rejects_writes_after_attachment",
         "tests/test_reused_coverage.py::test_coverage_carry_acceptance_rejects_loss_or_no_improvement"
       ]
     },
