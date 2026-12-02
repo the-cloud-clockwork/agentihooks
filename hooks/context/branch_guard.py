@@ -366,7 +366,9 @@ def _enables_tag_config(setting: str) -> bool:
 
 def _writes_tag_config(arguments: list[str]) -> bool:
     index = 0
-    while index < len(arguments):
+    for _ in arguments:
+        if index >= len(arguments):
+            break
         token = arguments[index]
         if re.fullmatch(r"--(?:get(?:-[a-z]+)?|list|unset(?:-all)?|rename-section|remove-section|edit)|-[le]", token):
             return False
@@ -382,7 +384,9 @@ def _writes_tag_config(arguments: list[str]) -> bool:
 def _git_sends_tags_via_config(arguments: list[str]) -> bool:
     settings: list[str] = []
     index = 0
-    while index < len(arguments):
+    for _ in arguments:
+        if index >= len(arguments):
+            break
         token = arguments[index]
         if token == "-c":
             index += 1

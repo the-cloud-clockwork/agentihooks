@@ -78,6 +78,8 @@ def test_safe_config_commands_allowed(command: str) -> None:
         "git config set --append remote.origin.mirror true",
         "git -C /repo config --local push.followTags true",
         "git config --file 'my config' push.followTags true",
+        "git config --global --file 'my config' push.followTags true",
+        "git config set --type bool push.followTags true",
         "git -C 'my repo' config remote.origin.mirror true",
         'git config "push.followTags" "true"',
         "git status && git config push.followTags true",
