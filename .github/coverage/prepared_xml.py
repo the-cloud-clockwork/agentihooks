@@ -26,7 +26,7 @@ class PreparedCoverage(Coverage):
     def _get_file_reporter(self, morf: TMorf) -> FileReporter:
         reporter = super()._get_file_reporter(morf)
         if isinstance(reporter, PythonFileReporter):
-            reporter._parser = self.prepared.get(reporter.filename)
+            reporter._parser = self.prepared.get(str(Path(reporter.filename).resolve()))
         return reporter
 
 
@@ -43,7 +43,7 @@ def prepare(config: str) -> dict[str, PythonParser]:
                 continue
             parser = reporter.parser
             parser.arcs()
-            prepared[reporter.filename] = parser
+            prepared[str(Path(reporter.filename).resolve())] = parser
     return prepared
 
 
