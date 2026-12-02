@@ -279,15 +279,18 @@ def _rerun_small(entries: list[dict[str, Any]], root: str) -> list[dict[str, Any
     if not 0 < len(tests) <= 16:
         return entries
     try:
-        durations = json.loads((Path(root) / ".test_durations").read_text())
+        measured = cast("object", json.loads((Path(root) / ".test_durations").read_text()))
     except (OSError, ValueError):
         return entries
-    if not isinstance(durations, dict):
+    if not isinstance(measured, dict):
         return entries
-    seconds = [durations.get(test) for test in tests]
-    if any(type(value) not in (int, float) or not 0 <= value <= 5 for value in seconds):
-        return entries
-    elapsed = sum(seconds)
+    durations = cast("dict[str, object]", measured)
+    elapsed = 0.0
+    for test in tests:
+        value = durations.get(test)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 5:
+            return entries
+        elapsed += value
     if elapsed > 5:
         return entries
     print(f"Rerunning {len(tests)} tests with {elapsed:.3f} recorded seconds instead of carrying branch coverage")
