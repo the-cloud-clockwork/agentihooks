@@ -774,7 +774,7 @@
       "id": "ledger-summary-read",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-cold-load-api",
-      "behaviour": "The ledger page's first reads answer from narrow database reads: the summary read gives every part of the page but its paged sections, with counts per state of each paged section, phase status, freeze marks and closed row counts equal to what the page view derives, and an open rows read pages the open rows of one section in page order without comment bodies. Neither builds the whole ledger page view.",
+      "behaviour": "The ledger page's first reads answer from narrow database reads: the summary read gives every part of the page but its paged sections, with counts per state of each paged section, phase status and closed row counts equal to what the page view derives, and no freeze marks, which the marks section read carries, and an open rows read pages the open rows of one section in page order without comment bodies. Neither builds the whole ledger page view.",
       "seam": "GET /api/v1/ledgers/<slug>/summary, GET /api/v1/ledgers/<slug>/<section>?state=open and scripts.swarm_ledger.api.summary.build",
       "tests": [
         "tests/swarm_ledger/test_api_v1.py::test_sdk_collections_and_tick_readers_cross_page_boundaries",
@@ -786,6 +786,7 @@
         "tests/swarm_ledger/test_summary_read.py::test_the_summary_derives_what_the_page_view_derives",
         "tests/swarm_ledger/test_summary_read.py::test_the_summary_of_a_production_sized_ledger_fits_one_reply",
         "tests/swarm_ledger/test_summary_read.py::test_the_summary_crew_holds_only_members_seen_in_the_active_window",
+        "tests/swarm_ledger/test_summary_meta_reads.py::test_the_summary_reads_fetch_only_the_meta_keys_they_use",
         "tests/swarm_ledger/test_summary_read.py::test_build_keeps_the_trimmed_view_of_a_collection_outside_paged_sections",
         "tests/swarm_ledger/test_summary_read.py::test_referenced_names_task_dependencies_parked_tasks_and_priority_targets",
         "tests/swarm_ledger/test_summary_read.py::test_page_order_sorts_unheld_open_rows_by_their_actual_rank",
@@ -808,7 +809,7 @@
         "tests/swarm_ledger/test_open_read_bounds.py::test_active_crew_keeps_a_member_seen_exactly_at_the_window_start",
         "tests/swarm_ledger/test_open_read_bounds.py::test_ledger_summary_reuses_the_cached_build_for_unchanged_stored_rows",
         "tests/swarm_ledger/test_open_read_bounds.py::test_ledger_summary_keeps_a_separate_build_lock_for_each_slug",
-        "tests/swarm_ledger/test_open_read_bounds.py::test_ledger_summary_builds_meta_page_version_crew_and_limits_from_doctor_holds",
+        "tests/swarm_ledger/test_open_read_bounds.py::test_ledger_summary_builds_meta_page_version_crew_and_limits_without_doctor_holds",
         "tests/swarm_ledger/test_artifact_sanity.py::test_feed_answers_404_for_a_path_it_does_not_recognize",
         "tests/swarm_ledger/test_artifact_sanity.py::test_feed_routes_a_path_naming_swarm_in_the_middle_to_the_swarm_route",
         "tests/swarm_ledger/test_artifact_sanity.py::test_feed_answers_a_named_swarm_part_as_missing",
@@ -3122,12 +3123,13 @@
       "id": "hub-preemption-victim-rotation",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-preempt-victim-rotation",
-      "behaviour": "Preemption skips a victim task for thirty minutes across successor holders, new waiting tasks and store reconstruction. It asks another eligible holder or nobody when only recent victims remain. At exactly thirty minutes the task is eligible again; remaining holders keep their rank and newest start order, and urgent holders stay exempt and focused nonurgent holders yield only to urgent waiting work when no eligible unfocused holder exists.",
+      "behaviour": "Preemption skips a victim task for thirty minutes across successor holders, new waiting tasks and store reconstruction. It asks another eligible holder or nobody when only recent victims remain. At exactly thirty minutes the task is eligible again; remaining holders keep their rank and newest start order, and nondeferred urgent holders stay exempt and focused nonurgent holders yield only to urgent waiting work when no eligible unfocused holder exists.",
       "seam": "preempt.step through the hub relaunch fixture; victim task history; thirty minute boundary",
       "tests": [
         "tests/hub/test_preemption_relaunch.py::test_recent_victim_task_rotates_to_other_holder",
         "tests/hub/test_preemption_relaunch.py::test_recent_victim_task_waits_for_thirty_minutes",
-        "tests/hub/test_preemption_relaunch.py::test_victim_task_history_survives_claim_refund_and_expires"
+        "tests/hub/test_preemption_relaunch.py::test_victim_task_history_survives_claim_refund_and_expires",
+        "tests/hub/test_preemption_relaunch.py::test_urgent_task_claims_the_seat_released_by_a_focused_nonurgent_holder"
       ],
       "rules": [
         "preempt-repeated-victim-task"

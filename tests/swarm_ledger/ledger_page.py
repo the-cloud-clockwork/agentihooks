@@ -99,10 +99,11 @@ def open_body(ledger: dict | None = None, swarm: dict | None = None) -> str:
 
 
 def summary_of(view: dict) -> dict:
-    """The summary read of a served page view: every part but the paged sections, with their open counts."""
+    """The summary read of a served page view: every part but the paged sections and the freeze marks, with the
+    open counts of the paged sections."""
     from scripts.swarm_ledger.api import summary
 
-    data = {key: value for key, value in view.items() if key not in summary.PAGED}
+    data = {key: value for key, value in view.items() if key not in (*summary.PAGED, "marks")}
     data["sections"] = {name: summary.section(name, view.get(name) or []) for name in summary.PAGED}
     return data
 

@@ -106,18 +106,20 @@ def test_the_test_summary_downloads_every_report_in_one_step() -> None:
     assert [step["with"] for step in downloads] == [{"pattern": "{durations,flakes}-3.*", "path": "test-reports"}] * 2
 
 
-def test_selected_tests_publish_the_existing_duration_and_flake_formats():
+def test_selected_tests_publish_the_existing_duration_and_flake_formats() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     steps = workflow["jobs"]["unit-selected"]["steps"]
     run = next(step for step in steps if step.get("name") == "Run the selected tests")
     assert "--store-durations --durations-path durations.json" in run["run"]
     uploads = [step for step in steps if step.get("uses", "").endswith("/.github/actions/retry-upload")]
-    for prefix, filename in (("durations", "durations.json"), ("flakes", "flakes.jsonl")):
-        upload = next(step for step in uploads if step["with"]["name"].startswith(prefix + "-"))
+    assert len(uploads) == 1
+    upload = uploads[0]
+    for filename in ("durations.json", "flakes.jsonl"):
         assert filename in upload["with"]["path"]
-        assert "!cancelled()" in upload["if"]
-        assert "matrix.python-version" in upload["with"]["name"]
-        assert "matrix.leg" in upload["with"]["name"]
+    assert "always()" in upload["if"]
+    assert upload["with"]["after-cancel"] is True
+    assert "matrix.python-version" in upload["with"]["name"]
+    assert "matrix.leg" in upload["with"]["name"]
 
 
 @pytest.mark.parametrize("phase", ["setup", "call", "teardown"])

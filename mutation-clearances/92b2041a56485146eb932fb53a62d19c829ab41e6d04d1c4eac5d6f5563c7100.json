@@ -1,0 +1,6 @@
+{
+  "scripts/ci_gate_queue.py:scripts.ci_gate_queue.x_lab_results:f6a50fb739a7870767b573ab1b8b29b3d28d4903523f6e4ffa9fb732a7212eeb": {
+    "reader": "standards-reader",
+    "reason": "typing.cast returns its second argument unchanged and the first argument is only a string type annotation that is never evaluated at runtime, so the uppercase string changes no value; cast is imported from typing at ci_gate_queue.py:6 and is not shadowed anywhere in the module."
+  }
+}

@@ -19,11 +19,6 @@
       "matches": 2
     },
     {
-      "request": "GET /api/v1/ledgers/replay/sections/marks",
-      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
-      "matches": 2
-    },
-    {
       "request": "GET /api/v1/ledgers/replay/sections/meta",
       "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
       "matches": 2

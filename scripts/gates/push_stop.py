@@ -244,6 +244,8 @@ class PushStop:
         frozen, reviewing = self.frozen(store, who.swarm), self.reviewing(call.session)
         holding = [tree for tree in found if tree.unpushed and own_pull(tree, task)]
         checks = self.checks(task) if holding else ""
+        if holding and not checks:
+            checks = self.waiting_checks(store, who, task, any(tree.dirty for tree in found))
         held = holding if checks else []
         owed = any(tree.dirty and not reviewing for tree in held)
         for tree in [tree for tree in found if tree not in held]:
@@ -276,6 +278,21 @@ class PushStop:
         if pull is None or finished(pull) or pull.queued or not pull.running:
             return ""
         return "" if never_started(pull) else url
+
+    def waiting_checks(self, store: Any, who: Who, task: Any, dirty: bool) -> str:
+        from scripts.swarm import idle
+
+        held = idle.wait(store.redis, who.swarm, who.name)
+        on = (held or {}).get("on") or {}
+        if (
+            dirty
+            or not held
+            or held["until"] <= self.now()
+            or on.get("kind") != "checks"
+            or on.get("target") != task.get("pr_url")
+        ):
+            return ""
+        return self.checks(task)
 
     def held(self, tree):
         """Why HEAD stays off origin: its pre push gate refused, or less than the reserve is left for the push."""

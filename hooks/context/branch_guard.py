@@ -238,7 +238,12 @@ _BLOCKED_PATTERNS = [
         "Force push (with lease) is blocked — this can destroy remote history.",
     ),
     (
-        re.compile(r"git\s+tag\b"),
+        re.compile(
+            r"git\s+tag\b"
+            r"(?!(?=[^\n]*[ \t](?:-l|--list|--contains|--points-at|--merged|--no-merged)(?:[ \t=\n]|$))"
+            r"(?:[ \t]+(?:(?:-l|--list|--contains|--points-at|--merged|--no-merged)(?:=[^\s]+)?"
+            r"|--(?:sort|exclude)(?:=[^\s]+|[ \t]+-?[^-\s]\S*)|[^-\s]\S*))+[ \t]*(?:\n|$))"
+        ),
         "Git tagging is blocked — tags and releases should not be created locally.\n\n"
         "Recommended approach: create a GitHub Actions workflow with workflow_dispatch\n"
         "that handles tagging, version bumping, and changelog generation automatically.\n"
