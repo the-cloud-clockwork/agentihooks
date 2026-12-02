@@ -184,6 +184,43 @@ def test_a_hub_admitted_codex_launch_adopts_the_admitted_execution(rig: Any, mon
     )
 
 
+@pytest.mark.feature("hub-pending-admission-preserves-codex-launch")
+def test_a_pending_hub_admission_still_launches_codex_after_an_unknown_runtime_observation(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.codex_session import supervisor
+    from scripts.swarm import commands
+    from scripts.swarm.pane import PaneObservation
+    from scripts.swarm.store import APP_SERVER_TRANSPORT, AgentRecord
+    from scripts.tick.steps import agents
+
+    rig.store.update(SLUG, codex_inbox_transport=APP_SERVER_TRANSPORT)
+    admitted = rig.admitter.admit(SLUG, ask())
+    pending = rig.store.execution(SLUG, admitted["task"]["execution_id"])
+    monkeypatch.setattr(commands, "hive_id", lambda: "hub")
+    runtime = SimpleNamespace(observe=lambda agent: PaneObservation("unknown"))
+    rows = {"t1": {**rig.rows["t1"], "state": "claimed", "claimed_by": pending.name}}
+    judging = agents._Reaping(SLUG, rig.store, rig.ledger, runtime, rows, set(), 8_000)
+
+    agents._reap_agent(judging, pending)
+
+    monkeypatch.setattr(commands, "hive_id", lambda: admitted["hive"])
+    launch = supervisor.Launch(
+        SLUG,
+        AgentRecord(pending.name, "eng", "t1", seat=pending.seat),
+        "/repo",
+        "",
+        {},
+        execution_id=pending.execution_id,
+    )
+    adopted = supervisor.admit(rig.store, launch, supervisor.Deps())
+
+    assert (adopted.execution_id, adopted.generation) == (pending.execution_id, pending.generation)
+    assert (adopted.state, adopted.harness, adopted.transport) == ("starting", "codex", APP_SERVER_TRANSPORT)
+    assert rig.store.claimant(SLUG, "t1") == pending.name
+    assert len(rig.store.executions(SLUG, pending.seat)) == 1
+
+
 LAUNCH = {"harness": "codex", "profile": "engineer", "account": "work", "model": "gpt-5", "effort": "high"}
 HUB_CHECK = {"task": "t1", "at": 7_000, "relaunch": True, "owner": "hub"}
 
