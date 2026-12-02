@@ -34,3 +34,30 @@ def test_pull_request_and_hotfix_spend_never_sheds_queue(lab: Callable[..., Run]
     assert spending.spent() == 0.0
     assert spending.spent(cls) == 220.0
     assert f'ci_lab_core_seconds_total{{class="{cls}"}} 13200.0' in run.engine.registry.render()
+
+
+@pytest.mark.feature("lab-queue-budget")
+def test_merge_group_leases_after_the_shared_budget_is_spent_and_charges_queue_separately(
+    lab: Callable[..., Run],
+) -> None:
+    queued = unit(1)
+    policy = budget.Policy(100.0, {"backfill": 0.5, "promotion": 0.75, "queue": 0.9})
+    run = lab({HEAD_A: plan({"lint": (queued,)})}, spend=policy)
+    spending = run.engine.spending
+    assert spending is not None
+    spending.charge(1, 6000.0)
+    run.engine.queue.enqueue([queued], HEAD_A, {queued.key: queue.Requirement(slots=2)})
+    run.push(HEAD_A, lane="queue", event="merge_group", action="checks_requested")
+
+    actions = run.tick(1000)
+
+    assert not any(action.startswith("shed queue ") for action in actions)
+    (grant,) = run.lease(slots=2)
+    assert grant.unit == queued
+    assert grant.slots == 2
+    run.finish(grant, "passed", {"seconds": 120.0})
+    run.tick(1100)
+    run.tick(1200)
+    assert spending.spent() == 100.0
+    assert spending.spent("queue") == 4.0
+    assert 'ci_lab_core_seconds_total{class="queue"} 240.0' in run.engine.registry.render()
