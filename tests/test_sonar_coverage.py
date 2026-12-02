@@ -568,6 +568,17 @@ cov.save()
     joined, single = _xml_shape(tmp_path / "coverage.xml"), _xml_shape(tmp_path / "expected.xml")
     assert len(single[2]) == 4
     assert joined == single
+    one = subprocess.run(
+        [sys.executable, str(ROOT / ".github/coverage/parallel_xml.py"), config, "1", "one.xml"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert one.returncode == 0, one.stdout + one.stderr
+    stamp = re.compile(rb' timestamp="\d+"')
+    assert stamp.sub(b"", (tmp_path / "one.xml").read_bytes()) == stamp.sub(
+        b"", (tmp_path / "expected.xml").read_bytes()
+    )
 
 
 def test_the_xml_split_keeps_each_folder_whole_and_balances_the_parts_by_size(
