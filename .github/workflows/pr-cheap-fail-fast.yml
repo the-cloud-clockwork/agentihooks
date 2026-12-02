@@ -1,0 +1,55 @@
+name: Pull request cheap fail fast
+
+on:
+  workflow_run:
+    workflows: [Tests]
+    types: [in_progress]
+
+permissions:
+  actions: write
+
+concurrency:
+  group: pr-cheap-fail-fast-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
+  cancel-in-progress: false
+
+jobs:
+  cancel:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const source = context.payload.workflow_run;
+            if (source.event !== 'pull_request' || source.path !== '.github/workflows/test.yml') return;
+            const args = { ...context.repo, run_id: source.id };
+            const eligible = run => run.event === 'pull_request'
+              && run.path === '.github/workflows/test.yml'
+              && run.run_attempt === source.run_attempt
+              && run.status !== 'completed';
+            const cheap = new Map([
+              ['select', new Set(['Lint before shard admission', 'Format before shard admission'])],
+              ['lint', new Set(['Lint check', 'Format check'])],
+              ['lint-actions', new Set(['Refuse changelog fragments named off the branch or opening without a section heading'])],
+            ]);
+            for (let poll = 0; poll < 180; poll++) {
+              const { data: run } = await github.rest.actions.getWorkflowRun(args);
+              if (!eligible(run)) return;
+              const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
+                ...args, attempt_number: source.run_attempt, per_page: 100,
+              });
+              const failed = jobs.find(job => job.status === 'completed'
+                && job.conclusion === 'failure'
+                && job.steps?.some(step => step.conclusion === 'failure' && cheap.get(job.name)?.has(step.name)));
+              if (failed) {
+                const { data: current } = await github.rest.actions.getWorkflowRun(args);
+                if (!eligible(current)) return;
+                core.info(`Cancel Tests after completed cheap failure: ${failed.html_url}`);
+                await github.rest.actions.cancelWorkflowRun(args);
+                return;
+              }
+              if ([...cheap.keys()].every(name => jobs.some(job => job.name === name && job.status === 'completed'))) return;
+              await new Promise(resolve => setTimeout(resolve, 10000));
+            }
+            core.setFailed('Cheap check observation exceeded thirty minutes.');
