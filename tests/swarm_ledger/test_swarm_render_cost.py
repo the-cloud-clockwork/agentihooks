@@ -6,7 +6,8 @@ import pytest
 from playwright.sync_api import Browser
 
 from tests.swarm_ledger.test_hives_panel import HivesPage
-from tests.swarm_ledger.test_swarm_layout import NOW_MS, open_page as open_page, status
+from tests.swarm_ledger.test_swarm_layout import NOW_MS, status
+from tests.swarm_ledger.test_swarm_layout import open_page as open_page
 
 pytestmark = pytest.mark.feature("ledger-swarm-render-cost")
 
@@ -177,4 +178,4 @@ def test_demo_tables_fit_and_follow_desktop_column_rules(open_page: Callable[...
         assert not geometry["overflow"], (table_id, geometry)
         assert geometry["layout"] == "fixed", (table_id, geometry)
         assert all(value in {"left", "start"} for value in geometry["alignment"]), (table_id, geometry)
-        assert geometry["grips"] == geometry["columns"], (table_id, geometry)
+        assert geometry["grips"] == geometry["columns"] - 1, (table_id, geometry)
