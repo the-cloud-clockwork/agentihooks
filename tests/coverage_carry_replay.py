@@ -49,6 +49,7 @@ def test_recorded_pull_request_carry_against_rerun(tmp_path: Path, run: int) -> 
     assert 0 < len(chosen["tests"]) <= 16
     scope = dict(line.split("=", 1) for line in (plan_folder / "sonar" / "sonar-scope.txt").read_text().splitlines())
     target = tmp_path / "target"
+    _command(["git", "fetch", "--no-tags", "origin", scope["head"]], root)
     _command(["git", "worktree", "add", "--detach", str(target), scope["head"]], root)
     try:
         listed = json.loads(_command(["gh", "api", f"{actions}/runs/{run}/artifacts?per_page=100"], root))
