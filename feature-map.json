@@ -17919,6 +17919,23 @@
         "tests/ci_lab/test_queue_report.py::test_missing_lab_grade_identity_stays_missing_in_the_provenance",
         "tests/ci_lab/test_queue_report.py::test_attempt_jobs_use_small_pages_and_keep_the_final_shard_beyond_one_hundred"
       ]
+    },
+    {
+      "id": "changelog-fragment-opening-heading",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-changelog-heading-rule",
+      "behaviour": "New and content changed Markdown fragments open on their first physical line with an allowed level three heading; invalid fragments name their file and fail the command.",
+      "seam": "scripts.ci_changelog_fragments.grade and scripts.ci_changelog_fragments.main",
+      "tests": [
+        "tests/test_ci_changelog_fragments.py::test_selected_fragments_accept_allowed_first_lines",
+        "tests/test_ci_changelog_fragments.py::test_selected_fragments_reject_invalid_headings",
+        "tests/test_ci_changelog_fragments.py::test_only_changed_markdown_fragments_are_graded",
+        "tests/test_ci_changelog_fragments.py::test_command_accepts_valid_content_and_names_planted_prose",
+        "tests/test_ci_changelog_fragments.py::test_diagnostic_order_follows_relative_filenames",
+        "tests/test_ci_changelog_fragments.py::test_a_fragment_replacing_a_directory_is_added",
+        "tests/test_ci_changelog_fragments.py::test_unchanged_fragments_do_not_end_the_scan",
+        "tests/test_ci_changelog_fragments.py::test_nested_readme_is_a_fragment"
+      ]
     }
   ],
   "unmapped_rules": [
