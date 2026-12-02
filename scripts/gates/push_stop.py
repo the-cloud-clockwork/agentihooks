@@ -243,7 +243,7 @@ class PushStop:
             return Decision()
         store, progress, failed, found = self.connect(), False, [], trees(self.root(), who.name)
         frozen, reviewing = self.frozen(store, who.swarm), self.reviewing(call.session)
-        paused = store.config(who.swarm).state == "paused"
+        paused = self.paused(store, who.swarm)
         dirty = any(tree.dirty for tree in found)
         holding = [tree for tree in found if tree.unpushed and own_pull(tree, task)]
         checks = self.checks(task) if holding else ""
@@ -312,6 +312,14 @@ class PushStop:
 
         try:
             return panic.state(store, slug) is not None
+        except RedisError:
+            return False
+
+    def paused(self, store: Any, slug: str) -> bool:
+        from redis.exceptions import RedisError
+
+        try:
+            return store.config(slug).state == "paused"
         except RedisError:
             return False
 
