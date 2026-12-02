@@ -98,13 +98,34 @@ def probe(runtime, lane: str, task: dict) -> str:
 
 @dataclass(frozen=True)
 class LaneSnapshot:
-    full: dict
+    full: dict[str, tuple[list[dict[str, Any]], list[AgentRecord]]]
     occupancy: tuple[tuple[str, int, int], ...]
 
 
-def _decision(occupancy: tuple[tuple[str, int, int], ...]) -> str:
+@dataclass(frozen=True)
+class Decision:
+    occupancy: tuple[tuple[str, int, int], ...]
+    holder_focused: bool
+    holder_rank: str | None
+    waiting_rank: str | None
+
+
+def _capture(
+    snapshot: LaneSnapshot, holder: dict[str, Any], waiting: dict[str, Any], doc: dict[str, Any], graph: dict[str, Any]
+) -> Decision:
+    chain = freeze.ancestry(holder, graph)
+    focused = any(r["verb"] == "focus" and freeze.covers(r["target"], holder, chain) for r in doc.get("freezes") or [])
+    return Decision(snapshot.occupancy, focused, holder.get("rank"), waiting.get("rank"))
+
+
+def _decision(decision: Decision) -> str:
     return json.dumps(
-        {"lanes": {lane: {"held": held, "cap": cap} for lane, held, cap in occupancy}},
+        {
+            "lanes": {lane: {"held": held, "cap": cap} for lane, held, cap in decision.occupancy},
+            "holder_focused": decision.holder_focused,
+            "holder_rank": decision.holder_rank,
+            "waiting_rank": decision.waiting_rank,
+        },
         sort_keys=True,
         separators=(",", ":"),
     )
@@ -192,6 +213,7 @@ def step(
                 task.get("rank") == URGENT,
             )
             if victim is not None and not placement.probe(lane, task):
+                decision = _capture(snapshot, rows[victim.task], task, doc, graph)
                 asked[victim.name] = json.dumps([task["id"], now_ms])
                 redis.hset(store.key(slug, ASKED), victim.name, asked[victim.name])
                 redis.hset(store.key(slug, VICTIMS), victim.name, task["id"])
@@ -199,7 +221,7 @@ def step(
                 redis.set(store.key(slug, LANE, task["id"]), lane, px=ANSWER_MS)
                 redis.set(store.key(slug, RECENT, victim.task), now_ms, px=VICTIM_MS)
                 actions += [
-                    f"{action} decision={_decision(snapshot.occupancy)}"
+                    f"{action} decision={_decision(decision)}"
                     for action in _ask(inbox_store.InboxStore(redis), slug, lane, victim, task["id"], now_ms)
                 ]
     for task_id in seen - waiting:

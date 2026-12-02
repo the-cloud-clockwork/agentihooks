@@ -522,7 +522,10 @@ def test_run_reads_every_full_lane_from_one_claim_view(store: RedisStore, monkey
 
 
 @pytest.mark.feature("swarm-preempt-decision-snapshot")
-def test_run_captures_every_lane_before_send(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("waiting", [("t3",), ("t3", "t4")])
+def test_run_captures_every_lane_before_send(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, waiting: tuple[str, ...]
+) -> None:
     from scripts.swarm import capacity
 
     monkeypatch.setattr(preempt.dispatcher, "claim_key", lambda *args: None)
@@ -541,7 +544,7 @@ def test_run_captures_every_lane_before_send(store: RedisStore, monkeypatch: pyt
         ROWS,
         lambda agent, rows: agent.name == "dead",
         lambda agent, row: agent.name != "stale",
-        lambda *args: [ROWS["t3"]],
+        lambda *args: [ROWS[task] for task in waiting],
         preempt.Placement(),
     )
     config = store.config(SLUG)
@@ -560,14 +563,14 @@ def test_run_captures_every_lane_before_send(store: RedisStore, monkeypatch: pyt
 
     monkeypatch.setattr(InboxStore, "send", send)
     actions = preempt.run(SLUG, config, store, doc(), 2, seats)
-    assert len(actions) == 1
-    decision = json.loads(actions[0].split(" decision=", 1)[1])
-    assert decision["lanes"] == {
+    assert len(actions) == len(waiting)
+    expected = {
         "eng": {"held": 2, "cap": 2},
         "ci": {"held": 1, "cap": 2},
         "plan": {"held": 1, "cap": 0},
         "review": {"held": 0, "cap": 1},
     }
+    assert [json.loads(action.split(" decision=", 1)[1])["lanes"] for action in actions] == [expected] * len(waiting)
 
 
 @pytest.mark.feature("swarm-preempt-decision-snapshot")
