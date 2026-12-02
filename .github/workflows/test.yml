@@ -3080,14 +3080,14 @@ jobs:
 
       # Each control grades even after an earlier one is red, so one run reports every red control.
       - name: Lint check
-        id: pr_lint
+        id: lint-check
         if: ${{ !cancelled() }}
         run: |
           python -P -m ruff check --config "$RUNNER_TEMP/grader/pyproject.toml" hooks/ scripts/ tests/
           python -P -m ruff check hooks/ scripts/ tests/
 
       - name: Cancel remaining pull request jobs after Lint check
-        if: ${{ failure() && github.event_name == 'pull_request' && steps.pr_lint.outcome == 'failure' }}
+        if: ${{ failure() && github.event_name == 'pull_request' && steps['lint-check'].outcome == 'failure' }}
         env:
           GH_TOKEN: ${{ github.token }}
           CHEAP_CHECK: Lint check
@@ -3096,12 +3096,12 @@ jobs:
           gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
       - name: Format check
-        id: pr_format
+        id: format-check
         if: ${{ !cancelled() }}
         run: python -P -m ruff format --check --config "$RUNNER_TEMP/grader/pyproject.toml" hooks/ scripts/ tests/
 
       - name: Cancel remaining pull request jobs after Format check
-        if: ${{ failure() && github.event_name == 'pull_request' && steps.pr_format.outcome == 'failure' }}
+        if: ${{ failure() && github.event_name == 'pull_request' && steps['format-check'].outcome == 'failure' }}
         env:
           GH_TOKEN: ${{ github.token }}
           CHEAP_CHECK: Format check
@@ -3351,7 +3351,7 @@ jobs:
           python -m scripts.ci_marker_vectors --root "$GITHUB_WORKSPACE" "$vectors"
 
       - name: Refuse changelog fragments named off the branch or opening without a section heading
-        id: pr_release_lint
+        id: refuse-changelog-fragments-named-off-the-branch-or-opening-without-a-section-heading
         if: ${{ !cancelled() }}
         env:
           BRANCH: ${{ github.head_ref || github.ref_name }}
@@ -3360,7 +3360,7 @@ jobs:
           python -m scripts.ci_changelog_fragments --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE" --branch "$BRANCH"
 
       - name: Cancel remaining pull request jobs after Refuse changelog fragments named off the branch or opening without a section heading
-        if: ${{ failure() && github.event_name == 'pull_request' && steps.pr_release_lint.outcome == 'failure' }}
+        if: ${{ failure() && github.event_name == 'pull_request' && steps['refuse-changelog-fragments-named-off-the-branch-or-opening-without-a-section-heading'].outcome == 'failure' }}
         env:
           GH_TOKEN: ${{ github.token }}
           CHEAP_CHECK: Refuse changelog fragments named off the branch or opening without a section heading

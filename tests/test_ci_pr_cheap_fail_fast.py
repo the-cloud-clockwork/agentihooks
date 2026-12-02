@@ -36,7 +36,7 @@ def _enabled(check: dict[str, Any], cancel: dict[str, Any], event: str, outcome:
             {
                 "failure": lambda: failed,
                 "github": SimpleNamespace(event_name=event),
-                "steps": SimpleNamespace(**{check["id"]: SimpleNamespace(outcome=outcome)}),
+                "steps": {check["id"]: SimpleNamespace(outcome=outcome)},
             },
         )
     )
