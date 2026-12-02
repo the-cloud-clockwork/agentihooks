@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import Any, cast
 from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
 from tests.swarm_ledger.ledger_page import view_page
 
 INPUTS = json.loads(Path(__file__).with_name("page_replay.json").read_text())
