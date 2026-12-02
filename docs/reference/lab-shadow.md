@@ -145,7 +145,7 @@ having lost their runner. When any unit shard failed without a lost runner signa
 `scripts.ci_unit_rerun` reruns none, so a rerun never hides a shard that failed on a live runner.
 
 The report reads at most 10 pages of 100 Tests runs, the newest 1000, and at most 10 pages of 100
-check runs per head. It stops listing once the window is full, so a 50 head report makes at least
+check runs per head and 10 pages of 100 jobs per selected Actions attempt. It stops listing once the window is full, so a 50 head report makes at least
 51 GitHub API calls for pull requests and 101 for merge groups: one per page of runs,
 at least one check listing per head, and one selected attempt jobs listing per merge group head.
 Heads that leave the window also cost these reads.
