@@ -14,7 +14,7 @@ CHEAP = [
     ("lint", "Format check"),
     ("lint-actions", RELEASE),
 ]
-pytestmark = [pytest.mark.unit, pytest.mark.feature("pr-cheap-fail-fast")]
+pytestmark = pytest.mark.unit
 
 
 def _jobs() -> dict[str, Any]:
@@ -43,6 +43,7 @@ def _enabled(check: dict[str, Any], cancel: dict[str, Any], event: str, outcome:
 
 
 @pytest.mark.parametrize(("job", "name"), CHEAP)
+@pytest.mark.feature("pr-cheap-fail-fast")
 def test_exact_failed_cheap_checks_cancel_immediately(job: str, name: str) -> None:
     check, cancel = _steps(job, name)
     assert cancel["name"].startswith("Cancel remaining pull request jobs")
@@ -51,6 +52,7 @@ def test_exact_failed_cheap_checks_cancel_immediately(job: str, name: str) -> No
 
 
 @pytest.mark.parametrize("event", ["push", "merge_group", "workflow_dispatch", "pull_request_target"])
+@pytest.mark.feature("pr-cheap-fail-fast")
 def test_other_events_never_cancel(event: str) -> None:
     for job, name in CHEAP:
         check, cancel = _steps(job, name)
@@ -58,6 +60,7 @@ def test_other_events_never_cancel(event: str) -> None:
 
 
 @pytest.mark.parametrize("outcome", ["success", "skipped", "cancelled"])
+@pytest.mark.feature("pr-cheap-fail-fast")
 def test_an_unrelated_failure_does_not_cancel(outcome: str) -> None:
     for job, name in CHEAP:
         check, cancel = _steps(job, name)
@@ -66,6 +69,7 @@ def test_an_unrelated_failure_does_not_cancel(outcome: str) -> None:
 
 
 @pytest.mark.parametrize(("job", "name"), CHEAP)
+@pytest.mark.feature("pr-cheap-fail-fast")
 def test_the_failed_check_is_annotated_before_the_same_run_is_cancelled(tmp_path: Path, job: str, name: str) -> None:
     _, cancel = _steps(job, name)
     gh = tmp_path / "gh"
@@ -95,6 +99,7 @@ def test_the_failed_check_is_annotated_before_the_same_run_is_cancelled(tmp_path
     assert cancel["env"]["GH_TOKEN"] == "${{ github.token }}"
 
 
+@pytest.mark.feature("pr-cheap-fail-fast")
 def test_selected_tests_keep_parallel_dependencies_and_independent_failure_signal() -> None:
     jobs = _jobs()
     assert jobs["unit-selected"]["needs"] == ["select", "lab-verdict"]
@@ -107,6 +112,7 @@ def test_selected_tests_keep_parallel_dependencies_and_independent_failure_signa
     assert not (ROOT / ".github/workflows/pr-cheap-fail-fast.yml").exists()
 
 
+@pytest.mark.feature("pr-cheap-fail-fast")
 def test_only_the_three_named_cheap_checks_can_cancel() -> None:
     jobs = _jobs()
     found = [
@@ -118,6 +124,7 @@ def test_only_the_three_named_cheap_checks_can_cancel() -> None:
     assert found == CHEAP
 
 
+@pytest.mark.feature("pr-cheap-fail-fast")
 def test_the_behavior_remains_registered_as_an_active_feature() -> None:
     mapping = json.loads((ROOT / "feature-map.json").read_text())
     assert any(feature["id"] == "pr-cheap-fail-fast" for feature in mapping["features"])
