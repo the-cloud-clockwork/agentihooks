@@ -5,6 +5,7 @@ import json
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import cast
 from typing import Any
 
 import jsonschema
@@ -55,23 +56,10 @@ LAB_SCHEMA = {
 DELIVERY_SCHEMA = {"type": "object", "required": ["lab"], "properties": {"lab": LAB_SCHEMA}}
 RUNTIME_SCHEMA = {
     "type": "object",
-    "required": ["classes", "budget", "backfill"],
+    "required": ["classes", "backfill"],
     "additionalProperties": False,
     "properties": {
         "classes": {"type": "array", "items": {"enum": list(CLASSES)}, "minItems": 1, "uniqueItems": True},
-        "budget": {
-            "type": "object",
-            "required": ["coreMinutesPerDay", "shed"],
-            "additionalProperties": False,
-            "properties": {
-                "coreMinutesPerDay": {"type": "number", "exclusiveMinimum": 0},
-                "shed": {
-                    "type": "object",
-                    "propertyNames": {"enum": list(SHEDDABLE) + ["queue"]},
-                    "additionalProperties": FRACTION,
-                },
-            },
-        },
         "backfill": {
             "type": "object",
             "required": ["auditShare", "moduleSweeps"],
@@ -155,7 +143,10 @@ def runtime(document: Mapping[str, object]) -> Mapping[str, object]:
 
 def load_runtime(path: Path) -> Mapping[str, object]:
     """Read and validate the mounted scheduler runtime config file."""
-    return runtime(yaml.safe_load(path.read_text()))
+    document = yaml.safe_load(path.read_text())
+    if isinstance(document, dict):
+        cast(dict[str, object], document).pop("budget", None)
+    return runtime(document)
 
 
 def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
