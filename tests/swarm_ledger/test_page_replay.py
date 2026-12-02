@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from tests.swarm_ledger import page_replay
+from tests.swarm_ledger import page_replay, page_replay_proof
 from tests.swarm_ledger.test_caps_columns import browser as chromium_browser
 
 browser = chromium_browser
@@ -35,6 +35,24 @@ def scrolling_page(browser: Browser) -> Iterator[Page]:
     finally:
         page.close()
 
+
+@pytest.mark.feature("page-equivalence-scroll-settling")
+@pytest.mark.parametrize(
+    ("base", "head", "expected"),
+    [
+        ({"first": 1, "second": 2}, {"second": 2, "first": 1}, "$: keys ['first', 'second'] != ['second', 'first']"),
+        (
+            {"nested": {"first": 1, "second": 2}},
+            {"nested": {"second": 2, "first": 1}},
+            "$.nested: keys ['first', 'second'] != ['second', 'first']",
+        ),
+        ({"first": 1, "second": 2}, {"first": 1, "second": 2}, None),
+    ],
+)
+def test_first_difference_reports_reordered_object_keys(
+    base: page_replay_proof.JsonValue, head: page_replay_proof.JsonValue, expected: str | None
+) -> None:
+    assert page_replay_proof.first_difference(base, head) == expected
 
 @pytest.mark.feature("page-equivalence-scroll-settling")
 @pytest.mark.parametrize("offsets", [(2556, 2557), (2557, 2556)])
