@@ -449,13 +449,11 @@ def _balance_cells(
     monkeypatch: pytest.MonkeyPatch, master: "MasterAccount", results: list[ProbeResult]
 ) -> dict[str, str]:
     from hooks.context import account_sessions
-    from scripts.routing import reservation
 
     monkeypatch.setattr(agents_quota, "_masters", lambda harness="": {"claude": master})
     monkeypatch.setattr(agents_quota, "_codex", lambda now: [])
     monkeypatch.setattr(agents_quota, "api_rows", lambda source, harness, now: [])
     monkeypatch.setattr(account_sessions, "codex_sessions_by_account", lambda: {})
-    monkeypatch.setattr(reservation, "current", lambda name, environ: None)
     lines = agents_quota.balance_table(results, {}, 20_000.0).splitlines()[2:]
     rows = [re.split(r" {2,}", line) for line in lines]
     return {cells[2].split()[0]: cells[2] for cells in rows if len(cells) > 2 and cells[1] == "claude"}

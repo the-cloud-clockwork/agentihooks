@@ -107,7 +107,5 @@ def load_logins(environ: Mapping[str, str]) -> tuple[MasterAccount, ...]:
 
 def row_marks(current: str = "", environ: Mapping[str, str] = os.environ) -> "RowMarks":
     from scripts.claude_quota_balancer import RowMarks
-    from scripts.routing import reservation
 
-    held = reservation.current("claude", environ)
-    return RowMarks(current, load(environ).get("claude"), held.reason if held else "")
+    return RowMarks(current, load(environ).get("claude"), "")

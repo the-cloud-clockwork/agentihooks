@@ -1,6 +1,5 @@
 """The controller reads hive quota once per tick pass and closes an account a hive reading marks refused."""
 
-from types import SimpleNamespace
 from typing import cast
 from unittest.mock import Mock
 
@@ -44,17 +43,13 @@ class _Store:
 
 @pytest.fixture
 def scans(monkeypatch: pytest.MonkeyPatch) -> Mock:
-    """Count hive report scans, with a declared Claude master so the reservation reads the hive rows too."""
+    """Count hive report scans."""
     from hooks import _redis
-    from scripts.routing import reservation
 
     counted = Mock(side_effect=lambda redis, now: _records())
     monkeypatch.setattr(aggregate, "_scan", counted)
     monkeypatch.setattr(balancer, "cached_observations", lambda **kw: [])
     monkeypatch.setattr(_redis, "get_redis", lambda: object())
-    monkeypatch.setattr(reservation.master_account, "load", lambda environ: {"claude": SimpleNamespace(slug="one")})
-    monkeypatch.setattr(reservation, "master_agents", lambda store, harness, slug: 0)
-    monkeypatch.setattr(reservation, "_store", lambda environ: None)
     return counted
 
 
