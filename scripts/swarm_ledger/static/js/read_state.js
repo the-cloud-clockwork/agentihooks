@@ -72,8 +72,8 @@ export function retryReads(prefix = "") {
   return Promise.allSettled([...reads].filter(([name, entry]) => name.startsWith(prefix) && entry.failed).map(([, entry]) => entry.again()));
 }
 
-export function clearReads(prefix = "", preserveFailure = false) {
-  for (const [name, entry] of reads) if (name.startsWith(prefix)) {
+export function clearReads(prefix = "", preserveFailure = false, exact = false) {
+  for (const [name, entry] of reads) if (exact ? name === prefix : name.startsWith(prefix)) {
     clearTimeout(entry.timer);
     if (preserveFailure && entry.failed) reads.set(name, { failed: true, attempts: entry.attempts });
     else { reads.delete(name); removeNotice(name); }
