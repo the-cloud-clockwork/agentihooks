@@ -194,6 +194,22 @@ def test_an_unknown_verdict_is_refused_naming_every_verdict() -> None:
     assert str(refused.value) == f"verdict must be one of {', '.join(verdicts)}"
 
 
+@pytest.mark.feature("ledger-write-route-falls-back-to-404")
+def test_a_post_to_an_unmatched_route_is_refused_not_found(monkeypatch: pytest.MonkeyPatch) -> None:
+    built, sent = handler(monkeypatch, b"", {})
+    built.path = "/not-a-version-one-route"
+    built.do_POST()
+    assert sent == [(404, "not found", "text/plain")]
+
+
+@pytest.mark.feature("ledger-write-route-falls-back-to-404")
+def test_a_put_to_an_unmatched_route_is_refused_no_such_ledger(monkeypatch: pytest.MonkeyPatch) -> None:
+    built, sent = handler(monkeypatch, b"", {})
+    built.path = "/not-a-version-one-route"
+    built.do_PUT()
+    assert sent == [(404, "no such ledger", "text/plain")]
+
+
 def test_the_upkeep_waits_its_interval_after_each_pass(monkeypatch: pytest.MonkeyPatch) -> None:
     stopping = threading.Event()
     waited: list[float] = []
