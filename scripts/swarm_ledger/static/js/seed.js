@@ -7,6 +7,7 @@ const NEWEST = { notifications: 50 };
 const PARTS = ["priorities", "questions", "notes", "chat", "artifacts", "artifact_trash", "sources", "plans", "marks", "phase_status"];
 const pendingSummary = new Set();
 let booting = false;
+let shown = false;
 let generation = 0;
 const versions = {};
 const completing = {};
@@ -58,7 +59,9 @@ function countLoaded(name, row) {
 }
 
 function publish() {
-  if (held) receiveLedger({ ...held, _meta: { ...held._meta, partial: booting } });
+  if (!held || (booting && shown)) return;
+  receiveLedger({ ...held, _meta: { ...held._meta, partial: booting } });
+  shown ||= !booting;
 }
 
 async function sectionPage(name) {
@@ -207,6 +210,7 @@ export function receiveSnapshot(ledger) {
   clearReads("ledger/");
   sections = {};
   held = ledger;
+  shown = true;
   heldRev = ledger._meta.rev;
   eventRev = heldRev;
   newest = Math.max(newest, heldRev);
