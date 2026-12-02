@@ -8,6 +8,7 @@ from playwright.sync_api import Browser
 from tests.swarm_ledger.test_context_page import FIXTURE, answer, item
 from tests.swarm_ledger.test_context_page import payload as context_payload
 from tests.swarm_ledger.test_hives_panel import HivesPage
+from tests.swarm_ledger.test_hives_panel import hives_page as hives_page
 from tests.swarm_ledger.test_swarm_layout import NOW_MS, status
 from tests.swarm_ledger.test_swarm_layout import browser as browser
 from tests.swarm_ledger.test_swarm_layout import open_page as open_page
@@ -145,7 +146,7 @@ def test_identical_periodic_hive_reads_preserve_existing_rows(browser: Browser) 
 
 
 @pytest.mark.parametrize("remote", [False, True])
-def test_demo_tables_fit_and_follow_desktop_column_rules(open_page: Callable[..., Any], remote: bool) -> None:
+def test_demo_tables_fit_and_follow_desktop_column_rules(hives_page: Callable[..., Any], remote: bool) -> None:
     payload = status()
     payload["quota"]["rows"][0]["account"] = "nestorcolt_gmail_personal"
     payload["agents"][1].update(name="engineer-323133-20812", profile="frontend", overlays=["brain", "swarm-brain"])
@@ -160,7 +161,48 @@ def test_demo_tables_fit_and_follow_desktop_column_rules(open_page: Callable[...
                 "terminal_behind": False,
             }
         }
-    page = open_page(payload, width=1920)
+    payload["handoffs"] = [
+        {
+            "seat": "eng-3@rig",
+            "at": NOW_MS,
+            "reason": "recycle",
+            "continuity": "confirmed",
+            "binding": "live",
+            "successor": "eng-7",
+            "awaiting": "",
+        }
+    ]
+    payload["context"] = {
+        "cards": [
+            {
+                "task": "pb10",
+                "brain": "swarm",
+                "purpose": "implement",
+                "receipt": "receipt",
+                "receipt_state": "fresh",
+                "delivery": ["delivered"],
+                "items": [
+                    {
+                        "kind": "lesson",
+                        "ref": "lesson:render",
+                        "labels": ["trusted"],
+                        "summary": "Preserve unchanged panel nodes.",
+                    }
+                ],
+                "omitted": 0,
+            }
+        ]
+    }
+    page = hives_page()
+    page.payload = payload
+    page.tab.evaluate(
+        """async (payload) => {
+          const main = document.querySelector("script[type=module][src$='/js/main.js']").src;
+          const { receiveSwarm } = await import(new URL('swarm.js', main));
+          receiveSwarm(payload);
+        }""",
+        payload,
+    )
     page.tab.set_viewport_size({"width": 1920, "height": 1080})
     output = Path("test-results")
     output.mkdir(exist_ok=True)
@@ -176,12 +218,19 @@ def test_demo_tables_fit_and_follow_desktop_column_rules(open_page: Callable[...
               alignment: [...table.querySelectorAll('th, td')].map((cell) => getComputedStyle(cell).textAlign),
               grips: table.querySelectorAll('thead th [role="separator"]').length,
               columns: table.querySelectorAll('thead th').length,
+              missingTips: [...table.querySelectorAll('td')].filter((cell) =>
+                !cell.querySelector('.sw-acts') && cell.scrollWidth > cell.clientWidth + 1 &&
+                !cell.dataset.tip).map((cell) => cell.textContent),
+
             })""",
         )
         assert not geometry["overflow"], (table_id, geometry)
+        assert geometry["missingTips"] == [], (table_id, geometry)
         assert geometry["layout"] == "fixed", (table_id, geometry)
         assert all(value in {"left", "start"} for value in geometry["alignment"]), (table_id, geometry)
         assert geometry["grips"] == geometry["columns"] - 1, (table_id, geometry)
+    page.tab.locator("#context-box").scroll_into_view_if_needed()
+    page.tab.screenshot(path=str(output / f"swarm-context-{'remote' if remote else 'local'}-1920.png"))
 
 
 @pytest.mark.parametrize("kind", ["agents", "seats"])
