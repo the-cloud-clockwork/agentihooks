@@ -1,3 +1,4 @@
+import json
 import re
 import sys
 import tempfile
@@ -5,6 +6,8 @@ import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts" / "swarm_ledger"
@@ -430,6 +433,14 @@ def test_the_home_script_scopes_home_and_bin_on_main(browser):  # noqa: F811
         with mock.patch.object(server, f"{view}_summaries", return_value=[{"slug": "a", "closed_at": 0}]):
             page = rendered_home(server, browser, view)
         assert re.search(r"<main([^>]*)>", page).group(1) == f' class="{view}"'
+
+
+@pytest.mark.feature("ledger-page-bounded-section-loads")
+def test_the_unreadable_section_rule_is_mirrored() -> None:
+    record = (ROOT / "DESIGN.md").read_text()
+    design = json.loads((ROOT / ".impeccable/design.json").read_text())
+    rule = next(rule for rule in design["narrative"]["rules"] if rule["name"] == "The Unreadable Section Rule")
+    assert f"**{rule['name']}.** {rule['body']}" in record
 
 
 if __name__ == "__main__":

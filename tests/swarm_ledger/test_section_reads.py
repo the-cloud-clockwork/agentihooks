@@ -274,6 +274,7 @@ def test_section_cache_tracks_the_ledger_generation(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(ledger_server, "SECTIONS", {})
     monkeypatch.setattr(routes.task_list, "HELD", {})
     monkeypatch.setattr(ledger_server.repository, "task_rows", task_rows(lambda: entry))
+    monkeypatch.setattr(ledger_server.repository, "generation", lambda slug: entry.generation)
     read = Mock(side_effect=lambda slug, *keys: {key: entry.state[key] for key in keys})
     monkeypatch.setattr(ledger_server.repository, "read", read)
     builder = Mock(wraps=summary.list_part)
@@ -554,13 +555,13 @@ def test_concurrent_section_reads_at_one_generation_share_one_read_and_build(mon
     stored(monkeypatch, document())
     monkeypatch.setattr(ledger_server, "SECTIONS", {})
     monkeypatch.setattr(ledger_server, "SUMMARY_BUILDS", {})
-    rows = routes.task_list.rows
-    rows(ledger_server.repository, "proof")
+    routes.task_list.rows(ledger_server.repository, "proof")
+    generation = ledger_server.repository.generation
     arrived: list[str] = []
     everyone = threading.Event()
 
-    def counted(repository: object, slug: str) -> tuple[Any, ...]:
-        found = rows(repository, slug)
+    def counted(slug: str) -> int:
+        found = generation(slug)
         arrived.append(slug)
         if len(arrived) >= readers:
             everyone.set()
@@ -588,7 +589,7 @@ def test_concurrent_section_reads_at_one_generation_share_one_read_and_build(mon
         assert everyone.wait(10)
         return original(name, parts, limits)
 
-    monkeypatch.setattr(routes.task_list, "rows", counted)
+    monkeypatch.setattr(ledger_server.repository, "generation", counted)
     monkeypatch.setattr(ledger_server.repository, "read", counted_read)
     monkeypatch.setattr(resources, "revision", counted_revision)
     monkeypatch.setattr(summary, "part", build)
