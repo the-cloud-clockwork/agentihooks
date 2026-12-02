@@ -881,7 +881,7 @@ class WriteHandler(BaseHandler, Writes):
         if not self.exists(slug):
             return self.send(404, "no such ledger", "text/plain")
         status, credential, ttl = server.page_session(slug, self.headers)
-        if credential is None:
+        if status != 200:
             return self.send(status, "no operator session", "text/plain")
         attributes = ["Path=/", "HttpOnly", "SameSite=Strict"]
         if ttl:
@@ -893,7 +893,8 @@ class WriteHandler(BaseHandler, Writes):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Set-Cookie", "; ".join([f"{server.SESSION_COOKIE}{slug}={credential}", *attributes]))
+        if credential is not None:
+            self.send_header("Set-Cookie", "; ".join([f"{server.SESSION_COOKIE}{slug}={credential}", *attributes]))
         self.end_headers()
         self.wfile.write(data)
 
