@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,7 @@ from tests.swarm_ledger.test_page_events import (
 
 @pytest.mark.feature("ledger-orders-panel")
 @pytest.mark.parametrize("attempt", range(30))
-def test_capture_tab_order_reads(browser: Any, live: Any, monkeypatch: Any, capsys: Any, attempt: int) -> None:
+def test_capture_tab_order_reads(browser: Any, live: Any, monkeypatch: Any, attempt: int) -> None:
     base, _ = live
     timeline = []
     contexts = []
@@ -64,10 +65,10 @@ def test_capture_tab_order_reads(browser: Any, live: Any, monkeypatch: Any, caps
             )
             for tab in range(len(pages))
         ]
-        with capsys.disabled():
-            print(
-                "PAGE_ORDER_CAPTURE "
-                + json.dumps({"attempt": attempt, "outcome": outcome, "counts": counts, "timeline": timeline})
-            )
+        report = json.dumps({"attempt": attempt, "outcome": outcome, "counts": counts, "timeline": timeline})
+        report_dir = Path(os.environ["PROOF_REPORT_DIR"]) / "page-orders"
+        report_dir.mkdir(parents=True, exist_ok=True)
+        (report_dir / f"attempt-{attempt}.json").write_text(report)
+        print("PAGE_ORDER_CAPTURE " + report)
         for context in contexts:
             context.close()
