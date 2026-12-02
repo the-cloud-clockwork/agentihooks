@@ -198,6 +198,42 @@ def test_load_runtime_reads_the_mounted_file(tmp_path: Path) -> None:
     assert delivery.load_runtime(path) == RUNTIME
 
 
+@pytest.mark.feature("lab-runtime-no-budget")
+def test_runtime_accepts_configuration_without_a_daily_budget() -> None:
+    document = {name: value for name, value in RUNTIME.items() if name != "budget"}
+    assert delivery.runtime(document) == document
+
+
+@pytest.mark.feature("lab-runtime-no-budget")
+def test_runtime_rejects_the_removed_budget_key() -> None:
+    document = {**RUNTIME, "budget": {"coreMinutesPerDay": 1440, "shed": {}}}
+    with pytest.raises(delivery.DeliveryError, match="budget"):
+        delivery.runtime(document)
+
+
+@pytest.mark.feature("lab-runtime-no-budget")
+@pytest.mark.parametrize("legacy", [False, True])
+def test_mounted_runtime_accepts_slot_configuration_and_discards_the_legacy_budget(
+    tmp_path: Path, legacy: bool
+) -> None:
+    document = {name: value for name, value in RUNTIME.items() if name != "budget"}
+    mounted = {**document}
+    if legacy:
+        mounted["budget"] = {"coreMinutesPerDay": 1, "shed": {"promotion": 0.0}}
+    path = tmp_path / "runtime.yaml"
+    path.write_text(yaml.safe_dump(mounted))
+    assert delivery.load_runtime(path) == document
+
+
+@pytest.mark.feature("lab-runtime-no-budget")
+def test_mounted_runtime_keeps_rejecting_unknown_configuration(tmp_path: Path) -> None:
+    document = {**RUNTIME, "extra": True}
+    path = tmp_path / "runtime.yaml"
+    path.write_text(yaml.safe_dump(document))
+    with pytest.raises(delivery.DeliveryError, match="extra"):
+        delivery.load_runtime(path)
+
+
 @pytest.mark.feature("lab-authoritative-static-gates")
 def test_the_repository_file_lists_lint_type_gate_and_test_count_as_lab_authoritative() -> None:
     listed = ["lint", "type-gate", "test-count"]

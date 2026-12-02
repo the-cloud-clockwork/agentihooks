@@ -2,6 +2,19 @@
   "fragments": true,
   "features": [
     {
+      "id": "lab-runtime-no-budget",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-budget-remove",
+      "behaviour": "Runtime configuration has no daily budget key. Mounted legacy chart configuration discards only its budget key before strict validation, allowing the scheduler to release before the chart cleanup.",
+      "seam": "scripts.ci_lab.delivery.runtime and load_runtime",
+      "tests": [
+        "tests/ci_lab/test_delivery.py::test_runtime_accepts_configuration_without_a_daily_budget",
+        "tests/ci_lab/test_delivery.py::test_runtime_rejects_the_removed_budget_key",
+        "tests/ci_lab/test_delivery.py::test_mounted_runtime_accepts_slot_configuration_and_discards_the_legacy_budget",
+        "tests/ci_lab/test_delivery.py::test_mounted_runtime_keeps_rejecting_unknown_configuration"
+      ]
+    },
+    {
       "id": "lab-slot-admission",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-budget-remove",
