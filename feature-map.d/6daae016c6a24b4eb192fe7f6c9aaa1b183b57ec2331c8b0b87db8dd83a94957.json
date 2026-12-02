@@ -1,0 +1,10 @@
+{
+  "id": "page-equivalence-isolated-grader-helper",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-equivalence-scroll-settle",
+  "behaviour": "The page replay loads its helper from the grader checkout in an isolated Python subprocess before it imports any replayed tree; the original missing path fails and the corrected import loads the grader helper.",
+  "seam": "page_replay module startup under isolated Python",
+  "tests": [
+    "tests/swarm_ledger/test_page_replay.py::test_isolated_replay_loads_the_helper_from_its_grader_checkout"
+  ]
+}

@@ -53,7 +53,7 @@ class Bases(Expander):
 
 def started(tmp_path: Path, bases: Bases, quiet_ms: int = 0) -> Run:
     state = Lab(fake_redis(), LocalObjects(tmp_path / "objects"), Inbox(), bases)
-    return Run(state, state.build(quiet_ms, Policy(), None))
+    return Run(state, state.build(quiet_ms, Policy()))
 
 
 def planted(run: Run, head: str, actor: str = ACTOR) -> None:
