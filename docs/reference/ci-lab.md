@@ -2919,7 +2919,9 @@ groups that already merged would run before the units of every live merge group.
 pass, and at 09:07Z 97975 queue units were still pending over 37 heads.
 [#14626](https://github.com/the-cloud-clockwork/agentihooks/pull/14626) found that every one of
 those heads was a dev commit of 30 November that no merge group ref carried, while three merge
-groups were live. It closes such a grade with `Scheduler._stranded`.
+groups were live. It closed such a grade with `Scheduler._stranded`, removed as dead code in
+[#14738](https://github.com/the-cloud-clockwork/agentihooks/pull/14738) once a later policy change
+made the condition it checked for permanently false.
 
 #### When a merged grade is retired
 
