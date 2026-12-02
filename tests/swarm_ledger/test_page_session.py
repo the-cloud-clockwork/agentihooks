@@ -217,6 +217,16 @@ def test_edge_mode_without_an_auth_service_opens_the_access_assertion(live: dict
     assert json.loads(body) == {"expires_in": None}
 
 
+def test_edge_mode_without_an_auth_service_issues_no_credential(monkeypatch: MonkeyPatch) -> None:
+    monkeypatch.delenv("AGENTIHOOKS_AUTH_URL", raising=False)
+    monkeypatch.setenv("SWARM_AUTH_MODE", "edge")
+    headers = email.message.Message()
+    headers["Cf-Access-Jwt-Assertion"] = "operator-assertion"
+
+    with patch.object(server.authority, "access_operator", lambda assertion: assertion == "operator-assertion"):
+        assert server.page_session(SLUG, headers) == (200, "", None)
+
+
 def test_local_mode_with_an_auth_service_keeps_the_page_session(live: dict, monkeypatch: MonkeyPatch) -> None:
     monkeypatch.setenv("AGENTIHOOKS_AUTH_URL", "http://127.0.0.1:9")
     monkeypatch.delenv("SWARM_AUTH_MODE", raising=False)
