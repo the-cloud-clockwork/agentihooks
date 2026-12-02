@@ -1,4 +1,6 @@
 import runpy
+import socket
+import threading
 import subprocess
 import sys
 from pathlib import Path
@@ -99,11 +101,12 @@ def test_preparation_runs_only_on_pull_requests_before_coverage_is_collected() -
 
 
 @pytest.mark.feature("sonar-coverage-source-preparation")
+@pytest.mark.parametrize("stop_before_inputs", [False, True])
 def test_the_parser_waits_for_coverage_and_returns_the_worker_status(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stop_before_inputs: bool
 ) -> None:
     config = _sources(tmp_path, monkeypatch)
-    socket = tmp_path / "source.sock"
+    socket = tmp_path / "s"
     script = str(ROOT / ".github/coverage/prepared_xml.py")
     process = subprocess.Popen(
         [sys.executable, script, str(config), "2", "coverage.xml", str(socket)],
@@ -115,6 +118,11 @@ def test_the_parser_waits_for_coverage_and_returns_the_worker_status(
         assert process.stdout is not None
         assert process.stdout.readline().strip() == "Prepared 2 Python sources"
         assert not (tmp_path / ".coverage").exists()
+        if stop_before_inputs:
+            process.terminate()
+            assert process.wait(timeout=10) != 0
+            assert not socket.exists()
+            return
         _data()
         result = subprocess.run([sys.executable, script, "--finish", str(socket)], capture_output=True, text=True)
         assert result.returncode == 0, result.stdout + result.stderr
@@ -124,3 +132,37 @@ def test_the_parser_waits_for_coverage_and_returns_the_worker_status(
         if process.poll() is None:
             process.terminate()
             process.wait(timeout=10)
+
+
+@pytest.mark.feature("sonar-coverage-source-preparation")
+def test_a_failed_prepared_worker_fails_the_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    config = _sources(tmp_path, monkeypatch)
+    module = _module(monkeypatch)
+    prepared = module["prepare"](str(config))
+    _data()
+    (tmp_path / "hooks/pick.py").unlink()
+    prepared.pop(str(tmp_path / "hooks/pick.py"))
+    assert module["report"](str(config), 2, tmp_path / "failed.xml", prepared) != 0
+    assert not (tmp_path / "failed.xml").exists()
+
+
+@pytest.mark.feature("sonar-coverage-source-preparation")
+def test_a_parser_that_returns_no_status_fails_the_finish(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    address = tmp_path / "s"
+    module = _module(monkeypatch)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+        listener.bind(str(address))
+        listener.listen(1)
+
+        def disconnect() -> None:
+            connection, _ = listener.accept()
+            connection.close()
+
+        thread = threading.Thread(target=disconnect)
+        thread.start()
+        try:
+            with pytest.raises(RuntimeError, match="status"):
+                module["finish"](address)
+        finally:
+            thread.join(timeout=10)
+        assert not thread.is_alive()
