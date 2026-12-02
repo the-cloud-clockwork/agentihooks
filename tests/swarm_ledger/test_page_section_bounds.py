@@ -1,4 +1,5 @@
 import json
+import subprocess
 import threading
 import tracemalloc
 from pathlib import Path
@@ -6,7 +7,7 @@ from typing import Any, cast
 
 import pytest
 
-from scripts.swarm_ledger import ledger_core, ledger_server
+from scripts.swarm_ledger import ledger_closed, ledger_core, ledger_server
 from scripts.swarm_ledger.api import routes, summary, task_list
 from tests.swarm_ledger.test_task_list_memory import SLUG, TASKS, Handler, document, services
 
@@ -185,9 +186,61 @@ def test_the_task_order_holds_one_order_per_stored_rows_up_to_its_bound(monkeypa
 @pytest.mark.feature("ledger-page-bounded-section-loads")
 def test_the_task_order_drops_closed_tasks_beyond_the_kept_window(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(summary, "ORDERS", {})
-    rows = [{"id": f"c-{n}", "state": "done"} for n in range(12)] + [{"id": "open-1", "state": "open"}]
+    ended = ledger_closed.KEPT + 2
+    rows = [{"id": f"c-{n}", "state": "done"} for n in range(ended)] + [{"id": "open-1", "state": "open"}]
     kept = summary.view_rows("tasks", rows, set())
-    assert [row["id"] for _, row in kept] == [f"c-{n}" for n in range(2, 12)] + ["open-1"]
+    assert [row["id"] for _, row in kept] == [f"c-{n}" for n in range(2, ended)] + ["open-1"]
+
+
+@pytest.mark.feature("ledger-page-bounded-section-loads")
+def test_a_task_order_rebuilt_for_a_reused_rows_id_is_evicted_last(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows: list[Any] = [{"id": "open-1", "state": "open"}]
+    key = (id(rows), frozenset[str]())
+    stale: list[Any] = []
+    held: dict[tuple[int, frozenset[str]], tuple[list[Any], list[tuple[int, dict[str, Any]]]]] = {key: (stale, [])}
+    held.update({(-n, frozenset[str]()): ([], []) for n in range(1, summary.ORDERS_KEPT)})
+    monkeypatch.setattr(summary, "ORDERS", held)
+    summary.view_rows("tasks", rows, set())
+    summary.view_rows("tasks", [{"id": "open-2", "state": "open"}], set())
+    assert summary.ORDERS[key][0] is rows
+    assert (-1, frozenset[str]()) not in summary.ORDERS
+
+
+SEED_JS = Path(ledger_server.__file__).with_name("static") / "js" / "seed.js"
+SEED_STUBS = """
+const renders = [];
+const reply = (data) => Promise.resolve({ ok: true, json: () => Promise.resolve(data) });
+const OPEN_ROWS = { tasks: [{ id: "t2", state: "open" }], freezes: [{ id: "f1", task: "t2", state: "open" }] };
+const readSection = (name) => reply({ data: name === "meta" ? { title: "Seeded", sections: {}, _meta: { rev: 6 } } : [] });
+const readOpen = (name) => reply({ data: OPEN_ROWS[name] || [], total: (OPEN_ROWS[name] || []).length });
+const readThread = readOpen;
+const resourceRead = (name, read, apply, redraw) => read().then(apply).finally(redraw);
+const clearReads = () => {}, retryReads = () => {}, readFailed = () => false, readPending = () => false;
+const closedRow = () => false, resume = () => {}, doc = {}, meta = {};
+const receiveLedger = (state) => renders.push(state);
+"""
+SEED_AFTER_SNAPSHOT = """
+receiveSnapshot({ title: "Shown", tasks: [{ id: "t2", state: "open" }], freezes: [], _meta: { rev: 5 } });
+renders.length = 0;
+seed().then(() => console.log(JSON.stringify(renders)));
+"""
+
+
+def seed_renders_after_snapshot() -> list[dict[str, Any]]:
+    lines = SEED_JS.read_text(encoding="utf-8").splitlines()
+    source = "\n".join(line.removeprefix("export ") for line in lines if not line.startswith("import "))
+    script = f"{SEED_STUBS}{source}\n{SEED_AFTER_SNAPSHOT}"
+    done = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True)
+    return cast(list[dict[str, Any]], json.loads(done.stdout))
+
+
+@pytest.mark.feature("ledger-page-bounded-section-loads")
+def test_a_reseed_after_a_snapshot_renders_once_with_the_read_freeze() -> None:
+    [state] = seed_renders_after_snapshot()
+    assert state["_meta"] == {"rev": 6, "partial": False}
+    assert state["title"] == "Seeded"
+    assert state["freezes"] == [{"id": "f1", "task": "t2", "state": "open"}]
+    assert state["tasks"] == [{"id": "t2", "state": "open"}]
 
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")

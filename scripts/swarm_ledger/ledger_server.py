@@ -44,7 +44,6 @@ from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 if TYPE_CHECKING:
     from scripts.swarm_ledger.api.services import Services
-    from scripts.swarm_ledger.repository import LedgerRepository
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(1, str(Path(__file__).resolve().parents[2]))
@@ -77,7 +76,7 @@ from scripts.swarm_ledger import (  # noqa: E402
     storage,
 )
 from scripts.swarm_ledger.events import Hub  # noqa: E402
-from scripts.swarm_ledger.events.publishing import publishing  # noqa: E402
+from scripts.swarm_ledger.events.publishing import Publishing, publishing  # noqa: E402
 from scripts.swarm_ledger.repository import hierarchy, postgres  # noqa: E402
 from scripts.swarm_ledger.server_code import CODE_DIRS, code_digest, code_stamp  # noqa: E402
 
@@ -398,7 +397,7 @@ def ledger_summary(slug: str) -> dict:
         return built
 
 
-def stored_ledgers() -> "LedgerRepository":
+def stored_ledgers() -> Publishing:
     return repository
 
 

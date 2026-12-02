@@ -145,6 +145,7 @@ def view_rows(name: str, rows: list[Any], frozen: set[str]) -> list[tuple[int, d
         return held[1]
     built = ordered_view(name, rows, frozen)
     with ORDERS_LOCK:
+        ORDERS.pop(key, None)
         ORDERS[key] = (rows, built)
         while len(ORDERS) > ORDERS_KEPT:
             del ORDERS[next(iter(ORDERS))]
