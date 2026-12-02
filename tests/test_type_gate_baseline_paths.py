@@ -7,7 +7,7 @@ import pytest
 from scripts import type_gate
 from tests.test_type_gate_tree import _fake_checker, _tree
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("type-baseline-existing-files")]
+pytestmark = pytest.mark.unit
 
 
 def _baseline(root: Path, counts: dict[str, int], fragment: bool) -> None:
@@ -20,6 +20,7 @@ def _baseline(root: Path, counts: dict[str, int], fragment: bool) -> None:
         (root / type_gate.BASELINE).write_text(json.dumps(counts))
 
 
+@pytest.mark.feature("type-baseline-existing-files")
 @pytest.mark.parametrize("tree_mode", [False, True])
 @pytest.mark.parametrize("fragment", [False, True])
 @pytest.mark.parametrize("count", [0, 3])
@@ -51,6 +52,7 @@ def test_missing_baseline_files_are_named_before_measurement(
     assert output.index("hooks/also_gone.py") < output.index("hooks/gone.py")
 
 
+@pytest.mark.feature("type-baseline-existing-files")
 @pytest.mark.parametrize("tree_mode", [False, True])
 @pytest.mark.parametrize("fragment", [False, True])
 @pytest.mark.parametrize("count", [0, 3])
@@ -68,6 +70,7 @@ def test_existing_baseline_files_stay_green(
     assert type_gate.main([*args, "--head", str(head)]) == 0
 
 
+@pytest.mark.feature("type-baseline-existing-files")
 def test_deleted_comparison_baseline_files_do_not_block_cleanup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
