@@ -2,6 +2,26 @@
   "fragments": true,
   "features": [
     {
+      "id": "small-reuse-import-coverage",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-coverage-carry-small-reuse",
+      "behaviour": "Coverage carry preserves unique import time arcs from artifacts that contain none of the reused tests.",
+      "seam": "scripts.ci_branch_coverage.main",
+      "tests": [
+        "tests/test_ci_branch_coverage.py::test_an_artifact_without_reused_tests_keeps_its_unique_import_coverage"
+      ]
+    },
+    {
+      "id": "small-reuse-fast-rerun",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-coverage-carry-small-reuse",
+      "behaviour": "A small branch reuse set whose recorded execution cost is below the carry cost runs again without transferring earlier coverage artifacts.",
+      "seam": "scripts.ci_branch_plan.main",
+      "tests": [
+        "tests/test_ci_branch_plan.py::test_a_small_fast_branch_reuse_set_runs_again_without_a_coverage_carry"
+      ]
+    },
+    {
       "id": "queue-worker-shard-plan-handoff",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-shard-collect-cost",

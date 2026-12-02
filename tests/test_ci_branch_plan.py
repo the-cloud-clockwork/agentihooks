@@ -287,6 +287,17 @@ def test_each_reused_test_is_attributed_to_the_newest_run_that_passed_it(tmp_pat
     assert re.fullmatch(r"The branch planner made \d+ GitHub API calls\n", captured.err)
 
 
+@pytest.mark.feature("small-reuse-fast-rerun")
+def test_a_small_fast_branch_reuse_set_runs_again_without_a_coverage_carry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repo: tuple[Path, dict[str, str]]
+) -> None:
+    root, commits = repo
+    earlier = _run(102)
+    _github(monkeypatch, [earlier], {102: [_record(earlier, commits["record"], passed=["test_h"])]})
+    (root / ".test_durations").write_text(json.dumps({_ids("test_h")[0]: 0.25}))
+    assert _plan(tmp_path, root) == EMPTY
+
+
 def test_a_test_claimed_by_a_newer_run_is_never_claimed_again(tmp_path, monkeypatch, repo):
     root, commits = repo
     runs = [_run(103), _run(102), _run(101)]
