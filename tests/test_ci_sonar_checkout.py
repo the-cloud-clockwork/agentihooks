@@ -6,8 +6,6 @@ from typing import Any
 import pytest
 import yaml
 
-pytestmark = pytest.mark.feature("sonar-checkout-required-history")
-
 
 def _sonar_steps() -> list[dict[str, Any]]:
     root = Path(__file__).resolve().parents[1]
@@ -60,6 +58,7 @@ def histories(tmp_path: Path) -> tuple[Path, Path, str, str]:
     return shallow, full, scan, base
 
 
+@pytest.mark.feature("sonar-checkout-required-history")
 def test_pr_checkout_preserves_full_blame_and_target_without_unrelated_refs(
     histories: tuple[Path, Path, str, str],
 ) -> None:
@@ -86,6 +85,7 @@ def test_pr_checkout_preserves_full_blame_and_target_without_unrelated_refs(
     )
 
 
+@pytest.mark.feature("sonar-checkout-required-history")
 def test_history_fetch_is_pr_only_and_checkout_keeps_event_revision() -> None:
     checkout = next(step for step in _sonar_steps() if step.get("uses") == "actions/checkout@v4")
     assert checkout["with"]["ref"] == "${{ github.sha }}"
