@@ -1,0 +1,11 @@
+{
+  "id": "hub-pending-admission-preserves-codex-launch",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-preempt-victims-no-claim",
+  "behaviour": "A hub admitted starting execution with no harness, transport or runtime target stays starting when its remote runtime has not answered, so Codex can adopt that same execution. Ordinary remote agents and Kubernetes launch placeholders still become suspect on unknown observations.",
+  "seam": "Admission.admit through the tick reap watcher to supervisor.admit",
+  "tests": [
+    "tests/hub/test_admission.py::test_a_pending_hub_admission_still_launches_codex_after_an_unknown_runtime_observation",
+    "tests/tick/steps/test_reap_watch.py::test_an_unknown_remote_runtime_still_marks_an_agent_outside_the_pending_admission_shape_suspect"
+  ]
+}
