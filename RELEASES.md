@@ -2,6 +2,26 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1355 · 2026-12-02
+
+### 2026-12-02 · 22cd71351139 · #14800 · @nestorcolt
+
+**Hold automatic Stop publication while the swarm is paused**
+
+This change makes the automatic Stop publication check the swarm's current pause state before pushing, so that when an operator has ordinarily paused the swarm, Stop work is held rather than published and consuming runners; clean work can wait live on the inbox and publishes once the swarm resumes. It preserves existing panic, dirty-refusal, timeout, and ownership behavior, adds explicit handling for missing config as an error rather than a silent fallback, and was validated through extensive pause, config-error, and regression test runs before merge.
+
+### 2026-12-02 · 654d286fff5f · #14781 · @nestorcolt
+
+**Tell every agent to run seat brief first and where the docs are**
+
+This change edits the always-loaded toolbelt rule so every agent is told upfront to run agentihooks seat brief first, to use read-docs for command, gate and setting meanings, and to run agentihooks init after profile, rule or settings changes. It compacts existing prose to stay within the two-thousand-character budget and adds a changelog fragment. It matters because agents previously lacked a direct pointer in their standing rule to the seat brief gate and published documentation, risking inconsistent startup behavior; this keeps guidance centralized in one rule rather than adding more rule files.
+
+### 2026-12-02 · 6f5a8da7db26 · #14767 · @nestorcolt
+
+**Size pull request Sonar JVM processors to the CPU limit**
+
+Pull request Sonar scans now pass the runner's actual CPU quota to the JVM via -XX:ActiveProcessorCount, instead of letting the JVM detect sixteen processors on a two-CPU runner. This fixes mismatched JVM scheduling that slowed Python sensing, cutting mean scan time from 70.2 to 58.2 seconds across five paired benchmarks with identical gates and findings. Push and dispatch scans are unaffected, and a regression test guards the shared scanner step used by promotion.
+
 ## v2.17.1353 · 2026-12-02
 
 ### 2026-12-02 · aa9518d6e561 · #14766 · @agenticore-app
