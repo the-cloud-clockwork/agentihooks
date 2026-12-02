@@ -45,6 +45,88 @@ def _tool(env) -> dict:
     }
 
 
+def test_npm_dep_with_several_packages_reports_missing_one_as_unsatisfied(monkeypatch: pytest.MonkeyPatch) -> None:
+    installed = {"js-yaml"}
+    dep = deps_preflight.Dep(
+        id="dual-npm",
+        kind="npm",
+        check=("npm", "ls", "--global", "js-yaml", "playwright-core"),
+        install=("npm", "install", "--global", "js-yaml@^4.1.0", "playwright-core@^1.52.0"),
+    )
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        packages = set(argv[3:])
+        code = 0 if installed & packages else 1
+        return subprocess.CompletedProcess(argv, code)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert deps_preflight.satisfied(dep) is False
+
+
+def test_npm_multi_package_check_runs_each_package_with_the_check_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    installed = {"js-yaml", "playwright-core"}
+    dep = deps_preflight.Dep(
+        id="dual-npm",
+        kind="npm",
+        check=("npm", "ls", "--global", "js-yaml", "playwright-core"),
+        install=("npm", "install", "--global", "js-yaml@^4.1.0", "playwright-core@^1.52.0"),
+    )
+    seen_timeouts: list[object] = []
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        seen_timeouts.append(kwargs.get("timeout"))
+        packages = set(argv[3:])
+        code = 0 if installed >= packages else 1
+        return subprocess.CompletedProcess(argv, code)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert deps_preflight.satisfied(dep) is True
+    assert seen_timeouts
+    assert all(timeout == deps_preflight.CHECK_TIMEOUT_SECONDS for timeout in seen_timeouts)
+
+
+def test_absent_npm_dep_with_one_package_still_installed_is_unsatisfied(monkeypatch: pytest.MonkeyPatch) -> None:
+    installed = {"js-yaml"}
+    dep = deps_preflight.Dep(
+        id="dual-npm-absent",
+        kind="npm",
+        check=("npm", "ls", "--global", "js-yaml", "playwright-core"),
+        install=("npm", "uninstall", "--global", "js-yaml", "playwright-core"),
+        present=False,
+    )
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        packages = set(argv[3:])
+        code = 0 if installed & packages else 1
+        return subprocess.CompletedProcess(argv, code)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert deps_preflight.satisfied(dep) is False
+
+
+def test_npm_check_flag_token_is_not_run_as_its_own_package(monkeypatch: pytest.MonkeyPatch) -> None:
+    installed = {"js-yaml", "playwright-core"}
+    dep = deps_preflight.Dep(
+        id="dual-npm-flagged",
+        kind="npm",
+        check=("npm", "ls", "--global", "--depth=0", "js-yaml", "playwright-core"),
+        install=("npm", "install", "--global", "js-yaml@^4.1.0", "playwright-core@^1.52.0"),
+    )
+    seen_argvs: list[tuple[str, ...]] = []
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        seen_argvs.append(tuple(argv))
+        packages = {token for token in argv[3:] if not token.startswith("-")}
+        code = 0 if packages and installed >= packages else 1
+        return subprocess.CompletedProcess(argv, code)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert deps_preflight.satisfied(dep) is True
+    assert len(seen_argvs) == 2
+    assert all("--depth=0" in argv[3:-1] for argv in seen_argvs)
+    assert {argv[-1] for argv in seen_argvs} == {"js-yaml", "playwright-core"}
+
+
 def test_missing_installable_dep_is_installed_and_logged(env):
     env["write"]([_tool(env)])
     assert deps_preflight.ensure(quiet=True) == 0

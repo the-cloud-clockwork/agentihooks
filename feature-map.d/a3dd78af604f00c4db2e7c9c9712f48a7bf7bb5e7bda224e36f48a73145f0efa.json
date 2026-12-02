@@ -1,0 +1,11 @@
+{
+  "id": "ledger-write-route-falls-back-to-404",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/promo-46727144121-0",
+  "behaviour": "A POST, PUT or PATCH write whose path is not a version one API route and matches no legacy write route is refused with a 404: do_POST answers \"not found\" when no legacy post route and no bin action match, and do_PUT answers \"no such ledger\" when the path is not under /api/ or names a ledger that does not exist.",
+  "seam": "scripts.swarm_ledger.api_service.WriteHandler.do_POST, scripts.swarm_ledger.api_service.WriteHandler.do_PUT",
+  "tests": [
+    "tests/swarm_ledger/test_api_service_routes.py::test_a_post_to_an_unmatched_route_is_refused_not_found",
+    "tests/swarm_ledger/test_api_service_routes.py::test_a_put_to_an_unmatched_route_is_refused_no_such_ledger"
+  ]
+}

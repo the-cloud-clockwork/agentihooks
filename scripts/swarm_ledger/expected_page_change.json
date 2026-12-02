@@ -1,32 +1,166 @@
 {
   "reviewed_by": [
-    "standards-reader",
-    "spec-reader"
+    "standards-reader"
   ],
-  "removed": [
+  "added": [
     {
-      "selector": "#recovery-box",
-      "order": "Operator order relayed by the master of rig-grade-swarm: remove the Recovery, Freezes and Architecture panels from the Swarm tab when they grade below 8.5 for UX",
-      "matches": 1
+      "request": "GET /api/v1/ledgers/replay/sections/artifact_trash",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
     },
     {
-      "selector": "[data-row=\"recovery-box\"]",
-      "order": "Operator order relayed by the master of rig-grade-swarm: remove the Recovery, Freezes and Architecture panels from the Swarm tab when they grade below 8.5 for UX",
-      "matches": 1
+      "request": "GET /api/v1/ledgers/replay/sections/artifacts",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
     },
     {
-      "selector": "#freeze-box",
-      "order": "Operator order relayed by the master of rig-grade-swarm: remove the Recovery, Freezes and Architecture panels from the Swarm tab when they grade below 8.5 for UX",
-      "matches": 1
+      "request": "GET /api/v1/ledgers/replay/sections/chat",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
     },
     {
-      "selector": "#architecture-box",
-      "order": "Operator order relayed by the master of rig-grade-swarm: remove the Recovery, Freezes and Architecture panels from the Swarm tab when they grade below 8.5 for UX",
-      "matches": 1
+      "request": "GET /api/v1/ledgers/replay/sections/meta",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
     },
     {
-      "request": "GET /api/v1/ledgers/replay/architecture",
-      "order": "Operator order relayed by the master of rig-grade-swarm: remove the Recovery, Freezes and Architecture panels from the Swarm tab when they grade below 8.5 for UX",
+      "request": "GET /api/v1/ledgers/replay/sections/notes",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/sections/phase_status",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/sections/priorities",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/sections/questions",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/sections/sources",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/admission",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/agents",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/commands",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/compact_limit",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/config",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/context",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/doctor",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/done_today",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/executions",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/findings",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/gate_modes",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/handoffs",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/last_tick",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/last_tick_activity",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/lifecycle",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/master_affinity",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/overlays_available",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/quota",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/quota_capacity",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/recovery",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/tasks",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/terminals",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
+      "matches": 2
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/top_bottleneck",
+      "order": "Swarm task t-ledger-page-section-reland: reland the per section page load so each section and swarm part loads from its own read over the cached section reads",
       "matches": 2
     }
   ]

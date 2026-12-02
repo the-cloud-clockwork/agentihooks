@@ -1,4 +1,4 @@
 {
-  "scripts/ci_reuse.py": "c6fdbed983a294b4e1a8a79175fc647d48f77653",
+  "scripts/ci_reuse.py": "e74639f9454c11a12b7ebd866cd91ab8ab6d4d27",
   "scripts/gate_protected.py": "63471a9ec743006a1539796d752693413c3f8d17"
 }

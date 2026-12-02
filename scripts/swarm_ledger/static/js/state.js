@@ -20,6 +20,17 @@ function entries(list) {
   return kept.get(list);
 }
 
+function rowMarks(d) {
+  return Object.fromEntries(["frozen", "held"].map((name) => {
+    const previous = d.marks?.[name];
+    const marked = new Set((Array.isArray(previous) ? previous : []).filter((key) => typeof key === "string"));
+    for (const kind of ["plans", "phases", "slices", "tasks"]) for (const row of entries(d[kind])) {
+      if (typeof row.marks?.[name] === "boolean") marked[row.marks[name] ? "add" : "delete"](`${kind}/${row.id}`);
+    }
+    return [name, [...marked]];
+  }));
+}
+
 export function withDefaults(d) {
   d = d && typeof d === "object" ? d : {};
   const sources = (withDefaults.sources ||= new WeakMap());
@@ -45,7 +56,7 @@ export function withDefaults(d) {
     plans: entries(d.plans), slices: entries(d.slices), closed: (d._meta && d._meta.closed) || d.closed || {},
     freezes: entries(d.freezes).filter((r) => ["freeze", "focus"].includes(r.verb) && typeof r.target === "string"),
     phase_status: d.phase_status && typeof d.phase_status === "object" ? d.phase_status : {}, pending: {},
-    marks: Object.fromEntries(["frozen", "held"].map((k) => [k, (Array.isArray((d.marks || {})[k]) ? d.marks[k] : []).filter((key) => typeof key === "string")])),
+    marks: rowMarks(d),
     phases: list("phases", ["title", "description", "done", "out_of_scope", "depends_on", "planning", "release"], ["comments"]),
     questions: list("questions", ["text", "out_of_scope"], ["answers", "comments"]),
     followups: list("followups", ["text", "done", "out_of_scope"], ["comments"]),

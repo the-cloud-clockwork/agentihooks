@@ -287,7 +287,8 @@ def test_the_adoption_override_serves_the_host_folder_as_the_host_user():
 
 
 @pytest.mark.feature("adopted-ledger-front-and-read-port")
-def test_the_adopted_stack_renders_the_front_and_api_on_the_host_network(tmp_path: Path) -> None:
+@pytest.mark.parametrize("tls", [False, True])
+def test_the_adopted_stack_renders_the_front_and_api_on_the_host_network(tmp_path: Path, tls: bool) -> None:
     settings = {
         "PATH": os.environ["PATH"],
         "HOME": str(tmp_path),
@@ -299,6 +300,8 @@ def test_the_adopted_stack_renders_the_front_and_api_on_the_host_network(tmp_pat
         "SWARM_ADOPT_LEDGER_DIR": "/adopted/home/development-ledger",
         "SWARM_ADOPT_REDIS_URL": "redis://127.0.0.1:6379/0",
         "SWARM_PORT": "9765",
+        "LEDGER_TLS_CERT": "/adopted/home/cert.pem" if tls else "",
+        "LEDGER_TLS_KEY": "/adopted/home/key.pem" if tls else "",
     }
     files = (
         "--file",
@@ -341,6 +344,13 @@ def test_the_adopted_stack_renders_the_front_and_api_on_the_host_network(tmp_pat
     assert templates["/etc/nginx/templates/default.conf.template"] == (
         "/adopted/code/deploy/compose/ledger-local-front.conf.template"
     )
+    for filename in ("cert.pem", "key.pem"):
+        assert templates[f"/etc/nginx/tls/{filename}"] == (f"/adopted/home/{filename}" if tls else "/dev/null")
+        mount = next(mount for mount in front["volumes"] if mount["target"] == f"/etc/nginx/tls/{filename}")
+        assert mount["read_only"] is True
+    assert front["healthcheck"]["test"][0] == "CMD-SHELL"
+    assert "then scheme=https" in front["healthcheck"]["test"][1]
+    assert "127.0.0.1:$${LEDGER_PORT}/healthz" in front["healthcheck"]["test"][1]
 
 
 def test_adopt_refuses_without_a_prepared_client_and_records_nothing(home):

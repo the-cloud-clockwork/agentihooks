@@ -774,7 +774,7 @@
       "id": "ledger-summary-read",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-cold-load-api",
-      "behaviour": "The ledger page's first reads answer from narrow database reads: the summary read gives every part of the page but its paged sections, with counts per state of each paged section, phase status, freeze marks and closed row counts equal to what the page view derives, and an open rows read pages the open rows of one section in page order without comment bodies. Neither builds the whole ledger page view.",
+      "behaviour": "The ledger page's first reads answer from narrow database reads: the summary read gives every part of the page but its paged sections, with counts per state of each paged section, phase status and closed row counts equal to what the page view derives, and no freeze marks, which the marks section read carries, and an open rows read pages the open rows of one section in page order without comment bodies. Neither builds the whole ledger page view.",
       "seam": "GET /api/v1/ledgers/<slug>/summary, GET /api/v1/ledgers/<slug>/<section>?state=open and scripts.swarm_ledger.api.summary.build",
       "tests": [
         "tests/swarm_ledger/test_api_v1.py::test_sdk_collections_and_tick_readers_cross_page_boundaries",
@@ -804,12 +804,12 @@
         "tests/swarm_ledger/test_open_read_bounds.py::test_open_page_stops_before_an_oversized_second_row_and_returns_the_rows_already_selected",
         "tests/swarm_ledger/test_open_read_bounds.py::test_open_page_refuses_an_oversized_first_row_with_resource_too_large",
         "tests/swarm_ledger/test_open_read_bounds.py::test_open_read_tasks_path_reads_task_rows_and_folds_in_the_frozen_marks",
-        "tests/swarm_ledger/test_open_read_bounds.py::test_open_read_non_tasks_path_skips_marks_and_uses_an_empty_frozen_set",
+        "tests/swarm_ledger/test_open_read_bounds.py::test_open_read_non_graph_path_skips_marks_and_uses_an_empty_frozen_set",
         "tests/swarm_ledger/test_open_read_bounds.py::test_active_crew_keeps_members_with_future_last_seen_and_drops_those_missing_it_at_the_window_boundary",
         "tests/swarm_ledger/test_open_read_bounds.py::test_active_crew_keeps_a_member_seen_exactly_at_the_window_start",
         "tests/swarm_ledger/test_open_read_bounds.py::test_ledger_summary_reuses_the_cached_build_for_unchanged_stored_rows",
         "tests/swarm_ledger/test_open_read_bounds.py::test_ledger_summary_keeps_a_separate_build_lock_for_each_slug",
-        "tests/swarm_ledger/test_open_read_bounds.py::test_ledger_summary_builds_meta_page_version_crew_and_limits_from_doctor_holds",
+        "tests/swarm_ledger/test_open_read_bounds.py::test_ledger_summary_builds_meta_page_version_crew_and_limits_without_doctor_holds",
         "tests/swarm_ledger/test_artifact_sanity.py::test_feed_answers_404_for_a_path_it_does_not_recognize",
         "tests/swarm_ledger/test_artifact_sanity.py::test_feed_routes_a_path_naming_swarm_in_the_middle_to_the_swarm_route",
         "tests/swarm_ledger/test_artifact_sanity.py::test_feed_answers_a_named_swarm_part_as_missing",
@@ -1968,6 +1968,17 @@
       "seam": "The shipped local Compose front and API healthcheck exercised in a scratch Compose project with HTTP and HTTPS services",
       "tests": [
         "tests/test_ledger_compose_tls.py::test_local_compose_front_reads_and_writes_with_service_tls"
+      ]
+    },
+    {
+      "id": "local-front-tls-listener",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-local-front-tls",
+      "behaviour": "The workstation front listens on HTTPS at the printed page address when both certificate paths are set and HTTP otherwise, with read only certificate mounts and nginx request variables preserved.",
+      "seam": "Rendered local front configuration and certificate mounts in the shipped Compose stack",
+      "tests": [
+        "tests/test_ledger_compose_tls.py::test_local_front_renders_listener_for_certificate_pair",
+        "tests/test_ledger_compose_file.py::test_local_front_mounts_configured_certificate_files_read_only"
       ]
     },
     {
@@ -17864,6 +17875,31 @@
       "tests": [
         "tests/hub/test_lifecycle.py::test_an_old_exiting_replay_preserves_a_successors_deliberate_exit",
         "tests/hub/test_lifecycle.py::test_a_replacement_during_slot_return_aborts_the_whole_retirement"
+      ]
+    },
+    {
+      "id": "ledger-page-row-marks",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-marks-read-page-rows",
+      "behaviour": "Frozen and held marks travel on open page rows and the marks reply stays bounded as open items grow.",
+      "seam": "Ledger API marks and open collection reads, and page effective row states",
+      "tests": [
+        "tests/swarm_ledger/test_marks_page_rows.py::test_frozen_and_held_marks_preserve_effective_ancestor_state",
+        "tests/swarm_ledger/test_marks_page_rows.py::test_fixed_page_marks_bytes_stay_flat_as_open_items_grow",
+        "tests/swarm_ledger/test_marks_page_rows.py::test_open_page_rows_carry_marks_within_the_reply_budget",
+        "tests/swarm_ledger/test_marks_page_browser.py::test_row_marks_survive_real_open_paging_and_a_freeze_refresh"
+      ]
+    },
+    {
+      "id": "type-baseline-existing-files",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-type-baseline-deleted-files",
+      "behaviour": "Both strict type grade modes reject every current baseline entry whose source is missing or is a directory before measurement, naming every missing source in sorted order. Legacy and per source records with zero or positive counts are checked. Existing sources stay green and obsolete comparison baseline entries do not block cleanup.",
+      "seam": "scripts.type_gate.main for ordinary and whole tree grading before measurement",
+      "tests": [
+        "tests/test_type_gate_baseline_paths.py::test_missing_baseline_files_are_named_before_measurement",
+        "tests/test_type_gate_baseline_paths.py::test_existing_baseline_files_stay_green",
+        "tests/test_type_gate_baseline_paths.py::test_deleted_comparison_baseline_files_do_not_block_cleanup"
       ]
     }
   ],

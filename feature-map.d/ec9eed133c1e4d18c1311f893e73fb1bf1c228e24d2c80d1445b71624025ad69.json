@@ -8,6 +8,7 @@
     "tests/test_ci_select.py::test_a_selected_leg_carries_620_stored_test_seconds",
     "tests/test_ci_select.py::test_a_selected_leg_budget_keeps_the_twenty_leg_cap",
     "tests/test_ci_select.py::test_a_leg_with_no_file_is_dropped",
-    "tests/test_ci_select.py::test_a_selected_leg_budget_fits_its_test_step"
+    "tests/test_ci_select.py::test_a_selected_leg_budget_fits_its_test_step",
+    "tests/test_ci_select.py::test_a_selected_leg_budget_matches_its_documentation"
   ]
 }
