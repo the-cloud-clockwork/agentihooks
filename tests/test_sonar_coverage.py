@@ -433,7 +433,9 @@ def _stubbed_combine_tree(
         _RENDEZVOUS
         + f"""
 if sys.argv[1] == "xml":
+    import gc
     out = Path(sys.argv[sys.argv.index("-o") + 1])
+    Path(f"{{out.stem}}.collector").write_text(str(gc.isenabled()))
     meet("xml.started", "lcov.started", "the JS conversion never ran beside the XML")
     Path(f"{{out}}.part").touch()
     deadline = time.monotonic() + 5
@@ -500,6 +502,12 @@ def test_a_failed_coverage_xml_part_fails_the_merge_with_its_code(tmp_path: Path
     result = _stubbed_combine_tree(tmp_path, xml_exit=5, parts=2)
     assert result.returncode == 5, result.stdout + result.stderr
     assert not (tmp_path / "coverage.xml").exists()
+
+
+def test_each_coverage_xml_part_runs_without_the_cyclic_garbage_collector(tmp_path: Path) -> None:
+    result = _stubbed_combine_tree(tmp_path, parts=2)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert sorted(path.read_text() for path in tmp_path.glob("*.collector")) == ["False", "False"]
 
 
 def _xml_shape(path: Path) -> tuple[dict[str, str], list[str | None], list[object]]:
