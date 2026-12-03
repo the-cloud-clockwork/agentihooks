@@ -962,3 +962,24 @@ def test_two_swarms_polling_in_one_beat_with_room_for_one_admit_exactly_one(
     assert outcomes == ["started", "held"]
     assert host.launched == ["t-a"]
     assert [slug for name, slug, _ in hub.hub.seen if name == "admit"] == ["a"]
+
+
+@pytest.mark.feature("hive-spoke-committed-launches")
+def test_an_offer_held_by_a_swarm_the_hive_no_longer_serves_never_cuts_another_take(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host = Host(used=12.3, startup=0.0)
+    monkeypatch.setattr(lanes, "LaneTasks", late_hub([]))
+    monkeypatch.setattr(spoke.Spoke, "_measure", lambda self: host.reading())
+    bus = open_bus(BusConfig(scoped=True))
+    bus.queue("swarm.b.ready.eng", QueuePolicy()).offer(replace(offer("t-b"), swarm="b"))
+    runtime, held = Mock(), {}
+    try:
+        first = lanes.run_once(configs({"a": "events", "b": "events"}), bus, runtime, "hive-a", ("eng",), 0, held)
+        bus.queue("swarm.a.ready.eng", QueuePolicy()).offer(replace(offer("t-a"), swarm="a"))
+        second = lanes.run_once(configs({"a": "events"}), bus, runtime, "hive-a", ("eng",), 0, held)
+    finally:
+        bus.close()
+
+    assert first == ["empty", "asked"]
+    assert second == ["asked"]
