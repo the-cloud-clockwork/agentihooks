@@ -94,7 +94,7 @@ def _smoothed(usage: dict[str, Any], now_ms: int, previous: dict[str, Any] | Non
     prior = previous.get("used_cpus5")
     if prior is None:
         return {"used_cpus5": used}
-    decay = math.exp(-(now_ms - previous["measured_at"]) / LOAD5_MS)
+    decay = math.exp(-max(0, now_ms - previous["measured_at"]) / LOAD5_MS)
     return {"used_cpus5": prior * decay + used * (1 - decay)}
 
 

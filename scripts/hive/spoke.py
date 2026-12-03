@@ -83,6 +83,11 @@ class Committed:
         """The launches the hive started at or after a spoke's previous reading."""
         return sum(1 for launched in self.launches if launched >= checked)
 
+    def pending(self, spoke: "Spoke", take: bool) -> int:
+        """What a spoke's reading may not show yet: the launches since its previous reading, and before a take
+        also the offers the hive's other spokes hold."""
+        return self.since(spoke.checked) + (self.held(spoke) if take else 0)
+
     def launched(self, at: int) -> None:
         """Records a launch and drops those every spoke has read since."""
         oldest = min((spoke.checked for spoke in self.spokes), default=at)
@@ -101,7 +106,7 @@ class Spoke:
         view: Callable[[], readiness.Snapshot] | None = None,
     ) -> None:
         self.config, self.bus, self.runtime, self.tasks = config, bus.for_swarm(config.swarm.slug), runtime, tasks
-        self.committed = config.committed or Committed()
+        self.committed = config.committed
         self.checked = 0
         self._previous = None
         self._claimed_seen: tuple[int, int] | None = None
@@ -125,9 +130,9 @@ class Spoke:
         return entry is not None and bool(json.loads(entry.value))
 
     def _room(self, take: bool) -> admission.Room:
-        """The room this spoke's reading allows less the launches the hive started since its previous reading, and
-        before a take also less the offers the hive's other spokes hold."""
-        pending = self.committed.since(self.checked) + (self.committed.held(self) if take else 0)
+        """The room this spoke's reading allows less, for a spoke sharing its hive's count, the launches the hive
+        started since its previous reading and before a take also the offers the hive's other spokes hold."""
+        pending = self.committed.pending(self, take) if self.committed else 0
         self.checked = self.clock()
         return admission.room(self.measure(), pending=pending)
 
@@ -386,9 +391,9 @@ class Spoke:
         if request is None:
             claims.update(key, json.dumps({"state": "withdrawn"}).encode(), revision)
             return None
-        if self.config.room_at_launch and (found := self._room(take=False)).room < 1:
+        if self.config.room_at_launch and (refused := admission.refusal(self._room(take=False))):
             claims.update(key, json.dumps({"state": "ready"}).encode(), revision)
-            raise SpawnUnavailable(f"spawn refused: {admission.refusal(found)}", admission.refusal(found))
+            raise SpawnUnavailable(f"spawn refused: {refused}", refused)
         intent = json.dumps({"state": "launching", "owner": self.config.hive, "name": request.name}).encode()
         revision = claims.update(key, intent, revision)
         request = replace(
@@ -408,7 +413,8 @@ class Spoke:
             harness = outcome.value.get("harness", "") if isinstance(outcome.value, dict) else ""
             self.tasks.failed(event, harness, outcome.detail)
             raise RuntimeError(f"spawn {outcome.status}: {outcome.detail}")
-        self.committed.launched(self.clock())
+        if self.committed:
+            self.committed.launched(self.clock())
         placed = outcome.value
         started = Envelope(
             id=f"started:{key}",
