@@ -165,10 +165,8 @@ def open_read(services: Services, slug: str, path: str, query: dict[str, Any]) -
     window = [
         (
             at,
-            {
-                **row,
-                "marks": {"frozen": f"{path}/{row.get('id')}" in frozen, "held": f"{path}/{row.get('id')}" in held},
-            },
+            row.update(marks={"frozen": f"{path}/{row.get('id')}" in frozen, "held": f"{path}/{row.get('id')}" in held})
+            or row,
         )
         for at, row in ordered[start:stop]
     ]
