@@ -69,9 +69,14 @@ def _lines(known_hosts: Path) -> list[str]:
     return known_hosts.read_text().splitlines() if known_hosts.is_file() else []
 
 
+def _hosts(line: str) -> list[str]:
+    fields = line.split()
+    return fields[0].split(",") if fields else []
+
+
 def host_keys(known_hosts: Path, target: str) -> tuple[str, ...]:
     host = machine.known_host(target)
-    return tuple(line for line in _lines(known_hosts) if host in line.split(" ", 1)[0].split(","))
+    return tuple(line for line in _lines(known_hosts) if host in _hosts(line))
 
 
 def record(saved: dict[str, SavedMachine], targets: dict[str, str], names: set[str], known_hosts: Path) -> None:

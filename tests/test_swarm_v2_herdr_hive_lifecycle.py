@@ -449,7 +449,8 @@ def test_a_forgotten_hive_is_restored_once_live_with_its_saved_host_key(
 def test_saved_machines_hold_their_own_host_keys_and_survive_service_recreation(tmp_path: Path) -> None:
     service, client, _ = setup(tmp_path, NOW)
     known = tmp_path / ".ssh" / "known_hosts"
-    known.write_text(f"devbox ssh-ed25519 other\n[10.10.30.207]:2226 ssh-ed25519 other\n{KEY}\n")
+    alias = "alias,[10.10.30.207]:2225\tssh-ed25519 alias"
+    known.write_text(f"devbox ssh-ed25519 other\n\n[10.10.30.207]:2226 ssh-ed25519 other\n{alias}\n{KEY}\n")
     service.run_pass()
     placement = operator_setup.Placement(tmp_path / "operator-state")
     placement.state.parent.mkdir(parents=True)
@@ -457,12 +458,14 @@ def test_saved_machines_hold_their_own_host_keys_and_survive_service_recreation(
     saved = operator_setup._saved(placement)
     assert saved is not None
     replacement = recreated(service, saved)
+    resumed = json.loads(json.dumps(replacement.saved()))["hive_machines"]
     client.machines.pop(0)
     client.ready.add(TARGET)
 
     replacement.run_pass()
 
-    assert saved["hive_machines"] == {LABEL: {"target": TARGET, "host_keys": [KEY]}}
+    assert saved["hive_machines"] == {LABEL: {"target": TARGET, "host_keys": [alias, KEY]}}
+    assert resumed == saved["hive_machines"]
     assert client.adds(LABEL) == 1
 
 
@@ -534,6 +537,30 @@ def test_a_restore_without_a_saved_host_key_leaves_known_hosts_absent(tmp_path: 
 
     assert client.adds(LABEL) == 1
     assert not known.exists()
+
+
+@pytest.mark.feature("herdr-hive-lifecycle")
+def test_restore_moves_past_skipped_and_failed_hives_within_the_herdr_timeout(tmp_path: Path) -> None:
+    timeouts: list[int] = []
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        timeouts.append(kwargs["timeout"])
+        return subprocess.CompletedProcess(argv, 1 if argv[-1] == "ssh://worker@failing" else 0, "", "refused")
+
+    live: dict[str, dict[str, Any]] = {"hive-a": {"draining": "yes"}, "hive-b": {}, "hive-c": {}}
+    saved = {
+        "hive-a": hive_lifecycle.SavedMachine("ssh://worker@hive-a", ()),
+        "hive-b": hive_lifecycle.SavedMachine("ssh://worker@failing", ()),
+        "hive-c": hive_lifecycle.SavedMachine("ssh://worker@hive-c", ()),
+    }
+
+    lines = hive_lifecycle.restore(live, {}, {}, saved, tmp_path / "known_hosts", run)
+
+    assert lines == [
+        "could not restore herdr machine hive-b: herdr exited 1: refused",
+        "restored herdr machine hive-c from ssh://worker@hive-c",
+    ]
+    assert timeouts == [machine.HERDR_TIMEOUT_S, machine.HERDR_TIMEOUT_S]
 
 
 @pytest.mark.feature("herdr-hive-lifecycle")
