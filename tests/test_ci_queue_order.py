@@ -128,11 +128,15 @@ def test_one_running_head_shard_does_not_release_the_rest(queue: dict[str, Any])
 
 
 @pytest.mark.feature("queue-head-runner-admission")
-def test_every_head_shard_starts_before_descendant_demand_is_released(queue: dict[str, Any]) -> None:
+def test_every_head_shard_starts_before_descendant_demand_is_released(
+    queue: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
     plans: dict[tuple[int, int], set[str] | None] = {}
     assert not _admitted(queue, plans)
+    assert not capsys.readouterr().out
     queue["repos/owner/repo/actions/runs/10/attempts/1/jobs"][-1].update(status="in_progress", runner_id=4)
     assert _admitted(queue, plans)
+    assert capsys.readouterr().out.strip() == "Predecessor run 10 attempt 1 assigned all 2 original shards"
     assert queue["calls"].count("repos/owner/repo/actions/artifacts/20/zip") == 1
 
 
@@ -290,6 +294,7 @@ def test_a_successful_completed_predecessor_has_no_remaining_runner_demand(queue
         "workflow_runs"
     ][0]
     run.update(status="completed", conclusion="success")
+    queue["repos/owner/repo/actions/runs/10"].update(status="completed", conclusion="success")
     assert _admitted(queue)
     assert "repos/owner/repo/actions/runs/10/attempts/1/jobs" not in queue["calls"]
 
@@ -386,3 +391,25 @@ def test_a_different_unexpired_artifact_cannot_replace_the_split_plan(queue: dic
     queue["repos/owner/repo/actions/runs/10/attempts/1/jobs"][-1].update(status="in_progress", runner_id=4)
     assert not _admitted(queue)
     assert "repos/owner/repo/actions/artifacts/20/zip" not in queue["calls"]
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_a_completed_old_attempt_cannot_release_a_retried_predecessor(queue: dict[str, Any]) -> None:
+    run = queue["repos/owner/repo/actions/workflows/test.yml/runs?event=merge_group&head_sha=base&per_page=100"][
+        "workflow_runs"
+    ][0]
+    run.update(status="completed", conclusion="success")
+    queue["repos/owner/repo/actions/runs/10"].update(run_attempt=2, status="queued", conclusion=None)
+    assert not _admitted(queue)
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+@pytest.mark.parametrize("job_name", ["collect (3.12)", "test-count", "unit (3.12, 1)"])
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled", "timed_out"])
+def test_failed_assigned_jobs_cannot_release_descendant_demand(
+    queue: dict[str, Any], job_name: str, conclusion: str
+) -> None:
+    jobs = queue["repos/owner/repo/actions/runs/10/attempts/1/jobs"]
+    jobs[-1].update(status="in_progress", runner_id=4)
+    next(job for job in jobs if job["name"] == job_name).update(status="completed", conclusion=conclusion, runner_id=5)
+    assert not _admitted(queue)
