@@ -506,7 +506,7 @@ def test_a_reaped_or_retried_unit_of_a_demoted_head_goes_back_behind_live_units_
 
 
 @pytest.mark.feature("lab-lease-live-groups-first")
-def test_a_second_demote_marks_nothing_and_a_demote_leaves_the_heads_units_of_other_classes_in_place(
+def test_a_second_demote_marks_nothing_through_plain_pipelines_and_leaves_the_heads_units_of_other_classes_in_place(
     jobs: queue.Queue, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pending = f"{queue.PREFIX}pending"

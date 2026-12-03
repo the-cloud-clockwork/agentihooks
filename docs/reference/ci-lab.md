@@ -2661,10 +2661,10 @@ key; the builders are pure and read no file, clock or network.
    the order of `delivery.CLASSES` (hotfix, pull request, queue, promotion, backfill), and first in
    first out inside a class, except that the queue class jobs of a merge group head the dev branch
    already reaches lease after every other queue class job, first in first out among themselves:
-   `Queue.demote` marks them with `queue.LAG`, half a class band, and moves the pending ones that far
-   back, which keeps them ahead of promotion work. A unit that a more urgent grade enqueues again
-   while it is still pending moves to that class and keeps its place there by its sequence number,
-   dropping any demote mark; a leased job is left alone,
+   `Queue.demote` marks them with `queue.LAG`, half a class band, and moves the pending ones that
+   far back, which keeps them ahead of promotion work. A unit that a more urgent grade enqueues
+   again while it is still pending moves to that class and keeps its place there by its sequence
+   number, dropping any demote mark; a leased job is left alone,
    and so is a finished one that ended with a verdict, while a finished job that ended without a
    verdict, lost, crashed or unable to run, is replaced by a fresh pending job with its attempts
    reset, so a grade that needs the unit, a rerequest included, runs it again. A job enqueued with
@@ -2673,9 +2673,10 @@ key; the builders are pure and read no file, clock or network.
    `queue.PAGE` (64) jobs at a time, so a poll that fills its free slots from the first page reads
    one page.
 6. Expired leases requeue while `lab.retry.lost` of the repository's dev `delivery.yaml` allows (once by
-   default); the next loss is `lost`. A requeued or retried job takes a fresh sequence number and keeps
-   its demote mark, so a merged head's job goes back behind every live merge group's. A job that
-   settles, `done` when its worker completes it or `lost` when reaping gives up, keeps its job hash and its head's done set for `Settings.retention_ms`
+   default); the next loss is `lost`. A requeued or retried job takes a fresh sequence number and
+   keeps its demote mark, so a merged head's job goes back behind every live merge group's. A job
+   that settles, `done` when its worker completes it or `lost` when reaping gives up, keeps its job
+   hash and its head's done set for `Settings.retention_ms`
    (`queue.RETENTION_MS`, six hours) and then expires; a requeue or a retry clears the expiry. No
    transition writes the old global done set `agentihooks-ci:queue:done` any more: each pass drains at
    most `DRAINED_PER_PASS` (500) of the jobs it still names, giving each done or lost one the same
