@@ -185,6 +185,7 @@ def test_a_unit_whose_queued_job_vanished_is_dropped_on_the_next_pass(lab: Calla
     assert grade.run in run.lab.client.smembers(scheduler.LIVE)
 
 
+@pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
 def test_a_finished_job_its_retry_policy_reruns_goes_back_to_pending_and_leaves_its_grade_unwritten(
     lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
