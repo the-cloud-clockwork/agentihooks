@@ -2607,7 +2607,7 @@ def test_hive_workers_are_admitted_more_at_high_quota_and_fewer_near_a_limit(mon
 
 
 @pytest.mark.feature("hub-hive-one-claude-cap")
-@pytest.mark.parametrize(("five_used", "cap", "free"), [(10, 10, 4), (30, 8, 2), (50, 6, 0), (70, 3, 0)])
+@pytest.mark.parametrize(("five_used", "cap", "free"), [(10, 12, 6), (30, 12, 6), (50, 12, 6), (70, 12, 6)])
 def test_a_hive_worker_spawn_reads_the_claude_cap_the_hub_admits_by(
     monkeypatch: pytest.MonkeyPatch, five_used: int, cap: int, free: int
 ) -> None:

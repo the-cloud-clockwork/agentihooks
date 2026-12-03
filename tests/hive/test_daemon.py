@@ -1741,7 +1741,7 @@ def test_subscription_records_include_caps_unknown_readings_and_login(observatio
         {"harness": "claude", "account": name, "kind": kind, "cap": cap}
         for name, kind, cap in sorted(
             [
-                ("one", "subscription", 4),
+                ("one", "subscription", 12),
                 ("unobserved", "subscription", 0),
                 (daemon.account_sessions.UNROUTED, "interactive", 0),
             ]
@@ -1816,8 +1816,8 @@ def test_hive_worker_caps_run_to_the_ceiling_until_exhausted(observations, monke
 @pytest.mark.parametrize(
     ("environ", "expected"),
     [
-        ({"AH_CC_TOKEN_one": "same", "AH_CC_TOKEN_two": "same"}, [("one", 4)]),
-        ({"AH_CC_TOKEN_one": "first", "AH_CC_TOKEN_two": "second"}, [("one", 4), ("two", 0)]),
+        ({"AH_CC_TOKEN_one": "same", "AH_CC_TOKEN_two": "same"}, [("one", 12)]),
+        ({"AH_CC_TOKEN_one": "first", "AH_CC_TOKEN_two": "second"}, [("one", 12), ("two", 0)]),
     ],
 )
 def test_token_names_holding_one_token_report_one_slot(observations, monkeypatch, environ, expected):

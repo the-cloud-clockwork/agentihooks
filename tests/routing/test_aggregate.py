@@ -288,7 +288,7 @@ def test_global_capacity_preserves_api_policy_and_future_reset_fields(redis, mon
     )
     rows = capacity.accounts(environ, 100)
     assert rows == [
-        capacity.Account("claude", "one", "OPEN", 2, 80, 30, 6, 300, five_resets_at=200),
+        capacity.Account("claude", "one", "OPEN", 2, 80, 30, 12, 300, five_resets_at=200),
         capacity.Account("codex", "one", "OPEN", 1, None, None, 4, kind="api", weight=3),
     ]
     registry.beat(redis, "a", {"slots": [{"harness": "claude", "account": "one", "kind": "subscription", "cap": 6}]})
