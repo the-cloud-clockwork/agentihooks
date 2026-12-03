@@ -15,7 +15,7 @@ from functools import partial
 from itertools import accumulate
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
-from typing import Any, cast
+from typing import Any, TypeGuard
 
 BASEDPYRIGHT_VERSION = "1.40.2"
 BASELINE = Path("tests/TYPE_BASELINE.json")
@@ -224,18 +224,19 @@ def imported(path: str, source: bytes) -> set[str]:
     return {prefix for name in names for prefix in accumulate(name.split("."), lambda left, right: f"{left}.{right}")}
 
 
-def _import_records(cache: Path, parser: str) -> dict[str, Any]:
+def _mapping(value: object) -> TypeGuard[dict[str, object]]:
+    return isinstance(value, dict)
+
+
+def _import_records(cache: Path, parser: str) -> dict[str, object]:
     try:
-        record = json.loads(cache.read_text())
+        record: object = json.loads(cache.read_text())
     except (OSError, ValueError):
         return {}
-    if not isinstance(record, dict):
+    if not (_mapping(record) and record.get("parser") == parser):
         return {}
-    document = cast(dict[str, Any], record)
-    if document.get("parser") != parser:
-        return {}
-    sources = document.get("sources")
-    return cast(dict[str, Any], sources) if isinstance(sources, dict) else {}
+    sources = record.get("sources")
+    return sources if _mapping(sources) else {}
 
 
 def _save_imports(cache: Path, record: dict[str, Any]) -> None:
@@ -250,35 +251,28 @@ def _save_imports(cache: Path, record: dict[str, Any]) -> None:
 
 
 def _parsed_imports(head: Path, files: list[str]) -> dict[str, set[str]]:
-    identity = hashlib.sha256(str(head.resolve()).encode()).hexdigest()
     folder = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-    cache = folder / "agentihooks" / "type-imports" / f"{identity}.json"
+    cache = folder / "agentihooks" / "type-imports" / "imports.json"
     parser = hashlib.sha256(Path(__file__).read_bytes() + sys.version.encode()).hexdigest()
     records = _import_records(cache, parser)
-    current: dict[str, tuple[str, list[str]]] = {}
+    current: dict[str, str] = {}
     imports: dict[str, set[str]] = {}
-    stale = set(records) != set(files)
     for path in files:
         source = (head / path).read_bytes()
         digest = hashlib.sha256(source).hexdigest()
         entry = records.get(path)
-        if (
-            isinstance(entry, list)
-            and len(cast(list[object], entry)) == 2
-            and entry[0] == digest
-            and isinstance(entry[1], list)
-            and all(isinstance(name, str) for name in cast(list[object], entry[1]))
-        ):
-            names: set[str] = set(cast(list[str], entry[1]))
+        fields: list[str] = entry.split("\0") if isinstance(entry, str) else []
+        names: set[str]
+        if fields[:1] == [digest]:
+            names = set(fields[1:])
         else:
-            stale = True
             try:
                 names = imported(path, source)
             except SyntaxError:
                 names = set()
         imports[path] = names
-        current[path] = (digest, sorted(names))
-    if stale:
+        current[path] = "\0".join([digest, *sorted(names)])
+    if current != records:
         _save_imports(cache, {"parser": parser, "sources": current})
     return imports
 
