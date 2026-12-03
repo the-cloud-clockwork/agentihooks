@@ -1363,8 +1363,8 @@ WALL_CLOCK_SPLITS = {
     ],
     "tests/gates/test_push_stop_executor.py": [
         (
-            "test_a_pre_push_gate_that_overruns_is_stopped_by_the_gate_inside_the_stop_condition",
-            "test_a_pre_push_gate_that_overruns_is_stopped_inside_the_stop_condition",
+            "test_a_pre_push_gate_outlives_the_bounded_stop_condition",
+            "test_a_running_pre_push_gate_refuses_publication_through_the_executor",
         )
     ],
 }
