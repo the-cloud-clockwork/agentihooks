@@ -3963,21 +3963,24 @@
       "id": "hive-spoke-launch-time-room",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-root-launch-burst-proof",
-      "behaviour": "A hive lane spoke launches an admission only on a room reading taken when the hub's answer arrives, a late answer asked again on a later poll included, so admissions taken together while a reading had room no longer launch one per pass minutes later onto a host whose reading has none; with no room at launch the spoke gives the admission back through the spawn refusal path, the hub reopens the task with the refusal and holds it off the hive until the hive's capacity changes.",
+      "behaviour": "A hive lane spoke launches an admission only on a room reading taken when the hub's answer arrives, a late answer asked again on a later poll included, so admissions taken together while a reading had room no longer launch one per pass minutes later onto a host whose reading has none; with no room at launch the spoke gives the admission back through the spawn refusal path, the hub reopens the task with the refusal and holds it off the hive until the hive's capacity changes. A workstation master spoke, whose admission is local and immediate and whose reopen does nothing, launches on its take reading with no second one, so a master offer never spends its deliveries on launch time refusals.",
       "seam": "Spoke._spawn on the hive, through Spoke._apply and Spoke._ask_again",
       "tests": [
         "tests/hive/test_spoke.py::test_an_admission_answered_in_time_gives_its_claim_back_when_the_launch_reading_has_no_room",
-        "tests/hive/test_lanes.py::test_a_burst_of_late_admissions_launches_only_while_the_host_reading_has_room"
+        "tests/hive/test_lanes.py::test_a_burst_of_late_admissions_launches_only_while_the_host_reading_has_room",
+        "tests/hive/test_workstation.py::test_a_master_spoke_launches_on_its_take_reading_with_no_second_reading"
       ]
     },
     {
       "id": "hive-spoke-committed-launches",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-root-launch-burst-proof",
-      "behaviour": "The lane spokes of one hive share what they have committed: before a lane takes an offer, and again when it launches one, the room its reading allows is reduced by the offers the hive's other lanes hold and the launches the hive started since that lane's previous reading, so lanes polling in one beat with room for one admit exactly one.",
+      "behaviour": "The lane spokes of one hive share what they have committed, across every events swarm the hive serves: before a lane takes an offer the room its reading allows is reduced by the offers the hive's other lanes hold and the launches the hive started since that lane's previous reading, and when it launches one only by those launches, so lanes polling in one beat with room for one admit exactly one and a lane's admission is never refused at launch for offers other lanes still hold.",
       "seam": "Spoke._room on the hive, shared by the lane spokes lanes.spokes builds for one hive",
       "tests": [
-        "tests/hive/test_lanes.py::test_three_lanes_polling_in_one_beat_with_room_for_one_admit_exactly_one"
+        "tests/hive/test_lanes.py::test_three_lanes_polling_in_one_beat_with_room_for_one_admit_exactly_one",
+        "tests/hive/test_lanes.py::test_offers_other_lanes_hold_never_refuse_the_first_late_admission_at_launch",
+        "tests/hive/test_lanes.py::test_two_swarms_polling_in_one_beat_with_room_for_one_admit_exactly_one"
       ]
     },
     {
