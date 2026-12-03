@@ -140,10 +140,13 @@ def test_repeated_refused_writes_raise_one_health_finding_until_recovery(
         if beats == 4:
             assert current[0].measure == 3
             assert "scheduler:revision" in " ".join(current[0].evidence)
-            record = registry.show(redis, hive)["daemon_write_failures"]
+            stored = registry.show(redis, hive)
+            assert stored is not None
+            record = stored["daemon_write_failures"]
             assert len(record) == 1 and record[0]["count"] == 3
         if beats == 5:
-            assert registry.show(redis, hive)["daemon_write_failures"] == []
+            stored = registry.show(redis, hive)
+            assert stored is not None and stored["daemon_write_failures"] == []
             raise KeyboardInterrupt
 
     calls = 0
