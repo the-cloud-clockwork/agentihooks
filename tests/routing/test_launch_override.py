@@ -2,6 +2,7 @@ import pytest
 
 from scripts.routing import launch_override
 
+
 @pytest.mark.feature("custom-launch-command")
 def test_no_override_is_a_blank_string():
     assert launch_override.command("claude", {}) == ""

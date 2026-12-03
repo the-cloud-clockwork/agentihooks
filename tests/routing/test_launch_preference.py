@@ -2,6 +2,7 @@ import pytest
 
 from scripts.routing import launch_preference
 
+
 @pytest.mark.feature("bare-login-fallback-preference")
 def test_an_unset_preference_tries_the_pool_first(tmp_path):
     environ = {"AGENTIHOOKS_HOME": str(tmp_path)}
