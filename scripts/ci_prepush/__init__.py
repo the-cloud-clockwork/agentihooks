@@ -102,18 +102,50 @@ def _fragment_branch(root: Path, base: str) -> str:
     return tracked.removeprefix("refs/heads/")
 
 
+def _fragments_base(root: Path, base: str, merge_base: str, branch: str) -> str:
+    """Return the revision a push's fragments are graded against: the merge base, or a stacked branch's dependency tip.
+
+    That is the newest origin branch tip HEAD descends from that holds the merge base and is not merged into base,
+    other than the branch's own, so the open dependency's fragments count as base; a branch that merged base after its
+    dependency squash merged no longer holds that tip over the merge base and keeps the merge base.
+    """
+    own = f"refs/remotes/origin/{branch}"
+    tips = _git(
+        root,
+        "for-each-ref",
+        "--format=%(objectname) %(refname)",
+        "--sort=-committerdate",
+        "--contains",
+        merge_base,
+        "--merged",
+        "HEAD",
+        "--no-merged",
+        base,
+        "refs/remotes/origin/",
+    )
+    return next((tip for tip, ref in (line.split(" ", 1) for line in tips.splitlines()) if ref != own), merge_base)
+
+
 def _fragment_step(root: Path, base: str, revision: str, grade: Path) -> list[tuple[str, list[str]]]:
     """Return the changelog fragment step graded as CI's lint job grades a pull request.
 
     The checker comes from the base tip, as the lint job runs the dev tip copy, and grades the head against a snapshot
-    of the merge base fragments, so fragments the base gained or lost since the branch point count as neither added
-    nor changed.
+    of the merge base fragments, or of an open dependency's tip for a stacked branch, so fragments the base gained or
+    lost since the branch point count as neither added nor changed. A fragments base older than the changelog folder
+    leaves the step out with a notice.
     """
     if not _git(root, "ls-tree", base, FRAGMENT_GRADER):
         return []
     branch = _fragment_branch(root, base)
     if not branch:
         print("ci_prepush: changelog fragments skipped; HEAD is on no branch to name the fragment from.")
+        return []
+    revision = _fragments_base(root, base, revision, branch)
+    if not _git(root, "ls-tree", revision, FRAGMENTS):
+        print(
+            f"ci_prepush: changelog fragments skipped; the fragments base {revision[:12]} holds no {FRAGMENTS} folder "
+            "to grade against."
+        )
         return []
     grader = grade / "ci_changelog_fragments.py"
     grader.write_text(_git(root, "show", f"{base}:{FRAGMENT_GRADER}") + "\n")
