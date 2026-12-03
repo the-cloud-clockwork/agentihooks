@@ -331,7 +331,11 @@ def declared_publication(
         pr_url="https://github.com/example/repo/pull/8",
         worktree=str(final),
         branch_repo="git@github.com:example/repo.git",
-        pull_scopes={url: {"kind": "prerequisite", "scope": "Publish prerequisite"}},
+        pull_scopes={
+            "https://github.com/example/repo/pull/5": {"kind": "final", "scope": "Final delivery"},
+            "https://github.com/example/repo/pull/6": {"kind": "prerequisite", "scope": "Unrelated prerequisite"},
+            url: {"kind": "prerequisite", "scope": "Publish prerequisite"},
+        },
     )
     pull = {
         "state": "OPEN",
@@ -350,6 +354,8 @@ def declared_publication(
     def graphql(document: str, variables: dict[str, str]) -> dict[str, object]:
         queries.append(variables)
         if document == publish_queue.HEAD:
+            if variables == {"url": "https://github.com/example/repo/pull/6"}:
+                return {"resource": {**pull, "headRefName": "unrelated"}}
             assert variables == {"url": url}
             return {"resource": pull}
         assert variables == {"owner": "example", "name": "repo", "branch": "prerequisite"}
@@ -359,7 +365,14 @@ def declared_publication(
     monkeypatch.setattr(merge_queue, "graphql", graphql)
     monkeypatch.chdir(prerequisite)
     return SimpleNamespace(
-        publication=publication, root=prerequisite, final=final, original=original, pull=pull, url=url, queries=queries
+        publication=publication,
+        root=prerequisite,
+        final=final,
+        original=original,
+        pull=pull,
+        url=url,
+        queries=queries,
+        native_git=native,
     )
 
 
@@ -390,11 +403,17 @@ def test_publish_declared_prerequisite_preserves_final_binding(
     assert git(scenario.final, "ls-remote", "origin", "refs/heads/engineer-test").split()[0] == scenario.original
     assert publication.task == before
     assert publication.updates == []
-    assert scenario.queries == [{"url": scenario.url}, {"owner": "example", "name": "repo", "branch": "prerequisite"}]
+    assert scenario.queries == [
+        {"url": "https://github.com/example/repo/pull/6"},
+        {"url": scenario.url},
+        {"owner": "example", "name": "repo", "branch": "prerequisite"},
+    ]
 
 
 @pytest.mark.feature("swarm-publish-declared-prerequisite")
-@pytest.mark.parametrize("invalid", ["undeclared", "kind", "scope", "blank", "closed", "fork", "repository", "head"])
+@pytest.mark.parametrize(
+    "invalid", ["undeclared", "kind", "scope", "missing_scope", "blank", "closed", "fork", "repository", "head"]
+)
 def test_publish_invalid_prerequisite_refuses_before_mutation(
     declared_publication: SimpleNamespace, invalid: str
 ) -> None:
@@ -408,6 +427,8 @@ def test_publish_invalid_prerequisite_refuses_before_mutation(
     declaration = publication.task["pull_scopes"][scenario.url]
     if invalid == "undeclared":
         publication.task["pull_scopes"] = {}
+    elif invalid == "missing_scope":
+        declaration.pop("scope")
     elif invalid in ("kind", "scope", "blank"):
         declaration[{"kind": "kind", "scope": "scope", "blank": "scope"}[invalid]] = {
             "kind": "final",
@@ -459,6 +480,32 @@ def test_failed_prerequisite_grading_preserves_final_binding(
     assert git(scenario.root, "ls-remote", "origin", "refs/heads/prerequisite").split()[0] == scenario.original
     assert git(scenario.final, "ls-remote", "origin", "refs/heads/engineer-test").split()[0] == scenario.original
     assert publication.task == before
+    assert publication.updates == []
+
+
+@pytest.mark.feature("swarm-publish-declared-prerequisite")
+def test_prerequisite_session_root_uses_requested_worktree(
+    declared_publication: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm import publish
+    from scripts.swarm.runtime import REPO_VARIABLE
+
+    scenario = declared_publication
+    publication = scenario.publication
+
+    def ledger() -> SimpleNamespace:
+        return publication.ledger
+
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@test")
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_LANE", "ci")
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "t1")
+    monkeypatch.setenv(REPO_VARIABLE, str(publication.repo))
+    monkeypatch.setattr(publish, "LedgerClient", ledger)
+    monkeypatch.setattr(publish, "git", scenario.native_git)
+    git(scenario.root, "remote", "set-url", "origin", "git@github.com:example/repo.git")
+    monkeypatch.chdir(tmp_path)
+
+    assert publish.session_root("swarm", scenario.root) == scenario.root
     assert publication.updates == []
 
 
