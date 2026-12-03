@@ -1,0 +1,6 @@
+{
+  "scripts/master_claude_login.py:scripts.master_claude_login.x__rendered_settings:5beaa9d3c12457fcd2f6777f733ac7a05f52ef41fdb25ed79dfd7ccc2643b7b1": {
+    "reader": "standards_reader",
+    "reason": "typing.cast returns its second argument unchanged and ignores its first (type) argument, so replacing that argument with None, an upper-cased string or an XX-wrapped string alters no value returned or written by _rendered_settings or refresh_settings."
+  }
+}
