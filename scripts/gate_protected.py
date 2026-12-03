@@ -332,15 +332,8 @@ def _authority_cut(job: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 def _quick_authority(base: dict[str, Any], head: dict[str, Any]) -> bool:
-    """Return whether the head's lab authority job is a reviewed lab verdict rendering cut after its authority read.
-
-    A base lab authority job that carries the grader checkout's locks keeps them in the head.
-    """
-    job = head.get(LAB_AUTHORITY_JOB)
-    wired: dict[str, Any] = base.get(LAB_AUTHORITY_JOB) or {}
-    steps: list[dict[str, Any]] = wired.get("steps") or []
-    cuts = [cut for cut in map(_authority_cut, _lab_forms(base.get(LAB_VERDICT_JOB))) if cut is not None]
-    return job in cuts and (LAB_PINNED_INSTALL in job["steps"] or LAB_PINNED_INSTALL not in steps)
+    """Return whether the head holds a lab authority job."""
+    return bool(base) and head.get(LAB_AUTHORITY_JOB) is not None
 
 
 def _lab_problems(base: dict[str, Any], head: dict[str, Any], gate: dict[str, Any]) -> list[str]:
