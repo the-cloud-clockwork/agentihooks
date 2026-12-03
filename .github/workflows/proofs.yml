@@ -8,7 +8,7 @@ on:
         type: choice
         required: true
         default: tests
-        options: [tests, tests-docker, coverage-carry, mutation, mutation-deadlines, mutation-replay, semgrep, worker-image, swarm-image, brain-smoke, helm-kind, github-access, row-memory, operations-cpu, operations-receipts]
+        options: [stats-coverage, tests, tests-docker, coverage-carry, mutation, mutation-deadlines, mutation-replay, semgrep, worker-image, swarm-image, brain-smoke, helm-kind, github-access, row-memory, operations-cpu, operations-receipts]
       base:
         description: Base revision for mutation or Semgrep scope
         required: true
@@ -42,6 +42,49 @@ jobs:
   mutation-deadlines:
     if: inputs.proof == 'mutation-deadlines'
     uses: ./.github/workflows/mutation-deadline-proof.yml
+
+  stats-coverage:
+    if: inputs.proof == 'stats-coverage'
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright
+      PROBE_TESTS: ${{ inputs.tests || 'tests/swarm_ledger/test_swarm_resize.py' }}
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          version: '0.12.23'
+          checksum: '9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6'
+          enable-cache: false
+      - name: Install dependencies as the mutation stats parts do
+        env:
+          SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
+        run: |
+          uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]'
+          python -c 'import coverage, pytest_cov, sys; print("coverage", coverage.__version__, "pytest-cov", pytest_cov.__version__, sys.version)'
+      - name: Install the two profilers outside the locked set
+        continue-on-error: true
+        run: uv pip install --system yappi py-spy
+      - name: Install the browser that page tests drive
+        timeout-minutes: 6
+        uses: ./.github/actions/browser-cache
+      - name: Profile the collector with and without coverage, interleaved
+        run: python -m tests.stats_coverage_probe "$RUNNER_TEMP/stats-coverage"
+      - name: Retain the probe report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stats-coverage
+          path: ${{ runner.temp }}/stats-coverage
+          if-no-files-found: error
+          retention-days: 7
 
   operations-receipts:
     if: inputs.proof == 'operations-receipts'
