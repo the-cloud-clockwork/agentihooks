@@ -8737,6 +8737,7 @@
         "tests/swarm/test_autoscaler_watch.py::test_the_count_survives_a_failed_read_and_raises_on_the_next_failure",
         "tests/swarm/test_autoscaler_watch.py::test_node_groups_without_node_counts_read_as_zero_nodes_and_the_group_with_counts_keeps_them",
         "tests/swarm/test_autoscaler_watch.py::test_a_node_group_scaling_up_from_zero_reads_no_ready_nodes_and_raises_on_its_late_launch",
+        "tests/swarm/test_autoscaler_watch.py::test_a_null_node_count_block_fails_the_read_naming_why",
         "tests/swarm/test_autoscaler_watch.py::test_each_node_group_record_lives_under_the_swarm_autoscaler_watch_key",
         "tests/swarm/test_autoscaler_watch.py::test_the_status_is_read_from_the_named_config_map_with_the_pod_environment",
         "tests/swarm/test_autoscaler_watch.py::test_a_raise_text_is_cut_to_the_length_the_ledger_takes",

@@ -59,7 +59,8 @@ def failed(code: str = REFUSED, message: str = "launch refused", since: str = EA
     return group(status="Backoff", code=code, message=message, since=since, **fields)
 
 
-def uncounted(name: str, target: int = 0, counts: str = "") -> str:
+def unregistered(name: str, target: int = 0, late: int | None = None) -> str:
+    counts = "" if late is None else f"    nodeCounts:\n      longUnregistered: {late}\n      unregistered: 0\n"
     return (
         f"- name: {name}\n"
         "  health:\n"
@@ -332,7 +333,7 @@ def test_the_count_survives_a_failed_read_and_raises_on_the_next_failure(
 def test_node_groups_without_node_counts_read_as_zero_nodes_and_the_group_with_counts_keeps_them(
     api: Callable[..., Api], store: RedisStore
 ) -> None:
-    api(status(uncounted(OTHER), group(), uncounted(IDLE)))
+    api(status(unregistered(OTHER), group(), unregistered(IDLE)))
     assert autoscaler_watch.alert_pass("sw", store, Ledger(), {}) == []
     zero = {"count": 0, "pair": None, "ready": 0, "late": 0, "reason": "none", "held": False}
     records = json.loads(store.redis.get(store.key("sw", "autoscaler-watch")))
@@ -343,11 +344,19 @@ def test_node_groups_without_node_counts_read_as_zero_nodes_and_the_group_with_c
 def test_a_node_group_scaling_up_from_zero_reads_no_ready_nodes_and_raises_on_its_late_launch(
     api: Callable[..., Api], store: RedisStore
 ) -> None:
-    launch = "    nodeCounts:\n      longUnregistered: 1\n      unregistered: 0\n"
-    api(status(uncounted(OTHER, target=1, counts=launch)))
+    api(status(unregistered(OTHER, target=1, late=1)))
     assert autoscaler_watch.alert_pass("sw", store, Ledger(), {}) == [f"raised the autoscaler alert for {OTHER}"]
     record = json.loads(store.redis.get(store.key("sw", "autoscaler-watch")))[OTHER]
     assert (record["ready"], record["late"]) == (0, 1)
+
+
+@pytest.mark.feature("swarm-autoscaler-scale-up-alert")
+def test_a_null_node_count_block_fails_the_read_naming_why(api: Callable[..., Api], store: RedisStore) -> None:
+    counts = unregistered(OTHER).replace("  health:\n", "  health:\n    nodeCounts: null\n")
+    registered = unregistered(OTHER, late=0).replace("    nodeCounts:\n", "    nodeCounts:\n      registered: null\n")
+    api(status(counts), status(registered))
+    why = f"read no autoscaler status from {NAME}: AttributeError: 'NoneType' object has no attribute 'get'"
+    assert passes(store, Ledger(), 2) == [[why], [why]]
 
 
 @pytest.mark.feature("swarm-autoscaler-scale-up-alert")
