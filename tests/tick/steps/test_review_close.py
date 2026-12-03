@@ -539,6 +539,10 @@ def test_merge_group_identity_requires_its_kind_and_complete_commit_url() -> Non
     unrelated = {"id": "review-other-head", "description": f"Review {REPO}/commit/head."}
     assert module._pull_of(unrelated, found, SLUG) == ""
     assert module._pull_of({"id": "review-mq-head", "description": f"Review {REPO}/tree/head."}, found, SLUG) == ""
+    titled = task("mq", {"repository": REPO, "head": "head", "number": 7})
+    for head in ("", "head/extra"):
+        invalid = {**titled, "description": f"Review {REPO}/commit/{head}."}
+        assert module._pull_of(invalid, found, SLUG) == ""
 
 
 @pytest.mark.feature("swarm-review-close")
@@ -769,9 +773,15 @@ def test_merge_group_reviews_without_a_group_record_resolve_the_pull_their_title
     titled = task("mq", {"repository": REPO, "head": "gone", "number": 17})
     other = {**titled, "title": "Review the merge queue group for pull request 17 of gadgets"}
     unnumbered = task("mq", {"repository": REPO, "head": "gone", "number": None})
+    untitled = dict(titled)
+    del untitled["title"]
     record.remember_group(found, SLUG, record.Group(REPO, "kept", "dev", 0))
     kept = task("mq", {"repository": REPO, "head": "kept", "number": 18})
     assert module._pull_of(titled, found, SLUG) == f"{REPO}/pull/17"
+    for title in (titled["title"].lower(), titled["title"].upper()):
+        assert module._pull_of({**titled, "title": title}, found, SLUG) == f"{REPO}/pull/17"
+    assert module._pull_of(titled, found, SLUG, from_title=False) == ""
+    assert module._pull_of(untitled, found, SLUG) == ""
     assert module._pull_of(other, found, SLUG) == module._pull_of(unnumbered, found, SLUG) == ""
     assert module._pull_of(kept, found, SLUG) == ""
 
