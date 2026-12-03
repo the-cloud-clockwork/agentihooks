@@ -351,12 +351,31 @@ def test_a_node_group_scaling_up_from_zero_reads_no_ready_nodes_and_raises_on_it
 
 
 @pytest.mark.feature("swarm-autoscaler-scale-up-alert")
-def test_a_null_node_count_block_fails_the_read_naming_why(api: Callable[..., Api], store: RedisStore) -> None:
-    counts = unregistered(OTHER).replace("  health:\n", "  health:\n    nodeCounts: null\n")
-    registered = unregistered(OTHER, late=0).replace("    nodeCounts:\n", "    nodeCounts:\n      registered: null\n")
-    api(status(counts), status(registered))
-    why = f"read no autoscaler status from {NAME}: AttributeError: 'NoneType' object has no attribute 'get'"
-    assert passes(store, Ledger(), 2) == [[why], [why]]
+def test_a_null_node_count_or_registered_block_reads_as_zero_nodes(api: Callable[..., Api], store: RedisStore) -> None:
+    api(
+        status(
+            f"- name: {OTHER}\n  health:\n    nodeCounts: null\n    cloudProviderTarget: 0\n    minSize: 0\n"
+            "    maxSize: 4\n  scaleUp:\n    status: NoActivity\n",
+            f"- name: {IDLE}\n  health:\n    nodeCounts:\n      registered: null\n      longUnregistered: 0\n"
+            "    cloudProviderTarget: 0\n    minSize: 0\n    maxSize: 4\n  scaleUp:\n    status: NoActivity\n",
+        )
+    )
+    assert autoscaler_watch.alert_pass("sw", store, Ledger(), {}) == []
+    records = json.loads(store.redis.get(store.key("sw", "autoscaler-watch")))
+    assert {name: (record["ready"], record["late"]) for name, record in records.items()} == {
+        OTHER: (0, 0),
+        IDLE: (0, 0),
+    }
+
+
+@pytest.mark.feature("swarm-autoscaler-scale-up-alert")
+def test_a_backoff_without_its_error_code_and_message_still_counts_and_raises(
+    api: Callable[..., Api], store: RedisStore
+) -> None:
+    api(status(failed(code="", since=EARLY)), status(failed(code="", since=LATE)))
+    ledger = Ledger()
+    assert passes(store, ledger, 2) == [[], [RAISED]]
+    assert ledger.raised == [("sw", "autoscaler", alert(2, ": "))]
 
 
 @pytest.mark.feature("swarm-autoscaler-scale-up-alert")
