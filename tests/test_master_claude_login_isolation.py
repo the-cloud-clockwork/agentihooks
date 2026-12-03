@@ -4,7 +4,7 @@ import pytest
 
 from scripts import master_claude_login as login
 from scripts.profiles import render
-from tests.test_profile_render import _write
+from tests.test_profile_render import _commit, _write
 from tests.test_profile_render import world as world
 
 ROLES = ("master", "engineer", "cicd", "planner")
@@ -53,3 +53,42 @@ def test_the_master_home_keeps_every_rendered_setting_and_hook(roles):
     target = login.build(homes["master"])
     assert (target / "settings.json").read_bytes() == (homes["master"] / "settings.json").read_bytes()
     assert (target / "CLAUDE.md").read_bytes() == (homes["master"] / "CLAUDE.md").read_bytes()
+
+
+@pytest.mark.feature("init-master-login-settings")
+def test_init_leaves_the_main_claude_settings_unchanged(roles):
+    login.build(_homes()["master"])
+    main = roles["home"] / ".claude" / "settings.json"
+    before = main.read_bytes()
+    roles["install"]._rerender_profile_homes("claude")
+    assert main.read_bytes() == before
+
+
+@pytest.mark.feature("init-master-login-settings")
+def test_init_keeps_the_master_login_and_its_own_settings_keys(roles):
+    target = login.build(_homes()["master"])
+    grant = json.dumps({login.GRANT: {"refreshToken": "r"}})
+    (target / login.CREDENTIALS).write_text(grant)
+    settings = target / "settings.json"
+    own = {"claude-opus-5-5": {"autoCompactWindow": 5}}
+    settings.write_text(json.dumps({**json.loads(settings.read_text()), "modelSettings": own}))
+    config = (target / login.CONFIG).read_bytes()
+    roles["install"]._rerender_profile_homes("claude")
+    assert (target / login.CREDENTIALS).read_text() == grant
+    assert (target / login.CONFIG).read_bytes() == config
+    assert json.loads(settings.read_text())["modelSettings"] == own
+
+
+@pytest.mark.feature("init-master-login-settings")
+def test_init_brings_new_rendered_settings_into_the_master_login_home(roles):
+    target = login.build(_homes()["master"])
+    env = {"BUNDLE_FLAG": "1", "DISABLE_AUTO_COMPACT": "1", "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "1000000"}
+    overrides = {"autoCompactWindow": 1000000, "env": env}
+    _write(roles["bundle"] / ".claude" / "settings.overrides.json", json.dumps(overrides))
+    _commit(roles["bundle"], "compaction off")
+    roles["install"]._rerender_profile_homes("claude")
+    settings = json.loads((target / "settings.json").read_text())
+    assert settings["autoCompactWindow"] == 1000000
+    assert settings["env"]["DISABLE_AUTO_COMPACT"] == "1"
+    assert settings["env"]["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] == "1000000"
+    assert settings == json.loads((render.profile_dir("master") / "claude" / "settings.json").read_text())
