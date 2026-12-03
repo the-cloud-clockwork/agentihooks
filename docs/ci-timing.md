@@ -2609,7 +2609,7 @@ unchanged `ci_gate_queue.normalize`, with SHA256
 The recorded selection has 269 selectors; part three of ten executes 110 nodes
 and exercises one nonempty normalization ownership mapping.
 
-Both variants use `anton-oss-batch`, Python 3.12.15, sixteen affinity CPUs with a
+Both variants use the existing batch runner class, Python 3.12.15, sixteen affinity CPUs with a
 three CPU quota, an eight GiB memory limit, the same dependency lock, cold
 statistics caches and the same part topology. CPU profiling is disabled. Input
 manifests record actual hashes and resource limits for every job.
