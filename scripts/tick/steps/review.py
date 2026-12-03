@@ -351,13 +351,15 @@ def _untracked_terminal(state: ReviewState, urls: list[str]) -> set[str]:
             return set()
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         return set()
-    data = body.get("data") if isinstance(body, dict) else None
+    data = cast(dict[str, Any], body).get("data") if isinstance(body, dict) else None
     if not isinstance(data, dict):
         return set()
+    values = cast(dict[str, Any], data)
     return {
         url.lower()
         for index, url in enumerate(batch)
-        if isinstance(value := data.get(f"p{index}"), dict) and value.get("state") in ("MERGED", "CLOSED")
+        if isinstance(value := values.get(f"p{index}"), dict)
+        and cast(dict[str, Any], value).get("state") in ("MERGED", "CLOSED")
     }
 
 

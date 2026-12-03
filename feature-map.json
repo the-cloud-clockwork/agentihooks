@@ -117,6 +117,7 @@
         "tests/tick/steps/test_review_close.py::test_backfill_without_untracked_merge_group_pulls_asks_github_nothing",
         "tests/tick/steps/test_review_close.py::test_backfill_asks_github_for_at_most_ten_untracked_pulls_in_one_document",
         "tests/tick/steps/test_review_close.py::test_open_untracked_pulls_rotate_through_the_ten_pull_cap_across_passes",
+        "tests/tick/steps/test_review_close.py::test_github_cursor_reaches_every_pull_across_multiple_backfill_windows",
         "tests/tick/steps/test_review_close.py::test_refused_github_reads_close_only_what_their_body_shows_and_keep_the_pass",
         "tests/tick/steps/test_review_close.py::test_github_bodies_without_a_terminal_state_close_nothing",
         "tests/tick/steps/test_review_close.py::test_merge_group_reviews_without_a_group_record_resolve_the_pull_their_title_names",

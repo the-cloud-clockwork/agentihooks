@@ -706,6 +706,23 @@ def test_open_untracked_pulls_rotate_through_the_ten_pull_cap_across_passes() ->
 
 
 @pytest.mark.feature("swarm-review-close")
+def test_github_cursor_reaches_every_pull_across_multiple_backfill_windows() -> None:
+    bus, found, ledger = open_bus(BusConfig()), store(), ClosingLedger()
+    numbers = [*range(1000, 1050), *range(2000, 2050)]
+    rows = [{**untracked_group(found, number), "id": f"review-mq-{index:03d}"} for index, number in enumerate(numbers)]
+    source = FakeSourceControl({"graph": {"data": {f"p{index}": {"state": "OPEN"} for index in range(10)}}})
+    for _ in range(10):
+        assert backfill(bus, ledger, found, source, *rows) == []
+    asked = [set(cast(Mapping[str, str], variables).values()) for _, variables in graphs(source)]
+    assert all(len(batch) <= 10 for batch in asked)
+    assert set().union(*asked) == {f"{REPO}/pull/{number}" for number in numbers}
+    source.answers["graph"] = {"data": {f"p{index}": {"state": "MERGED"} for index in range(10)}}
+    for _ in range(10):
+        backfill(bus, ledger, found, source, *rows)
+    assert scoped(ledger) == {f"tasks/{row['id']}/out_of_scope" for row in rows}
+
+
+@pytest.mark.feature("swarm-review-close")
 @pytest.mark.parametrize(
     ("error", "closes"),
     [
