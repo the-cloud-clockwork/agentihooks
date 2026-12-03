@@ -240,14 +240,14 @@ class Room:
     def building(self, url: str) -> int | None:
         """The entries the dev merge queue of ``url``'s repository builds or waits to build, read at most once per
         pass and repository and raised by each pull request this pass queued there; None when GitHub did not answer."""
-        repository = url.partition("/pull/")[0]
+        repository = url.rpartition("/pull/")[0]
         if repository not in self.entries:
             self.entries[repository] = self.read(url)
         return self.entries[repository]
 
     def took(self, url: str) -> None:
         """Count one pull request this pass queued in ``url``'s repository as one more building entry."""
-        repository = url.partition("/pull/")[0]
+        repository = url.rpartition("/pull/")[0]
         found = self.entries.get(repository)
         if found is not None:
             self.entries[repository] = found + 1
@@ -308,11 +308,11 @@ def _turn(run: Pass, row: dict[str, Any]) -> tuple[bool, int]:
     from scripts.swarm import queue_priority
 
     try:
-        ahead = queue_priority.entitled(run.ledger, run.slug, [row])
+        behind = not queue_priority.entitled(run.ledger, run.slug, [row])
     except (OSError, SwarmError):
-        ahead = False
+        behind = True
     found = record(run.store, run.slug, row["id"])
-    return not ahead, found["at"] if found else run.now_ms
+    return behind, found["at"] if found else run.now_ms
 
 
 def _roomless(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> bool:

@@ -32,7 +32,7 @@ _fixtures = merging
 OTHER = "https://github.com/o/r/pull/8"
 PEER = "engineer@a1b2c3-0002"
 FULL = "the merge queue holds {building} entries building or waiting and this swarm allows 2"
-STATES = ["AWAITING_CHECKS", "QUEUED", "MERGEABLE", "UNMERGEABLE", "LOCKED", "AWAITING_CHECKS"]
+STATES = ["AWAITING_CHECKS", "QUEUED", "MERGEABLE", "UNMERGEABLE", "LOCKED", "AWAITING_CHECKS", "MERGEABLE"]
 
 
 class Covered(Ledger):
@@ -82,11 +82,13 @@ def passing(merging: SimpleNamespace, limit: Any, now: int = NOW, ledger: Any = 
     return ready.merge_pass(run, merging.rows)
 
 
-def answering(monkeypatch: pytest.MonkeyPatch, answer: Any, seen: list[tuple[str, dict[str, str]]]) -> None:
+def answering(
+    monkeypatch: pytest.MonkeyPatch, answer: Any, seen: list[tuple[str, dict[str, str], Callable[..., Any]]]
+) -> None:
     """Answer every merge queue GraphQL read with ``answer``, raising it when it is an exception."""
 
     def graphql(query: str, variables: dict[str, str], run: Callable[..., Any] = print) -> Any:
-        seen.append((query, variables))
+        seen.append((query, variables, run))
         if isinstance(answer, Exception):
             raise answer
         return answer
@@ -124,11 +126,14 @@ def test_swarm_set_stores_the_merge_group_limit_and_zero_turns_it_off(env: tuple
 
 @pytest.mark.feature("merge-pass-queue-group-limit")
 def test_the_queue_read_counts_the_entries_that_build_or_wait_to_build(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: list[tuple[str, dict[str, str]]] = []
+    def runner(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("the answered read runs no command")
+
+    seen: list[tuple[str, dict[str, str], Callable[..., Any]]] = []
     nodes = [{"state": state} for state in STATES]
     answering(monkeypatch, {"resource": {"repository": {"mergeQueue": {"entries": {"nodes": nodes}}}}}, seen)
-    assert merge_queue.building(URL) == 3
-    assert seen == [(merge_queue.ENTRIES, {"url": URL})]
+    assert merge_queue.building(URL, runner) == 3
+    assert seen == [(merge_queue.ENTRIES, {"url": URL}, runner)]
     assert 'mergeQueue(branch: "dev")' in merge_queue.ENTRIES and "entries(first: 100)" in merge_queue.ENTRIES
 
 
@@ -278,6 +283,19 @@ def test_a_recovery_requeue_waits_for_room_in_the_merge_queue(merging: SimpleNam
 
 
 @pytest.mark.feature("merge-pass-queue-group-limit")
+def test_a_full_queue_holds_a_recovery_requeue_that_has_no_green_stall_running(merging: SimpleNamespace) -> None:
+    dequeued_transient(merging)
+    found = ready.record(merging.store, "sw", "t1")
+    assert found is not None
+    found.pop("green_since", None)
+    ready.save(merging.store, "sw", "t1", found)
+    merging.pulls[URL] = GREEN
+    assert passing(merging, room(2), NOW + 60_000 + ready.BACKOFF_MS) == []
+    held = ready.record(merging.store, "sw", "t1")
+    assert held is not None and held["room"] is True and "green_since" not in held
+
+
+@pytest.mark.feature("merge-pass-queue-group-limit")
 def test_a_requeue_after_a_green_drop_waits_for_room_in_the_merge_queue(
     merging: SimpleNamespace, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -301,3 +319,14 @@ def test_each_repository_merge_queue_has_its_own_room(merging: SimpleNamespace) 
     assert passing(merging, limit, ledger=Covered(merging.rows)) == [f"queued {elsewhere} for task t3"]
     assert reads == [URL, elsewhere] and merging.queued == [("queue", elsewhere)]
     assert limit.entries == {"https://github.com/o/r": 2, "https://github.com/o/s": 2}
+
+
+@pytest.mark.feature("merge-pass-queue-group-limit")
+def test_a_repository_named_pull_keeps_its_own_room() -> None:
+    url = "https://github.com/o/pull/pull/8"
+    reads: list[str] = []
+    limit = ready.Room(2, lambda read: reads.append(read) or 1)
+    assert limit.building(url) == 1
+    limit.took(url)
+    assert limit.building(url) == 2
+    assert reads == [url] and limit.entries == {"https://github.com/o/pull": 2}
