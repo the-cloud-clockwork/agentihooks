@@ -224,3 +224,70 @@ def test_a_second_caller_waits_for_the_running_build(tmp_path: Path, uv: Uv) -> 
     second.join(10)
     assert sorted(built) == [(tmp_path / "venvs" / DIGEST, False), (tmp_path / "venvs" / DIGEST, True)]
     assert [_call(seen) for seen in uv.seen()] == _built(tree, tmp_path / "venvs" / DIGEST)
+
+
+def _layout(tmp_path: Path) -> Path:
+    venv = tmp_path / "venv"
+    purelib = venv / "lib" / "python3.12" / "site-packages"
+    (purelib / "pkg").mkdir(parents=True)
+    (purelib / "pkg" / "__init__.py").write_text("")
+    (purelib / "one.pth").write_text("")
+    (venv / "include").mkdir()
+    (venv / "bin").mkdir()
+    (venv / "bin" / "tool").write_text("#!/bin/sh\n")
+    (venv / "bin" / "python").symlink_to("/usr/bin/python3")
+    (venv / "bin" / "python3").symlink_to("python")
+    (venv / "lib64").symlink_to("lib")
+    (venv / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    (venv / venvs.MARKER).write_text(f"{DIGEST}\n")
+    return venv
+
+
+def _links(view: Path) -> dict[str, str]:
+    found = {}
+    for folder, dirs, files in os.walk(view):
+        for name in (*dirs, *files):
+            path = Path(folder) / name
+            if path.is_symlink():
+                found[str(path.relative_to(view))] = os.readlink(path)
+    return found
+
+
+@pytest.mark.feature("lab-test-unit-private-venv-view")
+def test_a_view_links_every_venv_entry_and_keeps_relative_link_text(tmp_path: Path) -> None:
+    venv = _layout(tmp_path)
+    attempt = tmp_path / "attempt"
+    attempt.mkdir()
+
+    view = venvs.view(venv, attempt)
+
+    assert view.parent == attempt
+    folders = ("", "bin", "lib", "lib/python3.12", "lib/python3.12/site-packages")
+    assert all((view / name).is_dir() and not (view / name).is_symlink() for name in folders)
+    purelib = "lib/python3.12/site-packages"
+    assert _links(view) == {
+        "pyvenv.cfg": str(venv / "pyvenv.cfg"),
+        venvs.MARKER: str(venv / venvs.MARKER),
+        "include": str(venv / "include"),
+        "lib64": "lib",
+        "bin/tool": str(venv / "bin" / "tool"),
+        "bin/python": "/usr/bin/python3",
+        "bin/python3": "python",
+        f"{purelib}/pkg": str(venv / purelib / "pkg"),
+        f"{purelib}/one.pth": str(venv / purelib / "one.pth"),
+    }
+
+
+@pytest.mark.feature("lab-test-unit-private-venv-view")
+def test_a_file_written_into_a_view_stays_out_of_the_venv(tmp_path: Path) -> None:
+    venv = _layout(tmp_path)
+    attempt = tmp_path / "attempt"
+    attempt.mkdir()
+
+    view = venvs.view(venv, attempt)
+    (view / "lib" / "python3.12" / "site-packages" / "two.pth").write_text("")
+    (view / "bin" / "new-tool").write_text("")
+
+    assert sorted(path.name for path in (venv / "lib" / "python3.12" / "site-packages").iterdir()) == ["one.pth", "pkg"]
+    assert sorted(path.name for path in (venv / "bin").iterdir()) == ["python", "python3", "tool"]
+    assert venvs.venv_for(DIGEST, _tree(tmp_path), tmp_path / "venvs", _build(), venv) == (venv, False)
