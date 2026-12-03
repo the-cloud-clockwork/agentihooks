@@ -157,6 +157,28 @@ def test_a_second_checkout_of_the_same_tree_reparses_no_sources(tree: Path, tmp_
 
 
 @pytest.mark.feature("prepush-import-parse-cache")
+def test_alternating_checkouts_reparse_only_the_sources_they_differ_in(
+    tree: Path, tmp_path: Path, parsed: list[str]
+) -> None:
+    copy = tmp_path / "copy"
+    shutil.copytree(tree, copy)
+    (copy / "hooks/user.py").write_text("from .far import size\n")
+    (copy / "hooks/extra.py").write_text("import hooks.lib\n")
+    type_gate.importers(tree, type_gate.sources(tree), {"hooks.lib"}, False)
+    parsed.clear()
+    assert type_gate.importers(copy, type_gate.sources(copy), {"hooks.lib"}, False) == {
+        "hooks/extra.py",
+        "hooks/pkg/__init__.py",
+        "hooks/loop_a.py",
+        "tests/stub.pyi",
+    }
+    assert sorted(parsed) == ["hooks/extra.py", "hooks/user.py"]
+    parsed.clear()
+    assert "hooks/user.py" in type_gate.importers(tree, type_gate.sources(tree), {"hooks.lib"}, False)
+    assert parsed == ["hooks/user.py"]
+
+
+@pytest.mark.feature("prepush-import-parse-cache")
 def test_default_cache_is_one_file_in_an_existing_user_cache_folder(
     tree: Path, parsed: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -184,6 +206,12 @@ def test_cache_writes_stay_inside_the_cache_folder(
     parsed.clear()
     type_gate.importers(tree, files, {"hooks.lib"})
     assert parsed == []
+    cache = Path(os.environ["XDG_CACHE_HOME"])
+    assert sorted(cache.rglob("*")) == [
+        cache / "agentihooks",
+        cache / "agentihooks/type-imports",
+        cache / "agentihooks/type-imports/imports.json",
+    ]
 
 
 @pytest.mark.feature("prepush-import-parse-cache")
