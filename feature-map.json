@@ -18025,7 +18025,9 @@
         "tests/test_ci_mutation_stats_timing.py::test_nested_proof_job_names_keep_the_same_matrix_metric",
         "tests/test_ci_mutation_stats_timing.py::test_before_and_after_proof_legs_have_separate_medians",
         "tests/test_ci_mutation_stats_timing.py::test_a_partial_matrix_never_reports_complete",
-        "tests/test_ci_mutation_stats_timing.py::test_post_setup_steps_remain_upload_cleanup_time"
+        "tests/test_ci_mutation_stats_timing.py::test_post_setup_steps_remain_upload_cleanup_time",
+        "tests/test_ci_mutation_stats_timing.py::test_saved_nested_job_names_match_actions_archive_names",
+        "tests/test_ci_mutation_stats_timing.py::test_saved_archive_cannot_attribute_logs_to_multiple_attempts"
       ]
     },
     {
