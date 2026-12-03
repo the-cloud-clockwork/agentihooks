@@ -99,6 +99,12 @@ def test_profile_recorded_mutation_statistics(tmp_path: Path) -> None:
     (root / ".mutation-selection.json").write_text(json.dumps(selection))
     cache = tmp_path / "cold-cache"
     original = runner.run_process
+    discover_fixtures = runner.fixture_files
+
+    def recorded_fixture_files(source_root: Path, work: Path, tests: list[str]) -> list[str]:
+        values = discover_fixtures(source_root, work, tests)
+        (folder / "fixtures.json").write_text(json.dumps(values))
+        return values
 
     def profiled_command(command: list[str], *args: Any, **kwargs: Any) -> Any:
         if command[1:3] == ["-m", "scripts.ci_mutation.selection"]:
@@ -117,7 +123,7 @@ def test_profile_recorded_mutation_statistics(tmp_path: Path) -> None:
         "workload_sha256": hashlib.sha256((root / source).read_bytes()).hexdigest(),
         "setup_sha256": {
             name: hashlib.sha256((root / name).read_bytes()).hexdigest()
-            for name in ("scripts/ci_wiring.py", "tests/test_ci_gate_workflow.py")
+            for name in ("scripts/ci_wiring.py", "tests/test_ci_gate_workflow.py", "scripts/ci_mutation/runner.py")
         },
         "collector_sha256": {
             str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest()
@@ -141,6 +147,7 @@ def test_profile_recorded_mutation_statistics(tmp_path: Path) -> None:
                 "PYTHONDONTWRITEBYTECODE": "1",
             },
         ),
+        patch.object(runner, "fixture_files", recorded_fixture_files),
         patch.object(runner, "run_process", timed(profiled_command, "runner.run_process", folder)),
         patch.object(runner, "prepare_workspace", timed(runner.prepare_workspace, "runner.prepare_workspace", folder)),
     ):
@@ -160,6 +167,7 @@ def test_profile_recorded_mutation_statistics(tmp_path: Path) -> None:
         totals[row["phase"]] = totals.get(row["phase"], 0) + row["seconds"]
     print(json.dumps({"inclusive_phase_seconds": totals}, indent=2))
     assert not report["failed"], report
+    assert (folder / "fixtures.json").is_file()
     part = json.loads((folder / "group-0/part-3.json").read_text())
     assert any(result["tests"] for result in part["results"]), "The replay must exercise mutated functions"
     assert all(result["status"] == 0 and result["durations"] for result in part["results"])

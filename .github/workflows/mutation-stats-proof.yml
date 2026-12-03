@@ -68,7 +68,7 @@ jobs:
           revision=$(git rev-parse HEAD)
           [[ "$MUTATION_STATS_VARIANT" != before ]] || revision=$(git merge-base "$MUTATION_STATS_BASE" HEAD)
           echo "MUTATION_STATS_SETUP_REF=$revision" >> "$GITHUB_ENV"
-          for path in scripts/ci_wiring.py tests/test_ci_gate_workflow.py; do
+          for path in scripts/ci_wiring.py tests/test_ci_gate_workflow.py scripts/ci_mutation/runner.py; do
             git cat-file -e "$revision:$path" || { echo "::error::The selected setup revision has no $path."; exit 1; }
             git show "$revision:$path" > "$path"
           done
@@ -76,6 +76,7 @@ jobs:
         run: |
           python -m pytest tests/mutation_stats_probe.py -n 0 -s --tb=short
           test -s "$PROOF_REPORT_DIR/mutation-stats-profile/inputs.json"
+          test -s "$PROOF_REPORT_DIR/mutation-stats-profile/fixtures.json"
       - name: Upload statistics timing and semantic evidence
         if: always()
         uses: actions/upload-artifact@v4
