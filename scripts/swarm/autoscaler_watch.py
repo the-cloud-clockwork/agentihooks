@@ -14,7 +14,7 @@ SETTING = "AGENTIHOOKS_AUTOSCALER_STATUS"
 RECOVERED = "every node group recovered"
 KEY = "autoscaler-watch"
 TIMEOUT = "timeout"
-FAILURES = (OSError, KeyError, TypeError, ValueError, yaml.YAMLError)
+FAILURES = (OSError, KeyError, TypeError, AttributeError, ValueError, yaml.YAMLError)
 FRESH: dict[str, Any] = {"count": 0, "pair": None, "ready": 0, "late": 0, "reason": "none", "held": False}
 ALERT = (
     "Cluster autoscaler node group {name} (min {low}, max {high} nodes) has {count} failed scale ups in a row, last "
