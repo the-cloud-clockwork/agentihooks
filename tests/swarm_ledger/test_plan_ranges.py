@@ -492,6 +492,7 @@ def test_a_phase_plan_url_grades_a_slice_task_without_its_own(monkeypatch: pytes
     assert plan_ranges.invalid_tasks({"phase": "p1"}, doc, ["a", "b"]) == []
 
 
+PHASE_PLAN = "## Build\n<!-- slice: one -->\nStep\n## Ship\n<!-- slice: one -->\nStep\n"
 OWN = "## Own\n<!-- slice: own -->\nStep\n"
 OWN_URL = "http://127.0.0.1:8765/artifacts/s/f2"
 PHASE_ISSUE = "https://github.com/acme/app/issues/1"
@@ -499,7 +500,7 @@ OWN_ISSUE = "https://github.com/acme/app/issues/2"
 
 
 def read_two_plans(slug: str, file_id: str) -> bytes:
-    return {("s", "f1"): SLICED.encode(), ("s", "f2"): OWN.encode()}[(slug, file_id)]
+    return {("s", "f1"): PHASE_PLAN.encode(), ("s", "f2"): OWN.encode()}[(slug, file_id)]
 
 
 def two_plans(tasks: list[dict[str, str]]) -> dict[str, object]:
@@ -507,6 +508,7 @@ def two_plans(tasks: list[dict[str, str]]) -> dict[str, object]:
     plans = [
         {"id": "plan-a", "artifact": SLICED_URL, "url": PHASE_ISSUE},
         {"id": "plan-b", "artifact": OWN_URL, "url": OWN_ISSUE},
+        {"id": "plan-c", "artifact": OWN_URL, "url": ""},
     ]
     artifacts = [{"plan": True, "file": {"id": "f1"}}, {"plan": True, "file": {"id": "f2"}}]
     return {"phases": [phase], "plans": plans, "artifacts": artifacts, "tasks": tasks}
