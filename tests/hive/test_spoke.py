@@ -560,16 +560,43 @@ def test_an_admission_the_hub_leaves_unanswered_keeps_asking_past_the_delivery_c
 
 
 @pytest.mark.feature("hub-admission-hive-asks-again")
-def test_an_admission_asked_again_launches_without_measuring_room_again(rig: SimpleNamespace) -> None:
+def test_an_admission_asked_again_gives_its_claim_back_when_the_launch_reading_has_no_room(
+    rig: SimpleNamespace,
+) -> None:
+    import json
+
     from scripts.hive import admission
 
     rig.tasks.request.side_effect = [admission.Unanswered("no responders for 'slots.rig.hive-a'"), rig.request]
     assert rig.spoke.poll() == "asked"
     rig.spoke.measure = lambda: None
 
-    assert rig.spoke.poll() == "started"
+    assert rig.spoke.poll() == "retry"
 
-    rig.runtime.spawn.assert_called_once()
+    rig.runtime.spawn.assert_not_called()
+    assert claim(rig) == {"state": "ready"}
+    assert json.loads(rig.bus.state("spoke-pending").get(rig.spoke._pending_key).value) == {}
+    rig.tasks.reopen.assert_called_once_with(rig.event, admission.refusal(admission.room(None)))
+
+
+@pytest.mark.feature("hive-spoke-launch-time-room")
+def test_an_admission_answered_in_time_gives_its_claim_back_when_the_launch_reading_has_no_room(
+    rig: SimpleNamespace,
+) -> None:
+    import json
+
+    from scripts.hive import admission
+
+    full = reading(cpus=16, load5=12.0, used_cpus=12.5)
+    readings = iter([reading(), full])
+    rig.spoke.measure = lambda: next(readings)
+
+    assert rig.spoke.poll() == "retry"
+
+    rig.runtime.spawn.assert_not_called()
+    assert claim(rig) == {"state": "ready"}
+    assert json.loads(rig.bus.state("spoke-pending").get(rig.spoke._pending_key).value) == {}
+    rig.tasks.reopen.assert_called_once_with(rig.event, admission.refusal(admission.room(full)))
 
 
 @pytest.mark.feature("hive-spoke-own-claimed-leftover-asked-again")
