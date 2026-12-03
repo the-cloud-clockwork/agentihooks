@@ -31,6 +31,7 @@ PULL_REQUEST = (
         "lint-actions",
         "semgrep",
         "sonar",
+        "sonar-prepare",
         "mutation-plan",
         "mutation-stats",
         "mutation-refine",
@@ -60,6 +61,7 @@ PROMOTION = (
         "test-count",
         "collect",
         "lab-verdict",
+        "sonar-prepare",
     }
 ) | {
     "queue-fail-fast",
@@ -109,7 +111,17 @@ def enabled(
             expression,
             {"__builtins__": {}},
             {
-                "github": SimpleNamespace(event_name=event, base_ref=base_ref, ref=ref),
+                "github": SimpleNamespace(
+                    event_name=event,
+                    base_ref=base_ref,
+                    ref=ref,
+                    repository="the-cloud-clockwork/agentihooks",
+                    event=SimpleNamespace(
+                        pull_request=SimpleNamespace(
+                            head=SimpleNamespace(repo=SimpleNamespace(full_name="the-cloud-clockwork/agentihooks"))
+                        )
+                    ),
+                ),
                 "contains": lambda values, value: value in values,
                 "results": [need.result for need in needs.values()],
                 "needs": needs,
@@ -239,7 +251,8 @@ LAB_GATES = (
 def test_an_authoritative_gate_skips_on_pull_requests_and_merge_groups(gate: str) -> None:
     held = json.dumps({gate: True})
     scope = "selected" if gate == "unit-selected" else "full"
-    assert jobs_for("pull_request", scope=scope, authoritative=held) == jobs_for("pull_request", scope=scope) - {gate}
+    skipped = {gate} | ({"sonar-prepare"} if gate == "sonar" else set())
+    assert jobs_for("pull_request", scope=scope, authoritative=held) == jobs_for("pull_request", scope=scope) - skipped
     assert gate in jobs_for("pull_request", scope=scope, authoritative=json.dumps({gate: False}))
     assert jobs_for("merge_group", authoritative=held) == jobs_for("merge_group") - {gate}
     assert jobs_for("push", authoritative=held) == jobs_for("push")
@@ -276,6 +289,9 @@ def test_the_retired_queue_baseline_leaves_the_workflow_and_the_gate_takes_the_p
     assert not any("queue-baseline" in job.get("needs", []) for job in jobs.values())
     options = {"consolidated": True} if DURATION_JOB == "select" else {}
     steps = jobs["gate-required"]["steps"]
+    if "sonar-prepare" in jobs["gate-required"]["needs"]:
+        steps = ci_reuse.sonar_preparation(steps, reverse=True)
+        assert steps is not None
     assert "type-gate" in jobs["gate-required"]["needs"]
     steps[0]["run"] = steps[0]["run"].replace('"docs", "semgrep"', '"semgrep"')
     assert steps in [

@@ -92,7 +92,7 @@ def test_preparation_runs_only_on_pull_requests_before_coverage_is_collected() -
     prepare = next(step for step in steps if step.get("id") == "source-parse")
     assert "github.event_name == 'pull_request'" in prepare["if"]
     assert "steps.source.outputs.test_only != 'true'" in prepare["if"]
-    assert names.index(prepare["name"]) < names.index("Carry the pull request runs' coverage of the reused tests")
+    assert names.index(prepare["name"]) < names.index("Require prepared pull request coverage")
     assert names.index(prepare["name"]) < names.index("Take each shard's coverage as it lands")
     stop = next(step for step in steps if step.get("name") == "Stop the source parser")
     assert "always()" in stop["if"]

@@ -98,6 +98,7 @@
   "test.yml/shard-check": "light",
   "test.yml/sonar": "light",
   "test.yml/sonar-after-unit": "standard",
+  "test.yml/sonar-prepare": "light",
   "test.yml/split": "standard",
   "test.yml/stage-budget": "light",
   "test.yml/test-count": "standard",
