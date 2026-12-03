@@ -48,7 +48,7 @@ def measure(
         "load1": load1,
         "load5": load5,
         **usage,
-        **_smoothed(usage, now_ms, previous),
+        **_smoothed(usage, now_ms, previous, min(load5, cpus)),
         "available_mb": available_mb,
         "total_mb": total_mb,
         "swap_used_mb": swap_used_mb,
@@ -85,15 +85,17 @@ def _usage(proc: Path, cpus: int, previous: dict[str, Any] | None) -> dict[str, 
     return usage
 
 
-def _smoothed(usage: dict[str, Any], now_ms: int, previous: dict[str, Any] | None) -> dict[str, float]:
+def _smoothed(usage: dict[str, Any], now_ms: int, previous: dict[str, Any] | None, load: float) -> dict[str, float]:
     """CPU used averaged with the five minute load average's time constant over the readings chained before it, so
-    one quiet reading moves it as little as it moves the load; the first reading with CPU used seeds it."""
+    one quiet reading moves it as little as it moves the load; the first reading with CPU used seeds it with the
+    higher of that CPU used and the five minute load capped at the CPUs, so a restarted chain opens no room the load
+    still holds shut."""
     if "used_cpus" not in usage or previous is None:
         return {}
     used: float = usage["used_cpus"]
     prior = previous.get("used_cpus5")
     if prior is None:
-        return {"used_cpus5": used}
+        return {"used_cpus5": max(used, load)}
     decay = math.exp(-max(0, now_ms - previous["measured_at"]) / LOAD5_MS)
     return {"used_cpus5": prior * decay + used * (1 - decay)}
 

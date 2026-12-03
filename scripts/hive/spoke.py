@@ -67,6 +67,17 @@ def claim_key(event: Envelope) -> str:
     return hashlib.sha256(json.dumps([event.swarm, event.key, event.version]).encode()).hexdigest()
 
 
+def _holds(spoke: "Spoke") -> bool:
+    """Whether a sibling spoke holds an offer, true when its pending read fails, after logging the failure."""
+    try:
+        return spoke.holding()
+    except Exception as exc:
+        print(
+            f"hive spoke pending read failed ({type(exc).__name__}: {exc}); counted as one held offer", file=sys.stderr
+        )
+        return True
+
+
 class Committed:
     """What the spokes of one hive have committed that their readings may not show yet: the offers each spoke the hive
     polls holds between its take and its launch, and the clock times of the launches the hive started."""
@@ -76,8 +87,9 @@ class Committed:
         self.launches: list[int] = []
 
     def held(self, spoke: "Spoke") -> int:
-        """The offers the hive's other spokes hold, taken and not yet launched or given back."""
-        return sum(1 for other in self.spokes if other is not spoke and other.holding())
+        """The offers the hive's other spokes hold, taken and not yet launched or given back; a spoke whose pending
+        read fails, such as another swarm's state stream mid migration, counts as holding one."""
+        return sum(1 for other in self.spokes if other is not spoke and _holds(other))
 
     def since(self, checked: int) -> int:
         """The launches the hive started at or after a spoke's previous reading."""

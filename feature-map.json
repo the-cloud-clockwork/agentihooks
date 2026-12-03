@@ -3963,7 +3963,7 @@
       "id": "hive-spoke-launch-time-room",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-root-launch-burst-proof",
-      "behaviour": "A hive lane spoke launches an admission only on a room reading taken when the hub's answer arrives, a late answer asked again on a later poll included, so admissions taken together while a reading had room no longer launch one per pass minutes later onto a host whose reading has none; with no room at launch the spoke gives the admission back with a plain reopen, so the hub holds nothing and the hive's take time reading alone decides when it takes the offer again. A workstation master spoke, whose admission is local and immediate and whose reopen does nothing, launches on its take reading with no second one, so a master offer never spends its deliveries on launch time refusals.",
+      "behaviour": "A hive lane spoke launches an admission only on a room reading taken when the hub's answer arrives, a late answer asked again on a later poll included, so admissions taken together while a reading had room no longer launch one per pass minutes later onto a host whose reading has none; with no room at launch the spoke gives the admission back with a plain reopen, so the hub holds nothing and the hive's take time reading alone decides when it takes the offer again; each such refusal spends one delivery of the offer, and a refusal on the last delivery dead letters it, which reopens the task at the hub. A workstation master spoke, whose admission is local and immediate and whose reopen does nothing, launches on its take reading with no second one, so a master offer never spends its deliveries on launch time refusals.",
       "seam": "Spoke._spawn on the hive, through Spoke._apply and Spoke._ask_again",
       "tests": [
         "tests/hive/test_spoke.py::test_an_admission_answered_in_time_gives_its_claim_back_when_the_launch_reading_has_no_room",
@@ -3976,7 +3976,7 @@
       "id": "hive-spoke-committed-launches",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-root-launch-burst-proof",
-      "behaviour": "The lane spokes of one hive share what they have committed, across every events swarm the hive serves: before a lane takes an offer the room its reading allows is reduced by the offers the hive's other lanes hold and the launches the hive started since that lane's previous reading, and when it launches one only by those launches, so lanes polling in one beat with room for one admit exactly one and a lane's admission is never refused at launch for offers other lanes still hold.",
+      "behaviour": "The lane spokes of one hive share what they have committed, across every events swarm the hive serves: before a lane takes an offer the room its reading allows is reduced by the offers the hive's other lanes hold and the launches the hive started since that lane's previous reading, and when it launches one only by those launches, so lanes polling in one beat with room for one admit exactly one and a lane's admission is never refused at launch for offers other lanes still hold; a lane whose pending read fails, such as another swarm's state stream mid migration, counts as holding one offer and never fails another lane's take.",
       "seam": "Spoke._room on the hive, shared by the lane spokes lanes.spokes builds for one hive",
       "tests": [
         "tests/hive/test_lanes.py::test_three_lanes_polling_in_one_beat_with_room_for_one_admit_exactly_one",
@@ -11215,8 +11215,8 @@
       "id": "hive-admission-guard-own-cpu",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-empty-hive-admission",
-      "behaviour": "The host CPU line's five minute load guard refuses a hive only while the hive's own CPU, its pod load when the reading carries one and otherwise the node's CPU used, is at or above the swarm share, so an empty pod hive on a node whose other pods raise the load average and CPU used gets the used CPU line's room instead of none.",
-      "seam": "admission.room over a headroom reading with node used_cpus and the pod's pod_load",
+      "behaviour": "The host CPU line's five minute load guard refuses a hive only while the hive's own CPU, its pod load when the reading carries one and otherwise the node's CPU used or its five minute average of CPU used when that is higher, is at or above the swarm share, so one quiet reading does not release the guard, and a reading chain's first average starts from the five minute load capped at the CPUs when that is higher, so a restarted chain opens no room the load still holds shut; an empty pod hive on a node whose other pods raise the load average and CPU used gets the used CPU line's room instead of none.",
+      "seam": "admission.room over a headroom reading with node used_cpus, the used_cpus5 average headroom.measure chains and the pod's pod_load",
       "tests": [
         "tests/hive/test_admission.py::test_an_empty_pod_hive_on_a_busy_node_gets_the_used_cpu_room",
         "tests/hive/test_admission.py::test_the_load_average_guard_binds_on_a_pod_hive_once_its_own_load_reaches_the_swarm_share",
