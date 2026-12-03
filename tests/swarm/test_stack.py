@@ -16,7 +16,7 @@ from scripts.handoff import transfers
 from scripts.inbox.seats import SeatRegistry
 from scripts.swarm import cli, dispatcher, stack
 from scripts.swarm.store import SwarmError
-from scripts.swarm_ledger import ledger_comments
+from scripts.swarm_ledger import ledger_comments, task_dependencies
 from scripts.tick.adapters.fakes import FakeSourceControl
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports.source_control import ChangeRef, ChangeState, Comment
@@ -298,6 +298,29 @@ def test_park_stacks_on_dev_when_every_open_dependency_is_a_branchless_non_code_
         REMOVE,
     ]
     assert json.loads(capsys.readouterr().out)["stacked_base"] == BASE
+
+
+@pytest.mark.feature("swarm-park-branchless-dependency-on-dev")
+def test_park_stacks_on_dev_when_the_only_open_dependency_is_a_branchless_plan_task(parked, capsys):
+    store, ledger, _, shell, doc = parked
+    ledger.rows["a"].update({"kind": "plan", "lane": "plan", "branch": "", "state": "claimed"})
+    assert park(doc) == 0
+    assert ("t1", {"parked_on": ["a"], "stacked_base": BASE, "parked_repos": []}, AGENT) in ledger.updates
+    body = f"Parked on branch `eng-t1` until a is done. Stacked base `{BASE}`. {NOTE}"
+    assert shell.calls == [
+        ["git", "ls-remote", "--heads", "origin", "eng-t1"],
+        ["git", "rev-parse", "HEAD"],
+        ["git", "status", "--porcelain"],
+        *LOCATE,
+        ["git", "fetch", "origin", "dev"],
+        ["git", "merge-base", "HEAD", "origin/dev"],
+        ["git", "rev-list", "--count", BASE],
+        ["gh", "api", COMMENTS, "-f", f"body={body}"],
+        REMOVE,
+    ]
+    assert store.handoff("sw", "t1") == doc.read_text()
+    assert [a.state for a in store.agents("sw") if a.name == AGENT] == ["finished"]
+    assert not task_dependencies.ready(ledger.rows["t1"], ledger.rows)
 
 
 def test_park_refuses_a_malformed_document(parked, capsys):
