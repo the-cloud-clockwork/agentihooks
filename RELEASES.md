@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1361 · 2026-12-03
+
+### 2026-12-03 · 54a7eabcf72d · #14831 · @nestorcolt
+
+**Make the Swarm history guard fail when the index loader returns**
+
+This change fixes a regression test for the Swarm page history guard so it actually catches the bug it was meant to catch. Previously the test's fixture omitted a history collection that production includes, and the test called loadSwarm itself, masking the real page load path, so a reverted loader would still pass silently. Now the fixture mirrors production-shaped history rows, and the test waits on the page's own load and read-state signals instead of invoking the loader directly, ensuring the guard fails if the old index-following loader regression reappears.
+
 ## v2.17.1360 · 2026-12-03
 
 ### 2026-12-03 · 0fcf3685a82b · #14829 · @nestorcolt
