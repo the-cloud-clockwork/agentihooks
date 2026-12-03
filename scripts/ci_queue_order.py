@@ -70,7 +70,10 @@ def planned(
     key = (run["id"], run["run_attempt"])
     if key in plans:
         return plans[key]
-    pages = cast("list[dict[str, Any]]", api(f"repos/{repository}/actions/runs/{run['id']}/artifacts?per_page=100"))
+    pages = cast(
+        "list[dict[str, Any]]",
+        api(f"repos/{repository}/actions/runs/{run['id']}/artifacts?per_page=100&name=split-3.12"),
+    )
     artifacts = [
         artifact
         for page in pages

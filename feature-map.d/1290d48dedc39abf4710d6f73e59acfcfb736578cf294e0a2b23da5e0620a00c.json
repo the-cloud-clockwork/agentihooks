@@ -13,6 +13,7 @@
     "tests/test_ci_queue_order.py::test_skipped_original_shards_are_not_runner_assignment_evidence",
     "tests/test_ci_queue_order.py::test_missing_predecessor_records_never_grant_admission",
     "tests/test_ci_queue_order.py::test_unrelated_runs_do_not_change_predecessor_identity",
+    "tests/test_ci_queue_order.py::test_the_newest_run_of_the_exact_predecessor_supersedes_an_old_failure",
     "tests/test_ci_queue_order.py::test_a_split_that_has_not_finished_cannot_release_later_groups",
     "tests/test_ci_queue_order.py::test_a_retried_predecessor_invalidates_the_allocation_snapshot",
     "tests/test_ci_queue_order.py::test_a_failed_predecessor_never_grants_admission",

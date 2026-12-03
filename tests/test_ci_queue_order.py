@@ -78,7 +78,7 @@ def queue(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         },
         f"{root}/actions/runs/10": run.copy(),
         f"{root}/actions/runs/10/attempts/1/jobs": jobs,
-        f"{root}/actions/runs/10/artifacts?per_page=100": {
+        f"{root}/actions/runs/10/artifacts?per_page=100&name=split-3.12": {
             "artifacts": [{"id": 20, "name": "split-3.12", "expired": False, "created_at": started}]
         },
         f"{root}/actions/artifacts/20/zip": _archive(
@@ -165,6 +165,16 @@ def test_unrelated_runs_do_not_change_predecessor_identity(queue: dict[str, Any]
 
 
 @pytest.mark.feature("queue-head-runner-admission")
+def test_the_newest_run_of_the_exact_predecessor_supersedes_an_old_failure(queue: dict[str, Any]) -> None:
+    runs = queue["repos/owner/repo/actions/workflows/test.yml/runs?event=merge_group&head_sha=base&per_page=100"][
+        "workflow_runs"
+    ]
+    runs.insert(0, {**runs[0], "id": 9, "status": "completed", "conclusion": "failure"})
+    assert not _admitted(queue)
+    assert "repos/owner/repo/actions/runs/10/attempts/1/jobs" in queue["calls"]
+
+
+@pytest.mark.feature("queue-head-runner-admission")
 def test_a_split_that_has_not_finished_cannot_release_later_groups(queue: dict[str, Any]) -> None:
     queue["repos/owner/repo/actions/runs/10/attempts/1/jobs"][2].update(status="in_progress", conclusion=None)
     assert not _admitted(queue)
@@ -205,7 +215,7 @@ def test_an_api_failure_never_looks_like_an_empty_predecessor_list(queue: dict[s
 
 @pytest.mark.feature("queue-head-runner-admission")
 def test_an_earlier_attempts_plan_cannot_release_a_retried_group(queue: dict[str, Any]) -> None:
-    queue["repos/owner/repo/actions/runs/10/artifacts?per_page=100"]["artifacts"][0]["created_at"] = (
+    queue["repos/owner/repo/actions/runs/10/artifacts?per_page=100&name=split-3.12"]["artifacts"][0]["created_at"] = (
         "2026-12-02T09:00:00Z"
     )
     assert not _admitted(queue)
@@ -254,6 +264,7 @@ def test_the_admission_entrypoint_waits_without_holding_a_queue_runner(
     sleeps = []
 
     def sleep(seconds: float) -> None:
+        assert not sleeps, "Admission did not release after all predecessor demand started"
         sleeps.append(seconds)
         queue["repos/owner/repo/actions/runs/10/attempts/1/jobs"][-1].update(status="in_progress", runner_id=4)
 
@@ -310,7 +321,7 @@ def test_only_development_queue_refs_can_request_admission(queue: dict[str, Any]
 @pytest.mark.feature("queue-head-runner-admission")
 @pytest.mark.parametrize("artifact_state", ["missing", "expired", "duplicate"])
 def test_unavailable_or_ambiguous_plans_never_grant_admission(queue: dict[str, Any], artifact_state: str) -> None:
-    artifacts = queue["repos/owner/repo/actions/runs/10/artifacts?per_page=100"]["artifacts"]
+    artifacts = queue["repos/owner/repo/actions/runs/10/artifacts?per_page=100&name=split-3.12"]["artifacts"]
     if artifact_state == "missing":
         artifacts.clear()
     elif artifact_state == "expired":
