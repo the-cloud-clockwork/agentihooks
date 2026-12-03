@@ -84,6 +84,7 @@ def cases() -> dict[str, tuple[Callable[[Any], str], Any]]:
                 scope={"scripts/app.py": (6, 7)},
                 measured=True,
                 discovery="3" * 64,
+                reads=("assets/a.json", "feature-map.json"),
                 sources={"pyproject.toml": SHA256["pyproject.toml"], "uv.lock": SHA256["uv.lock"]},
                 options=("-p", "no:cacheprovider"),
                 lockfile="8" * 64,
@@ -188,8 +189,15 @@ def test_flipping_any_single_input_gives_a_new_key(kind: str) -> None:
 
 @pytest.mark.parametrize("kind", KINDS)
 def test_golden_keys_for_the_fixture_tree(kind: str) -> None:
+    import json
+    import os
+
     build, inputs = cases()[kind]
-    assert build(inputs) == GOLDEN[kind]
+    actual = build(inputs)
+    if folder := os.environ.get("PROOF_REPORT_DIR"):
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        (Path(folder) / f"digest-golden-{kind}.json").write_text(json.dumps({kind: actual}))
+    assert actual == GOLDEN[kind]
 
 
 @pytest.mark.parametrize("name", ("uv.lock", "pyproject.toml"))
@@ -233,13 +241,23 @@ def test_a_schema_bump_is_a_cold_cache(kind: str, monkeypatch: pytest.MonkeyPatc
     assert after != before
 
 
-def test_stats_key_is_the_stats_cache_identity(tmp_path: Path) -> None:
-    _, inputs = cases()["stats"]
+@pytest.mark.feature("mutation-stats-resource-reads")
+@pytest.mark.parametrize("reads", [None, (), ("feature-map.json",)])
+def test_stats_key_is_the_stats_cache_identity(tmp_path: Path, reads: tuple[str, ...] | None) -> None:
+    _, original = cases()["stats"]
+    inputs = replace(original, reads=reads)
     values = (stats_cache.SCHEMA, dict(inputs.sources), list(inputs.options), inputs.lockfile)
     context = {**dict(zip(stats_cache.CONTEXT_FIELDS, values)), "inventory": ["scripts/app.py"]}
     stored = StoredStats(tmp_path, tmp_path, context, {"scripts/app.py": [6, 7]})
     scope = stored.scope(dict(inputs.inputs))
-    identity = stored.identity(inputs.path, dict(inputs.inputs), scope, inputs.measured, inputs.discovery)
+    identity = stored.identity(
+        inputs.path,
+        dict(inputs.inputs),
+        scope,
+        inputs.measured,
+        inputs.discovery,
+        list(reads) if reads is not None else None,
+    )
     assert digests.SCHEMAS["stats"] == stats_cache.SCHEMA
     assert digests.stats_key(inputs) == f"stats-v{stats_cache.SCHEMA}-{identity}"
 

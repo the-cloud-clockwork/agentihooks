@@ -564,6 +564,21 @@ def _recorded_inputs(root: Path, modules: list[str], plugin: str = "tests.dep_in
 
 
 @pytest.mark.feature("mutation-stats-resource-reads")
+def test_child_audit_registration_does_not_repeat_writes_inside_the_test(tmp_path: Path) -> None:
+    (tmp_path / "feature-map.json").write_text("map")
+    (tmp_path / "test_sample.py").write_text(
+        "from pathlib import Path\nimport subprocess, sys\n"
+        "def test_child(monkeypatch):\n"
+        "    def denied(*args, **kwargs):\n        raise AssertionError('write outside the test')\n"
+        "    monkeypatch.setattr(Path, 'write_text', denied)\n"
+        "    subprocess.run([sys.executable, '-c', \"from pathlib import Path; Path('feature-map.json').read_text()\"], check=True)\n"
+    )
+    rows = _recorded_inputs(tmp_path, ["test_sample.py"])
+    assert rows[0]["files"] == ["feature-map.json"]
+    assert rows[0]["escapes"] is True
+
+
+@pytest.mark.feature("mutation-stats-resource-reads")
 @pytest.mark.parametrize("scope", ["function", "module", "session"])
 def test_resource_reads_reach_initial_conftests_and_every_cached_fixture_consumer(tmp_path: Path, scope: str) -> None:
     from tests.dep_inputs import DepInputs

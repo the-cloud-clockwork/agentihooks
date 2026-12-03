@@ -60,6 +60,7 @@ class DepInputs:
         self.escaping = {}
         self.children = folder / "children"
         self.child_log = self.children / f"{os.getpid()}-shared"
+        self.registered_log: Path | None = None
         self.metadata_patches = pytest.MonkeyPatch()
         self.logs = {}
         self.finished = folder / "finished" / f"{os.getpid()}.jsonl"
@@ -101,10 +102,13 @@ class DepInputs:
         return Path(sysconfig.get_path("purelib")) / f"agentihooks-dep-inputs-{name}.pth"
 
     def register(self, log: Path) -> None:
+        if self.registered_log == log:
+            return
         registration = self.children / str(os.getpid())
         staged = registration.with_suffix(".new")
         staged.write_text(str(log))
         staged.replace(registration)
+        self.registered_log = log
 
     def follow_children(self) -> None:
         self.children.mkdir(parents=True, exist_ok=True)
