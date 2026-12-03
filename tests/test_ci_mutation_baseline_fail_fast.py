@@ -146,3 +146,32 @@ def test_only_mutation_planning_gets_the_workflow_cancellation_permission() -> N
 def test_baseline_cancellation_remains_registered() -> None:
     record = ROOT / "feature-map.d/39be3d28de3dc63cbb46d34543a570d4553614e49479e646da65f88a99b25874.json"
     assert json.loads(record.read_text())["id"] == "mutation-baseline-fail-fast"
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "",
+        "\ngh api repos/o/r/actions/runs/99",
+        "\ncurl https://api.github.com/repos/o/r",
+        '\nprintf "%s" "${{ github.token }}"',
+        '\ngh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"',
+    ],
+)
+@pytest.mark.feature("mutation-baseline-fail-fast")
+def test_baseline_cancellation_does_not_allow_unrelated_api_calls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extra: str
+) -> None:
+    from tests import test_ci_pull_request_api as policy
+
+    stats = next(step for step in _job()["steps"] if step.get("id") == "stats")
+    stats["run"] += extra
+    workflows = tmp_path / ".github/workflows"
+    workflows.mkdir(parents=True)
+    (workflows / "test.yml").write_text(yaml.safe_dump({"jobs": {"mutation-plan": {"steps": [stats]}}}))
+    monkeypatch.setattr(policy, "ROOT", tmp_path)
+    if extra:
+        with pytest.raises(AssertionError):
+            policy.test_no_step_on_any_event_holds_the_workflow_token_or_calls_the_api()
+    else:
+        policy.test_no_step_on_any_event_holds_the_workflow_token_or_calls_the_api()
