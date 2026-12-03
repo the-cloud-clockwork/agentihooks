@@ -103,10 +103,7 @@ def admitted(repository: str, base: str, ref: str, head: str, plans: dict[tuple[
         if run["conclusion"] != "success":
             raise ValueError("The predecessor queue group did not succeed")
         return True
-    jobs = cast(
-        "list[dict[str, Any]]",
-        read_jobs(f"repos/{repository}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs", 100),
-    )
+    jobs = read_jobs(f"repos/{repository}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs", 100)
     splits = [job for job in jobs if job["name"] == "split (3.12)" and job["conclusion"] == "success"]
     if len(splits) != 1:
         return False
