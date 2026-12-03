@@ -203,6 +203,63 @@ def watcher(runner: str, *, deferred: bool = False, lab: bool = False) -> dict[s
     }
 
 
+def _ordered(jobs: dict[str, dict[str, Any]]) -> None:
+    consumers = ("select", "collect", "test-count", "split", "unit")
+    if "queue-order" not in jobs:
+        if any(
+            "queue-order" in (jobs.get(name, {}).get("needs") or [])
+            or "needs.queue-order" in str(jobs.get(name, {}).get("if", ""))
+            for name in consumers
+        ):
+            raise ValueError("The queue runner admission job is missing")
+        return
+    canonical = {
+        "if": "github.event_name == 'merge_group'",
+        "runs-on": jobs.get("select", {}).get("runs-on"),
+        "permissions": {"contents": "read"},
+        "steps": [
+            {"uses": "actions/checkout@v4", "with": {"ref": "${{ github.sha }}", "persist-credentials": False}},
+            {"uses": "actions/setup-python@v5", "with": {"python-version": "3.12"}},
+            {
+                "name": "Mint the queue admission read token",
+                "id": "app-token",
+                "uses": "actions/create-github-app-token@v3.2.0",
+                "with": {
+                    "client-id": "${{ secrets.TCC_CI_CLIENT_ID }}",
+                    "private-key": "${{ secrets.TCC_CI_APP_PRIVATE_KEY }}",
+                    "repositories": "${{ github.event.repository.name }}",
+                    "permission-actions": "read",
+                    "permission-contents": "read",
+                },
+            },
+            {
+                "name": "Admit queue runners after predecessor shard allocation",
+                "env": {"GH_TOKEN": "${{ steps.app-token.outputs.token }}"},
+                "run": "python -m scripts.ci_queue_order",
+            },
+        ],
+    }
+    if jobs["queue-order"] != canonical:
+        raise ValueError("The queue runner admission must use its exact reviewed job")
+    prefix = "${{ !cancelled() && "
+    clause = "(github.event_name != 'merge_group' || needs.queue-order.result == 'success') && "
+    for name in consumers:
+        job = jobs.get(name, {})
+        needs, condition = job.get("needs"), job.get("if")
+        if (
+            not isinstance(needs, list)
+            or cast("list[Any]", needs).count("queue-order") != 1
+            or needs[-1] != "queue-order"
+            or not isinstance(condition, str)
+            or not condition.startswith(prefix + clause)
+            or condition.count("needs.queue-order") != 1
+        ):
+            raise ValueError("The queue runner admission requires every exact scheduling prerequisite")
+        job["needs"] = needs[:-1]
+        job["if"] = prefix + condition.removeprefix(prefix + clause)
+    del jobs["queue-order"]
+
+
 def normalize(workflows: dict[str, dict[Any, Any]]) -> dict[str, dict[Any, Any]]:
     normalized = deepcopy(workflows)
     for workflow in normalized.values():

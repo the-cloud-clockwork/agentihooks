@@ -1,0 +1,16 @@
+{
+  "id": "queue-head-admission-protected",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-head-runner-priority",
+  "behaviour": "Queue runner admission helper accepts only the reviewed job and scheduling prerequisites, restores every consumer and preserves unrelated jobs.",
+  "seam": "Direct queue admission graph normalization before public integration",
+  "tests": [
+    "tests/test_ci_queue_order_direct.py::test_direct_admission_restores_every_consumer_and_preserves_unrelated_jobs",
+    "tests/test_ci_queue_order_direct.py::test_direct_absent_admission_leaves_an_unreferenced_graph_unchanged",
+    "tests/test_ci_queue_order_direct.py::test_direct_absent_admission_rejects_each_independent_reference",
+    "tests/test_ci_queue_order_direct.py::test_direct_admission_requires_one_final_dependency_in_each_consumer",
+    "tests/test_ci_queue_order_direct.py::test_direct_admission_requires_the_exact_single_success_guard",
+    "tests/test_ci_queue_order_direct.py::test_direct_admission_rejects_an_altered_job_before_normalizing",
+    "tests/test_ci_queue_order_direct.py::test_direct_admission_rejects_each_missing_consumer_as_a_workflow_error"
+  ]
+}
