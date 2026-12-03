@@ -607,7 +607,7 @@ class Refusing:
     def __init__(self, error: BaseException) -> None:
         self.error = error
         self.asked: list[tuple[str, Mapping[str, str]]] = []
-        self.held: list[str] = []
+        self.held: list[tuple[str, Deadline]] = []
 
     def graph(self, document: str, variables: Mapping[str, str], *, deadline: Deadline) -> Any:
         self.asked.append((document, variables))
@@ -617,7 +617,7 @@ class Refusing:
         return False
 
     def hold(self, endpoint: str, *, deadline: Deadline) -> None:
-        self.held.append(endpoint)
+        self.held.append((endpoint, deadline))
 
 
 def untracked_group(found: Any, number: int) -> dict[str, Any]:
@@ -782,6 +782,20 @@ def test_a_backfill_batch_starting_twenty_five_reviews_in_shares_the_first_windo
 
 
 @pytest.mark.feature("swarm-review-close")
+def test_last_backfill_window_keeps_its_github_cursor_when_the_review_count_rounds_down() -> None:
+    bus, found = open_bus(BusConfig()), store()
+    rows = [{**untracked_group(found, 1000 + index), "id": f"review-mq-{index:03d}"} for index in range(125)]
+    source = FakeSourceControl({"graph": {"data": {f"p{index}": {"state": "OPEN"} for index in range(10)}}})
+    for _ in range(6):
+        assert backfill(bus, ClosingLedger(), found, source, *rows) == []
+    asked = [list(cast(Mapping[str, str], variables).values()) for _, variables in graphs(source)]
+    assert asked == [
+        [f"{REPO}/pull/{number}" for number in range(first, first + 10)]
+        for first in (1000, 1050, 1100, 1010, 1060, 1110)
+    ]
+
+
+@pytest.mark.feature("swarm-review-close")
 def test_backfill_reads_nothing_from_github_and_keeps_its_cursor_during_a_backoff() -> None:
     bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
     source = FakeSourceControl({"backing_off": True, "graph": {"data": {"p0": {"state": "MERGED"}}}})
@@ -792,12 +806,13 @@ def test_backfill_reads_nothing_from_github_and_keeps_its_cursor_during_a_backof
 
 
 @pytest.mark.feature("swarm-review-close")
-def test_rate_limited_github_read_holds_the_graphql_backoff_and_closes_nothing() -> None:
+def test_rate_limited_github_read_holds_the_graphql_backoff_under_the_step_deadline_and_closes_nothing() -> None:
     bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
     answer = json.dumps({"data": {"p0": {"state": "MERGED"}}})
     source = Refusing(subprocess.CalledProcessError(1, ["gh"], output=answer, stderr="API rate limit exceeded"))
-    assert backfill(bus, ledger, found, source, untracked_group(found, 17)) == []
-    assert source.held == ["graphql"]
+    deadline = Deadline.after(60)
+    assert backfill(bus, ledger, found, source, untracked_group(found, 17), deadline=deadline) == []
+    assert source.held == [("graphql", deadline)]
     assert ledger.writes == []
     assert source.asked == [(ONE_PULL, {"u0": f"{REPO}/pull/17"})]
 
