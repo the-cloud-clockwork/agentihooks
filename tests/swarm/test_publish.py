@@ -278,14 +278,25 @@ def test_publish_refuses_foreign_worktree_branches_before_mutation(
     assert git(p.root, "ls-remote", "origin", f"refs/heads/{branch}") == ""
 
 
+@pytest.mark.feature("swarm-publish-declared-prerequisite")
 @pytest.mark.parametrize("repository_branch", [False, True])
-def test_publish_registered_worktree_ignores_a_prerequisite_pull_request(publication, monkeypatch, repository_branch):
+def test_publish_registered_worktree_ignores_a_prerequisite_pull_request(
+    publication: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, repository_branch: bool
+) -> None:
     from scripts.swarm import publish
 
     root = publication.root
     git(root, "push", "origin", "HEAD:prerequisite")
     original = git(root, "rev-parse", "HEAD")
     publication.task["pr_url"] = "https://github.com/example/repo/pull/7"
+    publication.task["pull_scopes"] = {
+        "https://github.com/example/repo/pull/7": {"kind": "prerequisite", "scope": "Publish prerequisite"}
+    }
+
+    def unexpected_head(remote: str, url: str) -> str:
+        pytest.fail("ordinary final publication must not query prerequisite heads")
+
+    monkeypatch.setattr(publish.publish_queue, "open_head", unexpected_head)
     if repository_branch:
         publication.task["branch"] = "prerequisite"
         publication.task["repository_branches"] = {str(publication.repo): "engineer-test"}
@@ -300,6 +311,86 @@ def test_publish_registered_worktree_ignores_a_prerequisite_pull_request(publica
     assert result["branch"] == "engineer-test"
     assert git(root, "ls-remote", "origin", "refs/heads/engineer-test").split()[0] == head
     assert git(root, "ls-remote", "origin", "refs/heads/prerequisite").split()[0] == original
+
+
+@pytest.fixture
+def declared_publication(
+    publication: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> SimpleNamespace:
+    from scripts.swarm import merge_queue, publish, publish_queue
+
+    final = publication.root
+    original = git(final, "rev-parse", "HEAD")
+    git(final, "push", "origin", "HEAD:engineer-test")
+    prerequisite = tmp_path / "prerequisite"
+    git(final, "worktree", "add", "-b", "prerequisite", str(prerequisite))
+    git(prerequisite, "push", "origin", "HEAD:prerequisite")
+    (prerequisite / "chosen.txt").write_text("after")
+    url = "https://github.com/example/repo/pull/7"
+    publication.task.update(
+        pr_url="https://github.com/example/repo/pull/8",
+        worktree=str(final),
+        branch_repo="git@github.com:example/repo.git",
+        pull_scopes={url: {"kind": "prerequisite", "scope": "Publish prerequisite"}},
+    )
+    pull = {
+        "state": "OPEN",
+        "isCrossRepository": False,
+        "repository": {"nameWithOwner": "example/repo"},
+        "headRefName": "prerequisite",
+    }
+    native = publish.git
+    queries = []
+
+    def git_call(where: Path, *args: str) -> str:
+        if args in (("remote", "get-url", "origin"), ("remote", "get-url", "--push", "origin")):
+            return "git@github.com:example/repo.git"
+        return native(where, *args)
+
+    def graphql(document: str, variables: dict[str, str]) -> dict[str, object]:
+        queries.append(variables)
+        if document == publish_queue.HEAD:
+            assert variables == {"url": url}
+            return {"resource": pull}
+        assert variables == {"owner": "example", "name": "repo", "branch": "prerequisite"}
+        return {"repository": {"pullRequests": {"nodes": [], "pageInfo": {"hasNextPage": False}}}}
+
+    monkeypatch.setattr(publish, "git", git_call)
+    monkeypatch.setattr(merge_queue, "graphql", graphql)
+    monkeypatch.chdir(prerequisite)
+    return SimpleNamespace(
+        publication=publication, root=prerequisite, final=final, original=original, pull=pull, url=url, queries=queries
+    )
+
+
+@pytest.mark.feature("swarm-publish-declared-prerequisite")
+@pytest.mark.parametrize("repository_branch", [False, True])
+def test_publish_declared_prerequisite_preserves_final_binding(
+    declared_publication: SimpleNamespace, repository_branch: bool
+) -> None:
+    from copy import deepcopy
+
+    from scripts.swarm import publish
+
+    scenario = declared_publication
+    publication = scenario.publication
+    if repository_branch:
+        publication.task["repository_branches"] = {str(publication.repo): "engineer-test"}
+    before = deepcopy(publication.task)
+
+    result = publish.publish(
+        "swarm", publication.agent, str(publication.repo), publication.ledger, "Change chosen", ["chosen.txt"]
+    )
+
+    head = git(scenario.root, "rev-parse", "HEAD")
+    assert result["worktree"] == str(scenario.root)
+    assert result["branch"] == "prerequisite"
+    assert head != scenario.original
+    assert git(scenario.root, "ls-remote", "origin", "refs/heads/prerequisite").split()[0] == head
+    assert git(scenario.final, "ls-remote", "origin", "refs/heads/engineer-test").split()[0] == scenario.original
+    assert publication.task == before
+    assert publication.updates == []
+    assert scenario.queries == [{"url": scenario.url}, {"owner": "example", "name": "repo", "branch": "prerequisite"}]
 
 
 @pytest.mark.parametrize("repository_branch", [False, True])
