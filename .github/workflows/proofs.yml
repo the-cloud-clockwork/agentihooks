@@ -46,10 +46,73 @@ permissions:
 jobs:
   mutation-stats:
     if: inputs.proof == 'mutation-stats'
-    uses: ./.github/workflows/mutation-stats-proof.yml
-    with:
-      paired: ${{ inputs.stats_pairs }}
-      base: ${{ inputs.base }}
+    name: mutation-stats (${{ matrix.mode }}, ${{ matrix.repeat }})
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
+    timeout-minutes: 26
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ inputs.stats_pairs && fromJSON('[{"mode":"before","repeat":1},{"mode":"after","repeat":1},{"mode":"before","repeat":2},{"mode":"after","repeat":2},{"mode":"before","repeat":3},{"mode":"after","repeat":3}]') || fromJSON('[{"mode":"profile","repeat":1}]') }}
+    env:
+      PROOF_REPORT_DIR: ${{ github.workspace }}/.mutation-stats-proof
+      MUTATION_PROFILE_CPU: ${{ inputs.stats_pairs && '0' || '1' }}
+      MUTATION_STATS_VARIANT: ${{ matrix.mode }}
+      MUTATION_STATS_BASE: ${{ inputs.base }}
+      PYTHONNOUSERSITE: '1'
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          version: '0.12.23'
+          enable-cache: false
+      - name: Install dependencies
+        env:
+          SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
+          BAKED_VENV: /opt/agentihooks-venv
+          WHEELHOUSE: /opt/wheelhouse
+        run: |
+          editable="$RUNNER_TEMP/editable"
+          mkdir -p "$editable"
+          if [[ -x "$BAKED_VENV/bin/python" ]] \
+            && "$BAKED_VENV/bin/python" -c 'import sys; from setuptools import build_meta; build_meta.build_editable(sys.argv[1])' "$editable" >&2 \
+            && wheels=("$editable"/agentihooks-*.whl) && [[ -f "${wheels[0]}" ]] \
+            && uv pip install --offline --no-index --find-links "$WHEELHOUSE" --python "$BAKED_VENV/bin/python" --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt "agentihooks[dev,all] @ file://${wheels[0]}"; then
+            echo "$BAKED_VENV/bin" >> "$GITHUB_PATH"
+          else
+            uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]'
+          fi
+      - name: Install the pinned nats server for the bus backend tests
+        timeout-minutes: 5
+        uses: ./.github/actions/nats-server
+      - name: Select the measured workflow setup implementation
+        run: |
+          revision=$(git rev-parse HEAD)
+          [[ "$MUTATION_STATS_VARIANT" != before ]] || revision=$(git merge-base "$MUTATION_STATS_BASE" HEAD)
+          echo "MUTATION_STATS_SETUP_REF=$revision" >> "$GITHUB_ENV"
+          for path in scripts/ci_wiring.py tests/test_ci_gate_workflow.py scripts/ci_mutation/runner.py; do
+            git cat-file -e "$revision:$path" || { echo "::error::The selected setup revision has no $path."; exit 1; }
+            git show "$revision:$path" > "$path"
+          done
+      - name: Collect one stats part for every mutation shard
+        run: |
+          python -m pytest tests/mutation_stats_probe.py -n 0 -s --tb=short
+          test -s "$PROOF_REPORT_DIR/mutation-stats-profile/inputs.json"
+          test -s "$PROOF_REPORT_DIR/mutation-stats-profile/fixtures.json"
+      - name: Upload statistics timing and semantic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-stats-${{ matrix.repeat }}-${{ matrix.mode }}
+          path: ${{ env.PROOF_REPORT_DIR }}
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
 
   mutation-deadlines:
     if: inputs.proof == 'mutation-deadlines'
