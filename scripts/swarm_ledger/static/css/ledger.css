@@ -596,13 +596,12 @@ body.resizing-x { cursor: col-resize; user-select: none; }
 .sw-table a { color: inherit; text-decoration: none; }
 .sw-table a:hover, .sw-table a:focus-visible { color: var(--accent); }
 #agents-table th, #agents-table td { padding-right: 6px; }
-@media (min-width: 768px) {
+@media (min-width: 1024px) {
   #quota-table { table-layout: fixed; }
-  #quota-table th { width: 7%; }
-  #quota-table th:nth-child(1) { width: 18%; }
-  #quota-table th:nth-child(3) { width: 10%; }
-  #quota-table th:nth-child(4), #quota-table th:nth-child(5), #quota-table th:nth-child(7), #quota-table th:nth-child(11) { width: 6%; }
-  #quota-table th:nth-child(12) { width: 5%; }
+  #quota-table th { width: 6%; overflow: hidden; text-overflow: ellipsis; }
+  #quota-table th:nth-child(1) { width: 13%; }
+  #quota-table th:nth-child(3), #quota-table th:nth-child(11), #quota-table th:nth-child(12) { width: 10%; }
+  #quota-table th:nth-child(10) { width: 7%; }
   #quota-table th:nth-child(13) { width: 8%; }
   #quota-table td { overflow: hidden; text-overflow: ellipsis; }
   #quota-table .sw-id { display: block; max-width: 100%; }

@@ -45,8 +45,6 @@ def test_capacity_document_reports_every_class() -> None:
         running={"pull_request": 3, "queue": 1},
         slots_total=6,
         slots_busy=4,
-        budget_fraction=0.4,
-        shed=("backfill",),
     )
     body = capacity.document(load)
     assert body == {
@@ -59,20 +57,17 @@ def test_capacity_document_reports_every_class() -> None:
         },
         "slots": {"total": 6, "busy": 4, "free": 2},
         "utilisation": 4 / 6,
-        "budget_fraction": 0.4,
-        "shed": ["backfill"],
     }
     assert list(body["classes"]) == list(CLASSES)  # type: ignore[call-overload]
     json.dumps(body, allow_nan=False)
 
 
-def test_a_full_pool_reports_no_wait_estimate_and_classes_in_shed_order() -> None:
-    load = Load({"queue": (5.0,)}, {}, slots_total=2, slots_busy=2, shed=("queue", "backfill", "promotion"))
-    body = capacity.document(load)
-    assert body["shed"] == ["queue", "promotion", "backfill"]
-    assert body["classes"]["queue"]["predicted_wait_s"] is None  # type: ignore[index]
-    assert body["classes"]["hotfix"]["predicted_wait_s"] == 0.0  # type: ignore[index]
-    json.dumps(body, allow_nan=False)
+def test_a_full_pool_reports_no_wait_estimate_and_preserves_class_order() -> None:
+    load = Load({"queue": (5.0,)}, {}, slots_total=2, slots_busy=2)
+    body = json.loads(json.dumps(capacity.document(load), allow_nan=False))
+    assert list(body["classes"]) == list(CLASSES)
+    assert body["classes"]["queue"]["predicted_wait_s"] is None
+    assert body["classes"]["hotfix"]["predicted_wait_s"] == 0.0
 
 
 @pytest.mark.feature("lab-full-pool-wait")
@@ -104,10 +99,11 @@ def test_a_full_pool_predicts_its_wait_from_when_running_units_free_their_slots(
     json.dumps(body, allow_nan=False)
 
 
-def test_load_defaults_to_a_full_budget_and_nothing_shed() -> None:
+def test_load_defaults_report_slot_capacity_without_budget_fields() -> None:
     body = capacity.document(Load({}, {}, slots_total=1, slots_busy=0))
-    assert body["budget_fraction"] == 1.0
-    assert body["shed"] == []
+    assert "budget_fraction" not in body
+    assert "shed" not in body
+    assert body["slots"] == {"total": 1, "busy": 0, "free": 1}
 
 
 @pytest.mark.feature("lab-capacity-verdict-cache-hits")

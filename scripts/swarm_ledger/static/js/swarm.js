@@ -1,7 +1,7 @@
 import { readFailed, readPending } from "./read_state.js";
 import { swarmNotices } from "./swarm_notices.js";
 import { SLUG } from "./config.js";
-import { $, age, h, span } from "./dom.js";
+import { $, age, h, setText, span } from "./dom.js";
 import { readRouting, writeRouting, writeSwarm } from "./api.js";
 import { renderStats } from "./stats.js";
 import { renderChatTo } from "./chat.js";
@@ -326,14 +326,14 @@ function headerValues(sw) {
 export function renderSwarm(sw) {
   swarm = sw;
   const { state, name, tick, attention } = headerValues(sw);
-  if (!unchanged($("tab-swarm"), [state, name, tick, attention])) {
+  if (!unchanged($("tab-swarm"), [state, attention])) {
     $("swarm-state").className = `sw-state ${state}`;
-    $("swarm-state").textContent = state;
-    $("swarm-name").textContent = name;
-    $("swarm-tick").textContent = tick;
+    setText($("swarm-state"), state);
     $("tab-swarm").replaceChildren(...["Swarm ", h("span", { class: $("swarm-state").className, text: state }),
       attention ? h("span", { class: "attention-dot", "aria-label": "Needs attention" }) : null].filter(Boolean));
   }
+  setText($("swarm-name"), name);
+  setText($("swarm-tick"), tick);
   renderGates(sw);
   renderControls();
   const known = sw && !readPending("swarm/config") && !readFailed("swarm/config") ? sw : null;

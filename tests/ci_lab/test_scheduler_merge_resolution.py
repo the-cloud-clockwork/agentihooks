@@ -17,7 +17,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts.ci_lab import budget, merges, scheduler, static_gates
+from scripts.ci_lab import merges, scheduler, static_gates
 from scripts.ci_lab.checks import Output
 from scripts.ci_lab.delivery import CLASSES
 from scripts.ci_lab.digests import GradeInputs, StaticInputs, Toolchain, grade_key, static_key
@@ -609,7 +609,7 @@ def test_a_regrades_spent_try_survives_a_new_scheduler_over_the_same_store(
     port.side_effect = merges.MergeRefused("GET pulls/41 answered 404")
     run.tick(2000)
     assert run.grade(HEAD_A).unmerged == 1
-    rebuilt = run.lab.build(0, Policy(), None)
+    rebuilt = run.lab.build(0, Policy())
     rebuilt.ports = replace(rebuilt.ports, merges=port)
     again = Run(run.lab, rebuilt)
     actions = again.tick(3000)
@@ -799,8 +799,7 @@ def test_build_wires_the_merges_and_bundle_ports_from_the_expander(
     }
     client = fake_redis()
     objects = LocalObjects(tmp_path / "objects")
-    spending = budget.Budget(client, lambda: 0, budget.Policy(100.0, {}))
-    built = scheduler.build(environ, client, objects, Consumer([]), spending)
+    built = scheduler.build(environ, client, objects, Consumer([]))
     expander = built.ports.expander
     assert isinstance(expander, scheduler.MirrorExpander)
     assert isinstance(built.ports.merges, merges.Background)

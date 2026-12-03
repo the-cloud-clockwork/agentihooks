@@ -18,8 +18,6 @@ LOAD = Load(
     running={"queue": 1},
     slots_total=4,
     slots_busy=1,
-    budget_fraction=0.5,
-    shed=("backfill",),
 )
 DOC = {
     "classes": {
@@ -28,8 +26,6 @@ DOC = {
     },
     "slots": {"total": 4, "busy": 4, "free": 0},
     "utilisation": 1.0,
-    "budget_fraction": 0.5,
-    "shed": ["hotfix"],
 }
 
 
@@ -64,6 +60,7 @@ class Reply:
         return self.body
 
 
+@pytest.mark.feature("lab-capacity-reader")
 def test_read_returns_the_capacity_document_the_lab_serves(lab: str) -> None:
     doc = lab_capacity.read(lab)
     assert doc["classes"]["queue"] == {
@@ -72,12 +69,9 @@ def test_read_returns_the_capacity_document_the_lab_serves(lab: str) -> None:
         "predicted_wait_s": 20.0,
         "verdict_cache_hit_ratio": None,
     }
-    assert (doc["slots"], doc["utilisation"], doc["budget_fraction"], doc["shed"]) == (
-        {"total": 4, "busy": 1, "free": 3},
-        0.25,
-        0.5,
-        ["backfill"],
-    )
+    assert (doc["slots"], doc["utilisation"]) == ({"total": 4, "busy": 1, "free": 3}, 0.25)
+    assert "budget_fraction" not in doc
+    assert "shed" not in doc
 
 
 def test_read_asks_the_capacity_route_within_the_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -101,6 +95,7 @@ def test_read_refuses_a_document_without_classes(monkeypatch: pytest.MonkeyPatch
     assert str(refused.value) == "lab capacity document carries no classes"
 
 
+@pytest.mark.feature("lab-capacity-reader")
 def test_rows_carry_one_checked_row_per_class() -> None:
     found = lab_capacity.rows("sw", DOC, NOW)
     path = {"plan": "", "phase": "", "slice": "", "task": ""}
@@ -113,9 +108,7 @@ def test_rows_carry_one_checked_row_per_class() -> None:
             "pending": 1,
             "running": 0,
             "predicted_wait_s": -1.0,
-            "shed": 1,
             "utilisation": 1.0,
-            "budget_fraction": 0.5,
         },
         {
             "event_id": f"lab-capacity:sw:{NOW}:queue",
@@ -124,9 +117,7 @@ def test_rows_carry_one_checked_row_per_class() -> None:
             "pending": 2,
             "running": 1,
             "predicted_wait_s": 20.0,
-            "shed": 0,
             "utilisation": 1.0,
-            "budget_fraction": 0.5,
         },
     ]
     for row in found:
@@ -149,6 +140,7 @@ def test_capture_without_a_lab_url_reads_nothing(store: RedisStore) -> None:
     assert store.redis.exists(store.key("sw", "lab-capacity")) == 0
 
 
+@pytest.mark.feature("lab-capacity-reader")
 def test_capture_keeps_the_capacity_in_the_lab_block_and_returns_its_rows(store: RedisStore, lab: str) -> None:
     found = lab_capacity.capture(store, "sw", lab, NOW)
     assert [row["class"] for row in found] == sorted(lab_capacity.read(lab)["classes"])
