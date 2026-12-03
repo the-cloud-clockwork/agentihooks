@@ -375,6 +375,12 @@ def test_recorded_replay_adds_only_hashed_measured_direct_cases(
         assert split is not None
         assert split["head"] == [added_node]
         assert Counter(split["head"] + [node for tail in split["slices"] for node in tail]) == Counter(durations)
+        from scripts.ci_mutation.killers import KillMemory
+
+        memory = KillMemory(
+            tmp_path / "killers", {"scripts.ci_gate_queue.": [added_path, "tests/test_retained.py"]}, refinements[0][1]
+        )
+        assert memory.order(mutant, [cheap, added_node]) == [added_node, cheap]
     assert writes[-1][1] == original_rows + added_rows
     assert writes[-1][0] != plan["keys"][0]
     assert (source / added_path).read_bytes() == files[added_path]

@@ -51,6 +51,30 @@ def _supplemental_cases(data: dict[str, Any]) -> dict[str, set[str]]:
     return cases
 
 
+def _supplemental_evidence(folder: Path, data: dict[str, Any], selected: dict[str, Any]) -> None:
+    raw = folder / "supplemental-stats/part-0.json"
+    collection = folder / "supplemental-collection.log"
+    if not raw.is_file() or not collection.is_file():
+        raise ValueError("The supplemental raw evidence is missing")
+    if (
+        hashlib.sha256(raw.read_bytes()).hexdigest() != data["raw_part_sha256"]
+        or hashlib.sha256(collection.read_bytes()).hexdigest() != data["collection_sha256"]
+    ):
+        raise ValueError("The supplemental raw evidence changed")
+    part = json.loads(raw.read_text())
+    isolated = {name: (lines, [data["path"]]) for name, (lines, _) in selected.items()}
+    if (
+        part["key"] != stats_key(data["head"], isolated)
+        or part["key"] != data["stats_key"]
+        or (part["part"], part["parts"]) != (0, 1)
+        or part["results"] != data["results"]
+    ):
+        raise ValueError("The supplemental raw statistics do not match their requested inputs")
+    collected = sorted(line for line in collection.read_text().splitlines() if line.startswith(f"{data['path']}::"))
+    if collected != sorted(data["collected"]):
+        raise ValueError("The supplemental descriptor differs from the independent collection")
+
+
 def _supplement(
     folder: Path, source: Path, engine: Path, selected: dict[str, Any], recorded: dict[str, Any]
 ) -> tuple[dict[str, Any], dict[str, set[str]]]:
@@ -71,18 +95,22 @@ def _supplement(
     content = subprocess.check_output(["git", "show", f"{data['head']}:{path}"], cwd=engine)
     if hashlib.sha256(content).hexdigest() != data["sha256"]:
         raise ValueError("The supplemental test module changed")
-    originals = {"scripts/ci_gate_queue.py", *recorded["selection"]["scripts/ci_gate_queue.py"]}
+    originals = {
+        "scripts/ci_gate_queue.py",
+        *(selector.partition("::")[0] for selector in recorded["selection"]["scripts/ci_gate_queue.py"]),
+    }
     for original in originals:
         retained = subprocess.check_output(["git", "show", f"{data['head']}:{original}"], cwd=engine)
         if retained != (source / original).read_bytes():
             raise ValueError("The supplemental commit changes a retained source or test")
+    _supplemental_evidence(folder, data, selected)
     cases = _supplemental_cases(data)
     (source / path).write_bytes(content)
     for _, tests in selected.values():
         tests.append(path)
     recorded["direct"]["scripts.ci_gate_queue."].append(path)
     recorded["results"].extend(data["results"])
-    recorded["first"].extend(data["first"])
+    recorded["first"].extend(sorted({node.partition("[")[0] for node in data["first"]}))
     return {key: value for key, value in data.items() if key != "results"}, cases
 
 
