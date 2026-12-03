@@ -1278,19 +1278,19 @@ def test_backfill_leases_only_slots_left_after_more_urgent_units(lab: Callable[.
     run.push(HEAD_B, lane="pr-2", event="pull_request", action="synchronize")
     run.tick(1000)
     pulled = [scheduler.job_id(HEAD_B, checked), scheduler.job_id(HEAD_B, linted)]
-    swept = [scheduler.job_id(HEAD_A, item) for item in (first, second, third, fourth)]
-    assert run.engine.queue.pending() == [*pulled, *swept]
+    assert run.engine.queue.pending() == [*pulled, scheduler.job_id(HEAD_A, first)]
     assert "\nci_lab_slots_wanted 2.0\n" in scrape(run, 1000)
     assert run.tick(1050) == []
-    assert run.engine.queue.pending() == [*pulled, *swept]
+    assert run.engine.queue.pending() == [*pulled, scheduler.job_id(HEAD_A, first)]
     grants = run.lease(slots=3)
-    assert [grant.job for grant in grants] == [*pulled, swept[0]]
-    assert run.engine.queue.pending() == swept[1:]
+    assert [grant.job for grant in grants] == [*pulled, scheduler.job_id(HEAD_A, first)]
     for grant in grants:
         run.finish(grant, "passed", {"seconds": 1.0})
     run.tick(1100)
-    assert run.engine.queue.pending() == swept[1:]
-    assert [grant.job for grant in run.lease(slots=3)] == swept[1:]
+    assert run.engine.queue.pending() == []
+    assert run.lease(slots=3) == []
+    assert run.tick(1200) == [f"enqueued 3 units of {run.grade(HEAD_A).run}"]
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, item) for item in (second, third, fourth)]
 
 
 @pytest.mark.feature("lab-lease-class-order")
