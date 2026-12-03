@@ -267,8 +267,8 @@ def _origin_url(git: list[str]) -> str:
     return shell([*git, "remote", "get-url", "origin"]).stdout.strip()
 
 
-def _abandoned(branch: str) -> bool:
-    """Tell whether origin answers that it does not hold a dependency's recorded branch."""
+def _abandoned(dep: dict[str, object], branch: str) -> bool:
+    """Tell whether origin answers that it does not hold the branch a dependency records."""
     listed = shell(["git", "ls-remote", "--heads", "origin", branch])
     return listed.returncode == 0 and not any(
         line.endswith(f"\trefs/heads/{branch}") for line in listed.stdout.splitlines()
@@ -277,7 +277,7 @@ def _abandoned(branch: str) -> bool:
 
 def _base_of(dep: dict[str, object], foreign: list[dict[str, object]]) -> str:
     branch = str(dep["branch"])
-    if _merged_into_dev(dep) or dep in foreign or _abandoned(branch):
+    if _merged_into_dev(dep) or dep in foreign or _abandoned(dep, branch):
         return _dev_base()
     _fetch_origin(["git"], branch, f"cannot fetch {branch}")
     return _out(["git", "merge-base", "HEAD", f"origin/{branch}"], f"{branch} shares no history")

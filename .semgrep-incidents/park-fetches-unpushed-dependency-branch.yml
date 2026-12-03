@@ -4,8 +4,8 @@ rules:
     severity: ERROR
     message: >-
       A dependency's recorded branch is fetched from origin without first asking _abandoned whether origin holds it.
-      Swarm park refused with cannot fetch when a dependency recorded a branch origin did not hold, such as one its
-      released claimant never pushed, so the parked task could not stack. Stack on the dev base when _abandoned answers true.
+      Swarm park refused with cannot fetch when an unclaimed dependency recorded a branch its released claimant never
+      pushed, so the parked task could not stack. Stack on the dev base when _abandoned answers true.
     paths:
       include:
         - /scripts/swarm/
@@ -16,6 +16,6 @@ rules:
           ...
       - pattern: _fetch_origin($GIT, $BRANCH, ...)
       - pattern-not-inside: |
-          if <... _abandoned($BRANCH) ...>:
+          if <... _abandoned($DEP, $BRANCH) ...>:
               ...
           ...
