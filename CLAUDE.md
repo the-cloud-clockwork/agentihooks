@@ -136,7 +136,8 @@ File-based pub/sub at `~/.agentihooks/broadcast.json`. Sessions auto-register/de
 Each subscription is an `AH_CC_TOKEN_<slug>`; a routed session keeps exactly one,
 so the variable **name** identifies its account (never read the value out).
 `agenti` (`cmd_claude`) picks the account with the fewest live sessions, counted
-from `/proc` by `hooks/context/account_sessions.py`. A hive worker instead runs to
+from `/proc` by `hooks/context/account_sessions.py`, among those with quota left
+(none under 5% of its five-hour window or its week). A hive worker instead runs to
 `AGENTIHOOKS_HIVE_SESSION_CEILING` (`session_bands.worker_cap`), dropping to zero
 only once actually exhausted, read alike by the hub admission and the hive
 spawn. `hooks/context/quota_policy.py` is pure code
