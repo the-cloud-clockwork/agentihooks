@@ -7101,8 +7101,8 @@
       "id": "herdr-hive-lifecycle",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-herdr-dead-hive-lifecycle",
-      "behaviour": "Operator terminal sync forgets removed hive machines immediately and unreachable registered hives after fifteen minutes of persisted failed connections, including hives that never report, retaining brief restarts and manual machines, clearing host keys and logging the reason. Recovery resets the deadline and explicit removal reaches other clients.",
-      "seam": "operator Service run_pass, hive machine forget, and hive remove unregister",
+      "behaviour": "Operator terminal sync forgets removed hive machines immediately and unreachable registered hives after fifteen minutes of persisted failed connections, including hives that never report, retaining brief restarts and manual machines, clearing host keys and logging the reason. Recovery resets the deadline and explicit removal reaches other clients. A live hive keeps its machine through any outage while its deadline runs; every pass saves each registered hive machine target and host keys in the sync state, and a live, non draining hive missing from herdr, matched by hive name or member name, is added back from that saved entry with its host key, retried five minutes after a failed add, never from a guessed target or a host another machine holds.",
+      "seam": "operator Service run_pass, saved and resume, hive machine forget, and hive remove unregister",
       "tests": [
         "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_removed_and_unplugged_hives_leave_herdr_with_their_host_key",
         "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_brief_restart_keeps_the_saved_machine_and_host_key",
@@ -7125,7 +7125,18 @@
         "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_the_status_probe_is_bounded_by_the_herdr_timeout",
         "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_an_unreachable_removal_drops_its_outage_state",
         "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_an_unregistered_custom_label_drops_its_outage_state",
-        "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_adding_a_member_name_again_clears_its_removal_record"
+        "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_adding_a_member_name_again_clears_its_removal_record",
+        "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_live_hive_keeps_its_machine_through_a_long_outage",
+        "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_hive_known_by_its_member_name_keeps_and_regains_its_machine",
+        "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_forgotten_hive_is_restored_once_live_with_its_saved_host_key",
+        "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_saved_machines_hold_their_own_host_keys_and_survive_service_recreation",
+        "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_state_file_from_before_saved_machines_resumes_with_none_saved",
+        "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_failed_restore_is_reported_and_retried_without_refusing_the_pass",
+        "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_hive_dropped_from_the_registry_loses_its_saved_machine",
+        "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_live_hive_that_herdr_never_held_gets_no_guessed_machine",
+        "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_restore_without_a_saved_host_key_leaves_known_hosts_absent",
+        "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_restore_moves_past_skipped_and_failed_hives_within_the_herdr_timeout",
+        "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_live_hive_is_restored_only_from_its_own_unclaimed_saved_machine"
       ]
     },
     {
