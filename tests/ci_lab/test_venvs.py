@@ -245,11 +245,11 @@ def _layout(tmp_path: Path) -> Path:
 
 def _links(view: Path) -> dict[str, str]:
     found: dict[str, str] = {}
-    for folder, dirs, files in os.walk(view):
+    for folder, dirs, files in view.walk():
         for name in (*dirs, *files):
-            path = Path(folder) / name
+            path = folder / name
             if path.is_symlink():
-                found[str(path.relative_to(view))] = os.readlink(path)
+                found[str(path.relative_to(view))] = str(path.readlink())
     return found
 
 
@@ -290,4 +290,14 @@ def test_a_file_written_into_a_view_stays_out_of_the_venv(tmp_path: Path) -> Non
 
     assert sorted(path.name for path in (venv / "lib" / "python3.12" / "site-packages").iterdir()) == ["one.pth", "pkg"]
     assert sorted(path.name for path in (venv / "bin").iterdir()) == ["python", "python3", "tool"]
+
+
+@pytest.mark.feature("lab-test-unit-private-venv-view")
+def test_a_view_leaves_the_marker_check_reading_the_shared_venv(tmp_path: Path) -> None:
+    venv = _layout(tmp_path)
+    attempt = tmp_path / "attempt"
+    attempt.mkdir()
+
+    venvs.view(venv, attempt)
+
     assert venvs.venv_for(DIGEST, _tree(tmp_path), tmp_path / "venvs", _build(), venv) == (venv, False)

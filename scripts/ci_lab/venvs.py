@@ -86,13 +86,13 @@ def _mirror(source: Path, target: Path, kept: frozenset[Path]) -> None:
         if not entry.is_symlink() and any(entry == path or entry in path.parents for path in kept):
             _mirror(entry, target / entry.name, kept)
         else:
-            (target / entry.name).symlink_to(os.readlink(entry) if entry.is_symlink() else entry)
+            (target / entry.name).symlink_to(entry.readlink() if entry.is_symlink() else entry)
 
 
 def view(venv: Path, folder: Path) -> Path:
     """Return a writable view of venv at folder/venv: real folders only on the way to bin and every site packages
-    folder, every other entry a link, so the view's python runs with the view as its prefix and a write into its bin
-    or site packages never reaches venv."""
+    folder, every other entry a link, so the view's python runs with the view as its prefix and a new file written
+    into its bin or site packages never reaches venv."""
     kept = frozenset(path for name in VIEWED for path in venv.glob(name) if path.is_dir() and not path.is_symlink())
     target = folder / "venv"
     _mirror(venv, target, kept)
