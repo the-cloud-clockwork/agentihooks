@@ -64,7 +64,7 @@ def shed(share: float, fractions: Mapping[str, float]) -> tuple[str, ...]:
 
     A class sheds when the share reaches its fraction, and every class before it in the shed order sheds with it, so
     backfill always sheds first; a class without a fraction sheds only behind a later one. Classes outside the shed
-    order, hotfix and pull_request, never shed.
+    order, hotfix, pull_request and queue, never shed.
     """
     depth = 0
     for index, name in enumerate(SHEDDABLE, start=1):

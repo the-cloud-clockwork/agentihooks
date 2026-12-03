@@ -1,15 +1,25 @@
-import { readOpen, readSummary, readThread } from "./api.js";
-import { closedRow, receiveLedger, resume } from "./sync.js";
+import { readOpen, readSection, readThread } from "./api.js";
+import { clearReads, readFailed, readPending, resourceRead, retryReads } from "./read_state.js";
+import { closedRow, doc, meta, receiveLedger, resume } from "./sync.js";
 
-const FIRST = { tasks: 20, phases: 40, followups: 50, alerts: 50, slices: 100, freezes: 100, artifacts: 50, plans: 50 };
+const FIRST = { tasks: 20, phases: 40, followups: 50, alerts: 50, slices: 100, freezes: 100, plans: 50 };
 const NEWEST = { notifications: 50 };
-const COMPLETE = ["slices", "freezes", "artifacts", "plans"];
+const PARTS = ["priorities", "questions", "notes", "chat", "artifacts", "artifact_trash", "sources", "phase_status"];
+const GRAPH = ["plans", "phases", "slices", "tasks"];
+const pendingSummary = new Set();
+let booting = false;
+let shown = false;
+let generation = 0;
+const versions = {};
+const completing = {};
+const COMPLETE = ["slices", "freezes", "plans"];
 const OPEN_PAGE = 50;
 const OPEN = "open";
 const OUT = "out";
 let held = null;
 let heldRev = -1;
 let newest = -1;
+let eventRev = -1;
 let seeding = null;
 let sections = {};
 let summaryTimer = null;
@@ -33,6 +43,16 @@ async function openPage(name, offset, limit) {
   return reply;
 }
 
+async function openPages(name, limit) {
+  const rows = [];
+  while (rows.length < limit) {
+    const reply = await openPage(name, rows.length, Math.min(OPEN_PAGE, limit - rows.length));
+    rows.push(...reply.data);
+    if (reply.next_offset === null || reply.next_offset === undefined || !reply.data.length) break;
+  }
+  return { data: rows };
+}
+
 function same(older, newer) {
   if (!Array.isArray(older) || !Array.isArray(newer)) return newer;
   const before = new Map(older.map((row) => [row && row.id, row]));
@@ -49,41 +69,83 @@ function countLoaded(name, row) {
   bucket[state] = (bucket[state] || 0) + 1;
 }
 
-async function seedOnce() {
-  const summary = readSummary().then(answer);
-  const pages = Object.entries(FIRST).map(([name, limit]) => openPage(name, 0, limit).then((reply) => [name, reply.data]));
-  try {
-    const { data } = await summary;
-    const newestPages = Object.entries(NEWEST).map(([name, limit]) => {
-      const offset = Math.max(0, ((data.sections || {})[name] || { open: 0 }).open - limit);
-      return openPage(name, offset, limit).then((reply) => [name, reply.data]);
-    });
-    const server = { ...data };
-    delete server.sections;
-    for (const [name, rows] of [...(await Promise.all(pages)), ...(await Promise.all(newestPages))]) {
-      positions[name] = new Map();
-      loadedStates[name] = {};
-      server[name] = same(held && held[name], placed(name, [], rows));
-      openRead[name] = rows.length;
-    }
-    sections = data.sections || {};
-    held = server;
-    heldRev = server._meta.rev;
-    newest = Math.max(newest, heldRev);
-    receiveLedger(held);
-    for (const name of COMPLETE) completeOpen(name).catch(() => null);
-  } catch (error) {
-    await Promise.allSettled(pages);
-    throw error;
+function publish() {
+  if (!held || (booting && shown)) return;
+  receiveLedger({ ...held, _meta: { ...held._meta, partial: booting } });
+  shown ||= !booting;
+}
+
+async function sectionPage(name) {
+  let reply = await answer(await readSection(name));
+  if (!Array.isArray(reply.data)) return reply.data;
+  const rows = [...reply.data];
+  while (reply.next_offset !== null && reply.next_offset !== undefined) {
+    reply = await answer(await readSection(name, reply.next_offset));
+    rows.push(...reply.data);
   }
+  noteThreads(name, rows);
+  return rows;
+}
+
+function loadPart(name) {
+  const turn = generation, version = versions[name];
+  return resourceRead(`ledger/${name}`, () => sectionPage(name), (data) => {
+    if (turn !== generation || version !== versions[name]) return;
+    if (name === "meta") {
+      sections = data.sections || {};
+      const { sections: counts, _meta, ...fields } = data;
+      held = { ...held, ...fields, _meta: { ..._meta, rev: Math.max(heldRev, _meta.rev) } };
+      heldRev = held._meta.rev;
+      newest = Math.max(newest, heldRev);
+    } else held = { ...held, [name]: same(held[name], data) };
+  }, () => { publish(); if (!booting) completeParts(); });
+}
+
+function loadFirst(name, limit) {
+  const turn = generation, version = versions[name];
+  return resourceRead(`ledger/${name}`, async () => {
+    if (!(name in NEWEST)) return openPages(name, Math.max(limit, openRead[name] || 0));
+    const first = await openPage(name, 0, limit);
+    return first.total > limit ? openPage(name, first.total - limit, limit) : first;
+  }, (reply) => {
+    if (turn !== generation || version !== versions[name]) return;
+    positions[name] = new Map();
+    loadedStates[name] = {};
+    held = { ...held, [name]: same(held[name], placed(name, [], reply.data)) };
+    openRead[name] = reply.data.length;
+  }, () => { publish(); if (!booting) completeParts(); });
+}
+
+async function seedOnce() {
+  generation++;
+  const turn = generation;
+  clearReads("ledger/", true);
+  booting = true;
+  held ||= { ...doc, _meta: { ...meta, rev: Math.max(0, heldRev) } };
+  await Promise.allSettled([
+    loadPart("meta"), ...PARTS.map(loadPart),
+    ...Object.entries(FIRST).map(([name, limit]) => loadFirst(name, limit)),
+    ...Object.entries(NEWEST).map(([name, limit]) => loadFirst(name, limit)),
+  ]);
+  if (turn !== generation) return;
+  booting = false;
+  publish();
+  completeParts();
 }
 
 export function seed() {
   if (!seeding) seeding = seedOnce().finally(() => {
     seeding = null;
-    if (newest > heldRev) seed();
+    if (newest > heldRev) refreshSummary(["meta"]);
   });
   return seeding;
+}
+
+function completeParts() {
+  for (const name of COMPLETE) if (!completing[name] && !readFailed(`ledger/${name}`) && openLeft(name)) {
+    completing[name] = resourceRead(`ledger/${name}`, () => completeOpen(name), () => {}, publish)
+      .finally(() => { completing[name] = null; });
+  }
 }
 
 async function completeOpen(name) {
@@ -131,19 +193,17 @@ export function openLeft(name) {
   return Object.values(openStates(name)).reduce((sum, n) => sum + n, 0);
 }
 
-function refreshSummary() {
+function refreshSummary(names = []) {
+  for (const name of names) pendingSummary.add(name === "_meta" ? "meta" : name);
   clearTimeout(summaryTimer);
-  summaryTimer = setTimeout(async () => {
-    try {
-      const { data } = await answer(await readSummary());
-      if (!held || seeding) return;
-      sections = data.sections || sections;
-      const next = { ...held };
-      for (const [key, value] of Object.entries(data)) if (key !== "sections") next[key] = same(held[key], value);
-      next._meta = { ...data._meta, rev: heldRev };
-      held = next;
-      receiveLedger(held);
-    } catch (e) { return; }
+  summaryTimer = setTimeout(() => {
+    const requested = [...pendingSummary];
+    pendingSummary.clear();
+    for (const name of requested) {
+      if (name === "meta" || PARTS.includes(name)) loadPart(name);
+      else if (name in FIRST || name in NEWEST) loadFirst(name, FIRST[name] || NEWEST[name]);
+    }
+    retryReads("ledger/");
   }, 300);
 }
 
@@ -157,29 +217,74 @@ export function receiveOpen(at) {
 
 export function receiveSnapshot(ledger) {
   if (!ledger || !ledger._meta) return;
+  generation++;
+  booting = false;
+  clearReads("ledger/");
   sections = {};
   held = ledger;
+  shown = true;
   heldRev = ledger._meta.rev;
+  eventRev = heldRev;
   newest = Math.max(newest, heldRev);
   receiveLedger(held);
   resume();
 }
 
+function changedRows(part) {
+  return part.v || [...(part.u || []), ...(part.add || [])];
+}
+
+function markInputsChanged(parts, rows) {
+  if (["freezes", "plans", "phases", "slices", "marks"].some((key) => key in parts)) return true;
+  if (!parts.tasks) return false;
+  const before = new Map((held.tasks || []).map((row) => [row.id, row]));
+  const fields = ["phase", "slice", "plan", "merged_into", "state", "lane", "depends_on", "parked_on", "enhances", "rank", "out_of_scope", "done", "kind"];
+  return rows.tasks?.gone?.length > 0 || changedRows(parts.tasks).some((row) => {
+    const previous = before.get(row.id);
+    return !previous || fields.some((key) => JSON.stringify(previous[key]) !== JSON.stringify(row[key]));
+  });
+}
+
 export function receiveChange(change) {
   newest = Math.max(newest, change.rev);
-  if (!held || seeding || heldRev >= change.rev) return;
+  const parts = (change.patch && change.patch.o) || {};
+  const rows = change.rows || {};
+  const touched = [...new Set([...Object.keys(parts), ...Object.keys(rows)])];
+  if (eventRev >= change.rev) return;
+  if (booting) {
+    eventRev = change.rev;
+    for (const key of touched) clearReads(`ledger/${key === "_meta" ? "meta" : key}`, true);
+    refreshSummary([...touched, ...(markInputsChanged(parts, rows) ? GRAPH : [])]);
+    return;
+  }
+  if (!held) return;
+  if (heldRev >= change.rev) {
+    eventRev = change.rev;
+    for (const key of touched) clearReads(`ledger/${key === "_meta" ? "meta" : key}`, true);
+    refreshSummary(touched);
+    return;
+  }
   if (change.from === undefined || change.from > heldRev) {
     seed();
     return;
   }
-  const parts = (change.patch && change.patch.o) || {};
-  const rows = change.rows || {};
+  eventRev = change.rev;
+  const refreshMarks = markInputsChanged(parts, rows);
+  const reload = touched.filter((key) => readFailed(`ledger/${key}`) || readPending(`ledger/${key}`));
+  for (const key of touched) {
+    const name = key === "_meta" ? "meta" : key;
+    versions[name] = (versions[name] || 0) + 1;
+    clearReads(`ledger/${name}`, true);
+  }
   const next = { ...held };
   for (const [name, ids] of Object.entries(rows)) {
     const part = parts[name] || {};
-    const bodies = new Map((part.v || [...(part.u || []), ...(part.add || [])]).map((row) => [row.id, row]));
+    const bodies = new Map(changedRows(part).map((row) => [row.id, row]));
     const gone = new Set(ids.gone);
-    const list = (held[name] || []).filter((row) => !gone.has(row.id)).map((row) => bodies.get(row.id) || row);
+    const list = (held[name] || []).filter((row) => !gone.has(row.id)).map((row) => {
+      const body = bodies.get(row.id);
+      return body ? { ...body, ...(body.marks === undefined && row.marks ? { marks: row.marks } : {}) } : row;
+    });
     const known = new Set(list.map((row) => row.id));
     const added = ids.u.filter((id) => !known.has(id) && bodies.has(id)).map((id) => bodies.get(id));
     for (const row of added) countLoaded(name, row);
@@ -190,7 +295,7 @@ export function receiveChange(change) {
   heldRev = change.rev;
   receiveLedger(held);
   resume();
-  if (Object.keys(parts).some((key) => !(key in rows))) refreshSummary();
+  refreshSummary([...Object.keys(parts).filter((key) => !(key in rows)), ...reload, ...(refreshMarks ? GRAPH : [])]);
 }
 
 export function remoteComments(key) {

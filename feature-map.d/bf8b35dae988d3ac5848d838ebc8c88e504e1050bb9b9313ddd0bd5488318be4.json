@@ -1,0 +1,13 @@
+{
+  "id": "branch-guard-push-config-tags",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-guard-push-config-tags",
+  "behaviour": "The branch guard refuses enabling tag sending Git configuration and per command push overrides while preserving safe configuration commands.",
+  "seam": "check_branch_guard command classification",
+  "tests": [
+    "tests/context/test_branch_guard_push_config.py::test_safe_config_commands_allowed",
+    "tests/context/test_branch_guard_push_config.py::test_tag_enabling_config_writes_blocked",
+    "tests/context/test_branch_guard_push_config.py::test_tag_enabling_push_overrides_blocked",
+    "tests/context/test_branch_guard_push_config.py::test_tag_enabling_config_blocked_under_bypass"
+  ]
+}

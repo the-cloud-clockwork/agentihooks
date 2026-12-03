@@ -3,6 +3,7 @@ import json
 import re
 import subprocess
 import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -596,8 +597,13 @@ def test_a_run_whose_commit_cannot_be_fetched_still_vetoes_its_failures(tmp_path
     ],
 )
 def test_a_started_test_leg_without_its_record_hides_its_run_and_every_older_run(
-    tmp_path, monkeypatch, repo, capsys, job, barrier
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    repo: tuple[Path, dict[str, str]],
+    capsys: pytest.CaptureFixture[str],
+    job: dict[str, object],
+    barrier: bool,
+) -> None:
     root, commits = repo
     newer, older = _run(102), _run(101)
     records = {
@@ -608,22 +614,62 @@ def test_a_started_test_leg_without_its_record_hides_its_run_and_every_older_run
     assert _plan(tmp_path, root)["tests"] == ([] if barrier else _ids("test_h", "test_x"))
     warning = (
         "::warning title=Unusable branch record::Pull request run 102: started test legs left no"
-        " branch-record-3.12-2-1; neither it nor any older run is reused.\n"
+        " branch-record-3.12-2-1 or durations-3.12-2-1; neither it nor any older run is reused.\n"
     )
     assert (warning in capsys.readouterr().out) == barrier
 
 
-def test_an_expired_record_of_a_started_leg_counts_as_missing(tmp_path, monkeypatch, repo, capsys):
+@pytest.mark.feature("selected-bundle-review-regressions")
+def test_a_selected_bundle_missing_its_record_blocks_its_run_and_every_older_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    repo: tuple[Path, dict[str, str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root, commits = repo
+    newer, older = _run(102), _run(101)
+    records = {
+        102: [
+            _record(newer, commits["record"], passed=["test_x"], depends={**DEPENDS, "test_x": []}),
+            ("branch-record-3.12-2-1", _zip({}, "flakes.jsonl")),
+        ],
+        101: [_record(older, commits["record"], passed=["test_h"])],
+    }
+    _, artifacts = _github(monkeypatch, [newer, older], records)
+    for items in artifacts.values():
+        for item in items:
+            item["name"] = item["name"].replace("branch-record-", "durations-")
+    assert _plan(tmp_path, root)["tests"] == []
+    warning = capsys.readouterr().out
+    assert "durations-3.12-2-1" in warning
+    assert "record.json" in warning
+    assert "neither it nor any older run is reused" in warning
+
+
+def test_an_expired_record_of_a_started_leg_counts_as_missing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    repo: tuple[Path, dict[str, str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     root, commits = repo
     run = _run(101)
     calls, artifacts = _github(monkeypatch, [run], {101: [_record(run, commits["record"], passed=["test_h"])]})
     artifacts[101][0]["expired"] = True
     assert _plan(tmp_path, root) == EMPTY
     assert _downloads(calls) == []
-    assert "Pull request run 101: started test legs left no branch-record-3.12-1-1;" in capsys.readouterr().out
+    assert (
+        "Pull request run 101: started test legs left no branch-record-3.12-1-1 or durations-3.12-1-1;"
+        in capsys.readouterr().out
+    )
 
 
-def test_every_started_leg_missing_its_record_is_named(tmp_path, monkeypatch, repo, capsys):
+def test_every_started_leg_missing_its_record_is_named(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    repo: tuple[Path, dict[str, str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     root, commits = repo
     run = _run(101)
     record = _record(run, commits["record"], passed=["test_h"])
@@ -631,17 +677,25 @@ def test_every_started_leg_missing_its_record_is_named(tmp_path, monkeypatch, re
     assert _plan(tmp_path, root) == EMPTY
     assert (
         "::warning title=Unusable branch record::Pull request run 101: started test legs left no"
-        " branch-record-3.12-2-1, branch-record-3.12-3-1; neither it nor any older run is reused.\n"
+        " branch-record-3.12-2-1 or durations-3.12-2-1, branch-record-3.12-3-1 or durations-3.12-3-1; neither it nor any older run is reused.\n"
     ) in capsys.readouterr().out
 
 
-def test_a_leg_started_in_an_earlier_attempt_still_needs_its_record(tmp_path, monkeypatch, repo, capsys):
+def test_a_leg_started_in_an_earlier_attempt_still_needs_its_record(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    repo: tuple[Path, dict[str, str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     root, commits = repo
     run = _run(101, run_attempt=2)
     record = _record(run, commits["record"], passed=["test_h"], leg="2", attempt=2)
     _github(monkeypatch, [run], {101: [record]}, jobs={101: {1: [_job("1")], 2: [_job("2", attempt=2)]}})
     assert _plan(tmp_path, root) == EMPTY
-    assert "Pull request run 101: started test legs left no branch-record-3.12-1-1;" in capsys.readouterr().out
+    assert (
+        "Pull request run 101: started test legs left no branch-record-3.12-1-1 or durations-3.12-1-1;"
+        in capsys.readouterr().out
+    )
 
 
 def test_a_run_still_running_at_the_first_poll_is_read_once_it_completes(tmp_path, monkeypatch, repo, clock):

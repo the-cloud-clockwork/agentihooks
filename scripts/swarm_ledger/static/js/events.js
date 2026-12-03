@@ -1,5 +1,6 @@
 import { RETRY_MS } from "./config.js";
 import { openEvents, readSwarm } from "./api.js";
+import { clearReads, resourceRead, retryReads } from "./read_state.js";
 import { applyPatch } from "./patch.js";
 import { disconnected, resume } from "./sync.js";
 import { receiveChange, receiveOpen, receiveSnapshot } from "./seed.js";
@@ -9,49 +10,68 @@ import { loadOrders } from "./orders.js";
 let eventCursor = null;
 let snapshot = null;
 const latest = { swarm: null };
+const SWARM_PARTS = ["config", "tasks", "agents", "quota", "quota_capacity", "doctor", "findings", "handoffs", "recovery",
+  "context", "commands", "terminals", "executions", "lifecycle", "last_tick", "last_tick_activity", "top_bottleneck",
+  "overlays_available", "gate_modes", "master_affinity", "done_today", "compact_limit", "admission"];
+
+function swarmFrame(status) {
+  if (!status) return receiveSwarm(null);
+  for (const name of Object.keys(status)) clearReads(`swarm/${name}`, false, true);
+  latest.swarm = { config: {}, tasks: {}, ...latest.swarm, ...status };
+  receiveSwarm(latest.swarm);
+}
 
 function onStreamEvent(name, data) {
   let changed = name === "snapshot" || name === "ledger" || name === "swarm";
   if (name === "open") {
     if ("swarm" in data) {
-      latest.swarm = data.swarm;
-      receiveSwarm(latest.swarm);
+      swarmFrame(data.swarm);
     }
     changed = receiveOpen(data.rev) || "swarm" in data;
   } else if (name === "snapshot") {
-    if (data.swarm) {
-      latest.swarm = data.swarm;
-      receiveSwarm(latest.swarm);
+    if ("swarm" in data) {
+      swarmFrame(data.swarm);
     }
     if (data.ledger) receiveSnapshot(data.ledger);
   } else if (name === "ledger") {
     receiveChange(data);
   } else if (name === "swarm") {
-    latest.swarm = applyPatch(latest.swarm, data.patch);
-    receiveSwarm(latest.swarm);
+    const patched = applyPatch(latest.swarm, data.patch);
+    if ("v" in data.patch) swarmFrame(patched);
+    else {
+      for (const name of Object.keys(data.patch?.o || {})) clearReads(`swarm/${name}`, false, true);
+      latest.swarm = patched;
+      receiveSwarm(latest.swarm);
+    }
+    retryReads("swarm/");
   } else if (name === "heartbeat") {
     resume();
   }
   if (changed) loadOrders();
 }
 
-export async function loadSwarm() {
-  const resp = await readSwarm();
-  if (!resp.ok) return;
-  const reply = await resp.json();
-  const status = { ...reply.data };
-  for (const name of reply.collections || []) {
-    status[name] = [];
-    let cursor = null;
-    do {
-      const page = await readSwarm(name, cursor);
-      if (!page.ok) return;
-      const rows = await page.json();
-      status[name].push(...rows.data);
-      cursor = rows.next_cursor;
-    } while (cursor);
+async function swarmAnswer(resp) {
+  if (!resp.ok) throw new Error(String(resp.status));
+  return resp.json();
+}
+
+async function swarmPart(name) {
+  const first = await readSwarm(name);
+  if (first.status === 404) return undefined;
+  let reply = await swarmAnswer(first);
+  if (!Array.isArray(reply.data)) return reply.data;
+  const rows = [...reply.data];
+  while (reply.next_cursor) {
+    reply = await swarmAnswer(await readSwarm(name, reply.next_cursor));
+    rows.push(...reply.data);
   }
-  if (latest.swarm === null) receiveSwarm(status);
+  return rows;
+}
+
+export function loadSwarm() {
+  return Promise.allSettled(SWARM_PARTS.map((name) => resourceRead(`swarm/${name}`, () => swarmPart(name),
+    (data) => { if (data !== undefined) latest.swarm = { config: {}, tasks: {}, ...latest.swarm, [name]: data }; },
+    () => { if (latest.swarm) receiveSwarm(latest.swarm); })));
 }
 
 async function takeFrame(block) {

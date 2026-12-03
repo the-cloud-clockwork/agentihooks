@@ -1,9 +1,7 @@
-"""The sub-agent budget: every sub-agent launch and continuation in a swarm task is counted, whatever its name, except
-up to RECON_CAP scouter launches made while the task's recon plan is not yet valid, which keep their own count, and one
-launch past the spent budget for each review reader the task still owes the ready check."""
+"""Task-scoped sub-agent budgets with separate mandated recon and review allowances."""
 
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from scripts.gates import lift, log, recon
 from scripts.gates.base import Call, Decision, Who
@@ -21,11 +19,35 @@ RECON_SCOUTS = "recon-scouters"
 RECON_CAP = 8
 
 
-def refusal(slug, task, counter, cap):
+def refusal(slug: str, task: str, counter: str, cap: int) -> str:
+    reader_hint = (
+        "One fresh launch remains allowed for each still-owed review reader named standards-reader or spec-reader; "
+        "launch each reader separately. "
+        if counter == "continuations"
+        else ""
+    )
     return (
-        f"the sub-agent budget for task {task} is spent: {cap} of {cap} {counter}. Merge with the ruled findings, "
+        f"the sub-agent budget for task {task} is spent: {cap} of {cap} {counter}. {reader_hint}"
+        "Merge with the ruled findings, "
         f'file the spec finding as a follow-up, or block with agentihooks swarm {slug} block "<why>"'
     )
+
+
+def mandated_continuation(call: Call, who: Who) -> str:
+    if call.tool not in CONTINUE_TOOLS:
+        return ""
+    arguments = cast("dict[str, object]", call.tool_input)
+    recipient = next(
+        (arguments[field] for field in ("recipient", "target", "to", "name", "subagent_type") if field in arguments), ""
+    )
+    if not isinstance(recipient, str):
+        return ""
+    recipient = recipient.rsplit("/", 1)[-1].replace("_", "-")
+    if recipient in READERS:
+        return recipient
+    if recipient == SCOUTER and not recon.valid(ledger_workspace.folder(who.swarm, who.task)):
+        return recipient
+    return ""
 
 
 class SubagentBudget:
@@ -40,6 +62,11 @@ class SubagentBudget:
 
     def decide(self, call: Call, who: Who, state: "Verdicts") -> Decision:
         if not (who.pinned and who.task):
+            return Decision()
+        continued = mandated_continuation(call, who)
+        if continued:
+            reason = f"mandated {continued} continuation for task {who.task}, not counted"
+            log.append(state.slug, log.Row.of(self.name, "count", who, call.tool, reason), state.home)
             return Decision()
         budget = Budget(state.slug, self.name, state.home)
         kind = call.tool_input.get("subagent_type")  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]

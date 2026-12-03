@@ -91,14 +91,14 @@ backfill:
 All three top level fields, `classes`, `budget` and `backfill`, are required; unknown fields
 are refused. Classes must be unique names from the list above, and the daily budget must be
 positive. Shed fractions and `auditShare` range from 0 to 1; `moduleSweeps` is a boolean. Only
-`backfill`, `promotion` and `queue` may have shed thresholds. Each threshold is the fraction of
-the daily budget spent; reaching it sheds that class and every less urgent class. In this
-example, backfill is shed at half the daily budget remaining, promotion at a quarter and queue
-at a tenth; each stays shed as the remaining budget falls further.
-Only queue, promotion and backfill work spend this budget. Hotfix and pull request core
+`backfill` and `promotion` have active shed thresholds. A legacy `queue` threshold is accepted
+but has no effect. Each threshold is the fraction of the daily budget spent; reaching it
+sheds that class and every less urgent sheddable class. In this example, backfill is shed at half
+the daily budget remaining and promotion at a quarter; each stays shed as the remaining budget falls further.
+Only promotion and backfill work spend this budget. Queue, hotfix and pull request core
 minutes are counted in separate daily counters and remain visible in the per class
 `ci_lab_core_seconds_total` metric. They do not reduce the sheddable budget.
-Hotfix and pull request work remain admitted. All counters roll over on the next UTC day. Until
+Queue, hotfix and pull request work remain admitted. All counters roll over on the next UTC day. Until
 then the queued units of a shed class wait in the queue, and its running units finish. See
 [Scheduler loop](#scheduler-loop) for admission rules.
 
@@ -645,7 +645,7 @@ inhibit_rules:
 |---|---|---|---|---|
 | `CILabQueueWaitHigh` | The predicted wait of the hotfix, pull request or queue class is over 1200 seconds, the 20 minute default past which the [lab behind claim hold](swarm-thresholds.md#lab-behind-claim-hold) holds new eng claims. A [wait the lab cannot predict](#a-wait-the-lab-cannot-predict) reads `+Inf` and fires it too, while the claim hold reads that wait as 0. Promotion and backfill never fire it | 10 minutes | class | Slots busy against slots total, and whether the worker pool sits at its maximum |
 | `CILabWorkersPending` | At least one `ci-lab-worker-*` pod in `ci-lab` is Pending | 15 minutes | the pool | The `cluster-autoscaler-oci-status` ConfigMap for the CI pool, and whether no CI node can make room by preempting pods below a worker's priority, see [Worker scheduling priority](#worker-scheduling-priority) |
-| `CILabBudgetShedding` | `ci_lab_class_shed` is 1 for a class: the share of the day's core budget spent reached that class's shed fraction or a more urgent class's, so its units wait for the budget to reset. Only backfill, promotion and queue shed | 5 minutes | class | Budget left on the dashboard and the shed fractions in the runtime config at `CI_LAB_RUNTIME_CONFIG` |
+| `CILabBudgetShedding` | `ci_lab_class_shed` is 1 for a class: the share of the day's core budget spent reached that class's shed fraction or a more urgent class's, so its units wait for the budget to reset. Only backfill and promotion shed | 5 minutes | class | Budget left on the dashboard and the shed fractions in the runtime config at `CI_LAB_RUNTIME_CONFIG` |
 | `CILabPullRequestBlockedByCap` | Pull request units are queued, every slot is busy, and any HorizontalPodAutoscaler in `ci-lab`, in the deployed chart the one KEDA builds from the [worker ScaledObject](#packing), wants at least its maximum replicas. An autoscaler at its maximum in another namespace does not count | 10 minutes | the pool; its value is the queued pull request units | The worker maximum and the CI node cap; raising either is the operator's elasticity budget |
 | `CILabSchedulerBlind` | Prometheus holds no `ci_lab_slots_wanted` series while the `ci-lab-scheduler` Deployment asks for at least one replica. A scheduler scaled to zero, or no Deployment, keeps it silent | 10 minutes | the scheduler | The scheduler's scrape target and port `9108`; the worker ScaledObject sizes the worker pool from this gauge and holds `elasticity.floorWorkers` while it is missing |
 | `CILabCacheMissRatioHigh` | The git or uv node cache missed more than half its lookups over 30 minutes, with at least 10 misses. A cache with misses and no hit series counts its hits as 0. The verdict cache never fires it | 15 minutes | cache | The node cache DaemonSet on the CI nodes and the age of its git mirror |
@@ -2801,15 +2801,13 @@ soon as the group's own Actions run ends, so a head that merged with its group, 
 reaches, keeps grading to its verdict. `Expander.dev_reaches` answers from the dev head fetched into
 the mirror alone. Each uncarried head is asked until it answers yes, and a yes is remembered for the
 life of the scheduler, since dev never rewinds; a no retires the grade in the same pass. A merged
-head is closed too while the day's budget sheds its class, read from the previous pass, and its
-grade's last summary still holds a unit held for the budget or a waiting job the queue holds
-pending: no worker leases those before the next budget reset, which would queue them ahead of every
-live group. Such a grade prints `retired <run>: <head> merged while the queue class is shed, dropped
-<n> pending units`, and its leased jobs run on uncollected, as an ejected group's do. A merged head
-whose units have all started, or whose waiting jobs a worker leased since that summary, still grades
-to its verdict. While its class is not shed a merged grade keeps its pending units, and the first yes
-from `Expander.dev_reaches` demotes every queue class job of its head, as does each later admission of
-its held units, so they lease after every live group's units, in enqueue order among themselves. A closed
+head whose group's ref is gone always keeps grading to its verdict once dev reaches it: an older
+scheduler could also close such a grade while the day's budget shed the queue class, printing
+`retired <run>: <head> merged while the queue class is shed, dropped <n> pending units`, but
+[Merge group grades and the queue class](#merge-group-grades-and-the-queue-class) records why that
+path is gone. The first yes from `Expander.dev_reaches` demotes every queue class job of a merged
+head, as does each later admission of its held units, so its pending units lease after every live
+group's units, in enqueue order among themselves. A closed
 grade's document and origin are deleted, the run leaves
 `agentihooks-ci:grades` with its revision and demand record, and the pending jobs of its head are dropped, unless another live grade of any
 repository grades that head, since a job names its head alone. Its leased jobs keep their leases:
@@ -2906,6 +2904,60 @@ scheduler restarts; expansion keys static gates, test units
 and mutation units only, so the other jobs the lab does not run yet pass by their frame; a
 rerequested grade reuses the finished jobs of its own head that ended with a verdict, and reruns
 one that ended without one.
+
+### Merge group grades and the queue class
+
+Historical: `Scheduler._stranded` used to retire a merged grade whose group's ref was gone while
+the day's core budget had shed the queue class and the grade still held a unit held for the budget
+or a waiting job the queue still held pending, printing `retired <run>: <head> merged while the
+queue class is shed, dropped <n> pending units`.
+[Issue #14623](https://github.com/the-cloud-clockwork/agentihooks/issues/14623) and
+[#14626](https://github.com/the-cloud-clockwork/agentihooks/pull/14626) record the incident that
+added it, on 30 November and 1 December 2026.
+[#14724](https://github.com/the-cloud-clockwork/agentihooks/pull/14724) took `"queue"` out of
+`SHEDDABLE` in `scripts/ci_lab/delivery.py`, so the condition `_stranded` checked for could never
+hold again; [#14738](https://github.com/the-cloud-clockwork/agentihooks/pull/14738) deleted it as
+dead code.
+
+Current budget policy sheds only `backfill` and `promotion`. A merged merge-group grade always
+keeps grading to its verdict once its group's ref is gone and dev reaches its head; its queue class
+jobs are demoted then, so its pending units lease after those of every live group, in enqueue order
+among themselves. No scheduler log ever prints `shed
+queue with ...` or `merged while the queue class is shed` again, and
+`ci_lab_class_shed{class="queue"}` stays `0`.
+
+#### Queue shed configuration
+
+Queue work never sheds, even after the day's shared pool is spent. Existing `queue` shed
+thresholds still validate but are ignored. Queue completion minutes use the separate daily Redis
+counter `agentihooks-ci:budget:<YYYY-MM-DD>:queue`; only promotion and backfill spend the shared
+`agentihooks-ci:budget:<YYYY-MM-DD>` counter. Existing mixed historical spending stays intact,
+and queue admission recovers immediately after the new scheduler starts without clearing it.
+
+A class without a fraction sheds only when a later class in the shed order (backfill, promotion)
+sheds. Queue is outside that order, so merged grades keep grading to their verdict and the
+admission step enqueues each held queue unit no later than the next pass. A complete runtime
+config without the inactive legacy `queue` fraction:
+
+```yaml
+classes:
+  - hotfix
+  - pull_request
+  - queue
+  - promotion
+  - backfill
+budget:
+  coreMinutesPerDay: 600
+  shed:
+    backfill: 0.5
+    promotion: 0.75
+backfill:
+  auditShare: 0.1
+  moduleSweeps: false
+```
+
+Validate the changed file with `python -m scripts.ci_lab runtime "$CI_LAB_RUNTIME_CONFIG"` before
+mounting it. The scheduler reads the file at startup.
 
 ### Static units
 

@@ -209,7 +209,7 @@ record in `~/development-ledger/ledgers.sqlite3` read and written only through
 - Only four things on the ledger page fold, each remembering its choice per
   viewer across reloads: the Ledger tab's own sections below Overview; the
   Swarm tab panels below Capacity (Quota, Hives, Overlays, Agents, Handoff
-  outcomes, Recovery, Brain context, Freezes, Architecture); the outline
+  outcomes, Brain context); the outline
   categories, with one toggle on top flipping between Expand all and
   Collapse all; and comment
   dropdowns,

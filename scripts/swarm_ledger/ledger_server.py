@@ -76,8 +76,8 @@ from scripts.swarm_ledger import (  # noqa: E402
     storage,
 )
 from scripts.swarm_ledger.events import Hub  # noqa: E402
-from scripts.swarm_ledger.events.publishing import publishing  # noqa: E402
-from scripts.swarm_ledger.repository import hierarchy  # noqa: E402
+from scripts.swarm_ledger.events.publishing import Publishing, publishing  # noqa: E402
+from scripts.swarm_ledger.repository import hierarchy, postgres  # noqa: E402
 from scripts.swarm_ledger.server_code import CODE_DIRS, code_digest, code_stamp  # noqa: E402
 
 HOST, PORT = ledger_link.address()
@@ -278,14 +278,21 @@ def page_session(slug: str, headers: email.message.Message) -> tuple[int, str | 
     """The status, session credential and lifetime for a page session on the ledger.
 
     With an auth service and an operator assertion, or in edge mode, the credential is the auth service's signed
-    operator token; otherwise it is the page credential, only while legacy credentials are on and outside edge mode,
-    where the page credential is never read.
+    operator token; outside an auth service, edge mode answers from the request's own Access assertion, with no
+    credential issued since the edge authorizes every request on its own; otherwise it is the page credential, only
+    while legacy credentials are on and outside edge mode, where the page credential is never read.
     """
     url = os.environ.get("AGENTIHOOKS_AUTH_URL")
     edge = os.environ.get("SWARM_AUTH_MODE") == "edge"
     if url and (edge or headers.get("Cf-Access-Jwt-Assertion")):
         return auth_session(url, slug, headers)
-    if edge or not switch.legacy(os.environ):
+    if edge:
+        return (
+            (200, None, None)
+            if authority.access_operator(headers.get("Cf-Access-Jwt-Assertion"))
+            else (403, None, None)
+        )
+    if not switch.legacy(os.environ):
         return 503, None, None
     credential = cast("str | None", repository.token(slug))
     return (200, f"page:{credential}", None) if credential else (503, None, None)
@@ -312,12 +319,57 @@ def swarm_status(slug, state=None):
 
 
 STREAM_UNREAD = ("history", "transfers", "launch_checks")
+STREAM_PARTS = (
+    "config",
+    "tasks",
+    "agents",
+    "quota",
+    "quota_capacity",
+    "doctor",
+    "findings",
+    "handoffs",
+    "recovery",
+    "context",
+    "commands",
+    "terminals",
+    "executions",
+    "lifecycle",
+    "last_tick",
+    "last_tick_activity",
+    "top_bottleneck",
+    "overlays_available",
+    "gate_modes",
+    "master_affinity",
+    "done_today",
+    "compact_limit",
+    "admission",
+)
 
 
-def stream_swarm(slug, ledger):
-    """Swarm status for the page stream, without the records the page never reads."""
+def stream_swarm(slug: str, ledger: Any, previous: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """Swarm status for the page stream, without the records the page never reads; when the whole view fails, each
+    page part is read on its own and a part that fails keeps its previous value."""
     status = swarm_status(slug, ledger)
+    if status is None:
+        status = stream_parts(slug, previous or {})
     return status and {key: item for key, item in status.items() if key not in STREAM_UNREAD}
+
+
+def stream_parts(slug: str, previous: dict[str, Any]) -> dict[str, Any] | None:
+    """The page swarm parts, retaining previous values without reading unused parts."""
+    SwarmError = ports.swarm().store.SwarmError
+
+    parts: dict[str, Any] = dict(previous)
+    answered = False
+    for name in STREAM_PARTS:
+        try:
+            parts.update(swarm_part(slug, name) or {})
+            answered = True
+        except SwarmError:
+            return None
+        except Exception as exc:
+            sys.stderr.write(f"swarm part {slug} {name}: {exc}\n")
+    return parts if answered and "config" in parts else None
 
 
 def swarm_models():
@@ -368,7 +420,7 @@ def stream_resources(slug: str) -> dict:
 
 
 SUMMARIES: dict[str, tuple[object, dict]] = {}
-SECTIONS: dict[tuple[str, str], tuple[tuple[Any, ...], tuple[str, bool] | None, Any, dict[str, Any]]] = {}
+SECTIONS: dict[tuple[str, str], tuple[int, tuple[str, bool] | None, Any, dict[str, Any]]] = {}
 SUMMARY_BUILDS: dict[str, threading.Lock] = {}
 
 
@@ -391,29 +443,34 @@ def ledger_summary(slug: str) -> dict:
         if held is not None and held[0] is stored:
             return held[1]
         parts = repository.read(slug, *summary.READS)
-        built = summary.build(parts, stored[2], doctor_holds(slug), PAGE_LIMITS)
+        built = summary.build(parts, stored[2], PAGE_LIMITS)
         built["_meta"].update(page_version=served_version(), crew=active_crew(parts.get("_meta") or {}, core.now_ms()))
         SUMMARIES[slug] = (stored, built)
         return built
+
+
+def stored_ledgers() -> Publishing:
+    return cast("Publishing", repository)
 
 
 def ledger_section(slug: str, name: str) -> Any:
     from scripts.swarm_ledger.api import summary, task_list
 
     keys = summary.PART_READS[name]
-    stored = task_list.rows(repository, slug)
+    generation = stored_ledgers().generation(slug)
     holds: tuple[str, bool] | None = doctor_holds(slug) if name == "marks" else None
     cache_key = (slug, name)
     with SUMMARY_BUILDS.setdefault(f"{slug}/sections/{name}", threading.Lock()):
         held = SECTIONS.get(cache_key)
-        if held is None or held[0] is not stored or held[1] != holds:
+        if held is None or held[0] != generation or held[1] != holds:
             read: dict[str, Any] = repository.read(slug, *(key for key in keys if key != "tasks"))
-            parts: dict[str, Any] = {key: value for key, value in read.items() if key in keys}
+            names = {key.partition(".")[0] for key in keys}
+            parts: dict[str, Any] = {key: value for key, value in read.items() if key in names}
             if "tasks" in keys:
-                parts["tasks"] = stored[2]
+                parts["tasks"] = task_list.rows(repository, slug)[2]
             built = summary.part(name, parts, PAGE_LIMITS) if holds is None else summary.marks_part(parts, holds)
             members: dict[str, Any] = parts.get("_meta") or {}
-            held = (stored, holds, built, members)
+            held = (generation, holds, built, members)
             SECTIONS[cache_key] = held
     result, meta = held[2], held[3]
     if name == "meta":
@@ -529,7 +586,7 @@ def sample_streams() -> None:
     HUB.evict()
     for slug in HUB.watched():
         try:
-            HUB.publish(slug, "swarm", stream_swarm(slug, HUB.resource(slug, "ledger")))
+            HUB.publish(slug, "swarm", stream_swarm(slug, HUB.resource(slug, "ledger"), HUB.resource(slug, "swarm")))
         except Exception as exc:  # the seed watcher that calls this must outlive any one ledger's readers
             sys.stderr.write(f"stream sample {slug}: {exc}\n")
 
@@ -939,8 +996,8 @@ def listening(
     handler: type[BaseHTTPRequestHandler] = Handler,
     address: tuple[str, int] | None = None,
 ) -> ThreadingHTTPServer:
-    """An HTTP server for ``handler`` on ``address``, the ledger server's own by default, on ``listener`` when given."""
-    server = ThreadingHTTPServer(address or (HOST, PORT), handler, bind_and_activate=False)
+    """An HTTP server for ``handler`` on ``address``, the ledger server's own read port by default, on ``listener`` when given."""
+    server = ThreadingHTTPServer(address or (HOST, ledger_link.listen_port(PORT)), handler, bind_and_activate=False)
     server.request_queue_size = 128
     if listener is None:
         server.server_bind()
@@ -1094,7 +1151,7 @@ def port_held() -> bool:
     with socket.socket() as probe:
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
-            probe.bind((HOST, PORT))
+            probe.bind((HOST, ledger_link.listen_port(PORT)))
         except OSError as exc:
             if exc.errno != errno.EADDRINUSE:
                 raise
@@ -1206,7 +1263,7 @@ def reload(wait: float = RELOAD_WAIT_S) -> str | None:
     return ensure()
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--ensure", action="store_true")
@@ -1214,6 +1271,7 @@ def main():
     group.add_argument("--stop", action="store_true")
     group.add_argument("--reload", action="store_true")
     args = parser.parse_args()
+    postgres.serve_as("ledger-server")
     composition.wire()
     if args.serve:
         signal.signal(signal.SIGHUP, request_reload)

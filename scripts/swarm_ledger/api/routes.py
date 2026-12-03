@@ -126,10 +126,6 @@ def ledger_read(services: Services, slug: str, path: str, query: dict[str, Any])
     if state == "done":
         rows = task_list.rows(services.repository, slug)[2] if path == "tasks" else collection(services, slug, path)
         return resources.closed_page({path: rows}, path, query)
-    if path == "architecture":
-        from . import architecture
-
-        return architecture.view(os.environ)
     if path == "tasks" and not query.keys() & {"state", "offset", "q"}:
         return task_list.read(services.repository, slug, query)
     keys = own_rows(path)
@@ -155,23 +151,42 @@ def freezes_covering(services: Services, slug: str, task: str) -> dict[str, Any]
 
 
 def open_read(services: Services, slug: str, path: str, query: dict[str, Any]) -> dict[str, Any]:
-    if path != "tasks":
+    if path not in ("plans", "phases", "slices", "tasks"):
         return resources.open_page(summary.view_rows(path, collection(services, slug, path), set()), query)
-    rows: list[Any] = task_list.rows(services.repository, slug)[2]
+    rows: list[Any] = (
+        task_list.rows(services.repository, slug)[2] if path == "tasks" else collection(services, slug, path)
+    )
     marks: dict[str, Any] = services.ledger.section(slug, "marks")
-    return resources.open_page(summary.view_rows(path, rows, set(marks.get("frozen") or [])), query)
+    frozen = set(marks.get("frozen") or [])
+    held = set(marks.get("held") or [])
+    ordered = summary.view_rows(path, rows, frozen)
+    start: int = query.get("offset", 0)
+    stop: int = start + query.get("limit", resources.OPEN_LIMIT)
+    window = [
+        (
+            at,
+            {
+                **row,
+                "marks": {"frozen": f"{path}/{row.get('id')}" in frozen, "held": f"{path}/{row.get('id')}" in held},
+            },
+        )
+        for at, row in ordered[start:stop]
+    ]
+    return resources.open_page([*ordered[:start], *window, *ordered[stop:]], query)
 
 
 def section_read(services: Services, slug: str, name: str, query: dict[str, Any]) -> dict[str, Any]:
     if name not in summary.PART_READS:
         raise APIError(404, "resource_missing", "No such ledger section")
-    allowed: set[str] = {"offset", "limit"} if name in summary.LIST_PARTS else set()
+    allowed: set[str] = {"offset", "limit"} if name in (*summary.LIST_PARTS, "marks") else set()
     if query.keys() - allowed:
         raise APIError(400, "schema_invalid", "Only list sections take offset and limit")
     try:
         data = services.ledger.section(slug, name)
     except Exception as exc:
         raise APIError(503, "section_unavailable", f"Section {name} could not be read") from exc
+    if name == "marks":
+        return resources.marks_page(data, query)
     if name in summary.LIST_PARTS:
         return resources.section_page(data, query)
     return {"data": data, "revision": resources.revision(data)}
@@ -390,10 +405,6 @@ def ledger_operation(handler: object, services: Services, slug: str, path: str, 
     if path == "operations":
         request_metrics.detailed(operation_kinds(cast(dict[str, Any], payload)))
         return mutations.apply(services, slug, principal, payload, mutations.writer(handler.headers))
-    if path == "architecture/actions":
-        from . import architecture
-
-        return architecture.act(handler, services, slug, principal, payload, os.environ)
     raise APIError(404, "resource_missing", "No such operation resource")
 
 

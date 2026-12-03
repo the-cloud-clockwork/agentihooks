@@ -59,11 +59,15 @@ def requested_cpus() -> float:
     return cpus
 
 
+def request_workers(cpus: float) -> int:
+    return math.ceil(cpus)
+
+
 def main() -> None:
     cpus, quota = len(os.sched_getaffinity(0)), quota_cpus()
     workers = worker_count(cpus, quota)
     if os.environ.get("CI_CPU_REQUEST_LIMIT"):
-        workers = min(workers, math.ceil(requested_cpus()))
+        workers = min(workers, request_workers(requested_cpus()))
     print(f"pytest workers {workers}: cpu quota {quota}, affinity {cpus}", file=sys.stderr)
     print(workers)
 

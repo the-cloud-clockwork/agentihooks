@@ -1,0 +1,11 @@
+{
+  "id": "branch-guard-read-only-tags",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-tag-guard-read-only",
+  "behaviour": "The branch guard permits read only tag listing and containment queries while blocking tag creation and deletion.",
+  "seam": "hooks.context.branch_guard.check_branch_guard",
+  "tests": [
+    "tests/context/test_branch_guard_tags.py::test_read_only_tag_query_allowed",
+    "tests/context/test_branch_guard_tags.py::test_tag_mutation_blocked"
+  ]
+}

@@ -167,6 +167,24 @@ def test_a_collected_mutation_plan_inside_its_budget_reports_ok_and_a_slow_one_o
     assert ci_budget.verdict(result["stages"][0]) == expected
 
 
+@pytest.mark.feature("pr-sonar-acquires-runner-after-unit-coverage")
+@pytest.mark.parametrize(
+    ("event", "expected_budget", "expected_verdict"),
+    [("pull_request", 240, "over"), ("push", 570, "ok"), ("workflow_dispatch", 240, "over")],
+)
+def test_sonar_report_preserves_the_dev_analysis_budget(
+    event: str, expected_budget: int, expected_verdict: str
+) -> None:
+    result = ci_budget.report(
+        {"run_started_at": START, "event": event},
+        [_job("sonar", "00:00", "05:00")],
+        ci_budget.seconds("2026-10-09T07:05:00Z"),
+    )
+    row = result["stages"][0]
+    assert row == {"stage": "sonar", "seconds": 300, "budget": expected_budget}
+    assert ci_budget.verdict(row) == expected_verdict
+
+
 def test_the_collected_step_is_the_first_mutation_plan_step_the_collect_output_guards() -> None:
     workflow = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
     steps = workflow["jobs"]["mutation-plan"]["steps"]

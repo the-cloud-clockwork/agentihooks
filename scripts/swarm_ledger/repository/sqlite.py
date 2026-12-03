@@ -645,6 +645,14 @@ class SQLiteLedgerRepository:
             if current is None or current.generation < entry.generation:
                 self._cache[self._key(slug)] = entry
 
+    def forget(self) -> int:
+        """Drop every cached ledger copy in place, for the twins sharing this cache too, and return how many were
+        dropped; the next read of a ledger loads it again."""
+        with self._guard:
+            dropped = len(self._cache)
+            self._cache.clear()
+        return dropped
+
     def _cached(self) -> dict:
         with self._guard:
             return {key[1]: entry for key, entry in self._cache.items() if key[0] == str(self.path)}
@@ -762,6 +770,15 @@ class SQLiteLedgerRepository:
         with self._reader() as connection:
             row = connection.execute(TOKEN, (slug,)).fetchone()
         return None if row is None else row[0]
+
+    def generation(self, slug: str) -> int:
+        """The ledger's stored generation, read without loading its rows."""
+        self._adopt(slug)
+        with self._reader() as connection:
+            row = connection.execute(GENERATION, (slug,)).fetchone()
+        if row is None:
+            raise Missing(slug)
+        return row[0]
 
     def task_rows(self, slug: str, since: tuple | None = None) -> tuple:
         """(generation, `_meta` task revision fields, task rows) as stored now, reusing each row of since that no
