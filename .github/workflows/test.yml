@@ -4627,8 +4627,16 @@ jobs:
           done
           exit "$failed"
 
+      - name: Keep only the test stats the parts wrote
+        id: fresh-stats
+        if: steps.collect.outputs.collected == 'true'
+        run: |
+          mkdir -p .mutation-stats-cache .mutation-stats-fresh
+          find .mutation-stats-cache -maxdepth 1 -type f -newer .mutation-stats/collected-0 -exec cp -p {} .mutation-stats-fresh/ \;
+          if [[ -n "$(find .mutation-stats-fresh -type f -print -quit)" ]]; then echo found=true >> "$GITHUB_OUTPUT"; fi
+
       - name: Save the merged test stats
-        if: steps.collect.outputs.collected == 'true' && steps.plan.outputs.stats_parts == '[0]'
+        if: steps.collect.outputs.collected == 'true' && steps.plan.outputs.stats_parts == '[0]' && steps.fresh-stats.outputs.found == 'true'
         uses: actions/cache/save@v4
         with:
           path: .mutation-stats-cache
@@ -4656,10 +4664,6 @@ jobs:
           path: .mutation-stats-evidence/
           include-hidden-files: true
           retention-days: 7
-
-      - name: Keep only the test stats the parts wrote
-        if: steps.collect.outputs.collected == 'true'
-        run: mkdir -p .mutation-stats-cache .mutation-stats-fresh && find .mutation-stats-cache -maxdepth 1 -type f -newer .mutation-stats/collected-0 -exec cp -p {} .mutation-stats-fresh/ \;
 
       - name: Upload the parts' test stats cache
         if: steps.collect.outputs.collected == 'true'
