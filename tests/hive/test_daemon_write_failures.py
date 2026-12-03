@@ -1,6 +1,7 @@
 import subprocess
 import sys
 import threading
+from typing import Any
 from unittest.mock import Mock
 
 import fakeredis
@@ -48,9 +49,18 @@ def test_a_refused_timer_revision_write_keeps_the_member_and_its_live_agent_runn
 ) -> None:
     server = fakeredis.FakeServer()
     redis = fakeredis.FakeRedis(server=server, decode_responses=True)
-    redis.acl_setuser("timer", enabled=True, nopass=True, categories=["+@all"], commands=["-incrby"], keys=["*"])
-    waiter = fakeredis.FakeRedis(server=server, decode_responses=True, username="timer")
-    waiter.auth("", username="timer")
+    waiter = fakeredis.FakeRedis(server=server, decode_responses=True)
+    open_pipeline = waiter.pipeline
+
+    def refuse_revision(key: str) -> None:
+        raise NoPermissionError(f"write refused for {key}")
+
+    def pipeline() -> Any:
+        pipe = open_pipeline()
+        monkeypatch.setattr(pipe, "incr", refuse_revision)
+        return pipe
+
+    monkeypatch.setattr(waiter, "pipeline", pipeline)
     revision = RedisStateStore(waiter, bucket())._revision
     stop, waits = member_loop
     beats: list[str] = []
