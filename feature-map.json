@@ -2,6 +2,21 @@
   "fragments": true,
   "features": [
     {
+      "id": "swarm-stacked-claim-real-branch",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-stacked-claim-real-branch",
+      "behaviour": "Stacked claims wait until the dependency branch exists remotely with commits beyond dev in the dependent repository.",
+      "seam": "scripts.swarm_ledger.task_dependencies.ready and the tick and ledger claim guards",
+      "tests": [
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_invalid_dependency_branch_leaves_the_dependent_waiting",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_remote_dependency_commits_keep_the_dependent_claimable",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_completed_dependencies_need_no_remote_branch",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_tasks_without_dependencies_need_no_remote_branch",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_repository_aliases_use_the_matching_published_branch",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_an_unavailable_remote_comparison_keeps_the_dependent_waiting"
+      ]
+    },
+    {
       "id": "small-reuse-compact-coverage",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-coverage-carry-small-reuse",
