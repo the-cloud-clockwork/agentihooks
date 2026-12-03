@@ -74,6 +74,8 @@ def beat(redis: "Redis", local_id: str) -> None:
     fields["version"] = updater.installed_version()
     beat_ms = int(time.time() * 1000)
     fields["heartbeat_at"] = beat_ms
+    if local_id not in JOINED:
+        fields["daemon_write_failures"] = []
     registry.beat(redis, local_id, fields)
     registry.join(redis, local_id, registry.member_name(), beat_ms, started=local_id not in JOINED)
     JOINED.add(local_id)

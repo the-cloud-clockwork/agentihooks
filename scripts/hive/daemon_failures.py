@@ -3,7 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
-from redis.exceptions import ConnectionError, RedisError, TimeoutError
+from redis.exceptions import ResponseError
 
 from scripts.hive import registry
 
@@ -22,9 +22,7 @@ class WriteFailures:
     def step(self, name: str, action: Callable[[], None]) -> bool:
         try:
             action()
-        except (ConnectionError, TimeoutError):
-            raise
-        except RedisError as exc:
+        except ResponseError as exc:
             previous = self.active.get(name)
             self.active[name] = {
                 "step": name,
@@ -43,9 +41,7 @@ class WriteFailures:
             return
         try:
             registry.beat(redis, local_id, {"daemon_write_failures": list(self.active.values())})
-        except (ConnectionError, TimeoutError):
-            raise
-        except RedisError as exc:
+        except ResponseError as exc:
             print(f"hive failure report failed ({type(exc).__name__}: {exc}); retrying next beat", file=sys.stderr)
         else:
             self.dirty = False

@@ -12,7 +12,7 @@ from redis.exceptions import ConnectionError, DataError, NoPermissionError, Resp
 from scripts.events.redis_state import RedisStateStore
 from scripts.hive import daemon, registry
 from scripts.scheduler.core import bucket
-from scripts.swarm.health import quiet_hives
+from scripts.swarm.health import hive_writes
 
 
 @pytest.fixture
@@ -155,7 +155,7 @@ def test_repeated_refused_writes_raise_one_health_finding_until_recovery(
         nonlocal beats
         beats += 1
         assert not stop.is_set()
-        current = quiet_hives.findings(redis, 1000)
+        current = hive_writes.findings(redis)
         outcomes.append([found.kind for found in current])
         if beats == 4:
             assert current[0].measure == 3
@@ -250,17 +250,25 @@ def test_a_keyless_direct_write_refusal_reports_its_real_key(
     member_loop: tuple[threading.Event, list[float]],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    from redis import Redis
+
     from scripts.hive import orders
 
     server = fakeredis.FakeServer()
     admin = fakeredis.FakeRedis(server=server, decode_responses=True)
     registry.register(admin, "member", "worker", [])
     registry.beat(admin, "member", {"heartbeat_at": 1000})
-    admin.acl_setuser("writer", enabled=True, nopass=True, categories=["+@all"], commands=["-set"], keys=["*"])
-    source = fakeredis.FakeRedis(server=server, decode_responses=True, username="writer")
-    source.auth("", username="writer")
+    source = fakeredis.FakeRedis(server=server, decode_responses=True)
+    denied_key = orders.Orders(source).pod("member", orders.POD)
+    original = Redis.execute_command
+
+    def execute(client: Redis, *args: Any, **kwargs: Any) -> Any:
+        if args[:2] == ("SET", denied_key):
+            raise NoPermissionError("No permissions to access a key")
+        return original(client, *args, **kwargs)
+
+    monkeypatch.setattr(Redis, "execute_command", execute)
     redis, waiter = daemon.clients(source)
-    denied_key = orders.Orders(redis).pod("member", orders.POD)
     with pytest.raises(NoPermissionError) as denied:
         orders.alive(redis, "member")
     assert denied_key not in str(denied.value)
@@ -272,7 +280,7 @@ def test_a_keyless_direct_write_refusal_reports_its_real_key(
         waits += 1
         assert not stop.is_set()
         if waits == 4:
-            found = quiet_hives.findings(admin, 1000)
+            found = hive_writes.findings(admin)
             assert len(found) == 1 and found[0].measure == 3
             assert denied_key in " ".join(found[0].evidence)
             raise KeyboardInterrupt
