@@ -1,4 +1,4 @@
-"""Swarm tab quota table at laptop widths: fixed grid from the design record's desktop width, clipped cells end in an ellipsis with their text on hover."""
+"""Swarm tab quota table at laptop widths: fixed grid from 1024, where the design record's tablet width ends, clipped cells end in an ellipsis with their text on hover."""
 
 import json
 from collections.abc import Callable
@@ -76,4 +76,5 @@ def test_the_quota_table_turns_to_its_fixed_grid_at_1024_where_the_design_record
     for width in (TABLET, TABLET + 1):
         page.tab.set_viewport_size({"width": width, "height": 1080})
         layouts.append(page.tab.eval_on_selector("#quota-table", "t => getComputedStyle(t).tableLayout"))
-    assert (TABLET + 1, layouts) == (1024, ["auto", "fixed"])
+    assert TABLET + 1 == 1024
+    assert layouts == ["auto", "fixed"]
