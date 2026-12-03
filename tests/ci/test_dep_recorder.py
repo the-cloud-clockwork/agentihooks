@@ -40,15 +40,12 @@ def test_the_files_the_ledger_server_code_digests_open_are_not_test_inputs(tmp_p
     for name in ("page.py", "page.js", "page.css", "page.html"):
         (tmp_path / "code" / name).write_text("value = 1\n")
     script = (
-        'import json\nimport os\nfrom pathlib import Path\nfrom tests.dep_inputs import DepInputs\n_original_read = DepInputs.read\ndef traced(self, path, mode, frame):\n    report = os.environ.get("PROOF_REPORT_DIR")\n    if report and str(path).endswith("code/page.py"):\n        current = frame\n        stack = []\n        while current is not None and len(stack) < 16:\n            stack.append([current.f_code.co_filename, current.f_code.co_name])\n            current = current.f_back\n        Path(report).mkdir(parents=True, exist_ok=True)\n        with (Path(report) / f"DEBUG-digest-{os.getpid()}.jsonl").open("a") as output:\n            output.write(json.dumps({"path": str(path), "mode": str(mode), "shared": self.current is self.shared, "collecting": self.collecting, "stack": stack}) + "\\n")\n    return _original_read(self, path, mode, frame)\nDepInputs.read = traced\n'
-        + (
-            "import subprocess, sys\n"
-            f"DIGESTS = {DIGESTS!r}\n"
-            "def test_digests():\n"
-            "    exec(DIGESTS, {})\n"
-            "def test_child_digests():\n"
-            "    subprocess.run([sys.executable, '-c', DIGESTS], check=True)\n"
-        )
+        "import subprocess, sys\n"
+        f"DIGESTS = {DIGESTS!r}\n"
+        "def test_digests():\n"
+        "    exec(DIGESTS, {})\n"
+        "def test_child_digests():\n"
+        "    subprocess.run([sys.executable, '-c', DIGESTS], check=True)\n"
     )
     assert recorded(tmp_path, script) == {
         "test_sample.py::test_digests": ["code/page.js"],
