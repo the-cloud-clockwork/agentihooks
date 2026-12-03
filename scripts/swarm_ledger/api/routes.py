@@ -236,7 +236,7 @@ def focus_tasks(services: Services, slug: str, path: str, query: dict[str, Any])
 
 def orders_read(services: Services, slug: str) -> dict[str, Any]:
     """Every open operator order with the claim gate verdict on each unfinished task under it."""
-    too_large = ORDERS_TOO_LARGE.format(slug=slug, target="<item>")
+    too_large = ORDERS_TOO_LARGE.format(target="<item>", slug=slug)
 
     def read(state: dict[str, Any], fix: str) -> Any:
         return ports.swarm().order_check.read(state, fix, slug)
