@@ -91,4 +91,6 @@ def test_init_brings_new_rendered_settings_into_the_master_login_home(roles):
     assert settings["autoCompactWindow"] == 1000000
     assert settings["env"]["DISABLE_AUTO_COMPACT"] == "1"
     assert settings["env"]["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] == "1000000"
-    assert settings == json.loads((render.profile_dir("master") / "claude" / "settings.json").read_text())
+    rendered = render.profile_dir("master")
+    assert rendered is not None
+    assert settings == json.loads((rendered / "claude" / "settings.json").read_text())
