@@ -6,6 +6,7 @@ in alternating order every round on the same runner.
 """
 
 import contextlib
+import importlib.util
 import json
 import os
 import shutil
@@ -35,9 +36,7 @@ def schedule(rounds: int) -> list[tuple[int, str, str]]:
         runs.extend((number, mode, "plain") for mode in order)
     if shutil.which("py-spy"):
         runs.extend([(rounds, "nocov", "pyspy"), (rounds, "cov", "pyspy")])
-    try:
-        import yappi  # noqa: F401
-    except ImportError:
+    if importlib.util.find_spec("yappi") is None:
         return runs
     return [*runs, (rounds, "cov", "yappi"), (rounds, "nocov", "yappi")]
 
@@ -202,9 +201,10 @@ def summarize(runs: list[dict], report: Path) -> dict[str, Any]:
         for run in chosen:
             for name, row in run["probe"].get("functions", {}).items():
                 names.setdefault(name, []).append(row["cpu"])
-        summary["functions"][mode] = sorted(
-            ([name, statistics.fmean(values), len(values)] for name, values in names.items()), key=lambda row: -row[1]
-        )
+        ranked: list[tuple[str, float, int]] = [
+            (name, statistics.fmean(values), len(values)) for name, values in names.items()
+        ]
+        summary["functions"][mode] = sorted(ranked, key=lambda row: -row[1])
     rounds = sorted({run["round"] for run in plain})
     for mode in MODES[2:] + MODES[:1]:
         pairs = []

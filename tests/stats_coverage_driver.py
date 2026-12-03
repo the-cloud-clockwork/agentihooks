@@ -153,10 +153,12 @@ def capture_dependencies(captured: dict[str, Any]) -> Any:
         captured["result"] = result
         return result
 
-    module.measured_dependencies = timed(
-        "scripts.ci_mutation.stats_dependencies.measured_dependencies", measured_dependencies
+    setattr(
+        module,
+        "measured_dependencies",
+        timed("scripts.ci_mutation.stats_dependencies.measured_dependencies", measured_dependencies),
     )
-    module.source_path = timed("scripts.ci_mutation.stats_dependencies.source_path", source_path)
+    setattr(module, "source_path", timed("scripts.ci_mutation.stats_dependencies.source_path", source_path))
     return module
 
 
@@ -281,8 +283,7 @@ def check_dependencies(captured: dict[str, Any], folder: Path) -> dict[str, Any]
 def start_profiler(kind: str) -> Any:
     if kind != "yappi":
         return None
-    import yappi
-
+    yappi = importlib.import_module("yappi")
     yappi.set_clock_type("cpu")
     yappi.start(builtins=False, profile_threads=True)
     return yappi
