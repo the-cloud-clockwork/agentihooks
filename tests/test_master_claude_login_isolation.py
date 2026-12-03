@@ -64,6 +64,22 @@ def test_init_leaves_the_main_claude_settings_unchanged(roles):
     assert main.read_bytes() == before
 
 
+def _compaction_off(world):
+    env = {"BUNDLE_FLAG": "1", "DISABLE_AUTO_COMPACT": "true", "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "900000"}
+    overrides = {"autoCompactWindow": 900000, "env": env}
+    _write(world["bundle"] / ".claude" / "settings.overrides.json", json.dumps(overrides))
+    _commit(world["bundle"], "compaction off")
+
+
+def _compaction(settings):
+    env = settings.get("env", {})
+    return (
+        settings.get("autoCompactWindow"),
+        env.get("DISABLE_AUTO_COMPACT"),
+        env.get("CLAUDE_CODE_AUTO_COMPACT_WINDOW"),
+    )
+
+
 @pytest.mark.feature("init-master-login-settings")
 def test_init_keeps_the_master_login_and_its_own_settings_keys(roles):
     target = login.build(_homes()["master"])
@@ -73,24 +89,29 @@ def test_init_keeps_the_master_login_and_its_own_settings_keys(roles):
     own = {"claude-opus-5-5": {"autoCompactWindow": 5}}
     settings.write_text(json.dumps({**json.loads(settings.read_text()), "modelSettings": own}))
     config = (target / login.CONFIG).read_bytes()
+    _compaction_off(roles)
     roles["install"]._rerender_profile_homes("claude")
     assert (target / login.CREDENTIALS).read_text() == grant
     assert (target / login.CONFIG).read_bytes() == config
-    assert json.loads(settings.read_text())["modelSettings"] == own
+    refreshed = json.loads(settings.read_text())
+    assert refreshed["modelSettings"] == own
+    assert _compaction(refreshed) == (900000, "true", "900000")
 
 
 @pytest.mark.feature("init-master-login-settings")
-def test_init_brings_new_rendered_settings_into_the_master_login_home(roles):
-    target = login.build(_homes()["master"])
-    env = {"BUNDLE_FLAG": "1", "DISABLE_AUTO_COMPACT": "1", "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "1000000"}
-    overrides = {"autoCompactWindow": 1000000, "env": env}
-    _write(roles["bundle"] / ".claude" / "settings.overrides.json", json.dumps(overrides))
-    _commit(roles["bundle"], "compaction off")
+def test_init_brings_new_rendered_settings_into_every_master_login_home(roles, monkeypatch):
+    rendered = _homes()["master"]
+    first = login.build(rendered)
+    monkeypatch.setenv(login.SLOT_ENV, "2")
+    second = login.build(rendered)
+    stale = second / "settings.json"
+    stale.write_text(json.dumps({**json.loads(stale.read_text()), "droppedByRender": True}))
+    _compaction_off(roles)
     roles["install"]._rerender_profile_homes("claude")
-    settings = json.loads((target / "settings.json").read_text())
-    assert settings["autoCompactWindow"] == 1000000
-    assert settings["env"]["DISABLE_AUTO_COMPACT"] == "1"
-    assert settings["env"]["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] == "1000000"
-    rendered = render.profile_dir("master")
-    assert rendered is not None
-    assert settings == json.loads((rendered / "claude" / "settings.json").read_text())
+    fresh = render.profile_dir("master")
+    assert fresh is not None
+    expected = json.loads((fresh / "claude" / "settings.json").read_text())
+    assert _compaction(expected) == (900000, "true", "900000")
+    for target in (first, second):
+        assert json.loads((target / "settings.json").read_text()) == expected
+    assert not login.root(3).exists()

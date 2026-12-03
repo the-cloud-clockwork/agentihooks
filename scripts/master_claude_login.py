@@ -30,6 +30,7 @@ CONFIG = ".claude.json"
 ACCOUNT = "oauthAccount"
 GRANT = "claudeAiOauth"
 MANIFESTS = ("claude.sources.json", "claude.mounts.json")
+RUNTIME_SETTINGS = ("modelSettings",)
 RENDERS = "renders.json"
 OWNER = "owner.json"
 FAILED = "failed.json"
@@ -279,7 +280,7 @@ def _rendered_settings(target: Path) -> Path | None:
 
 
 def refresh_settings() -> list[Path]:
-    """Merges each existing master login home's fresh rendered profile settings over its own, keeping keys only the home holds."""
+    """Rewrites each existing master login home's settings from its fresh profile render, keeping the runtime keys."""
     refreshed: list[Path] = []
     for number in numbers():
         path = home(number) / "settings.json"
@@ -290,7 +291,9 @@ def refresh_settings() -> list[Path]:
             if not path.is_file() or source is None or not source.is_file():
                 continue
             staged = path.with_name(f".settings.json.{os.getpid()}")
-            staged.write_text(json.dumps({**_read(path), **_read(source)}, indent=2) + "\n")
+            current = cast("dict[str, object]", _read(path))
+            kept = {key: current[key] for key in RUNTIME_SETTINGS if key in current}
+            staged.write_text(json.dumps({**kept, **_read(source)}, indent=2) + "\n")
             staged.replace(path)
             refreshed.append(path)
     return refreshed
