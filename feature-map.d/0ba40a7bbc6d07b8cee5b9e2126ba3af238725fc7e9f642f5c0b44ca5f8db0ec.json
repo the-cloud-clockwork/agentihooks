@@ -1,0 +1,11 @@
+{
+  "id": "proofs-shallow-checkout-without-base",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-proof-checkout-shallow",
+  "behaviour": "Focused tests and tests docker proofs fetch one commit unless full history is requested. Coverage carry fetches full history for its pinned comparison. Operations receipts and operations CPU keep full head history and their independent base trees.",
+  "seam": "Proofs workflow dispatch input, job environments and checkout steps",
+  "tests": [
+    "tests/test_ci_proofs.py::test_focused_proofs_check_out_shallow_unless_they_compare_history",
+    "tests/test_ci_proofs.py::test_history_proofs_keep_their_pinned_coverage_and_operations_base_trees"
+  ]
+}

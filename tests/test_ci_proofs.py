@@ -86,6 +86,40 @@ def test_the_docker_and_coverage_carry_proofs_stay_single_jobs(proof: str) -> No
     assert {"strategy", "needs", "continue-on-error"}.isdisjoint(job)
 
 
+@pytest.mark.feature("proofs-shallow-checkout-without-base")
+def test_focused_proofs_check_out_shallow_unless_they_compare_history() -> None:
+    workflow = _workflow()
+    full_history = workflow[True]["workflow_dispatch"]["inputs"]["full_history"]
+    assert full_history["type"] == "boolean"
+    assert full_history["required"] is False
+    assert full_history["default"] is False
+    jobs = workflow["jobs"]
+    for proof in ("tests-leg", "tests-docker"):
+        job = jobs[proof]
+        assert job["env"]["PROOF_FETCH_DEPTH"] == "${{ inputs.full_history && '0' || '1' }}"
+        assert job["steps"][0]["with"]["fetch-depth"] == "${{ env.PROOF_FETCH_DEPTH }}"
+        assert any(step.get("run") == "git rev-parse --is-shallow-repository" for step in job["steps"])
+    carry = jobs["coverage-carry"]
+    assert carry["env"]["PROOF_FETCH_DEPTH"] == "0"
+    assert carry["steps"] == jobs["tests-leg"]["steps"]
+    for proof in ("operations-receipts", "operations-cpu"):
+        assert jobs[proof]["steps"][0]["with"]["fetch-depth"] == 0
+
+
+@pytest.mark.feature("proofs-shallow-checkout-without-base")
+def test_history_proofs_keep_their_pinned_coverage_and_operations_base_trees() -> None:
+    jobs = _workflow()["jobs"]
+    assert jobs["coverage-carry"]["env"]["TEST_PATHS"] == "tests/coverage_carry_replay.py"
+    for proof in ("operations-receipts", "operations-cpu"):
+        checkouts = [step for step in jobs[proof]["steps"] if step.get("uses") == "actions/checkout@v4"]
+        assert len(checkouts) == 2
+        assert checkouts[0]["with"]["path"] == "head"
+        assert checkouts[1]["with"] == {
+            "ref": "${{ inputs.base == 'origin/dev' && 'dev' || inputs.base }}",
+            "path": "base",
+        }
+
+
 @pytest.mark.parametrize(
     ("paths", "code"),
     [
