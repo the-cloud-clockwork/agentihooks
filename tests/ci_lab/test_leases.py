@@ -210,6 +210,24 @@ def test_a_lease_reads_past_a_page_of_jobs_that_do_not_fit(jobs: queue.Queue, la
     assert [grant.job for grant in lab.lease("w1", 1, frozenset(), 0)] == ["h2:test:narrow"]
 
 
+@pytest.mark.feature("lab-lease-live-groups-first")
+def test_a_lease_grants_live_merge_group_work_before_a_demoted_heads_and_promotion_work_after_both(
+    jobs: queue.Queue, lab: leases.Leases
+) -> None:
+    jobs.enqueue([unit("m")], "merged", {}, rank=2)
+    jobs.enqueue([unit("l")], "live", {}, rank=2)
+    jobs.enqueue([unit("p")], "promoted", {}, rank=3)
+    jobs.enqueue([unit("r1")], "pull", {}, rank=1)
+    jobs.demote("merged")
+
+    assert [grant.job for grant in lab.lease("w1", 4, frozenset(), 0)] == [
+        "pull:test:r1",
+        "live:test:l",
+        "merged:test:m",
+        "promoted:test:p",
+    ]
+
+
 def test_long_poll_waits_until_work_arrives(jobs: queue.Queue, clock: Clock) -> None:
     def arrive(ms: int) -> None:
         clock.sleep(ms)
