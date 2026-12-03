@@ -172,6 +172,20 @@ def test_a_second_hive_on_a_machine_that_has_one_is_refused(admin):
     assert _members(admin) == []
 
 
+def test_a_second_hive_on_the_default_port_of_the_same_host_is_refused(admin):
+    run = Run([{"id": "a1", "label": "swarm-hive-1792604647", "target": "ssh://worker@203.0.113.9"}])
+
+    with pytest.raises(auth.HiveError) as refused:
+        _add(admin, run)
+
+    assert str(refused.value) == (
+        "203.0.113.9 already runs hive swarm-hive-1792604647; one machine runs one hive, "
+        "so grow it with more max agents"
+    )
+    assert run.calls == []
+    assert _members(admin) == []
+
+
 def test_a_second_hive_on_another_port_of_the_same_host_is_not_refused(admin):
     run = Run([{"id": "a1", "label": "swarm-hive-003", "target": "ssh://worker@10.10.30.207:2225"}])
 
