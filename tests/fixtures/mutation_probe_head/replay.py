@@ -33,7 +33,8 @@ def prepare(folder: Path) -> tuple[Path, SharedStats, dict[str, Any], dict[str, 
         prepare_git_inputs(engine, source)
         subprocess.run(["git", "update-ref", "--no-deref", "HEAD", recorded["head"]], cwd=source, check=True)
         subprocess.run(["git", "read-tree", recorded["head"]], cwd=source, check=True)
-        shutil.copytree(engine / "scripts/ci_mutation", source / "scripts/ci_mutation", dirs_exist_ok=True)
+    shutil.rmtree(source / "scripts/ci_mutation")
+    shutil.copytree(engine / "scripts/ci_mutation", source / "scripts/ci_mutation")
     changes = discover_changes(source, [recorded["base"]], recorded["head"])
     selected = {path: (lines, recorded["selection"][path]) for path, lines in changes.items()}
     paths = sorted({*selected, *(test.partition("::")[0] for _, tests in selected.values() for test in tests)})
