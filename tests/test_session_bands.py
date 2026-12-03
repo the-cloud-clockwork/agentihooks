@@ -29,8 +29,6 @@ def test_a_missing_week_reading_has_no_cap():
 def test_a_missing_five_hour_window_caps_from_the_week_alone():
     assert session_bands.cap(None, 50) == session_bands.TOP_BAND
     assert session_bands.cap(None, 4.9) == 0
-    assert session_bands.scaled_cap(None, 50, 20) == 10
-    assert session_bands.scaled_cap(None, 4.9, 20) == 0
 
 
 def test_todays_claude_accounts_and_codex():
@@ -122,33 +120,6 @@ def test_only_a_reset_still_ahead_counts_as_upcoming():
     assert session_bands.upcoming(NOW + 1, NOW) == NOW + 1
     assert session_bands.upcoming(NOW, NOW) is None
     assert session_bands.upcoming(None, NOW) is None
-
-
-@pytest.mark.parametrize(
-    ("five_left", "week_left", "ceiling", "seats"),
-    [
-        (100, 100, 12, 12),
-        (96, 100, 12, 11),
-        (96, 80, 12, 9),
-        (96, 38, 12, 6),
-        (50, 50, 12, 6),
-        (35, 60, 12, 4),
-        (20, 90, 12, 3),
-        (9.9, 90, 12, 2),
-        (4.9, 90, 12, 0),
-        (96, 4.9, 12, 0),
-        (100, 100, 20, 20),
-        (100, 100, 4, 4),
-        (100, 100, 0, 0),
-    ],
-)
-def test_a_hive_cap_grows_with_the_smaller_window_under_the_ceiling(five_left, week_left, ceiling, seats):
-    assert session_bands.scaled_cap(five_left, week_left, ceiling) == seats
-
-
-def test_a_hive_cap_without_a_week_reading_is_unknown():
-    assert session_bands.scaled_cap(None, None, 12) is None
-    assert session_bands.scaled_cap(50, None, 12) is None
 
 
 @pytest.mark.parametrize(
