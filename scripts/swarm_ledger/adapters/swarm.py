@@ -59,6 +59,12 @@ class Swarm(ports.Swarm):
         return order_check
 
     @property
+    def dependency_branches(self) -> ModuleType:
+        from scripts.swarm import dependency_branches
+
+        return dependency_branches
+
+    @property
     def orders(self) -> ModuleType:
         from scripts.swarm import orders
 

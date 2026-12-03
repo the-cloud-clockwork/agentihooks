@@ -212,7 +212,7 @@ def focus_read(services: Services, slug: str, path: str) -> dict[str, Any]:
     """Every focus record, or one target, with the claim gate verdict on each task under it."""
 
     def read(state: dict[str, Any], fix: str) -> Any:
-        return ports.swarm().focus_check.read(state, path, fix, int(time.time() * 1000))
+        return ports.swarm().focus_check.read(state, path, fix, int(time.time() * 1000), slug)
 
     listed = path == "focus"
     target = "<target>" if listed else path.removeprefix("focus/")
@@ -227,7 +227,7 @@ def focus_tasks(services: Services, slug: str, path: str, query: dict[str, Any])
     if not path.endswith(focus_check.TASKS):
         return None
     state: dict[str, Any] = services.repository.current(slug).state
-    rows: list[dict[str, Any]] | None = focus_check.task_rows(state, path, fix_phase(services, slug))
+    rows: list[dict[str, Any]] | None = focus_check.task_rows(state, path, fix_phase(services, slug), slug)
     if rows is None:
         return None
     revision = resources.revision(rows)
@@ -237,7 +237,11 @@ def focus_tasks(services: Services, slug: str, path: str, query: dict[str, Any])
 def orders_read(services: Services, slug: str) -> dict[str, Any]:
     """Every open operator order with the claim gate verdict on each unfinished task under it."""
     too_large = ORDERS_TOO_LARGE.format(slug=slug, target="<item>")
-    return judged_reply(services, slug, ports.swarm().order_check.read, True, too_large)
+
+    def read(state: dict[str, Any], fix: str) -> Any:
+        return ports.swarm().order_check.read(state, fix, slug)
+
+    return judged_reply(services, slug, read, True, too_large)
 
 
 def judged_reply(
