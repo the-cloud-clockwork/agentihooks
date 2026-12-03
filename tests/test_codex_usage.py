@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from hooks import config
-from scripts import agents_quota, codex_router, codex_usage
+from scripts import agents_quota, codex_router, codex_usage, session_bands
 from scripts.claude_quota_balancer import QuotaWindow
 from scripts.codex_quota import CodexQuota
 from scripts.hive import quota_refresh
@@ -310,7 +310,7 @@ def test_one_transient_401_token_expired_then_a_healthy_read_reopens_the_account
     monkeypatch.setattr(codex_router.time, "time", lambda: later)
     assert quota_refresh.due(environ, later) is True
     assert quota_refresh.refresh(environ, later) is True
-    assert _seats(account, environ, later) == ("NORMAL", 6)
+    assert _seats(account, environ, later) == ("NORMAL", session_bands.OPEN)
 
 
 @pytest.mark.feature("codex-transient-expired-recovers")
@@ -351,7 +351,7 @@ def test_an_expired_reading_recorded_without_a_probe_attempt_is_rechecked_at_onc
     codex_usage.store(account.name, CodexQuota(NOW, "?", expired=True))
     monkeypatch.setattr(codex_router.time, "time", lambda: NOW)
     codex_router.fresh_quotas([account], environ, NOW, _no_exec)
-    assert _seats(account, environ, NOW) == ("NORMAL", 6)
+    assert _seats(account, environ, NOW) == ("NORMAL", session_bands.OPEN)
 
 
 @pytest.mark.feature("codex-transient-expired-recovers")

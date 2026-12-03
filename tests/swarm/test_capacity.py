@@ -6,6 +6,7 @@ import pytest
 
 from scripts import claude_quota_balancer as balancer
 from scripts import session_bands
+from scripts.session_bands import OPEN
 from scripts.swarm import capacity, notice_text
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm.tick import SpawnError, _spend_host, tick
@@ -92,11 +93,12 @@ def test_launch_choices_skip_a_cached_claude_account_without_its_token(monkeypat
     assert launches == [("t1", "claude", "mail")]
 
 
+@pytest.mark.feature("no-account-session-cap")
 @pytest.mark.parametrize(
     ("five_used", "expected_cap"),
-    [(10, 6), (50, 4), (80, 3), (93, 2), (97, 0)],
+    [(10, OPEN), (50, OPEN), (80, OPEN), (93, OPEN), (97, 0)],
 )
-def test_band_caps_follow_the_claude_five_hour_window_left(monkeypatch, five_used, expected_cap):
+def test_an_account_has_no_session_cap_until_its_five_hour_window_is_exhausted(monkeypatch, five_used, expected_cap):
     result = balancer.ProbeResult(
         "a", "allowed", "NORMAL", 100 - five_used, balancer.QuotaWindow(used=five_used), balancer.QuotaWindow(used=0)
     )
@@ -120,11 +122,11 @@ def test_a_reset_window_raises_the_cap_and_the_effective_caps_on_the_next_tick(m
     (freed,) = capacity.accounts({"AH_CC_TOKEN_a": "fake"}, 300)
     assert (drained.state, drained.cap, drained.week_resets_at, drained.five_resets_at) == ("CLOSED", 0, 250, 200)
     assert (freed.five_resets_at, freed.week_resets_at) == (None, None)
-    assert (freed.state, freed.cap, freed.five_left, freed.week_left) == ("OPEN", 6, 100, 100)
+    assert (freed.state, freed.cap, freed.five_left, freed.week_left) == ("OPEN", OPEN, 100, 100)
     before = capacity.calculate(config, [drained], agents)
     after = capacity.calculate(config, [freed], agents)
     assert (before["effective"], before["placeable"]["claude"]) == ({"eng": 1, "ci": 0, "plan": 0, "review": 0}, 0)
-    assert (after["effective"], after["placeable"]["claude"]) == ({"eng": 3, "ci": 1, "plan": 0, "review": 0}, 5)
+    assert (after["effective"], after["placeable"]["claude"]) == ({"eng": 3, "ci": 1, "plan": 0, "review": 0}, OPEN - 1)
 
 
 def test_placement_spends_the_soonest_week_reset_first_only_above_the_handoff_margin():
@@ -2602,7 +2604,6 @@ def test_hive_workers_are_admitted_more_at_high_quota_and_fewer_near_a_limit(mon
     monkeypatch.setattr(aggregate, "current", lambda now: {"high": record("high", 4), "near": record("near", 96)})
     rows = capacity.accounts(environ, 100, refresh=False)
     assert {row.name: capacity.free_seats(row) for row in rows} == {"high": high, "near": near}
-    assert high + 2 > session_bands.TOP_BAND
 
 
 @pytest.mark.feature("hub-hive-one-claude-cap")

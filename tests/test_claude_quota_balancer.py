@@ -477,7 +477,7 @@ def test_the_week_floor_is_five_percent_left(monkeypatch, tmp_path):
     )
 
     assert decision.credential.env_name == "AH_CC_TOKEN_FLOOR"
-    assert (decision.sessions, decision.max_sessions) == (0, 6)
+    assert (decision.sessions, decision.max_sessions) == (0, session_bands.OPEN)
     assert not balancer.is_routable(under, now=1000)
     assert balancer.is_routable(floor, now=1000)
 
@@ -498,7 +498,7 @@ def test_selection_reports_the_account_against_its_band_cap(monkeypatch, tmp_pat
     assert decision.source == "cached"
     assert "low-secret" not in repr(decision)
     assert balancer.format_selection(decision) == (
-        "[agenti] account=LOW routing_left=40% 5h_left=60% 7d_left=40% sessions=0/6 source=cached"
+        f"[agenti] account=LOW routing_left=40% 5h_left=60% 7d_left=40% sessions=0/{session_bands.OPEN} source=cached"
     )
 
 
@@ -739,7 +739,7 @@ def test_the_account_with_the_fewest_live_sessions_wins(monkeypatch, tmp_path):
 
     assert decision.result.account == "LOW"
     assert balancer.format_selection(decision) == (
-        "[agenti] account=LOW routing_left=30% 5h_left=50% 7d_left=30% sessions=0/4 source=cached"
+        f"[agenti] account=LOW routing_left=30% 5h_left=50% 7d_left=30% sessions=0/{session_bands.OPEN} source=cached"
     )
 
 
@@ -804,7 +804,7 @@ def test_table_shows_live_sessions_against_each_band_cap():
     rows = {line.split()[1]: line for line in table.splitlines()[2:5]}
 
     assert "SESSIONS" in table.splitlines()[0]
-    assert " 1/6 " in rows["alpha"]
+    assert " 1/none " in rows["alpha"]
     assert " 0/0 " in rows["spent"]
     assert " 0/? " in rows["broken"]
     assert table.splitlines()[-1] == "unrouted: 2 session(s)"
@@ -860,8 +860,7 @@ def test_reserve_account_is_chosen_only_when_no_other_has_room(monkeypatch, tmp_
     assert _pick({**env, "AGENTIHOOKS_RESERVE_ACCOUNTS": "BEST"}, tmp_path).result.account == "LOW"
     assert _pick({**env, "AGENTIHOOKS_RESERVE_ACCOUNTS": "BEST,MID,LOW"}, tmp_path).result.account == "BEST"
     assert _pick({**env, "AGENTIHOOKS_RESERVE_ACCOUNTS": "BEST, LOW"}, tmp_path).result.account == "MID"
-    with pytest.raises(balancer.RoutingError, match=r"^no Claude account has a free session under its quota band$"):
-        _pick(env, tmp_path, {"BEST": 6, "MID": 6, "LOW": 6})
+    assert _pick(env, tmp_path, {"BEST": 6, "MID": 6, "LOW": 5}).account == "LOW"
     offered = []
     with monkeypatch.context() as patched:
         patched.setattr(balancer.session_bands, "pick", lambda seats: offered.extend(seats))
@@ -869,7 +868,7 @@ def test_reserve_account_is_chosen_only_when_no_other_has_room(monkeypatch, tmp_
             _pick(env, tmp_path)
     assert {seat.harness for seat in offered} == {"claude"}
     reserved = {**env, "AGENTIHOOKS_RESERVE_ACCOUNTS": "LOW"}
-    assert _pick(reserved, tmp_path, {"BEST": 6, "MID": 6}).result.account == "LOW"
+    assert _pick(reserved, tmp_path, {"BEST": 6, "MID": 7}).result.account == "BEST"
     assert _pick(reserved, tmp_path, {"BEST": 6, "MID": 2}).result.account == "MID"
 
 
@@ -893,11 +892,11 @@ TODAY = [
 
 def test_todays_accounts_get_band_caps_and_the_next_session_rotates(monkeypatch, tmp_path):
     assert {result.account: balancer.account_cap(result, NOW) for result in TODAY} == {
-        "ncgma": 6,
-        "nchotma": 6,
+        "ncgma": session_bands.OPEN,
+        "nchotma": session_bands.OPEN,
         "ncsmgma": 0,
-        "nctcc": 6,
-        "tccgma": 6,
+        "nctcc": session_bands.OPEN,
+        "tccgma": session_bands.OPEN,
     }
     monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: (TODAY, "live"))
     env = {f"AH_CC_TOKEN_{result.account}": f"tok-{result.account}" for result in TODAY}
@@ -913,7 +912,7 @@ def test_todays_accounts_get_band_caps_and_the_next_session_rotates(monkeypatch,
 def test_a_reset_window_counts_as_full_and_a_rejected_account_takes_no_session():
     spent = _today("spent", 2, 50, 100)
     assert balancer.account_cap(spent, NOW) == 0
-    assert balancer.account_cap(spent, NOW + 3 * 3600) == 6
+    assert balancer.account_cap(spent, NOW + 3 * 3600) == session_bands.OPEN
     rejected = balancer.ProbeResult("x", "rejected", "BLOCKED", 0.0, TODAY[0].five_hour, TODAY[0].seven_day)
     assert balancer.account_cap(rejected, NOW) == 0
     assert balancer.account_cap(balancer._error_result("x", "failed"), NOW) is None
@@ -927,7 +926,7 @@ def test_the_primary_login_is_capped_to_zero_at_its_reserve(monkeypatch):
         "main", "allowed", "NORMAL", 90.0, balancer.QuotaWindow(4.0), balancer.QuotaWindow(90.0)
     )
     at = balancer.ProbeResult("main", "allowed", "NORMAL", 2.0, balancer.QuotaWindow(4.0), balancer.QuotaWindow(98.0))
-    assert balancer.account_cap(above, 1000) == 6
+    assert balancer.account_cap(above, 1000) == session_bands.OPEN
     assert balancer.account_cap(at, 1000) == 0
 
 
@@ -938,13 +937,13 @@ def test_a_non_primary_login_at_the_same_usage_is_unaffected(monkeypatch):
     other = balancer.ProbeResult(
         "other", "allowed", "NORMAL", 20.0, balancer.QuotaWindow(4.0), balancer.QuotaWindow(80.0)
     )
-    assert balancer.account_cap(other, 1000) == 6
+    assert balancer.account_cap(other, 1000) == session_bands.OPEN
 
 
 @pytest.mark.feature("worker-cap-exhaustion")
 def test_a_worker_takes_the_host_ceiling_until_its_quota_is_exhausted() -> None:
     full = balancer.ProbeResult("a", "allowed", "NORMAL", 96.0, balancer.QuotaWindow(4.0), balancer.QuotaWindow(2.0))
-    assert balancer.account_cap(full, 1000) == 6
+    assert balancer.account_cap(full, 1000) == session_bands.OPEN
     assert balancer.account_cap(full, 1000, environ={}) == 12
     assert balancer.account_cap(full, 1000, environ={session_bands.HIVE_CEILING_ENV: "0"}) == 0
     spent = balancer.ProbeResult(

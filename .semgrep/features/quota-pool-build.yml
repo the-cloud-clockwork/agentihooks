@@ -46,3 +46,15 @@ rules:
         - /scripts/claude_quota_balancer.py
         - /scripts/hive/daemon.py
         - '*.test.py'
+  - id: no-account-session-cap
+    languages: [python]
+    severity: ERROR
+    message: An account takes sessions until its quota is exhausted; a fixed per account session band (TOP_BAND or FIVE_HOUR_BANDS) brings back the retired cap. Compute an account cap only through session_bands.cap, week_cap or worker_cap.
+    pattern-either:
+      - pattern: session_bands.TOP_BAND
+      - pattern: session_bands.FIVE_HOUR_BANDS
+    paths:
+      include:
+        - /scripts/
+        - /hooks/
+        - '*.test.py'

@@ -64,13 +64,13 @@ def test_health_limits_match_the_snapshot():
 
 
 def test_session_caps_and_hive_liveness_match_the_snapshot():
-    assert session_bands.FIVE_HOUR_BANDS == ((60.0, 6), (40.0, 4), (10.0, 3), (5.0, 2))
+    assert session_bands.HANDOFF_FIVE == 5.0
     assert session_bands.WEEK_FLOOR == 5.0
     assert session_bands.HIVE_CEILING == 12
     assert registry.LIVE_MS == 90_000
     assert quota_state.DRAIN_LEFT == 10
     assert SNAPSHOT["thresholds"]["sessions"] == {
-        "five_hour_bands": [list(band) for band in session_bands.FIVE_HOUR_BANDS],
+        "handoff_five": session_bands.HANDOFF_FIVE,
         "week_floor": session_bands.WEEK_FLOOR,
         "hive_ceiling": session_bands.HIVE_CEILING,
         "hive_live_ms": registry.LIVE_MS,
