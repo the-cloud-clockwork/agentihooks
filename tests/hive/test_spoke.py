@@ -581,7 +581,7 @@ def test_an_admission_asked_again_gives_its_claim_back_when_the_launch_reading_h
 
 @pytest.mark.feature("hive-spoke-launch-time-room")
 def test_an_admission_answered_in_time_gives_its_claim_back_when_the_launch_reading_has_no_room(
-    rig: SimpleNamespace,
+    rig: SimpleNamespace, capsys: pytest.CaptureFixture[str]
 ) -> None:
     import json
 
@@ -597,6 +597,43 @@ def test_an_admission_answered_in_time_gives_its_claim_back_when_the_launch_read
     assert claim(rig) == {"state": "ready"}
     assert json.loads(rig.bus.state("spoke-pending").get(rig.spoke._pending_key).value) == {}
     rig.tasks.reopen.assert_called_once_with(rig.event, admission.refusal(admission.room(full)))
+    assert f"poll failed (SpawnUnavailable: spawn refused: {admission.refusal(admission.room(full))})" in (
+        capsys.readouterr().err
+    )
+
+
+@pytest.mark.feature("hive-spoke-committed-launches")
+def test_an_offer_another_spoke_holds_never_refuses_this_spokes_launch(rig: SimpleNamespace) -> None:
+    from typing import Any, cast
+
+    from scripts.hive.spoke import Committed
+
+    count = Committed()
+    count.spokes = cast(Any, [rig.spoke, SimpleNamespace(checked=0, holding=lambda: True)])
+    rig.spoke.committed = count
+    readings = iter([reading(cpus=16, load5=12.0, used_cpus=11.5), reading(cpus=16, load5=12.0, used_cpus=12.3)])
+    rig.spoke.measure = lambda: next(readings)
+
+    assert rig.spoke.poll() == "started"
+
+    rig.runtime.spawn.assert_called_once()
+
+
+@pytest.mark.feature("hive-spoke-committed-launches")
+def test_a_spoke_that_never_read_counts_every_launch_its_hive_recorded() -> None:
+    from typing import Any, cast
+
+    from scripts.hive.spoke import Committed, Spoke, SpokeConfig
+
+    count = Committed()
+    bus = Mock()
+    bus.for_swarm.return_value = bus
+    config = SpokeConfig(SimpleNamespace(slug="rig"), "eng", "hive-a", committed=count)
+    worker = Spoke(config, bus, Mock(), Mock(), lambda: reading(cpus=16, load5=12.0, used_cpus=12.3), clock=lambda: 0)
+    count.spokes = cast(Any, [worker])
+    count.launched(0)
+
+    assert worker._room(take=False).room == 0
 
 
 @pytest.mark.feature("hive-spoke-committed-launches")
