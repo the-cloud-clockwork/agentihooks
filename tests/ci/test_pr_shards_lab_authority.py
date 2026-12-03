@@ -6,13 +6,13 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-pytestmark = pytest.mark.feature("pr-shards-lab-authority-quick")
 
 
 def _jobs() -> dict[str, Any]:
     return dict(yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"])
 
 
+@pytest.mark.feature("pr-shards-lab-authority-quick")
 @pytest.mark.parametrize(
     ("gate", "condition"),
     [
@@ -41,6 +41,7 @@ def test_shards_preserve_their_gate_decisions(gate: str, condition: str) -> None
     )
 
 
+@pytest.mark.feature("pr-shards-lab-authority-quick")
 def test_quick_authority_reads_only_the_protected_prefix() -> None:
     jobs = _jobs()
     verdict = jobs["lab-verdict"]
@@ -55,6 +56,7 @@ def test_quick_authority_reads_only_the_protected_prefix() -> None:
     assert "lab-authority" not in jobs["gate-required"]["needs"]
 
 
+@pytest.mark.feature("pr-shards-lab-authority-quick")
 def test_shards_become_ready_without_the_lab_verdict_wait() -> None:
     jobs = _jobs()
     consumers = {name for name, job in jobs.items() if "lab-authority" in job.get("needs", [])}
