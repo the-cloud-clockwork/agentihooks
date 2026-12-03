@@ -20,7 +20,12 @@ def member_loop(monkeypatch: pytest.MonkeyPatch) -> tuple[threading.Event, list[
     stop = threading.Event()
     waits: list[float] = []
     monkeypatch.setattr(stop, "wait", lambda delay: waits.append(delay))
-    monkeypatch.setattr(daemon.threading, "Event", lambda: stop)
+    new_event = threading.Event
+
+    def event() -> threading.Event:
+        return stop if sys._getframe(1).f_globals.get("__name__") == daemon.__name__ else new_event()
+
+    monkeypatch.setattr(daemon.threading, "Event", event)
     monkeypatch.setattr(daemon, "_keep_helpers", lambda helpers, args: None)
     monkeypatch.setattr(daemon, "fill_operator_env", lambda: None)
     monkeypatch.setattr(daemon, "carry_lab", lambda environ: None)
