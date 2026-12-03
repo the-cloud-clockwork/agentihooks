@@ -1,8 +1,11 @@
+import json
+import zipfile
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from scripts.ci_budget.mutation_stats import summarize
+from scripts.ci_budget.mutation_stats import saved_report, summarize
 
 pytestmark = pytest.mark.feature("mutation-stats-timing-report")
 
@@ -104,3 +107,63 @@ def test_overlapping_steps_are_rejected_instead_of_hiding_negative_residual() ->
     report = summarize([row], {"0": "Mutation stats cache: reused 0 test files; collect 1"})
     assert report["complete"] is False
     assert report["excluded"] == [{"job_id": 0, "reason": "overlapping steps"}]
+
+
+@pytest.mark.parametrize(
+    "timestamps",
+    [
+        (None, "2026-12-03T00:02:50Z"),
+        ("2026-12-03T00:02:50Z", "2026-12-03T00:01:10Z"),
+        ("2026-12-03T00:01:10Z", "2026-12-03T00:04:00Z"),
+    ],
+)
+def test_incomplete_or_reversed_step_boundaries_are_incomplete(timestamps: tuple[str | None, str]) -> None:
+    row = job(0)
+    row["steps"][1]["started_at"], row["steps"][1]["completed_at"] = timestamps
+    report = summarize([row], {"0": "Mutation stats cache: reused 0 test files; collect 1"})
+    assert report["complete"] is False
+    assert report["jobs"] == []
+
+
+def test_a_log_without_selection_evidence_cannot_be_a_measured_run() -> None:
+    report = summarize([job(0)], {"0": "job completed"})
+    assert report["complete"] is False
+    assert report["excluded"] == [{"job_id": 0, "reason": "missing selection counts"}]
+
+
+def test_an_absent_queue_timestamp_stays_unknown() -> None:
+    row = job(0)
+    row.pop("created_at")
+    report = summarize([row], {"0": "Mutation stats cache: reused 0 test files; collect 1"})
+    assert report["jobs"][0]["queue_seconds"] is None
+
+
+def test_saved_pages_and_archived_logs_reconcile_every_job(tmp_path: Path) -> None:
+    metadata, archive = tmp_path / "jobs.json", tmp_path / "logs.zip"
+    metadata.write_text(json.dumps([{"total_count": 2, "jobs": [job(0)]}, {"total_count": 2, "jobs": [job(1)]}]))
+    with zipfile.ZipFile(archive, "w") as output:
+        for index in (0, 1):
+            output.writestr(
+                f"{index}_mutation-stats ({index}).txt", "Mutation stats cache: reused 0 test files; collect 1"
+            )
+    report = saved_report(metadata, archive)
+    assert report["complete"] is True
+    assert len(report["jobs"]) == 2
+
+
+@pytest.mark.parametrize("rows", [[], [job(0), job(0)]])
+def test_missing_or_duplicate_pages_cannot_grade_partial_metadata(tmp_path: Path, rows: list[dict[str, Any]]) -> None:
+    metadata = tmp_path / "jobs.json"
+    metadata.write_text(json.dumps([{"total_count": 2, "jobs": rows}]))
+    with pytest.raises(ValueError, match="Incomplete or duplicate job metadata"):
+        saved_report(metadata, tmp_path / "absent.zip")
+
+
+def test_a_saved_archive_without_the_collection_log_is_incomplete(tmp_path: Path) -> None:
+    metadata, archive = tmp_path / "jobs.json", tmp_path / "logs.zip"
+    metadata.write_text(json.dumps([{"total_count": 1, "jobs": [job(0)]}]))
+    with zipfile.ZipFile(archive, "w") as output:
+        output.writestr("mutation-stats (0)/system.txt", "runner setup only")
+    report = saved_report(metadata, archive)
+    assert report["complete"] is False
+    assert report["excluded"] == [{"job_id": 0, "reason": "missing logs"}]
