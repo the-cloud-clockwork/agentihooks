@@ -9,7 +9,7 @@ Usage: ledger.py --slug SLUG --as NAME <command> [args]
   events                              my unhandled operator events, one line each
   ack [--rev N]                       mark operator events up to N (default: latest) as handled
   say TEXT --reply-to ID [--long]     answer an operator chat line by its id (TEXT "-" reads stdin); --long only when he asked to expand
-  comment ITEM TEXT [--image PATH]    attach an image (repeatable) to your status on phases/<id>, questions/<id> or followups/<id>; amends your last one and prints its id as amended
+  comment ITEM TEXT [--image PATH]    attach an image (repeatable) to your status on phases/<id>, questions/<id> or followups/<id>; amends your last one
   artifact PATH TITLE [--task ID] [--request ENTRY]
                                       publish a markdown, JSON, SVG or image file the operator asked for; its task
                                       must be marked artifact requested, or ENTRY names his message that asked
