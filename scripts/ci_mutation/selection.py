@@ -463,7 +463,11 @@ def collect_shard_stats(runner: Any, test_runner: Any, tests: list[str], output:
                 dependencies["dependencies"] = measured_dependencies(
                     coverage_file, work / "mutants", root, nodes, tracked
                 )
-                dependencies["reads"] = measured_resource_reads(Path(folder), nodes, tracked)
+                reads, observed = measured_resource_reads(Path(folder), nodes, tracked)
+                dependencies["reads"] = reads
+                for node, paths in dependencies["dependencies"].items():
+                    if reads.get(node) is None:
+                        dependencies["dependencies"][node] = sorted(set(paths) | set(observed.get(node, [])))
         finally:
             for name, value in previous.items():
                 if value is None:

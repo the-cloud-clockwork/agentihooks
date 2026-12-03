@@ -83,8 +83,11 @@ def resource_reads(result: dict[str, Any]) -> list[str] | None:
     return sorted(found)
 
 
-def measured_resource_reads(folder: Path, nodeids: list[str], tracked: set[str]) -> dict[str, list[str] | None]:
+def measured_resource_reads(
+    folder: Path, nodeids: list[str], tracked: set[str]
+) -> tuple[dict[str, list[str] | None], dict[str, list[str]]]:
     found = dict[str, set[str] | None]()
+    observed = dict[str, set[str]]()
     nodes = set(nodeids)
     for path in folder.glob("*.jsonl"):
         for line in path.read_text().splitlines():
@@ -105,15 +108,17 @@ def measured_resource_reads(folder: Path, nodeids: list[str], tracked: set[str])
             )
             complete = row.get("escapes") is False or row.get("escapes") is True and followed
             files = row.get("files")
-            if (
-                not complete
-                or not isinstance(files, list)
-                or any(not isinstance(name, str) for name in cast(list[Any], files))
-            ):
+            valid = isinstance(files, list) and all(isinstance(name, str) for name in cast(list[Any], files))
+            paths = {name for name in cast(list[str], files) if name in tracked} if valid else set[str]()
+            observed.setdefault(node, set[str]()).update(paths)
+            if not complete or not valid:
                 found[node] = None
-            elif (paths := found.setdefault(node, set[str]())) is not None:
-                paths.update(name for name in cast(list[str], files) if name in tracked)
-    return {node: sorted(paths) if paths is not None else None for node, paths in found.items()}
+            elif (known := found.setdefault(node, set[str]())) is not None:
+                known.update(paths)
+    return (
+        {node: sorted(paths) if paths is not None else None for node, paths in found.items()},
+        {node: sorted(paths) for node, paths in observed.items()},
+    )
 
 
 def digest(value: dict | list) -> str:

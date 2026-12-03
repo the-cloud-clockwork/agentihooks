@@ -569,7 +569,19 @@ def test_audited_resource_evidence_unions_reports_and_keeps_unknown_escapes_cons
         "bad_reason",
         "unknown",
     ]
-    reads = measured_resource_reads(tmp_path, nodes, {"feature-map.json", "fixture.json"})
+    reads, observed = measured_resource_reads(tmp_path, nodes, {"feature-map.json", "fixture.json"})
+    assert observed == {
+        "empty": [],
+        "reader": ["feature-map.json", "fixture.json"],
+        "dynamic": ["feature-map.json"],
+        "escaped": ["feature-map.json"],
+        "child": ["feature-map.json"],
+        "malformed": [],
+        "bad_file": [],
+        "empty_reason": [],
+        "bad_reason": [],
+        "unknown": [],
+    }
     assert reads == {
         "empty": [],
         "reader": ["feature-map.json", "fixture.json"],
