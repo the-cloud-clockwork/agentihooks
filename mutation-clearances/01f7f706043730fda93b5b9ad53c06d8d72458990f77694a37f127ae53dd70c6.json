@@ -1,0 +1,6 @@
+{
+  "scripts/ci_reuse.py:scripts.ci_reuse.x_sonar_preparation:c54467e65cc55f0237cea23b5453c3b69e89a812612c2286bcfb634c70c10a24": {
+    "reader": "Independent Standards reader via master@323133-1217",
+    "reason": "Independent ruling relayed in inbox 24443a42b908 on PR 14715 run 46848334936 at ffdb21f: typing.cast returns its value unchanged and never reads the type argument, so these four mutations are equivalent."
+  }
+}

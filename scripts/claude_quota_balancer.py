@@ -109,7 +109,6 @@ class RouteDecision:
 class RowMarks:
     current: str = ""
     master: "MasterAccount | None" = None
-    reserved: str = ""
 
 
 class RoutingError(RuntimeError):
@@ -1167,8 +1166,6 @@ def render_table(
     errors = [f"{result.account}: {result.error}" for result in rank_results(results, include_fable) if result.error]
     if errors:
         lines.extend(["", *errors])
-    if master and marks.reserved:
-        lines.extend(["", f"{master.slug}: {marks.reserved}"])
     known = {result.account for result in results} | {slot.account for slot in api}
     known |= {interactive.slug} if interactive else set()
     unlisted = {account: count for account, count in (sessions or {}).items() if account not in known}

@@ -1,0 +1,12 @@
+{
+  "id": "mutation-first-tests-keeps-new-cases",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-new-direct-tests",
+  "behaviour": "The mutation plan's early head for a changed file adds each test case defined now inside a test module the recorded dev manifest already lists, when that module reaches the file directly or through helper test modules and the manifest never recorded the case, so the cases a pull request adds for its change run first. A case is a defined test function or method, the granularity the narrowing step grades, so a parameter value added to a recorded test is not promoted. Every recorded direct test id stays, and a case the manifest recorded, parameterized and class cases included, is never promoted.",
+  "seam": "scripts.ci_mutation.plan.first_tests and scripts.ci_mutation.plan.planned",
+  "tests": [
+    "tests/test_ci_mutation_planned_selection.py::test_a_listed_module_whose_cases_are_all_recorded_adds_nothing_and_keeps_the_recorded_ids",
+    "tests/test_ci_mutation_planned_selection.py::test_a_case_added_to_a_listed_module_importing_the_file_reaches_first_tests",
+    "tests/test_ci_mutation_planned_selection.py::test_a_case_added_to_a_listed_module_reaching_the_file_through_another_test_module_reaches_first_tests"
+  ]
+}

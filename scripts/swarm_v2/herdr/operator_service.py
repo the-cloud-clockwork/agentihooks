@@ -36,6 +36,7 @@ class Service:
         self.upkeep, self.connect, self.clock = upkeep, connect, clock
         self.synced: float | None = None
         self.outages: dict[str, hive_lifecycle.Outage] = {}
+        self.machines: dict[str, hive_lifecycle.SavedMachine] = {}
 
     def _hive_run(self, command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         return self.upkeep.terminal.run(command)
@@ -53,7 +54,12 @@ class Service:
         now = self.clock()
         try:
             lines = hive_lifecycle.reconcile(
-                store.redis, terminal.home.root / ".ssh" / "known_hosts", self._hive_run, int(now * 1000), self.outages
+                store.redis,
+                terminal.home.root / ".ssh" / "known_hosts",
+                self._hive_run,
+                int(now * 1000),
+                self.outages,
+                self.machines,
             )
         except HiveError as refused:
             return Report(refused={"hives": str(refused)})
@@ -73,12 +79,17 @@ class Service:
             "seen": self.upkeep.seen,
             "synced": self.synced,
             "hive_outages": {label: asdict(outage) for label, outage in self.outages.items()},
+            "hive_machines": {label: asdict(saved) for label, saved in self.machines.items()},
             "jump": None if jump is None else asdict(jump),
         }
 
     def resume(self, saved: dict[str, Any]) -> None:
         self.upkeep.due, self.upkeep.seen, self.synced = saved["due"], saved["seen"], saved["synced"]
         self.outages = {label: hive_lifecycle.Outage(**value) for label, value in saved.get("hive_outages", {}).items()}
+        self.machines = {
+            label: hive_lifecycle.SavedMachine(value["target"], tuple(value["host_keys"]), value["failed_at"])
+            for label, value in saved.get("hive_machines", {}).items()
+        }
         if saved["jump"] is not None:
             terminal = self.upkeep.terminal
             terminal.home = replace(terminal.home, jump=Jump(**saved["jump"]))

@@ -19,7 +19,6 @@ if TYPE_CHECKING:
 PORT_SECONDS = 60.0
 PORT_ERRORS = (OSError, subprocess.SubprocessError, TimeoutError, ValueError, KeyError)
 GITHUB = "https://github.com/"
-WORK_KINDS = ("ops", "tune", "troubleshoot", "research")
 READ_ONLY_NOTE = "Released its seat while it waits on {names}. The next engineer continues it from the recorded window."
 SSH_UNVERIFIED = ("Host key verification failed", "Permission denied (publickey")
 WT_SCRIPT = Path(__file__).resolve().parents[2] / "profiles" / "package" / "skills" / "worktree" / "scripts" / "wt.sh"
@@ -110,13 +109,11 @@ def _issue_ready(row: dict[str, object]) -> None:
         raise SwarmError("the repo has issues; open one and run swarm issue before parking")
 
 
-def _open_dependencies(row, rows):
+def _open_dependencies(row: dict, rows: dict) -> list[dict]:
     blockers = [rows.get(d, {"id": d}) for d in row.get("depends_on") or []]
     open_ = [b for b in blockers if not b.get("done") and b.get("state") != "done"]
     if not open_:
         raise SwarmError("the task has no open dependency to park on; finish it instead")
-    if not any(b.get("branch") for b in open_) and not all(ledger_kinds.kind(b) in WORK_KINDS for b in open_):
-        raise SwarmError("no open dependency records a branch, so there is nothing to stack on")
     return open_
 
 
