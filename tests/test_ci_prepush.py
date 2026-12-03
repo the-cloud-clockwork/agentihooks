@@ -687,6 +687,7 @@ def test_plan_leaves_out_the_fragment_step_where_the_base_holds_no_checker(
             "heading, so the release notes file its entries under Changed\n",
         ),
     ],
+    ids=["well-formed", "unheaded"],
 )
 def test_run_counts_the_fragment_of_an_open_dependency_as_base(
     repo: Path, capfd: pytest.CaptureFixture[str], text: str, code: int, verdict: str
@@ -741,6 +742,7 @@ def test_plan_writes_into_the_base_only_the_own_fragments_of_open_dependencies(r
             "branch engineer-test adds its fragment as changelog.d/engineer-test.md\n",
         ),
     ],
+    ids=["own-fragment", "inherited-fragment"],
 )
 def test_run_names_the_fragment_after_the_pushed_branch_over_the_one_the_checkout_continues(
     repo: Path, tmp_path: Path, capfd: pytest.CaptureFixture[str], inherited: dict[str, str], code: int, verdict: str
