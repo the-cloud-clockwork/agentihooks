@@ -4036,7 +4036,7 @@ jobs:
 
   gate-required:
     name: ${{ github.event_name == 'merge_group' && 'Queue gate summary' || 'Gate — Required' }}
-    needs: [select, split, unit, unit-lost, unit-rerun, unit-selected, shard-check, test-count, collect, coverage-ratchet, lint, lint-actions, type-gate, docs, sonar, sonar-prepare, dep-manifest, mutation-plan, mutation-stats, mutation, swarm-image, worker-image, brain-smoke, writer-lock, install-smoke, kind-due, helm-kind, semgrep, ledger-load, stage-budget, reuse, queue-fail-fast, lab-verdict]
+    needs: [select, split, unit, unit-lost, unit-rerun, unit-selected, shard-check, test-count, collect, coverage-ratchet, lint, lint-actions, type-gate, docs, sonar, sonar-prepare, dep-manifest, mutation-plan, mutation-baseline-cancel, mutation-stats, mutation, swarm-image, worker-image, brain-smoke, writer-lock, install-smoke, kind-due, helm-kind, semgrep, ledger-load, stage-budget, reuse, queue-fail-fast, lab-verdict]
     if: ${{ always() }}
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 5
@@ -4466,15 +4466,30 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-  mutation-plan:
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch') }}
-    needs: [admission]
+  mutation-baseline-cancel:
+    if: ${{ always() && github.event_name == 'pull_request' && needs.mutation-plan.result == 'failure' && needs.mutation-plan.outputs.baseline_failed == 'true' }}
+    needs: [mutation-plan]
     permissions:
       contents: read
       actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Cancel remaining pull request jobs after Mutation clean baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHEAP_CHECK: Mutation clean baseline
+        run: |
+          echo "::error::$CHEAP_CHECK failed; cancelling remaining pull request jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
+
+  mutation-plan:
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch') }}
+    needs: [admission]
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
     timeout-minutes: 30
     outputs:
+      baseline_failed: ${{ steps.stats.outputs.baseline_failed || 'false' }}
       shards: ${{ steps.refine.outputs.shards || steps.plan.outputs.shards }}
       stats_parts: ${{ steps.plan.outputs.stats_parts }}
       bases: ${{ steps.plan.outputs.bases }}
@@ -4679,7 +4694,6 @@ jobs:
         id: stats
         if: steps.collect.outputs.collected == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
           BASES: ${{ steps.plan.outputs.bases }}
           MUTATION_STATS_CACHE: ${{ github.workspace }}/.mutation-stats-cache
           PARTS: ${{ steps.plan.outputs.stats_parts }}
@@ -4690,24 +4704,41 @@ jobs:
           for (( part = 0; part < total; part++ )); do touch ".mutation-stats/collected-$part"; done
           pids=()
           for (( part = 0; part < total; part++ )); do
-            (
-              status=0
-              env -u GH_TOKEN python -m scripts.ci_mutation --bases "$BASES" --budget 1080 --output ".mutation-gate-stats/$part" --stats .mutation-stats --stats-part "$part" --stats-parts "$total" > "$RUNNER_TEMP/stats-$part.log" 2>&1 || status=$?
-              if (( status != 0 )) && [[ "$GITHUB_EVENT_NAME" == pull_request ]] && jq -e '.failing_tests | length > 0' ".mutation-gate-stats/$part/report.json" > /dev/null; then
-                echo "::error::Mutation clean baseline failed in stats part $part; cancelling remaining pull request jobs."
-                cat "$RUNNER_TEMP/stats-$part.log"
-                gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
-              fi
-              exit "$status"
-            ) &
+            setsid python -m scripts.ci_mutation --bases "$BASES" --budget 1080 --output ".mutation-gate-stats/$part" --stats .mutation-stats --stats-part "$part" --stats-parts "$total" > "$RUNNER_TEMP/stats-$part.log" 2>&1 &
             pids+=("$!")
           done
           failed=0
-          for part in "${!pids[@]}"; do
-            wait "${pids[$part]}" || { failed=1; echo "::error::Mutation stats part $part failed."; }
-            echo "::group::Mutation stats part $part"
-            cat "$RUNNER_TEMP/stats-$part.log"
-            echo "::endgroup::"
+          remaining="$total"
+          while (( remaining )); do
+            for part in "${!pids[@]}"; do
+              pid="${pids[$part]}"
+              if kill -0 "$pid" 2>/dev/null; then continue; fi
+              status=0
+              wait "$pid" || status=$?
+              unset "pids[$part]"
+              remaining=$((remaining - 1))
+              echo "::group::Mutation stats part $part"
+              cat "$RUNNER_TEMP/stats-$part.log"
+              echo "::endgroup::"
+              if (( status == 0 )); then continue; fi
+              failed=1
+              echo "::error::Mutation stats part $part failed."
+              if jq -e '.failing_tests | length > 0' ".mutation-gate-stats/$part/report.json" > /dev/null; then
+                echo 'baseline_failed=true' >> "$GITHUB_OUTPUT"
+                if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then continue; fi
+                for other in "${pids[@]}"; do
+                  if kill -TERM -- "-$other" 2>/dev/null; then :; fi
+                done
+                for other_part in "${!pids[@]}"; do
+                  status=0
+                  wait "${pids[$other_part]}" || status=$?
+                  echo "::notice::Stopped mutation stats part $other_part with exit $status."
+                  cat "$RUNNER_TEMP/stats-$other_part.log"
+                done
+                break 2
+              fi
+            done
+            if (( remaining )); then sleep 0.1; fi
           done
           exit "$failed"
 

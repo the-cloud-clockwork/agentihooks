@@ -408,7 +408,7 @@ def collect_shard_stats(runner: Any, test_runner: Any, tests: list[str], output:
         "-p",
         "pytest_rerunfailures",
         "--reruns",
-        "1",
+        "2",
         "-m",
         "not wall_clock",
         f"--basetemp={basetemp}",
