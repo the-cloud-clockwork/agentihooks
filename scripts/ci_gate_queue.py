@@ -236,7 +236,7 @@ def _ordered(jobs: dict[str, dict[str, Any]]) -> None:
         needs, condition = job.get("needs"), job.get("if")
         if (
             not isinstance(needs, list)
-            or needs.count("queue-order") != 1
+            or cast("list[Any]", needs).count("queue-order") != 1
             or needs[-1] != "queue-order"
             or not isinstance(condition, str)
             or not condition.startswith(prefix + clause)
