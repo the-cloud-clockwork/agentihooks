@@ -116,12 +116,16 @@ def test_selected_tests_keep_parallel_dependencies_and_independent_failure_signa
 def test_only_the_three_named_cheap_checks_can_cancel() -> None:
     jobs = _jobs()
     found = [
-        (job, step["env"]["CHEAP_CHECK"])
+        (job, step)
         for job, config in jobs.items()
         for step in config.get("steps", [])
         if "api --method POST" in str(step.get("run", "")) and "/actions/runs/$GITHUB_RUN_ID/cancel" in step["run"]
     ]
-    assert found == CHEAP
+    assert [(job, step["env"]["CHEAP_CHECK"]) for job, step in found if "CHEAP_CHECK" in step.get("env", {})] == CHEAP
+    assert all(
+        "CHEAP_CHECK" in step.get("env", {}) or (job == "mutation-plan" and step.get("id") == "stats")
+        for job, step in found
+    )
 
 
 @pytest.mark.feature("pr-cheap-fail-fast")
