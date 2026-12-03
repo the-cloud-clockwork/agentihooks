@@ -595,13 +595,9 @@ def first_tests(
             found[path] = scope.select_tests(root, Path(path), helpers=False)
             continue
         added = [test for test in scope.select_tests(root, Path(path), helpers=False) if test not in modules]
-        added += [
-            case
-            for test in scope.select_tests(root, Path(path))
-            if test in modules
-            for case in (f"{test}::{name.replace('.', '::')}" for name in defined_tests(root / test))
-            if case not in known
-        ]
+        for test in scope.select_tests(root, Path(path), helpers=True):
+            if test in modules:
+                added.extend({f"{test}::{name.replace('.', '::')}" for name in defined_tests(root / test)} - known)
         found[path] = sorted({*recorded, *added})
     return found
 

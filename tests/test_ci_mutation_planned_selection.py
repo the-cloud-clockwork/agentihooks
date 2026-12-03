@@ -534,7 +534,7 @@ def test_a_new_test_module_importing_a_file_with_a_recorded_direct_entry_is_adde
     (tmp_path / "tests/test_fresh.py").write_text("from scripts import core\n")
     changes = {"scripts/core.py": {1}}
     direct = {"scripts/core.py": ["tests/test_core.py::test_g"]}
-    known = {"tests/test_core.py"}
+    known = {"tests/test_core.py::test_g"}
     assert plan.first_tests(tmp_path, changes, direct, known) == {
         "scripts/core.py": ["tests/test_core.py::test_g", "tests/test_fresh.py"]
     }
@@ -549,7 +549,7 @@ def test_a_test_module_the_manifest_already_names_is_not_added_or_promoted(tmp_p
     (tmp_path / "tests/test_broad.py").write_text("from scripts import core\n")
     changes = {"scripts/core.py": {1}}
     direct = {"scripts/core.py": ["tests/test_core.py::test_g"]}
-    known = {"tests/test_core.py", "tests/test_broad.py"}
+    known = {"tests/test_core.py::test_g", "tests/test_broad.py::test_b"}
     assert plan.first_tests(tmp_path, changes, direct, known) == {
         "scripts/core.py": ["tests/test_core.py::test_g", "tests/test_fresh.py"]
     }
@@ -609,7 +609,6 @@ def planned_first_tests(
     monkeypatch.setattr(plan, "own_bases", lambda *args: ["base"])
     monkeypatch.setattr(plan, "touches_code", lambda *args: True)
     monkeypatch.setattr(plan, "discover_changes", lambda *args: {"scripts/payload.py": {2}})
-    monkeypatch.setattr(plan, "select_tests", lambda *args: [])
     monkeypatch.setattr(plan, "read_record", lambda repository: (({"id": 7}, manifest), ""))
     monkeypatch.setattr(plan, "estimate", lambda *args: (0.0, 0, []))
     monkeypatch.setattr(plan, "recorded_direct", lambda root, manifest, changes: {"scripts/payload.py": recorded})
