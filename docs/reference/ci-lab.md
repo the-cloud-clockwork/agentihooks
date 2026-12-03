@@ -4058,6 +4058,16 @@ as before.
 Before its unit runs, each executor selects or builds that venv as
 [Head venv builds](#head-venv-builds) describes.
 
+A shared read only tree carries the Git context an Actions checkout gives its tests, read from local
+metadata with no network fetch. Its HEAD is the branch `lab-<sha>` at the graded commit, one branch
+per leased commit. `git remote get-url origin` answers `CI_LAB_REPOSITORY`, else the node mirror's
+own `origin`, else the mirror path. `origin/dev` is the node mirror's `dev`, copied into the pod's
+store the first time a tree is cut while the mirror holds one and kept for the life of the pod, so
+a tree already leased never sees it move; a mirror without `dev` leaves it absent. A node path that
+is not a git directory lends neither origin nor `dev`, even inside another repository. Evicting an idle
+tree deletes its branch and recutting the commit makes it again. A private writable tree stays on a
+detached HEAD.
+
 The mutation runner runs in the sandbox as `python -m scripts.ci_lab.run_mutation REQUEST OUTPUT`
 from the grader tree, so the grader revision's copy of the runner grades the unit and a head change
 to the runner changes no verdict. Each request names the private copy as its `tree`; every pytest

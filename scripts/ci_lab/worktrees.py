@@ -17,10 +17,19 @@ __all__ = ["Lab", "Mirror", "Worktrees", "empty", "lab"]
 
 WRITE = stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH
 OWNED = stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR
+DEV = "refs/remotes/origin/dev"
 
 
 def _git(repo: Path, *args: str, env: Mapping[str, str] | None = None, timeout: float | None = None) -> None:
     subprocess.run(["git", "-C", str(repo), *args], check=True, env=env, timeout=timeout)
+
+
+def _read(repo: Path, *args: str) -> str:
+    return subprocess.run(["git", "--git-dir", str(repo), *args], capture_output=True).stdout.decode().strip()
+
+
+def _branch(head: str) -> str:
+    return f"lab-{head}"
 
 
 @dataclass(frozen=True)
@@ -133,6 +142,18 @@ class Mirror:
             )
         return True
 
+    def seed_context(self) -> None:
+        """Give the store the origin remote and origin/dev an Actions checkout carries, from local metadata only: origin
+        is the repository, else the node mirror's origin, else the remote; origin/dev is the node mirror's dev, copied
+        once, so trees already leased never see it move."""
+        node = _read(self.node, "config", "--get", "remote.origin.url")
+        _git(self.store, "config", "remote.origin.url", self.repository or node or self.remote)
+        if _read(self.store, "rev-parse", "--verify", "--quiet", DEV):
+            return
+        dev = _read(self.node, "rev-parse", "--verify", "--quiet", "refs/heads/dev^{commit}")
+        if dev:
+            _git(self.store, "update-ref", DEV, dev)
+
 
 @dataclass
 class Worktrees:
@@ -144,15 +165,16 @@ class Worktrees:
     live: OrderedDict[str, int] = field(default_factory=OrderedDict)
 
     def lease(self, head: str) -> tuple[Path, bool]:
-        """Return the head's shared tree, cutting it on first use, and whether the store fetched the head for it; count
-        one more live unit on it."""
+        """Return the head's shared tree, cutting it on first use on the head's own lab branch with the store's origin
+        context, and whether the store fetched the head for it; count one more live unit on it."""
         tree = self.root / head
         fetched = False
         if head not in self.live:
             fetched = self.mirror.fetch(head)
+            self.mirror.seed_context()
             if tree.exists():
                 self.drop(tree)
-            _git(self.mirror.store, "worktree", "add", "--quiet", str(tree), head)
+            _git(self.mirror.store, "worktree", "add", "--quiet", "-B", _branch(head), str(tree), head)
             _seal(tree)
             self.live[head] = 0
         self.live[head] += 1
@@ -186,3 +208,4 @@ class Worktrees:
         for head in idle[: max(len(self.live) - self.capacity, 0)]:
             del self.live[head]
             self.drop(self.root / head)
+            _git(self.mirror.store, "update-ref", "-d", f"refs/heads/{_branch(head)}")
