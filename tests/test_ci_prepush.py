@@ -688,6 +688,7 @@ def test_run_refuses_a_branch_whose_open_pull_request_adds_no_fragment_of_its_ow
     assert reads == [
         (publish_queue.QUERY, {"owner": "the-cloud-clockwork", "name": "agentihooks", "branch": "eng/one"}, 3)
     ]
+    assert "pullRequests(headRefName: $branch, states: OPEN," in publish_queue.QUERY
     out = capfd.readouterr().out
     assert (
         "ci_prepush: changelog fragments\nChangelog fragments: 0 added, 1 problems\n"
