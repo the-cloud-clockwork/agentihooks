@@ -1574,9 +1574,9 @@ def test_a_measured_record_parses_each_closure_source_once(tmp_path: Path, monke
     parsed: Counter[str] = Counter()
     parse = ast.parse
 
-    def counted(text: str) -> ast.Module:
+    def counted(text: str, *args: object, **kwargs: object) -> ast.Module:
         parsed[text] += 1
-        return parse(text)
+        return parse(text, *args, **kwargs)
 
     from scripts.ci_mutation.scope import imported_names, module_facts
 
