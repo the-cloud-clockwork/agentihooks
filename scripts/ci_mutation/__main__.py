@@ -1,5 +1,6 @@
 import argparse
 import ast
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -41,6 +42,15 @@ def branch_tests(root: Path, base: str, head: str) -> tuple[str, ...]:
     return tuple(sorted(found))
 
 
+def inline_stats(root: Path) -> bool:
+    """Tell whether the plan feeds its only mutation shard from its only stats part."""
+    path = root / ".mutation-plan.json"
+    if not path.is_file():
+        return False
+    plan = json.loads(path.read_text())
+    return plan.get("shards") == 1 and plan.get("stats_parts") == 1
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", default="origin/dev")
@@ -60,6 +70,8 @@ def main() -> int:
         parser.error(f"--stats-part {args.stats_part} needs --stats and is outside 0 to {args.stats_parts - 1}")
     os.environ["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
     root = Path.cwd()
+    if args.stats_part is not None and inline_stats(root):
+        os.environ.pop("MUTATION_STATS_CACHE", None)
     if os.environ.get("MUTATION_STATS_CACHE"):
         os.environ["MUTATION_STATS_ROOT"] = str(root)
     bases: list[str] | str = args.bases.split(",") if args.bases is not None else args.base

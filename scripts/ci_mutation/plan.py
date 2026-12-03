@@ -710,6 +710,7 @@ def planned(args: argparse.Namespace, root: Path) -> None:
     (root / ".mutation-direct.json").write_text(json.dumps(direct) + "\n")
     count = shard_count(seconds, mutants, args.target, args.limit)
     parts, stats = stats_part_count(root, tests, args.stats_target, args.limit)
+    (root / ".mutation-plan.json").write_text(json.dumps({"shards": count, "stats_parts": parts}) + "\n")
     print(
         f"Changed line mutants: {mutants}\nEstimated mutation seconds: {seconds:.0f}, slowest stats bucket: {stats:.0f}"
     )
