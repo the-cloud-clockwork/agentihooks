@@ -21,13 +21,25 @@ def reviewed() -> tuple[Workflows, Workflows, ci_wiring.Wiring, dict[str, Any]]:
     jobs["queue-order"] = {
         "if": "github.event_name == 'merge_group'",
         "runs-on": jobs["select"]["runs-on"],
-        "permissions": {"actions": "read", "contents": "read"},
+        "permissions": {"contents": "read"},
         "steps": [
             {"uses": "actions/checkout@v4", "with": {"ref": "${{ github.sha }}", "persist-credentials": False}},
             {"uses": "actions/setup-python@v5", "with": {"python-version": "3.12"}},
             {
+                "name": "Mint the queue admission read token",
+                "id": "app-token",
+                "uses": "actions/create-github-app-token@v3.2.0",
+                "with": {
+                    "client-id": "${{ secrets.TCC_CI_CLIENT_ID }}",
+                    "private-key": "${{ secrets.TCC_CI_APP_PRIVATE_KEY }}",
+                    "repositories": "${{ github.event.repository.name }}",
+                    "permission-actions": "read",
+                    "permission-contents": "read",
+                },
+            },
+            {
                 "name": "Admit queue runners after predecessor shard allocation",
-                "env": {"GH_TOKEN": "${{ github.token }}"},
+                "env": {"GH_TOKEN": "${{ steps.app-token.outputs.token }}"},
                 "run": "python -m scripts.ci_queue_order",
             },
         ],
@@ -183,3 +195,21 @@ def test_an_unrelated_step_label_is_not_an_admission_prerequisite(
     base, _, _, _ = reviewed
     base["test.yml"]["jobs"]["select"]["steps"].append({"run": "echo queue-order"})
     assert ci_gate_queue.normalize(base)["test.yml"]["jobs"]["select"]["steps"][-1] == {"run": "echo queue-order"}
+
+
+@pytest.mark.feature("queue-head-admission-protected")
+@pytest.mark.parametrize("change", ["workflow-token", "actions-write", "job-actions"])
+def test_admission_reads_use_only_the_existing_read_scoped_app_token(
+    reviewed: tuple[Workflows, Workflows, ci_wiring.Wiring, dict[str, Any]],
+    change: str,
+) -> None:
+    base, candidate, config, policy = reviewed
+    job = candidate["test.yml"]["jobs"]["queue-order"]
+    if change == "workflow-token":
+        job["steps"][-1]["env"]["GH_TOKEN"] = "${{ github.token }}"
+    elif change == "actions-write":
+        job["steps"][-2]["with"]["permission-actions"] = "write"
+    else:
+        job["permissions"]["actions"] = "read"
+    assert ci_wiring.check(candidate, config)
+    assert gate_protected.grade(base, config, candidate, config, policy)

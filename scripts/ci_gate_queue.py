@@ -216,13 +216,25 @@ def _ordered(jobs: dict[str, dict[str, Any]]) -> None:
     canonical = {
         "if": "github.event_name == 'merge_group'",
         "runs-on": jobs.get("select", {}).get("runs-on"),
-        "permissions": {"actions": "read", "contents": "read"},
+        "permissions": {"contents": "read"},
         "steps": [
             {"uses": "actions/checkout@v4", "with": {"ref": "${{ github.sha }}", "persist-credentials": False}},
             {"uses": "actions/setup-python@v5", "with": {"python-version": "3.12"}},
             {
+                "name": "Mint the queue admission read token",
+                "id": "app-token",
+                "uses": "actions/create-github-app-token@v3.2.0",
+                "with": {
+                    "client-id": "${{ secrets.TCC_CI_CLIENT_ID }}",
+                    "private-key": "${{ secrets.TCC_CI_APP_PRIVATE_KEY }}",
+                    "repositories": "${{ github.event.repository.name }}",
+                    "permission-actions": "read",
+                    "permission-contents": "read",
+                },
+            },
+            {
                 "name": "Admit queue runners after predecessor shard allocation",
-                "env": {"GH_TOKEN": "${{ github.token }}"},
+                "env": {"GH_TOKEN": "${{ steps.app-token.outputs.token }}"},
                 "run": "python -m scripts.ci_queue_order",
             },
         ],
