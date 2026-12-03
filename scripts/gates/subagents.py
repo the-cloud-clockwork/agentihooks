@@ -33,6 +33,14 @@ def refusal(slug: str, task: str, counter: str, cap: int) -> str:
     )
 
 
+def agent_alias(value: object) -> str:
+    """The agent name a launch or continuation names: the last path segment with underscores read as hyphens, so
+    the Codex spelling standards_reader and its agent path resolve to standards-reader; empty for a non string."""
+    if not isinstance(value, str):
+        return ""
+    return value.rpartition("/")[2].replace("_", "-")
+
+
 def mandated_continuation(call: Call, who: Who) -> str:
     if call.tool not in CONTINUE_TOOLS:
         return ""
@@ -40,9 +48,7 @@ def mandated_continuation(call: Call, who: Who) -> str:
     recipient = next(
         (arguments[field] for field in ("recipient", "target", "to", "name", "subagent_type") if field in arguments), ""
     )
-    if not isinstance(recipient, str):
-        return ""
-    recipient = recipient.rsplit("/", 1)[-1].replace("_", "-")
+    recipient = agent_alias(recipient)
     if recipient in READERS:
         return recipient
     if recipient == SCOUTER and not recon.valid(ledger_workspace.folder(who.swarm, who.task)):
@@ -82,12 +88,8 @@ class SubagentBudget:
             ("launches", self.launches) if call.tool in LAUNCH_TOOLS else ("continuations", self.continuations)
         )
         allowed, spent = budget.spend(who.task, counter, cap)
-        named = {call.tool_input.get("name"), call.tool_input.get("subagent_type")}
-        readers = (
-            [reader for reader in READERS if {reader, reader.replace("-", "_")} & named]
-            if call.tool in LAUNCH_TOOLS
-            else []
-        )
+        named = {agent_alias(call.tool_input.get(field)) for field in ("name", "subagent_type")}
+        readers = [reader for reader in READERS if reader in named] if call.tool in LAUNCH_TOOLS else []
         owed: list[str] = [] if allowed else owed_readers(who, budget, readers)
         if readers and (allowed or owed or lift.head_lifted(state.slug, who.task, self.name, state.home)):
             for reader in readers:

@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from hooks.targets.normalizer import normalize_payload
-from scripts.gates import Call, entry, log, modes
+from scripts.gates import Call, entry, log, modes, subagents
 from scripts.gates.budget import Budget
 from scripts.gates.subagents import SubagentBudget
 from scripts.gates.verdicts import Verdicts
@@ -71,3 +71,23 @@ def test_a_codex_reader_continuation_counts_against_its_launch(
     budget = Budget("demo", "subagents", tmp_path)
     assert budget.spent("t1", reader) == 1
     assert budget.spent("t1", "continuations") == 0
+
+
+@pytest.mark.feature("reader-alias-rule")
+@pytest.mark.parametrize(
+    ("value", "alias"),
+    [
+        ("standards-reader", "standards-reader"),
+        ("standards_reader", "standards-reader"),
+        ("/root/spec_reader", "spec-reader"),
+        ("root/parent/spec-reader", "spec-reader"),
+        ("spec_reader/", ""),
+        ("scouter", "scouter"),
+        ("validity_scouter", "validity-scouter"),
+        ("Standards_Reader", "Standards-Reader"),
+        (42, ""),
+        (None, ""),
+    ],
+)
+def test_one_alias_rule_reads_every_spelling(value: object, alias: str) -> None:
+    assert subagents.agent_alias(value) == alias
