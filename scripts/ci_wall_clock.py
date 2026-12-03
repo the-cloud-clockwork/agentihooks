@@ -115,6 +115,16 @@ class Timing:
         arguments.update((keyword.arg, keyword.value) for keyword in call.keywords if keyword.arg)
         return frozenset((helper, name, self.value(value, caller, seen)) for name, value in arguments.items())
 
+    def uses_pool(self, function: ast.AST) -> bool:
+        aliases = self.helper_aliases.get(function, self.aliases)
+        for node in ast.walk(function):
+            if isinstance(node, ast.Call):
+                first, _, rest = qualified(node.func).partition(".")
+                name = aliases.get(first, first) + (f".{rest}" if rest else "")
+                if name.endswith("pool.running"):
+                    return True
+        return False
+
     def context_clock(
         self, node: ast.AST, function: ast.AST, seen: frozenset[ast.AST] = frozenset()
     ) -> ast.expr | None:
@@ -178,6 +188,7 @@ class Timing:
             isinstance(node, ast.Attribute)
             and isinstance(node.value, ast.Attribute)
             and qualified(node).endswith(".deadline.remaining")
+            and self.uses_pool(function)
         ):
             return 0 if self.injected(node.value.value, function) else 2
         if isinstance(node, ast.BinOp):

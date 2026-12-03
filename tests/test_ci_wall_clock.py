@@ -478,6 +478,8 @@ def test_reports_every_nested_bound_in_source_order(tmp_path, capsys):
         ("mixed", 1),
         ("helper_mixed", 1),
         ("mismatched", 1),
+        ("outside_pool", 0),
+        ("aliased_pool", 1),
     ],
 )
 def test_deadline_bounds_follow_the_pool_lane_clock(
@@ -512,6 +514,13 @@ def test_deadline_bounds_follow_the_pool_lane_clock(
             body += "        assert ctx.deadline.remaining < 0.6\n"
         marker = "import pytest\n@pytest.mark.wall_clock\n" if kind == "marked" else ""
         source = prefix + helper + marker + "def test_budget():\n" + body
+    if kind == "outside_pool":
+        source = (
+            prefix
+            + "def test_budget():\n    ctx = Context(View(), Deadline.after(10))\n    assert 0 < ctx.deadline.remaining <= 10\n"
+        )
+    if kind == "aliased_pool":
+        source = "from scripts.tick.pool import running as lane_pool\n" + source.replace("pool.running", "lane_pool")
     target = tmp_path / "tests/test_budget.py"
     target.parent.mkdir()
     target.write_text(source)
