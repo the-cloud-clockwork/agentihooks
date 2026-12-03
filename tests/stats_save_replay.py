@@ -18,16 +18,31 @@ from typing import Any
 def load_part(part_file: Path, present: set[str]) -> tuple[list[str], list[dict[str, Any]]]:
     data = json.loads(gzip.decompress(part_file.read_bytes()))
     paths, lists = data["paths"], data["lists"]
+
+    def kept(node: str) -> bool:
+        return node.split("::")[0] in present
+
     fresh = []
     for result in data["results"]:
+        durations = {node: spent for node, spent in result["durations"].items() if kept(node)}
+        if not durations:
+            continue
         dependencies = {
             node: [paths[index] for index in lists[ref] if paths[index] in present]
             for node, ref in result["dependencies"].items()
+            if kept(node)
         }
-        entry = {**result, "dependencies": dependencies}
-        entry.setdefault("files", sorted({node.split("::")[0] for node in result["durations"]}))
+        tests = {name: [node for node in nodes if kept(node)] for name, nodes in result.get("tests", {}).items()}
+        entry = {**result, "durations": durations, "dependencies": dependencies}
+        if "tests" in result:
+            entry["tests"] = {name: nodes for name, nodes in tests.items() if nodes}
+        entry["files"] = [
+            item for item in result.get("files") or sorted({node.split("::")[0] for node in durations}) if kept(item)
+        ]
         fresh.append(entry)
-    files = data["files"] or sorted({node for result in fresh for node in result["durations"]})
+    files = [item for item in data["files"] or [] if kept(item)] or sorted(
+        {node for result in fresh for node in result["durations"]}
+    )
     return files, fresh
 
 
@@ -40,6 +55,7 @@ def one(code: Path, root: Path, part_file: Path, folder: Path, split: bool) -> d
     files, fresh = load_part(part_file, set(filter(None, tracked)))
     spent: dict[str, float] = {}
     calls: dict[str, int] = {}
+    sizes: dict[str, int] = {}
 
     def timed(owner: Any, name: str) -> None:
         original = getattr(owner, name, None)
@@ -48,11 +64,14 @@ def one(code: Path, root: Path, part_file: Path, folder: Path, split: bool) -> d
 
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             started = time.process_time()
+            result = None
             try:
-                return original(*args, **kwargs)
+                result = original(*args, **kwargs)
+                return result
             finally:
                 spent[name] = spent.get(name, 0.0) + time.process_time() - started
                 calls[name] = calls.get(name, 0) + 1
+                sizes[name] = sizes.get(name, 0) + (len(result) if isinstance(result, dict) else 0)
 
         setattr(owner, name, wrapper)
 
@@ -84,11 +103,20 @@ def one(code: Path, root: Path, part_file: Path, folder: Path, split: bool) -> d
         "graph_cpu": round(marks["collected"] - started, 3),
         "save_cpu": round(ended - marks["collected"], 3),
         "wall": round(wall, 3),
-        "split": {name: [round(value, 3), calls[name]] for name, value in spent.items()},
+        "split": {name: [round(value, 3), calls[name], sizes[name]] for name, value in spent.items()},
         "phases": [line for line in log.getvalue().splitlines() if line.startswith("Mutation stats")],
         "files": len(written),
         "folder_sha": digest.hexdigest(),
     }
+
+
+def write_report(report: Path, parts: list[Path], runs: list[dict[str, Any]]) -> dict[str, list[str]]:
+    identical = {
+        part.name: sorted({run["folder_sha"] for run in runs if run["part"] == part.name and "folder_sha" in run})
+        for part in parts
+    }
+    (report / "replay.json").write_text(json.dumps({"runs": runs, "record_digests_per_part": identical}, indent=1))
+    return identical
 
 
 def main() -> int:
@@ -113,29 +141,27 @@ def main() -> int:
         code = Path(tempfile.mkdtemp(prefix=f"code-{sha[:10]}-"))
         subprocess.run(["git", "worktree", "add", "--detach", str(code), sha], cwd=args.root, check=True)
         codes[sha] = code
-    runs = []
+    runs: list[dict[str, Any]] = []
     plan = [(part, sha, False) for _ in range(args.rounds) for part in args.part for sha in codes]
     plan += [(part, sha, True) for part in args.part for sha in codes]
+    failed = 0
     for index, (part, sha, split) in enumerate(plan):
         folder = Path(tempfile.mkdtemp(prefix="records-"))
         command = [sys.executable, "-I", __file__, "one", "--code", str(codes[sha]), "--root", str(args.root)]
         command += ["--part", str(part), "--folder", str(folder)] + (["--split"] if split else [])
         completed = subprocess.run(command, capture_output=True, text=True)
+        run: dict[str, Any] = {"index": index, "part": part.name, "revision": sha, "split": split}
         if completed.returncode:
-            print(completed.stdout[-4000:], completed.stderr[-4000:], flush=True)
-            raise SystemExit(completed.returncode)
-        run = {"index": index, "part": part.name, "revision": sha, "split": split}
-        run.update(json.loads(completed.stdout.splitlines()[-1]))
+            failed += 1
+            run.update({"returncode": completed.returncode, "error": completed.stderr[-4000:]})
+        else:
+            run.update(json.loads(completed.stdout.splitlines()[-1]))
         runs.append(run)
         print(json.dumps(run), flush=True)
         shutil.rmtree(folder)
-    identical = {
-        part.name: sorted({run["folder_sha"] for run in runs if run["part"] == part.name}) for part in args.part
-    }
-    summary = {"runs": runs, "record_digests_per_part": identical}
-    (args.report / "replay.json").write_text(json.dumps(summary, indent=1))
-    print(json.dumps({"record_digests_per_part": identical}), flush=True)
-    return 0
+        write_report(args.report, args.part, runs)
+    print(json.dumps({"record_digests_per_part": write_report(args.report, args.part, runs)}), flush=True)
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
