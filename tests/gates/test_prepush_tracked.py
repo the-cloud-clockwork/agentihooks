@@ -4,6 +4,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -277,15 +278,13 @@ def test_work_grades_its_commit_in_the_tree_holding_the_lock_and_records_the_res
             ),
         )
         head = git(rig.tree, "rev-parse", "HEAD")
-        started = time.monotonic()
+        monkeypatch.setattr(tracked, "time", SimpleNamespace(monotonic=iter([10.0, 12.5]).__next__))
         assert tracked.work(rig.tree, head, state, descriptor) == 3
-        took = time.monotonic() - started
     finally:
         os.close(descriptor)
-    recorded, code, seconds = state.read_text().split()
 
-    assert (recorded, code, probe.read_text()) == (head, "3", head)
-    assert 0 <= float(seconds) <= took
+    assert state.read_text() == f"{head} 3 2.500000"
+    assert probe.read_text() == head
     assert log.read_text() == f"{rig.tree} \n"
 
 
