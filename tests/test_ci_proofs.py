@@ -11,6 +11,7 @@ import yaml
 from tests.mutation_sandbox_input_proof import REPORT_ARTIFACT, SPLIT_ALGORITHM, nested_report
 
 _ROOT = Path(__file__).resolve().parents[1]
+_STATS_SETUP = ("scripts/ci_wiring.py", "tests/test_ci_gate_workflow.py", "scripts/ci_mutation/runner.py")
 
 
 def _workflow():
@@ -392,3 +393,55 @@ def test_the_sandbox_proof_loads_the_file_mean_fallback():
         if isinstance(first, ast.Constant) and isinstance(second, ast.Constant)
     }
     assert ("-p", "tests.split_fallback") in pairs
+
+
+def _setup_history(workspace: Path, *versions: str) -> list[str]:
+    git = ["git", "-C", str(workspace), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    revisions: list[str] = []
+    for version in versions:
+        for path in _STATS_SETUP:
+            (workspace / path).parent.mkdir(parents=True, exist_ok=True)
+            (workspace / path).write_text(version)
+        subprocess.run([*git, "add", "."], check=True)
+        subprocess.run([*git, "commit", "-qm", version], check=True)
+        head = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True)
+        revisions.append(head.stdout.strip())
+    return revisions
+
+
+def _select_setup(workspace: Path, variant: str, base: str) -> subprocess.CompletedProcess[str]:
+    step = next(
+        step
+        for step in _workflow()["jobs"]["mutation-stats"]["steps"]
+        if step.get("name") == "Select the measured workflow setup implementation"
+    )
+    env = {
+        **os.environ,
+        "MUTATION_STATS_VARIANT": variant,
+        "MUTATION_STATS_BASE": base,
+        "GITHUB_ENV": str(workspace.parent / "github.env"),
+    }
+    return subprocess.run(["bash", "-e", "-c", step["run"]], cwd=workspace, env=env, capture_output=True, text=True)
+
+
+@pytest.mark.feature("mutation-stats-proof-before-leg")
+@pytest.mark.parametrize(("variant", "code"), [("before", 1), ("after", 0)])
+def test_the_before_leg_refuses_setup_files_equal_to_head(tmp_path: Path, variant: str, code: int) -> None:
+    workspace = tmp_path / "repository"
+    workspace.mkdir()
+    (head,) = _setup_history(workspace, "merged")
+    result = _select_setup(workspace, variant, head)
+    assert result.returncode == code, result.stdout + result.stderr
+    assert ("match HEAD" in result.stdout) is (variant == "before")
+
+
+@pytest.mark.feature("mutation-stats-proof-before-leg")
+def test_the_before_leg_selects_merge_base_setup_files_that_differ(tmp_path: Path) -> None:
+    workspace = tmp_path / "repository"
+    workspace.mkdir()
+    base, _ = _setup_history(workspace, "before", "after")
+    result = _select_setup(workspace, "before", base)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [(workspace / path).read_text() for path in _STATS_SETUP] == ["before"] * len(_STATS_SETUP)
+    assert (tmp_path / "github.env").read_text() == f"MUTATION_STATS_SETUP_REF={base}\n"

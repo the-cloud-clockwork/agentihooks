@@ -18032,7 +18032,11 @@
         "tests/test_ci_mutation_stats_timing.py::test_empty_and_skipped_routes_do_not_hide_later_complete_jobs",
         "tests/test_ci_mutation_stats_timing.py::test_rejected_step_boundaries_keep_the_exact_exclusion_reason",
         "tests/test_ci_mutation_stats_timing.py::test_an_unfinished_job_without_a_conclusion_is_explicitly_incomplete",
-        "tests/test_ci_mutation_stats_timing.py::test_archive_uses_only_the_matching_root_job_log"
+        "tests/test_ci_mutation_stats_timing.py::test_archive_uses_only_the_matching_root_job_log",
+        "tests/test_ci_mutation_stats_timing.py::test_a_single_part_inline_run_without_the_stats_cache_counts_as_collected",
+        "tests/test_ci_mutation_stats_timing.py::test_internal_phase_seconds_sum_every_part_of_the_job",
+        "tests/test_ci_mutation_stats_timing.py::test_phase_lines_without_a_test_run_are_not_collection_evidence",
+        "tests/test_ci_mutation_stats_timing.py::test_cache_counts_win_over_phase_lines_in_a_cached_run"
       ]
     },
     {
@@ -18043,7 +18047,19 @@
       "seam": "scripts.ci_wiring.load and tests.test_ci_gate_workflow._workflow",
       "tests": [
         "tests/test_ci_mutation_yaml_setup.py::test_workflow_setup_avoids_python_yaml_parsing_and_keeps_fresh_values",
-        "tests/test_ci_mutation_yaml_setup.py::test_safe_workflow_setup_still_rejects_invalid_yaml"
+        "tests/test_ci_mutation_yaml_setup.py::test_safe_workflow_setup_still_rejects_invalid_yaml",
+        "tests/test_ci_mutation_yaml_setup.py::test_workflow_setup_falls_back_to_the_pure_loader_without_libyaml"
+      ]
+    },
+    {
+      "id": "mutation-stats-proof-before-leg",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-single-part-evidence",
+      "behaviour": "The mutation statistics proof selects its setup files from the merge base for the before leg and from HEAD for every other leg, and refuses a before leg whose setup files match HEAD.",
+      "seam": "proofs.yml mutation-stats step Select the measured workflow setup implementation",
+      "tests": [
+        "tests/test_ci_proofs.py::test_the_before_leg_refuses_setup_files_equal_to_head",
+        "tests/test_ci_proofs.py::test_the_before_leg_selects_merge_base_setup_files_that_differ"
       ]
     },
     {
