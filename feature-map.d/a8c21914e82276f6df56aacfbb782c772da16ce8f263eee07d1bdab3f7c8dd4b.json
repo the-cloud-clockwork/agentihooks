@@ -1,0 +1,11 @@
+{
+  "id": "mutation-probe-head-keeps-changed-cases-first",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-head-runner-priority",
+  "behaviour": "Measured mutation probe heads prefer the branch added or changed test cases, cheapest first within the existing head budget, and preserve every remaining selected case and mutant.",
+  "seam": "Measured mutation planning over recorded timings and branch test identities",
+  "tests": [
+    "tests/test_ci_mutation_probe_head_priority.py::test_changed_cases_fill_the_bounded_head_before_older_direct_cases",
+    "tests/test_ci_mutation_probe_head_priority.py::test_the_recorded_queue_admission_stats_keep_changed_cases_in_the_head"
+  ]
+}
