@@ -51,7 +51,7 @@ def _select_worker(
         monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([reading], "live"))
         decision = balancer.select_credential(environ, sessions={}, now=NOW)
         assert decision.credential is not None
-        assert decision.max_sessions == balancer.account_cap(reading, NOW, environ=environ)
+        assert decision.max_sessions == balancer.account_cap(reading, NOW)
         return decision.credential.account, decision.max_sessions
     reading = CodexQuota(NOW, "team", five, week)
     account, _, seat = codex_router.select(

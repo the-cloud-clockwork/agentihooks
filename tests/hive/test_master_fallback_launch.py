@@ -638,7 +638,7 @@ def test_a_forced_front_door_master_on_a_drained_account_gets_its_launch_order(
     from scripts.swarm_v2.runtime.base import SpawnRequest
 
     task = {**master(setup), "seat": "master@fixture", "forced": True, "controller_epoch": setup.held.epoch}
-    advertised = session_bands.scaled_cap(80, 7, session_bands.hive_ceiling({}))
+    advertised = session_bands.worker_cap(80, 7, {})
     slot = {"harness": "claude", "account": "account", "kind": "subscription", "cap": advertised}
     write_hive(setup, excluded=[], ui="yes", slots=[slot])
     setup.herdr._quota_accounts = [Account("claude", "account", "CLOSED", 0, 80, 7, 0)]

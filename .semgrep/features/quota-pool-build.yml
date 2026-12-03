@@ -1,0 +1,48 @@
+rules:
+  - id: quota-pool-toggle
+    languages: [python]
+    severity: ERROR
+    message: AGENTIHOOKS_QUOTA_POOL is read only through scripts.routing.quota_pool.enabled; a direct environ lookup of the variable bypasses the toggle.
+    pattern-either:
+      - pattern: $ENVIRON.get("AGENTIHOOKS_QUOTA_POOL", ...)
+      - pattern: $ENVIRON["AGENTIHOOKS_QUOTA_POOL"]
+    paths:
+      include:
+        - /scripts/install.py
+        - /scripts/codex_router.py
+        - '*.test.py'
+  - id: bare-login-fallback-preference
+    languages: [python]
+    severity: ERROR
+    message: The launch preference file is read and written only through scripts.routing.launch_preference; a literal launch-preference.json path elsewhere duplicates its storage.
+    pattern-either:
+      - pattern: '"launch-preference.json"'
+    paths:
+      include:
+        - /scripts/install.py
+        - /scripts/codex_router.py
+        - '*.test.py'
+  - id: custom-launch-command
+    languages: [python]
+    severity: ERROR
+    message: AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CC and _CX are read only through scripts.routing.launch_override.command; a direct environ lookup bypasses the override.
+    pattern-either:
+      - pattern: $ENVIRON.get("AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CC", ...)
+      - pattern: $ENVIRON.get("AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CX", ...)
+    paths:
+      include:
+        - /scripts/quick/recipe.py
+        - '*.test.py'
+  - id: worker-cap-exhaustion
+    languages: [python]
+    severity: ERROR
+    message: A worker Claude cap is computed only through session_bands.worker_cap; a direct five_hour_cap or FIVE_HOUR_BANDS reference in a worker cap site rebuilds the retired band.
+    pattern-either:
+      - pattern: session_bands.five_hour_cap(...)
+      - pattern: session_bands.FIVE_HOUR_BANDS
+    paths:
+      include:
+        - /scripts/swarm/capacity.py
+        - /scripts/claude_quota_balancer.py
+        - /scripts/hive/daemon.py
+        - '*.test.py'
