@@ -8,6 +8,7 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
+from scripts.ci_changelog_fragments import expected_name
 from scripts.ci_mutation.scope import select_tests
 
 STAMP = "ci_prepush"
@@ -19,6 +20,7 @@ GRADER = "scripts/size_limits.py"
 TYPE_GRADER = "scripts/type_gate.py"
 FRAGMENTS = "changelog.d"
 FRAGMENT_GRADER = "scripts/ci_changelog_fragments.py"
+FRAGMENT_STEP = "changelog fragments"
 
 
 def _git(root: Path, *args: str) -> str:
@@ -102,24 +104,52 @@ def _fragment_branch(root: Path, base: str) -> str:
     return tracked.removeprefix("refs/heads/")
 
 
-def _fragment_step(root: Path, base: str, revision: str, grade: Path) -> list[tuple[str, list[str]]]:
+def _dependency_fragments(root: Path, base: str, branch: str, folder: Path) -> None:
+    """Write into folder the fragment each open dependency of HEAD adds under its own name, so it counts as base.
+
+    An open dependency is an origin branch whose tip HEAD holds and base does not, other than the pushed branch and
+    the remote branch the checkout tracks, which HEAD continues rather than builds on.
+    """
+    current = _git(root, "branch", "--show-current")
+    tracked = _git(root, "for-each-ref", "--format=%(upstream)", f"refs/heads/{current}") if current else ""
+    held = _git(
+        root, "for-each-ref", "--merged=HEAD", f"--no-merged={base}", "--format=%(refname)", "refs/remotes/origin/"
+    )
+    for ref in held.splitlines():
+        name = ref.removeprefix("refs/remotes/origin/")
+        if name == branch or ref == tracked:
+            continue
+        fragment = expected_name(name)
+        shown = subprocess.run(["git", "-C", str(root), "show", f"{ref}:{fragment}"], capture_output=True)
+        if shown.returncode == 0:
+            (folder / fragment).write_bytes(shown.stdout)
+
+
+def _fragment_step(root: Path, base: str, revision: str, grade: Path, branch: str = "") -> list[tuple[str, list[str]]]:
     """Return the changelog fragment step graded as CI's lint job grades a pull request.
 
     The checker comes from the base tip, as the lint job runs the dev tip copy, and grades the head against a snapshot
     of the merge base fragments, so fragments the base gained or lost since the branch point count as neither added
-    nor changed.
+    nor changed. The fragment is named after branch, else the branch the checkout pushes to.
     """
     if not _git(root, "ls-tree", base, FRAGMENT_GRADER):
         return []
-    branch = _fragment_branch(root, base)
+    if not _git(root, "ls-tree", revision, FRAGMENTS):
+        print(
+            f"ci_prepush: changelog fragments skipped; the merge base {revision[:12]} holds no {FRAGMENTS} "
+            "to grade against."
+        )
+        return []
+    branch = branch or _fragment_branch(root, base)
     if not branch:
         print("ci_prepush: changelog fragments skipped; HEAD is on no branch to name the fragment from.")
         return []
     grader = grade / "ci_changelog_fragments.py"
     grader.write_text(_git(root, "show", f"{base}:{FRAGMENT_GRADER}") + "\n")
     folder = _snapshot(root, revision, grade / "fragments-base", FRAGMENTS)
+    _dependency_fragments(root, base, branch, folder)
     command = [sys.executable, "-I", str(grader), "--base", str(folder), "--head", str(root)]
-    return [("changelog fragments", [*command, "--branch", branch])]
+    return [(FRAGMENT_STEP, [*command, "--branch", branch])]
 
 
 def _type_step(root: Path, base: str, revision: str, grade: Path) -> list[tuple[str, list[str]]]:
@@ -202,7 +232,7 @@ def plan(root: Path, base: str, grade: Path, branch: str = "") -> list[tuple[str
     steps = _lint_steps(root)
     steps.extend(_size_step(root, merge_base, grade))
     steps.extend(_comment_step(root, merge_base, grade))
-    steps.extend(_fragment_step(root, base, merge_base, grade))
+    steps.extend(_fragment_step(root, base, merge_base, grade, branch))
     steps.extend(_type_step(root, base, merge_base, grade))
     from hooks.context.local_test_guard import local_tests_allowed
 
@@ -226,15 +256,16 @@ def run(
     if base == BASE:
         _git(root, "fetch", "--no-tags", "origin", "dev")
     env = {name: value for name, value in os.environ.items() if "REDIS" not in name and name != "GITHUB_EVENT_NAME"}
+    pull_request = {**env, "GITHUB_EVENT_NAME": "pull_request"} if required else env
     failed = []
     with tempfile.TemporaryDirectory() as grade:
-        for name, command in plan(root, base, Path(grade)):
+        for name, command in plan(root, base, Path(grade), branch):
             print(f"ci_prepush: {name}")
             sys.stdout.flush()
             if command[1] == "-m" and importlib.util.find_spec(command[2]) is None:
                 print(f"ci_prepush: missing gate tool {command[2]}; interpreter: {command[0]}")
                 failed.append(name)
-            elif execute(command, cwd=root, env=env).returncode != 0:
+            elif execute(command, cwd=root, env=pull_request if name == FRAGMENT_STEP else env).returncode != 0:
                 failed.append(name)
     if failed:
         print(f"ci_prepush: {', '.join(failed)} failed; fix them, commit and run again before pushing.")
@@ -248,5 +279,8 @@ def run(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", default=BASE)
+    parser.add_argument("--branch", default="")
+    parser.add_argument("--require-fragment", action="store_true")
     args = parser.parse_args(argv)
-    return run(Path(_git(Path.cwd(), "rev-parse", "--show-toplevel")), args.base)
+    root = Path(_git(Path.cwd(), "rev-parse", "--show-toplevel"))
+    return run(root, args.base, branch=args.branch, required=args.require_fragment)

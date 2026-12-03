@@ -585,9 +585,9 @@ def gate_python(repo: Path) -> str:
     raise SwarmError(f"no python with ruff for the prepush gate; install the dev extra into {venv}")
 
 
-def native_gate(python: str, root: Path) -> list[str]:
+def native_gate(python: str, root: Path, branch: str) -> list[str]:
     if (root / "scripts" / "__init__.py").is_file():
-        return [python, "-m", "scripts.ci_prepush"]
+        return [python, "-m", "scripts.ci_prepush", "--branch", branch, "--require-fragment"]
     code = (
         "import runpy, sys, types; "
         "package = types.ModuleType('scripts'); package.__path__ = [sys.argv[1]]; "
@@ -626,7 +626,7 @@ def grade_and_push(
     source = root / "scripts" / "ci_prepush"
     if (source / "__main__.py").is_file() or source.with_suffix(".py").is_file():
         fields["gate"] = str(source if source.is_dir() else source.with_suffix(".py"))
-        execute(native_gate(python, root), root)
+        execute(native_gate(python, root, fields["branch"]), root)
     else:
         fields["gate"] = "AgentiHooks touched Python fallback"
         execute([python, "-I", str(Path(__file__).with_name("publish_gate.py"))], root)
