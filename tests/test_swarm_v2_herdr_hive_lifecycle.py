@@ -1,5 +1,6 @@
 import json
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ NOW = 2_000_000
 LIMIT = hive_lifecycle.UNREACHABLE_MS
 LABEL = "swarm-hive-003"
 TARGET = "ssh://worker@10.10.30.207:2225"
+KEY = "[10.10.30.207]:2225 ssh-ed25519 fixture"
 
 
 class Client(cases.Herdr):
@@ -374,3 +376,161 @@ def test_adding_a_member_name_again_clears_its_removal_record(tmp_path: Path, mo
     machine.add(store.redis, "operator", TARGET, LABEL, machine.Delivery("https://ledger", "redis://localhost"), run)
 
     assert LABEL not in machine.removed(store.redis)
+
+
+def alive(store: RedisStore, service: Service, elapsed_ms: int) -> None:
+    advance(service, elapsed_ms)
+    registry.beat(store.redis, "hive-three", {"heartbeat_at": NOW + elapsed_ms})
+
+
+def recreated(service: Service, saved: dict[str, Any]) -> Service:
+    replacement = Service(Upkeep(service.upkeep.terminal), service.connect, service.clock)
+    replacement.resume(saved)
+    return replacement
+
+
+def drained(store: RedisStore, client: Client) -> None:
+    registry.update(store.redis, "hive-three", ["draining=yes"])
+    client.machines.pop(0)
+
+
+def relabeled(store: RedisStore, client: Client) -> None:
+    client.machines[0]["label"] = "spare"
+
+
+def retired(store: RedisStore, client: Client) -> None:
+    machine.removal(store.redis, LABEL, "hive removed")
+
+
+@pytest.mark.feature("herdr-hive-lifecycle")
+def test_a_live_hive_keeps_its_machine_through_a_long_outage(tmp_path: Path) -> None:
+    service, client, store = setup(tmp_path, NOW)
+    service.run_pass()
+    alive(store, service, LIMIT + 1)
+
+    service.run_pass()
+
+    assert [entry["label"] for entry in client.machines] == [LABEL, "devbox"]
+    assert not client.mutating()
+    assert not [command for command in client.commands if command[0] == "ssh-keygen"]
+    advance(service, 2 * LIMIT + 1)
+    service.run_pass()
+    assert [entry["label"] for entry in client.machines] == ["devbox"]
+
+
+@pytest.mark.feature("herdr-hive-lifecycle")
+@pytest.mark.parametrize("cleared", [True, False])
+def test_a_forgotten_hive_is_restored_once_live_with_its_saved_host_key(
+    tmp_path: Path, cleared: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    service, client, store = setup(tmp_path, NOW)
+    known = tmp_path / ".ssh" / "known_hosts"
+    service.run_pass()
+    advance(service, LIMIT + 1)
+    service.run_pass()
+    if cleared:
+        known.write_text("")
+    client.ready.add(TARGET)
+    service.run_pass()
+    assert client.adds(LABEL) == 0
+
+    alive(store, service, LIMIT + 2)
+    service.run_pass()
+    service.run_pass()
+
+    assert [entry["label"] for entry in client.machines] == ["devbox", LABEL]
+    assert client.adds(LABEL) == 1
+    assert ["herdr", "machine", "add", "--label", LABEL, "--remote-session", "default", TARGET] in client.commands
+    assert known.read_text() == f"{KEY}\n"
+    assert f"restored herdr machine {LABEL}" in capsys.readouterr().out
+
+
+@pytest.mark.feature("herdr-hive-lifecycle")
+def test_saved_machines_hold_their_own_host_keys_and_survive_service_recreation(tmp_path: Path) -> None:
+    service, client, _ = setup(tmp_path, NOW)
+    known = tmp_path / ".ssh" / "known_hosts"
+    known.write_text(f"devbox ssh-ed25519 other\n[10.10.30.207]:2226 ssh-ed25519 other\n{KEY}\n")
+    service.run_pass()
+    placement = operator_setup.Placement(tmp_path / "operator-state")
+    placement.state.parent.mkdir(parents=True)
+    placement.state.write_text(json.dumps(service.saved()))
+    saved = operator_setup._saved(placement)
+    assert saved is not None
+    replacement = recreated(service, saved)
+    client.machines.pop(0)
+    client.ready.add(TARGET)
+
+    replacement.run_pass()
+
+    assert saved["hive_machines"] == {LABEL: {"target": TARGET, "host_keys": [KEY]}}
+    assert client.adds(LABEL) == 1
+
+
+@pytest.mark.feature("herdr-hive-lifecycle")
+def test_a_state_file_from_before_saved_machines_resumes_with_none_saved(tmp_path: Path) -> None:
+    service, _, _ = setup(tmp_path, NOW)
+    service.run_pass()
+    older = {key: value for key, value in service.saved().items() if key != "hive_machines"}
+
+    replacement = recreated(service, older)
+
+    assert replacement.saved()["hive_machines"] == {}
+
+
+@pytest.mark.feature("herdr-hive-lifecycle")
+def test_a_failed_restore_is_reported_and_retried_without_refusing_the_pass(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    service, client, _ = setup(tmp_path, NOW)
+    service.run_pass()
+    client.machines.pop(0)
+
+    report = service.run_pass()
+    failed = capsys.readouterr().out
+    client.ready.add(TARGET)
+    service.run_pass()
+
+    assert report is None or "hives" not in report.refused
+    assert f"could not restore herdr machine {LABEL}" in failed
+    assert client.adds(LABEL) == 2
+    assert [entry["label"] for entry in client.machines] == ["devbox", LABEL]
+
+
+@pytest.mark.feature("herdr-hive-lifecycle")
+def test_a_hive_dropped_from_the_registry_loses_its_saved_machine(tmp_path: Path) -> None:
+    service, _, store = setup(tmp_path, NOW)
+    service.run_pass()
+    registry.forget(store.redis, "hive-three")
+
+    service.run_pass()
+
+    assert service.saved()["hive_machines"] == {}
+
+
+@pytest.mark.feature("herdr-hive-lifecycle")
+def test_a_live_hive_that_herdr_never_held_gets_no_guessed_machine(tmp_path: Path) -> None:
+    service, client, _ = setup(tmp_path, NOW)
+    client.machines.pop(0)
+    client.ready.add(TARGET)
+
+    service.run_pass()
+
+    assert client.adds(LABEL) == 0
+    assert [entry["label"] for entry in client.machines] == ["devbox"]
+
+
+@pytest.mark.feature("herdr-hive-lifecycle")
+@pytest.mark.parametrize("change", [drained, relabeled, retired])
+def test_a_live_hive_is_restored_only_from_its_own_unclaimed_saved_machine(
+    tmp_path: Path, change: Callable[[RedisStore, Client], None]
+) -> None:
+    service, client, store = setup(tmp_path, NOW)
+    client.ready.add(TARGET)
+    service.run_pass()
+    change(store, client)
+
+    service.run_pass()
+    service.run_pass()
+
+    assert LABEL not in [entry["label"] for entry in client.machines]
+    assert client.adds(LABEL) == 0
