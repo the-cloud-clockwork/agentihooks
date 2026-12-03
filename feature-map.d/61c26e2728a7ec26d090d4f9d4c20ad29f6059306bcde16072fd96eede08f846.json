@@ -15,6 +15,11 @@
     "tests/hive/test_daemon_write_failures.py::test_a_fresh_daemon_heartbeat_clears_the_previous_daemons_failure",
     "tests/swarm/test_hive_write_health.py::test_persistent_hive_write_failure_reaches_swarm_status",
     "tests/hive/test_redis_context.py::test_refused_commands_report_only_their_actual_keys",
-    "tests/hive/test_redis_context.py::test_command_context_preserves_successful_redis_replies"
+    "tests/hive/test_redis_context.py::test_command_context_preserves_successful_redis_replies",
+    "tests/hive/test_daemon_write_failures.py::test_failure_reports_keep_exact_counts_and_clear_only_the_recovered_step",
+    "tests/hive/test_daemon_write_failures.py::test_refused_failure_publication_retries_the_same_fields_then_stops",
+    "tests/hive/test_daemon_write_failures.py::test_timer_recovery_wait_uses_only_the_remaining_deadline",
+    "tests/hive/test_redis_context.py::test_command_context_preserves_client_options_and_identity",
+    "tests/hive/test_redis_context.py::test_a_malformed_script_key_count_keeps_its_programming_error"
   ]
 }
