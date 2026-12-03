@@ -105,7 +105,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: head
-          fetch-depth: 0
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.base == 'origin/dev' && 'dev' || inputs.base }}
@@ -324,10 +323,24 @@ jobs:
         with:
           fetch-depth: ${{ env.PROOF_FETCH_DEPTH }}
 
-      - name: Report checkout history
-        run: git rev-parse --is-shallow-repository
-
       - *require-test-paths
+
+      - name: Fetch the history selected tests read
+        env:
+          FULL_HISTORY: ${{ inputs.full_history }}
+          HISTORY_READS: '"git",\s*"(show|merge-base|log|rev-list|cat-file|blame)"'
+        run: |
+          read -r -a paths <<< "$TEST_PATHS"
+          shallow=$(git rev-parse --is-shallow-repository)
+          echo "Checkout history: shallow=$shallow, full_history=$FULL_HISTORY"
+          [[ "$shallow" == true ]] || exit 0
+          readers=$(grep -rlIzE "$HISTORY_READS" "${paths[@]%%::*}") || [[ $? == 1 ]]
+          if [[ -z "$readers" ]]; then
+            echo '::notice title=Shallow checkout::No selected test reads git history; dispatch with -f full_history=true when one reads older commits or origin/dev.'
+            exit 0
+          fi
+          echo "::notice title=History fetched::Selected tests read git history: ${readers//$'\n'/ }"
+          git fetch --no-tags --unshallow origin '+refs/heads/*:refs/remotes/origin/*'
 
       - uses: actions/setup-python@v5
         with:
