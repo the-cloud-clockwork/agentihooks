@@ -25,6 +25,7 @@
     "tests/test_ci_queue_order_direct.py::test_direct_admission_requires_the_exact_single_success_guard",
     "tests/test_ci_queue_order_direct.py::test_direct_admission_rejects_an_altered_job_before_normalizing",
     "tests/test_ci_queue_order_direct.py::test_direct_normalization_rejects_admission_without_dynamic_contexts",
-    "tests/test_ci_queue_order_direct.py::test_direct_normalization_copies_the_reviewed_pair_and_restores_only_admission"
+    "tests/test_ci_queue_order_direct.py::test_direct_normalization_copies_the_reviewed_pair_and_restores_only_admission",
+    "tests/test_ci_queue_order_direct.py::test_direct_admission_rejects_each_missing_consumer_as_a_workflow_error"
   ]
 }

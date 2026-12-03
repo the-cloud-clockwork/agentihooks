@@ -93,6 +93,17 @@ def test_direct_admission_requires_one_final_dependency_in_each_consumer(
 
 
 @pytest.mark.parametrize("consumer", CONSUMERS)
+@pytest.mark.feature("queue-head-admission-protected")
+def test_direct_admission_rejects_each_missing_consumer_as_a_workflow_error(
+    direct_jobs: tuple[Jobs, Jobs], consumer: str
+) -> None:
+    _, candidate = direct_jobs
+    del candidate[consumer]
+    with pytest.raises(ValueError):
+        ci_gate_queue._ordered(candidate)
+
+
+@pytest.mark.parametrize("consumer", CONSUMERS)
 @pytest.mark.parametrize(
     "condition",
     (
