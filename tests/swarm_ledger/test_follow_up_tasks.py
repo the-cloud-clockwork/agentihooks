@@ -144,7 +144,9 @@ def sliced():
 
 
 def update_ctx() -> Any:
-    return SimpleNamespace(refused=[], record=lambda *a, **k: None, stamp=lambda *a: None, meta={}, dirty=False)
+    return SimpleNamespace(
+        refused=[], record=lambda *a, **k: None, stamp=lambda *a: None, meta={}, dirty=False, slug="proof"
+    )
 
 
 def task_set(fields):
