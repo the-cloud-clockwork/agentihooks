@@ -134,10 +134,11 @@ def test_cancellation_has_a_separate_job_without_head_code_and_waits_for_evidenc
     plan, cancel = jobs["mutation-plan"], jobs["mutation-baseline-cancel"]
     assert "actions" not in plan.get("permissions", {})
     assert cancel["permissions"] == {"contents": "read", "actions": "write"}
-    assert cancel["needs"] == ["mutation-plan"]
+    assert cancel["needs"] == ["mutation-plan", "mutation-stats"]
     assert cancel["if"] == (
-        "${{ always() && github.event_name == 'pull_request' && needs.mutation-plan.result == 'failure' "
-        "&& needs.mutation-plan.outputs.baseline_failed == 'true' }}"
+        "${{ always() && github.event_name == 'pull_request' && ((needs.mutation-plan.result == 'failure' "
+        "&& needs.mutation-plan.outputs.baseline_failed == 'true') || (needs.mutation-stats.result == 'failure' "
+        "&& needs.mutation-stats.outputs.baseline_failed == 'true')) }}"
     )
     assert len(cancel["steps"]) == 1
     assert set(cancel["steps"][0]) == {"name", "env", "run"}

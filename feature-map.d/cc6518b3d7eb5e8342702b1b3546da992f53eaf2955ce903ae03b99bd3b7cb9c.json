@@ -1,0 +1,14 @@
+{
+  "id": "mutation-stats-baseline-cancel",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-baseline-cancel",
+  "behaviour": "A definitive clean mutation baseline failure in a separate statistics matrix part is reported as a job output that a passing part cannot erase, and the isolated cancellation job cancels the remaining pull request Tests run once the matrix ends. Passing parts, generic failures, a cancelled matrix and other events keep their existing behavior.",
+  "seam": "Mutation statistics matrix job output and GitHub Actions run cancellation",
+  "tests": [
+    "tests/test_ci_mutation_stats_baseline_cancel.py::test_a_definitive_baseline_failure_in_a_statistics_part_is_reported",
+    "tests/test_ci_mutation_stats_baseline_cancel.py::test_other_statistics_failures_report_no_baseline_verdict",
+    "tests/test_ci_mutation_stats_baseline_cancel.py::test_only_a_failed_part_reports_after_its_evidence_through_an_output_a_passing_part_cannot_erase",
+    "tests/test_ci_mutation_stats_baseline_cancel.py::test_the_isolated_job_cancels_after_a_planning_or_statistics_baseline_verdict",
+    "tests/test_ci_mutation_stats_baseline_cancel.py::test_a_passing_statistics_part_keeps_its_collection_and_reports_no_verdict"
+  ]
+}
