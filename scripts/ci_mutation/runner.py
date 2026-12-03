@@ -20,6 +20,7 @@ from scripts.ci_mutation.probe import mark_probe_results, probe_results
 from scripts.ci_mutation.report import evaluate, survivor_text
 from scripts.ci_mutation.scope import select_tests
 from scripts.ci_mutation.stats import SharedStats, load_parts, stats_key
+from scripts.ci_mutation.stats_cache import PHASE, phase
 
 IDENTITY = "scripts/ci_mutation/identity.py"
 
@@ -58,7 +59,7 @@ def failing_tests(log: Path) -> list[str]:
 
 def echo_cache_report(log: Path) -> None:
     for line in log.read_text(errors="replace").splitlines() if log.is_file() else []:
-        if line.startswith("Mutation stats cache:"):
+        if line.startswith(("Mutation stats cache:", PHASE)):
             print(line)
 
 
@@ -340,6 +341,7 @@ def mutate_files(
     first: tuple[str, ...] = (),
 ) -> tuple[dict[str, list[dict]], str]:
     tests = sorted({test for _, chosen in selected.values() for test in chosen})
+    started = time.monotonic()
     prepare_workspace(root, work, list(selected), tests)
     selection = work / "changed-lines.json"
     direct_path = root / ".mutation-direct.json"
@@ -363,6 +365,7 @@ def mutate_files(
     if stats:
         key = stats_key(stats.head, selected)
         if stats.part:
+            phase("workspace preparation", started)
             stats_args = ["collect", str(stats.folder / f"part-{stats.part[0]}.json"), key, *map(str, stats.part)]
         else:
             results, reason = load_parts(stats.folder, key)
