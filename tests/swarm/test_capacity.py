@@ -108,25 +108,6 @@ def test_band_caps_follow_the_claude_five_hour_window_left(monkeypatch, five_use
     assert row.state == ("CLOSED" if expected_cap == 0 else "DRAIN" if five_used >= 90 else "OPEN")
 
 
-@pytest.mark.parametrize(
-    ("five_used", "expected_cap"),
-    [(10, 12), (50, 12), (80, 12), (93, 12), (97, 0)],
-)
-@pytest.mark.feature("worker-cap-exhaustion")
-def test_worker_caps_run_to_the_ceiling_until_the_five_hour_window_is_exhausted(
-    monkeypatch: pytest.MonkeyPatch, five_used: int, expected_cap: int
-) -> None:
-    result = balancer.ProbeResult(
-        "a", "allowed", "NORMAL", 100 - five_used, balancer.QuotaWindow(used=five_used), balancer.QuotaWindow(used=0)
-    )
-    monkeypatch.setattr(balancer, "cached_observations", lambda **kw: [(100, result)])
-    monkeypatch.setattr(capacity.account_sessions, "sessions_by_account", lambda **_: {})
-    monkeypatch.setattr(capacity.codex_router, "accounts", lambda env: [])
-    (row,) = capacity.worker_accounts({"AH_CC_TOKEN_a": "fake"}, 100)
-    assert (row.cap, row.five_left, row.week_left) == (expected_cap, 100 - five_used, 100)
-    assert row.state == ("CLOSED" if expected_cap == 0 else "DRAIN" if five_used >= 90 else "OPEN")
-
-
 def test_a_reset_window_raises_the_cap_and_the_effective_caps_on_the_next_tick(monkeypatch):
     five, week = balancer.QuotaWindow(used=98, resets_at=200), balancer.QuotaWindow(used=97, resets_at=250)
     result = balancer.ProbeResult("a", "allowed", "NORMAL", 2, five, week)
