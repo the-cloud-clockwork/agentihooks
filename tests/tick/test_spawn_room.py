@@ -121,6 +121,7 @@ def test_without_a_reserve_slow_needs_spend_the_lane_and_spawn_is_skipped() -> N
     assert records["spawn"].skipped
 
 
+@pytest.mark.feature("swarm-tick-spawn-reserve")
 def test_a_step_spawn_does_not_need_keeps_the_whole_lane() -> None:
     release, observed, seen, now = Event(), Event(), [], [0.0]
 
@@ -159,6 +160,7 @@ def test_a_step_spawn_does_not_need_keeps_the_whole_lane() -> None:
     assert seen == [whole, reserve]
 
 
+@pytest.mark.feature("swarm-tick-spawn-reserve")
 def test_a_need_through_another_step_is_held_back_by_the_reserve_too() -> None:
     release, seen, now = Event(), [], [0.0]
 
@@ -206,6 +208,7 @@ def test_a_step_spawn_does_not_need_is_dropped_after_a_need_the_reserve_cut() ->
     assert records["rank"].skipped and records["after rank"].skipped and not seen
 
 
+@pytest.mark.feature("swarm-tick-spawn-reserve")
 def test_the_reserve_reaches_a_slow_step_of_an_earlier_site_through_its_site_edge() -> None:
     release, seen, now = Event(), [], [0.0]
 
@@ -235,6 +238,7 @@ def test_the_reserve_reaches_a_slow_step_of_an_earlier_site_through_its_site_edg
     assert seen == [reserve]
 
 
+@pytest.mark.feature("swarm-tick-spawn-reserve")
 def test_spawn_starts_when_its_needs_are_cut_while_a_step_it_does_not_need_still_runs() -> None:
     release, seen, now = Event(), [], [0.0]
     started = Barrier(2)
@@ -255,7 +259,7 @@ def test_spawn_starts_when_its_needs_are_cut_while_a_step_it_does_not_need_still
 
     def spawn(ctx: Context) -> Result:
         seen.append(ctx.deadline.remaining)
-        now[0] = found.critical.expires_at
+        release.set()
         return Result()
 
     steps = (
