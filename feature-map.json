@@ -18,7 +18,15 @@
         "tests/swarm_ledger/test_stacked_branch_readiness.py::test_published_commits_unblock_after_the_short_comparison_cache_expires",
         "tests/swarm_ledger/test_stacked_branch_readiness.py::test_remote_comparison_requires_a_positive_integer_commit_count",
         "tests/swarm_ledger/test_stacked_branch_readiness.py::test_branch_names_are_encoded_in_the_dependent_repository_comparison",
-        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_one_unpublished_dependency_keeps_the_task_waiting"
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_one_unpublished_dependency_keeps_the_task_waiting",
+        "tests/swarm_ledger/test_stacked_branch_swarm_name.py::test_each_readiness_layer_hands_its_swarm_name_to_the_branch_check",
+        "tests/swarm_ledger/test_stacked_branch_swarm_name.py::test_the_focus_view_keeps_its_fix_phase_and_swarm_name",
+        "tests/swarm_ledger/test_stacked_branch_swarm_name.py::test_the_orders_read_views_the_ledger_under_its_swarm_name",
+        "tests/swarm_ledger/test_stacked_branch_swarm_name.py::test_the_rank_pass_judges_each_undeferred_task_under_the_swarm_name",
+        "tests/swarm_ledger/test_stacked_branch_swarm_name.py::test_the_rank_decision_hands_its_swarm_name_to_the_claimable_set",
+        "tests/swarm_ledger/test_stacked_branch_swarm_name.py::test_the_orders_route_judges_orders_under_the_swarm_name",
+        "tests/swarm_ledger/test_stacked_branch_swarm_name.py::test_the_urgent_hold_finding_judges_urgent_tasks_under_the_swarm_name",
+        "tests/swarm_ledger/test_stacked_branch_swarm_name.py::test_the_focus_and_order_findings_read_the_ledger_under_the_swarm_name"
       ]
     },
     {
