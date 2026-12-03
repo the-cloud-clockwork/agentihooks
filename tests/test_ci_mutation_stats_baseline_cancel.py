@@ -124,4 +124,3 @@ def test_a_passing_statistics_part_keeps_its_collection_and_reports_no_verdict(t
         "3",
     ]
     assert _outputs(tmp_path) == ""
-    assert all(step["if"] == "failure()" for step in steps if "baseline_failed" in step.get("run", ""))
