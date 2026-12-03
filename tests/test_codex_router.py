@@ -1024,7 +1024,7 @@ def test_a_codex_launch_with_the_pool_off_uses_the_bare_login_without_probing_th
     environ = {**ENV, "AGENTIHOOKS_QUOTA_POOL": "false"}
     rc, _, report = _launch(monkeypatch, tmp_path, environ, [], {"alpha": _quota(10.0)})
     assert (rc, report.read_text()) == (0, "status=routed\naccount=default\nplacement=forced\n")
-    assert launch_preference.preferred("codex", {}) == "pool"
+    assert not launch_preference.path({}).exists()
 
 
 def test_a_forced_route_to_an_unknown_account_never_lists_refused_credentials(monkeypatch, tmp_path):
