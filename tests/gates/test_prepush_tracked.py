@@ -1,3 +1,7 @@
+import fcntl
+import os
+import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -187,3 +191,156 @@ def test_a_failed_run_is_not_restarted_for_the_same_commit(rig: Any) -> None:
     assert not rig.stop().allowed
     assert len(log.read_text().splitlines()) == 1
     assert rig.remote_head() == ""
+
+
+@pytest.mark.feature("prepush-stop-tracked-run")
+def test_observe_returns_running_within_its_budget_while_the_gate_runs(rig: Any) -> None:
+    release = rig.root / "release"
+    install_gate(
+        rig,
+        1,
+        before=(
+            "import time\ndeadline = time.monotonic() + 3\n"
+            f"while not Path({str(release)!r}).exists() and time.monotonic() < deadline:\n    time.sleep(0.01)\n"
+        ),
+    )
+    try:
+        assert tracked.observe(rig.tree, 0.05) == "running"
+    finally:
+        release.touch()
+        until_finished(rig.tree)
+
+
+@pytest.mark.feature("prepush-stop-tracked-run")
+def test_observe_reports_a_run_holding_the_lock_as_running_and_starts_none(rig: Any) -> None:
+    log = install_gate(rig, 1)
+    stamp = ci_prepush.stamp_path(rig.tree)
+    with stamp.with_name("ci_prepush.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert tracked.observe(rig.tree, 10) == "running"
+    assert not log.exists()
+    assert not stamp.with_name("ci_prepush.run").exists()
+
+
+@pytest.mark.feature("prepush-stop-tracked-run")
+@pytest.mark.parametrize(("code", "status"), [(0, "passed"), (1, "failed")])
+def test_observe_names_the_result_of_the_current_commit_run(rig: Any, code: int, status: str) -> None:
+    log = install_gate(rig, code)
+
+    assert tracked.observe(rig.tree, 10) == status
+    assert tracked.observe(rig.tree, 10) == status
+    assert len(log.read_text().splitlines()) == 1
+
+
+@pytest.mark.feature("prepush-stop-tracked-run")
+def test_the_tracked_worker_leaves_the_callers_session_streams_and_directory(rig: Any) -> None:
+    probe = rig.root / "probe"
+    install_gate(
+        rig,
+        1,
+        before=(
+            "parent = os.getppid()\n"
+            f"Path({str(probe)!r}).write_text(' '.join([os.readlink('/proc/self/fd/0'), "
+            "str(os.getsid(0) == parent), os.readlink(f'/proc/{parent}/cwd')]))\n"
+        ),
+    )
+    read, write = os.pipe()
+    saved = os.dup(0)
+    os.dup2(read, 0)
+    try:
+        assert tracked.observe(rig.tree, 10) == "failed"
+    finally:
+        os.dup2(saved, 0)
+        for descriptor in (saved, read, write):
+            os.close(descriptor)
+    output = ci_prepush.stamp_path(rig.tree).with_name("ci_prepush.log").read_text()
+
+    assert probe.read_text().split() == ["/dev/null", "True", str(rig.tree.resolve())]
+    assert sorted(output.splitlines()) == ["gate errors", "gate output"]
+
+
+@pytest.mark.feature("prepush-stop-tracked-run")
+def test_work_grades_its_commit_in_the_tree_holding_the_lock_and_records_the_result(
+    monkeypatch: pytest.MonkeyPatch, rig: Any
+) -> None:
+    monkeypatch.delenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", raising=False)
+    monkeypatch.delenv("AGENTIHOOKS_PREPUSH_HEAD", raising=False)
+    probe, state = rig.root / "probe", rig.root / "state"
+    descriptor = os.open(rig.root / "lock", os.O_WRONLY | os.O_CREAT)
+    try:
+        log = install_gate(
+            rig,
+            3,
+            before=(
+                f"os.fstat({descriptor})\n"
+                f"Path({str(probe)!r}).write_text(os.environ.get('AGENTIHOOKS_PREPUSH_HEAD', ''))\n"
+            ),
+        )
+        head = git(rig.tree, "rev-parse", "HEAD")
+        started = time.monotonic()
+        assert tracked.work(rig.tree, head, state, descriptor) == 3
+        took = time.monotonic() - started
+    finally:
+        os.close(descriptor)
+    recorded, code, seconds = state.read_text().split()
+
+    assert (recorded, code, probe.read_text()) == (head, "3", head)
+    assert 0 <= float(seconds) <= took
+    assert log.read_text() == f"{rig.tree} \n"
+
+
+def one_step(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ci_prepush, "plan", lambda *args: [("controlled", [sys.executable, "-c", "pass"])])
+
+
+def passing(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess(command, 0)
+
+
+@pytest.mark.feature("prepush-stop-tracked-run")
+def test_run_grades_nothing_when_the_tracked_run_started_on_another_commit(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, rig: Any
+) -> None:
+    one_step(monkeypatch)
+    monkeypatch.setenv("AGENTIHOOKS_PREPUSH_HEAD", "0" * 40)
+    calls: list[list[str]] = []
+
+    def record(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(command)
+        return passing(command)
+
+    assert ci_prepush.run(rig.tree, "base", record) == 1
+
+    assert calls == []
+    assert not ci_prepush.passed(rig.tree)
+    assert capsys.readouterr().out == (
+        "ci_prepush: HEAD changed before the tracked run started; run again on the current commit.\n"
+    )
+
+
+@pytest.mark.feature("prepush-stop-tracked-run")
+def test_run_stamps_the_commit_the_tracked_run_started_on(monkeypatch: pytest.MonkeyPatch, rig: Any) -> None:
+    one_step(monkeypatch)
+    monkeypatch.setenv("AGENTIHOOKS_PREPUSH_HEAD", git(rig.tree, "rev-parse", "HEAD"))
+
+    assert ci_prepush.run(rig.tree, "base", passing) == 0
+    assert ci_prepush.passed(rig.tree)
+
+
+@pytest.mark.feature("prepush-stop-tracked-run")
+def test_run_leaves_no_stamp_when_head_moves_during_the_gates(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, rig: Any
+) -> None:
+    one_step(monkeypatch)
+    monkeypatch.delenv("AGENTIHOOKS_PREPUSH_HEAD", raising=False)
+
+    def commit_during(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        rig.commit("later")
+        return passing(command)
+
+    assert ci_prepush.run(rig.tree, "base", commit_during) == 1
+
+    assert not ci_prepush.stamp_path(rig.tree).exists()
+    assert capsys.readouterr().out == (
+        "ci_prepush: controlled\nci_prepush: HEAD changed during the run; run again on the current commit.\n"
+    )

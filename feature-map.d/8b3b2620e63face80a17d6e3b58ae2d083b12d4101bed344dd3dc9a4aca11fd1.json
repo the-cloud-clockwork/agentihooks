@@ -11,6 +11,14 @@
     "tests/gates/test_prepush_tracked.py::test_a_completed_current_run_stamps_and_publishes_without_a_second_run",
     "tests/gates/test_prepush_tracked.py::test_a_new_commit_invalidates_a_running_or_finished_run",
     "tests/gates/test_prepush_tracked.py::test_a_zero_exit_without_a_current_stamp_never_authorizes_a_push",
-    "tests/gates/test_prepush_tracked.py::test_a_failed_run_is_not_restarted_for_the_same_commit"
+    "tests/gates/test_prepush_tracked.py::test_a_failed_run_is_not_restarted_for_the_same_commit",
+    "tests/gates/test_prepush_tracked.py::test_observe_returns_running_within_its_budget_while_the_gate_runs",
+    "tests/gates/test_prepush_tracked.py::test_observe_reports_a_run_holding_the_lock_as_running_and_starts_none",
+    "tests/gates/test_prepush_tracked.py::test_observe_names_the_result_of_the_current_commit_run",
+    "tests/gates/test_prepush_tracked.py::test_the_tracked_worker_leaves_the_callers_session_streams_and_directory",
+    "tests/gates/test_prepush_tracked.py::test_work_grades_its_commit_in_the_tree_holding_the_lock_and_records_the_result",
+    "tests/gates/test_prepush_tracked.py::test_run_grades_nothing_when_the_tracked_run_started_on_another_commit",
+    "tests/gates/test_prepush_tracked.py::test_run_stamps_the_commit_the_tracked_run_started_on",
+    "tests/gates/test_prepush_tracked.py::test_run_leaves_no_stamp_when_head_moves_during_the_gates"
   ]
 }
