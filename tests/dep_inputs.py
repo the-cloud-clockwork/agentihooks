@@ -51,7 +51,6 @@ class DepInputs:
         self.roots = (self.root,) + ((str(Path(extra).resolve()) + os.sep,) if extra else ())
         self.fixture_reads = {}
         self.fixture_inputs = {}
-        self.reading = []
         self.shared = [set(), set()]
         self.current = self.shared
         self.tests = {}
@@ -144,34 +143,40 @@ class DepInputs:
                 if owner is not None:
                     self.collections.setdefault(owner, [set(), set()])[0].add(opened)
                     return
-                test[0].add(opened)
-                self.fixture_read(opened, sys._getframe(1))
+                if not self.fixture_read(opened, sys._getframe(1)):
+                    test[0].add(opened)
                 if self.collecting:
                     self.loose.add(opened)
         elif event in ESCAPES and (test is not self.shared or self.collecting):
             self.escape(test[1], event, sys._getframe(1))
 
-    def fixture_read(self, opened: str, frame: FrameType | None) -> None:
+    def fixture_read(self, opened: str, frame: FrameType | None) -> bool:
         if not opened.startswith(self.roots):
-            return
-        for reads in self.reading:
-            reads.add(opened)
-        if self.setting_up:
-            return
+            return False
+        owners = self.fixture_owners(frame)
+        for fixture in owners:
+            self.fixture_reads[fixture][0].add(opened)
+        return bool(owners)
+
+    def fixture_owners(self, frame: FrameType | None) -> list[pytest.FixtureDef[object]]:
+        found = list(self.setting_up)
         while frame is not None:
             if frame.f_code.co_name == "finish" and frame.f_code.co_filename.endswith(
                 f"{os.sep}_pytest{os.sep}fixtures.py"
             ):
                 fixture = frame.f_locals.get("self")
                 if fixture in self.fixture_reads:
-                    self.fixture_reads[fixture].add(opened)
+                    found.append(fixture)
             frame = frame.f_back
+        return found
 
     def escape(self, reasons: set[Reason], event: str, frame: FrameType | None) -> None:
-        """Add why a process start escapes the running test or module: its event, the repository code that started
-        it, and whether a shared fixture being set up carries it on to every test that uses that fixture."""
-        reason = (event, self.origin(frame), any(fixture.scope != "function" for fixture in self.setting_up))
-        reasons.add(reason)
+        owners = self.fixture_owners(frame)
+        reason = (event, self.origin(frame), any(fixture.scope != "function" for fixture in owners))
+        if not owners:
+            reasons.add(reason)
+        for fixture in owners:
+            self.fixture_reads[fixture][1].add(reason)
         for fixture in self.setting_up:
             self.escaping.setdefault(fixture.argname, set()).add(reason)
 
@@ -267,15 +272,12 @@ class DepInputs:
     def pytest_fixture_setup(
         self, fixturedef: pytest.FixtureDef[object], request: pytest.FixtureRequest
     ) -> Iterator[None]:
-        opened = set()
-        self.fixture_reads[fixturedef] = opened
-        self.reading.append(opened)
+        self.fixture_reads[fixturedef] = (set(), set())
         self.setting_up.append(fixturedef)
         try:
             yield
         finally:
             self.setting_up.pop()
-            self.reading.pop()
 
     @pytest.hookimpl(hookwrapper=True)
     def pytest_runtest_setup(self, item: pytest.Item) -> Iterator[None]:
@@ -323,9 +325,12 @@ class DepInputs:
 
     def line(self, test: str, shared: set[str]) -> str:
         opened, reasons = self.tests[test]
-        opened = opened.union(*self.fixture_inputs.get(test, ()))
+        fixtures = self.fixture_inputs.get(test, ())
+        opened = opened.union(*(fixture[0] for fixture in fixtures))
         reasons = reasons.union(
-            self.shared[1], *(self.escaping[fixture] for fixture in self.fixtures[test] & self.escaping.keys())
+            self.shared[1],
+            *(fixture[1] for fixture in fixtures),
+            *(self.escaping[fixture] for fixture in self.fixtures[test] & self.escaping.keys()),
         )
         found = {"test": test, "files": sorted(shared.union(self.relative(opened))), "escapes": bool(reasons)}
         return json.dumps({**found, "reasons": sorted(reasons)} if reasons else found)

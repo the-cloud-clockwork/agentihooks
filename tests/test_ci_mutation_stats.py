@@ -225,8 +225,9 @@ def stats_recorder_only() -> SimpleNamespace:
 @pytest.mark.feature("mutation-stats-resource-reads")
 @pytest.mark.parametrize("inherited", ["before", None])
 @pytest.mark.parametrize("audited", [False, True])
+@pytest.mark.parametrize("child", [False, True])
 def test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inherited: str | None, audited: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inherited: str | None, audited: bool, child: bool
 ) -> None:
     import os
     import subprocess
@@ -239,14 +240,23 @@ def test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled(
     original = tmp_path / "original"
     work = tmp_path / "work"
     nodes = ["tests/test_sample.py::test_nonreader", "tests/test_sample.py::test_reader"]
+    sample = 'from pathlib import Path\ndef value():\n    return 1\ndef read_map():\n    return Path("feature-map.json").read_text()\n'
+    if child:
+        code = "from pathlib import Path; print(Path('dynamic-' + 'input.json').read_text(), end='')"
+        sample = (
+            "from pathlib import Path\nimport subprocess, sys\ndef value():\n    return 1\ndef read_map():\n"
+            f"    assert subprocess.check_output([sys.executable, '-c', {code!r}], text=True) in {{'before', 'after'}}\n"
+            '    return Path("feature-map.json").read_text()\n'
+        )
     files = {
-        "scripts/sample.py": 'from pathlib import Path\ndef value():\n    return 1\ndef read_map():\n    return Path("feature-map.json").read_text()\n',
+        "scripts/sample.py": sample,
         "tests/test_sample.py": (
             "from scripts.sample import value, read_map\nfrom scripts import untracked\n"
             "def test_nonreader():\n    assert value() == 1\n"
             "def test_reader():\n    assert value() == 1\n    assert read_map() in {'before', 'after'}\n"
         ),
         "feature-map.json": "before",
+        "dynamic-input.json": "before",
     }
     for root in (original, work / "mutants"):
         for name, text in files.items():
@@ -312,8 +322,9 @@ def test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled(
         tmp_path / "part-1.coveragerc"
     ).read_text() == f"[run]\ndata_file = {(tmp_path / 'part-1.coverage').resolve()}\n"
     assert previous == {name: os.environ.get(name) for name in previous}
-    assert parts[0]["reads"] == {nodes[0]: [], nodes[1]: ["feature-map.json"]}
-    assert parts[1]["reads"] == ({nodes[1]: ["feature-map.json"]} if audited else parts[0]["reads"])
+    expected = {nodes[0]: [], nodes[1]: None if child else ["feature-map.json"]}
+    assert parts[0]["reads"] == expected
+    assert parts[1]["reads"] == ({nodes[1]: expected[nodes[1]]} if audited else expected)
     assert parts[0]["status"] == parts[1]["status"] == 0
     assert parts[0]["durations"] == {node: 1 for node in nodes}
     assert "scripts/sample.py" in parts[0]["dependencies"][nodes[0]]
@@ -329,13 +340,15 @@ def test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled(
     if reports := os.environ.get("PROOF_REPORT_DIR"):
         target = Path(reports)
         target.mkdir(parents=True, exist_ok=True)
-        (target / f"stats-real-audit-{inherited}-{audited}.json").write_text(
+        (target / f"stats-real-audit-{inherited}-{audited}-{child}.json").write_text(
             json.dumps(
                 {
                     "policy": "observed" if audited else "legacy",
+                    "child": child,
                     "nodes": nodes,
                     "calls": calls,
                     "reads": [part["reads"] for part in parts],
+                    "dependencies": [part["dependencies"] for part in parts],
                     "reused": reused,
                     "share": len(reused) / len(nodes),
                     "selections": selected,
@@ -343,6 +356,13 @@ def test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled(
                 }
             )
         )
+    if child:
+        assert "dynamic-input.json" in parts[0]["dependencies"][nodes[1]]
+        for root in (original, work / "mutants"):
+            (root / "dynamic-input.json").write_text("after")
+        collect_cached_stats(original, cache, {}, nodes, [], collect)
+        assert len(calls) == 3
+        assert calls[-1] == [nodes[1]]
 
 
 @pytest.mark.feature("mutation-stats-per-node-dependencies")
