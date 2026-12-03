@@ -120,3 +120,6 @@ def test_an_open_read_leaves_rows_outside_its_window_unmarked(
     assert [row["id"] for row in reply["data"]] == ids[20:80]
     assert all(row["marks"] == {"frozen": True, "held": False} for row in reply["data"])
     assert (reply["total"], reply["next_offset"]) == (100, 80)
+    status, _ = request(live, "GET", "tasks?state=open&limit=20")
+    assert status == 200
+    assert [n for n, (_, row) in enumerate(pages[1]) if "marks" in row] == list(range(20))
