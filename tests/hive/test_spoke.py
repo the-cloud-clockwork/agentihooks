@@ -618,6 +618,22 @@ def test_a_hive_count_keeps_only_the_launches_some_spoke_has_not_read_since() ->
     assert (shared.since(10), shared.since(20)) == (2, 1)
 
 
+@pytest.mark.feature("hive-spoke-committed-launches")
+def test_a_spoke_counts_offers_only_other_spokes_hold_and_only_before_a_take() -> None:
+    from typing import Any, cast
+
+    from scripts.hive.spoke import Committed
+
+    count = Committed()
+    first = SimpleNamespace(checked=0, holding=lambda: True)
+    second = SimpleNamespace(checked=0, holding=lambda: True)
+    count.spokes = cast(Any, [first, second])
+    count.launched(5)
+
+    assert count.pending(cast(Any, first), take=True) == 2
+    assert count.pending(cast(Any, first), take=False) == 1
+
+
 @pytest.mark.feature("hive-spoke-own-claimed-leftover-asked-again")
 def test_a_claim_its_own_ended_admission_wait_left_asks_the_hub_again_one_ask_timeout_later(
     rig: SimpleNamespace,
