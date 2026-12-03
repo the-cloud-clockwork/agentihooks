@@ -8,11 +8,11 @@ from typing import Literal
 
 
 def observe(root: Path, seconds: float) -> Literal["running", "failed", "passed"]:
-    from scripts.ci_prepush import _git, passed, stamp_path
+    from scripts.ci_prepush import passed, stamp_path
 
     stamp = stamp_path(root)
     state = stamp.with_name("ci_prepush.run")
-    head = _git(root, "rev-parse", "HEAD")
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     with stamp.with_name("ci_prepush.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
