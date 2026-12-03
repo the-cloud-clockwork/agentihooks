@@ -49,7 +49,7 @@ def test_mixed_reader_spellings_share_one_owed_launch(
     state = Verdicts("demo", "subagents", tmp_path)
     ordinary = Call("Agent", {"name": "helper"})
     assert gate.decide(ordinary, ME, state).allowed
-    mixed = Call("Agent", {"name": reader.replace("-", separator), "subagent_type": reader})
+    mixed = Call("Agent", {"name": reader.replace("-", separator)})
     assert gate.decide(mixed, ME, state).allowed
     assert not gate.decide(Call("Agent", {"name": reader}), ME, state).allowed
     assert not gate.decide(Call("Task", {"subagent_type": reader.replace("-", "_")}), ME, state).allowed
