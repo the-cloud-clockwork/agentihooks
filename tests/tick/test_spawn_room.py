@@ -43,9 +43,9 @@ def _ctx() -> Context:
     return Context(View(), Deadline.after(10.0))
 
 
-def _stuck(release: Event) -> Callable[[Context], Result]:
+def _stuck(release: Event, wait_s: float = 3.0) -> Callable[[Context], Result]:
     def run(ctx: Context) -> Result:
-        release.wait(3.0)
+        release.wait(wait_s)
         return Result()
 
     return run
@@ -65,10 +65,10 @@ def _own_run_registry(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(scope="module")
-def _collect_left_running() -> Iterator[Thread]:
+def _left_running() -> Iterator[Thread]:
     release = Event()
-    engine.run_step(Step("collect", "agents", _stuck(release), budget_s=0.1), _ctx())
-    left = engine._RUNNING[(None, "collect")]
+    engine.run_step(Step("left running", "agents", _stuck(release, 60.0), budget_s=0.1), _ctx())
+    left = engine._RUNNING[(None, "left running")]
     yield left
     release.set()
     left.join(30.0)
@@ -235,11 +235,12 @@ def test_a_need_shared_by_two_reserved_steps_holds_back_the_larger_reserve() -> 
     assert held == {"a": 5.0}
 
 
-def test_a_step_left_running_before_a_test_never_holds_the_same_step_in_it(_collect_left_running: Thread) -> None:
+def test_a_step_left_running_before_a_test_never_holds_the_same_step_in_it(_left_running: Thread) -> None:
+    """The module fixture is built before the autouse registry fixture, so its thread runs in the shared registry."""
     release = Event()
     try:
-        record = engine.run_step(Step("collect", "agents", _stuck(release), budget_s=0.1), _ctx())
+        record = engine.run_step(Step("left running", "agents", _stuck(release), budget_s=0.1), _ctx())
     finally:
         release.set()
-    assert _collect_left_running.is_alive()
+    assert _left_running.is_alive()
     assert not record.held
