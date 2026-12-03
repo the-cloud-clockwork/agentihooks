@@ -9,6 +9,9 @@
     "tests/test_type_gate_scoped_refresh.py::test_a_scoped_refresh_keeps_every_other_record_byte_identical",
     "tests/test_type_gate_scoped_refresh.py::test_a_scoped_refresh_writes_the_full_refresh_counts_from_the_same_checker_runs",
     "tests/test_type_gate_scoped_refresh.py::test_a_scoped_refresh_never_raises_an_entry_past_the_base",
-    "tests/test_type_gate_scoped_refresh.py::test_a_scoped_refresh_without_a_base_or_head_baseline_is_refused"
+    "tests/test_type_gate_scoped_refresh.py::test_a_scoped_refresh_without_a_base_or_head_baseline_is_refused",
+    "tests/test_ci_prepush.py::test_refresh_types_writes_the_scoped_baseline_against_a_merge_base_snapshot",
+    "tests/test_ci_prepush.py::test_refresh_types_fetches_origin_dev_for_the_default_base",
+    "tests/test_ci_prepush.py::test_main_refreshes_types_in_the_repository_top_level"
   ]
 }

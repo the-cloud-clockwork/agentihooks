@@ -256,9 +256,9 @@ def edited(base_baseline: dict[str, int], recorded: dict[str, int]) -> set[str]:
     return {path for path in set(base_baseline) | set(recorded) if base_baseline.get(path, 0) != recorded.get(path, 0)}
 
 
-def write(head: Path) -> None:
-    """Record measurements while preserving each source's existing owner."""
-    counts = measure(head)
+def write(head: Path, counts: dict[str, int] | None = None) -> None:
+    """Record counts, every source's measurement when None, while preserving each source's existing owner."""
+    counts = measure(head) if counts is None else counts
     directory = head / "tests/type-baseline"
     if not directory.is_dir():
         (head / BASELINE).write_text(json.dumps(counts, indent=2) + "\n")
@@ -281,6 +281,36 @@ def write(head: Path) -> None:
         if not record.is_file() or record.read_text() != text:
             record.parent.mkdir(parents=True, exist_ok=True)
             record.write_text(text)
+
+
+def write_scoped(base: Path, head: Path) -> list[str]:
+    """Rewrite the entries of the sources the head changes against the base and of their direct importers.
+
+    Each is counted in its run of the head's every source layout, as the full refresh counts it, and recorded at the
+    lower of that count and the base's entry, so no entry grows; one the head no longer has loses its entry, and every
+    other entry keeps its bytes. Returns the growth of every refreshed source past the base's entry.
+    """
+    allowed, recorded = load(base), load(head)
+    if allowed is None or recorded is None:
+        raise GradeError(f"a scoped refresh needs {BASELINE} in the base and the head")
+    every = sources(head)
+    scope = graded(base, head, transitive=False)
+    counts = measure(head, [path for path in every if path in scope])
+    floors = {path: min(count, allowed.get(path, 0)) for path, count in counts.items()}
+    kept = {path: count for path, count in recorded.items() if path not in scope}
+    write(head, dict(sorted({**kept, **{path: count for path, count in floors.items() if count}}.items())))
+    return _growth(allowed, counts, None)
+
+
+def _write(base: Path | None, head: Path) -> int:
+    """Refresh the whole baseline without a base, else only the entries of the changed sources and their importers."""
+    if base is None:
+        write(head)
+        return 0
+    errors = write_scoped(base, head)
+    for error in errors:
+        print(f"::error::{error}")
+    return 1 if errors else 0
 
 
 def _growth(base: dict[str, int], head: dict[str, int], touched: set[str] | None) -> list[str]:
@@ -352,7 +382,10 @@ def _grade_tree(head: Path) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Grade the head against the base, the whole tree with --tree, or record the head's baseline with --write."""
+    """Grade the head against the base, the whole tree with --tree, or record the head's baseline with --write.
+
+    With --base, --write records only the changed sources and their direct importers.
+    """
     parser = build_parser()
     args = parser.parse_args(argv)
     if not (args.write or args.tree or args.base):
@@ -365,8 +398,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"::error::{errors[0]}")
             return 1
         if args.write:
-            write(args.head)
-            return 0
+            return _write(args.base, args.head)
         if args.tree:
             return _grade_tree(args.head)
         recorded = load(args.head)

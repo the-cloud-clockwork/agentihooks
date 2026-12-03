@@ -189,8 +189,39 @@ def run(root: Path, base: str, execute: Callable[..., subprocess.CompletedProces
     return 0
 
 
+def refresh_types(
+    root: Path, base: str, execute: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
+) -> int:
+    """Refresh the type baseline entries of the sources changed since the merge base and of their direct importers.
+
+    The head's own type gate measures them in the CI matched environment against a snapshot of the merge base; the base
+    tip copy the type step grades with can predate the scoped refresh and would rewrite the whole baseline instead.
+    """
+    if base == BASE:
+        _git(root, "fetch", "--no-tags", "origin", "dev")
+    with tempfile.TemporaryDirectory() as grade:
+        snapshot = _snapshot(root, _git(root, "merge-base", base, "HEAD"), Path(grade) / "types-base")
+        command = [
+            sys.executable,
+            "-m",
+            "scripts.type_env",
+            "--grader",
+            str(root / TYPE_GRADER),
+            "--root",
+            str(root),
+            "--write",
+            "--base",
+            str(snapshot),
+            "--head",
+            str(root),
+        ]
+        return execute(command, cwd=root).returncode
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", default=BASE)
+    parser.add_argument("--refresh-types", action="store_true")
     args = parser.parse_args(argv)
-    return run(Path(_git(Path.cwd(), "rev-parse", "--show-toplevel")), args.base)
+    gate = refresh_types if args.refresh_types else run
+    return gate(Path(_git(Path.cwd(), "rev-parse", "--show-toplevel")), args.base)
