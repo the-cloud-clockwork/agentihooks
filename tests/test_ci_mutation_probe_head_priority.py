@@ -209,6 +209,7 @@ def test_a_reused_recorded_source_receives_the_current_complete_engine(
     def git(command: list[str], *, cwd: Path, text: bool = False) -> bytes | str:
         assert cwd == engine
         if command[1] == "show":
+            assert "::" not in command[2].partition(":")[2]
             return files[command[2].partition(":")[2]]
         assert command == ["git", "rev-parse", "HEAD"]
         assert text
@@ -222,7 +223,20 @@ def test_a_reused_recorded_source_receives_the_current_complete_engine(
     assert not (retained / "stale.py").exists()
 
 
-@pytest.mark.parametrize("mode", ("valid", "wrong-hash", "unknown-path"))
+@pytest.mark.parametrize(
+    "mode",
+    (
+        "valid",
+        "wrong-hash",
+        "unknown-path",
+        "selector",
+        "parameterized",
+        "bad-key",
+        "missing-raw",
+        "changed-raw",
+        "incomplete-collection",
+    ),
+)
 @pytest.mark.feature("mutation-probe-head-keeps-changed-cases-first")
 def test_recorded_replay_adds_only_hashed_measured_direct_cases(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
@@ -243,8 +257,9 @@ def test_recorded_replay_adds_only_hashed_measured_direct_cases(
     (source / "scripts/ci_mutation").mkdir(parents=True)
     function = "scripts.ci_gate_queue.x_f"
     original_node = "tests/test_retained.py::test_f"
+    original_selector = {"selector": f"{original_node}[kept]"}.get(mode, "tests/test_retained.py")
     added_path = "tests/test_ci_queue_order_direct.py"
-    added_node = f"{added_path}::test_added"
+    added_node = f"{added_path}::test_added" + {"parameterized": "[new]"}.get(mode, "")
     files = {
         "scripts/ci_gate_queue.py": b"def f():\n    return 1\n",
         "tests/test_retained.py": b"def test_f():\n    pass\n",
@@ -254,7 +269,7 @@ def test_recorded_replay_adds_only_hashed_measured_direct_cases(
         target = source / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(files[path])
-    selected = {"scripts/ci_gate_queue.py": ({1}, ["tests/test_retained.py"])}
+    selected = {"scripts/ci_gate_queue.py": ({1}, [original_selector])}
     mutant = f"{function}__mutmut_1"
     plan: dict[str, Any] = {
         "assignments": {mutant: 0},
@@ -274,7 +289,7 @@ def test_recorded_replay_adds_only_hashed_measured_direct_cases(
     recorded = {
         "head": "retained",
         "base": "base",
-        "selection": {"scripts/ci_gate_queue.py": ["tests/test_retained.py"]},
+        "selection": {"scripts/ci_gate_queue.py": [original_selector]},
         "direct": {"scripts.ci_gate_queue.": []},
         "results": original_rows,
         "first": [],
@@ -294,10 +309,29 @@ def test_recorded_replay_adds_only_hashed_measured_direct_cases(
         "collected": [added_node],
         "results_sha256": hashlib.sha256(json.dumps(added_rows, sort_keys=True).encode()).hexdigest(),
     }
-    if mode == "wrong-hash":
-        supplement["sha256"] = "0" * 64
-    elif mode == "unknown-path":
-        supplement["path"] = "tests/test_other.py"
+    supplement["sha256"] = {"wrong-hash": "0" * 64}.get(mode, supplement["sha256"])
+    supplement["path"] = {"unknown-path": "tests/test_other.py"}.get(mode, added_path)
+    isolated = {"scripts/ci_gate_queue.py": ({1}, [added_path])}
+    part = {
+        "key": {"bad-key": "stale"}.get(mode, stats_key("added-head", isolated)),
+        "part": 0,
+        "parts": 1,
+        "results": added_rows,
+    }
+    raw = folder / "supplemental-stats/part-0.json"
+    raw.parent.mkdir()
+    raw.write_text(json.dumps(part))
+    collection = added_node + "\n" + {"incomplete-collection": f"{added_path}::test_other\n"}.get(mode, "")
+    (folder / "supplemental-collection.log").write_text(collection)
+    supplement.update(
+        stats_key=part["key"],
+        raw_part_sha256=hashlib.sha256(raw.read_bytes()).hexdigest(),
+        collection_sha256=hashlib.sha256(collection.encode()).hexdigest(),
+    )
+    if mode == "missing-raw":
+        raw.unlink()
+    elif mode == "changed-raw":
+        raw.write_text("{}")
     (folder / "supplemental.json").write_text(json.dumps(supplement))
     monkeypatch.setattr(replay, "__file__", str(fixture.with_name("replay.py")))
     monkeypatch.setattr(replay, "discover_changes", lambda *args: {"scripts/ci_gate_queue.py": {1}})
@@ -317,6 +351,7 @@ def test_recorded_replay_adds_only_hashed_measured_direct_cases(
     def git(command: list[str], *, cwd: Path, text: bool = False) -> bytes | str:
         assert cwd == engine
         if command[1] == "show":
+            assert "::" not in command[2].partition(":")[2]
             return files[command[2].partition(":")[2]]
         assert command == ["git", "rev-parse", "HEAD"]
         assert text
@@ -325,13 +360,21 @@ def test_recorded_replay_adds_only_hashed_measured_direct_cases(
     monkeypatch.setattr(replay, "write_part", write)
     monkeypatch.setattr(replay.measured, "refine_plan", refine)
     monkeypatch.setattr(replay.subprocess, "check_output", git)
-    if mode != "valid":
+    if mode not in {"valid", "selector", "parameterized"}:
         with pytest.raises(ValueError):
             replay.prepare(folder)
         return
     replay.prepare(folder)
-    assert refinements[0][0]["scripts/ci_gate_queue.py"][1] == ["tests/test_retained.py", added_path]
-    assert refinements[0][1] == [added_node]
+    assert refinements[0][0]["scripts/ci_gate_queue.py"][1] == [original_selector, added_path]
+    assert refinements[0][1] == [added_node.partition("[")[0]]
+    if mode == "parameterized":
+        cheap = "tests/test_retained.py::test_cheap"
+        tails = ["tests/test_retained.py::test_tail_a", "tests/test_retained.py::test_tail_b"]
+        durations = {added_node: 19.0, cheap: 5.0, **dict.fromkeys(tails, 600.0)}
+        split = replay.measured.split_tests(set(durations), durations, 12, {added_node, cheap}, refinements[0][1])
+        assert split is not None
+        assert split["head"] == [added_node]
+        assert Counter(split["head"] + [node for tail in split["slices"] for node in tail]) == Counter(durations)
     assert writes[-1][1] == original_rows + added_rows
     assert writes[-1][0] != plan["keys"][0]
     assert (source / added_path).read_bytes() == files[added_path]
