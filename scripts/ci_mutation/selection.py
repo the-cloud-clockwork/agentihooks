@@ -444,7 +444,9 @@ def collect_shard_stats(runner: Any, test_runner: Any, tests: list[str], output:
         dependencies["dependencies"] = measured_dependencies(
             coverage_file, Path.cwd() / "mutants", root, list(runner.mutmut.duration_by_test), tracked
         )
-    tests_by_function = {name: sorted(names) for name, names in runner.mutmut.tests_by_mangled_function_name.items()}
+    tests_by_function = {
+        name: sorted(names)[1:] for name, names in runner.mutmut.tests_by_mangled_function_name.items()
+    }
     output.write_text(
         json.dumps(
             {
