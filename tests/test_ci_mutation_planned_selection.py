@@ -596,6 +596,77 @@ def test_planned_excludes_from_added_a_test_module_the_manifest_tests_index_alre
     }
 
 
+def planned_first_tests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files: dict[str, str], tests: list[str], recorded: list[str]
+) -> list[str]:
+    for name, text in {"scripts/payload.py": "def f(value):\n    return value + 1\n", **files}.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    manifest = {"commit": "recorded", "lines": {}, "tests": {test: {} for test in tests}}
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
+    monkeypatch.setattr("sys.argv", ["plan", "--repository", "owner/repo"])
+    monkeypatch.setattr(plan, "own_bases", lambda *args: ["base"])
+    monkeypatch.setattr(plan, "touches_code", lambda *args: True)
+    monkeypatch.setattr(plan, "discover_changes", lambda *args: {"scripts/payload.py": {2}})
+    monkeypatch.setattr(plan, "select_tests", lambda *args: [])
+    monkeypatch.setattr(plan, "read_record", lambda repository: (({"id": 7}, manifest), ""))
+    monkeypatch.setattr(plan, "estimate", lambda *args: (0.0, 0, []))
+    monkeypatch.setattr(plan, "recorded_direct", lambda root, manifest, changes: {"scripts/payload.py": recorded})
+    assert plan.main() == 0
+    return json.loads((tmp_path / ".mutation-direct.json").read_text())["scripts/payload.py"]
+
+
+@pytest.mark.feature("mutation-first-tests-keeps-new-cases")
+def test_a_listed_module_whose_cases_are_all_recorded_adds_nothing_and_keeps_the_recorded_ids(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = {
+        "tests/test_wide.py": "from scripts import payload\n\n\ndef test_spread(): ...\n\n\ndef test_flat(): ...\n"
+    }
+    tests = [
+        "tests/test_wide.py::test_spread[1]",
+        "tests/test_wide.py::test_spread[2]",
+        "tests/test_wide.py::test_flat",
+    ]
+    recorded = ["tests/test_other.py::test_g", "tests/test_wide.py::test_flat"]
+    assert planned_first_tests(tmp_path, monkeypatch, files, tests, recorded) == recorded
+
+
+@pytest.mark.feature("mutation-first-tests-keeps-new-cases")
+def test_a_case_added_to_a_listed_module_importing_the_file_reaches_first_tests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = {
+        "tests/test_payload.py": (
+            "from scripts import payload\n\n\nclass TestPayload:\n    def test_kept(self): ...\n\n"
+            "    def test_added(self): ...\n"
+        )
+    }
+    recorded = ["tests/test_payload.py::TestPayload::test_kept"]
+    assert planned_first_tests(tmp_path, monkeypatch, files, recorded, recorded) == [
+        "tests/test_payload.py::TestPayload::test_added",
+        "tests/test_payload.py::TestPayload::test_kept",
+    ]
+
+
+@pytest.mark.feature("mutation-first-tests-keeps-new-cases")
+def test_a_case_added_to_a_listed_module_reaching_the_file_through_another_test_module_reaches_first_tests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = {
+        "tests/test_queue.py": "from scripts import payload\n\n\ndef test_queue(): ...\n",
+        "tests/test_close.py": (
+            "from tests.test_queue import payload\n\n\ndef test_closed(): ...\n\n\ndef test_merged(): ...\n"
+        ),
+    }
+    tests = ["tests/test_queue.py::test_queue", "tests/test_close.py::test_closed", "tests/test_tick.py::test_pass"]
+    assert planned_first_tests(tmp_path, monkeypatch, files, tests, ["tests/test_tick.py::test_pass"]) == [
+        "tests/test_close.py::test_merged",
+        "tests/test_tick.py::test_pass",
+    ]
+
+
 def test_a_changed_signature_adds_only_the_tests_reaching_its_function(tmp_path, monkeypatch):
     from coverage import CoverageData
 
