@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import uuid
 from collections.abc import Callable
@@ -28,7 +29,7 @@ from scripts.swarm_ledger import ledger_comments
 from scripts.tick import registry
 from scripts.tick.adapters.coordination import StoreCoordination
 from scripts.tick.deadline import Deadline
-from scripts.tick.ports.contracts import Coordination
+from scripts.tick.ports.contracts import Coordination, SourceControl
 from scripts.tick.step import Lane
 from scripts.tick.steps import CallStep, hook_domains
 from scripts.tick.steps.host import held
@@ -54,6 +55,7 @@ class ReviewState:
     snapshots: StateStore
     coordination: Coordination
     deadline: Deadline
+    source_control: SourceControl | None = None
 
 
 @dataclass(frozen=True)
@@ -173,10 +175,22 @@ def _pull_of(
     if task["id"].startswith("review-pr-"):
         return link
     if task["id"].startswith("review-mq-") and "/commit/" in link:
-        head = link.rsplit("/", 1)[1]
+        repository, _, head = link.rpartition("/commit/")
+        if not head or "/" in head:
+            return ""
         group = group_of(head) if group_of is not None else record.group_of(store, slug, head)
-        if group and group.number and group.repository.lower() == link.rpartition("/commit/")[0].lower():
-            return f"{group.repository}/pull/{group.number}"
+        if group is not None:
+            if group.number and group.repository.lower() == repository.lower():
+                return f"{group.repository}/pull/{group.number}"
+            return ""
+        title = re.fullmatch(
+            r"Review the merge queue group for pull request ([1-9][0-9]*) of "
+            + re.escape(repository.rsplit("/", 1)[1]),
+            task.get("title", ""),
+            re.IGNORECASE,
+        )
+        if title:
+            return f"{repository}/pull/{title[1]}"
     return ""
 
 
@@ -315,6 +329,38 @@ def _backfill_batch(state: ReviewState, tasks: list[dict[str, Any]]) -> list[dic
     return batch
 
 
+def _untracked_terminal(state: ReviewState, urls: list[str]) -> set[str]:
+    if not urls or state.source_control is None:
+        return set()
+    ordered = sorted(set(urls))
+    after = state.coordination.marked("review-github", deadline=state.deadline) or ""
+    batch = [url for url in ordered if url > after][:10] or ordered[:10]
+    state.coordination.mark("review-github", batch[-1], deadline=state.deadline)
+    variables = {f"u{index}": url for index, url in enumerate(batch)}
+    parameters = ", ".join(f"${name}: URI!" for name in variables)
+    fields = " ".join(
+        f"p{index}: resource(url: $u{index}) {{ ... on PullRequest {{ state }} }}" for index in range(len(batch))
+    )
+    document = f"query({parameters}) {{ {fields} }}"
+    try:
+        body = state.source_control.graph(document, variables, deadline=state.deadline)
+    except subprocess.CalledProcessError as exc:
+        try:
+            body = json.loads(exc.stdout or "{}")
+        except (ValueError, TypeError):
+            return set()
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        return set()
+    data = body.get("data") if isinstance(body, dict) else None
+    if not isinstance(data, dict):
+        return set()
+    return {
+        url.lower()
+        for index, url in enumerate(batch)
+        if isinstance(value := data.get(f"p{index}"), dict) and value.get("state") in ("MERGED", "CLOSED")
+    }
+
+
 def _backfill(
     bus: Bus,
     slug: str,
@@ -345,6 +391,11 @@ def _backfill(
         for url, entry in zip(urls, entries, strict=True)
         if entry is not None and json.loads(entry.value).get("state") in pulls.TERMINAL
     }
+    missing = {url.lower() for url, entry in zip(urls, entries, strict=True) if entry is None}
+    untracked = _untracked_terminal(
+        state,
+        [url for task, url in linked if task["id"].startswith("review-mq-") and url.lower() in missing],
+    )
     groups = _superseded_groups(doc, store, slug, reads.group_of)
     actions: list[str] = []
     for task, url in linked:
@@ -354,6 +405,8 @@ def _backfill(
             reason = GROUP_REASON
         elif url.lower() in terminal:
             reason = "The tracked pull request has merged or closed."
+        elif url.lower() in untracked:
+            reason = "The pull request has merged or closed."
         else:
             continue
         actions += _scope_out(ledger, slug, task["id"], reason, closed)
@@ -416,7 +469,9 @@ def _review_pass(tick: Any, get: Callable[[str], Any]) -> list[str]:
     config = get("store").config(get("slug"))
     if config.state not in ACTIVE or config.max_review <= 0:
         return []
-    state = ReviewState(_hub_bus().state(pulls.BUCKET), get("tools").coordination, get("deadline"))
+    state = ReviewState(
+        _hub_bus().state(pulls.BUCKET), get("tools").coordination, get("deadline"), get("tools").source_control
+    )
     return review_pass(bus, get("slug"), get("doc"), get("ledger"), tick.now_ms(), get("store"), state)
 
 
@@ -429,7 +484,7 @@ registry.register(
         reads=hook_domains("doc"),
         writes=frozenset(),
         lane=Lane("tick"),
-        effects=frozenset({"ledger", "coordination"}),
+        effects=frozenset({"ledger", "coordination", "source_control"}),
         feature="swarm-review-trigger",
     )
 )

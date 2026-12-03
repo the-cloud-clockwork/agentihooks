@@ -354,9 +354,12 @@ Each pass also reconciles existing review tasks. Pull and merge group reviews
 are checked against retained hub pull tracking state for `merged` or `closed`
 pulls. Merge group reviews also reconcile against newer persisted reviews of the
 same pull. Release reviews are compared with versions known from
-persisted release review tasks. This recovery path makes no GitHub API polling
-loop and leaves a review unchanged when its pull cannot be resolved or tracking
-state is missing.
+persisted release review tasks. For merge group pulls without hub tracking state,
+one GraphQL request checks at most ten pull requests per pass. A separate cursor
+rotates those reads so open pulls cannot hold later reviews. Refused reads leave
+the affected reviews open while other cleanup continues. When a group record has
+expired, the pull number in the generated review title resolves its subject; the
+repository must match the commit link. Reviews without a resolved pull stay open.
 
 Reconciliation handles at most **50 candidates per pass**, shared across pull,
 merge group and superseded release reviews. A saved cursor advances past pulls
