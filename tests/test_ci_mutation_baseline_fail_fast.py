@@ -148,7 +148,7 @@ def test_cancellation_has_a_separate_job_without_head_code_and_waits_for_evidenc
     assert names.index(stats["name"]) < names.index("Prepare stats evidence") < names.index("Upload stats evidence")
     evidence = next(step for step in plan["steps"] if step.get("name") == "Upload stats evidence")
     assert evidence["if"] == "failure() && steps.stats.outcome == 'failure'"
-    assert "mutation-baseline-cancel" in jobs["gate-required"]["needs"]
+    assert "mutation-baseline-cancel" not in jobs["gate-required"]["needs"]
 
 
 @pytest.mark.feature("mutation-baseline-fail-fast")
