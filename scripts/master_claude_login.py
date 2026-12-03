@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
+from typing import cast
 
 from hooks import config as hooks_config
 from hooks.context import profile_chain
@@ -267,6 +268,32 @@ def _rebuild(folder: Path, rendered: Path, linked: tuple[str, ...] = (), config:
     staging.rename(target)
     (folder / RENDERS).unlink(missing_ok=True)
     return target
+
+
+def _rendered_settings(target: Path) -> Path | None:
+    from scripts.profiles import render
+
+    profile = cast("dict[str, object]", _read(target / binding.FILE)).get("profile")
+    rendered = render.profile_dir(*render.split_key(profile)) if isinstance(profile, str) else None
+    return rendered / "claude" / "settings.json" if rendered else None
+
+
+def refresh_settings() -> list[Path]:
+    """Merges each existing master login home's fresh rendered profile settings over its own, keeping keys only the home holds."""
+    refreshed: list[Path] = []
+    for number in numbers():
+        path = home(number) / "settings.json"
+        if not path.is_file():
+            continue
+        with _locked(root(number)):
+            source = _rendered_settings(home(number))
+            if not path.is_file() or source is None or not source.is_file():
+                continue
+            staged = path.with_name(f".settings.json.{os.getpid()}")
+            staged.write_text(json.dumps({**_read(path), **_read(source)}, indent=2) + "\n")
+            staged.replace(path)
+            refreshed.append(path)
+    return refreshed
 
 
 def _copy_newer(source: str, destination: str) -> None:
