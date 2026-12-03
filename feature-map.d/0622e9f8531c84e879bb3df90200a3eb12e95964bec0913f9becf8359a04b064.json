@@ -11,6 +11,7 @@
   "tests": [
     "tests/test_session_bands.py::test_a_worker_with_quota_left_takes_the_full_ceiling_not_a_band",
     "tests/test_session_bands.py::test_an_exhausted_worker_account_still_refuses",
+    "tests/test_session_bands.py::test_a_worker_exactly_at_a_floor_still_runs",
     "tests/test_claude_quota_balancer.py::test_a_worker_takes_the_host_ceiling_until_its_quota_is_exhausted",
     "tests/swarm/test_worker_capacity.py::test_worker_caps_run_to_the_ceiling_until_the_five_hour_window_is_exhausted",
     "tests/hive/test_daemon.py::test_hive_worker_caps_run_to_the_ceiling_until_exhausted"
