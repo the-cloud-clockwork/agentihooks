@@ -2,6 +2,7 @@
 
 import argparse
 import ast
+import hashlib
 import json
 import math
 import os
@@ -13,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from itertools import accumulate
 from pathlib import Path, PurePosixPath
+from tempfile import TemporaryDirectory
 from typing import Any
 
 BASEDPYRIGHT_VERSION = "1.40.2"
@@ -222,14 +224,65 @@ def imported(path: str, source: bytes) -> set[str]:
     return {prefix for name in names for prefix in accumulate(name.split("."), lambda left, right: f"{left}.{right}")}
 
 
+def _import_records(cache: Path, parser: str) -> dict[str, Any]:
+    try:
+        record = json.loads(cache.read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(record, dict) or record.get("parser") != parser:
+        return {}
+    sources = record.get("sources")
+    return sources if isinstance(sources, dict) else {}
+
+
+def _save_imports(cache: Path, record: dict[str, Any]) -> None:
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=cache.parent) as directory:
+            temporary = Path(directory) / cache.name
+            temporary.write_text(json.dumps(record))
+            temporary.replace(cache)
+    except OSError:
+        pass
+
+
+def _parsed_imports(head: Path, files: list[str]) -> dict[str, set[str]]:
+    identity = hashlib.sha256(str(head.resolve()).encode()).hexdigest()
+    folder = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    cache = folder / "agentihooks" / "type-imports" / f"{identity}.json"
+    parser = hashlib.sha256(Path(__file__).read_bytes() + sys.version.encode()).hexdigest()
+    records = _import_records(cache, parser)
+    current: dict[str, tuple[str, list[str]]] = {}
+    imports: dict[str, set[str]] = {}
+    stale = set(records) != set(files)
+    for path in files:
+        source = (head / path).read_bytes()
+        digest = hashlib.sha256(source).hexdigest()
+        entry = records.get(path)
+        if (
+            isinstance(entry, list)
+            and len(entry) == 2
+            and entry[0] == digest
+            and isinstance(entry[1], list)
+            and all(isinstance(name, str) for name in entry[1])
+        ):
+            names = set(entry[1])
+        else:
+            stale = True
+            try:
+                names = imported(path, source)
+            except SyntaxError:
+                names = set()
+        imports[path] = names
+        current[path] = (digest, sorted(names))
+    if stale:
+        _save_imports(cache, {"parser": parser, "sources": current})
+    return imports
+
+
 def importers(head: Path, files: list[str], modules: set[str], transitive: bool = True) -> set[str]:
     """Return every source that imports one of the modules, directly or, when transitive, through another source."""
-    imports: dict[str, set[str]] = {}
-    for path in files:
-        try:
-            imports[path] = imported(path, (head / path).read_bytes())
-        except SyntaxError:
-            imports[path] = set()
+    imports = _parsed_imports(head, files)
     found: set[str] = set()
     frontier = modules
     for _ in files:
