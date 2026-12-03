@@ -1,4 +1,5 @@
 import json
+import math
 import shutil
 from pathlib import Path
 from types import SimpleNamespace
@@ -472,6 +473,28 @@ def test_measure_reads_used_cpus_from_node_ticks_since_the_previous_reading(
     (proc / "stat").write_text(STAT)
     measured = _measured(proc, previous)
     assert {field: value for field, value in measured.items() if field == "used_cpus"} == used
+
+
+@pytest.mark.feature("hive-admission-guard-own-cpu")
+@pytest.mark.parametrize(
+    ("previous", "smoothed"),
+    [
+        (None, None),
+        ({"cpu_ticks": [500, 1000], "measured_at": 5_000}, 3.2),
+        (
+            {"cpu_ticks": [500, 1000], "measured_at": 5_000, "used_cpus5": 9.0},
+            9.0 * math.exp(-15_000 / 300_000) + 3.2 * (1 - math.exp(-15_000 / 300_000)),
+        ),
+        ({"measured_at": 5_000, "used_cpus5": 9.0}, None),
+    ],
+)
+def test_measure_smooths_cpu_used_with_the_five_minute_load_time_constant(
+    proc: Path, monkeypatch: pytest.MonkeyPatch, previous: dict[str, Any] | None, smoothed: float | None
+) -> None:
+    monkeypatch.setattr(headroom.os, "cpu_count", lambda: 8)
+    (proc / "stat").write_text(STAT)
+    measured = _measured(proc, previous)
+    assert measured.get("used_cpus5") == (None if smoothed is None else pytest.approx(smoothed))
 
 
 @pytest.mark.parametrize("stat", ["", "cpu  x 0 0 0\n"])

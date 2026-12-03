@@ -11208,7 +11208,9 @@
       "seam": "admission.room over a headroom reading with node used_cpus and the pod's pod_load",
       "tests": [
         "tests/hive/test_admission.py::test_an_empty_pod_hive_on_a_busy_node_gets_the_used_cpu_room",
-        "tests/hive/test_admission.py::test_the_load_average_guard_binds_on_a_pod_hive_once_its_own_load_reaches_the_swarm_share"
+        "tests/hive/test_admission.py::test_the_load_average_guard_binds_on_a_pod_hive_once_its_own_load_reaches_the_swarm_share",
+        "tests/hive/test_admission.py::test_one_quiet_cpu_reading_opens_no_room_while_the_five_minute_cpu_used_holds_the_guard",
+        "tests/hive/test_headroom.py::test_measure_smooths_cpu_used_with_the_five_minute_load_time_constant"
       ],
       "rules": [
         "hive-guard-reads-node-cpu-used"
