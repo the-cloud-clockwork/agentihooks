@@ -1,0 +1,13 @@
+{
+  "id": "hive-one-per-machine-by-port",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-port-identity",
+  "behaviour": "hive add keys a machine by the SSH target's host and port, with a missing port and port 22 counted as the same machine. A second hive under another label on the same host and port is refused with '<host[:port]> already runs hive <label>; one machine runs one hive, so grow it with more max agents', and nothing is run or minted. Hives that share one node address and differ only by SSH port are separate machines and are added.",
+  "seam": "scripts.hive.machine.add through _one_per_machine, and scripts.hive.machine.host",
+  "tests": [
+    "tests/hive/test_machine_names.py::test_a_second_hive_on_a_machine_that_has_one_is_refused",
+    "tests/hive/test_machine_names.py::test_a_second_hive_on_the_default_port_of_the_same_host_is_refused",
+    "tests/hive/test_machine_names.py::test_a_second_hive_on_the_same_port_of_a_host_is_refused",
+    "tests/hive/test_machine_names.py::test_a_second_hive_on_another_port_of_the_same_host_is_not_refused"
+  ]
+}
