@@ -170,6 +170,8 @@ def _pull_of(
     store: RedisStore,
     slug: str,
     group_of: Callable[[str], record.Group | None] | None = None,
+    *,
+    from_title: bool = True,
 ) -> str:
     link = _link(task)
     if task["id"].startswith("review-pr-"):
@@ -182,6 +184,8 @@ def _pull_of(
         if group is not None:
             if group.number and group.repository.lower() == repository.lower():
                 return f"{group.repository}/pull/{group.number}"
+            return ""
+        if not from_title:
             return ""
         title = re.fullmatch(
             r"Review the merge queue group for pull request ([1-9][0-9]*) of "
@@ -250,7 +254,11 @@ def _superseded_groups(
     seen: set[str] = set()
     superseded: dict[str, str] = {}
     for task in reversed(doc["tasks"]):
-        pull = _pull_of(task, store, slug, group_of).lower() if task["id"].startswith("review-mq-") else ""
+        pull = (
+            _pull_of(task, store, slug, group_of, from_title=False).lower()
+            if task["id"].startswith("review-mq-")
+            else ""
+        )
         if pull in seen and task["id"] in eligible:
             superseded[task["id"]] = pull
         if pull:
