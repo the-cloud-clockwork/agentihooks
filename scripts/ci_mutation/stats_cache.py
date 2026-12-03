@@ -5,7 +5,7 @@ import hashlib
 import json
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -134,13 +134,25 @@ def test_inputs(
     dynamic_imports: bool = True,
     discovered: dict[str, set[str]] | None = None,
 ) -> dict[str, str]:
+    return walked_inputs(root, path, (modules, records, resources), dynamic_imports, discovered, {})
+
+
+def walked_inputs(
+    root: Path,
+    path: str | list[str],
+    graph: tuple[dict[str, str], dict[str, tuple[str, set[str], list[ast.AST]]], dict[str, set[str]]],
+    dynamic_imports: bool,
+    discovered: dict[str, set[str]] | None,
+    seed: dict[str, str],
+) -> dict[str, str]:
+    modules, records, resources = graph
     dynamic_modules = modules.values() if dynamic_imports else ()
     starts = [path] if isinstance(path, str) else path
     known = set(modules.values())
     pending = set(starts) | {
         conftest for start in starts for conftest in conftest_candidates(start) if conftest in known
     }
-    inputs = {}
+    inputs = dict(seed)
     while pending:
         current = pending.pop()
         if current not in records:
@@ -241,16 +253,19 @@ class StatsInputs:
     discovered: dict[str, set[str]] = field(default_factory=dict)
     closures: dict[frozenset[str], dict[str, str]] = field(default_factory=dict)
     digests: dict[frozenset[str], str] = field(default_factory=dict)
+    core: tuple[frozenset[str], dict[str, str]] | None = None
+    basis: tuple[dict[str, str], set[str], str] | None = None
 
     def for_test(self, path: str, covered: list[str] | None, fresh: list[dict] | None = None) -> dict:
         measured = covered is not None
         name = test_file(path)
         group = (name, measured)
-        if group not in self.traced:
+        key = frozenset(covered or ())
+        if name not in key and group not in self.traced:
             self.traced[group] = test_inputs(
                 self.root, name, self.modules, self.records[measured], self.resources, not measured, self.discovered
             )
-        inputs = dict(self.traced[group])
+        inputs = {} if name in key else dict(self.traced[group])
         if covered == [] and fresh is not None and any(self.records[measured][name][2] for name in inputs):
             check = functools.partial(current_input, self.root, self.changes, {})
             loaded = loaded_inputs(
@@ -258,11 +273,8 @@ class StatsInputs:
             )
             inputs.update({name: value[0] for name, value in loaded.items()})
         if covered:
-            key = frozenset(covered)
             if key not in self.closures:
-                self.closures[key] = test_inputs(
-                    self.root, covered, self.modules, self.records[measured], self.resources, False, self.discovered
-                )
+                self.closures[key] = self.closure(key, measured)
             inputs.update(self.closures[key])
         if not any(not name.startswith("tests/") for name in inputs) and (
             changed := sorted(self.changes.keys() & self.resources)
@@ -272,6 +284,25 @@ class StatsInputs:
             )
         return inputs
 
+    def closure(self, key: frozenset[str], measured: bool) -> dict[str, str]:
+        if self.core is None or not self.core[0] <= key:
+            start = key if self.core is None else self.core[0] & key
+            self.core = (
+                start,
+                test_inputs(
+                    self.root,
+                    sorted(start),
+                    self.modules,
+                    self.records[measured],
+                    self.resources,
+                    False,
+                    self.discovered,
+                ),
+            )
+        graph = (self.modules, self.records[measured], self.resources)
+        extra = sorted(key - self.core[0])
+        return walked_inputs(self.root, extra, graph, False, self.discovered, self.core[1]) if extra else self.core[1]
+
     def matches(self, path: str, inputs: dict, measured: bool, discovery: str) -> bool:
         return self.for_test(path, list(inputs) if measured else None) == inputs and self.discovery(inputs) == discovery
 
@@ -279,8 +310,18 @@ class StatsInputs:
         key = frozenset(inputs)
         if key in self.digests:
             return self.digests[key]
-        paths = set()
-        for source in inputs:
+        base = self.core[1] if self.core is not None and self.core[1].keys() <= key else {}
+        if self.basis is None or self.basis[0] is not base:
+            found = self.union(base)
+            self.basis = (base, found, hashlib.sha256(encode(sorted(found)).encode()).hexdigest())
+        paths = self.basis[1] | self.union(key - base.keys())
+        digest = self.basis[2] if paths == self.basis[1] else hashlib.sha256(encode(sorted(paths)).encode()).hexdigest()
+        self.digests[key] = digest
+        return digest
+
+    def union(self, sources: Iterable[str]) -> set[str]:
+        paths: set[str] = set()
+        for source in sources:
             if Path(source).suffix != ".py":
                 continue
             if source not in self.discovered:
@@ -288,9 +329,7 @@ class StatsInputs:
                 nodes, names = parsed_source(text, Path(source).parent.parts)
                 self.discovered[source] = discovery_inputs(nodes, names, self.resources)
             paths.update(self.discovered[source])
-        digest = hashlib.sha256(encode(sorted(paths)).encode()).hexdigest()
-        self.digests[key] = digest
-        return digest
+        return paths
 
 
 def per_test_stats(
