@@ -293,7 +293,7 @@ def _branchless_ops(ledger):
 
 
 @pytest.mark.feature("swarm-park-branchless-dependency-on-dev")
-@pytest.mark.parametrize("kind", [{}, {"kind": "ci"}, {"kind": "plan"}])
+@pytest.mark.parametrize("kind", [{}, {"kind": "ci"}, {"kind": "plan", "lane": "plan"}])
 def test_park_stacks_on_dev_with_a_branchless_code_ci_or_plan_dependency_beside_a_branchless_ops_one(
     parked: Parked, kind: dict[str, str]
 ) -> None:
