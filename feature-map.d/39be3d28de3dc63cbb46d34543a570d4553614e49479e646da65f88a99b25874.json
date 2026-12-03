@@ -2,7 +2,7 @@
   "id": "mutation-baseline-fail-fast",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-baseline-fail-fast",
-  "behaviour": "A definitive clean mutation baseline failure immediately annotates and cancels its pull request Tests run from the failed stats process while other parts are pending. Passing baselines, generic errors and other events keep their existing behavior. The cancellation token never reaches test processes.",
+  "behaviour": "A definitive clean mutation baseline failure immediately annotates and cancels its pull request Tests run from the failed stats process while other parts are pending. Passing baselines, generic errors and other events keep their existing behavior. Python children do not inherit the cancellation token in their environment.",
   "seam": "Mutation planning stats subprocess reports and GitHub Actions run cancellation",
   "tests": [
     "tests/test_ci_mutation_baseline_fail_fast.py::test_a_failed_baseline_cancels_the_same_run_before_an_earlier_part_finishes",

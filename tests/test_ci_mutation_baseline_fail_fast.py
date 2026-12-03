@@ -1,4 +1,6 @@
 import json
+import os
+import signal
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -32,18 +34,12 @@ done
 [[ -z "${GH_TOKEN:-}" ]] || { echo 'Cancellation token reached tests'; exit 91; }
 if [[ "$STATS_PARTS" == 2 && "$part" == 0 ]]; then
   touch "$EARLIER_PENDING"
-  for (( attempt = 0; attempt < 200; attempt++ )); do
-    [[ -e "$CANCEL_RECORD" ]] && break
-    sleep 0.01
-  done
+  while [[ ! -e "$RELEASE_EARLIER" ]]; do sleep 0.01; done
   rm "$EARLIER_PENDING"
   exit 0
 fi
 if [[ "$STATS_PARTS" == 2 ]]; then
-  for (( attempt = 0; attempt < 200; attempt++ )); do
-    [[ -e "$EARLIER_PENDING" ]] && break
-    sleep 0.01
-  done
+  while [[ ! -e "$EARLIER_PENDING" ]]; do sleep 0.01; done
 fi
 mkdir -p "$output"
 case "$BASELINE_MODE" in
@@ -63,6 +59,7 @@ set -euo pipefail
 if [[ -e "$EARLIER_PENDING" ]]; then touch "$CANCEL_EARLY"; fi
 printf '%s\n' "$@" > "$CANCEL_RECORD"
 printf 'cancel called\n'
+touch "$RELEASE_EARLIER"
 """
     )
     gh.chmod(0o755)
@@ -79,18 +76,27 @@ printf 'cancel called\n'
         "CANCEL_RECORD": str(tmp_path / "cancel-args"),
         "EARLIER_PENDING": str(tmp_path / "earlier-pending"),
         "CANCEL_EARLY": str(tmp_path / "cancel-early"),
+        "RELEASE_EARLIER": str(tmp_path / "release-earlier"),
     }
     if "GH_TOKEN" in step["env"]:
         env["GH_TOKEN"] = "unused-test-token"
-    return subprocess.run(
-        ["/bin/bash", "-e", "-o", "pipefail", "-c", step["run"]],
+    command = ["/bin/bash", "-e", "-o", "pipefail", "-c", step["run"]]
+    with subprocess.Popen(
+        command,
         cwd=tmp_path,
         env=env,
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
-        timeout=15,
-        check=False,
-    )
+        start_new_session=True,
+    ) as process:
+        try:
+            stdout, stderr = process.communicate(timeout=15)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.communicate()
+            raise
+        return subprocess.CompletedProcess(command, process.wait(), stdout, stderr)
 
 
 @pytest.mark.feature("mutation-baseline-fail-fast")
@@ -128,6 +134,8 @@ def test_other_stats_results_keep_their_status_without_cancelling(
 def test_only_mutation_planning_gets_the_workflow_cancellation_permission() -> None:
     job = _job()
     assert job["permissions"] == {"contents": "read", "actions": "write"}
+    checkout = next(step for step in job["steps"] if step.get("uses") == "actions/checkout@v4")
+    assert checkout["with"]["persist-credentials"] is False
     stats = next(step for step in job["steps"] if step.get("id") == "stats")
     assert stats["env"]["GH_TOKEN"] == "${{ github.token }}"
     app = next(step for step in job["steps"] if step.get("id") == "app-token")
