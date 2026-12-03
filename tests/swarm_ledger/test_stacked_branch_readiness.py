@@ -20,6 +20,7 @@ class Branches:
     origin: str
     ahead: dict[str, object]
     requests: list[str]
+    reads: list[tuple[str, list[str], dict[str, Any]]]
 
 
 @pytest.fixture
@@ -27,7 +28,7 @@ def branches(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Branches:
     dependency_branches.ahead.cache_clear()
     dependency_branches.default_origin.cache_clear()
     origin = f"github.com/fleet/{tmp_path.name}"
-    found = Branches(str(tmp_path), origin, {f"repos/fleet/{tmp_path.name}/compare/dev...feature": 1}, [])
+    found = Branches(str(tmp_path), origin, {f"repos/fleet/{tmp_path.name}/compare/dev...feature": 1}, [], [])
 
     def origin_key(repository: str) -> str:
         return found.origin if repository == found.repository else "github.com/foreign/work"
@@ -35,6 +36,7 @@ def branches(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Branches:
     def read(caller: str, args: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
         endpoint = next(word for word in args if word.startswith("repos/"))
         found.requests.append(endpoint)
+        found.reads.append((caller, args, options))
         if endpoint not in found.ahead:
             raise subprocess.CalledProcessError(1, args, stderr="HTTP 404")
         return subprocess.CompletedProcess(args, 0, json.dumps({"ahead_by": found.ahead[endpoint]}), "")
@@ -225,3 +227,82 @@ def test_one_unpublished_dependency_keeps_the_task_waiting(branches: Branches) -
     work["depends_on"].append("other")
     other = {**dependency, "id": "other", "branch": "unpublished"}
     assert not task_dependencies.ready(work, {"work": work, "dep": dependency, "other": other})
+
+
+@pytest.mark.feature("swarm-stacked-claim-real-branch")
+def test_the_remote_comparison_is_one_bounded_checked_text_read(branches: Branches) -> None:
+    work, dependency = tasks(branches)
+    assert claimable("shared", work, dependency)
+    options = {"capture_output": True, "text": True, "check": True, "timeout": dependency_branches.READ_SECONDS}
+    host = ["api", "--hostname", "github.com"]
+    assert branches.reads == [("stacked-dependency-branch", [*host, *branches.ahead], options)]
+
+
+@pytest.mark.feature("swarm-stacked-claim-real-branch")
+def test_a_repository_branch_map_alone_publishes_the_dependency_branch(branches: Branches) -> None:
+    work, dependency = tasks(branches)
+    dependency["branch"] = ""
+    dependency["repository_branches"] = {f"git@github.com:{branches.origin.split('/', 1)[1]}.git": "feature"}
+    assert claimable("shared", work, dependency)
+    assert branches.requests == list(branches.ahead)
+
+
+@pytest.mark.feature("swarm-stacked-claim-real-branch")
+def test_a_branch_recorded_for_another_repository_is_never_compared(branches: Branches) -> None:
+    work, dependency = tasks(branches)
+    dependency["branch_repo"] = "github.com/foreign/work"
+    assert not claimable("shared", work, dependency)
+    assert branches.requests == []
+
+
+@pytest.mark.feature("swarm-stacked-claim-real-branch")
+def test_a_branch_map_for_another_repository_alone_publishes_nothing(branches: Branches) -> None:
+    work, dependency = tasks(branches)
+    dependency.pop("branch_repo")
+    dependency["branch"] = ""
+    dependency["repository_branches"] = {"github.com/foreign/work": "feature"}
+    assert not claimable("shared", work, dependency)
+    assert branches.requests == []
+
+
+@pytest.mark.feature("swarm-stacked-claim-real-branch")
+def test_the_swarm_origin_is_read_again_once_the_comparison_window_passes(
+    branches: Branches, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work, dependency = tasks(branches)
+    work.pop("repositories")
+    slug = Path(branches.repository).name
+    seen: list[str] = []
+    clock = [0.0]
+
+    def origin(redis_store: Any, requested: str) -> str:
+        seen.append(requested)
+        return branches.origin
+
+    monkeypatch.setattr(store, "connect", lambda: None)
+    monkeypatch.setattr(engine_migration, "repo_origin", origin)
+    monkeypatch.setattr(dependency_branches, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    assert claimable("shared", work, dependency, slug)
+    assert claimable("shared", work, dependency, slug)
+    clock[0] = 31.0
+    assert claimable("shared", work, dependency, slug)
+    assert seen == [slug, slug]
+
+
+@pytest.mark.feature("swarm-stacked-claim-real-branch")
+def test_an_empty_swarm_name_resolves_no_origin(monkeypatch: pytest.MonkeyPatch) -> None:
+    dependency_branches.default_origin.cache_clear()
+    monkeypatch.setattr(store, "connect", lambda: pytest.fail("an empty swarm name reads no swarm store"))
+    assert dependency_branches.default_origin("", 0) == ""
+
+
+@pytest.mark.feature("swarm-stacked-claim-real-branch")
+@pytest.mark.parametrize("error", [OSError("down"), ValueError("bad origin"), store.SwarmError("missing")])
+def test_an_unreadable_swarm_origin_resolves_no_origin(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
+    dependency_branches.default_origin.cache_clear()
+
+    def unreadable() -> None:
+        raise error
+
+    monkeypatch.setattr(store, "connect", unreadable)
+    assert dependency_branches.default_origin("sw", 0) == ""

@@ -4,15 +4,20 @@ from typing import Any
 
 import pytest
 
+from scripts.handoff import envelope
 from scripts.swarm import (
     apply_wait,
     bottleneck,
+    capacity,
     claim_hold,
     dependency_branches,
     dispatcher,
     freeze,
+    metrics,
+    metrics_swarm,
     readiness,
     release_wait,
+    stages,
 )
 from scripts.swarm.health import focus_check, focus_unclaimed, order_check, order_waiting, urgent_hold
 from scripts.swarm_ledger import task_dependencies
@@ -73,6 +78,12 @@ def focus_verdict(doc: dict[str, Any], **named: str) -> str:
     return found["tasks"][0]["verdict"]
 
 
+def focus_task_verdict(doc: dict[str, Any], **named: str) -> str:
+    found = focus_check.task_rows(doc, "focus/lane:eng/tasks", "", **named)
+    assert found is not None
+    return found[0]["verdict"]
+
+
 def store(slugs: list[str]) -> Any:
     def config(slug: str) -> object:
         slugs.append(slug)
@@ -100,6 +111,10 @@ LAYERS: dict[str, Callable[..., bool]] = {
         focus_check.verdict(work, focus_check.view(doc, "", **named)) == focus_check.CLAIMABLE
     ),
     "focus read": lambda work, rows, doc, **named: focus_verdict(doc, **named) == focus_check.CLAIMABLE,
+    "focus tasks": lambda work, rows, doc, **named: focus_task_verdict(doc, **named) == focus_check.CLAIMABLE,
+    "stackable": lambda work, rows, doc, **named: task_dependencies.stackable(rows["dep"], work, **named),
+    "stages": lambda work, rows, doc, **named: stages.claimable(doc, "", **named)(work),
+    "stages claim": lambda work, rows, doc, **named: stages.Claim(doc, "", **named)(work),
 }
 
 
@@ -183,6 +198,54 @@ def test_the_rank_decision_hands_its_swarm_name_to_the_claimable_set(
         dispatcher.rank_decision("sw", CONFIG, redis_store, None, doc, 0)
     assert configs == [CONFIG]
     assert calls == [({}, doc, hierarchy.project(doc)[0], "fx", set(), (released, applied), "sw")]
+
+
+@pytest.mark.feature("swarm-stacked-claim-real-branch")
+def test_the_metrics_pass_judges_claimable_work_under_the_swarm_name(
+    monkeypatch: pytest.MonkeyPatch, configs: list[object]
+) -> None:
+    calls: list[tuple[Any, ...]] = []
+
+    def claimable(*args: Any) -> None:
+        calls.append(args)
+        raise Stop
+
+    watched: dict[str, Any] = {"tasks": []}
+    seats = {"eng": 1}
+    monkeypatch.setattr(metrics_swarm, "pull_rows", lambda *args: [])
+    monkeypatch.setattr(freeze, "watched", lambda *args: watched)
+    monkeypatch.setattr(metrics_swarm, "record_pass", lambda *args: None)
+    monkeypatch.setattr(bottleneck, "record", lambda *args: None)
+    monkeypatch.setattr(capacity, "read", lambda *args: {})
+    monkeypatch.setattr(capacity, "caps", lambda *args: seats)
+    monkeypatch.setattr(stages, "claimable", claimable)
+    slugs: list[str] = []
+    swarm = SimpleNamespace(store=store(slugs), ledger=None, doc={"tasks": []}, findings=[])
+    with pytest.raises(Stop):
+        metrics._collect("sw", 0, swarm, None, [], {})  # pyright: ignore[reportPrivateUsage, reportArgumentType]
+    assert (slugs, configs) == (["sw"], [CONFIG])
+    assert calls == [(watched, "fx", seats, "sw")]
+
+
+@pytest.mark.feature("swarm-stacked-claim-real-branch")
+def test_the_master_envelope_reads_open_orders_under_its_swarm_name(
+    monkeypatch: pytest.MonkeyPatch, configs: list[object]
+) -> None:
+    reads: list[tuple[Any, ...]] = []
+    state: dict[str, Any] = {"tasks": []}
+
+    def orders(*args: Any) -> list[dict[str, str]]:
+        reads.append(args)
+        return [{"line": "an open order"}]
+
+    monkeypatch.setattr(envelope, "orders_unread", lambda built, agent: {**built, "orders": []})
+    monkeypatch.setattr(order_check, "read", orders)
+    slugs: list[str] = []
+    ledger = SimpleNamespace(state=lambda slug: state if slug == "sw" else None)
+    found = envelope.with_orders({"ledger": "sw"}, store(slugs), ledger, None)  # pyright: ignore[reportArgumentType]
+    assert found == {"ledger": "sw", "orders": ["an open order"]}
+    assert (slugs, configs) == (["sw"], [CONFIG])
+    assert reads == [(state, "fx", "sw")]
 
 
 @pytest.mark.feature("swarm-stacked-claim-real-branch")
