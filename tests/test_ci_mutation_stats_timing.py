@@ -7,9 +7,6 @@ import pytest
 
 from scripts.ci_budget.mutation_stats import saved_report, summarize
 
-pytestmark = pytest.mark.feature("mutation-stats-timing-report")
-
-
 def job(identity: int, wall: int = 120, route: str = "matrix", attempt: int = 1) -> dict[str, Any]:
     collect = (
         "Collect one stats part for every mutation shard"
@@ -44,6 +41,7 @@ def job(identity: int, wall: int = 120, route: str = "matrix", attempt: int = 1)
     }
 
 
+@pytest.mark.feature("mutation-stats-timing-report")
 def test_three_complete_records_keep_every_part_and_group_wall_metrics() -> None:
     jobs = [job(0, 120), job(1, 180), job(2, 240)]
     report = summarize(jobs, dict.fromkeys(("0", "1", "2"), "Mutation stats cache: reused 0 test files; collect 3"))
@@ -59,6 +57,7 @@ def test_three_complete_records_keep_every_part_and_group_wall_metrics() -> None
     assert report["jobs"][0]["selectors"] == {"reused": 0, "collected": 3}
 
 
+@pytest.mark.feature("mutation-stats-timing-report")
 def test_inline_and_attempts_never_mix_with_matrix_groups() -> None:
     jobs = [job(0), job(1, route="inline"), job(2, attempt=2)]
     report = summarize(jobs, dict.fromkeys(("0", "1", "2"), "Mutation stats cache: reused 2 test files; collect 1"))
@@ -70,6 +69,7 @@ def test_inline_and_attempts_never_mix_with_matrix_groups() -> None:
 
 
 @pytest.mark.parametrize("conclusion", ["skipped", "cancelled", "failure"])
+@pytest.mark.feature("mutation-stats-timing-report")
 def test_non_success_jobs_are_explicit_exclusions(conclusion: str) -> None:
     row = job(0)
     row["conclusion"] = conclusion
@@ -78,6 +78,7 @@ def test_non_success_jobs_are_explicit_exclusions(conclusion: str) -> None:
     assert report["excluded"] == [{"job_id": 0, "reason": conclusion}]
 
 
+@pytest.mark.feature("mutation-stats-timing-report")
 def test_empty_collection_is_excluded_and_missing_logs_are_incomplete() -> None:
     report = summarize([job(0), job(1)], {"0": "Mutation stats cache: reused 0 test files; collect 0"})
     assert report["complete"] is False
@@ -85,6 +86,7 @@ def test_empty_collection_is_excluded_and_missing_logs_are_incomplete() -> None:
 
 
 @pytest.mark.parametrize("field", ["started_at", "completed_at"])
+@pytest.mark.feature("mutation-stats-timing-report")
 def test_missing_job_timestamps_cannot_produce_a_complete_report(field: str) -> None:
     row = job(0)
     row[field] = None
@@ -93,6 +95,7 @@ def test_missing_job_timestamps_cannot_produce_a_complete_report(field: str) -> 
     assert report["excluded"] == [{"job_id": 0, "reason": "missing timestamps"}]
 
 
+@pytest.mark.feature("mutation-stats-timing-report")
 def test_skipped_inline_collection_never_becomes_a_measured_route() -> None:
     row = job(0, route="inline")
     row["steps"][1]["conclusion"] = "skipped"
@@ -101,6 +104,7 @@ def test_skipped_inline_collection_never_becomes_a_measured_route() -> None:
     assert report["excluded"] == [{"job_id": 0, "reason": "collection skipped"}]
 
 
+@pytest.mark.feature("mutation-stats-timing-report")
 def test_overlapping_steps_are_rejected_instead_of_hiding_negative_residual() -> None:
     row = job(0)
     row["steps"][1]["started_at"] = "2026-12-03T00:01:05Z"
@@ -117,6 +121,7 @@ def test_overlapping_steps_are_rejected_instead_of_hiding_negative_residual() ->
         ("2026-12-03T00:01:10Z", "2026-12-03T00:04:00Z"),
     ],
 )
+@pytest.mark.feature("mutation-stats-timing-report")
 def test_incomplete_or_reversed_step_boundaries_are_incomplete(timestamps: tuple[str | None, str]) -> None:
     row = job(0)
     row["steps"][1]["started_at"], row["steps"][1]["completed_at"] = timestamps
@@ -125,12 +130,14 @@ def test_incomplete_or_reversed_step_boundaries_are_incomplete(timestamps: tuple
     assert report["jobs"] == []
 
 
+@pytest.mark.feature("mutation-stats-timing-report")
 def test_a_log_without_selection_evidence_cannot_be_a_measured_run() -> None:
     report = summarize([job(0)], {"0": "job completed"})
     assert report["complete"] is False
     assert report["excluded"] == [{"job_id": 0, "reason": "missing selection counts"}]
 
 
+@pytest.mark.feature("mutation-stats-timing-report")
 def test_an_absent_queue_timestamp_stays_unknown() -> None:
     row = job(0)
     row.pop("created_at")
@@ -138,6 +145,7 @@ def test_an_absent_queue_timestamp_stays_unknown() -> None:
     assert report["jobs"][0]["queue_seconds"] is None
 
 
+@pytest.mark.feature("mutation-stats-timing-report")
 def test_saved_pages_and_archived_logs_reconcile_every_job(tmp_path: Path) -> None:
     metadata, archive = tmp_path / "jobs.json", tmp_path / "logs.zip"
     metadata.write_text(json.dumps([{"total_count": 2, "jobs": [job(0)]}, {"total_count": 2, "jobs": [job(1)]}]))
@@ -152,6 +160,7 @@ def test_saved_pages_and_archived_logs_reconcile_every_job(tmp_path: Path) -> No
 
 
 @pytest.mark.parametrize("rows", [[], [job(0), job(0)]])
+@pytest.mark.feature("mutation-stats-timing-report")
 def test_missing_or_duplicate_pages_cannot_grade_partial_metadata(tmp_path: Path, rows: list[dict[str, Any]]) -> None:
     metadata = tmp_path / "jobs.json"
     metadata.write_text(json.dumps([{"total_count": 2, "jobs": rows}]))
@@ -159,6 +168,7 @@ def test_missing_or_duplicate_pages_cannot_grade_partial_metadata(tmp_path: Path
         saved_report(metadata, tmp_path / "absent.zip")
 
 
+@pytest.mark.feature("mutation-stats-timing-report")
 def test_a_saved_archive_without_the_collection_log_is_incomplete(tmp_path: Path) -> None:
     metadata, archive = tmp_path / "jobs.json", tmp_path / "logs.zip"
     metadata.write_text(json.dumps([{"total_count": 1, "jobs": [job(0)]}]))
