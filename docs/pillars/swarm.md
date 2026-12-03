@@ -9221,7 +9221,11 @@ latest entry that is not an answer to the operator:
 
 An amend with the same text and attachments changes nothing. A replayed write with an entry id already in the
 thread is not added twice. Each write records `comment added` or `comment edited` in the ledger events and marks
-the author seen.
+the author seen; `comment edited` also names the op that amended.
+
+`ledger comment` prints `{"posted": true}` when it adds a comment and `{"posted": true, "amended": "<id>"}` when
+it amended the comment `<id>` in place. The ledger write reply carries the same fact as `amended`, a map from each
+amending op id to the comment it replaced, present only when an op amended.
 
 ### Example
 
