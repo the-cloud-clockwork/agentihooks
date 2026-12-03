@@ -398,6 +398,10 @@ def relabeled(store: RedisStore, client: Client) -> None:
     client.machines[0]["label"] = "spare"
 
 
+def moved(store: RedisStore, client: Client) -> None:
+    client.machines[0].update(label="spare", target="worker@10.10.30.207:2226")
+
+
 def retired(store: RedisStore, client: Client) -> None:
     machine.removal(store.redis, LABEL, "hive removed")
 
@@ -416,6 +420,26 @@ def test_a_live_hive_keeps_its_machine_through_a_long_outage(tmp_path: Path) -> 
     advance(service, 2 * LIMIT + 1)
     service.run_pass()
     assert [entry["label"] for entry in client.machines] == ["devbox"]
+
+
+@pytest.mark.feature("herdr-hive-lifecycle")
+def test_a_hive_known_by_its_member_name_keeps_and_regains_its_machine(tmp_path: Path) -> None:
+    service, client, store = setup(tmp_path, None)
+    member = auth.mint(store.redis, LABEL, "redis://localhost")["id"]
+    registry.update(store.redis, member, ["max-agents=2"])
+    registry.beat(store.redis, member, {"heartbeat_at": NOW})
+    service.run_pass()
+    advance(service, LIMIT + 1)
+    registry.beat(store.redis, member, {"heartbeat_at": NOW + LIMIT + 1})
+    service.run_pass()
+    assert [entry["label"] for entry in client.machines] == [LABEL, "devbox"]
+    client.machines.pop(0)
+    client.ready.add(TARGET)
+
+    service.run_pass()
+
+    assert [entry["label"] for entry in client.machines] == ["devbox", LABEL]
+    assert client.adds(LABEL) == 1
 
 
 @pytest.mark.feature("herdr-hive-lifecycle")
@@ -464,7 +488,7 @@ def test_saved_machines_hold_their_own_host_keys_and_survive_service_recreation(
 
     replacement.run_pass()
 
-    assert saved["hive_machines"] == {LABEL: {"target": TARGET, "host_keys": [alias, KEY]}}
+    assert saved["hive_machines"] == {LABEL: {"target": TARGET, "host_keys": [alias, KEY], "failed_at": None}}
     assert resumed == saved["hive_machines"]
     assert client.adds(LABEL) == 1
 
@@ -484,13 +508,18 @@ def test_a_state_file_from_before_saved_machines_resumes_with_none_saved(tmp_pat
 def test_a_failed_restore_is_reported_and_retried_without_refusing_the_pass(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    service, client, _ = setup(tmp_path, NOW)
+    service, client, store = setup(tmp_path, NOW)
     service.run_pass()
     client.machines.pop(0)
 
     report = service.run_pass()
     failed = capsys.readouterr().out
     client.ready.add(TARGET)
+    service = recreated(service, json.loads(json.dumps(service.saved())))
+    alive(store, service, hive_lifecycle.RESTORE_RETRY_MS - 1)
+    service.run_pass()
+    assert client.adds(LABEL) == 1
+    alive(store, service, hive_lifecycle.RESTORE_RETRY_MS)
     service.run_pass()
 
     assert report is None or "hives" not in report.refused
@@ -549,12 +578,12 @@ def test_restore_moves_past_skipped_and_failed_hives_within_the_herdr_timeout(tm
 
     live: dict[str, dict[str, Any]] = {"hive-a": {"draining": "yes"}, "hive-b": {}, "hive-c": {}}
     saved = {
-        "hive-a": hive_lifecycle.SavedMachine("ssh://worker@hive-a", ()),
-        "hive-b": hive_lifecycle.SavedMachine("ssh://worker@failing", ()),
-        "hive-c": hive_lifecycle.SavedMachine("ssh://worker@hive-c", ()),
+        "hive-a": hive_lifecycle.SavedMachine("ssh://worker@hive-a", (), None),
+        "hive-b": hive_lifecycle.SavedMachine("ssh://worker@failing", (), None),
+        "hive-c": hive_lifecycle.SavedMachine("ssh://worker@hive-c", (), None),
     }
 
-    lines = hive_lifecycle.restore(live, {}, {}, saved, tmp_path / "known_hosts", run)
+    lines = hive_lifecycle.restore(live, {}, {}, saved, tmp_path / "known_hosts", run, NOW)
 
     assert lines == [
         "could not restore herdr machine hive-b: herdr exited 1: refused",
@@ -564,7 +593,7 @@ def test_restore_moves_past_skipped_and_failed_hives_within_the_herdr_timeout(tm
 
 
 @pytest.mark.feature("herdr-hive-lifecycle")
-@pytest.mark.parametrize("change", [drained, relabeled, retired])
+@pytest.mark.parametrize("change", [drained, relabeled, moved, retired])
 def test_a_live_hive_is_restored_only_from_its_own_unclaimed_saved_machine(
     tmp_path: Path, change: Callable[[RedisStore, Client], None]
 ) -> None:

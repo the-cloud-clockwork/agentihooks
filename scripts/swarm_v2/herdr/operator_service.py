@@ -87,7 +87,7 @@ class Service:
         self.upkeep.due, self.upkeep.seen, self.synced = saved["due"], saved["seen"], saved["synced"]
         self.outages = {label: hive_lifecycle.Outage(**value) for label, value in saved.get("hive_outages", {}).items()}
         self.machines = {
-            label: hive_lifecycle.SavedMachine(value["target"], tuple(value["host_keys"]))
+            label: hive_lifecycle.SavedMachine(value["target"], tuple(value["host_keys"]), value["failed_at"])
             for label, value in saved.get("hive_machines", {}).items()
         }
         if saved["jump"] is not None:
