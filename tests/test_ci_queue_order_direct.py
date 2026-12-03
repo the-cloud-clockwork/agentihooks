@@ -57,9 +57,31 @@ def test_direct_admission_restores_every_consumer_and_preserves_unrelated_jobs(d
     assert candidate == original
 
 
+@pytest.mark.parametrize("consumer", CONSUMERS)
+@pytest.mark.feature("queue-head-admission-protected")
+def test_direct_admission_preserves_every_retained_dependency(direct_jobs: tuple[Jobs, Jobs], consumer: str) -> None:
+    original, candidate = direct_jobs
+    original[consumer]["needs"] = ["before-first", "before-second"]
+    candidate[consumer]["needs"] = ["before-first", "before-second", "queue-order"]
+    ci_gate_queue._ordered(candidate)
+    assert candidate == original
+
+
 @pytest.mark.feature("queue-head-admission-protected")
 def test_direct_absent_admission_leaves_an_unreferenced_graph_unchanged(direct_jobs: tuple[Jobs, Jobs]) -> None:
     original, _ = direct_jobs
+    before = deepcopy(original)
+    ci_gate_queue._ordered(original)
+    assert original == before
+
+
+@pytest.mark.parametrize("consumer", CONSUMERS)
+@pytest.mark.feature("queue-head-admission-protected")
+def test_direct_absent_admission_preserves_a_graph_with_a_missing_consumer(
+    direct_jobs: tuple[Jobs, Jobs], consumer: str
+) -> None:
+    original, _ = direct_jobs
+    del original[consumer]
     before = deepcopy(original)
     ci_gate_queue._ordered(original)
     assert original == before
