@@ -15,6 +15,7 @@ from scripts.hive.daemon_failures import WriteFailures
     [
         (("SET", "key-one", "private-value"), ("key-one",)),
         (("DEL", "key-one", "key-two"), ("key-one", "key-two")),
+        (("HINCRBY", "key-one", "private-field", 1), ("key-one",)),
         (("EVAL", "private-script", 2, "key-one", "key-two", "private-value"), ("key-one", "key-two")),
         (
             ("XREADGROUP", "GROUP", "private-group", "private-consumer", "STREAMS", "key-one", "key-two", ">", ">"),

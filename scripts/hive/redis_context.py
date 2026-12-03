@@ -1,11 +1,12 @@
-from typing import Any
+from collections.abc import Callable
+from typing import Any, cast
 
 from redis import Redis
 from redis.exceptions import ResponseError
 
 SINGLE_KEY = frozenset(
     "GET|SET|SETEX|PSETEX|GETDEL|GETSET|EXISTS|EXPIRE|PEXPIRE|TTL|PTTL|INCR|INCRBY|DECR|DECRBY|"
-    "HGET|HSET|HGETALL|HDEL|HEXISTS|HKEYS|HLEN|HSTRLEN|LPUSH|RPUSH|LTRIM|LRANGE|LLEN|"
+    "HGET|HSET|HGETALL|HDEL|HINCRBY|HEXISTS|HKEYS|HLEN|HSTRLEN|LPUSH|RPUSH|LTRIM|LRANGE|LLEN|"
     "SADD|SREM|SMEMBERS|SCARD|SISMEMBER|ZADD|ZREM|ZRANGE|ZCARD|XADD|XACK|XDEL|XLEN|XRANGE|XPENDING|"
     "XAUTOCLAIM|XGROUP CREATE|XGROUP DESTROY|XGROUP SETID".split("|")
 )
@@ -26,7 +27,7 @@ def command_keys(args: tuple[Any, ...]) -> tuple[str, ...]:
 
 
 def contextual(client: Redis) -> Redis:
-    execute = client.execute_command
+    execute = cast(Callable[..., Any], getattr(client, "execute_command"))
 
     def execute_command(*args: Any, **kwargs: Any) -> Any:
         try:
