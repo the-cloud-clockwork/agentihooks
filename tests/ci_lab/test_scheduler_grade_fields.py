@@ -2,9 +2,10 @@ import json
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import asdict, replace
-from typing import Any
+from typing import Any, NoReturn
 
 import pytest
+from redis.exceptions import ResponseError
 
 from scripts.ci_lab import audit_command, compact, scheduler
 from scripts.ci_lab.retry import Policy
@@ -88,6 +89,20 @@ def test_a_missing_grade_reads_as_none(grading: Run) -> None:
 
 
 @pytest.mark.feature("lab-grade-hash-fields")
+def test_a_grade_read_raises_any_error_but_the_wrong_type_of_a_string_grade(
+    grading: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = grading.grade(HEAD_A).run
+
+    def refused(name: str) -> NoReturn:
+        raise ResponseError("NOPERM this user has no permissions to run the 'hgetall' command")
+
+    monkeypatch.setattr(grading.lab.client, "hgetall", refused)
+    with pytest.raises(ResponseError, match="^NOPERM"):
+        grading.engine.grade(run)
+
+
+@pytest.mark.feature("lab-grade-hash-fields")
 def test_a_save_after_one_unit_changes_queues_only_that_unit_s_field(
     grading: Run, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -141,6 +156,7 @@ def test_a_grade_stored_as_one_json_string_reads_back_and_its_next_save_stores_i
     grading.engine.save(replace(state, hold=7))
     assert client.type(name) == "hash"
     assert client.hgetall(name) == _fields(replace(state, hold=7))
+    assert (client.hget(name, "hold"), client.hget(name, "units")) == ("7", json.dumps([ref(item) for item in UNITS]))
     assert [command for command, _ in _writes(sent)] == ["DEL", "HSET"]
 
 

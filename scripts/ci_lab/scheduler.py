@@ -569,12 +569,14 @@ def grade_document(stored: StoredGrade) -> dict[str, Any]:
 
 def stored_grade(client: Any, key: str) -> StoredGrade | None:
     """Return the grade stored at key as Redis holds it: its hash fields, a JSON string written whole, which answers
-    HGETALL with a wrong type error and is read with GET, or None for no grade."""
+    HGETALL with a wrong type error and is read with GET, or None for no grade; any other error is raised."""
     from redis.exceptions import ResponseError
 
     try:
         return client.hgetall(key) or None
-    except ResponseError:
+    except ResponseError as error:
+        if not str(error).startswith("WRONGTYPE"):
+            raise
         return client.get(key)
 
 
