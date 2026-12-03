@@ -94,10 +94,9 @@ def test_launch_choices_skip_a_cached_claude_account_without_its_token(monkeypat
 
 @pytest.mark.parametrize(
     ("five_used", "expected_cap"),
-    [(10, 12), (50, 12), (80, 12), (93, 12), (97, 0)],
+    [(10, 6), (50, 4), (80, 3), (93, 2), (97, 0)],
 )
-@pytest.mark.feature("worker-cap-exhaustion")
-def test_worker_caps_run_to_the_ceiling_until_the_five_hour_window_is_exhausted(monkeypatch, five_used, expected_cap):
+def test_band_caps_follow_the_claude_five_hour_window_left(monkeypatch, five_used, expected_cap):
     result = balancer.ProbeResult(
         "a", "allowed", "NORMAL", 100 - five_used, balancer.QuotaWindow(used=five_used), balancer.QuotaWindow(used=0)
     )
@@ -105,6 +104,25 @@ def test_worker_caps_run_to_the_ceiling_until_the_five_hour_window_is_exhausted(
     monkeypatch.setattr(capacity.account_sessions, "sessions_by_account", lambda **_: {})
     monkeypatch.setattr(capacity.codex_router, "accounts", lambda env: [])
     (row,) = capacity.accounts({"AH_CC_TOKEN_a": "fake"}, 100)
+    assert (row.cap, row.five_left, row.week_left) == (expected_cap, 100 - five_used, 100)
+    assert row.state == ("CLOSED" if expected_cap == 0 else "DRAIN" if five_used >= 90 else "OPEN")
+
+
+@pytest.mark.parametrize(
+    ("five_used", "expected_cap"),
+    [(10, 12), (50, 12), (80, 12), (93, 12), (97, 0)],
+)
+@pytest.mark.feature("worker-cap-exhaustion")
+def test_worker_caps_run_to_the_ceiling_until_the_five_hour_window_is_exhausted(
+    monkeypatch: pytest.MonkeyPatch, five_used: int, expected_cap: int
+) -> None:
+    result = balancer.ProbeResult(
+        "a", "allowed", "NORMAL", 100 - five_used, balancer.QuotaWindow(used=five_used), balancer.QuotaWindow(used=0)
+    )
+    monkeypatch.setattr(balancer, "cached_observations", lambda **kw: [(100, result)])
+    monkeypatch.setattr(capacity.account_sessions, "sessions_by_account", lambda **_: {})
+    monkeypatch.setattr(capacity.codex_router, "accounts", lambda env: [])
+    (row,) = capacity.worker_accounts({"AH_CC_TOKEN_a": "fake"}, 100)
     assert (row.cap, row.five_left, row.week_left) == (expected_cap, 100 - five_used, 100)
     assert row.state == ("CLOSED" if expected_cap == 0 else "DRAIN" if five_used >= 90 else "OPEN")
 
@@ -121,7 +139,7 @@ def test_a_reset_window_raises_the_cap_and_the_effective_caps_on_the_next_tick(m
     (freed,) = capacity.accounts({"AH_CC_TOKEN_a": "fake"}, 300)
     assert (drained.state, drained.cap, drained.week_resets_at, drained.five_resets_at) == ("CLOSED", 0, 250, 200)
     assert (freed.five_resets_at, freed.week_resets_at) == (None, None)
-    assert (freed.state, freed.cap, freed.five_left, freed.week_left) == ("OPEN", 12, 100, 100)
+    assert (freed.state, freed.cap, freed.five_left, freed.week_left) == ("OPEN", 6, 100, 100)
     before = capacity.calculate(config, [drained], agents)
     after = capacity.calculate(config, [freed], agents)
     assert (before["effective"], before["placeable"]["claude"]) == ({"eng": 1, "ci": 0, "plan": 0, "review": 0}, 0)
@@ -2513,9 +2531,9 @@ def test_an_api_account_round_trips_through_the_route_argument(tmp_path, monkeyp
         ("codex", None, 96, "CLOSED", 0),
         ("codex", None, 92, "DRAIN", 6),
         ("codex", 0, None, "UNKNOWN", None),
-        ("claude", None, 27, "OPEN", 8),
+        ("claude", None, 27, "OPEN", 12),
         ("claude", 100, 27, "CLOSED", 0),
-        ("claude", 92, 27, "DRAIN", 2),
+        ("claude", 92, 27, "DRAIN", 12),
     ],
 )
 def test_aggregate_capacity_uses_the_codex_week_rule(monkeypatch, harness, five_used, week_used, state, cap):
@@ -2585,8 +2603,8 @@ def test_aggregate_capacity_keeps_missing_or_stale_codex_quota_unknown(monkeypat
 @pytest.mark.parametrize(
     ("environ", "high", "near"),
     [
-        ({"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}, 9, 0),
-        ({"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes", "AGENTIHOOKS_HIVE_SESSION_CEILING": "8"}, 5, 0),
+        ({"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}, 10, 0),
+        ({"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes", "AGENTIHOOKS_HIVE_SESSION_CEILING": "8"}, 6, 0),
     ],
 )
 def test_hive_workers_are_admitted_more_at_high_quota_and_fewer_near_a_limit(monkeypatch, environ, high, near):
@@ -2600,7 +2618,7 @@ def test_hive_workers_are_admitted_more_at_high_quota_and_fewer_near_a_limit(mon
         }
         return {"harness": "claude", "account": account, "kind": "pool", "sessions": 2, "quota": quota}
 
-    monkeypatch.setattr(aggregate, "current", lambda now: {"high": record("high", 4), "near": record("near", 92)})
+    monkeypatch.setattr(aggregate, "current", lambda now: {"high": record("high", 4), "near": record("near", 96)})
     rows = capacity.accounts(environ, 100, refresh=False)
     assert {row.name: capacity.free_seats(row) for row in rows} == {"high": high, "near": near}
     assert high + 2 > session_bands.TOP_BAND
@@ -2725,7 +2743,7 @@ def test_aggregate_capacity_reopens_a_claude_account_whose_later_probe_is_allowe
     monkeypatch.setattr(balancer, "cached_observations", lambda **kw: readings)
     monkeypatch.setattr(aggregate, "current", lambda now: {"claude:a": record})
     (row,) = capacity.accounts({"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}, 100, refresh=False)
-    assert (row.state, row.cap) == ("OPEN", 11)
+    assert (row.state, row.cap) == ("OPEN", 12)
 
 
 def test_two_names_holding_one_token_offer_one_account(monkeypatch, tmp_path):
