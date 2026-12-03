@@ -19,6 +19,11 @@ def member_loop(monkeypatch: pytest.MonkeyPatch) -> tuple[threading.Event, list[
     waits: list[float] = []
     monkeypatch.setattr(stop, "wait", lambda delay: waits.append(delay))
     new_event = threading.Event
+    iterations = iter(range(8))
+
+    def bounded_start(environ: Any, worker: Any, attempted: float) -> tuple[None, float]:
+        next(iterations)
+        return None, attempted
 
     def event() -> threading.Event:
         return stop if sys._getframe(1).f_globals.get("__name__") == daemon.__name__ else new_event()
@@ -30,7 +35,7 @@ def member_loop(monkeypatch: pytest.MonkeyPatch) -> tuple[threading.Event, list[
     monkeypatch.setattr(daemon, "hive_id", lambda: "member")
     monkeypatch.setattr(daemon, "_moved", lambda loaded: False)
     monkeypatch.setattr(daemon.quota_refresh, "refresh", lambda environ: None)
-    monkeypatch.setattr(daemon.quota_refresh, "start", lambda environ, worker, attempted: (None, attempted))
+    monkeypatch.setattr(daemon.quota_refresh, "start", bounded_start)
     monkeypatch.setattr(daemon.github_app_cli, "renew", lambda renewed, now: renewed)
     monkeypatch.setattr(daemon.bundle_refresh, "refresh", lambda bundled, now, environ: bundled)
     monkeypatch.setenv("AGENTIHOOKS_SCHEDULER_STATE_BACKEND", "redis")
