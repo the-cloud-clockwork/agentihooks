@@ -1,7 +1,10 @@
+import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -139,3 +142,92 @@ def test_unwritable_cache_keeps_uncached_selection(tree: Path, tmp_path: Path, m
     blocked.write_text("")
     monkeypatch.setenv("XDG_CACHE_HOME", str(blocked))
     assert type_gate.importers(tree, type_gate.sources(tree), {"hooks.pkg.sibling"}, False) == {"hooks/pkg/mod.py"}
+
+
+@pytest.mark.feature("prepush-import-parse-cache")
+def test_a_second_checkout_of_the_same_tree_reparses_no_sources(tree: Path, tmp_path: Path, parsed: list[str]) -> None:
+    copy = tmp_path / "copy"
+    shutil.copytree(tree, copy)
+    expected = type_gate.importers(tree, type_gate.sources(tree), {"hooks.lib"})
+    parsed.clear()
+    assert type_gate.importers(copy, type_gate.sources(copy), {"hooks.lib"}) == expected
+    assert parsed == []
+    cache = Path(os.environ["XDG_CACHE_HOME"])
+    assert [path for path in cache.rglob("*") if path.is_file()] == [cache / "agentihooks/type-imports/imports.json"]
+
+
+@pytest.mark.feature("prepush-import-parse-cache")
+def test_default_cache_is_one_file_in_an_existing_user_cache_folder(
+    tree: Path, tmp_path: Path, parsed: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    folder = home / ".cache/agentihooks/type-imports"
+    folder.mkdir(parents=True)
+    monkeypatch.delenv("XDG_CACHE_HOME")
+    monkeypatch.setenv("HOME", str(home))
+    files = type_gate.sources(tree)
+    type_gate.importers(tree, files, {"hooks.lib"})
+    parsed.clear()
+    type_gate.importers(tree, files, {"hooks.lib"})
+    assert parsed == []
+    assert [path for path in home.rglob("*") if path.is_file()] == [folder / "imports.json"]
+
+
+@pytest.mark.feature("prepush-import-parse-cache")
+def test_cache_writes_stay_inside_the_cache_folder(
+    tree: Path, tmp_path: Path, parsed: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    blocked = tmp_path / "not-a-directory"
+    blocked.write_text("")
+    monkeypatch.setattr(tempfile, "tempdir", str(blocked))
+    files = type_gate.sources(tree)
+    type_gate.importers(tree, files, {"hooks.lib"})
+    parsed.clear()
+    type_gate.importers(tree, files, {"hooks.lib"})
+    assert parsed == []
+
+
+@pytest.mark.feature("prepush-import-parse-cache")
+def test_a_changed_grader_reparses_every_source_once(
+    tree: Path, tmp_path: Path, parsed: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = type_gate.sources(tree)
+    type_gate.importers(tree, files, {"hooks.lib"})
+    grader = tmp_path / "type_gate.py"
+    grader.write_bytes(Path(type_gate.__file__).read_bytes() + b"\n")
+    monkeypatch.setattr(type_gate, "__file__", str(grader))
+    parsed.clear()
+    type_gate.importers(tree, files, {"hooks.lib"})
+    assert parsed == files
+    parsed.clear()
+    type_gate.importers(tree, files, {"hooks.lib"})
+    assert parsed == []
+
+
+@pytest.mark.feature("prepush-import-parse-cache")
+@pytest.mark.parametrize("shape", ["null", "number", "list", "stale"])
+def test_malformed_cached_entry_reparses_only_its_source(tree: Path, parsed: list[str], shape: str) -> None:
+    files = type_gate.sources(tree)
+    expected = type_gate.importers(tree, files, {"hooks.lib"})
+    digest = hashlib.sha256((tree / "hooks/user.py").read_bytes()).hexdigest()
+    entry = {"null": None, "number": 5, "list": [digest, ["hooks.far"]], "stale": f"{'0' * 64}\0hooks.far"}[shape]
+    (cache,) = Path(os.environ["XDG_CACHE_HOME"]).rglob("*.json")
+    document = json.loads(cache.read_text())
+    document["sources"]["hooks/user.py"] = entry
+    cache.write_text(json.dumps(document))
+    parsed.clear()
+    assert type_gate.importers(tree, files, {"hooks.lib"}) == expected
+    assert parsed == ["hooks/user.py"]
+
+
+@pytest.mark.feature("prepush-import-parse-cache")
+def test_cached_sources_that_are_not_a_mapping_reparse_every_source(tree: Path, parsed: list[str]) -> None:
+    files = type_gate.sources(tree)
+    expected = type_gate.importers(tree, files, {"hooks.lib"})
+    (cache,) = Path(os.environ["XDG_CACHE_HOME"]).rglob("*.json")
+    document = json.loads(cache.read_text())
+    document["sources"] = []
+    cache.write_text(json.dumps(document))
+    parsed.clear()
+    assert type_gate.importers(tree, files, {"hooks.lib"}) == expected
+    assert parsed == files
