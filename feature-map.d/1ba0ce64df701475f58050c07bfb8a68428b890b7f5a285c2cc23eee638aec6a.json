@@ -1,0 +1,12 @@
+{
+  "id": "ledger-comment-amend-reported",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-comment-amend-reported",
+  "behaviour": "When an agent's status comment amends its own latest comment on an item instead of adding a row, the ledger write reply maps the op id to the id of the comment it replaced, and the ledger comment command prints amended with that id beside posted; a comment that adds a row prints only posted and its reply carries no amended map.",
+  "seam": "scripts.swarm_ledger.api.mutations.answer reply amended map, and scripts.swarm_ledger.ledger.cmd_comment output through ledger.posted",
+  "tests": [
+    "tests/swarm_ledger/test_comment_amend.py::test_a_second_comment_by_its_author_prints_the_comment_it_amended",
+    "tests/swarm_ledger/test_comment_amend.py::test_the_write_reply_maps_an_amending_op_to_the_comment_it_replaced",
+    "tests/swarm_ledger/test_comment_amend.py::test_a_comment_after_another_authors_comment_adds_a_row_and_names_no_amend"
+  ]
+}
