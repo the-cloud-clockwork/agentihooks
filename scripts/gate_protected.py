@@ -43,7 +43,6 @@ LEDGER_SELECT_OUTPUT = {"ledger": "${{ steps.select.outputs.ledger }}"}
 FROZEN = "tests/registry/FROZEN_GATES.json"
 LAB_VERDICT_JOB = "lab-verdict"
 LAB_AUTHORITY_JOB = "lab-authority"
-LAB_AUTHORITY_GATES = ("unit", "unit-selected")
 LAB_CLAUSE_PREFIX = f"fromJSON(needs.{LAB_VERDICT_JOB}.outputs.authoritative || '{{}}')"
 LAB_AUTHORITY_PREFIX = f"fromJSON(needs.{LAB_AUTHORITY_JOB}.outputs.authoritative || '{{}}')"
 LAB_UPSTREAM = frozenset({"reuse", LAB_VERDICT_JOB})
@@ -335,8 +334,8 @@ def _quick_authority(base: dict[str, Any], head: dict[str, Any]) -> bool:
 def _lab_problems(base: dict[str, Any], head: dict[str, Any], gate: dict[str, Any]) -> list[str]:
     """Refuse a lab verdict job, a lab authority job or a gate condition off its reviewed form.
 
-    A gate whose base condition reads the lab verdict keeps that condition exactly, except that a unit shard may read
-    its lab clause from the lab authority job instead while that job is a reviewed lab verdict rendering cut after its
+    A gate whose base condition reads the lab verdict keeps that condition exactly, except that it may read its own lab
+    clause from the lab authority job instead while that job is a reviewed lab verdict rendering cut after its
     authority read. Any other gate reads the lab verdict or the lab authority job, or the needs context by a computed
     key or as a whole, only through its base condition plus its exact lab clause. The lab verdict job may gain the
     grader checkout's parser and lint tool locks on its exact dependency install, and never loses them. It may also
@@ -360,7 +359,7 @@ def _lab_problems(base: dict[str, Any], head: dict[str, Any], gate: dict[str, An
         if LAB_VERDICT_JOB in str(reviewed).lower():
             clause = f"['{need}'] != true"
             moved = str(reviewed).replace(LAB_CLAUSE_PREFIX + clause, LAB_AUTHORITY_PREFIX + clause)
-            return condition != reviewed and not (quick and need in LAB_AUTHORITY_GATES and condition == moved)
+            return condition != reviewed and not (quick and condition == moved)
         lab_reads = (job in str(condition).lower() for job in (LAB_VERDICT_JOB, LAB_AUTHORITY_JOB))
         reads = any(lab_reads) or _reads_needs_freely(str(condition))
         return reads and condition not in (reviewed, lab_clause(reviewed, need))

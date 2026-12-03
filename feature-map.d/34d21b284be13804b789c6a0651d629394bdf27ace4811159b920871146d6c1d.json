@@ -2,10 +2,10 @@
   "id": "protected-grader-quick-lab-authority-job",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-grader-quick-authority-job",
-  "behaviour": "The protected grader admits a lab-authority job in the workflow that holds Gate — Required only when it is a lab verdict rendering the base accepts, cut after its authority read with only its authoritative output, and refuses any other lab-authority job. While that cut job is in the head, the unit and unit-selected jobs may read their lab clause from needs.lab-authority instead of needs.lab-verdict, and its not_gates wiring exemption counts. Every other read of lab-authority in a gate condition is refused, a base that already wires the job keeps the head to the exact cut, and the lab verdict job itself keeps its reviewed renderings.",
+  "behaviour": "The protected grader admits a lab-authority job in the workflow that holds Gate — Required only when it is a lab verdict rendering the base accepts, cut after its authority read with only its authoritative output, and refuses any other lab-authority job. While that cut job is in the head, a gate whose reviewed condition holds its own lab clause, unit and unit-selected among them, may read that clause from needs.lab-authority instead of needs.lab-verdict, and its not_gates wiring exemption counts. Every other read of lab-authority in a gate condition is refused, a base that already wires the job keeps the head to the exact cut, and the lab verdict job itself keeps its reviewed renderings.",
   "seam": "scripts.gate_protected.grade over the repository workflows and wiring config, through scripts.gate_protected._lab_problems and scripts.ci_wiring.check",
   "tests": [
-    "tests/test_gate_protected_lab_authority.py::test_the_cut_job_and_its_exemption_grade_green_with_any_shard_moved_onto_it",
+    "tests/test_gate_protected_lab_authority.py::test_the_cut_job_and_its_exemption_grade_green_with_any_lab_gated_job_moved_onto_it",
     "tests/test_gate_protected_lab_authority.py::test_the_cut_job_without_its_exemption_is_unwired",
     "tests/test_gate_protected_lab_authority.py::test_an_authority_job_off_the_cut_is_red_and_gains_neither_its_exemption_nor_the_shards",
     "tests/test_gate_protected_lab_authority.py::test_a_shard_reading_the_authority_job_is_red_while_the_head_has_no_cut_job",

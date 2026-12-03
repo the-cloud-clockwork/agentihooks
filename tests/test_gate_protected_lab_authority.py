@@ -138,9 +138,9 @@ OTHER_READS: dict[str, tuple[str, Callable[[str], str]]] = {
         "select",
         lambda condition: condition.removesuffix(" }}") + " && NEEDS.LAB-AUTHORITY.outputs.authoritative != '' }}",
     ),
-    "a lab gated job beside the shards": (
+    "a lab gated job reading another gate key": (
         "lint",
-        lambda condition: condition.replace(_clause(VERDICT, "lint"), _clause(QUICK, "lint")),
+        lambda condition: condition.replace(_clause(VERDICT, "lint"), _clause(QUICK, "docs")),
     ),
     "another gate key": (
         "unit",
@@ -166,9 +166,9 @@ OTHER_READS: dict[str, tuple[str, Callable[[str], str]]] = {
 
 
 @pytest.mark.feature("protected-grader-quick-lab-authority-job")
-@pytest.mark.parametrize("moved", [(), ("unit",), ("unit-selected",), SHARDS])
+@pytest.mark.parametrize("moved", [(), ("unit",), ("unit-selected",), SHARDS, ("lint",)])
 @pytest.mark.parametrize("pin", [False, True])
-def test_the_cut_job_and_its_exemption_grade_green_with_any_shard_moved_onto_it(
+def test_the_cut_job_and_its_exemption_grade_green_with_any_lab_gated_job_moved_onto_it(
     moved: tuple[str, ...], pin: bool
 ) -> None:
     assert _grade(_wired(lambda job: _cut(_pinned(job) if pin else job), moved)) == []
