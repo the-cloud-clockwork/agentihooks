@@ -363,28 +363,32 @@ def test_recorded_replay_adds_only_hashed_measured_direct_cases(
     if mode not in {"valid", "selector", "parameterized"}:
         with pytest.raises(ValueError):
             replay.prepare(folder)
-        return
-    replay.prepare(folder)
-    assert refinements[0][0]["scripts/ci_gate_queue.py"][1] == [original_selector, added_path]
-    assert refinements[0][1] == [added_node.partition("[")[0]]
-    if mode == "parameterized":
-        cheap = "tests/test_retained.py::test_cheap"
-        tails = ["tests/test_retained.py::test_tail_a", "tests/test_retained.py::test_tail_b"]
-        durations = {added_node: 19.0, cheap: 5.0, **dict.fromkeys(tails, 600.0)}
-        split = replay.measured.split_tests(set(durations), durations, 12, {added_node, cheap}, refinements[0][1])
-        assert split is not None
-        assert split["head"] == [added_node]
-        assert Counter(split["head"] + [node for tail in split["slices"] for node in tail]) == Counter(durations.keys())
-        from scripts.ci_mutation.killers import KillMemory
+    else:
+        replay.prepare(folder)
+        assert refinements[0][0]["scripts/ci_gate_queue.py"][1] == [original_selector, added_path]
+        assert refinements[0][1] == [added_node.partition("[")[0]]
+        if mode == "parameterized":
+            cheap = "tests/test_retained.py::test_cheap"
+            tails = ["tests/test_retained.py::test_tail_a", "tests/test_retained.py::test_tail_b"]
+            durations = {added_node: 19.0, cheap: 5.0, **dict.fromkeys(tails, 600.0)}
+            split = replay.measured.split_tests(set(durations), durations, 12, {added_node, cheap}, refinements[0][1])
+            assert split is not None
+            assert split["head"] == [added_node]
+            assert Counter(split["head"] + [node for tail in split["slices"] for node in tail]) == Counter(
+                durations.keys()
+            )
+            from scripts.ci_mutation.killers import KillMemory
 
-        memory = KillMemory(
-            tmp_path / "killers", {"scripts.ci_gate_queue.": [added_path, "tests/test_retained.py"]}, refinements[0][1]
-        )
-        assert memory.order(mutant, [cheap, added_node]) == [added_node, cheap]
-    assert writes[-1][1] == original_rows + added_rows
-    assert writes[-1][0] != plan["keys"][0]
-    assert (source / added_path).read_bytes() == files[added_path]
-    assert (source / "tests/test_retained.py").read_bytes() == files["tests/test_retained.py"]
-    manifest = json.loads((folder / "manifest.json").read_text())
-    assert manifest["supplemental"]["sha256"] == supplement["sha256"]
-    assert manifest["original_stats_key"] == plan["keys"][0]
+            memory = KillMemory(
+                tmp_path / "killers",
+                {"scripts.ci_gate_queue.": [added_path, "tests/test_retained.py"]},
+                refinements[0][1],
+            )
+            assert memory.order(mutant, [cheap, added_node]) == [added_node, cheap]
+        assert writes[-1][1] == original_rows + added_rows
+        assert writes[-1][0] != plan["keys"][0]
+        assert (source / added_path).read_bytes() == files[added_path]
+        assert (source / "tests/test_retained.py").read_bytes() == files["tests/test_retained.py"]
+        manifest = json.loads((folder / "manifest.json").read_text())
+        assert manifest["supplemental"]["sha256"] == supplement["sha256"]
+        assert manifest["original_stats_key"] == plan["keys"][0]
