@@ -5,6 +5,8 @@ from typing import Any
 import pytest
 import yaml
 
+from scripts import gate_protected
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -48,8 +50,12 @@ def test_quick_authority_reads_only_the_protected_prefix() -> None:
     expected = deepcopy(verdict)
     expected["outputs"] = {"authoritative": "${{ steps.authority.outputs.authoritative }}"}
     authority = next(index for index, step in enumerate(expected["steps"]) if step.get("id") == "authority")
-    expected["steps"] = expected["steps"][: authority + 1]
+    expected["steps"] = [
+        gate_protected.LAB_PINNED_INSTALL if step == gate_protected.LAB_INSTALL else step
+        for step in expected["steps"][: authority + 1]
+    ]
     assert jobs.get("lab-authority") == expected
+    assert gate_protected.LAB_PINNED_INSTALL in expected["steps"]
     assert len(expected["steps"]) == 4
     assert verdict["steps"][-1]["id"] == "verdict"
     assert "lab-verdict" in jobs["gate-required"]["needs"]
