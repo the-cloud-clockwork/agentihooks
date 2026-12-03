@@ -163,6 +163,11 @@ def plan(root: Path, base: str, grade: Path) -> list[tuple[str, list[str]]]:
 
 def run(root: Path, base: str, execute: Callable[..., subprocess.CompletedProcess] = subprocess.run) -> int:
     stamp = stamp_path(root)
+    head = _git(root, "rev-parse", "HEAD")
+    expected = os.environ.get("AGENTIHOOKS_PREPUSH_HEAD")
+    if expected and expected != head:
+        print("ci_prepush: HEAD changed before the tracked run started; run again on the current commit.")
+        return 1
     stamp.unlink(missing_ok=True)
     if _git(root, "status", "--porcelain", "--untracked-files=no"):
         print("ci_prepush: commit or set aside the tracked changes first; the gates grade HEAD.")
@@ -183,7 +188,9 @@ def run(root: Path, base: str, execute: Callable[..., subprocess.CompletedProces
     if failed:
         print(f"ci_prepush: {', '.join(failed)} failed; fix them, commit and run again before pushing.")
         return 1
-    head = _git(root, "rev-parse", "HEAD")
+    if _git(root, "rev-parse", "HEAD") != head:
+        print("ci_prepush: HEAD changed during the run; run again on the current commit.")
+        return 1
     stamp.write_text(head)
     print(f"ci_prepush: every cheap gate passed on {head[:12]}; push it.")
     return 0

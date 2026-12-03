@@ -47,8 +47,8 @@ GATE_FAILED = (
     "Run python -m scripts.ci_prepush there, fix what fails and commit."
 )
 GATE_SLOW = (
-    "The pre push gate did not finish in {seconds:g} s in {path}, so the stop hook did not push it. "
-    "Run python -m scripts.ci_prepush there and commit."
+    "The pre push gate is still running in {path}, so the stop hook did not push it. "
+    "A later stop observes the same run."
 )
 GATE_LATE = (
     "The stop hook had too little time left to run the pre push gate in {path}, so it did not push it. "
@@ -116,7 +116,7 @@ def gate_refusal(tree: Tree, budget: "Callable[[], float]") -> str | None:
     if passed(tree.path):
         return None
     if status == "running":
-        return GATE_SLOW.format(path=tree.path, seconds=round(seconds, 1))
+        return GATE_SLOW.format(path=tree.path)
     return GATE_FAILED.format(path=tree.path)
 
 

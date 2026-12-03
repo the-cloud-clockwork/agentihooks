@@ -1,4 +1,3 @@
-import re
 import subprocess
 import time
 from pathlib import Path
@@ -639,21 +638,30 @@ def test_a_count_git_cannot_answer_is_zero(tmp_path):
     assert count(tmp_path, "HEAD") == 0
 
 
-def install_gate(rig, code, before=""):
+def install_gate(rig: Any, code: int | str, before: str = "") -> Path:
     log = rig.root / "gate.log"
     gate = rig.tree / "scripts" / "ci_prepush"
     gate.mkdir(parents=True)
+    (rig.tree / ".gitignore").write_text("__pycache__/\n")
     (rig.tree / "scripts" / "__init__.py").write_text("")
     (gate / "__init__.py").write_text("")
+    success = (
+        "if head == subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip():\n"
+        "    gitdir = subprocess.check_output(['git', 'rev-parse', '--absolute-git-dir'], text=True).strip()\n"
+        "    (Path(gitdir) / 'ci_prepush').write_text(head)\n"
+        if code == 0
+        else ""
+    )
     (gate / "__main__.py").write_text(
-        "import os\n"
+        "import os, subprocess\nfrom pathlib import Path\n"
+        "head = os.environ.get('AGENTIHOOKS_PREPUSH_HEAD') or subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()\n"
         f"with open({str(log)!r}, 'a') as log:\n"
         "    log.write(os.getcwd() + ' ' + os.environ.get('AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN', '') + '\\n')\n"
         "print('gate output')\n"
         "print('gate errors', file=__import__('sys').stderr)\n"
-        f"{before}raise SystemExit({code})\n"
+        f"{before}{success}raise SystemExit({code})\n"
     )
-    git(rig.tree, "add", "scripts")
+    git(rig.tree, "add", "scripts", ".gitignore")
     git(rig.tree, "commit", "-m", "gate")
     return log
 
@@ -715,23 +723,43 @@ def gone(pid):
     return False
 
 
-def test_a_pre_push_gate_past_its_timeout_is_killed_with_its_children_and_keeps_the_branch_off_origin(monkeypatch, rig):
+def release_gate(rig: Any, release: Path) -> None:
+    from scripts.ci_prepush import stamp_path
+
+    release.touch()
+    state = stamp_path(rig.tree).with_name("ci_prepush.run")
+    deadline = time.monotonic() + 10
+    while len(state.read_text().split()) < 3 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert len(state.read_text().split()) == 3
+
+
+def test_a_pre_push_gate_past_its_timeout_keeps_running_with_its_children_off_origin(
+    monkeypatch: pytest.MonkeyPatch, rig: Any
+) -> None:
     rig.ledger.task["pr_url"] = "https://github.com/o/r/pull/7"
-    pid = rig.root / "child.pid"
+    pid, release = rig.root / "child.pid", rig.root / "release"
+    child = f"from pathlib import Path\nimport time\nwhile not Path({str(release)!r}).exists():\n    time.sleep(0.01)\n"
     slow = (
-        "import subprocess, time\n"
-        "import sys\n"
-        "stubborn = 'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(300)'\n"
-        "child = subprocess.Popen([sys.executable, '-c', stubborn])\n"
-        f"open({str(pid)!r}, 'w').write(str(child.pid))\n"
-        "time.sleep(30)\n"
+        "import sys, time\n"
+        f"child = subprocess.Popen([sys.executable, '-c', {child!r}])\n"
+        f"Path({str(pid)!r}).write_text(str(child.pid))\n"
+        f"while not Path({str(release)!r}).exists():\n    time.sleep(0.01)\n"
+        "child.wait()\n"
     )
     install_gate(rig, 0, before=slow)
     monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", RESERVE_S + 2.26)
-    rig.ticks[:] = [0.0]
-    decision = rig.stop(started=0.0)
-    assert (decision.allowed, decision.reason) == (False, f"{TEMPLATE} {GATE_SLOW.format(path=rig.tree, seconds=2.3)}")
-    assert rig.remote_head() == ""
+    try:
+        rig.ticks[:] = [0.0]
+        decision = rig.stop(started=0.0)
+        assert (decision.allowed, decision.reason) == (
+            False,
+            f"{TEMPLATE} {GATE_SLOW.format(path=rig.tree, seconds=2.3)}",
+        )
+        assert rig.remote_head() == ""
+        assert not gone(int(pid.read_text()))
+    finally:
+        release_gate(rig, release)
     assert gone(int(pid.read_text()))
 
 
@@ -762,30 +790,41 @@ def slow_origin(rig, seconds):
 
 
 @pytest.mark.wall_clock
-def test_under_a_slow_push_a_later_gate_is_killed_with_the_reserve_left_inside_the_stop_condition(monkeypatch, rig):
+def test_under_a_slow_push_a_later_gate_keeps_running_with_the_reserve_inside_the_stop_condition(
+    monkeypatch: pytest.MonkeyPatch, rig: Any
+) -> None:
+    from scripts.ci_prepush import tracked
+
     rig.ledger.task["pr_url"] = "https://github.com/o/r/pull/7"
     second_tree_with_work(rig)
-    log = install_gate(rig, 0, before="import time\ntime.sleep(30)\n")
+    release = rig.root / "release"
+    log = install_gate(
+        rig,
+        0,
+        before=f"import time\nwhile not Path({str(release)!r}).exists():\n    time.sleep(0.01)\n",
+    )
     slow_origin(rig, 2)
     timeout = RESERVE_S + FLOOR_S + 4
     monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", timeout)
-    started = time.monotonic()
-    decision = rig.stop()
-    took = time.monotonic() - started
-    assert git(rig.seed, "ls-remote", str(rig.origin), f"refs/heads/{BRANCH}-2")
-    assert rig.remote_head() == ""
-    assert log.read_text() == f"{rig.tree} \n"
-    slow = re.fullmatch(
-        re.escape(f"{TEMPLATE} The pre push gate did not finish in ")
-        + r"(\d+(?:\.\d)?)"
-        + re.escape(
-            f" s in {rig.tree}, so the stop hook did not push it. Run python -m scripts.ci_prepush there and commit."
-        ),
-        decision.reason,
-    )
-    assert slow
-    assert FLOOR_S <= float(slow.group(1)) <= timeout - RESERVE_S - 2
-    assert 2 <= took <= timeout - RESERVE_S + 0.5
+    observed, original = [], tracked.observe
+
+    def observe(root: Path, seconds: float) -> str:
+        observed.append(seconds)
+        return original(root, seconds)
+
+    monkeypatch.setattr(tracked, "observe", observe)
+    try:
+        started = time.monotonic()
+        decision = rig.stop()
+        took = time.monotonic() - started
+        assert git(rig.seed, "ls-remote", str(rig.origin), f"refs/heads/{BRANCH}-2")
+        assert rig.remote_head() == ""
+        assert log.read_text() == f"{rig.tree} \n"
+        assert decision.reason == f"{TEMPLATE} {GATE_SLOW.format(path=rig.tree, seconds=round(observed[0], 1))}"
+        assert FLOOR_S <= observed[0] <= timeout - RESERVE_S - 2
+        assert 2 <= took <= timeout - RESERVE_S + 0.5
+    finally:
+        release_gate(rig, release)
 
 
 @pytest.mark.wall_clock
@@ -806,22 +845,20 @@ def test_under_a_slow_push_a_later_gate_with_less_than_the_floor_left_never_star
     assert 1 <= took <= timeout
 
 
-def test_a_gate_left_exactly_the_floor_is_started_with_that_budget(monkeypatch, rig):
+def test_a_gate_left_exactly_the_floor_is_started_with_that_budget(monkeypatch: pytest.MonkeyPatch, rig: Any) -> None:
+    from scripts.ci_prepush import tracked
+
     install_gate(rig, 0)
     waits = []
 
-    class Gate:
-        def wait(self, seconds):
-            waits.append(seconds)
-            return 0
+    def observe(root: Path, seconds: float) -> str:
+        assert root == rig.tree
+        waits.append(seconds)
+        return "running"
 
-    monkeypatch.setattr(
-        push_stop,
-        "subprocess",
-        SimpleNamespace(Popen=lambda *a, **kw: Gate(), DEVNULL=subprocess.DEVNULL, TimeoutExpired=TimeoutError),
-    )
+    monkeypatch.setattr(tracked, "observe", observe)
     tree = push_stop.Tree(rig.tree, BRANCH, False, 1, 1)
-    assert push_stop.gate_refusal(tree, lambda: FLOOR_S) is None
+    assert push_stop.gate_refusal(tree, lambda: FLOOR_S) == GATE_SLOW.format(path=rig.tree, seconds=FLOOR_S)
     assert waits == [FLOOR_S]
     assert push_stop.gate_refusal(tree, lambda: FLOOR_S - 0.01) == GATE_LATE.format(path=rig.tree)
     assert waits == [FLOOR_S]

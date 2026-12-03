@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 
 from scripts import ci_prepush
+from scripts.ci_prepush import tracked
 from scripts.gates import push_stop
 from tests.gates.test_push_stop import FLOOR_S, RESERVE_S, git, install_gate
 from tests.gates.test_push_stop import rig as rig
@@ -174,3 +175,15 @@ def test_a_zero_exit_without_a_current_stamp_never_authorizes_a_push(rig: Any) -
     assert not rig.stop().allowed
     assert rig.remote_head() == ""
     assert len(log.read_text().splitlines()) == 1
+
+
+@pytest.mark.feature("prepush-stop-tracked-run")
+def test_a_failed_run_is_not_restarted_for_the_same_commit(rig: Any) -> None:
+    rig.ledger.task["pr_url"] = "https://github.com/o/r/pull/7"
+    log = install_gate(rig, 1)
+
+    assert not rig.stop().allowed
+    assert tracked.observe(rig.tree, FLOOR_S) == "failed"
+    assert not rig.stop().allowed
+    assert len(log.read_text().splitlines()) == 1
+    assert rig.remote_head() == ""

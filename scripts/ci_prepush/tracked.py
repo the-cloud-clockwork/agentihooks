@@ -41,7 +41,10 @@ def observe(root: Path, seconds: float) -> Literal["running", "failed", "passed"
 def work(root: Path, head: str, state: Path, descriptor: int) -> int:
     with os.fdopen(descriptor, "a"):
         started = time.monotonic()
-        code = subprocess.run([sys.executable, "-m", "scripts.ci_prepush"], cwd=root).returncode
+        env = {**os.environ, "AGENTIHOOKS_PREPUSH_HEAD": head}
+        code = subprocess.run(
+            [sys.executable, "-m", "scripts.ci_prepush"], cwd=root, env=env, pass_fds=(descriptor,)
+        ).returncode
         state.write_text(f"{head} {code} {time.monotonic() - started:.6f}")
     return code
 
