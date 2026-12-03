@@ -261,66 +261,77 @@ def test_park_refuses_a_task_with_no_open_dependency(parked, capsys):
     _refused(parked, capsys, "the task has no open dependency to park on; finish it instead")
 
 
-def test_park_refuses_when_no_open_dependency_records_a_branch(parked, capsys):
-    parked[1].rows["a"]["branch"] = ""
-    _refused(parked, capsys, "no open dependency records a branch, so there is nothing to stack on")
+def _stacked_on_dev(blockers: str) -> list[list[str]]:
+    body = f"Parked on branch `eng-t1` until {blockers} is done. Stacked base `{BASE}`. {NOTE}"
+    return [
+        ["git", "ls-remote", "--heads", "origin", "eng-t1"],
+        ["git", "rev-parse", "HEAD"],
+        ["git", "status", "--porcelain"],
+        *LOCATE,
+        ["git", "fetch", "origin", "dev"],
+        ["git", "merge-base", "HEAD", "origin/dev"],
+        ["git", "rev-list", "--count", BASE],
+        ["gh", "api", COMMENTS, "-f", f"body={body}"],
+        REMOVE,
+    ]
+
+
+@pytest.mark.feature("swarm-park-branchless-dependency-on-dev")
+@pytest.mark.parametrize("kind", [{}, {"kind": "ci"}])
+def test_park_stacks_on_dev_when_the_only_open_dependency_is_a_branchless_code_or_ci_task(
+    parked: Parked, kind: dict[str, str]
+) -> None:
+    _, ledger, _, shell, doc = parked
+    ledger.rows["a"].update({"branch": "", **kind})
+    assert park(doc) == 0
+    assert ("t1", {"parked_on": ["a"], "stacked_base": BASE, "parked_repos": []}, AGENT) in ledger.updates
+    assert shell.calls == _stacked_on_dev("a")
 
 
 def _branchless_ops(ledger):
     ledger.rows["a"].update({"kind": "ops", "branch": "", "state": "claimed"})
 
 
+@pytest.mark.feature("swarm-park-branchless-dependency-on-dev")
 @pytest.mark.parametrize("kind", [{}, {"kind": "ci"}, {"kind": "plan"}])
-def test_park_refuses_a_branchless_code_ci_or_plan_dependency_beside_a_branchless_ops_one(parked, capsys, kind):
-    _branchless_ops(parked[1])
-    parked[1].rows["c"] = {"id": "c", "title": "Ship the queue", "state": "claimed", "lane": "eng", **kind}
-    parked[1].rows["t1"]["depends_on"] = ["a", "b", "c"]
-    _refused(parked, capsys, "no open dependency records a branch, so there is nothing to stack on")
+def test_park_stacks_on_dev_with_a_branchless_code_ci_or_plan_dependency_beside_a_branchless_ops_one(
+    parked: Parked, kind: dict[str, str]
+) -> None:
+    _, ledger, _, shell, doc = parked
+    _branchless_ops(ledger)
+    ledger.rows["c"] = {"id": "c", "title": "Ship the queue", "state": "claimed", "lane": "eng", **kind}
+    ledger.rows["t1"]["depends_on"] = ["a", "b", "c"]
+    assert park(doc) == 0
+    assert ("t1", {"parked_on": ["a", "c"], "stacked_base": BASE, "parked_repos": []}, AGENT) in ledger.updates
+    assert shell.calls == _stacked_on_dev("a, c")
 
 
 @pytest.mark.parametrize("kind", ["ops", "tune", "troubleshoot", "research"])
-def test_park_stacks_on_dev_when_every_open_dependency_is_a_branchless_non_code_task(parked, capsys, kind):
+def test_park_stacks_on_dev_when_every_open_dependency_is_a_branchless_non_code_task(
+    parked: Parked, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
     _, ledger, _, shell, doc = parked
     _branchless_ops(ledger)
     ledger.rows["a"]["kind"] = kind
     assert park(doc) == 0
     assert ("t1", {"parked_on": ["a"], "stacked_base": BASE, "parked_repos": []}, AGENT) in ledger.updates
-    body = f"Parked on branch `eng-t1` until a is done. Stacked base `{BASE}`. {NOTE}"
-    assert shell.calls == [
-        ["git", "ls-remote", "--heads", "origin", "eng-t1"],
-        ["git", "rev-parse", "HEAD"],
-        ["git", "status", "--porcelain"],
-        *LOCATE,
-        ["git", "fetch", "origin", "dev"],
-        ["git", "merge-base", "HEAD", "origin/dev"],
-        ["git", "rev-list", "--count", BASE],
-        ["gh", "api", COMMENTS, "-f", f"body={body}"],
-        REMOVE,
-    ]
+    assert shell.calls == _stacked_on_dev("a")
     assert json.loads(capsys.readouterr().out)["stacked_base"] == BASE
 
 
 @pytest.mark.feature("swarm-park-branchless-dependency-on-dev")
-def test_park_stacks_on_dev_when_the_only_open_dependency_is_a_branchless_plan_task(parked, capsys):
+def test_park_stacks_on_dev_when_the_only_open_dependency_is_a_branchless_plan_task(parked: Parked) -> None:
     store, ledger, _, shell, doc = parked
     ledger.rows["a"].update({"kind": "plan", "lane": "plan", "branch": "", "state": "claimed"})
     assert park(doc) == 0
     assert ("t1", {"parked_on": ["a"], "stacked_base": BASE, "parked_repos": []}, AGENT) in ledger.updates
-    body = f"Parked on branch `eng-t1` until a is done. Stacked base `{BASE}`. {NOTE}"
-    assert shell.calls == [
-        ["git", "ls-remote", "--heads", "origin", "eng-t1"],
-        ["git", "rev-parse", "HEAD"],
-        ["git", "status", "--porcelain"],
-        *LOCATE,
-        ["git", "fetch", "origin", "dev"],
-        ["git", "merge-base", "HEAD", "origin/dev"],
-        ["git", "rev-list", "--count", BASE],
-        ["gh", "api", COMMENTS, "-f", f"body={body}"],
-        REMOVE,
-    ]
+    assert shell.calls == _stacked_on_dev("a")
     assert store.handoff("sw", "t1") == doc.read_text()
     assert [a.state for a in store.agents("sw") if a.name == AGENT] == ["finished"]
+    ledger.rows["a"].update({"branch": "eng-a", "state": "pr"})
     assert not task_dependencies.ready(ledger.rows["t1"], ledger.rows)
+    ledger.rows["a"]["state"] = "done"
+    assert task_dependencies.ready(ledger.rows["t1"], ledger.rows)
 
 
 def test_park_refuses_a_malformed_document(parked, capsys):
