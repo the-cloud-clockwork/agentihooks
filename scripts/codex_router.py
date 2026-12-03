@@ -787,7 +787,6 @@ def main(
             try:
                 active, account = _native_default_account(active, run)
             except RoutingError:
-                launch_preference.remember("codex", "bare", active)
                 print(f"agentihooks codex: {exc}", file=sys.stderr)
                 _report(report, status="failed", error=str(exc))
                 lock.close()

@@ -16,6 +16,7 @@
     "tests/routing/test_launch_preference.py::test_each_harness_keeps_its_own_preference",
     "tests/routing/test_launch_preference.py::test_a_corrupt_preference_file_fails_open_to_the_pool",
     "tests/routing/test_launch_preference.py::test_cmd_claude_falls_back_to_bare_without_capacity",
-    "tests/routing/test_launch_preference.py::test_cmd_claude_fails_closed_without_capacity_on_a_forced_route"
+    "tests/routing/test_launch_preference.py::test_cmd_claude_fails_closed_without_capacity_on_a_forced_route",
+    "tests/test_codex_router.py::test_a_launch_whose_bare_login_is_also_unavailable_keeps_the_pool_first"
   ]
 }

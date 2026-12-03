@@ -3,6 +3,7 @@ import json
 import subprocess
 import time
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -927,6 +928,19 @@ def test_an_open_route_with_no_seat_names_each_refused_credential(monkeypatch, t
     assert report.read_text() == (
         "status=failed\nerror=no signed in Codex account has a fresh reading and a free session under its quota band\n"
     )
+
+
+@pytest.mark.feature("bare-login-fallback-preference")
+def test_a_launch_whose_bare_login_is_also_unavailable_keeps_the_pool_first(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.routing import launch_preference
+
+    quotas = {"default": _quota(97.0), "alpha": _quota(97.0), "beta": _quota(97.0)}
+    rc, seen, report = _launch(monkeypatch, tmp_path, ENV, [], quotas)
+    assert (rc, seen) == (3, {})
+    assert "native default" not in report.read_text()
+    assert launch_preference.preferred("codex", {}) == "pool"
 
 
 def test_a_forced_route_to_an_unknown_account_never_lists_refused_credentials(monkeypatch, tmp_path):
