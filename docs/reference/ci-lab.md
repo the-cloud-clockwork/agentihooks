@@ -2749,16 +2749,23 @@ tick, and the first tick after the hold relays the held heads again. The hold li
 memory, as the scheduler's repository post hold does, so a restarted service tries the held heads
 on its first tick.
 
-A grade's state is one JSON document at `agentihooks-ci:grade:<run>`, where `<run>` is the grade
-key of the repository, head, base, class and grader revision. Live grades sit in
+A grade's state is the hash at `agentihooks-ci:grade:<run>`, where `<run>` is the grade
+key of the repository, head, base, class and grader revision. Each top level key of the state
+document is a field holding that key's JSON value, the `units` field holds the unit refs in order
+and each unit slot is the field `unit:<ref>`, so readers rebuild the units in that order whatever
+order the hash returns its fields in. A save reads the fields inside its transaction and writes
+only the fields whose value changed, removing those the state no longer holds: a pass that finishes
+one unit writes that unit's field alone, and a save that changes nothing writes no field. A grade
+stored as one JSON string, by a release before fields or by an audit's result, reads the same, and
+its next save replaces the string with the fields. Live grades sit in
 `agentihooks-ci:grades`, held heads in `agentihooks-ci:waiting`, a lane's latest run at
 `agentihooks-ci:lane:<repository>|<lane>|<class>`, a passing merge group grade at
 `agentihooks-ci:tree:<repository>|<tree>` and each head a [reconciliation](#reconciliation) took in
 at `agentihooks-ci:reconciled:<repository>|<head>` for a day. Every save of a live grade, and every compaction of one,
 increments its revision in the `agentihooks-ci:revisions` hash and writes the demand record of that
 revision, a JSON object of its revision, tier, hits and job ids, to the `agentihooks-ci:records`
-hash, both under `<run>` and in one transaction with the document. A grade leaving the live set
-leaves both hashes with it, and a save of a closed grade removes both with its document write. A
+hash, both under `<run>` and in one transaction with its field writes. A grade leaving the live set
+leaves both hashes with it, and a save of a closed grade removes both with its field writes. A
 rerequested check run grades the head again under `<run>-<now_ms>`, bypassing negative verdicts in
 the store.
 

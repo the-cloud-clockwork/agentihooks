@@ -1,4 +1,3 @@
-import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -95,7 +94,9 @@ def _moved(sent: Sent) -> list[tuple[str, str]]:
 
 def _documents(run: Run) -> dict[str, Any]:
     client = run.lab.client
-    return {name: json.loads(client.get(name)) for name in sorted(client.keys(scheduler.GRADES + "*"))}
+    return {
+        name: scheduler.grade_document(client.hgetall(name)) for name in sorted(client.keys(scheduler.GRADES + "*"))
+    }
 
 
 def _started(run: Run, *heads: str) -> int:
@@ -167,7 +168,7 @@ def test_a_pass_after_one_job_finishes_reads_and_writes_only_the_grade_holding_i
     graded = run.grade(head)
     assert actions == [f"posted lint in_progress on {head}", f"posted {scheduler.REQUIRED} in_progress on {head}"]
     assert [slot.outcome for slot in graded.units.values()] == ["passed", ""]
-    assert sorted(set(moved)) == [("GET", graded.run), ("SET", graded.run)]
+    assert sorted(set(moved)) == [("HGETALL", graded.run), ("HSET", graded.run)]
 
 
 @pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
@@ -378,13 +379,13 @@ def test_a_restarted_scheduler_reads_each_quiet_live_grade_once_through_plain_pi
     monkeypatch.setattr(run.lab.client, "pipeline", piped)
     assert run.tick(1200) == []
     live = sorted(run.lab.client.smembers(scheduler.LIVE))
-    assert _moved(sent) == [("GET", grade) for grade in live]
+    assert _moved(sent) == [("HGETALL", grade) for grade in live]
     assert opened and all(entry == ((), {"transaction": False}) for entry in opened)
     assert _documents(run) == documents
 
 
 @pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
-def test_a_live_grade_stored_without_a_revision_is_written_once_to_take_one_and_then_left_unwritten(
+def test_a_live_grade_stored_without_a_revision_takes_one_with_no_field_write_and_is_then_left_unwritten(
     lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run = lab({HEAD_A: plan({"lint": (unit(1), unit(2))})})
@@ -395,7 +396,7 @@ def test_a_live_grade_stored_without_a_revision_is_written_once_to_take_one_and_
     run.lab.client.delete(scheduler.REVISIONS, scheduler.RECORDS)
     sent = _record(run, monkeypatch)
     assert run.tick(1200) == []
-    assert [(name, written) for name, written, _ in sent if name == "SET"] == [("SET", grade)]
+    assert [(name, written) for name, written, _ in sent if name in WRITES] == []
     assert run.lab.client.hget(scheduler.REVISIONS, grade) == "1"
     sent.clear()
     assert run.tick(1300) == []

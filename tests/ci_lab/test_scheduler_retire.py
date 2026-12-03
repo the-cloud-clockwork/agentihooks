@@ -746,7 +746,7 @@ def test_a_grade_document_with_no_ref_gives_an_origin_with_an_empty_ref(lab: Cal
     run = _queued(lab, unit(1))
     live = run.grade(HEAD_A).run
     recorded = _origins(run)
-    document = json.loads(run.lab.client.get(scheduler.GRADES + live))
+    document = scheduler.grade_document(run.lab.client.hgetall(scheduler.GRADES + live))
     del document["ref"]
     run.lab.client.set(scheduler.GRADES + live, json.dumps(document))
     run.lab.client.delete(scheduler.ORIGINS)
