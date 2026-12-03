@@ -1,7 +1,7 @@
 import { readFailed, readPending } from "./read_state.js";
 import { swarmNotices } from "./swarm_notices.js";
 import { SLUG } from "./config.js";
-import { $, age, h, span } from "./dom.js";
+import { $, age, h, setText, span } from "./dom.js";
 import { readRouting, writeRouting, writeSwarm } from "./api.js";
 import { renderStats } from "./stats.js";
 import { renderChatTo } from "./chat.js";
@@ -321,13 +321,6 @@ function headerValues(sw) {
   const state = sw ? sw.config.state : "unavailable", name = (sw && (sw.config.name || sw.config.slug)) || SLUG;
   const tick = tickText(sw, Date.now()), attention = !!(sw && (openFindings(sw).length || sw.tasks.blocked));
   return { state, name, tick, attention };
-}
-
-function setText(el, text) {
-  if (el.textContent === text) return;
-  const node = el.firstChild;
-  if (node && node.nodeType === Node.TEXT_NODE && !node.nextSibling) node.data = text;
-  else el.textContent = text;
 }
 
 export function renderSwarm(sw) {
