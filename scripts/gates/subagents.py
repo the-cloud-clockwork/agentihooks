@@ -83,7 +83,11 @@ class SubagentBudget:
         )
         allowed, spent = budget.spend(who.task, counter, cap)
         named = {call.tool_input.get("name"), call.tool_input.get("subagent_type")}
-        readers = [reader for reader in READERS if reader in named] if call.tool in LAUNCH_TOOLS else []
+        readers = (
+            [reader for reader in READERS if {reader, reader.replace("-", "_")} & named]
+            if call.tool in LAUNCH_TOOLS
+            else []
+        )
         owed: list[str] = [] if allowed else owed_readers(who, budget, readers)
         if readers and (allowed or owed or lift.head_lifted(state.slug, who.task, self.name, state.home)):
             for reader in readers:
