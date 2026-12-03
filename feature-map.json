@@ -13,7 +13,12 @@
         "tests/swarm_ledger/test_stacked_branch_readiness.py::test_completed_dependencies_need_no_remote_branch",
         "tests/swarm_ledger/test_stacked_branch_readiness.py::test_tasks_without_dependencies_need_no_remote_branch",
         "tests/swarm_ledger/test_stacked_branch_readiness.py::test_repository_aliases_use_the_matching_published_branch",
-        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_an_unavailable_remote_comparison_keeps_the_dependent_waiting"
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_an_unavailable_remote_comparison_keeps_the_dependent_waiting",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_an_undeclared_repository_uses_the_swarm_origin",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_published_commits_unblock_after_the_short_comparison_cache_expires",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_remote_comparison_requires_a_positive_integer_commit_count",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_branch_names_are_encoded_in_the_dependent_repository_comparison",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_one_unpublished_dependency_keeps_the_task_waiting"
       ]
     },
     {

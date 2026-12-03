@@ -2,11 +2,12 @@ import json
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from scripts.swarm import github_reads, readiness, stack
+from scripts.swarm import dependency_branches, engine_migration, github_reads, readiness, stack, store
 from scripts.swarm_ledger import ledger_tasks, task_dependencies
 from scripts.swarm_ledger.ledger_core import Context
 
@@ -17,7 +18,7 @@ pytestmark = pytest.mark.unit
 class Branches:
     repository: str
     origin: str
-    ahead: dict[str, int]
+    ahead: dict[str, object]
     requests: list[str]
 
 
@@ -57,13 +58,21 @@ def tasks(branches: Branches, state: str = "claimed") -> tuple[dict[str, Any], d
     return work, dependency
 
 
-def claimable(seam: str, work: dict[str, Any], dependency: dict[str, Any]) -> bool:
+def claimable(seam: str, work: dict[str, Any], dependency: dict[str, Any], slug: str = "sw") -> bool:
     rows = {"work": work, "dep": dependency}
     if seam == "shared":
-        return task_dependencies.ready(work, rows)
+        return task_dependencies.ready(work, rows, slug)
     doc = {"tasks": [work, dependency], "phases": []}
+    if seam == "focus":
+        from scripts.swarm.health import focus_check
+
+        return focus_check.verdict(work, focus_check.view(doc, "", slug)) == focus_check.CLAIMABLE
+    if seam == "stages":
+        from scripts.swarm import stages
+
+        return stages.claimable(doc, "", slug=slug)(work)
     if seam == "tick":
-        view = readiness.Snapshot("sw", rows, doc, {}, "", lambda _: False, lambda _: True)
+        view = readiness.Snapshot(slug, rows, doc, {}, "", lambda _: False, lambda _: True)
         return readiness.claimable(work, "eng", view)
     op = {
         "op": "task_update",
@@ -74,7 +83,7 @@ def claimable(seam: str, work: dict[str, Any], dependency: dict[str, Any]) -> bo
         "if_state": ["open"],
     }
     ledger_tasks.check(op)
-    context = Context({"rev": 0, "stamps": {}}, 1)
+    context = Context({"rev": 0, "stamps": {}}, 1, slug)
     assert ledger_tasks.apply(doc, op, context)
     assert context.refused == []
     return work["state"] == "claimed"
@@ -150,3 +159,67 @@ def test_an_unavailable_remote_comparison_keeps_the_dependent_waiting(
     monkeypatch.setattr(github_reads, "rest", unavailable)
     work, dependency = tasks(branches)
     assert not claimable(seam, work, dependency)
+
+
+@pytest.mark.feature("swarm-stacked-claim-real-branch")
+@pytest.mark.parametrize("seam", ["shared", "tick", "ledger", "focus", "stages"])
+def test_an_undeclared_repository_uses_the_swarm_origin(
+    branches: Branches, monkeypatch: pytest.MonkeyPatch, seam: str
+) -> None:
+    work, dependency = tasks(branches)
+    work.pop("repositories")
+    slug = Path(branches.repository).name
+    seen: list[str] = []
+
+    def origin(redis_store: Any, requested: str) -> str:
+        seen.append(requested)
+        return branches.origin if requested == slug else ""
+
+    monkeypatch.setattr(store, "connect", lambda: None)
+    monkeypatch.setattr(engine_migration, "repo_origin", origin)
+    assert claimable(seam, work, dependency, slug)
+    assert seen == [slug]
+    assert branches.requests == list(branches.ahead)
+
+
+@pytest.mark.feature("swarm-stacked-claim-real-branch")
+def test_published_commits_unblock_after_the_short_comparison_cache_expires(
+    branches: Branches, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work, dependency = tasks(branches)
+    clock = [0.0]
+    monkeypatch.setattr(dependency_branches, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    endpoint = next(iter(branches.ahead))
+    branches.ahead[endpoint] = 0
+    assert not claimable("shared", work, dependency)
+    branches.ahead[endpoint] = 1
+    assert not claimable("shared", work, dependency)
+    clock[0] = 31.0
+    assert claimable("shared", work, dependency)
+    assert branches.requests == [endpoint, endpoint]
+
+
+@pytest.mark.feature("swarm-stacked-claim-real-branch")
+@pytest.mark.parametrize("count", [None, True, "1", -1])
+def test_remote_comparison_requires_a_positive_integer_commit_count(branches: Branches, count: object) -> None:
+    work, dependency = tasks(branches)
+    branches.ahead[next(iter(branches.ahead))] = count
+    assert not claimable("shared", work, dependency)
+
+
+@pytest.mark.feature("swarm-stacked-claim-real-branch")
+def test_branch_names_are_encoded_in_the_dependent_repository_comparison(branches: Branches) -> None:
+    work, dependency = tasks(branches)
+    dependency["branch"] = "feature/topic"
+    endpoint = next(iter(branches.ahead)).replace("feature", "feature%2Ftopic")
+    branches.ahead = {endpoint: 1}
+    assert claimable("shared", work, dependency)
+    assert branches.requests == [endpoint]
+
+
+@pytest.mark.feature("swarm-stacked-claim-real-branch")
+def test_one_unpublished_dependency_keeps_the_task_waiting(branches: Branches) -> None:
+    work, dependency = tasks(branches)
+    work["depends_on"].append("other")
+    other = {**dependency, "id": "other", "branch": "unpublished"}
+    assert not task_dependencies.ready(work, {"work": work, "dep": dependency, "other": other})
