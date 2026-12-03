@@ -478,6 +478,7 @@ def test_refresh_types_fetches_origin_dev_for_the_default_base(repo: Path, tmp_p
     origin = tmp_path / "origin.git"
     _git(tmp_path, "init", "-q", "--bare", str(origin))
     _git(repo, "remote", "add", "origin", str(origin))
+    _git(repo, "config", "remote.origin.tagOpt", "--tags")
     _git(repo, "push", "-q", "origin", "dev")
     _git(repo, "fetch", "-q", "origin")
     _git(repo, "checkout", "-q", "-b", "work")
@@ -486,7 +487,8 @@ def test_refresh_types_fetches_origin_dev_for_the_default_base(repo: Path, tmp_p
     _git(other, "config", "user.email", "t@example.com")
     _git(other, "config", "user.name", "t")
     _commit(other, {"README.md": "moved\n"}, "dev moves")
-    _git(other, "push", "-q", "origin", "dev")
+    _git(other, "tag", "v9")
+    _git(other, "push", "-q", "origin", "dev", "HEAD:refs/heads/side", "v9")
 
     assert (
         ci_prepush.refresh_types(repo, ci_prepush.BASE, lambda command, cwd: subprocess.CompletedProcess(command, 0))
@@ -494,6 +496,8 @@ def test_refresh_types_fetches_origin_dev_for_the_default_base(repo: Path, tmp_p
     )
 
     assert _git(repo, "rev-parse", "origin/dev") == _git(other, "rev-parse", "HEAD")
+    assert _git(repo, "branch", "-r") == "origin/dev"
+    assert _git(repo, "tag") == ""
 
 
 @pytest.mark.feature("type-baseline-scoped-refresh")
