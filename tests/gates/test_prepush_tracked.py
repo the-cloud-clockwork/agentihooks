@@ -169,7 +169,7 @@ def test_a_new_commit_invalidates_a_running_or_finished_run(
 @pytest.mark.feature("prepush-stop-tracked-run")
 def test_a_zero_exit_without_a_current_stamp_never_authorizes_a_push(rig: Any) -> None:
     rig.ledger.task["pr_url"] = "https://github.com/o/r/pull/7"
-    log = install_gate(rig, 0)
+    log = install_gate(rig, 0, before="raise SystemExit(0)\n")
 
     assert not rig.stop().allowed
     assert not rig.stop().allowed
