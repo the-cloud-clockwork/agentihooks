@@ -148,6 +148,22 @@ def test_the_feature_marker_step_runs_only_when_a_test_file_changed(mapped: Path
 
 
 @pytest.mark.feature("prepush-feature-markers")
+@pytest.mark.parametrize("move", [["rm", "-q", LOGIN_TEST], ["mv", LOGIN_TEST, "tests/test_signin.py"]])
+def test_the_feature_marker_step_refuses_a_deleted_or_renamed_test_file_an_entry_lists(
+    mapped: Path, tmp_path: Path, move: list[str]
+) -> None:
+    _git(mapped, *move)
+    _git(mapped, "commit", "-q", "-m", "move")
+
+    step = _feature_step(mapped, tmp_path / "grade")
+    result = subprocess.run(step, cwd=mapped, capture_output=True, text=True, check=False)
+
+    assert LOGIN_TEST in step
+    assert result.returncode == 1
+    assert result.stderr.endswith(f"ValueError: login: missing behaviour test {LOGIN_TEST}::test_login\n")
+
+
+@pytest.mark.feature("prepush-feature-markers")
 @pytest.mark.parametrize("held", ["feature-map.json", "scripts/feature_map.py"])
 def test_plan_adds_no_feature_marker_step_without_both_the_map_and_its_validator(
     repo: Path, tmp_path: Path, held: str

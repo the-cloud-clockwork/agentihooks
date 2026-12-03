@@ -318,11 +318,12 @@ def validate(root: Path, map_path: Path, base: Path | None = None) -> int:
 def check_files(root: Path, map_path: Path, names: list[str]) -> int:
     """Give the verdicts ``validate`` gives on the tests of the named test files, reading only those files and the map.
 
-    Return the number of tests the files hold.
+    A named file that no longer exists holds no tests. Return the number of tests the files hold.
     """
     tests: dict[str, str | None] = {}
     for name in names:
-        tests.update(_marked(root, name))
+        if (root / name).is_file():
+            tests.update(_marked(root, name))
     owned: set[str] = set()
     for entry in load(map_path)["features"]:
         feature = _require(entry, "id")

@@ -67,19 +67,21 @@ remote it spaces the current branch on that remote.
 ## Feature marker stage
 
 When the repository holds `feature-map.json` and `scripts/feature_map.py` and
-the branch changed at least one test file since its merge base with the base
-(a `.py` file under `tests/` named `test_*.py` or `*_test.py`), the gate adds a
-`feature markers` stage after the lint steps:
+the branch added, changed, renamed or deleted at least one test file since its
+merge base with the base (a `.py` file under `tests/` named `test_*.py` or
+`*_test.py`), the gate adds a `feature markers` stage after the lint steps:
 
 ```bash
 python -m scripts.feature_map --root <repo root> --files <changed test files>
 ```
 
-It gives the verdicts the full feature map validator gives for those files,
-reading only them and the map: a `@pytest.mark.feature` id that is not a
+It gives the full feature map validator's marker and test verdicts for those
+files, reading only them and the map: a `@pytest.mark.feature` id that is not a
 quoted, nonempty string, a marker on a class, a marked test no feature entry
-lists, an entry test gone from the file or carrying another marker, and a
-mapped test that is skipped, xfailed or returns early. A pass prints
+lists, an entry test gone from its file (renamed or deleted files included) or
+carrying another marker, and a mapped test that is skipped, xfailed or returns
+early. The validator's checks on the entries themselves (provenance, rules,
+live checks, retired records) stay with CI. A pass prints
 `Feature markers: <n> tests in <m> test files match the feature map`. With no
 changed test file the stage is left out of the plan, so it costs nothing.
 

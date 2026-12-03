@@ -151,11 +151,12 @@ def _lint_steps(root: Path) -> list[tuple[str, list[str]]]:
 
 
 def _feature_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
-    """Return the feature marker step over the test files changed since the merge base, or none when no test file
-    changed or the repository holds no feature map and validator to check them against."""
+    """Return the feature marker step over the test files added, changed, renamed or deleted since the merge base, or
+    none when no test file changed or the repository holds no feature map and validator to check them against."""
     if not (root / FEATURE_MAP).is_file() or not (root / FEATURE_GRADER).is_file():
         return []
-    if not (names := [name for name in changed(root, base) if is_test_file(name)]):
+    touched = _git(root, "diff", "--name-only", "--no-renames", f"{base}...HEAD").splitlines()
+    if not (names := [name for name in touched if is_test_file(name)]):
         return []
     return [("feature markers", [sys.executable, "-m", "scripts.feature_map", "--root", str(root), "--files", *names])]
 
