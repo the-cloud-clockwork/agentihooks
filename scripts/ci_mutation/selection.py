@@ -24,7 +24,8 @@ from scripts.ci_mutation.mutant_shards import shard_names, shard_tests
 from scripts.ci_mutation.probe import SHARD_PLAN, read_probe_results, reuse_kills
 from scripts.ci_mutation.report import mutation_lines
 from scripts.ci_mutation.scope import selects, test_file
-from scripts.ci_mutation.stats import phase, split_key, write_part
+from scripts.ci_mutation.stats import split_key, write_part
+from scripts.ci_mutation.stats_cache import phase
 from scripts.ci_mutation.stats_dependencies import records_within
 from scripts.ci_mutation.timeouts import retry_timeouts
 

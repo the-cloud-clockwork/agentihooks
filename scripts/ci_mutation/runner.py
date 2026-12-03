@@ -19,7 +19,8 @@ from scripts.ci_mutation.mutant_shards import holds, split_names, unit_cost
 from scripts.ci_mutation.probe import mark_probe_results, probe_results
 from scripts.ci_mutation.report import evaluate, survivor_text
 from scripts.ci_mutation.scope import select_tests
-from scripts.ci_mutation.stats import PHASE, SharedStats, load_parts, phase, stats_key
+from scripts.ci_mutation.stats import SharedStats, load_parts, stats_key
+from scripts.ci_mutation.stats_cache import PHASE, phase
 
 IDENTITY = "scripts/ci_mutation/identity.py"
 

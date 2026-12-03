@@ -10,7 +10,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from scripts.ci_mutation.scope import imported_names, module_name, selected_name, selects, test_file
-from scripts.ci_mutation.stats import phase
 
 SCHEMA = 4
 CONTEXT_FIELDS = ("schema", "sources", "options", "runtime")
@@ -22,8 +21,13 @@ CONFIGURATION = {"pyproject.toml", "pytest.ini", "setup.cfg", "tox.ini", LOCKFIL
 # CI rewrites the durations from dev each run; they only order and split tests, and records keep their own durations.
 UNKEYED = {".test_durations"}
 TRACKED = ("git", "ls-files", "-z")
+PHASE = "Mutation stats phase:"
 report = functools.partial(print, flush=True)
 encode = functools.partial(json.dumps, sort_keys=True)
+
+
+def phase(name: str, started: float) -> None:
+    report(f"{PHASE} {name} {time.monotonic() - started:.2f} s")
 
 
 def loader_name(node: ast.AST) -> str | None:

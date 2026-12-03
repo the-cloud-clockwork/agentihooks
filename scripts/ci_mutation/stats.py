@@ -1,10 +1,7 @@
 import hashlib
 import json
-import time
 from dataclasses import dataclass, replace
 from pathlib import Path
-
-PHASE = "Mutation stats phase:"
 
 
 @dataclass(frozen=True)
@@ -46,7 +43,3 @@ def load_parts(folder: Path, key: str) -> tuple[list[dict], str]:
     if len({part.get("split", "") for part in parts}) > 1:
         return [], "mutation stats split differs: the parts divided the tests on different timings"
     return [result for part in parts for result in part["results"]], ""
-
-
-def phase(name: str, started: float) -> None:
-    print(f"{PHASE} {name} {time.monotonic() - started:.2f} s", flush=True)
