@@ -301,3 +301,28 @@ def test_a_view_leaves_the_marker_check_reading_the_shared_venv(tmp_path: Path) 
     venvs.view(venv, attempt)
 
     assert venvs.venv_for(DIGEST, _tree(tmp_path), tmp_path / "venvs", _build(), venv) == (venv, False)
+
+
+@pytest.mark.feature("lab-test-unit-private-venv-view")
+def test_a_view_is_the_folder_named_venv_in_the_attempt_folder(tmp_path: Path) -> None:
+    venv = _layout(tmp_path)
+    attempt = tmp_path / "attempt"
+    attempt.mkdir()
+
+    assert venvs.view(venv, attempt) == attempt / "venv"
+
+
+@pytest.mark.feature("lab-test-unit-private-venv-view")
+def test_a_linked_site_packages_folder_leaves_lib_a_link_in_the_view(tmp_path: Path) -> None:
+    venv = tmp_path / "venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "lib" / "python3.12").mkdir(parents=True)
+    shared = tmp_path / "shared-site-packages"
+    shared.mkdir()
+    (venv / "lib" / "python3.12" / "site-packages").symlink_to(shared)
+    attempt = tmp_path / "attempt"
+    attempt.mkdir()
+
+    view = venvs.view(venv, attempt)
+
+    assert _links(view) == {"lib": str(venv / "lib")}
