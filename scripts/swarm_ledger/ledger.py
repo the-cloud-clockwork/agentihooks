@@ -126,7 +126,15 @@ import watch_ledger  # noqa: E402
 
 from scripts.gates.base import Who
 from scripts.inbox import outbox
-from scripts.swarm_ledger import ledger_phases, ledger_plans, ledger_task_duplicates, ports, storage, workflow_task
+from scripts.swarm_ledger import (
+    ledger_phases,
+    ledger_plans,
+    ledger_task_duplicates,
+    ports,
+    storage,
+    task_branches,
+    workflow_task,
+)
 from scripts.swarm_ledger.repository import postgres
 
 repository = storage.default()
@@ -1000,8 +1008,8 @@ def _task_add_fields(args: argparse.Namespace) -> dict[str, Any]:
     return lists
 
 
-def _task_set_fields(values):
-    fields = dict(value.split("=", 1) for value in values if "=" in value)
+def _task_set_fields(values: list[str]) -> dict[str, Any]:
+    fields: dict[str, Any] = dict(value.split("=", 1) for value in values if "=" in value)
     if len(fields) != len(values):
         sys.exit("task set takes FIELD=VALUE pairs")
     for key in (
@@ -1030,10 +1038,10 @@ def _task_set_fields(values):
         if not isinstance(fields.get(name, {}), dict):
             sys.exit(f"task set takes {name}=VALUE or {name}.KEY=VALUE pairs, not both")
         fields.setdefault(name, {})[sub] = fields.pop(dotted)
-    return fields
+    return _task_set_objects(fields)
 
 
-def task_branch_fields(args: argparse.Namespace, fields: dict) -> dict:
+def task_branch_fields(args: argparse.Namespace, fields: dict[str, Any]) -> dict[str, Any]:
     if "branch" not in fields:
         return fields
     swarm = ports.swarm()
@@ -1042,11 +1050,11 @@ def task_branch_fields(args: argparse.Namespace, fields: dict) -> dict:
     except swarm.store.SwarmError:
         return fields
     task = resource(args.slug, f"tasks/{args.id}")
-    branches = {**task.get("repository_branches", {}), **fields.get("repository_branches", {})}
+    branches = task_branches.set_branch(
+        {**task.get("repository_branches", {}), **fields.get("repository_branches", {})}, repo, fields["branch"]
+    )
     if fields["branch"]:
         branches[repo] = fields["branch"]
-    else:
-        branches.pop(repo, None)
     return {**fields, "repository_branches": branches}
 
 
@@ -1089,6 +1097,22 @@ def refuse_plain_objects(fields):
             sys.exit(
                 f"task set takes one {name}.KEY=VALUE pair per key among {allowed}, e.g. {example}, not {name}=VALUE"
             )
+
+
+def _task_set_objects(fields: dict[str, Any]) -> dict[str, Any]:
+    for name in set(ledger_tasks.OBJECT_FIELDS).intersection(fields):
+        value = fields[name]
+        if isinstance(value, dict):
+            continue
+        try:
+            decoded = json.loads(value)
+        except json.JSONDecodeError:
+            decoded = None
+        if not isinstance(decoded, dict):
+            refuse_plain_objects({name: value})
+            sys.exit(f"task set takes {name} as a JSON object")
+        fields[name] = decoded
+    return fields
 
 
 def cmd_prompt(args):

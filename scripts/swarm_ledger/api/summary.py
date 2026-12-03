@@ -161,8 +161,6 @@ def kept_rows(name: str, rows: list[Any]) -> list[tuple[int, dict[str, Any]]]:
 
 def ordered_view(name: str, rows: list[Any], frozen: set[str]) -> list[tuple[int, dict[str, Any]]]:
     kept = kept_rows(name, rows)
-    if name != "tasks":
-        return kept
     ending = [(at, row) for at, row in kept if closed(name, row)]
     return ending + page_order([(at, row) for at, row in kept if not closed(name, row)], frozen)
 

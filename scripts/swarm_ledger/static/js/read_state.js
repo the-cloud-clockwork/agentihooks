@@ -72,8 +72,8 @@ export function retryReads(prefix = "") {
   return Promise.allSettled([...reads].filter(([name, entry]) => name.startsWith(prefix) && entry.failed).map(([, entry]) => entry.again()));
 }
 
-export function clearReads(prefix = "", preserveFailure = false) {
-  for (const [name, entry] of reads) if (name.startsWith(prefix)) {
+export function clearReads(prefix = "", preserveFailure = false, exact = false) {
+  for (const [name, entry] of reads) if (exact ? name === prefix : name.startsWith(prefix)) {
     clearTimeout(entry.timer);
     if (preserveFailure && entry.failed) reads.set(name, { failed: true, attempts: entry.attempts });
     else { reads.delete(name); removeNotice(name); }
@@ -97,7 +97,9 @@ export function readNotice(name, id, replace = true) {
   const node = old || (target.tagName === "TBODY"
     ? h("tr", attrs, h("td", { colspan: "100", text }))
     : h(["UL", "OL"].includes(target.tagName) ? "li" : "p", { ...attrs, text }));
-  if (replace) target.replaceChildren(node);
+  if (replace) {
+    if (target.childNodes.length !== 1 || target.firstChild !== node) target.replaceChildren(node);
+  }
   else if (!target.contains(node)) target.append(node);
   return true;
 }

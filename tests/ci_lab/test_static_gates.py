@@ -432,6 +432,8 @@ def test_the_real_static_jobs_leave_only_their_setup_and_record_fetch_steps_with
             "Install the comment gate grammars",
             "Check out the base revision",
             "Check out the protected grader",
+            "Cancel remaining pull request jobs after Lint check",
+            "Cancel remaining pull request jobs after Format check",
         ],
         "type-gate": [
             "Install dependencies",

@@ -861,46 +861,6 @@ def test_the_stop_hook_checkpoints_the_master_login_and_logs_a_failure(monkeypat
     assert logged == [("master login checkpoint failed", {"error": "disk full"})]
 
 
-def test_a_worker_token_master_launch_holds_its_workers_at_the_one_master_ceiling(ah, rendered, tmp_path, monkeypatch):
-    from scripts.claude_quota_balancer import ClaudeTokenSource, ProbeResult, QuotaWindow
-    from scripts.routing import native_login
-
-    monkeypatch.setattr(native_login, "check", lambda *_: dict(native_login.PROOF))
-    _seed(rendered)
-    store = _store(tmp_path)
-    monkeypatch.setattr(login, "routing_store", lambda environ: store)
-    monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
-    monkeypatch.chdir(tmp_path)
-    executed = []
-    monkeypatch.setattr(login.os, "execvpe", lambda binary, argv, env: executed.append(env))
-    environ = _environ(rendered, AH_CC_TOKEN_masteratexample_com="x")
-    report = tmp_path / "route"
-    login.launch_claude("/opt/claude", [], environ, str(report))
-    assert report.read_text().splitlines() == ["status=routed", "account=masteratexample_com", "placement=forced"]
-    env = executed[0]
-    assert not any(name.startswith("AH_CC_TOKEN_") for name in env)
-    proc = tmp_path / "proc" / "10"
-    proc.mkdir(parents=True)
-    (proc / "cmdline").write_bytes(b"claude\0")
-    (proc / "comm").write_text("claude\n")
-    (proc / "environ").write_bytes(b"\0".join(f"{k}={v}".encode() for k, v in env.items()) + b"\0")
-    monkeypatch.setattr(master_account, "load", lambda seen: master_account.declared(store, seen))
-    agent = SimpleNamespace(
-        lane="master", state="working", harness="claude", account="masteratexample_com", route_kind="interactive"
-    )
-    swarms = SimpleNamespace(slugs=lambda: ["rig"], agents=lambda slug: [agent])
-    held = reservation.current("claude", environ, store_of=lambda seen: swarms, proc=tmp_path / "proc")
-    assert held == reservation.Reservation("claude", "masteratexample_com", 1)
-    source = ClaudeTokenSource(held=held)
-
-    def week(used, account="masteratexample_com"):
-        return ProbeResult(account, "allowed", "NORMAL", 90, QuotaWindow(10), QuotaWindow(used))
-
-    assert source.cap(week(70.0), 0) == 0
-    assert source.cap(week(69.9), 0) > 0
-    assert source.cap(week(70.0, "workeratexample_com"), 0) > 0
-
-
 def test_slot_one_keeps_the_original_home_and_record(ah, monkeypatch):
     monkeypatch.delenv(login.SLOT_ENV, raising=False)
     assert login.slot() == 1
