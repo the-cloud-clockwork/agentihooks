@@ -10,8 +10,6 @@ from coverage import CoverageData
 
 from scripts.ci_mutation import stats_dependencies
 
-pytestmark = pytest.mark.feature("mutation-stats-dependency-map-one-query")
-
 
 def reference_path(filename: str, work: Path, root: Path, tracked: set[str] | None) -> str | None:
     path = Path(filename).resolve()
@@ -95,6 +93,7 @@ def sample(
 
 @pytest.mark.parametrize("branch", [False, True])
 @pytest.mark.parametrize("tracked_only", [False, True])
+@pytest.mark.feature("mutation-stats-dependency-map-one-query")
 def test_dependency_map_matches_the_previous_reader(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, branch: bool, tracked_only: bool
 ) -> None:
@@ -111,6 +110,7 @@ def test_dependency_map_matches_the_previous_reader(
 
 
 @pytest.mark.parametrize("branch", [False, True])
+@pytest.mark.feature("mutation-stats-dependency-map-one-query")
 def test_dependency_map_reads_all_file_contexts_in_one_query(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, branch: bool
 ) -> None:
@@ -136,6 +136,7 @@ def test_dependency_map_reads_all_file_contexts_in_one_query(
 
 
 @pytest.mark.parametrize("same_root", [False, True])
+@pytest.mark.feature("mutation-stats-dependency-map-one-query")
 def test_dependency_map_resolves_each_path_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, same_root: bool
 ) -> None:
@@ -158,6 +159,7 @@ def test_dependency_map_resolves_each_path_once(
 
 
 @pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.feature("mutation-stats-dependency-map-one-query")
 def test_dependency_map_keeps_empty_coverage_empty(tmp_path: Path, existing: bool) -> None:
     coverage_file = tmp_path / ".coverage"
     if existing:
