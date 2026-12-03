@@ -782,6 +782,8 @@ def test_the_file_check_passes_a_quoted_known_id_and_reads_only_the_named_files(
     mapped_repo: tuple[Path, Path, dict], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     root, path, _ = mapped_repo
+    login = root / "tests/test_login.py"
+    login.write_text(login.read_text() + "@pytest.mark.skip\ndef test_later():\n    assert True\n")
     (root / "tests/test_other.py").write_text(
         'import pytest\nOTHER = "x"\n@pytest.mark.feature(OTHER)\ndef test_other():\n    assert True\n'
     )
@@ -789,7 +791,7 @@ def test_the_file_check_passes_a_quoted_known_id_and_reads_only_the_named_files(
 
     feature_map.main()
 
-    assert capsys.readouterr().out == "Feature markers: 1 tests in 1 test files match the feature map\n"
+    assert capsys.readouterr().out == "Feature markers: 2 tests in 1 test files match the feature map\n"
     with pytest.raises(ValueError, match="^tests/test_other.py::test_other: feature marker requires an id$"):
         feature_map.validate(root, path)
 
@@ -808,6 +810,39 @@ def test_the_file_check_refuses_a_deleted_test_file_an_entry_lists_as_the_full_v
         feature_map.main()
 
     assert str(files.value) == str(full.value) == "login: missing behaviour test tests/test_login.py::test_shared"
+
+
+@pytest.mark.feature("prepush-feature-markers")
+@pytest.mark.parametrize(
+    ("behaviour_test", "source", "verdict"),
+    [
+        (None, '@pytest.mark.feature("login")\ndef test_shared():\n    assert True\n', "login: requires tests"),
+        (
+            "tests/test_login.py::TestLogin::test_shared",
+            'class TestLogin:\n    @pytest.mark.feature("other")\n    def test_shared(self):\n        assert True\n',
+            "login: behaviour test requires matching feature marker",
+        ),
+    ],
+)
+def test_the_file_check_reads_the_entry_tests_of_the_file_as_the_full_validator_does(
+    mapped_repo: tuple[Path, Path, dict],
+    monkeypatch: pytest.MonkeyPatch,
+    behaviour_test: str | None,
+    source: str,
+    verdict: str,
+) -> None:
+    root, path, entry = mapped_repo
+    fields = {**entry, "behaviour_test": behaviour_test}
+    _rewrite(path, {key: value for key, value in fields.items() if value is not None})
+    (root / "tests/test_login.py").write_text("import pytest\n" + source)
+    with pytest.raises(ValueError) as full:
+        feature_map.validate(root, path)
+    monkeypatch.setattr(sys, "argv", ["feature_map", "--root", str(root), "--files", "tests/test_login.py"])
+
+    with pytest.raises(ValueError) as files:
+        feature_map.main()
+
+    assert str(files.value) == str(full.value) == verdict
 
 
 @pytest.mark.wall_clock

@@ -13,6 +13,7 @@
     "tests/test_feature_map.py::test_the_file_check_refuses_a_test_file_with_the_verdict_of_the_full_validator",
     "tests/test_feature_map.py::test_the_file_check_passes_a_quoted_known_id_and_reads_only_the_named_files",
     "tests/test_feature_map.py::test_the_file_check_refuses_a_deleted_test_file_an_entry_lists_as_the_full_validator_does",
+    "tests/test_feature_map.py::test_the_file_check_reads_the_entry_tests_of_the_file_as_the_full_validator_does",
     "tests/test_feature_map.py::test_the_files_option_checks_one_repository_test_file_in_under_a_second"
   ]
 }
