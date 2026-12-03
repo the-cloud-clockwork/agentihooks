@@ -4,6 +4,9 @@ import pytest
 
 from scripts.hive import registry
 from scripts.swarm import status
+from tests.swarm.test_commands import store
+
+__all__ = ["store"]
 
 
 @pytest.mark.feature("hive-daemon-survives-refused-write")

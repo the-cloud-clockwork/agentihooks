@@ -346,7 +346,7 @@ def refresh_ready() -> None:
 def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
     from redis.exceptions import ConnectionError, TimeoutError
 
-    from scripts.hive.daemon_failures import WriteFailures
+    from scripts.hive.daemon_failures import RecoveryWait, WriteFailures
 
     writes = WriteFailures()
     lost = (ConnectionError, TimeoutError)
@@ -376,13 +376,13 @@ def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
                     return
                 elapsed = time.monotonic() - started
                 delay = max(0, BEAT_SECONDS - max(WAKE_SLACK_S, elapsed))
-                if not writes.step(
+                writes.step(
                     "timer",
                     lambda: scheduled_wait(
                         delay, state=timer_state(waiter), timeout=max(delay, BEAT_SECONDS - elapsed - WAKE_SLACK_S / 2)
                     ),
-                ):
-                    stop.wait(max(0, BEAT_SECONDS - (time.monotonic() - started)))
+                    RecoveryWait(stop, started + BEAT_SECONDS),
+                )
                 writes.publish(redis, local_id)
                 failures = 0
         except lost as exc:

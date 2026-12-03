@@ -1,4 +1,6 @@
 import sys
+import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, TypedDict
@@ -15,11 +17,17 @@ class Failure(TypedDict):
 
 
 @dataclass
+class RecoveryWait:
+    stop: threading.Event
+    deadline: float
+
+
+@dataclass
 class WriteFailures:
     active: dict[str, Failure] = field(default_factory=dict)
     dirty: bool = False
 
-    def step(self, name: str, action: Callable[[], None]) -> bool:
+    def step(self, name: str, action: Callable[[], None], recovery: RecoveryWait | None = None) -> bool:
         try:
             action()
         except ResponseError as exc:
@@ -31,6 +39,8 @@ class WriteFailures:
             }
             self.dirty = True
             print(f"hive {name} failed ({_detail(exc)}); skipping this step", file=sys.stderr)
+            if recovery is not None:
+                recovery.stop.wait(max(0, recovery.deadline - time.monotonic()))
             return False
         if self.active.pop(name, None) is not None:
             self.dirty = True
