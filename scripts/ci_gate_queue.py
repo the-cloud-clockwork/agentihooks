@@ -12,6 +12,47 @@ from scripts.ci_queue_fail_fast import logged_loss
 
 read_jobs = cast("Callable[[str, int], list[dict[str, Any]]]", scripts.ci_budget.jobs.read_jobs)
 
+__all__ = [
+    "ANNOUNCED",
+    "Any",
+    "Callable",
+    "Collection",
+    "DEADLINE_SECONDS",
+    "GATE_NAME",
+    "JOB_PAGE",
+    "LAB_VERDICT",
+    "Mapping",
+    "POLL_SECONDS",
+    "QUEUE_LAB",
+    "REQUIRED",
+    "SKIPPED",
+    "SPLIT",
+    "SUMMARY_NAME",
+    "_ordered",
+    "api",
+    "cast",
+    "checked",
+    "current",
+    "deepcopy",
+    "inventory",
+    "json",
+    "lab_results",
+    "logged_loss",
+    "main",
+    "normalize",
+    "originals",
+    "os",
+    "rate_limit",
+    "read_jobs",
+    "recovery",
+    "scripts",
+    "time",
+    "verify",
+    "watch",
+    "watcher",
+]
+
+
 GATE_NAME = "${{ github.event_name == 'merge_group' && 'Gate — Required' || 'queue-fail-fast' }}"
 SUMMARY_NAME = "${{ github.event_name == 'merge_group' && 'Queue gate summary' || 'Gate — Required' }}"
 REQUIRED = {"select", "split", "test-count", "shard-check"}
