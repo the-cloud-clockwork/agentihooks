@@ -206,7 +206,11 @@ def watcher(runner: str, *, deferred: bool = False, lab: bool = False) -> dict[s
 def _ordered(jobs: dict[str, dict[str, Any]]) -> None:
     consumers = ("select", "collect", "test-count", "split", "unit")
     if "queue-order" not in jobs:
-        if any("queue-order" in str(jobs.get(name, {})) for name in consumers):
+        if any(
+            "queue-order" in (jobs.get(name, {}).get("needs") or [])
+            or "needs.queue-order" in str(jobs.get(name, {}).get("if", ""))
+            for name in consumers
+        ):
             raise ValueError("The queue runner admission job is missing")
         return
     canonical = {

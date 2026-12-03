@@ -128,3 +128,58 @@ def test_unrelated_lab_authority_jobs_pass_through_unchanged(
     authority = {"if": "github.event_name == 'merge_group'", "steps": [{"run": "read the exact reviewed authority"}]}
     candidate["test.yml"]["jobs"]["lab-authority"] = authority
     assert ci_gate_queue.normalize(candidate)["test.yml"]["jobs"]["lab-authority"] == authority
+
+
+@pytest.mark.feature("queue-head-admission-protected")
+def test_a_missing_admission_job_cannot_leave_live_prerequisites(
+    reviewed: tuple[Workflows, Workflows, ci_wiring.Wiring, dict[str, Any]],
+) -> None:
+    base, candidate, config, policy = reviewed
+    del candidate["test.yml"]["jobs"]["queue-order"]
+    assert ci_wiring.check(candidate, config)
+    assert gate_protected.grade(base, config, candidate, config, policy)
+
+
+@pytest.mark.feature("queue-head-admission-protected")
+@pytest.mark.parametrize("value", [None, "queue-order", ["queue-order", "queue-order"]])
+def test_unreviewed_prerequisite_lists_stay_red(
+    reviewed: tuple[Workflows, Workflows, ci_wiring.Wiring, dict[str, Any]],
+    value: Any,
+) -> None:
+    base, candidate, config, policy = reviewed
+    candidate["test.yml"]["jobs"]["select"]["needs"] = value
+    assert ci_wiring.check(candidate, config)
+    assert gate_protected.grade(base, config, candidate, config, policy)
+
+
+@pytest.mark.feature("queue-head-admission-protected")
+@pytest.mark.parametrize("value", [None, True, "${{ !cancelled() && needs.queue-order.result == 'success' }}"])
+def test_only_the_exact_success_predicate_is_admitted(
+    reviewed: tuple[Workflows, Workflows, ci_wiring.Wiring, dict[str, Any]],
+    value: Any,
+) -> None:
+    base, candidate, config, policy = reviewed
+    candidate["test.yml"]["jobs"]["select"]["if"] = value
+    assert ci_wiring.check(candidate, config)
+    assert gate_protected.grade(base, config, candidate, config, policy)
+
+
+@pytest.mark.feature("queue-head-admission-protected")
+def test_queue_admission_cannot_hide_outside_the_reviewed_context_pair(
+    reviewed: tuple[Workflows, Workflows, ci_wiring.Wiring, dict[str, Any]],
+) -> None:
+    _, candidate, _, _ = reviewed
+    jobs = candidate["test.yml"]["jobs"]
+    jobs["gate-required"]["name"] = "Gate — Required"
+    jobs["queue-fail-fast"]["name"] = "queue-fail-fast"
+    with pytest.raises(ValueError, match="reviewed queue context pair"):
+        ci_gate_queue.normalize(candidate)
+
+
+@pytest.mark.feature("queue-head-admission-protected")
+def test_an_unrelated_step_label_is_not_an_admission_prerequisite(
+    reviewed: tuple[Workflows, Workflows, ci_wiring.Wiring, dict[str, Any]],
+) -> None:
+    base, _, _, _ = reviewed
+    base["test.yml"]["jobs"]["select"]["steps"].append({"run": "echo queue-order"})
+    assert ci_gate_queue.normalize(base)["test.yml"]["jobs"]["select"]["steps"][-1] == {"run": "echo queue-order"}
