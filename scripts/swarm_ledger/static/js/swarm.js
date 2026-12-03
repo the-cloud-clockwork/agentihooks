@@ -323,17 +323,24 @@ function headerValues(sw) {
   return { state, name, tick, attention };
 }
 
+function setText(el, text) {
+  if (el.textContent === text) return;
+  const node = el.firstChild;
+  if (node && node.nodeType === Node.TEXT_NODE && !node.nextSibling) node.data = text;
+  else el.textContent = text;
+}
+
 export function renderSwarm(sw) {
   swarm = sw;
   const { state, name, tick, attention } = headerValues(sw);
-  if (!unchanged($("tab-swarm"), [state, name, tick, attention])) {
+  if (!unchanged($("tab-swarm"), [state, attention])) {
     $("swarm-state").className = `sw-state ${state}`;
-    $("swarm-state").textContent = state;
-    $("swarm-name").textContent = name;
-    $("swarm-tick").textContent = tick;
+    setText($("swarm-state"), state);
     $("tab-swarm").replaceChildren(...["Swarm ", h("span", { class: $("swarm-state").className, text: state }),
       attention ? h("span", { class: "attention-dot", "aria-label": "Needs attention" }) : null].filter(Boolean));
   }
+  setText($("swarm-name"), name);
+  setText($("swarm-tick"), tick);
   renderGates(sw);
   renderControls();
   const known = sw && !readPending("swarm/config") && !readFailed("swarm/config") ? sw : null;
