@@ -374,7 +374,7 @@ def test_recorded_replay_adds_only_hashed_measured_direct_cases(
         split = replay.measured.split_tests(set(durations), durations, 12, {added_node, cheap}, refinements[0][1])
         assert split is not None
         assert split["head"] == [added_node]
-        assert Counter(split["head"] + [node for tail in split["slices"] for node in tail]) == Counter(durations)
+        assert Counter(split["head"] + [node for tail in split["slices"] for node in tail]) == Counter(durations.keys())
         from scripts.ci_mutation.killers import KillMemory
 
         memory = KillMemory(
