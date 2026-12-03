@@ -217,5 +217,6 @@ def test_a_reused_recorded_source_receives_the_current_complete_engine(
     monkeypatch.setattr(replay.subprocess, "check_output", git)
     replay.prepare(folder)
     assert json.loads((folder / "manifest.json").read_text())["engine_head"] == "current-engine"
+    assert (retained / "current.py").is_file()
     assert (retained / "current.py").read_text() == "VERSION = 2\n"
     assert not (retained / "stale.py").exists()
