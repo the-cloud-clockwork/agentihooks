@@ -1,10 +1,13 @@
 from collections import Counter
 from collections.abc import Iterator
+from dataclasses import asdict
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from scripts.swarm.execution import PROJECTION_OMITTED
+from scripts.swarm.store import AgentRecord
 from tests.swarm_ledger.ledger_page import PAGE_URL, ledger_state, serve_modules, served_ledger, shell_html, summary_of
 from tests.swarm_ledger.test_caps_columns import browser as chromium_browser
 
@@ -36,23 +39,13 @@ SWARM = {
     "overlays_available": [],
 }
 COLLECTIONS = ("agents", "findings", "handoffs", "overlays_available")
+RETIRED = AgentRecord(
+    name="engineer retired", lane="eng", task="t1", state="finished", profile="frontend", execution_id="e1"
+)
 HISTORY = [
     {
-        "name": "engineer retired",
-        "lane": "eng",
-        "task": "t1",
-        "harness": "claude",
-        "account": "retired_account",
-        "started_at": 1,
-        "state": "finished",
-        "model": "opus",
-        "effort": "xhigh",
-        "seat": "eng-1",
-        "profile": "frontend",
-        "generation": 1,
-        "execution_id": "e1",
-        "hive": "",
-        "runtime_backend": "local",
+        **{key: value for key, value in asdict(RETIRED).items() if key not in PROJECTION_OMITTED},
+        **{key: getattr(RETIRED, key) for key in ("execution_id", "hive", "runtime_backend")},
         "ended_at": 2,
         "reason": "finished",
     }
