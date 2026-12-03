@@ -68,23 +68,10 @@ async function swarmPart(name) {
   return rows;
 }
 
-export async function loadSwarm() {
-  const resp = await readSwarm();
-  if (!resp.ok) return;
-  const reply = await resp.json();
-  const status = { ...reply.data };
-  for (const name of reply.collections || []) {
-    status[name] = [];
-    let cursor = null;
-    do {
-      const page = await readSwarm(name, cursor);
-      if (!page.ok) return;
-      const rows = await page.json();
-      status[name].push(...rows.data);
-      cursor = rows.next_cursor;
-    } while (cursor);
-  }
-  if (latest.swarm === null) receiveSwarm(status);
+export function loadSwarm() {
+  return Promise.allSettled(SWARM_PARTS.map((name) => resourceRead(`swarm/${name}`, () => swarmPart(name),
+    (data) => { if (data !== undefined) latest.swarm = { config: {}, tasks: {}, ...latest.swarm, [name]: data }; },
+    () => { if (latest.swarm) receiveSwarm(latest.swarm); })));
 }
 
 async function takeFrame(block) {
