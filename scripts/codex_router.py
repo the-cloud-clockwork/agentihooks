@@ -742,6 +742,33 @@ def _native_default_account(active: Mapping[str, str], run: Callable) -> tuple[d
     return prepared, CodexAccount(CODEX_DEFAULT)
 
 
+def _automatic(
+    active: dict[str, str], prefer_bare: bool, run: Callable, exclude: str
+) -> tuple[dict[str, str], CodexAccount, str, int, str, str]:
+    """Route a launch that names no route: the quota pool, then the bare login, or the bare login first while a
+    fresh bare preference stands. A bare fallback is remembered and a pool route clears it; the pool's refusal
+    raises when neither opens."""
+    from scripts.routing import launch_preference
+
+    if prefer_bare:
+        with contextlib.suppress(RoutingError):
+            prepared, bare = _native_default_account(active, run)
+            return prepared, bare, "forced", 0, "?", "native-default"
+    try:
+        account, placement, live, cap = _route(active, "", run, exclude)
+    except RoutingError as refused:
+        if prefer_bare:
+            raise
+        try:
+            prepared, bare = _native_default_account(active, run)
+        except RoutingError:
+            raise refused from None
+        launch_preference.remember("codex", "bare", prepared)
+        return prepared, bare, "forced", 0, "?", "native-default"
+    launch_preference.remember("codex", "pool", active)
+    return active, credential(account, active), placement, live, cap, ""
+
+
 def main(
     argv: list[str],
     environ: Mapping[str, str] | None = None,
@@ -763,8 +790,6 @@ def main(
     automatic = not route
     if automatic and not quota_pool.enabled(active):
         route = "native-default"
-    elif automatic and launch_preference.preferred("codex", active) == "bare":
-        route = "native-default"
     lock_path = Path(active.get("HOME", str(Path.home()))) / ".agentihooks" / "codex-route.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     # Held until exec: the descriptor is close-on-exec, so the next launch counts this one as a live session.
@@ -779,28 +804,17 @@ def main(
         elif route == "native-default":
             active, account = _native_default_account(active, run)
             placement, live, cap = "forced", 0, "?"
+        elif automatic:
+            prefer_bare = launch_preference.preferred("codex", active) == "bare"
+            active, account, placement, live, cap, route = _automatic(active, prefer_bare, run, exclude)
         else:
             account, placement, live, cap = _route(active, route, run, exclude)
             account = credential(account, active)
     except RoutingError as exc:
-        if automatic and route != "native-default":
-            try:
-                active, account = _native_default_account(active, run)
-            except RoutingError:
-                print(f"agentihooks codex: {exc}", file=sys.stderr)
-                _report(report, status="failed", error=str(exc))
-                lock.close()
-                return 3
-            launch_preference.remember("codex", "bare", active)
-            placement, live, cap = "forced", 0, "?"
-            route = "native-default"
-        else:
-            print(f"agentihooks codex: {exc}", file=sys.stderr)
-            _report(report, status="failed", error=str(exc))
-            lock.close()
-            return 3
-    if automatic and route != "native-default":
-        launch_preference.remember("codex", "pool", active)
+        print(f"agentihooks codex: {exc}", file=sys.stderr)
+        _report(report, status="failed", error=str(exc))
+        lock.close()
+        return 3
     _report(report, status="routed", account=account.name, placement=placement)
     print(f"[agentihooks codex] account={account.name} sessions={live}/{cap} placement={placement}", flush=True)
     codex_bin = shutil.which("codex") or "codex"

@@ -2,6 +2,7 @@ import base64
 import json
 import subprocess
 import time
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -940,6 +941,89 @@ def test_a_launch_whose_bare_login_is_also_unavailable_keeps_the_pool_first(
     rc, seen, report = _launch(monkeypatch, tmp_path, ENV, [], quotas)
     assert (rc, seen) == (3, {})
     assert "native default" not in report.read_text()
+    assert launch_preference.preferred("codex", {}) == "pool"
+
+
+def _bare_login(available: bool) -> Callable[[Mapping[str, str], object], tuple[dict[str, str], router.CodexAccount]]:
+    def prepare(active: Mapping[str, str], run: object) -> tuple[dict[str, str], router.CodexAccount]:
+        if not available:
+            raise router.RoutingError("native default login is unavailable")
+        return dict(active), router.CodexAccount(router.CODEX_DEFAULT)
+
+    return prepare
+
+
+def _refuse_pool(*args: object) -> None:
+    raise AssertionError("the quota pool was probed")
+
+
+@pytest.mark.feature("bare-login-fallback-preference")
+def test_a_full_pool_falls_back_to_the_bare_login_and_remembers_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.routing import launch_preference
+
+    monkeypatch.setattr(router, "_native_default_account", _bare_login(True))
+    quotas = {"default": _quota(97.0), "alpha": _quota(97.0), "beta": _quota(97.0)}
+    rc, seen, report = _launch(monkeypatch, tmp_path, ENV, [], quotas)
+    assert (rc, report.read_text()) == (0, "status=routed\naccount=default\nplacement=forced\n")
+    assert seen["cmd"][0] == "/usr/bin/codex"
+    assert launch_preference.preferred("codex", {}) == "bare"
+
+
+@pytest.mark.feature("bare-login-fallback-preference")
+def test_a_fresh_bare_preference_launches_bare_without_probing_the_pool(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.routing import launch_preference
+
+    launch_preference.remember("codex", "bare", {}, now=NOW)
+    monkeypatch.setattr(router, "_native_default_account", _bare_login(True))
+    monkeypatch.setattr(router, "_route", _refuse_pool)
+    rc, _, report = _launch(monkeypatch, tmp_path, ENV, [], {"alpha": _quota(10.0)})
+    assert (rc, report.read_text()) == (0, "status=routed\naccount=default\nplacement=forced\n")
+
+
+@pytest.mark.feature("bare-login-fallback-preference")
+def test_a_fresh_bare_preference_whose_login_is_gone_routes_through_the_pool(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.routing import launch_preference
+
+    launch_preference.remember("codex", "bare", {}, now=NOW)
+    monkeypatch.setattr(router, "_native_default_account", _bare_login(False))
+    rc, _, report = _launch(monkeypatch, tmp_path, ENV, [], {"alpha": _quota(10.0), "beta": _quota(50.0)})
+    assert (rc, report.read_text()) == (0, "status=routed\naccount=alpha\nplacement=open\n")
+    assert launch_preference.preferred("codex", {}) == "pool"
+
+
+@pytest.mark.feature("bare-login-fallback-preference")
+def test_a_fresh_bare_preference_with_no_login_and_a_full_pool_reports_the_pool(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.routing import launch_preference
+
+    launch_preference.remember("codex", "bare", {}, now=NOW)
+    monkeypatch.setattr(router, "_native_default_account", _bare_login(False))
+    quotas = {"default": _quota(97.0), "alpha": _quota(97.0), "beta": _quota(97.0)}
+    rc, seen, report = _launch(monkeypatch, tmp_path, ENV, [], quotas)
+    assert (rc, seen) == (3, {})
+    assert report.read_text() == (
+        "status=failed\nerror=no signed in Codex account has a fresh reading and a free session under its quota band\n"
+    )
+
+
+@pytest.mark.feature("quota-pool-toggle")
+def test_a_codex_launch_with_the_pool_off_uses_the_bare_login_without_probing_the_pool(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.routing import launch_preference
+
+    monkeypatch.setattr(router, "_native_default_account", _bare_login(True))
+    monkeypatch.setattr(router, "_route", _refuse_pool)
+    environ = {**ENV, "AGENTIHOOKS_QUOTA_POOL": "false"}
+    rc, _, report = _launch(monkeypatch, tmp_path, environ, [], {"alpha": _quota(10.0)})
+    assert (rc, report.read_text()) == (0, "status=routed\naccount=default\nplacement=forced\n")
     assert launch_preference.preferred("codex", {}) == "pool"
 
 
