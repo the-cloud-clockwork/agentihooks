@@ -1,5 +1,6 @@
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -663,6 +664,121 @@ def test_plan_leaves_out_the_fragment_step_where_the_base_holds_no_checker(
         "size limits",
     ]
     assert capsys.readouterr().out == ""
+
+
+@pytest.mark.feature("prepush-changelog-fragments")
+def test_run_passes_a_branch_stacked_on_an_unmerged_dependency_with_its_own_well_formed_fragment(
+    repo: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    _fragments(repo)
+    _commit(repo, {"changelog.d/eng-one.md": "### Fixed\n\n- The dependency.\n"}, "dependency")
+    _git(repo, "update-ref", "refs/remotes/origin/eng/one", "HEAD")
+    _git(repo, "checkout", "-q", "-b", "eng/two")
+    _commit(repo, {"changelog.d/eng-two.md": "### Fixed\n\n- Stacked on the dependency.\n"}, "stacked")
+
+    assert ci_prepush.run(repo, "base", _check_fragments) == 0
+
+    assert ci_prepush.passed(repo)
+    assert "ci_prepush: changelog fragments\nChangelog fragments: 1 added, 0 problems\n" in capfd.readouterr().out
+
+
+@pytest.mark.feature("prepush-changelog-fragments")
+@pytest.mark.parametrize("local", ["eng/one", "successor"])
+def test_run_refuses_a_malformed_fragment_the_branch_already_pushed(
+    repo: Path, tmp_path: Path, capfd: pytest.CaptureFixture[str], local: str
+) -> None:
+    _fragments(repo)
+    _commit(repo, {"changelog.d/eng-one.md": "- Opens without a section heading.\n"}, "fragment")
+    _git(repo, "remote", "add", "origin", str(tmp_path / "origin.git"))
+    _git(repo, "update-ref", "refs/remotes/origin/eng/one", "HEAD")
+    _git(repo, "checkout", "-q", "-B", local)
+    _git(repo, "branch", "--set-upstream-to=origin/eng/one")
+    _commit(repo, {"README.md": "After the push.\n"}, "later")
+
+    assert ci_prepush.run(repo, "base", _check_fragments) == 1
+
+    assert not ci_prepush.passed(repo)
+    assert (
+        "::error::changelog.d/eng-one.md: its first line is no section heading, so the release notes file its entries "
+        "under Changed\n" in capfd.readouterr().out
+    )
+
+
+@pytest.mark.feature("prepush-changelog-fragments")
+def test_run_skips_the_fragment_step_with_a_notice_where_the_merge_base_holds_no_changelog_folder(
+    repo: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    _git(repo, "checkout", "-q", "-b", "eng/one")
+    _commit(repo, {"changelog.d/eng-one.md": "### Fixed\n\n- Cut before the folder.\n"}, "fragment")
+    _git(repo, "checkout", "-q", "base")
+    _commit(
+        repo,
+        {"scripts/ci_changelog_fragments.py": CHECKER, "changelog.d/README.md": "# Changelog fragments\n"},
+        "fragment check",
+    )
+    _git(repo, "checkout", "-q", "eng/one")
+    merge_base = _git(repo, "merge-base", "base", "HEAD")
+
+    assert ci_prepush.run(repo, "base", _check_fragments) == 0
+
+    assert ci_prepush.passed(repo)
+    out = capfd.readouterr().out
+    assert (
+        f"ci_prepush: changelog fragments skipped; the fragments base {merge_base[:12]} holds no changelog.d folder "
+        "to grade against.\n" in out
+    )
+    assert "ci_prepush: changelog fragments\n" not in out
+
+
+def _a_sibling_branch(repo: Path) -> None:
+    _git(repo, "checkout", "-q", "-b", "eng/other")
+    _commit(repo, {"changelog.d/eng-other.md": "### Fixed\n\n- A sibling.\n"}, "sibling")
+    _git(repo, "update-ref", "refs/remotes/origin/eng/other", "HEAD")
+    _git(repo, "checkout", "-q", "eng/one")
+    _commit(repo, {"changelog.d/eng-one.md": "### Fixed\n\n- Off the base.\n"}, "fragment")
+
+
+def _the_branch_own_push(repo: Path) -> None:
+    _commit(repo, {"changelog.d/eng-one.md": "### Fixed\n\n- Pushed.\n"}, "fragment")
+    _git(repo, "update-ref", "refs/remotes/origin/eng/one", "HEAD")
+    _commit(repo, {"README.md": "After the push.\n"}, "later")
+
+
+def _a_restack_after_the_dependency_merged(repo: Path) -> None:
+    dependency = {"changelog.d/eng-dep.md": "### Fixed\n\n- The dependency.\n"}
+    _git(repo, "checkout", "-q", "-b", "eng/dep")
+    _commit(repo, dependency, "dependency")
+    _git(repo, "update-ref", "refs/remotes/origin/eng/dep", "HEAD")
+    _git(repo, "checkout", "-q", "-B", "eng/one")
+    _commit(repo, {"changelog.d/eng-one.md": "### Fixed\n\n- Stacked.\n"}, "stacked")
+    _git(repo, "checkout", "-q", "base")
+    _commit(repo, {**dependency, "changelog.d/later.md": "### Fixed\n\n- Later.\n"}, "dependency squash merged")
+    _git(repo, "checkout", "-q", "eng/one")
+    _git(repo, "merge", "-q", "--no-edit", "base")
+
+
+@pytest.mark.feature("prepush-changelog-fragments")
+@pytest.mark.parametrize(
+    "layout",
+    [_a_sibling_branch, _the_branch_own_push, _a_restack_after_the_dependency_merged],
+    ids=["sibling", "own push", "restack after the dependency merged"],
+)
+def test_plan_grades_a_branch_off_dev_against_the_merge_base_fragments_whatever_origin_branches_exist(
+    repo: Path, tmp_path: Path, layout: Callable[[Path], None]
+) -> None:
+    _fragments(repo)
+    layout(repo)
+    merge_base = _git(repo, "merge-base", "base", "HEAD")
+    grade = tmp_path / "grade"
+    grade.mkdir()
+
+    steps = dict(ci_prepush.plan(repo, "base", grade))
+
+    base = grade / "fragments-base"
+    assert steps["changelog fragments"][-2:] == ["--branch", "eng/one"]
+    assert sorted(path.relative_to(base).as_posix() for path in base.rglob("*") if path.is_file()) == sorted(
+        _git(repo, "ls-tree", "-r", "--name-only", merge_base, "changelog.d").splitlines()
+    )
 
 
 def test_snapshot_stops_when_the_revision_cannot_be_read(repo: Path, tmp_path: Path) -> None:
