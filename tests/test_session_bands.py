@@ -137,7 +137,7 @@ def test_the_hive_ceiling_comes_from_the_environment(environ, ceiling):
 
 
 @pytest.mark.feature("worker-cap-exhaustion")
-def test_a_worker_with_quota_left_takes_the_full_ceiling_not_a_band():
+def test_a_worker_with_quota_left_takes_the_full_ceiling_not_a_band() -> None:
     assert session_bands.worker_cap(96, 98, {}) == 12
     assert session_bands.worker_cap(6, 98, {}) == 12
     assert session_bands.worker_cap(None, 98, {}) == 12
@@ -145,7 +145,7 @@ def test_a_worker_with_quota_left_takes_the_full_ceiling_not_a_band():
 
 
 @pytest.mark.feature("worker-cap-exhaustion")
-def test_an_exhausted_worker_account_still_refuses():
+def test_an_exhausted_worker_account_still_refuses() -> None:
     assert session_bands.worker_cap(4.9, 98, {}) == 0
     assert session_bands.worker_cap(96, 4.9, {}) == 0
     assert session_bands.worker_cap(96, None, {}) is None

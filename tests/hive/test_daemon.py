@@ -1799,7 +1799,9 @@ def test_stale_claude_reading_does_not_advertise_capacity(observations):
     ],
 )
 @pytest.mark.feature("worker-cap-exhaustion")
-def test_hive_worker_caps_run_to_the_ceiling_until_exhausted(observations, monkeypatch, environ, high, near):
+def test_hive_worker_caps_run_to_the_ceiling_until_exhausted(
+    observations: Any, monkeypatch: pytest.MonkeyPatch, environ: dict[str, str], high: int, near: int
+) -> None:
     monkeypatch.setattr(daemon.balancer.operator_env, "block_tokens", lambda: {})
     window = observations.QuotaWindow
     observations.cached_observations.return_value = [

@@ -942,7 +942,7 @@ def test_a_non_primary_login_at_the_same_usage_is_unaffected(monkeypatch):
 
 
 @pytest.mark.feature("worker-cap-exhaustion")
-def test_a_worker_takes_the_host_ceiling_until_its_quota_is_exhausted():
+def test_a_worker_takes_the_host_ceiling_until_its_quota_is_exhausted() -> None:
     full = balancer.ProbeResult("a", "allowed", "NORMAL", 96.0, balancer.QuotaWindow(4.0), balancer.QuotaWindow(2.0))
     assert balancer.account_cap(full, 1000) == 6
     assert balancer.account_cap(full, 1000, environ={}) == 12
