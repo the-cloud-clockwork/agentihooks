@@ -241,7 +241,7 @@ def orders_read(services: Services, slug: str) -> dict[str, Any]:
     def read(state: dict[str, Any], fix: str) -> Any:
         return ports.swarm().order_check.read(state, fix, slug)
 
-    return judged_reply(services, slug, read, True, too_large=too_large)
+    return judged_reply(services, slug, read, True, too_large)
 
 
 def judged_reply(
