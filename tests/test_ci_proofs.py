@@ -26,7 +26,7 @@ def test_proofs_dispatch_cannot_satisfy_required_tests() -> None:
     inputs = workflow[True]["workflow_dispatch"]["inputs"]
     assert inputs["proof"]["type"] == "choice"
     assert inputs["proof"]["required"] is True
-    assert set(inputs["proof"]["options"]) - {"mutation"} == set(workflow["jobs"])
+    assert set(inputs["proof"]["options"]) - {"mutation"} == set(workflow["jobs"]) - {"tests-plan", "tests-leg"}
     assert "gate plant proofs must use the full Tests dispatch" in inputs["proof"]["description"]
     assert all(job.get("name", key) != "Gate — Required" for key, job in workflow["jobs"].items())
     required = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
@@ -47,6 +47,17 @@ def test_the_tests_proof_keeps_one_single_job_named_tests_as_its_verdict() -> No
     assert {"strategy", "continue-on-error"}.isdisjoint(verdict)
 
 
+@pytest.mark.feature("focused-tests-proof-keeps-one-verdict-job-named-tests")
+@pytest.mark.parametrize(
+    ("name", "conclusion", "head", "admitted"),
+    [
+        ("tests", "success", "a" * 40, True),
+        ("tests leg 1", "success", "a" * 40, False),
+        ("tests (1)", "success", "a" * 40, False),
+        ("tests", "failure", "a" * 40, False),
+        ("tests", "success", "b" * 40, False),
+    ],
+)
 def test_staged_compatibility_admits_only_a_successful_job_named_exactly_tests(
     name: str, conclusion: str, head: str, admitted: bool
 ) -> None:
@@ -86,7 +97,7 @@ def test_the_docker_and_coverage_carry_proofs_stay_single_jobs(proof: str) -> No
     ],
 )
 def test_a_focused_proof_is_red_unless_every_test_path_is_on_one_line_under_tests(paths, code, tmp_path):
-    step = next(s for s in _workflow()["jobs"]["tests"]["steps"] if s.get("name") == "Require explicit test paths")
+    step = next(s for s in _workflow()["jobs"]["tests-leg"]["steps"] if s.get("name") == "Require explicit test paths")
     (tmp_path / "tests").mkdir()
     for name in ("test_a.py", "test_b.py"):
         (tmp_path / "tests" / name).touch()
@@ -100,7 +111,7 @@ def test_a_focused_proof_is_red_unless_every_test_path_is_on_one_line_under_test
 
 
 def test_a_focused_proof_sizes_pytest_workers_from_the_cpu_quota():
-    step = next(s for s in _workflow()["jobs"]["tests"]["steps"] if s.get("name") == "Run selected tests")
+    step = next(s for s in _workflow()["jobs"]["tests-leg"]["steps"] if s.get("name") == "Run selected tests")
     lines = [line.strip() for line in step["run"].splitlines() if "workers" in line]
     assert lines == [
         "workers=$(python -m scripts.ci_cpu_quota)",
@@ -126,7 +137,7 @@ def test_a_focused_proof_sizes_pytest_workers_from_the_cpu_quota():
     ],
 )
 def test_a_focused_proof_is_red_unless_a_test_completed_without_an_internal_error(log, exit_code, code, tmp_path):
-    step = next(s for s in _workflow()["jobs"]["tests"]["steps"] if s.get("name") == "Run selected tests")
+    step = next(s for s in _workflow()["jobs"]["tests-leg"]["steps"] if s.get("name") == "Run selected tests")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (tmp_path / "pytest.log").write_text(log)
@@ -216,7 +227,7 @@ def test_the_proof_outcome_reads_a_log_with_undecodable_bytes(tmp_path):
     "paths", ["tests/missing.py", "tests/missing.py::test_case", "tests/existing.py tests/missing.py"]
 )
 def test_a_focused_proof_refuses_missing_paths_before_setup(paths, tmp_path):
-    steps = _workflow()["jobs"]["tests"]["steps"]
+    steps = _workflow()["jobs"]["tests-leg"]["steps"]
     index = next(i for i, step in enumerate(steps) if step.get("name") == "Require explicit test paths")
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests/existing.py").touch()
@@ -234,7 +245,7 @@ def test_a_focused_proof_refuses_missing_paths_before_setup(paths, tmp_path):
 
 @pytest.mark.parametrize("paths", ["tests/missing.py tests/other.py", "tests/existing.py::test_case tests/missing.py"])
 def test_focused_proof_names_every_missing_path_before_setup(paths, tmp_path):
-    steps = _workflow()["jobs"]["tests"]["steps"]
+    steps = _workflow()["jobs"]["tests-leg"]["steps"]
     index = next(i for i, step in enumerate(steps) if step.get("name") == "Require explicit test paths")
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests/existing.py").touch()
@@ -283,7 +294,7 @@ def test_selected_unit_paths_are_checked_before_setup(paths, code, tmp_path):
 def test_focused_proof_runs_only_existing_requests_when_explicitly_asked(
     paths, existing_only, code, selected, tmp_path
 ):
-    step = next(s for s in _workflow()["jobs"]["tests"]["steps"] if s.get("name") == "Require explicit test paths")
+    step = next(s for s in _workflow()["jobs"]["tests-leg"]["steps"] if s.get("name") == "Require explicit test paths")
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests/existing.py").touch()
     output = tmp_path / "github-env"
@@ -378,15 +389,83 @@ def test_a_nested_report_with_workflow_command_text_stays_out_of_the_log(tmp_pat
 
 
 def test_focused_proofs_upload_every_nested_report():
-    steps = _workflow()["jobs"]["tests"]["steps"]
+    steps = _workflow()["jobs"]["tests-leg"]["steps"]
     run = next(s for s in steps if s.get("name") == "Run selected tests")
     upload = next(s for s in steps if s.get("name") == "Retain nested proof reports")
     assert steps.index(upload) == steps.index(run) + 1
     assert run["env"]["PROOF_REPORT_DIR"] == "${{ runner.temp }}/proof-reports"
     assert upload["if"] == "always()"
     assert upload["uses"] == "actions/upload-artifact@v4"
-    assert upload["with"]["name"] == REPORT_ARTIFACT
+    assert upload["with"]["name"].endswith(f" || '{REPORT_ARTIFACT}' }}}}")
     assert upload["with"]["path"] == run["env"]["PROOF_REPORT_DIR"]
+
+
+@pytest.mark.feature("focused-tests-proof-runs-parallel-legs")
+def test_the_tests_plan_checks_the_paths_before_it_splits_them_into_legs() -> None:
+    jobs = _workflow()["jobs"]
+    plan = jobs["tests-plan"]
+    assert (plan["if"], plan["timeout-minutes"]) == ("inputs.proof == 'tests'", 15)
+    assert "needs" not in plan
+    assert plan["env"] == {"TEST_PATHS": "${{ inputs.tests }}", "EXISTING_ONLY": "${{ inputs.existing_only }}"}
+    assert [step.get("name", step.get("uses")) for step in plan["steps"]] == [
+        "actions/checkout@v4",
+        "Require explicit test paths",
+        "actions/setup-python@v5",
+        "Split the requested tests into legs by recorded durations",
+    ]
+    assert plan["steps"][1] == next(s for s in jobs["tests-leg"]["steps"] if s.get("name") == plan["steps"][1]["name"])
+    assert plan["steps"][-1] == {
+        "name": "Split the requested tests into legs by recorded durations",
+        "id": "plan",
+        "run": "python -m scripts.ci_proof_legs plan",
+    }
+    assert plan["outputs"] == {"matrix": "${{ steps.plan.outputs.matrix }}", "paths": "${{ steps.plan.outputs.paths }}"}
+
+
+@pytest.mark.feature("focused-tests-proof-runs-parallel-legs")
+def test_each_leg_runs_its_planned_paths_with_the_focused_steps_and_its_own_artifacts() -> None:
+    leg = _workflow()["jobs"]["tests-leg"]
+    assert leg["name"] == "tests leg ${{ matrix.leg }}"
+    assert (leg["if"], leg["needs"], leg["timeout-minutes"]) == ("inputs.proof == 'tests'", "tests-plan", 15)
+    assert leg["strategy"] == {"fail-fast": False, "matrix": "${{ fromJSON(needs.tests-plan.outputs.matrix) }}"}
+    assert (leg["env"]["TEST_PATHS"], leg["env"]["TEST_LEG"]) == (
+        "${{ matrix.paths || inputs.tests }}",
+        "${{ matrix.leg }}",
+    )
+    uploads = {step["name"]: step["with"]["name"] for step in leg["steps"] if "upload-artifact" in step.get("uses", "")}
+    assert uploads == {
+        "Retain nested proof reports": "${{ matrix.leg && format('proof-reports-leg-{0}', matrix.leg) || 'proof-reports' }}",
+        "Retain focused browser screenshots": (
+            "${{ matrix.leg && format('focused-browser-screenshots-leg-{0}', matrix.leg) "
+            "|| 'focused-browser-screenshots' }}"
+        ),
+    }
+
+
+@pytest.mark.feature("focused-tests-proof-runs-parallel-legs")
+def test_the_tests_verdict_grades_every_leg_record_and_republishes_their_reports() -> None:
+    verdict = _workflow()["jobs"]["tests"]
+    assert (verdict["if"], verdict["needs"], verdict["timeout-minutes"]) == (
+        "${{ !cancelled() && inputs.proof == 'tests' }}",
+        ["tests-plan", "tests-leg"],
+        15,
+    )
+    download, grade, publish = verdict["steps"][2:]
+    assert download["uses"] == "actions/download-artifact@v8.0.2"
+    assert download["with"] == {
+        "pattern": "proof-reports-leg-*",
+        "path": "${{ runner.temp }}/proof-reports",
+        "merge-multiple": True,
+    }
+    assert grade["run"] == 'python -m scripts.ci_proof_legs verdict "$RUNNER_TEMP/proof-reports"'
+    assert grade["env"] == {
+        "PLAN_RESULT": "${{ needs.tests-plan.result }}",
+        "LEGS_RESULT": "${{ needs.tests-leg.result }}",
+        "MATRIX": "${{ needs.tests-plan.outputs.matrix }}",
+        "REQUESTED": "${{ needs.tests-plan.outputs.paths }}",
+    }
+    assert (publish["if"], publish["uses"]) == ("always()", "actions/upload-artifact@v4")
+    assert (publish["with"]["name"], publish["with"]["path"]) == (REPORT_ARTIFACT, download["with"]["path"])
 
 
 def test_the_sandbox_proof_groups_share_the_suite_evenly():
