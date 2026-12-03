@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict, cast
 
-from scripts import locked_tests
+from scripts import dep_manifest, locked_tests
 from scripts.ci_mutation.scope import select_tests
 from scripts.ci_test_plan import find_record
 from scripts.shard_sizing import FIRST_SHARD_FILES, SECONDS_PER_SOURCE_BYTE, assign_work, source_sizes
@@ -53,7 +53,7 @@ TREE_CHECKS = (f"{TESTS}/test_codeowners.py", f"{TESTS}/test_ci_pull_request_api
 TICK_CATALOGUE = f"{TESTS}/test_docs_tick.py"
 TICK_STEPS = "scripts/tick/steps/"
 # Stored test seconds per leg up to the leg limit; a larger selection shares the legs and each runs longer.
-LEG_SECONDS = 180.0
+LEG_SECONDS = 620.0
 UNKNOWN_SECONDS = 10.0
 
 
@@ -146,6 +146,17 @@ def reshaped(root: Path, base: str, head: str) -> bool:
     return result.returncode == 1
 
 
+def scoped_record(manifest: dict[str, Any], changed: list[tuple[str, str | None, str | None]]) -> dict[str, Any]:
+    units = dep_manifest.affected_units(manifest["units"], changed)
+    return {
+        **manifest,
+        "tests": {
+            test: {**found, "units": sorted(units.intersection(found["units"]))}
+            for test, found in manifest["tests"].items()
+        },
+    }
+
+
 def recorded_tests(manifest: dict[str, Any], changed: list[str]) -> set[str]:
     """Test files whose recorded run executed a changed unit or read a changed file that not every test reads, among
     its recorded files and the files it opened outside its record."""
@@ -173,6 +184,8 @@ def selected_tests(
     needles: set[str] = set()
     for path in changed:
         needles.add(path)
+        if path.startswith("tests/registry/FROZEN_CANDIDATES/"):
+            needles.update({"FROZEN_GATES.json", "gate_protected.FROZEN"})
         if Path(path).suffix == ".js" or Path(path).suffix == ".py" and Path(path).parts[0] in (*SOURCES, TESTS):
             tests.update(select_tests(root, Path(path)))
         else:
@@ -329,6 +342,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.repository and not needs_full_suite(changed, pyproject) and not all(is_doc(path) for path in changed):
             if found := find_record(args.repository, datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")):
                 run, manifest = found
+                merge_base = (
+                    subprocess.check_output(["git", "merge-base", args.base, args.head], cwd=args.root).decode().strip()
+                )
+                manifest = scoped_record(manifest, dep_manifest.changes(args.root, merge_base, args.head))
                 print(f"Recorded coverage from dev run {run['id']} adds runtime dependent tests.")
         scope, legs = decide(
             args.root, changed, durations, args.legs, reshaped(args.root, args.base, args.head), manifest, pyproject

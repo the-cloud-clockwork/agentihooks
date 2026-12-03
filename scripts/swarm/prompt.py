@@ -66,8 +66,8 @@ CONTRACT_LABELS = (("must", "Must be true"), ("check", "Checked by"), ("judge", 
 OLDER_RECAPS = 3
 RECAPS_TOTAL = "recaps_total"
 SEAT_BRIEF = (
-    "Run agentihooks seat brief before your first command: it prints your seat's handoff, culture, latest recap and "
-    "learned notes from the store that keeps them."
+    "Run agentihooks seat brief before your first command: it prints your seat's culture, handoff, latest recap, canon "
+    "and newest own notes within a byte budget, and names the command that reads what it clipped or left out."
 )
 ORDERS_OPEN = "Operator orders open at the handoff. Build each before other work; only the operator's words clear one:"
 ORDERS_NONE = "Operator orders: none were open at the handoff."
@@ -107,7 +107,7 @@ def ledger_read(slug: str) -> str:
     return f"agentihooks ledger --slug {slug} show"
 
 
-def build_master(slug, repo, name, task, autonomy=DELEGATE):
+def build_master(slug: str, repo: str, name: str, task: dict[str, Any], autonomy: str = DELEGATE) -> str:
     from scripts.profiles import codex_master
     from scripts.swarm import capabilities
 
@@ -152,8 +152,8 @@ def build_master(slug, repo, name, task, autonomy=DELEGATE):
             else []
         ),
         "- Answer every operator chat message. Messages from the page reach this session as inbox messages from "
-        'operator: answer each with agentihooks msg reply <id> "<text>", which shows the answer on the page and '
-        "closes the message. Answer what the operator types in this pane here.",
+        'operator: answer each with agentihooks msg reply <id> "<text>", which shows the answer under his comment '
+        "or chat line on the page and closes the message. Answer what the operator types in this pane here.",
         "- A message that needs no work, such as a thanks, a confirmation or a reply that asks for nothing, carries "
         '--fyi: agentihooks msg send <address> --fyi "<text>", agentihooks msg reply <id> --fyi "<text>" or '
         f'{me} say "<text>" --to <agent name> --fyi. Information closes on read or confirmed receipt. '
@@ -205,8 +205,9 @@ def build_master(slug, repo, name, task, autonomy=DELEGATE):
         f"- Raise a learned note that has held up: {me} learned --all lists every seat's notes with their numbers, and "
         f'{me} promote <seat> <number> insight|canon --reason "<why>" raises one. Only you and the operator make '
         "a note canon.",
-        f"- Keep the swarm culture current: {me} culture show prints it, {me} culture set <file> replaces it. Every "
-        "new occupant of every seat reads it.",
+        f"- Keep the swarm culture current: {me} culture add TEXT registers one new line and retires superseded guidance. "
+        f"{me} culture show prints it; {me} culture set FILE replaces and reindexes the whole text. "
+        f"Use {me} reindex for existing notes and culture. Every new occupant of every seat reads it.",
         "",
         "If your context nears its limit a hook tells you to write a handoff document: use the handoff skill "
         "to write what the operator asked for, what is pending and what you promised under the Handoff v2 headings, "
@@ -588,7 +589,7 @@ def issue_step(me, what):
     )
 
 
-def code_steps(me, led, name, phase):
+def code_steps(me: str, led: str, name: str, phase: str) -> list[str]:
     return [
         "Work it end to end with the dev-cycle skill, then stop:",
         issue_step(me, "the seams"),
@@ -598,8 +599,10 @@ def code_steps(me, led, name, phase):
         "It resolves your task worktree, commits only those files, runs the committed HEAD prepush gate, then "
         "pushes and records the branch; fix failures and repeat the same command. Tests run only in CI. "
         "Then review per the "
-        "dev-cycle skill: at most two critic sub agents, Standards and Spec, that never edit and send every finding "
-        "back to you; fix each finding, the same reader re-reviews, and review closes after three rounds. "
+        "dev-cycle skill: at most two critic sub agents, Standards and Spec, launched with the exact names "
+        "standards-reader and spec-reader, the only names the Claude Code gate that opens your pull request "
+        "counts; they never edit and send every finding back to you; fix each finding, the same reader "
+        "re-reviews, and review closes after three rounds. "
         f"Start every review round with {me} review; the third round closes review and a fourth is refused.",
         f"5. Push, open the pull request into dev (with Closes #<n> when there is an issue), record it: {me} pr <pr url>",
         "6. Once both reviews closed and the pull request is out of draft, write a short Handoff v2 document with "

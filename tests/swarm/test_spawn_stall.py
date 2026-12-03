@@ -437,13 +437,16 @@ def test_capacity_reader_receives_demand_clock_and_previous_state_without_refres
     received = []
     runtime.quota_previous = received.append
 
-    def reader(config, agents, now, demand, requirements, *, refresh):
+    expected_store = store
+
+    def reader(config, agents, now, demand, requirements, *, refresh, store=None):
         assert config.slug == "sw"
         assert [agent.name for agent in agents] == ["boss"]
         assert now == 10_000
         assert demand == {"eng": 1, "ci": 1, "plan": 0, "review": 0}
         assert requirements is None
         assert refresh is False
+        assert store is expected_store
         return {"placements": {"eng": [{"harness": "claude", "account": "acct"}]}}
 
     runtime.quota_capacity = reader

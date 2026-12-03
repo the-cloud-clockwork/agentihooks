@@ -92,9 +92,33 @@ def _offends(step: dict) -> bool:
     return _holds_token(step) or (bool(API_CALL.search(step.get("run", ""))) and not on_app_quota)
 
 
-def test_no_step_on_any_event_holds_the_workflow_token_or_calls_the_api():
+def _is_cheap_cancellation(job: str, step: dict[str, object]) -> bool:
+    checks = {
+        "lint": {"lint-check": "Lint check", "format-check": "Format check"},
+        "lint-actions": {
+            "refuse-changelog-fragments-named-off-the-branch-or-opening-without-a-section-heading": "Refuse changelog fragments named off the branch or opening without a section heading",
+        },
+    }
+    for ident, title in checks.get(job, {}).items():
+        if step.get("name") != f"Cancel remaining pull request jobs after {title}":
+            continue
+        assert step.get("if") == (
+            f"${{{{ failure() && github.event_name == 'pull_request' && steps['{ident}'].outcome == 'failure' }}}}"
+        )
+        assert step.get("env") == {"GH_TOKEN": "${{ github.token }}", "CHEAP_CHECK": title}
+        assert step.get("run") == (
+            'echo "::error::$CHEAP_CHECK failed; cancelling remaining pull request jobs."\n'
+            'gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"\n'
+        )
+        return True
+    return False
+
+
+def test_no_step_on_any_event_holds_the_workflow_token_or_calls_the_api() -> None:
     offenders = []
     for job, step, _ in _all_steps():
+        if _is_cheap_cancellation(job, step):
+            continue
         if job == "select" and step.get("id") == "select":
             env = step.get("env") or {}
             assert env["GH_TOKEN"] == "${{ steps.app-token.outputs.token || github.token }}"
@@ -163,6 +187,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         ".github/coverage/combine.sh",
         ".github/coverage/flatten.py",
         ".github/coverage/parallel_xml.py",
+        ".github/coverage/prepared_xml.py",
         ".github/coverage/proxy.py",
         ".github/coverage/queue_watch.py",
         ".github/coverage/sonar-retry.sh",
@@ -598,7 +623,16 @@ def test_a_value_without_the_workflow_token_holds_none(value):
 
 def test_sonar_takes_this_runs_coverage_through_the_runtime_token_as_the_shards_upload_it() -> None:
     sonar = _jobs()["sonar"]
-    assert sonar["needs"] == ["select", "reuse", "admission", "lab-verdict", "collect"]
+    assert sonar["needs"] == [
+        "select",
+        "reuse",
+        "admission",
+        "lab-verdict",
+        "collect",
+        "unit",
+        "unit-selected",
+        "sonar-prepare",
+    ]
     steps = sonar["steps"]
     arrivals = next(step for step in steps if step.get("name") == "Take each shard's coverage as it lands")
     merge = next(step for step in steps if step.get("name") == "Merge shard coverage")
@@ -612,7 +646,7 @@ def test_sonar_takes_this_runs_coverage_through_the_runtime_token_as_the_shards_
         "SHARDS": "${{ needs.select.outputs.scope == 'selected' && needs.select.outputs.count || 20 }}",
         "SCOPE": "${{ needs.select.outputs.scope }}",
     }
-    assert merge["env"] == shards
+    assert merge["env"] == {**shards, "SOURCE_PARSE_SOCKET": "${{ steps.source-parse.outputs.socket }}"}
     assert arrivals["env"] == {**shards, "ARRIVALS": "${{ github.workspace }}/.github/coverage/arrivals.py"}
     assert 'bash .github/coverage/combine.sh --downloaded "$SHARDS" ||' in merge["run"]
     assert not API_CALL.search((ROOT / ".github/coverage/arrivals.py").read_text())
@@ -648,10 +682,12 @@ def test_a_dev_push_runs_every_step_of_the_job_itself(job):
 
 
 @pytest.mark.parametrize("job", sorted(_jobs()))
-def test_no_job_is_granted_the_actions_api(job):
+def test_no_job_is_granted_the_actions_api(job: str) -> None:
     permissions = _jobs()[job].get("permissions") or {}
     if job == "select":
         assert permissions in ({"contents": "read"}, {"contents": "read", "actions": "read"})
+    elif job in {"lint", "lint-actions"}:
+        assert permissions == {"contents": "read", "actions": "write"}
     else:
         assert "actions" not in permissions
 

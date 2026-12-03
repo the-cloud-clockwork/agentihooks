@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__backfill:84206050dc19caef17e7051f3be71a7e4779e695f8fb399f114bf9c2d789bf0c": {
+    "reader": "Standards mutation reader /root/mutation_reader",
+    "reason": "StoreCoordination stores this constructor argument as owner, whose only consumer is lease. This fallback ReviewState stays local to _backfill and reaches only marked and mark through _backfill_batch; neither operation reads owner. The production wrapper supplies its authorized ReviewState and never constructs this fallback. Replacing only this owner argument with None changes no cursor value, key, deadline, snapshot read or cleanup action."
+  }
+}

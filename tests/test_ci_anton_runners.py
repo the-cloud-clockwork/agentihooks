@@ -59,9 +59,13 @@ MOVED = {
     ("mutation-replay.yml", "plan"): LIGHT,
     ("mutation-replay.yml", "grade"): BATCH,
     ("mutation-replay.yml", "verify"): LIGHT,
+    ("proofs.yml", "coverage-carry"): BATCH,
     ("proofs.yml", "operations-cpu"): BATCH,
     ("proofs.yml", "operations-receipts"): BATCH,
-    ("proofs.yml", "tests"): STANDARD,
+    ("proofs.yml", "tests"): LIGHT,
+    ("proofs.yml", "tests-docker"): STANDARD,
+    ("proofs.yml", "tests-leg"): LIGHT,
+    ("proofs.yml", "tests-plan"): LIGHT,
     ("semgrep.yml", "charts"): LIGHT,
     ("semgrep.yml", "feature-tests"): LIGHT,
     ("semgrep.yml", "scan"): QUEUED,
@@ -108,7 +112,8 @@ MOVED = {
     ("test.yml", "select"): LIGHT,
     ("test.yml", "lab-verdict"): LIGHT,
     ("test.yml", "shard-check"): LIGHT,
-    ("test.yml", "sonar"): QUEUED,
+    ("test.yml", "sonar"): LIGHT,
+    ("test.yml", "sonar-prepare"): LIGHT,
     ("test.yml", "sonar-after-unit"): QUEUED,
     ("test.yml", "dep-manifest"): QUEUED,
     ("test.yml", "split"): QUEUED,
@@ -161,6 +166,7 @@ CLASSED = {
     ("gate-required.yml", "report"),
     ("lost-runner.yml", "watch"),
     ("writer-lock.yml", "lab-sandbox"),
+    ("changelog.yml", "explain"),
 }
 
 HOSTED = OIDC | PROTECTED | TARGET | CLASSED
@@ -325,6 +331,39 @@ def test_every_hosted_job_stays_on_a_hosted_runner():
     for name, job in PROTECTED | TARGET | CLASSED:
         assert jobs[(name, job)]["runs-on"] == "ubuntu-latest", f"{name}:{job}"
     assert set(jobs) | CONSOLIDATED == set(MOVED) | HOSTED | CONSOLIDATED
+
+
+@pytest.mark.feature("release-changelog-model-call-hosted")
+def test_only_the_hosted_explain_job_carries_the_changelog_model_key() -> None:
+    jobs = workflows()["changelog.yml"]["jobs"]
+    carriers = sorted(job for job, spec in jobs.items() if "CHANGELOG_LITELLM_KEY" in json.dumps(spec))
+    assert carriers == ["explain"]
+    assert jobs["explain"]["runs-on"] == "ubuntu-latest"
+    assert jobs["changelog"]["needs"] == "explain"
+
+
+@pytest.mark.feature("proofs-tests-job-runs-on-the-light-pool")
+@pytest.mark.parametrize(
+    ("github", "runner"),
+    [(github, LIGHT) for github in TRUSTED_EVENTS] + [(github, "ubuntu-latest") for github in UNTRUSTED_EVENTS],
+)
+def test_the_proofs_tests_job_runs_on_the_light_pool_only_for_trusted_actors(
+    github: dict[str, object], runner: str
+) -> None:
+    jobs = workflows()["proofs.yml"]["jobs"]
+    assert [resolve(jobs[job]["runs-on"], **github) for job in ("tests-plan", "tests-leg", "tests")] == [runner] * 3
+
+
+@pytest.mark.feature("proofs-tests-docker-job-keeps-the-docker-pool")
+def test_the_proofs_docker_tests_proof_runs_the_tests_job_on_the_docker_pool() -> None:
+    proofs = workflows()["proofs.yml"]
+    jobs = proofs["jobs"]
+    assert "tests-docker" in proofs[True]["workflow_dispatch"]["inputs"]["proof"]["options"]
+    assert jobs["tests-docker"]["if"] == "inputs.proof == 'tests-docker'"
+    assert jobs["tests-docker"]["runs-on"] == pool(STANDARD)
+    assert {key: jobs["tests-docker"][key] for key in ("timeout-minutes", "env", "steps")} == {
+        key: jobs["tests-leg"][key] for key in ("timeout-minutes", "env", "steps")
+    }
 
 
 def test_jobs_with_service_or_job_containers_run_on_the_docker_pool():

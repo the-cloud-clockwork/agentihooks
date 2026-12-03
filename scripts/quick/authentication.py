@@ -35,7 +35,7 @@ def selections(value: str, harnesses: list[str], environ: Mapping[str, str]) -> 
     result: list[tuple[str, str]] = []
     for choice, harness in zip(values, harnesses):
         if choice in ("routed", "default"):
-            result.append((choice, ""))
+            result.append(("default", "") if harness == "program" else (choice, ""))
         elif choice.startswith("named:") and choice != "named:":
             result.append(
                 ("default", "")

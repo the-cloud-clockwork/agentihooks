@@ -5,7 +5,7 @@ import json
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import jsonschema
 import yaml
@@ -20,7 +20,6 @@ OUTPUT = "GITHUB_OUTPUT"
 ALL_MUTANTS = "all"
 PROG = "python -m scripts.ci_lab"
 CLASSES = ("hotfix", "pull_request", "queue", "promotion", "backfill")
-SHEDDABLE = ("backfill", "promotion", "queue")
 FRACTION = {"type": "number", "minimum": 0, "maximum": 1}
 GATE_NAMES = {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": True}
 LAB_SCHEMA = {
@@ -55,23 +54,10 @@ LAB_SCHEMA = {
 DELIVERY_SCHEMA = {"type": "object", "required": ["lab"], "properties": {"lab": LAB_SCHEMA}}
 RUNTIME_SCHEMA = {
     "type": "object",
-    "required": ["classes", "budget", "backfill"],
+    "required": ["classes", "backfill"],
     "additionalProperties": False,
     "properties": {
         "classes": {"type": "array", "items": {"enum": list(CLASSES)}, "minItems": 1, "uniqueItems": True},
-        "budget": {
-            "type": "object",
-            "required": ["coreMinutesPerDay", "shed"],
-            "additionalProperties": False,
-            "properties": {
-                "coreMinutesPerDay": {"type": "number", "exclusiveMinimum": 0},
-                "shed": {
-                    "type": "object",
-                    "propertyNames": {"enum": list(SHEDDABLE)},
-                    "additionalProperties": FRACTION,
-                },
-            },
-        },
         "backfill": {
             "type": "object",
             "required": ["auditShare", "moduleSweeps"],
@@ -155,7 +141,10 @@ def runtime(document: Mapping[str, object]) -> Mapping[str, object]:
 
 def load_runtime(path: Path) -> Mapping[str, object]:
     """Read and validate the mounted scheduler runtime config file."""
-    return runtime(yaml.safe_load(path.read_text()))
+    document = yaml.safe_load(path.read_text())
+    if isinstance(document, dict):
+        cast(dict[str, object], document).pop("budget", None)
+    return runtime(cast(Mapping[str, object], document))
 
 
 def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:

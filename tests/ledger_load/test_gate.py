@@ -4,6 +4,7 @@ import inspect
 import io
 import os
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -551,6 +552,52 @@ def test_a_server_that_never_listens_names_its_stderr(monkeypatch, tmp_path):
     assert "did not listen on port" in str(exited.value)
     assert "waiting on the ledger lock" in str(exited.value)
     assert not ledger_load.RELAYS
+
+
+@pytest.mark.feature("load-gate-stops-started-servers")
+@pytest.mark.parametrize(
+    "failure",
+    [
+        SystemExit("ledger server exited with 1 before listening; its stderr:\nread server refused"),
+        FileNotFoundError(2, "No such file or directory"),
+    ],
+    ids=["exits_before_listening", "cannot_spawn"],
+)
+def test_a_failed_read_server_start_stops_the_started_api_service(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: BaseException
+) -> None:
+    api = subprocess.Popen(["sleep", "60"])
+    started: list[tuple[Path, int, object, dict[str, object]]] = []
+
+    def start(folder: Path, port: int, log: object, **kwargs: object) -> subprocess.Popen[bytes]:
+        started.append((folder, port, log, kwargs))
+        if len(started) > 1:
+            raise failure
+        return api
+
+    monkeypatch.setattr(ledger_load, "start_server", start)
+    try:
+        with (tmp_path / "server.log").open("w") as log, (tmp_path / "server-read.log").open("w") as read_log:
+            with pytest.raises(type(failure)) as exited:
+                ledger_load.start_servers(tmp_path, 8101, 8102, log, read_log)
+            assert exited.value is failure
+            assert started == [
+                (
+                    tmp_path,
+                    8101,
+                    log,
+                    {
+                        "argv": [sys.executable, "-m", "scripts.swarm_ledger.api_service", "--serve"],
+                        "extra_env": {"LEDGER_API_HOST": "127.0.0.1", "LEDGER_API_PORT": "8101"},
+                        "cwd": str(ledger_load.ROOT),
+                    },
+                ),
+                (tmp_path, 8102, read_log, {}),
+            ]
+        assert api.poll() is not None
+    finally:
+        api.kill()
+        api.wait()
 
 
 def resource_samples(threads=0, memory=0):

@@ -5,7 +5,7 @@ import pytest
 
 from scripts.swarm import freeze, preempt, profile_first, seat_spawn, timing
 from scripts.swarm import tick as tick_module
-from scripts.swarm.store import AgentRecord, SwarmConfig
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.tick.steps import claims
 from tests.swarm import test_tick
 
@@ -38,6 +38,25 @@ def test_ready_in_order_reads_the_same_tasks_from_a_prebuilt_claim_view(store):
     assert ids(tick_module.ready_in_order("sw", store, rows.rows, doc, "ci", claims=claims)) == ["t3", "t5"]
     assert ids(tick_module.ready_in_order("sw", store, rows.rows, doc, "eng")) == ["t1", "t4", "t2"]
     assert ids(tick_module.ready_in_order("sw", store, rows.rows, doc, "ci")) == ["t3", "t5"]
+
+
+@pytest.mark.feature("swarm-followup-back-of-queue")
+def test_claim_view_waits_for_a_focused_followup_with_a_missing_dependency(store: RedisStore) -> None:
+    rows = FakeLedger([{"id": "follow", "lane": "eng", "rank": "urgent", "follow_up": True, "depends_on": ["ghost"]}])
+    doc = rows.state("sw")
+    doc["freezes"] = [{"verb": "focus", "target": "tasks/follow", "by": "master"}]
+    claims = tick_module.claim_view("sw", store, rows.rows, doc)
+    assert claims.view.admitted == frozenset({"follow", "ghost"})
+    assert tick_module.ready_in_order("sw", store, rows.rows, doc, "eng", claims=claims) == []
+
+
+@pytest.mark.feature("swarm-followup-back-of-queue")
+def test_the_claim_view_reads_operator_rank_pins_from_the_document(store: RedisStore) -> None:
+    rows = FakeLedger(
+        [{"id": "planned", "lane": "eng"}, {"id": "follow", "lane": "eng", "rank": "urgent", "follow_up": True}]
+    )
+    found = claims.claim_view("sw", store, rows.rows, rows.state("sw"))
+    assert ids(found.ordered) == ["follow", "planned"]
 
 
 @pytest.mark.feature("swarm-claim-order")
@@ -81,7 +100,9 @@ def test_a_preempt_pass_builds_one_claim_view_for_every_full_lane(store: Any, mo
         read.append((args, kwargs["claims"], ids(found)))
         return found
 
-    seats = preempt.Seats(rows.rows, lambda *a: False, lambda *a: True, ready, preempt._places, tick_module.claim_view)
+    seats = preempt.Seats(
+        rows.rows, lambda *a: False, lambda *a: True, ready, preempt.Placement(), tick_module.claim_view
+    )
     preempt.run("sw", store.config("sw"), store, doc, 1, seats)
     assert calls == [("sw", store)]
     assert [args[4] for args, _, _ in read] == ["eng", "ci"]

@@ -1,0 +1,13 @@
+{
+  "id": "lifecycle-control-live-task-revisions",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lifecycle-stamps-drop-done",
+  "behaviour": "The ledger page lifecycle control checks a control against the same task revision set the published swarm status offers on the page, with done and out of scope tasks dropped, so an agent on a done task is admitted with the offer the page showed while an open task whose state moved after that view still reads stale. Lifecycle controls leave no task rows retained in the API module cache after the request hold.",
+  "seam": "scripts.swarm_ledger.api_service.lifecycle_control, scripts.swarm_ledger.repository.sqlite.SQLiteLedgerRepository.task_rows, scripts.swarm.lifecycle.live_revisions, scripts.swarm.status.status_report",
+  "tests": [
+    "tests/test_swarm_lifecycle.py::test_the_ledger_server_admits_the_offer_the_published_status_gave_an_agent_on_a_done_task",
+    "tests/swarm/test_task_revisions_prune.py::test_live_revisions_keeps_only_tasks_that_are_not_done_or_out_of_scope",
+    "tests/test_swarm_lifecycle.py::test_a_lifecycle_control_leaves_no_task_rows_in_the_api_cache_after_its_hold",
+    "tests/test_swarm_lifecycle.py::test_lifecycle_controls_read_task_rows_from_the_requested_ledger"
+  ]
+}

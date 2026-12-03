@@ -13,6 +13,7 @@ import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 try:
     import fcntl
@@ -273,7 +274,7 @@ def _save_sessions(sessions: dict) -> None:
     os.replace(str(tmp), str(path))
 
 
-def _load_sessions() -> dict:
+def _load_sessions() -> dict[str, dict[str, Any]]:
     path = _sessions_path()
     if not path.exists() or path.stat().st_size == 0:
         return {}
@@ -730,6 +731,7 @@ def acknowledge_broadcast(session_id: str, message_id: str) -> bool:
 
 SESSION_MAX_AGE_SECONDS = 86400
 SESSION_SUSPECT_SECONDS = 300
+INIT_PID = 1
 LAUNCHER = "launcher"
 
 
@@ -772,7 +774,10 @@ def register_session(
     One Claude Code pid hosts one active session, so a new session id from the same pid
     supersedes earlier live entries; subagents share the parent's pid and pass
     supersede=False. started_at survives re-registration so age reflects the true start.
+    Nothing is stored for process one.
     """
+    if pid == INIT_PID:
+        return
     from hooks.context.project_identity import resolve_project
     from hooks.context.project_sessions import record_session
     from hooks.targets import is_codex_memory_thread
@@ -833,11 +838,15 @@ def _mark_session(pid: int, fields: dict[str, str]) -> int:
 
 
 def _session_mark(pid: int, key: str) -> str:
+    here = _local_namespace()
     return next(
         (
             str(info[key])
             for info in _load_sessions().values()
-            if info.get("pid") == pid and info.get("status") == "alive" and info.get(key)
+            if info.get("pid") == pid
+            and info.get("status") == "alive"
+            and info.get(key)
+            and not foreign_session(info, here)
         ),
         "",
     )
@@ -938,6 +947,14 @@ def _pid_alive(pid: object) -> bool:
     return True
 
 
+def _retire_init(info: dict[str, object]) -> bool:
+    """Mark a live record that names process one dead; returns whether it did."""
+    if info.get("pid") != INIT_PID or info.get("status", "alive") not in ("alive", "handed_off", "suspect"):
+        return False
+    info["status"] = "dead"
+    return True
+
+
 def _probe(info: dict, now_iso: str) -> str:
     """The status a local liveness probe leaves on the record; empty when the record is not probed."""
     status = info.get("status", "alive")
@@ -971,6 +988,10 @@ def _heartbeat_locked() -> dict:
             except ValueError:
                 pass
 
+        if _retire_init(info):
+            summary["flipped_dead"] += 1
+            changed = True
+            continue
         if foreign_session(info, here):
             if _silent(info, now_dt):
                 info["status"] = "suspect"
@@ -1014,6 +1035,9 @@ def get_active_sessions(cleanup: bool = False, include_all: bool = False) -> dic
             for sid, info in sessions.items():
                 pid = info.get("pid")
                 if not pid or info.get("status") in ("dead", "closed", "superseded"):
+                    continue
+                if _retire_init(info):
+                    changed = True
                     continue
                 if foreign_session(info, here):
                     continue

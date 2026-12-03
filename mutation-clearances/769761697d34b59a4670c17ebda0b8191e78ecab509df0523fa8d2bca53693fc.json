@@ -1,0 +1,6 @@
+{
+  "scripts/instruction_register/engine.py:scripts.instruction_register.engine.xǁRegisterǁ_apply:7454b884a27d5a61e94fb3353d387ba37f8c8b655ccb085f42332840b96a3c61": {
+    "reader": "standards_reader",
+    "reason": "At line 98 outcome.stored is already true, since the early return at line 94 handles the failure case. outcome.reason is therefore registration.reason, which is \"\" or selection: ..., and neither can begin with X, so the extra stripped character never applies."
+  }
+}

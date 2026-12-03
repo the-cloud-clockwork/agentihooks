@@ -10,6 +10,8 @@ from pathlib import Path
 
 from scripts.ci_lab import cache, contract, scheduler
 
+OVERSIZE = 4 * 1024 * 1024
+
 
 def child(name: str) -> int:
     proof = Path("/proof")
@@ -20,6 +22,13 @@ def child(name: str) -> int:
         while True:
             stream.write(b"x")
             time.sleep(0.02)
+
+
+def write_oversize(store: Path) -> None:
+    """Set the file's length before its data, so the policy ending PID one mid write still leaves OVERSIZE bytes."""
+    with (store / "oversize").open("wb") as stream:
+        stream.truncate(OVERSIZE)
+        stream.write(b"x" * OVERSIZE)
 
 
 def breach(environ: Mapping[str, str], interval_s: float, passes: int) -> int:
@@ -46,7 +55,7 @@ def breach(environ: Mapping[str, str], interval_s: float, passes: int) -> int:
     store = Path(environ["CI_LAB_MIRROR_STORE"])
     (proof / "generation").write_text(str(store.parent))
     (proof / "ready").write_text("both children active")
-    (store / "oversize").write_bytes(b"x" * (4 * 1024 * 1024))
+    write_oversize(store)
     while time.monotonic() < deadline:
         time.sleep(0.02)
     raise RuntimeError("cache policy did not terminate PID one")
@@ -75,7 +84,7 @@ def verify() -> int:
     assert (proof / "ready").read_text() == "both children active"
     generation = Path((proof / "generation").read_text())
     assert (generation / ".invalid").is_file()
-    assert (generation / "store" / "oversize").stat().st_size == 4 * 1024 * 1024
+    assert (generation / "store" / "oversize").stat().st_size == OVERSIZE
     before = [(proof / f"{name}.activity").stat().st_size for name in ("normal", "detached")]
     time.sleep(0.3)
     after = [(proof / f"{name}.activity").stat().st_size for name in ("normal", "detached")]

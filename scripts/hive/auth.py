@@ -72,6 +72,7 @@ WORKER_KEYS = (
     "seat:*:learned",
     "seat-learned:*",
     "seat-of:*:exit",
+    "instruction-register:*",
 )
 INDEX = hive_state.LEGACY_INDEX
 ENV_FILE = "hive.env"

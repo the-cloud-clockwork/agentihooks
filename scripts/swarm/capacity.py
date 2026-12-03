@@ -2,20 +2,16 @@ import json
 import sys
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from hooks.context import account_sessions
 from scripts import claude_quota_balancer as balancer
 from scripts import codex_router, quota_state, session_bands
 from scripts.routing import claude_api, codex_api, master_account, place
 from scripts.routing.slots import API, INTERACTIVE, SUBSCRIPTION, account_key
-from scripts.swarm import autoscale, freeze, host_budget, master_pin, plan_cap_floor
-from scripts.swarm.keyspace import ROOT
+from scripts.swarm import autoscale, freeze, host_budget, master_pin, plan_cap_floor, preempt
 from scripts.swarm.ledger_client import pass_state
 from scripts.swarm.store import AUTO_SCALING, AgentRecord, RedisStore, SwarmConfig
-
-if TYPE_CHECKING:
-    from scripts.routing.reservation import Reservation
 
 LANES = ("eng", "ci", "plan", "review")
 SCALED_LANES = ("eng", "ci", "plan")
@@ -78,7 +74,7 @@ def _known(environ: dict) -> set[str]:
     return filed | set(account_sessions.token_accounts(environ).values())
 
 
-def _claude(environ: dict, now: float, refresh: bool = True) -> list[Account]:
+def _claude(environ: dict, now: float, refresh: bool = True, worker: bool = False) -> list[Account]:
     tokens = balancer.ClaudeTokenSource()
     observed = {result.account: (at, result) for at, result in balancer.cached_observations(environ=environ)}
     if refresh:
@@ -93,7 +89,7 @@ def _claude(environ: dict, now: float, refresh: bool = True) -> list[Account]:
         listed = result.account in routed
         if not listed and (token or not counts.get(result.account)):
             continue
-        cap = tokens.cap(result, now) if listed and session_bands.fresh(at, now) else None
+        cap = tokens.cap(result, now, environ if worker else None) if listed and session_bands.fresh(at, now) else None
         five, week = _left(result.five_hour, now), _left(result.seven_day, now)
         reset = session_bands.upcoming(result.seven_day.resets_at, now)
         five_reset = session_bands.upcoming(result.five_hour.resets_at, now)
@@ -190,7 +186,7 @@ def _global(environ: dict, now: float, redis: Any = None) -> list[Account]:
             cap = (
                 session_bands.week_cap(week)
                 if row["harness"] == "codex"
-                else session_bands.scaled_cap(five, week, session_bands.hive_ceiling(environ))
+                else session_bands.worker_cap(five, week, environ)
             )
         weight = None
         if row["kind"] == API:
@@ -241,24 +237,9 @@ def accounts(environ: dict, now: float, refresh: bool = True, redis: Any = None)
     """
     from scripts.routing import aggregate
 
-    rows = (
-        _global(environ, now, redis)
-        if redis is not None or aggregate.enabled(environ)
-        else _claude(environ, now, refresh) + _codex(environ, now, refresh)
-    )
-    return reserved_accounts(rows, environ)
-
-
-def reserved_accounts(rows: list[Account], environ: Mapping[str, str]) -> list[Account]:
-    """Close each harness's reserved master account for workers at the ceiling the quota hook enforces."""
-    from scripts.routing import reservation
-
-    store = reservation._store(environ)
-    for harness in LABELS:
-        held = reservation.current(harness, environ)
-        for each in (held, *reservation.other_logins(harness, environ)):
-            rows = latch(reserve(rows, each), each, store)
-    return rows
+    if redis is not None or aggregate.enabled(environ):
+        return _global(environ, now, redis)
+    return _claude(environ, now, refresh) + _codex(environ, now, refresh)
 
 
 def hive_accounts(store: RedisStore) -> Callable[..., list[Account]]:
@@ -271,47 +252,13 @@ def hive_accounts(store: RedisStore) -> Callable[..., list[Account]]:
     return read
 
 
-def reserve(rows: list[Account], held: "Reservation | None") -> list[Account]:
-    if held is None:
-        return rows
-    return [
-        replace(row, state=quota_state.CLOSED, cap=0, reserved=held.reason, unreserved_cap=row.cap)
-        if held.closes_row(row.harness, row.kind, row.name, row.week_left)
-        else row
-        for row in rows
-    ]
+def worker_accounts(environ: dict[str, str], now: float, refresh: bool = True) -> list[Account]:
+    """The quota reader of a hive spawn: every account with the Claude cap the hub admits that hive's workers by."""
+    from scripts.routing import aggregate
 
-
-def latch(rows: list[Account], held: "Reservation | None", store: RedisStore | None) -> list[Account]:
-    """Keep the reserved account closed for workers until its week resets."""
-    from redis.exceptions import RedisError
-
-    if held is None or store is None:
-        return rows
-    key = f"{ROOT}:reserved-closed:{held.harness}:{held.slug}"
-    index = next(
-        (
-            i
-            for i, row in enumerate(rows)
-            if row.harness == held.harness and account_key(row.name) == account_key(held.slug) and row.kind != API
-        ),
-        None,
-    )
-    if index is None:
-        return rows
-    row = rows[index]
-    try:
-        if row.reserved:
-            if row.week_resets_at:
-                store.redis.set(key, row.reserved, exat=row.week_resets_at)
-            return rows
-        reason = store.redis.get(key)
-    except (RedisError, OSError):
-        return rows
-    if not reason:
-        return rows
-    closed = replace(row, state=quota_state.CLOSED, cap=0, reserved=reason, unreserved_cap=row.cap)
-    return [*rows[:index], closed, *rows[index + 1 :]]
+    if aggregate.enabled(environ):
+        return accounts(environ, now, refresh)
+    return _claude(environ, now, refresh, worker=True) + _codex(environ, now, refresh)
 
 
 def unreserved(rows: list[Account]) -> list[Account]:
@@ -511,6 +458,7 @@ class ScaleInputs:
     warned: dict = field(default_factory=dict)
     spent: Callable[[int], int] = no_spawns
     now_ms: int = 0
+    reserved: frozenset[str] = frozenset()
 
 
 def host_room(config: SwarmConfig, inputs: ScaleInputs) -> dict:
@@ -566,7 +514,9 @@ def autoscaled(
         "ceilings": stored.get("ceilings") or _scaled(_configured(config)),
         "pending_raise": stored.get("pending_raise") or {"target": None, "ticks": 0},
     }
-    demand = autoscale.Demand({lane: demand.get(lane, 0) for lane in LANES}, autoscale.urgent_counts(demand))
+    demand = autoscale.Demand(
+        {lane: demand.get(lane, 0) for lane in LANES}, autoscale.urgent_counts(demand), inputs.reserved
+    )
     free = _placeable(_open(inputs.observations, inputs.warned))
     decision = autoscale.calculate(
         _busy(inputs.agents),
@@ -613,12 +563,13 @@ def live_inputs(slug: str, store: RedisStore, ledger: Any, environ: dict[str, st
     agents = [agent for agent in store.agents(slug) if not _ended(agent, rows)]
     demand = ready_demand(ready)
     spent = spawn_counter(store, now_ms)
+    reserved = preempt.reserved_lanes(store, slug, now_ms)
     host = host_budget.read_host
     if host_budget.deployed(environ):
         from scripts.swarm_v2 import deployed
 
         host = deployed.worker_host(environ, slug)
-    return ScaleInputs(observations, agents, demand, host, read(store, slug), warned, spent, now_ms)
+    return ScaleInputs(observations, agents, demand, host, read(store, slug), warned, spent, now_ms, reserved)
 
 
 def tick_host(inputs: ScaleInputs) -> dict[str, Any] | None:

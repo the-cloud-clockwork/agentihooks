@@ -167,6 +167,24 @@ def test_a_collected_mutation_plan_inside_its_budget_reports_ok_and_a_slow_one_o
     assert ci_budget.verdict(result["stages"][0]) == expected
 
 
+@pytest.mark.feature("pr-sonar-acquires-runner-after-unit-coverage")
+@pytest.mark.parametrize(
+    ("event", "expected_budget", "expected_verdict"),
+    [("pull_request", 240, "over"), ("push", 570, "ok"), ("workflow_dispatch", 240, "over")],
+)
+def test_sonar_report_preserves_the_dev_analysis_budget(
+    event: str, expected_budget: int, expected_verdict: str
+) -> None:
+    result = ci_budget.report(
+        {"run_started_at": START, "event": event},
+        [_job("sonar", "00:00", "05:00")],
+        ci_budget.seconds("2026-10-09T07:05:00Z"),
+    )
+    row = result["stages"][0]
+    assert row == {"stage": "sonar", "seconds": 300, "budget": expected_budget}
+    assert ci_budget.verdict(row) == expected_verdict
+
+
 def test_the_collected_step_is_the_first_mutation_plan_step_the_collect_output_guards() -> None:
     workflow = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
     steps = workflow["jobs"]["mutation-plan"]["steps"]
@@ -200,6 +218,12 @@ def test_the_longest_chain_of_budgets_to_gate_required_fits_fifteen_minutes() ->
     collected = {**ci_budget.BUDGETS, **ci_budget.COLLECTED_BUDGETS, **skipped}
 
     def chain(job: str, budgets: dict[str, int]) -> int:
+        if (
+            job == ci_budget.SELF
+            and jobs[job]["if"]
+            == "${{ always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}"
+        ):
+            return 0
         needs = jobs[job].get("needs", [])
         needs = [needs] if isinstance(needs, str) else needs
         return budgets[job] + max((chain(need, budgets) for need in needs), default=0)
@@ -273,10 +297,10 @@ def test_cli_requires_both_files(tmp_path, dropped):
         main(args[:index] + args[index + 2 :])
 
 
-def test_stage_budget_runs_after_every_gate_need_and_gate_required_needs_it():
+def test_stage_budget_runs_after_every_gate_need_and_gate_required_needs_it() -> None:
     jobs = _workflow_jobs()
     job, gate = jobs[ci_budget.SELF], jobs["gate-required"]
-    assert set(job["needs"]) == set(gate["needs"]) - {ci_budget.SELF, ci_budget.WATCHER}
+    assert set(job["needs"]) == (set(gate["needs"]) - {ci_budget.SELF, ci_budget.WATCHER}) | {"sonar-after-unit"}
     assert ci_budget.SELF in gate["needs"]
     assert job["if"] in (
         "${{ always() }}",

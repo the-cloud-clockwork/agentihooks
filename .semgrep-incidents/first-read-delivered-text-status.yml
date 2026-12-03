@@ -1,0 +1,20 @@
+rules:
+  - id: first-read-delivered-text-status
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Delivered brief text can quote a failed command. Read command status from
+      transport records before flattening content, never from strings in the
+      first read failure check.
+    paths:
+      include:
+        - scripts/gates/first_read.py
+        - '**/first-read-delivered-text-status*.py'
+    patterns:
+      - pattern-inside: |
+          def $FAILED(...):
+            ...
+      - metavariable-regex:
+          metavariable: $FAILED
+          regex: ^_failed(?:_(?:bad|good))?$
+      - pattern: _status(...)

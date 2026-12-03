@@ -145,6 +145,7 @@ def test_required_gate_runs_after_parallel_unit_and_lint() -> None:
             "lab-verdict",
             "docs",
             "type-gate",
+            "sonar-prepare",
         }
     )
     assert gate["if"] == "${{ always() }}"
@@ -610,7 +611,7 @@ def test_coverage_ratchet_grades_the_merged_shards_from_the_base_copy():
     assert report["with"]["path"] == "coverage-ratchet/report.txt"
 
 
-def test_coverage_ratchet_downloads_only_the_executed_lines_summaries_a_base_grader_reads():
+def test_coverage_ratchet_downloads_only_the_executed_lines_summaries_a_base_grader_reads() -> None:
     jobs = _workflow()["jobs"]
     unit = [step.get("name") for step in jobs["unit"]["steps"]]
     summarize = _step("unit", "Summarize the executed lines")
@@ -619,7 +620,8 @@ def test_coverage_ratchet_downloads_only_the_executed_lines_summaries_a_base_gra
     assert "python -m tests.coverage_summary --out executed-lines.json" in summarize["run"]
     assert upload["with"]["name"] == "executed-lines-${{ matrix.python-version }}-${{ matrix.shard }}"
     assert upload["with"]["path"].split() == ["executed-lines.json", "statement-lines.json"]
-    assert '--statements statement-lines.json --slice "$SHARD/20"' in summarize["run"]
+    assert '--statements statement-lines.json --slice "$SHARD/$TOTAL_SHARDS"' in summarize["run"]
+    assert summarize["env"]["TOTAL_SHARDS"] == "${{ matrix.total || 20 }}"
     assert summarize["env"]["SHARD"] == "${{ matrix.shard }}"
     steps = [step.get("name") for step in jobs["coverage-ratchet"]["steps"]]
     grader = _step("coverage-ratchet", "Check out the base grader")

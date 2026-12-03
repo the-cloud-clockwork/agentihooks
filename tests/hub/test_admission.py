@@ -14,9 +14,13 @@ from scripts.hive import account_slots
 from scripts.hub import admission, admission_seats, slots
 from scripts.swarm import admission_view, model_catalog
 from scripts.swarm.store import RedisStore, SwarmConfig
+from scripts.tick.steps import agents as agents_step
 from tests.helpers import store_seed
 from tests.helpers.narrow_ledger import DocLedger
 from tests.swarm.test_readiness import doc, snapshot, task
+from tests.swarm_ledger.test_stacked_branch_readiness import Branches, branches
+
+published_remote = branches
 
 SLUG = "sw"
 
@@ -182,6 +186,42 @@ def test_a_hub_admitted_codex_launch_adopts_the_admitted_execution(rig: Any, mon
         APP_SERVER_TRANSPORT,
         "hive-a",
     )
+
+
+@pytest.mark.feature("hub-pending-admission-preserves-codex-launch")
+def test_a_pending_hub_admission_still_launches_codex_after_an_unknown_runtime_observation(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.codex_session import supervisor
+    from scripts.swarm import commands
+    from scripts.swarm.pane import PaneObservation
+    from scripts.swarm.store import APP_SERVER_TRANSPORT, AgentRecord
+
+    rig.store.update(SLUG, codex_inbox_transport=APP_SERVER_TRANSPORT)
+    admitted = rig.admitter.admit(SLUG, ask())
+    pending = rig.store.execution(SLUG, admitted["task"]["execution_id"])
+    monkeypatch.setattr(commands, "hive_id", lambda: "hub")
+    runtime = SimpleNamespace(observe=lambda agent: PaneObservation("unknown"))
+    rows = {"t1": {**rig.rows["t1"], "state": "claimed", "claimed_by": pending.name}}
+    judging = agents_step._Reaping(SLUG, rig.store, rig.ledger, runtime, rows, set(), 8_000)
+
+    agents_step._reap_agent(judging, pending)
+
+    monkeypatch.setattr(commands, "hive_id", lambda: admitted["hive"])
+    launch = supervisor.Launch(
+        SLUG,
+        AgentRecord(pending.name, "eng", "t1", seat=pending.seat),
+        "/repo",
+        "",
+        {},
+        execution_id=pending.execution_id,
+    )
+    adopted = supervisor.admit(rig.store, launch, supervisor.Deps())
+
+    assert (adopted.execution_id, adopted.generation) == (pending.execution_id, pending.generation)
+    assert (adopted.state, adopted.harness, adopted.transport) == ("starting", "codex", APP_SERVER_TRANSPORT)
+    assert rig.store.claimant(SLUG, "t1") == pending.name
+    assert len(rig.store.executions(SLUG, pending.seat)) == 1
 
 
 LAUNCH = {"harness": "codex", "profile": "engineer", "account": "work", "model": "gpt-5", "effort": "high"}
@@ -510,18 +550,31 @@ def test_a_task_whose_dependencies_are_done_is_admitted_with_an_empty_stack_base
         ),
     ],
 )
-def test_a_task_on_an_open_dependency_stacks_on_its_branch_by_the_stored_origin(rig, branch_repo, stacked):
+def test_a_task_on_an_open_dependency_stacks_on_its_branch_by_the_stored_origin(
+    rig: SimpleNamespace, branch_repo: str, stacked: dict[str, str], published_remote: Branches
+) -> None:
+    from scripts.swarm import stack
+
+    published_remote.origin = stack.repo_key(branch_repo)
+    published_remote.ahead = {f"repos/{published_remote.origin.split('/', 1)[1]}/compare/dev...feat-two": 1}
     rig.store.update(SLUG, repo_origin="github.com/acme/app")
     rig.rows["t2"].update(state="pr", branch="feat-two", branch_repo=branch_repo)
     rig.rows["t1"]["depends_on"] = ["t2"]
+    rig.rows["t1"]["repositories"] = [published_remote.repository]
 
     assert rig.admitter.admit(SLUG, ask())["task"]["stack_base"] == [stacked]
 
 
-def test_a_swarm_without_a_stored_origin_compares_with_its_checkout_origin(rig, monkeypatch):
-    from scripts.swarm import stack
+def test_a_swarm_without_a_stored_origin_compares_with_its_checkout_origin(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, published_remote: Branches
+) -> None:
+    from scripts.hive import daemon
+    from scripts.swarm import dependency_branches, stack
 
+    published_remote.ahead = {"repos/acme/app/compare/dev...feat-two": 1}
     monkeypatch.setattr(stack, "origin_key", lambda repo: {"/repo": "github.com/acme/app"}.get(repo, ""))
+    monkeypatch.setattr(daemon, "origin", lambda repo: stack.origin_key(str(repo)))
+    monkeypatch.setattr(dependency_branches.store, "connect", lambda: rig.store)
     rig.rows["t2"].update(state="pr", branch="feat-two", branch_repo="git@github.com:acme/app.git")
     rig.rows["t1"]["depends_on"] = ["t2"]
 
@@ -679,6 +732,151 @@ def test_reopen_returns_an_admitted_task_to_open_and_forgets_its_admission(rig):
         {"claimed_by": name},
     )
     assert rig.admitter.reopen(SLUG, ask()) is False
+
+
+REFUSAL = "no claude account has placeable quota seats"
+
+
+def _hive_sessions(rig: SimpleNamespace, sessions: dict[str, int], hive: str = "hive-a") -> None:
+    from scripts.hive import registry
+
+    rig.store.redis.set(f"{registry.key(hive)}:sessions", json.dumps(sessions))
+
+
+def _refused_give_back(rig: SimpleNamespace) -> None:
+    rig.admitter.admit(SLUG, ask())
+    assert rig.admitter.reopen(SLUG, ask(refused=REFUSAL)) is True
+
+
+def again(rig: SimpleNamespace, **fields: str) -> dict[str, Any]:
+    """The next offer of t1 after a give back, at the claim generation its claim and its release advanced."""
+    return ask(generation=rig.rows["t1"]["claim_generation"], **fields)
+
+
+@pytest.mark.feature("hub-holds-task-after-spawn-refusal")
+def test_a_give_back_without_a_refusal_is_admitted_again_on_the_same_hive(rig: SimpleNamespace) -> None:
+    rig.admitter.admit(SLUG, ask())
+    assert rig.admitter.reopen(SLUG, ask()) is True
+
+    assert rig.admitter.admit(SLUG, again(rig))["hive"] == "hive-a"
+
+
+@pytest.mark.feature("hub-holds-task-after-spawn-refusal")
+def test_a_refused_give_back_holds_the_task_on_that_hive_and_another_hive_takes_it(rig: SimpleNamespace) -> None:
+    _hive_sessions(rig, {"claude:a": 6})
+    _refused_give_back(rig)
+
+    answer = rig.admitter.admit(SLUG, again(rig))
+    assert list(answer) == ["held"]
+    assert answer["held"].endswith(REFUSAL)
+    assert rig.store.claimant(SLUG, "t1") is None
+    assert rig.admitter.admit(SLUG, again(rig, hive="hive-b"))["hive"] == "hive-b"
+
+
+@pytest.mark.feature("hub-holds-task-after-spawn-refusal")
+def test_a_held_task_leaves_other_tasks_admitted_on_that_hive(rig: SimpleNamespace) -> None:
+    _refused_give_back(rig)
+
+    assert "held" in rig.admitter.admit(SLUG, again(rig))
+    assert rig.admitter.admit(SLUG, ask(task="t2", lane="ci"))["hive"] == "hive-a"
+
+
+@pytest.mark.feature("hub-holds-task-after-spawn-refusal")
+@pytest.mark.parametrize("change", ["sessions", "caps", "ended"])
+def test_a_held_task_is_admitted_once_the_hive_capacity_changes(
+    rig: SimpleNamespace, seat_bus: Any, change: str
+) -> None:
+    _advertise_seats(rig, [{"harness": "claude", "account": "a", "cap": 10}])
+    _hive_sessions(rig, {"claude:a": 6})
+    _refused_give_back(rig)
+    assert "held" in rig.admitter.admit(SLUG, again(rig))
+
+    if change == "sessions":
+        _hive_sessions(rig, {"claude:a": 5})
+    elif change == "caps":
+        _advertise_seats(rig, [{"harness": "claude", "account": "a", "cap": 11}])
+    else:
+        rig.admitter.admit(SLUG, ask(task="t2", lane="ci"))
+        _end_started(rig, "t2")
+
+    assert rig.admitter.admit(SLUG, again(rig))["hive"] == "hive-a"
+
+
+def _end_started(rig: SimpleNamespace, task_id: str) -> None:
+    """Ends the admitted agent of task_id the way an agent leaves after it started working."""
+    from dataclasses import replace
+
+    agent = next(agent for agent in rig.store.agents(SLUG) if agent.task == task_id)
+    rig.store.put_agent(SLUG, replace(agent, state="working"))
+    assert rig.store.release(SLUG, task_id, agent.name)
+    assert rig.store.drop_agent(SLUG, agent.name)
+
+
+@pytest.mark.feature("hub-holds-task-after-spawn-refusal")
+@pytest.mark.parametrize("hive", ["hive-a", "hive-b"])
+def test_another_task_refused_and_given_back_leaves_a_held_task_held(rig: SimpleNamespace, hive: str) -> None:
+    _refused_give_back(rig)
+    other = ask(task="t2", lane="ci", hive=hive)
+
+    rig.admitter.admit(SLUG, other)
+    assert rig.admitter.reopen(SLUG, {**other, "refused": REFUSAL}) is True
+
+    assert "held" in rig.admitter.admit(SLUG, again(rig))
+
+
+@pytest.mark.feature("hub-holds-task-after-spawn-refusal")
+def test_a_refusal_hold_outlives_thirty_minutes_and_still_expires(rig: SimpleNamespace) -> None:
+    _refused_give_back(rig)
+
+    held = rig.store.redis.pttl(rig.store.key(SLUG, admission.REFUSAL_HOLD, "t1", "hive-a"))
+
+    assert 30 * 60 * 1000 < held <= admission.HOLD_MS
+
+
+def _plain_give_back_on_release(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, member: str) -> None:
+    """Admits t1 on hive-a, a pinned hive reporting member, then has hive-a give its claim back naming no refusal."""
+    from scripts.hive import registry
+
+    _released(rig, monkeypatch, member, "2.17.1330")
+    registry.beat(rig.store.redis, "hive-a", {"pinned": "yes"})
+    rig.admitter.admit(SLUG, ask())
+    assert rig.admitter.reopen(SLUG, ask()) is True
+
+
+@pytest.mark.feature("hub-holds-task-after-spawn-refusal")
+@pytest.mark.parametrize("member", ["2.17.1293", "2.17.1330", "2.17.1.dev6547+g137750268", ""])
+def test_a_plain_give_back_from_a_hive_that_names_its_refusals_is_admitted_again_on_that_hive(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, member: str
+) -> None:
+    _plain_give_back_on_release(rig, monkeypatch, member)
+
+    assert rig.admitter.admit(SLUG, again(rig))["hive"] == "hive-a"
+
+
+@pytest.mark.feature("hub-holds-task-after-spawn-refusal")
+@pytest.mark.parametrize("member", ["2.17.1266", "2.17.1292", "2.17.1292rc1"])
+def test_a_plain_give_back_from_a_hive_below_named_refusals_holds_the_task_on_that_hive(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, member: str
+) -> None:
+    _plain_give_back_on_release(rig, monkeypatch, member)
+
+    answer = rig.admitter.admit(SLUG, again(rig))
+    assert answer == {"held": f"{admission.REFUSAL_HELD}: release {member} gives its spawn refusals back unnamed"}
+    assert rig.store.claimant(SLUG, "t1") is None
+    assert rig.admitter.admit(SLUG, again(rig, hive="hive-b"))["hive"] == "hive-b"
+
+
+@pytest.mark.feature("hub-holds-task-after-spawn-refusal")
+def test_a_named_refusal_from_a_hive_below_named_refusals_holds_the_task_with_that_refusal(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive import registry
+
+    _released(rig, monkeypatch, "2.17.1266", "2.17.1330")
+    registry.beat(rig.store.redis, "hive-a", {"pinned": "yes"})
+    _refused_give_back(rig)
+
+    assert rig.admitter.admit(SLUG, again(rig)) == {"held": f"{admission.REFUSAL_HELD}: {REFUSAL}"}
 
 
 @pytest.mark.feature("dead-offer-generation")

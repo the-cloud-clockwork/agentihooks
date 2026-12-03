@@ -19,7 +19,6 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from hooks.context.account_sessions import (
     API_ACCOUNT,
@@ -41,9 +40,6 @@ from scripts import (
 from scripts.codex_quota import CodexQuota
 from scripts.routing import codex_api, envs, place
 from scripts.routing.slots import API, INTERACTIVE, SUBSCRIPTION, Slot
-
-if TYPE_CHECKING:
-    from scripts.routing.reservation import Reservation
 
 TOKEN_ENV = envs.CODEX_TOKEN_ENV
 PROBE_ARGS = ["exec", "--json", "--skip-git-repo-check", "Reply with the single word ok."]
@@ -522,7 +518,6 @@ class CodexAccountSource:
     run: Callable | None = None
     sessions: Mapping[str, int] = field(default_factory=dict)
     refresh: bool = True
-    held: "Reservation | None" = None
 
     def _run(self) -> tuple[Callable, ...]:
         return () if self.run is None else (self.run,)
@@ -551,14 +546,8 @@ class CodexAccountSource:
                 kind=account.kind,
             )
             for account in pool
-            if account.signed_in
-            and (cap := self._cap(account.name, quota := readings.get(account.name), now)) is not None
+            if account.signed_in and (cap := account_cap(quota := readings.get(account.name), now)) is not None
         ]
-
-    def _cap(self, name: str, quota: "CodexQuota | None", now: float) -> int | None:
-        if self.held is not None and quota is not None and self.held.closes(name, quota.seven_day.used):
-            return 0
-        return account_cap(quota, now)
 
     def slots(self, environ: Mapping[str, str], now: float) -> list[Slot]:
         pool = self.pool(environ)
@@ -598,12 +587,7 @@ def select(
     by_name = {account.name: account for account in pool}
     api, weight = place.api_side(codex_api.CodexApiSource(sessions), "codex", environ or {}, now)
     pool_live = sum(sessions.get(account.name, 0) for account in pool)
-    from scripts.routing import reservation
-
-    held = reservation.for_worker("codex", environ or {})
-    seat = place.place(
-        api, CodexAccountSource(sessions=sessions, held=held).offer(pool, quotas, now), weight, pool_live
-    )
+    seat = place.place(api, CodexAccountSource(sessions=sessions).offer(pool, quotas, now), weight, pool_live)
     if seat is None:
         refused = [text for account in token_accounts(environ or {}) if (text := refusal(account, environ or {}))]
         no_seat = "no signed in Codex account has a fresh reading and a free session under its quota band"
@@ -746,12 +730,53 @@ def _passthrough_login(word: str) -> bool:
     return word.lower() in LOGIN_PASSTHROUGH or word.startswith("-")
 
 
+def _native_default_account(active: Mapping[str, str], run: Callable) -> tuple[dict[str, str], CodexAccount]:
+    from scripts.routing import native_default
+
+    try:
+        prepared = native_default.prepare("codex", active)
+    except (OSError, ValueError) as error:
+        raise RoutingError(str(error)) from error
+    if not default_signed_in(prepared, run):
+        raise RoutingError("native default login is unavailable")
+    return prepared, CodexAccount(CODEX_DEFAULT)
+
+
+def _automatic(
+    active: dict[str, str], prefer_bare: bool, run: Callable, exclude: str
+) -> tuple[dict[str, str], CodexAccount, str, int, str, str]:
+    """Route a launch that names no route: the quota pool, then the bare login, or the bare login first while a
+    fresh bare preference stands. A bare fallback is remembered and a pool route clears it; the pool's refusal
+    raises when neither opens."""
+    from scripts.routing import launch_preference
+
+    if prefer_bare:
+        with contextlib.suppress(RoutingError):
+            prepared, bare = _native_default_account(active, run)
+            return prepared, bare, "forced", 0, "?", "native-default"
+    try:
+        account, placement, live, cap = _route(active, "", run, exclude)
+    except RoutingError as refused:
+        if prefer_bare:
+            raise
+        try:
+            prepared, bare = _native_default_account(active, run)
+        except RoutingError:
+            raise refused from None
+        launch_preference.remember("codex", "bare", prepared)
+        return prepared, bare, "forced", 0, "?", "native-default"
+    launch_preference.remember("codex", "pool", active)
+    return active, credential(account, active), placement, live, cap, ""
+
+
 def main(
     argv: list[str],
     environ: Mapping[str, str] | None = None,
     execvpe: Callable = os.execvpe,
     run: Callable = subprocess.run,
 ) -> int:
+    from scripts.routing import launch_preference, quota_pool
+
     active = dict(os.environ if environ is None else environ)
     own = _own_command(argv, active)
     if own is not None:
@@ -762,6 +787,9 @@ def main(
     args = codex_sessions.resolve(args, _without_tokens(active))
     for warning in identity_warnings(active):
         print(f"agentihooks codex: warning: {warning}", file=sys.stderr)
+    automatic = not route
+    if automatic and not quota_pool.enabled(active):
+        route = "native-default"
     lock_path = Path(active.get("HOME", str(Path.home()))) / ".agentihooks" / "codex-route.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     # Held until exec: the descriptor is close-on-exec, so the next launch counts this one as a live session.
@@ -774,15 +802,11 @@ def main(
             declared = interactive.account("codex", active, run)
             account, placement, live, cap = CodexAccount(declared.slug), "forced", 0, "?"
         elif route == "native-default":
-            from scripts.routing import native_default
-
-            try:
-                active = native_default.prepare("codex", active)
-            except (OSError, ValueError) as error:
-                raise RoutingError(str(error)) from error
-            if not default_signed_in(active, run):
-                raise RoutingError("native default login is unavailable")
-            account, placement, live, cap = CodexAccount(CODEX_DEFAULT), "forced", 0, "?"
+            active, account = _native_default_account(active, run)
+            placement, live, cap = "forced", 0, "?"
+        elif automatic:
+            prefer_bare = launch_preference.preferred("codex", active) == "bare"
+            active, account, placement, live, cap, route = _automatic(active, prefer_bare, run, exclude)
         else:
             account, placement, live, cap = _route(active, route, run, exclude)
             account = credential(account, active)

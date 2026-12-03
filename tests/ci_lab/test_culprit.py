@@ -176,6 +176,70 @@ def test_the_culprit_token_carries_only_pull_requests_and_contents_write(monkeyp
     assert request.call_args.kwargs["headers"]["Authorization"] == "Bearer lab-token"
 
 
+def granting(monkeypatch: pytest.MonkeyPatch, permissions: Mapping[str, str], repositories: list[str]) -> Mock:
+    """Make the App grant a token with these permissions on these repositories; return the comment request mock."""
+    monkeypatch.setenv("GITHUB_APP_ID", "123")
+    monkeypatch.setenv("GITHUB_APP_INSTALLATION_ID", "456")
+    monkeypatch.setenv("GITHUB_APP_PRIVATE_KEY", "fixture")
+    monkeypatch.setattr(github_app.jwt, "encode", Mock(return_value="signed"))
+    granted = {
+        "token": "lab-token",
+        "expires_at": "2099-01-01T00:00:00Z",
+        "permissions": dict(permissions),
+        "repositories": [{"full_name": name} for name in repositories],
+    }
+    monkeypatch.setattr(requests, "post", Mock(return_value=answer(201, granted)))
+    request = Mock(return_value=answer(201, {"html_url": COMMENT}))
+    monkeypatch.setattr(requests, "request", request)
+    return request
+
+
+OUTSIDE_SCOPE = (
+    "GitHub App cannot supply scoped contents write and pull_requests write credentials: "
+    "GitHub answered 201 with a token outside that scope"
+)
+
+
+@pytest.mark.feature("lab-red-group-culprit")
+@pytest.mark.parametrize("repositories", [["example/other"], ["example/repo", "example/other"], []])
+def test_a_culprit_token_granted_on_another_repository_set_is_refused(
+    monkeypatch: pytest.MonkeyPatch, repositories: list[str]
+) -> None:
+    request = granting(monkeypatch, culprit.PERMISSIONS, repositories)
+    with pytest.raises(github_app.GitAuthRefused) as refused:
+        Culprits("example/repo").comment(SECOND, "text")
+    assert str(refused.value) == OUTSIDE_SCOPE
+    request.assert_not_called()
+
+
+@pytest.mark.feature("lab-red-group-culprit")
+@pytest.mark.parametrize(
+    "permissions",
+    [
+        {"contents": "read", "pull_requests": "write"},
+        {"contents": "write", "pull_requests": "read"},
+        {"contents": "write"},
+        {"pull_requests": "write"},
+    ],
+)
+def test_a_culprit_token_with_contents_or_pull_requests_not_at_write_is_refused(
+    monkeypatch: pytest.MonkeyPatch, permissions: dict[str, str]
+) -> None:
+    request = granting(monkeypatch, permissions, ["example/repo"])
+    with pytest.raises(github_app.GitAuthRefused) as refused:
+        Culprits("example/repo").comment(SECOND, "text")
+    assert str(refused.value) == OUTSIDE_SCOPE
+    request.assert_not_called()
+
+
+@pytest.mark.feature("lab-red-group-culprit")
+def test_a_culprit_token_carrying_other_permissions_as_well_is_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
+    permissions = {"contents": "write", "pull_requests": "write", "issues": "write", "checks": "write"}
+    request = granting(monkeypatch, permissions, ["example/repo"])
+    assert Culprits("example/repo").comment(SECOND, "text") == COMMENT
+    assert request.call_args.kwargs["headers"]["Authorization"] == "Bearer lab-token"
+
+
 @pytest.mark.feature("lab-red-group-culprit")
 def test_comment_posts_the_body_on_the_pull_request_and_returns_its_url(monkeypatch: pytest.MonkeyPatch) -> None:
     lab, request = poster(monkeypatch, answer(201, {"html_url": COMMENT}))

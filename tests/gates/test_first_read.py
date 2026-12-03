@@ -418,3 +418,84 @@ def test_canary_with_shell_expansion_requires_brief(command: str) -> None:
     decision = first_read.FirstRead().decide(Call(tool="Bash", tool_input={"command": command}, session="s"), ME, None)
     assert decision.allowed is False
     assert "agentihooks seat brief" in decision.reason
+
+
+QUICK_BRIEF = "Seat eng-1 of quick swarm quick-0a1b2c3d.\nHandoff:\nnone\nCulture:\nnone\n"
+QUICK_MASTER_BRIEF = "Seat master of quick swarm quick-0a1b2c3d.\nHandoff:\nnone\n"
+TRUNCATION = "Warning: truncated output (original token count: 51981)\nTotal output lines: 740\n\n"
+
+
+def _mark_brief(session: str, response: str) -> None:
+    first_read.mark(
+        {
+            "session_id": session,
+            "tool_name": "Bash",
+            "tool_input": {"command": "agentihooks seat brief"},
+            "tool_response": response,
+        }
+    )
+
+
+def _gated(session: str) -> bool:
+    return first_read.FirstRead().matches(Call(tool="Read", tool_input={"file_path": "/repo/code.py"}, session=session))
+
+
+@pytest.mark.feature("first-read-quick-seat-header")
+@pytest.mark.parametrize("response", [QUICK_BRIEF, QUICK_MASTER_BRIEF])
+def test_quick_seat_plain_brief_output_marks(monkeypatch: pytest.MonkeyPatch, response: str) -> None:
+    monkeypatch.delenv("AGENTIHOOKS_SWARM")
+    monkeypatch.delenv("AGENTIHOOKS_AGENT_NAME")
+    monkeypatch.setenv("AGENTIHOOKS_QUICK_SEAT", "eng-1")
+    assert _gated("quick")
+    _mark_brief("quick", response)
+    assert first_read.marker_path("quick").read_text() == "1"
+    assert not _gated("quick")
+
+
+@pytest.mark.feature("first-read-full-brief")
+def test_truncated_quick_seat_brief_stays_unread(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("AGENTIHOOKS_SWARM")
+    monkeypatch.delenv("AGENTIHOOKS_AGENT_NAME")
+    monkeypatch.setenv("AGENTIHOOKS_QUICK_SEAT", "eng-1")
+    _mark_brief("quick", TRUNCATION + QUICK_BRIEF)
+    assert not first_read.marker_path("quick").exists()
+    assert _gated("quick")
+
+
+@pytest.mark.feature("first-read-quick-seat-header")
+def test_swarm_seat_plain_brief_output_still_marks() -> None:
+    _mark_brief("swarm", "Seat eng-1@proof.\nHandoff:\nnone\nCulture:\nnone\n")
+    assert first_read.marker_path("swarm").read_text() == "1"
+    assert not _gated("swarm")
+
+
+@pytest.mark.feature("first-read-quick-seat-header")
+@pytest.mark.parametrize(
+    "header",
+    [
+        "Seat eng-1 of quick swarm.",
+        "Seat eng-1 of quick swarm quick-0a1b2c3d",
+        "Seat eng-1 of quick swarm 0a1b2c3d.",
+        "Seat eng-1 of quick swarm quick-.",
+        "Seat eng-1 of quick swarm quick-abc.",
+        "Seat eng-1 of quick swarm quick-0a1b2c3.",
+        "Seat eng-1 of quick swarm quick-0A1B2C3D.",
+        "Seat eng-1 of quick swarm quick-0a1b2c3d4.",
+        "Seat eng-1 of quick swarm quick-0a1b2c3z.",
+        "Seat eng-1 of quick swarm quick-0a1b2c3d.xyz.",
+        "Seat eng-1 of swarm quick-0a1b2c3d.",
+        "Seat eng-1 of proof swarm quick-0a1b2c3d.",
+        "Seat eng-1 of quick quick-0a1b2c3d.",
+        "Seat eng-1 of quick swarm quick-0a1b2c3d of quick swarm quick-0a1b2c3d.",
+        "Seat eng-1  of quick swarm quick-0a1b2c3d.",
+        "Seat eng-1 of quick swarm  quick-0a1b2c3d.",
+        "Seat eng-1 of quick swarm quick-0a1b2c3d and more.",
+        "Seat of quick swarm quick-0a1b2c3d.",
+        "Seat eng 1.",
+        "Seat  eng-1.",
+    ],
+)
+def test_spaced_header_beyond_quick_seat_does_not_mark(header: str) -> None:
+    _mark_brief("loose", f"{header}\nHandoff:\nnone\n")
+    assert not first_read.marker_path("loose").exists()
+    assert _gated("loose")

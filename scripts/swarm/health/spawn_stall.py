@@ -52,7 +52,7 @@ def eligible(store: RedisStore, slug: str, ledger: Any, at: int, runtime: Any, s
     if reader := getattr(runtime, "quota_capacity", None):
         runtime.quota_previous(capacity.read(store, slug))
         capacity.feed_spent(runtime, store, at)
-        decision = reader(config, agents, at / 1000, demand, requirements, refresh=False)
+        decision = reader(config, agents, at / 1000, demand, requirements, refresh=False, store=store)
     else:
         inputs = capacity.live_inputs(slug, store, ledger, dict(os.environ), at)
         host = capacity.granted(capacity.host_room(config, inputs), inputs.previous, inputs.now_ms)

@@ -141,7 +141,7 @@ record in `~/development-ledger/ledgers.sqlite3` read and written only through
 | A task needs a specialist, such as interface work | `api task add --profile frontend` (or `task set <id> profile=frontend`): the tick spawns its claimant with that profile instead of the lane's |
 | A task is not code | `api task add --kind ops\|tune\|troubleshoot\|research`; `done` then carries its proof (`--command --output`, `--root-cause --evidence --fix\|--filed`, `--finding`) or the ledger refuses it |
 | A task, follow up or phase add is refused as a duplicate | The refusal names the item it repeats with its state, rank and phase (only its title when that item landed while the check ran); that item will be built or is already built: drop the add. Only when the new item is a different change, add it again with `--not-duplicate "<why it differs>"` (`not_duplicate` on a phase in `plan phases`) |
-| HANDOFF PREPARATION at `AGENTIHOOKS_COMPACT_LIMIT` (thousands of tokens, default 600) | Use the handoff skill to write the Handoff v2 body before its twenty five minute deadline or the hard gate `AGENTIHOOKS_HANDOFF_MARGIN` above the limit (default 50), whichever comes first. Submit only the document: `agentihooks swarm <slug> handoff <doc>`, then stop. The runtime supplies the envelope; the seat recap is derived from Done, Stopped at and Next. A successor reads the envelope and ranked Read first list before older recaps, with the swarm culture, latest derived recap and learned notes. A lesson for every later occupant: `agentihooks swarm <slug> learned "<lesson because reason>"` (`--maturity data|note|insight|canon`, default note; canon only by the master or operator, who raise a note with `swarm <slug> promote`). The swarm culture: `swarm <slug> culture set <file>` / `show`. From the hard gate on, PreToolUse denies every other tool call: only reads (read-only shell commands included), writes under `~/scratchpad`, the handoff and learned commands and `ledger` comment, say, leave and ack pass |
+| HANDOFF PREPARATION at `AGENTIHOOKS_COMPACT_LIMIT` (thousands of tokens, default 600) | Use the handoff skill to write the Handoff v2 body before its twenty five minute deadline or the hard gate `AGENTIHOOKS_HANDOFF_MARGIN` above the limit (default 50), whichever comes first. Submit only the document: `agentihooks swarm <slug> handoff <doc>`, then stop. The runtime supplies the envelope; the seat recap is derived from Done, Stopped at and Next. A successor reads the envelope and ranked Read first list before older recaps, with the swarm culture, latest derived recap and learned notes. A lesson for every later occupant: `agentihooks swarm <slug> learned "<lesson because reason>"` (`--maturity data|note|insight|canon`, default note; canon only by the master or operator, who raise a note with `swarm <slug> promote`). The swarm culture: `swarm <slug> culture add TEXT` registers one new line and retires superseded guidance; `culture show` prints it; `culture set FILE` replaces and reindexes the whole text. The master or operator runs `swarm <slug> reindex` for existing notes and culture. From the hard gate on, PreToolUse denies every other tool call: only reads (read-only shell commands included), writes under `~/scratchpad`, the handoff and learned commands and `ledger` comment, say, leave and ack pass |
 
 - Each swarm keeps one master, `master@<code>-<n>`: the tick starts it, respawns
   it and recycles it through a handoff. It answers unaddressed page chat, keeps the
@@ -209,7 +209,7 @@ record in `~/development-ledger/ledgers.sqlite3` read and written only through
 - Only four things on the ledger page fold, each remembering its choice per
   viewer across reloads: the Ledger tab's own sections below Overview; the
   Swarm tab panels below Capacity (Quota, Hives, Overlays, Agents, Handoff
-  outcomes, Recovery, Brain context, Freezes, Architecture); the outline
+  outcomes, Brain context); the outline
   categories, with one toggle on top flipping between Expand all and
   Collapse all; and comment
   dropdowns,
@@ -296,8 +296,8 @@ ledger page chat line becomes an item from `operator` for its addressee (the mas
 when unaddressed) and stays on the page. Every other operator write on the page (comment,
 reply, answer, note, check) becomes an item too: for the agent that claimed its task, else
 for the master, whom a stopped swarm starts for it. Stable ids keep relay retries
-to one item; unconfirmed delivery can be shown again. An operator sync order reaches every live agent. A reply to `operator` is posted on the
-ledger page chat and closed done.
+to one item; unconfirmed delivery can be shown again. An operator sync order reaches every live agent. A reply to `operator` is posted under the
+comment or chat line it answers and closed done.
 
 | Trigger | Action |
 |---|---|

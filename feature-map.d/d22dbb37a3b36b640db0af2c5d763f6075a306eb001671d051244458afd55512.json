@@ -1,0 +1,15 @@
+{
+  "id": "instruction-register-relevance-floor",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ire-judge-relevance-floor",
+  "behaviour": "Instruction registration judges only candidates whose reranker relevance meets the configured finite floor, preserving unrelated overmarked candidates, allowing related replacements and boundary equality, keeping search results unchanged, and applying the configuration through standalone and swarm builders.",
+  "seam": "scripts.instruction_register.engine.Register.register",
+  "tests": [
+    "tests/instruction_register/test_relevance_floor.py::test_register_requires_reranker_relevance_before_removal",
+    "tests/instruction_register/test_relevance_floor.py::test_configured_floor_controls_register_outcome",
+    "tests/instruction_register/test_relevance_floor.py::test_only_eligible_candidates_reach_the_judge_and_search_keeps_all",
+    "tests/instruction_register/test_relevance_floor.py::test_production_builders_apply_configured_floor",
+    "tests/instruction_register/test_relevance_floor.py::test_invalid_floor_configuration_is_rejected",
+    "tests/instruction_register/test_relevance_floor.py::test_floor_configuration_has_a_default_and_is_read_per_call"
+  ]
+}

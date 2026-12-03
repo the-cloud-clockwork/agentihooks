@@ -1,4 +1,4 @@
-"""Download every artifact of this run whose name matches a pattern into one folder.
+"""Download every artifact of this run whose name matches a line of a pattern, into one folder or a folder each.
 
 It runs inside an actions/github-script step, which hands it the runtime token the runner gives
 actions, and asks the results service download-artifact uses, so it spends no REST quota. Every
@@ -101,12 +101,13 @@ class Results:
         return answer
 
     def listed(self, pattern: str) -> list[Artifact]:
-        """Return the newest artifact of each name the pattern matches, in name order."""
+        """Return the newest artifact of each name a line of the pattern matches, in name order."""
         newest: dict[str, tuple[int, Artifact]] = {}
         items: list[dict[str, Any]] = self.call("ListArtifacts", {}).get("artifacts") or []
+        globs = pattern.splitlines()
         for item in items:
             name, ident = str(item["name"]), int(item["database_id"])
-            if fnmatchcase(name, pattern) and (name not in newest or ident >= newest[name][0]):
+            if any(fnmatchcase(name, glob) for glob in globs) and (name not in newest or ident >= newest[name][0]):
                 owner = {key: str(item[key]) for key in OWNER}
                 newest[name] = (ident, Artifact(name, owner, str(item.get("digest") or "")))
         return [newest[name][1] for name in sorted(newest)]
@@ -135,8 +136,13 @@ def retried[T](work: Callable[[], T], what: str, sleep: Callable[[float], None],
     return None
 
 
-def download(results: Results, pattern: str, folder: Path, sleep: Callable[[float], None] = time.sleep) -> list[str]:
-    """Extract every newest artifact matching the pattern into the folder; return what never arrived."""
+def download(
+    results: Results, pattern: str, folder: Path, sleep: Callable[[float], None] = time.sleep, separate: bool = False
+) -> list[str]:
+    """Extract every newest artifact a line of the pattern matches into the folder; return what never arrived.
+
+    With separate, each artifact, a lone one included, lands in a subfolder named after it.
+    """
     artifacts = retried(lambda: results.listed(pattern), LISTING, sleep, results.deadline)
     if artifacts is None:
         return [LISTING]
@@ -151,27 +157,39 @@ def download(results: Results, pattern: str, folder: Path, sleep: Callable[[floa
             if archive is None:
                 missing.append(artifact.name)
             else:
-                archive.extractall(folder)
-    print(f"Downloaded {len(artifacts) - len(missing)} of {len(artifacts)} artifacts matching {pattern} into {folder}")
+                archive.extractall(folder / artifact.name if separate else folder)
+    arrived = len(artifacts) - len(missing)
+    print(f"Downloaded {arrived} of {len(artifacts)} artifacts matching {shown(pattern)} into {folder}")
     return missing
+
+
+def shown(pattern: str) -> str:
+    """Return the pattern's lines joined on one line, since a workflow command ends at the end of its line."""
+    return ", ".join(pattern.splitlines())
 
 
 def give_up(pattern: str) -> None:
     """End the process once the deadline and its grace have passed, whatever socket operation still blocks."""
-    print(f"::error::Downloading {pattern} ran past its {DEADLINE:g} s deadline.", flush=True)
+    print(f"::error::Downloading {shown(pattern)} ran past its {DEADLINE:g} s deadline.", flush=True)
     os._exit(1)
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Download the artifacts matching the pattern argument into the folder argument; 1 names what never arrived."""
-    pattern, folder = sys.argv[1:] if argv is None else argv
+    """Download what the pattern argument matches into the folder argument; 1 names what never arrived.
+
+    A third argument of true extracts each artifact into a folder of its own; any value but true or false is refused.
+    """
+    pattern, folder, *layout = sys.argv[1:] if argv is None else argv
+    if layout not in ([], ["false"], ["true"]):
+        print(f"::error::The layout argument is true or false, not {' '.join(layout)}.")
+        return 1
     deadline = time.monotonic() + DEADLINE
     results = Results(os.environ["ACTIONS_RESULTS_URL"], os.environ["ACTIONS_RUNTIME_TOKEN"], deadline)
     watchdog = threading.Timer(DEADLINE + GRACE, give_up, (pattern,))
     watchdog.daemon = True
     watchdog.start()
     try:
-        missing = download(results, pattern, Path(folder))
+        missing = download(results, pattern, Path(folder), separate=layout == ["true"])
     finally:
         watchdog.cancel()
     if missing:

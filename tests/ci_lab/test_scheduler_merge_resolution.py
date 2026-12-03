@@ -6,6 +6,7 @@ only when its second parent is the head. While GitHub has none yet, the head is 
 """
 
 import json
+import tempfile
 import threading
 from collections.abc import Callable
 from concurrent.futures import wait as wait_futures
@@ -16,13 +17,14 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts.ci_lab import budget, merges, scheduler
+from scripts.ci_lab import merges, scheduler, static_gates
 from scripts.ci_lab.checks import Output
 from scripts.ci_lab.delivery import CLASSES
-from scripts.ci_lab.digests import GradeInputs, grade_key
+from scripts.ci_lab.digests import GradeInputs, StaticInputs, Toolchain, grade_key, static_key
 from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
+from scripts.ci_lab.static_gates import StaticGate
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.webhooks import NOTICE, PUSHED, HeadEvent
 from scripts.dep_manifest import _git
@@ -31,11 +33,13 @@ from tests.ci_lab.test_scheduler import (
     BASE,
     HEAD_A,
     HEAD_B,
+    LOCK,
     REPO,
     TREE,
     Consumer,
     FakeChecks,
     Run,
+    _blob,
     fake_redis,
     ref,
     unit,
@@ -297,6 +301,67 @@ def test_an_arbitrary_resolver_error_through_background_holds_the_head_and_posts
 
 
 @pytest.mark.feature("lab-grades-the-pull-request-merge")
+def test_two_waiting_heads_whose_merge_reads_are_refused_each_log_their_own_refusal_on_the_next_pass(
+    lab: Callable[..., Run],
+) -> None:
+    gates = {"lint": (unit(1),)}
+    run = lab({HEAD_A: scheduler.Plan(TREE, BASE, gates), HEAD_B: scheduler.Plan(TREE, BASE, gates)})
+    release = threading.Event()
+
+    def refused(repo: str, number: int, head: str) -> tuple[str, str] | None:
+        release.wait(10.0)
+        raise merges.MergeRefused(f"GET pulls/{number} answered 404")
+
+    background = merges.Background(refused)
+    run.engine.ports = replace(run.engine.ports, merges=background)
+    _push(run, HEAD_A, 41)
+    _push(run, HEAD_B, 42)
+    held = run.tick(1000)
+    assert sum(action.endswith("is still resolving") for action in held) == 2
+    release.set()
+    wait_futures([future for _, future in background.resolutions.values()])
+    actions = run.tick(1100)
+    assert f"holding {HEAD_A}: GET pulls/41 answered 404" in actions
+    assert f"holding {HEAD_B}: GET pulls/42 answered 404" in actions
+    assert run.grades() == []
+    assert run.lab.poster.posts == []
+
+
+@pytest.mark.feature("lab-grades-the-pull-request-merge")
+def test_two_waiting_heads_whose_merge_reads_stay_refused_each_spend_their_own_tries_and_are_graded_bare(
+    lab: Callable[..., Run],
+) -> None:
+    gates = {"lint": (unit(1),)}
+    run = lab({HEAD_A: scheduler.Plan(TREE, BASE, gates), HEAD_B: scheduler.Plan(TREE, BASE, gates)})
+    release = threading.Event()
+    asked: list[int] = []
+
+    def refused(repo: str, number: int, head: str) -> tuple[str, str] | None:
+        asked.append(number)
+        release.wait(10.0)
+        raise merges.MergeRefused(f"GET pulls/{number} answered 404")
+
+    background = merges.Background(refused)
+    run.engine.ports = replace(run.engine.ports, merges=background)
+    _push(run, HEAD_A, 41)
+    _push(run, HEAD_B, 42)
+    actions: list[str] = []
+    for _ in range(scheduler.UNMERGED_TRIES):
+        release.clear()
+        run.tick(1000)
+        release.set()
+        wait_futures([future for _, future in background.resolutions.values()])
+        actions = run.tick(1000)
+        assert run.grades() == []
+    assert any(action.startswith(f"the lab gives up on a merge of {HEAD_A}") for action in actions)
+    assert any(action.startswith(f"the lab gives up on a merge of {HEAD_B}") for action in actions)
+    run.tick(1000)
+    assert run.grade(HEAD_A).merge_fallback is True
+    assert run.grade(HEAD_B).merge_fallback is True
+    assert sorted(asked) == [41] * scheduler.UNMERGED_TRIES + [42] * scheduler.UNMERGED_TRIES
+
+
+@pytest.mark.feature("lab-grades-the-pull-request-merge")
 def test_a_refused_pull_request_read_holds_the_required_frame_regrade(
     lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -544,7 +609,7 @@ def test_a_regrades_spent_try_survives_a_new_scheduler_over_the_same_store(
     port.side_effect = merges.MergeRefused("GET pulls/41 answered 404")
     run.tick(2000)
     assert run.grade(HEAD_A).unmerged == 1
-    rebuilt = run.lab.build(0, Policy(), None)
+    rebuilt = run.lab.build(0, Policy())
     rebuilt.ports = replace(rebuilt.ports, merges=port)
     again = Run(run.lab, rebuilt)
     actions = again.tick(3000)
@@ -574,6 +639,40 @@ def test_expand_reads_the_tree_and_diffs_against_the_first_parent_of_a_resolved_
     assert found.tree == _tree(repo, head)
 
 
+def test_expand_keys_a_gate_reading_commit_ids_on_the_graded_commit_the_lease_head_and_the_event_base(
+    tmp_path: Path, origin: tuple[Path, str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, fork, head = origin
+    merge = _synthetic_merge(repo, fork, head, monkeypatch)
+    reading = StaticGate(
+        "lint/trust",
+        "lint",
+        "trust",
+        (),
+        (),
+        "",
+        ("src",),
+        ("src",),
+        reads=static_gates.COMMIT_ID_FIELDS,
+    )
+    expander = _expander(tmp_path, monkeypatch)
+    monkeypatch.setattr(scheduler, "discover", lambda workflow, registry, reusable: [reading])
+    request = GradeRequest(f"file://{repo}", head, fork, Priority.PULL_REQUEST, ACTOR, False, graded_commit=merge)
+    found = expander.expand(request)
+    [found_unit] = found.gates["lint"]
+    at_merge = {"src/a.py": _blob(repo, merge, "src/a.py")}
+    at_fork = {"src/a.py": _blob(repo, fork, "src/a.py")}
+    chain = Toolchain("3.12", {}, _blob(repo, merge, LOCK), _blob(repo, merge, "pyproject.toml"), "image", {})
+    commit_ids = {
+        "github.sha": merge,
+        "github.event.pull_request.head.sha": head,
+        "github.event.pull_request.base.sha": fork,
+    }
+    expected = StaticInputs("lint/trust", at_merge, at_fork, fork, chain, commit_ids)
+    assert found_unit.key == static_key(expected)
+    assert found_unit.members == ("lint/trust",)
+
+
 @pytest.mark.feature("lab-grades-the-pull-request-merge")
 def test_bundle_answers_a_bundle_of_the_commit_fetchable_once_its_two_parents_are_held(
     tmp_path: Path, origin: tuple[Path, str, str], monkeypatch: pytest.MonkeyPatch
@@ -585,6 +684,29 @@ def test_bundle_answers_a_bundle_of_the_commit_fetchable_once_its_two_parents_ar
     mirror.fetch(base)
     mirror.fetch(head)
     mirror.fetch(merge)
+    found = expander.bundle(merge)
+    assert found is not None
+    target = tmp_path / "target.git"
+    _git(tmp_path, "init", "-q", "--bare", str(target))
+    _git(target, "fetch", "--quiet", str(mirror.store), f"{base}:refs/heads/base", f"{head}:refs/heads/head")
+    bundle_file = tmp_path / "found.bundle"
+    bundle_file.write_bytes(found)
+    _git(target, "fetch", "--quiet", str(bundle_file), f"{merge}:refs/heads/merge")
+    assert _git(target, "rev-parse", "refs/heads/merge").strip() == merge
+
+
+@pytest.mark.feature("lab-serves-a-bundle-with-no-temp-folder")
+def test_bundle_answers_a_fetchable_bundle_with_no_usable_temp_folder_in_the_process(
+    tmp_path: Path, origin: tuple[Path, str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, base, head = origin
+    merge = _synthetic_merge(repo, base, head, monkeypatch)
+    expander = _expander(tmp_path, monkeypatch)
+    mirror = expander.mirror(f"file://{repo}")
+    mirror.fetch(base)
+    mirror.fetch(head)
+    mirror.fetch(merge)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "no-temp-folder"))
     found = expander.bundle(merge)
     assert found is not None
     target = tmp_path / "target.git"
@@ -677,8 +799,7 @@ def test_build_wires_the_merges_and_bundle_ports_from_the_expander(
     }
     client = fake_redis()
     objects = LocalObjects(tmp_path / "objects")
-    spending = budget.Budget(client, lambda: 0, budget.Policy(100.0, {}))
-    built = scheduler.build(environ, client, objects, Consumer([]), spending)
+    built = scheduler.build(environ, client, objects, Consumer([]))
     expander = built.ports.expander
     assert isinstance(expander, scheduler.MirrorExpander)
     assert isinstance(built.ports.merges, merges.Background)

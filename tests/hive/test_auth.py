@@ -147,6 +147,7 @@ def test_the_member_user_reads_every_root_key_and_writes_only_its_granted_patter
                     f"~{ROOT}:seat:*:learned",
                     f"~{ROOT}:seat-learned:*",
                     f"~{ROOT}:seat-of:*:exit",
+                    f"~{ROOT}:instruction-register:*",
                 ),
                 "channels": (f"{ROOT}:*",),
             },

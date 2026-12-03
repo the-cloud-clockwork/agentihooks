@@ -1,0 +1,6 @@
+{
+  "hooks/memory/embedding_process.py:hooks.memory.embedding_process.x\u01c1Provider\u01c1embed:2f1a639c3b24b2dc068be9a45336d1f1e968f57e2b26142e328d9d94dca1c61a": {
+    "reader": "standards-reader",
+    "reason": "urllib.request.Request normalizes authorization to Authorization, preserving the identical header key, value and emitted request."
+  }
+}

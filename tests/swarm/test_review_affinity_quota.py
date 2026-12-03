@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from scripts.swarm import autoscale, bottleneck_remedy, capacity, default_models, model_pick, runtime
+from scripts.swarm import autoscale, bottleneck_remedy, capacity, default_models, dispatcher, model_pick, runtime
 from scripts.swarm.store import RedisStore, SwarmConfig, SwarmError
 from tests.swarm.test_capacity import account
 from tests.swarm.test_cli import env as env
@@ -222,11 +222,13 @@ def test_the_review_lane_launches_with_its_codex_model_and_xhigh_effort() -> Non
 
 
 @pytest.mark.feature("swarm-review-affinity-quota")
-def test_a_stuck_codex_never_moves_the_review_lane_pin(store: RedisStore) -> None:
+def test_a_stuck_codex_moves_the_review_lane_pin_to_claude_and_keeps_its_effort(store: RedisStore) -> None:
     stage = bottleneck_remedy.Stage("launch_failure", 0.5, 0.25, 1, "task hours", CODEX_ONLY)
     moved = bottleneck_remedy._move(SLUG, store.config(SLUG), store, stage)
-    assert moved == bottleneck_remedy.UNPINNED.format(harness="codex")
-    assert store.config(SLUG).lanes["review"]["agent"] == "codex"
+    text = bottleneck_remedy.MOVED.format(lane="review", source="codex", target="claude", targeted=stage.targeted)
+    assert moved == dispatcher.Action(bottleneck_remedy.RULE, "apply", text, {})
+    review = store.config(SLUG).lanes["review"]
+    assert (review["agent"], review["model"], review["effort"]) == ("claude", "auto", "xhigh")
 
 
 @pytest.mark.feature("swarm-review-affinity-quota")

@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import capacity, dispatcher, freeze
+from scripts.swarm import autoscale, capacity, dispatcher, freeze
 from scripts.swarm.store import AUTO_SCALING, MANUAL_SCALING, AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_ledger.repository import hierarchy
 from tests.swarm.test_capacity import account
@@ -31,11 +31,14 @@ def scaled(
     host: dict[str, Any] | None = NO_ROOM,
     scaling: str = AUTO_SCALING,
     caps: tuple[int, int, int] = (0, 0, 0),
+    reserved: frozenset[str] = frozenset(),
 ) -> tuple[SwarmConfig, dict[str, Any] | None, dict[str, int]]:
     """Autoscale a swarm with the stored eng, ci and plan caps, then count the placements the quota decision makes."""
     eng, ci, plan = caps
     config = SwarmConfig("sw", "/repo", max_eng=eng, max_ci=ci, max_plan=plan, scaling=scaling)
-    inputs = capacity.ScaleInputs([account(cap=12, sessions=len(agents))], agents, demand, lambda: None, {}, now_ms=NOW)
+    inputs = capacity.ScaleInputs(
+        [account(cap=12, sessions=len(agents))], agents, demand, lambda: None, {}, now_ms=NOW, reserved=reserved
+    )
     config, decision = capacity.autoscaled(config, inputs, host)
     placed = capacity.calculate(config, inputs.observations, agents, demand)
     return config, decision, {lane: len(rows) for lane, rows in placed["placements"].items()}
@@ -53,6 +56,15 @@ def test_a_ready_plan_task_gets_a_planner_seat_under_a_stored_zero_manual_cap() 
 @pytest.mark.parametrize("demand", [{"eng": 3, "ci": 0, "plan": 0}, None], ids=["no plan work", "no demand"])
 def test_a_stored_zero_manual_cap_holds_while_no_plan_work_is_ready(demand: dict[str, int] | None) -> None:
     config, _, placed = scaled([], demand, scaling=MANUAL_SCALING, caps=(2, 1, 0))
+    assert config.max_plan == 0
+    assert placed["plan"] == 0
+
+
+@pytest.mark.feature("swarm-preempt-seat-reserve")
+def test_a_stored_zero_manual_cap_holds_while_a_lane_is_reserved() -> None:
+    demand = autoscale.Demand({"eng": 0, "ci": 0, "plan": 1}, {}, reserved=frozenset({"eng"}))
+    config, decision, placed = scaled([], demand, scaling=MANUAL_SCALING, caps=(2, 1, 0))
+    assert decision is None
     assert config.max_plan == 0
     assert placed["plan"] == 0
 
@@ -103,6 +115,31 @@ def test_a_plan_ceiling_already_granted_is_unchanged() -> None:
     _, decision, _ = scaled([], {"eng": 3, "ci": 0, "plan": 1}, host=None)
     assert decision is not None
     assert decision["ceilings"] == {"plan": 1, "ci": 0, "eng": 1}
+
+
+@pytest.mark.feature("swarm-preempt-seat-reserve")
+def test_a_reserved_lane_keeps_its_seat_instead_of_funding_the_plan_floor() -> None:
+    _, decision, placed = scaled(live(eng=1), PLAN_READY, caps=(1, 0, 0), reserved=frozenset({"eng"}))
+    assert decision is not None
+    assert decision["ceilings"] == {"plan": 0, "ci": 0, "eng": 1}
+    assert placed["plan"] == 0
+
+
+@pytest.mark.feature("swarm-preempt-seat-reserve")
+def test_the_plan_floor_still_takes_its_seat_when_nothing_is_reserved() -> None:
+    _, decision, placed = scaled(live(eng=1), PLAN_READY, caps=(1, 0, 0))
+    assert decision is not None
+    assert decision["ceilings"] == {"plan": 1, "ci": 0, "eng": 0}
+    assert placed["plan"] == 1
+
+
+@pytest.mark.feature("swarm-preempt-seat-reserve")
+def test_a_reserved_lane_with_ready_urgent_work_still_funds_no_plan_floor() -> None:
+    demand = autoscale.Demand({"eng": 3, "ci": 0, "plan": 1}, {"eng": 2})
+    _, decision, placed = scaled(live(eng=1), demand, caps=(1, 0, 0), reserved=frozenset({"eng"}))
+    assert decision is not None
+    assert decision["ceilings"] == {"plan": 0, "ci": 0, "eng": 1}
+    assert placed["plan"] == 0
 
 
 @pytest.mark.feature("swarm-plan-cap-floor")

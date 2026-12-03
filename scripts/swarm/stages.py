@@ -215,15 +215,15 @@ def _lab_waits(lab: list[Span], wait: Span) -> list[Span]:
 class Claim:
     """The tick's claim rules over one ledger doc, the events that open a task to them, and the lane seat caps."""
 
-    def __init__(self, doc: dict, fix_phase: str, seats: Mapping[str, int] | None = None):
-        self.doc, self.fix_phase, self.seats = doc, fix_phase, seats
+    def __init__(self, doc: dict, fix_phase: str, seats: Mapping[str, int] | None = None, slug: str = "") -> None:
+        self.doc, self.fix_phase, self.seats, self.slug = doc, fix_phase, seats, slug
         self.rows = {task["id"]: task for task in doc.get("tasks", [])}
         self.graph = hierarchy.project(doc)[0]
 
     def __call__(self, task: dict) -> bool:
         from scripts.swarm import readiness
 
-        return readiness.ready(task, self.rows, self.doc, self.graph, self.fix_phase)
+        return readiness.ready(task, self.rows, self.doc, self.graph, self.fix_phase, slug=self.slug)
 
     def opens(self, task: dict) -> Callable[["Mark"], bool]:
         chain = freeze.ancestry(task, self.graph)
@@ -282,8 +282,8 @@ def _cleared(event: dict) -> list:
     return json.loads(event.get("payload") or "{}").get("cleared") or [event["target"]]
 
 
-def claimable(doc: dict, fix_phase: str, seats: Mapping[str, int] | None = None) -> Claim:
-    return Claim(doc, fix_phase, seats)
+def claimable(doc: dict, fix_phase: str, seats: Mapping[str, int] | None = None, slug: str = "") -> Claim:
+    return Claim(doc, fix_phase, seats, slug)
 
 
 def timelines(

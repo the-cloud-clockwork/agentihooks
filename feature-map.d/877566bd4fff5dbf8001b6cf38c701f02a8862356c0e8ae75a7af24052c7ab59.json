@@ -1,0 +1,11 @@
+{
+  "id": "instruction-register-judge-outage-retry",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ire-judge-outage-retryable",
+  "behaviour": "A judge request outage returns a selection failure and nonzero command status without completing registration; retrying the same reference after recovery judges again and removes superseded source and vector entries. A valid empty judgment completes and replays without a second gateway request.",
+  "seam": "scripts.instruction_register.gateway.ChatJudge through Register and cli.main with an isolated HTTP gateway",
+  "tests": [
+    "tests/instruction_register/test_judge_retry.py::test_judge_outage_is_retryable_with_the_same_reference",
+    "tests/instruction_register/test_judge_retry.py::test_successful_empty_judgment_completes_registration"
+  ]
+}

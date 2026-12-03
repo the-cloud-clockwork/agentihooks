@@ -2,11 +2,13 @@ import copy
 from typing import Any
 
 import ledger_alerts
+import ledger_enhancement
 import ledger_notifications
 import ledger_plans
 import ledger_priorities
 
 from .events import keep_events
+from .stamp_retention import keep_stamps
 
 
 def apply(
@@ -30,7 +32,7 @@ def apply(
     rejected = core.apply_changes(doc, changes or [], ctx)
     ordered_ops = sorted(ops or [], key=lambda op: op["op"] == "stats_sync")
     unowned = len(ctx.refused)
-    held = snapshot(doc, ctx) if ledger_plans.atomic(ordered_ops) else None
+    held = snapshot(doc, ctx) if ledger_plans.atomic(ordered_ops) or ledger_enhancement.atomic(ordered_ops) else None
     kept = len(rejected)
     raised = run(doc, ctx, core, gate, ordered_ops, rejected)
     if held and len(rejected) > kept:
@@ -43,6 +45,8 @@ def apply(
     del doc["chat"][: -core.CHAT_KEPT]
     size = core.warnings(doc)
     finish(doc, ctx, core, meta, size, ctx.refused[:unowned], created)
+    if ctx.changed:
+        keep_stamps(doc, meta, ctx.at)
     state["_meta"] = meta
     return rejected, ctx
 

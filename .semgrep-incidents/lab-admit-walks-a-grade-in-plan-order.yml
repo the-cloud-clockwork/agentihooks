@@ -1,0 +1,26 @@
+rules:
+  - id: lab-admit-walks-a-grade-in-plan-order
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The lab scheduler admits the held units of a grade in plan order, so its solo unit, the type gate unit a
+      worker runs one of at a time, is enqueued behind the lint units of the grade. On 28 November one warm worker
+      of five slots leased that unit 37 and 38 seconds after its grade was queued, and its verdict came 28 and 25
+      seconds after the Actions one. Walk the units of the grade through _solo_first, the solo ones first, so the
+      first lease of a worker holds it.
+    paths:
+      include:
+        - /scripts/ci_lab/scheduler.py
+        - lab-admit-walks-a-grade-in-plan-order.py
+    patterns:
+      - pattern: Unit($SLOT.kind, $SLOT.key, ...)
+      - pattern-either:
+          - pattern-inside: |
+              for $SLOT in $WALK:
+                  ...
+          - pattern-inside: |
+              for $REF, $SLOT in $WALK:
+                  ...
+      - metavariable-regex:
+          metavariable: $WALK
+          regex: ^(?!(?:(?:enumerate|list|tuple)\()*_solo_first\()(.|\n)*\.units\b(.|\n)*$

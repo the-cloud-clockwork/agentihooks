@@ -121,13 +121,23 @@ def test_every_hierarchy_counts_toward_the_tightest_limit(tmp_path, proc, v1, v2
     assert quota_cpus(root, proc_file) == cpus
 
 
-def test_main_prints_the_count_and_explains_it(monkeypatch, capsys):
+@pytest.mark.parametrize("request_limit", [False, True])
+def test_main_prints_the_count_and_explains_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], request_limit: bool
+) -> None:
     monkeypatch.setattr(ci_cpu_quota, "quota_cpus", lambda: 2.5)
     monkeypatch.setattr(os, "sched_getaffinity", lambda pid: set(range(16)))
+    monkeypatch.delenv("CI_CPU_REQUEST_LIMIT", raising=False)
+    if request_limit:
+        monkeypatch.setenv("CI_CPU_REQUEST_LIMIT", "1")
+        monkeypatch.setenv("CI_CPU_REQUEST_MILLICORES", "1850")
     ci_cpu_quota.main()
     out, err = capsys.readouterr()
     assert out == "2\n"
-    assert err == "pytest workers 2: cpu quota 2.5, affinity 16\n"
+    expected = "pytest workers 2: cpu quota 2.5, affinity 16\n"
+    if request_limit:
+        expected = "queue CPU request 1.85: pod metadata\n" + expected
+    assert err == expected
 
 
 def test_unreadable_cgroup_has_no_quota(tmp_path):
@@ -152,3 +162,9 @@ def test_module_prints_a_worker_count_within_this_container():
     if quota is not None:
         assert workers <= max(1, int(quota))
     assert f"pytest workers {workers}" in result.stderr
+
+
+@pytest.mark.feature("queue-shards-balance-wall-seconds")
+@pytest.mark.parametrize(("cpus", "workers"), [(1.85, 2), (2.5, 3), (2.0, 2), (0.5, 1)])
+def test_the_queue_worker_count_rounds_the_cpu_request_up(cpus: float, workers: int) -> None:
+    assert ci_cpu_quota.request_workers(cpus) == workers

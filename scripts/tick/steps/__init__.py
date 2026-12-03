@@ -314,6 +314,7 @@ MODULES = (
     "scripts.tick.steps.experts",
     "scripts.tick.steps.review",
     "scripts.tick.steps.thin",
+    "scripts.tick.steps.focus_push",
 )
 
 for _module in MODULES:

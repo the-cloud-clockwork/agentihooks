@@ -135,7 +135,11 @@ function keepDropped(previous, next) {
     pulled[name] = older[name].length;
   }
   for (const name of new Set([...touchedPaged(seenRev), ...unsettled])) refreshClosed(name).catch(() => null);
-  seenRev = meta.rev;
+  seenRev = newestEvent(meta, seenRev);
+}
+
+function newestEvent(m, since) {
+  return (m.events || []).reduce((top, e) => Math.max(top, e.rev || 0), since);
 }
 
 function mergeOlder(d) {
@@ -226,7 +230,7 @@ function applyServer(server) {
     if (rev !== appliedRev) return;
     if (!performance.getEntriesByName("ledger-rendered").length) performance.mark("ledger-rendered");
     lsWrite();
-    firstState();
+    if (!server._meta?.partial) firstState();
   });
 }
 
