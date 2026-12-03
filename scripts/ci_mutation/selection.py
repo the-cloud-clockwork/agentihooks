@@ -522,7 +522,7 @@ def shard_collector(collect, shard: tuple[int, int]):
     return collect_shard_mutants
 
 
-def collect_file_stats(runner, test_runner, files: list[str], workers: int, work: Path) -> list[dict]:
+def collect_file_stats(runner: Any, test_runner: Any, files: list[str], workers: int, work: Path) -> list[dict]:
     def collect(chosen):
         buckets = stats_shards(work, chosen, workers) if chosen else []
         return run_stats_buckets(runner, test_runner, buckets, work)
@@ -540,7 +540,10 @@ def collect_file_stats(runner, test_runner, files: list[str], workers: int, work
             test_runner._pytest_add_cli_args,
             collect,
         )
-    return collect(files)
+    started = monotonic()
+    results: list[dict[str, Any]] = collect(files)
+    phase("test run", started)
+    return results
 
 
 def collect_stats_with_flake_ledger(

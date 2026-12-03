@@ -9,9 +9,10 @@ from typing import Any
 import pytest
 
 from scripts.ci_mutation.stats import SharedStats, load_parts, split_key, stats_key, write_part
+from scripts.ci_mutation.stats_cache import PHASE, phase
 
 PHASES = ("workspace preparation", "mutant generation", "cache graph", "test run", "cache save")
-LINE = re.compile(r"Mutation stats phase: ([a-z ]+) \d+\.\d\d s")
+LINE = re.compile(rf"{PHASE} ([a-z ]+) \d+\.\d\d s")
 
 
 def _phases(text: str) -> list[str]:
@@ -22,7 +23,9 @@ def _prepare(root: Path, work: Path, paths: list[str], tests: list[str]) -> None
     work.mkdir(parents=True, exist_ok=True)
 
 
-def _collect_part(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, result: dict[str, Any]) -> tuple[Path, Path]:
+def _collect_part(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, result: dict[str, Any], cached: bool = True
+) -> tuple[Path, Path]:
     from scripts.ci_mutation.selection import load_or_collect_stats
 
     root = tmp_path / "repo"
@@ -37,13 +40,19 @@ def _collect_part(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, result: dict[
         json.dumps({"scripts/sample.py": {"lines": [2], "tests": ["test_sample.py"]}})
     )
     monkeypatch.chdir(root)
-    monkeypatch.setenv("MUTATION_STATS_CACHE", str(tmp_path / "cache"))
+    if cached:
+        monkeypatch.setenv("MUTATION_STATS_CACHE", str(tmp_path / "cache"))
+    else:
+        monkeypatch.delenv("MUTATION_STATS_CACHE", raising=False)
     monkeypatch.setenv("MUTATION_STATS_ROOT", str(root))
     monkeypatch.setenv("CI", "true")
     monkeypatch.setattr("os.sched_getaffinity", lambda pid: {0})
-    monkeypatch.setattr(
-        "scripts.ci_mutation.selection.run_stats_buckets", lambda engine, test_runner, buckets, work: [result]
-    )
+
+    def buckets(engine: Any, test_runner: Any, shards: list[list[str]], work: Path) -> list[dict[str, Any]]:
+        assert shards == [["test_sample.py"]]
+        return [result]
+
+    monkeypatch.setattr("scripts.ci_mutation.selection.run_stats_buckets", buckets)
     monkeypatch.setattr("scripts.ci_mutation.selection.stats_shards", lambda root, files, workers: [files])
     config = SimpleNamespace(source_paths=[Path("scripts")], pytest_add_cli_args_test_selection=["test_sample.py"])
     runner = SimpleNamespace(
@@ -96,6 +105,39 @@ def test_a_collected_stats_part_times_each_stats_process_phase_once_in_order(
     }
     _collect_part(tmp_path, monkeypatch, result)
     assert _phases(capsys.readouterr().out) == list(PHASES[1:])
+
+
+@pytest.mark.feature("mutation-stats-inline-one-pass")
+def test_a_phase_line_names_its_phase_and_the_seconds_since_it_started(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("scripts.ci_mutation.stats_cache.time", SimpleNamespace(monotonic=lambda: 12.5))
+    phase("cache graph", 10.25)
+    assert capsys.readouterr().out == "Mutation stats phase: cache graph 2.25 s\n"
+
+
+@pytest.mark.feature("mutation-stats-inline-one-pass")
+def test_a_stats_part_without_the_stats_cache_writes_the_same_part_and_no_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.ci_mutation.selection import split_files
+
+    result = {
+        "status": 0,
+        "tests": {"scripts.sample.x_sample": ["test_sample.py::test_one", "test_sample.py::test_sample"]},
+        "durations": {"test_sample.py::test_one": 0.25, "test_sample.py::test_sample": 0.5},
+        "cpu": 1.5,
+    }
+    root, output = _collect_part(tmp_path, monkeypatch, result, cached=False)
+    assert json.loads(output.read_text()) == {
+        "key": "key",
+        "part": 0,
+        "parts": 1,
+        "results": [result],
+        "split": split_key(split_files(root, ["test_sample.py"], 1)),
+    }
+    assert not (tmp_path / "cache").exists()
+    assert _phases(capsys.readouterr().out) == ["mutant generation", "test run"]
 
 
 @pytest.mark.feature("mutation-stats-inline-one-pass")
