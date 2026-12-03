@@ -2,6 +2,26 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1372 · 2026-12-03
+
+### 2026-12-03 · 283a739df40f · #14789 · @nestorcolt
+
+**Capture hub preemption decision inputs in hand off logs**
+
+This change makes the hub's hand-off log capture the actual inputs behind each preemption decision: run now records each lane's held count and effective cap instead of discarding them, and step freezes the selected holder's focus and both ranks before sending, so the hub can append this as canonical JSON to its decision log without altering existing message, selection, or ranking behavior. This matters because it lets the live preemption proof verify decisions against real recorded state rather than inferred values, closing a gap where partial or zero lane occupancy and selected focus data were previously lost before logging.
+
+### 2026-12-03 · 6cc949fcd5d2 · #14846 · @nestorcolt
+
+**Protected grader accepts a quick lab authority job for the unit shards**
+
+This change teaches the protected grader to accept exactly one new quick job, `lab-authority`, a trimmed cut of `lab-verdict` ending right after its authority read, letting `unit` and `unit-selected` consume their lab clause and exemption counts from it instead of waiting on the full lab verdict job. This lets shard timing start unit shards ~145 seconds sooner, while every other form or read of the job stays refused, preserving the grader's strict equality checks against the reviewed `lab-verdict` text and keeping `Gate — Required` unchanged.
+
+### 2026-12-03 · 2bbed21165c0 · #14873 · @agenticore-app
+
+**Stabilize the site edge spawn reserve test under load**
+
+This change fixes a flaky test for the spawn room site edge reserve logic that previously failed under load due to a race between worker startup and a real timed collect lane. Instead of starting a real 0.4 second lane before the worker begins, the test now holds the lane clock until collect actually starts, then advances it past the reserve cutoff, ensuring the cut condition is reliably exercised regardless of startup delays. Existing assertions and production timing remain unchanged, and two independent loaded runs now pass consistently, confirming the regression is resolved without affecting real behavior.
+
 ## v2.17.1365 · 2026-12-03
 
 ### 2026-12-03 · c16fa6642dae · #14836 · @nestorcolt
