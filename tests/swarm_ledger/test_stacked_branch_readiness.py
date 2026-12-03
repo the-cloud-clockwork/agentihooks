@@ -24,11 +24,13 @@ class Branches:
 
 @pytest.fixture
 def branches(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Branches:
+    dependency_branches.ahead.cache_clear()
+    dependency_branches.default_origin.cache_clear()
     origin = f"github.com/fleet/{tmp_path.name}"
     found = Branches(str(tmp_path), origin, {f"repos/fleet/{tmp_path.name}/compare/dev...feature": 1}, [])
 
     def origin_key(repository: str) -> str:
-        return origin if repository == found.repository else "github.com/foreign/work"
+        return found.origin if repository == found.repository else "github.com/foreign/work"
 
     def read(caller: str, args: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
         endpoint = next(word for word in args if word.startswith("repos/"))
