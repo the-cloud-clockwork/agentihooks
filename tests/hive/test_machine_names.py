@@ -93,7 +93,7 @@ def test_a_target_saved_under_another_label_is_not_added_to_herdr_again(admin):
 @pytest.mark.parametrize(
     ("target", "host"),
     [
-        ("ssh://worker@10.10.30.207:2225", "10.10.30.207"),
+        ("ssh://worker@10.10.30.207:2225", "10.10.30.207:2225"),
         ("worker@cloud.example", "cloud.example"),
         ("cloud.example", "cloud.example"),
     ],
@@ -159,7 +159,7 @@ def test_a_saved_machine_without_a_target_is_not_taken_for_the_added_host(admin)
 
 
 def test_a_second_hive_on_a_machine_that_has_one_is_refused(admin):
-    run = Run([{"id": "a1", "label": "swarm-hive-1792604647", "target": "ssh://worker@203.0.113.9:2222"}])
+    run = Run([{"id": "a1", "label": "swarm-hive-1792604647", "target": "ssh://worker@203.0.113.9:22"}])
 
     with pytest.raises(auth.HiveError) as refused:
         _add(admin, run)
@@ -170,6 +170,30 @@ def test_a_second_hive_on_a_machine_that_has_one_is_refused(admin):
     )
     assert run.calls == []
     assert _members(admin) == []
+
+
+def test_a_second_hive_on_the_default_port_of_the_same_host_is_refused(admin):
+    run = Run([{"id": "a1", "label": "swarm-hive-1792604647", "target": "ssh://worker@203.0.113.9"}])
+
+    with pytest.raises(auth.HiveError) as refused:
+        _add(admin, run)
+
+    assert str(refused.value) == (
+        "203.0.113.9 already runs hive swarm-hive-1792604647; one machine runs one hive, "
+        "so grow it with more max agents"
+    )
+    assert run.calls == []
+    assert _members(admin) == []
+
+
+def test_a_second_hive_on_another_port_of_the_same_host_is_not_refused(admin):
+    run = Run([{"id": "a1", "label": "swarm-hive-003", "target": "ssh://worker@10.10.30.207:2225"}])
+
+    grant = _add(admin, run, target="ssh://worker@10.10.30.207:2227", label="swarm-hive-001")
+
+    assert grant["name"] == "swarm-hive-001"
+    assert [argv[0] for argv in run.calls] == ["herdr", "ssh"]
+    assert _members(admin) == [f"{auth.PREFIX}:member:{grant['id']}"]
 
 
 def test_cli_add_names_the_hive_after_its_machine_on_every_run(admin, monkeypatch, capsys):

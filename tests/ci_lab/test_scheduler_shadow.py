@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from redis.exceptions import RedisError
 
-from scripts.ci_lab import budget, scheduler, shadow
+from scripts.ci_lab import scheduler, shadow
 from scripts.ci_lab.digests import Toolchain
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
@@ -138,8 +138,7 @@ def test_the_built_scheduler_counts_a_lab_verdict_that_disagrees_with_actions_on
         completed_check("lab-shadow/lint", "success", head=HEAD_B, app=LAB_APP, repo=OTHER),
     ]
     client, objects = fake_redis(), LocalObjects(tmp_path / "objects")
-    spending = budget.Budget(client, lambda: 1000, budget.Policy(100.0, {}))
-    built = scheduler.build(environ, client, objects, Consumer([Delivery(check) for check in checks]), spending)
+    built = scheduler.build(environ, client, objects, Consumer([Delivery(check) for check in checks]))
     built.tick(1000)
     exposition = scrape(Run(Lab(client, objects, Inbox(), Expander({})), built), 1000)
     assert '\nci_lab_verdict_mismatch_total{gate="lint"} 1.0\n' in exposition
@@ -160,8 +159,7 @@ def test_a_scheduler_built_without_the_lab_app_acknowledges_completed_checks_unr
     }
     deliveries = [Delivery(completed_check("lint", "success"))]
     client = fake_redis()
-    spending = budget.Budget(client, lambda: 1000, budget.Policy(100.0, {}))
-    built = scheduler.build(environ, client, LocalObjects(tmp_path / "objects"), Consumer([*deliveries]), spending)
+    built = scheduler.build(environ, client, LocalObjects(tmp_path / "objects"), Consumer([*deliveries]))
     built.tick(1000)
     assert [delivery.acked for delivery in deliveries] == [True]
     assert client.keys("agentihooks-ci:shadow*") == []

@@ -1,5 +1,6 @@
 import { $, h } from "./dom.js";
 import { readContextEvidence } from "./api.js";
+import { readFailed } from "./read_state.js";
 import { cells, emptyRow, idCell, label, withId } from "./swarm.js";
 
 const opened = new Map();
@@ -40,7 +41,6 @@ function collapse(key) {
 
 function itemLine(card, item) {
   const key = `${card.task}|${item.ref}`;
-  if (item.unavailable) opened.delete(key);
   const tags = item.labels.map((text) => label(text));
   const text = item.unavailable ? `unavailable: ${item.unavailable}` : item.summary;
   const shown = opened.has(key);
@@ -55,11 +55,17 @@ function receipt(card) {
   return h("span", { class: "ctx-tags", title: card.receipt || card.receipt_state }, label(card.receipt_state));
 }
 
+let contextSignature = null;
+
 export function renderContext(sw) {
   latest = sw;
   const off = !!sw && sw.context === null;
-  for (const el of [$("context-box"), document.querySelector('[data-row="context-box"]')]) el.hidden = off;
   const cards = contextCards(sw);
+  for (const card of cards) for (const item of card.items) if (item.unavailable) opened.delete(`${card.task}|${item.ref}`);
+  const signature = JSON.stringify([!!sw, off, cards, [...opened], readFailed("swarm/context")]);
+  if (contextSignature === signature) return;
+  contextSignature = signature;
+  for (const el of [$("context-box"), document.querySelector('[data-row="context-box"]')]) el.hidden = off;
   $("context-count").textContent = cards.length ? `${cards.length} ${cards.length === 1 ? "task" : "tasks"}` : "none delivered";
   $("swarm-context").replaceChildren(...(cards.length
     ? cards.map((card) => withId(cells(idCell(card.task), card.brain, card.purpose, receipt(card),

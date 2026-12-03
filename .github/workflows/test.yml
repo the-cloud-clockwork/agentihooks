@@ -2727,6 +2727,9 @@ jobs:
           read -ra extra <<< "$ARGS"
           [[ ! -x "${SONAR_NODE:-}" ]] || extra+=("-Dsonar.nodejs.executable=$SONAR_NODE")
           threads=$(python "$GITHUB_WORKSPACE/scripts/ci_cpu_quota.py")
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            export SONAR_SCANNER_JAVA_OPTS="$SONAR_SCANNER_JAVA_OPTS -XX:ActiveProcessorCount=$threads"
+          fi
           bash "$GITHUB_WORKSPACE/.github/coverage/sonar-retry.sh" --unless .scannerwork/report-task.txt "SonarQube Scan" -- "$scanner/bin/sonar-scanner" -Dsonar.projectBaseDir=. -Dsonar.python.analysis.threads="$threads" "${extra[@]}"
           [[ ! -s "$RUNNER_TEMP/sonar-gc.log" ]] || awk '/Pause/ { n++; sub(/ms$/, "", $NF); t += $NF } END { printf "GC pauses %d, %.0f ms\n", n, t }' "$RUNNER_TEMP/sonar-gc.log"
 
@@ -3032,6 +3035,7 @@ jobs:
       GIT_CONFIG_KEY_0: maintenance.auto
       GIT_CONFIG_VALUE_0: "false"
     permissions:
+      actions: write
       contents: read
     steps:
       - &lint-checkout
@@ -3076,14 +3080,34 @@ jobs:
 
       # Each control grades even after an earlier one is red, so one run reports every red control.
       - name: Lint check
+        id: lint-check
         if: ${{ !cancelled() }}
         run: |
           python -P -m ruff check --config "$RUNNER_TEMP/grader/pyproject.toml" hooks/ scripts/ tests/
           python -P -m ruff check hooks/ scripts/ tests/
 
+      - name: Cancel remaining pull request jobs after Lint check
+        if: ${{ failure() && github.event_name == 'pull_request' && steps['lint-check'].outcome == 'failure' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHEAP_CHECK: Lint check
+        run: |
+          echo "::error::$CHEAP_CHECK failed; cancelling remaining pull request jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
+
       - name: Format check
+        id: format-check
         if: ${{ !cancelled() }}
         run: python -P -m ruff format --check --config "$RUNNER_TEMP/grader/pyproject.toml" hooks/ scripts/ tests/
+
+      - name: Cancel remaining pull request jobs after Format check
+        if: ${{ failure() && github.event_name == 'pull_request' && steps['format-check'].outcome == 'failure' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHEAP_CHECK: Format check
+        run: |
+          echo "::error::$CHEAP_CHECK failed; cancelling remaining pull request jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
       - name: Check every pull request job is a need of Gate Required
         if: ${{ !cancelled() }}
@@ -3279,6 +3303,7 @@ jobs:
       GIT_CONFIG_VALUE_0: "false"
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright
     permissions:
+      actions: write
       contents: read
     steps:
       - *lint-checkout
@@ -3326,12 +3351,22 @@ jobs:
           python -m scripts.ci_marker_vectors --root "$GITHUB_WORKSPACE" "$vectors"
 
       - name: Refuse changelog fragments named off the branch or opening without a section heading
+        id: refuse-changelog-fragments-named-off-the-branch-or-opening-without-a-section-heading
         if: ${{ !cancelled() }}
         env:
           BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           cd "$RUNNER_TEMP/grader"
           python -m scripts.ci_changelog_fragments --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE" --branch "$BRANCH"
+
+      - name: Cancel remaining pull request jobs after Refuse changelog fragments named off the branch or opening without a section heading
+        if: ${{ failure() && github.event_name == 'pull_request' && steps['refuse-changelog-fragments-named-off-the-branch-or-opening-without-a-section-heading'].outcome == 'failure' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHEAP_CHECK: Refuse changelog fragments named off the branch or opening without a section heading
+        run: |
+          echo "::error::$CHEAP_CHECK failed; cancelling remaining pull request jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
       # The lab scheduler reads a head with the discovery code of main until the next release, so main's copy reads it here too.
       # Only the pull request that introduces the check meets a grader without it; its own copy grades.

@@ -97,7 +97,9 @@ export function readNotice(name, id, replace = true) {
   const node = old || (target.tagName === "TBODY"
     ? h("tr", attrs, h("td", { colspan: "100", text }))
     : h(["UL", "OL"].includes(target.tagName) ? "li" : "p", { ...attrs, text }));
-  if (replace) target.replaceChildren(node);
+  if (replace) {
+    if (target.childNodes.length !== 1 || target.firstChild !== node) target.replaceChildren(node);
+  }
   else if (!target.contains(node)) target.append(node);
   return true;
 }

@@ -41,7 +41,6 @@ import yaml
 from hooks.secrets import redact
 from scripts import ci_select, dep_manifest
 from scripts.ci_lab import (
-    budget,
     caches,
     contract,
     control,
@@ -860,17 +859,13 @@ class Scheduler:
 
     _swept = False
 
-    def __init__(
-        self, client: Any, objects: Objects, ports: Ports, settings: Settings, spending: budget.Budget | None = None
-    ) -> None:
+    def __init__(self, client: Any, objects: Objects, ports: Ports, settings: Settings) -> None:
         self.client = client
         self.objects = objects
         self.store = Store(client, objects)
         self.queue = Queue(client)
         self.ports = ports
         self.settings = settings
-        self.spending = spending
-        self.shed: tuple[str, ...] = ()
         self.registry = metrics.Registry()
         self.held: defaultdict[str, int] = defaultdict(int)
         self._demand_cache: dict[str, tuple[str, _Demand]] = {}
@@ -1773,34 +1768,22 @@ class Scheduler:
         return [f"drained {len(batch)} jobs of the old done set, {settled} settled, {len(self._undrained)} left"]
 
     def _admit(self, now_ms: int) -> list[str]:
-        """Enqueue the held units the day's budget admits, the most urgent grade first: every unit of a class not shed,
-        and backfill only into the slots workers offered free after every unit already waiting in the queue, backfill
-        and those admitted in this pass included, since the queue leases the most urgent class first and in order
-        inside a class, which each unit is enqueued under by its grade's tier. The solo units of a grade, which a
-        worker runs one of at a time, are admitted and enqueued ahead of its other units, each group in plan order,
-        so a worker's first lease of the grade holds one. A class the budget newly sheds is named first. The held
-        grades and their classes come from the live grade summaries, and a held grade is read only when the budget
-        admits its class at its turn, so the pass holds one at a time and reads none it would admit nothing of."""
-        actions = self._shedding()
+        actions: list[str] = []
         held = sorted((quiet.tier, run) for run, quiet in self._quiets.items() if quiet.held)
         if not held:
             return actions
         load = self.load(now_ms)
-        waiting = sum(load.pending_slots.values())
-        admissible = (
-            run
-            for tier, run in held
-            if budget.admits(CLASSES[tier], DEFAULT.slots, load.slots_free, waiting, self.shed)
-        )
+        room = load.slots_free - sum(load.pending_slots.values())
+        admissible = (run for tier, run in held if CLASSES[tier] != "backfill" or room >= DEFAULT.slots)
         for state in filter(None, map(self.grade, admissible)):
             admitted: list[Unit] = []
             for slot in _solo_first(state.units.values()):
-                if slot.held and budget.admits(CLASSES[state.tier], DEFAULT.slots, load.slots_free, waiting, self.shed):
+                if slot.held and (CLASSES[state.tier] != "backfill" or room >= DEFAULT.slots):
                     slot.held = False
                     admitted.append(
                         Unit(slot.kind, slot.key, tuple(slot.members), manifest_digest=slot.manifest_digest)
                     )
-                    waiting += DEFAULT.slots
+                    room -= DEFAULT.slots
             if admitted:
                 self.queue.enqueue(
                     admitted,
@@ -1814,20 +1797,6 @@ class Scheduler:
                 self._keep(state)
                 actions.append(f"enqueued {len(admitted)} units of {state.run}")
         return actions
-
-    def _shedding(self) -> list[str]:
-        """Read the classes the day's budget sheds and name each class shed since the last pass with the share of the
-        day's core minutes spent."""
-        if self.spending is None:
-            return []
-        spent = self.spending.spent()
-        shed = budget.assess(spent, self.spending.policy).shed
-        share = spent / self.spending.policy.core_minutes_per_day
-        newly = [
-            f"shed {name} with {share:.2f} of the day's core budget spent" for name in shed if name not in self.shed
-        ]
-        self.shed = shed
-        return newly
 
     def _advance(self, run: str, tiers: Mapping[str, int], now_ms: int) -> list[str]:
         """Collect a grade's finished jobs, each counted in its tier, post its check runs and close it once every unit
@@ -1883,13 +1852,10 @@ class Scheduler:
             slot.started = slot.started or job.state == "leased"
 
     def _finished(self, slot: Slot, job: Job, tier: int, state: State) -> None:
-        """Count the finished attempt once in the tier's class from its report and charge its core time to the day's
-        budget, then take its outcome into the slot, storing its verdict, unless the retry policy runs it again."""
+        """Count the finished attempt once, then retain its outcome unless the retry policy runs it again."""
         uploaded = self._uploaded(job)
         if uploaded is not None and self.queue.tally(job):
             metrics.observe_unit(self.registry, CLASSES[tier], job.unit.kind, job.requirement.slots, uploaded[0])
-            if self.spending is not None:
-                self.spending.charge(job.requirement.slots, float(uploaded[0].get("seconds") or 0.0), CLASSES[tier])
         if not self._rerun(job):
             slot.outcome = job.outcome
             self._remember(job, uploaded, state)
@@ -2646,10 +2612,8 @@ def _shadow_observer(
     return observe
 
 
-def build(
-    environ: Mapping[str, str], client: Any, objects: Objects, consumer: Consumer, spending: budget.Budget
-) -> Scheduler:
-    """Return the service's scheduler over its clients and the day's budget, trusting the runner trust list of the
+def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: Consumer) -> Scheduler:
+    """Return the service's scheduler over its clients, trusting the runner trust list of the
     repository's dev, serving the repositories the environment lists or else that one repository, its mirrors
     falling back to the lab remote the environment names. Once `AGENTIHOOKS_LAB_APP` names the lab's GitHub App, its
     bus inbox hands each completed check of the repository to a shadow recorder on the scheduler's registry; without
@@ -2693,7 +2657,7 @@ def build(
     expander.serve(named(listing, repository))
     listed = served(listing, repository)
     settings = Settings(expander.trusted(repository), retries=expander.retries(repository), served=listed)
-    scheduler = Scheduler(client, objects, ports, settings, spending)
+    scheduler = Scheduler(client, objects, ports, settings)
     app = environ.get(shadow_report.LAB_APP)
     if app:
         sources = shadow.Sources(expander.static_jobs(repository), app)
@@ -2732,22 +2696,18 @@ def listen(
     scheduler: Scheduler,
     leases: Leases,
     routes: lease_api.ControlRoutes,
-    spending: budget.Budget,
     clock: Callable[[], int],
     ports: tuple[int, int, int],
     mirror: Path | None = None,
 ) -> tuple[ThreadingHTTPServer, ThreadingHTTPServer, ThreadingHTTPServer]:
     """Bind the lease, capacity, grades, control and metrics routes, then start the first load build.
-    Both capacity ports serve the same cached budgeted load, refreshed by the metrics
+    Both capacity ports serve the same cached load, refreshed by the metrics
     serve loop after REFRESH_MS; no read waits for a build, so before the first one
     finishes capacity answers 503 and a scrape the registry alone. Grade lookups remain
     per request. Each scrape observes load and mirror ages. The caller runs each serve_forever.
     """
 
-    def snapshot(now_ms: int) -> Load:
-        return budget.observe(scheduler.load(now_ms), spending.status())
-
-    latest = metrics.Latest(snapshot, clock, REFRESH_MS)
+    latest = metrics.Latest(scheduler.load, clock, REFRESH_MS)
 
     def scrape() -> Load | None:
         if mirror is not None:
@@ -2812,12 +2772,11 @@ def _run_service(environ: Mapping[str, str], interval_s: float, passes: int) -> 
     from scripts.events.config import BusConfig
     from scripts.events.factory import open_bus
 
-    runtime = load_runtime(Path(environ[contract.RUNTIME_CONFIG]))
+    _ = load_runtime(Path(environ[contract.RUNTIME_CONFIG]))
     client: Any = cast(Any, redis.Redis).from_url(environ[contract.REDIS_URL], decode_responses=True)
     objects = storage(environ)
     heads = open_bus(replace(BusConfig.from_environ(environ), provision=False)).lab_heads
-    spending = budget.Budget(client, _now_ms, budget.policy(runtime))
-    scheduler = build(environ, client, objects, heads.consumer(DURABLE, SUBJECT), spending)
+    scheduler = build(environ, client, objects, heads.consumer(DURABLE, SUBJECT))
     relaying = relay.build(environ, scheduler, heads.consumer(relay.DURABLE, relay.SUBJECT))
     if environ.get(REINDEX_ON_START) == "true":
         print(f"reindexed {scheduler.store.reindex()} verdicts", flush=True)
@@ -2833,11 +2792,10 @@ def _run_service(environ: Mapping[str, str], interval_s: float, passes: int) -> 
         environ.get(IMAGE, ""),
         pod_images(scheduler.ports.pods),
         scheduler.settings.retention_ms,
-        shed=lambda: spending.status().shed,
     )
     routes = lease_api.ControlRoutes(client, environ.get(contract.CONTROL_TOKEN, ""), _now_ms)
     ports = (contract.SCHEDULER_PORT, contract.CONTROL_PORT, contract.METRICS_PORT)
-    for server in listen(scheduler, leases, routes, spending, _now_ms, ports, Path(environ[contract.GIT_MIRROR])):
+    for server in listen(scheduler, leases, routes, _now_ms, ports, Path(environ[contract.GIT_MIRROR])):
         Thread(target=server.serve_forever, daemon=True).start()
     return serve(scheduler, relaying, interval_s, passes, time.time, time.sleep)
 
