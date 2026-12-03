@@ -51,3 +51,16 @@ Claude and Codex masters follow this pool identically, except that only a Claude
   rerun leaves unchanged.
 - Small self explanatory changes, such as a style tweak or a loose layout
   change, stay standalone and never get a plan.
+
+## Hives
+
+- Hives are critical. A hive that is down, Pending, missing, or not
+  reconnecting is an outage.
+- A hive outage takes priority over every other swarm task, operator orders
+  included, until every hive serves agents again.
+- The master fixes it at once: a scouter proves the cause from live data and
+  the code, then the master drives the fix through code and the ArgoCD sync
+  until the hive runs. It never files hive placement or a hive outage as an
+  operator decision.
+- After every merge batch and every release, check that each hive's worker
+  pod is Running and that the hive is joined.
