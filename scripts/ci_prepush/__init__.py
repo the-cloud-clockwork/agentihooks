@@ -105,16 +105,20 @@ def _fragment_branch(root: Path, base: str) -> str:
 def _fragment_step(root: Path, base: str, revision: str, grade: Path) -> list[tuple[str, list[str]]]:
     """Return the changelog fragment step graded as CI's lint job grades a pull request.
 
-    The merge base checker grades the head against a snapshot of only the merge base fragments and the checker.
+    The checker comes from the base tip, as the lint job runs the dev tip copy, and grades the head against a snapshot
+    of the merge base fragments, so fragments the base gained or lost since the branch point count as neither added
+    nor changed.
     """
-    if not _git(root, "ls-tree", revision, FRAGMENT_GRADER):
+    if not _git(root, "ls-tree", base, FRAGMENT_GRADER):
         return []
     branch = _fragment_branch(root, base)
     if not branch:
         print("ci_prepush: changelog fragments skipped; HEAD is on no branch to name the fragment from.")
         return []
-    folder = _snapshot(root, revision, grade / "fragments-base", FRAGMENTS, FRAGMENT_GRADER)
-    command = [sys.executable, "-I", str(folder / FRAGMENT_GRADER), "--base", str(folder), "--head", str(root)]
+    grader = grade / "ci_changelog_fragments.py"
+    grader.write_text(_git(root, "show", f"{base}:{FRAGMENT_GRADER}") + "\n")
+    folder = _snapshot(root, revision, grade / "fragments-base", FRAGMENTS)
+    command = [sys.executable, "-I", str(grader), "--base", str(folder), "--head", str(root)]
     return [("changelog fragments", [*command, "--branch", branch])]
 
 
@@ -215,7 +219,7 @@ def run(root: Path, base: str, execute: Callable[..., subprocess.CompletedProces
         return 1
     if base == BASE:
         _git(root, "fetch", "--no-tags", "origin", "dev")
-    env = {name: value for name, value in os.environ.items() if "REDIS" not in name}
+    env = {name: value for name, value in os.environ.items() if "REDIS" not in name and name != "GITHUB_EVENT_NAME"}
     failed = []
     with tempfile.TemporaryDirectory() as grade:
         for name, command in plan(root, base, Path(grade)):

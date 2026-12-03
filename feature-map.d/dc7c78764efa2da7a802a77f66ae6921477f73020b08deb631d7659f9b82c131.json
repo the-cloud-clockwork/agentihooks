@@ -2,14 +2,15 @@
   "id": "prepush-changelog-fragments",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-fragment-heading",
-  "behaviour": "The prepush gate runs the changelog fragment check its merge base holds against the merge base fragments before a push: it refuses a fragment the branch adds under another name or one opening without a section heading and passes a well formed one, names the branch from the remote branch the checkout tracks unless that is the base, and leaves the step out with a notice on a detached HEAD and silently where the merge base holds no check.",
+  "behaviour": "The prepush gate runs the changelog fragment check the base tip holds, as the pull request lint job runs the dev tip copy, against the merge base fragments before a push: it refuses a fragment the branch adds under another name or one opening without a section heading and passes a well formed one or none, even with an inherited pull request event name, names the branch from the remote branch the checkout tracks unless that is the base, and leaves the step out with a notice on a detached HEAD and silently where the base holds no check.",
   "seam": "scripts.ci_prepush.run and scripts.ci_prepush.plan on a temporary git repository",
   "tests": [
     "tests/test_ci_prepush.py::test_run_refuses_a_fragment_named_off_the_branch_or_opening_without_a_section_heading",
-    "tests/test_ci_prepush.py::test_run_passes_a_fragment_named_from_the_branch_under_a_section_heading",
-    "tests/test_ci_prepush.py::test_plan_grades_fragments_with_the_merge_base_checker_over_the_merge_base_fragments",
+    "tests/test_ci_prepush.py::test_run_passes_a_fragment_named_from_the_branch_under_a_section_heading_or_none_inside_a_pull_request_job",
+    "tests/test_ci_prepush.py::test_run_refuses_with_the_base_tip_checker_a_fragment_the_branch_point_checker_accepts",
+    "tests/test_ci_prepush.py::test_plan_grades_fragments_with_the_base_tip_checker_over_the_merge_base_fragments",
     "tests/test_ci_prepush.py::test_plan_names_the_fragment_from_the_remote_branch_the_checkout_tracks_unless_it_is_the_base",
     "tests/test_ci_prepush.py::test_plan_leaves_out_the_fragment_step_on_a_detached_head",
-    "tests/test_ci_prepush.py::test_plan_leaves_out_the_fragment_step_where_the_merge_base_holds_no_checker"
+    "tests/test_ci_prepush.py::test_plan_leaves_out_the_fragment_step_where_the_base_holds_no_checker"
   ]
 }

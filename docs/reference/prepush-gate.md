@@ -45,8 +45,9 @@ ci_prepush: size limits failed; fix them, commit and run again before pushing.
 |---|---|---|
 | `--base REF` | `origin/dev` | The branch the push targets. With the default the gate first runs `git fetch --no-tags origin dev`; any other ref is used as it stands locally. |
 
-Every environment variable whose name contains `REDIS` is removed from the
-gate commands' environment. Local tests run only when
+Every environment variable whose name contains `REDIS`, and
+`GITHUB_EVENT_NAME`, is removed from the gate commands' environment, so the
+gate grades the same way inside a GitHub Actions job. Local tests run only when
 `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; see
 [Local test guard](local-test-guard.md).
 
@@ -130,14 +131,17 @@ file no longer matches that merged tree, fails there. See
 
 ## How the changelog fragment stage names its branch
 
-The gate runs the changelog fragment check its merge base holds,
-`scripts/ci_changelog_fragments.py`, the check the pull request lint job runs
-as `Refuse changelog fragments named off the branch or opening without a
-section heading`. It checks out only `changelog.d/` and the check from the
-merge base through a private index and grades the branch tree against them:
+The gate runs `scripts/ci_changelog_fragments.py` from the tip of its base,
+as the strict type stage takes its gate: the pull request lint job grades the
+merge commit with the `dev` tip copy in its step `Refuse changelog fragments
+named off the branch or opening without a section heading`, so a check `dev`
+tightened after the branch was cut grades the push too. The fragments it grades
+against come from the merge base, checked out alone through a private index,
+so fragments `dev` gained or lost since the branch point count as neither
+added nor changed:
 
 ```bash
-python -I <grade>/fragments-base/scripts/ci_changelog_fragments.py \
+python -I <grade>/ci_changelog_fragments.py \
   --base <grade>/fragments-base --head <repo root> --branch <branch>
 ```
 
@@ -150,7 +154,7 @@ differs from the pull request branch and `publish` sets with `push -u`, unless
 it tracks the base itself; otherwise the checked out branch. A branch without
 its own fragment still passes the gate; only the pull request run requires one.
 
-The stage is left out where the merge base holds no check, as in other fleet
+The stage is left out where the base holds no check, as in other fleet
 repositories, and on a detached `HEAD` with
 `ci_prepush: changelog fragments skipped; HEAD is on no branch to name the fragment from.`
 
