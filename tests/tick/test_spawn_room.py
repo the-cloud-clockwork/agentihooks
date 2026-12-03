@@ -161,12 +161,20 @@ def test_a_step_spawn_does_not_need_is_dropped_after_a_need_the_reserve_cut() ->
 
 @pytest.mark.feature("swarm-tick-spawn-reserve")
 def test_the_reserve_reaches_a_slow_step_of_an_earlier_site_through_its_site_edge() -> None:
-    release, seen = Event(), []
+    release, started, seen = Event(), Event(), []
+
+    def collect(ctx: Context) -> Result:
+        started.set()
+        release.wait()
+        return Result()
+
     rows = frozenset({Domain("pass:rows")})
-    steps = (Step("collect", "observe", _stuck(release), writes=rows), Step("spawn", "place", _left(seen), reads=rows))
+    steps = (Step("collect", "observe", collect, writes=rows), Step("spawn", "place", _left(seen), reads=rows))
     edged = registry.site_edges(steps, ("observe", "place"))
     try:
-        with pool.running(workers=2, critical_s=1.0, reserves={"spawn": 0.6}):
+        with pool.running(workers=2, critical_s=1.0, reserves={"spawn": 0.6}) as found:
+            found.critical.expires_at = 1.0
+            found.critical.clock = lambda: 0.5 if started.is_set() else 0.0
             records = {record.name: record for record in engine.run_graph(edged, _ctx())}
     finally:
         release.set()
