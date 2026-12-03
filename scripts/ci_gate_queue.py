@@ -203,6 +203,47 @@ def watcher(runner: str, *, deferred: bool = False, lab: bool = False) -> dict[s
     }
 
 
+def _ordered(jobs: dict[str, dict[str, Any]]) -> None:
+    consumers = ("select", "collect", "test-count", "split", "unit")
+    if "queue-order" not in jobs:
+        if any("queue-order" in str(jobs.get(name, {})) for name in consumers):
+            raise ValueError("The queue runner admission job is missing")
+        return
+    canonical = {
+        "if": "github.event_name == 'merge_group'",
+        "runs-on": jobs.get("select", {}).get("runs-on"),
+        "permissions": {"actions": "read", "contents": "read"},
+        "steps": [
+            {"uses": "actions/checkout@v4", "with": {"ref": "${{ github.sha }}", "persist-credentials": False}},
+            {"uses": "actions/setup-python@v5", "with": {"python-version": "3.12"}},
+            {
+                "name": "Admit queue runners after predecessor shard allocation",
+                "env": {"GH_TOKEN": "${{ github.token }}"},
+                "run": "python -m scripts.ci_queue_order",
+            },
+        ],
+    }
+    if jobs["queue-order"] != canonical:
+        raise ValueError("The queue runner admission must use its exact reviewed job")
+    prefix = "${{ !cancelled() && "
+    clause = "(github.event_name != 'merge_group' || needs.queue-order.result == 'success') && "
+    for name in consumers:
+        job = jobs.get(name, {})
+        needs, condition = job.get("needs"), job.get("if")
+        if (
+            not isinstance(needs, list)
+            or needs.count("queue-order") != 1
+            or needs[-1] != "queue-order"
+            or not isinstance(condition, str)
+            or not condition.startswith(prefix + clause)
+            or condition.count("needs.queue-order") != 1
+        ):
+            raise ValueError("The queue runner admission requires every exact scheduling prerequisite")
+        job["needs"] = needs[:-1]
+        job["if"] = prefix + condition.removeprefix(prefix + clause)
+    del jobs["queue-order"]
+
+
 def normalize(workflows: dict[str, dict[Any, Any]]) -> dict[str, dict[Any, Any]]:
     normalized = deepcopy(workflows)
     for workflow in normalized.values():
@@ -213,6 +254,8 @@ def normalize(workflows: dict[str, dict[Any, Any]]) -> dict[str, dict[Any, Any]]
             if "Gate — Required" in job.get("name", "") and job.get("name") != "Gate — Required"
         ]
         if not dynamic:
+            if "queue-order" in jobs:
+                raise ValueError("Queue runner admission requires the reviewed queue context pair")
             continue
         summary, early = jobs.get("gate-required", {}), jobs.get("queue-fail-fast", {})
         if (
@@ -238,6 +281,7 @@ def normalize(workflows: dict[str, dict[Any, Any]]) -> dict[str, dict[Any, Any]]
         needs = set(summary.get("needs", [])) - LAB_VERDICT
         if needs not in inventories and needs - {"sonar-prepare"} not in inventories:
             raise ValueError("The early queue gate must preserve the reviewed graded inventory")
+        _ordered(jobs)
         summary["name"] = "Gate — Required"
         early["name"] = "queue-fail-fast"
     return normalized
