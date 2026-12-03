@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1362 · 2026-12-03
+
+### 2026-12-03 · b7e4c9aa689a · #14715 · @nestorcolt
+
+**Admit the exact Sonar preparation gate form**
+
+This change adds a narrow, explicit exception to the protected gate so it recognizes the complete, reviewed sonar-prepare form as valid, rather than rejecting it outright. It does not loosen existing protections: other gate inventories, watcher rules, and historical rendering counts remain exactly as strict as before, and anything with unknown jobs, missing dependencies, or altered success checks is still blocked. This is a required prerequisite for PR #14689's
+
 ## v2.17.1361 · 2026-12-03
 
 ### 2026-12-03 · 54a7eabcf72d · #14831 · @nestorcolt
