@@ -31,7 +31,7 @@ def observe(store: RedisStore, slug: str, doc: dict[str, Any], at: int) -> dict[
     verdict or a full lane drops its count."""
     before = read(store, slug).get("tasks", {})
     full = full_lanes(store, slug)
-    seen = focus_check.view(doc, freeze.fix_phase(store.config(slug)))
+    seen = focus_check.view(doc, freeze.fix_phase(store.config(slug)), slug)
     counted: dict[str, Any] = {}
     records: list[dict[str, Any]] = doc.get("freezes") or []
     for record in records:

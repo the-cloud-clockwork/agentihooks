@@ -788,7 +788,7 @@ def _gated(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, task: dict[s
     others = [t for t in doc["tasks"] if t["id"] != op["item"].split("/")[1]]
     if task is None or not _known(others, op["fields"].get("depends_on", []) + op["fields"].get("parked_on", [])):
         return False
-    if _held_block(task, op, ctx) or _guarded(task, op) or task_dependencies.held(task, op, doc["tasks"]):
+    if _held_block(task, op, ctx) or _guarded(task, op) or task_dependencies.held(task, op, doc["tasks"], ctx.slug):
         return True
     if refusal := update_refusal(doc, op, ctx.meta):
         ctx.refused.append(refusal)

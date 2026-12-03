@@ -1,5 +1,6 @@
 import re
 from collections.abc import Callable
+from typing import Any
 from urllib.parse import urlsplit
 
 ANCHOR = re.compile(r"^\s*<!--\s*slice:\s*([\w.-]+)\s*-->\s*$")
@@ -188,14 +189,16 @@ def slice_anchors(text: str, lines: str) -> list[str]:
     return [match[1] for n, _, line in sections(text) if start <= n <= end and (match := ANCHOR.fullmatch(line))]
 
 
-def task_slice(doc: dict, phase: dict, name: str, plan_url: str = "") -> str:
+def task_slice(doc: dict[str, Any], phase: dict[str, Any], name: str, plan_url: str = "") -> str:
     from scripts.swarm_ledger import plan_packages
 
     if not isinstance(name, str):
         raise ValueError("plan slice must be a string")
     ref = phase.get("plan_ref")
     if ref is not None:
-        return slice_lines(stored_text(ref, doc), name, ref["lines"])
+        plan_url = _own_plan(doc, phase, plan_url)
+        if not plan_url:
+            return slice_lines(stored_text(ref, doc), name, ref["lines"])
     url = plan_url or phase.get("plan_url")
     if not url:
         raise ValueError("publish a plan artifact for the phase before adding a plan slice")
@@ -203,6 +206,15 @@ def task_slice(doc: dict, phase: dict, name: str, plan_url: str = "") -> str:
         plan_packages.text() if plan_packages.linked(name, url) else stored_text({"artifact": url, "lines": "1-1"}, doc)
     )
     return slice_lines(text, name, f"1-{len(text.splitlines())}")
+
+
+def _own_plan(doc: dict[str, Any], phase: dict[str, Any], link: str) -> str:
+    if not link or link in (phase.get("plan_url"), phase["plan_ref"]["artifact"]):
+        return ""
+    rows: list[dict[str, Any]] = doc.get("plans") or []
+    return next(
+        (str(row["artifact"]) for row in rows if row.get("artifact") and link in (row.get("url"), row["artifact"])), ""
+    )
 
 
 def invalid_tasks(plan: dict, doc: dict, ids: list[str]) -> list[str]:

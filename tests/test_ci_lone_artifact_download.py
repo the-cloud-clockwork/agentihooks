@@ -22,7 +22,7 @@ MUTATION = ("workflows/test.yml", "mutation", "mutation-report-*")
 REPLAY = ("workflows/mutation-replay.yml", "verify", "mutation-replay-grade-*")
 LONE_FOLDER = {MUTATION, REPLAY}
 ROOT_READ = {("workflows/test.yml", "test-summary", "{durations,flakes}-3.*")}
-REUSED_PLAN = ("workflows/test.yml", "sonar", "{reused-branch,reused}-3.12")
+REUSED_PLAN = ("workflows/test.yml", "sonar-prepare", "{reused-branch,reused}-3.12")
 UNAFFECTED = {
     ("workflows/hierarchy-cpu.yml", "grade", "load-pair-*"),
     ("workflows/hierarchy-cpu.yml", "grade", "hierarchy-pair-*"),
@@ -30,7 +30,6 @@ UNAFFECTED = {
     ("workflows/test.yml", "unit", "{durations,flakes,coverage}-${{ matrix.python-version }}-*"),
     ("workflows/test.yml", "unit-rerun", "{durations,flakes,coverage}-${{ matrix.python-version }}-*"),
     REUSED_PLAN,
-    ("workflows/test.yml", "sonar-after-unit", "{reused-branch,reused}-3.12"),
     ("workflows/test.yml", "dep-manifest", "coverage-3.12-*"),
     ("workflows/test.yml", "coverage-ratchet", "executed-lines-3.12-*"),
     ("workflows/test.yml", "coverage-ratchet", "coverage-3.12-*"),

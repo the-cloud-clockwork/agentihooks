@@ -97,6 +97,26 @@ def test_header_state_name_and_attention_still_follow_status(open_page: Callable
             tick: document.getElementById('swarm-tick').textContent,
             attention: !!document.querySelector('#tab-swarm .attention-dot')
           });
+          const independent = structuredClone(payload);
+          const attentionFrames = [];
+          for (const blocked of [0, 1, 0]) {
+            independent.tasks.blocked = blocked;
+            receiveSwarm(independent);
+            attentionFrames.push(view());
+          }
+          independent.findings = [{kind: 'stale claim', subject: 'eng-58', evidence: []}];
+          receiveSwarm(independent);
+          attentionFrames.push(view());
+          independent.findings = [];
+          receiveSwarm(independent);
+          attentionFrames.push(view());
+          const tab = document.getElementById('tab-swarm');
+          const label = tab.firstChild;
+          const badge = tab.querySelector('.sw-state');
+          independent.config.name = 'name changed alone';
+          receiveSwarm(independent);
+          const renamed = view();
+          const retained = {label: tab.firstChild === label, badge: tab.querySelector('.sw-state') === badge};
           const changed = structuredClone(payload);
           changed.config.state = 'paused';
           changed.config.name = 'renamed swarm';
@@ -113,10 +133,15 @@ def test_header_state_name_and_attention_still_follow_status(open_page: Callable
           renderSwarm(null);
           const unavailable = view();
           receiveSwarm(structuredClone(payload));
-          return {paused, finding, lost, unavailable, recovered: view()};
+          return {attentionFrames, renamed, retained, paused, finding, lost, unavailable, recovered: view()};
         }""",
         page.payload,
     )
+    assert result["attentionFrames"] == [
+        {**result["recovered"], "attention": attention} for attention in [False, True, False, True, False]
+    ]
+    assert result["renamed"] == {**result["recovered"], "name": "name changed alone", "attention": False}
+    assert result["retained"] == {"label": True, "badge": True}
     assert result["paused"] == {
         "state": "paused",
         "tabState": "paused",

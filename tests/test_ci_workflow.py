@@ -1015,7 +1015,7 @@ def test_shards_wait_only_on_the_durations_lookup() -> None:
         ["select", "reuse", "admission", "queue-order"],
         ["test-count", "select", "reuse", "admission", "queue-order"],
     )
-    assert jobs["unit"]["needs"] == ["split", "select", "reuse", "admission", "lab-verdict", "queue-order"]
+    assert jobs["unit"]["needs"] == ["split", "select", "reuse", "admission", "lab-authority", "queue-order"]
     assert jobs["lint"]["needs"] in (["reuse"], ["reuse", "admission"], ["reuse", "admission", "lab-verdict"])
 
 

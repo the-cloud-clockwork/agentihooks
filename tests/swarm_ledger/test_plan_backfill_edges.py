@@ -15,7 +15,7 @@ plan_ledger = test_plan_backfill.plan_ledger
 
 def context() -> Any:
     return SimpleNamespace(
-        meta={}, refused=[], dirty=False, record=lambda *args, **kwargs: None, stamp=lambda *args: None
+        meta={}, refused=[], dirty=False, record=lambda *args, **kwargs: None, stamp=lambda *args: None, slug="proof"
     )
 
 

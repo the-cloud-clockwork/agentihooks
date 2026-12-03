@@ -155,8 +155,13 @@ leg has finished, so the coverage wait lists all twenty legs on its first poll
 and the analysis never holds a runner while the legs wait for one. The `sonar`
 job still runs on that push as `sonar hand off`: it skips its checkout and
 evidence upload and marks the run test only. Promotion reads the analysis of
-`sonar-after-unit`. Pull requests and dispatches wait for their unit producers
-before the `sonar` job requests its light runner.
+`sonar-after-unit`. Pull requests prepare reused coverage in `sonar-prepare`
+after `collect`, beside the unit jobs. The protected base still filters the
+carried coverage. A completion marker distinguishes an empty carry from missing
+preparation. Pull requests and dispatches wait for their unit producers before
+the `sonar` job requests its light runner; a same-repository pull request also
+requires successful preparation and downloads its completed coverage before
+taking shard artifacts.
 
 A full unit shard ends when its coverage is taken, or when its final separate
 flake report is listed without coverage beside it. A rerun counts only a flake
@@ -183,9 +188,9 @@ scan. A failed part fails the merge with its exit code and leaves no
 
 `Merge shard coverage` runs in the background while the proxy starts.
 `Wait for the coverage merge` must succeed before `SonarQube Scan` starts. The
-manifest build also runs in the background, starts before the cache restores,
-and is checked after the scan. Moving it off the scan's prerequisite path does
-not make its success optional. Both waits have five minute timeouts.
+independent `dep-manifest` job builds the test dependency manifest after
+`unit`, alongside dev Sonar. Its success remains required. The coverage merge
+wait has a five minute timeout.
 
 ### Workflow configuration
 
@@ -249,7 +254,8 @@ sensor sample. Exclude superseded analyses from the successful cohort even when
 they reached a sensor before the quality gate reported supersession.
 
 `Wait for the coverage merge` prints the background merge log and coverage
-table. `Wait for the test dependency manifest` prints its separate build log.
+table. `Build the test dependency manifest` in the independent `dep-manifest`
+job prints the manifest build log.
 The `sonar-report` artifact retains the XML, LCOV and scanner task receipt for
 seven days; full scope runs also retain `dep-manifest/manifest.json` as the
 `dep-manifest` artifact for seven days. For example:
@@ -268,7 +274,7 @@ gh run download "$RUN_ID" \
 | Coverage merge fails or ends without a status | Read the log printed by the merge wait for flattening, combine, XML or LCOV errors. Keep the wait and all coverage inputs. |
 | Merge wait times out | Inspect the merge process and runner resource timings; the short background launch step does not measure merge completion. |
 | No browser or node coverage | Inspect the shard capture artifacts and the LCOV diagnostic; retain both input types required for that scope. |
-| Dependency manifest fails | Read its separate wait log and confirm the build consumed the context-bearing shard databases, not the scan's flattened database. |
+| Dependency manifest fails | Read the independent `dep-manifest` job's build log and confirm the build consumed the context-bearing shard databases, not the scan's flattened database. |
 | Startup remains slow after merge completion | Compare cache and proxy setup completion with the first sensor timestamp; the merge optimization does not bound those other costs. |
 
 ### Delivery evidence
