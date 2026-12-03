@@ -86,6 +86,13 @@ def test_the_cancel_job_stays_refused_while_the_mutation_plan_is_no_gate_need() 
 
 
 @pytest.mark.feature("protected-grader-baseline-cancel-non-gate")
+def test_the_cancel_job_stays_refused_without_its_own_declaration() -> None:
+    base, head = _pair(["mutation-plan"])
+    problems = gate_protected.grade({"test.yml": base}, {}, {"test.yml": head}, {}, _POLICY)
+    assert problems == [UNWIRED.format(DECLARED)]
+
+
+@pytest.mark.feature("protected-grader-baseline-cancel-non-gate")
 @pytest.mark.parametrize(
     ("needs", "expected"),
     [(["mutation-plan"], []), (["mutation-plan", "mutation-stats"], [UNWIRED.format(DECLARED)])],

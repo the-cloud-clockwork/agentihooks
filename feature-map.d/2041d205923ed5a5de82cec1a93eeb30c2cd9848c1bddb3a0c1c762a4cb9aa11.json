@@ -9,6 +9,7 @@
     "tests/test_gate_protected_baseline_cancel.py::test_any_other_job_declared_only_in_the_head_stays_refused",
     "tests/test_gate_protected_baseline_cancel.py::test_the_cancel_job_needing_anything_but_the_mutation_plan_stays_refused",
     "tests/test_gate_protected_baseline_cancel.py::test_the_cancel_job_stays_refused_while_the_mutation_plan_is_no_gate_need",
+    "tests/test_gate_protected_baseline_cancel.py::test_the_cancel_job_stays_refused_without_its_own_declaration",
     "tests/test_gate_protected_baseline_cancel.py::test_the_repository_admits_only_the_reviewed_cancel_job_declared_in_the_head"
   ]
 }

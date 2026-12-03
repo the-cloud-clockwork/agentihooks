@@ -574,7 +574,12 @@ def grade(
                 config["not_gates"].setdefault(key, head_config["not_gates"][key])
     admitted = _mutation_stage_entries(file, head_gates[0][2], head_jobs, head_config)
     admitted |= _authority_entries(file, base_workflows, head_workflows, head_config)
-    admitted |= _baseline_cancel_entries(file, head_gates[0][2], head_jobs, head_config)
+    admitted |= _baseline_cancel_entries(
+        file,
+        cast("dict[str, Any]", head_gates[0][2]),  # pragma: no mutate
+        cast("dict[str, Any]", head_jobs),  # pragma: no mutate
+        head_config,
+    )
     for key, entry in admitted.items():
         config["not_gates"].setdefault(key, entry)
     return pinned + problems + ci_wiring.check(head_workflows, config)
