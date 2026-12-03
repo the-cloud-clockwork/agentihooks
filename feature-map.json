@@ -10636,6 +10636,19 @@
       ]
     },
     {
+      "id": "codex-reader-aliases",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-subagents-reader-codex-names",
+      "behaviour": "Review reader names using underscores or hyphens in either launch identity field share canonical ledger records, reader counters and the single owed launch after ordinary budget exhaustion; other names retain ordinary limits.",
+      "seam": "scripts.gates.subagents.SubagentBudget.decide and normalized Codex launches through scripts.gates.entry.main",
+      "tests": [
+        "tests/gates/test_reader_aliases.py::test_reader_spellings_share_canonical_records_and_counters",
+        "tests/gates/test_reader_aliases.py::test_mixed_reader_spellings_share_one_owed_launch",
+        "tests/gates/test_reader_aliases.py::test_nonreader_names_keep_the_ordinary_launch_limit",
+        "tests/gates/test_reader_aliases.py::test_codex_launch_with_an_existing_name_records_the_canonical_reader"
+      ]
+    },
+    {
       "id": "subagent-recon-scouters",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-recon-plan-gate",
