@@ -67,6 +67,12 @@ def ledger() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     return work, rows, {"tasks": [work, dependency], "phases": []}
 
 
+def focus_verdict(doc: dict[str, Any], **named: str) -> str:
+    found = focus_check.read(doc, "focus/lane:eng", "", 0, **named)
+    assert isinstance(found, dict)
+    return found["tasks"][0]["verdict"]
+
+
 def store(slugs: list[str]) -> Any:
     def config(slug: str) -> object:
         slugs.append(slug)
@@ -93,9 +99,7 @@ LAYERS: dict[str, Callable[..., bool]] = {
     "focus view": lambda work, rows, doc, **named: (
         focus_check.verdict(work, focus_check.view(doc, "", **named)) == focus_check.CLAIMABLE
     ),
-    "focus read": lambda work, rows, doc, **named: (
-        focus_check.read(doc, "focus/lane:eng", "", 0, **named)["tasks"][0]["verdict"] == focus_check.CLAIMABLE
-    ),
+    "focus read": lambda work, rows, doc, **named: focus_verdict(doc, **named) == focus_check.CLAIMABLE,
 }
 
 
@@ -147,7 +151,8 @@ def test_the_rank_pass_judges_each_undeferred_task_under_the_swarm_name(monkeypa
     known = {name: {"id": name} for name in ("deferred", "kept", "unreleased", "unapplied", "unready")}
     doc, graph = {"tasks": list(known.values())}, {"node": {}}
     checks = (lambda task: task["id"] != "unreleased", lambda task: task["id"] != "unapplied")
-    assert dispatcher._claimable(known, doc, graph, "fx", {"deferred"}, checks, "sw") == {"kept"}
+    claimable = dispatcher._claimable(known, doc, graph, "fx", {"deferred"}, checks, "sw")  # pyright: ignore[reportPrivateUsage]
+    assert claimable == {"kept"}
     assert sorted(call[0] for call in calls) == ["kept", "unapplied", "unready", "unreleased"]
     assert {call[1:] == (known, doc, graph, "fx", {"slug": "sw"}) for call in calls} == {True}
 
