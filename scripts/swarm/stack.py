@@ -3,7 +3,7 @@
 import json
 import subprocess
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from scripts.handoff import check as handoff_check
 from scripts.handoff.resolve import Resolver
@@ -109,7 +109,7 @@ def _issue_ready(row: dict[str, object]) -> None:
         raise SwarmError("the repo has issues; open one and run swarm issue before parking")
 
 
-def _open_dependencies(row: dict, rows: dict) -> list[dict]:
+def _open_dependencies(row: dict[str, Any], rows: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     blockers = [rows.get(d, {"id": d}) for d in row.get("depends_on") or []]
     open_ = [b for b in blockers if not b.get("done") and b.get("state") != "done"]
     if not open_:
@@ -268,9 +268,7 @@ def _origin_url(git: list[str]) -> str:
 
 
 def _abandoned(dep: dict[str, object], branch: str) -> bool:
-    """Tell whether an unclaimed dependency records a branch that origin answers it does not hold."""
-    if dep.get("state") != "open" or dep.get("claimed_by"):
-        return False
+    """Tell whether origin answers that it does not hold the branch a dependency records."""
     listed = shell(["git", "ls-remote", "--heads", "origin", branch])
     return listed.returncode == 0 and not any(
         line.endswith(f"\trefs/heads/{branch}") for line in listed.stdout.splitlines()
