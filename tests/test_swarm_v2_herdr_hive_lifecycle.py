@@ -520,6 +520,21 @@ def test_a_live_hive_that_herdr_never_held_gets_no_guessed_machine(tmp_path: Pat
 
 
 @pytest.mark.feature("herdr-hive-lifecycle")
+def test_a_restore_without_a_saved_host_key_leaves_known_hosts_absent(tmp_path: Path) -> None:
+    service, client, _ = setup(tmp_path, NOW)
+    known = tmp_path / ".ssh" / "known_hosts"
+    known.unlink()
+    service.run_pass()
+    client.machines.pop(0)
+    client.ready.add(TARGET)
+
+    service.run_pass()
+
+    assert client.adds(LABEL) == 1
+    assert not known.exists()
+
+
+@pytest.mark.feature("herdr-hive-lifecycle")
 @pytest.mark.parametrize("change", [drained, relabeled, retired])
 def test_a_live_hive_is_restored_only_from_its_own_unclaimed_saved_machine(
     tmp_path: Path, change: Callable[[RedisStore, Client], None]

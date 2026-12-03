@@ -7118,6 +7118,7 @@
         "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_failed_restore_is_reported_and_retried_without_refusing_the_pass",
         "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_hive_dropped_from_the_registry_loses_its_saved_machine",
         "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_live_hive_that_herdr_never_held_gets_no_guessed_machine",
+        "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_restore_without_a_saved_host_key_leaves_known_hosts_absent",
         "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_live_hive_is_restored_only_from_its_own_unclaimed_saved_machine"
       ]
     },

@@ -83,8 +83,10 @@ def record(saved: dict[str, SavedMachine], targets: dict[str, str], names: set[s
 
 def trust(known_hosts: Path, keys: tuple[str, ...]) -> None:
     present = _lines(known_hosts)
-    with known_hosts.open("a") as trusted:
-        trusted.writelines(f"{key}\n" for key in keys if key not in present)
+    missing = [key for key in keys if key not in present]
+    if missing:
+        with known_hosts.open("a") as trusted:
+            trusted.writelines(f"{key}\n" for key in missing)
 
 
 def restore(
