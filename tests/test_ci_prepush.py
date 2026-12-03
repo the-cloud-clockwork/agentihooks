@@ -564,9 +564,16 @@ def test_plan_grades_fragments_with_the_merge_base_checker_over_the_merge_base_f
 
 
 @pytest.mark.feature("prepush-changelog-fragments")
-@pytest.mark.parametrize(("tracked", "branch"), [("eng/pr", "eng/pr"), ("dev", "eng/one")])
+@pytest.mark.parametrize(
+    ("tracked", "base", "branch"),
+    [
+        ("eng/pr", "origin/dev", "eng/pr"),
+        ("dev", "origin/dev", "eng/one"),
+        ("dev", "refs/remotes/origin/dev", "eng/one"),
+    ],
+)
 def test_plan_names_the_fragment_from_the_remote_branch_the_checkout_tracks_unless_it_is_the_base(
-    repo: Path, tmp_path: Path, tracked: str, branch: str
+    repo: Path, tmp_path: Path, tracked: str, base: str, branch: str
 ) -> None:
     _fragments(repo)
     _git(repo, "remote", "add", "origin", str(tmp_path / "origin.git"))
@@ -576,7 +583,7 @@ def test_plan_names_the_fragment_from_the_remote_branch_the_checkout_tracks_unle
     grade = tmp_path / "grade"
     grade.mkdir()
 
-    steps = dict(ci_prepush.plan(repo, "origin/dev", grade))
+    steps = dict(ci_prepush.plan(repo, base, grade))
 
     assert steps["changelog fragments"][-2:] == ["--branch", branch]
 
