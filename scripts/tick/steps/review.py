@@ -352,7 +352,7 @@ def _github_states(source_control: SourceControl, batch: list[str], deadline: De
             body = source_control.graph(document, variables, deadline=deadline.child(run_wait.READ_SECONDS))
     except subprocess.CalledProcessError as exc:
         if run_wait.rate_limited(exc.stderr):
-            run_wait.hold("graphql")
+            source_control.hold("graphql", deadline=deadline)
             return set()
         try:
             body = json.loads(exc.stdout or "{}")
@@ -373,7 +373,8 @@ def _github_states(source_control: SourceControl, batch: list[str], deadline: De
 
 
 def _untracked_terminal(state: ReviewState, urls: list[str], window: int, windows: int) -> set[str]:
-    if not urls or state.source_control is None or run_wait.backing_off():
+    source_control = state.source_control
+    if not urls or source_control is None or source_control.backing_off(deadline=state.deadline):
         return set()
     ordered = sorted(set(urls))
     marked = state.coordination.marked(GITHUB_CURSOR, deadline=state.deadline)
@@ -382,7 +383,7 @@ def _untracked_terminal(state: ReviewState, urls: list[str], window: int, window
     batch = [url for url in ordered if url > after][:10] or ordered[:10]
     kept = {key: url for key, url in cursors.items() if int(key) <= windows}
     state.coordination.mark(GITHUB_CURSOR, json.dumps({**kept, str(window): batch[-1]}), deadline=state.deadline)
-    return _github_states(state.source_control, batch, state.deadline)
+    return _github_states(source_control, batch, state.deadline)
 
 
 def _backfill(

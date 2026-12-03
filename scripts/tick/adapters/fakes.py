@@ -234,6 +234,12 @@ class FakeSourceControl:
     def graph(self, document: str, variables: Mapping[str, str], *, deadline: Deadline) -> Any:
         return _record(self, "graph", (document, variables), deadline)
 
+    def backing_off(self, *, deadline: Deadline) -> bool:
+        return bool(_record(self, "backing_off", (), deadline))
+
+    def hold(self, endpoint: str, *, deadline: Deadline) -> None:
+        _record(self, "hold", (endpoint,), deadline)
+
 
 @dataclass
 class FakeRuntime:

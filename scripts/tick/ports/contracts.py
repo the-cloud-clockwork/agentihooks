@@ -186,6 +186,10 @@ class SourceControl(Protocol):
 
     def graph(self, document: str, variables: Mapping[str, str], *, deadline: Deadline) -> Any: ...
 
+    def backing_off(self, *, deadline: Deadline) -> bool: ...
+
+    def hold(self, endpoint: str, *, deadline: Deadline) -> None: ...
+
 
 @runtime_checkable
 class Runtime(Protocol):

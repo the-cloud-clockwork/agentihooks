@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeGuard
 
-from scripts.swarm import github_reads
+from scripts.swarm import github_reads, run_wait
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports.contracts import Unsupported
 from scripts.tick.ports.source_control import (
@@ -414,3 +414,13 @@ class GitHubSourceControl:
         )
         result.check_returncode()
         return json.loads(result.stdout)
+
+    def backing_off(self, *, deadline: Deadline) -> bool:
+        """Whether the shared GitHub rate limit backoff holds every swarm reader now."""
+        deadline.live()
+        return run_wait.backing_off()
+
+    def hold(self, endpoint: str, *, deadline: Deadline) -> None:
+        """Hold the shared GitHub backoff for every swarm reader after endpoint answered rate limited."""
+        deadline.live()
+        run_wait.hold(endpoint)
