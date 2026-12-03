@@ -180,7 +180,7 @@ def fixture_files(root: Path, work: Path, tests: list[str]) -> list[str]:
     )
     files = set()
     checked: set[Path] = set()
-    candidates = {}
+    candidates: dict[str, list[Path]] = {}
     for source in sorted(sources):
         if not source.is_file():
             continue
