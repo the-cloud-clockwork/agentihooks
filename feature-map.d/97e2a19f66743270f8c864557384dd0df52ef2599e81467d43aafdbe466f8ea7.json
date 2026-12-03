@@ -8,6 +8,7 @@
     "tests/test_master_claude_login_isolation.py::test_init_leaves_the_main_claude_settings_unchanged",
     "tests/test_master_claude_login_isolation.py::test_init_keeps_the_master_login_and_its_own_settings_keys",
     "tests/test_master_claude_login_isolation.py::test_init_brings_new_rendered_settings_into_every_master_login_home",
-    "tests/test_master_claude_login_isolation.py::test_an_unreadable_render_leaves_the_master_login_settings_alone"
+    "tests/test_master_claude_login_isolation.py::test_an_unreadable_render_leaves_the_master_login_settings_alone",
+    "tests/test_master_claude_login_isolation.py::test_each_master_login_home_refreshes_on_its_own"
   ]
 }
