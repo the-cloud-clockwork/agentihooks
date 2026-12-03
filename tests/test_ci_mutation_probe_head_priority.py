@@ -19,7 +19,7 @@ def test_changed_cases_fill_the_bounded_head_before_older_direct_cases(tmp_path:
     indirect = [f"tests/test_indirect.py::test_tail_{index}" for index in range(20)]
     seconds = {**dict.fromkeys(changed, 3.0), **dict.fromkeys(older, 1.0), **dict.fromkeys(indirect, 30.0)}
     direct = {"scripts.example.": ["tests/test_priority.py"]}
-    memory = KillMemory(tmp_path, direct, ("tests/test_priority.py::test_changed",))
+    memory = KillMemory(tmp_path, first=("tests/test_priority.py::test_changed",))
     split = measured.measured_splits(
         [f"{function}__mutmut_1"],
         [{"tests": {function: list(seconds)}, "durations": seconds}],
