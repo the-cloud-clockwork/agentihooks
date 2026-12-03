@@ -7,6 +7,9 @@
   "tests": [
     "tests/gates/test_prepush_tracked.py::test_a_current_stamp_authorizes_without_starting_the_gate",
     "tests/gates/test_prepush_tracked.py::test_a_new_commit_cannot_use_an_old_success_stamp",
-    "tests/gates/test_prepush_tracked.py::test_a_second_stop_observes_the_same_running_gate"
+    "tests/gates/test_prepush_tracked.py::test_a_second_stop_observes_the_same_running_gate",
+    "tests/gates/test_prepush_tracked.py::test_a_completed_current_run_stamps_and_publishes_without_a_second_run",
+    "tests/gates/test_prepush_tracked.py::test_a_new_commit_invalidates_a_running_or_finished_run",
+    "tests/gates/test_prepush_tracked.py::test_a_zero_exit_without_a_current_stamp_never_authorizes_a_push"
   ]
 }
