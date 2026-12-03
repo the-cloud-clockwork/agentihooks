@@ -1,10 +1,13 @@
 from collections import Counter
 from collections.abc import Iterator
+from dataclasses import asdict
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from scripts.swarm.execution import PROJECTION_OMITTED
+from scripts.swarm.store import AgentRecord
 from tests.swarm_ledger.ledger_page import PAGE_URL, ledger_state, serve_modules, served_ledger, shell_html, summary_of
 from tests.swarm_ledger.test_caps_columns import browser as chromium_browser
 
@@ -36,6 +39,17 @@ SWARM = {
     "overlays_available": [],
 }
 COLLECTIONS = ("agents", "findings", "handoffs", "overlays_available")
+RETIRED = AgentRecord(
+    name="engineer retired", lane="eng", task="t1", state="finished", profile="frontend", execution_id="e1"
+)
+HISTORY = [
+    {
+        **{key: value for key, value in asdict(RETIRED).items() if key not in PROJECTION_OMITTED},
+        **{key: getattr(RETIRED, key) for key in ("execution_id", "hive", "runtime_backend")},
+        "ended_at": 2,
+        "reason": "finished",
+    }
+]
 READS = [*(f"sections/{name}" for name in (*LISTS, *OBJECTS)), *OPEN]
 SWARM_READS = [f"swarm/{name}" for name in SWARM]
 VISIBLE = {
@@ -47,6 +61,11 @@ VISIBLE = {
     "followups": "Followup readable",
     "priorities": "Priority readable",
 }
+SWARM_SETTLED = """async () => {
+  const main = document.querySelector('script[type="module"]').src;
+  const reads = await import(new URL("read_state.js", main));
+  return reads.readNames("swarm/").every((name) => !reads.readPending(name));
+}"""
 
 
 @pytest.fixture
@@ -80,10 +99,12 @@ def section_page(browser: Any) -> Iterator[tuple[Any, dict[str, Any]]]:
                 json={
                     "data": {key: value for key, value in SWARM.items() if key not in COLLECTIONS},
                     "parts": [key for key in SWARM if key not in COLLECTIONS],
-                    "collections": list(COLLECTIONS),
+                    "collections": [*COLLECTIONS, "history"],
                     "revision": "r",
                 }
             )
+        if resource == "swarm/history":
+            return route.fulfill(json={"data": HISTORY, "revision": "r", "next_cursor": None})
         if resource.startswith("swarm/") and resource.split("/")[1] in SWARM:
             return route.fulfill(json={"data": SWARM[resource.split("/")[1]], "revision": "r", "next_cursor": None})
         if resource.startswith("swarm/"):
@@ -144,6 +165,20 @@ def test_the_page_reads_named_parts_and_never_the_whole_summary_or_swarm(
     assert set(READS) | set(SWARM_READS) <= state["calls"].keys()
     assert state["calls"]["summary"] == 0
     assert state["calls"]["swarm"] == 0
+
+
+@pytest.mark.feature("ledger-page-no-history-requests")
+def test_a_settled_swarm_page_load_never_requests_history(section_page: tuple[Any, dict[str, Any]]) -> None:
+    page, state = section_page
+    page.goto(PAGE_URL)
+    readable_siblings(page)
+    page.locator("#tab-swarm").click()
+    page.wait_for_function(
+        "() => document.querySelector('#swarm-agents').textContent.includes('engineer readable')", timeout=15000
+    )
+    page.wait_for_function(SWARM_SETTLED, timeout=15000)
+    assert state["calls"]["swarm/history"] == 0
+    assert {name: state["calls"][name] for name in SWARM_READS} == dict.fromkeys(SWARM_READS, 1)
 
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")
