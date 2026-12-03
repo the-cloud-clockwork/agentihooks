@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm_ledger.api import resources, routes
+from scripts.swarm_ledger.api import resources
 from tests.swarm_ledger.test_api_v1 import authority_live, live, request, stored
 from tests.swarm_ledger.test_summary_read import document
 
@@ -17,19 +17,6 @@ def marked_document(count: int) -> dict[str, Any]:
     ]
     state["freezes"] = [{"id": "freeze", "verb": "freeze", "target": "lane:eng", "by": "operator", "at": 1}]
     return state
-
-
-@pytest.fixture(autouse=True)
-def constant_held_route(monkeypatch: pytest.MonkeyPatch) -> None:
-    original = routes.open_read
-
-    def planted(services: Any, slug: str, path: str, query: dict[str, Any]) -> dict[str, Any]:
-        reply = original(services, slug, path, query)
-        for row in reply["data"]:
-            row["marks"]["held"] = False
-        return reply
-
-    monkeypatch.setattr(routes, "open_read", planted)
 
 
 @pytest.mark.feature("ledger-page-row-marks")
