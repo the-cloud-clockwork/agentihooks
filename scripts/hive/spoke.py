@@ -393,7 +393,7 @@ class Spoke:
             return None
         if self.config.room_at_launch and (refused := admission.refusal(self._room(take=False))):
             claims.update(key, json.dumps({"state": "ready"}).encode(), revision)
-            raise SpawnUnavailable(f"spawn refused: {refused}", refused)
+            raise SpawnUnavailable(f"spawn refused: {refused}", "")
         intent = json.dumps({"state": "launching", "owner": self.config.hive, "name": request.name}).encode()
         revision = claims.update(key, intent, revision)
         request = replace(
