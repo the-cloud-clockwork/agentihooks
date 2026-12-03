@@ -147,7 +147,7 @@ def test_profile_recorded_mutation_statistics(tmp_path: Path) -> None:
             {source: {function.body[0].lineno}},
             tmp_path / "gate",
             1080,
-            stats=SharedStats(folder, "probe", (3, 10)),
+            stats=SharedStats(folder, str(metadata["head"]), (3, 10)),
         )
     for log in sorted((tmp_path / "gate").glob("*/run.log")):
         (folder / log.parent.name).mkdir()
@@ -158,7 +158,9 @@ def test_profile_recorded_mutation_statistics(tmp_path: Path) -> None:
         totals[row["phase"]] = totals.get(row["phase"], 0) + row["seconds"]
     print(json.dumps({"inclusive_phase_seconds": totals}, indent=2))
     assert not report["failed"], report
-    assert (folder / "group-0/part-3.json").is_file()
+    part = json.loads((folder / "group-0/part-3.json").read_text())
+    assert any(result["tests"] for result in part["results"]), "The replay must exercise mutated functions"
+    assert all(result["status"] == 0 and result["durations"] for result in part["results"])
     assert any(row["phase"] == "selection.collect_test_ids" for row in records)
     assert any(row["phase"] == "stats_cache.collect_cached_stats" for row in records)
 
