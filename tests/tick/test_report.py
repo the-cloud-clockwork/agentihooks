@@ -190,7 +190,16 @@ def test_the_merge_pass_step_builds_its_room_from_the_swarm_merge_group_limit(mo
     config = SimpleNamespace(merge_groups=3)
     called = report._merge_pass(cli, _pass(config=config).get)  # pyright: ignore[reportPrivateUsage]
     assert (called[0], called[2]) == (ready.merge_pass, "rows")
-    assert called[1] == ready.Pass(STORE, "sw", "ledger", "view", REREAD, 7, room=ready.Room(3))
+    run = called[1]
+    assert (run.store, run.slug, run.ledger, run.github, run.reread, run.now_ms) == (
+        STORE,
+        "sw",
+        "ledger",
+        "view",
+        REREAD,
+        7,
+    )
+    assert run.room == ready.Room(3)
     step = next(step for step in report.STEPS if step.name == "merge pass")
     assert "config" in declared_keys(step.reads)
 
