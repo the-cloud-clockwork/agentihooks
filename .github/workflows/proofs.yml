@@ -8,7 +8,7 @@ on:
         type: choice
         required: true
         default: tests
-        options: [tests, tests-docker, coverage-carry, mutation, mutation-deadlines, mutation-replay, semgrep, worker-image, swarm-image, brain-smoke, helm-kind, github-access, row-memory, operations-cpu, operations-receipts]
+        options: [tests, tests-docker, coverage-carry, mutation, mutation-deadlines, mutation-replay, semgrep, worker-image, swarm-image, brain-smoke, helm-kind, github-access, row-memory, operations-cpu, operations-receipts, mutation-stats]
       base:
         description: Base revision for mutation or Semgrep scope
         required: true
@@ -19,6 +19,11 @@ on:
         default: ''
       browser:
         description: Install Chromium for focused browser tests
+        type: boolean
+        required: false
+        default: false
+      stats_pairs:
+        description: Run three matched mutation statistics pairs instead of one diagnostic profile
         type: boolean
         required: false
         default: false
@@ -39,6 +44,13 @@ permissions:
   actions: read
 
 jobs:
+  mutation-stats:
+    if: inputs.proof == 'mutation-stats'
+    uses: ./.github/workflows/mutation-stats-proof.yml
+    with:
+      paired: ${{ inputs.stats_pairs }}
+      base: ${{ inputs.base }}
+
   mutation-deadlines:
     if: inputs.proof == 'mutation-deadlines'
     uses: ./.github/workflows/mutation-deadline-proof.yml

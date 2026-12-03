@@ -1,5 +1,6 @@
 import cProfile
 import functools
+import hashlib
 import importlib
 import json
 import os
@@ -17,7 +18,13 @@ def timed(function: Callable[..., Any], label: str, folder: Path) -> Callable[..
     @functools.wraps(function)
     def invoke(*args: Any, **kwargs: Any) -> Any:
         started = monotonic()
-        profiler = cProfile.Profile() if label == "selection.collect_shard_stats" else None
+        if label == "selection.collect_file_stats":
+            instrument_cache(folder)
+        profiler = (
+            cProfile.Profile()
+            if label == "selection.collect_shard_stats" and os.environ.get("MUTATION_PROFILE_CPU", "1") == "1"
+            else None
+        )
         try:
             return profiler.runcall(function, *args, **kwargs) if profiler else function(*args, **kwargs)
         finally:
@@ -32,24 +39,10 @@ def timed(function: Callable[..., Any], label: str, folder: Path) -> Callable[..
     return invoke
 
 
-def worker(arguments: list[str]) -> None:
-    folder = Path(os.environ["MUTATION_STATS_PROFILE_DIR"])
-    started = monotonic()
-    from scripts.ci_mutation import selection
+def instrument_cache(folder: Path) -> None:
+    import yaml
 
     phases = {
-        "selection": [
-            "selected_mutants",
-            "collect_test_ids",
-            "split_files",
-            "stats_shards",
-            "collect_file_stats",
-            "load_or_collect_stats",
-            "run_stats_buckets",
-            "collect_shard_stats",
-            "run_stats_with_flake_ledger",
-            "write_part",
-        ],
         "stats_cache": ["collect_cached_stats", "fresh_by_path", "per_test_stats", "loaded_inputs"],
         "stats_dependencies": ["measured_dependencies"],
     }
@@ -60,6 +53,27 @@ def worker(arguments: list[str]) -> None:
     cache = importlib.import_module("scripts.ci_mutation.stats_cache")
     for name in ("for_test", "matches", "discovery"):
         setattr(cache.StatsInputs, name, timed(getattr(cache.StatsInputs, name), f"StatsInputs.{name}", folder))
+    yaml.safe_load = timed(yaml.safe_load, "yaml.safe_load", folder)
+
+
+def worker(arguments: list[str]) -> None:
+    folder = Path(os.environ["MUTATION_STATS_PROFILE_DIR"])
+    started = monotonic()
+    from scripts.ci_mutation import selection
+
+    for name in (
+        "selected_mutants",
+        "collect_test_ids",
+        "split_files",
+        "stats_shards",
+        "collect_file_stats",
+        "load_or_collect_stats",
+        "run_stats_buckets",
+        "collect_shard_stats",
+        "run_stats_with_flake_ledger",
+        "write_part",
+    ):
+        setattr(selection, name, timed(getattr(selection, name), f"selection.{name}", folder))
     (folder / "imports.json").write_text(json.dumps({"seconds": monotonic() - started}))
     timed(selection.run_selected, "selection.run_selected", folder)(
         Path(arguments[0]), (int(arguments[1]), int(arguments[2])), *arguments[3:]
@@ -90,6 +104,15 @@ def test_profile_recorded_mutation_statistics(tmp_path: Path) -> None:
         "affinity": sorted(os.sched_getaffinity(0)),
         "runner": os.environ.get("RUNNER_NAME"),
         "cache": "cold",
+        "variant": os.environ.get("MUTATION_STATS_VARIANT", "profile"),
+        "lock_sha256": hashlib.sha256((root / ".github/test-requirements.lock").read_bytes()).hexdigest(),
+        "workload_sha256": hashlib.sha256((root / source).read_bytes()).hexdigest(),
+        "collector_sha256": {
+            str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in sorted((root / "scripts/ci_mutation").glob("*.py"))
+        },
+        "cpu_quota": Path("/sys/fs/cgroup/cpu.max").read_text().strip(),
+        "memory_limit": Path("/sys/fs/cgroup/memory.max").read_text().strip(),
         "parts": 10,
         "part": 3,
         "selection": selection,
