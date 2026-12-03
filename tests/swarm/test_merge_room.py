@@ -161,7 +161,8 @@ def test_a_pull_request_queued_after_a_full_queue_hold_is_told_again_at_its_next
     merging.pulls[URL] = GREEN
     assert passing(merging, room(3)) == []
     assert passing(merging, room(1), NOW + 60_000) == [f"queued {URL} for task t1"]
-    assert "room" not in ready.record(merging.store, "sw", "t1")
+    found = ready.record(merging.store, "sw", "t1")
+    assert found is not None and "room" not in found
 
 
 @pytest.mark.feature("merge-pass-queue-group-limit")

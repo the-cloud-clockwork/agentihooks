@@ -160,6 +160,7 @@ class SwarmConfig:
     max_review: int = 0
     review_share: int = DEFAULT_REVIEW_SHARE
     focus_push_minutes: int = DEFAULT_FOCUS_PUSH_MINUTES
+    merge_groups: int = 0
 
     def __post_init__(self) -> None:
         if self.tick_mode not in TICK_MODES:

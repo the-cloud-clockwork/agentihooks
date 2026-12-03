@@ -10,7 +10,7 @@ import json
 import os
 import sys
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
 from typing import Any, cast
@@ -76,6 +76,7 @@ PROOF = (
     "handoff its engineer left."
 )
 HELD = "{slug}: merge pass holds task {task} {url}: {reason}"
+ROOMLESS = ""
 UNREAD = "GitHub did not answer a read of its pull request"
 DEPENDS = "it waits on its dependency {target}"
 CHECKS_RUN = "its required checks have not all finished"
@@ -222,6 +223,16 @@ def withdraw(store, slug, task_id, ledger, by):
     ledger.update_task(slug, task_id, {"awaiting": ""}, by=by)
 
 
+@dataclass
+class Room:
+    """The building merge group limit of one merge pass, 0 for no limit, with the dev merge queue reader it asks."""
+
+    limit: int = 0
+    read: Callable[[str], int | None] = merge_queue.building
+    groups: int | None = None
+    counted: bool = False
+
+
 @dataclass(frozen=True)
 class Pass:
     store: object
@@ -233,6 +244,7 @@ class Pass:
     queue: Callable = merge_queue.operate
     exits: Callable = queue_exit.own_failures
     journal: Callable = queue_record.Journal
+    room: Room = field(default_factory=Room)
 
 
 def merge_pass(run: Pass, rows: Mapping[str, dict[str, Any]]) -> list[str]:
