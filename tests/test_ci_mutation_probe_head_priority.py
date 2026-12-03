@@ -70,3 +70,43 @@ def test_the_recorded_queue_admission_stats_keep_changed_cases_in_the_head(tmp_p
     for row in evidence:
         assert row["wanted"]
         assert set(row["after_changed_head"]) == set(row["wanted"])
+
+
+@pytest.mark.feature("mutation-probe-head-keeps-changed-cases-first")
+def test_changed_cases_use_cost_before_directness_within_the_head(tmp_path: Path) -> None:
+    function = "scripts.example.x_work"
+    direct_cases = ["tests/test_direct.py::test_new_a", "tests/test_direct.py::test_new_b"]
+    indirect_case = "tests/test_indirect.py::test_new"
+    tails = ["tests/test_tail.py::test_a", "tests/test_tail.py::test_b"]
+    seconds = {**dict.fromkeys(direct_cases, 10.0), indirect_case: 1.0, **dict.fromkeys(tails, 150.0)}
+    first = (*direct_cases, indirect_case)
+    memory = KillMemory(tmp_path, first=first)
+    split = measured.measured_splits(
+        [f"{function}__mutmut_1"],
+        [{"tests": {function: list(seconds)}, "durations": seconds}],
+        memory=memory,
+        direct={"scripts.example.": ["tests/test_direct.py"]},
+    )[function]
+    assert indirect_case in split["head"]
+    assert len(set(direct_cases) & set(split["head"])) == 1
+    assert split["head_seconds"] == 11.0
+
+
+@pytest.mark.feature("mutation-probe-head-keeps-changed-cases-first")
+def test_a_cached_head_cannot_omit_a_fitting_changed_indirect_case(tmp_path: Path) -> None:
+    function = "scripts.example.x_work"
+    older = [f"tests/test_older.py::test_case_{index:02}" for index in range(25)]
+    changed = "tests/test_indirect.py::test_new"
+    tails = ["tests/test_tail.py::test_a", "tests/test_tail.py::test_b"]
+    seconds = {**dict.fromkeys(older, 1.0), changed: 3.0, **dict.fromkeys(tails, 150.0)}
+    memory = KillMemory(tmp_path, first=(changed,))
+    memory.keep_splits({function: {"head": older[:20], "slices": [[*older[20:], changed, tails[0]], [tails[1]]]}})
+    split = measured.measured_splits(
+        [f"{function}__mutmut_1"],
+        [{"tests": {function: list(seconds)}, "durations": seconds}],
+        memory=memory,
+        direct={"scripts.example.": ["tests/test_older.py"]},
+    )[function]
+    assert changed in split["head"]
+    assert split["head_seconds"] <= measured.HEAD_SECONDS
+    assert Counter(split["head"] + [node for part in split["slices"] for node in part]) == Counter(seconds.keys())

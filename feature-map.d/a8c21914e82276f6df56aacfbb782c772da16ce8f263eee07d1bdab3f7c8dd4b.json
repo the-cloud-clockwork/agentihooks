@@ -6,6 +6,8 @@
   "seam": "Measured mutation planning over recorded timings and branch test identities",
   "tests": [
     "tests/test_ci_mutation_probe_head_priority.py::test_changed_cases_fill_the_bounded_head_before_older_direct_cases",
-    "tests/test_ci_mutation_probe_head_priority.py::test_the_recorded_queue_admission_stats_keep_changed_cases_in_the_head"
+    "tests/test_ci_mutation_probe_head_priority.py::test_the_recorded_queue_admission_stats_keep_changed_cases_in_the_head",
+    "tests/test_ci_mutation_probe_head_priority.py::test_changed_cases_use_cost_before_directness_within_the_head",
+    "tests/test_ci_mutation_probe_head_priority.py::test_a_cached_head_cannot_omit_a_fitting_changed_indirect_case"
   ]
 }
