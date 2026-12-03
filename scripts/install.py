@@ -2107,15 +2107,9 @@ def cmd_init_unified(args: argparse.Namespace) -> None:
 
 
 def _rerender_profile_homes(target: str) -> None:
-    from scripts.profiles import render
-
-    render.rerender(target)
-    if target != "claude":
-        return
     from scripts import master_claude_login
 
-    for path in master_claude_login.refresh_settings():
-        print(f"{_GREEN}[OK]{_RESET} Refreshed the master login settings in {path.parent}")
+    master_claude_login.rerender(target)
 
 
 def _remove_bashrc_block() -> bool:

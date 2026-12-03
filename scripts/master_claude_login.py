@@ -299,6 +299,17 @@ def refresh_settings() -> list[Path]:
     return refreshed
 
 
+def rerender(target: str) -> list[Path]:
+    """Re-renders the target's profile homes, then refreshes every master login home from the claude render."""
+    from scripts.profiles import render
+
+    render.rerender(target)
+    refreshed = refresh_settings() if target == "claude" else []
+    for path in refreshed:
+        print(f"[OK] Refreshed the master login settings in {path.parent}")
+    return refreshed
+
+
 def _copy_newer(source: str, destination: str) -> None:
     found = Path(destination)
     if not found.exists() or Path(source).stat().st_mtime > found.stat().st_mtime:
