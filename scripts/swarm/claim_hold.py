@@ -56,6 +56,7 @@ def holds(
     admitted_queue: Any = freeze.UNCACHED,
     slug: str = "",
 ) -> bool:
+    """Whether ``hold`` names a reason, without building the freeze reason text."""
     return (
         bool(verification(task) or phased(task, doc))
         or freeze.claim_gate(task, doc, graph, fix, admitted_queue)  # pyright: ignore[reportUnknownMemberType]
