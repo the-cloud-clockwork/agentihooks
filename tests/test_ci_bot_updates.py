@@ -11,7 +11,7 @@ import yaml
 _ROOT = Path(__file__).resolve().parents[1]
 
 
-def _workflow(name: str) -> dict[str, Any]:
+def _workflow(name: str) -> Any:
     from scripts import ci_gate_queue
 
     workflow = yaml.safe_load((_ROOT / ".github/workflows" / name).read_text())
