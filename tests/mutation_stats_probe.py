@@ -111,13 +111,16 @@ def test_profile_recorded_mutation_statistics(tmp_path: Path) -> None:
         report = runner.run_gate(
             root, {source: {94}}, tmp_path / "gate", 1080, stats=SharedStats(folder, "probe", (3, 10))
         )
-    assert not report["failed"], report
-    assert (folder / "group-0/part-3.json").is_file()
     for log in sorted((tmp_path / "gate").glob("*/run.log")):
         (folder / log.parent.name).mkdir()
         (folder / log.parent.name / "run.log").write_text(log.read_text())
     records = [json.loads(line) for path in folder.glob("timings-*.jsonl") for line in path.read_text().splitlines()]
-    print(json.dumps({"inclusive_timers": records}, indent=2))
+    totals: dict[str, float] = {}
+    for row in records:
+        totals[row["phase"]] = totals.get(row["phase"], 0) + row["seconds"]
+    print(json.dumps({"inclusive_phase_seconds": totals}, indent=2))
+    assert not report["failed"], report
+    assert (folder / "group-0/part-3.json").is_file()
     assert any(row["phase"] == "selection.collect_test_ids" for row in records)
     assert any(row["phase"] == "stats_cache.collect_cached_stats" for row in records)
 

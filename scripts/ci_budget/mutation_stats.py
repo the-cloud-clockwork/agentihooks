@@ -82,7 +82,8 @@ def timing_row(job: dict[str, Any], log: str | None) -> tuple[dict[str, Any], st
 
 
 def summarize(jobs: list[dict[str, Any]], logs: dict[str, str]) -> dict[str, Any]:
-    rows, excluded = [], []
+    rows: list[dict[str, Any]] = []
+    excluded: list[dict[str, Any]] = []
     groups: dict[tuple[int, int, str], list[float]] = {}
     for job in jobs:
         if job["name"] != "mutation-plan" and not job["name"].startswith("mutation-stats ("):
@@ -118,7 +119,7 @@ def saved_report(metadata: Path, archive: Path) -> dict[str, Any]:
     jobs = [job for page in pages for job in page["jobs"]]
     if len(jobs) != pages[0]["total_count"] or len({job["id"] for job in jobs}) != len(jobs):
         raise ValueError("Incomplete or duplicate job metadata")
-    logs = {}
+    logs: dict[str, str] = {}
     with zipfile.ZipFile(archive) as source:
         for job in jobs:
             name = next(
