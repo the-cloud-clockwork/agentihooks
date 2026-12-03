@@ -11,6 +11,7 @@ from scripts.events.config import BusConfig
 from scripts.events.memory import MemoryBus, open_bus
 from scripts.hub import pulls
 from scripts.review import record
+from scripts.swarm import github_reads, run_wait
 from scripts.swarm.ledger_client import LedgerRefused
 from scripts.tick.adapters.coordination import StoreCoordination
 from scripts.tick.adapters.fakes import FakeCoordination, FakeSourceControl, fake_tools
@@ -187,7 +188,7 @@ def test_backfill_bounds_state_reads_and_writes_and_reaches_beyond_open_pulls(mo
 
 
 @pytest.mark.feature("swarm-review-close")
-def test_terminal_pull_matches_url_case_and_preserves_unresolved_or_foreign_groups() -> None:
+def test_terminal_pull_closes_url_case_and_title_named_reviews_and_keeps_foreign_or_unlinked_groups() -> None:
     bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
     own = task("pr", {"url": PULL.upper()})
     foreign = task("mq", {"repository": f"{REPO}-other", "head": "shared", "number": 7})
@@ -622,10 +623,17 @@ def graphs(source: FakeSourceControl) -> list[tuple[object, ...]]:
     return [call.args for call in source.calls if call.operation == "graph"]
 
 
-def backfill(bus: MemoryBus, ledger: ClosingLedger, found: Any, source: Any, *rows: dict[str, Any]) -> list[str]:
+def backfill(
+    bus: MemoryBus,
+    ledger: ClosingLedger,
+    found: Any,
+    source: Any,
+    *rows: dict[str, Any],
+    deadline: Deadline | None = None,
+) -> list[str]:
     module = review()
     coordination = StoreCoordination(found, SLUG, "swarm")
-    state = module.ReviewState(bus.state(pulls.BUCKET), coordination, Deadline.after(60), source)
+    state = module.ReviewState(bus.state(pulls.BUCKET), coordination, deadline or Deadline.after(60), source)
     return module.review_pass(bus, SLUG, doc(*rows), ledger, NOW, found, state)
 
 
@@ -724,6 +732,82 @@ def test_github_cursor_reaches_every_pull_across_multiple_backfill_windows() -> 
     for _ in range(10):
         backfill(bus, ledger, found, source, *rows)
     assert scoped(ledger) == {f"tasks/{row['id']}/out_of_scope" for row in rows}
+
+
+def cursor_keys(found: Any) -> list[str]:
+    return sorted(found.redis.scan_iter(match="*review-github*"))
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_github_cursor_keeps_rotating_when_a_window_head_closes_and_stays_one_bounded_key() -> None:
+    bus, found = open_bus(BusConfig()), store()
+    numbers = [*range(1000, 1050), *range(2000, 2015)]
+    rows = [{**untracked_group(found, number), "id": f"review-mq-{index:03d}"} for index, number in enumerate(numbers)]
+    source = FakeSourceControl({"graph": {"data": {f"p{index}": {"state": "OPEN"} for index in range(10)}}})
+    for _ in range(3):
+        assert backfill(bus, ClosingLedger(), found, source, *rows) == []
+    assert backfill(bus, ClosingLedger(), found, source, *rows[1:50], *rows[51:]) == []
+    asked = [list(cast(Mapping[str, str], variables).values()) for _, variables in graphs(source)]
+    assert asked[1] == [f"{REPO}/pull/{number}" for number in range(2000, 2010)]
+    assert asked[3] == [f"{REPO}/pull/{number}" for number in range(2010, 2015)]
+    [key] = cursor_keys(found)
+    assert json.loads(found.redis.get(key)) == {"0": f"{REPO}/pull/1019", "1": f"{REPO}/pull/2014"}
+    assert backfill(bus, ClosingLedger(), found, source, *rows[:10]) == []
+    assert cursor_keys(found) == [key]
+    assert json.loads(found.redis.get(key)) == {"0": f"{REPO}/pull/1009"}
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_backfill_reads_nothing_from_github_and_keeps_its_cursor_during_a_backoff(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
+    monkeypatch.setattr(run_wait, "backing_off", lambda: True)
+    source = FakeSourceControl({"graph": {"data": {"p0": {"state": "MERGED"}}}})
+    assert backfill(bus, ledger, found, source, untracked_group(found, 17)) == []
+    assert graphs(source) == []
+    assert ledger.writes == []
+    assert cursor_keys(found) == []
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_rate_limited_github_read_holds_the_graphql_backoff_and_closes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
+    held: list[str] = []
+
+    def hold(endpoint: str) -> float:
+        held.append(endpoint)
+        return 0.0
+
+    monkeypatch.setattr(run_wait, "hold", hold)
+    answer = json.dumps({"data": {"p0": {"state": "MERGED"}}})
+    source = Refusing(subprocess.CalledProcessError(1, ["gh"], output=answer, stderr="API rate limit exceeded"))
+    assert backfill(bus, ledger, found, source, untracked_group(found, 17)) == []
+    assert held == ["graphql"]
+    assert ledger.writes == []
+    assert source.asked == [(ONE_PULL, {"u0": f"{REPO}/pull/17"})]
+
+
+class Timed:
+    def __init__(self) -> None:
+        self.seen: list[tuple[str, float]] = []
+
+    def graph(self, document: str, variables: Mapping[str, str], *, deadline: Deadline) -> Any:
+        self.seen.append((github_reads.CALLER.get(), deadline.remaining))
+        return {"data": {"p0": {"state": "OPEN"}}}
+
+
+@pytest.mark.feature("swarm-review-close")
+@pytest.mark.parametrize(("step", "bound"), [(600.0, 20.0), (5.0, 5.0)])
+def test_github_read_names_its_caller_and_waits_at_most_twenty_seconds(step: float, bound: float) -> None:
+    bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
+    source = Timed()
+    deadline = Deadline.after(step, clock=lambda: 0.0)
+    assert backfill(bus, ledger, found, source, untracked_group(found, 17), deadline=deadline) == []
+    assert source.seen == [("tick.review.untracked", bound)]
+    assert github_reads.CALLER.get() == "swarm.rest"
 
 
 @pytest.mark.feature("swarm-review-close")
