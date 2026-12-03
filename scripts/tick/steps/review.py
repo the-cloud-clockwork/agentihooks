@@ -329,13 +329,14 @@ def _backfill_batch(state: ReviewState, tasks: list[dict[str, Any]]) -> list[dic
     return batch
 
 
-def _untracked_terminal(state: ReviewState, urls: list[str]) -> set[str]:
+def _untracked_terminal(state: ReviewState, urls: list[str], window: str) -> set[str]:
     if not urls or state.source_control is None:
         return set()
     ordered = sorted(set(urls))
-    after = state.coordination.marked("review-github", deadline=state.deadline) or ""
+    cursor = f"review-github:{window}"
+    after = state.coordination.marked(cursor, deadline=state.deadline) or ""
     batch = [url for url in ordered if url > after][:10] or ordered[:10]
-    state.coordination.mark("review-github", batch[-1], deadline=state.deadline)
+    state.coordination.mark(cursor, batch[-1], deadline=state.deadline)
     variables = {f"u{index}": url for index, url in enumerate(batch)}
     parameters = ", ".join(f"${name}: URI!" for name in variables)
     fields = " ".join(
@@ -397,6 +398,7 @@ def _backfill(
     untracked = _untracked_terminal(
         state,
         [url for task, url in linked if task["id"].startswith("review-mq-") and url.lower() in missing],
+        batch[0]["id"],
     )
     groups = _superseded_groups(doc, store, slug, reads.group_of)
     actions: list[str] = []
