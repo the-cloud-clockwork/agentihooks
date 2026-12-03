@@ -1013,6 +1013,83 @@ def test_a_fresh_bare_preference_with_no_login_and_a_full_pool_reports_the_pool(
     )
 
 
+@pytest.mark.feature("bare-login-fallback-preference")
+def test_automatic_with_a_fresh_bare_preference_returns_the_forced_native_tuple(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    account = router.CodexAccount("default")
+    native_calls: list[tuple[Mapping[str, str], object]] = []
+
+    def fake_native_default_account(
+        active: Mapping[str, str], run: object
+    ) -> tuple[dict[str, str], router.CodexAccount]:
+        native_calls.append((active, run))
+        return {"A": "1"}, account
+
+    monkeypatch.setattr(router, "_native_default_account", fake_native_default_account)
+    sentinel_run = object()
+    result = router._automatic({"A": "0"}, True, sentinel_run, "")
+    assert native_calls == [({"A": "0"}, sentinel_run)]
+    assert result == ({"A": "1"}, account, "forced", 0, "?", "native-default")
+
+
+@pytest.mark.feature("bare-login-fallback-preference")
+def test_automatic_pool_success_remembers_the_pool_and_returns_the_route_tuple(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.routing import launch_preference
+
+    account = router.CodexAccount("alpha")
+    active = {"A": "0"}
+
+    def fake_route(
+        route_active: Mapping[str, str], route: str, run: object, exclude: str
+    ) -> tuple[router.CodexAccount, str, int, str]:
+        assert (route_active, route, exclude) == (active, "", "ex")
+        return account, "open", 3, "6"
+
+    remembered: list[tuple[object, ...]] = []
+    monkeypatch.setattr(router, "_route", fake_route)
+    monkeypatch.setattr(router, "credential", lambda chosen, environ: chosen)
+    monkeypatch.setattr(launch_preference, "remember", lambda *args: remembered.append(args))
+
+    result = router._automatic(active, False, object(), "ex")
+
+    assert remembered == [("codex", "pool", active)]
+    assert result == (active, account, "open", 3, "6", "")
+
+
+@pytest.mark.feature("bare-login-fallback-preference")
+def test_automatic_pool_refusal_falls_back_to_bare_and_remembers_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.routing import launch_preference
+
+    refused = router.RoutingError("no capacity")
+
+    def fake_route(*args: object) -> tuple[router.CodexAccount, str, int, str]:
+        raise refused
+
+    account = router.CodexAccount("default")
+    native_calls: list[tuple[Mapping[str, str], object]] = []
+
+    def fake_native_default_account(
+        active: Mapping[str, str], run: object
+    ) -> tuple[dict[str, str], router.CodexAccount]:
+        native_calls.append((active, run))
+        return {"B": "1"}, account
+
+    remembered: list[tuple[object, ...]] = []
+    monkeypatch.setattr(router, "_route", fake_route)
+    monkeypatch.setattr(router, "_native_default_account", fake_native_default_account)
+    monkeypatch.setattr(launch_preference, "remember", lambda *args: remembered.append(args))
+
+    sentinel_run = object()
+    result = router._automatic({"A": "0"}, False, sentinel_run, "ex")
+
+    assert native_calls == [({"A": "0"}, sentinel_run)]
+    assert remembered == [("codex", "bare", {"B": "1"})]
+    assert result == ({"B": "1"}, account, "forced", 0, "?", "native-default")
+
+
 @pytest.mark.feature("quota-pool-toggle")
 def test_a_codex_launch_with_the_pool_off_uses_the_bare_login_without_probing_the_pool(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path

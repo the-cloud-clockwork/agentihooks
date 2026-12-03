@@ -1,0 +1,6 @@
+{
+  "scripts/routing/launch_preference.py:scripts.routing.launch_preference.x__load:f6a09f97c3ede33a58681d697581a857ab00b7965895b03791f04d34ce710928": {
+    "reader": "standards_reader",
+    "reason": "cast(\"dict[str, object]\", raw) is typing.cast: at runtime it returns raw unchanged and ignores its first argument entirely. Mutating that string literal (to None or to a garbled type spelling) cannot change any output for any input; no test can observe a difference."
+  }
+}

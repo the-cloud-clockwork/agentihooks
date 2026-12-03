@@ -149,3 +149,9 @@ def test_an_exhausted_worker_account_still_refuses() -> None:
     assert session_bands.worker_cap(4.9, 98, {}) == 0
     assert session_bands.worker_cap(96, 4.9, {}) == 0
     assert session_bands.worker_cap(96, None, {}) is None
+
+
+@pytest.mark.feature("worker-cap-exhaustion")
+def test_a_worker_exactly_at_a_floor_still_runs() -> None:
+    assert session_bands.worker_cap(96, session_bands.WEEK_FLOOR, {}) == 12
+    assert session_bands.worker_cap(session_bands.HANDOFF_FIVE, 98, {}) == 12
