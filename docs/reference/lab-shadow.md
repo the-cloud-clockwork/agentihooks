@@ -224,8 +224,8 @@ never test by test, so a deselected test is no lab miss. The test count floor co
 so the marks leave its counts unchanged. A test that needs one of these but carries no marker still
 fails in the lab. `tests/test_pytest_markers.py` fails when a test module applies a marker that no
 plugin or `pyproject.toml` registers, through a `@pytest.mark` decorator, a `pytestmark` assignment
-or list, or a `marks=` argument. It reads source lines, so an aliased `mark` import goes unchecked
-and a marker written at the start of a line inside a string counts as a use.
+or list, a module variable bound to a marker, or a `marks=` argument. It reads source lines, so an
+aliased `mark` import goes unchecked and a matching line inside a string counts as a use.
 
 ## Output
 
