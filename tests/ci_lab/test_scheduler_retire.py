@@ -520,6 +520,84 @@ def test_a_carried_group_enqueues_without_waiting_for_budget_reset(
     assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, item)]
 
 
+@pytest.mark.feature("lab-lease-live-groups-first")
+def test_a_merged_merge_group_grade_queued_first_leases_after_a_live_group_queued_later(
+    lab: Callable[..., Run],
+) -> None:
+    merged, live = unit(1), unit(2)
+    run = lab(
+        {
+            HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (merged,)}),
+            HEAD_B: scheduler.frame(Priority.QUEUE, OTHER_TREE, BASE, {"unit": (live,)}),
+        }
+    )
+    run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
+    run.tick(1000)
+    run.push(HEAD_B, lane=HEAD_B, event="merge_group", action="checks_requested")
+    run.tick(1050)
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, merged), scheduler.job_id(HEAD_B, live)]
+    _listing(run).merged.add(HEAD_A)
+    run.tick(1100)
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_B, live), scheduler.job_id(HEAD_A, merged)]
+    assert [grant.job for grant in run.lease()] == [scheduler.job_id(HEAD_B, live)]
+
+
+@pytest.mark.feature("lab-lease-live-groups-first")
+def test_units_admitted_for_a_merged_head_after_a_failed_admit_lease_after_a_live_group_queued_later(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    merged, live = unit(1), unit(2)
+    run = lab(
+        {
+            HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (merged,)}),
+            HEAD_B: scheduler.frame(Priority.QUEUE, OTHER_TREE, BASE, {"unit": (live,)}),
+        }
+    )
+    enqueue = run.engine.queue.enqueue
+
+    def failing(*args: object, **kwargs: object) -> list[str]:
+        raise ConnectionError("the lab Redis went away")
+
+    monkeypatch.setattr(run.engine.queue, "enqueue", failing)
+    run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
+    with pytest.raises(ConnectionError):
+        run.tick(1000)
+    assert [slot.held for slot in run.grade(HEAD_A).units.values()] == [True]
+    monkeypatch.setattr(run.engine.queue, "enqueue", enqueue)
+    _listing(run).merged.add(HEAD_A)
+    run.tick(1100)
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, merged)]
+    run.push(HEAD_B, lane=HEAD_B, event="merge_group", action="checks_requested")
+    run.tick(1200)
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_B, live), scheduler.job_id(HEAD_A, merged)]
+
+
+@pytest.mark.feature("lab-lease-live-groups-first")
+def test_a_merged_head_whose_demote_failed_is_asked_and_demoted_again_on_the_next_pass(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _queued(lab, unit(1))
+    demote = run.engine.queue.demote
+    calls: list[str] = []
+
+    def failing(head: str) -> list[str]:
+        calls.append(head)
+        if len(calls) == 1:
+            raise ConnectionError("the lab Redis went away")
+        return demote(head)
+
+    monkeypatch.setattr(run.engine.queue, "demote", failing)
+    listing = _listing(run)
+    listing.merged.add(HEAD_A)
+    listing.asked.clear()
+    with pytest.raises(ConnectionError):
+        run.tick(1100)
+    run.tick(1200)
+    run.tick(1300)
+    assert calls == [HEAD_A, HEAD_A]
+    assert listing.asked == [(REPO, HEAD_A), (REPO, HEAD_A)]
+
+
 @pytest.mark.feature("lab-retire-gone-merge-groups")
 @pytest.mark.parametrize(
     "error",
