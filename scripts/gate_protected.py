@@ -26,6 +26,7 @@ PREFLIGHT_FETCH = 'git fetch --no-tags origin "$GITHUB_SHA"'
 SHALLOW_PREFLIGHT_FETCH = 'git fetch --no-tags --depth 1 origin "$GITHUB_SHA"'
 EQUIVALENCE = ("equivalence.yml", "ledger-equivalence")
 MUTATION_STAGES = ("mutation-refine", "mutation-probe", "mutation-replan", "mutation-shard")
+BASELINE_CANCEL = "mutation-baseline-cancel"
 EQUIVALENCE_WORDS = ("GRADER", "GITHUB_ENV", "GITHUB_PATH", "equivalence.sh")
 EQUIVALENCE_TUNABLE = ("steps", "timeout-minutes")
 EQUIVALENCE_DEV_PARENT = {
@@ -465,6 +466,19 @@ def _mutation_stage_entries(
     }
 
 
+def _baseline_cancel_entries(
+    file: str, gate: dict[str, Any], jobs: dict[str, Any], head_config: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Return the head's non gate entry for the job that cancels a run after the required mutation plan fails."""
+    needs = ci_wiring.needs_of
+    key = f"{file}/{BASELINE_CANCEL}"
+    declared: dict[str, Any] = head_config.get("not_gates", {})
+    cancel: dict[str, Any] = jobs.get(BASELINE_CANCEL) or {}
+    if key not in declared or needs(cancel) != {"mutation-plan"} or "mutation-plan" not in needs(gate):
+        return {}
+    return {key: declared[key]}
+
+
 def _authority_entries(
     file: str,
     base_workflows: dict[str, dict[str, Any]],
@@ -560,6 +574,7 @@ def grade(
                 config["not_gates"].setdefault(key, head_config["not_gates"][key])
     admitted = _mutation_stage_entries(file, head_gates[0][2], head_jobs, head_config)
     admitted |= _authority_entries(file, base_workflows, head_workflows, head_config)
+    admitted |= _baseline_cancel_entries(file, head_gates[0][2], head_jobs, head_config)
     for key, entry in admitted.items():
         config["not_gates"].setdefault(key, entry)
     return pinned + problems + ci_wiring.check(head_workflows, config)
