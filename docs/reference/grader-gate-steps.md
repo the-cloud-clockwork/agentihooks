@@ -427,8 +427,9 @@ admits one more job in the workflow that holds `Gate — Required`,
 | --- | --- |
 | Adds `lab-authority` equal to a `lab-verdict` rendering the base accepts (the reviewed job, its pinned install or its merge group rendering), with its steps cut after the step `id: authority` and only its `authoritative` output | Accepted |
 | Adds any other `lab-authority` job | `The head's lab authority job differs from the reviewed lab verdict job cut after its authority read; the protected branch grades with its own.` |
-| Reads a gate's own lab clause, such as `fromJSON(needs.lab-verdict.outputs.authoritative \|\| '{}')['unit'] != true`, from `needs.lab-authority` instead of `needs.lab-verdict`, where the gate's reviewed condition holds that clause and the rest of it is unchanged, while `lab-authority` is the cut job | Accepted |
-| Reads `lab-authority` any other way: in a gate whose reviewed condition holds no lab clause, with another gate key or output, or with any other change to the condition | `The head's <gate> condition differs from its base condition plus its exact lab clause; the protected branch grades with its own.` |
+| Reads a gate's own lab clause, such as `fromJSON(needs.lab-verdict.outputs.authoritative \|\| '{}')['unit'] != true`, from `needs.lab-authority` instead of `needs.lab-verdict`, where the gate's reviewed condition holds that clause and the rest of it is unchanged, while `lab-authority` is the cut job and a need of the gate | Accepted |
+| Reads a gate's lab clause from `needs.lab-verdict` again where the base reads it from `needs.lab-authority`, the rest unchanged, while the gate needs `lab-verdict`, so a revert of the wiring grades clean | Accepted |
+| Reads `lab-authority` any other way: in a gate whose reviewed condition holds no lab clause, with another gate key or output, without needing the job, with any other change to the condition, or while the head holds no cut job | `The head's <gate> condition differs from its base condition plus its exact lab clause; the protected branch grades with its own.` |
 | Declares the `not_gates` entry `test.yml/lab-authority` in `.github/gate-wiring.json` | Counted only while `lab-authority` is the cut job; otherwise `test.yml/lab-authority runs on pull requests but is not a need of Gate — Required.` |
 
 `lab-verdict` keeps its reviewed renderings and stays a need of
@@ -436,7 +437,7 @@ admits one more job in the workflow that holds `Gate — Required`,
 so no gate passes or fails differently. The quick job reads the same protected
 base with the same `scripts.ci_lab_verdict authority` step, so each shard runs
 or skips in Actions as before. A base that already wires the job still holds a
-head to the exact cut. The job is a wiring exemption rather than a need of
+head to the exact cut, and a base job that carries the pinned install keeps it. The job is a wiring exemption rather than a need of
 `Gate — Required`, because `scripts.ci_gate_queue` holds that job's needs to
 the reviewed inventory.
 

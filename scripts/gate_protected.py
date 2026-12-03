@@ -43,6 +43,7 @@ LEDGER_SELECT_OUTPUT = {"ledger": "${{ steps.select.outputs.ledger }}"}
 FROZEN = "tests/registry/FROZEN_GATES.json"
 LAB_VERDICT_JOB = "lab-verdict"
 LAB_AUTHORITY_JOB = "lab-authority"
+LAB_JOBS = (LAB_VERDICT_JOB, LAB_AUTHORITY_JOB)
 LAB_CLAUSE_PREFIX = f"fromJSON(needs.{LAB_VERDICT_JOB}.outputs.authoritative || '{{}}')"
 LAB_AUTHORITY_PREFIX = f"fromJSON(needs.{LAB_AUTHORITY_JOB}.outputs.authoritative || '{{}}')"
 LAB_UPSTREAM = frozenset({"reuse", LAB_VERDICT_JOB})
@@ -257,9 +258,14 @@ def _reuse_problems(base: dict, head: dict, policy: object = None) -> list[str]:
     return []
 
 
+def _gate_clause(prefix: str, gate: str) -> str:
+    """Return the clause that skips the gate in Actions while the authority read under the prefix says the lab grades it."""
+    return f"{prefix}['{gate}'] != true"
+
+
 def lab_clause(condition: str | None, gate: str) -> str:
     """Return the gate condition with the clause that skips the gate in Actions while the lab grades it."""
-    clause = f"{LAB_CLAUSE_PREFIX}['{gate}'] != true"
+    clause = _gate_clause(LAB_CLAUSE_PREFIX, gate)
     if condition is None:
         return f"${{{{ {clause} }}}}"
     if condition.startswith("${{") and condition.endswith("}}"):
@@ -326,19 +332,27 @@ def _authority_cut(job: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 def _quick_authority(base: dict[str, Any], head: dict[str, Any]) -> bool:
-    """Return whether the head's lab authority job is a reviewed lab verdict rendering cut after its authority read."""
+    """Return whether the head's lab authority job is a reviewed lab verdict rendering cut after its authority read.
+
+    A base lab authority job that carries the grader checkout's locks keeps them in the head.
+    """
     job = head.get(LAB_AUTHORITY_JOB)
-    return job is not None and job in [_authority_cut(form) for form in _lab_forms(base.get(LAB_VERDICT_JOB))]
+    wired: dict[str, Any] = base.get(LAB_AUTHORITY_JOB) or {}
+    steps: list[dict[str, Any]] = wired.get("steps") or []
+    cuts = [cut for cut in map(_authority_cut, _lab_forms(base.get(LAB_VERDICT_JOB))) if cut is not None]
+    return job in cuts and (LAB_PINNED_INSTALL in job["steps"] or LAB_PINNED_INSTALL not in steps)
 
 
 def _lab_problems(base: dict[str, Any], head: dict[str, Any], gate: dict[str, Any]) -> list[str]:
     """Refuse a lab verdict job, a lab authority job or a gate condition off its reviewed form.
 
-    A gate whose base condition reads the lab verdict keeps that condition exactly, except that it may read its own lab
-    clause from the lab authority job instead while that job is a reviewed lab verdict rendering cut after its
-    authority read. Any other gate reads the lab verdict or the lab authority job, or the needs context by a computed
-    key or as a whole, only through its base condition plus its exact lab clause. The lab verdict job may gain the
-    grader checkout's parser and lint tool locks on its exact dependency install, and never loses them. It may also
+    A gate whose base condition reads the lab verdict keeps that condition exactly, except that while the head's lab
+    authority job is a reviewed lab verdict rendering cut after its authority read, a gate that needs that job may read
+    its own lab clause from it instead. A gate whose base condition reads its lab clause from the lab authority job may
+    read it from the lab verdict job again while it needs that job. Any other gate reads the lab verdict or the lab
+    authority job, or the needs context by a computed key or as a whole, only through its base condition plus its
+    exact lab clause, and reads the lab authority job only while the head holds that cut. The lab verdict job may gain
+    the grader checkout's parser and lint tool locks on its exact dependency install, and never loses them. It may also
     gain its exact merge group rendering, and never loses that.
     """
     problems: list[str] = []
@@ -356,13 +370,15 @@ def _lab_problems(base: dict[str, Any], head: dict[str, Any], gate: dict[str, An
     def off_base(need: str) -> bool:
         condition: str | None = head[need].get("if")
         reviewed: str | None = base[need].get("if")
+        needs = ci_wiring.needs_of(head[need])
+        verdict, authority = _gate_clause(LAB_CLAUSE_PREFIX, need), _gate_clause(LAB_AUTHORITY_PREFIX, need)
         if LAB_VERDICT_JOB in str(reviewed).lower():
-            clause = f"['{need}'] != true"
-            moved = str(reviewed).replace(LAB_CLAUSE_PREFIX + clause, LAB_AUTHORITY_PREFIX + clause)
-            return condition != reviewed and not (quick and condition == moved)
-        lab_reads = (job in str(condition).lower() for job in (LAB_VERDICT_JOB, LAB_AUTHORITY_JOB))
-        reads = any(lab_reads) or _reads_needs_freely(str(condition))
-        return reads and condition not in (reviewed, lab_clause(reviewed, need))
+            moved = str(reviewed).replace(verdict, authority) if quick and LAB_AUTHORITY_JOB in needs else reviewed
+            return condition not in (reviewed, moved)
+        restored = str(reviewed).replace(authority, verdict) if LAB_VERDICT_JOB in needs else reviewed
+        reads = any(job in str(condition).lower() for job in LAB_JOBS) or _reads_needs_freely(str(condition))
+        unwired = LAB_AUTHORITY_JOB in str(condition).lower() and not quick
+        return reads and (unwired or condition not in (reviewed, lab_clause(reviewed, need), restored))
 
     return problems + [
         f"The head's {need} condition differs from its base condition plus its exact lab clause; "

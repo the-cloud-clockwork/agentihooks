@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from scripts import ci_runner_trust, ci_wiring, gate_protected
+from tests.test_gate_protected_lab_queue import _forms
 
 pytestmark = pytest.mark.unit
 
@@ -80,16 +81,21 @@ def _head_checkout(job: dict[str, Any]) -> dict[str, Any]:
     return cut
 
 
-def _unwired() -> tuple[dict[str, Any], dict[str, Any], Any, Any]:
-    """Return the repository workflows with both shards on the lab verdict job, a head copy, the config and actors."""
-    workflows: dict[str, Any] = ci_wiring.load(ROOT)
-    config: Any = json.loads((ROOT / ci_wiring.CONFIG).read_text())
-    actors: Any = json.loads((ROOT / ci_runner_trust.ACTORS).read_text())
+def _unwire(workflows: dict[str, Any], config: Any) -> None:
+    """Drop the quick job and its exemption and point both shards back at the lab verdict job."""
     jobs = workflows["test.yml"]["jobs"]
     jobs.pop(QUICK, None)
     for gate in SHARDS:
         _move(jobs[gate], gate, QUICK, VERDICT)
     config["not_gates"].pop(EXEMPTION, None)
+
+
+def _unwired() -> tuple[dict[str, Any], dict[str, Any], Any, Any]:
+    """Return the repository workflows with both shards on the lab verdict job, a head copy, the config and actors."""
+    workflows: dict[str, Any] = ci_wiring.load(ROOT)
+    config: Any = json.loads((ROOT / ci_wiring.CONFIG).read_text())
+    actors: Any = json.loads((ROOT / ci_runner_trust.ACTORS).read_text())
+    _unwire(workflows, config)
     return workflows, copy.deepcopy(workflows), config, actors
 
 
@@ -104,6 +110,12 @@ def _wired(quick: Edit = _cut, moved: tuple[str, ...] = SHARDS, declared: bool =
     if declared:
         head_config["not_gates"][EXEMPTION] = DECLARATION
     return base, config, head, head_config, actors
+
+
+def _from_wired(quick: Edit = _cut) -> Graded:
+    """Return a base already wiring the quick job, its exemption and both shards, its config, copies of both, actors."""
+    _, _, wired, wired_config, actors = _wired(quick)
+    return wired, wired_config, copy.deepcopy(wired), copy.deepcopy(wired_config), actors
 
 
 def _grade(graded: Graded) -> list[str]:
@@ -198,6 +210,7 @@ def test_a_shard_reading_the_authority_job_is_red_while_the_head_has_no_cut_job(
 def test_every_other_read_of_the_authority_job_is_red(gate: str, edit: Callable[[str], str]) -> None:
     base, config, head, head_config, actors = _wired(moved=())
     job = head["test.yml"]["jobs"][gate]
+    job["needs"] = [QUICK if need == VERDICT else need for need in job["needs"]]
     job["if"] = edit(job["if"])
     assert gate_protected.grade(base, config, head, head_config, actors) == [_refused(gate)]
 
@@ -217,11 +230,84 @@ def test_a_job_cut_the_same_way_under_another_name_gains_no_exemption_and_no_sha
 
 @pytest.mark.feature("protected-grader-quick-lab-authority-job")
 def test_a_base_wiring_the_cut_job_holds_the_head_to_the_cut() -> None:
-    _, _, wired, wired_config, actors = _wired()
-    head = copy.deepcopy(wired)
-    assert gate_protected.grade(wired, wired_config, head, wired_config, actors) == []
+    base, config, head, head_config, actors = _from_wired()
+    assert gate_protected.grade(base, config, head, head_config, actors) == []
     head["test.yml"]["jobs"][QUICK]["outputs"]["authoritative"] = '{"unit": true}'
-    assert gate_protected.grade(wired, wired_config, head, wired_config, actors) == [JOB_REFUSED]
+    assert gate_protected.grade(base, config, head, head_config, actors) == [JOB_REFUSED, *map(_refused, SHARDS)]
+
+
+@pytest.mark.feature("protected-grader-quick-lab-authority-job")
+def test_the_merge_group_rendering_cut_grades_green_beside_a_pull_request_lab_verdict_job() -> None:
+    workflows, _, wiring, actors = _forms()
+    config: Any = wiring
+    _unwire(workflows, config)
+    head = copy.deepcopy(workflows)
+    jobs = head["test.yml"]["jobs"]
+    rendering = gate_protected._merge_group_lab_job(jobs[VERDICT])
+    assert rendering is not None and rendering != jobs[VERDICT]
+    jobs[QUICK] = _cut(rendering)
+    for gate in SHARDS:
+        _move(jobs[gate], gate, VERDICT, QUICK)
+    head_config = copy.deepcopy(config)
+    head_config["not_gates"][EXEMPTION] = DECLARATION
+    assert gate_protected.grade(workflows, config, head, head_config, actors) == []
+
+
+@pytest.mark.feature("protected-grader-quick-lab-authority-job")
+@pytest.mark.parametrize("gate", SHARDS)
+def test_a_clause_moved_onto_the_authority_job_without_needing_it_is_red(gate: str) -> None:
+    base, config, head, head_config, actors = _wired(moved=())
+    job = head["test.yml"]["jobs"][gate]
+    job["if"] = job["if"].replace(_clause(VERDICT, gate), _clause(QUICK, gate))
+    assert gate_protected.grade(base, config, head, head_config, actors) == [_refused(gate)]
+
+
+@pytest.mark.feature("protected-grader-quick-lab-authority-job")
+def test_a_head_dropping_the_wired_cut_job_while_the_shards_read_it_is_red() -> None:
+    base, config, head, head_config, actors = _from_wired()
+    del head["test.yml"]["jobs"][QUICK]
+    del head_config["not_gates"][EXEMPTION]
+    assert gate_protected.grade(base, config, head, head_config, actors) == [*map(_refused, SHARDS)]
+
+
+@pytest.mark.feature("protected-grader-quick-lab-authority-job")
+@pytest.mark.parametrize("gate", SHARDS)
+def test_a_shard_moved_back_onto_the_lab_verdict_job_grades_green(gate: str) -> None:
+    base, config, head, head_config, actors = _from_wired()
+    _move(head["test.yml"]["jobs"][gate], gate, QUICK, VERDICT)
+    assert gate_protected.grade(base, config, head, head_config, actors) == []
+
+
+@pytest.mark.feature("protected-grader-quick-lab-authority-job")
+def test_a_head_reverting_the_whole_wiring_grades_green() -> None:
+    base, config, head, head_config, actors = _from_wired()
+    _unwire(head, head_config)
+    assert gate_protected.grade(base, config, head, head_config, actors) == []
+
+
+@pytest.mark.feature("protected-grader-quick-lab-authority-job")
+@pytest.mark.parametrize("gate", SHARDS)
+def test_a_clause_moved_back_without_needing_the_lab_verdict_job_is_red(gate: str) -> None:
+    base, config, head, head_config, actors = _from_wired()
+    job = head["test.yml"]["jobs"][gate]
+    job["if"] = job["if"].replace(_clause(QUICK, gate), _clause(VERDICT, gate))
+    assert gate_protected.grade(base, config, head, head_config, actors) == [_refused(gate)]
+
+
+@pytest.mark.feature("protected-grader-quick-lab-authority-job")
+def test_a_wired_pinned_cut_keeps_its_locks() -> None:
+    base, config, head, head_config, actors = _from_wired(lambda job: _cut(_pinned(job)))
+    jobs = head["test.yml"]["jobs"]
+    jobs[QUICK] = _cut(jobs[VERDICT])
+    assert gate_protected.grade(base, config, head, head_config, actors) == [JOB_REFUSED, *map(_refused, SHARDS)]
+
+
+@pytest.mark.feature("protected-grader-quick-lab-authority-job")
+def test_a_wired_cut_may_gain_the_locks() -> None:
+    base, config, head, head_config, actors = _from_wired()
+    jobs = head["test.yml"]["jobs"]
+    jobs[QUICK] = _cut(_pinned(jobs[VERDICT]))
+    assert gate_protected.grade(base, config, head, head_config, actors) == []
 
 
 @pytest.mark.feature("protected-grader-quick-lab-authority-job")
