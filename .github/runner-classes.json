@@ -49,6 +49,8 @@
   "proofs.yml/operations-receipts": "batch",
   "proofs.yml/tests": "light",
   "proofs.yml/tests-docker": "standard",
+  "proofs.yml/tests-leg": "light",
+  "proofs.yml/tests-plan": "light",
   "publish-pypi.yml/publish": "hosted",
   "publish-pypi.yml/verify": "hosted",
   "queue-retry.yml/retry": "hosted",
