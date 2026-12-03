@@ -4,7 +4,7 @@ import itertools
 import json
 from typing import Any
 
-import ledger_core as core
+import ledger_core as core  # pyright: ignore[reportMissingImports]
 import pytest
 
 from scripts.swarm_ledger import ledger, new_ledger
