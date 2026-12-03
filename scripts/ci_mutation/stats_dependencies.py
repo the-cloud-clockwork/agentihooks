@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any, cast
 
 from scripts.ci_mutation.scope import is_test_file
 
@@ -68,22 +69,22 @@ def measured_dependencies(
     return {node: sorted(found.get(node, set()) | (shared - test_modules)) for node in nodeids}
 
 
-def resource_reads(result: dict) -> list[str] | None:
+def resource_reads(result: dict[str, Any]) -> list[str] | None:
     nodes = result.get("durations", {})
     reads = result.get("reads")
     if not nodes or not isinstance(reads, dict):
         return None
-    found = set()
+    found = set[str]()
     for node in nodes:
-        paths = reads.get(node)
-        if not isinstance(paths, list) or any(not isinstance(path, str) for path in paths):
+        paths = cast(dict[str, Any], reads).get(node)
+        if not isinstance(paths, list) or any(not isinstance(path, str) for path in cast(list[Any], paths)):
             return None
-        found.update(paths)
+        found.update(cast(list[str], paths))
     return sorted(found)
 
 
 def measured_resource_reads(folder: Path, nodeids: list[str], tracked: set[str]) -> dict[str, list[str] | None]:
-    found = {}
+    found = dict[str, set[str] | None]()
     nodes = set(nodeids)
     for path in folder.glob("*.jsonl"):
         for line in path.read_text().splitlines():
@@ -94,16 +95,24 @@ def measured_resource_reads(folder: Path, nodeids: list[str], tracked: set[str])
             reasons = row.get("reasons")
             followed = (
                 isinstance(reasons, list)
-                and bool(reasons)
+                and bool(cast(list[Any], reasons))
                 and all(
-                    isinstance(reason, list) and len(reason) == 3 and reason[0] == "importlib" for reason in reasons
+                    isinstance(reason, list)
+                    and len(cast(list[Any], reason)) == 3
+                    and cast(list[Any], reason)[0] == "importlib"
+                    for reason in cast(list[Any], reasons)
                 )
             )
             complete = row.get("escapes") is False or row.get("escapes") is True and followed
-            if not complete or not isinstance(row.get("files"), list):
+            files = row.get("files")
+            if (
+                not complete
+                or not isinstance(files, list)
+                or any(not isinstance(name, str) for name in cast(list[Any], files))
+            ):
                 found[node] = None
-            elif node not in found or found[node] is not None:
-                found.setdefault(node, set()).update(name for name in row["files"] if name in tracked)
+            elif (paths := found.setdefault(node, set[str]())) is not None:
+                paths.update(name for name in cast(list[str], files) if name in tracked)
     return {node: sorted(paths) if paths is not None else None for node, paths in found.items()}
 
 
@@ -132,7 +141,13 @@ class StoredStats:
         return {source: lines for source, lines in self.changes.items() if source in inputs}
 
     def identity(
-        self, path: str, inputs: dict, scope: dict, measured: bool, discovery: str = "", reads: list[str] | None = None
+        self,
+        path: str,
+        inputs: dict[str, str],
+        scope: dict[str, list[int]],
+        measured: bool,
+        discovery: str = "",
+        reads: list[str] | None = None,
     ) -> str:
         context = {name: value for name, value in self.context.items() if name != "inventory"}
         return digest(
@@ -182,7 +197,7 @@ class StoredStats:
     def load(
         self,
         path: str,
-        check: Callable[[dict, bool, str, list[str] | None], bool] | None = None,
+        check: Callable[[dict[str, str], bool, str, list[str] | None], bool] | None = None,
         digests: dict[str, str | None] | None = None,
     ) -> dict | None:
         pointer = self.pointer(path)
@@ -196,7 +211,9 @@ class StoredStats:
         if (record := self.read(record_file)) is None:
             self.misses["no record"] += 1
             return None
-        inputs, scope, measured = self.unshare(record["inputs"]), record["scope"], record["measured"]
+        record = cast(dict[str, Any], record)
+        inputs = cast(dict[str, str] | None, self.unshare(record["inputs"]))
+        scope, measured = record["scope"], record["measured"]
         if inputs is None:
             self.misses["no inputs"] += 1
             return None
@@ -237,7 +254,9 @@ class StoredStats:
                 return None
         return {**result, "reused": True} if measured else result
 
-    def save(self, path: str, result: dict, inputs: dict, measured: bool, discovery: str = "") -> None:
+    def save(
+        self, path: str, result: dict[str, Any], inputs: dict[str, str], measured: bool, discovery: str = ""
+    ) -> None:
         scope = self.scope(inputs)
         key = self.identity(path, inputs, scope, measured, discovery, resource_reads(result))
         if "dependencies" in result:

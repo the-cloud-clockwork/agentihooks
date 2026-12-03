@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from scripts.ci_mutation.scope import imported_names, module_name, selected_name, selects, test_file
 
@@ -222,17 +223,21 @@ def loaded_inputs(
 class StatsInputs:
     root: Path
     modules: dict
-    resources: dict
+    resources: dict[str, set[str]]
     changes: dict
     records: dict = field(default_factory=lambda: {True: {}, False: {}})
-    traced: dict = field(default_factory=dict)
+    traced: dict[tuple[str, bool], dict[str, str]] = field(default_factory=dict)
     discovered: dict[str, set[str]] = field(default_factory=dict)
     closures: dict[frozenset[str], dict[str, str]] = field(default_factory=dict)
     digests: dict[frozenset[str], str] = field(default_factory=dict)
 
     def for_test(
-        self, path: str, covered: list[str] | None, fresh: list[dict] | None = None, reads: list[str] | None = None
-    ) -> dict:
+        self,
+        path: str,
+        covered: list[str] | None,
+        fresh: list[dict[str, Any]] | None = None,
+        reads: list[str] | None = None,
+    ) -> dict[str, str]:
         measured = covered is not None
         if covered is not None and reads is not None:
             covered = sorted(set(covered) | {source for source in reads if Path(source).suffix == ".py"})
@@ -297,8 +302,8 @@ class StatsInputs:
 
 
 def per_test_stats(
-    path: str, fresh: list[dict], count: int, functions: set[str]
-) -> tuple[dict | None, list[str] | None]:
+    path: str, fresh: list[dict[str, Any]], count: int, functions: set[str]
+) -> tuple[dict[str, Any] | None, list[str] | None]:
     durations = {
         test: seconds for result in fresh for test, seconds in result["durations"].items() if selects(path, test)
     }

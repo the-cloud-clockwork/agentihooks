@@ -145,22 +145,25 @@ class DepInputs:
                     self.collections.setdefault(owner, [set(), set()])[0].add(opened)
                     return
                 test[0].add(opened)
-                for reads in self.reading:
-                    reads.add(opened)
-                if not self.setting_up and not opened.endswith((".py", ".pyc")):
-                    frame = sys._getframe(1)
-                    while frame is not None:
-                        if frame.f_code.co_name == "finish" and frame.f_code.co_filename.endswith(
-                            "/_pytest/fixtures.py"
-                        ):
-                            fixture = frame.f_locals.get("self")
-                            if fixture in self.fixture_reads:
-                                self.fixture_reads[fixture].add(opened)
-                        frame = frame.f_back
+                self.fixture_read(opened, sys._getframe(1))
                 if self.collecting:
                     self.loose.add(opened)
         elif event in ESCAPES and (test is not self.shared or self.collecting):
             self.escape(test[1], event, sys._getframe(1))
+
+    def fixture_read(self, opened: str, frame: FrameType | None) -> None:
+        if not opened.startswith(self.roots):
+            return
+        for reads in self.reading:
+            reads.add(opened)
+        if self.setting_up:
+            return
+        while frame is not None:
+            if frame.f_code.co_name == "finish" and frame.f_code.co_filename.endswith("/_pytest/fixtures.py"):
+                fixture = frame.f_locals.get("self")
+                if fixture in self.fixture_reads:
+                    self.fixture_reads[fixture].add(opened)
+            frame = frame.f_back
 
     def escape(self, reasons: set[Reason], event: str, frame: FrameType | None) -> None:
         """Add why a process start escapes the running test or module: its event, the repository code that started
@@ -369,10 +372,10 @@ def pytest_configure(config: pytest.Config) -> None:
 def pytest_load_initial_conftests(early_config: pytest.Config) -> Iterator[None]:
     pytest_configure(early_config)
     plugin = early_config.pluginmanager.getplugin("dep-inputs")
-    if plugin is not None:
+    if isinstance(plugin, DepInputs):
         plugin.collecting = "initial"
     try:
         yield
     finally:
-        if plugin is not None:
+        if isinstance(plugin, DepInputs):
             plugin.collecting = None

@@ -307,6 +307,9 @@ def test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled(
     after = collect_cached_stats(original, cache, {}, nodes, [], collect)
     assert calls == [nodes, [nodes[1]]]
     assert exported == [None, None]
+    assert (
+        tmp_path / "part-1.coveragerc"
+    ).read_text() == f"[run]\ndata_file = {(tmp_path / 'part-1.coverage').resolve()}\n"
     assert previous == {name: os.environ.get(name) for name in previous}
     assert parts[0]["reads"] == {nodes[0]: [], nodes[1]: ["feature-map.json"]}
     assert parts[1]["reads"] == {nodes[1]: ["feature-map.json"]}
