@@ -6,10 +6,10 @@ import os
 import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
-from scripts.ci_proof_outcome import RECORD
+from scripts.ci_proof_outcome import COMPLETED, RECORD
 
 DURATIONS = ".test_durations"
 LEG_SECONDS = 300.0
@@ -24,15 +24,23 @@ def covers(path: str, node: str) -> bool:
     return node == path or node.startswith((f"{path}::", f"{path}[", f"{path}/"))
 
 
+def normalized(path: str) -> str:
+    """A requested path with its file part in the normal form recorded node ids use and its node part unchanged."""
+    file, sep, node = path.partition("::")
+    return str(PurePosixPath(file)) + sep + node
+
+
 def plan(requested: Sequence[str], durations: Mapping[str, float]) -> list[list[str]]:
     """Split requested paths into at most MAX_LEGS legs of about LEG_SECONDS recorded seconds each. A file, its node
     ids and every path under a requested directory share one leg, each leg keeps the request order, and a group
-    without a recorded duration weighs UNKNOWN_SECONDS. The heaviest group goes first to the lightest leg."""
-    files = {path: path.split("::")[0] for path in requested}
+    without a recorded duration weighs UNKNOWN_SECONDS. The heaviest group goes first to the lightest leg. Paths
+    compare in normal form, so tests/swarm/ and tests/./swarm select what tests/swarm selects."""
+    names = {path: normalized(path) for path in requested}
+    files = {path: name.split("::")[0] for path, name in names.items()}
     home = {path: min(name for name in files.values() if covers(name, file)) for path, file in files.items()}
     groups: dict[str, list[str]] = {}
     for path in requested:
-        groups.setdefault(home[path], []).append(path)
+        groups.setdefault(home[path], []).append(names[path])
     weights = {
         name: sum(seconds for node, seconds in durations.items() if any(covers(path, node) for path in group))
         or UNKNOWN_SECONDS
@@ -67,12 +75,14 @@ def leg_problems(leg: Mapping[str, Any], record: Mapping[str, Any] | None) -> li
 def verdict(
     legs: Sequence[Mapping[str, Any]], requested: Sequence[str], records: Mapping[int, Mapping[str, Any]], result: str
 ) -> list[str]:
-    """Why the legs do not prove every requested case ran; empty when they prove it."""
+    """Why the legs do not prove every requested case ran and at least one completed; empty when they prove it."""
     problems = [] if result == "success" else [f"the leg jobs ended {result}"]
     if sorted(path for leg in legs for path in leg["paths"].split()) != sorted(requested):
         problems.append("the legs do not hold every requested path exactly once")
     for leg in legs:
         problems += leg_problems(leg, records.get(leg["leg"]))
+    if not sum(found["counts"].get(name, 0) for found in records.values() for name in COMPLETED):
+        problems.append("no leg completed a selected test")
     return problems
 
 

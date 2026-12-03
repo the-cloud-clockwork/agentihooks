@@ -155,6 +155,7 @@ def test_a_focused_proof_is_red_unless_a_test_completed_without_an_internal_erro
             **os.environ,
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "TEST_PATHS": "tests/test_a.py",
+            "TEST_LEG": "",
             "RUNNER_TEMP": str(tmp_path),
         },
         cwd=_ROOT,
@@ -164,6 +165,48 @@ def test_a_focused_proof_is_red_unless_a_test_completed_without_an_internal_erro
     assert result.returncode == code, result.stdout + result.stderr
     assert (tmp_path / "focused-proof.log").read_text() == log
     assert ("::error title=Focused proof::" in result.stdout) == (code == 1 and exit_code == 0)
+
+
+@pytest.mark.feature("focused-tests-proof-runs-parallel-legs")
+@pytest.mark.parametrize(
+    ("log", "code"),
+    [
+        ("2 workers [3 items]\n=== 3 skipped in 0.10s ===\n", 0),
+        ("2 workers [3 items]\n=== 2 skipped, 1 passed in 0.10s ===\n", 0),
+        ("2 workers [3 items]\nINTERNALERROR> KeyError\n=== 3 skipped in 0.10s ===\n", 1),
+        ("2 workers [0 items]\n=== no tests ran in 0.10s ===\n", 1),
+    ],
+)
+def test_a_leg_whose_every_case_skipped_stays_green_and_records_its_cases(log: str, code: int, tmp_path: Path) -> None:
+    step = next(s for s in _workflow()["jobs"]["tests-leg"]["steps"] if s.get("name") == "Run selected tests")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (tmp_path / "pytest.log").write_text(log)
+    stub = bin_dir / "python"
+    stub.write_text(
+        "#!/usr/bin/env bash\n"
+        f'[[ "$1 $2" != "-m pytest" ]] || {{ cat "{tmp_path / "pytest.log"}"; exit 0; }}\n'
+        '[[ "$1 $2" != "-m scripts.ci_cpu_quota" ]] || { echo 2; exit 0; }\n'
+        f'exec "{sys.executable}" "$@"\n'
+    )
+    stub.chmod(0o755)
+    reports = tmp_path / "proof-reports"
+    result = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        env={
+            **os.environ,
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "TEST_PATHS": "tests/test_memory_postgres_parity.py",
+            "TEST_LEG": "2",
+            "PROOF_REPORT_DIR": str(reports),
+            "RUNNER_TEMP": str(tmp_path),
+        },
+        cwd=_ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == code, result.stdout + result.stderr
+    assert json.loads((reports / "focused-leg-2.json").read_text())["paths"] == ["tests/test_memory_postgres_parity.py"]
 
 
 def test_the_proof_outcome_names_why_a_run_proved_nothing(tmp_path, capsys):

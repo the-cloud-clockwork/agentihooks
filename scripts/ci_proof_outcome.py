@@ -24,11 +24,11 @@ def counts(log: str) -> dict[str, int]:
     return {name: int(n) for n, _, name in parts if n.isdigit()}
 
 
-def verdict(log: str) -> str | None:
+def verdict(log: str, reached: tuple[str, ...] = COMPLETED) -> str | None:
     log = ANSI.sub("", log)
     if INTERNAL.search(log):
         return "pytest raised an internal error."
-    if not sum(counts(log).get(name, 0) for name in COMPLETED):
+    if not sum(counts(log).get(name, 0) for name in reached):
         return "No selected test completed."
     return None
 
@@ -46,7 +46,7 @@ def main(argv: list[str]) -> int:
         reports = Path(os.environ["PROOF_REPORT_DIR"])
         reports.mkdir(parents=True, exist_ok=True)
         (reports / RECORD.format(leg)).write_text(json.dumps(record(log, leg, os.environ["TEST_PATHS"])))
-    reason = verdict(log)
+    reason = verdict(log, (*COMPLETED, "skipped") if leg else COMPLETED)
     if reason:
         print(f"::error title=Focused proof::{reason}")
         return 1
