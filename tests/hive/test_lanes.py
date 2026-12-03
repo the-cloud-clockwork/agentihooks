@@ -928,8 +928,7 @@ def test_a_burst_of_late_admissions_launches_only_while_the_host_reading_has_roo
     assert outcomes[0] == ["asked"] * 3
     assert host.launched == ["t1"]
     assert host.reading()["used_cpus"] <= admission.HOST_PERCENT * 16 / 100
-    assert [task for task, _ in reopened] == ["t2", "t3"]
-    assert all(refused.startswith(f"{admission.CPU}: ") for _, refused in reopened)
+    assert reopened == [("t2", ""), ("t3", "")]
 
 
 @pytest.mark.feature("hive-spoke-committed-launches")

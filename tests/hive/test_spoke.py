@@ -576,7 +576,7 @@ def test_an_admission_asked_again_gives_its_claim_back_when_the_launch_reading_h
     rig.runtime.spawn.assert_not_called()
     assert claim(rig) == {"state": "ready"}
     assert json.loads(rig.bus.state("spoke-pending").get(rig.spoke._pending_key).value) == {}
-    rig.tasks.reopen.assert_called_once_with(rig.event, admission.refusal(admission.room(None)))
+    rig.tasks.reopen.assert_called_once_with(rig.event)
 
 
 @pytest.mark.feature("hive-spoke-launch-time-room")
@@ -596,7 +596,7 @@ def test_an_admission_answered_in_time_gives_its_claim_back_when_the_launch_read
     rig.runtime.spawn.assert_not_called()
     assert claim(rig) == {"state": "ready"}
     assert json.loads(rig.bus.state("spoke-pending").get(rig.spoke._pending_key).value) == {}
-    rig.tasks.reopen.assert_called_once_with(rig.event, admission.refusal(admission.room(full)))
+    rig.tasks.reopen.assert_called_once_with(rig.event)
     assert f"poll failed (SpawnUnavailable: spawn refused: {admission.refusal(admission.room(full))})" in (
         capsys.readouterr().err
     )
