@@ -599,6 +599,25 @@ def test_an_admission_answered_in_time_gives_its_claim_back_when_the_launch_read
     rig.tasks.reopen.assert_called_once_with(rig.event, admission.refusal(admission.room(full)))
 
 
+@pytest.mark.feature("hive-spoke-committed-launches")
+def test_a_hive_count_keeps_only_the_launches_some_spoke_has_not_read_since() -> None:
+    from typing import Any, cast
+
+    from scripts.hive.spoke import Committed
+
+    alone = Committed()
+    alone.launched(1)
+    alone.launched(2)
+    shared = Committed()
+    shared.spokes = cast(Any, [SimpleNamespace(checked=10), SimpleNamespace(checked=20)])
+    for at in (5, 12, 25):
+        shared.launched(at)
+
+    assert alone.launches == [2]
+    assert shared.launches == [12, 25]
+    assert (shared.since(10), shared.since(20)) == (2, 1)
+
+
 @pytest.mark.feature("hive-spoke-own-claimed-leftover-asked-again")
 def test_a_claim_its_own_ended_admission_wait_left_asks_the_hub_again_one_ask_timeout_later(
     rig: SimpleNamespace,
