@@ -5,6 +5,7 @@ import gzip
 import hashlib
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -95,9 +96,14 @@ def one(code: Path, root: Path, part_file: Path, folder: Path, split: bool) -> d
     ended = time.process_time()
     wall = time.perf_counter() - wall
     digest = hashlib.sha256()
+    canonical = hashlib.sha256()
     written = sorted(folder.iterdir())
     for item in written:
-        digest.update(item.name.encode() + b"\0" + item.read_bytes() + b"\0")
+        data = item.read_bytes()
+        digest.update(item.name.encode() + b"\0" + data + b"\0")
+        if item.suffix == ".json":
+            data = json.dumps(json.loads(data), sort_keys=True).encode()
+        canonical.update(item.name.encode() + b"\0" + data + b"\0")
     return {
         "paths": len(files),
         "graph_cpu": round(marks["collected"] - started, 3),
@@ -107,6 +113,7 @@ def one(code: Path, root: Path, part_file: Path, folder: Path, split: bool) -> d
         "phases": [line for line in log.getvalue().splitlines() if line.startswith("Mutation stats")],
         "files": len(written),
         "folder_sha": digest.hexdigest(),
+        "canonical_sha": canonical.hexdigest(),
     }
 
 
@@ -115,7 +122,12 @@ def write_report(report: Path, parts: list[Path], runs: list[dict[str, Any]]) ->
         part.name: sorted({run["folder_sha"] for run in runs if run["part"] == part.name and "folder_sha" in run})
         for part in parts
     }
-    (report / "replay.json").write_text(json.dumps({"runs": runs, "record_digests_per_part": identical}, indent=1))
+    canonical = {
+        part.name: sorted({run["canonical_sha"] for run in runs if run["part"] == part.name and "canonical_sha" in run})
+        for part in parts
+    }
+    summary = {"runs": runs, "record_digests_per_part": identical, "canonical_digests_per_part": canonical}
+    (report / "replay.json").write_text(json.dumps(summary, indent=1))
     return identical
 
 
@@ -147,9 +159,9 @@ def main() -> int:
     failed = 0
     for index, (part, sha, split) in enumerate(plan):
         folder = Path(tempfile.mkdtemp(prefix="records-"))
-        command = [sys.executable, "-I", __file__, "one", "--code", str(codes[sha]), "--root", str(args.root)]
+        command = [sys.executable, "-s", "-P", __file__, "one", "--code", str(codes[sha]), "--root", str(args.root)]
         command += ["--part", str(part), "--folder", str(folder)] + (["--split"] if split else [])
-        completed = subprocess.run(command, capture_output=True, text=True)
+        completed = subprocess.run(command, capture_output=True, text=True, env={**os.environ, "PYTHONHASHSEED": "0"})
         run: dict[str, Any] = {"index": index, "part": part.name, "revision": sha, "split": split}
         if completed.returncode:
             failed += 1
