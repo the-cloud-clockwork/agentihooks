@@ -165,7 +165,7 @@ def test_a_second_hive_on_a_machine_that_has_one_is_refused(admin):
         _add(admin, run)
 
     assert str(refused.value) == (
-        "203.0.113.9:22 already runs hive swarm-hive-1792604647; one machine runs one hive, "
+        "203.0.113.9 already runs hive swarm-hive-1792604647; one machine runs one hive, "
         "so grow it with more max agents"
     )
     assert run.calls == []
