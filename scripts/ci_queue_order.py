@@ -3,11 +3,14 @@ import json
 import os
 import time
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
-from scripts.ci_budget.jobs import read_jobs
+import scripts.ci_budget.jobs
 from scripts.ci_gate_shards import POLL_SECONDS, api
+
+read_jobs = cast("Callable[[str, int], list[dict[str, Any]]]", scripts.ci_budget.jobs.read_jobs)
 
 
 def record(endpoint: str) -> dict[str, Any]:
