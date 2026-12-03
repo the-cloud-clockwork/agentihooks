@@ -86,7 +86,7 @@ def summarize(jobs: list[dict[str, Any]], logs: dict[str, str]) -> dict[str, Any
     excluded: list[dict[str, Any]] = []
     groups: dict[tuple[int, int, str], list[float]] = {}
     for job in jobs:
-        if job["name"] != "mutation-plan" and not job["name"].startswith("mutation-stats ("):
+        if job["name"] != "mutation-plan" and "mutation-stats (" not in job["name"]:
             continue
         row, reason = timing_row(job, logs.get(str(job["id"])))
         if reason:
@@ -95,7 +95,8 @@ def summarize(jobs: list[dict[str, Any]], logs: dict[str, str]) -> dict[str, Any
             rows.append(row)
             groups.setdefault((row["run_id"], row["attempt"], row["route"]), []).append(row["wall_seconds"])
     return {
-        "complete": not any(
+        "complete": bool(rows)
+        and not any(
             row["reason"] not in ("empty", "skipped", "cancelled", "failure", "collection skipped") for row in excluded
         ),
         "jobs": rows,

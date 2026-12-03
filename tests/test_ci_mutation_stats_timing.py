@@ -178,3 +178,19 @@ def test_a_saved_archive_without_the_collection_log_is_incomplete(tmp_path: Path
     report = saved_report(metadata, archive)
     assert report["complete"] is False
     assert report["excluded"] == [{"job_id": 0, "reason": "missing logs"}]
+
+
+@pytest.mark.feature("mutation-stats-timing-report")
+def test_no_eligible_jobs_cannot_be_a_complete_measurement() -> None:
+    report = summarize([job(0)], {"0": "Mutation stats cache: reused 0 test files; collect 0"})
+    assert report["complete"] is False
+    assert report["jobs"] == []
+
+
+@pytest.mark.feature("mutation-stats-timing-report")
+def test_nested_proof_job_names_keep_the_same_matrix_metric() -> None:
+    row = job(0)
+    row["name"] = "mutation-stats / mutation-stats (after, 1)"
+    report = summarize([row], {"0": "Mutation stats cache: reused 0 test files; collect 1"})
+    assert report["complete"] is True
+    assert report["jobs"][0]["wall_seconds"] == 120
