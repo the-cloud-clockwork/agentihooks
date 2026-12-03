@@ -706,13 +706,22 @@ def test_run_counts_the_fragment_of_an_open_dependency_as_base(
 
 @pytest.mark.feature("prepush-changelog-fragments")
 def test_plan_writes_into_the_base_only_the_own_fragments_of_open_dependencies(repo: Path, tmp_path: Path) -> None:
+    _commit(repo, {"changelog.d/eng-old.md": "### Added\n\n- A dependency dev merged.\n"}, "eng/old")
+    _git(repo, "update-ref", "refs/remotes/origin/eng/old", "HEAD")
+    _git(repo, "rm", "-q", "changelog.d/eng-old.md")
+    _git(repo, "commit", "-q", "-m", "release")
     _fragments(repo)
     _git(repo, "remote", "add", "origin", str(tmp_path / "origin.git"))
+    _git(repo, "checkout", "-q", "-b", "eng/side", "base")
+    _commit(repo, {"changelog.d/eng-side.md": "### Added\n\n- Open work HEAD does not hold.\n"}, "eng/side")
+    _git(repo, "update-ref", "refs/remotes/origin/eng/side", "HEAD")
+    _git(repo, "checkout", "-q", "eng/one")
     for name, files in (
         ("eng/dep", {"changelog.d/eng-dep.md": "### Added\n\n- An open dependency.\n"}),
         ("eng/bare", {"scripts/alpha.py": "A = 2\n"}),
         ("eng/prior", {"changelog.d/eng-prior.md": "### Added\n\n- The branch the checkout continues.\n"}),
         ("eng/one", {"changelog.d/eng-one.md": "### Added\n\n- The pushed branch's earlier push.\n"}),
+        ("eng/top", {"changelog.d/eng-top.md": "### Added\n\n- An open dependency listed after the pushed branch.\n"}),
     ):
         _commit(repo, files, name)
         _git(repo, "update-ref", f"refs/remotes/origin/{name}", "HEAD")
@@ -729,6 +738,7 @@ def test_plan_writes_into_the_base_only_the_own_fragments_of_open_dependencies(r
     assert sorted(path.relative_to(base).as_posix() for path in base.rglob("*") if path.is_file()) == [
         "changelog.d/README.md",
         "changelog.d/eng-dep.md",
+        "changelog.d/eng-top.md",
     ]
 
 

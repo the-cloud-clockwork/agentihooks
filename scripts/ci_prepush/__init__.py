@@ -110,11 +110,10 @@ def _dependency_fragments(root: Path, base: str, branch: str, folder: Path) -> N
     An open dependency is an origin branch whose tip HEAD holds and base does not, other than the pushed branch and
     the remote branch the checkout tracks, which HEAD continues rather than builds on.
     """
-    current = _git(root, "branch", "--show-current")
-    tracked = _git(root, "for-each-ref", "--format=%(upstream)", f"refs/heads/{current}") if current else ""
-    held = _git(
-        root, "for-each-ref", "--merged=HEAD", f"--no-merged={base}", "--format=%(refname)", "refs/remotes/origin/"
+    tracked = _git(
+        root, "for-each-ref", "--format=%(upstream)", _git(root, "rev-parse", "--symbolic-full-name", "HEAD")
     )
+    held = _git(root, "branch", "--remotes", "--merged=HEAD", f"--no-merged={base}", "--format=%(refname)")
     for ref in held.splitlines():
         name = ref.removeprefix("refs/remotes/origin/")
         if name == branch or ref == tracked:
@@ -125,7 +124,7 @@ def _dependency_fragments(root: Path, base: str, branch: str, folder: Path) -> N
             (folder / fragment).write_bytes(shown.stdout)
 
 
-def _fragment_step(root: Path, base: str, revision: str, grade: Path, branch: str = "") -> list[tuple[str, list[str]]]:
+def _fragment_step(root: Path, base: str, revision: str, grade: Path, branch: str) -> list[tuple[str, list[str]]]:
     """Return the changelog fragment step graded as CI's lint job grades a pull request.
 
     The checker comes from the base tip, as the lint job runs the dev tip copy, and grades the head against a snapshot
