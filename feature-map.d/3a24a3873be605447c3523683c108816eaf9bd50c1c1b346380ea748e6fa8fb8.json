@@ -2,7 +2,7 @@
   "id": "lab-test-unit-private-venv-view",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-unit-writable-venv",
-  "behaviour": "Each lab test unit attempt runs on its own writable view of the venv it is given, built inside the attempt folder and removed when the attempt's sandbox run ends: real folders only on the way to bin and every site packages folder, every other entry a link that keeps its link text. A batch test that writes into sysconfig purelib passes and the venv gets no new file, a retry never sees the first attempt's write, and a child pytest started with the dep inputs plugin exits zero on a venv whose purelib is read only, while the batch still imports every package the venv holds.",
+  "behaviour": "Each lab test unit attempt runs on its own writable view of the venv it is given, built inside the attempt folder and removed when the attempt's sandbox run ends: real folders only on the way to bin and every site packages folder, every other entry a link that keeps its link text. A batch test that writes into sysconfig purelib passes and the venv gets no new file, a retry never sees the first attempt's write, and a child pytest started with the dep inputs plugin exits zero on a venv whose purelib is read only, while the batch still imports a package only the venv holds.",
   "seam": "scripts.ci_lab.run_tests run over a fixture venv, and scripts.ci_lab.venvs view",
   "tests": [
     "tests/ci_lab/test_run_tests.py::test_a_batch_runs_on_the_packages_of_the_venv_it_is_given",
