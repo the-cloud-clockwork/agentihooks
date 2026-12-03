@@ -22,7 +22,7 @@ UNIT = {DURATION_JOB, "split", "unit", "shard-check", "test-count", "collect", "
     if "test-summary" in yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     else set()
 )
-QUEUE = UNIT | {"queue-fail-fast", "lab-verdict"}
+QUEUE = UNIT | {"queue-fail-fast", "lab-verdict", "lab-authority"}
 PULL_REQUEST = (
     UNIT
     | {
@@ -41,6 +41,7 @@ PULL_REQUEST = (
         "mutation",
         "writer-lock",
         "lab-verdict",
+        "lab-authority",
     }
     | ({"docs"} if "docs" in yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"] else set())
 )
@@ -62,6 +63,7 @@ PROMOTION = (
         "collect",
         "lab-verdict",
         "sonar-prepare",
+        "lab-authority",
     }
 ) | {
     "queue-fail-fast",
@@ -262,9 +264,10 @@ def test_every_lab_gate_needs_the_lab_verdict_and_reads_its_authority() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     assert "lab-verdict" in jobs["gate-required"]["needs"]
     for gate in LAB_GATES:
-        assert "lab-verdict" in jobs[gate]["needs"]
+        authority = "lab-authority" if gate in {"unit", "unit-selected"} else "lab-verdict"
+        assert authority in jobs[gate]["needs"]
         assert jobs[gate]["if"].endswith(
-            f" && fromJSON(needs.lab-verdict.outputs.authoritative || '{{}}')['{gate}'] != true }}}}"
+            f" && fromJSON(needs.{authority}.outputs.authoritative || '{{}}')['{gate}'] != true }}}}"
         )
 
 

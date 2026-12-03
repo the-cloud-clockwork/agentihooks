@@ -149,7 +149,7 @@ def test_required_gate_runs_after_parallel_unit_and_lint() -> None:
         }
     )
     assert gate["if"] == "${{ always() }}"
-    assert jobs["unit"]["needs"] == ["split", "select", "reuse", "admission", "lab-verdict"]
+    assert jobs["unit"]["needs"] == ["split", "select", "reuse", "admission", "lab-authority"]
     assert jobs["split"]["needs"] in (
         ["durations", "select", "reuse", "admission"],
         ["select", "reuse", "admission"],
@@ -1130,7 +1130,7 @@ def test_chart_proof_input_key_covers_every_file_the_swarm_image_copies():
     )
 
 
-def test_unit_and_lint_run_on_every_event_and_feed_the_required_gate():
+def test_unit_and_lint_run_on_every_event_and_feed_the_required_gate() -> None:
     jobs = _workflow()["jobs"]
     every_event = "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && (github.event_name != 'merge_group' || needs.reuse.outputs.reused != 'true') }}"
     expected = {
@@ -1140,8 +1140,9 @@ def test_unit_and_lint_run_on_every_event_and_feed_the_required_gate():
     }
     for name in ("unit", "lint"):
         job = jobs[name]
+        authority = "lab-authority" if name == "unit" else "lab-verdict"
         assert job["if"].replace(
-            f" && fromJSON(needs.lab-verdict.outputs.authoritative || '{{}}')['{name}'] != true", ""
+            f" && fromJSON(needs.{authority}.outputs.authoritative || '{{}}')['{name}'] != true", ""
         ) in (
             expected[name],
             "${{ !cancelled() && (github.event_name != 'merge_group' || needs.reuse.outputs.reused != 'true') }}",
