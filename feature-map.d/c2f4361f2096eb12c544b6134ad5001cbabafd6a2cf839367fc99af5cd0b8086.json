@@ -20,6 +20,7 @@
     "tests/swarm/test_merge_room.py::test_a_focused_task_queues_ahead_of_a_longer_released_one",
     "tests/swarm/test_merge_room.py::test_a_task_whose_focus_read_is_refused_waits_its_released_turn",
     "tests/swarm/test_merge_room.py::test_under_a_limit_released_rows_trade_places_only_among_themselves",
-    "tests/swarm/test_merge_room.py::test_a_recovery_requeue_waits_for_room_in_the_merge_queue"
+    "tests/swarm/test_merge_room.py::test_a_recovery_requeue_waits_for_room_in_the_merge_queue",
+    "tests/tick/test_report.py::test_the_merge_pass_step_builds_its_room_from_the_swarm_merge_group_limit"
   ]
 }

@@ -30,13 +30,13 @@ from scripts.swarm.status import findings
 from scripts.tick import engine, registry
 from scripts.tick.deadline import Deadline
 from scripts.tick.step import Context, Domain
-from scripts.tick.steps import PASS, CallStep, actions, actions_of, budgets, host, report
+from scripts.tick.steps import PASS, CallStep, actions, actions_of, budgets, declared_keys, host, report
 
 pytestmark = pytest.mark.unit
 
 STORE = SimpleNamespace(redis="redis")
 DOC = {"tasks": ["t"], "_meta": {"events": ["e"]}}
-CONFIG = SimpleNamespace(repo="/repo", watchdog_address="wd")
+CONFIG = SimpleNamespace(repo="/repo", watchdog_address="wd", merge_groups=2)
 REREAD = ("reread", "view", "redis")
 AGENTS = [SimpleNamespace(name="b", runtime_backend="remote"), SimpleNamespace(name="c", runtime_backend="local")]
 
@@ -95,7 +95,7 @@ def _run(group: str, calls: list[tuple[Any, ...]], state: dict[str, Any], monkey
     )
     monkeypatch.setattr(host, "import_module", lambda name: cli)
     monkeypatch.setattr(timing, "call", call)
-    monkeypatch.setattr(ready, "Pass", lambda *args: ("pass", *args))
+    monkeypatch.setattr(ready, "Pass", lambda *args, **kwargs: ("pass", *args, kwargs))
     monkeypatch.setattr(ledger_events, "fresh_reader", lambda earlier, cache=None: ("reread", earlier, cache))
     monkeypatch.setattr(stall_watch, "Watch", lambda *args, **kwargs: ("stall watch", args, kwargs))
     monkeypatch.setattr(stall_watch, "ready_lanes", lambda *args: ("lanes", *args))
@@ -170,7 +170,7 @@ def test_the_event_steps_run_their_passes_with_the_pass_state(monkeypatch: pytes
         ("skip", done_gate.recheck_pass, STORE, "sw", DOC, "ledger", 7, "view"),
         ("skip", progress.checks_pass, "redis", "sw", ["t"], "view", 7),
         ("skip", waits.end_pass, STORE, "sw", "rows", "inbox", "view", 7, REREAD),
-        ("skip", ready.merge_pass, ("pass", STORE, "sw", "ledger", "view", REREAD, 7), "rows"),
+        ("skip", ready.merge_pass, ("pass", STORE, "sw", "ledger", "view", REREAD, 7, {"room": ready.Room(2)}), "rows"),
     ]
     assert calls[7:] == [
         ("skip", quiet.quiet_pass, STORE, "sw", "rows", 7),
@@ -181,6 +181,18 @@ def test_the_event_steps_run_their_passes_with_the_pass_state(monkeypatch: pytes
         ("skip", progress.heads_pass, "redis", "sw", ["t"], "view", 7, ("origin", "/repo")),
     ]
     assert box == {"live": {"a", "b"}, "found": ["ran 11"]}
+
+
+@pytest.mark.feature("merge-pass-queue-group-limit")
+def test_the_merge_pass_step_builds_its_room_from_the_swarm_merge_group_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ledger_events, "fresh_reader", lambda earlier, cache=None: ("reread", earlier, cache))
+    cli = SimpleNamespace(now_ms=lambda: 7, skip_refused=lambda function, *args: (function, *args))
+    config = SimpleNamespace(merge_groups=3)
+    called = report._merge_pass(cli, _pass(config=config).get)  # pyright: ignore[reportPrivateUsage]
+    assert (called[0], called[2]) == (ready.merge_pass, "rows")
+    assert called[1] == ready.Pass(STORE, "sw", "ledger", "view", REREAD, 7, room=ready.Room(3))
+    step = next(step for step in report.STEPS if step.name == "merge pass")
+    assert "config" in declared_keys(step.reads)
 
 
 def test_the_health_findings_read_no_tasks_or_events_from_an_empty_doc(monkeypatch: pytest.MonkeyPatch) -> None:

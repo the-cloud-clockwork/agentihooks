@@ -76,7 +76,12 @@ PROOF = (
     "handoff its engineer left."
 )
 HELD = "{slug}: merge pass holds task {task} {url}: {reason}"
-ROOMLESS = ""
+ROOMLESS = (
+    "The swarm holds {url} out of the merge queue while the queue builds {building} groups, the most this swarm "
+    "allows. It queues the pull request once a group finishes, so the task keeps its claim."
+)
+QUEUE_UNREAD = "GitHub did not answer a read of the merge queue"
+FULL = "the merge queue builds {building} groups and this swarm allows {limit}"
 UNREAD = "GitHub did not answer a read of its pull request"
 DEPENDS = "it waits on its dependency {target}"
 CHECKS_RUN = "its required checks have not all finished"
@@ -232,6 +237,18 @@ class Room:
     groups: int | None = None
     counted: bool = False
 
+    def building(self, url: str) -> int | None:
+        """The groups the dev merge queue builds, read through ``url`` at most once per pass and raised by each
+        pull request this pass queued; None when GitHub did not answer the read."""
+        if not self.counted:
+            self.groups, self.counted = self.read(url), True
+        return self.groups
+
+    def took(self) -> None:
+        """Count one pull request this pass queued as one more building group."""
+        if self.groups is not None:
+            self.groups += 1
+
 
 @dataclass(frozen=True)
 class Pass:
@@ -250,7 +267,7 @@ class Pass:
 def merge_pass(run: Pass, rows: Mapping[str, dict[str, Any]]) -> list[str]:
     actions: list[str] = []
     closed: set[str] = set()
-    for task_id, row in rows.items():
+    for task_id, row in _turns(run, rows):
         row = dict(row)
         if row.get("awaiting") != AWAITING:
             if row.get("state") == "pr" and row.get("pr_url"):
@@ -267,6 +284,55 @@ def merge_pass(run: Pass, rows: Mapping[str, dict[str, Any]]) -> list[str]:
             continue
         actions += _advance(run, rows, row, found, closed)
     return actions + _dependents(run, rows, closed)
+
+
+def _turns(run: Pass, rows: Mapping[str, dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
+    """The rows in ledger order, except that under a building group limit the released rows trade places among their
+    own slots: urgent and focused tasks first, then the longest released."""
+    items = list(rows.items())
+    slots = [index for index, (_, row) in enumerate(items) if row.get("awaiting") == AWAITING]
+    if not run.room.limit or len(slots) < 2:
+        return items
+    turns = sorted((items[index] for index in slots), key=lambda item: _turn(run, item[1]))
+    for index, item in zip(slots, turns, strict=True):
+        items[index] = item
+    return items
+
+
+def _turn(run: Pass, row: dict[str, Any]) -> tuple[bool, int]:
+    """The queue turn of released task ``row``: entitled tasks first, a refused focus read counting as not entitled,
+    then by the time its ready record was written, now when it has none."""
+    from scripts.swarm import queue_priority
+
+    try:
+        ahead = queue_priority.entitled(run.ledger, run.slug, [row])
+    except OSError:
+        ahead = False
+    found = record(run.store, run.slug, row["id"])
+    return not ahead, found["at"] if found else run.now_ms
+
+
+def _roomless(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> bool:
+    """Hold task ``row`` when the dev merge queue builds the swarm's limit of groups or did not answer its read.
+
+    A full queue restarts the green stall and tells the task once per hold; an unread queue keeps the stall running.
+    """
+    url, limit = found["url"], run.room.limit
+    if not limit:
+        return False
+    building = run.room.building(url)
+    if building is not None and building < limit:
+        return False
+    if building is None:
+        _hold(run, row, url, QUEUE_UNREAD)
+    else:
+        found.pop("green_since", None)
+        if not found.get("room"):
+            found["room"] = True
+            run.ledger.notice(run.slug, row["id"], ROOMLESS.format(url=url, building=building))
+        _hold(run, row, url, FULL.format(building=building, limit=limit))
+    save(run.store, run.slug, row["id"], found)
+    return True
 
 
 def _dependents(run: Pass, rows: Mapping[str, dict[str, Any]], closed: set[str]) -> list[str]:
@@ -466,6 +532,8 @@ def _review(run: Pass, row: Mapping[str, Any], url: str, head: str) -> None:
 
 def _queue(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> list[str]:
     task_id, url = row["id"], found["url"]
+    if _roomless(run, row, found):
+        return []
     try:
         run.queue(
             "queue",
@@ -483,7 +551,9 @@ def _queue(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> list[str]:
             return _reopen(run, row, found, f"could not be queued: {exc}")
         save(run.store, run.slug, task_id, found)
         return [f"could not queue {url} for task {task_id}: {exc}"]
+    run.room.took()
     found["on"], found["queued_at"] = {"kind": "merge", "target": url}, run.now_ms
+    found.pop("room", None)
     save(run.store, run.slug, task_id, found)
     return [f"queued {url} for task {task_id}"]
 
@@ -588,6 +658,8 @@ def _recover(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> list[str]
         return _reopen(run, row, found, "has red checks")
     if fresh.merge_problem or not fresh.resolved:
         return _retry(run, row, found, f"{url} for task {task_id} is not yet mergeable and green; it retries later")
+    if _roomless(run, row, found):
+        return []
     try:
         run.queue(
             "queue",
@@ -599,7 +671,9 @@ def _recover(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> list[str]
     except SwarmError as exc:
         run.ledger.raise_alert(run.slug, ALERT_SOURCE, REQUEUE_FAILED.format(url=url, task=task_id, why=exc))
         return _retry(run, row, found, f"could not requeue {url} for task {task_id}: {exc}")
+    run.room.took()
     found["on"], found["queued_at"] = {"kind": "merge", "target": url}, run.now_ms
+    found.pop("room", None)
     found["recoveries"] += 1
     save(run.store, run.slug, task_id, found)
     run.ledger.notice(run.slug, task_id, RECOVERED.format(url=url))
