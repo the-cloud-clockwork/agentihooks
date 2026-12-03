@@ -1561,6 +1561,8 @@ def test_measured_stats_trace_every_covered_source_in_one_walk(tmp_path, monkeyp
 
 @pytest.mark.feature("mutation-stats-single-parse")
 def test_a_measured_record_parses_each_closure_source_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from typing import Any
+
     from scripts.ci_mutation import stats_cache
 
     root = tmp_path / "repo"
@@ -1574,7 +1576,7 @@ def test_a_measured_record_parses_each_closure_source_once(tmp_path: Path, monke
     parsed: Counter[str] = Counter()
     parse = ast.parse
 
-    def counted(text: str, *args: object, **kwargs: object) -> ast.Module:
+    def counted(text: str, *args: Any, **kwargs: Any) -> ast.Module:
         parsed[text] += 1
         return parse(text, *args, **kwargs)
 
