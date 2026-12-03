@@ -1803,34 +1803,32 @@ def test_paths_saved_together_store_the_bytes_each_path_stores_alone(tmp_path: P
     }
 
 
-@pytest.mark.feature("mutation-stats-shared-covered-core")
-def test_paths_sharing_a_covered_core_walk_each_core_file_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from typing import Any
-
+def _shared_core_walk_starts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extras: list[str | None]
+) -> tuple[list[str], Counter[str]]:
     from scripts.ci_mutation import stats_cache
 
     root = tmp_path / "repo"
     core = ["scripts/core_0.py", "scripts/core_1.py", "tests/test_core.py"]
-    extras = [f"scripts/extra_{index}.py" for index in range(3)]
     _repository(
         root,
         {
             "scripts/core_0.py": "from scripts.core_1 import value\n",
             "scripts/core_1.py": "value = 1\n",
-            **{extra: "from scripts.core_0 import value\n" for extra in extras},
-            "tests/test_core.py": "".join(f"def test_{index}():\n    pass\n" for index in range(4)),
+            **{extra: "from scripts.core_0 import value\n" for extra in extras if extra},
+            "tests/test_core.py": "".join(f"def test_{index}():\n    pass\n" for index in range(len(extras))),
         },
     )
-    entries = [f"tests/test_core.py::test_{index}" for index in range(4)]
-    covered = {entries[0]: core, **{entry: sorted([*core, extra]) for entry, extra in zip(entries[1:], extras)}}
+    entries = [f"tests/test_core.py::test_{index}" for index in range(len(extras))]
+    covered = {entry: sorted([*core, *filter(None, [extra])]) for entry, extra in zip(entries, extras)}
     starts: Counter[str] = Counter()
-    walk = stats_cache.test_inputs
+    candidates = stats_cache.conftest_candidates
 
-    def traced(root: Path, path: str | list[str], *rest: Any, **options: Any) -> dict[str, str]:
-        starts.update([path] if isinstance(path, str) else path)
-        return walk(root, path, *rest, **options)
+    def started(start: str) -> tuple[str, ...]:
+        starts[start] += 1
+        return candidates(start)
 
-    monkeypatch.setattr(stats_cache, "test_inputs", traced)
+    monkeypatch.setattr(stats_cache, "conftest_candidates", started)
 
     def collect(chosen: list[str]) -> list[dict[str, object]]:
         return [
@@ -1844,7 +1842,65 @@ def test_paths_sharing_a_covered_core_walk_each_core_file_once(tmp_path: Path, m
         ]
 
     stats_cache.collect_cached_stats(root, tmp_path / "cache", {}, entries, [], collect)
+    return core, starts
+
+
+@pytest.mark.feature("mutation-stats-shared-covered-core")
+def test_paths_sharing_a_covered_core_walk_each_core_file_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    extras = [f"scripts/extra_{index}.py" for index in range(3)]
+    core, starts = _shared_core_walk_starts(tmp_path, monkeypatch, [None, *extras])
     assert starts == Counter([*core, *extras])
+
+
+@pytest.mark.feature("mutation-stats-shared-covered-core")
+def test_a_covered_core_is_walked_again_only_when_a_later_path_shrinks_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    extras = [f"scripts/extra_{index}.py" for index in range(3)]
+    core, starts = _shared_core_walk_starts(tmp_path, monkeypatch, [*extras, None])
+    assert starts == Counter([*core, *core, *extras])
+
+
+@pytest.mark.feature("mutation-stats-shared-covered-core")
+def test_paths_sharing_a_covered_core_read_each_discovery_input_once(tmp_path: Path) -> None:
+    from scripts.ci_mutation.stats_cache import StatsInputs
+
+    root = tmp_path / "repo"
+    _repository(
+        root,
+        {
+            "scripts/scan.py": "from pathlib import Path\n\n\ndef names():\n    return sorted(Path('data').glob('*.json'))\n",
+            "scripts/plain.py": "value = 1\n",
+            "scripts/listing.py": "import os\n\n\ndef names():\n    return os.listdir('assets')\n",
+            "data/a.json": "{}\n",
+            "assets/b.txt": "b\n",
+            "tests/test_core.py": "def test_0():\n    pass\n\n\ndef test_1():\n    pass\n\n\ndef test_2():\n    pass\n",
+        },
+    )
+    reads: Counter[str] = Counter()
+
+    class Counted(dict[str, set[str]]):
+        def __getitem__(self, key: str) -> set[str]:
+            reads[key] += 1
+            return super().__getitem__(key)
+
+    resources = {"data/": {"data/a.json"}, "assets/": {"assets/b.txt"}}
+    core = ["scripts/scan.py", "tests/test_core.py"]
+    covered = {
+        "tests/test_core.py::test_0": core,
+        "tests/test_core.py::test_1": sorted([*core, "scripts/plain.py"]),
+        "tests/test_core.py::test_2": sorted([*core, "scripts/listing.py"]),
+    }
+    shared = StatsInputs(root, {}, resources, {}, discovered=Counted())
+    digests = {entry: shared.discovery(shared.for_test(entry, paths)) for entry, paths in covered.items()}
+    assert reads == dict.fromkeys([*core, "scripts/plain.py", "scripts/listing.py"], 1)
+    alone = {
+        entry: (inputs := StatsInputs(root, {}, resources, {})).discovery(inputs.for_test(entry, paths))
+        for entry, paths in covered.items()
+    }
+    assert digests == alone
+    assert digests["tests/test_core.py::test_1"] == digests["tests/test_core.py::test_0"]
+    assert digests["tests/test_core.py::test_2"] != digests["tests/test_core.py::test_0"]
 
 
 @pytest.mark.feature("mutation-stats-lookup-digests")
