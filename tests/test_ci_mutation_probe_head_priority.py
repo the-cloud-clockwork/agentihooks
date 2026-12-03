@@ -262,7 +262,15 @@ def test_recorded_replay_adds_only_hashed_measured_direct_cases(
         "splits": {function: {"head": [original_node], "slices": []}},
     }
     original_rows = [{"cpu": 1.0, "durations": {original_node: 0.1}, "tests": {function: [original_node]}}]
-    added_rows = [{"cpu": 0.2, "durations": {added_node: 0.01}, "tests": {function: [added_node]}}]
+    added_rows = [
+        {
+            "status": 0,
+            "files": [added_path],
+            "cpu": 0.2,
+            "durations": {added_node: 0.01},
+            "tests": {function: [added_node]},
+        }
+    ]
     recorded = {
         "head": "retained",
         "base": "base",

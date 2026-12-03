@@ -17,6 +17,124 @@ from scripts.ci_mutation.scope import discover_changes
 from scripts.ci_mutation.stats import SharedStats, stats_key, write_part
 
 
+def _numeric_statistics(row: dict[str, Any]) -> bool:
+    import math
+
+    return (
+        row["status"] == 0
+        and math.isfinite(row["cpu"])
+        and row["cpu"] > 0
+        and all(math.isfinite(seconds) and seconds >= 0 for seconds in row["durations"].values())
+    )
+
+
+def _supplemental_cases(data: dict[str, Any]) -> dict[str, set[str]]:
+    if hashlib.sha256(json.dumps(data["results"], sort_keys=True).encode()).hexdigest() != data["results_sha256"]:
+        raise ValueError("The supplemental statistics changed")
+    expected = set(data["collected"])
+    observed: set[str] = set()
+    cases: dict[str, set[str]] = {}
+    for row in data["results"]:
+        valid = (
+            {name.partition("::")[0] for name in row["files"]} == {data["path"]},
+            set(row["durations"]) <= expected,
+            all(set(nodes) <= set(row["durations"]) for nodes in row["tests"].values()),
+            all(name.startswith("scripts.ci_gate_queue.") for name in row["tests"]),
+        )
+        if not _numeric_statistics(row) or not all(valid):
+            raise ValueError("The supplemental statistics do not describe the isolated collection")
+        observed.update(row["durations"])
+        for function, nodes in row["tests"].items():
+            cases.setdefault(function, set()).update(nodes)
+    if observed != expected:
+        raise ValueError("The supplemental collection is incomplete")
+    return cases
+
+
+def _supplement(
+    folder: Path, source: Path, engine: Path, selected: dict[str, Any], recorded: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, set[str]]]:
+    descriptor = folder / "supplemental.json"
+    if not descriptor.is_file():
+        return {}, {}
+    data = json.loads(descriptor.read_text())
+    path = data["path"]
+    expected = set(data["collected"])
+    if (
+        path != "tests/test_ci_queue_order_direct.py"
+        or data["requested"] != [path]
+        or not expected
+        or set(data["first"]) != expected
+        or any(node.partition("::")[0] != path for node in expected)
+    ):
+        raise ValueError("Only the measured direct test module may supplement this replay")
+    content = subprocess.check_output(["git", "show", f"{data['head']}:{path}"], cwd=engine)
+    if hashlib.sha256(content).hexdigest() != data["sha256"]:
+        raise ValueError("The supplemental test module changed")
+    originals = {"scripts/ci_gate_queue.py", *recorded["selection"]["scripts/ci_gate_queue.py"]}
+    for original in originals:
+        retained = subprocess.check_output(["git", "show", f"{data['head']}:{original}"], cwd=engine)
+        if retained != (source / original).read_bytes():
+            raise ValueError("The supplemental commit changes a retained source or test")
+    cases = _supplemental_cases(data)
+    (source / path).write_bytes(content)
+    for _, tests in selected.values():
+        tests.append(path)
+    recorded["direct"]["scripts.ci_gate_queue."].append(path)
+    recorded["results"].extend(data["results"])
+    recorded["first"].extend(data["first"])
+    return {key: value for key, value in data.items() if key != "results"}, cases
+
+
+def _measure_direct(folder: Path, head: str) -> None:
+    import sys
+    import time
+
+    from scripts.ci_mutation.runner import mutate_files
+
+    if (folder / "supplemental.json").exists():
+        raise ValueError("The supplemental collection already exists")
+    source, _, selected, _ = prepare(folder)
+    engine = Path(__file__).resolve().parents[3]
+    path = "tests/test_ci_queue_order_direct.py"
+    content = subprocess.check_output(["git", "show", f"{head}:{path}"], cwd=engine)
+    (source / path).write_bytes(content)
+    collection = subprocess.check_output(
+        [sys.executable, "-m", "pytest", "--collect-only", "-q", "-o", "addopts=", "--color=no", path],
+        cwd=source,
+        text=True,
+        timeout=1080,
+    )
+    collected = sorted(line for line in collection.splitlines() if line.startswith(f"{path}::"))
+    (folder / "supplemental-collection.log").write_text(collection)
+    chosen = {name: (lines, [path]) for name, (lines, _) in selected.items()}
+    stats = SharedStats(folder / "supplemental-stats", head, (0, 1))
+    stats.folder.mkdir(parents=True)
+    work = folder / "supplemental-work"
+    work.mkdir()
+    os.environ.pop("MUTATION_STATS_CACHE", None)
+    _, reason = mutate_files(source, work, chosen, time.monotonic() + 1080, (0, 1), stats)
+    if reason:
+        raise ValueError(reason)
+    part = json.loads((stats.folder / "part-0.json").read_text())
+    data = {
+        "head": head,
+        "run": os.environ.get("GITHUB_RUN_ID"),
+        "path": path,
+        "sha256": hashlib.sha256(content).hexdigest(),
+        "results": part["results"],
+        "first": collected,
+        "requested": [path],
+        "collected": collected,
+        "results_sha256": hashlib.sha256(json.dumps(part["results"], sort_keys=True).encode()).hexdigest(),
+        "stats_key": part["key"],
+        "raw_part_sha256": hashlib.sha256((stats.folder / "part-0.json").read_bytes()).hexdigest(),
+        "collection_sha256": hashlib.sha256(collection.encode()).hexdigest(),
+    }
+    _supplemental_cases(data)
+    (folder / "supplemental.json").write_text(json.dumps(data, indent=2) + "\n")
+
+
 def prepare(folder: Path) -> tuple[Path, SharedStats, dict[str, Any], dict[str, Any]]:
     engine = Path(__file__).resolve().parents[3]
     fixture = Path(__file__).with_name("recorded.json.gz")
@@ -51,6 +169,13 @@ def prepare(folder: Path) -> tuple[Path, SharedStats, dict[str, Any], dict[str, 
     key = stats_key(stats.head, selected)
     if key not in recorded["original_plan"]["keys"]:
         raise ValueError("The retained commit or selected inputs differ from their original stats")
+    original_key = key
+    supplemental, additions = _supplement(folder, source, engine, selected, recorded)
+    if supplemental:
+        stats = SharedStats(stats.folder, supplemental["head"])
+        direct["scripts/ci_gate_queue.py"] = recorded["direct"]["scripts.ci_gate_queue."]
+        (source / ".mutation-direct.json").write_text(json.dumps(direct))
+        key = stats_key(stats.head, selected)
     write_part(stats.group(0).folder / "part-0.json", key, (0, 1), recorded["results"])
     previous = Path.cwd()
     os.chdir(source)
@@ -63,6 +188,7 @@ def prepare(folder: Path) -> tuple[Path, SharedStats, dict[str, Any], dict[str, 
     for function, split in plan["splits"].items():
         original = recorded["original_plan"]["splits"][function]
         before = original["head"] + [test for part in original["slices"] for test in part]
+        before += sorted(additions.get(function, ()))
         after = split["head"] + [test for part in split["slices"] for test in part]
         if Counter(before) != Counter(after):
             raise ValueError(f"The replay changed the selected test union for {function}")
@@ -73,6 +199,9 @@ def prepare(folder: Path) -> tuple[Path, SharedStats, dict[str, Any], dict[str, 
         "fixture_sha256": hashlib.sha256(fixture.read_bytes()).hexdigest(),
         "source_test_sha256": hashes,
         "original_input_sha256": recorded["hashes"],
+        "original_stats_key": original_key,
+        "augmented_stats_key": key,
+        "supplemental": supplemental,
         "mutants": len(plan["assignments"]),
         "plan": probe.plan_fingerprint(plan),
         "heads": {name: split["head"] for name, split in plan["splits"].items()},
@@ -86,8 +215,13 @@ def main() -> int:
     parser.add_argument("phase", choices=("prepare", "probe", "merge"))
     parser.add_argument("--folder", type=Path, required=True)
     parser.add_argument("--index", type=int)
+    parser.add_argument("--measure-direct-head")
     args = parser.parse_args()
     folder = args.folder.resolve()
+    if args.measure_direct_head:
+        if args.phase != "prepare":
+            parser.error("direct measurement requires prepare")
+        _measure_direct(folder, args.measure_direct_head)
     source, stats, selected, recorded = prepare(folder)
     plan = json.loads((stats.folder / "plan.json").read_text())
     count = plan["probe_shards"]
