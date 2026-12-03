@@ -543,29 +543,33 @@ def test_a_merged_merge_group_grade_queued_first_leases_after_a_live_group_queue
 
 
 @pytest.mark.feature("lab-lease-live-groups-first")
-def test_units_a_restarted_scheduler_admits_for_a_merged_head_lease_after_a_live_group_queued_later(
-    lab: Callable[..., Run],
+def test_units_admitted_for_a_merged_head_after_a_failed_admit_lease_after_a_live_group_queued_later(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     merged, live = unit(1), unit(2)
     run = lab(
         {
             HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (merged,)}),
             HEAD_B: scheduler.frame(Priority.QUEUE, OTHER_TREE, BASE, {"unit": (live,)}),
-        },
-        spend=SHED_QUEUE,
+        }
     )
-    _shed(run)
+    enqueue = run.engine.queue.enqueue
+
+    def failing(*args: object, **kwargs: object) -> list[str]:
+        raise ConnectionError("the lab Redis went away")
+
+    monkeypatch.setattr(run.engine.queue, "enqueue", failing)
     run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
-    run.tick(1000)
+    with pytest.raises(ConnectionError):
+        run.tick(1000)
     assert [slot.held for slot in run.grade(HEAD_A).units.values()] == [True]
+    monkeypatch.setattr(run.engine.queue, "enqueue", enqueue)
     _listing(run).merged.add(HEAD_A)
-    restarted = Run(run.lab, run.lab.build(0, Policy(), run.engine.spending))
-    restarted.tick(DAY_MS + 1000)
-    restarted.tick(DAY_MS + 1100)
-    assert restarted.engine.queue.pending() == [scheduler.job_id(HEAD_A, merged)]
-    restarted.push(HEAD_B, lane=HEAD_B, event="merge_group", action="checks_requested")
-    restarted.tick(DAY_MS + 1200)
-    assert restarted.engine.queue.pending() == [scheduler.job_id(HEAD_B, live), scheduler.job_id(HEAD_A, merged)]
+    run.tick(1100)
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, merged)]
+    run.push(HEAD_B, lane=HEAD_B, event="merge_group", action="checks_requested")
+    run.tick(1200)
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_B, live), scheduler.job_id(HEAD_A, merged)]
 
 
 @pytest.mark.feature("lab-lease-live-groups-first")
