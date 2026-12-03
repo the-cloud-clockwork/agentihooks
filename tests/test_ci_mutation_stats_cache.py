@@ -549,10 +549,26 @@ def test_audited_resource_evidence_unions_reports_and_keeps_unknown_escapes_cons
             "reasons": [["subprocess.Popen", "helper.py", False]],
         },
         {"test": "malformed", "files": None, "escapes": False},
+        {"test": "bad_file", "files": [1], "escapes": False},
+        {"test": "empty_reason", "files": [], "escapes": True, "reasons": []},
+        {"test": "bad_reason", "files": [], "escapes": True, "reasons": [["importlib"]]},
+        {"test": "unknown", "files": [], "reasons": [["importlib", "helper.py", False]]},
         {"test": "other", "files": ["feature-map.json"], "escapes": False},
     ]
     (tmp_path / "reads.jsonl").write_text("".join(json.dumps(row) + "\n" for row in records))
-    nodes = ["empty", "reader", "dynamic", "escaped", "child", "malformed", "missing"]
+    nodes = [
+        "empty",
+        "reader",
+        "dynamic",
+        "escaped",
+        "child",
+        "malformed",
+        "missing",
+        "bad_file",
+        "empty_reason",
+        "bad_reason",
+        "unknown",
+    ]
     reads = measured_resource_reads(tmp_path, nodes, {"feature-map.json", "fixture.json"})
     assert reads == {
         "empty": [],
@@ -561,16 +577,22 @@ def test_audited_resource_evidence_unions_reports_and_keeps_unknown_escapes_cons
         "escaped": None,
         "child": None,
         "malformed": None,
+        "bad_file": None,
+        "empty_reason": None,
+        "bad_reason": None,
+        "unknown": None,
     }
     assert resource_reads({"durations": {"empty": 1}, "reads": reads}) == []
     assert resource_reads({"durations": {"reader": 1, "dynamic": 1}, "reads": reads}) == [
         "feature-map.json",
         "fixture.json",
     ]
-    for node in ("escaped", "child", "malformed", "missing"):
+    for node in ("escaped", "child", "malformed", "missing", "bad_file", "empty_reason", "bad_reason", "unknown"):
         assert resource_reads({"durations": {node: 1}, "reads": reads}) is None
     assert resource_reads({"durations": {"reader": 1}}) is None
     assert resource_reads({"durations": {"reader": 1}, "reads": {"reader": [1]}}) is None
+    assert resource_reads({"durations": {}, "reads": {"reader": ["feature-map.json"]}}) is None
+    assert resource_reads({"durations": {"reader": 1}, "reads": []}) is None
 
 
 @pytest.mark.parametrize("changed", ["unrelated", "imported", "test", "scope"])

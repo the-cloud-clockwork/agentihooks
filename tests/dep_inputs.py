@@ -159,7 +159,9 @@ class DepInputs:
         if self.setting_up:
             return
         while frame is not None:
-            if frame.f_code.co_name == "finish" and frame.f_code.co_filename.endswith("/_pytest/fixtures.py"):
+            if frame.f_code.co_name == "finish" and frame.f_code.co_filename.endswith(
+                f"{os.sep}_pytest{os.sep}fixtures.py"
+            ):
                 fixture = frame.f_locals.get("self")
                 if fixture in self.fixture_reads:
                     self.fixture_reads[fixture].add(opened)

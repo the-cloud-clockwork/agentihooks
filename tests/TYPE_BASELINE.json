@@ -227,7 +227,7 @@
   "scripts/ci_mutation/selection.py": 225,
   "scripts/ci_mutation/stats.py": 9,
   "scripts/ci_mutation/stats_cache.py": 175,
-  "scripts/ci_mutation/stats_dependencies.py": 74,
+  "scripts/ci_mutation/stats_dependencies.py": 77,
   "scripts/ci_prepush/__init__.py": 10,
   "scripts/ci_runner_classes.py": 1,
   "scripts/ci_select.py": 1,

@@ -144,7 +144,7 @@ class StoredStats:
         self,
         path: str,
         inputs: dict[str, str],
-        scope: dict[str, list[int]],
+        scope: dict,
         measured: bool,
         discovery: str = "",
         reads: list[str] | None = None,

@@ -224,8 +224,9 @@ def stats_recorder_only() -> SimpleNamespace:
 @pytest.mark.feature("mutation-stats-per-node-dependencies")
 @pytest.mark.feature("mutation-stats-resource-reads")
 @pytest.mark.parametrize("inherited", ["before", None])
+@pytest.mark.parametrize("audited", [False, True])
 def test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inherited: str | None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inherited: str | None, audited: bool
 ) -> None:
     import os
     import subprocess
@@ -298,28 +299,28 @@ def test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled(
         )
         result = json.loads(output.read_text())
         parts.append(result)
-        return [result]
+        return [result if audited else {name: value for name, value in result.items() if name != "reads"}]
 
     cache = tmp_path / "cache"
     before = collect_cached_stats(original, cache, {}, nodes, [], collect)
     for root in (original, work / "mutants"):
         (root / "feature-map.json").write_text("after")
     after = collect_cached_stats(original, cache, {}, nodes, [], collect)
-    assert calls == [nodes, [nodes[1]]]
+    assert calls == [nodes, [nodes[1]] if audited else nodes]
     assert exported == [None, None]
     assert (
         tmp_path / "part-1.coveragerc"
     ).read_text() == f"[run]\ndata_file = {(tmp_path / 'part-1.coverage').resolve()}\n"
     assert previous == {name: os.environ.get(name) for name in previous}
     assert parts[0]["reads"] == {nodes[0]: [], nodes[1]: ["feature-map.json"]}
-    assert parts[1]["reads"] == {nodes[1]: ["feature-map.json"]}
+    assert parts[1]["reads"] == ({nodes[1]: ["feature-map.json"]} if audited else parts[0]["reads"])
     assert parts[0]["status"] == parts[1]["status"] == 0
     assert parts[0]["durations"] == {node: 1 for node in nodes}
     assert "scripts/sample.py" in parts[0]["dependencies"][nodes[0]]
     assert "tests/test_sample.py" in parts[0]["dependencies"][nodes[0]]
     assert "scripts/untracked.py" not in parts[0]["dependencies"][nodes[0]]
     reused = [node for row in after if row.get("reused") for node in row["durations"]]
-    assert reused == [nodes[0]]
+    assert reused == ([nodes[0]] if audited else [])
     selected = {
         name: sorted({node for row in after for node in row["tests"].get(name, [])}) for name in before[0]["tests"]
     }
@@ -328,9 +329,10 @@ def test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled(
     if reports := os.environ.get("PROOF_REPORT_DIR"):
         target = Path(reports)
         target.mkdir(parents=True, exist_ok=True)
-        (target / f"stats-real-audit-{inherited}.json").write_text(
+        (target / f"stats-real-audit-{inherited}-{audited}.json").write_text(
             json.dumps(
                 {
+                    "policy": "observed" if audited else "legacy",
                     "nodes": nodes,
                     "calls": calls,
                     "reads": [part["reads"] for part in parts],
