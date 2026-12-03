@@ -61,6 +61,16 @@ def test_importer_sets_are_identical_with_and_without_cached_parses(tree: Path, 
     warm = json.dumps(sorted(type_gate.importers(tree, files, {"hooks.lib"}, transitive))).encode()
     assert cold == warm == json.dumps(sorted(expected)).encode()
     assert type_gate.importers(tree, files, {"hooks.pkg.sibling"}, False) == {"hooks/pkg/mod.py"}
+    assert type_gate.importers(tree, files, {"hooks"}, False) == {
+        "hooks/alt/mod.py",
+        "hooks/far.py",
+        "hooks/loop_a.py",
+        "hooks/loop_b.py",
+        "hooks/pkg/__init__.py",
+        "hooks/pkg/mod.py",
+        "hooks/user.py",
+        "tests/stub.pyi",
+    }
 
 
 @pytest.mark.feature("prepush-import-parse-cache")
