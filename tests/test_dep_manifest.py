@@ -551,16 +551,46 @@ def test_a_workflow_only_plant_reuses_unrelated_tests_and_a_graded_plant_runs_it
     ]
 
 
-def _recorded_inputs(root: Path, modules: list[str]) -> list[dict]:
+def _recorded_inputs(root: Path, modules: list[str], plugin: str = "tests.dep_inputs") -> list[dict]:
     out = root / "inputs"
     subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "-p", "tests.dep_inputs", "-p", "no:cacheprovider", *modules],
+        [sys.executable, "-m", "pytest", "-q", "-p", plugin, "-p", "no:cacheprovider", *modules],
         cwd=root,
         env={**os.environ, "PYTHONPATH": str(ROOT), "DEP_INPUTS_DIR": str(out), "PYTEST_ADDOPTS": ""},
         check=True,
         capture_output=True,
     )
     return [json.loads(line) for report in out.glob("*.jsonl") for line in report.read_text().splitlines()]
+
+
+@pytest.mark.feature("mutation-stats-resource-reads")
+@pytest.mark.parametrize("scope", ["module", "session"])
+def test_resource_reads_reach_initial_conftests_and_every_cached_fixture_consumer(tmp_path: Path, scope: str) -> None:
+    from tests.dep_inputs import DepInputs
+
+    (tmp_path / "initial.json").write_text("initial")
+    (tmp_path / "fixture.json").write_text("fixture")
+    (tmp_path / "feature-map.json").write_text("map")
+    (tmp_path / "conftest.py").write_text(
+        "from pathlib import Path\nimport pytest\n"
+        "INITIAL = Path('initial.json').read_text()\n"
+        f"@pytest.fixture(scope={scope!r})\n"
+        "def shared_resource():\n    return Path('fixture.json').read_text()\n"
+    )
+    (tmp_path / "test_sample.py").write_text(
+        "from pathlib import Path\n"
+        "def unused_reader():\n    return Path('feature-map.json').read_text()\n"
+        "def test_first(shared_resource):\n    assert shared_resource == 'fixture'\n"
+        "def test_second(shared_resource):\n    assert shared_resource == 'fixture'\n"
+        "def test_nonreader():\n    assert 1 == 1\n"
+        "def test_reader():\n    assert unused_reader() == 'map'\n"
+    )
+    rows = {row["test"]: row for row in _recorded_inputs(tmp_path, ["test_sample.py"], DepInputs.__module__)}
+    for name in ("test_first", "test_second"):
+        assert rows[f"test_sample.py::{name}"]["files"] == ["fixture.json", "initial.json"]
+    assert rows["test_sample.py::test_nonreader"]["files"] == ["initial.json"]
+    assert rows["test_sample.py::test_reader"]["files"] == ["feature-map.json", "initial.json"]
+    assert all(not row["escapes"] for row in rows.values())
 
 
 @pytest.mark.parametrize("shared_import", [None, "helper", "test_reader", "dynamic"])

@@ -447,6 +447,83 @@ def _repository(root: Path, files: dict[str, str]) -> None:
     subprocess.run(["git", "add", *files], cwd=root, check=True)
 
 
+@pytest.mark.feature("mutation-stats-resource-reads")
+@pytest.mark.parametrize("audit", ["complete", "absent", "partial", "escape"])
+def test_a_feature_map_edit_reuses_only_an_audited_nonreader(tmp_path: Path, audit: str) -> None:
+    import json
+    import os
+
+    from scripts.ci_mutation.stats_cache import collect_cached_stats
+
+    root = tmp_path / "repo"
+    _repository(
+        root,
+        {
+            "scripts/sample.py": 'def value():\n    return 1\ndef read_map():\n    return open("feature-map.json").read()\n',
+            "tests/conftest.py": "from scripts import sample\n",
+            "tests/test_sample.py": "from scripts.sample import value\n",
+            "feature-map.json": '{"features": []}\n',
+        },
+    )
+    nodes = ["tests/test_sample.py::test_nonreader", "tests/test_sample.py::test_reader"]
+    calls: list[list[str]] = []
+    reads = {nodes[0]: [], nodes[1]: ["feature-map.json"]}
+    if audit == "partial":
+        reads.pop(nodes[0])
+    if audit == "escape":
+        reads[nodes[0]] = None
+
+    def collect(chosen: list[str]) -> list[dict]:
+        calls.append(chosen)
+        return [
+            {
+                "status": 0,
+                "tests": {"scripts.sample.x_value": list(chosen)},
+                "durations": {node: 1 for node in chosen},
+                "cpu": len(chosen),
+                "dependencies": {node: ["scripts/sample.py"] for node in chosen},
+                **({"reads": {node: reads[node] for node in chosen if node in reads}} if audit != "absent" else {}),
+            }
+        ]
+
+    cache = tmp_path / "cache"
+    before = collect_cached_stats(root, cache, {}, nodes, [], collect)
+    (root / "feature-map.json").write_text('{"features": [{"id": "edited"}]}\n')
+    after = collect_cached_stats(root, cache, {}, nodes, [], collect)
+    before_tests = sorted((name, tuple(sorted(tests))) for row in before for name, tests in row["tests"].items())
+    after_tests = {}
+    for row in after:
+        for name, tests in row["tests"].items():
+            after_tests.setdefault(name, set()).update(tests)
+    assert before_tests == sorted((name, tuple(sorted(tests))) for name, tests in after_tests.items())
+    assert all(row["status"] == 0 for row in before + after)
+    reused = sorted(node for row in after if row.get("reused") for node in row["durations"])
+    if reports := os.environ.get("PROOF_REPORT_DIR"):
+        folder = Path(reports)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"stats-resource-{audit}.json").write_text(
+            json.dumps(
+                {
+                    "nodes": nodes,
+                    "reads": reads if audit != "absent" else None,
+                    "reused": reused,
+                    "share": len(reused) / len(nodes),
+                    "selections": before_tests,
+                    "verdicts": {node: row["status"] for row in after for node in row["durations"]},
+                    "calls": calls,
+                }
+            )
+        )
+    expected = [nodes[0]] if audit == "complete" else []
+    assert reused == expected
+    assert calls == [nodes, [node for node in nodes if node not in expected]]
+    (root / "scripts/sample.py").write_text(
+        'def value():\n    return 2\ndef read_map():\n    return open("feature-map.json").read()\n'
+    )
+    collect_cached_stats(root, cache, {}, nodes, [], collect)
+    assert calls[-1] == nodes
+
+
 @pytest.mark.parametrize("changed", ["unrelated", "imported", "test", "scope"])
 def test_import_scoped_stats_only_recollect_affected_files(tmp_path, changed):
     from scripts.ci_mutation.stats_cache import collect_cached_stats
