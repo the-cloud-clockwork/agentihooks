@@ -35,6 +35,8 @@ from tests.ci_lab.test_scheduler_posts import HOLD_MS, OTHER_REPO
 lab = _lab
 HEAD_C, HEAD_D, HEAD_E = "1" * 40, "2" * 40, "3" * 40
 RETRIES = Policy(failed=1)
+WRITES = frozenset({"SET", "HSET", "HDEL"})
+MOVES = frozenset({"GET", "HGETALL", *WRITES})
 Sent = list[tuple[str, str, bool]]
 
 
@@ -88,7 +90,7 @@ def _record(run: Run, monkeypatch: pytest.MonkeyPatch) -> Sent:
 
 
 def _moved(sent: Sent) -> list[tuple[str, str]]:
-    return [(name, grade) for name, grade, building in sent if name in {"GET", "SET"} and not building]
+    return [(name, grade) for name, grade, building in sent if name in MOVES and not building]
 
 
 def _documents(run: Run) -> dict[str, Any]:
@@ -194,7 +196,7 @@ def test_a_finished_job_its_retry_policy_reruns_goes_back_to_pending_and_leaves_
     documents = _documents(run)
     sent = _record(run, monkeypatch)
     assert run.tick(1100) == []
-    writes = [entry for entry in sent if entry[0] == "SET"]
+    writes = [entry for entry in sent if entry[0] in WRITES]
     assert grant.job in run.engine.queue.pending()
     assert writes == []
     assert _documents(run) == documents
