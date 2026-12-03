@@ -1,12 +1,13 @@
 import gzip
 import json
+import os
 from collections import Counter
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from scripts.ci_mutation import measured
+from scripts.ci_mutation import measured, probe, probed
 from scripts.ci_mutation.killers import KillMemory
 
 
@@ -64,7 +65,19 @@ def test_the_recorded_queue_admission_stats_keep_changed_cases_in_the_head(tmp_p
         )
         assert Counter(selected) == Counter(original)
         assert split["head_seconds"] <= measured.HEAD_SECONDS
-    print(json.dumps({"run": recorded["run"], "mutants": len(plan["assignments"]), "functions": evidence}))
+    baseline = probed.probed_plan(probe.merge_probes(recorded["original_plan"], recorded["probe_results"]), 1080)
+    report = {
+        "run": recorded["run"],
+        "mutants": len(plan["assignments"]),
+        "functions": evidence,
+        "original_head_results": dict(Counter(baseline["probe"]["results"].values())),
+        "original_postprobe_worker_seconds": baseline["estimated_worker_seconds"],
+        "original_budget_refusal": measured.budget_overrun(baseline, 1080),
+    }
+    folder = Path(os.environ.get("PROOF_REPORT_DIR", str(tmp_path)))
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "mutation-head-replay.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(json.dumps(report))
     assert set(plan["assignments"]) == set(recorded["mutants"])
     assert len(plan["assignments"]) == 227
     for row in evidence:
@@ -110,3 +123,35 @@ def test_a_cached_head_cannot_omit_a_fitting_changed_indirect_case(tmp_path: Pat
     assert changed in split["head"]
     assert split["head_seconds"] <= measured.HEAD_SECONDS
     assert Counter(split["head"] + [node for part in split["slices"] for node in part]) == Counter(seconds.keys())
+
+
+@pytest.mark.feature("mutation-probe-head-keeps-changed-cases-first")
+def test_the_measured_command_passes_branch_case_identity_to_refinement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    folder = tmp_path / "stats"
+    folder.mkdir()
+    seen: list[object] = []
+    first = ("tests/test_changed.py::test_new",)
+    monkeypatch.setattr(measured, "discover_changes", lambda *args: {"scripts/example.py": {2}})
+    monkeypatch.setattr(measured, "select_tests", lambda *args: ["tests/test_changed.py"])
+    monkeypatch.setattr(measured.subprocess, "check_output", lambda *args, **kwargs: "revision\n")
+    monkeypatch.setattr(measured, "branch_tests", lambda root, base, head: seen.append((root, base, head)) or first)
+    plan: dict[str, Any] = {"estimated_worker_seconds": 1.0, "shards": 1, "assignments": {}, "splits": {}}
+
+    def refine(
+        root: Path, selected: dict[str, Any], stats: measured.SharedStats, priority: tuple[str, ...]
+    ) -> dict[str, Any]:
+        seen.append((root, selected, stats.head, priority))
+        return plan
+
+    monkeypatch.setattr(measured, "refine_plan", refine)
+    monkeypatch.setattr(measured, "budget_overrun", lambda *args: None)
+    monkeypatch.setattr("sys.argv", ["measured", "--bases", "first-base,later-base", "--stats", str(folder)])
+    assert measured.main() == 0
+    assert seen == [
+        (tmp_path, "first-base", "HEAD"),
+        (tmp_path, {"scripts/example.py": ({2}, ["tests/test_changed.py"])}, "revision", first),
+    ]
+    assert json.loads((folder / "plan.json").read_text()) == plan
