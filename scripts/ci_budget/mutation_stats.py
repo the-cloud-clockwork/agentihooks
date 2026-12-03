@@ -29,7 +29,7 @@ def elapsed(start: str, end: str) -> float:
 
 
 def step_category(name: str) -> str:
-    if name.startswith("Post ") or name == "Complete job":
+    if name.startswith("Post "):
         return "upload"
     if name in COLLECTION:
         return "collection"
