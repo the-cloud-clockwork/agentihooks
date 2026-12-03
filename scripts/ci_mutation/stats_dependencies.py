@@ -68,6 +68,45 @@ def measured_dependencies(
     return {node: sorted(found.get(node, set()) | (shared - test_modules)) for node in nodeids}
 
 
+def resource_reads(result: dict) -> list[str] | None:
+    nodes = result.get("durations", {})
+    reads = result.get("reads")
+    if not nodes or not isinstance(reads, dict):
+        return None
+    found = set()
+    for node in nodes:
+        paths = reads.get(node)
+        if not isinstance(paths, list) or any(not isinstance(path, str) for path in paths):
+            return None
+        found.update(paths)
+    return sorted(found)
+
+
+def measured_resource_reads(folder: Path, nodeids: list[str], tracked: set[str]) -> dict[str, list[str] | None]:
+    found = {}
+    nodes = set(nodeids)
+    for path in folder.glob("*.jsonl"):
+        for line in path.read_text().splitlines():
+            row = json.loads(line)
+            node = row["test"]
+            if node not in nodes:
+                continue
+            reasons = row.get("reasons")
+            followed = (
+                isinstance(reasons, list)
+                and bool(reasons)
+                and all(
+                    isinstance(reason, list) and len(reason) == 3 and reason[0] == "importlib" for reason in reasons
+                )
+            )
+            complete = row.get("escapes") is False or row.get("escapes") is True and followed
+            if not complete or not isinstance(row.get("files"), list):
+                found[node] = None
+            elif node not in found or found[node] is not None:
+                found.setdefault(node, set()).update(name for name in row["files"] if name in tracked)
+    return {node: sorted(paths) if paths is not None else None for node, paths in found.items()}
+
+
 def digest(value: dict | list) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
@@ -92,7 +131,9 @@ class StoredStats:
     def scope(self, inputs: dict) -> dict:
         return {source: lines for source, lines in self.changes.items() if source in inputs}
 
-    def identity(self, path: str, inputs: dict, scope: dict, measured: bool, discovery: str = "") -> str:
+    def identity(
+        self, path: str, inputs: dict, scope: dict, measured: bool, discovery: str = "", reads: list[str] | None = None
+    ) -> str:
         context = {name: value for name, value in self.context.items() if name != "inventory"}
         return digest(
             {
@@ -102,6 +143,7 @@ class StoredStats:
                 "scope": scope,
                 "measured": measured,
                 "discovery": discovery,
+                "reads": reads,
             }
         )
 
@@ -140,7 +182,7 @@ class StoredStats:
     def load(
         self,
         path: str,
-        check: Callable[[dict, bool, str], bool] | None = None,
+        check: Callable[[dict, bool, str, list[str] | None], bool] | None = None,
         digests: dict[str, str | None] | None = None,
     ) -> dict | None:
         pointer = self.pointer(path)
@@ -159,10 +201,11 @@ class StoredStats:
             self.misses["no inputs"] += 1
             return None
         discovery = record.get("discovery", "")
+        reads = resource_reads(record)
         if (
             record["key"] != key
             or record["status"] != 0
-            or key != self.identity(path, inputs, scope, measured, discovery)
+            or key != self.identity(path, inputs, scope, measured, discovery, reads)
         ):
             self.misses["identity"] += 1
             return None
@@ -179,7 +222,7 @@ class StoredStats:
             self.misses["inputs"] += 1
             self.changed.update(changed)
             return None
-        if check is not None and not check(inputs, measured, discovery):
+        if check is not None and not check(inputs, measured, discovery, reads):
             self.misses["check"] += 1
             return None
         result = {
@@ -196,7 +239,7 @@ class StoredStats:
 
     def save(self, path: str, result: dict, inputs: dict, measured: bool, discovery: str = "") -> None:
         scope = self.scope(inputs)
-        key = self.identity(path, inputs, scope, measured, discovery)
+        key = self.identity(path, inputs, scope, measured, discovery, resource_reads(result))
         if "dependencies" in result:
             result = {
                 **result,

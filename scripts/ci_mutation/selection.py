@@ -9,6 +9,7 @@ import sys
 import tempfile
 import traceback
 from collections import Counter
+from contextlib import nullcontext
 from pathlib import Path
 from time import monotonic, process_time
 from types import ModuleType, SimpleNamespace
@@ -402,7 +403,6 @@ def run_stats_with_flake_ledger(test_runner: Any, tests: list[str], output: Path
 
 def collect_shard_stats(runner: Any, test_runner: Any, tests: list[str], output: Path, basetemp: str) -> None:
     os.environ["PY_IGNORE_IMPORTMISMATCH"] = "1"
-    # Stats tracing slows every test, so a wall clock bound only holds in the unit shards.
     test_runner._pytest_add_cli_args = [
         *test_runner._pytest_add_cli_args,
         "-p",
@@ -416,12 +416,20 @@ def collect_shard_stats(runner: Any, test_runner: Any, tests: list[str], output:
     measured = bool(os.environ.get("MUTATION_STATS_CACHE"))
     coverage_file = output.with_suffix(".coverage")
     if measured:
-        # An exported COVERAGE_FILE reaches every subprocess a test starts, whose coverage runs then write here.
         os.environ.pop("COVERAGE_FILE", None)
         config = output.with_suffix(".coveragerc")
         config.write_text(f"[run]\ndata_file = {coverage_file.resolve()}\n")
         test_runner._pytest_add_cli_args.extend(
-            ["-p", "pytest_cov.plugin", "--cov=.", "--cov-context=test", "--cov-report=", f"--cov-config={config}"]
+            [
+                "-p",
+                "pytest_cov.plugin",
+                "--cov=.",
+                "--cov-context=test",
+                "--cov-report=",
+                f"--cov-config={config}",
+                "-p",
+                "tests.dep_inputs",
+            ]
         )
     work = Path.cwd().resolve()
     bases = [
@@ -430,20 +438,38 @@ def collect_shard_stats(runner: Any, test_runner: Any, tests: list[str], output:
         *(Path(root).resolve() for root in [os.environ.get("MUTATION_STATS_ROOT")] if root),
     ]
     start = process_time()
-    status = run_stats_with_flake_ledger(test_runner, tests, output)
-    # A bucket of only wall clock tests deselects everything, and pytest reports that as no tests collected.
-    status = 0 if status == pytest.ExitCode.NO_TESTS_COLLECTED else status
     dependencies = {}
-    if measured:
-        from subprocess import check_output
+    audit = (
+        tempfile.TemporaryDirectory(prefix=f"{output.stem}-inputs-", dir=output.parent)
+        if measured
+        else nullcontext(None)
+    )
+    with audit as folder:
+        previous = {name: os.environ.get(name) for name in ("DEP_INPUTS_DIR", "DEP_INPUTS_ROOT")}
+        if folder is not None:
+            os.environ["DEP_INPUTS_DIR"] = folder
+            os.environ["DEP_INPUTS_ROOT"] = os.environ["MUTATION_STATS_ROOT"]
+        try:
+            status = run_stats_with_flake_ledger(test_runner, tests, output)
+            status = 0 if status == pytest.ExitCode.NO_TESTS_COLLECTED else status
+            if folder is not None:
+                from subprocess import check_output
 
-        from scripts.ci_mutation.stats_dependencies import measured_dependencies
+                from scripts.ci_mutation.stats_dependencies import measured_dependencies, measured_resource_reads
 
-        root = Path(os.environ["MUTATION_STATS_ROOT"])
-        tracked = set(check_output(["git", "ls-files", "-z"], cwd=root, text=True).split("\0"))
-        dependencies["dependencies"] = measured_dependencies(
-            coverage_file, Path.cwd() / "mutants", root, list(runner.mutmut.duration_by_test), tracked
-        )
+                root = Path(os.environ["MUTATION_STATS_ROOT"])
+                tracked = set(check_output(["git", "ls-files", "-z"], cwd=root, text=True).split("\0"))
+                nodes = list(runner.mutmut.duration_by_test)
+                dependencies["dependencies"] = measured_dependencies(
+                    coverage_file, work / "mutants", root, nodes, tracked
+                )
+                dependencies["reads"] = measured_resource_reads(Path(folder), nodes, tracked)
+        finally:
+            for name, value in previous.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
     tests_by_function = {name: sorted(names) for name, names in runner.mutmut.tests_by_mangled_function_name.items()}
     output.write_text(
         json.dumps(

@@ -564,18 +564,19 @@ def _recorded_inputs(root: Path, modules: list[str], plugin: str = "tests.dep_in
 
 
 @pytest.mark.feature("mutation-stats-resource-reads")
-@pytest.mark.parametrize("scope", ["module", "session"])
+@pytest.mark.parametrize("scope", ["function", "module", "session"])
 def test_resource_reads_reach_initial_conftests_and_every_cached_fixture_consumer(tmp_path: Path, scope: str) -> None:
     from tests.dep_inputs import DepInputs
 
     (tmp_path / "initial.json").write_text("initial")
     (tmp_path / "fixture.json").write_text("fixture")
+    (tmp_path / "teardown.json").write_text("teardown")
     (tmp_path / "feature-map.json").write_text("map")
     (tmp_path / "conftest.py").write_text(
         "from pathlib import Path\nimport pytest\n"
         "INITIAL = Path('initial.json').read_text()\n"
         f"@pytest.fixture(scope={scope!r})\n"
-        "def shared_resource():\n    return Path('fixture.json').read_text()\n"
+        "def shared_resource():\n    yield Path('fixture.json').read_text()\n    assert Path('teardown.json').read_text() == 'teardown'\n"
     )
     (tmp_path / "test_sample.py").write_text(
         "from pathlib import Path\n"
@@ -587,7 +588,7 @@ def test_resource_reads_reach_initial_conftests_and_every_cached_fixture_consume
     )
     rows = {row["test"]: row for row in _recorded_inputs(tmp_path, ["test_sample.py"], DepInputs.__module__)}
     for name in ("test_first", "test_second"):
-        assert rows[f"test_sample.py::{name}"]["files"] == ["fixture.json", "initial.json"]
+        assert rows[f"test_sample.py::{name}"]["files"] == ["fixture.json", "initial.json", "teardown.json"]
     assert rows["test_sample.py::test_nonreader"]["files"] == ["initial.json"]
     assert rows["test_sample.py::test_reader"]["files"] == ["feature-map.json", "initial.json"]
     assert all(not row["escapes"] for row in rows.values())

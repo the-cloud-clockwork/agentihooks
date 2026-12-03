@@ -11,7 +11,7 @@ from pathlib import Path
 
 from scripts.ci_mutation.scope import imported_names, module_name, selected_name, selects, test_file
 
-SCHEMA = 4
+SCHEMA = 5
 CONTEXT_FIELDS = ("schema", "sources", "options", "runtime")
 KEY_FIELDS = ("path", "tests")
 DYNAMIC_IMPORTS = ("import_module", "__import__", "spec_from_file_location", "module_from_spec")
@@ -230,8 +230,12 @@ class StatsInputs:
     closures: dict[frozenset[str], dict[str, str]] = field(default_factory=dict)
     digests: dict[frozenset[str], str] = field(default_factory=dict)
 
-    def for_test(self, path: str, covered: list[str] | None, fresh: list[dict] | None = None) -> dict:
+    def for_test(
+        self, path: str, covered: list[str] | None, fresh: list[dict] | None = None, reads: list[str] | None = None
+    ) -> dict:
         measured = covered is not None
+        if covered is not None and reads is not None:
+            covered = sorted(set(covered) | {source for source in reads if Path(source).suffix == ".py"})
         name = test_file(path)
         group = (name, measured)
         if group not in self.traced:
@@ -258,10 +262,21 @@ class StatsInputs:
             inputs.update(
                 test_inputs(self.root, changed, self.modules, self.records[measured], self.resources, not measured)
             )
+        if measured and reads is not None:
+            observed = {source for source in reads if source in self.resources.get(source, ())}
+            inputs = {
+                source: value for source, value in inputs.items() if Path(source).suffix == ".py" or source in observed
+            }
+            if extra := sorted(observed - inputs.keys()):
+                found = test_inputs(self.root, extra, self.modules, self.records[measured], self.resources, False)
+                inputs.update({source: value for source, value in found.items() if source in observed})
         return inputs
 
-    def matches(self, path: str, inputs: dict, measured: bool, discovery: str) -> bool:
-        return self.for_test(path, list(inputs) if measured else None) == inputs and self.discovery(inputs) == discovery
+    def matches(self, path: str, inputs: dict, measured: bool, discovery: str, reads: list[str] | None = None) -> bool:
+        return (
+            self.for_test(path, list(inputs) if measured else None, reads=reads) == inputs
+            and self.discovery(inputs) == discovery
+        )
 
     def discovery(self, inputs: dict) -> str:
         key = frozenset(inputs)
@@ -305,6 +320,10 @@ def per_test_stats(
     }
     if measured:
         result["dependencies"] = dependencies
+    if any("reads" in item for item in fresh):
+        result["reads"] = {
+            test: paths for item in fresh for test, paths in item.get("reads", {}).items() if test in durations
+        }
     covered = sorted({source for paths in dependencies.values() for source in paths}) if measured else None
     if not measured and any("modules" in result for result in fresh):
         covered = []
@@ -329,7 +348,7 @@ def selecting_entries(entries: set[str], test: str) -> list[str]:
 
 def result_by_path(result: dict, paths: list[str], owners: dict[str, list[str]]) -> dict[str, dict]:
     kept = {key: result[key] for key in ("cpu", "modules") if key in result}
-    names = [name for name in ("durations", "dependencies") if name in result]
+    names = [name for name in ("durations", "dependencies", "reads") if name in result]
     parts = {path: {**kept, "tests": {}, **{name: {} for name in names}} for path in paths}
     for name in names:
         for test, value in result[name].items():
@@ -350,7 +369,7 @@ def collect_cached_stats(
     options: list[str],
     collect: Callable[[list[str]], list[dict]],
 ) -> list[dict]:
-    from scripts.ci_mutation.stats_dependencies import StoredStats, cap
+    from scripts.ci_mutation.stats_dependencies import StoredStats, cap, resource_reads
 
     started = time.monotonic()
     tracked = subprocess.check_output(TRACKED, cwd=root, text=True).split("\0")
@@ -397,7 +416,7 @@ def collect_cached_stats(
     for path in missing:
         result, covered = per_test_stats(path, sliced[path], len(missing), functions)
         if result is not None:
-            dependencies = inputs.for_test(path, covered, fresh)
+            dependencies = inputs.for_test(path, covered, fresh, resource_reads(result))
             stored.save(path, result, dependencies, covered is not None, inputs.discovery(dependencies))
     cap(folder)
     phase("cache save", started)

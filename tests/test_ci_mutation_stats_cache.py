@@ -524,6 +524,55 @@ def test_a_feature_map_edit_reuses_only_an_audited_nonreader(tmp_path: Path, aud
     assert calls[-1] == nodes
 
 
+@pytest.mark.feature("mutation-stats-resource-reads")
+def test_audited_resource_evidence_unions_reports_and_keeps_unknown_escapes_conservative(tmp_path: Path) -> None:
+    import json
+
+    from scripts.ci_mutation.stats_dependencies import measured_resource_reads, resource_reads
+
+    records = [
+        {"test": "empty", "files": [], "escapes": False},
+        {"test": "reader", "files": ["feature-map.json", "untracked"], "escapes": False},
+        {"test": "reader", "files": ["fixture.json"], "escapes": False},
+        {
+            "test": "dynamic",
+            "files": ["feature-map.json"],
+            "escapes": True,
+            "reasons": [["importlib", "helper.py", False]],
+        },
+        {"test": "escaped", "files": [], "escapes": True},
+        {"test": "escaped", "files": ["feature-map.json"], "escapes": False},
+        {
+            "test": "child",
+            "files": ["feature-map.json"],
+            "escapes": True,
+            "reasons": [["subprocess.Popen", "helper.py", False]],
+        },
+        {"test": "malformed", "files": None, "escapes": False},
+        {"test": "other", "files": ["feature-map.json"], "escapes": False},
+    ]
+    (tmp_path / "reads.jsonl").write_text("".join(json.dumps(row) + "\n" for row in records))
+    nodes = ["empty", "reader", "dynamic", "escaped", "child", "malformed", "missing"]
+    reads = measured_resource_reads(tmp_path, nodes, {"feature-map.json", "fixture.json"})
+    assert reads == {
+        "empty": [],
+        "reader": ["feature-map.json", "fixture.json"],
+        "dynamic": ["feature-map.json"],
+        "escaped": None,
+        "child": None,
+        "malformed": None,
+    }
+    assert resource_reads({"durations": {"empty": 1}, "reads": reads}) == []
+    assert resource_reads({"durations": {"reader": 1, "dynamic": 1}, "reads": reads}) == [
+        "feature-map.json",
+        "fixture.json",
+    ]
+    for node in ("escaped", "child", "malformed", "missing"):
+        assert resource_reads({"durations": {node: 1}, "reads": reads}) is None
+    assert resource_reads({"durations": {"reader": 1}}) is None
+    assert resource_reads({"durations": {"reader": 1}, "reads": {"reader": [1]}}) is None
+
+
 @pytest.mark.parametrize("changed", ["unrelated", "imported", "test", "scope"])
 def test_import_scoped_stats_only_recollect_affected_files(tmp_path, changed):
     from scripts.ci_mutation.stats_cache import collect_cached_stats
@@ -1259,7 +1308,7 @@ def test_stored_statistics_validate_record_inputs_and_mutation_scope(tmp_path, c
     assert cache.changed == ({"module.py": 1} if reason == "inputs" else {})
 
 
-def test_stored_statistics_count_a_missing_pointer_and_a_failed_check(tmp_path):
+def test_stored_statistics_count_a_missing_pointer_and_a_failed_check(tmp_path: Path) -> None:
     from scripts.ci_mutation.stats_dependencies import StoredStats
 
     root = tmp_path / "repo"
@@ -1269,7 +1318,7 @@ def test_stored_statistics_count_a_missing_pointer_and_a_failed_check(tmp_path):
     cache = StoredStats(root, folder, {"inventory": ["module.py"]}, {})
     assert cache.load("tests/test_module.py") is None
     cache.save("tests/test_module.py", {"status": 0, "tests": {}, "durations": {}, "cpu": 1}, {}, False)
-    assert cache.load("tests/test_module.py", lambda inputs, measured, discovery: False) is None
+    assert cache.load("tests/test_module.py", lambda inputs, measured, discovery, reads: False) is None
     assert cache.misses == {"no pointer": 1, "check": 1}
 
 

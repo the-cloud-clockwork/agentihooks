@@ -207,7 +207,8 @@ def test_measured_dependencies_give_a_node_without_a_context_the_shared_modules(
 
 def place_flake_ledger(tests: Path) -> None:
     (tests / "__init__.py").touch()
-    shutil.copy(Path(__file__).with_name("flake_ledger.py"), tests)
+    for name in ("flake_ledger.py", "dep_inputs.py", "dep_child.py"):
+        shutil.copy(Path(__file__).with_name(name), tests)
 
 
 def stats_recorder_only() -> SimpleNamespace:
@@ -221,6 +222,7 @@ def stats_recorder_only() -> SimpleNamespace:
 
 
 @pytest.mark.feature("mutation-stats-per-node-dependencies")
+@pytest.mark.feature("mutation-stats-resource-reads")
 @pytest.mark.parametrize("inherited", ["before", None])
 def test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inherited: str | None
@@ -231,43 +233,47 @@ def test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled(
     from types import SimpleNamespace
 
     from scripts.ci_mutation.selection import collect_shard_stats
+    from scripts.ci_mutation.stats_cache import collect_cached_stats
 
     original = tmp_path / "original"
     work = tmp_path / "work"
-    node = "tests/test_sample.py::test_value"
+    nodes = ["tests/test_sample.py::test_nonreader", "tests/test_sample.py::test_reader"]
     files = {
-        "scripts/sample.py": "def value():\n    return 1\n",
-        "tests/test_sample.py": "from scripts.sample import value\nfrom scripts import untracked\ndef test_value():\n    assert value() == 1\n",
+        "scripts/sample.py": 'from pathlib import Path\ndef value():\n    return 1\ndef read_map():\n    return Path("feature-map.json").read_text()\n',
+        "tests/test_sample.py": (
+            "from scripts.sample import value, read_map\nfrom scripts import untracked\n"
+            "def test_nonreader():\n    assert value() == 1\n"
+            "def test_reader():\n    assert value() == 1\n    assert read_map() in {'before', 'after'}\n"
+        ),
+        "feature-map.json": "before",
     }
     for root in (original, work / "mutants"):
         for name, text in files.items():
             (root / name).parent.mkdir(parents=True, exist_ok=True)
             (root / name).write_text(text)
-    for root in (original, work / "mutants"):
         (root / "scripts/untracked.py").write_text("value = 2\n")
     place_flake_ledger(work / "mutants" / "tests")
     subprocess.run(["git", "init", "-q", str(original)], check=True)
     subprocess.run(["git", "add", *files], cwd=original, check=True)
     monkeypatch.chdir(work)
     monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
-    # collect_shard_stats sets MUTANT_UNDER_TEST; restoring it keeps a mutation run's later tests on their mutant.
     monkeypatch.setenv("MUTANT_UNDER_TEST", os.environ.get("MUTANT_UNDER_TEST", ""))
     monkeypatch.setenv("MUTATION_STATS_CACHE", str(tmp_path / "cache"))
     monkeypatch.setenv("MUTATION_STATS_ROOT", str(original))
-    if inherited:
-        monkeypatch.setenv("COVERAGE_FILE", str(tmp_path / inherited))
-    else:
-        monkeypatch.delenv("COVERAGE_FILE", raising=False)
-    engine = SimpleNamespace(
-        tests_by_mangled_function_name={"scripts.sample.x_value": {node}}, duration_by_test={node: 1}
-    )
-
+    for name in ("COVERAGE_FILE", "DEP_INPUTS_DIR", "DEP_INPUTS_ROOT"):
+        if inherited:
+            monkeypatch.setenv(name, str(tmp_path / inherited))
+        else:
+            monkeypatch.delenv(name, raising=False)
+    previous = {name: os.environ.get(name) for name in ("DEP_INPUTS_DIR", "DEP_INPUTS_ROOT")}
     exported = []
+    calls = []
+    parts = []
 
     class Runner:
         _pytest_add_cli_args = []
 
-        def run_stats(self, *, tests):
+        def run_stats(self, *, tests: list[str]) -> int:
             exported.append(os.environ.get("COVERAGE_FILE"))
             done = subprocess.run(
                 [sys.executable, "-m", "pytest", "-q", *self._pytest_add_cli_args, *tests],
@@ -280,20 +286,58 @@ def test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled(
             assert done.returncode == 0, done.stdout + done.stderr
             return done.returncode
 
-    output = tmp_path / "part.json"
-    collect_shard_stats(
-        SimpleNamespace(mutmut=engine), Runner(), ["tests/test_sample.py"], output, str(tmp_path / "base")
-    )
-    result = json.loads(output.read_text())
-    assert exported == [None]
-    assert (
-        tmp_path / "part.coveragerc"
-    ).read_text() == f"[run]\ndata_file = {(tmp_path / 'part.coverage').resolve()}\n"
-    assert result["status"] == 0
-    assert result["durations"] == {node: 1}
-    assert "scripts/sample.py" in result["dependencies"][node]
-    assert "tests/test_sample.py" in result["dependencies"][node]
-    assert "scripts/untracked.py" not in result["dependencies"][node]
+    def collect(chosen: list[str]) -> list[dict]:
+        calls.append(chosen)
+        engine = SimpleNamespace(
+            tests_by_mangled_function_name={"scripts.sample.x_value": set(chosen)},
+            duration_by_test={node: 1 for node in chosen},
+        )
+        output = tmp_path / f"part-{len(calls)}.json"
+        collect_shard_stats(
+            SimpleNamespace(mutmut=engine), Runner(), chosen, output, str(tmp_path / f"base-{len(calls)}")
+        )
+        result = json.loads(output.read_text())
+        parts.append(result)
+        return [result]
+
+    cache = tmp_path / "cache"
+    before = collect_cached_stats(original, cache, {}, nodes, [], collect)
+    for root in (original, work / "mutants"):
+        (root / "feature-map.json").write_text("after")
+    after = collect_cached_stats(original, cache, {}, nodes, [], collect)
+    assert calls == [nodes, [nodes[1]]]
+    assert exported == [None, None]
+    assert previous == {name: os.environ.get(name) for name in previous}
+    assert parts[0]["reads"] == {nodes[0]: [], nodes[1]: ["feature-map.json"]}
+    assert parts[1]["reads"] == {nodes[1]: ["feature-map.json"]}
+    assert parts[0]["status"] == parts[1]["status"] == 0
+    assert parts[0]["durations"] == {node: 1 for node in nodes}
+    assert "scripts/sample.py" in parts[0]["dependencies"][nodes[0]]
+    assert "tests/test_sample.py" in parts[0]["dependencies"][nodes[0]]
+    assert "scripts/untracked.py" not in parts[0]["dependencies"][nodes[0]]
+    reused = [node for row in after if row.get("reused") for node in row["durations"]]
+    assert reused == [nodes[0]]
+    selected = {
+        name: sorted({node for row in after for node in row["tests"].get(name, [])}) for name in before[0]["tests"]
+    }
+    assert selected == before[0]["tests"]
+    assert all(row["status"] == 0 for row in before + after)
+    if reports := os.environ.get("PROOF_REPORT_DIR"):
+        target = Path(reports)
+        target.mkdir(parents=True, exist_ok=True)
+        (target / f"stats-real-audit-{inherited}.json").write_text(
+            json.dumps(
+                {
+                    "nodes": nodes,
+                    "calls": calls,
+                    "reads": [part["reads"] for part in parts],
+                    "reused": reused,
+                    "share": len(reused) / len(nodes),
+                    "selections": selected,
+                    "verdicts": {node: row["status"] for row in after for node in row["durations"]},
+                }
+            )
+        )
 
 
 @pytest.mark.feature("mutation-stats-per-node-dependencies")

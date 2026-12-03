@@ -47,6 +47,11 @@ class DepInputs:
     def __init__(self, folder: Path, root: Path) -> None:
         self.folder = folder
         self.root = str(root) + os.sep
+        extra = os.environ.get("DEP_INPUTS_ROOT")
+        self.roots = (self.root,) + ((str(Path(extra).resolve()) + os.sep,) if extra else ())
+        self.fixture_reads = {}
+        self.fixture_inputs = {}
+        self.reading = []
         self.shared = [set(), set()]
         self.current = self.shared
         self.tests = {}
@@ -134,15 +139,27 @@ class DepInputs:
                 if opened.endswith(".py") and (test is self.shared or loading(sys._getframe(1))):
                     return
                 owner = None
-                if self.collecting and opened.startswith(self.root) and not opened.endswith((".py", ".pyc")):
+                if self.collecting and opened.startswith(self.roots) and not opened.endswith((".py", ".pyc")):
                     owner = self.importing(sys._getframe(1))
                 if owner is not None:
                     self.collections.setdefault(owner, [set(), set()])[0].add(opened)
                     return
                 test[0].add(opened)
+                for reads in self.reading:
+                    reads.add(opened)
+                if not self.setting_up and not opened.endswith((".py", ".pyc")):
+                    frame = sys._getframe(1)
+                    while frame is not None:
+                        if frame.f_code.co_name == "finish" and frame.f_code.co_filename.endswith(
+                            "/_pytest/fixtures.py"
+                        ):
+                            fixture = frame.f_locals.get("self")
+                            if fixture in self.fixture_reads:
+                                self.fixture_reads[fixture].add(opened)
+                        frame = frame.f_back
                 if self.collecting:
                     self.loose.add(opened)
-        elif event in ESCAPES and test is not self.shared:
+        elif event in ESCAPES and (test is not self.shared or self.collecting):
             self.escape(test[1], event, sys._getframe(1))
 
     def escape(self, reasons: set[Reason], event: str, frame: FrameType | None) -> None:
@@ -223,7 +240,13 @@ class DepInputs:
         cached = self.closures.get(path)
         if cached and cached[0] == loaded:
             return cached[1]
-        reads, escapes, pending, seen = set(), set(), [path], {path}
+        conftests = {
+            (parent / "conftest.py").as_posix()
+            for parent in Path(path).parents
+            if (Path(self.root) / parent / "conftest.py").is_file()
+        }
+        starts = {path} | conftests
+        reads, escapes, pending, seen = set(), set(), list(starts), set(starts)
         while pending:
             current = pending.pop()
             found = self.collections.get(current, [set(), set()])
@@ -239,11 +262,25 @@ class DepInputs:
     def pytest_fixture_setup(
         self, fixturedef: pytest.FixtureDef[object], request: pytest.FixtureRequest
     ) -> Iterator[None]:
+        opened = set()
+        self.fixture_reads[fixturedef] = opened
+        self.reading.append(opened)
         self.setting_up.append(fixturedef)
         try:
             yield
         finally:
             self.setting_up.pop()
+            self.reading.pop()
+
+    @pytest.hookimpl(hookwrapper=True)
+    def pytest_runtest_setup(self, item: pytest.Item) -> Iterator[None]:
+        yield
+        request = getattr(item, "_request", None)
+        self.fixture_inputs[item.nodeid] = [
+            self.fixture_reads[fixture]
+            for fixture in getattr(request, "_fixture_defs", {}).values()
+            if fixture in self.fixture_reads
+        ]
 
     @pytest.hookimpl(hookwrapper=True)
     def pytest_runtest_protocol(self, item: pytest.Item, nextitem: pytest.Item | None) -> Iterator[None]:
@@ -267,9 +304,9 @@ class DepInputs:
     def kept(self, opened: set[str]) -> dict[str, str]:
         kept = {}
         for full in opened:
-            if not full.startswith(self.root):
+            relative = next((full[len(root) :] for root in self.roots if full.startswith(root)), None)
+            if relative is None:
                 continue
-            relative = full[len(self.root) :]
             if relative.endswith(".pyc") or relative.startswith(SKIPPED) or "__pycache__" in relative:
                 continue
             if not Path(full).is_relative_to(self.folder):
@@ -281,7 +318,10 @@ class DepInputs:
 
     def line(self, test: str, shared: set[str]) -> str:
         opened, reasons = self.tests[test]
-        reasons = reasons.union(*(self.escaping[fixture] for fixture in self.fixtures[test] & self.escaping.keys()))
+        opened = opened.union(*self.fixture_inputs.get(test, ()))
+        reasons = reasons.union(
+            self.shared[1], *(self.escaping[fixture] for fixture in self.fixtures[test] & self.escaping.keys())
+        )
         found = {"test": test, "files": sorted(shared.union(self.relative(opened))), "escapes": bool(reasons)}
         return json.dumps({**found, "reasons": sorted(reasons)} if reasons else found)
 
@@ -314,12 +354,25 @@ class DepInputs:
         (self.folder / f"{uuid.uuid4().hex}.jsonl").write_text("".join(line + "\n" for line in lines))
 
 
-def pytest_configure(config):
+def pytest_configure(config: pytest.Config) -> None:
     folder = os.environ.get("DEP_INPUTS_DIR")
     controller = not hasattr(config, "workerinput") and config.getoption("dist", "no") != "no"
-    if not folder or controller:
+    if not folder or controller or config.pluginmanager.hasplugin("dep-inputs"):
         return
     plugin = DepInputs(Path(os.path.abspath(folder)), config.rootpath)
     sys.addaudithook(plugin.audit)
     plugin.follow_children()
     config.pluginmanager.register(plugin, "dep-inputs")
+
+
+@pytest.hookimpl(hookwrapper=True, tryfirst=True)
+def pytest_load_initial_conftests(early_config: pytest.Config) -> Iterator[None]:
+    pytest_configure(early_config)
+    plugin = early_config.pluginmanager.getplugin("dep-inputs")
+    if plugin is not None:
+        plugin.collecting = "initial"
+    try:
+        yield
+    finally:
+        if plugin is not None:
+            plugin.collecting = None
