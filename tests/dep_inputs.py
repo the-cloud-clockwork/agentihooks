@@ -88,10 +88,14 @@ class DepInputs:
             and frame.f_globals is not globals()
             and not frame.f_globals.get("__name__", "").startswith(("_pytest.", "coverage.", "pytest_cov."))
         ):
-            if options.get("dir_fd") is not None:
-                self.escape(self.current[1], "metadata.dir_fd", frame)
-            else:
-                self.read(path, None, frame)
+            caller = frame
+            while caller is not None and not caller.f_code.co_filename.endswith(DIGEST):
+                caller = caller.f_back
+            if caller is None:
+                if options.get("dir_fd") is not None:
+                    self.escape(self.current[1], "metadata.dir_fd", frame)
+                else:
+                    self.read(path, None, frame)
         return operation(path, *args, **options)
 
     def site_file(self) -> Path:
