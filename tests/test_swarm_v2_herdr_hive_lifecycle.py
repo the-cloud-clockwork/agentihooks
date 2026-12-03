@@ -498,13 +498,15 @@ def test_a_failed_restore_is_reported_and_retried_without_refusing_the_pass(
 
 @pytest.mark.feature("herdr-hive-lifecycle")
 def test_a_hive_dropped_from_the_registry_loses_its_saved_machine(tmp_path: Path) -> None:
-    service, _, store = setup(tmp_path, NOW)
+    service, client, store = setup(tmp_path, NOW)
     service.run_pass()
     registry.forget(store.redis, "hive-three")
 
     service.run_pass()
 
     assert service.saved()["hive_machines"] == {}
+    assert [entry["label"] for entry in client.machines] == ["devbox"]
+    assert ["ssh-keygen", "-R", "[10.10.30.207]:2225", "-f", str(tmp_path / ".ssh" / "known_hosts")] in client.commands
 
 
 @pytest.mark.feature("herdr-hive-lifecycle")
