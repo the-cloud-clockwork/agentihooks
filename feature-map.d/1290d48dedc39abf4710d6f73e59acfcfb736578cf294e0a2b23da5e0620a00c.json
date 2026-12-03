@@ -34,6 +34,7 @@
     "tests/test_ci_queue_order.py::test_a_replacement_predecessor_run_cannot_reuse_an_old_runs_shorter_plan",
     "tests/test_ci_queue_order.py::test_a_different_unexpired_artifact_cannot_replace_the_split_plan",
     "tests/test_ci_queue_order.py::test_a_completed_old_attempt_cannot_release_a_retried_predecessor",
-    "tests/test_ci_queue_order.py::test_failed_assigned_jobs_cannot_release_descendant_demand"
+    "tests/test_ci_queue_order.py::test_failed_assigned_jobs_cannot_release_descendant_demand",
+    "tests/test_ci_queue_order.py::test_a_completed_success_requires_the_same_fresh_success_snapshot"
   ]
 }

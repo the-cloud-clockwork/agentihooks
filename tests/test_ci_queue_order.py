@@ -403,6 +403,22 @@ def test_a_completed_old_attempt_cannot_release_a_retried_predecessor(queue: dic
     assert not _admitted(queue)
 
 
+@pytest.mark.parametrize(
+    ("attempt", "status", "conclusion"),
+    [(2, "completed", "success"), (1, "completed", "failure"), (1, "completed", None), (1, "in_progress", "success")],
+)
+@pytest.mark.feature("queue-head-runner-admission")
+def test_a_completed_success_requires_the_same_fresh_success_snapshot(
+    queue: dict[str, Any], attempt: int, status: str, conclusion: str | None
+) -> None:
+    run = queue["repos/owner/repo/actions/workflows/test.yml/runs?event=merge_group&head_sha=base&per_page=100"][
+        "workflow_runs"
+    ][0]
+    run.update(status="completed", conclusion="success")
+    queue["repos/owner/repo/actions/runs/10"].update(run_attempt=attempt, status=status, conclusion=conclusion)
+    assert not _admitted(queue)
+
+
 @pytest.mark.feature("queue-head-runner-admission")
 @pytest.mark.parametrize("job_name", ["collect (3.12)", "test-count", "unit (3.12, 1)"])
 @pytest.mark.parametrize("conclusion", ["failure", "cancelled", "timed_out"])
