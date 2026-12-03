@@ -7,6 +7,7 @@ import pytest
 
 from scripts.ci_budget.mutation_stats import saved_report, summarize
 
+
 def job(identity: int, wall: int = 120, route: str = "matrix", attempt: int = 1) -> dict[str, Any]:
     collect = (
         "Collect one stats part for every mutation shard"
