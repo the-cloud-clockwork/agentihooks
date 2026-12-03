@@ -50,11 +50,9 @@ def rows(slug: str, doc: dict[str, Any], now_ms: int) -> list[dict[str, Any]]:
             "pending": int(entry["pending"]),
             "running": int(entry["running"]),
             "predicted_wait_s": NO_WAIT if entry["predicted_wait_s"] is None else float(entry["predicted_wait_s"]),
-            "shed": int(name in doc["shed"]),
             "slots_total": int(slots["total"]),
             "slots_busy": int(slots["busy"]),
             "utilisation": float(doc["utilisation"]),
-            "budget_fraction": float(doc["budget_fraction"]),
         }
         for name, entry in sorted(doc["classes"].items())
     ]
