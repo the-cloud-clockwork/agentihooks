@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts.ci_lab import budget, evidence, scheduler
+from scripts.ci_lab import evidence, scheduler
 from scripts.ci_lab.digests import Toolchain
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
@@ -37,7 +37,6 @@ from tests.ci_lab.test_scheduler import (
 from tests.ci_lab.test_scheduler import origin as origin
 
 OTHER_REPO = f"{REPO}-bundle"
-SHED_QUEUE = budget.Policy(100.0, {"queue": 0.5})
 DAY_MS = 24 * 60 * 60 * 1000
 
 
@@ -65,11 +64,10 @@ class MergeGroups(Expander):
 
 @pytest.fixture
 def lab(tmp_path: Path) -> Callable[..., Run]:
-    def make(plans: dict[str, scheduler.Plan], spend: budget.Policy | None = None) -> Run:
+    def make(plans: dict[str, scheduler.Plan]) -> Run:
         client = fake_redis()
         state = Lab(client, LocalObjects(tmp_path / "objects"), Inbox(), MergeGroups(plans))
-        spending = None if spend is None else budget.Budget(client, lambda: state.now, spend)
-        return Run(state, state.build(0, Policy(), spending))
+        return Run(state, state.build(0, Policy()))
 
     return make
 
@@ -104,9 +102,7 @@ def _stranded(run: str, dropped: int, head: str = HEAD_A) -> str:
 
 
 def _shed(run: Run) -> None:
-    spending = run.engine.spending
-    assert spending is not None
-    spending.charge(1, 6000.0)
+    run.lab.client.set("agentihooks-ci:budget:1970-01-01", "1000000", ex=172800)
 
 
 def _mirror(tmp_path: Path) -> scheduler.MirrorExpander:
@@ -337,7 +333,7 @@ def test_a_merged_group_with_pending_units_keeps_grading_after_budget_exhaustion
     lab: Callable[..., Run],
 ) -> None:
     item = unit(1)
-    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (item,)})}, spend=SHED_QUEUE)
+    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (item,)})})
     run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
     run.tick(1000)
     live = run.grade(HEAD_A).run
@@ -359,7 +355,7 @@ def test_a_merged_group_enqueues_its_units_despite_a_legacy_queue_threshold(
     lab: Callable[..., Run],
 ) -> None:
     item = unit(1)
-    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (item,)})}, spend=SHED_QUEUE)
+    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (item,)})})
     _shed(run)
     run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
     run.tick(1000)
@@ -380,13 +376,13 @@ def test_a_restarted_scheduler_keeps_a_merged_group_with_exhausted_budget(
     lab: Callable[..., Run],
 ) -> None:
     item = unit(1)
-    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (item,)})}, spend=SHED_QUEUE)
+    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (item,)})})
     run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
     run.tick(1000)
     live = run.grade(HEAD_A).run
     _listing(run).merged.add(HEAD_A)
     _shed(run)
-    restarted = Run(run.lab, run.lab.build(0, Policy(), run.engine.spending))
+    restarted = Run(run.lab, run.lab.build(0, Policy()))
     assert restarted.tick(1100) == []
     assert restarted.lab.client.smembers(scheduler.LIVE) == {live}
     assert restarted.tick(1200) == []
@@ -401,7 +397,7 @@ def test_a_restarted_scheduler_keeps_a_merged_group_with_exhausted_budget(
 def test_a_merged_merge_group_grade_whose_units_all_started_grades_to_its_verdict_after_budget_exhaustion(
     lab: Callable[..., Run],
 ) -> None:
-    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (unit(1),)})}, spend=SHED_QUEUE)
+    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (unit(1),)})})
     run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
     run.tick(1000)
     live = run.grade(HEAD_A).run
@@ -421,7 +417,7 @@ def test_a_merged_merge_group_grade_whose_units_all_started_grades_to_its_verdic
 def test_a_merged_group_keeps_a_requeued_started_unit_after_budget_exhaustion(
     lab: Callable[..., Run],
 ) -> None:
-    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (unit(1),)})}, spend=SHED_QUEUE)
+    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (unit(1),)})})
     run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
     run.tick(1000)
     live = run.grade(HEAD_A).run
@@ -446,7 +442,7 @@ def test_a_merged_group_keeps_a_requeued_started_unit_after_budget_exhaustion(
 def test_a_live_merge_group_keeps_its_running_unit_after_budget_exhaustion(
     lab: Callable[..., Run],
 ) -> None:
-    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (unit(1),)})}, spend=SHED_QUEUE)
+    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (unit(1),)})})
     run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
     run.tick(1000)
     live = run.grade(HEAD_A).run
@@ -467,7 +463,7 @@ def test_a_live_merge_group_keeps_its_running_unit_after_budget_exhaustion(
 def test_a_merged_merge_group_grade_whose_waiting_job_a_worker_leased_since_its_summary_keeps_grading(
     lab: Callable[..., Run],
 ) -> None:
-    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (unit(1),)})}, spend=SHED_QUEUE)
+    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (unit(1),)})})
     run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
     run.tick(1000)
     live = run.grade(HEAD_A).run
@@ -487,7 +483,7 @@ def test_a_merged_group_keeps_started_and_pending_units_after_budget_exhaustion(
     lab: Callable[..., Run],
 ) -> None:
     first, second = unit(1), unit(2)
-    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (first, second)})}, spend=SHED_QUEUE)
+    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (first, second)})})
     run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
     run.tick(1000)
     live = run.grade(HEAD_A).run
@@ -507,7 +503,7 @@ def test_a_carried_group_enqueues_without_waiting_for_budget_reset(
     lab: Callable[..., Run],
 ) -> None:
     item = unit(1)
-    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (item,)})}, spend=SHED_QUEUE)
+    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (item,)})})
     _shed(run)
     run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
     run.tick(1000)

@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from scripts.ci_lab import budget, evidence, open_pulls, reconciliation, scheduler, stale_heads
+from scripts.ci_lab import evidence, open_pulls, reconciliation, scheduler, stale_heads
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.units import Priority
@@ -77,12 +77,12 @@ class ReconcilingLab(Lab):
     reader: FakeReader | None = None
     served: frozenset[str] | None = frozenset({SLUG})
 
-    def build(self, quiet_ms: int, retries: Policy, spending: Any) -> scheduler.Scheduler:
+    def build(self, quiet_ms: int, retries: Policy) -> scheduler.Scheduler:
         ports = scheduler.Ports(
             self.inbox, self.expander, self.checks, self.hotfixes, self.kube, open_pulls=self.reader
         )
         settings = scheduler.Settings(frozenset({ACTOR}), quiet_ms, retries, served=self.served)
-        return scheduler.Scheduler(self.client, self.objects, ports, settings, spending)
+        return scheduler.Scheduler(self.client, self.objects, ports, settings)
 
 
 @pytest.fixture
@@ -96,7 +96,7 @@ def lab(tmp_path: Path) -> Callable[..., Run]:
         state = ReconcilingLab(
             fake_redis(), LocalObjects(tmp_path / "objects"), Inbox(), Expander(plans), reader=reader, served=served
         )
-        return Run(state, state.build(quiet_ms, Policy(), None))
+        return Run(state, state.build(quiet_ms, Policy()))
 
     return make
 
@@ -104,7 +104,7 @@ def lab(tmp_path: Path) -> Callable[..., Run]:
 def _restarted(run: Run, reader: FakeReader | None, quiet_ms: int = 0) -> Run:
     assert isinstance(run.lab, ReconcilingLab)
     run.lab.reader = reader
-    return Run(run.lab, run.lab.build(quiet_ms, Policy(), None))
+    return Run(run.lab, run.lab.build(quiet_ms, Policy()))
 
 
 def _merging(run: Run) -> Run:
@@ -470,8 +470,7 @@ def test_the_service_scheduler_lists_its_open_pull_requests_through_the_lab_app(
         scheduler.REPOSITORY: f"https://github.com/{SLUG}.git",
     }
     client = fake_redis()
-    spending = budget.Budget(client, lambda: 0, budget.Policy(100.0, {}))
-    built = scheduler.build(environ, client, LocalObjects(tmp_path / "objects"), Consumer([]), spending)
+    built = scheduler.build(environ, client, LocalObjects(tmp_path / "objects"), Consumer([]))
     reader = built.ports.open_pulls
     assert isinstance(reader, open_pulls.OpenPulls) and reader.auth is stale_heads.app
     assert built.tick(NOW) == []
