@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1365 · 2026-12-03
+
+### 2026-12-03 · c16fa6642dae · #14836 · @nestorcolt
+
+**Swarm quota grid switches at 1024 and ellipsizes clipped cells with hover text**
+
+The Swarm tab's quota table now switches to its fixed-width column grid at 1024px instead of 768px, matching the agents table and design record, so it stays correctly laid out at laptop widths. Headers and cells that can't fit their text now truncate with an ellipsis and reveal the full text on hover via the existing tooltip mechanism, instead of painting over neighboring cells. No column is hidden and no sideways scrolling is introduced; between 768px and 1023px the table reverts to auto layout, matching existing agents table behavior there.
+
+### 2026-12-03 · cf06f9a1033b · #14799 · @nestorcolt
+
+**Remove the CI lab daily compute budget and class shedding**
+
+This change removes the daily compute budget and class-shedding logic from the CI lab scheduler, which previously blocked promotion and backfill jobs even when slots were free, as seen live at 4.44 percent daily allowance remaining. Scheduling now relies solely on available slots, priority, and solo ordering, with exactly-once runtime accounting preserved. It deletes related budget fields, schema configuration, and metrics, while retaining all priority, slot, capability, retry, and supersession behavior. This must deploy before the dependent chart and metric cleanup to avoid breaking consumers of the retired budget metrics.
+
 ## v2.17.1364 · 2026-12-03
 
 ### 2026-12-03 · a6de7227f7df · #14844 · @nestorcolt
