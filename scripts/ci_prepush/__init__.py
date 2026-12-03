@@ -9,7 +9,6 @@ from collections.abc import Callable
 from pathlib import Path
 
 from scripts.ci_mutation.scope import select_tests
-from scripts.feature_map import is_test_file
 
 STAMP = "ci_prepush"
 BASE = "origin/dev"
@@ -155,6 +154,8 @@ def _feature_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
     none when no test file changed or the repository holds no feature map and validator to check them against."""
     if not (root / FEATURE_MAP).is_file() or not (root / FEATURE_GRADER).is_file():
         return []
+    from scripts.feature_map import is_test_file
+
     touched = _git(root, "diff", "--name-only", "--no-renames", f"{base}...HEAD").splitlines()
     if not (names := [name for name in touched if is_test_file(name)]):
         return []

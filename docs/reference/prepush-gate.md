@@ -85,8 +85,14 @@ live checks, retired records) stay with CI. A pass prints
 `Feature markers: <n> tests in <m> test files match the feature map`. With no
 changed test file the stage is left out of the plan, so it costs nothing.
 
-On a one file change it measured 0.11 to 0.15 seconds, against 24 seconds for
-the full validator, which CI's lint job still runs on every pull request.
+On the workstation on 3 December,
+`python -m scripts.feature_map --root . --files tests/test_feature_map.py`
+took 0.14 to 0.15 seconds over three runs, and the gate's stage took 0.12
+seconds on two changed test files, against 24 seconds for
+`python -m scripts.feature_map --root .`, the full validator CI's lint job
+still runs on every pull request.
+`test_the_files_option_checks_one_repository_test_file_in_under_a_second` in
+`tests/test_feature_map.py` holds the one file check under one second in CI.
 
 | Refusal | Action |
 |---|---|
