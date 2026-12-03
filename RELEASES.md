@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1364 · 2026-12-03
+
+### 2026-12-03 · a6de7227f7df · #14844 · @nestorcolt
+
+**Prioritize hive outages above every other swarm task in master doctrine**
+
+This change adds a new "Hives" section to the master role profile (profiles/package/roles/master/CLAUDE.md), codifying that a hive outage takes top priority over every other swarm task or operator order until all hives serve agents again. It documents the master's direct fix path through a scouter's proof, code changes, and ArgoCD sync, explicitly never filed as an operator decision, plus a post merge/release hive health check. This matters because it locks in the operator's 3 December order as persistent doctrine across every swarm session, ensuring masters consistently treat hive outages as the highest priority without relying on memory or repeated instruction.
+
 ## v2.17.1363 · 2026-12-03
 
 ### 2026-12-03 · f4c71ad26ef1 · #14835 · @agenticore-app
