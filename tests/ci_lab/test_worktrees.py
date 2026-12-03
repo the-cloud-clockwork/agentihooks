@@ -325,7 +325,7 @@ def test_leased_trees_expose_git_context_without_fetching(
     assert _git(tree, "remote", "get-url", "origin").strip() == expected
     assert _git(tree, "rev-parse", "HEAD").strip() == head
     branch = _git(tree, "branch", "--show-current").strip()
-    assert branch
+    assert branch == f"lab-{head}"
     assert _git(tree, "rev-parse", branch).strip() == head
     assert _git(other, "branch", "--show-current").strip() != branch
     assert _git(tree, "rev-parse", "origin/dev").strip() == base
