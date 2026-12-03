@@ -152,6 +152,11 @@ markers = [
     "unit: Unit tests",
     "wall_clock: asserts an elapsed real time bound; the mutation stats pass deselects it",
     "codex_rollouts: runs the real Codex rollout lookup instead of the conftest stub",
+    "network: needs the public network; the CI lab test units deselect it and Actions runs it",
+    "browser: launches a Playwright browser; the CI lab test units deselect it and Actions runs it",
+    "docker: needs a docker daemon; the CI lab test units deselect it and Actions runs it",
+    "integration: needs a real nats-server",
+    "fakeredis: runs against an in process fake Redis",
 ]
 asyncio_mode = "auto"
 
