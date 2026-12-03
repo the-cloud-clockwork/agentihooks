@@ -85,7 +85,14 @@ class Timing:
 
     def bindings_for(self, function: ast.AST) -> dict[str, list[ast.expr]]:
         if function not in self.bindings:
-            self.bindings[function] = bindings_for(function)
+            bindings = bindings_for(function)
+            for call in ast.walk(function):
+                if isinstance(call, ast.Call) and (helper := self.functions.get(qualified(call.func))):
+                    arguments = dict(zip((arg.arg for arg in helper.args.args), call.args))
+                    arguments.update((keyword.arg, keyword.value) for keyword in call.keywords if keyword.arg)
+                    for name, argument in arguments.items():
+                        bindings.setdefault(qualified(argument), []).extend(bindings_for(helper).get(name, []))
+            self.bindings[function] = bindings
         return self.bindings[function]
 
     def arguments(
@@ -95,6 +102,22 @@ class Timing:
         arguments = {parameter.arg: value for parameter, value in zip(positional, call.args)}
         arguments.update((keyword.arg, keyword.value) for keyword in call.keywords if keyword.arg)
         return frozenset((helper, name, self.value(value, caller, seen)) for name, value in arguments.items())
+
+    def injected(self, function: ast.AST) -> bool:
+        nodes = list(ast.walk(function))
+        clocks = {
+            ast.dump(keyword.value)
+            for node in nodes
+            if isinstance(node, ast.Call) and qualified(node.func).split(".")[0] == "Deadline"
+            for keyword in node.keywords
+            if keyword.arg == "clock" and self.value(keyword.value, function) == 0
+        }
+        return any(
+            ast.dump(node.value) in clocks
+            for node in nodes
+            if isinstance(node, ast.Assign)
+            and any(qualified(target).endswith(".critical.clock") for target in node.targets)
+        )
 
     def value(self, node: ast.AST, function: ast.AST, seen: frozenset[tuple[Any, ...]] = frozenset()) -> int:
         key = (node, function)
@@ -112,6 +135,8 @@ class Timing:
             return max(
                 (self.value(value, function, seen) for value in self.bindings_for(function).get(node.id, [])), default=0
             )
+        if isinstance(node, ast.Attribute) and qualified(node).endswith(".deadline.remaining"):
+            return 0 if self.injected(function) else 2
         if isinstance(node, ast.BinOp):
             left, right = self.value(node.left, function, seen), self.value(node.right, function, seen)
             return 2 if isinstance(node.op, ast.Sub) and left == right == 1 else max(left, right)
