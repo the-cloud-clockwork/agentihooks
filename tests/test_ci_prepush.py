@@ -78,6 +78,86 @@ def test_a_changed_test_helper_selects_the_tests_beside_and_below_it(repo):
     ]
 
 
+LOGIN_TEST = "tests/test_login.py"
+QUOTED = 'import pytest\n\n\n@pytest.mark.feature("login")\ndef test_login():\n    assert True\n'
+LOGIN_MAP = (
+    '{"features": [{"id": "login", "origin": "inventory", "behaviour": "Login works.", "seam": "login",'
+    ' "tests": ["tests/test_login.py::test_login"]}]}\n'
+)
+
+
+@pytest.fixture
+def mapped(repo: Path) -> Path:
+    scripts = Path(ci_prepush.__file__).resolve().parents[1]
+    _commit(
+        repo,
+        {
+            "scripts/__init__.py": "",
+            "scripts/feature_map.py": (scripts / "feature_map.py").read_text(),
+            "scripts/locked_tests.py": (scripts / "locked_tests.py").read_text(),
+            "feature-map.json": LOGIN_MAP,
+            LOGIN_TEST: QUOTED,
+        },
+        "map",
+    )
+    _git(repo, "branch", "-f", "base")
+    return repo
+
+
+def _feature_step(root: Path, grade: Path) -> list[str]:
+    return dict(ci_prepush.plan(root, "base", grade))["feature markers"]
+
+
+@pytest.mark.feature("prepush-feature-markers")
+def test_the_feature_marker_step_refuses_a_changed_test_whose_marker_names_a_constant(
+    mapped: Path, tmp_path: Path
+) -> None:
+    constant = 'import pytest\n\nLOGIN = "login"\n\n\n@pytest.mark.feature(LOGIN)\ndef test_login():\n    assert True\n'
+    _commit(mapped, {LOGIN_TEST: constant, "tests/helpers.py": "R = 2\n"}, "constant")
+
+    step = _feature_step(mapped, tmp_path / "grade")
+    result = subprocess.run(step, cwd=mapped, capture_output=True, text=True, check=False)
+
+    assert step == [sys.executable, "-m", "scripts.feature_map", "--root", str(mapped), "--files", LOGIN_TEST]
+    assert result.returncode == 1
+    assert result.stderr.endswith(f"ValueError: {LOGIN_TEST}::test_login: feature marker requires an id\n")
+
+
+@pytest.mark.feature("prepush-feature-markers")
+def test_the_feature_marker_step_passes_a_changed_test_with_a_quoted_known_id(mapped: Path, tmp_path: Path) -> None:
+    _commit(mapped, {LOGIN_TEST: QUOTED + "\n\ndef test_plain():\n    assert True\n"}, "quoted")
+
+    step = _feature_step(mapped, tmp_path / "grade")
+    result = subprocess.run(step, cwd=mapped, capture_output=True, text=True, check=False)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "Feature markers: 2 tests in 1 test files match the feature map\n"
+
+
+@pytest.mark.feature("prepush-feature-markers")
+def test_the_feature_marker_step_runs_only_when_a_test_file_changed(mapped: Path, tmp_path: Path) -> None:
+    grade = tmp_path / "grade"
+    assert "feature markers" not in dict(ci_prepush.plan(mapped, "base", grade))
+    _commit(
+        mapped, {"scripts/beta.py": "B = 2\n", "tests/helpers.py": "R = 2\n", "scripts/test_tool.py": "T = 1\n"}, "x"
+    )
+    assert "feature markers" not in dict(ci_prepush.plan(mapped, "base", grade))
+
+    _commit(mapped, {"tests/sub/test_gamma.py": "G = 2\n", "tests/sub/login_test.py": "L = 1\n"}, "tests")
+
+    assert _feature_step(mapped, grade)[-3:] == ["--files", "tests/sub/login_test.py", "tests/sub/test_gamma.py"]
+
+
+@pytest.mark.feature("prepush-feature-markers")
+@pytest.mark.parametrize("held", ["feature-map.json", "scripts/feature_map.py"])
+def test_plan_adds_no_feature_marker_step_without_both_the_map_and_its_validator(
+    repo: Path, tmp_path: Path, held: str
+) -> None:
+    _commit(repo, {held: "{}\n", "tests/test_beta.py": "B = 3\n"}, "half")
+
+    assert "feature markers" not in dict(ci_prepush.plan(repo, "base", tmp_path / "grade"))
+
+
 def test_a_root_test_helper_selects_only_the_root_tests(repo):
     _commit(repo, {"tests/helpers.py": "R = 2\n"}, "root helper")
 
