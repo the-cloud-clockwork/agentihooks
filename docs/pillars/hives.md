@@ -42,8 +42,8 @@ agentihooks hive install          # user service that runs agentihooks hive run
   `hive add refused: hive <id> is headless; only a UI hive adds machines`. One machine runs one hive: a herdr machine
   already saved on the same host and SSH port under another label refuses the add with
   `<host> already runs hive <label>; one machine runs one hive, so grow it with more max agents`, where `<host>`
-  carries `:<port>` for a port other than 22. Hives that share one node address on different SSH ports are separate
-  machines. When a hive member
+  carries `:<port>` for a port other than 22, and a bracketed IPv6 host reads `[<host>]:<port>`. Hives that share one
+  node address on different SSH ports are separate machines. When a hive member
   already carries the label, the add keeps that member, saves the herdr entry again if it is gone, and mints and
   delivers nothing: `--url` and `--redis-url` are ignored, and its `added <target> to herdr as <label>` line means
   the herdr entry is saved, not that a credential was delivered. `hive remove` is the only way a machine's member is

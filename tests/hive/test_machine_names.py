@@ -102,18 +102,23 @@ def test_a_target_saved_under_another_label_is_not_added_to_herdr_again(admin):
         ("ssh://worker@[2001:db8::1]", "2001:db8::1"),
     ],
 )
+@pytest.mark.feature("hive-one-per-machine-by-port")
 def test_the_machine_of_an_ssh_target_is_its_host(target: str, host: str) -> None:
     assert machine.host(target) == host
 
 
-@pytest.mark.parametrize("target", ["ssh://worker@cloud.example:abc", "ssh://worker@cloud.example:99999"])
-def test_a_target_with_an_invalid_port_is_refused(target: str) -> None:
+@pytest.mark.parametrize(
+    "target", ["ssh://worker@cloud.example:abc", "ssh://worker@cloud.example:99999", "ssh://worker@[2001:db8::1"]
+)
+@pytest.mark.feature("hive-one-per-machine-by-port")
+def test_a_target_with_an_invalid_port_or_address_is_refused(target: str) -> None:
     with pytest.raises(auth.HiveError) as refused:
         machine.host(target)
 
     assert str(refused.value) == f"the SSH target {target!r} names no host"
 
 
+@pytest.mark.feature("hive-one-per-machine-by-port")
 def test_a_saved_machine_with_an_invalid_port_does_not_stop_the_add(admin: "FakeRedis") -> None:
     run = Run([{"id": "a1", "label": "broken", "target": "ssh://worker@203.0.113.9:abc"}])
 
