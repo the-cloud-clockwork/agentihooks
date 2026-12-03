@@ -7,6 +7,7 @@ from collections import OrderedDict
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -290,8 +291,86 @@ def test_a_second_lease_of_the_same_head_reuses_the_tree(
     assert _registered(trees.mirror.store) == [str(first)]
     assert (first / "a").read_text() == "a"
     assert _git(first, "rev-parse", "HEAD").strip() == head
-    assert _git(first, "rev-parse", "--abbrev-ref", "HEAD") == "HEAD\n"
+    assert _git(first, "branch", "--show-current").strip()
     assert capfd.readouterr() == ("", "")
+
+
+@pytest.mark.feature("lab-test-tree-git-context")
+@pytest.mark.parametrize(
+    ("repository", "node_origin", "source"),
+    [
+        ("https://github.com/acme/repo.git", "https://github.com/other/cache.git", "repository"),
+        ("", "https://github.com/acme/repo.git", "node"),
+        (None, "", "remote"),
+    ],
+)
+def test_leased_trees_expose_git_context_without_fetching(
+    tmp_path: Path, origin: Path, repository: str | None, node_origin: str, source: str
+) -> None:
+    base = _commit(origin, "a", "base")
+    head = _commit(origin, "b", "head")
+    mirror = replace(_mirror(tmp_path, origin, head), repository=repository)
+    _git(mirror.node, "update-ref", "refs/heads/dev", base)
+    _git(mirror.node, "config", "remote.origin.url", node_origin)
+    node_refs = _git(mirror.node, "show-ref")
+    expected = {"repository": repository, "node": node_origin, "remote": mirror.remote}[source]
+    trees = worktrees.Worktrees(mirror=mirror, root=tmp_path / "trees", capacity=2)
+
+    with patch("scripts.ci_lab.worktrees.subprocess.run", wraps=subprocess.run) as run:
+        tree, fetched = trees.lease(head)
+        other, _ = trees.lease(base)
+
+    assert fetched is False
+    assert all("fetch" not in call.args[0] for call in run.call_args_list)
+    assert _git(tree, "remote", "get-url", "origin").strip() == expected
+    assert _git(tree, "rev-parse", "HEAD").strip() == head
+    branch = _git(tree, "branch", "--show-current").strip()
+    assert branch
+    assert _git(tree, "rev-parse", branch).strip() == head
+    assert _git(other, "branch", "--show-current").strip() != branch
+    assert _git(tree, "rev-parse", "origin/dev").strip() == base
+    assert _git(other, "rev-parse", "HEAD").strip() == base
+    assert _git(mirror.node, "show-ref") == node_refs
+    assert _git(mirror.node, "config", "remote.origin.url").strip() == node_origin
+
+
+@pytest.mark.feature("lab-test-tree-git-context")
+def test_leases_keep_the_local_dev_snapshot_when_the_node_advances(tmp_path: Path, origin: Path) -> None:
+    base = _commit(origin, "a", "base")
+    head = _commit(origin, "b", "head")
+    mirror = _mirror(tmp_path, origin, head)
+    _git(mirror.node, "update-ref", "refs/heads/dev", base)
+    trees = worktrees.Worktrees(mirror=mirror, root=tmp_path / "trees", capacity=2)
+    first, _ = trees.lease(head)
+    _git(mirror.node, "update-ref", "refs/heads/dev", head)
+    second, _ = trees.lease(base)
+    assert _git(first, "rev-parse", "origin/dev").strip() == base
+    assert _git(second, "rev-parse", "origin/dev").strip() == base
+
+
+@pytest.mark.feature("lab-test-tree-git-context")
+def test_eviction_removes_only_the_leased_branch_and_allows_recutting(tmp_path: Path, origin: Path) -> None:
+    base = _commit(origin, "a", "base")
+    head = _commit(origin, "b", "head")
+    mirror = _mirror(tmp_path, origin, head)
+    trees = worktrees.Worktrees(mirror=mirror, root=tmp_path / "trees", capacity=1)
+    first, _ = trees.lease(base)
+    branch = _git(first, "branch", "--show-current").strip()
+    assert branch
+    _git(mirror.store, "branch", "keep", base)
+    trees.release(base)
+    second, _ = trees.lease(head)
+    assert not first.exists()
+    assert branch not in _git(mirror.store, "for-each-ref", "--format=%(refname:short)", "refs/heads").splitlines()
+    assert _git(mirror.store, "rev-parse", "keep").strip() == base
+    owned, _ = trees.own(head, base)
+    assert _git(owned, "branch", "--show-current") == ""
+    trees.drop(owned)
+    assert _git(second, "rev-parse", "HEAD").strip() == head
+    trees.release(head)
+    recut, _ = trees.lease(base)
+    assert _git(recut, "branch", "--show-current").strip() == branch
+    assert _git(recut, "rev-parse", "HEAD").strip() == base
 
 
 def test_a_leased_tree_is_read_only_and_leaves_symlink_targets_alone(tmp_path: Path, origin: Path) -> None:
