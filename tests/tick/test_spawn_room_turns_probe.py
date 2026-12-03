@@ -29,6 +29,16 @@ def _busy() -> Iterator[None]:
         thread.join(30.0)
 
 
+@pytest.fixture(autouse=True)
+def _settle_steps() -> Iterator[None]:
+    yield
+    with room.engine._RUNNING_LOCK:
+        threads = tuple(room.engine._RUNNING.values())
+    for thread in threads:
+        thread.join(10.0)
+        assert not thread.is_alive()
+
+
 @pytest.mark.parametrize("turn", range(60))
 def test_turn(turn: int) -> None:
     if turn % 2:
