@@ -101,7 +101,7 @@ def trees(root, name):
     return [tree for tree in found if tree is not None]
 
 
-def gate_refusal(tree: Tree, budget: Callable[[], float]) -> str | None:
+def gate_refusal(tree: Tree, budget: "Callable[[], float]") -> str | None:
     if not (tree.path / PREPUSH).is_file():
         return None
     from scripts.ci_prepush import passed
