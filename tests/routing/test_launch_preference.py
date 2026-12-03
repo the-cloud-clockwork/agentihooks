@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -119,7 +120,7 @@ def test_preferred_reads_the_preference_file_with_the_exact_utf8_codec(
     seen: dict[str, object] = {}
     original = Path.read_text
 
-    def spy(self: Path, *args: object, **kwargs: object) -> str:
+    def spy(self: Path, *args: Any, **kwargs: Any) -> str:
         if self == target:
             seen["encoding"] = kwargs.get("encoding")
         return original(self, *args, **kwargs)
@@ -137,7 +138,7 @@ def test_remember_writes_the_preference_file_with_the_exact_utf8_codec(
     seen: dict[str, object] = {}
     original = Path.write_text
 
-    def spy(self: Path, *args: object, **kwargs: object) -> int:
+    def spy(self: Path, *args: Any, **kwargs: Any) -> int:
         if self.name.endswith(".tmp"):
             seen["encoding"] = kwargs.get("encoding")
         return original(self, *args, **kwargs)

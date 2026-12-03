@@ -1027,7 +1027,10 @@ def test_automatic_with_a_fresh_bare_preference_returns_the_forced_native_tuple(
         return {"A": "1"}, account
 
     monkeypatch.setattr(router, "_native_default_account", fake_native_default_account)
-    sentinel_run = object()
+
+    def sentinel_run(*args: object) -> None:
+        return None
+
     result = router._automatic({"A": "0"}, True, sentinel_run, "")
     assert native_calls == [({"A": "0"}, sentinel_run)]
     assert result == ({"A": "1"}, account, "forced", 0, "?", "native-default")
@@ -1053,7 +1056,10 @@ def test_automatic_pool_success_remembers_the_pool_and_returns_the_route_tuple(
     monkeypatch.setattr(router, "credential", lambda chosen, environ: chosen)
     monkeypatch.setattr(launch_preference, "remember", lambda *args: remembered.append(args))
 
-    result = router._automatic(active, False, object(), "ex")
+    def sentinel_run(*args: object) -> None:
+        return None
+
+    result = router._automatic(active, False, sentinel_run, "ex")
 
     assert remembered == [("codex", "pool", active)]
     assert result == (active, account, "open", 3, "6", "")
@@ -1082,7 +1088,9 @@ def test_automatic_pool_refusal_falls_back_to_bare_and_remembers_it(monkeypatch:
     monkeypatch.setattr(router, "_native_default_account", fake_native_default_account)
     monkeypatch.setattr(launch_preference, "remember", lambda *args: remembered.append(args))
 
-    sentinel_run = object()
+    def sentinel_run(*args: object) -> None:
+        return None
+
     result = router._automatic({"A": "0"}, False, sentinel_run, "ex")
 
     assert native_calls == [({"A": "0"}, sentinel_run)]
