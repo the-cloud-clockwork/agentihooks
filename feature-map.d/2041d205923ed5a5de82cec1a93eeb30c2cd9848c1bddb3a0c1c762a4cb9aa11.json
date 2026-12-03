@@ -1,0 +1,14 @@
+{
+  "id": "protected-grader-baseline-cancel-non-gate",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-grader-accept-baseline-cancel",
+  "behaviour": "The protected grader admits a head's not_gates declaration for the job named mutation-baseline-cancel in the workflow that holds Gate — Required only while that job needs exactly mutation-plan and mutation-plan is a need of Gate — Required, so a pull request may add that cancellation job outside the required needs. Every other job declared only in the head stays refused as a pull request job that is not a need of Gate — Required, and so does the cancel job when it needs anything else or when mutation-plan is no Gate Required need.",
+  "seam": "scripts.gate_protected.grade over the head workflows and wiring config, through its non gate admissions and scripts.ci_wiring.check",
+  "tests": [
+    "tests/test_gate_protected_baseline_cancel.py::test_the_consumer_cancel_job_declared_only_in_the_head_grades_clean",
+    "tests/test_gate_protected_baseline_cancel.py::test_any_other_job_declared_only_in_the_head_stays_refused",
+    "tests/test_gate_protected_baseline_cancel.py::test_the_cancel_job_needing_anything_but_the_mutation_plan_stays_refused",
+    "tests/test_gate_protected_baseline_cancel.py::test_the_cancel_job_stays_refused_while_the_mutation_plan_is_no_gate_need",
+    "tests/test_gate_protected_baseline_cancel.py::test_the_repository_admits_only_the_reviewed_cancel_job_declared_in_the_head"
+  ]
+}
