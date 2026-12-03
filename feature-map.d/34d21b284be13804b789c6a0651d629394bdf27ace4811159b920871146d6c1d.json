@@ -15,6 +15,7 @@
     "tests/test_gate_protected_lab_authority.py::test_the_merge_group_rendering_cut_grades_green_beside_a_pull_request_lab_verdict_job",
     "tests/test_gate_protected_lab_authority.py::test_a_clause_moved_onto_the_authority_job_without_needing_it_is_red",
     "tests/test_gate_protected_lab_authority.py::test_a_head_dropping_the_wired_cut_job_while_the_shards_read_it_is_red",
+    "tests/test_gate_protected_lab_authority.py::test_a_wired_shard_reading_the_authority_job_without_needing_it_is_red",
     "tests/test_gate_protected_lab_authority.py::test_a_shard_moved_back_onto_the_lab_verdict_job_grades_green",
     "tests/test_gate_protected_lab_authority.py::test_a_head_reverting_the_whole_wiring_grades_green",
     "tests/test_gate_protected_lab_authority.py::test_a_clause_moved_back_without_needing_the_lab_verdict_job_is_red",

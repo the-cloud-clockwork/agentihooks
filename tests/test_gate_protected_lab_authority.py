@@ -272,6 +272,15 @@ def test_a_head_dropping_the_wired_cut_job_while_the_shards_read_it_is_red() -> 
 
 @pytest.mark.feature("protected-grader-quick-lab-authority-job")
 @pytest.mark.parametrize("gate", SHARDS)
+def test_a_wired_shard_reading_the_authority_job_without_needing_it_is_red(gate: str) -> None:
+    base, config, head, head_config, actors = _from_wired()
+    job = head["test.yml"]["jobs"][gate]
+    job["needs"] = [need for need in job["needs"] if need != QUICK]
+    assert gate_protected.grade(base, config, head, head_config, actors) == [_refused(gate)]
+
+
+@pytest.mark.feature("protected-grader-quick-lab-authority-job")
+@pytest.mark.parametrize("gate", SHARDS)
 def test_a_shard_moved_back_onto_the_lab_verdict_job_grades_green(gate: str) -> None:
     base, config, head, head_config, actors = _from_wired()
     _move(head["test.yml"]["jobs"][gate], gate, QUICK, VERDICT)
