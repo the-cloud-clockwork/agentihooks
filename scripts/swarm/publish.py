@@ -240,6 +240,18 @@ def continuation_task(repo: Path, task: dict, scoped: dict, branch: str) -> dict
     return {**scoped, "branch": recorded}
 
 
+def prerequisite_task(root: Path, task: dict[str, Any], branch: str) -> dict[str, Any]:
+    if branch == task.get("branch"):
+        return task
+    for url, scope in (task.get("pull_scopes") or {}).items():
+        if scope.get("kind") != "prerequisite" or not scope.get("scope", "").strip():
+            continue
+        remote = git(root, "remote", "get-url", "origin")
+        if publish_queue.open_head(remote, url) == branch:
+            return {**task, "branch": branch, "pr_url": url, "publish_prerequisite": True}
+    return task
+
+
 def publishing_root(
     repo: str, task: dict[str, Any], agent: AgentRecord, cwd: Path | None = None
 ) -> tuple[Path | None, Path, dict[str, Any]]:
@@ -261,6 +273,7 @@ def publishing_root(
         if root is None:
             return existing(primary, scoped, agent), primary, scoped
         branch = require_branch(git(root, "branch", "--show-current"))
+        scoped = prerequisite_task(root, scoped, branch)
         scoped = continuation_task(primary, task, scoped, branch)
         own = re.fullmatch(rf"{re.escape(naming.plain(agent.name))}(?:-\d+)?", branch)
         if not (own or branch == scoped.get("branch")):
@@ -649,9 +662,10 @@ def publish(
             ["agentihooks", "swarm", slug, "publish", "--message", message, *route_flags(lab), "--", *files]
         )
         fields["branch"] = delivery_branch(root, scoped, fields["branch"], agent)
-        ledger.update_task(
-            slug, agent.task, branch_record(fields, primary, drop_repository(task, primary)), by=agent.name
-        )
+        if not scoped.get("publish_prerequisite"):
+            ledger.update_task(
+                slug, agent.task, branch_record(fields, primary, drop_repository(task, primary)), by=agent.name
+            )
         stage_files(root, selected)
         changed = bool(git(root, "diff", "--cached", "--name-only", "-z"))
         if changed:

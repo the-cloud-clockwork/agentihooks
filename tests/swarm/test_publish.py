@@ -393,6 +393,75 @@ def test_publish_declared_prerequisite_preserves_final_binding(
     assert scenario.queries == [{"url": scenario.url}, {"owner": "example", "name": "repo", "branch": "prerequisite"}]
 
 
+@pytest.mark.feature("swarm-publish-declared-prerequisite")
+@pytest.mark.parametrize("invalid", ["undeclared", "kind", "scope", "blank", "closed", "fork", "repository", "head"])
+def test_publish_invalid_prerequisite_refuses_before_mutation(
+    declared_publication: SimpleNamespace, invalid: str
+) -> None:
+    from copy import deepcopy
+
+    from scripts.swarm import publish
+    from scripts.swarm.store import SwarmError
+
+    scenario = declared_publication
+    publication = scenario.publication
+    declaration = publication.task["pull_scopes"][scenario.url]
+    if invalid == "undeclared":
+        publication.task["pull_scopes"] = {}
+    elif invalid in ("kind", "scope", "blank"):
+        declaration[{"kind": "kind", "scope": "scope", "blank": "scope"}[invalid]] = {
+            "kind": "final",
+            "scope": "",
+            "blank": " ",
+        }[invalid]
+    else:
+        scenario.pull.update(
+            {
+                "closed": {"state": "CLOSED"},
+                "fork": {"isCrossRepository": True},
+                "repository": {"repository": {"nameWithOwner": "example/other"}},
+                "head": {"headRefName": "unrelated"},
+            }[invalid]
+        )
+    before = deepcopy(publication.task)
+
+    with pytest.raises(SwarmError, match="does not belong to this task"):
+        publish.publish(
+            "swarm", publication.agent, str(publication.repo), publication.ledger, "Change chosen", ["chosen.txt"]
+        )
+
+    assert git(scenario.root, "rev-parse", "HEAD") == scenario.original
+    assert git(scenario.root, "diff", "--cached", "--name-only") == ""
+    assert git(scenario.root, "ls-remote", "origin", "refs/heads/prerequisite").split()[0] == scenario.original
+    assert publication.task == before
+    assert publication.updates == []
+
+
+@pytest.mark.feature("swarm-publish-declared-prerequisite")
+def test_failed_prerequisite_grading_preserves_final_binding(
+    declared_publication: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from copy import deepcopy
+
+    from scripts.swarm import publish
+    from scripts.swarm.store import SwarmError
+
+    scenario = declared_publication
+    publication = scenario.publication
+    before = deepcopy(publication.task)
+    monkeypatch.setenv("PUBLISH_GATE_FAIL", "1")
+
+    with pytest.raises(SwarmError, match="deliberate gate failure"):
+        publish.publish(
+            "swarm", publication.agent, str(publication.repo), publication.ledger, "Change chosen", ["chosen.txt"]
+        )
+
+    assert git(scenario.root, "ls-remote", "origin", "refs/heads/prerequisite").split()[0] == scenario.original
+    assert git(scenario.final, "ls-remote", "origin", "refs/heads/engineer-test").split()[0] == scenario.original
+    assert publication.task == before
+    assert publication.updates == []
+
+
 @pytest.mark.parametrize("repository_branch", [False, True])
 @pytest.mark.parametrize("cwd", ["worktree", "primary"])
 def test_publish_refuses_a_registered_branch_mismatch_before_any_mutation(
