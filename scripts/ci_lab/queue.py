@@ -10,12 +10,13 @@ from scripts.ci_lab.delivery import CLASSES
 from scripts.ci_lab.outcomes import LOST, UNGRADED
 from scripts.ci_lab.units import Unit
 
-__all__ = ["BAND", "PAGE", "PREFIX", "RANKS", "RETENTION_MS", "UNRANKED", "Job", "Queue", "Requirement"]
+__all__ = ["BAND", "LAG", "PAGE", "PREFIX", "RANKS", "RETENTION_MS", "UNRANKED", "Job", "Queue", "Requirement"]
 
 PREFIX = "agentihooks-ci:queue:"
 RANKS = len(CLASSES)
 UNRANKED = RANKS
 BAND = 2**40
+LAG = BAND // 2
 PAGE = 64
 BATCH = 500
 RETENTION_MS = 6 * 60 * 60 * 1000
@@ -287,6 +288,10 @@ class Queue:
         for job in jobs:
             self._drop(keys=[_job(job), *keys], args=[job], client=pipe)
         return [job for job, dropped in zip(jobs, pipe.execute()) if dropped]
+
+    def demote(self, head: str) -> list[str]:
+        """Stand in for the red proof: marks nothing."""
+        return []
 
     def pending(self) -> list[str]:
         return list(self.client.zrange(_key("pending"), 0, -1))
