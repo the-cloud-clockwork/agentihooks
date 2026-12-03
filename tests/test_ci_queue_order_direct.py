@@ -147,3 +147,34 @@ def test_direct_admission_rejects_an_altered_job_before_normalizing(
     candidate["queue-order"]["steps"][step][field] = replacement
     with pytest.raises(ValueError):
         ci_gate_queue._ordered(candidate)
+
+
+@pytest.mark.feature("queue-head-admission-protected")
+def test_direct_normalization_rejects_admission_without_dynamic_contexts(direct_jobs: tuple[Jobs, Jobs]) -> None:
+    _, candidate = direct_jobs
+    workflows = {"test.yml": {"jobs": candidate}}
+    before = deepcopy(workflows)
+    with pytest.raises(ValueError):
+        ci_gate_queue.normalize(workflows)
+    assert workflows == before
+
+
+@pytest.mark.feature("queue-head-admission-protected")
+def test_direct_normalization_copies_the_reviewed_pair_and_restores_only_admission(
+    direct_jobs: tuple[Jobs, Jobs],
+) -> None:
+    original, candidate = direct_jobs
+    inventory = ci_gate_queue.REQUIRED | ci_gate_queue.SKIPPED | {"unit", "unit-lost", "unit-rerun", "queue-fail-fast"}
+    additions = {
+        "gate-required": {"name": ci_gate_queue.SUMMARY_NAME, "runs-on": "light", "needs": sorted(inventory)},
+        "queue-fail-fast": ci_gate_queue.watcher("light"),
+        "reuse": {"if": "github.event_name != 'merge_group' && github.event_name != 'pull_request'"},
+    }
+    candidate.update(deepcopy(additions))
+    original.update(deepcopy(additions))
+    original["gate-required"]["name"] = "Gate — Required"
+    original["queue-fail-fast"]["name"] = "queue-fail-fast"
+    workflows = {"test.yml": {"jobs": candidate}}
+    before = deepcopy(workflows)
+    assert ci_gate_queue.normalize(workflows) == {"test.yml": {"jobs": original}}
+    assert workflows == before
