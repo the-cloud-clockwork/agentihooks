@@ -108,6 +108,7 @@ MOVED = {
     ("test.yml", "type-gate"): QUEUED,
     ("test.yml", "type-gate-tree"): QUEUED,
     ("test.yml", "select"): LIGHT,
+    ("test.yml", "lab-authority"): LIGHT,
     ("test.yml", "lab-verdict"): LIGHT,
     ("test.yml", "shard-check"): LIGHT,
     ("test.yml", "sonar"): LIGHT,

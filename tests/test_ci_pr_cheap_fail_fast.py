@@ -102,7 +102,7 @@ def test_the_failed_check_is_annotated_before_the_same_run_is_cancelled(tmp_path
 @pytest.mark.feature("pr-cheap-fail-fast")
 def test_selected_tests_keep_parallel_dependencies_and_independent_failure_signal() -> None:
     jobs = _jobs()
-    assert jobs["unit-selected"]["needs"] == ["select", "lab-verdict"]
+    assert jobs["unit-selected"]["needs"] == ["select", "lab-authority"]
     assert jobs["unit-selected"]["strategy"]["fail-fast"] is False
     assert jobs["unit-selected"]["permissions"] == {"contents": "read"}
     assert jobs["select"]["permissions"] == {"actions": "read", "contents": "read"}
