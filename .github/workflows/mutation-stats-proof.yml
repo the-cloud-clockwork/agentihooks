@@ -58,12 +58,13 @@ jobs:
           fi
       - name: Install the pinned nats server for the bus backend tests
         uses: ./.github/actions/nats-server
-      - name: Restore only the baseline collector implementation
-        if: matrix.mode == 'before'
+      - name: Select the measured workflow setup implementation
         run: |
-          while IFS= read -r path; do
-            git show "$MUTATION_STATS_BASE:$path" > "$path"
-          done < <(git diff --name-only "$MUTATION_STATS_BASE" HEAD -- scripts/ci_mutation)
+          revision=HEAD
+          [[ "$MUTATION_STATS_VARIANT" != before ]] || revision="$MUTATION_STATS_BASE"
+          for path in scripts/ci_wiring.py tests/test_ci_gate_workflow.py; do
+            git show "$revision:$path" > "$path"
+          done
       - name: Collect one stats part for every mutation shard
         run: python -m pytest tests/mutation_stats_probe.py -n 0 -s --tb=short
       - name: Upload statistics timing and semantic evidence
@@ -72,5 +73,6 @@ jobs:
         with:
           name: mutation-stats-${{ matrix.repeat }}-${{ matrix.mode }}
           path: ${{ env.PROOF_REPORT_DIR }}
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 7

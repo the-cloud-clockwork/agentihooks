@@ -54,7 +54,7 @@ def instrument_cache(folder: Path) -> None:
     cache = importlib.import_module("scripts.ci_mutation.stats_cache")
     for name in ("for_test", "matches", "discovery"):
         setattr(cache.StatsInputs, name, timed(getattr(cache.StatsInputs, name), f"StatsInputs.{name}", folder))
-    yaml.safe_load = timed(yaml.safe_load, "yaml.safe_load", folder)
+    yaml.load = timed(yaml.load, "yaml.load", folder)
 
 
 def worker(arguments: list[str]) -> None:
@@ -113,6 +113,10 @@ def test_profile_recorded_mutation_statistics(tmp_path: Path) -> None:
         "variant": os.environ.get("MUTATION_STATS_VARIANT", "profile"),
         "lock_sha256": hashlib.sha256((root / ".github/test-requirements.lock").read_bytes()).hexdigest(),
         "workload_sha256": hashlib.sha256((root / source).read_bytes()).hexdigest(),
+        "setup_sha256": {
+            name: hashlib.sha256((root / name).read_bytes()).hexdigest()
+            for name in ("scripts/ci_wiring.py", "tests/test_ci_gate_workflow.py")
+        },
         "collector_sha256": {
             str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest()
             for path in sorted((root / "scripts/ci_mutation").glob("*.py"))
@@ -135,7 +139,8 @@ def test_profile_recorded_mutation_statistics(tmp_path: Path) -> None:
                 "PYTHONDONTWRITEBYTECODE": "1",
             },
         ),
-        patch.object(runner, "run_process", profiled_command),
+        patch.object(runner, "run_process", timed(profiled_command, "runner.run_process", folder)),
+        patch.object(runner, "prepare_workspace", timed(runner.prepare_workspace, "runner.prepare_workspace", folder)),
     ):
         report = runner.run_gate(
             root,

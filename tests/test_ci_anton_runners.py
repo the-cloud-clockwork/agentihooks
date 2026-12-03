@@ -34,6 +34,7 @@ MOVED = {
     ("ci-lab-image.yml", "image"): STANDARD,
     ("ci-lab-image.yml", "refresh"): LIGHT,
     ("mutation-line-selection-proof.yml", "compare"): BATCH,
+    ("mutation-stats-proof.yml", "collect"): BATCH,
     ("test.yml", "docs"): QUEUED,
     ("mutation-refinement-proof.yml", "planning"): LIGHT,
     ("access-audit.yml", "audit"): LIGHT,
