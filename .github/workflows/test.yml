@@ -4606,7 +4606,6 @@ jobs:
         if: steps.collect.outputs.collected == 'true'
         env:
           BASES: ${{ steps.plan.outputs.bases }}
-          MUTATION_STATS_CACHE: ${{ github.workspace }}/.mutation-stats-cache
           PARTS: ${{ steps.plan.outputs.stats_parts }}
           PYTHONUNBUFFERED: "1"
         run: |
