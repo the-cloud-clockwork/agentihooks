@@ -1,12 +1,13 @@
 import subprocess
 import sys
 import threading
+from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
 
 import fakeredis
 import pytest
-from redis.exceptions import ConnectionError, NoPermissionError, ResponseError, TimeoutError
+from redis.exceptions import ConnectionError, DataError, NoPermissionError, ResponseError, TimeoutError, WatchError
 
 from scripts.events.redis_state import RedisStateStore
 from scripts.hive import daemon, registry
@@ -100,13 +101,17 @@ def test_a_refused_step_write_keeps_the_timer_running(
     member_loop: tuple[threading.Event, list[float]],
     capsys: pytest.CaptureFixture[str],
     error: type[ResponseError],
+    tmp_path: Path,
 ) -> None:
     redis = fakeredis.FakeRedis(decode_responses=True)
     stop, _ = member_loop
+    marker = tmp_path / "ready"
+    monkeypatch.setenv("HIVE_READY_FILE", str(marker))
     monkeypatch.setattr(daemon, "beat", Mock(side_effect=error("write refused for member:quota")))
 
     def wait(delay: float, state: object, timeout: float) -> None:
         assert not stop.is_set()
+        assert not marker.exists()
         raise KeyboardInterrupt
 
     monkeypatch.setattr(daemon, "scheduled_wait", wait)
@@ -116,7 +121,7 @@ def test_a_refused_step_write_keeps_the_timer_running(
 
 
 @pytest.mark.feature("hive-daemon-survives-refused-write")
-@pytest.mark.parametrize("error", [ConnectionError, TimeoutError, ValueError])
+@pytest.mark.parametrize("error", [ConnectionError, TimeoutError, ValueError, DataError, WatchError])
 def test_transport_reconnect_and_programming_errors_keep_their_existing_boundary(
     monkeypatch: pytest.MonkeyPatch,
     member_loop: tuple[threading.Event, list[float]],
@@ -127,7 +132,7 @@ def test_transport_reconnect_and_programming_errors_keep_their_existing_boundary
     connect = Mock(side_effect=[(first, first), (second, second)])
     monkeypatch.setattr(daemon, "beat", Mock(side_effect=error("failed")))
     monkeypatch.setattr(daemon, "_back_off", Mock(side_effect=KeyboardInterrupt))
-    expected = ValueError if error is ValueError else KeyboardInterrupt
+    expected = error if issubclass(error, (ValueError, DataError, WatchError)) else KeyboardInterrupt
     with pytest.raises(expected):
         daemon.run(connect)
     assert connect.call_count == 1
@@ -135,8 +140,9 @@ def test_transport_reconnect_and_programming_errors_keep_their_existing_boundary
 
 
 @pytest.mark.feature("hive-daemon-survives-refused-write")
+@pytest.mark.parametrize("step", ["timer", "beat"])
 def test_repeated_refused_writes_raise_one_health_finding_until_recovery(
-    monkeypatch: pytest.MonkeyPatch, member_loop: tuple[threading.Event, list[float]]
+    monkeypatch: pytest.MonkeyPatch, member_loop: tuple[threading.Event, list[float]], step: str
 ) -> None:
     redis = fakeredis.FakeRedis(decode_responses=True)
     stop, _ = member_loop
@@ -153,7 +159,7 @@ def test_repeated_refused_writes_raise_one_health_finding_until_recovery(
         outcomes.append([found.kind for found in current])
         if beats == 4:
             assert current[0].measure == 3
-            assert "scheduler:revision" in " ".join(current[0].evidence)
+            assert "refused-key" in " ".join(current[0].evidence)
             stored = registry.show(redis, hive)
             assert stored is not None
             record = stored["daemon_write_failures"]
@@ -162,14 +168,16 @@ def test_repeated_refused_writes_raise_one_health_finding_until_recovery(
             stored = registry.show(redis, hive)
             assert stored is not None and stored["daemon_write_failures"] == []
             raise KeyboardInterrupt
+        if step == "beat" and beats <= 3:
+            raise NoPermissionError("write refused for refused-key")
 
     calls = 0
 
     def wait(delay: float, state: object, timeout: float) -> None:
         nonlocal calls
         calls += 1
-        if calls <= 3:
-            raise NoPermissionError("write refused for scheduler:revision")
+        if step == "timer" and calls <= 3:
+            raise NoPermissionError("write refused for refused-key")
 
     monkeypatch.setattr(daemon, "beat", beat)
     monkeypatch.setattr(daemon, "scheduled_wait", wait)
@@ -238,7 +246,9 @@ def test_transport_loss_while_reporting_keeps_the_reconnect_boundary(
 
 @pytest.mark.feature("hive-daemon-survives-refused-write")
 def test_a_keyless_direct_write_refusal_reports_its_real_key(
-    monkeypatch: pytest.MonkeyPatch, member_loop: tuple[threading.Event, list[float]], capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch,
+    member_loop: tuple[threading.Event, list[float]],
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     from scripts.hive import orders
 
@@ -271,3 +281,23 @@ def test_a_keyless_direct_write_refusal_reports_its_real_key(
     with pytest.raises(KeyboardInterrupt):
         daemon.run(lambda: (redis, waiter))
     assert denied_key in capsys.readouterr().err
+
+
+@pytest.mark.feature("hive-daemon-survives-refused-write")
+def test_a_fresh_daemon_heartbeat_clears_the_previous_daemons_failure(
+    monkeypatch: pytest.MonkeyPatch, member_loop: tuple[threading.Event, list[float]]
+) -> None:
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    registry.register(redis, "member", "worker", [])
+    registry.beat(
+        redis,
+        "member",
+        {"daemon_write_failures": [{"step": "timer", "error": "previous scheduler refusal", "count": 3}]},
+    )
+    monkeypatch.setattr(
+        daemon, "observe", lambda **kwargs: {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
+    )
+    daemon.JOINED.discard("member")
+    daemon.beat(redis, "member")
+    stored = registry.show(redis, "member")
+    assert stored is not None and stored["daemon_write_failures"] == []

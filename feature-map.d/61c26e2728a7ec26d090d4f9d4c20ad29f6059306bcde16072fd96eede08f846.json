@@ -2,7 +2,7 @@
   "id": "hive-daemon-survives-refused-write",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-daemon-survives-refused-write",
-  "behaviour": "A refused Redis timer or beat write is logged with its key while the hive daemon and its live agents keep running. Repeated failures are bounded and reported as a health finding until recovery. Transport errors retain reconnect backoff and programming errors still escape.",
+  "behaviour": "A refused Redis timer or beat write is logged with its key while the hive daemon and its live agents keep running. Repeated failures are bounded and reported as a health finding until recovery. Transport errors retain reconnect backoff and client argument errors, transaction conflicts and other Python errors still escape.",
   "seam": "scripts.hive.daemon.run and scripts.swarm.health.quiet_hives.findings",
   "tests": [
     "tests/hive/test_daemon_write_failures.py::test_a_refused_timer_revision_write_keeps_the_member_and_its_live_agent_running",
@@ -11,6 +11,7 @@
     "tests/hive/test_daemon_write_failures.py::test_repeated_refused_writes_raise_one_health_finding_until_recovery",
     "tests/hive/test_daemon_write_failures.py::test_a_refused_failure_report_is_retried_without_stopping_the_member",
     "tests/hive/test_daemon_write_failures.py::test_transport_loss_while_reporting_keeps_the_reconnect_boundary",
-    "tests/hive/test_daemon_write_failures.py::test_a_keyless_direct_write_refusal_reports_its_real_key"
+    "tests/hive/test_daemon_write_failures.py::test_a_keyless_direct_write_refusal_reports_its_real_key",
+    "tests/hive/test_daemon_write_failures.py::test_a_fresh_daemon_heartbeat_clears_the_previous_daemons_failure"
   ]
 }
