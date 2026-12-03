@@ -3968,7 +3968,8 @@
       "tests": [
         "tests/hive/test_spoke.py::test_an_admission_answered_in_time_gives_its_claim_back_when_the_launch_reading_has_no_room",
         "tests/hive/test_lanes.py::test_a_burst_of_late_admissions_launches_only_while_the_host_reading_has_room",
-        "tests/hive/test_workstation.py::test_a_master_spoke_launches_on_its_take_reading_with_no_second_reading"
+        "tests/hive/test_workstation.py::test_a_master_spoke_launches_on_its_take_reading_with_no_second_reading",
+        "tests/hive/test_spoke.py::test_a_launch_time_room_refusal_on_the_last_delivery_dead_letters_the_offer"
       ]
     },
     {
@@ -3985,7 +3986,9 @@
         "tests/hive/test_spoke.py::test_a_hive_count_keeps_only_the_launches_some_spoke_has_not_read_since",
         "tests/hive/test_spoke.py::test_a_spoke_counts_offers_only_other_spokes_hold_and_only_before_a_take",
         "tests/hive/test_spoke.py::test_an_offer_another_spoke_holds_never_refuses_this_spokes_launch",
-        "tests/hive/test_spoke.py::test_a_spoke_that_never_read_counts_every_launch_its_hive_recorded"
+        "tests/hive/test_spoke.py::test_a_spoke_that_never_read_counts_every_launch_its_hive_recorded",
+        "tests/hive/test_spoke.py::test_a_sibling_whose_pending_read_fails_counts_as_one_held_offer_and_never_fails_the_take",
+        "tests/hive/test_lanes.py::test_a_swarm_whose_pending_store_fails_never_stops_another_swarms_take"
       ]
     },
     {
@@ -11218,7 +11221,8 @@
         "tests/hive/test_admission.py::test_an_empty_pod_hive_on_a_busy_node_gets_the_used_cpu_room",
         "tests/hive/test_admission.py::test_the_load_average_guard_binds_on_a_pod_hive_once_its_own_load_reaches_the_swarm_share",
         "tests/hive/test_admission.py::test_one_quiet_cpu_reading_opens_no_room_while_the_five_minute_cpu_used_holds_the_guard",
-        "tests/hive/test_headroom.py::test_measure_smooths_cpu_used_with_the_five_minute_load_time_constant"
+        "tests/hive/test_headroom.py::test_measure_smooths_cpu_used_with_the_five_minute_load_time_constant",
+        "tests/hive/test_headroom.py::test_a_fresh_reading_chain_seeds_the_five_minute_cpu_used_from_the_load_so_one_quiet_reading_opens_no_room"
       ],
       "rules": [
         "hive-guard-reads-node-cpu-used"

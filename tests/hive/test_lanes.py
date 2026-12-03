@@ -964,6 +964,31 @@ def test_two_swarms_polling_in_one_beat_with_room_for_one_admit_exactly_one(
 
 
 @pytest.mark.feature("hive-spoke-committed-launches")
+def test_a_swarm_whose_pending_store_fails_never_stops_another_swarms_take(
+    hub: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host = Host(used=4.0, startup=1.5)
+    monkeypatch.setattr(spoke.Spoke, "_measure", lambda self: host.reading())
+    holding = spoke.Spoke.holding
+
+    def broken(self: spoke.Spoke) -> bool:
+        if self.config.swarm.slug == "b":
+            raise RuntimeError("scoped state migration is incomplete")
+        return holding(self)
+
+    monkeypatch.setattr(spoke.Spoke, "holding", broken)
+    hub.hub.admit = lambda slug, request: (hub.hub.seen.append(("admit", slug, request)), admitting(slug, request))[1]
+    hub.bus.queue("swarm.a.ready.eng", QueuePolicy()).offer(replace(offer("t-a"), swarm="a"))
+    runtime = Mock()
+    runtime.spawn.side_effect = host.spawn
+
+    outcomes = lanes.run_once(configs({"a": "events", "b": "events"}), hub.bus, runtime, "hive-a", ("eng",), 0, {})
+
+    assert outcomes[0] == "started"
+    assert host.launched == ["t-a"]
+
+
+@pytest.mark.feature("hive-spoke-committed-launches")
 def test_an_offer_held_by_a_swarm_the_hive_no_longer_serves_never_cuts_another_take(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

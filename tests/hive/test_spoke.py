@@ -671,6 +671,43 @@ def test_a_spoke_counts_offers_only_other_spokes_hold_and_only_before_a_take() -
     assert count.pending(cast(Any, first), take=False) == 1
 
 
+@pytest.mark.feature("hive-spoke-committed-launches")
+def test_a_sibling_whose_pending_read_fails_counts_as_one_held_offer_and_never_fails_the_take(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from typing import Any, cast
+
+    from scripts.hive.spoke import Committed
+
+    def broken() -> bool:
+        raise RuntimeError("scoped state migration is incomplete")
+
+    count = Committed()
+    polling = SimpleNamespace(checked=0, holding=lambda: False)
+    count.spokes = cast(Any, [polling, SimpleNamespace(checked=0, holding=broken)])
+
+    assert count.pending(cast(Any, polling), take=True) == 1
+    assert count.pending(cast(Any, polling), take=False) == 0
+    assert "pending read failed (RuntimeError: scoped state migration is incomplete)" in capsys.readouterr().err
+
+
+@pytest.mark.feature("hive-spoke-launch-time-room")
+def test_a_launch_time_room_refusal_on_the_last_delivery_dead_letters_the_offer(rig: SimpleNamespace) -> None:
+    full = reading(cpus=16, load5=12.0, used_cpus=12.5)
+    readings = iter([reading(), full] * rig.config.policy.max_deliver)
+    rig.spoke.measure = lambda: next(readings)
+
+    assert rig.spoke.poll() == "retry"
+    rig.clock.now = 10
+    assert rig.spoke.poll() == "retry"
+    rig.clock.now = 30
+    assert rig.spoke.poll() == "dead"
+
+    rig.runtime.spawn.assert_not_called()
+    assert rig.tasks.reopen.call_args_list == [((rig.event,),)] * 2
+    assert rig.tasks.dead_lettered.call_args_list == [((rig.event,),)]
+
+
 @pytest.mark.feature("hive-spoke-own-claimed-leftover-asked-again")
 def test_a_claim_its_own_ended_admission_wait_left_asks_the_hub_again_one_ask_timeout_later(
     rig: SimpleNamespace,

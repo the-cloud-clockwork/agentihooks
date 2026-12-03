@@ -480,7 +480,7 @@ def test_measure_reads_used_cpus_from_node_ticks_since_the_previous_reading(
     ("previous", "smoothed"),
     [
         (None, None),
-        ({"cpu_ticks": [500, 1000], "measured_at": 5_000}, 3.2),
+        ({"cpu_ticks": [500, 1000], "measured_at": 5_000}, 3.456),
         (
             {"cpu_ticks": [500, 1000], "measured_at": 5_000, "used_cpus5": 9.0},
             9.0 * math.exp(-15_000 / 300_000) + 3.2 * (1 - math.exp(-15_000 / 300_000)),
@@ -496,6 +496,24 @@ def test_measure_smooths_cpu_used_with_the_five_minute_load_time_constant(
     (proc / "stat").write_text(STAT)
     measured = _measured(proc, previous)
     assert measured.get("used_cpus5") == (None if smoothed is None else pytest.approx(smoothed))
+
+
+@pytest.mark.feature("hive-admission-guard-own-cpu")
+@pytest.mark.parametrize(("loadavg", "seeded"), [("14.30 14.30 14.30", 14.3), ("40.00 40.00 40.00", 16.0)])
+def test_a_fresh_reading_chain_seeds_the_five_minute_cpu_used_from_the_load_so_one_quiet_reading_opens_no_room(
+    proc: Path, monkeypatch: pytest.MonkeyPatch, loadavg: str, seeded: float
+) -> None:
+    from scripts.hive import admission
+
+    monkeypatch.setattr(headroom.os, "cpu_count", lambda: 16)
+    (proc / "loadavg").write_text(f"{loadavg} 2/300 4000\n")
+    (proc / "stat").write_text(STAT)
+    measured = _measured(proc, {"cpu_ticks": [520, 1000], "measured_at": 5_000})
+    core = {field: measured[field] for field in ("cpus", "load5", "used_cpus", "used_cpus5")}
+
+    assert core["used_cpus"] == pytest.approx(6.08)
+    assert core["used_cpus5"] == pytest.approx(seeded)
+    assert admission.room(core).room == 0
 
 
 @pytest.mark.parametrize("stat", ["", "cpu  x 0 0 0\n"])
