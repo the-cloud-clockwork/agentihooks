@@ -1,7 +1,7 @@
 {
   "not_gates": {
     "test.yml/mutation-baseline-cancel": {
-      "reason": "Operational cancellation after mutation planning has already failed with a definitive clean baseline verdict. It grades no test results; Gate Required already requires the failed mutation planning result.",
+      "reason": "Operational cancellation after mutation planning or a mutation statistics part has already failed with a definitive clean baseline verdict. It grades no test results; Gate Required already requires the failed mutation planning or statistics result.",
       "owner": "ci-1@rig-grade-swarm"
     },
     "test.yml/test-summary": {
