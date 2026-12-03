@@ -86,17 +86,19 @@ class Tab:
         self.tab.on("pageerror", lambda error: self.errors.append(str(error)))
         self.open(slug)
 
-    def open(self, slug):
+    def open(self, slug: str) -> None:
         self.tab.goto(f"{self.base}/{slug}#swarm")
         loaded(self.tab)
         self.tab.locator("#swarm-overlays .sw-ovl-row").first.wait_for(timeout=5000)
         self.tab.wait_for_function("() => document.documentElement.dataset.layout === 'ready'", timeout=5000)
+        self.tab.wait_for_function(SWARM_ANSWERED, timeout=15000)
 
-    def reload(self):
+    def reload(self) -> None:
         self.tab.reload()
         loaded(self.tab)
         self.tab.locator("#swarm-overlays .sw-ovl-row").first.wait_for(timeout=5000)
         self.tab.wait_for_function("() => document.documentElement.dataset.layout === 'ready'", timeout=5000)
+        self.tab.wait_for_function(SWARM_ANSWERED, timeout=15000)
 
     def box(self, element_id):
         return self.tab.locator(f"#{element_id}").bounding_box()
