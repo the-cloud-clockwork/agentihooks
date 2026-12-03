@@ -248,7 +248,7 @@ def prerequisite_task(root: Path, task: dict[str, Any], branch: str) -> dict[str
             continue
         remote = git(root, "remote", "get-url", "origin")
         if publish_queue.open_head(remote, url) == branch:
-            return {**task, "branch": branch, "pr_url": url, "publish_prerequisite": True}
+            return {**task, "branch": branch, "publish_prerequisite": True}
     return task
 
 
