@@ -1463,10 +1463,13 @@ class Scheduler:
 
     def _dev_reaches(self, repo: str, head: str) -> bool:
         """Return whether the dev branch of the repository reaches a merge group head, asking the expander only until
-        it answers yes, since dev never rewinds."""
+        it answers yes, since dev never rewinds. The first yes demotes the head's queue class jobs, so every live merge
+        group's units lease before them, and is remembered only once the demote returns, so a failed one runs again on
+        the next pass."""
         if (repo, head) not in self._reached:
             if not self.ports.expander.dev_reaches(repo, head):
                 return False
+            self.queue.demote(head)
             self._reached.add((repo, head))
         return True
 
@@ -1794,6 +1797,8 @@ class Scheduler:
                     state.tier,
                     state.graded_commit,
                 )
+                if (state.repo, state.head) in self._reached:
+                    self.queue.demote(state.head)
                 self._keep(state)
                 actions.append(f"enqueued {len(admitted)} units of {state.run}")
         return actions

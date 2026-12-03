@@ -1,8 +1,8 @@
 """A lane reserve: the steps a reserved step needs run against their lane less its reserve, so it still starts."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
-from threading import Barrier, Event
+from threading import Barrier, Event, Thread
 
 import pytest
 
@@ -43,9 +43,9 @@ def _ctx() -> Context:
     return Context(View(), Deadline.after(10.0))
 
 
-def _stuck(release: Event) -> Callable[[Context], Result]:
+def _stuck(release: Event, wait_s: float = 3.0) -> Callable[[Context], Result]:
     def run(ctx: Context) -> Result:
-        release.wait(3.0)
+        release.wait(wait_s)
         return Result()
 
     return run
@@ -59,6 +59,22 @@ def _left(seen: list[float]) -> Callable[[Context], Result]:
     return run
 
 
+@pytest.fixture(autouse=True)
+def _own_run_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(engine, "_RUNNING", {})
+
+
+@pytest.fixture(scope="module")
+def _left_running() -> Iterator[Thread]:
+    release = Event()
+    engine.run_step(Step("left running", "agents", _stuck(release, 60.0), budget_s=0.1), _ctx())
+    left = engine._RUNNING[(None, "left running")]
+    yield left
+    release.set()
+    left.join(30.0)
+
+
+@pytest.mark.feature("swarm-tick-spawn-reserve")
 def test_spawn_still_runs_with_its_reserve_when_the_steps_it_needs_are_slow() -> None:
     release, seen, now = Event(), [], [0.0]
     started = Barrier(2)
@@ -105,6 +121,7 @@ def test_without_a_reserve_slow_needs_spend_the_lane_and_spawn_is_skipped() -> N
     assert records["spawn"].skipped
 
 
+@pytest.mark.feature("swarm-tick-spawn-reserve")
 def test_a_step_spawn_does_not_need_keeps_the_whole_lane() -> None:
     release, observed, seen, now = Event(), Event(), [], [0.0]
 
@@ -143,6 +160,7 @@ def test_a_step_spawn_does_not_need_keeps_the_whole_lane() -> None:
     assert seen == [whole, reserve]
 
 
+@pytest.mark.feature("swarm-tick-spawn-reserve")
 def test_a_need_through_another_step_is_held_back_by_the_reserve_too() -> None:
     release, seen, now = Event(), [], [0.0]
 
@@ -190,6 +208,7 @@ def test_a_step_spawn_does_not_need_is_dropped_after_a_need_the_reserve_cut() ->
     assert records["rank"].skipped and records["after rank"].skipped and not seen
 
 
+@pytest.mark.feature("swarm-tick-spawn-reserve")
 def test_the_reserve_reaches_a_slow_step_of_an_earlier_site_through_its_site_edge() -> None:
     release, seen, now = Event(), [], [0.0]
 
@@ -219,6 +238,7 @@ def test_the_reserve_reaches_a_slow_step_of_an_earlier_site_through_its_site_edg
     assert seen == [reserve]
 
 
+@pytest.mark.feature("swarm-tick-spawn-reserve")
 def test_spawn_starts_when_its_needs_are_cut_while_a_step_it_does_not_need_still_runs() -> None:
     release, seen, now = Event(), [], [0.0]
     started = Barrier(2)
@@ -239,7 +259,7 @@ def test_spawn_starts_when_its_needs_are_cut_while_a_step_it_does_not_need_still
 
     def spawn(ctx: Context) -> Result:
         seen.append(ctx.deadline.remaining)
-        now[0] = found.critical.expires_at
+        release.set()
         return Result()
 
     steps = (
@@ -302,3 +322,14 @@ def test_a_need_shared_by_two_reserved_steps_holds_back_the_larger_reserve() -> 
     large = Step("large", "g", needs=frozenset({"a"}))
     held = engine._held_back((need, small, large), {"small": 2.0, "large": 5.0})
     assert held == {"a": 5.0}
+
+
+def test_a_step_left_running_before_a_test_never_holds_the_same_step_in_it(_left_running: Thread) -> None:
+    """The module fixture is built before the autouse registry fixture, so its thread runs in the shared registry."""
+    release = Event()
+    try:
+        record = engine.run_step(Step("left running", "agents", _stuck(release), budget_s=0.1), _ctx())
+    finally:
+        release.set()
+    assert _left_running.is_alive()
+    assert not record.held
