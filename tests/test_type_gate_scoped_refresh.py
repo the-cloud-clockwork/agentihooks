@@ -11,7 +11,6 @@ from tests.test_type_gate import PYPROJECT
 
 pytestmark = pytest.mark.unit
 
-FEATURE = "type-baseline-scoped-refresh"
 IMPORTS = {"hooks/user.py": "from hooks import lib\n", "hooks/far.py": "from hooks import user\n"}
 
 
@@ -60,7 +59,7 @@ def _layout_checker(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     return runs
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("type-baseline-scoped-refresh")
 def test_a_scoped_refresh_keeps_every_other_shared_baseline_entry_byte_identical(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -84,7 +83,7 @@ def test_a_scoped_refresh_keeps_every_other_shared_baseline_entry_byte_identical
     assert [line for line in written.splitlines() if line.strip().startswith(others)] == kept
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("type-baseline-scoped-refresh")
 def test_a_scoped_refresh_keeps_every_other_record_byte_identical(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -111,7 +110,7 @@ def test_a_scoped_refresh_keeps_every_other_record_byte_identical(
     assert type_gate.load(head) == {"hooks/far.py": 3, "hooks/lib.py": 2, "hooks/other.py": 9, "hooks/user.py": 1}
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("type-baseline-scoped-refresh")
 def test_a_scoped_refresh_writes_the_full_refresh_counts_from_the_same_checker_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -137,7 +136,7 @@ def test_a_scoped_refresh_writes_the_full_refresh_counts_from_the_same_checker_r
     assert sorted(runs) == [whole[0][:2], whole[1][:27]]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("type-baseline-scoped-refresh")
 def test_a_scoped_refresh_never_raises_an_entry_past_the_base(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -162,7 +161,7 @@ def test_a_scoped_refresh_never_raises_an_entry_past_the_base(
     assert all(count <= allowed.get(path, 0) for path, count in written.items())
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("type-baseline-scoped-refresh")
 @pytest.mark.parametrize("bare", ["base", "head"])
 def test_a_scoped_refresh_without_a_base_or_head_baseline_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], bare: str
