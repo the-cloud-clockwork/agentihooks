@@ -222,8 +222,10 @@ run.
 The shadow comparison stays per gate. It compares one lab verdict with one Actions verdict per head,
 never test by test, so a deselected test is no lab miss. The test count floor collects with no `-m`,
 so the marks leave its counts unchanged. A test that needs one of these but carries no marker still
-fails in the lab, and `tests/test_pytest_markers.py` fails when a test module uses a marker that is
-not registered in `pyproject.toml`.
+fails in the lab. `tests/test_pytest_markers.py` fails when a test module applies a marker that no
+plugin or `pyproject.toml` registers, through a `@pytest.mark` decorator, a `pytestmark` assignment
+or list, or a `marks=` argument. It reads source lines, so an aliased `mark` import goes unchecked
+and a marker written at the start of a line inside a string counts as a use.
 
 ## Output
 

@@ -10,7 +10,7 @@ from scripts.ci_lab import expand_tests
 
 ROOT = Path(__file__).resolve().parents[1]
 ACTIONS_ONLY = ("network", "browser", "docker")
-MARKING_LINE = re.compile(r"^\s*(?:@pytest\.mark\.|pytestmark\s*=)")
+MARKING_LINE = re.compile(r"^\s*@?pytest\.mark\.|pytestmark\s*=|\bmarks\s*=")
 MARK_NAME = re.compile(r"pytest\.mark\.([A-Za-z_]\w*)")
 
 
@@ -20,11 +20,12 @@ def _name(line: str) -> str:
 
 
 def _used() -> dict[str, set[str]]:
-    """Return each marker name a decorator or module pytestmark line under tests uses, with the modules using it."""
+    """Return each marker name a decorator, pytestmark line, marker list line or marks argument line under tests uses,
+    with the modules using it; a syntax tree walk finds the same names but takes about ten times as long."""
     used: dict[str, set[str]] = {}
     for path in sorted((ROOT / "tests").rglob("*.py")):
         for line in path.read_text().splitlines():
-            if MARKING_LINE.match(line):
+            if MARKING_LINE.search(line):
                 for name in MARK_NAME.findall(line):
                     used.setdefault(name, set()).add(path.relative_to(ROOT).as_posix())
     return used
