@@ -143,20 +143,18 @@ class DepInputs:
                 if owner is not None:
                     self.collections.setdefault(owner, [set(), set()])[0].add(opened)
                     return
-                if not self.fixture_read(opened, sys._getframe(1)):
-                    test[0].add(opened)
+                self.fixture_read(opened, sys._getframe(1), test[0])
                 if self.collecting:
                     self.loose.add(opened)
         elif event in ESCAPES and (test is not self.shared or self.collecting):
             self.escape(test[1], event, sys._getframe(1))
 
-    def fixture_read(self, opened: str, frame: FrameType | None) -> bool:
-        if not opened.startswith(self.roots):
-            return False
-        owners = self.fixture_owners(frame)
+    def fixture_read(self, opened: str, frame: FrameType | None, reads: set[str]) -> None:
+        owners = self.fixture_owners(frame) if opened.startswith(self.roots) else []
+        if not owners:
+            reads.add(opened)
         for fixture in owners:
             self.fixture_reads[fixture][0].add(opened)
-        return bool(owners)
 
     def fixture_owners(self, frame: FrameType | None) -> list[pytest.FixtureDef[object]]:
         found = list(self.setting_up)
