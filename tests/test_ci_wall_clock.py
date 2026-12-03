@@ -463,3 +463,37 @@ def test_reports_every_nested_bound_in_source_order(tmp_path, capsys):
     assert [line for line in capsys.readouterr().out.splitlines() if line.startswith("::error::")] == [
         f"::error::tests/test_budget.py:{line}: test_budget requires pytest.mark.wall_clock" for line in (4, 6, 7)
     ]
+
+
+@pytest.mark.feature("ci-deadline-clock-bounds")
+@pytest.mark.parametrize(
+    "kind, expected", [("direct", 1), ("helper", 1), ("injected", 0), ("marked", 0), ("functional", 0)]
+)
+def test_deadline_bounds_follow_the_pool_lane_clock(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str, expected: int
+) -> None:
+    from scripts.ci_wall_clock import main
+
+    prefix = "from scripts.tick import pool\nfrom scripts.tick.context import Context, Deadline\n"
+    helper = "def left(seen):\n    def run(ctx):\n        seen.append(ctx.deadline.remaining)\n    return run\n"
+    body = "    seen = []\n    with pool.running(critical_s=1.0) as found:\n"
+    if kind == "functional":
+        source = "def test_budget():\n    result = stock()\n    assert result.remaining < 1\n"
+    else:
+        if kind == "injected":
+            body += "        clock = lambda: 0.0\n        found.critical.clock = clock\n"
+        deadline = "Deadline.after(10, clock=clock)" if kind == "injected" else "Deadline.after(10)"
+        body += f"        ctx = Context(View(), {deadline})\n"
+        if kind in {"helper", "injected"}:
+            body += "        steps = (Step('spawn', 'place', left(seen)),)\n        engine.run_graph(steps, ctx)\n    assert seen[0] < 0.6\n"
+        else:
+            body += "        assert ctx.deadline.remaining < 0.6\n"
+        marker = "import pytest\n@pytest.mark.wall_clock\n" if kind == "marked" else ""
+        source = prefix + helper + marker + "def test_budget():\n" + body
+    target = tmp_path / "tests/test_budget.py"
+    target.parent.mkdir()
+    target.write_text(source)
+    assert main(["--root", str(tmp_path)]) == expected
+    output = capsys.readouterr().out
+    if expected:
+        assert "requires pytest.mark.wall_clock" in output

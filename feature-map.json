@@ -12139,7 +12139,7 @@
       "id": "launch-hotfix-promotion",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-stall-hotfix-route",
-      "behaviour": "A dev push of a pull request labelled launch hotfix when it entered the merge queue, whose own Gate — Required passed on its head promotes once the unit suite passes, even when unrelated promotion checks are red, and the red run still files its fixer tasks; an unlabelled pull request, a pull request whose own grade did not pass or a red unit suite never takes the route.",
+      "behaviour": "A dev push of a pull request labelled launch hotfix when it entered the merge queue, whose own Gate \u2014 Required passed on its head promotes once the unit suite passes, even when unrelated promotion checks are red, and the red run still files its fixer tasks; an unlabelled pull request, a pull request whose own grade did not pass or a red unit suite never takes the route.",
       "seam": "the Tests workflow launch-hotfix job through scripts.ci_launch_hotfix, the promote job condition, and promotion_watch.refresh",
       "tests": [
         "tests/contracts/promotion/test_workflow.py::test_a_launch_hotfix_promotes_past_a_red_promotion_dependency_in_hotfix_mode",
@@ -18055,6 +18055,16 @@
         "tests/test_ci_pr_cheap_fail_fast.py::test_selected_tests_keep_parallel_dependencies_and_independent_failure_signal",
         "tests/test_ci_pr_cheap_fail_fast.py::test_only_the_three_named_cheap_checks_can_cancel",
         "tests/test_ci_pr_cheap_fail_fast.py::test_the_behavior_remains_registered_as_an_active_feature"
+      ]
+    },
+    {
+      "id": "ci-deadline-clock-bounds",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-spawn-room-lane-clock",
+      "behaviour": "The wall clock check detects direct and helper collected deadline remaining bounds in real pool lanes, while explicit lane clocks, marked bounds and functional remaining values stay accepted.",
+      "seam": "scripts.ci_wall_clock.Timing",
+      "tests": [
+        "tests/test_ci_wall_clock.py::test_deadline_bounds_follow_the_pool_lane_clock"
       ]
     }
   ],
