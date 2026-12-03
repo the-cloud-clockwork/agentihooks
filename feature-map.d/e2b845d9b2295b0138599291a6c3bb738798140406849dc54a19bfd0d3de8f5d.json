@@ -1,0 +1,11 @@
+{
+  "id": "mutation-stats-fresh-inline-save",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-save-trim",
+  "behaviour": "The plan saves its single part statistics cache only when collection wrote fresh records, skips missing empty and restored but unchanged caches, and still uploads its statistics parts and fresh records.",
+  "seam": "mutation plan fresh record probe and GitHub cache save condition",
+  "tests": [
+    "tests/test_ci_mutation_cache_presence.py::test_inline_cache_save_requires_fresh_records",
+    "tests/test_ci_mutation_cache_presence.py::test_inline_cache_probe_keeps_only_written_records_and_reports_presence"
+  ]
+}
