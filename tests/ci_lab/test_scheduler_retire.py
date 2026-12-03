@@ -782,8 +782,8 @@ def test_a_pass_reads_a_grade_document_for_the_origins_only_when_a_live_grade_ha
     lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run = _queued(lab, unit(1))
-    read = Mock(wraps=run.lab.client.get)
-    monkeypatch.setattr(run.lab.client, "get", read)
+    read = Mock(wraps=run.lab.client.hgetall)
+    monkeypatch.setattr(run.lab.client, "hgetall", read)
     run.tick(1100)
     steady = read.call_count
     run.lab.client.delete(scheduler.ORIGINS)
