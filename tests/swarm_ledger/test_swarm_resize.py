@@ -1,8 +1,10 @@
 import sys
 import threading
 import time
+from collections.abc import Callable
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -43,6 +45,11 @@ HANDOFFS = [
     }
     for n in range(12)
 ]
+SWARM_ANSWERED = """async () => {
+  const main = document.querySelector("script[type=module][src$='/js/main.js']").src;
+  const reads = await import(new URL("read_state.js", main));
+  return reads.readNames("swarm/").every((name) => reads.readFailed(name) || !reads.readPending(name));
+}"""
 
 
 @pytest.fixture(scope="module")
@@ -298,6 +305,26 @@ def test_reset_layout_restores_the_defaults_everywhere(visit):
     assert page.tab.locator("#layout-reset").is_disabled()
     page.reload()
     assert page.heights() == pytest.approx(defaults, abs=1)
+
+
+def test_a_tab_measures_only_after_every_slow_swarm_part_read_answered(
+    visit: Callable[..., Tab], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    part = packaged_server.swarm_part
+
+    def slow(slug: str, name: str) -> dict[str, Any]:
+        time.sleep(0.25)
+        return part(slug, name)
+
+    monkeypatch.setattr(packaged_server, "swarm_part", slow)
+    page = visit()
+    opened = page.heights()
+    page.tab.wait_for_function(SWARM_ANSWERED, timeout=15000)
+    assert page.heights() == opened
+    page.reload()
+    reloaded = page.heights()
+    page.tab.wait_for_function(SWARM_ANSWERED, timeout=15000)
+    assert page.heights() == reloaded
 
 
 def test_phone_width_stacks_the_panels_hides_the_handles_and_ignores_saved_sizes(visit):
