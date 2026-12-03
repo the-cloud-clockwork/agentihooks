@@ -140,7 +140,8 @@ def test_repeated_refused_writes_raise_one_health_finding_until_recovery(
 ) -> None:
     redis = fakeredis.FakeRedis(decode_responses=True)
     stop, _ = member_loop
-    registry.beat(redis, "member", {"name": "worker", "heartbeat_at": 1000})
+    registry.register(redis, "member", "worker", [])
+    registry.beat(redis, "member", {"heartbeat_at": 1000})
     beats = 0
     outcomes: list[list[str]] = []
 
@@ -184,7 +185,8 @@ def test_a_refused_failure_report_is_retried_without_stopping_the_member(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     redis = fakeredis.FakeRedis(decode_responses=True)
-    registry.beat(redis, "member", {"name": "worker", "heartbeat_at": 1000})
+    registry.register(redis, "member", "worker", [])
+    registry.beat(redis, "member", {"heartbeat_at": 1000})
     write = registry.beat
     reports: list[dict[str, Any]] = []
     beats = 0
@@ -232,3 +234,40 @@ def test_transport_loss_while_reporting_keeps_the_reconnect_boundary(
         daemon.run(lambda: (redis, redis))
     assert isinstance(backoff.call_args.args[0], error)
     assert stop.is_set()
+
+
+@pytest.mark.feature("hive-daemon-survives-refused-write")
+def test_a_keyless_direct_write_refusal_reports_its_real_key(
+    monkeypatch: pytest.MonkeyPatch, member_loop: tuple[threading.Event, list[float]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.hive import orders
+
+    server = fakeredis.FakeServer()
+    admin = fakeredis.FakeRedis(server=server, decode_responses=True)
+    registry.register(admin, "member", "worker", [])
+    registry.beat(admin, "member", {"heartbeat_at": 1000})
+    admin.acl_setuser("writer", enabled=True, nopass=True, categories=["+@all"], commands=["-set"], keys=["*"])
+    source = fakeredis.FakeRedis(server=server, decode_responses=True, username="writer")
+    source.auth("", username="writer")
+    redis, waiter = daemon.clients(source)
+    denied_key = orders.Orders(redis).pod("member", orders.POD)
+    with pytest.raises(NoPermissionError) as denied:
+        orders.alive(redis, "member")
+    assert denied_key not in str(denied.value)
+    stop, _ = member_loop
+    waits = 0
+
+    def wait(delay: float, state: object, timeout: float) -> None:
+        nonlocal waits
+        waits += 1
+        assert not stop.is_set()
+        if waits == 4:
+            found = quiet_hives.findings(admin, 1000)
+            assert len(found) == 1 and found[0].measure == 3
+            assert denied_key in " ".join(found[0].evidence)
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(daemon, "scheduled_wait", wait)
+    with pytest.raises(KeyboardInterrupt):
+        daemon.run(lambda: (redis, waiter))
+    assert denied_key in capsys.readouterr().err
