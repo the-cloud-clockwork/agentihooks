@@ -18066,8 +18066,7 @@
       "tests": [
         "tests/test_ci_mutation_stats_cache.py::test_a_feature_map_edit_reuses_only_an_audited_nonreader",
         "tests/test_dep_manifest.py::test_resource_reads_reach_initial_conftests_and_every_cached_fixture_consumer",
-        "tests/test_ci_mutation_stats_cache.py::test_audited_resource_evidence_unions_reports_and_keeps_unknown_escapes_conservative",
-        "tests/test_ci_mutation_stats.py::test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled"
+        "tests/test_ci_mutation_stats_cache.py::test_audited_resource_evidence_unions_reports_and_keeps_unknown_escapes_conservative"
       ]
     }
   ],

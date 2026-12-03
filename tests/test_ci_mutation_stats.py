@@ -222,7 +222,6 @@ def stats_recorder_only() -> SimpleNamespace:
 
 
 @pytest.mark.feature("mutation-stats-per-node-dependencies")
-@pytest.mark.feature("mutation-stats-resource-reads")
 @pytest.mark.parametrize("inherited", ["before", None])
 @pytest.mark.parametrize("audited", [False, True])
 @pytest.mark.parametrize("child", [False, True])
