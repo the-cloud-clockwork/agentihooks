@@ -221,37 +221,11 @@ def stats_recorder_only() -> SimpleNamespace:
     return SimpleNamespace(source_paths=[], max_stack_depth=-1)
 
 
-@pytest.mark.feature("mutation-stats-per-node-dependencies")
-@pytest.mark.parametrize("inherited", ["before", None])
-@pytest.mark.parametrize("audited", [False, True])
-@pytest.mark.parametrize(
-    "child, metadata, fixture",
-    [(False, False, False), (True, False, False), (False, True, False), (False, False, True), (True, False, True)],
-)
-def test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    inherited: str | None,
-    audited: bool,
-    child: bool,
-    metadata: bool,
-    fixture: bool,
-) -> None:
-    import os
-    import subprocess
-    import sys
-    from types import SimpleNamespace
-
-    from scripts.ci_mutation.selection import collect_shard_stats
-    from scripts.ci_mutation.stats_cache import collect_cached_stats
-
-    original = tmp_path / "original"
-    work = tmp_path / "work"
+def _statistics_reader_files(child: bool, metadata: bool, fixture: bool) -> tuple[list[str], dict[str, str]]:
     nodes = ["tests/test_sample.py::test_nonreader", "tests/test_sample.py::test_reader"]
     sample = 'from pathlib import Path\ndef value():\n    return 1\ndef read_map():\n    return Path("feature-map.json").read_text()\n'
     if fixture:
         nodes.append("tests/test_sample.py::test_other_reader")
-    readers = nodes[1:]
     if metadata:
         sample = (
             "from pathlib import Path\ndef value():\n    return 1\ndef read_map():\n"
@@ -282,6 +256,37 @@ def test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled(
             "def test_reader(request):\n    assert request.getfixturevalue('cached') in {'before', 'after'}\n"
             "def test_other_reader(request):\n    assert request.getfixturevalue('cached') in {'before', 'after'}\n"
         )
+    return nodes, files
+
+
+@pytest.mark.feature("mutation-stats-per-node-dependencies")
+@pytest.mark.parametrize("inherited", ["before", None])
+@pytest.mark.parametrize("audited", [False, True])
+@pytest.mark.parametrize(
+    "child, metadata, fixture",
+    [(False, False, False), (True, False, False), (False, True, False), (False, False, True), (True, False, True)],
+)
+def test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    inherited: str | None,
+    audited: bool,
+    child: bool,
+    metadata: bool,
+    fixture: bool,
+) -> None:
+    import os
+    import subprocess
+    import sys
+    from types import SimpleNamespace
+
+    from scripts.ci_mutation.selection import collect_shard_stats
+    from scripts.ci_mutation.stats_cache import collect_cached_stats
+
+    original = tmp_path / "original"
+    work = tmp_path / "work"
+    nodes, files = _statistics_reader_files(child, metadata, fixture)
+    readers = nodes[1:]
     for root in (original, work / "mutants"):
         for name, text in files.items():
             (root / name).parent.mkdir(parents=True, exist_ok=True)
