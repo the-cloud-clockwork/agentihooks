@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1375 · 2026-12-03
+
+### 2026-12-03 · ec2d69f893b2 · #14896 · @agenticore-app
+
+**Assert exact Sonar processor option tokens**
+
+This change tightens the Sonar JVM quota test so it checks exact tokens instead of loose substring matches: pull requests must show exactly `-XX:ActiveProcessorCount=7` and nothing else, while push and workflow_dispatch events must have no ActiveProcessorCount token at all, with heap and garbage collector options asserted exactly on every event. Previously the test could pass with wider or extra values since it only checked for partial matches, masking real regressions. No workflow behavior or feature mapping changes; this only hardens the existing regression proof, confirmed by two fault-injection runs that now correctly fail.
+
+### 2026-12-03 · b43ae7dc784a · #14869 · @nestorcolt
+
+**Focused tests proof runs its cases in parallel legs inside one Proofs run**
+
+The tests proof now splits requested paths into up to six parallel legs within one Proofs run instead of forcing all cases through a single job with one 15 minute timeout. A new tests-plan job balances paths across legs by recorded durations, tests-leg jobs run each leg's focused steps, and a job named tests merges every leg's case record into the verdict that staged compatibility reads. This fixes runs timing out purely because of runner speed on large case sets, while keeping the single-job contract name, artifact naming, and the 15 minute per-job timeout intact for compatibility.
+
 ## v2.17.1374 · 2026-12-03
 
 ### 2026-12-03 · 0773c32e4211 · #14689 · @nestorcolt
