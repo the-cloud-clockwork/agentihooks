@@ -1095,7 +1095,7 @@ def test_one_remaining_admission_slot_takes_without_waiting_and_reports_queue_fa
     bus.for_swarm.return_value = bus
     bus.state.return_value.get.return_value = None
     bus.queue.return_value.take.return_value = None
-    monkeypatch.setattr(spoke.admission, "room", lambda value: SimpleNamespace(room=1))
+    monkeypatch.setattr(spoke.admission, "room", lambda value, **_: SimpleNamespace(room=1))
     worker = spoke.Spoke(spoke.SpokeConfig(SimpleNamespace(slug="rig"), "eng", "hive-a"), bus, Mock(), Mock(), reading)
     assert worker.poll() == "empty"
     bus.queue.return_value.take.assert_called_once_with(0)
@@ -1111,7 +1111,7 @@ def test_a_failed_poll_is_logged_with_its_swarm_lane_and_error(monkeypatch, caps
     bus = Mock()
     bus.for_swarm.return_value = bus
     bus.state.return_value.get.return_value = None
-    monkeypatch.setattr(spoke.admission, "room", lambda value: SimpleNamespace(room=1))
+    monkeypatch.setattr(spoke.admission, "room", lambda value, **_: SimpleNamespace(room=1))
     if boundary == "queue":
         bus.queue.side_effect = RuntimeError("unavailable")
     else:

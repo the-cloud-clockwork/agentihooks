@@ -100,7 +100,7 @@ def fit(store: Any, hive: str) -> Callable[[Envelope], bool]:
 
 def spokes(store: Any, bus: Any, runtime: Any, hive: str, taken: Iterable[str], held: dict) -> list[Spoke]:
     current = []
-    committed = next(iter(held.values())).committed if held else Committed()
+    committed = next((built.committed for built in held.values() if built.committed), None) or Committed()
     for slug in readiness.Source(store).slugs():
         config = store.config(slug)
         for lane in taken:
