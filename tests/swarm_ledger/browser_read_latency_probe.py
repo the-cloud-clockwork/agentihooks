@@ -28,11 +28,12 @@ def execute(
     mode: str,
     files: list[str],
     instrumented: bool,
-    hits: bool = True,
-    workers: int = 1,
-    scope: str = "module",
-    coverage: bool = True,
+    **options: Any,
 ) -> dict[str, Any]:
+    hits = options.get("hits", True)
+    workers = options.get("workers", 1)
+    scope = options.get("scope", "module")
+    coverage = options.get("coverage", True)
     output = reports / mode
     output.mkdir()
     env = {
@@ -131,7 +132,7 @@ def test_measure(tmp_path: Path) -> None:
             line
             for node in ast.walk(tree)
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in names
-            for line in range(node.lineno, node.end_lineno + 1)
+            for line in range(node.lineno, (node.end_lineno or node.lineno) + 1)
         ]
         changes[file] = {"lines": lines, "tests": files}
     work = tmp_path / "instrumented"

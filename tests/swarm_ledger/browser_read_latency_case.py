@@ -10,7 +10,9 @@ import pytest
 from tests.swarm_ledger import test_swarm_resize as resize
 
 browser = resize.browser
-base = pytest.fixture(scope=os.environ.get("READ_PROBE_SERVER_SCOPE", "module"))(resize.base.__wrapped__)
+base = pytest.fixture(scope="function" if os.environ.get("READ_PROBE_SERVER_SCOPE") == "function" else "module")(
+    getattr(resize.base, "__wrapped__")
+)
 visit = resize.visit
 
 
