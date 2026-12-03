@@ -1803,6 +1803,50 @@ def test_paths_saved_together_store_the_bytes_each_path_stores_alone(tmp_path: P
     }
 
 
+@pytest.mark.feature("mutation-stats-shared-covered-core")
+def test_paths_sharing_a_covered_core_walk_each_core_file_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from typing import Any
+
+    from scripts.ci_mutation import stats_cache
+
+    root = tmp_path / "repo"
+    core = ["scripts/core_0.py", "scripts/core_1.py", "tests/test_core.py"]
+    extras = [f"scripts/extra_{index}.py" for index in range(3)]
+    _repository(
+        root,
+        {
+            "scripts/core_0.py": "from scripts.core_1 import value\n",
+            "scripts/core_1.py": "value = 1\n",
+            **{extra: "from scripts.core_0 import value\n" for extra in extras},
+            "tests/test_core.py": "".join(f"def test_{index}():\n    pass\n" for index in range(4)),
+        },
+    )
+    entries = [f"tests/test_core.py::test_{index}" for index in range(4)]
+    covered = {entries[0]: core, **{entry: sorted([*core, extra]) for entry, extra in zip(entries[1:], extras)}}
+    starts: Counter[str] = Counter()
+    walk = stats_cache.test_inputs
+
+    def traced(root: Path, path: str | list[str], *rest: Any, **options: Any) -> dict[str, str]:
+        starts.update([path] if isinstance(path, str) else path)
+        return walk(root, path, *rest, **options)
+
+    monkeypatch.setattr(stats_cache, "test_inputs", traced)
+
+    def collect(chosen: list[str]) -> list[dict[str, object]]:
+        return [
+            {
+                "status": 0,
+                "tests": {},
+                "durations": dict.fromkeys(chosen, 1),
+                "cpu": 1,
+                "dependencies": {entry: covered[entry] for entry in chosen},
+            }
+        ]
+
+    stats_cache.collect_cached_stats(root, tmp_path / "cache", {}, entries, [], collect)
+    assert starts == Counter([*core, *extras])
+
+
 @pytest.mark.feature("mutation-stats-lookup-digests")
 def test_one_stats_lookup_hashes_each_input_file_once_across_its_records(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

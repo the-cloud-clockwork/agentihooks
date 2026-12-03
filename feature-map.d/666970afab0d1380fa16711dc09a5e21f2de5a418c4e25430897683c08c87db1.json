@@ -2,9 +2,10 @@
   "id": "mutation-stats-shared-covered-core",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-stats-save-closure-parent-cost",
-  "behaviour": "Mutation statistics paths saved together in one part store the same record bytes and the same closed inputs each path stores when saved alone.",
+  "behaviour": "Mutation statistics paths saved together in one part store the same record bytes and the same closed inputs each path stores when saved alone, and walk the covered files they share once.",
   "seam": "stats_cache.collect_cached_stats through StatsInputs.for_test and StatsInputs.discovery and StoredStats.save",
   "tests": [
-    "tests/test_ci_mutation_stats_cache.py::test_paths_saved_together_store_the_bytes_each_path_stores_alone"
+    "tests/test_ci_mutation_stats_cache.py::test_paths_saved_together_store_the_bytes_each_path_stores_alone",
+    "tests/test_ci_mutation_stats_cache.py::test_paths_sharing_a_covered_core_walk_each_core_file_once"
   ]
 }
