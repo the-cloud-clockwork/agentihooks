@@ -158,6 +158,35 @@ def test_the_measured_command_passes_branch_case_identity_to_refinement(
 
 
 @pytest.mark.feature("mutation-probe-head-keeps-changed-cases-first")
+def test_refinement_keeps_changed_priority_in_the_memory_used_for_planning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = "scripts/example.py"
+    source = tmp_path / path
+    source.parent.mkdir()
+    source.write_text("def work():\n    return 1\n")
+    function = "scripts.example.x_work"
+    older = [f"tests/test_older.py::test_case_{index:02}" for index in range(25)]
+    changed = "tests/test_changed.py::test_new[value]"
+    tails = ["tests/test_tail.py::test_a", "tests/test_tail.py::test_b"]
+    seconds = {**dict.fromkeys(older, 1.0), changed: 3.0, **dict.fromkeys(tails, 150.0)}
+    rows = [{"tests": {function: list(seconds)}, "durations": seconds}]
+    (tmp_path / ".mutation-direct.json").write_text(json.dumps({path: ["tests/test_older.py"]}))
+    monkeypatch.setattr(measured, "load_parts", lambda *args: (rows, ""))
+    monkeypatch.setattr(measured, "selected_mutant_names", lambda *args: ["x_work__mutmut_1", "x_work__mutmut_2"])
+    plan = measured.refine_plan(
+        tmp_path,
+        {path: ({2}, list(seconds))},
+        measured.SharedStats(tmp_path / "stats", "revision"),
+        [changed.partition("[")[0]],
+    )
+    split = plan["splits"][function]
+    assert changed in split["head"]
+    assert split["head_seconds"] <= measured.HEAD_SECONDS
+    assert Counter(split["head"] + [node for tail in split["slices"] for node in tail]) == Counter(seconds.keys())
+
+
+@pytest.mark.feature("mutation-probe-head-keeps-changed-cases-first")
 def test_a_reused_recorded_source_receives_the_current_complete_engine(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

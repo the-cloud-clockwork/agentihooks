@@ -11,6 +11,7 @@
     "tests/test_ci_mutation_probe_head_priority.py::test_a_cached_head_cannot_omit_a_fitting_changed_indirect_case",
     "tests/test_ci_mutation_probe_head_priority.py::test_the_measured_command_passes_branch_case_identity_to_refinement",
     "tests/test_ci_mutation_probe_head_priority.py::test_a_reused_recorded_source_receives_the_current_complete_engine",
-    "tests/test_ci_mutation_probe_head_priority.py::test_recorded_replay_adds_only_hashed_measured_direct_cases"
+    "tests/test_ci_mutation_probe_head_priority.py::test_recorded_replay_adds_only_hashed_measured_direct_cases",
+    "tests/test_ci_mutation_probe_head_priority.py::test_refinement_keeps_changed_priority_in_the_memory_used_for_planning"
   ]
 }
