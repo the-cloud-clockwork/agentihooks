@@ -269,7 +269,7 @@ def _parsed_imports(head: Path, files: list[str]) -> dict[str, set[str]]:
             and isinstance(entry[1], list)
             and all(isinstance(name, str) for name in cast(list[object], entry[1]))
         ):
-            names = set(cast(list[str], entry[1]))
+            names: set[str] = set(cast(list[str], entry[1]))
         else:
             stale = True
             try:
