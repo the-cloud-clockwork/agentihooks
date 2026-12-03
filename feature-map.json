@@ -16916,7 +16916,7 @@
       "id": "mutation-stats-per-node-dependencies",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-bucket-no-deps",
-      "behaviour": "A mutation stats bucket records each test's dependencies from its own setup, run and teardown coverage contexts plus the modules the bucket loads and covers outside any test, keeps test modules only for the tests that run them, and records no dependencies when none of its tests has a coverage context.",
+      "behaviour": "A mutation stats bucket records each test's dependencies from its own setup, run and teardown coverage contexts plus the modules the bucket loads and covers outside any test, keeps test modules only for the tests that run them, and records no dependencies when none of its tests has a coverage context. Explicit resource opens and metadata reads, including dynamically requested cached fixtures and their Python child reads, remain cache inputs.",
       "seam": "scripts.ci_mutation.stats_dependencies.measured_dependencies and scripts.ci_mutation.selection.collect_shard_stats",
       "tests": [
         "tests/test_ci_mutation_stats.py::test_measured_dependencies_include_collection_phases_and_preloaded_modules",

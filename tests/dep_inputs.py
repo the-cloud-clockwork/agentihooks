@@ -9,7 +9,7 @@ import os
 import sys
 import sysconfig
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import FrameType
 
@@ -59,6 +59,8 @@ class DepInputs:
         self.setting_up = []
         self.escaping = {}
         self.children = folder / "children"
+        self.child_log = self.children / f"{os.getpid()}-shared"
+        self.metadata_patches = pytest.MonkeyPatch()
         self.logs = {}
         self.finished = folder / "finished" / f"{os.getpid()}.jsonl"
         self.own = str(folder) + os.sep
@@ -68,6 +70,25 @@ class DepInputs:
         self.loose = set()
         self.parsed = {}
         self.closures = {}
+
+    def observe_metadata(self) -> None:
+        from functools import partial
+
+        for name in ("stat", "lstat", "access"):
+            self.metadata_patches.setattr(os, name, partial(self.metadata, getattr(os, name)))
+
+    def metadata(self, operation: Callable[..., object], path: object, *args: object, **options: object) -> object:
+        frame = sys._getframe(1)
+        while frame is not None and frame.f_code.co_filename.endswith(
+            (*HELPERS, "<frozen genericpath>", "<frozen posixpath>")
+        ):
+            frame = frame.f_back
+        if frame is not None and frame.f_code.co_filename != __file__ and not digesting(frame):
+            if options.get("dir_fd") is not None:
+                self.escape(self.current[1], "metadata.dir_fd", frame)
+            else:
+                self.audit("open", (path, None))
+        return operation(path, *args, **options)
 
     def site_file(self) -> Path:
         name = hashlib.sha256(str(self.children).encode()).hexdigest()[:16]
@@ -91,7 +112,8 @@ class DepInputs:
         )
         staged.replace(site)
 
-    def pytest_unconfigure(self, config):
+    def pytest_unconfigure(self, config: pytest.Config) -> None:
+        self.metadata_patches.undo()
         (self.children / str(os.getpid())).unlink(missing_ok=True)
         if not any(path.name.isdigit() for path in self.children.iterdir()):
             self.site_file().unlink(missing_ok=True)
@@ -170,6 +192,11 @@ class DepInputs:
 
     def escape(self, reasons: set[Reason], event: str, frame: FrameType | None) -> None:
         owners = self.fixture_owners(frame)
+        if event == "subprocess.Popen":
+            log = min(self.fixture_reads[owners[-1]][2]) if owners else self.child_log
+            for fixture in owners:
+                self.fixture_reads[fixture][2].add(log)
+            self.register(log)
         reason = (event, self.origin(frame), any(fixture.scope != "function" for fixture in owners))
         if not owners:
             reasons.add(reason)
@@ -270,16 +297,15 @@ class DepInputs:
     def pytest_fixture_setup(
         self, fixturedef: pytest.FixtureDef[object], request: pytest.FixtureRequest
     ) -> Iterator[None]:
-        self.fixture_reads[fixturedef] = (set(), set())
+        self.fixture_reads[fixturedef] = (set(), set(), {self.children / f"{os.getpid()}-fixture-{uuid.uuid4().hex}"})
         self.setting_up.append(fixturedef)
         try:
             yield
         finally:
             self.setting_up.pop()
 
-    @pytest.hookimpl(hookwrapper=True)
-    def pytest_runtest_setup(self, item: pytest.Item) -> Iterator[None]:
-        yield
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_runtest_makereport(self, item: pytest.Item) -> None:
         request = getattr(item, "_request", None)
         self.fixture_inputs[item.nodeid] = [
             self.fixture_reads[fixture]
@@ -295,11 +321,13 @@ class DepInputs:
         self.current[1].update(collected[1])
         self.fixtures[item.nodeid] = set(getattr(item, "fixturenames", ()))
         log = self.logs.setdefault(item.nodeid, self.children / f"{os.getpid()}-{len(self.logs)}")
+        self.child_log = log
         self.register(log)
         try:
             yield
         finally:
-            self.register(self.children / f"{os.getpid()}-shared")
+            self.child_log = self.children / f"{os.getpid()}-shared"
+            self.register(self.child_log)
             test, self.current = self.current, self.shared
             reads, escapes = self.closure(item.nodeid.split("::", 1)[0])
             test[0].update(reads)
@@ -324,7 +352,9 @@ class DepInputs:
     def line(self, test: str, shared: set[str]) -> str:
         opened, reasons = self.tests[test]
         fixtures = self.fixture_inputs.get(test, ())
-        opened = opened.union(*(fixture[0] for fixture in fixtures))
+        opened = opened.union(
+            *(fixture[0].union(*(self.child_reads(log) for log in fixture[2])) for fixture in fixtures)
+        )
         reasons = reasons.union(
             self.shared[1],
             *(fixture[1] for fixture in fixtures),
@@ -370,6 +400,7 @@ def pytest_configure(config: pytest.Config) -> None:
     plugin = DepInputs(Path(os.path.abspath(folder)), config.rootpath)
     sys.addaudithook(plugin.audit)
     plugin.follow_children()
+    plugin.observe_metadata()
     config.pluginmanager.register(plugin, "dep-inputs")
 
 
