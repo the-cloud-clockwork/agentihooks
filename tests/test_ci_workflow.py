@@ -1007,15 +1007,21 @@ def _workflow() -> dict:
     return yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
 
 
-def test_shards_wait_only_on_the_durations_lookup():
+def test_shards_wait_only_on_the_durations_lookup() -> None:
     jobs = _workflow()["jobs"]
     assert "already-tested" not in jobs
-    assert jobs["split"]["needs"] in (
+    assert [name for name in jobs["split"]["needs"] if name != "queue-order"] in (
         ["durations", "select", "reuse", "admission"],
         ["select", "reuse", "admission"],
         ["test-count", "select", "reuse", "admission"],
     )
-    assert jobs["unit"]["needs"] == ["split", "select", "reuse", "admission", "lab-verdict"]
+    assert [name for name in jobs["unit"]["needs"] if name != "queue-order"] == [
+        "split",
+        "select",
+        "reuse",
+        "admission",
+        "lab-verdict",
+    ]
     assert jobs["lint"]["needs"] in (["reuse"], ["reuse", "admission"], ["reuse", "admission", "lab-verdict"])
 
 

@@ -1,12 +1,18 @@
+import io
+import json
+import zipfile
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
 
-pytestmark = pytest.mark.feature("queue-head-runner-admission")
+from scripts import ci_queue_order as order
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.feature("queue-head-runner-admission")
 def test_later_queue_demand_requires_head_admission() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     assert "queue-order" in jobs, "Later groups can request queue runners before the head's shards start"
@@ -20,3 +26,295 @@ def test_later_queue_demand_requires_head_admission() -> None:
         assert "github.event_name != 'merge_group' || needs.queue-order.result == 'success'" in jobs[name]["if"], name
     assert jobs["collect"]["needs"] == jobs["select"]["needs"]
     assert "needs.select" not in jobs["collect"]["if"]
+
+
+def _archive(plan: str | None) -> bytes:
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w") as archive:
+        archive.writestr("queue-plan.txt" if plan is not None else "durations.sha256", plan or "legacy")
+    return output.getvalue()
+
+
+@pytest.fixture
+def queue(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    run = {
+        "id": 10,
+        "run_attempt": 1,
+        "head_sha": "base",
+        "event": "merge_group",
+        "head_branch": "gh-readonly-queue/dev/pr-1-root",
+        "status": "in_progress",
+        "conclusion": None,
+    }
+    started = "2026-12-03T09:00:00Z"
+    jobs = [
+        {
+            "name": "collect (3.12)",
+            "status": "completed",
+            "conclusion": "success",
+            "runner_id": 1,
+            "started_at": started,
+        },
+        {
+            "name": "test-count",
+            "status": "completed",
+            "conclusion": "skipped",
+            "runner_id": None,
+            "started_at": started,
+        },
+        {"name": "split (3.12)", "status": "completed", "conclusion": "success", "runner_id": 2, "started_at": started},
+        {"name": "unit (3.12, 1)", "status": "in_progress", "conclusion": None, "runner_id": 3, "started_at": started},
+        {"name": "unit (3.12, 2)", "status": "queued", "conclusion": None, "runner_id": 0, "started_at": started},
+    ]
+    root = "repos/owner/repo"
+    responses: dict[str, Any] = {
+        f"{root}/git/ref/heads/gh-readonly-queue/dev/pr-2-base": {
+            "ref": "refs/heads/gh-readonly-queue/dev/pr-2-base",
+            "object": {"sha": "head"},
+        },
+        f"{root}/compare/base...dev": {"status": "behind"},
+        f"{root}/actions/workflows/test.yml/runs?event=merge_group&head_sha=base&per_page=100": {
+            "workflow_runs": [run]
+        },
+        f"{root}/actions/runs/10": run.copy(),
+        f"{root}/actions/runs/10/attempts/1/jobs": jobs,
+        f"{root}/actions/runs/10/artifacts?per_page=100": {
+            "artifacts": [{"id": 20, "name": "split-3.12", "expired": False, "created_at": started}]
+        },
+        f"{root}/actions/artifacts/20/zip": _archive(
+            'queue_312={"python-version":"3.12","shard":1},{"python-version":"3.12","shard":2}'
+        ),
+        "calls": [],
+    }
+
+    def api(endpoint: str, *, binary: bool = False) -> list[dict[str, Any]] | bytes:
+        responses["calls"].append(endpoint)
+        value = responses[endpoint]
+        if isinstance(value, Exception):
+            raise value
+        return value if binary else [value]
+
+    def read_jobs(endpoint: str, size: int) -> list[dict[str, Any]]:
+        assert size == 100
+        responses["calls"].append(endpoint)
+        return responses[endpoint]
+
+    monkeypatch.setattr(order, "api", api)
+    monkeypatch.setattr(order, "read_jobs", read_jobs)
+    return responses
+
+
+def _admitted(queue: dict[str, Any], plans: dict[tuple[int, int], set[str] | None] | None = None) -> bool:
+    return order.admitted(
+        "owner/repo", "base", "refs/heads/gh-readonly-queue/dev/pr-2-base", "head", {} if plans is None else plans
+    )
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+@pytest.mark.parametrize("status", ["identical", "ahead"])
+def test_a_head_or_merged_predecessor_requires_no_queue_wait(queue: dict[str, Any], status: str) -> None:
+    queue["repos/owner/repo/compare/base...dev"]["status"] = status
+    assert _admitted(queue)
+    assert len(queue["calls"]) == 2
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_one_running_head_shard_does_not_release_the_rest(queue: dict[str, Any]) -> None:
+    assert not _admitted(queue)
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_every_head_shard_starts_before_descendant_demand_is_released(queue: dict[str, Any]) -> None:
+    plans: dict[tuple[int, int], set[str] | None] = {}
+    assert not _admitted(queue, plans)
+    queue["repos/owner/repo/actions/runs/10/attempts/1/jobs"][-1].update(status="in_progress", runner_id=4)
+    assert _admitted(queue, plans)
+    assert queue["calls"].count("repos/owner/repo/actions/artifacts/20/zip") == 1
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_a_partially_materialized_matrix_stays_held(queue: dict[str, Any]) -> None:
+    queue["repos/owner/repo/actions/runs/10/attempts/1/jobs"].pop()
+    assert not _admitted(queue)
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_skipped_original_shards_are_not_runner_assignment_evidence(queue: dict[str, Any]) -> None:
+    queue["repos/owner/repo/actions/runs/10/attempts/1/jobs"][-1].update(
+        status="completed", conclusion="skipped", runner_id=None
+    )
+    assert not _admitted(queue)
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_missing_predecessor_records_never_grant_admission(queue: dict[str, Any]) -> None:
+    queue["repos/owner/repo/actions/workflows/test.yml/runs?event=merge_group&head_sha=base&per_page=100"][
+        "workflow_runs"
+    ] = []
+    assert not _admitted(queue)
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_unrelated_runs_do_not_change_predecessor_identity(queue: dict[str, Any]) -> None:
+    runs = queue["repos/owner/repo/actions/workflows/test.yml/runs?event=merge_group&head_sha=base&per_page=100"][
+        "workflow_runs"
+    ]
+    runs.append({**runs[0], "id": 99, "head_branch": "unrelated"})
+    assert not _admitted(queue)
+    assert "repos/owner/repo/actions/runs/10/attempts/1/jobs" in queue["calls"]
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_a_split_that_has_not_finished_cannot_release_later_groups(queue: dict[str, Any]) -> None:
+    queue["repos/owner/repo/actions/runs/10/attempts/1/jobs"][2].update(status="in_progress", conclusion=None)
+    assert not _admitted(queue)
+    assert "repos/owner/repo/actions/artifacts/20/zip" not in queue["calls"]
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_a_retried_predecessor_invalidates_the_allocation_snapshot(queue: dict[str, Any]) -> None:
+    queue["repos/owner/repo/actions/runs/10/attempts/1/jobs"][-1].update(status="in_progress", runner_id=4)
+    queue["repos/owner/repo/actions/runs/10"]["run_attempt"] = 2
+    assert not _admitted(queue)
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+@pytest.mark.parametrize("reason", ["failure", "cancelled", "timed_out"])
+def test_a_failed_predecessor_never_grants_admission(queue: dict[str, Any], reason: str) -> None:
+    run = queue["repos/owner/repo/actions/workflows/test.yml/runs?event=merge_group&head_sha=base&per_page=100"][
+        "workflow_runs"
+    ][0]
+    run.update(status="completed", conclusion=reason)
+    with pytest.raises(ValueError, match="did not succeed"):
+        _admitted(queue)
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_a_stale_own_queue_ref_stops_admission(queue: dict[str, Any]) -> None:
+    queue["repos/owner/repo/git/ref/heads/gh-readonly-queue/dev/pr-2-base"]["object"]["sha"] = "rebuilt"
+    with pytest.raises(ValueError, match="no longer current"):
+        _admitted(queue)
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_an_api_failure_never_looks_like_an_empty_predecessor_list(queue: dict[str, Any]) -> None:
+    queue["repos/owner/repo/compare/base...dev"] = RuntimeError("API unavailable")
+    with pytest.raises(RuntimeError, match="API unavailable"):
+        _admitted(queue)
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_an_earlier_attempts_plan_cannot_release_a_retried_group(queue: dict[str, Any]) -> None:
+    queue["repos/owner/repo/actions/runs/10/artifacts?per_page=100"]["artifacts"][0]["created_at"] = (
+        "2026-12-02T09:00:00Z"
+    )
+    assert not _admitted(queue)
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_a_legacy_plan_waits_until_its_predecessor_merges(queue: dict[str, Any]) -> None:
+    queue["repos/owner/repo/actions/artifacts/20/zip"] = _archive(None)
+    plans: dict[tuple[int, int], set[str] | None] = {}
+    assert not _admitted(queue, plans)
+    assert not _admitted(queue, plans)
+    assert queue["calls"].count("repos/owner/repo/actions/artifacts/20/zip") == 1
+    queue["repos/owner/repo/compare/base...dev"]["status"] = "identical"
+    assert _admitted(queue, plans)
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+@pytest.mark.parametrize(
+    "plan",
+    ["queue_312=", 'queue_312={"python-version":"3.12","shard":1},{"python-version":"3.12","shard":1}', "other=1"],
+)
+def test_an_empty_or_duplicate_shard_plan_is_not_allocation_evidence(plan: str) -> None:
+    with pytest.raises(ValueError):
+        order.expected_shards(_archive(plan))
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_the_admission_entrypoint_waits_without_holding_a_queue_runner(
+    queue: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    event = tmp_path / "event.json"
+    event.write_text(
+        json.dumps(
+            {
+                "merge_group": {
+                    "base_sha": "base",
+                    "head_sha": "head",
+                    "head_ref": "refs/heads/gh-readonly-queue/dev/pr-2-base",
+                }
+            }
+        )
+    )
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "merge_group")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
+    sleeps = []
+
+    def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        queue["repos/owner/repo/actions/runs/10/attempts/1/jobs"][-1].update(status="in_progress", runner_id=4)
+
+    monkeypatch.setattr(order.time, "sleep", sleep)
+    order.main()
+    assert sleeps == [15]
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_admission_rejects_non_queue_events(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    with pytest.raises(ValueError, match="only on merge groups"):
+        order.main()
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_a_successful_completed_predecessor_has_no_remaining_runner_demand(queue: dict[str, Any]) -> None:
+    run = queue["repos/owner/repo/actions/workflows/test.yml/runs?event=merge_group&head_sha=base&per_page=100"][
+        "workflow_runs"
+    ][0]
+    run.update(status="completed", conclusion="success")
+    assert _admitted(queue)
+    assert "repos/owner/repo/actions/runs/10/attempts/1/jobs" not in queue["calls"]
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled", "timed_out"])
+def test_a_predecessor_failing_during_the_read_invalidates_admission(queue: dict[str, Any], conclusion: str) -> None:
+    queue["repos/owner/repo/actions/runs/10/attempts/1/jobs"][-1].update(status="in_progress", runner_id=4)
+    queue["repos/owner/repo/actions/runs/10"]["conclusion"] = conclusion
+    assert not _admitted(queue)
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_missing_support_jobs_are_not_complete_runner_evidence(queue: dict[str, Any]) -> None:
+    del queue["repos/owner/repo/actions/runs/10/attempts/1/jobs"][0]
+    assert not _admitted(queue)
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_duplicate_job_records_do_not_establish_complete_allocation(queue: dict[str, Any]) -> None:
+    jobs = queue["repos/owner/repo/actions/runs/10/attempts/1/jobs"]
+    jobs.append(jobs[0].copy())
+    with pytest.raises(ValueError, match="duplicate job"):
+        _admitted(queue)
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_only_development_queue_refs_can_request_admission(queue: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match="development merge queue"):
+        order.admitted("owner/repo", "base", "refs/heads/feature", "head", {})
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+@pytest.mark.parametrize("artifact_state", ["missing", "expired", "duplicate"])
+def test_unavailable_or_ambiguous_plans_never_grant_admission(queue: dict[str, Any], artifact_state: str) -> None:
+    artifacts = queue["repos/owner/repo/actions/runs/10/artifacts?per_page=100"]["artifacts"]
+    if artifact_state == "missing":
+        artifacts.clear()
+    elif artifact_state == "expired":
+        artifacts[0]["expired"] = True
+    else:
+        artifacts.append(artifacts[0].copy())
+    assert not _admitted(queue)
