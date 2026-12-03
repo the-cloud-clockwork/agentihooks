@@ -1,0 +1,11 @@
+{
+  "id": "mutation-stats-startup-accounting",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-save-trim",
+  "behaviour": "Mutation stats and shard entry points report gate startup before selection output, and mutant generation includes the collector module imports.",
+  "seam": "mutation package clock through CLI startup output and collector generation phase",
+  "tests": [
+    "tests/test_ci_mutation_startup.py::test_stats_and_shards_report_startup_before_their_first_selection_output",
+    "tests/test_ci_mutation_startup.py::test_the_generation_phase_includes_collector_module_imports"
+  ]
+}
