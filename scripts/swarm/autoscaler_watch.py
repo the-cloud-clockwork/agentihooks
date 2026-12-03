@@ -25,16 +25,18 @@ ALERT = (
 
 def reading(group: dict[str, Any]) -> dict[str, Any]:
     """Return what the watch reads of one status node group: its name, sizes, target, ready and late node counts
-    and, while its scale up backs off, the failure's transition time, message and code."""
+    and, while its scale up backs off, the failure's transition time, message and code. The autoscaler omits the node
+    counts of a group at zero nodes, and their registered block while no node of the group registered; both read as
+    zero."""
     health = group["health"]
-    counts = health["nodeCounts"]
+    counts = health.get("nodeCounts", {})
     found: dict[str, Any] = {
         "name": group["name"],
         "low": health["minSize"],
         "high": health["maxSize"],
         "target": health["cloudProviderTarget"],
-        "ready": counts["registered"]["ready"],
-        "late": counts["longUnregistered"],
+        "ready": counts.get("registered", {}).get("ready", 0),
+        "late": counts.get("longUnregistered", 0),
         "failure": None,
     }
     scale_up = group["scaleUp"]
