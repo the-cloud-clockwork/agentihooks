@@ -59,10 +59,34 @@ class SpokeConfig:
     policy: QueuePolicy = QueuePolicy()
     fit: Callable[[Envelope], bool] = readiness.anywhere
     accounts: Callable[..., list[capacity.Account]] | None = None
+    room_at_launch: bool = True
+    committed: "Committed | None" = None
 
 
 def claim_key(event: Envelope) -> str:
     return hashlib.sha256(json.dumps([event.swarm, event.key, event.version]).encode()).hexdigest()
+
+
+class Committed:
+    """What the spokes of one hive have committed that their readings may not show yet: the offers each spoke the hive
+    polls holds between its take and its launch, and the clock times of the launches the hive started."""
+
+    def __init__(self) -> None:
+        self.spokes: list[Spoke] = []
+        self.launches: list[int] = []
+
+    def held(self, spoke: "Spoke") -> int:
+        """The offers the hive's other spokes hold, taken and not yet launched or given back."""
+        return sum(1 for other in self.spokes if other is not spoke and other.holding())
+
+    def since(self, checked: int) -> int:
+        """The launches the hive started at or after a spoke's previous reading."""
+        return sum(1 for launched in self.launches if launched >= checked)
+
+    def launched(self, at: int) -> None:
+        """Records a launch and drops those every spoke has read since."""
+        oldest = min((spoke.checked for spoke in self.spokes), default=at)
+        self.launches = [launched for launched in self.launches if launched >= oldest] + [at]
 
 
 class Spoke:
@@ -77,6 +101,8 @@ class Spoke:
         view: Callable[[], readiness.Snapshot] | None = None,
     ) -> None:
         self.config, self.bus, self.runtime, self.tasks = config, bus.for_swarm(config.swarm.slug), runtime, tasks
+        self.committed = config.committed or Committed()
+        self.checked = 0
         self._previous = None
         self._claimed_seen: tuple[int, int] | None = None
         self.measure = measure or self._measure
@@ -92,6 +118,18 @@ class Spoke:
         if sample is not None:
             self._previous = sample
         return sample
+
+    def holding(self) -> bool:
+        """True while this spoke holds a taken offer it has not launched or given back."""
+        entry = self.bus.state("spoke-pending").get(self._pending_key)
+        return entry is not None and bool(json.loads(entry.value))
+
+    def _room(self, take: bool) -> admission.Room:
+        """The room this spoke's reading allows less the launches the hive started since its previous reading, and
+        before a take also less the offers the hive's other spokes hold."""
+        pending = self.committed.since(self.checked) + (self.committed.held(self) if take else 0)
+        self.checked = self.clock()
+        return admission.room(self.measure(), pending=pending)
 
     def poll(self, timeout_ms: int = 0) -> str:
         try:
@@ -111,7 +149,7 @@ class Spoke:
         if recovered in ("busy", "uncertain", ASKED):
             return recovered
         heartbeat.check()
-        if admission.room(self.measure()).room < 1:
+        if self._room(take=True).room < 1:
             return recovered or "held"
         fit = offer_quota.Fit(self.config.swarm, self.config.lane, self.config.fit, self.config.accounts)
         if not fit.free():
@@ -348,6 +386,9 @@ class Spoke:
         if request is None:
             claims.update(key, json.dumps({"state": "withdrawn"}).encode(), revision)
             return None
+        if self.config.room_at_launch and (found := self._room(take=False)).room < 1:
+            claims.update(key, json.dumps({"state": "ready"}).encode(), revision)
+            raise SpawnUnavailable(f"spawn refused: {admission.refusal(found)}", admission.refusal(found))
         intent = json.dumps({"state": "launching", "owner": self.config.hive, "name": request.name}).encode()
         revision = claims.update(key, intent, revision)
         request = replace(
@@ -367,6 +408,7 @@ class Spoke:
             harness = outcome.value.get("harness", "") if isinstance(outcome.value, dict) else ""
             self.tasks.failed(event, harness, outcome.detail)
             raise RuntimeError(f"spawn {outcome.status}: {outcome.detail}")
+        self.committed.launched(self.clock())
         placed = outcome.value
         started = Envelope(
             id=f"started:{key}",

@@ -13,7 +13,7 @@ from scripts import serena_router_daemon
 from scripts.events.config import BACKEND_ENV, DEFAULT_BACKEND, URL_ENV
 from scripts.events.envelope import Envelope
 from scripts.hive import account_slots, admission, execution_stop, presence, registry, workstation
-from scripts.hive.spoke import Spoke, SpokeConfig
+from scripts.hive.spoke import Committed, Spoke, SpokeConfig
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.swarm import readiness
 from scripts.swarm_v2.runtime.base import SpawnRequest
@@ -100,16 +100,18 @@ def fit(store: Any, hive: str) -> Callable[[Envelope], bool]:
 
 def spokes(store, bus, runtime, hive: str, taken: Iterable[str], held: dict) -> list[Spoke]:
     current = []
+    committed = next(iter(held.values())).committed if held else Committed()
     for slug in readiness.Source(store).slugs():
         config = store.config(slug)
         for lane in taken:
             if (slug, lane) not in held:
                 tasks = LaneTasks(bus, hive, store.config)
-                spoke_config = SpokeConfig(config, lane, hive, fit=fit(store, hive))
+                spoke_config = SpokeConfig(config, lane, hive, fit=fit(store, hive), committed=committed)
                 held[slug, lane] = Spoke(spoke_config, bus, runtime, tasks, view=lambda: None)
                 queue = readiness.queue_name(slug, lane)
                 print(f"hive spoke for swarm {slug} lane {lane} takes {queue}", file=sys.stderr)
             current.append(held[slug, lane])
+    committed.spokes = current
     return current
 
 
