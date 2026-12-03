@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__superseded_groups:dcd389deddbd2a2f0d0d80031282a045b0d19ce962f0dba9d6af49ebb8d14083": {
+    "reader": "standards-reader (/root/standards_reader)",
+    "reason": "Independent Standards ruling on Tests 47102108563 at 14051dbb11: from_title is used only by if not from_title in _pull_of. False and None are both falsey, so both calls suppress title recovery and return the same result with identical group reads."
+  }
+}

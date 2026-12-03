@@ -793,3 +793,40 @@ def test_backfill_closes_a_merge_group_review_without_a_group_record_whose_pull_
     source = FakeSourceControl({"graph": {"data": {"p0": {"state": "MERGED"}}}})
     assert backfill(bus, ledger, found, source, gone) == [f"scoped out {gone['id']}: {UNTRACKED}"]
     assert graphs(source) == [(ONE_PULL, {"u0": f"{REPO}/pull/17"})]
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_backfill_queries_both_scheme_casings_in_its_first_window() -> None:
+    bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
+    upper = REPO.replace("https://", "HTTPS://", 1)
+    rows = [
+        task("mq", {"repository": upper, "head": "upper", "number": 17}),
+        task("mq", {"repository": REPO, "head": "lower", "number": 18}),
+    ]
+    source = FakeSourceControl({"graph": {"data": {"p0": {"state": "MERGED"}, "p1": {"state": "CLOSED"}}}})
+    assert set(backfill(bus, ledger, found, source, *rows)) == {f"scoped out {row['id']}: {UNTRACKED}" for row in rows}
+    assert graphs(source) == [(TWO_PULLS, {"u0": f"{upper}/pull/17", "u1": f"{REPO}/pull/18"})]
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_expired_records_of_distinct_open_pulls_do_not_supersede_each_other() -> None:
+    bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
+    rows = [task("mq", {"repository": REPO, "head": f"gone{number}", "number": number}) for number in (17, 18)]
+    source = FakeSourceControl({"graph": {"data": {"p0": {"state": "OPEN"}, "p1": {"state": "OPEN"}}}})
+    assert backfill(bus, ledger, found, source, *rows) == []
+    assert graphs(source) == [(TWO_PULLS, {"u0": f"{REPO}/pull/17", "u1": f"{REPO}/pull/18"})]
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_incomplete_commit_links_preserve_titled_reviews_without_graph_reads() -> None:
+    bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
+    rows = [
+        {
+            **task("mq", {"repository": REPO, "head": f"gone{index}", "number": 17 + index}),
+            "description": f"Review {REPO}/commit/{head}.",
+        }
+        for index, head in enumerate(("", "gone/extra"))
+    ]
+    source = FakeSourceControl({"graph": {"data": {"p0": {"state": "MERGED"}, "p1": {"state": "MERGED"}}}})
+    assert backfill(bus, ledger, found, source, *rows) == []
+    assert graphs(source) == []

@@ -160,7 +160,10 @@
         "tests/tick/steps/test_review_close.py::test_refused_github_reads_close_only_what_their_body_shows_and_keep_the_pass",
         "tests/tick/steps/test_review_close.py::test_github_bodies_without_a_terminal_state_close_nothing",
         "tests/tick/steps/test_review_close.py::test_merge_group_reviews_without_a_group_record_resolve_the_pull_their_title_names",
-        "tests/tick/steps/test_review_close.py::test_backfill_closes_a_merge_group_review_without_a_group_record_whose_pull_merged"
+        "tests/tick/steps/test_review_close.py::test_backfill_closes_a_merge_group_review_without_a_group_record_whose_pull_merged",
+        "tests/tick/steps/test_review_close.py::test_backfill_queries_both_scheme_casings_in_its_first_window",
+        "tests/tick/steps/test_review_close.py::test_expired_records_of_distinct_open_pulls_do_not_supersede_each_other",
+        "tests/tick/steps/test_review_close.py::test_incomplete_commit_links_preserve_titled_reviews_without_graph_reads"
       ]
     },
     {
