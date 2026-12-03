@@ -160,6 +160,34 @@ def test_saved_pages_and_archived_logs_reconcile_every_job(tmp_path: Path) -> No
     assert len(report["jobs"]) == 2
 
 
+@pytest.mark.feature("mutation-stats-timing-report")
+def test_saved_nested_job_names_match_actions_archive_names(tmp_path: Path) -> None:
+    metadata, archive = tmp_path / "jobs.json", tmp_path / "logs.zip"
+    row = job(0)
+    row["name"] = "mutation-stats / mutation-stats (after, 1)"
+    metadata.write_text(json.dumps([{"total_count": 1, "jobs": [row]}]))
+    with zipfile.ZipFile(archive, "w") as output:
+        output.writestr(
+            "0_mutation-stats _ mutation-stats (after, 1).txt",
+            "Mutation stats cache: reused 0 test files; collect 1",
+        )
+    report = saved_report(metadata, archive)
+    assert report["complete"] is True
+    assert report["groups"][0]["variant"] == "after"
+
+
+@pytest.mark.feature("mutation-stats-timing-report")
+def test_saved_archive_cannot_attribute_logs_to_multiple_attempts(tmp_path: Path) -> None:
+    metadata, archive = tmp_path / "jobs.json", tmp_path / "logs.zip"
+    first, second = job(0), job(1, attempt=2)
+    second["name"] = first["name"]
+    metadata.write_text(json.dumps([{"total_count": 2, "jobs": [first, second]}]))
+    with zipfile.ZipFile(archive, "w") as output:
+        output.writestr("0_mutation-stats (0).txt", "Mutation stats cache: reused 0 test files; collect 1")
+    with pytest.raises(ValueError, match="attempt"):
+        saved_report(metadata, archive)
+
+
 @pytest.mark.parametrize("rows", [[], [job(0), job(0)]])
 @pytest.mark.feature("mutation-stats-timing-report")
 def test_missing_or_duplicate_pages_cannot_grade_partial_metadata(tmp_path: Path, rows: list[dict[str, Any]]) -> None:

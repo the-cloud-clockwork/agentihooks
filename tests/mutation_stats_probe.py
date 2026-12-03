@@ -23,7 +23,8 @@ def timed(function: Callable[..., Any], label: str, folder: Path) -> Callable[..
             instrument_cache(folder)
         profiler = (
             cProfile.Profile()
-            if label == "selection.collect_shard_stats" and os.environ.get("MUTATION_PROFILE_CPU", "1") == "1"
+            if label in {"selection.collect_shard_stats", "runner.prepare_workspace"}
+            and os.environ.get("MUTATION_PROFILE_CPU", "1") == "1"
             else None
         )
         try:
