@@ -160,4 +160,6 @@ def test_measure(tmp_path: Path) -> None:
     execute(root, work, reports, "function-server", files, True, scope="function")
     execute(root, work, reports, "three-buckets", files, True, workers=3)
     execute(root, work, reports, "stats-last", files, True)
+    execute(root, work, reports, "unit-repeat", files, False)
+    execute(root, work, reports, "unit-three", files, False, workers=3)
     execute(root, work, reports, "no-coverage", files, True, coverage=False)
