@@ -15,7 +15,7 @@ from functools import partial
 from itertools import accumulate
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, cast
 
 BASEDPYRIGHT_VERSION = "1.40.2"
 BASELINE = Path("tests/TYPE_BASELINE.json")
@@ -229,10 +229,13 @@ def _import_records(cache: Path, parser: str) -> dict[str, Any]:
         record = json.loads(cache.read_text())
     except (OSError, ValueError):
         return {}
-    if not isinstance(record, dict) or record.get("parser") != parser:
+    if not isinstance(record, dict):
         return {}
-    sources = record.get("sources")
-    return sources if isinstance(sources, dict) else {}
+    document = cast(dict[str, Any], record)
+    if document.get("parser") != parser:
+        return {}
+    sources = document.get("sources")
+    return cast(dict[str, Any], sources) if isinstance(sources, dict) else {}
 
 
 def _save_imports(cache: Path, record: dict[str, Any]) -> None:
@@ -261,12 +264,12 @@ def _parsed_imports(head: Path, files: list[str]) -> dict[str, set[str]]:
         entry = records.get(path)
         if (
             isinstance(entry, list)
-            and len(entry) == 2
+            and len(cast(list[object], entry)) == 2
             and entry[0] == digest
             and isinstance(entry[1], list)
-            and all(isinstance(name, str) for name in entry[1])
+            and all(isinstance(name, str) for name in cast(list[object], entry[1]))
         ):
-            names = set(entry[1])
+            names = set(cast(list[str], entry[1]))
         else:
             stale = True
             try:
