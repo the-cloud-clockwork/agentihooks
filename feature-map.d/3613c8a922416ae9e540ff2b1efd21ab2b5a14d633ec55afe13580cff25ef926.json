@@ -1,0 +1,16 @@
+{
+  "id": "prepush-import-parse-cache",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-import-parse-cache",
+  "behaviour": "Strict type selection caches parsed imports by source path and content hash across selector processes. Cached and uncached direct and transitive importer sets are identical, relative imports retain path context, unchanged trees reparse nothing, changed bytes reparse only their source even with unchanged metadata, deleted sources disappear and corrupt or unwritable cache storage falls back to parsing.",
+  "seam": "scripts.type_gate.importers",
+  "tests": [
+    "tests/test_type_gate_import_cache.py::test_importer_sets_are_identical_with_and_without_cached_parses",
+    "tests/test_type_gate_import_cache.py::test_unchanged_tree_reparses_no_sources",
+    "tests/test_type_gate_import_cache.py::test_changed_content_reparses_only_its_source_despite_unchanged_metadata",
+    "tests/test_type_gate_import_cache.py::test_cached_imports_survive_a_new_selector_process",
+    "tests/test_type_gate_import_cache.py::test_deleted_sources_leave_the_cached_importer_set",
+    "tests/test_type_gate_import_cache.py::test_corrupt_cache_reparses_without_changing_importers",
+    "tests/test_type_gate_import_cache.py::test_unwritable_cache_keeps_uncached_selection"
+  ]
+}
