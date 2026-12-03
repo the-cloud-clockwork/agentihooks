@@ -158,19 +158,18 @@ def test_a_second_checkout_of_the_same_tree_reparses_no_sources(tree: Path, tmp_
 
 @pytest.mark.feature("prepush-import-parse-cache")
 def test_default_cache_is_one_file_in_an_existing_user_cache_folder(
-    tree: Path, tmp_path: Path, parsed: list[str], monkeypatch: pytest.MonkeyPatch
+    tree: Path, parsed: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    home = tmp_path / "home"
-    folder = home / ".cache/agentihooks/type-imports"
+    cache = Path.home() / ".cache"
+    folder = cache / "agentihooks/type-imports"
     folder.mkdir(parents=True)
     monkeypatch.delenv("XDG_CACHE_HOME")
-    monkeypatch.setenv("HOME", str(home))
     files = type_gate.sources(tree)
     type_gate.importers(tree, files, {"hooks.lib"})
     parsed.clear()
     type_gate.importers(tree, files, {"hooks.lib"})
     assert parsed == []
-    assert [path for path in home.rglob("*") if path.is_file()] == [folder / "imports.json"]
+    assert [path for path in cache.rglob("*") if path.is_file()] == [folder / "imports.json"]
 
 
 @pytest.mark.feature("prepush-import-parse-cache")
