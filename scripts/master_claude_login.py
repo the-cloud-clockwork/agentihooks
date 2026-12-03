@@ -288,12 +288,13 @@ def refresh_settings() -> list[Path]:
             continue
         with _locked(root(number)):
             source = _rendered_settings(home(number))
-            if not path.is_file() or source is None or not source.is_file():
+            rendered = cast("dict[str, object]", _read(source)) if source is not None else {}
+            if not path.is_file() or not rendered:
                 continue
-            staged = path.with_name(f".settings.json.{os.getpid()}")
             current = cast("dict[str, object]", _read(path))
             kept = {key: current[key] for key in RUNTIME_SETTINGS if key in current}
-            staged.write_text(json.dumps({**kept, **_read(source)}, indent=2) + "\n")
+            staged = path.with_name(".settings.json.staging")
+            staged.write_text(json.dumps({**kept, **rendered}, indent=2) + "\n")
             staged.replace(path)
             refreshed.append(path)
     return refreshed

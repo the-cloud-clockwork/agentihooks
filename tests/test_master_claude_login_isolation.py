@@ -115,3 +115,13 @@ def test_init_brings_new_rendered_settings_into_every_master_login_home(roles, m
     for target in (first, second):
         assert json.loads((target / "settings.json").read_text()) == expected
     assert not login.root(3).exists()
+
+
+@pytest.mark.feature("init-master-login-settings")
+def test_an_unreadable_render_leaves_the_master_login_settings_alone(roles):
+    rendered = _homes()["master"]
+    target = login.build(rendered)
+    before = (target / "settings.json").read_bytes()
+    (rendered / "settings.json").write_text("{not json")
+    assert login.refresh_settings() == []
+    assert (target / "settings.json").read_bytes() == before
