@@ -1,6 +1,6 @@
 """A lane reserve: the steps a reserved step needs run against their lane less its reserve, so it still starts."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from threading import Event
 
@@ -57,6 +57,17 @@ def _left(seen: list[float]) -> Callable[[Context], Result]:
         return Result()
 
     return run
+
+
+@pytest.fixture(autouse=True)
+def _runs_joined() -> Iterator[None]:
+    """Join every step thread the test left in the engine registry, so none holds a later test's step of its name."""
+    before = dict(engine._RUNNING)
+    yield
+    for key, thread in list(engine._RUNNING.items()):
+        if before.get(key) is not thread:
+            thread.join(30.0)
+            assert not thread.is_alive(), key
 
 
 @pytest.mark.feature("swarm-tick-spawn-reserve")
