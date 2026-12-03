@@ -161,22 +161,24 @@ def test_tick_age_preserves_header_nodes(open_page: Callable[..., Any], hidden: 
           const nodes = {label: tab.firstChild, badge: tab.querySelector('.sw-state'),
             attention: tab.querySelector('.attention-dot'), state: state.firstChild,
             name: name.firstChild, tick: tick.firstChild};
-          const now = Date.now();
-          Date.now = () => now + 1000;
-          receiveSwarm(structuredClone(payload));
-          const retained = Object.fromEntries(Object.entries(nodes).map(([key, node]) =>
-            [key, node.isConnected]));
-          const age = tick.textContent;
-          const mutations = [];
-          const observer = new MutationObserver((records) => mutations.push(...records.map((r) => r.type)));
+          const observer = new MutationObserver(() => {});
           for (const root of [tab, state, name, tick]) {
             observer.observe(root, {childList: true, characterData: true, subtree: true});
           }
+          const records = () => observer.takeRecords().map((r) =>
+            `${r.type}:${r.target === nodes.tick ? 'tick' : r.target.id || r.target.nodeName}`);
+          const now = Date.now();
+          Date.now = () => now + 1000;
+          receiveSwarm(structuredClone(payload));
+          const aged = records();
+          const retained = Object.fromEntries(Object.entries(nodes).map(([key, node]) =>
+            [key, node.isConnected]));
+          const age = tick.textContent;
           Date.now = () => now + 1100;
           receiveSwarm(structuredClone(payload));
-          await Promise.resolve();
+          const same = records();
           observer.disconnect();
-          return {retained, age, mutations};
+          return {retained, age, aged, same};
         }""",
         page.payload,
     )
@@ -187,7 +189,8 @@ def test_tick_age_preserves_header_nodes(open_page: Callable[..., Any], hidden: 
         "missing": "tick not recorded",
     }
     assert result["age"] == expected[tick_kind]
-    assert result["mutations"] == []
+    assert result["aged"] == ([] if tick_kind == "missing" else ["characterData:tick"])
+    assert result["same"] == []
     if not hidden and tick_kind == "completed":
         output = Path("test-results")
         output.mkdir(exist_ok=True)
