@@ -251,7 +251,7 @@ def _pair(tmp_path: Path, plans: dict[str, scheduler.Plan]) -> tuple[Run, Run]:
         state = Lab(fake_redis(), LocalObjects(tmp_path / name), Inbox(), Expander(plans))
         run = Run(state, state.build(0, RETRIES))
         _spend(run)
-        run.engine.queue.offer("worker", 8, 1000)
+        run.engine.queue.offer("worker", 3, 1000)
         state.poster = Holding(refusals={(HEAD_A, "in_progress"): PostRefused("POST check-runs answered 422")})
         runs.append(run)
     return runs[0], runs[1]
