@@ -2662,7 +2662,8 @@ key; the builders are pure and read no file, clock or network.
    first out inside a class, except that the queue class jobs of a merge group head the dev branch
    already reaches lease after every other queue class job, first in first out among themselves:
    `Queue.demote` marks them with `queue.LAG`, half a class band, and moves the pending ones that
-   far back, which keeps them ahead of promotion work. A unit that a more urgent grade enqueues
+   far back, which keeps them ahead of promotion work while the sequence number stays below
+   `queue.LAG`. A unit that a more urgent grade enqueues
    again while it is still pending moves to that class and keeps its place there by its sequence
    number, dropping any demote mark; a leased job is left alone,
    and so is a finished one that ended with a verdict, while a finished job that ended without a
