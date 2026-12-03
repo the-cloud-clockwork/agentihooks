@@ -12,8 +12,6 @@ from scripts.hive import daemon, registry
 from scripts.scheduler.core import bucket
 from scripts.swarm.health import quiet_hives
 
-FEATURE = "hive-daemon-survives-refused-write"
-
 
 @pytest.fixture
 def member_loop(monkeypatch: pytest.MonkeyPatch) -> tuple[threading.Event, list[float]]:
@@ -42,7 +40,7 @@ def member_loop(monkeypatch: pytest.MonkeyPatch) -> tuple[threading.Event, list[
     return stop, waits
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-daemon-survives-refused-write")
 def test_a_refused_timer_revision_write_keeps_the_member_and_its_live_agent_running(
     monkeypatch: pytest.MonkeyPatch,
     member_loop: tuple[threading.Event, list[float]],
@@ -82,10 +80,10 @@ def test_a_refused_timer_revision_write_keeps_the_member_and_its_live_agent_runn
         assert "NoPermissionError" in error and revision in error
     finally:
         agent.terminate()
-        agent.communicate(timeout=5)
+        agent.communicate(timeout=10)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-daemon-survives-refused-write")
 @pytest.mark.parametrize("error", [NoPermissionError, ResponseError])
 def test_a_refused_step_write_keeps_the_timer_running(
     monkeypatch: pytest.MonkeyPatch,
@@ -107,7 +105,7 @@ def test_a_refused_step_write_keeps_the_timer_running(
     assert "member:quota" in capsys.readouterr().err
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-daemon-survives-refused-write")
 @pytest.mark.parametrize("error", [ConnectionError, TimeoutError, ValueError])
 def test_transport_reconnect_and_programming_errors_keep_their_existing_boundary(
     monkeypatch: pytest.MonkeyPatch,
@@ -126,7 +124,7 @@ def test_transport_reconnect_and_programming_errors_keep_their_existing_boundary
     assert stop.is_set()
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-daemon-survives-refused-write")
 def test_repeated_refused_writes_raise_one_health_finding_until_recovery(
     monkeypatch: pytest.MonkeyPatch, member_loop: tuple[threading.Event, list[float]]
 ) -> None:
