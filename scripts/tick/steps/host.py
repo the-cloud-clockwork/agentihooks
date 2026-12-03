@@ -4,6 +4,7 @@ import sys
 import traceback
 from collections.abc import Callable
 from concurrent.futures import Future, wait
+from functools import partial
 from importlib import import_module
 from itertools import count
 from threading import Lock
@@ -148,14 +149,10 @@ def _ledger_health(cli: Any, get: Get) -> None:
         get("box")["stop"] = ["Ledger health probe failed"]
 
 
-def _past_health(call: Callable[[Any, Get], Any]) -> Callable[[Any, Get], Any]:
+def _past_health(call: Callable[[Any, Get], Any], cli: Any, get: Get) -> Any:
     """Run ``call`` only when this pass's ledger health probe did not stop the pass, as the pass graph shuts every
     ledger step past the probes."""
-
-    def run(cli: Any, get: Get) -> Any:
-        return [] if "stop" in get("box") else call(cli, get)
-
-    return run
+    return [] if "stop" in get("box") else call(cli, get)
 
 
 def _host_pressure(cli: Any, get: Get) -> Any:
@@ -292,7 +289,7 @@ STEPS = (
     CallStep(
         "ledger watchdog",
         BEFORE,
-        held(_past_health(_ledger_watchdog)),
+        held(partial(_past_health, _ledger_watchdog)),
         needs=frozenset({"ledger health"}),
         reads=pass_domains("stop"),
         lane=Lane("tick"),
@@ -300,7 +297,7 @@ STEPS = (
     CallStep(
         "ledger probe",
         BEFORE,
-        held(_past_health(_ledger_probe)),
+        held(partial(_past_health, _ledger_probe)),
         needs=frozenset({"ledger watchdog"}),
         reads=pass_domains("stop"),
         lane=Lane("tick"),
