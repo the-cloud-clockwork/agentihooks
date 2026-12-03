@@ -2,6 +2,44 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1360 · 2026-12-03
+
+### 2026-12-03 · 0fcf3685a82b · #14829 · @nestorcolt
+
+**Remove the dead master reservation line from the balance table**
+
+This change removes the unreachable `reserved` field from `RowMarks` and the dead `if master and marks.reserved:` branch in `render_table`, since pull request #14801 already stopped any code from setting that field, leaving a branch that could never execute. The dead line was tripping the dev push coverage ratchet on every push, blocking clean CI runs. Deleting it restores a passing coverage report without altering any visible balance table output, since the branch never ran in the first place.
+
+### 2026-12-03 · d222cd7fbf5d · #14822 · @nestorcolt
+
+**Cover the open read partial last page and unmarked rows outside the window**
+
+This change adds test-only regression coverage for the ledger's open read pagination, with no production code changes. It verifies that a request for offset 80, limit 60 on one hundred open tasks correctly returns the final twenty rows with proper marks, total, and next_offset values, and confirms that rows outside the requested window remain unmarked. These tests close a gap where partial last pages and out-of-window rows weren't explicitly validated, catching regressions like truncated tail marks, whole-list decoration, or in-place mutation of shared rows, all of which were confirmed to fail against the new tests during review.
+
+### 2026-12-02 · fa7ed840ddf2 · #14819 · @nestorcolt
+
+**Guard the Swarm page against unused history requests**
+
+This change adds a regression test confirming the Swarm page's settled load still makes zero history requests, closing a gap left when #14600 removed the unused history fetch but didn't add coverage for it. The test awaits all queued swarm part reads before asserting, ensuring agents remain visible and readable while verifying no stray history call sneaks back in. It touches only tests, carries no risk to page loaders or APIs, and protects the performance improvement already shipped to dev from silently regressing.
+
+### 2026-12-02 · 3ef4ce920045 · #14712 · @nestorcolt
+
+**Skip Swarm tab list rebuilds when render inputs are unchanged**
+
+This change makes the Swarm tab smarter about when it redraws: it now compares each panel's displayed inputs and only rebuilds the ones that actually changed, instead of replacing every header, counter, and table on each status tick. That stops controls, local edits, pagination, and in-progress interactions from being disturbed by unrelated background refreshes, while still updating panels whose data, age, or recovery state genuinely changed. The result is a denser, more stable Swarm tab with less wasted browser work, validated by full Playwright and visual regression runs, with no changes to panel order, API contracts, or read intervals.
+
+### 2026-12-02 · 33d1c0b33d90 · #14801 · @nestorcolt
+
+**Drop the master-worker quota reservation ceiling**
+
+This change removes the master account's 70/60/50 percent worker quota reservation ceiling and its Redis closure latch, so workers now route using only the ordinary worker band and week floor instead of being blocked early by a master's reserved thresholds. Masters keep their own handoff floor and primary login reserve untouched, and existing closure keys expire naturally without migration. The practical effect is workers and masters can now share an account up to normal worker limits, fixing eighteen selector cases that previously failed under the old reservation logic, per your 2 December directive to drop this ceiling.
+
+### 2026-12-02 · 0c139574228d · #14805 · @nestorcolt
+
+**Cancel pull request test runs after cheap check failures**
+
+When a pull request's lint or lint-actions job hits a cheap check failure, the workflow now posts an error annotation naming the failing check and then cancels the Tests run on that pull request, stopping the remaining selected jobs instead of letting them run to completion. This frees up runner time that was previously wasted—one failed run burned 3546 selected runner seconds before this change. Cancellation only fires when the exact preceding step failed, so unrelated setup issues or genuine test failures still report normally and selection, dependencies, and required checks remain untouched.
+
 ## v2.17.1358 · 2026-12-02
 
 ### 2026-12-02 · c9520c9f7722 · #14807 · @nestorcolt
