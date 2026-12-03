@@ -18000,6 +18000,22 @@
         "tests/test_ci_pr_cheap_fail_fast.py::test_only_the_three_named_cheap_checks_can_cancel",
         "tests/test_ci_pr_cheap_fail_fast.py::test_the_behavior_remains_registered_as_an_active_feature"
       ]
+    },
+    {
+      "id": "mutation-stats-timing-report",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-startup-measure",
+      "behaviour": "Mutation statistics timing reports retain complete job boundaries and every part, separate inline and matrix routes and attempts, and expose exclusions and unknown internal intervals.",
+      "seam": "scripts.ci_budget.mutation_stats.summarize",
+      "tests": [
+        "tests/test_ci_mutation_stats_timing.py::test_three_complete_records_keep_every_part_and_group_wall_metrics",
+        "tests/test_ci_mutation_stats_timing.py::test_inline_and_attempts_never_mix_with_matrix_groups",
+        "tests/test_ci_mutation_stats_timing.py::test_non_success_jobs_are_explicit_exclusions",
+        "tests/test_ci_mutation_stats_timing.py::test_empty_collection_is_excluded_and_missing_logs_are_incomplete",
+        "tests/test_ci_mutation_stats_timing.py::test_missing_job_timestamps_cannot_produce_a_complete_report",
+        "tests/test_ci_mutation_stats_timing.py::test_skipped_inline_collection_never_becomes_a_measured_route",
+        "tests/test_ci_mutation_stats_timing.py::test_overlapping_steps_are_rejected_instead_of_hiding_negative_residual"
+      ]
     }
   ],
   "unmapped_rules": [
