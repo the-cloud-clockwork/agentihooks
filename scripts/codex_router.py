@@ -312,7 +312,7 @@ def stale_reset(quota: CodexQuota, now: float, environ: Mapping[str, str] | None
 
 
 def account_cap(quota: CodexQuota | None, now: float, environ: Mapping[str, str] | None = None) -> int | None:
-    """No per account session cap: open until the week is exhausted, 0 once it is; None without a usable reading."""
+    """Live sessions under the session bands: the week alone sets it; None without a usable reading."""
     if quota is None:
         return None
     if quota.expired:

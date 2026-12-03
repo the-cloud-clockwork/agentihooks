@@ -743,8 +743,8 @@ def account_cap(
     include_fable: bool = False,
     environ: Mapping[str, str] | None = None,
 ) -> int | None:
-    """Live sessions the account may hold, open until its quota is exhausted, or the swarm worker cap under
-    ``environ``; None without a full reading."""
+    """Live sessions the account may hold under the session bands, or the swarm worker cap under ``environ``; None
+    without a full reading."""
     if refused(result):
         return 0
     timestamp = time.time() if now is None else now
