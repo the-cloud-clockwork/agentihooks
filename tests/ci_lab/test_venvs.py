@@ -244,7 +244,7 @@ def _layout(tmp_path: Path) -> Path:
 
 
 def _links(view: Path) -> dict[str, str]:
-    found = {}
+    found: dict[str, str] = {}
     for folder, dirs, files in os.walk(view):
         for name in (*dirs, *files):
             path = Path(folder) / name
