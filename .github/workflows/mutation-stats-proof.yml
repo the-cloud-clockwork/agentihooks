@@ -11,8 +11,8 @@ on:
         default: origin/dev
 
 concurrency:
-  group: ${{ format('hosted-lane-{0}', ((endsWith(github.run_id, '0') || endsWith(github.run_id, '1') || endsWith(github.run_id, '2')) && 'a') || ((endsWith(github.run_id, '3') || endsWith(github.run_id, '4') || endsWith(github.run_id, '5')) && 'b') || 'c') }}
-  queue: max
+  group: ${{ github.event_name == 'workflow_dispatch' && github.workflow == 'Mutation statistics timing proof' && format('hosted-lane-{0}', ((endsWith(github.run_id, '0') || endsWith(github.run_id, '1') || endsWith(github.run_id, '2')) && 'a') || ((endsWith(github.run_id, '3') || endsWith(github.run_id, '4') || endsWith(github.run_id, '5')) && 'b') || 'c') || format('mutation-stats-proof-{0}', github.run_id) }}
+  queue: ${{ github.event_name == 'workflow_dispatch' && github.workflow == 'Mutation statistics timing proof' && 'max' || 'single' }}
   cancel-in-progress: false
 
 permissions:
@@ -62,6 +62,7 @@ jobs:
             uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]'
           fi
       - name: Install the pinned nats server for the bus backend tests
+        timeout-minutes: 5
         uses: ./.github/actions/nats-server
       - name: Select the measured workflow setup implementation
         run: |

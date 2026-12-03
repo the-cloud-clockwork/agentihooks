@@ -18027,7 +18027,12 @@
         "tests/test_ci_mutation_stats_timing.py::test_a_partial_matrix_never_reports_complete",
         "tests/test_ci_mutation_stats_timing.py::test_post_setup_steps_remain_upload_cleanup_time",
         "tests/test_ci_mutation_stats_timing.py::test_saved_nested_job_names_match_actions_archive_names",
-        "tests/test_ci_mutation_stats_timing.py::test_saved_archive_cannot_attribute_logs_to_multiple_attempts"
+        "tests/test_ci_mutation_stats_timing.py::test_saved_archive_cannot_attribute_logs_to_multiple_attempts",
+        "tests/test_ci_mutation_stats_timing.py::test_complete_row_preserves_runner_labels_and_every_step_category",
+        "tests/test_ci_mutation_stats_timing.py::test_empty_and_skipped_routes_do_not_hide_later_complete_jobs",
+        "tests/test_ci_mutation_stats_timing.py::test_rejected_step_boundaries_keep_the_exact_exclusion_reason",
+        "tests/test_ci_mutation_stats_timing.py::test_an_unfinished_job_without_a_conclusion_is_explicitly_incomplete",
+        "tests/test_ci_mutation_stats_timing.py::test_archive_uses_only_the_matching_root_job_log"
       ]
     },
     {
@@ -18048,7 +18053,8 @@
       "behaviour": "Mutation workspace fixture discovery checks each shared candidate path once while preserving the complete selected fixture inputs.",
       "seam": "scripts.ci_mutation.runner.fixture_files",
       "tests": [
-        "tests/test_ci_mutation_fixture_candidates.py::test_shared_fixture_candidates_are_checked_once_without_losing_inputs"
+        "tests/test_ci_mutation_fixture_candidates.py::test_shared_fixture_candidates_are_checked_once_without_losing_inputs",
+        "tests/test_ci_mutation_fixture_candidates.py::test_a_shared_candidate_never_hides_later_new_fixture_inputs"
       ]
     }
   ],

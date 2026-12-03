@@ -184,7 +184,7 @@ def test_saved_archive_cannot_attribute_logs_to_multiple_attempts(tmp_path: Path
     metadata.write_text(json.dumps([{"total_count": 2, "jobs": [first, second]}]))
     with zipfile.ZipFile(archive, "w") as output:
         output.writestr("0_mutation-stats (0).txt", "Mutation stats cache: reused 0 test files; collect 1")
-    with pytest.raises(ValueError, match="attempt"):
+    with pytest.raises(ValueError, match="^An archive must contain one run attempt$"):
         saved_report(metadata, archive)
 
 
@@ -193,7 +193,7 @@ def test_saved_archive_cannot_attribute_logs_to_multiple_attempts(tmp_path: Path
 def test_missing_or_duplicate_pages_cannot_grade_partial_metadata(tmp_path: Path, rows: list[dict[str, Any]]) -> None:
     metadata = tmp_path / "jobs.json"
     metadata.write_text(json.dumps([{"total_count": 2, "jobs": rows}]))
-    with pytest.raises(ValueError, match="Incomplete or duplicate job metadata"):
+    with pytest.raises(ValueError, match="^Incomplete or duplicate job metadata$"):
         saved_report(metadata, tmp_path / "absent.zip")
 
 
@@ -273,3 +273,113 @@ def test_post_setup_steps_remain_upload_cleanup_time() -> None:
     report = summarize([row], {"0": "Mutation stats cache: reused 0 test files; collect 1"})
     assert report["jobs"][0]["steps_seconds"] == {"install": 10, "collection": 100, "upload": 10}
     assert report["jobs"][0]["residual_seconds"] == 0
+
+
+@pytest.mark.feature("mutation-stats-timing-report")
+def test_complete_row_preserves_runner_labels_and_every_step_category() -> None:
+    row = job(0)
+    row["steps"] += [
+        {"name": "Unused setup", "conclusion": "skipped"},
+        {
+            "name": "Unrecognized operation",
+            "conclusion": "success",
+            "started_at": "2026-12-03T00:02:50Z",
+            "completed_at": "2026-12-03T00:02:55Z",
+        },
+        {
+            "name": "Complete job",
+            "conclusion": "success",
+            "started_at": "2026-12-03T00:02:55Z",
+            "completed_at": "2026-12-03T00:03:00Z",
+        },
+        {
+            "name": "Post Run actions/setup-python@v5",
+            "conclusion": "success",
+            "started_at": "2026-12-03T00:03:00Z",
+            "completed_at": "2026-12-03T00:03:00Z",
+        },
+    ]
+    report = summarize([row], {"0": "Mutation stats cache: reused 2 test files; collect 2"})
+    assert report["complete"] is True
+    assert report["jobs"] == [
+        {
+            "job_id": 0,
+            "run_id": 10,
+            "attempt": 1,
+            "route": "matrix",
+            "labels": ["anton-oss-batch"],
+            "wall_seconds": 120,
+            "queue_seconds": 60,
+            "steps_seconds": {"install": 10, "collection": 100, "other": 5, "upload": 5},
+            "residual_seconds": 0,
+            "internal_collection_seconds": None,
+            "selectors": {"reused": 2, "collected": 2},
+        }
+    ]
+
+
+@pytest.mark.feature("mutation-stats-timing-report")
+def test_empty_and_skipped_routes_do_not_hide_later_complete_jobs() -> None:
+    unrelated, empty, skipped = job(1), job(3), job(4, route="inline")
+    unrelated["name"] = "unit"
+    skipped["steps"][1]["conclusion"] = "skipped"
+    report = summarize(
+        [job(0), unrelated, empty, skipped, job(2)],
+        {
+            "0": "Mutation stats cache: reused 2 test files; collect 2",
+            "2": "Mutation stats cache: reused 2 test files; collect 2",
+            "3": "Mutation stats cache: reused 0 test files; collect 0",
+        },
+    )
+    assert report["complete"] is True
+    assert [row["job_id"] for row in report["jobs"]] == [0, 2]
+    assert report["excluded"] == [
+        {"job_id": 3, "reason": "empty"},
+        {"job_id": 4, "reason": "collection skipped"},
+    ]
+
+
+@pytest.mark.feature("mutation-stats-timing-report")
+@pytest.mark.parametrize(
+    "timestamps, reason",
+    [
+        ({"started_at": None}, "missing step timestamps"),
+        ({"completed_at": None}, "missing step timestamps"),
+        ({"completed_at": "2026-12-03T00:01:09Z"}, "invalid step boundaries"),
+        ({"completed_at": "2026-12-03T00:03:01Z"}, "invalid step boundaries"),
+    ],
+)
+def test_rejected_step_boundaries_keep_the_exact_exclusion_reason(
+    timestamps: dict[str, str | None], reason: str
+) -> None:
+    row = job(0)
+    row["steps"][1].update(timestamps)
+    report = summarize([row], {"0": "Mutation stats cache: reused 0 test files; collect 1"})
+    assert report["complete"] is False
+    assert report["excluded"] == [{"job_id": 0, "reason": reason}]
+
+
+@pytest.mark.feature("mutation-stats-timing-report")
+def test_an_unfinished_job_without_a_conclusion_is_explicitly_incomplete() -> None:
+    row = job(0)
+    row.update(status="in_progress", conclusion=None)
+    report = summarize([row], {})
+    assert report == {
+        "complete": False,
+        "jobs": [],
+        "groups": [],
+        "excluded": [{"job_id": 0, "reason": "incomplete"}],
+    }
+
+
+@pytest.mark.feature("mutation-stats-timing-report")
+def test_archive_uses_only_the_matching_root_job_log(tmp_path: Path) -> None:
+    metadata, archive = tmp_path / "jobs.json", tmp_path / "logs.zip"
+    metadata.write_text(json.dumps([{"total_count": 1, "jobs": [job(0)]}]))
+    with zipfile.ZipFile(archive, "w") as output:
+        output.writestr("unrelated.txt", "Mutation stats cache: reused 0 test files; collect 0")
+        output.writestr("nested/0_mutation-stats (0).txt", "Mutation stats cache: reused 0 test files; collect 999")
+        output.writestr("0_mutation-stats (0).txt", "Mutation stats cache: reused 2 test files; collect 2")
+    report = saved_report(metadata, archive)
+    assert report["complete"] is True
+    assert report["jobs"][0]["selectors"] == {"reused": 2, "collected": 2}
