@@ -6,7 +6,7 @@ import pytest
 
 from scripts import ci_prepush
 from scripts.gates import push_stop
-from tests.gates.test_push_stop import BRANCH, FLOOR_S, RESERVE_S, git, install_gate
+from tests.gates.test_push_stop import FLOOR_S, RESERVE_S, git, install_gate
 from tests.gates.test_push_stop import rig as rig
 
 
@@ -61,8 +61,7 @@ def test_a_second_stop_observes_the_same_running_gate(monkeypatch: pytest.Monkey
         before=(
             "from pathlib import Path\n"
             "import time\n"
-            f"while not Path({str(release)!r}).exists():\n    time.sleep(0.01)\n"
-            + stamp_code()
+            f"while not Path({str(release)!r}).exists():\n    time.sleep(0.01)\n" + stamp_code()
         ),
     )
     monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", RESERVE_S + FLOOR_S)
