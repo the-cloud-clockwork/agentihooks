@@ -4063,7 +4063,8 @@ metadata with no network fetch. Its HEAD is the branch `lab-<sha>` at the graded
 per leased commit. `git remote get-url origin` answers `CI_LAB_REPOSITORY`, else the node mirror's
 own `origin`, else the mirror path. `origin/dev` is the node mirror's `dev`, copied into the pod's
 store the first time a tree is cut while the mirror holds one and kept for the life of the pod, so
-a tree already leased never sees it move; a mirror without `dev` leaves it absent. Evicting an idle
+a tree already leased never sees it move; a mirror without `dev` leaves it absent. A node path that
+is not a bare repository lends neither origin nor `dev`, even inside another repository. Evicting an idle
 tree deletes its branch and recutting the commit makes it again. A private writable tree stays on a
 detached HEAD.
 
