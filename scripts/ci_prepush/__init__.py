@@ -223,5 +223,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", default=BASE)
     parser.add_argument("--refresh-types", action="store_true")
     args = parser.parse_args(argv)
-    gate = refresh_types if args.refresh_types else run
-    return gate(Path(_git(Path.cwd(), "rev-parse", "--show-toplevel")), args.base)
+    root = Path(_git(Path.cwd(), "rev-parse", "--show-toplevel"))
+    if args.refresh_types:
+        return refresh_types(root, args.base)
+    return run(root, args.base)
