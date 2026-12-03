@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1363 · 2026-12-03
+
+### 2026-12-03 · f4c71ad26ef1 · #14835 · @agenticore-app
+
+**Cover mixed marks on the open read tail page**
+
+This change adds a test-only regression that checks the open read tail page when frozen, focused, and held tasks appear together on the same partial final page, verifying each task's marks by id rather than relying on a single uniform state. It closes a gap where existing tests only exercised a frozen-true, held-false case, missing mixed-state bugs like the one caught here where task t-00011 incorrectly returned held false. No production code, routes, or contracts change; only test coverage and its feature registration under ledger-page-bounded-section-loads are added, reducing the risk of false positives in future ledger pagination work.
+
 ## v2.17.1362 · 2026-12-03
 
 ### 2026-12-03 · b7e4c9aa689a · #14715 · @nestorcolt
