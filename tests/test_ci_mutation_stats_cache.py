@@ -1,4 +1,5 @@
 import ast
+import json
 import subprocess
 from collections import Counter
 from pathlib import Path
@@ -1732,6 +1733,74 @@ def test_the_discovery_digest_of_one_input_set_is_computed_once(tmp_path: Path) 
     assert reads == {"scripts/scan.py": 1, "scripts/plain.py": 1}
     assert inputs.discovery({"scripts/plain.py": "same"}) != digest
     assert reads == {"scripts/scan.py": 1, "scripts/plain.py": 2}
+
+
+@pytest.mark.feature("mutation-stats-shared-covered-core")
+def test_paths_saved_together_store_the_bytes_each_path_stores_alone(tmp_path: Path) -> None:
+    from scripts.ci_mutation.stats_cache import collect_cached_stats
+
+    root = tmp_path / "repo"
+    _repository(
+        root,
+        {
+            "scripts/__init__.py": "",
+            "scripts/core.py": "from scripts.helper import value\n",
+            "scripts/helper.py": "from . import scan\n\nvalue = 1\n",
+            "scripts/scan.py": "from pathlib import Path\n\n\ndef names():\n    return sorted(Path('data').glob('*.json'))\n",
+            "scripts/loader.py": "import importlib\n\n\ndef load():\n    return importlib.import_module('scripts.plugin')\n",
+            "scripts/plugin.py": "value = 2\n",
+            "scripts/extra.py": "TEMPLATE = 'template.txt'\n",
+            "data/a.json": "{}\n",
+            "assets/template.txt": "hello\n",
+            "tests/conftest.py": "from scripts.core import value\n",
+            "tests/test_one.py": "def test_first():\n    pass\n\n\ndef test_second():\n    pass\n",
+            "tests/test_two.py": "def test_third():\n    pass\n",
+        },
+    )
+    core = ["scripts/core.py", "scripts/helper.py", "tests/conftest.py"]
+    covered = {
+        "tests/test_one.py::test_first": [*core, "scripts/loader.py", "tests/test_one.py"],
+        "tests/test_one.py::test_second": [*core, "scripts/extra.py", "tests/test_one.py"],
+        "tests/test_two.py::test_third": list(core),
+    }
+
+    def collect(chosen: list[str]) -> list[dict[str, object]]:
+        return [
+            {
+                "status": 0,
+                "tests": {},
+                "durations": dict.fromkeys(chosen, 1),
+                "cpu": 0,
+                "dependencies": {entry: covered[entry] for entry in chosen},
+            }
+        ]
+
+    def stored(folder: Path) -> dict[str, bytes]:
+        return {path.name: path.read_bytes() for path in folder.iterdir()}
+
+    together = tmp_path / "together"
+    collect_cached_stats(root, together, {}, list(covered), [], collect)
+    alone: dict[str, bytes] = {}
+    for index, entry in enumerate(covered):
+        folder = tmp_path / f"alone-{index}"
+        collect_cached_stats(root, folder, {}, [entry], [], collect)
+        alone.update(stored(folder))
+    assert stored(together) == alone
+    closures: dict[str, list[str]] = {}
+    for record_file in together.glob("*.json"):
+        record = json.loads(record_file.read_text())
+        (entry,) = record["durations"]
+        closures[entry] = sorted(json.loads((together / f"{record['inputs']}.shared").read_text()))
+    shared = ["scripts/__init__.py", "scripts/core.py", "scripts/helper.py", "scripts/scan.py", "tests/conftest.py"]
+    assert closures == {
+        "tests/test_one.py::test_first": sorted(
+            [*shared, "scripts/loader.py", "scripts/plugin.py", "tests/test_one.py"]
+        ),
+        "tests/test_one.py::test_second": sorted(
+            [*shared, "assets/template.txt", "scripts/extra.py", "tests/test_one.py"]
+        ),
+        "tests/test_two.py::test_third": sorted([*shared, "tests/test_two.py"]),
+    }
 
 
 @pytest.mark.feature("mutation-stats-lookup-digests")
