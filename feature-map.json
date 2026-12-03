@@ -117,7 +117,7 @@
       ],
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-review-closes-with-pull",
-      "behaviour": "The review pass scopes out open unclaimed pull and merge group reviews on terminal pull events or bounded hub state backfill, reads GitHub in one bounded rotating document for merge group pulls the hub does not track, resolves a merge group review without a stored group record by the pull its title names, retires older release reviews of the same repository, and atomically preserves claimed work while keeping creation and replay behavior.",
+      "behaviour": "The review pass scopes out open unclaimed pull and merge group reviews on terminal pull events or bounded hub state backfill, reads GitHub in one bounded rotating document behind the fleet GitHub backoff for merge group pulls the hub does not track, resolves a merge group review without a stored group record by the pull its title names, retires older release reviews of the same repository, and atomically preserves claimed work while keeping creation and replay behavior.",
       "seam": "scripts.tick.steps.review.review_pass",
       "tests": [
         "tests/tick/steps/test_review_close.py::test_opened_pull_still_queues_one_review",

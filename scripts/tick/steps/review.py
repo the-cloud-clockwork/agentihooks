@@ -22,6 +22,7 @@ from scripts.events.factory import open_bus
 from scripts.events.subjects import subject
 from scripts.hub import pulls
 from scripts.review import record
+from scripts.swarm import github_reads, run_wait
 from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.ledger_events import SENDER
 from scripts.swarm.store import RedisStore
@@ -48,6 +49,8 @@ KINDS = {
 }
 NOUNS = {"pr": "pull request", "mq": "merge queue group", "rel": "release"}
 GROUP_REASON = "A newer merge group for this pull request supersedes this review."
+GITHUB_CURSOR = "review-github"
+GITHUB_CALLER = "tick.review.untracked"
 
 
 @dataclass(frozen=True)
@@ -337,14 +340,7 @@ def _backfill_batch(state: ReviewState, tasks: list[dict[str, Any]]) -> list[dic
     return batch
 
 
-def _untracked_terminal(state: ReviewState, urls: list[str], window: str) -> set[str]:
-    if not urls or state.source_control is None:
-        return set()
-    ordered = sorted(set(urls))
-    cursor = f"review-github:{window}"
-    after = state.coordination.marked(cursor, deadline=state.deadline) or ""
-    batch = [url for url in ordered if url > after][:10] or ordered[:10]
-    state.coordination.mark(cursor, batch[-1], deadline=state.deadline)
+def _github_states(source_control: SourceControl, batch: list[str], deadline: Deadline) -> set[str]:
     variables = {f"u{index}": url for index, url in enumerate(batch)}
     parameters = ", ".join(f"${name}: URI!" for name in variables)
     fields = " ".join(
@@ -352,8 +348,12 @@ def _untracked_terminal(state: ReviewState, urls: list[str], window: str) -> set
     )
     document = f"query({parameters}) {{ {fields} }}"
     try:
-        body = state.source_control.graph(document, variables, deadline=state.deadline)
+        with github_reads.calling(GITHUB_CALLER):
+            body = source_control.graph(document, variables, deadline=deadline.child(run_wait.READ_SECONDS))
     except subprocess.CalledProcessError as exc:
+        if run_wait.rate_limited(exc.stderr):
+            run_wait.hold("graphql")
+            return set()
         try:
             body = json.loads(exc.stdout or "{}")
         except (ValueError, TypeError):
@@ -370,6 +370,19 @@ def _untracked_terminal(state: ReviewState, urls: list[str], window: str) -> set
         if isinstance(value := values.get(f"p{index}"), dict)
         and cast(dict[str, Any], value).get("state") in ("MERGED", "CLOSED")
     }
+
+
+def _untracked_terminal(state: ReviewState, urls: list[str], window: int, windows: int) -> set[str]:
+    if not urls or state.source_control is None or run_wait.backing_off():
+        return set()
+    ordered = sorted(set(urls))
+    marked = state.coordination.marked(GITHUB_CURSOR, deadline=state.deadline)
+    cursors = cast(dict[str, str], json.loads(marked or "{}"))
+    after = cursors.get(str(window), "")
+    batch = [url for url in ordered if url > after][:10] or ordered[:10]
+    kept = {key: url for key, url in cursors.items() if int(key) <= windows}
+    state.coordination.mark(GITHUB_CURSOR, json.dumps({**kept, str(window): batch[-1]}), deadline=state.deadline)
+    return _github_states(state.source_control, batch, state.deadline)
 
 
 def _backfill(
@@ -406,7 +419,8 @@ def _backfill(
     untracked = _untracked_terminal(
         state,
         [url for task, url in linked if task["id"].startswith("review-mq-") and url.lower() in missing],
-        batch[0]["id"],
+        round(sum(task["id"] < batch[0]["id"] for task in candidates) / BATCH),
+        round(len(candidates) / BATCH),
     )
     groups = _superseded_groups(doc, store, slug, reads.group_of)
     actions: list[str] = []

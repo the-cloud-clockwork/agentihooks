@@ -355,8 +355,12 @@ are checked against retained hub pull tracking state for `merged` or `closed`
 pulls. Merge group reviews also reconcile against newer persisted reviews of the
 same pull. Release reviews are compared with versions known from
 persisted release review tasks. For merge group pulls without hub tracking state,
-one GraphQL request checks at most ten pull requests per pass. Each candidate
-window keeps its own cursor so open pulls cannot hold later reviews. Refused reads leave
+one GraphQL request checks at most ten pull requests per pass, within twenty
+seconds and under its own reader name. It is skipped while the fleet GitHub
+backoff holds, and a rate limited answer holds that backoff for every reader.
+One `review-github` mark keeps a read cursor for each candidate window position,
+so open pulls cannot hold later reviews when a window's first review closes;
+positions past the current window count are dropped. Refused reads leave
 the affected reviews open while other cleanup continues. When a group record has
 expired, the pull number in the generated review title resolves its subject; the
 repository must match the commit link. Reviews without a resolved pull stay open.
