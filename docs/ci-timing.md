@@ -2032,6 +2032,8 @@ gh workflow run proofs.yml \
   -f tests='tests/test_ci_proofs.py'
 ```
 
+The `tests` and `tests-docker` proofs fetch one commit by default. Add `-f full_history=true` when selected tests read repository history. The `coverage-carry` proof always fetches full history for its pinned comparison.
+
 For browser tests, add `-f browser=true` to install Chromium before pytest. Missing requested files fail by default; `-f existing_only=true` explicitly skips missing files with warnings, but still fails if none exist. Give paths on one line without `..`. The job uses Python 3.12 and has a fifteen minute timeout. Keep the selection focused; the CPU cap does not extend that deadline.
 
 ### Automatic worker selection
