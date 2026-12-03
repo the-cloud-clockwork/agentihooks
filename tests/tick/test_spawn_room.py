@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
-from threading import Event
+from threading import Event, Thread
 
 import pytest
 
@@ -60,14 +60,18 @@ def _left(seen: list[float]) -> Callable[[Context], Result]:
 
 
 @pytest.fixture(autouse=True)
-def _runs_joined() -> Iterator[None]:
-    """Join every step thread the test left in the engine registry, so none holds a later test's step of its name."""
-    before = dict(engine._RUNNING)
-    yield
-    for key, thread in list(engine._RUNNING.items()):
-        if before.get(key) is not thread:
-            thread.join(30.0)
-            assert not thread.is_alive(), key
+def _own_run_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(engine, "_RUNNING", {})
+
+
+@pytest.fixture(scope="module")
+def _collect_left_running() -> Iterator[Thread]:
+    release = Event()
+    engine.run_step(Step("collect", "agents", _stuck(release), budget_s=0.1), _ctx())
+    left = engine._RUNNING[(None, "collect")]
+    yield left
+    release.set()
+    left.join(30.0)
 
 
 @pytest.mark.feature("swarm-tick-spawn-reserve")
@@ -229,3 +233,13 @@ def test_a_need_shared_by_two_reserved_steps_holds_back_the_larger_reserve() -> 
     large = Step("large", "g", needs=frozenset({"a"}))
     held = engine._held_back((need, small, large), {"small": 2.0, "large": 5.0})
     assert held == {"a": 5.0}
+
+
+def test_a_step_left_running_before_a_test_never_holds_the_same_step_in_it(_collect_left_running: Thread) -> None:
+    release = Event()
+    try:
+        record = engine.run_step(Step("collect", "agents", _stuck(release), budget_s=0.1), _ctx())
+    finally:
+        release.set()
+    assert _collect_left_running.is_alive()
+    assert not record.held
