@@ -50,7 +50,7 @@ def plan(requested: Sequence[str], durations: Mapping[str, float]) -> list[list[
     legs: list[list[str]] = [[] for _ in range(count)]
     for name in sorted(weights, key=lambda name: (-weights[name], name)):
         min(legs, key=lambda leg: sum(weights[group] for group in leg)).append(name)
-    return [[path for path in requested if home[path] in leg] for leg in legs]
+    return [[path for path in requested[:-1] if home[path] in leg] for leg in legs]
 
 
 def leg_problems(leg: Mapping[str, Any], record: Mapping[str, Any] | None) -> list[str]:
