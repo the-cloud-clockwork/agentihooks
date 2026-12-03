@@ -96,7 +96,9 @@ def test_the_docker_and_coverage_carry_proofs_stay_single_jobs(proof: str) -> No
         ("hooks/test_a.py", 1),
     ],
 )
-def test_a_focused_proof_is_red_unless_every_test_path_is_on_one_line_under_tests(paths, code, tmp_path):
+def test_a_focused_proof_is_red_unless_every_test_path_is_on_one_line_under_tests(
+    paths: str, code: int, tmp_path: Path
+) -> None:
     step = next(s for s in _workflow()["jobs"]["tests-leg"]["steps"] if s.get("name") == "Require explicit test paths")
     (tmp_path / "tests").mkdir()
     for name in ("test_a.py", "test_b.py"):
@@ -110,7 +112,7 @@ def test_a_focused_proof_is_red_unless_every_test_path_is_on_one_line_under_test
     assert result.returncode == code, result.stdout + result.stderr
 
 
-def test_a_focused_proof_sizes_pytest_workers_from_the_cpu_quota():
+def test_a_focused_proof_sizes_pytest_workers_from_the_cpu_quota() -> None:
     step = next(s for s in _workflow()["jobs"]["tests-leg"]["steps"] if s.get("name") == "Run selected tests")
     lines = [line.strip() for line in step["run"].splitlines() if "workers" in line]
     assert lines == [
@@ -136,7 +138,9 @@ def test_a_focused_proof_sizes_pytest_workers_from_the_cpu_quota():
         ("=== 2 passed in 1.20s ===\n", 3, 3),
     ],
 )
-def test_a_focused_proof_is_red_unless_a_test_completed_without_an_internal_error(log, exit_code, code, tmp_path):
+def test_a_focused_proof_is_red_unless_a_test_completed_without_an_internal_error(
+    log: str, exit_code: int, code: int, tmp_path: Path
+) -> None:
     step = next(s for s in _workflow()["jobs"]["tests-leg"]["steps"] if s.get("name") == "Run selected tests")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -269,7 +273,7 @@ def test_the_proof_outcome_reads_a_log_with_undecodable_bytes(tmp_path):
 @pytest.mark.parametrize(
     "paths", ["tests/missing.py", "tests/missing.py::test_case", "tests/existing.py tests/missing.py"]
 )
-def test_a_focused_proof_refuses_missing_paths_before_setup(paths, tmp_path):
+def test_a_focused_proof_refuses_missing_paths_before_setup(paths: str, tmp_path: Path) -> None:
     steps = _workflow()["jobs"]["tests-leg"]["steps"]
     index = next(i for i, step in enumerate(steps) if step.get("name") == "Require explicit test paths")
     (tmp_path / "tests").mkdir()
@@ -287,7 +291,7 @@ def test_a_focused_proof_refuses_missing_paths_before_setup(paths, tmp_path):
 
 
 @pytest.mark.parametrize("paths", ["tests/missing.py tests/other.py", "tests/existing.py::test_case tests/missing.py"])
-def test_focused_proof_names_every_missing_path_before_setup(paths, tmp_path):
+def test_focused_proof_names_every_missing_path_before_setup(paths: str, tmp_path: Path) -> None:
     steps = _workflow()["jobs"]["tests-leg"]["steps"]
     index = next(i for i, step in enumerate(steps) if step.get("name") == "Require explicit test paths")
     (tmp_path / "tests").mkdir()
@@ -335,8 +339,8 @@ def test_selected_unit_paths_are_checked_before_setup(paths, code, tmp_path):
     ],
 )
 def test_focused_proof_runs_only_existing_requests_when_explicitly_asked(
-    paths, existing_only, code, selected, tmp_path
-):
+    paths: str, existing_only: str, code: int, selected: str | None, tmp_path: Path
+) -> None:
     step = next(s for s in _workflow()["jobs"]["tests-leg"]["steps"] if s.get("name") == "Require explicit test paths")
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests/existing.py").touch()
@@ -431,7 +435,7 @@ def test_a_nested_report_with_workflow_command_text_stays_out_of_the_log(tmp_pat
     )
 
 
-def test_focused_proofs_upload_every_nested_report():
+def test_focused_proofs_upload_every_nested_report() -> None:
     steps = _workflow()["jobs"]["tests-leg"]["steps"]
     run = next(s for s in steps if s.get("name") == "Run selected tests")
     upload = next(s for s in steps if s.get("name") == "Retain nested proof reports")
