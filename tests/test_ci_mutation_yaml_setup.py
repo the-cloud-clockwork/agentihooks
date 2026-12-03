@@ -1,3 +1,4 @@
+import importlib
 from pathlib import Path
 from typing import Any
 
@@ -58,3 +59,25 @@ def test_safe_workflow_setup_still_rejects_invalid_yaml(
     for read in (lambda: ci_wiring.load(tmp_path), test_ci_gate_workflow._workflow):
         with pytest.raises(yaml.YAMLError):
             read()
+
+
+@pytest.mark.feature("mutation-stats-yaml-setup")
+def test_workflow_setup_falls_back_to_the_pure_loader_without_libyaml(tmp_path: Path) -> None:
+    folder = tmp_path / ".github/workflows"
+    folder.mkdir(parents=True)
+    (folder / "test.yml").write_text(WORKFLOW)
+    try:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.delattr(yaml, "CSafeLoader", raising=False)
+            importlib.reload(ci_wiring)
+            first = ci_wiring.load(tmp_path)["test.yml"]
+            assert first[True] == ["push"]
+            steps = first["jobs"]["unit"]["steps"]
+            assert first["jobs"]["mirror"]["steps"] is steps
+            steps.append({"run": "changed"})
+            assert ci_wiring.load(tmp_path)["test.yml"]["jobs"]["unit"]["steps"] == [{"run": "echo ok"}]
+            (folder / "test.yml").write_text("jobs: !!python/tuple [unsafe]")
+            with pytest.raises(yaml.YAMLError):
+                ci_wiring.load(tmp_path)
+    finally:
+        importlib.reload(ci_wiring)
