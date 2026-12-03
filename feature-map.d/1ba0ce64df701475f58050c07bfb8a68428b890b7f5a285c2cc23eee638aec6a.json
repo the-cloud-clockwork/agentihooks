@@ -7,6 +7,7 @@
   "tests": [
     "tests/swarm_ledger/test_comment_amend.py::test_a_second_comment_by_its_author_prints_the_comment_it_amended",
     "tests/swarm_ledger/test_comment_amend.py::test_the_write_reply_maps_an_amending_op_to_the_comment_it_replaced",
+    "tests/swarm_ledger/test_comment_amend.py::test_the_reply_names_only_the_amends_this_write_made_for_its_own_ops",
     "tests/swarm_ledger/test_comment_amend.py::test_a_comment_after_another_authors_comment_adds_a_row_and_names_no_amend"
   ]
 }

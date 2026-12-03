@@ -7,7 +7,8 @@ from typing import Any
 import ledger_core as core  # pyright: ignore[reportMissingImports]
 import pytest
 
-from scripts.swarm_ledger import ledger, new_ledger
+from scripts.swarm_ledger import ledger, ledger_task_duplicates, new_ledger
+from scripts.swarm_ledger.api import mutations
 
 ENG = "eng-1@demo"
 BOSS = "master@demo"
@@ -59,6 +60,26 @@ def test_the_write_reply_maps_an_amending_op_to_the_comment_it_replaced(phase: t
     reply = ledger.call(slug, [comment("c-second", item, "Merge queue passed")])
     assert reply["applied"] == ["c-second"]
     assert reply.get("amended") == {"c-second": "c-first"}
+
+
+@pytest.mark.feature("ledger-comment-amend-reported")
+def test_the_reply_names_only_the_amends_this_write_made_for_its_own_ops() -> None:
+    meta = {
+        "rev": 7,
+        "warnings": [],
+        "events": [
+            {"rev": 6, "kind": "comment edited", "id": "c-older", "op": "c-second"},
+            {"rev": 7, "kind": "comment added", "id": "c-third", "op": "c-second"},
+            {"rev": 7, "kind": "comment edited", "id": "c-other", "op": "c-elsewhere"},
+            {"rev": 7, "kind": "comment edited", "id": "c-first", "op": "c-second"},
+        ],
+    }
+    sent = [comment("c-second", "phases/p1", "Merge queue passed")]
+    reply = mutations.answer(None, sent, [], meta, ledger_task_duplicates.Screen())
+    assert reply["amended"] == {"c-second": "c-first"}
+    assert "amended" not in mutations.answer(
+        None, sent, [], {"rev": 7, "warnings": []}, ledger_task_duplicates.Screen()
+    )
 
 
 @pytest.mark.feature("ledger-comment-amend-reported")
