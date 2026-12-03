@@ -175,3 +175,60 @@ def test_repeated_refused_writes_raise_one_health_finding_until_recovery(
     with pytest.raises(KeyboardInterrupt):
         daemon.run(lambda: (redis, redis))
     assert outcomes == [[], [], [], ["daemon write failure"], []]
+
+
+@pytest.mark.feature("hive-daemon-survives-refused-write")
+def test_a_refused_failure_report_is_retried_without_stopping_the_member(
+    monkeypatch: pytest.MonkeyPatch,
+    member_loop: tuple[threading.Event, list[float]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    registry.beat(redis, "member", {"name": "worker", "heartbeat_at": 1000})
+    write = registry.beat
+    reports: list[dict[str, Any]] = []
+    beats = 0
+    stop, _ = member_loop
+
+    def publish(client: Any, hive: str, fields: dict[str, Any]) -> None:
+        reports.append(fields)
+        if len(reports) == 1:
+            raise NoPermissionError(f"write refused for {registry.key(hive)}")
+        write(client, hive, fields)
+
+    def beat(client: object, hive: str) -> None:
+        nonlocal beats
+        beats += 1
+        assert not stop.is_set()
+        if beats == 3:
+            stored = registry.show(redis, hive)
+            assert stored is not None
+            assert stored["daemon_write_failures"][0]["count"] == 2
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(registry, "beat", publish)
+    monkeypatch.setattr(daemon, "beat", beat)
+    monkeypatch.setattr(daemon, "scheduled_wait", Mock(side_effect=NoPermissionError("scheduler:revision refused")))
+    with pytest.raises(KeyboardInterrupt):
+        daemon.run(lambda: (redis, redis))
+    assert len(reports) == 2
+    error = capsys.readouterr().err
+    assert "failure report failed" in error and registry.key("member") in error
+
+
+@pytest.mark.feature("hive-daemon-survives-refused-write")
+@pytest.mark.parametrize("error", [ConnectionError, TimeoutError])
+def test_transport_loss_while_reporting_keeps_the_reconnect_boundary(
+    monkeypatch: pytest.MonkeyPatch, member_loop: tuple[threading.Event, list[float]], error: type[Exception]
+) -> None:
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    stop, _ = member_loop
+    monkeypatch.setattr(daemon, "beat", lambda client, hive: None)
+    monkeypatch.setattr(daemon, "scheduled_wait", Mock(side_effect=NoPermissionError("scheduler:revision refused")))
+    monkeypatch.setattr(registry, "beat", Mock(side_effect=error("connection lost")))
+    backoff = Mock(side_effect=KeyboardInterrupt)
+    monkeypatch.setattr(daemon, "_back_off", backoff)
+    with pytest.raises(KeyboardInterrupt):
+        daemon.run(lambda: (redis, redis))
+    assert isinstance(backoff.call_args.args[0], error)
+    assert stop.is_set()

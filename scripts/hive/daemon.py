@@ -344,6 +344,9 @@ def refresh_ready() -> None:
 def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
     from redis.exceptions import ConnectionError, TimeoutError
 
+    from scripts.hive.daemon_failures import WriteFailures
+
+    writes = WriteFailures()
     lost = (ConnectionError, TimeoutError)
     loaded = revision(ROOT)
     fill_operator_env()
@@ -364,16 +367,21 @@ def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
                 worker, attempted_at = quota_refresh.start(os.environ, worker, attempted_at)
                 renewed = github_app_cli.renew(renewed, time.time())
                 bundled = bundle_refresh.refresh(bundled, time.time(), os.environ)
-                beat(redis, local_id)
-                if marker := os.environ.get("HIVE_READY_FILE"):
-                    Path(marker).touch()
+                if writes.step("beat", lambda: beat(redis, local_id)):
+                    if marker := os.environ.get("HIVE_READY_FILE"):
+                        Path(marker).touch()
                 if not dispatch.busy() and _moved(loaded):
                     return
                 elapsed = time.monotonic() - started
                 delay = max(0, BEAT_SECONDS - max(WAKE_SLACK_S, elapsed))
-                scheduled_wait(
-                    delay, state=timer_state(waiter), timeout=max(delay, BEAT_SECONDS - elapsed - WAKE_SLACK_S / 2)
-                )
+                if not writes.step(
+                    "timer",
+                    lambda: scheduled_wait(
+                        delay, state=timer_state(waiter), timeout=max(delay, BEAT_SECONDS - elapsed - WAKE_SLACK_S / 2)
+                    ),
+                ):
+                    stop.wait(max(0, BEAT_SECONDS - (time.monotonic() - started)))
+                writes.publish(redis, local_id)
                 failures = 0
         except lost as exc:
             stop.set()

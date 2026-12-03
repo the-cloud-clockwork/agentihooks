@@ -8,6 +8,8 @@
     "tests/hive/test_daemon_write_failures.py::test_a_refused_timer_revision_write_keeps_the_member_and_its_live_agent_running",
     "tests/hive/test_daemon_write_failures.py::test_a_refused_step_write_keeps_the_timer_running",
     "tests/hive/test_daemon_write_failures.py::test_transport_reconnect_and_programming_errors_keep_their_existing_boundary",
-    "tests/hive/test_daemon_write_failures.py::test_repeated_refused_writes_raise_one_health_finding_until_recovery"
+    "tests/hive/test_daemon_write_failures.py::test_repeated_refused_writes_raise_one_health_finding_until_recovery",
+    "tests/hive/test_daemon_write_failures.py::test_a_refused_failure_report_is_retried_without_stopping_the_member",
+    "tests/hive/test_daemon_write_failures.py::test_transport_loss_while_reporting_keeps_the_reconnect_boundary"
   ]
 }
