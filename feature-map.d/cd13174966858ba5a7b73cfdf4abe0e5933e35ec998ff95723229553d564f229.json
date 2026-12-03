@@ -11,6 +11,6 @@
     "tests/routing/test_launch_preference.py::test_a_successful_pool_route_clears_a_stale_bare_preference",
     "tests/routing/test_launch_preference.py::test_each_harness_keeps_its_own_preference",
     "tests/routing/test_launch_preference.py::test_a_corrupt_preference_file_fails_open_to_the_pool",
-    "tests/test_install.py::TestClaudeRouting::test_cmd_claude_falls_back_to_bare_without_capacity"
+    "tests/routing/test_launch_preference.py::test_cmd_claude_falls_back_to_bare_without_capacity"
   ]
 }

@@ -5,7 +5,7 @@ import os
 import time
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 from scripts import session_bands
 
@@ -21,12 +21,15 @@ def path(environ: Mapping[str, str]) -> Path:
     return _home(environ) / FILE
 
 
-def _load(target: Path) -> dict[str, object]:
+def _load(target: Path) -> dict[str, dict[str, object]]:
     try:
-        loaded = json.loads(target.read_text(encoding="utf-8"))
+        raw: object = json.loads(target.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return loaded if isinstance(loaded, dict) else {}
+    if not isinstance(raw, dict):
+        return {}
+    items = cast("dict[str, object]", raw).items()
+    return {key: value for key, value in items if isinstance(value, dict)}
 
 
 def remember(harness: str, mode: Mode, environ: Mapping[str, str], now: float | None = None) -> None:
@@ -39,6 +42,11 @@ def remember(harness: str, mode: Mode, environ: Mapping[str, str], now: float | 
     os.replace(temporary, target)
 
 
+def remember_if(condition: bool, harness: str, mode: Mode, environ: Mapping[str, str]) -> None:
+    if condition:
+        remember(harness, mode, environ)
+
+
 def preferred(
     harness: str,
     environ: Mapping[str, str],
@@ -46,10 +54,18 @@ def preferred(
     fresh_seconds: float = session_bands.FRESH_SECONDS,
 ) -> Mode:
     entry = _load(path(environ)).get(harness)
-    if not isinstance(entry, dict) or entry.get("mode") != "bare":
+    if entry is None or entry.get("mode") != "bare":
         return "pool"
     at = entry.get("at")
     if not isinstance(at, (int, float)):
         return "pool"
     timestamp = time.time() if now is None else now
     return "bare" if timestamp - at <= fresh_seconds else "pool"
+
+
+def resolve(harness: str, environ: Mapping[str, str]) -> str:
+    from scripts.routing import quota_pool
+
+    if not quota_pool.enabled(environ) or preferred(harness, environ) == "bare":
+        return "native-default"
+    return ""
