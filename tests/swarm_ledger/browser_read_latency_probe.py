@@ -34,6 +34,7 @@ def execute(
     workers = options.get("workers", 1)
     scope = options.get("scope", "module")
     coverage = options.get("coverage", True)
+    plain = options.get("plain", False)
     output = reports / mode
     output.mkdir()
     env = {
@@ -55,17 +56,23 @@ def execute(
         code = """import os
 from pathlib import Path
 from scripts.ci_mutation import selection
-import mutmut
+from mutmut.mutation import trampoline
 selection.worker_count = lambda requested: int(os.environ['READ_PROBE_WORKERS'])
 def collect(runner, test_runner, files, workers, work):
     return selection.run_stats_buckets(runner, test_runner, selection.stats_shards(work, files, workers), work)
 selection.collect_file_stats = collect
 if os.environ['READ_PROBE_HITS'] == '0':
-    mutmut.record_trampoline_hit = lambda name: None
+    trampoline.record_trampoline_hit = lambda name: None
+if os.environ['READ_PROBE_PLAIN'] == '1':
+    selected = selection.selected_mutants
+    def original_source(filename, source, changed):
+        code, names = selected(filename, source, changed)
+        return source, names
+    selection.selected_mutants = original_source
 selection.run_selected(Path('selection.json'), (0, 1), 'collect',
                        str(Path(os.environ['READ_PROBE_OUTPUT']) / 'stats.json'), 'read-latency', '0', '1')
 """
-        env.update(READ_PROBE_WORKERS=str(workers), READ_PROBE_HITS=str(int(hits)))
+        env.update(READ_PROBE_WORKERS=str(workers), READ_PROBE_HITS=str(int(hits)), READ_PROBE_PLAIN=str(int(plain)))
         command = [sys.executable, "-c", code]
     else:
         command = [
@@ -103,10 +110,15 @@ selection.run_selected(Path('selection.json'), (0, 1), 'collect',
         "workers": workers,
         "scope": scope,
         "coverage": coverage,
+        "plain": plain,
     }
     (reports / f"{mode}.json").write_text(json.dumps(metadata))
     print(json.dumps(metadata), flush=True)
     assert completed.returncode == 0, completed.stdout[-14000:]
+    if instrumented:
+        statistics = json.loads((output / "stats.json").read_text())
+        edges = sum(len(tests) for row in statistics["results"] for tests in row["tests"].values())
+        assert (edges > 0) == (hits and not plain), (mode, edges)
     cases = sorted(output.glob("browser_read_latency_case_*.json"))
     assert len(cases) == 6, [path.name for path in cases]
     return metadata
@@ -143,6 +155,7 @@ def test_measure(tmp_path: Path) -> None:
     execute(root, work, reports, "unit", files, False)
     execute(root, work, reports, "stats", files, True)
     execute(root, work, reports, "no-hits", files, True, hits=False)
+    execute(root, work, reports, "plain-serving", files, True, plain=True)
     execute(root, work, reports, "stats-repeat", files, True)
     execute(root, work, reports, "function-server", files, True, scope="function")
     execute(root, work, reports, "three-buckets", files, True, workers=3)

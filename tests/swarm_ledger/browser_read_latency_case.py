@@ -17,7 +17,7 @@ visit = resize.visit
 
 
 @pytest.mark.parametrize("sample", range(2))
-def test_read_requests(visit: Any, monkeypatch: Any, sample: int) -> None:
+def test_read_requests(visit: Any, browser: Any, monkeypatch: Any, sample: int) -> None:
     calls = []
     lock = threading.Lock()
     original = resize.packaged_server.swarm_part
@@ -44,10 +44,30 @@ def test_read_requests(visit: Any, monkeypatch: Any, sample: int) -> None:
                 )
 
     monkeypatch.setattr(resize.packaged_server, "swarm_part", measured)
-    start = time.monotonic()
-    page = visit()
-    opened = time.monotonic() - start
     resources = []
+    context = browser.new_context(viewport={"width": 1440, "height": 1000})
+    context.add_init_script(f"Date.now = () => {resize.NOW_MS};")
+
+    def finished(request: Any) -> None:
+        if "/api/v1/ledgers/" not in request.url or "/swarm/" not in request.url:
+            return
+        timing = request.timing
+        response = request.response()
+        assert response is not None
+        resources.append(
+            {
+                "part": request.url.split("/swarm/", 1)[1],
+                "duration": timing["responseEnd"],
+                "ttfb": timing["responseStart"] - timing["requestStart"],
+                "status": response.status,
+                "timing": timing,
+            }
+        )
+
+    context.on("requestfinished", finished)
+    start = time.monotonic()
+    page = visit(context=context)
+    opened = time.monotonic() - start
     for navigation in range(2):
         if navigation:
             page.reload()
@@ -60,14 +80,9 @@ def test_read_requests(visit: Any, monkeypatch: Any, sample: int) -> None:
         }""",
             timeout=60000,
         )
-        resources.extend(
-            page.tab.evaluate("""() => performance.getEntriesByType('resource')
-            .filter(entry => entry.name.includes('/swarm/'))
-            .map(entry => ({part: new URL(entry.name).pathname.split('/swarm/')[1],
-                duration: entry.duration, ttfb: entry.responseStart - entry.requestStart,
-                transfer: entry.transferSize, body: entry.encodedBodySize, status: entry.responseStatus}))""")
-        )
+    context.close()
     assert calls and resources
+    assert len({row["part"] for row in resources if row["status"] == 503}) >= 13
     assert all(call["outcome"] == "Unreachable" for call in calls)
     folder = Path(os.environ["READ_PROBE_OUTPUT"])
     folder.mkdir(parents=True, exist_ok=True)
