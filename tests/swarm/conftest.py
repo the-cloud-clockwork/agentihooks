@@ -13,6 +13,7 @@ from scripts.swarm import (
     trace_plan,
 )
 from scripts.tick import engine
+from scripts.tick.deadline import Deadline
 
 
 @pytest.fixture(autouse=True)
@@ -101,3 +102,13 @@ def bounded_fencing_retry(monkeypatch: pytest.MonkeyPatch) -> None:
         return original(low, high)
 
     monkeypatch.setattr(fencing, "uniform", bounded_uniform)
+
+
+@pytest.fixture
+def frozen_deadlines(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Build every Deadline.after of the test on an injected clock frozen at zero, so a deadline reads its seconds."""
+
+    def after(seconds: float) -> Deadline:
+        return Deadline(seconds, lambda: 0.0)
+
+    monkeypatch.setattr(Deadline, "after", after)

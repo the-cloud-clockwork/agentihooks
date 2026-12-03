@@ -478,7 +478,12 @@ def test_reports_every_nested_bound_in_source_order(tmp_path, capsys):
         ("mixed", 1),
         ("helper_mixed", 1),
         ("mismatched", 1),
-        ("outside_pool", 0),
+        ("outside_pool", 1),
+        ("outside_pool_injected", 0),
+        ("outside_pool_real_callable", 1),
+        ("port_read", 1),
+        ("port_calls", 1),
+        ("port_exact", 0),
         ("aliased_pool", 1),
     ],
 )
@@ -514,11 +519,20 @@ def test_deadline_bounds_follow_the_pool_lane_clock(
             body += "        assert ctx.deadline.remaining < 0.6\n"
         marker = "import pytest\n@pytest.mark.wall_clock\n" if kind == "marked" else ""
         source = prefix + helper + marker + "def test_budget():\n" + body
-    if kind == "outside_pool":
-        source = (
-            prefix
-            + "def test_budget():\n    ctx = Context(View(), Deadline.after(10))\n    assert 0 < ctx.deadline.remaining <= 10\n"
-        )
+    outside = {
+        "outside_pool": "ctx = Context(View(), Deadline.after(10))\n    assert 0 < ctx.deadline.remaining <= 10\n",
+        "outside_pool_injected": (
+            "ctx = Context(View(), Deadline.after(10, clock=lambda: 0.0))\n    assert 0 < ctx.deadline.remaining <= 10\n"
+        ),
+        "outside_pool_real_callable": (
+            "ctx = Context(View(), Deadline.after(10, clock=time.monotonic))\n    assert 0 < ctx.deadline.remaining <= 10\n"
+        ),
+        "port_read": "assert 19 < port.calls[0].deadline.remaining <= 20\n",
+        "port_calls": "assert all(29 < call.deadline.remaining <= 30 for call in port.calls)\n",
+        "port_exact": "assert port.calls[0].deadline.remaining == 20\n",
+    }
+    if kind in outside:
+        source = prefix + "def test_budget(port):\n    " + outside[kind]
     if kind == "aliased_pool":
         source = "from scripts.tick.pool import running as lane_pool\n" + source.replace("pool.running", "lane_pool")
     target = tmp_path / "tests/test_budget.py"

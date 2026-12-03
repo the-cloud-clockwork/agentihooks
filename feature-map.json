@@ -18061,7 +18061,7 @@
       "id": "ci-deadline-clock-bounds",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-spawn-room-lane-clock",
-      "behaviour": "The wall clock check detects direct and helper collected deadline remaining bounds in real pool lanes, while explicit lane clocks, marked bounds and functional remaining values stay accepted.",
+      "behaviour": "The wall clock check detects direct and helper collected deadline remaining bounds in real pool lanes and in port reads outside pool lanes, while explicit lane clocks, deadlines on an injected clock outside a pool lane, exact values, marked bounds and functional remaining values stay accepted.",
       "seam": "scripts.ci_wall_clock.Timing",
       "tests": [
         "tests/test_ci_wall_clock.py::test_deadline_bounds_follow_the_pool_lane_clock"
