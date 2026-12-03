@@ -581,14 +581,23 @@ def recorded_direct(root: Path, manifest: dict[str, Any] | None, changes: dict[s
 def first_tests(
     root: Path, changes: dict[str, set[int]], direct: dict[str, list[str]], known: set[str] = frozenset()
 ) -> dict[str, list[str]]:
-    """Name each changed file's direct tests, adding any test module importing it the manifest never named."""
+    """Name each changed file's direct tests, adding the test modules and cases the manifest never named.
+
+    known holds the recorded test ids without parameters: a module none of them belongs to is added whole when it
+    imports the file, and a module some belong to adds each case it defines whose id is not known, also when it
+    reaches the file only through other test modules.
+    """
+    modules = {test_file(test) for test in known}
     found = {}
     for path in changes:
         recorded = direct.get(path)
         if not recorded:
             found[path] = scope.select_tests(root, Path(path), helpers=False)
             continue
-        added = [test for test in scope.select_tests(root, Path(path), helpers=False) if test not in known]
+        added = [test for test in scope.select_tests(root, Path(path), helpers=False) if test not in modules]
+        for test in scope.select_tests(root, Path(path), helpers=True):
+            if test in modules:
+                added.extend({f"{test}::{name.replace('.', '::')}" for name in defined_tests(root / test)} - known)
         found[path] = sorted({*recorded, *added})
     return found
 
@@ -702,7 +711,7 @@ def planned(args: argparse.Namespace, root: Path) -> None:
     selection: dict[str, list[str]] = {}
     direct: dict[str, list[str]] = {}
     seconds, mutants, tests = estimate(root, changes, selection, manifest, bool(failure), direct)
-    known = {test_file(test) for test in manifest.get("tests", {})} if manifest else set()
+    known = {node(test).partition("[")[0] for test in manifest.get("tests", {})} if manifest else set()
     direct = first_tests(root, changes, direct or recorded_direct(root, manifest, changes), known)
     validate_tests(root, tests)
     browser = str(needs_browser(root, sorted({test_file(test) for test in tests}))).lower()
