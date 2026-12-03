@@ -19,6 +19,7 @@ GRADER = "scripts/size_limits.py"
 TYPE_GRADER = "scripts/type_gate.py"
 FRAGMENTS = "changelog.d"
 FRAGMENT_GRADER = "scripts/ci_changelog_fragments.py"
+PULL_READ_TIMEOUT = 3
 
 
 def _git(root: Path, *args: str) -> str:
@@ -102,12 +103,34 @@ def _fragment_branch(root: Path, base: str) -> str:
     return tracked.removeprefix("refs/heads/")
 
 
+def _pull_request_open(root: Path, branch: str) -> bool:
+    """Return whether the origin remote's GitHub repository holds an open pull request from branch.
+
+    A remote outside GitHub holds none. A read GitHub cannot answer prints why and counts as none, so the push grades as
+    it did before its pull request opened.
+    """
+    from scripts.swarm import merge_queue, publish_queue
+    from scripts.swarm.store import SwarmError
+
+    repository = publish_queue.github(_git(root, "ls-remote", "--get-url", "origin"))
+    if repository is None:
+        return False
+    variables = {"owner": repository[0], "name": repository[1], "branch": branch}
+    try:
+        data = merge_queue.graphql(publish_queue.QUERY, variables, timeout=PULL_READ_TIMEOUT)
+    except SwarmError as exc:
+        print(f"ci_prepush: changelog fragments graded as before a pull request; GitHub did not answer: {exc}")
+        return False
+    return bool(data["repository"]["pullRequests"]["nodes"])
+
+
 def _fragment_step(root: Path, base: str, revision: str, grade: Path) -> list[tuple[str, list[str]]]:
     """Return the changelog fragment step graded as CI's lint job grades a pull request.
 
     The checker comes from the base tip, as the lint job runs the dev tip copy, and grades the head against a snapshot
     of the merge base fragments, so fragments the base gained or lost since the branch point count as neither added
-    nor changed.
+    nor changed. Once a pull request is open from the branch, the checker runs under the pull request event name, so
+    a branch that adds no fragment of its own fails as its pull request run would.
     """
     if not _git(root, "ls-tree", base, FRAGMENT_GRADER):
         return []
@@ -118,7 +141,8 @@ def _fragment_step(root: Path, base: str, revision: str, grade: Path) -> list[tu
     grader = grade / "ci_changelog_fragments.py"
     grader.write_text(_git(root, "show", f"{base}:{FRAGMENT_GRADER}") + "\n")
     folder = _snapshot(root, revision, grade / "fragments-base", FRAGMENTS)
-    command = [sys.executable, "-I", str(grader), "--base", str(folder), "--head", str(root)]
+    event = ["env", "GITHUB_EVENT_NAME=pull_request"] if _pull_request_open(root, branch) else []
+    command = [*event, sys.executable, "-I", str(grader), "--base", str(folder), "--head", str(root)]
     return [("changelog fragments", [*command, "--branch", branch])]
 
 
