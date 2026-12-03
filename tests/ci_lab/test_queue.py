@@ -464,6 +464,99 @@ def test_the_lease_order_is_read_in_pages_that_a_claim_between_them_cannot_shift
     assert list(jobs.ordered(page=7)) == [f"h1:test:{number}" for number in range(1, 7)]
 
 
+@pytest.mark.feature("lab-lease-live-groups-first")
+def test_a_demoted_head_sorts_after_every_live_unit_of_the_queue_class_and_before_the_next_class(
+    jobs: queue.Queue,
+) -> None:
+    jobs.enqueue([unit("m1"), unit("m2")], "merged", {}, rank=2)
+    jobs.enqueue([unit("l1")], "live", {}, rank=2)
+    jobs.enqueue([unit("r")], "promote", {}, rank=3)
+    jobs.enqueue([unit("p")], "pull", {}, rank=1)
+
+    assert jobs.demote("merged") == ["merged:test:m1", "merged:test:m2"]
+    jobs.enqueue([unit("l2")], "live", {}, rank=2)
+
+    assert jobs.pending() == [
+        "pull:test:p",
+        "live:test:l1",
+        "live:test:l2",
+        "merged:test:m1",
+        "merged:test:m2",
+        "promote:test:r",
+    ]
+    assert [found(jobs, job).rank for job in ("merged:test:m1", "merged:test:m2")] == [2, 2]
+
+
+@pytest.mark.feature("lab-lease-live-groups-first")
+def test_a_reaped_or_retried_unit_of_a_demoted_head_goes_back_behind_live_units_enqueued_after_it(
+    jobs: queue.Queue,
+) -> None:
+    jobs.enqueue([unit("a"), unit("b"), unit("c")], "merged", {}, rank=2)
+    assert take(jobs, "merged:test:a")
+    assert take(jobs, "merged:test:b")
+    assert jobs.finish(found(jobs, "merged:test:b"), "tok", "crash")
+
+    assert jobs.demote("merged") == ["merged:test:a", "merged:test:b", "merged:test:c"]
+    jobs.enqueue([unit("l")], "live", {}, rank=2)
+    assert jobs.reap(found(jobs, "merged:test:a"), 100, 1) == "pending"
+    assert jobs.retry(found(jobs, "merged:test:b")) is True
+    jobs.enqueue([unit("k")], "later", {}, rank=2)
+
+    assert jobs.pending() == ["live:test:l", "later:test:k", "merged:test:c", "merged:test:a", "merged:test:b"]
+
+
+@pytest.mark.feature("lab-lease-live-groups-first")
+def test_a_second_demote_marks_nothing_through_plain_pipelines_and_leaves_the_heads_units_of_other_classes_in_place(
+    jobs: queue.Queue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pending = f"{queue.PREFIX}pending"
+    jobs.enqueue([unit("x")], "merged", {}, rank=1)
+    jobs.enqueue([unit("p")], "pull", {}, rank=1)
+    jobs.enqueue([unit("q")], "merged", {}, rank=2)
+    jobs.enqueue([unit("l")], "live", {}, rank=2)
+    jobs.enqueue([unit("r")], "merged", {}, rank=3)
+    jobs.enqueue([unit("s")], "promote", {}, rank=3)
+    before = {job: jobs.client.zscore(pending, job) for job in ("merged:test:x", "merged:test:r")}
+    placed = jobs.client.zscore(pending, "merged:test:q")
+    opened: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    pipeline = jobs.client.pipeline
+
+    def piped(*args: object, **options: object) -> object:
+        opened.append((args, options))
+        return pipeline(*args, **options)
+
+    monkeypatch.setattr(jobs.client, "pipeline", piped)
+
+    assert jobs.demote("merged") == ["merged:test:q"]
+    assert jobs.demote("merged") == []
+
+    assert jobs.pending() == [
+        "merged:test:x",
+        "pull:test:p",
+        "live:test:l",
+        "merged:test:q",
+        "merged:test:r",
+        "promote:test:s",
+    ]
+    assert {job: jobs.client.zscore(pending, job) for job in before} == before
+    assert jobs.client.zscore(pending, "merged:test:q") == placed + queue.LAG
+    assert jobs.client.hget(f"{queue.PREFIX}job:merged:test:x", "lag") is None
+    assert opened == [((), {"transaction": False})] * 4
+
+
+@pytest.mark.feature("lab-lease-live-groups-first")
+def test_a_demoted_job_a_more_urgent_class_enqueues_again_leaves_its_lag_behind(jobs: queue.Queue) -> None:
+    jobs.enqueue([unit("a")], "merged", {}, rank=2)
+    jobs.enqueue([unit("p")], "pull", {}, rank=1)
+    assert jobs.demote("merged") == ["merged:test:a"]
+
+    assert jobs.enqueue([unit("a")], "merged", {}, rank=1) == []
+
+    assert jobs.pending() == ["merged:test:a", "pull:test:p"]
+    assert jobs.client.hget(f"{queue.PREFIX}job:merged:test:a", "lag") is None
+    assert found(jobs, "merged:test:a").rank == 1
+
+
 def test_every_key_carries_the_lab_prefix(jobs: queue.Queue, client) -> None:
     jobs.enqueue([unit("a"), unit("b")], "h1", {})
     assert take(jobs, "h1:test:a")

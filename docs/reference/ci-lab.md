@@ -2628,8 +2628,13 @@ key; the builders are pure and read no file, clock or network.
    the grade holds one; the grade itself keeps its units in plan order. Each
    unit is enqueued under the class of its grade, and workers lease the most urgent class first, in
    the order of `delivery.CLASSES` (hotfix, pull request, queue, promotion, backfill), and first in
-   first out inside a class. A unit that a more urgent grade enqueues again while it is still pending
-   moves to that class and keeps its place there by its sequence number; a leased job is left alone,
+   first out inside a class, except that the queue class jobs of a merge group head the dev branch
+   already reaches lease after every other queue class job, first in first out among themselves:
+   `Queue.demote` marks them with `queue.LAG`, half a class band, and moves the pending ones that
+   far back, which keeps them ahead of promotion work while the sequence number stays below
+   `queue.LAG`. A unit that a more urgent grade enqueues
+   again while it is still pending moves to that class and keeps its place there by its sequence
+   number, dropping any demote mark; a leased job is left alone,
    and so is a finished one that ended with a verdict, while a finished job that ended without a
    verdict, lost, crashed or unable to run, is replaced by a fresh pending job with its attempts
    reset, so a grade that needs the unit, a rerequest included, runs it again. A job enqueued with
@@ -2638,8 +2643,10 @@ key; the builders are pure and read no file, clock or network.
    `queue.PAGE` (64) jobs at a time, so a poll that fills its free slots from the first page reads
    one page.
 6. Expired leases requeue while `lab.retry.lost` of the repository's dev `delivery.yaml` allows (once by
-   default); the next loss is `lost`. A job that settles, `done` when its worker completes it or `lost`
-   when reaping gives up, keeps its job hash and its head's done set for `Settings.retention_ms`
+   default); the next loss is `lost`. A requeued or retried job takes a fresh sequence number and
+   keeps its demote mark, so a merged head's job goes back behind every live merge group's. A job
+   that settles, `done` when its worker completes it or `lost` when reaping gives up, keeps its job
+   hash and its head's done set for `Settings.retention_ms`
    (`queue.RETENTION_MS`, six hours) and then expires; a requeue or a retry clears the expiry. No
    transition writes the old global done set `agentihooks-ci:queue:done` any more: each pass drains at
    most `DRAINED_PER_PASS` (500) of the jobs it still names, giving each done or lost one the same
@@ -2766,8 +2773,9 @@ reaches, keeps grading to its verdict. `Expander.dev_reaches` answers from the d
 the mirror alone. Each uncarried head is asked until it answers yes, and a yes is remembered for the
 life of the scheduler, since dev never rewinds; a no retires the grade in the same pass. A merged
 head whose group's ref is gone always keeps grading to its verdict once dev reaches it.
-A merged grade's pending units lease in enqueue order with those of later groups. A closed
-grade's document and origin are deleted, the run leaves
+The first yes from `Expander.dev_reaches` demotes every queue class job of a merged head, as does
+each later admission of its held units, so its pending units lease after every live group's units,
+in enqueue order among themselves. A closed grade's document and origin are deleted, the run leaves
 `agentihooks-ci:grades` with its revision and demand record, and the pending jobs of its head are dropped, unless another live grade of any
 repository grades that head, since a job names its head alone. Its leased jobs keep their leases:
 each runs to completion, or, once its lease expires, is requeued and lost as the lost retries
@@ -2867,7 +2875,8 @@ one that ended without one.
 ### Merge group grades and the queue class
 
 A merged merge group grade keeps grading to its verdict once its group's ref is gone and dev
-reaches its head. Its pending units lease in enqueue order with those of every live group.
+reaches its head. Its queue class jobs are demoted then, so its pending units lease after those of
+every live group, in enqueue order among themselves.
 All classes use the same admission path and the worker's slot limits.
 
 ### Static units
