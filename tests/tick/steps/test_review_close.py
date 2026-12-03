@@ -11,7 +11,7 @@ from scripts.events.config import BusConfig
 from scripts.events.memory import MemoryBus, open_bus
 from scripts.hub import pulls
 from scripts.review import record
-from scripts.swarm import github_reads, run_wait
+from scripts.swarm import github_reads
 from scripts.swarm.ledger_client import LedgerRefused
 from scripts.tick.adapters.coordination import StoreCoordination
 from scripts.tick.adapters.fakes import FakeCoordination, FakeSourceControl, fake_tools
@@ -21,11 +21,6 @@ from tests.review.fakes import store
 from tests.tick.steps.test_review_queue import NOW, PULL, REPO, SLUG, Ledger, doc, publish, review, run
 
 pytestmark = pytest.mark.unit
-
-
-@pytest.fixture(autouse=True)
-def no_github_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(run_wait, "backing_off", lambda: False)
 
 
 class BoundBus:
@@ -612,10 +607,17 @@ class Refusing:
     def __init__(self, error: BaseException) -> None:
         self.error = error
         self.asked: list[tuple[str, Mapping[str, str]]] = []
+        self.held: list[str] = []
 
     def graph(self, document: str, variables: Mapping[str, str], *, deadline: Deadline) -> Any:
         self.asked.append((document, variables))
         raise self.error
+
+    def backing_off(self, *, deadline: Deadline) -> bool:
+        return False
+
+    def hold(self, endpoint: str, *, deadline: Deadline) -> None:
+        self.held.append(endpoint)
 
 
 def untracked_group(found: Any, number: int) -> dict[str, Any]:
@@ -763,34 +765,22 @@ def test_github_cursor_keeps_rotating_when_a_window_head_closes_and_stays_one_bo
 
 
 @pytest.mark.feature("swarm-review-close")
-def test_backfill_reads_nothing_from_github_and_keeps_its_cursor_during_a_backoff(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_backfill_reads_nothing_from_github_and_keeps_its_cursor_during_a_backoff() -> None:
     bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
-    monkeypatch.setattr(run_wait, "backing_off", lambda: True)
-    source = FakeSourceControl({"graph": {"data": {"p0": {"state": "MERGED"}}}})
+    source = FakeSourceControl({"backing_off": True, "graph": {"data": {"p0": {"state": "MERGED"}}}})
     assert backfill(bus, ledger, found, source, untracked_group(found, 17)) == []
-    assert graphs(source) == []
+    assert [call.operation for call in source.calls] == ["backing_off"]
     assert ledger.writes == []
     assert cursor_keys(found) == []
 
 
 @pytest.mark.feature("swarm-review-close")
-def test_rate_limited_github_read_holds_the_graphql_backoff_and_closes_nothing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_rate_limited_github_read_holds_the_graphql_backoff_and_closes_nothing() -> None:
     bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
-    held: list[str] = []
-
-    def hold(endpoint: str) -> float:
-        held.append(endpoint)
-        return 0.0
-
-    monkeypatch.setattr(run_wait, "hold", hold)
     answer = json.dumps({"data": {"p0": {"state": "MERGED"}}})
     source = Refusing(subprocess.CalledProcessError(1, ["gh"], output=answer, stderr="API rate limit exceeded"))
     assert backfill(bus, ledger, found, source, untracked_group(found, 17)) == []
-    assert held == ["graphql"]
+    assert source.held == ["graphql"]
     assert ledger.writes == []
     assert source.asked == [(ONE_PULL, {"u0": f"{REPO}/pull/17"})]
 
@@ -802,6 +792,9 @@ class Timed:
     def graph(self, document: str, variables: Mapping[str, str], *, deadline: Deadline) -> Any:
         self.seen.append((github_reads.CALLER.get(), deadline.remaining))
         return {"data": {"p0": {"state": "OPEN"}}}
+
+    def backing_off(self, *, deadline: Deadline) -> bool:
+        return False
 
 
 @pytest.mark.feature("swarm-review-close")

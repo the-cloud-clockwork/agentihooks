@@ -5622,6 +5622,7 @@
         "tests/tick/test_source_control.py::test_github_download_reads_raw_bytes_under_the_named_reader",
         "tests/tick/test_source_control.py::test_github_download_outside_a_named_reader_counts_as_the_port",
         "tests/tick/test_source_control.py::test_github_graph_returns_the_whole_body_under_the_named_reader",
+        "tests/tick/test_source_control.py::test_github_backoff_reads_and_holds_the_shared_swarm_backoff",
         "tests/tick/test_source_control.py::test_github_graph_outside_a_named_reader_counts_as_the_port",
         "tests/tick/test_source_control.py::test_github_command_is_the_one_gh_command_line"
       ]
