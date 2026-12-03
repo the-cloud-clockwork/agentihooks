@@ -124,11 +124,17 @@ def saved_report(metadata: Path, archive: Path) -> dict[str, Any]:
     jobs = [job for page in pages for job in page["jobs"]]
     if len(jobs) != pages[0]["total_count"] or len({job["id"] for job in jobs}) != len(jobs):
         raise ValueError("Incomplete or duplicate job metadata")
+    if len({(job["run_id"], job["run_attempt"]) for job in jobs}) != 1:
+        raise ValueError("An archive must contain one run attempt")
     logs: dict[str, str] = {}
     with zipfile.ZipFile(archive) as source:
         for job in jobs:
             name = next(
-                (name for name in source.namelist() if "/" not in name and name.endswith(f"_{job['name']}.txt")),
+                (
+                    name
+                    for name in source.namelist()
+                    if "/" not in name and name.endswith(f"_{job['name'].replace('/', '_')}.txt")
+                ),
                 None,
             )
             if name is not None:
