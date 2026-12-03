@@ -406,6 +406,7 @@ def test_release_refuses_below_the_level(store, counted):
     assert panic.state(store, SLUG) is not None
 
 
+@pytest.mark.usefixtures("frozen_deadlines")
 def test_cancel_runs_spares_the_merge_queue_the_fix_and_finished_runs(monkeypatch: pytest.MonkeyPatch) -> None:
     fix = "https://github.com/o/a/pull/1"
     asked = _branches(monkeypatch, {fix: "fix-branch"})
@@ -436,7 +437,7 @@ def test_cancel_runs_spares_the_merge_queue_the_fix_and_finished_runs(monkeypatc
         ("o/b", "cancel_run", (6,)),
         ("o/b", "cancel_run", (7,)),
     ]
-    assert all(panic.TOOL_SECONDS - 5 < call.deadline.remaining <= panic.TOOL_SECONDS for _, call in runs.calls())
+    assert {call.deadline.remaining for _, call in runs.calls()} == {panic.TOOL_SECONDS}
     assert panic.TOOL_SECONDS == 60.0
     assert asked == [fix]
 
@@ -2035,6 +2036,7 @@ def test_a_rerun_of_a_run_that_cannot_be_read_stays_frozen(
 
 @pytest.mark.parametrize(("body", "head"), [({"head_branch": "fix-branch"}, "fix-branch"), ({"head_branch": None}, "")])
 @pytest.mark.feature("panic-rerun-reads-run-branch")
+@pytest.mark.usefixtures("frozen_deadlines")
 def test_a_run_read_returns_its_head_branch_through_its_repository_port(
     monkeypatch: pytest.MonkeyPatch, body: dict[str, str | None], head: str
 ) -> None:
@@ -2051,7 +2053,7 @@ def test_a_run_read_returns_its_head_branch_through_its_repository_port(
     assert [(call.operation, call.args) for call in port.calls] == [
         ("download", ("repos/the-cloud-clockwork/antoncore/actions/jobs/9",))
     ]
-    assert panic.RUN_READ_SECONDS - 5 < port.calls[0].deadline.remaining <= panic.RUN_READ_SECONDS == 10.0
+    assert port.calls[0].deadline.remaining == panic.RUN_READ_SECONDS == 10.0
 
 
 @pytest.mark.parametrize(
