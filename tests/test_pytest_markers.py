@@ -50,7 +50,7 @@ def test_each_marker_the_lab_deselects_is_registered_in_pyproject() -> None:
 
 @pytest.mark.feature("lab-test-units-route-environment-tests")
 def test_the_lab_invocation_deselects_every_actions_only_marker() -> None:
-    invocation = list(expand_tests.PYTEST_INVOCATION)
+    invocation: list[str] = list(expand_tests.PYTEST_INVOCATION)
 
     assert invocation.count("-m") == 1
     assert invocation[invocation.index("-m") + 1] == " and ".join(f"not {name}" for name in ACTIONS_ONLY)
