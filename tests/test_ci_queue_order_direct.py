@@ -99,6 +99,7 @@ def test_direct_admission_requires_one_final_dependency_in_each_consumer(
         None,
         False,
         "${{ !cancelled() && keep }}",
+        "${{ !cancelled() && needs.queue-order.result == 'success' && keep }}",
         f"${{{{ {CLAUSE}keep }}}}",
         f"${{{{ !cancelled() && {CLAUSE}needs.queue-order.result == 'success' }}}}",
     ),
