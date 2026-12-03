@@ -220,3 +220,114 @@ def test_a_reused_recorded_source_receives_the_current_complete_engine(
     assert (retained / "current.py").is_file()
     assert (retained / "current.py").read_text() == "VERSION = 2\n"
     assert not (retained / "stale.py").exists()
+
+
+@pytest.mark.parametrize("mode", ("valid", "wrong-hash", "unknown-path"))
+@pytest.mark.feature("mutation-probe-head-keeps-changed-cases-first")
+def test_recorded_replay_adds_only_hashed_measured_direct_cases(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    import hashlib
+
+    from scripts.ci_mutation.stats import stats_key
+    from tests.fixtures.mutation_probe_head import replay
+
+    engine = tmp_path / "engine"
+    fixture = engine / "tests/fixtures/mutation_probe_head/recorded.json.gz"
+    fixture.parent.mkdir(parents=True)
+    package = engine / "scripts/ci_mutation"
+    package.mkdir(parents=True)
+    (package / "current.py").write_text("VERSION = 2\n")
+    folder = tmp_path / "replay"
+    source = folder / "source"
+    (source / "scripts/ci_mutation").mkdir(parents=True)
+    function = "scripts.ci_gate_queue.x_f"
+    original_node = "tests/test_retained.py::test_f"
+    added_path = "tests/test_ci_queue_order_direct.py"
+    added_node = f"{added_path}::test_added"
+    files = {
+        "scripts/ci_gate_queue.py": b"def f():\n    return 1\n",
+        "tests/test_retained.py": b"def test_f():\n    pass\n",
+        added_path: b"from scripts import ci_gate_queue\ndef test_added():\n    ci_gate_queue.f()\n",
+    }
+    for path in ("scripts/ci_gate_queue.py", "tests/test_retained.py"):
+        target = source / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(files[path])
+    selected = {"scripts/ci_gate_queue.py": ({1}, ["tests/test_retained.py"])}
+    mutant = f"{function}__mutmut_1"
+    plan: dict[str, Any] = {
+        "assignments": {mutant: 0},
+        "keys": [stats_key("retained", selected)],
+        "splits": {function: {"head": [original_node], "slices": []}},
+    }
+    original_rows = [{"cpu": 1.0, "durations": {original_node: 0.1}, "tests": {function: [original_node]}}]
+    added_rows = [{"cpu": 0.2, "durations": {added_node: 0.01}, "tests": {function: [added_node]}}]
+    recorded = {
+        "head": "retained",
+        "base": "base",
+        "selection": {"scripts/ci_gate_queue.py": ["tests/test_retained.py"]},
+        "direct": {"scripts.ci_gate_queue.": []},
+        "results": original_rows,
+        "first": [],
+        "mutants": [mutant],
+        "original_plan": plan,
+        "hashes": {},
+    }
+    fixture.write_bytes(gzip.compress(json.dumps(recorded).encode()))
+    supplement = {
+        "head": "added-head",
+        "run": 123,
+        "path": added_path,
+        "sha256": hashlib.sha256(files[added_path]).hexdigest(),
+        "results": added_rows,
+        "first": [added_node],
+        "requested": [added_path],
+        "collected": [added_node],
+        "results_sha256": hashlib.sha256(json.dumps(added_rows, sort_keys=True).encode()).hexdigest(),
+    }
+    if mode == "wrong-hash":
+        supplement["sha256"] = "0" * 64
+    elif mode == "unknown-path":
+        supplement["path"] = "tests/test_other.py"
+    (folder / "supplemental.json").write_text(json.dumps(supplement))
+    monkeypatch.setattr(replay, "__file__", str(fixture.with_name("replay.py")))
+    monkeypatch.setattr(replay, "discover_changes", lambda *args: {"scripts/ci_gate_queue.py": {1}})
+    writes = []
+    refinements = []
+
+    def write(path: Path, key: str, part: tuple[int, int], results: list[dict[str, Any]]) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        writes.append((key, results))
+
+    def refine(root: Path, chosen: dict[str, Any], stats: object, first: list[str]) -> dict[str, Any]:
+        refinements.append((chosen, first))
+        if added_path in chosen["scripts/ci_gate_queue.py"][1]:
+            return {**plan, "splits": {function: {"head": [original_node, added_node], "slices": []}}}
+        return plan
+
+    def git(command: list[str], *, cwd: Path, text: bool = False) -> bytes | str:
+        assert cwd == engine
+        if command[1] == "show":
+            return files[command[2].partition(":")[2]]
+        assert command == ["git", "rev-parse", "HEAD"]
+        assert text
+        return "current-engine\n"
+
+    monkeypatch.setattr(replay, "write_part", write)
+    monkeypatch.setattr(replay.measured, "refine_plan", refine)
+    monkeypatch.setattr(replay.subprocess, "check_output", git)
+    if mode != "valid":
+        with pytest.raises(ValueError):
+            replay.prepare(folder)
+        return
+    replay.prepare(folder)
+    assert refinements[0][0]["scripts/ci_gate_queue.py"][1] == ["tests/test_retained.py", added_path]
+    assert refinements[0][1] == [added_node]
+    assert writes[-1][1] == original_rows + added_rows
+    assert writes[-1][0] != plan["keys"][0]
+    assert (source / added_path).read_bytes() == files[added_path]
+    assert (source / "tests/test_retained.py").read_bytes() == files["tests/test_retained.py"]
+    manifest = json.loads((folder / "manifest.json").read_text())
+    assert manifest["supplemental"]["sha256"] == supplement["sha256"]
+    assert manifest["original_stats_key"] == plan["keys"][0]
