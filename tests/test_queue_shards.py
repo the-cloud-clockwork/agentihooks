@@ -483,7 +483,7 @@ def test_queue_prediction_pins_the_first_shard_files_and_ignores_removed_files(t
     assert {leg["predicted_seconds"] for leg in plan} == {261.4375}
 
 
-def test_queue_capacity_admission_precedes_the_unit_matrix():
+def test_queue_capacity_admission_precedes_the_unit_matrix() -> None:
     from pathlib import Path
 
     import yaml
@@ -494,7 +494,7 @@ def test_queue_capacity_admission_precedes_the_unit_matrix():
     step = next(step for step in split["steps"] if step.get("name") == "Size queue shards from median durations")
     assert step["run"].index("combine --from-output") < step["run"].index('cat queue-plan.txt >> "$GITHUB_OUTPUT"')
     assert "queue-plan" not in jobs
-    assert jobs["unit"]["needs"] == ["split", "select", "reuse", "admission", "lab-verdict"]
+    assert jobs["unit"]["needs"] == ["split", "select", "reuse", "admission", "lab-verdict", "queue-order"]
     assert "split" in jobs["gate-required"]["needs"]
 
 

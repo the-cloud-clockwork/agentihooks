@@ -3,6 +3,7 @@ import os
 import subprocess
 import tomllib
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -10,8 +11,11 @@ import yaml
 _ROOT = Path(__file__).resolve().parents[1]
 
 
-def _workflow(name):
-    return yaml.safe_load((_ROOT / ".github/workflows" / name).read_text())
+def _workflow(name: str) -> dict[str, Any]:
+    from scripts import ci_gate_queue
+
+    workflow = yaml.safe_load((_ROOT / ".github/workflows" / name).read_text())
+    return ci_gate_queue.normalize({name: workflow})[name]
 
 
 def test_ci_creates_no_commits_or_bot_pull_requests():

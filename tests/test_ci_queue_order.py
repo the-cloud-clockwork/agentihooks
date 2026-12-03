@@ -20,7 +20,11 @@ def test_later_queue_demand_requires_head_admission() -> None:
     assert admission["if"] == "github.event_name == 'merge_group'"
     assert "anton-oss-light" in admission["runs-on"]
     assert "anton-oss-queue" not in admission["runs-on"]
-    assert admission["permissions"]["actions"] == "read"
+    assert admission["permissions"] == {"contents": "read"}
+    token = next(step for step in admission["steps"] if step.get("id") == "app-token")
+    assert token["with"]["permission-actions"] == "read"
+    assert token["with"]["permission-contents"] == "read"
+    assert admission["steps"][-1]["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token }}"
     for name in ("collect", "test-count", "split", "unit"):
         assert "queue-order" in jobs[name]["needs"], name
         assert "github.event_name != 'merge_group' || needs.queue-order.result == 'success'" in jobs[name]["if"], name
@@ -329,3 +333,56 @@ def test_unavailable_or_ambiguous_plans_never_grant_admission(queue: dict[str, A
     else:
         artifacts.append(artifacts[0].copy())
     assert not _admitted(queue)
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_plan_cache_keeps_predecessor_attempts_separate(queue: dict[str, Any]) -> None:
+    plans: dict[tuple[int, int], set[str] | None] = {}
+    assert not _admitted(queue, plans)
+    run = queue["repos/owner/repo/actions/workflows/test.yml/runs?event=merge_group&head_sha=base&per_page=100"][
+        "workflow_runs"
+    ][0]
+    run["run_attempt"] = 2
+    queue["repos/owner/repo/actions/runs/10/attempts/2/jobs"] = queue[
+        "repos/owner/repo/actions/runs/10/attempts/1/jobs"
+    ]
+    queue["repos/owner/repo/actions/artifacts/20/zip"] = _archive(
+        'queue_312={"python-version":"3.12","shard":1},{"python-version":"3.12","shard":2},{"python-version":"3.12","shard":3}'
+    )
+    assert not _admitted(queue, plans)
+    assert queue["calls"].count("repos/owner/repo/actions/artifacts/20/zip") == 2
+    assert plans[(10, 1)] == {"unit (3.12, 1)", "unit (3.12, 2)"}
+    assert plans[(10, 2)] == {"unit (3.12, 1)", "unit (3.12, 2)", "unit (3.12, 3)"}
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_a_replacement_predecessor_run_cannot_reuse_an_old_runs_shorter_plan(queue: dict[str, Any]) -> None:
+    plans: dict[tuple[int, int], set[str] | None] = {}
+    assert not _admitted(queue, plans)
+    runs = queue["repos/owner/repo/actions/workflows/test.yml/runs?event=merge_group&head_sha=base&per_page=100"][
+        "workflow_runs"
+    ]
+    run = {**runs[0], "id": 11}
+    runs.append(run)
+    jobs = [job.copy() for job in queue["repos/owner/repo/actions/runs/10/attempts/1/jobs"]]
+    jobs[-1].update(status="in_progress", runner_id=4)
+    jobs.append({"name": "unit (3.12, 3)", "status": "queued", "conclusion": None, "runner_id": 0, "started_at": None})
+    queue["repos/owner/repo/actions/runs/11/attempts/1/jobs"] = jobs
+    queue["repos/owner/repo/actions/runs/11"] = run.copy()
+    queue["repos/owner/repo/actions/runs/11/artifacts?per_page=100&name=split-3.12"] = {
+        "artifacts": [{"id": 21, "name": "split-3.12", "expired": False, "created_at": "2026-12-03T09:00:00Z"}]
+    }
+    queue["repos/owner/repo/actions/artifacts/21/zip"] = _archive(
+        'queue_312={"python-version":"3.12","shard":1},{"python-version":"3.12","shard":2},{"python-version":"3.12","shard":3}'
+    )
+    assert not _admitted(queue, plans)
+    assert "repos/owner/repo/actions/artifacts/21/zip" in queue["calls"]
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_a_different_unexpired_artifact_cannot_replace_the_split_plan(queue: dict[str, Any]) -> None:
+    artifacts = queue["repos/owner/repo/actions/runs/10/artifacts?per_page=100&name=split-3.12"]["artifacts"]
+    artifacts[0]["name"] = "unrelated"
+    queue["repos/owner/repo/actions/runs/10/attempts/1/jobs"][-1].update(status="in_progress", runner_id=4)
+    assert not _admitted(queue)
+    assert "repos/owner/repo/actions/artifacts/20/zip" not in queue["calls"]

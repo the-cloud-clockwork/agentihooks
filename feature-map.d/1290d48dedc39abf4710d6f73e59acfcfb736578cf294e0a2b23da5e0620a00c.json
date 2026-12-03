@@ -29,6 +29,9 @@
     "tests/test_ci_queue_order.py::test_missing_support_jobs_are_not_complete_runner_evidence",
     "tests/test_ci_queue_order.py::test_duplicate_job_records_do_not_establish_complete_allocation",
     "tests/test_ci_queue_order.py::test_only_development_queue_refs_can_request_admission",
-    "tests/test_ci_queue_order.py::test_unavailable_or_ambiguous_plans_never_grant_admission"
+    "tests/test_ci_queue_order.py::test_unavailable_or_ambiguous_plans_never_grant_admission",
+    "tests/test_ci_queue_order.py::test_plan_cache_keeps_predecessor_attempts_separate",
+    "tests/test_ci_queue_order.py::test_a_replacement_predecessor_run_cannot_reuse_an_old_runs_shorter_plan",
+    "tests/test_ci_queue_order.py::test_a_different_unexpired_artifact_cannot_replace_the_split_plan"
   ]
 }
