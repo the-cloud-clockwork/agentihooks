@@ -1,6 +1,7 @@
 """Swarm tab quota table at laptop widths: fixed grid from 1024, where the design record's tablet width ends, clipped cells end in an ellipsis with their text on hover."""
 
 import json
+import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -8,6 +9,7 @@ from typing import Any
 import pytest
 
 from tests.swarm_ledger import test_quota_routing_panel as routing
+from tests.swarm_ledger.ledger_page import shell_html
 
 browser = routing.browser
 routing_page = routing.routing_page
@@ -108,3 +110,32 @@ def test_the_quota_table_turns_to_its_fixed_grid_at_1024_where_the_design_record
         layouts.append(page.tab.eval_on_selector("#quota-table", "t => getComputedStyle(t).tableLayout"))
     assert TABLET + 1 == 1024
     assert layouts == ["auto", "fixed"]
+
+
+TIP_WRITES = """(() => {
+  window.__tipWrites = [];
+  new MutationObserver((records) => {
+    for (const record of records) {
+      if (record.target.closest && record.target.closest("#quota-table thead")) window.__tipWrites.push(record.target.textContent.trim());
+    }
+  }).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-tip"] });
+})();"""
+
+
+@pytest.mark.feature("swarm-quota-grid-layout")
+def test_the_shell_gives_every_quota_header_its_hover_text_and_the_renderer_never_writes_it(
+    routing_page: Callable[..., Any],
+) -> None:
+    head = re.search(r'id="quota-table"><thead>(.*?)</thead>', shell_html(), re.S)
+    assert head
+    heads = [
+        (re.search(r'data-tip="([^"]*)"', attrs), re.sub(r"<[^>]+>", "", label).strip())
+        for attrs, label in re.findall(r"<th([^>]*)>(.*?)</th>", head.group(1), re.S)
+    ]
+    assert len(heads) == 13
+    assert [(tip and tip.group(1), label) for tip, label in heads] == [(label, label) for _, label in heads]
+    page = routing_page(width=1024)
+    page.tab.add_init_script(TIP_WRITES)
+    page.tab.reload()
+    page.tab.locator('#swarm-quota input[data-routing="claude-api-weight"]:enabled').wait_for(timeout=3000)
+    assert page.tab.evaluate("() => window.__tipWrites") == []
