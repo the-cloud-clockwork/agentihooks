@@ -18064,7 +18064,9 @@
       "behaviour": "The wall clock check detects direct and helper collected deadline remaining bounds in real pool lanes, while explicit lane clocks, marked bounds and functional remaining values stay accepted.",
       "seam": "scripts.ci_wall_clock.Timing",
       "tests": [
-        "tests/test_ci_wall_clock.py::test_deadline_bounds_follow_the_pool_lane_clock"
+        "tests/test_ci_wall_clock.py::test_deadline_bounds_follow_the_pool_lane_clock",
+        "tests/test_ci_wall_clock.py::test_deadline_clock_provenance_across_context_forms",
+        "tests/test_ci_wall_clock.py::test_deadline_bounds_follow_module_aliases_in_test_helpers"
       ]
     }
   ],
