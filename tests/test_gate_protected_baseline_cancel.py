@@ -39,15 +39,19 @@ DECLARATION = {
 }
 
 
-def _pair(needs: list[str], planned: bool = True) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Return a base and a head holding the mutation plan job, the head adding the cancel job with the given needs."""
+def _pair(needs: list[str], unplanned: tuple[str, ...] = ()) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Return a base and a head holding both mutation producers, the head adding the cancel job with the given needs.
+
+    A producer named in ``unplanned`` runs only on pushes and is no Gate Required need; the others are.
+    """
     base, head = _aggregators()
     for workflow in (base, head):
-        workflow["jobs"]["mutation-plan"] = {"runs-on": "ubuntu-latest"}
-        if planned:
-            workflow["jobs"]["gate-required"]["needs"].append("mutation-plan")
-        else:
-            workflow["jobs"]["mutation-plan"]["if"] = "github.event_name == 'push'"
+        for producer in ("mutation-plan", "mutation-stats"):
+            workflow["jobs"][producer] = {"runs-on": "ubuntu-latest"}
+            if producer in unplanned:
+                workflow["jobs"][producer]["if"] = "github.event_name == 'push'"
+            else:
+                workflow["jobs"]["gate-required"]["needs"].append(producer)
     head["jobs"][CANCEL] = {**copy.deepcopy(CONSUMER), "needs": needs}
     return base, head
 
@@ -59,8 +63,11 @@ def _graded(base: dict[str, Any], head: dict[str, Any], key: str = DECLARED) -> 
 
 
 @pytest.mark.feature("protected-grader-baseline-cancel-non-gate")
-def test_the_consumer_cancel_job_declared_only_in_the_head_grades_clean() -> None:
-    base, head = _pair(["mutation-plan"])
+@pytest.mark.parametrize(
+    "needs", [["mutation-plan"], ["mutation-plan", "mutation-stats"], ["mutation-stats", "mutation-plan"]]
+)
+def test_the_consumer_cancel_job_declared_only_in_the_head_grades_clean(needs: list[str]) -> None:
+    base, head = _pair(needs)
     assert _graded(base, head) == []
 
 
@@ -73,15 +80,35 @@ def test_any_other_job_declared_only_in_the_head_stays_refused(job: str) -> None
 
 
 @pytest.mark.feature("protected-grader-baseline-cancel-non-gate")
-@pytest.mark.parametrize("needs", [[], ["unit"], ["lint"], ["mutation-plan", "unit"]])
-def test_the_cancel_job_needing_anything_but_the_mutation_plan_stays_refused(needs: list[str]) -> None:
+@pytest.mark.parametrize(
+    "needs",
+    [
+        [],
+        ["unit"],
+        ["lint"],
+        ["mutation-stats"],
+        ["mutation-plan", "unit"],
+        ["mutation-plan", "mutation-stats", "unit"],
+    ],
+)
+def test_the_cancel_job_needing_other_producers_stays_refused(needs: list[str]) -> None:
     base, head = _pair(needs)
     assert _graded(base, head) == [UNWIRED.format(DECLARED)]
 
 
 @pytest.mark.feature("protected-grader-baseline-cancel-non-gate")
-def test_the_cancel_job_stays_refused_while_the_mutation_plan_is_no_gate_need() -> None:
-    base, head = _pair(["mutation-plan"], planned=False)
+@pytest.mark.parametrize(
+    ("needs", "unplanned"),
+    [
+        (["mutation-plan"], ("mutation-plan",)),
+        (["mutation-plan", "mutation-stats"], ("mutation-stats",)),
+        (["mutation-plan", "mutation-stats"], ("mutation-plan",)),
+    ],
+)
+def test_the_cancel_job_stays_refused_while_a_producer_is_no_gate_need(
+    needs: list[str], unplanned: tuple[str, ...]
+) -> None:
+    base, head = _pair(needs, unplanned)
     assert _graded(base, head) == [UNWIRED.format(DECLARED)]
 
 
@@ -95,7 +122,12 @@ def test_the_cancel_job_stays_refused_without_its_own_declaration() -> None:
 @pytest.mark.feature("protected-grader-baseline-cancel-non-gate")
 @pytest.mark.parametrize(
     ("needs", "expected"),
-    [(["mutation-plan"], []), (["mutation-plan", "mutation-stats"], [UNWIRED.format(DECLARED)])],
+    [
+        (["mutation-plan"], []),
+        (["mutation-plan", "mutation-stats"], []),
+        (["mutation-stats"], [UNWIRED.format(DECLARED)]),
+        (["mutation-plan", "mutation-stats", "unit"], [UNWIRED.format(DECLARED)]),
+    ],
 )
 def test_the_repository_admits_only_the_reviewed_cancel_job_declared_in_the_head(
     needs: list[str], expected: list[str]
