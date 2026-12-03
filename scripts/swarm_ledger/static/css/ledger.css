@@ -599,9 +599,9 @@ body.resizing-x { cursor: col-resize; user-select: none; }
 @media (min-width: 1024px) {
   #quota-table { table-layout: fixed; }
   #quota-table th { width: 6%; overflow: hidden; text-overflow: ellipsis; }
-  #quota-table th:nth-child(1) { width: 16%; }
-  #quota-table th:nth-child(3), #quota-table th:nth-child(11) { width: 10%; }
-  #quota-table th:nth-child(10), #quota-table th:nth-child(12) { width: 7%; }
+  #quota-table th:nth-child(1) { width: 13%; }
+  #quota-table th:nth-child(3), #quota-table th:nth-child(11), #quota-table th:nth-child(12) { width: 10%; }
+  #quota-table th:nth-child(10) { width: 7%; }
   #quota-table th:nth-child(13) { width: 8%; }
   #quota-table td { overflow: hidden; text-overflow: ellipsis; }
   #quota-table .sw-id { display: block; max-width: 100%; }

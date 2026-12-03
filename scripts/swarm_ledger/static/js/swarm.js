@@ -267,7 +267,6 @@ function quotaRow(q) {
 export function renderQuota(sw, now, force) {
   if (!sw || (!force && $("swarm-quota").contains(document.activeElement))) return;
   loadRouting();
-  for (const th of $("quota-table").tHead.rows[0].cells) if (th.dataset.tip !== th.textContent.trim()) th.dataset.tip = th.textContent.trim();
   const quota = quotaRows(sw, now);
   if (unchanged($("swarm-quota"), [quota, routing, readFailed("swarm/quota")], force)) return;
   $("swarm-quota").replaceChildren(...(quota.length ? quota.map(quotaRow) : [emptyRow(13, "No quota observed yet.")]));
