@@ -18040,6 +18040,16 @@
         "tests/test_ci_mutation_yaml_setup.py::test_workflow_setup_avoids_python_yaml_parsing_and_keeps_fresh_values",
         "tests/test_ci_mutation_yaml_setup.py::test_safe_workflow_setup_still_rejects_invalid_yaml"
       ]
+    },
+    {
+      "id": "mutation-fixture-candidate-once",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-startup-measure",
+      "behaviour": "Mutation workspace fixture discovery checks each shared candidate path once while preserving the complete selected fixture inputs.",
+      "seam": "scripts.ci_mutation.runner.fixture_files",
+      "tests": [
+        "tests/test_ci_mutation_fixture_candidates.py::test_shared_fixture_candidates_are_checked_once_without_losing_inputs"
+      ]
     }
   ],
   "unmapped_rules": [
