@@ -89,7 +89,7 @@ def test_header_state_name_and_attention_still_follow_status(open_page: Callable
     result = page.tab.evaluate(
         """async (payload) => {
           const main = document.querySelector("script[type=module][src$='/js/main.js']").src;
-          const { receiveSwarm } = await import(new URL("swarm.js", main));
+          const { receiveSwarm, renderSwarm } = await import(new URL("swarm.js", main));
           const view = () => ({
             state: document.getElementById('swarm-state').textContent,
             tabState: document.querySelector('#tab-swarm .sw-state').textContent,
@@ -109,9 +109,11 @@ def test_header_state_name_and_attention_still_follow_status(open_page: Callable
           receiveSwarm(changed);
           const finding = view();
           receiveSwarm(null);
+          const lost = view();
+          renderSwarm(null);
           const unavailable = view();
           receiveSwarm(structuredClone(payload));
-          return {paused, finding, unavailable, recovered: view()};
+          return {paused, finding, lost, unavailable, recovered: view()};
         }""",
         page.payload,
     )
@@ -123,6 +125,7 @@ def test_header_state_name_and_attention_still_follow_status(open_page: Callable
         "attention": False,
     }
     assert result["finding"] == {**result["paused"], "state": "running", "tabState": "running", "attention": True}
+    assert result["lost"] == result["finding"]
     assert result["unavailable"]["state"] == result["unavailable"]["tabState"] == "unavailable"
     assert result["unavailable"]["tick"] == ""
     assert result["unavailable"]["attention"] is False
