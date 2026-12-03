@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1374 · 2026-12-03
+
+### 2026-12-03 · 0773c32e4211 · #14689 · @nestorcolt
+
+**Prepare reused coverage in parallel and report dev Sonar completely**
+
+This change moves coverage preparation so it runs alongside the unit test jobs instead of being carried serially after the final unit job, removing roughly 63 seconds of wasted wait time per run. It waits for every coverage producer and downloads the completed preparation before merging coverage, and the stage report now waits for the actual development analysis to finish before reporting timings, closing a race that previously produced misleading stage times. This keeps required gates, merges, and quality checks intact while making CI faster and the reported timings honest, addressing the three Sonar findings raised on the original merge.
+
 ## v2.17.1372 · 2026-12-03
 
 ### 2026-12-03 · 283a739df40f · #14789 · @nestorcolt
