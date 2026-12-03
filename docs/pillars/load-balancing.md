@@ -83,7 +83,8 @@ response header carries the fable window.
 
 1. An operator or master launch's cap of live sessions comes from its five hour
    window alone: 6 at 60% or more left, 4 at 40 to 60%, 3 at 10 to 40%, 2 at 5 to
-   10%, none below 5% until that window resets. A swarm or hive worker account
+   10%, none below 5% until that window resets; a launch on the workstation
+   itself keeps these bands. A worker account the hub admits onto a hive
    instead runs sessions up to `AGENTIHOOKS_HIVE_SESSION_CEILING` (default 12),
    the cap both the hub admission and the hive spawn read (see
    [Hives](hives.md)), and drops to zero only once it is actually exhausted:
@@ -137,9 +138,9 @@ Checked in this order, every one ahead of the probing above:
 
 | Setting | Default | Effect |
 |---|---|---|
-| `AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CC` / `_CX` | unset | When non-blank, every launch of that harness (direct `agenti`/`agentihooks codex`, a swarm or hive spawn, `init-agent`) execs it instead of the harness binary, through `$SHELL -lic '<command> "$@"'`, forwarding every flag the launch already carried. It wins over everything below. A plain shell *alias* drops the forwarded flags on expansion; export a shell *function* instead. Export the variable where a detached hive controller's process tree inherits it, not only in the launching shell. |
-| `AGENTIHOOKS_QUOTA_POOL` | `true` | `false`, `0` or `no` skips every registered `AH_CC_TOKEN_*`/`AH_CX_TOKEN_*` account and the whole router: the launch runs on the harness's own default login or API key, through the same `native-default` route `--route native-default` / `--route interactive` already use. An explicit `--route` still wins. |
-| Remembered launch preference | `pool` | Written to `launch-preference.json` under `$AGENTIHOOKS_HOME`, one entry per harness. When the pool is on but every account is out of room, the launch falls back to the bare default login automatically (not only with `--agentihooks-fallback-bare`) and remembers `bare`. The next launch for that harness skips straight to bare inside a fifteen minute freshness window instead of re-probing; past that window, or once a pool route succeeds, the next launch probes the pool again and the preference clears to `pool`. |
+| `AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CC` / `_CX` | unset | When non-blank, every pool, bare and native-default launch of that harness (direct `agenti`/`agentihooks codex`, a swarm or hive spawn, `init-agent`) execs it instead of the harness binary, through `$SHELL -lic '<command> "$@"'`, forwarding every flag the launch already carried; a command, alias or function from the login shell works. It wins over everything below. The Claude `--route interactive`, `--route claude-ai` and `--route master-login` launches still exec the binary directly. Export the variable where a detached hive controller's process tree inherits it, not only in the launching shell. |
+| `AGENTIHOOKS_QUOTA_POOL` | `true` | `false`, `0` or `no` skips every registered `AH_CC_TOKEN_*`/`AH_CX_TOKEN_*` account and the whole router: the launch runs on the harness's own default login or API key, through the same `native-default` route `--route native-default` uses. An explicit `--route` still wins. |
+| Remembered launch preference | `pool` | Written to `launch-preference.json` under `$AGENTIHOOKS_HOME`, one entry per harness. When the pool is on but every account is out of room, the launch falls back to the bare default login automatically (not only with `--agentihooks-fallback-bare`) and remembers `bare`. The next launch for that harness skips straight to bare inside a fifteen minute freshness window instead of re-probing, and a Codex launch whose bare login has gone routes through the pool again; past that window, or once a pool route succeeds, the next launch probes the pool again and the preference clears to `pool`. |
 
 ```bash
 AGENTIHOOKS_QUOTA_POOL=false agentihooks claude          # bare login, tokens ignored

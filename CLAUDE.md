@@ -139,7 +139,7 @@ so the variable **name** identifies its account (never read the value out).
 live session cap, computed from each account's five-hour window left (6 at
 60%+, 4 at 40-60%, 3 at 10-40%, 2 at 5-10%, none below 5%; no new session
 below 5% of the week either), counted from `/proc` by
-`hooks/context/account_sessions.py`. A swarm or hive worker instead runs to
+`hooks/context/account_sessions.py`. A hive worker instead runs to
 `AGENTIHOOKS_HIVE_SESSION_CEILING` (`session_bands.worker_cap`), dropping to zero
 only once actually exhausted, read alike by the hub admission and the hive
 spawn. `hooks/context/quota_policy.py` is pure code
@@ -149,7 +149,7 @@ the handoff and marks the old session `handed_off`. Register the real agent PID
 (`agent_pid()`), never `os.getppid()` — that is the hook's short-lived shell.
 `AGENTIHOOKS_QUOTA_POOL=false` skips this whole router for the harness's bare login or API key.
 An empty pool falls back to that bare login automatically and remembers it in `launch-preference.json`.
-`AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CC`/`_CX` replaces the harness binary for every launch, ahead of all of this.
+`AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CC`/`_CX` replaces the harness binary for every pool, bare and native-default launch, ahead of all of this.
 Docs: `docs/pillars/load-balancing.md` (see Launch toggles).
 
 ### Testing patterns
