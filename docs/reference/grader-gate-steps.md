@@ -413,6 +413,35 @@ run: python -m scripts.gate_protected --head "$HEAD_SHA"
   `scripts.gate_protected`. A run sha passed through another variable, such as
   `head="$GITHUB_SHA"` followed by `--head "$head"`, is not caught.
 
+### Quick lab authority job
+
+The unit shards need only the `authoritative` output of `lab-verdict`, which
+its `authority` step writes within seconds, yet they wait for its `verdict`
+step. In Tests run 47013408663 the authority read ended at 01:40:28 and
+`lab-verdict` ended at 01:44:10, 145 seconds after `select` ended; the
+selected shards started only after it. `scripts.gate_protected` therefore
+admits one more job in the workflow that holds `Gate — Required`,
+`lab-authority`, so a workflow pull request can move the shards onto it.
+
+| The head | Grade |
+| --- | --- |
+| Adds `lab-authority` equal to a `lab-verdict` rendering the base accepts (the reviewed job, its pinned install or its merge group rendering), with its steps cut after the step `id: authority` and only its `authoritative` output | Accepted |
+| Adds any other `lab-authority` job | `The head's lab authority job differs from the reviewed lab verdict job cut after its authority read; the protected branch grades with its own.` |
+| Reads a gate's own lab clause, such as <code>fromJSON(needs.lab-verdict.outputs.authoritative &#124;&#124; '{}')['unit'] != true</code>, from `needs.lab-authority` instead of `needs.lab-verdict`, where the gate's reviewed condition holds that clause and the rest of it is unchanged, while `lab-authority` is the cut job and a need of the gate | Accepted |
+| Reads a gate's lab clause from `needs.lab-verdict` again where the base reads it from `needs.lab-authority`, the rest unchanged, while the gate needs `lab-verdict`, so a revert of the wiring grades clean | Accepted |
+| Reads `lab-authority` any other way: in a gate whose reviewed condition holds no lab clause, with another gate key or output, without needing the job, with any other change to the condition, or while the head holds no cut job | `The head's <gate> condition differs from its base condition plus its exact lab clause; the protected branch grades with its own.` |
+| Declares the `not_gates` entry `test.yml/lab-authority` in `.github/gate-wiring.json` | Counted only while `lab-authority` is the cut job; otherwise `test.yml/lab-authority runs on pull requests but is not a need of Gate — Required.` |
+
+`lab-verdict` keeps its reviewed renderings and stays a need of
+`Gate — Required`, which still takes each authoritative gate's result from it,
+so no gate passes or fails differently. The quick job reads the same protected
+base with the same `scripts.ci_lab_verdict authority` step, so each shard runs
+or skips in Actions as before. A base that already wires the job still holds a
+head to the exact cut, and a base job that carries the pinned install keeps
+it. A shard on such a base reads the job only while it still needs it. The job
+is a wiring exemption rather than a need of `Gate — Required`, because
+`scripts.ci_gate_queue` holds that job's needs to the reviewed inventory.
+
 ## Run a step locally
 
 These commands grade a head checkout with a `dev` grader, the same way the
@@ -487,9 +516,10 @@ does not exist.
 
 ## Tests and feature map
 
-The behaviour is pinned by five feature map entries, with tests in
+The behaviour is pinned by six feature map entries, with tests in
 `tests/test_ci_grader_gates.py`, `tests/test_ci_semgrep.py` for the rule
-exceptions step and, for the protected gate step, `tests/test_gate_protected.py`:
+exceptions step and, for the protected gate step, `tests/test_gate_protected.py`
+and `tests/test_gate_protected_lab_authority.py`:
 
 | Feature | What its tests hold |
 | --- | --- |
@@ -498,6 +528,7 @@ exceptions step and, for the protected gate step, `tests/test_gate_protected.py`
 | `lint-gates-grade-from-grader` | A head that drops a ruff rule, ships a shadow `ruff` package, changes the formatter config, or rewrites the wiring, marker, for loop or chart check to pass itself stays red. The marker check reads the fixture under its `--root` and runs after the grader checkout. Each Semgrep job checks out the merge base of the caller's `base` and the head as the grader and scans with both rule sets |
 | `graders-follow-the-merge-base-of-the-graded-tree` | Run over a merge commit built between a stale event base and a newer `dev` tip, with and without the head having merged `dev`, the lint grader step that `lint` and `lint-actions` share and the Semgrep `scan` and `charts` grader steps check out the merge commit's first parent, the same revision as the lint base worktree. Only the grader checkouts the test lists still read the pull request event base, so a new one fails and a fixed one must leave the list. The charts floors check grades against that revision, and the rule exceptions step compares each allowlist with the merge base, so an entry `dev` removed after the push passes and an entry the head adds still fails |
 | `protected-lint-grades-the-pull-request-head` | The protected gate step grades the pull request head, or `github.sha` outside a pull request, so frozen changes that landed on `dev` after the event base are never blamed on a pull request behind `dev`, and a frozen file edit in the head is still refused. See [Guards](#guards) |
+| `protected-grader-quick-lab-authority-job` | The cut job with its exemption grades clean with no job, either shard, both shards or `lint` moved onto it, cut from the reviewed or the pinned rendering. Any other form of the job is refused and gains neither its exemption nor the shards. A shard reading the job without the cut is refused, every other read is refused, a job cut the same way under another name gains nothing, a base that wires the job keeps the head to the cut, and `lab-verdict` itself stays whole. See [Quick lab authority job](#quick-lab-authority-job) |
 
 `tests/context/test_marker_key_vectors.py::test_vector_check_is_on_the_required_tests_path`
 pins the marker step's run text, its kernel checkout and its order in the

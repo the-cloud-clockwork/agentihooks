@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -81,15 +82,69 @@ def test_a_hub_started_at_time_zero_preempts_one_interval_later(rig):
     assert len(asks(rig.store, "e2")) == 1
 
 
-def test_an_urgent_task_still_waiting_a_tick_later_asks_the_lowest_holder_and_logs_it(rig, capsys):
+def test_an_urgent_task_still_waiting_a_tick_later_asks_the_lowest_holder_and_logs_it(
+    rig: SimpleNamespace, capsys: pytest.CaptureFixture[str]
+) -> None:
     poll_at(rig, 1_000)
     assert asks(rig.store, "e1") == asks(rig.store, "e2") == []
     poll_at(rig, 1_000 + preemption.INTERVAL_MS)
     sent = asks(rig.store, "e2")
     assert len(sent) == 1 and asks(rig.store, "e1") == []
+    assert sent[0].task == "t2" and sent[0].sender == preempt.SENDER
+    assert sent[0].ref == f"{preempt.REF}:t3:{1_000 + preemption.INTERVAL_MS}"
     assert sent[0].text == preempt.TEXT.format(slug=SLUG, waiting="t3", lane="eng", task="t2")
     line = f"hub: preemption swarm={SLUG}: asked e2 to hand off task t2 for urgent task t3 as message {sent[0].id}"
-    assert capsys.readouterr().err.splitlines() == [line]
+    assert [entry.split(" decision=", 1)[0] for entry in capsys.readouterr().err.splitlines()] == [line]
+    poll_at(rig, 1_000 + 2 * preemption.INTERVAL_MS)
+    assert asks(rig.store, "e2") == sent
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.feature("swarm-preempt-decision-snapshot")
+def test_hub_logs_the_selected_snapshot_after_send(
+    rig: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    found = rows()
+    document = {"tasks": list(found.values()), "phases": [], "freezes": [{"verb": "focus", "target": "lane:eng"}]}
+    rig.store.update(SLUG, max_ci=2, max_plan=0, max_review=0)
+    poll_at(rig, 1_000)
+    assert capsys.readouterr().err == ""
+    ledger = rig.reactor._source
+    monkeypatch.setattr(ledger, "state", lambda slug: document)
+    original = InboxStore.send
+
+    def forbidden(*args: Any, **kwargs: Any) -> Any:
+        pytest.fail("Decision state was read after send")
+
+    def send(inbox: InboxStore, *args: Any, **kwargs: Any) -> Any:
+        found["t2"]["rank"] = "urgent"
+        found["t3"]["rank"] = "low"
+        document["freezes"].clear()
+        rig.store.update(SLUG, max_eng=99)
+        monkeypatch.setattr(ledger, "state", forbidden)
+        monkeypatch.setattr(rig.store, "config", forbidden)
+        monkeypatch.setattr(rig.store, "agents", forbidden)
+        return original(inbox, *args, **kwargs)
+
+    monkeypatch.setattr(InboxStore, "send", send)
+    poll_at(rig, 1_000 + preemption.INTERVAL_MS)
+    sent = asks(rig.store, "e2")
+    assert len(sent) == 1
+    lines = capsys.readouterr().err.splitlines()
+    assert len(lines) == 1
+    prefix, separator, payload = lines[0].partition(" decision=")
+    assert (
+        prefix
+        == f"hub: preemption swarm={SLUG}: asked e2 to hand off task t2 for urgent task t3 as message {sent[0].id}"
+    )
+    assert separator == " decision="
+    assert payload == (
+        '{"holder_focused":true,"holder_rank":null,"lanes":{"ci":{"cap":2,"held":0},'
+        '"eng":{"cap":2,"held":2},"plan":{"cap":0,"held":0},"review":{"cap":0,"held":0}},'
+        '"waiting_rank":"urgent"}'
+    )
 
 
 def test_polls_inside_one_tick_interval_run_preemption_once(rig):
@@ -111,10 +166,11 @@ def test_the_hub_preempts_with_the_tick_claim_view_builder(
     assert [seats.view for seats in seen] == [tick.claim_view]
 
 
-def test_a_paused_swarm_asks_nobody(rig):
+def test_a_paused_swarm_asks_nobody(rig: SimpleNamespace, capsys: pytest.CaptureFixture[str]) -> None:
     rig.store.update(SLUG, state="paused")
     poll_at(rig, 1_000, 1_000 + preemption.INTERVAL_MS)
     assert asks(rig.store, "e1") == asks(rig.store, "e2") == []
+    assert capsys.readouterr().err == ""
 
 
 def test_a_pass_stopped_by_a_lost_lease_runs_on_the_next_poll(rig):
@@ -134,12 +190,15 @@ def test_an_unanswered_ask_passes_to_the_next_holder_after_the_answer_window(rig
     assert len(asks(rig.store, "e1")) == 1 and len(asks(rig.store, "e2")) == 1
 
 
-def test_an_urgent_task_a_hive_refused_to_place_asks_nobody(rig):
+def test_an_urgent_task_a_hive_refused_to_place_asks_nobody(
+    rig: SimpleNamespace, capsys: pytest.CaptureFixture[str]
+) -> None:
     from scripts.hive import placement_waits
 
     placement_waits.observe(rig.store, SLUG, "eng", "t3", "no eng hive has room: cpu", 1_000)
     poll_at(rig, 1_000, 1_000 + preemption.INTERVAL_MS, 1_000 + 2 * preemption.INTERVAL_MS)
     assert asks(rig.store, "e1") == asks(rig.store, "e2") == []
+    assert capsys.readouterr().err == ""
 
 
 def test_a_refused_ledger_write_skips_the_swarm_and_keeps_the_interval(rig, monkeypatch, capsys):
