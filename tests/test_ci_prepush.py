@@ -716,6 +716,8 @@ def test_plan_writes_into_the_base_only_the_own_fragments_of_open_dependencies(r
     ):
         _commit(repo, files, name)
         _git(repo, "update-ref", f"refs/remotes/origin/{name}", "HEAD")
+    _git(repo, "update-ref", "refs/remotes/origin/dev", "base")
+    _git(repo, "branch", "--set-upstream-to=origin/dev", "dev")
     _git(repo, "branch", "--set-upstream-to=origin/eng/prior")
     grade = tmp_path / "grade"
     grade.mkdir()

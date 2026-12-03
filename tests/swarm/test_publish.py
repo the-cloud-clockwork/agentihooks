@@ -899,6 +899,7 @@ def test_prepare_selects_fresh_dev_after_the_recorded_pull_request_merged(
     assert publish.prepare("swarm", agent, str(repository), ledger) == result
 
 
+@pytest.mark.feature("prepush-changelog-fragments")
 def test_publish_uses_its_current_branch_over_inherited_tracking(publication: SimpleNamespace, tmp_path: Path) -> None:
     from scripts.swarm import publish
 
