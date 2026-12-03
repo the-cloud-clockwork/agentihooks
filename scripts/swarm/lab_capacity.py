@@ -19,11 +19,9 @@ TABLE = metrics_outbox.Table(
         ("pending", "Int64"),
         ("running", "Int64"),
         ("predicted_wait_s", "Float64"),
-        ("shed", "Int64"),
         ("slots_total", "Int64"),
         ("slots_busy", "Int64"),
         ("utilisation", "Float64"),
-        ("budget_fraction", "Float64"),
     ),
 )
 
