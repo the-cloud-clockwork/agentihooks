@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 import requests
 
-from scripts.ci_lab import budget, checks, intake, scheduler, stale_heads, webhooks
+from scripts.ci_lab import checks, intake, scheduler, stale_heads, webhooks
 from scripts.ci_lab.checks import API
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
@@ -78,10 +78,10 @@ class Wanted:
 class Listed(Lab):
     wanted: Wanted | None = None
 
-    def build(self, quiet_ms: int, retries: Policy, spending: budget.Budget | None) -> scheduler.Scheduler:
+    def build(self, quiet_ms: int, retries: Policy) -> scheduler.Scheduler:
         ports = scheduler.Ports(self.inbox, self.expander, self.checks, self.hotfixes, self.kube, self.wanted)
         settings = scheduler.Settings(frozenset({ACTOR}), quiet_ms, retries)
-        return scheduler.Scheduler(self.client, self.objects, ports, settings, spending)
+        return scheduler.Scheduler(self.client, self.objects, ports, settings)
 
 
 @dataclass
@@ -97,7 +97,7 @@ def lab(tmp_path: Path) -> Callable[..., Run]:
     def make(plans: dict[str, scheduler.Plan], quiet_ms: int = 0, listed: bool = True) -> Run:
         wanted = Wanted() if listed else None
         state = Listed(fake_redis(), LocalObjects(tmp_path / "objects"), Inbox(), Expander(plans), wanted=wanted)
-        return Run(state, state.build(quiet_ms, Policy(), None))
+        return Run(state, state.build(quiet_ms, Policy()))
 
     return make
 
@@ -109,7 +109,7 @@ def _wanted(run: Run) -> Wanted:
 
 
 def _restarted(run: Run) -> Run:
-    return Run(run.lab, run.lab.build(0, Policy(), None))
+    return Run(run.lab, run.lab.build(0, Policy()))
 
 
 def _pull(action: str, head: str, branch: str = "feature", owner: str = OWNER, base: str = BASE) -> dict[str, Any]:
@@ -1029,7 +1029,6 @@ def test_the_service_scheduler_lists_wanted_heads_through_the_lab_app(
         scheduler.REPOSITORY: "repository",
     }
     client = fake_redis()
-    spending = budget.Budget(client, lambda: 0, budget.Policy(100.0, {}))
-    built = scheduler.build(environ, client, LocalObjects(tmp_path / "objects"), Consumer([]), spending)
+    built = scheduler.build(environ, client, LocalObjects(tmp_path / "objects"), Consumer([]))
     wanted = built.ports.wanted
     assert isinstance(wanted, stale_heads.OpenHeads) and wanted.auth is stale_heads.app

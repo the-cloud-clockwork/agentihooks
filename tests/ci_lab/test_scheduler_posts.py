@@ -186,7 +186,7 @@ def test_a_post_github_refuses_holds_only_its_grade_across_a_restart_while_other
     assert run.grade(HEAD_A).hold == 1000 + HOLD_MS
     grant = next(leased for leased in run.lease(slots=2, ttl_ms=10 * HOLD_MS) if leased.job.startswith(HEAD_B))
     run.finish(grant, "passed", {})
-    restarted = Run(run.lab, run.lab.build(0, Policy(), None))
+    restarted = Run(run.lab, run.lab.build(0, Policy()))
     actions = restarted.tick(1000 + HOLD_MS - 1)
     assert f"completed {restarted.grade(HEAD_B).run} success" in actions
     assert poster.moves(HEAD_A, "lint") == []
