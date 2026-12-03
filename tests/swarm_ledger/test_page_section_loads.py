@@ -36,6 +36,27 @@ SWARM = {
     "overlays_available": [],
 }
 COLLECTIONS = ("agents", "findings", "handoffs", "overlays_available")
+HISTORY = [
+    {
+        "name": "engineer retired",
+        "lane": "eng",
+        "task": "t1",
+        "harness": "claude",
+        "account": "retired_account",
+        "started_at": 1,
+        "state": "finished",
+        "model": "opus",
+        "effort": "xhigh",
+        "seat": "eng-1",
+        "profile": "frontend",
+        "generation": 1,
+        "execution_id": "e1",
+        "hive": "",
+        "runtime_backend": "local",
+        "ended_at": 2,
+        "reason": "finished",
+    }
+]
 READS = [*(f"sections/{name}" for name in (*LISTS, *OBJECTS)), *OPEN]
 SWARM_READS = [f"swarm/{name}" for name in SWARM]
 VISIBLE = {
@@ -47,6 +68,11 @@ VISIBLE = {
     "followups": "Followup readable",
     "priorities": "Priority readable",
 }
+SWARM_SETTLED = """async () => {
+  const main = document.querySelector('script[type="module"]').src;
+  const reads = await import(new URL("read_state.js", main));
+  return reads.readNames("swarm/").every((name) => !reads.readPending(name));
+}"""
 
 
 @pytest.fixture
@@ -80,10 +106,12 @@ def section_page(browser: Any) -> Iterator[tuple[Any, dict[str, Any]]]:
                 json={
                     "data": {key: value for key, value in SWARM.items() if key not in COLLECTIONS},
                     "parts": [key for key in SWARM if key not in COLLECTIONS],
-                    "collections": list(COLLECTIONS),
+                    "collections": [*COLLECTIONS, "history"],
                     "revision": "r",
                 }
             )
+        if resource == "swarm/history":
+            return route.fulfill(json={"data": HISTORY, "revision": "r", "next_cursor": None})
         if resource.startswith("swarm/") and resource.split("/")[1] in SWARM:
             return route.fulfill(json={"data": SWARM[resource.split("/")[1]], "revision": "r", "next_cursor": None})
         if resource.startswith("swarm/"):
@@ -152,15 +180,12 @@ def test_a_settled_swarm_page_load_never_requests_history(section_page: tuple[An
     page.goto(PAGE_URL)
     readable_siblings(page)
     page.locator("#tab-swarm").click()
-    page.evaluate(
-        """async () => {
-            const main = document.querySelector('script[type="module"]').src;
-            await (await import(new URL("events.js", main))).loadSwarm();
-        }"""
+    page.wait_for_function(
+        "() => document.querySelector('#swarm-agents').textContent.includes('engineer readable')", timeout=15000
     )
-    assert state["calls"]["swarm/agents"] > 0
+    page.wait_for_function(SWARM_SETTLED, timeout=15000)
     assert state["calls"]["swarm/history"] == 0
-    assert "engineer readable" in page.locator("#swarm-agents").inner_text()
+    assert {name: state["calls"][name] for name in SWARM_READS} == dict.fromkeys(SWARM_READS, 1)
 
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")
