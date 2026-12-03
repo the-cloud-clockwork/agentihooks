@@ -1,7 +1,6 @@
 from typing import Any
 
-from scripts.swarm import dependency_branches
-from scripts.swarm_ledger import ledger_kinds
+from scripts.swarm_ledger import ledger_kinds, ports
 
 
 def ready(task: dict[str, Any], rows: dict[str, Any], slug: str = "") -> bool:
@@ -19,7 +18,8 @@ def measures(task: dict, dependency: dict) -> bool:
 
 def stackable(dependency: dict[str, Any], task: dict[str, Any], slug: str = "") -> bool:
     return dependency.get("state") == "done" or (
-        dependency.get("state") in ("claimed", "pr") and dependency_branches.published(dependency, task, slug)
+        dependency.get("state") in ("claimed", "pr")
+        and ports.swarm().dependency_branches.published(dependency, task, slug)
     )
 
 
