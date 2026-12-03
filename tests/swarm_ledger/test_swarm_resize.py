@@ -45,10 +45,14 @@ HANDOFFS = [
     }
     for n in range(12)
 ]
-SWARM_ANSWERED = """async () => {
-  const main = document.querySelector("script[type=module][src$='/js/main.js']").src;
-  const reads = await import(new URL("read_state.js", main));
-  return reads.readNames("swarm/").every((name) => reads.readFailed(name) || !reads.readPending(name));
+SWARM_ANSWERED = """() => {
+  if (!window.__swarmReads) {
+    window.__swarmReads = {};
+    const main = document.querySelector("script[type=module][src$='/js/main.js']").src;
+    import(new URL("read_state.js", main)).then((reads) => { window.__swarmReads.module = reads; });
+  }
+  const reads = window.__swarmReads.module;
+  return !!reads && reads.readNames("swarm/").every((name) => reads.readFailed(name) || !reads.readPending(name));
 }"""
 
 
