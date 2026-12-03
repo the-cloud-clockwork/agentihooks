@@ -12,7 +12,7 @@ import coverage
 import pytest
 
 from scripts.ci_lab import open_capture, retry, run_tests, sandbox
-from tests.ci_lab import fail_once
+from tests.ci_lab import editable_head, fail_once
 
 ROOT = Path(__file__).resolve().parents[2]
 VENV = Path(sys.prefix)
@@ -456,3 +456,53 @@ def test_a_child_pytest_with_the_dep_inputs_plugin_starts_on_a_read_only_venv(tm
     verdict = run_tests.run((test,), tree, venv, 1, lab)
 
     assert (verdict.outcome, verdict.attempts) == ("passed", 1), verdict.log.read_text()
+
+
+HEAD = """import importlib.metadata
+import importlib.util
+import json
+import subprocess
+from pathlib import Path
+
+
+def test_head():
+    dist = importlib.metadata.distribution("ci-lab-head")
+    assert dist.version == "2.0"
+    assert json.loads(dist.read_text("direct_url.json")) == {"url": Path.cwd().as_uri(), "dir_info": {"editable": True}}
+    assert importlib.util.find_spec("ci_lab_stale_only") is None
+    assert subprocess.run(["ci-lab-head"], capture_output=True, text=True, check=True).stdout == "head\\n"
+"""
+UNBUILT = """def build_editable(wheel_directory, config_settings=None, metadata_directory=None):
+    raise RuntimeError("the head does not build")
+"""
+
+
+@pytest.mark.feature("lab-test-unit-editable-head")
+def test_a_batch_grades_the_editable_head_and_not_the_stale_install(tmp_path: Path) -> None:
+    test = "tests/test_head.py::test_head"
+    venv, _ = _venv(tmp_path)
+    editable_head.stale(venv)
+    before = editable_head.listing(venv)
+    tree = editable_head.head(_tree(tmp_path / "tree", {"tests/test_head.py": HEAD}))
+    lab = _lab(tmp_path, _manifest({test: []}), {})
+
+    verdict = run_tests.run((test,), tree, venv, 1, lab)
+
+    assert (verdict.outcome, verdict.attempts) == ("passed", 1), verdict.log.read_text()
+    assert "backend.py" not in verdict.outside
+    assert editable_head.listing(venv) == before
+
+
+@pytest.mark.feature("lab-test-unit-editable-head")
+def test_a_head_that_does_not_install_fails_both_attempts_with_the_install_log(tmp_path: Path) -> None:
+    test = "tests/test_head.py::test_head"
+    venv, _ = _venv(tmp_path)
+    tree = editable_head.head(_tree(tmp_path / "tree", {"tests/test_head.py": HEAD}))
+    (tree / "backend.py").write_text(UNBUILT)
+    lab = _lab(tmp_path, _manifest({test: []}), {})
+
+    verdict = run_tests.run((test,), tree, venv, 1, lab)
+
+    assert (verdict.outcome, verdict.attempts, dict(verdict.durations)) == ("failed", 2, {})
+    assert "the head does not build" in verdict.log.read_text()
+    assert not list((tmp_path / "lab").glob("*/venv"))
