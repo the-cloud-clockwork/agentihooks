@@ -1,0 +1,12 @@
+{
+  "id": "prepush-changelog-fragment-required-on-open-pull-request",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-branch-fragment-required",
+  "behaviour": "Once a pull request is open from the branch the prepush gate names its changelog fragment after, found with one GitHub read by head branch through the origin remote, the fragment step runs the checker under the pull request event name, so a branch that adds no fragment of its own fails the push as its pull request run would; with no open pull request, or when GitHub cannot answer, which prints one notice, the branch still passes without a fragment.",
+  "seam": "scripts.ci_prepush.run on a temporary git repository with a GitHub origin and scripts.swarm.merge_queue.graphql stubbed",
+  "tests": [
+    "tests/test_ci_prepush.py::test_run_refuses_a_branch_whose_open_pull_request_adds_no_fragment_of_its_own",
+    "tests/test_ci_prepush.py::test_run_passes_a_branch_whose_open_pull_request_adds_its_own_fragment",
+    "tests/test_ci_prepush.py::test_run_passes_a_branch_without_a_fragment_before_its_pull_request_opens_or_when_github_cannot_answer"
+  ]
+}

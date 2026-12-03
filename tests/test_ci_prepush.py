@@ -1,10 +1,13 @@
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from scripts import ci_changelog_fragments, ci_prepush
+from scripts.swarm import merge_queue, publish_queue
+from scripts.swarm.store import SwarmError
 
 
 def _git(root, *args):
@@ -649,6 +652,101 @@ def test_plan_leaves_out_the_fragment_step_where_the_base_holds_no_checker(
         "size limits",
     ]
     assert capsys.readouterr().out == ""
+
+
+GITHUB = "https://github.com/the-cloud-clockwork/agentihooks.git"
+PULL = {"url": "https://github.com/the-cloud-clockwork/agentihooks/pull/1", "mergeQueueEntry": None}
+
+
+def _pull_requests(
+    monkeypatch: pytest.MonkeyPatch, answer: list[dict[str, Any]] | SwarmError
+) -> list[tuple[str, dict[str, str], float]]:
+    reads: list[tuple[str, dict[str, str], float]] = []
+
+    def graphql(query: str, variables: dict[str, str], timeout: float) -> dict[str, Any]:
+        reads.append((query, variables, timeout))
+        if isinstance(answer, SwarmError):
+            raise answer
+        return {"repository": {"pullRequests": {"nodes": answer, "pageInfo": {"hasNextPage": False}}}}
+
+    monkeypatch.setattr(merge_queue, "graphql", graphql)
+    return reads
+
+
+@pytest.mark.feature("prepush-changelog-fragment-required-on-open-pull-request")
+def test_run_refuses_a_branch_whose_open_pull_request_adds_no_fragment_of_its_own(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    _fragments(repo)
+    _git(repo, "remote", "add", "origin", GITHUB)
+    _commit(repo, {"README.md": "No fragment yet.\n"}, "change")
+    reads = _pull_requests(monkeypatch, [PULL])
+
+    assert ci_prepush.run(repo, "base", _check_fragments) == 1
+
+    assert not ci_prepush.passed(repo)
+    assert reads == [
+        (publish_queue.QUERY, {"owner": "the-cloud-clockwork", "name": "agentihooks", "branch": "eng/one"}, 3)
+    ]
+    out = capfd.readouterr().out
+    assert (
+        "ci_prepush: changelog fragments\nChangelog fragments: 0 added, 1 problems\n"
+        "::error::changelog.d/eng-one.md: a pull request from the branch eng/one adds no fragment at this path\n" in out
+    )
+    assert out.endswith("ci_prepush: changelog fragments failed; fix them, commit and run again before pushing.\n")
+
+
+@pytest.mark.feature("prepush-changelog-fragment-required-on-open-pull-request")
+def test_run_passes_a_branch_whose_open_pull_request_adds_its_own_fragment(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    _fragments(repo)
+    _git(repo, "remote", "add", "origin", GITHUB)
+    _commit(repo, {"changelog.d/eng-one.md": "### Fixed\n\n- Its own fragment.\n"}, "fragment")
+    _pull_requests(monkeypatch, [PULL])
+
+    assert ci_prepush.run(repo, "base", _check_fragments) == 0
+
+    assert ci_prepush.passed(repo)
+    head = _git(repo, "rev-parse", "HEAD")
+    assert capfd.readouterr().out.endswith(
+        "ci_prepush: changelog fragments\nChangelog fragments: 1 added, 0 problems\n"
+        f"ci_prepush: every cheap gate passed on {head[:12]}; push it.\n"
+    )
+
+
+@pytest.mark.feature("prepush-changelog-fragment-required-on-open-pull-request")
+@pytest.mark.parametrize(
+    ("answer", "notices"),
+    [
+        ([], []),
+        (
+            SwarmError("GitHub API: timed out"),
+            [
+                "ci_prepush: changelog fragments graded as before a pull request; GitHub did not answer: "
+                "GitHub API: timed out"
+            ],
+        ),
+    ],
+)
+def test_run_passes_a_branch_without_a_fragment_before_its_pull_request_opens_or_when_github_cannot_answer(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    answer: list[dict[str, Any]] | SwarmError,
+    notices: list[str],
+) -> None:
+    _fragments(repo)
+    _git(repo, "remote", "add", "origin", GITHUB)
+    _commit(repo, {"README.md": "No fragment yet.\n"}, "change")
+    _pull_requests(monkeypatch, answer)
+
+    assert ci_prepush.run(repo, "base", _check_fragments) == 0
+
+    assert ci_prepush.passed(repo)
+    out = capfd.readouterr().out
+    assert [line for line in out.splitlines() if "GitHub did not answer" in line] == notices
+    assert "ci_prepush: changelog fragments\nChangelog fragments: 0 added, 0 problems\n" in out
 
 
 def test_snapshot_stops_when_the_revision_cannot_be_read(repo: Path, tmp_path: Path) -> None:
