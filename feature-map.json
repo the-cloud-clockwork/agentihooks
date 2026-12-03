@@ -18045,7 +18045,7 @@
       "id": "pr-cheap-fail-fast",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-pr-cheap-fail-fast",
-      "behaviour": "A failed lint, format or release note lint step immediately annotates and cancels its pull request Tests run, while other failures never cancel independent tests and green selected tests remain parallel.",
+      "behaviour": "A failed lint, format or release note lint step immediately annotates and cancels its pull request Tests run. Definitive mutation baseline failures also cancel the run; unrelated failures do not cancel independent tests and green selected tests remain parallel.",
       "seam": "Existing cheap check steps and GitHub Actions run cancellation",
       "tests": [
         "tests/test_ci_pr_cheap_fail_fast.py::test_exact_failed_cheap_checks_cancel_immediately",
