@@ -194,3 +194,54 @@ def test_nested_proof_job_names_keep_the_same_matrix_metric() -> None:
     report = summarize([row], {"0": "Mutation stats cache: reused 0 test files; collect 1"})
     assert report["complete"] is True
     assert report["jobs"][0]["wall_seconds"] == 120
+
+
+@pytest.mark.feature("mutation-stats-timing-report")
+def test_before_and_after_proof_legs_have_separate_medians() -> None:
+    before, after = job(0, 180), job(1)
+    before["name"] = "mutation-stats / mutation-stats (before, 1)"
+    after["name"] = "mutation-stats / mutation-stats (after, 1)"
+    report = summarize(
+        [before, after], dict.fromkeys(("0", "1"), "Mutation stats cache: reused 0 test files; collect 1")
+    )
+    assert [(group["variant"], group["median_wall_seconds"]) for group in report["groups"]] == [
+        ("before", 180),
+        ("after", 120),
+    ]
+    assert [row["repeat"] for row in report["jobs"]] == [1, 1]
+
+
+@pytest.mark.feature("mutation-stats-timing-report")
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled", "skipped"])
+def test_a_partial_matrix_never_reports_complete(conclusion: str) -> None:
+    valid, invalid = job(0), job(1)
+    invalid["conclusion"] = conclusion
+    report = summarize(
+        [valid, invalid], dict.fromkeys(("0", "1"), "Mutation stats cache: reused 0 test files; collect 1")
+    )
+    assert report["complete"] is False
+    assert len(report["jobs"]) == 1
+
+
+@pytest.mark.feature("mutation-stats-timing-report")
+def test_post_setup_steps_remain_upload_cleanup_time() -> None:
+    row = job(0)
+    row["steps"].extend(
+        [
+            {
+                "name": "Post Run actions/checkout@v4",
+                "conclusion": "success",
+                "started_at": "2026-12-03T00:02:50Z",
+                "completed_at": "2026-12-03T00:02:55Z",
+            },
+            {
+                "name": "Post Run actions/setup-python@v5",
+                "conclusion": "success",
+                "started_at": "2026-12-03T00:02:55Z",
+                "completed_at": "2026-12-03T00:03:00Z",
+            },
+        ]
+    )
+    report = summarize([row], {"0": "Mutation stats cache: reused 0 test files; collect 1"})
+    assert report["jobs"][0]["steps_seconds"] == {"install": 10, "collection": 100, "upload": 10}
+    assert report["jobs"][0]["residual_seconds"] == 0

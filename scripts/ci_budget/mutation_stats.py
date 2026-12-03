@@ -29,6 +29,8 @@ def elapsed(start: str, end: str) -> float:
 
 
 def step_category(name: str) -> str:
+    if name.startswith("Post ") or name == "Complete job":
+        return "upload"
     if name in COLLECTION:
         return "collection"
     return next((category for category, names in CATEGORIES.items() if any(value in name for value in names)), "other")
@@ -66,7 +68,9 @@ def timing_row(job: dict[str, Any], log: str | None) -> tuple[dict[str, Any], st
         previous = step["completed_at"]
         category = step_category(step["name"])
         durations[category] = durations.get(category, 0) + duration
+    variant = re.search(r"mutation-stats \((before|after|profile), (\d+)\)$", job["name"])
     return {
+        **({"variant": variant[1], "repeat": int(variant[2])} if variant else {}),
         "job_id": job["id"],
         "run_id": job["run_id"],
         "attempt": job["run_attempt"],
@@ -84,7 +88,7 @@ def timing_row(job: dict[str, Any], log: str | None) -> tuple[dict[str, Any], st
 def summarize(jobs: list[dict[str, Any]], logs: dict[str, str]) -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
     excluded: list[dict[str, Any]] = []
-    groups: dict[tuple[int, int, str], list[float]] = {}
+    groups: dict[tuple[int, int, str, str | None], list[float]] = {}
     for job in jobs:
         if job["name"] != "mutation-plan" and "mutation-stats (" not in job["name"]:
             continue
@@ -93,16 +97,16 @@ def summarize(jobs: list[dict[str, Any]], logs: dict[str, str]) -> dict[str, Any
             excluded.append({"job_id": job["id"], "reason": reason})
         else:
             rows.append(row)
-            groups.setdefault((row["run_id"], row["attempt"], row["route"]), []).append(row["wall_seconds"])
+            groups.setdefault((row["run_id"], row["attempt"], row["route"], row.get("variant")), []).append(
+                row["wall_seconds"]
+            )
     return {
-        "complete": bool(rows)
-        and not any(
-            row["reason"] not in ("empty", "skipped", "cancelled", "failure", "collection skipped") for row in excluded
-        ),
+        "complete": bool(rows) and not any(row["reason"] not in ("empty", "collection skipped") for row in excluded),
         "jobs": rows,
         "excluded": excluded,
         "groups": [
             {
+                **({"variant": variant} if variant is not None else {}),
                 "run_id": run,
                 "attempt": attempt,
                 "route": route,
@@ -110,7 +114,7 @@ def summarize(jobs: list[dict[str, Any]], logs: dict[str, str]) -> dict[str, Any
                 "median_wall_seconds": statistics.median(values),
                 "max_wall_seconds": max(values),
             }
-            for (run, attempt, route), values in groups.items()
+            for (run, attempt, route, variant), values in groups.items()
         ],
     }
 

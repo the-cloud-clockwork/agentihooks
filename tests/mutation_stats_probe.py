@@ -111,6 +111,7 @@ def test_profile_recorded_mutation_statistics(tmp_path: Path) -> None:
         "runner": os.environ.get("RUNNER_NAME"),
         "cache": "cold",
         "variant": os.environ.get("MUTATION_STATS_VARIANT", "profile"),
+        "setup_revision": os.environ.get("MUTATION_STATS_SETUP_REF"),
         "lock_sha256": hashlib.sha256((root / ".github/test-requirements.lock").read_bytes()).hexdigest(),
         "workload_sha256": hashlib.sha256((root / source).read_bytes()).hexdigest(),
         "setup_sha256": {

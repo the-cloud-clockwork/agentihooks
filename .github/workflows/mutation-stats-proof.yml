@@ -10,6 +10,11 @@ on:
         type: string
         default: origin/dev
 
+concurrency:
+  group: ${{ format('hosted-lane-{0}', ((endsWith(github.run_id, '0') || endsWith(github.run_id, '1') || endsWith(github.run_id, '2')) && 'a') || ((endsWith(github.run_id, '3') || endsWith(github.run_id, '4') || endsWith(github.run_id, '5')) && 'b') || 'c') }}
+  queue: max
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -60,13 +65,17 @@ jobs:
         uses: ./.github/actions/nats-server
       - name: Select the measured workflow setup implementation
         run: |
-          revision=HEAD
-          [[ "$MUTATION_STATS_VARIANT" != before ]] || revision="$MUTATION_STATS_BASE"
+          revision=$(git rev-parse HEAD)
+          [[ "$MUTATION_STATS_VARIANT" != before ]] || revision=$(git merge-base "$MUTATION_STATS_BASE" HEAD)
+          echo "MUTATION_STATS_SETUP_REF=$revision" >> "$GITHUB_ENV"
           for path in scripts/ci_wiring.py tests/test_ci_gate_workflow.py; do
+            git cat-file -e "$revision:$path" || { echo "::error::The selected setup revision has no $path."; exit 1; }
             git show "$revision:$path" > "$path"
           done
       - name: Collect one stats part for every mutation shard
-        run: python -m pytest tests/mutation_stats_probe.py -n 0 -s --tb=short
+        run: |
+          python -m pytest tests/mutation_stats_probe.py -n 0 -s --tb=short
+          test -s "$PROOF_REPORT_DIR/mutation-stats-profile/inputs.json"
       - name: Upload statistics timing and semantic evidence
         if: always()
         uses: actions/upload-artifact@v4

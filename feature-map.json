@@ -18022,7 +18022,10 @@
         "tests/test_ci_mutation_stats_timing.py::test_missing_or_duplicate_pages_cannot_grade_partial_metadata",
         "tests/test_ci_mutation_stats_timing.py::test_a_saved_archive_without_the_collection_log_is_incomplete",
         "tests/test_ci_mutation_stats_timing.py::test_no_eligible_jobs_cannot_be_a_complete_measurement",
-        "tests/test_ci_mutation_stats_timing.py::test_nested_proof_job_names_keep_the_same_matrix_metric"
+        "tests/test_ci_mutation_stats_timing.py::test_nested_proof_job_names_keep_the_same_matrix_metric",
+        "tests/test_ci_mutation_stats_timing.py::test_before_and_after_proof_legs_have_separate_medians",
+        "tests/test_ci_mutation_stats_timing.py::test_a_partial_matrix_never_reports_complete",
+        "tests/test_ci_mutation_stats_timing.py::test_post_setup_steps_remain_upload_cleanup_time"
       ]
     },
     {
