@@ -261,7 +261,7 @@ class Queue:
         known job still pending under a less urgent rank moves to this one and keeps its place by enqueue order. A
         known job that ended without a verdict, lost, crashed or unable to run, is replaced in the same step by a
         fresh pending job that has used none of its attempts and holds no expiry, so a grade that needs the unit runs
-        it again. A queue class job that demote marked sorts after every unmarked one of its class."""
+        it again. A queue class job that Queue.demote marked sorts after every unmarked one of its class."""
         added: list[str] = []
         for unit in units:
             job = f"{head}:{unit.kind}:{unit.key}"

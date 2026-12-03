@@ -2775,8 +2775,7 @@ life of the scheduler, since dev never rewinds; a no retires the grade in the sa
 head whose group's ref is gone always keeps grading to its verdict once dev reaches it.
 The first yes from `Expander.dev_reaches` demotes every queue class job of a merged head, as does
 each later admission of its held units, so its pending units lease after every live group's units,
-in enqueue order among themselves. A closed
-grade's document and origin are deleted, the run leaves
+in enqueue order among themselves. A closed grade's document and origin are deleted, the run leaves
 `agentihooks-ci:grades` with its revision and demand record, and the pending jobs of its head are dropped, unless another live grade of any
 repository grades that head, since a job names its head alone. Its leased jobs keep their leases:
 each runs to completion, or, once its lease expires, is requeued and lost as the lost retries
