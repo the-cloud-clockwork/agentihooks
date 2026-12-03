@@ -155,3 +155,67 @@ def test_the_measured_command_passes_branch_case_identity_to_refinement(
         (tmp_path, {"scripts/example.py": ({2}, ["tests/test_changed.py"])}, "revision", first),
     ]
     assert json.loads((folder / "plan.json").read_text()) == plan
+
+
+@pytest.mark.feature("mutation-probe-head-keeps-changed-cases-first")
+def test_a_reused_recorded_source_receives_the_current_complete_engine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.ci_mutation.stats import stats_key
+    from tests.fixtures.mutation_probe_head import replay
+
+    engine = tmp_path / "engine"
+    fixture = engine / "tests/fixtures/mutation_probe_head/recorded.json.gz"
+    fixture.parent.mkdir(parents=True)
+    package = engine / "scripts/ci_mutation"
+    package.mkdir(parents=True)
+    (package / "current.py").write_text("VERSION = 2\n")
+    folder = tmp_path / "replay"
+    source = folder / "source"
+    retained = source / "scripts/ci_mutation"
+    retained.mkdir(parents=True)
+    (retained / "stale.py").write_text("VERSION = 1\n")
+    files = {
+        "scripts/ci_gate_queue.py": b"def f():\n    return 1\n",
+        "tests/test_retained.py": b"def test_f():\n    pass\n",
+    }
+    for path, content in files.items():
+        target = source / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+    selected = {"scripts/ci_gate_queue.py": ({1}, ["tests/test_retained.py"])}
+    mutant = "scripts.ci_gate_queue.x_f__mutmut_1"
+    plan: dict[str, Any] = {
+        "assignments": {mutant: 0},
+        "keys": [stats_key("retained", selected)],
+        "splits": {"scripts.ci_gate_queue.x_f": {"head": ["test_f"], "slices": []}},
+    }
+    recorded = {
+        "head": "retained",
+        "base": "base",
+        "selection": {"scripts/ci_gate_queue.py": ["tests/test_retained.py"]},
+        "direct": {"scripts.ci_gate_queue.": []},
+        "results": [],
+        "first": [],
+        "mutants": [mutant],
+        "original_plan": plan,
+        "hashes": {},
+    }
+    fixture.write_bytes(gzip.compress(json.dumps(recorded).encode()))
+    monkeypatch.setattr(replay, "__file__", str(fixture.with_name("replay.py")))
+    monkeypatch.setattr(replay, "discover_changes", lambda *args: {"scripts/ci_gate_queue.py": {1}})
+    monkeypatch.setattr(replay.measured, "refine_plan", lambda *args: plan)
+
+    def git(command: list[str], *, cwd: Path, text: bool = False) -> bytes | str:
+        assert cwd == engine
+        if command[1] == "show":
+            return files[command[2].partition(":")[2]]
+        assert command == ["git", "rev-parse", "HEAD"]
+        assert text
+        return "current-engine\n"
+
+    monkeypatch.setattr(replay.subprocess, "check_output", git)
+    replay.prepare(folder)
+    assert json.loads((folder / "manifest.json").read_text())["engine_head"] == "current-engine"
+    assert (retained / "current.py").read_text() == "VERSION = 2\n"
+    assert not (retained / "stale.py").exists()
