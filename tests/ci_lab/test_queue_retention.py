@@ -263,10 +263,10 @@ def test_main_gives_leases_the_scheduler_retention(tmp_path: Path, monkeypatch: 
     listened: dict[str, Leases] = {}
     bus = SimpleNamespace(lab_heads=SimpleNamespace(consumer=lambda durable, subject: "consumer"))
 
-    def build(environ: Any, redis_client: Any, objects: Any, consumer: Any, spending: Any) -> scheduler.Scheduler:
+    def build(environ: Any, redis_client: Any, objects: Any, consumer: Any) -> scheduler.Scheduler:
         ports = scheduler.Ports(Inbox(), Expander({}), lambda repo: Poster(), lambda: frozenset())
         settings = scheduler.Settings(frozenset(), retention_ms=RETENTION_MS)
-        return scheduler.Scheduler(redis_client, objects, ports, settings, spending)
+        return scheduler.Scheduler(redis_client, objects, ports, settings)
 
     def listen(found: Any, leases: Leases, *rest: Any) -> list[Any]:
         listened["leases"] = leases

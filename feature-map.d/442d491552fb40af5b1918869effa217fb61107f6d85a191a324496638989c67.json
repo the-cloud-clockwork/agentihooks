@@ -1,0 +1,21 @@
+{
+  "id": "sonar-preparation-protected-admission",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-sonar-after-unit-review-fixes",
+  "behaviour": "The protected grader admits every existing inventory and its exact optional Sonar preparation form, bound to the complete reviewed aggregation. Unknown jobs, removed needs, altered bodies and weakened watcher or reuse fields remain rejected, while historical rendering generation and queue requirements stay unchanged.",
+  "seam": "Queue inventory normalization, exact aggregation admission and the active reversible preparation transform",
+  "tests": [
+    "tests/test_sonar_prepare_admission.py::test_the_existing_workflows_keep_their_protected_grade",
+    "tests/test_sonar_prepare_admission.py::test_every_existing_inventory_accepts_only_the_optional_preparation",
+    "tests/test_sonar_prepare_admission.py::test_the_exact_preparation_inventory_and_aggregation_are_admitted",
+    "tests/test_sonar_prepare_admission.py::test_a_base_with_preparation_accepts_its_own_exact_form",
+    "tests/test_sonar_prepare_admission.py::test_preparation_does_not_allow_an_unknown_inventory_job",
+    "tests/test_sonar_prepare_admission.py::test_preparation_does_not_allow_removing_an_existing_producer",
+    "tests/test_sonar_prepare_admission.py::test_only_the_complete_exact_preparation_body_is_admitted",
+    "tests/test_sonar_prepare_admission.py::test_the_preparation_body_cannot_be_used_without_its_direct_need",
+    "tests/test_sonar_prepare_admission.py::test_an_adopted_preparation_need_cannot_be_dropped",
+    "tests/test_sonar_prepare_admission.py::test_preparation_does_not_relax_other_protected_fields",
+    "tests/test_sonar_prepare_admission.py::test_the_active_preparation_transform_keeps_its_inputs_and_round_trip",
+    "tests/test_sonar_prepare_admission.py::test_malformed_preparation_steps_are_not_an_admitted_form"
+  ]
+}

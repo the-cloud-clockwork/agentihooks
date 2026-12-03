@@ -12,8 +12,8 @@ from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
-from scripts.ci_lab import budget, caches, contract
-from scripts.ci_lab.capacity import Load, document, predicted_wait
+from scripts.ci_lab import caches, contract
+from scripts.ci_lab.capacity import Load, document, predicted_wait, slots_wanted
 from scripts.ci_lab.delivery import CLASSES
 from scripts.swarm import metrics_outbox
 
@@ -73,8 +73,6 @@ HELP = {
     contract.NODE_MIRROR_AGE_SECONDS: "Age of the node cache git mirror per node.",
     contract.CORE_SECONDS_TOTAL: "Core seconds spent per class.",
     contract.HEADS_GRADED_TOTAL: "Heads graded per class and conclusion.",
-    contract.BUDGET_FRACTION: "Fraction of the daily core budget left.",
-    contract.CLASS_SHED: "One when a class is shed.",
     contract.UNITS_REDELIVERED_TOTAL: "Units requeued after an expired lease.",
     contract.UNITS_LOST_TOTAL: "Units lost after a second expired lease.",
     contract.UNITS_OVERDUE: "Leased units past their estimate.",
@@ -200,7 +198,7 @@ class Registry:
 
 
 def observe_load(registry: Registry, load: Load) -> None:
-    """Set the queue, slot, predicted wait, budget, shed, wanted slot, ready worker and overdue unit gauges from one
+    """Set the queue, slot, predicted wait, wanted slot, ready worker and overdue unit gauges from one
     load snapshot."""
     free = load.slots_free
     for name in CLASSES:
@@ -209,12 +207,10 @@ def observe_load(registry: Registry, load: Load) -> None:
         wait = predicted_wait(pending, free, load.frees_in)
         registry.set("ci_lab_units_queued", len(pending), labels)
         registry.set("ci_lab_units_running", load.running.get(name, 0), labels)
-        registry.set("ci_lab_class_shed", 1.0 if name in load.shed else 0.0, labels)
         registry.set("ci_lab_queue_wait_seconds", inf if wait is None else wait, labels)
     registry.set("ci_lab_slots_total", load.slots_total)
     registry.set("ci_lab_slots_busy", load.slots_busy)
-    registry.set("ci_lab_budget_fraction", load.budget_fraction)
-    registry.set(contract.SLOTS_WANTED, budget.slots_wanted(load.running_slots, load.pending_slots, load.shed))
+    registry.set(contract.SLOTS_WANTED, slots_wanted(load.running_slots, load.pending_slots))
     registry.set(contract.WORKERS_READY, load.workers_ready)
     registry.set(contract.UNITS_OVERDUE, load.overdue)
 
