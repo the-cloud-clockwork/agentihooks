@@ -95,7 +95,8 @@ def split_tests(
     head: list[str] = []
     spent = 0.0
     for node in sorted(
-        nodes, key=lambda node: (not is_direct(node, first), not is_direct(node, direct), seconds[node], node)
+        nodes,
+        key=lambda node: (0 if is_direct(node, first) else 1 if is_direct(node, direct) else 2, seconds[node], node),
     ):
         if spent + seconds[node] <= HEAD_SECONDS:
             head.append(node)
@@ -134,7 +135,15 @@ def measured_splits(
         seconds = {node: durations.get(node, missing) for node in tests[function]}
         first = (direct or {}).get(function.rpartition(".")[0] + ".", ())
         split = split_tests(tests[function], seconds, limit, first, memory.first if memory is not None else ())
-        wanted = {node for node in split["head"] if is_direct(node, first)} if split else set()
+        wanted = (
+            {
+                node
+                for node in split["head"]
+                if is_direct(node, first) or memory is not None and is_direct(node, memory.first)
+            }
+            if split
+            else set()
+        )
         # Reusing the last run's slices keeps each unit's selection, so its recorded cost still matches.
         kept = memory.split(function, tests[function]) if memory is not None else None
         if kept and 2 <= len(kept["slices"]) <= limit and wanted <= set(kept["head"]):
