@@ -69,7 +69,7 @@ from scripts.ci_lab.manifests import Background, Fetcher, FetchPending, FetchRef
 from scripts.ci_lab.objects import Objects, S3Objects, Uploads, flakes_path, manifest_folder, unit_path, upload_path
 from scripts.ci_lab.outcomes import DROPPED, FAILED, PASSED, UNGRADED
 from scripts.ci_lab.pods import Pods, pod_images, unmanaged, worker_pods
-from scripts.ci_lab.queue import RETENTION_MS, Job, Queue
+from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Queue
 from scripts.ci_lab.remote.post_receive import GRADE_REFS
 from scripts.ci_lab.retry import Policy, UnitResult, decide, policy
 from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commit_ids
@@ -1770,14 +1770,20 @@ class Scheduler:
     def _admit(self, now_ms: int) -> list[str]:
         actions: list[str] = []
         held = sorted((quiet.tier, run) for run, quiet in self._quiets.items() if quiet.held)
-        for state in filter(None, map(self.grade, (run for _, run in held))):
+        if not held:
+            return actions
+        load = self.load(now_ms)
+        room = load.slots_free - sum(load.pending_slots.values())
+        admissible = (run for tier, run in held if CLASSES[tier] != "backfill" or room >= DEFAULT.slots)
+        for state in filter(None, map(self.grade, admissible)):
             admitted: list[Unit] = []
             for slot in _solo_first(state.units.values()):
-                if slot.held:
+                if slot.held and (CLASSES[state.tier] != "backfill" or room >= DEFAULT.slots):
                     slot.held = False
                     admitted.append(
                         Unit(slot.kind, slot.key, tuple(slot.members), manifest_digest=slot.manifest_digest)
                     )
+                    room -= DEFAULT.slots
             if admitted:
                 self.queue.enqueue(
                     admitted,
