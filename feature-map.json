@@ -78,7 +78,7 @@
       ],
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-review-closes-with-pull",
-      "behaviour": "The review pass scopes out open unclaimed pull and merge group reviews on terminal pull events or bounded hub state backfill, retires older release reviews of the same repository, and atomically preserves claimed work while keeping creation and replay behavior.",
+      "behaviour": "The review pass scopes out open unclaimed pull and merge group reviews on terminal pull events or bounded hub state backfill, reads GitHub in one bounded document for merge group pulls the hub does not track, retires older release reviews of the same repository, and atomically preserves claimed work while keeping creation and replay behavior.",
       "seam": "scripts.tick.steps.review.review_pass",
       "tests": [
         "tests/tick/steps/test_review_close.py::test_opened_pull_still_queues_one_review",
@@ -111,7 +111,13 @@
         "tests/tick/steps/test_review_close.py::test_merge_group_identity_requires_its_kind_and_complete_commit_url",
         "tests/tick/steps/test_review_close.py::test_merge_group_repository_can_contain_the_commit_segment",
         "tests/tick/steps/test_review_close.py::test_backfill_cursor_advances_after_an_open_pull",
-        "tests/tick/steps/test_review_close.py::test_backfill_fallback_deadline_limits_cursor_writes"
+        "tests/tick/steps/test_review_close.py::test_backfill_fallback_deadline_limits_cursor_writes",
+        "tests/tick/steps/test_review_close.py::test_step_closes_merge_group_reviews_of_pulls_the_hub_does_not_track",
+        "tests/tick/steps/test_review_close.py::test_backfill_asks_github_only_for_merge_group_pulls_without_hub_state",
+        "tests/tick/steps/test_review_close.py::test_backfill_without_untracked_merge_group_pulls_asks_github_nothing",
+        "tests/tick/steps/test_review_close.py::test_backfill_asks_github_for_at_most_ten_untracked_pulls_in_one_document",
+        "tests/tick/steps/test_review_close.py::test_refused_github_reads_close_only_what_their_body_shows_and_keep_the_pass",
+        "tests/tick/steps/test_review_close.py::test_github_bodies_without_a_terminal_state_close_nothing"
       ]
     },
     {
