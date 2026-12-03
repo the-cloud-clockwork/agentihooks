@@ -23,7 +23,7 @@ jobs:
       matrix:
         include: ${{ inputs.paired && fromJSON('[{"mode":"before","repeat":1},{"mode":"after","repeat":1},{"mode":"before","repeat":2},{"mode":"after","repeat":2},{"mode":"before","repeat":3},{"mode":"after","repeat":3}]') || fromJSON('[{"mode":"profile","repeat":1}]') }}
     env:
-      PROOF_REPORT_DIR: ${{ runner.temp }}/mutation-stats-reports
+      PROOF_REPORT_DIR: ${{ github.workspace }}/.mutation-stats-proof
       MUTATION_PROFILE_CPU: ${{ inputs.paired && '0' || '1' }}
       MUTATION_STATS_VARIANT: ${{ matrix.mode }}
       MUTATION_STATS_BASE: ${{ inputs.base }}
@@ -71,6 +71,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: mutation-stats-${{ matrix.repeat }}-${{ matrix.mode }}
-          path: ${{ runner.temp }}/mutation-stats-reports
+          path: ${{ env.PROOF_REPORT_DIR }}
           if-no-files-found: error
           retention-days: 7

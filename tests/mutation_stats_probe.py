@@ -1,3 +1,4 @@
+import ast
 import cProfile
 import functools
 import hashlib
@@ -89,6 +90,11 @@ def test_profile_recorded_mutation_statistics(tmp_path: Path) -> None:
     folder.mkdir(parents=True)
     selection = json.loads((root / "tests/fixtures/mutation-stats-selection.json").read_text())
     source = "scripts/ci_gate_queue.py"
+    function = next(
+        node
+        for node in ast.parse((root / source).read_text()).body
+        if isinstance(node, ast.FunctionDef) and node.name == "normalize"
+    )
     (root / ".mutation-selection.json").write_text(json.dumps(selection))
     cache = tmp_path / "cold-cache"
     original = runner.run_process
@@ -132,7 +138,11 @@ def test_profile_recorded_mutation_statistics(tmp_path: Path) -> None:
         patch.object(runner, "run_process", profiled_command),
     ):
         report = runner.run_gate(
-            root, {source: {94}}, tmp_path / "gate", 1080, stats=SharedStats(folder, "probe", (3, 10))
+            root,
+            {source: {function.body[0].lineno}},
+            tmp_path / "gate",
+            1080,
+            stats=SharedStats(folder, "probe", (3, 10)),
         )
     for log in sorted((tmp_path / "gate").glob("*/run.log")):
         (folder / log.parent.name).mkdir()

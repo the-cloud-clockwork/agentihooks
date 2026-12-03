@@ -18022,6 +18022,17 @@
         "tests/test_ci_mutation_stats_timing.py::test_missing_or_duplicate_pages_cannot_grade_partial_metadata",
         "tests/test_ci_mutation_stats_timing.py::test_a_saved_archive_without_the_collection_log_is_incomplete"
       ]
+    },
+    {
+      "id": "mutation-stats-yaml-setup",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-startup-measure",
+      "behaviour": "Workflow discovery and selected mutation test setup use the safe native YAML parser while preserving boolean keys, anchors, fresh mutable values and parser failures.",
+      "seam": "scripts.ci_wiring.load and tests.test_ci_gate_workflow._workflow",
+      "tests": [
+        "tests/test_ci_mutation_yaml_setup.py::test_workflow_setup_avoids_python_yaml_parsing_and_keeps_fresh_values",
+        "tests/test_ci_mutation_yaml_setup.py::test_safe_workflow_setup_still_rejects_invalid_yaml"
+      ]
     }
   ],
   "unmapped_rules": [
