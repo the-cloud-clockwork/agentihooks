@@ -42,7 +42,10 @@ SONAR_SELECT_OUTPUT = {"sonar": "${{ steps.select.outputs.sonar }}"}
 LEDGER_SELECT_OUTPUT = {"ledger": "${{ steps.select.outputs.ledger }}"}
 FROZEN = "tests/registry/FROZEN_GATES.json"
 LAB_VERDICT_JOB = "lab-verdict"
+LAB_AUTHORITY_JOB = "lab-authority"
+LAB_AUTHORITY_GATES = ("unit", "unit-selected")
 LAB_CLAUSE_PREFIX = f"fromJSON(needs.{LAB_VERDICT_JOB}.outputs.authoritative || '{{}}')"
+LAB_AUTHORITY_PREFIX = f"fromJSON(needs.{LAB_AUTHORITY_JOB}.outputs.authoritative || '{{}}')"
 LAB_UPSTREAM = frozenset({"reuse", LAB_VERDICT_JOB})
 LAB_INSTALL = {
     "name": "Install the lab verdict dependencies",
@@ -306,28 +309,60 @@ def _merge_group_lab_job(job: dict[str, Any] | None) -> dict[str, Any] | None:
     return rendering if sorted(changed) == ["authority", "checkout", "verdict"] else job
 
 
-def _lab_problems(base: dict[str, Any], head: dict[str, Any], gate: dict[str, Any]) -> list[str]:
-    """Refuse a lab verdict job or a gate condition off its reviewed form.
+def _lab_forms(job: dict[str, Any] | None) -> list[dict[str, Any] | None]:
+    """Return every rendering of the reviewed lab verdict job the protected branch accepts."""
+    return [form for kept in (job, _pinned_lab_job(job)) for form in (kept, _merge_group_lab_job(kept))]
 
-    A gate whose base condition reads the lab verdict keeps that condition exactly. Any other gate reads the lab
-    verdict, or the needs context by a computed key or as a whole, only through its base condition plus its exact lab
-    clause. The lab verdict job may gain the grader checkout's parser and lint tool locks on its exact dependency
-    install, and never loses them. It may also gain its exact merge group rendering, and never loses that.
+
+def _authority_cut(job: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Return the lab verdict job cut after its authority read with only its authoritative output, or None."""
+    reviewed: dict[str, Any] = job or {}
+    steps: list[dict[str, Any]] = reviewed.get("steps") or []
+    ends = [index + 1 for index, step in enumerate(steps) if step.get("id") == "authority"]
+    if not ends:
+        return None
+    outputs: dict[str, Any] = reviewed.get("outputs") or {}
+    kept = {key: value for key, value in outputs.items() if key == "authoritative"}
+    return {**reviewed, "outputs": kept, "steps": steps[: ends[0]]}
+
+
+def _quick_authority(base: dict[str, Any], head: dict[str, Any]) -> bool:
+    """Return whether the head's lab authority job is a reviewed lab verdict rendering cut after its authority read."""
+    job = head.get(LAB_AUTHORITY_JOB)
+    return job is not None and job in [_authority_cut(form) for form in _lab_forms(base.get(LAB_VERDICT_JOB))]
+
+
+def _lab_problems(base: dict[str, Any], head: dict[str, Any], gate: dict[str, Any]) -> list[str]:
+    """Refuse a lab verdict job, a lab authority job or a gate condition off its reviewed form.
+
+    A gate whose base condition reads the lab verdict keeps that condition exactly, except that a unit shard may read
+    its lab clause from the lab authority job instead while that job is a reviewed lab verdict rendering cut after its
+    authority read. Any other gate reads the lab verdict or the lab authority job, or the needs context by a computed
+    key or as a whole, only through its base condition plus its exact lab clause. The lab verdict job may gain the
+    grader checkout's parser and lint tool locks on its exact dependency install, and never loses them. It may also
+    gain its exact merge group rendering, and never loses that.
     """
     problems: list[str] = []
-    reviewed = base.get(LAB_VERDICT_JOB)
-    accepted = [form for job in (reviewed, _pinned_lab_job(reviewed)) for form in (job, _merge_group_lab_job(job))]
-    if head.get(LAB_VERDICT_JOB) not in accepted:
+    if head.get(LAB_VERDICT_JOB) not in _lab_forms(base.get(LAB_VERDICT_JOB)):
         problems.append(
             "The head's lab verdict job differs from the reviewed rendering; the protected branch grades with its own."
+        )
+    quick = _quick_authority(base, head)
+    if LAB_AUTHORITY_JOB in head and not quick:
+        problems.append(
+            "The head's lab authority job differs from the reviewed lab verdict job cut after its authority read; "
+            "the protected branch grades with its own."
         )
 
     def off_base(need: str) -> bool:
         condition: str | None = head[need].get("if")
         reviewed: str | None = base[need].get("if")
         if LAB_VERDICT_JOB in str(reviewed).lower():
-            return condition != reviewed
-        reads = LAB_VERDICT_JOB in str(condition).lower() or _reads_needs_freely(str(condition))
+            clause = f"['{need}'] != true"
+            moved = str(reviewed).replace(LAB_CLAUSE_PREFIX + clause, LAB_AUTHORITY_PREFIX + clause)
+            return condition != reviewed and not (quick and need in LAB_AUTHORITY_GATES and condition == moved)
+        lab_reads = (job in str(condition).lower() for job in (LAB_VERDICT_JOB, LAB_AUTHORITY_JOB))
+        reads = any(lab_reads) or _reads_needs_freely(str(condition))
         return reads and condition not in (reviewed, lab_clause(reviewed, need))
 
     return problems + [
@@ -413,6 +448,20 @@ def _mutation_stage_entries(
     }
 
 
+def _authority_entries(
+    file: str,
+    base_workflows: dict[str, dict[str, Any]],
+    head_workflows: dict[str, dict[str, Any]],
+    head_config: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Return the head's non gate entry for its lab authority job while that job is the reviewed cut."""
+    key = f"{file}/{LAB_AUTHORITY_JOB}"
+    declared: dict[str, Any] = head_config.get("not_gates", {})
+    base_jobs: dict[str, Any] = base_workflows[file]["jobs"]
+    head_jobs: dict[str, Any] = (head_workflows.get(file) or {}).get("jobs") or {}
+    return {key: declared[key]} if key in declared and _quick_authority(base_jobs, head_jobs) else {}
+
+
 def _pinned_names(base_workflows: dict[str, dict[str, Any]], head_workflows: dict[str, dict[str, Any]]) -> list[str]:
     from scripts import ci_gate_queue
 
@@ -492,7 +541,9 @@ def grade(
             key = f"{file}/test-summary"
             if key in head_config.get("not_gates", {}):
                 config["not_gates"].setdefault(key, head_config["not_gates"][key])
-    for key, entry in _mutation_stage_entries(file, head_gates[0][2], head_jobs, head_config).items():
+    admitted = _mutation_stage_entries(file, head_gates[0][2], head_jobs, head_config)
+    admitted |= _authority_entries(file, base_workflows, head_workflows, head_config)
+    for key, entry in admitted.items():
         config["not_gates"].setdefault(key, entry)
     return pinned + problems + ci_wiring.check(head_workflows, config)
 
