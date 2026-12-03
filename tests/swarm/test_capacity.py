@@ -98,7 +98,9 @@ def test_launch_choices_skip_a_cached_claude_account_without_its_token(monkeypat
     ("five_used", "expected_cap"),
     [(10, OPEN), (50, OPEN), (80, OPEN), (93, OPEN), (97, 0)],
 )
-def test_an_account_has_no_session_cap_until_its_five_hour_window_is_exhausted(monkeypatch, five_used, expected_cap):
+def test_an_account_has_no_session_cap_until_its_five_hour_window_is_exhausted(
+    monkeypatch: pytest.MonkeyPatch, five_used: float, expected_cap: int
+) -> None:
     result = balancer.ProbeResult(
         "a", "allowed", "NORMAL", 100 - five_used, balancer.QuotaWindow(used=five_used), balancer.QuotaWindow(used=0)
     )
