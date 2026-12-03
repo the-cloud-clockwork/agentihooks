@@ -4,7 +4,7 @@ import re
 import subprocess
 import unicodedata
 from collections import Counter
-from collections.abc import Generator
+from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
@@ -230,10 +230,11 @@ def module_name(path: Path) -> str:
     return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
 
 
-@cache
-def imported_names(text: str, package: tuple[str, ...]) -> frozenset[str]:
+def resolve_imports(
+    imports: Iterable[tuple[int | None, str | None, tuple[str, ...]]], package: tuple[str, ...]
+) -> frozenset[str]:
     names = set()
-    for level, module, aliases in module_facts(text)[0]:
+    for level, module, aliases in imports:
         if level is None:
             names.update(aliases)
             continue
@@ -242,6 +243,11 @@ def imported_names(text: str, package: tuple[str, ...]) -> frozenset[str]:
         names.add(module)
         names.update(f"{module}.{alias}" for alias in aliases)
     return frozenset(names)
+
+
+@cache
+def imported_names(text: str, package: tuple[str, ...]) -> frozenset[str]:
+    return resolve_imports(module_facts(text)[0], package)
 
 
 @cache

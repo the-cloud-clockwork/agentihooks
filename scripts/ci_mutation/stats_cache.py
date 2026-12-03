@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from scripts.ci_mutation.scope import imported_names, module_name, selected_name, selects, test_file
+from scripts.ci_mutation.scope import module_name, resolve_imports, selected_name, selects, test_file
 
 SCHEMA = 4
 CONTEXT_FIELDS = ("schema", "sources", "options", "runtime")
@@ -113,6 +113,18 @@ def conftest_candidates(start: str) -> tuple[str, ...]:
     return tuple(str(parent / "conftest.py") for parent in Path(start).parents)
 
 
+def parsed_source(text: str, package: tuple[str, ...]) -> tuple[list[ast.AST], set[str]]:
+    nodes = list(ast.walk(ast.parse(text)))
+    imports = (
+        (None, None, tuple(alias.name for alias in node.names))
+        if isinstance(node, ast.Import)
+        else (node.level, node.module, tuple(alias.name for alias in node.names))
+        for node in nodes
+        if isinstance(node, ast.Import | ast.ImportFrom)
+    )
+    return nodes, set(resolve_imports(imports, package))
+
+
 def test_inputs(
     root: Path,
     path: str | list[str],
@@ -137,8 +149,8 @@ def test_inputs(
             unresolved = []
             if Path(current).suffix == ".py":
                 text = content.decode()
-                nodes = list(ast.walk(ast.parse(text)))
-                names = set(imported_names(text, Path(current).parent.parts)) | plugin_names(nodes)
+                nodes, names = parsed_source(text, Path(current).parent.parts)
+                names.update(plugin_names(nodes))
                 if discovered is not None:
                     discovered[current] = discovery_inputs(nodes, names, resources)
                 loaders = {name: name for name in DYNAMIC_IMPORTS} | {
@@ -273,8 +285,8 @@ class StatsInputs:
                 continue
             if source not in self.discovered:
                 text = (self.root / source).read_text()
-                names = set(imported_names(text, Path(source).parent.parts))
-                self.discovered[source] = discovery_inputs(list(ast.walk(ast.parse(text))), names, self.resources)
+                nodes, names = parsed_source(text, Path(source).parent.parts)
+                self.discovered[source] = discovery_inputs(nodes, names, self.resources)
             paths.update(self.discovered[source])
         digest = hashlib.sha256(encode(sorted(paths)).encode()).hexdigest()
         self.digests[key] = digest
