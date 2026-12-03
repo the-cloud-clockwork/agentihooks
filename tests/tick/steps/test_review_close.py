@@ -23,6 +23,11 @@ from tests.tick.steps.test_review_queue import NOW, PULL, REPO, SLUG, Ledger, do
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture(autouse=True)
+def no_github_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(run_wait, "backing_off", lambda: False)
+
+
 class BoundBus:
     def __init__(self, bus: MemoryBus) -> None:
         self.bus = bus

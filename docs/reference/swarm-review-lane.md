@@ -360,8 +360,12 @@ seconds and under its own reader name. It is skipped while the fleet GitHub
 backoff holds, and a rate limited answer holds that backoff for every reader.
 One `review-github` mark keeps a read cursor for each candidate window position,
 so open pulls cannot hold later reviews when a window's first review closes;
-positions past the current window count are dropped. Refused reads leave
-the affected reviews open while other cleanup continues. When a group record has
+positions past the current window count are dropped. A position follows the
+open review count, so closing earlier reviews can move a window onto a
+neighbouring cursor and delay some pulls by one rotation. Refused and rate
+limited reads leave the affected reviews open while other cleanup continues;
+the cursor still moves past them, so their pulls are checked again on the next
+rotation of that window. When a group record has
 expired, the pull number in the generated review title resolves its subject; the
 repository must match the commit link. Reviews without a resolved pull stay open.
 
