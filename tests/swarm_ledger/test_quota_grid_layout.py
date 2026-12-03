@@ -1,7 +1,7 @@
 """Swarm tab quota table at laptop widths: fixed grid from 1024, where the design record's tablet width ends, clipped cells end in an ellipsis with their text on hover."""
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -48,12 +48,42 @@ CELLS = """
 """
 
 
+STATES = {
+    "cap set": routing.SETTINGS,
+    "no cap": {"claude-api-weight": 10, "codex-api-weight": 0},
+    "failed read": None,
+}
+
+
+@pytest.fixture
+def quota_page(browser: Any) -> Iterator[Callable[[dict[str, int] | None, int], Any]]:
+    """Open the quota table with the given routing settings, None for a failed read, once its inputs have settled."""
+    pages = []
+
+    def make(settings: dict[str, int] | None, width: int) -> Any:
+        page = routing.RoutingPage(browser, routing.payload(), width, settings)
+        page.tab.wait_for_function(
+            "(off) => { const input = document.querySelector('#swarm-quota input[data-routing=\"claude-api-weight\"]');"
+            " return Boolean(input) && input.disabled === off; }",
+            arg=settings is None,
+            timeout=3000,
+        )
+        pages.append(page)
+        return page
+
+    yield make
+    for page in pages:
+        assert page.errors == []
+        page.context.close()
+
+
 @pytest.mark.feature("swarm-quota-grid-layout")
+@pytest.mark.parametrize("state", STATES)
 @pytest.mark.parametrize("width", [1024, 1366])
 def test_quota_cells_that_do_not_fit_end_in_an_ellipsis_with_their_text_on_hover(
-    routing_page: Callable[..., Any], width: int
+    quota_page: Callable[[dict[str, int] | None, int], Any], width: int, state: str
 ) -> None:
-    page = routing_page(width=width)
+    page = quota_page(STATES[state], width)
     page.tab.set_viewport_size({"width": width, "height": 1080})
     scroll = page.tab.eval_on_selector("#quota-box .sw-scroll", "s => [s.scrollWidth, s.clientWidth]")
     cells = page.tab.evaluate(CELLS)
