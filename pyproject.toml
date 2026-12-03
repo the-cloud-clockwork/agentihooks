@@ -157,6 +157,9 @@ markers = [
     "docker: needs a docker daemon; the CI lab test units deselect it and Actions runs it",
     "integration: needs a real nats-server",
     "fakeredis: runs against an in process fake Redis",
+    "timeout(timeout): pytest-timeout limit, registered here for runs that disable plugin autoload",
+    "flaky(reruns): pytest-rerunfailures reruns, registered here for runs that disable plugin autoload",
+    "xdist_group(name): pytest-xdist group, registered here for runs that disable plugin autoload",
 ]
 asyncio_mode = "auto"
 
