@@ -1,0 +1,16 @@
+{
+  "id": "queue-head-admission-protected",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-head-runner-priority",
+  "behaviour": "The protected base grader accepts only the complete reviewed queue runner admission job and its five explicit prerequisites. Normalization preserves every existing required gate, the queue watcher, unrelated jobs including lab authority and the original workflow mapping. Missing guards or altered job forms remain red.",
+  "seam": "ci_wiring.check and gate_protected.grade over full workflow candidates, plus ci_gate_queue.normalize over copied workflow graphs",
+  "tests": [
+    "tests/test_ci_queue_order_compat.py::test_the_reviewed_scheduling_form_preserves_all_protected_checks",
+    "tests/test_ci_queue_order_compat.py::test_only_the_scheduling_additions_leave_the_normalized_graph",
+    "tests/test_ci_queue_order_compat.py::test_an_unreviewed_scheduling_job_is_red",
+    "tests/test_ci_queue_order_compat.py::test_a_missing_runner_prerequisite_or_success_guard_is_red",
+    "tests/test_ci_queue_order_compat.py::test_admission_cannot_hide_a_weakened_required_inventory",
+    "tests/test_ci_queue_order_compat.py::test_admission_cannot_hide_a_changed_queue_verifier",
+    "tests/test_ci_queue_order_compat.py::test_unrelated_lab_authority_jobs_pass_through_unchanged"
+  ]
+}
