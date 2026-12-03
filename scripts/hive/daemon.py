@@ -74,6 +74,8 @@ def beat(redis: "Redis", local_id: str) -> None:
     fields["version"] = updater.installed_version()
     beat_ms = int(time.time() * 1000)
     fields["heartbeat_at"] = beat_ms
+    if local_id not in JOINED:
+        fields["daemon_write_failures"] = []
     registry.beat(redis, local_id, fields)
     registry.join(redis, local_id, registry.member_name(), beat_ms, started=local_id not in JOINED)
     JOINED.add(local_id)
@@ -344,6 +346,9 @@ def refresh_ready() -> None:
 def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
     from redis.exceptions import ConnectionError, TimeoutError
 
+    from scripts.hive.daemon_failures import RecoveryWait, WriteFailures
+
+    writes = WriteFailures()
     lost = (ConnectionError, TimeoutError)
     loaded = revision(ROOT)
     fill_operator_env()
@@ -364,16 +369,21 @@ def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
                 worker, attempted_at = quota_refresh.start(os.environ, worker, attempted_at)
                 renewed = github_app_cli.renew(renewed, time.time())
                 bundled = bundle_refresh.refresh(bundled, time.time(), os.environ)
-                beat(redis, local_id)
-                if marker := os.environ.get("HIVE_READY_FILE"):
-                    Path(marker).touch()
+                if writes.step("beat", lambda: beat(redis, local_id)):
+                    if marker := os.environ.get("HIVE_READY_FILE"):
+                        Path(marker).touch()
                 if not dispatch.busy() and _moved(loaded):
                     return
                 elapsed = time.monotonic() - started
                 delay = max(0, BEAT_SECONDS - max(WAKE_SLACK_S, elapsed))
-                scheduled_wait(
-                    delay, state=timer_state(waiter), timeout=max(delay, BEAT_SECONDS - elapsed - WAKE_SLACK_S / 2)
+                writes.step(
+                    "timer",
+                    lambda: scheduled_wait(
+                        delay, state=timer_state(waiter), timeout=max(delay, BEAT_SECONDS - elapsed - WAKE_SLACK_S / 2)
+                    ),
+                    RecoveryWait(stop, started + BEAT_SECONDS),
                 )
+                writes.publish(redis, local_id)
                 failures = 0
         except lost as exc:
             stop.set()
@@ -413,6 +423,8 @@ def clients(source: "Redis") -> tuple["Redis", "Redis"]:
     from redis.backoff import NoBackoff
     from redis.retry import Retry
 
+    from scripts.hive.redis_context import contextual
+
     pool = source.connection_pool
     options = {
         **pool.connection_kwargs,
@@ -423,9 +435,11 @@ def clients(source: "Redis") -> tuple["Redis", "Redis"]:
     }
     source.close()
     return tuple(
-        Redis(
-            connection_pool=ConnectionPool(
-                connection_class=pool.connection_class, **options | {"socket_timeout": timeout}
+        contextual(
+            Redis(
+                connection_pool=ConnectionPool(
+                    connection_class=pool.connection_class, **options | {"socket_timeout": timeout}
+                )
             )
         )
         for timeout in (READ_TIMEOUT_S, BEAT_SECONDS)

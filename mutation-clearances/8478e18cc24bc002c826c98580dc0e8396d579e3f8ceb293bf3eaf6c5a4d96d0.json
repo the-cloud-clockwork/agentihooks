@@ -1,0 +1,6 @@
+{
+  "scripts/hive/daemon_failures.py:scripts.hive.daemon_failures.x\u01c1WriteFailures\u01c1publish:0e2b7e9d0d282b66ab76393ede57134fc6a9ff1b6cc863a8e9d070b473c24091": {
+    "reader": "standards-reader",
+    "reason": "Standards reader cleared this survivor for current callers: dirty is private daemon bookkeeping and its only reader tests truthiness. False and None both suppress unchanged publications, neither value is published, and later changes assign True."
+  }
+}
