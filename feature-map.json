@@ -158,6 +158,7 @@
         "tests/tick/steps/test_review_close.py::test_open_untracked_pulls_rotate_through_the_ten_pull_cap_across_passes",
         "tests/tick/steps/test_review_close.py::test_github_cursor_reaches_every_pull_across_multiple_backfill_windows",
         "tests/tick/steps/test_review_close.py::test_github_cursor_keeps_rotating_when_a_window_head_closes_and_stays_one_bounded_key",
+        "tests/tick/steps/test_review_close.py::test_a_backfill_batch_starting_twenty_five_reviews_in_shares_the_first_windows_github_cursor",
         "tests/tick/steps/test_review_close.py::test_backfill_reads_nothing_from_github_and_keeps_its_cursor_during_a_backoff",
         "tests/tick/steps/test_review_close.py::test_rate_limited_github_read_holds_the_graphql_backoff_and_closes_nothing",
         "tests/tick/steps/test_review_close.py::test_github_read_names_its_caller_and_waits_at_most_twenty_seconds",

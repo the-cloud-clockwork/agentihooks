@@ -765,6 +765,23 @@ def test_github_cursor_keeps_rotating_when_a_window_head_closes_and_stays_one_bo
 
 
 @pytest.mark.feature("swarm-review-close")
+def test_a_backfill_batch_starting_twenty_five_reviews_in_shares_the_first_windows_github_cursor() -> None:
+    bus, found = open_bus(BusConfig()), store()
+    numbers = [*range(3000, 3025), *range(2000, 2050)]
+    rows = [{**untracked_group(found, number), "id": f"review-mq-{index:03d}"} for index, number in enumerate(numbers)]
+    source = FakeSourceControl({"graph": {"data": {f"p{index}": {"state": "OPEN"} for index in range(10)}}})
+    assert backfill(bus, ClosingLedger(), found, source, *rows[:25]) == []
+    for _ in range(2):
+        assert backfill(bus, ClosingLedger(), found, source, *rows) == []
+    asked = [list(cast(Mapping[str, str], variables).values()) for _, variables in graphs(source)]
+    assert asked == [
+        [f"{REPO}/pull/{number}" for number in range(3000, 3010)],
+        [f"{REPO}/pull/{number}" for number in range(2000, 2010)],
+        [f"{REPO}/pull/{number}" for number in range(2010, 2020)],
+    ]
+
+
+@pytest.mark.feature("swarm-review-close")
 def test_backfill_reads_nothing_from_github_and_keeps_its_cursor_during_a_backoff() -> None:
     bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
     source = FakeSourceControl({"backing_off": True, "graph": {"data": {"p0": {"state": "MERGED"}}}})
