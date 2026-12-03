@@ -632,8 +632,8 @@ def test_deadline_bounds_follow_module_aliases_in_test_helpers(tmp_path: Path, i
         "        ctx = Context(View(), Deadline.after(10))\n        return ctx.deadline.remaining\n"
     )
     if imported:
-        (tmp_path / "lane_helpers.py").write_text(helper)
-        source = "from lane_helpers import remaining\n"
+        (directory / "lane_helpers.py").write_text(helper)
+        source = "from tests.lane_helpers import remaining\n"
     else:
         source = helper
     (directory / "test_budget.py").write_text(source + "def test_budget():\n    assert remaining() < 1\n")
