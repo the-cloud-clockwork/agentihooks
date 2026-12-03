@@ -82,7 +82,7 @@ def test_hive_launch_places_a_master_of_a_named_swarm_on_a_headless_hive(setup):
     assert (selected.hive, selected.route_kind) == ("remote", "subscription")
 
 
-@pytest.mark.feature("fleet-worker-reserved-master-ceiling")
+@pytest.mark.feature("hive-launch-master-lane-unreserved")
 @pytest.mark.parametrize(("lane", "placed"), [("master", True), ("eng", False)])
 def test_hive_launch_offers_the_reserved_account_to_the_master_lane_only(setup, lane: str, placed: bool) -> None:
     from scripts.hive.launch import Selection

@@ -1,0 +1,10 @@
+{
+  "id": "ledger-page-no-history-requests",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-page-skip-history",
+  "behaviour": "A settled page swarm load requests visible status parts and keeps agents readable without requesting unused swarm history.",
+  "seam": "Page swarm load and its HTTP requests",
+  "tests": [
+    "tests/swarm_ledger/test_page_section_loads.py::test_a_settled_swarm_page_load_never_requests_history"
+  ]
+}
