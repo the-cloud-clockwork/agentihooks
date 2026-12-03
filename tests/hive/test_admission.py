@@ -708,6 +708,10 @@ def test_one_quiet_cpu_reading_opens_no_room_while_the_five_minute_cpu_used_hold
     )
     assert admission.room(reading(cpus=16, load5=14.3, used_cpus=6.4, used_cpus5=5.0)).room == 0
     assert admission.room(reading(cpus=16, load5=12.8, used_cpus=6.07, used_cpus5=9.5)).room == 13
+    assert admission.room(reading(cpus=16, load5=14.3, used_cpus=7.0, used_cpus5=7.0)).detail == (
+        "7.00 of 16 CPUs used, five minute load 14.30 on 16 CPUs with CPU used at or above the 40 percent swarm share, "
+        "fits 0 more"
+    )
 
 
 @pytest.mark.feature("hive-admission-guard-own-cpu")

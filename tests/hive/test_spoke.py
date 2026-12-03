@@ -610,12 +610,12 @@ def test_a_hive_count_keeps_only_the_launches_some_spoke_has_not_read_since() ->
     alone.launched(2)
     shared = Committed()
     shared.spokes = cast(Any, [SimpleNamespace(checked=10), SimpleNamespace(checked=20)])
-    for at in (5, 12, 25):
+    for at in (5, 10, 12, 25):
         shared.launched(at)
 
     assert alone.launches == [2]
-    assert shared.launches == [12, 25]
-    assert (shared.since(10), shared.since(20)) == (2, 1)
+    assert shared.launches == [10, 12, 25]
+    assert (shared.since(10), shared.since(12), shared.since(20)) == (3, 2, 1)
 
 
 @pytest.mark.feature("hive-spoke-committed-launches")
