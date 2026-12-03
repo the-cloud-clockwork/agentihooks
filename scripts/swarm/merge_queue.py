@@ -277,10 +277,9 @@ def building(url: str, run: Callable[..., Any] = subprocess.run) -> int | None:
     GitHub does not answer the read."""
     try:
         queue = graphql(ENTRIES, {"url": url}, run)["resource"]["repository"]["mergeQueue"]
-        nodes = [] if queue is None else queue["entries"]["nodes"]
+        return 0 if queue is None else sum(entry["state"] in BUILDING for entry in queue["entries"]["nodes"])
     except (SwarmError, KeyError, TypeError):
         return None
-    return sum(entry["state"] in BUILDING for entry in nodes)
 
 
 class Untracked:

@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from scripts.swarm import merge_queue, queue_priority, ready
+from scripts.swarm.ledger_client import LedgerUnreachable
 from scripts.swarm.store import RedisStore, SwarmConfig, SwarmError
 from tests.swarm.test_cli import env as env
 from tests.swarm.test_cli import run
@@ -23,35 +24,39 @@ from tests.swarm.test_ready import (
     Ledger,
     _holds,
     dequeued_transient,
+    left_queue_green,
     merging,
 )
 
 _fixtures = merging
 OTHER = "https://github.com/o/r/pull/8"
 PEER = "engineer@a1b2c3-0002"
-FULL = "the merge queue builds {building} groups and this swarm allows 2"
+FULL = "the merge queue holds {building} entries building or waiting and this swarm allows 2"
 STATES = ["AWAITING_CHECKS", "QUEUED", "MERGEABLE", "UNMERGEABLE", "LOCKED", "AWAITING_CHECKS"]
 
 
 class Covered(Ledger):
     """The ready test ledger answering each covering freeze read with nothing, or refusing the reads of ``refused``."""
 
-    def __init__(self, rows: dict[str, dict[str, Any]], refused: tuple[str, ...] = ()) -> None:
+    def __init__(
+        self, rows: dict[str, dict[str, Any]], refused: tuple[str, ...] = (), error: Exception | None = None
+    ) -> None:
         super().__init__(rows)
         self.refused = refused
+        self.error = OSError("ledger offline") if error is None else error
 
     def freezes_covering(self, slug: str, task_id: str) -> list[dict[str, Any]]:
         assert slug == "sw"
         if task_id in self.refused:
-            raise OSError("ledger offline")
+            raise self.error
         return []
 
 
-def released(merging: SimpleNamespace, at: int, **fields: Any) -> None:
-    """Release task t3 with a green pull request of its own at ``at``, beside the fixture's t1."""
-    merging.rows["t3"] = {"id": "t3", "state": "pr", "claimed_by": PEER, "pr_url": OTHER, "awaiting": "merge", **fields}
-    ready.save(merging.store, "sw", "t3", ready.held_record(OTHER, HEAD, TOP, PEER, at))
-    merging.pulls[OTHER] = GREEN
+def released(merging: SimpleNamespace, at: int, url: str = OTHER, **fields: Any) -> None:
+    """Release task t3 with a green pull request ``url`` of its own at ``at``, beside the fixture's t1."""
+    merging.rows["t3"] = {"id": "t3", "state": "pr", "claimed_by": PEER, "pr_url": url, "awaiting": "merge", **fields}
+    ready.save(merging.store, "sw", "t3", ready.held_record(url, HEAD, TOP, PEER, at))
+    merging.pulls[url] = GREEN
     merging.pulls[URL] = GREEN
 
 
@@ -134,7 +139,15 @@ def test_a_repository_without_a_merge_queue_builds_no_group(monkeypatch: pytest.
 
 
 @pytest.mark.feature("merge-pass-queue-group-limit")
-@pytest.mark.parametrize("answer", [SwarmError("GitHub API: timed out"), {"resource": None}, {}])
+@pytest.mark.parametrize(
+    "answer",
+    [
+        SwarmError("GitHub API: timed out"),
+        {"resource": None},
+        {},
+        {"resource": {"repository": {"mergeQueue": {"entries": {"nodes": [{}]}}}}},
+    ],
+)
 def test_an_unanswered_queue_read_counts_nothing(monkeypatch: pytest.MonkeyPatch, answer: Any) -> None:
     answering(monkeypatch, answer, [])
     assert merge_queue.building(URL) is None
@@ -163,6 +176,21 @@ def test_a_pull_request_queued_after_a_full_queue_hold_is_told_again_at_its_next
     assert passing(merging, room(1), NOW + 60_000) == [f"queued {URL} for task t1"]
     found = ready.record(merging.store, "sw", "t1")
     assert found is not None and "room" not in found
+
+
+@pytest.mark.feature("merge-pass-queue-group-limit")
+def test_a_full_queue_hold_after_a_failed_queue_call_tells_the_task_again(merging: SimpleNamespace) -> None:
+    def timing_out(action: str, url: str, **calls: Any) -> dict[str, Any]:
+        raise SwarmError("GitHub API: timed out")
+
+    merging.pulls[URL] = GREEN
+    queue = merging.queue
+    assert passing(merging, room(2)) == []
+    merging.queue = timing_out
+    assert passing(merging, room(1), NOW + 60_000) == [f"could not queue {URL} for task t1: GitHub API: timed out"]
+    merging.queue = queue
+    assert passing(merging, room(2), NOW + 120_000) == []
+    assert merging.ledger.comments == [("t1", ready.ROOMLESS.format(url=URL, building=2), "notice")] * 2
 
 
 @pytest.mark.feature("merge-pass-queue-group-limit")
@@ -217,9 +245,11 @@ def test_a_focused_task_queues_ahead_of_a_longer_released_one(
 
 
 @pytest.mark.feature("merge-pass-queue-group-limit")
-def test_a_task_whose_focus_read_is_refused_waits_its_released_turn(merging: SimpleNamespace) -> None:
+@pytest.mark.parametrize("error", [OSError("ledger offline"), LedgerUnreachable("ledger server not answering")])
+def test_a_task_whose_focus_read_is_refused_waits_its_released_turn(merging: SimpleNamespace, error: Exception) -> None:
     released(merging, NOW - 1_000)
-    assert passing(merging, room(1), ledger=Covered(merging.rows, ("t1",))) == [f"queued {OTHER} for task t3"]
+    ledger = Covered(merging.rows, ("t1",), error)
+    assert passing(merging, room(1), ledger=ledger) == [f"queued {OTHER} for task t3"]
 
 
 @pytest.mark.feature("merge-pass-queue-group-limit")
@@ -244,4 +274,30 @@ def test_a_recovery_requeue_waits_for_room_in_the_merge_queue(merging: SimpleNam
     assert merging.queued == [("queue", URL), ("dequeue", URL)]
     limit = room(1)
     assert passing(merging, limit, due + 60_000) == [f"queued {URL} for task t1"]
-    assert merging.queued[-1] == ("queue", URL) and limit.groups == 2
+    assert merging.queued[-1] == ("queue", URL) and limit.entries == {"https://github.com/o/r": 2}
+
+
+@pytest.mark.feature("merge-pass-queue-group-limit")
+def test_a_requeue_after_a_green_drop_waits_for_room_in_the_merge_queue(
+    merging: SimpleNamespace, capsys: pytest.CaptureFixture[str]
+) -> None:
+    left_queue_green(merging)
+    merging.exits.failures = []
+    _holds(capsys)
+    assert passing(merging, room(2), NOW + 120_000) == []
+    assert merging.queued == [("queue", URL)]
+    assert _holds(capsys) == [HOLD + FULL.format(building=2)]
+    assert merging.ledger.comments == [("t1", ready.ROOMLESS.format(url=URL, building=2), "notice")]
+    found = ready.record(merging.store, "sw", "t1")
+    assert found is not None and "requeues" not in found
+
+
+@pytest.mark.feature("merge-pass-queue-group-limit")
+def test_each_repository_merge_queue_has_its_own_room(merging: SimpleNamespace) -> None:
+    elsewhere = "https://github.com/o/s/pull/8"
+    reads: list[str] = []
+    released(merging, NOW, elsewhere)
+    limit = ready.Room(2, lambda url: reads.append(url) or (2 if url == URL else 1))
+    assert passing(merging, limit, ledger=Covered(merging.rows)) == [f"queued {elsewhere} for task t3"]
+    assert reads == [URL, elsewhere] and merging.queued == [("queue", elsewhere)]
+    assert limit.entries == {"https://github.com/o/r": 2, "https://github.com/o/s": 2}
