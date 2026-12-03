@@ -291,7 +291,7 @@ def test_a_second_lease_of_the_same_head_reuses_the_tree(
     assert _registered(trees.mirror.store) == [str(first)]
     assert (first / "a").read_text() == "a"
     assert _git(first, "rev-parse", "HEAD").strip() == head
-    assert _git(first, "branch", "--show-current").strip()
+    assert _git(first, "branch", "--show-current").strip() == f"lab-{head}"
     assert capfd.readouterr() == ("", "")
 
 
@@ -371,6 +371,24 @@ def test_eviction_removes_only_the_leased_branch_and_allows_recutting(tmp_path: 
     recut, _ = trees.lease(base)
     assert _git(recut, "branch", "--show-current").strip() == branch
     assert _git(recut, "rev-parse", "HEAD").strip() == base
+
+
+@pytest.mark.feature("lab-test-tree-git-context")
+def test_a_node_path_inside_another_repository_lends_it_no_origin_or_dev(tmp_path: Path, origin: Path) -> None:
+    head = _commit(origin, "a", "head")
+    outer = tmp_path / "outer"
+    _git(tmp_path, "init", "-q", "-b", "dev", str(outer))
+    _git(outer, "config", "remote.origin.url", "https://github.com/outer/repo.git")
+    _commit(outer, "o", "outer")
+    node = outer / "node"
+    node.mkdir()
+    mirror = worktrees.Mirror(node=node, store=tmp_path / "store", remote=f"file://{origin}")
+    tree, _ = worktrees.Worktrees(mirror=mirror, root=tmp_path / "trees", capacity=1).lease(head)
+    assert _git(tree, "remote", "get-url", "origin").strip() == mirror.remote
+    dev = subprocess.run(
+        ["git", "-C", str(tree), "rev-parse", "--verify", "--quiet", "origin/dev"], capture_output=True
+    )
+    assert (dev.returncode, dev.stdout) == (1, b"")
 
 
 def test_a_leased_tree_is_read_only_and_leaves_symlink_targets_alone(tmp_path: Path, origin: Path) -> None:

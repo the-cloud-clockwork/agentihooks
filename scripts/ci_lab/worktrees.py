@@ -25,7 +25,7 @@ def _git(repo: Path, *args: str, env: Mapping[str, str] | None = None, timeout: 
 
 
 def _read(repo: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True).stdout.decode().strip()
+    return subprocess.run(["git", "--git-dir", str(repo), *args], capture_output=True).stdout.decode().strip()
 
 
 def _branch(head: str) -> str:
@@ -142,7 +142,7 @@ class Mirror:
             )
         return True
 
-    def describe(self) -> None:
+    def seed_context(self) -> None:
         """Give the store the origin remote and origin/dev an Actions checkout carries, from local metadata only: origin
         is the repository, else the node mirror's origin, else the remote; origin/dev is the node mirror's dev, copied
         once, so trees already leased never see it move."""
@@ -171,7 +171,7 @@ class Worktrees:
         fetched = False
         if head not in self.live:
             fetched = self.mirror.fetch(head)
-            self.mirror.describe()
+            self.mirror.seed_context()
             if tree.exists():
                 self.drop(tree)
             _git(self.mirror.store, "worktree", "add", "--quiet", "-B", _branch(head), str(tree), head)

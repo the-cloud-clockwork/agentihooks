@@ -18013,12 +18013,13 @@
       "id": "lab-test-tree-git-context",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-unit-git-origin-branch",
-      "behaviour": "Shared lab leases expose repository origin, independent named branches at graded commits and a real local origin/dev snapshot without network fetching; eviction removes only synthetic lease branches and private mutation trees stay detached.",
+      "behaviour": "Shared lab leases expose repository origin, independent named branches at graded commits and a real local origin/dev snapshot read from local mirror metadata, with no fetch for a commit the mirror holds; a node path that is no repository lends neither; eviction removes only synthetic lease branches and private mutation trees stay detached.",
       "seam": "scripts.ci_lab.worktrees.Worktrees.lease and drop observed through Git commands on real local repositories",
       "tests": [
         "tests/ci_lab/test_worktrees.py::test_leased_trees_expose_git_context_without_fetching",
         "tests/ci_lab/test_worktrees.py::test_leases_keep_the_local_dev_snapshot_when_the_node_advances",
-        "tests/ci_lab/test_worktrees.py::test_eviction_removes_only_the_leased_branch_and_allows_recutting"
+        "tests/ci_lab/test_worktrees.py::test_eviction_removes_only_the_leased_branch_and_allows_recutting",
+        "tests/ci_lab/test_worktrees.py::test_a_node_path_inside_another_repository_lends_it_no_origin_or_dev"
       ]
     }
   ],
