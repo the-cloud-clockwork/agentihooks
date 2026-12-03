@@ -700,14 +700,14 @@ def test_a_head_the_gate_already_passed_is_pushed_without_running_it_again(rig):
     assert not log.exists()
 
 
-def test_the_failure_text_is_exact():
+def test_the_failure_text_is_exact() -> None:
     assert GATE_FAILED.format(path="/w") == (
         "The pre push gate failed in /w, so the stop hook did not push it. "
         "Run python -m scripts.ci_prepush there, fix what fails and commit."
     )
-    assert GATE_SLOW.format(path="/w", seconds=8.0) == (
-        "The pre push gate did not finish in 8 s in /w, so the stop hook did not push it. "
-        "Run python -m scripts.ci_prepush there and commit."
+    assert GATE_SLOW.format(path="/w") == (
+        "The pre push gate is still running in /w, so the stop hook did not push it. "
+        "A later stop observes the same run."
     )
 
 
