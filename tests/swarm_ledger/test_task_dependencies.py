@@ -50,12 +50,12 @@ def test_claim_checks_dependencies_added_after_selection(
     work = {
         "id": "work",
         "title": "repair",
+        "repositories": [published_remote.repository],
         "description": "word " * 40 + "\nProof: the stored outcome passes.",
         "lane": "eng",
         "state": "open",
         "claimed_by": "",
     }
-    work["repositories"] = [published_remote.repository]
     doc = {"tasks": [work, {"id": "dep", "state": state, "branch": branch}]}
     selected = dict(work)
     work[field] = ["dep"]

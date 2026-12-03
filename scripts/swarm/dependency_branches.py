@@ -3,7 +3,7 @@ import subprocess
 import time
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.parse import quote
 
 from scripts.forge.remote import parse
@@ -18,7 +18,7 @@ def default_origin(slug: str, window: int) -> str:
     if not slug:
         return ""
     try:
-        return stack.repo_key(engine_migration.repo_origin(store.connect(), slug))
+        return stack.repo_key(engine_migration.repo_origin(store.connect(), slug))  # pyright: ignore[reportUnknownMemberType]
     except (OSError, ValueError, store.SwarmError, *store.store_errors()):
         return ""
 
@@ -28,7 +28,7 @@ def repository_key(repository: str) -> str:
 
 
 def recorded_branch(dependency: dict[str, Any], origin: str) -> str:
-    for repository, branch in (dependency.get("repository_branches") or {}).items():
+    for repository, branch in cast(dict[str, str], dependency.get("repository_branches") or {}).items():
         if repository_key(repository) == origin:
             return branch
     recorded = dependency.get("branch_repo") or ""
@@ -50,7 +50,7 @@ def ahead(origin: str, branch: str, window: int) -> bool:
             timeout=READ_SECONDS,
         )
         comparison = json.loads(response.stdout)
-        count = comparison.get("ahead_by") if isinstance(comparison, dict) else None
+        count = cast(dict[str, object], comparison).get("ahead_by") if isinstance(comparison, dict) else None
         return type(count) is int and count > 0
     except (OSError, ValueError, subprocess.SubprocessError):
         return False
@@ -60,7 +60,7 @@ def published(dependency: dict[str, Any], task: dict[str, Any], slug: str) -> bo
     if not dependency.get("branch") and not dependency.get("repository_branches"):
         return False
     window = int(time.monotonic() // FRESH_SECONDS)
-    repositories = task.get("repositories") or []
+    repositories = cast(list[str], task.get("repositories") or [])
     origins = (
         tuple(repository_key(repository) for repository in repositories)
         if repositories
