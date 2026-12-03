@@ -27,7 +27,6 @@ from scripts.routing.slots import API, API_UNBOUNDED, INTERACTIVE, SUBSCRIPTION,
 
 if TYPE_CHECKING:
     from scripts.routing.master_account import MasterAccount
-    from scripts.routing.reservation import Reservation
 
 TOKEN_PREFIX = "AH_CC_TOKEN_"
 HARNESS = "claude"
@@ -110,7 +109,6 @@ class RouteDecision:
 class RowMarks:
     current: str = ""
     master: "MasterAccount | None" = None
-    reserved: str = ""
 
 
 class RoutingError(RuntimeError):
@@ -789,8 +787,6 @@ class ClaudeTokenSource:
     options: Mapping[str, Any] = field(default_factory=cast("Callable[[], dict[str, Any]]", dict))
     sessions: Mapping[str, int] = field(default_factory=cast("Callable[[], dict[str, int]]", dict))
     exclude: frozenset[str] = frozenset()
-    held: "Reservation | None" = None
-    others: "tuple[Reservation, ...]" = ()
 
     def results(self, environ: Mapping[str, str], now: float | None = None) -> tuple[list[ProbeResult], str]:
         credentials = discover_credentials(environ)
@@ -802,9 +798,6 @@ class ClaudeTokenSource:
         )
 
     def cap(self, result: ProbeResult, now: float, environ: Mapping[str, str] | None = None) -> int | None:
-        held = (each for each in (self.held, *self.others) if each is not None)
-        if any(each.closes(result.account, result.seven_day.used) for each in held):
-            return 0
         return account_cap(result, now, bool(self.options.get("include_fable")), environ)
 
     def offer(self, results: list[ProbeResult], now: float) -> list[Slot]:
@@ -852,11 +845,7 @@ def select_credential(
         "cache_file": cache_file,
         "claude_bin": claude_bin,
     }
-    from scripts.routing import reservation
-
-    held = reservation.for_worker(HARNESS, active_env)
-    others = reservation.other_logins_for_worker(HARNESS, active_env)
-    tokens = ClaudeTokenSource(options, live, frozenset(excluded), held, others)
+    tokens = ClaudeTokenSource(options, live, frozenset(excluded))
     results, source = tokens.results(active_env)
     seats = tokens.offer(results, timestamp)
     reserve = {
@@ -1177,8 +1166,6 @@ def render_table(
     errors = [f"{result.account}: {result.error}" for result in rank_results(results, include_fable) if result.error]
     if errors:
         lines.extend(["", *errors])
-    if master and marks.reserved:
-        lines.extend(["", f"{master.slug}: {marks.reserved}"])
     known = {result.account for result in results} | {slot.account for slot in api}
     known |= {interactive.slug} if interactive else set()
     unlisted = {account: count for account, count in (sessions or {}).items() if account not in known}

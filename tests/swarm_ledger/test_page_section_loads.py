@@ -146,6 +146,23 @@ def test_the_page_reads_named_parts_and_never_the_whole_summary_or_swarm(
     assert state["calls"]["swarm"] == 0
 
 
+@pytest.mark.feature("ledger-page-no-history-requests")
+def test_a_settled_swarm_page_load_never_requests_history(section_page: tuple[Any, dict[str, Any]]) -> None:
+    page, state = section_page
+    page.goto(PAGE_URL)
+    readable_siblings(page)
+    page.locator("#tab-swarm").click()
+    page.evaluate(
+        """async () => {
+            const main = document.querySelector('script[type="module"]').src;
+            await (await import(new URL("events.js", main))).loadSwarm();
+        }"""
+    )
+    assert state["calls"]["swarm/agents"] > 0
+    assert state["calls"]["swarm/history"] == 0
+    assert "engineer readable" in page.locator("#swarm-agents").inner_text()
+
+
 @pytest.mark.feature("ledger-page-bounded-section-loads")
 @pytest.mark.parametrize("resource", READS)
 def test_one_failed_read_leaves_every_other_section_shown(
