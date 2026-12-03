@@ -276,6 +276,15 @@ def _stacked_on_dev(blockers: str) -> list[list[str]]:
     ]
 
 
+def _held_until_done(ledger: Any, parked_on: list[str]) -> None:
+    for dep in parked_on:
+        ledger.rows[dep].update({"branch": f"eng-{dep}", "state": "pr"})
+    assert not task_dependencies.ready(ledger.rows["t1"], ledger.rows)
+    for dep in parked_on:
+        ledger.rows[dep]["state"] = "done"
+    assert task_dependencies.ready(ledger.rows["t1"], ledger.rows)
+
+
 @pytest.mark.feature("swarm-park-branchless-dependency-on-dev")
 @pytest.mark.parametrize("kind", [{}, {"kind": "ci"}])
 def test_park_stacks_on_dev_when_the_only_open_dependency_is_a_branchless_code_or_ci_task(
@@ -286,6 +295,7 @@ def test_park_stacks_on_dev_when_the_only_open_dependency_is_a_branchless_code_o
     assert park(doc) == 0
     assert ("t1", {"parked_on": ["a"], "stacked_base": BASE, "parked_repos": []}, AGENT) in ledger.updates
     assert shell.calls == _stacked_on_dev("a")
+    _held_until_done(ledger, ["a"])
 
 
 def _branchless_ops(ledger):
@@ -304,6 +314,7 @@ def test_park_stacks_on_dev_with_a_branchless_code_ci_or_plan_dependency_beside_
     assert park(doc) == 0
     assert ("t1", {"parked_on": ["a", "c"], "stacked_base": BASE, "parked_repos": []}, AGENT) in ledger.updates
     assert shell.calls == _stacked_on_dev("a, c")
+    _held_until_done(ledger, ["a", "c"])
 
 
 @pytest.mark.parametrize("kind", ["ops", "tune", "troubleshoot", "research"])
@@ -328,10 +339,7 @@ def test_park_stacks_on_dev_when_the_only_open_dependency_is_a_branchless_plan_t
     assert shell.calls == _stacked_on_dev("a")
     assert store.handoff("sw", "t1") == doc.read_text()
     assert [a.state for a in store.agents("sw") if a.name == AGENT] == ["finished"]
-    ledger.rows["a"].update({"branch": "eng-a", "state": "pr"})
-    assert not task_dependencies.ready(ledger.rows["t1"], ledger.rows)
-    ledger.rows["a"]["state"] = "done"
-    assert task_dependencies.ready(ledger.rows["t1"], ledger.rows)
+    _held_until_done(ledger, ["a"])
 
 
 def test_park_refuses_a_malformed_document(parked, capsys):
