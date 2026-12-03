@@ -373,12 +373,11 @@ def _lab_problems(base: dict[str, Any], head: dict[str, Any], gate: dict[str, An
         needs = ci_wiring.needs_of(head[need])
         verdict, authority = _gate_clause(LAB_CLAUSE_PREFIX, need), _gate_clause(LAB_AUTHORITY_PREFIX, need)
         if LAB_VERDICT_JOB in str(reviewed).lower():
-            moved = str(reviewed).replace(verdict, authority) if LAB_AUTHORITY_JOB in needs else reviewed
+            moved = str(reviewed).replace(verdict, authority) if quick and LAB_AUTHORITY_JOB in needs else reviewed
             return condition not in (reviewed, moved)
         restored = str(reviewed).replace(authority, verdict) if LAB_VERDICT_JOB in needs else reviewed
-        reads = any(job in str(condition).lower() for job in LAB_JOBS) or _reads_needs_freely(str(condition))
-        unwired = LAB_AUTHORITY_JOB in str(condition).lower() and not quick
-        return reads and (unwired or condition not in (reviewed, lab_clause(reviewed, need), restored))
+        reads = LAB_VERDICT_JOB in str(condition).lower() or _reads_needs_freely(str(condition))
+        return reads and condition not in (reviewed, lab_clause(reviewed, need), restored)
 
     return problems + [
         f"The head's {need} condition differs from its base condition plus its exact lab clause; "
