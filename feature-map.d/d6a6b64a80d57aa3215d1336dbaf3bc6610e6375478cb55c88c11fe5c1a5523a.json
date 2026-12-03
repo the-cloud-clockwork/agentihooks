@@ -11,6 +11,8 @@
     "tests/test_ci_queue_order_direct.py::test_direct_admission_requires_one_final_dependency_in_each_consumer",
     "tests/test_ci_queue_order_direct.py::test_direct_admission_requires_the_exact_single_success_guard",
     "tests/test_ci_queue_order_direct.py::test_direct_admission_rejects_an_altered_job_before_normalizing",
-    "tests/test_ci_queue_order_direct.py::test_direct_admission_rejects_each_missing_consumer_as_a_workflow_error"
+    "tests/test_ci_queue_order_direct.py::test_direct_admission_rejects_each_missing_consumer_as_a_workflow_error",
+    "tests/test_ci_queue_order_direct.py::test_direct_admission_preserves_every_retained_dependency",
+    "tests/test_ci_queue_order_direct.py::test_direct_absent_admission_preserves_a_graph_with_a_missing_consumer"
   ]
 }
