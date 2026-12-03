@@ -94,12 +94,33 @@ def test_a_target_saved_under_another_label_is_not_added_to_herdr_again(admin):
     ("target", "host"),
     [
         ("ssh://worker@10.10.30.207:2225", "10.10.30.207:2225"),
+        ("worker@10.10.30.207:2225", "10.10.30.207:2225"),
+        ("ssh://worker@cloud.example:22", "cloud.example"),
         ("worker@cloud.example", "cloud.example"),
         ("cloud.example", "cloud.example"),
+        ("ssh://worker@[2001:db8::1]:2225", "[2001:db8::1]:2225"),
+        ("ssh://worker@[2001:db8::1]", "2001:db8::1"),
     ],
 )
-def test_the_machine_of_an_ssh_target_is_its_host(target, host):
+def test_the_machine_of_an_ssh_target_is_its_host(target: str, host: str) -> None:
     assert machine.host(target) == host
+
+
+@pytest.mark.parametrize("target", ["ssh://worker@cloud.example:abc", "ssh://worker@cloud.example:99999"])
+def test_a_target_with_an_invalid_port_is_refused(target: str) -> None:
+    with pytest.raises(auth.HiveError) as refused:
+        machine.host(target)
+
+    assert str(refused.value) == f"the SSH target {target!r} names no host"
+
+
+def test_a_saved_machine_with_an_invalid_port_does_not_stop_the_add(admin: "FakeRedis") -> None:
+    run = Run([{"id": "a1", "label": "broken", "target": "ssh://worker@203.0.113.9:abc"}])
+
+    grant = _add(admin, run)
+
+    assert [argv[0] for argv in run.calls] == ["herdr", "ssh"]
+    assert _members(admin) == [f"{auth.PREFIX}:member:{grant['id']}"]
 
 
 def test_add_for_a_machine_that_has_its_hive_keeps_the_member_and_herdr_entry(admin):
@@ -213,7 +234,9 @@ def test_a_second_hive_on_another_port_of_the_same_host_is_not_refused(admin: "F
     assert _members(admin) == [f"{auth.PREFIX}:member:{grant['id']}"]
 
 
-def test_cli_add_names_the_hive_after_its_machine_on_every_run(admin, monkeypatch, capsys):
+def test_cli_add_names_the_hive_after_its_machine_on_every_run(
+    admin: "FakeRedis", monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     calls = []
     monkeypatch.setattr(cli, "redis_client", lambda: admin)
     monkeypatch.setattr(machine, "add", lambda *args, **kwargs: calls.append(args[3]) or {"id": "ab12"})
@@ -223,8 +246,14 @@ def test_cli_add_names_the_hive_after_its_machine_on_every_run(admin, monkeypatc
     assert cli.main(["add", CLOUD, "--url", URL]) == 0
     assert cli.main(["add", "ssh://worker@198.51.100.4:22", "--url", URL]) == 0
     assert cli.main(["add", CLOUD, "--url", URL]) == 0
+    assert cli.main(["add", "ssh://worker@10.10.30.207:2225", "--url", URL]) == 0
 
-    assert calls == ["swarm-hive-001", "swarm-hive-002", "swarm-hive-001"]
+    assert calls == ["swarm-hive-001", "swarm-hive-002", "swarm-hive-001", "swarm-hive-003"]
+    assert admin.hgetall(machine.MACHINES) == {
+        "203.0.113.9": "swarm-hive-001",
+        "198.51.100.4": "swarm-hive-002",
+        "10.10.30.207:2225": "swarm-hive-003",
+    }
     assert (
         capsys.readouterr().out.splitlines()[0] == f"added {CLOUD} to herdr as swarm-hive-001; its hive member is ab12"
     )
