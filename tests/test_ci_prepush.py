@@ -138,9 +138,8 @@ def test_the_feature_marker_step_passes_a_changed_test_with_a_quoted_known_id(ma
 def test_the_feature_marker_step_runs_only_when_a_test_file_changed(mapped: Path, tmp_path: Path) -> None:
     grade = tmp_path / "grade"
     assert "feature markers" not in dict(ci_prepush.plan(mapped, "base", grade))
-    _commit(
-        mapped, {"scripts/beta.py": "B = 2\n", "tests/helpers.py": "R = 2\n", "scripts/test_tool.py": "T = 1\n"}, "x"
-    )
+    unchanged = {"scripts/beta.py": "B = 2\n", "tests/helpers.py": "R = 2\n", "scripts/test_tool.py": "T = 1\n"}
+    _commit(mapped, {**unchanged, "tests/test_data.json": "{}\n"}, "no test file")
     assert "feature markers" not in dict(ci_prepush.plan(mapped, "base", grade))
 
     _commit(mapped, {"tests/sub/test_gamma.py": "G = 2\n", "tests/sub/login_test.py": "L = 1\n"}, "tests")

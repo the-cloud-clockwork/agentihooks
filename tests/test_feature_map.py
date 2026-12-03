@@ -794,6 +794,7 @@ def test_the_file_check_passes_a_quoted_known_id_and_reads_only_the_named_files(
         feature_map.validate(root, path)
 
 
+@pytest.mark.wall_clock
 @pytest.mark.feature("prepush-feature-markers")
 def test_the_files_option_checks_one_repository_test_file_in_under_a_second() -> None:
     root = Path(__file__).resolve().parents[1]
