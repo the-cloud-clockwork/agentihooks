@@ -42,9 +42,9 @@ ACTIONS_SETUP = [
 
 
 def _workflow() -> dict[Any, Any]:
-    from scripts import ci_gate_queue
+    from scripts import ci_gate_queue, ci_wiring
 
-    workflow = yaml.load((_ROOT / ".github/workflows/test.yml").read_text(), Loader=yaml.CSafeLoader)
+    workflow = yaml.load((_ROOT / ".github/workflows/test.yml").read_text(), Loader=ci_wiring.LOADER)
     return ci_gate_queue.normalize({"test.yml": workflow})["test.yml"]
 
 

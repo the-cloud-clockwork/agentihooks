@@ -4,6 +4,7 @@ import re
 import statistics
 import zipfile
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,7 @@ COLLECTION = {
     "Collect every stats part as a parallel process": "inline",
 }
 COUNTS = re.compile(r"Mutation stats cache: reused (\d+) test files; collect (\d+)")
+PHASES = re.compile(r"Mutation stats phase: ([a-z ]+) (\d+\.\d+) s")
 CATEGORIES = {
     "checkout": ("checkout", "Check out", "workflow revision", "protected grader"),
     "python": ("setup-python", "setup-uv"),
@@ -36,6 +38,13 @@ def step_category(name: str) -> str:
     return next((category for category, names in CATEGORIES.items() if any(value in name for value in names)), "other")
 
 
+def phase_seconds(log: str) -> dict[str, float]:
+    totals: dict[str, Decimal] = {}
+    for name, seconds in PHASES.findall(log):
+        totals[name] = totals.get(name, Decimal()) + Decimal(seconds)
+    return {name: float(total) for name, total in totals.items()}
+
+
 def timing_row(job: dict[str, Any], log: str | None) -> tuple[dict[str, Any], str]:
     if job["status"] != "completed" or job["conclusion"] != "success":
         return {}, job.get("conclusion") or "incomplete"
@@ -47,9 +56,10 @@ def timing_row(job: dict[str, Any], log: str | None) -> tuple[dict[str, Any], st
     if log is None:
         return {}, "missing logs"
     counts = [(int(reused), int(collected)) for reused, collected in COUNTS.findall(log)]
-    if not counts:
+    phases = phase_seconds(log)
+    if not counts and "test run" not in phases:
         return {}, "missing selection counts"
-    if not any(reused + collected for reused, collected in counts):
+    if counts and not any(reused + collected for reused, collected in counts):
         return {}, "empty"
     start, end = job["started_at"], job["completed_at"]
     wall = elapsed(start, end)
@@ -80,8 +90,12 @@ def timing_row(job: dict[str, Any], log: str | None) -> tuple[dict[str, Any], st
         "queue_seconds": elapsed(job["created_at"], start) if job.get("created_at") else None,
         "steps_seconds": durations,
         "residual_seconds": wall - sum(durations.values()),
-        "internal_collection_seconds": None,
-        "selectors": {"reused": sum(value[0] for value in counts), "collected": sum(value[1] for value in counts)},
+        "internal_collection_seconds": phases or None,
+        "selectors": (
+            {"reused": sum(value[0] for value in counts), "collected": sum(value[1] for value in counts)}
+            if counts
+            else None
+        ),
     }, ""
 
 
