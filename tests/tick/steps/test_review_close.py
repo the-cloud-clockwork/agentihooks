@@ -746,7 +746,7 @@ def cursor_keys(found: Any) -> list[str]:
 @pytest.mark.feature("swarm-review-close")
 def test_github_cursor_keeps_rotating_when_a_window_head_closes_and_stays_one_bounded_key() -> None:
     bus, found = open_bus(BusConfig()), store()
-    numbers = [*range(1000, 1050), *range(2000, 2015)]
+    numbers = [*range(1000, 1050), *range(2000, 2025)]
     rows = [{**untracked_group(found, number), "id": f"review-mq-{index:03d}"} for index, number in enumerate(numbers)]
     source = FakeSourceControl({"graph": {"data": {f"p{index}": {"state": "OPEN"} for index in range(10)}}})
     for _ in range(3):
@@ -754,9 +754,9 @@ def test_github_cursor_keeps_rotating_when_a_window_head_closes_and_stays_one_bo
     assert backfill(bus, ClosingLedger(), found, source, *rows[1:50], *rows[51:]) == []
     asked = [list(cast(Mapping[str, str], variables).values()) for _, variables in graphs(source)]
     assert asked[1] == [f"{REPO}/pull/{number}" for number in range(2000, 2010)]
-    assert asked[3] == [f"{REPO}/pull/{number}" for number in range(2010, 2015)]
+    assert asked[3] == [f"{REPO}/pull/{number}" for number in range(2010, 2020)]
     [key] = cursor_keys(found)
-    assert json.loads(found.redis.get(key)) == {"0": f"{REPO}/pull/1019", "1": f"{REPO}/pull/2014"}
+    assert json.loads(found.redis.get(key)) == {"0": f"{REPO}/pull/1019", "1": f"{REPO}/pull/2019"}
     assert backfill(bus, ClosingLedger(), found, source, *rows[:10]) == []
     assert cursor_keys(found) == [key]
     assert json.loads(found.redis.get(key)) == {"0": f"{REPO}/pull/1009"}
