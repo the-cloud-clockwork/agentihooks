@@ -489,9 +489,8 @@ def _check_fragments(command: list[str], cwd: Path, env: dict[str, str]) -> subp
     ],
 )
 def test_run_refuses_a_fragment_named_off_the_branch_or_opening_without_a_section_heading(
-    repo: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], name: str, text: str, refusal: str
+    repo: Path, capfd: pytest.CaptureFixture[str], name: str, text: str, refusal: str
 ) -> None:
-    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
     _fragments(repo)
     _commit(repo, {name: text}, "fragment")
 
@@ -504,25 +503,40 @@ def test_run_refuses_a_fragment_named_off_the_branch_or_opening_without_a_sectio
 
 
 @pytest.mark.feature("prepush-changelog-fragments")
-@pytest.mark.parametrize(
-    ("files", "added"),
-    [({"changelog.d/eng-one.md": "### Fixed\n\n- Well formed.\n"}, 1), ({"README.md": "No fragment yet.\n"}, 0)],
-)
-def test_run_passes_a_fragment_named_from_the_branch_under_a_section_heading_or_none_inside_a_pull_request_job(
-    repo: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], files: dict[str, str], added: int
+def test_run_passes_a_fragment_named_from_the_branch_under_a_section_heading(
+    repo: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
     _fragments(repo)
-    _commit(repo, files, "change")
+    _commit(repo, {"changelog.d/eng-one.md": "### Fixed\n\n- Well formed.\n"}, "fragment")
 
     assert ci_prepush.run(repo, "base", _check_fragments) == 0
 
     assert ci_prepush.passed(repo)
     head = _git(repo, "rev-parse", "HEAD")
     assert capfd.readouterr().out.endswith(
-        f"ci_prepush: changelog fragments\nChangelog fragments: {added} added, 0 problems\n"
+        "ci_prepush: changelog fragments\nChangelog fragments: 1 added, 0 problems\n"
         f"ci_prepush: every cheap gate passed on {head[:12]}; push it.\n"
     )
+
+
+@pytest.mark.feature("prepush-changelog-fragments")
+def test_run_ignores_an_inherited_pull_request_event_name(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    _fragments(repo)
+    _commit(repo, {"README.md": "No fragment yet.\n"}, "change")
+    environments: list[dict[str, str]] = []
+
+    def execute(command: list[str], cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[bytes]:
+        environments.append(env)
+        return _check_fragments(command, cwd, env)
+
+    assert ci_prepush.run(repo, "base", execute) == 0
+
+    assert "ci_prepush: changelog fragments\nChangelog fragments: 0 added, 0 problems\n" in capfd.readouterr().out
+    assert len(environments) == 4
+    assert all("GITHUB_EVENT_NAME" not in env for env in environments)
 
 
 @pytest.mark.feature("prepush-changelog-fragments")
