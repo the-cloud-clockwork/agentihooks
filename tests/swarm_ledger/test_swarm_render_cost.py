@@ -84,6 +84,115 @@ def test_identical_status_preserves_every_swarm_descendant(open_page: Callable[.
 
 
 @pytest.mark.feature("ledger-swarm-render-cost")
+def test_header_state_name_and_attention_still_follow_status(open_page: Callable[..., Any]) -> None:
+    page = open_page(status(), width=1920)
+    result = page.tab.evaluate(
+        """async (payload) => {
+          const main = document.querySelector("script[type=module][src$='/js/main.js']").src;
+          const { receiveSwarm } = await import(new URL("swarm.js", main));
+          const view = () => ({
+            state: document.getElementById('swarm-state').textContent,
+            tabState: document.querySelector('#tab-swarm .sw-state').textContent,
+            name: document.getElementById('swarm-name').textContent,
+            tick: document.getElementById('swarm-tick').textContent,
+            attention: !!document.querySelector('#tab-swarm .attention-dot')
+          });
+          const changed = structuredClone(payload);
+          changed.config.state = 'paused';
+          changed.config.name = 'renamed swarm';
+          changed.tasks.blocked = 0;
+          changed.last_tick = 0;
+          receiveSwarm(changed);
+          const paused = view();
+          changed.config.state = 'running';
+          changed.findings = [{kind: 'stale claim', subject: 'eng-58', evidence: []}];
+          receiveSwarm(changed);
+          const finding = view();
+          receiveSwarm(null);
+          const unavailable = view();
+          receiveSwarm(structuredClone(payload));
+          return {paused, finding, unavailable, recovered: view()};
+        }""",
+        page.payload,
+    )
+    assert result["paused"] == {
+        "state": "paused",
+        "tabState": "paused",
+        "name": "renamed swarm",
+        "tick": "tick not recorded",
+        "attention": False,
+    }
+    assert result["finding"] == {**result["paused"], "state": "running", "tabState": "running", "attention": True}
+    assert result["unavailable"]["state"] == result["unavailable"]["tabState"] == "unavailable"
+    assert result["unavailable"]["tick"] == ""
+    assert result["unavailable"]["attention"] is False
+    assert result["recovered"] == {
+        "state": "running",
+        "tabState": "running",
+        "name": "swarm@a1b2c3",
+        "tick": "tick 12s ago",
+        "attention": True,
+    }
+
+
+@pytest.mark.parametrize("hidden", [False, True])
+@pytest.mark.parametrize("tick_kind", ["completed", "activity", "missing"])
+@pytest.mark.feature("ledger-swarm-render-cost")
+def test_tick_age_preserves_header_nodes(open_page: Callable[..., Any], hidden: bool, tick_kind: str) -> None:
+    payload = status()
+    if tick_kind == "activity":
+        payload["last_tick_activity"] = NOW_MS - 2_000
+    elif tick_kind == "missing":
+        payload["last_tick"] = 0
+    page = open_page(payload, width=1920)
+    if hidden:
+        page.tab.locator("#tab-ledger").click()
+    result = page.tab.evaluate(
+        """async (payload) => {
+          const main = document.querySelector("script[type=module][src$='/js/main.js']").src;
+          const { receiveSwarm } = await import(new URL("swarm.js", main));
+          const tab = document.getElementById('tab-swarm');
+          const state = document.getElementById('swarm-state');
+          const name = document.getElementById('swarm-name');
+          const tick = document.getElementById('swarm-tick');
+          const nodes = {label: tab.firstChild, badge: tab.querySelector('.sw-state'),
+            attention: tab.querySelector('.attention-dot'), state: state.firstChild,
+            name: name.firstChild, tick: tick.firstChild};
+          const now = Date.now();
+          Date.now = () => now + 1000;
+          receiveSwarm(structuredClone(payload));
+          const retained = Object.fromEntries(Object.entries(nodes).map(([key, node]) =>
+            [key, node.isConnected]));
+          const age = tick.textContent;
+          const mutations = [];
+          const observer = new MutationObserver((records) => mutations.push(...records.map((r) => r.type)));
+          for (const root of [tab, state, name, tick]) {
+            observer.observe(root, {childList: true, characterData: true, subtree: true});
+          }
+          Date.now = () => now + 1100;
+          receiveSwarm(structuredClone(payload));
+          await Promise.resolve();
+          observer.disconnect();
+          return {retained, age, mutations};
+        }""",
+        page.payload,
+    )
+    assert result["retained"] == dict.fromkeys(["label", "badge", "attention", "state", "name", "tick"], True)
+    expected = {
+        "completed": "tick 13s ago",
+        "activity": "tick activity 3s ago · completed 13s ago",
+        "missing": "tick not recorded",
+    }
+    assert result["age"] == expected[tick_kind]
+    assert result["mutations"] == []
+    if not hidden and tick_kind == "completed":
+        output = Path("test-results")
+        output.mkdir(exist_ok=True)
+        page.tab.set_viewport_size({"width": 1920, "height": 1080})
+        page.tab.screenshot(path=str(output / "swarm-header-tick-1920.png"))
+
+
+@pytest.mark.feature("ledger-swarm-render-cost")
 def test_changed_quota_and_displayed_time_invalidate_only_affected_rows(
     open_page: Callable[..., Any],
 ) -> None:
