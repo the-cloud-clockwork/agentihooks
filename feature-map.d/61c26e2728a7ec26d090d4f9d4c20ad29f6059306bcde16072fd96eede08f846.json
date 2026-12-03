@@ -13,6 +13,8 @@
     "tests/hive/test_daemon_write_failures.py::test_transport_loss_while_reporting_keeps_the_reconnect_boundary",
     "tests/hive/test_daemon_write_failures.py::test_a_keyless_direct_write_refusal_reports_its_real_key",
     "tests/hive/test_daemon_write_failures.py::test_a_fresh_daemon_heartbeat_clears_the_previous_daemons_failure",
-    "tests/swarm/test_hive_write_health.py::test_persistent_hive_write_failure_reaches_swarm_status"
+    "tests/swarm/test_hive_write_health.py::test_persistent_hive_write_failure_reaches_swarm_status",
+    "tests/hive/test_redis_context.py::test_refused_commands_report_only_their_actual_keys",
+    "tests/hive/test_redis_context.py::test_command_context_preserves_successful_redis_replies"
   ]
 }

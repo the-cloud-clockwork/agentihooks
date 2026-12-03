@@ -26,11 +26,11 @@ class WriteFailures:
             previous = self.active.get(name)
             self.active[name] = {
                 "step": name,
-                "error": f"{type(exc).__name__}: {exc}",
+                "error": _detail(exc),
                 "count": previous["count"] + 1 if previous else 1,
             }
             self.dirty = True
-            print(f"hive {name} failed ({type(exc).__name__}: {exc}); skipping this step", file=sys.stderr)
+            print(f"hive {name} failed ({_detail(exc)}); skipping this step", file=sys.stderr)
             return False
         if self.active.pop(name, None) is not None:
             self.dirty = True
@@ -42,6 +42,10 @@ class WriteFailures:
         try:
             registry.beat(redis, local_id, {"daemon_write_failures": list(self.active.values())})
         except ResponseError as exc:
-            print(f"hive failure report failed ({type(exc).__name__}: {exc}); retrying next beat", file=sys.stderr)
+            print(f"hive failure report failed ({_detail(exc)}); retrying next beat", file=sys.stderr)
         else:
             self.dirty = False
+
+
+def _detail(exc: ResponseError) -> str:
+    return "; ".join((f"{type(exc).__name__}: {exc}", *getattr(exc, "__notes__", ())))

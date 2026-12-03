@@ -423,6 +423,8 @@ def clients(source: "Redis") -> tuple["Redis", "Redis"]:
     from redis.backoff import NoBackoff
     from redis.retry import Retry
 
+    from scripts.hive.redis_context import contextual
+
     pool = source.connection_pool
     options = {
         **pool.connection_kwargs,
@@ -433,9 +435,11 @@ def clients(source: "Redis") -> tuple["Redis", "Redis"]:
     }
     source.close()
     return tuple(
-        Redis(
-            connection_pool=ConnectionPool(
-                connection_class=pool.connection_class, **options | {"socket_timeout": timeout}
+        contextual(
+            Redis(
+                connection_pool=ConnectionPool(
+                    connection_class=pool.connection_class, **options | {"socket_timeout": timeout}
+                )
             )
         )
         for timeout in (READ_TIMEOUT_S, BEAT_SECONDS)
