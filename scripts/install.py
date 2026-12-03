@@ -5334,9 +5334,9 @@ def cmd_claude(extra_args: list[str]) -> None:
     from scripts.hive.account_slots import execute
     from scripts.master_claude_login import _token_lock
     from scripts.quick.recipe import execute_native as _exec
+    from scripts.routing import launch_preference, quota_pool
 
     fallback_flag = "--agentihooks-fallback-bare"
-    fallback_bare = fallback_flag in extra_args
     extra_args = [argument for argument in extra_args if argument != fallback_flag]
     excluded, extra_args = _extract_internal_values(extra_args, "--agentihooks-exclude")
     reports, extra_args = _extract_internal_values(extra_args, "--agentihooks-report")
@@ -5350,6 +5350,11 @@ def cmd_claude(extra_args: list[str]) -> None:
     claude_bin = shutil.which("claude") or "claude"
     include_fable = route_requires_fable(extra_args, CLAUDE_HOME / "settings.json")
     route_lock = _token_lock(os.environ)
+    automatic = not route
+    if automatic and not quota_pool.enabled(os.environ):
+        route = "native-default"
+    elif automatic and launch_preference.preferred("claude", os.environ) == "bare":
+        route = "native-default"
     try:
         if route in ROUTE_LAUNCHERS:
             if route != "interactive":
@@ -5367,7 +5372,8 @@ def cmd_claude(extra_args: list[str]) -> None:
             )
         )
     except RoutingError as exc:
-        if fallback_bare and not route:
+        if automatic:
+            launch_preference.remember("claude", "bare", os.environ)
             print(f"[agenti] router unavailable ({exc}); launching bare Claude", file=sys.stderr, flush=True)
             _write_route_report(report, status="bare", error=str(exc))
             os.environ.pop("AGENTIHOOKS_ROUTE_ACCOUNT", None)
@@ -5378,6 +5384,8 @@ def cmd_claude(extra_args: list[str]) -> None:
             print(render_table(exc.results, include_fable=include_fable), file=sys.stderr)
         _write_route_report(report, status="failed", error=str(exc))
         raise SystemExit(3) from exc
+    if automatic:
+        launch_preference.remember("claude", "pool", os.environ)
     _write_route_report(report, status="routed", account=decision.account, placement="forced" if route else "open")
     print(
         f"[agenti] account={decision.account} route=forced" if route else format_selection(decision, include_fable),

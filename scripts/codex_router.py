@@ -730,12 +730,26 @@ def _passthrough_login(word: str) -> bool:
     return word.lower() in LOGIN_PASSTHROUGH or word.startswith("-")
 
 
+def _native_default_account(active: Mapping[str, str], run: Callable) -> tuple[dict[str, str], CodexAccount]:
+    from scripts.routing import native_default
+
+    try:
+        prepared = native_default.prepare("codex", active)
+    except (OSError, ValueError) as error:
+        raise RoutingError(str(error)) from error
+    if not default_signed_in(prepared, run):
+        raise RoutingError("native default login is unavailable")
+    return prepared, CodexAccount(CODEX_DEFAULT)
+
+
 def main(
     argv: list[str],
     environ: Mapping[str, str] | None = None,
     execvpe: Callable = os.execvpe,
     run: Callable = subprocess.run,
 ) -> int:
+    from scripts.routing import launch_preference, quota_pool
+
     active = dict(os.environ if environ is None else environ)
     own = _own_command(argv, active)
     if own is not None:
@@ -746,6 +760,11 @@ def main(
     args = codex_sessions.resolve(args, _without_tokens(active))
     for warning in identity_warnings(active):
         print(f"agentihooks codex: warning: {warning}", file=sys.stderr)
+    automatic = not route
+    if automatic and not quota_pool.enabled(active):
+        route = "native-default"
+    elif automatic and launch_preference.preferred("codex", active) == "bare":
+        route = "native-default"
     lock_path = Path(active.get("HOME", str(Path.home()))) / ".agentihooks" / "codex-route.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     # Held until exec: the descriptor is close-on-exec, so the next launch counts this one as a live session.
@@ -758,23 +777,31 @@ def main(
             declared = interactive.account("codex", active, run)
             account, placement, live, cap = CodexAccount(declared.slug), "forced", 0, "?"
         elif route == "native-default":
-            from scripts.routing import native_default
-
-            try:
-                active = native_default.prepare("codex", active)
-            except (OSError, ValueError) as error:
-                raise RoutingError(str(error)) from error
-            if not default_signed_in(active, run):
-                raise RoutingError("native default login is unavailable")
-            account, placement, live, cap = CodexAccount(CODEX_DEFAULT), "forced", 0, "?"
+            active, account = _native_default_account(active, run)
+            placement, live, cap = "forced", 0, "?"
         else:
             account, placement, live, cap = _route(active, route, run, exclude)
             account = credential(account, active)
     except RoutingError as exc:
-        print(f"agentihooks codex: {exc}", file=sys.stderr)
-        _report(report, status="failed", error=str(exc))
-        lock.close()
-        return 3
+        if automatic and route != "native-default":
+            try:
+                active, account = _native_default_account(active, run)
+            except RoutingError:
+                launch_preference.remember("codex", "bare", active)
+                print(f"agentihooks codex: {exc}", file=sys.stderr)
+                _report(report, status="failed", error=str(exc))
+                lock.close()
+                return 3
+            launch_preference.remember("codex", "bare", active)
+            placement, live, cap = "forced", 0, "?"
+            route = "native-default"
+        else:
+            print(f"agentihooks codex: {exc}", file=sys.stderr)
+            _report(report, status="failed", error=str(exc))
+            lock.close()
+            return 3
+    if automatic and route != "native-default":
+        launch_preference.remember("codex", "pool", active)
     _report(report, status="routed", account=account.name, placement=placement)
     print(f"[agentihooks codex] account={account.name} sessions={live}/{cap} placement={placement}", flush=True)
     codex_bin = shutil.which("codex") or "codex"

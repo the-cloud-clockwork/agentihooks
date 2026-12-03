@@ -94,9 +94,10 @@ def test_launch_choices_skip_a_cached_claude_account_without_its_token(monkeypat
 
 @pytest.mark.parametrize(
     ("five_used", "expected_cap"),
-    [(10, 6), (50, 4), (80, 3), (93, 2), (97, 0)],
+    [(10, 12), (50, 12), (80, 12), (93, 12), (97, 0)],
 )
-def test_band_caps_follow_the_claude_five_hour_window_left(monkeypatch, five_used, expected_cap):
+@pytest.mark.feature("worker-cap-exhaustion")
+def test_worker_caps_run_to_the_ceiling_until_the_five_hour_window_is_exhausted(monkeypatch, five_used, expected_cap):
     result = balancer.ProbeResult(
         "a", "allowed", "NORMAL", 100 - five_used, balancer.QuotaWindow(used=five_used), balancer.QuotaWindow(used=0)
     )
@@ -120,7 +121,7 @@ def test_a_reset_window_raises_the_cap_and_the_effective_caps_on_the_next_tick(m
     (freed,) = capacity.accounts({"AH_CC_TOKEN_a": "fake"}, 300)
     assert (drained.state, drained.cap, drained.week_resets_at, drained.five_resets_at) == ("CLOSED", 0, 250, 200)
     assert (freed.five_resets_at, freed.week_resets_at) == (None, None)
-    assert (freed.state, freed.cap, freed.five_left, freed.week_left) == ("OPEN", 6, 100, 100)
+    assert (freed.state, freed.cap, freed.five_left, freed.week_left) == ("OPEN", 12, 100, 100)
     before = capacity.calculate(config, [drained], agents)
     after = capacity.calculate(config, [freed], agents)
     assert (before["effective"], before["placeable"]["claude"]) == ({"eng": 1, "ci": 0, "plan": 0, "review": 0}, 0)

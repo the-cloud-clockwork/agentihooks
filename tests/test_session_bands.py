@@ -163,3 +163,18 @@ def test_a_hive_cap_without_a_week_reading_is_unknown():
 )
 def test_the_hive_ceiling_comes_from_the_environment(environ, ceiling):
     assert session_bands.hive_ceiling(environ) == ceiling
+
+
+@pytest.mark.feature("worker-cap-exhaustion")
+def test_a_worker_with_quota_left_takes_the_full_ceiling_not_a_band():
+    assert session_bands.worker_cap(96, 98, {}) == 12
+    assert session_bands.worker_cap(6, 98, {}) == 12
+    assert session_bands.worker_cap(None, 98, {}) == 12
+    assert session_bands.worker_cap(96, 98, {"AGENTIHOOKS_HIVE_SESSION_CEILING": "20"}) == 20
+
+
+@pytest.mark.feature("worker-cap-exhaustion")
+def test_an_exhausted_worker_account_still_refuses():
+    assert session_bands.worker_cap(4.9, 98, {}) == 0
+    assert session_bands.worker_cap(96, 4.9, {}) == 0
+    assert session_bands.worker_cap(96, None, {}) is None

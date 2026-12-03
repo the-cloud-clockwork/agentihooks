@@ -122,7 +122,8 @@ class TestClaudeRouting:
         captured = capsys.readouterr()
         assert "gateway-token" not in captured.out + captured.err
 
-    def test_cmd_claude_fails_closed_without_capacity(self, monkeypatch, capsys):
+    @pytest.mark.feature("bare-login-fallback-preference")
+    def test_cmd_claude_falls_back_to_bare_without_capacity(self, monkeypatch, capsys):
         from scripts import claude_quota_balancer as balancer
 
         monkeypatch.setattr(install, "_load_claude_runtime_env", lambda: None)
@@ -134,8 +135,28 @@ class TestClaudeRouting:
             lambda *args, **kwargs: (_ for _ in ()).throw(balancer.RoutingError("no capacity")),
         )
 
-        with pytest.raises(SystemExit) as exc:
+        def execvpe(executable, command, environ):
+            raise RuntimeError("exec intercepted")
+
+        monkeypatch.setattr(install.os, "execvpe", execvpe)
+
+        with pytest.raises(RuntimeError, match="exec intercepted"):
             install.cmd_claude([])
+
+        assert "launching bare Claude" in capsys.readouterr().err
+
+    def test_cmd_claude_fails_closed_without_capacity_on_a_forced_route(self, monkeypatch, capsys):
+        from scripts import claude_quota_balancer as balancer
+
+        monkeypatch.setattr(install, "_load_claude_runtime_env", lambda: None)
+        monkeypatch.setattr(install.shutil, "which", lambda name: "/usr/bin/claude")
+        monkeypatch.setattr(balancer, "route_requires_fable", lambda *args, **kwargs: False)
+        monkeypatch.setattr(
+            balancer, "forced", lambda *args, **kwargs: (_ for _ in ()).throw(balancer.RoutingError("no capacity"))
+        )
+
+        with pytest.raises(SystemExit) as exc:
+            install.cmd_claude(["--route", "pinned"])
 
         assert exc.value.code == 3
         assert "no capacity" in capsys.readouterr().err

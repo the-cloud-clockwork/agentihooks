@@ -1,0 +1,11 @@
+{
+  "id": "quota-pool-toggle",
+  "origin": "operator",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-pool-toggle",
+  "behaviour": "AGENTIHOOKS_QUOTA_POOL, default true, switches the registered AH_CC_TOKEN_*/AH_CX_TOKEN_* quota accounts on or off. Set to false, 0 or no, every agentihooks claude and agentihooks codex launch skips the whole router and launches the harness on its own default authentication, API keys included, through the existing native-default route. An explicit --route still wins over the toggle.",
+  "seam": "scripts.routing.quota_pool.enabled, scripts.install.cmd_claude, scripts.codex_router.main",
+  "tests": [
+    "tests/routing/test_quota_pool.py::test_the_pool_is_on_by_default_and_on_any_other_value",
+    "tests/routing/test_quota_pool.py::test_the_pool_is_off_only_on_a_recognised_falsy_value"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "id": "bare-login-fallback-preference",
+  "origin": "operator",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-bare-login-fallback",
+  "behaviour": "When the quota pool is on but no account has room, agentihooks claude and agentihooks codex now fall back to the machine's bare default login automatically and remember that choice in launch-preference.json under AGENTIHOOKS_HOME. The next launch for that harness skips straight to the bare login inside a fifteen minute freshness window instead of re-probing and failing; once that window passes, or a pool route succeeds, the next launch probes the pool again.",
+  "seam": "scripts.routing.launch_preference.preferred, scripts.routing.launch_preference.remember, scripts.install.cmd_claude, scripts.codex_router.main",
+  "tests": [
+    "tests/routing/test_launch_preference.py::test_an_unset_preference_tries_the_pool_first",
+    "tests/routing/test_launch_preference.py::test_a_failure_is_remembered_and_read_back_fresh",
+    "tests/routing/test_launch_preference.py::test_a_stale_bare_preference_is_ignored",
+    "tests/routing/test_launch_preference.py::test_a_successful_pool_route_clears_a_stale_bare_preference",
+    "tests/routing/test_launch_preference.py::test_each_harness_keeps_its_own_preference",
+    "tests/routing/test_launch_preference.py::test_a_corrupt_preference_file_fails_open_to_the_pool",
+    "tests/test_install.py::TestClaudeRouting::test_cmd_claude_falls_back_to_bare_without_capacity"
+  ]
+}

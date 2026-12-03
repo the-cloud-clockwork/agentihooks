@@ -941,19 +941,24 @@ def test_a_non_primary_login_at_the_same_usage_is_unaffected(monkeypatch):
     assert balancer.account_cap(other, 1000) == 6
 
 
-def test_a_ceiling_scales_the_cap_with_the_tighter_window():
+@pytest.mark.feature("worker-cap-exhaustion")
+def test_a_worker_takes_the_host_ceiling_until_its_quota_is_exhausted():
     full = balancer.ProbeResult("a", "allowed", "NORMAL", 96.0, balancer.QuotaWindow(4.0), balancer.QuotaWindow(2.0))
     assert balancer.account_cap(full, 1000) == 6
-    assert balancer.account_cap(full, 1000, environ={}) == 11
+    assert balancer.account_cap(full, 1000, environ={}) == 12
     assert balancer.account_cap(full, 1000, environ={session_bands.HIVE_CEILING_ENV: "0"}) == 0
     spent = balancer.ProbeResult(
         "a", "allowed", "NORMAL", 0.0, balancer.QuotaWindow(4.0), balancer.QuotaWindow(100.0, 2000)
     )
     assert balancer.account_cap(spent, 1000, environ={}) == 0
+    exhausted_five = balancer.ProbeResult(
+        "a", "allowed", "NORMAL", 96.0, balancer.QuotaWindow(96.0), balancer.QuotaWindow(2.0)
+    )
+    assert balancer.account_cap(exhausted_five, 1000, environ={}) == 0
     fable = balancer.ProbeResult(
         "a", "allowed", "NORMAL", 96.0, balancer.QuotaWindow(4.0), balancer.QuotaWindow(2.0), balancer.QuotaWindow(50.0)
     )
-    assert balancer.account_cap(fable, 1000, include_fable=True, environ={}) == 6
+    assert balancer.account_cap(fable, 1000, include_fable=True, environ={}) == 12
     rejected = balancer.ProbeResult("x", "rejected", "BLOCKED", 0.0, full.five_hour, full.seven_day)
     assert balancer.account_cap(rejected, 1000, environ={}) == 0
 

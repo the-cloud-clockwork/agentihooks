@@ -1,0 +1,15 @@
+{
+  "id": "custom-launch-command",
+  "origin": "operator",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-custom-launch-command",
+  "behaviour": "AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CC and AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CX hold a command or shell alias for Claude and Codex. When set, every swarm, hive and agenti launch of that harness execs it through a login shell (SHELL -lic '<command> \"$@\"') ahead of quota-pool routing, the bare fallback, the remembered preference and the quick-swarm wrapper seat substitution, forwarding every flag the launch already carried.",
+  "seam": "scripts.routing.launch_override.command, scripts.routing.launch_override.wrap, scripts.quick.recipe.execute_native",
+  "tests": [
+    "tests/routing/test_launch_override.py::test_no_override_is_a_blank_string",
+    "tests/routing/test_launch_override.py::test_each_harness_reads_its_own_variable",
+    "tests/routing/test_launch_override.py::test_wrap_builds_a_login_shell_command_forwarding_the_rest",
+    "tests/routing/test_launch_override.py::test_wrap_uses_the_callers_shell_when_set",
+    "tests/quick/test_recipe.py::test_a_custom_launch_command_wins_over_the_wrapper_seat",
+    "tests/quick/test_recipe.py::test_a_blank_custom_launch_command_is_treated_as_unset"
+  ]
+}
