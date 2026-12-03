@@ -259,7 +259,7 @@ def _reuse_problems(base: dict, head: dict, policy: object = None) -> list[str]:
 
 
 def _gate_clause(prefix: str, gate: str) -> str:
-    """Return the clause that skips the gate in Actions while the authority read under the prefix says the lab grades it."""
+    """Return the clause that skips the gate in Actions while the authoritative output under the prefix lists it."""
     return f"{prefix}['{gate}'] != true"
 
 
@@ -351,9 +351,9 @@ def _lab_problems(base: dict[str, Any], head: dict[str, Any], gate: dict[str, An
     its own lab clause from it instead. A gate whose base condition reads its lab clause from the lab authority job may
     read it from the lab verdict job again while it needs that job. Any other gate reads the lab verdict or the lab
     authority job, or the needs context by a computed key or as a whole, only through its base condition plus its
-    exact lab clause, and reads the lab authority job only while the head holds that cut. The lab verdict job may gain
-    the grader checkout's parser and lint tool locks on its exact dependency install, and never loses them. It may also
-    gain its exact merge group rendering, and never loses that.
+    exact lab clause, and reads the lab authority job only while the head holds that cut and the gate needs it. The lab
+    verdict job may gain the grader checkout's parser and lint tool locks on its exact dependency install, and never
+    loses them. It may also gain its exact merge group rendering, and never loses that.
     """
     problems: list[str] = []
     if head.get(LAB_VERDICT_JOB) not in _lab_forms(base.get(LAB_VERDICT_JOB)):
@@ -377,7 +377,7 @@ def _lab_problems(base: dict[str, Any], head: dict[str, Any], gate: dict[str, An
             return condition not in (reviewed, moved)
         restored = str(reviewed).replace(authority, verdict) if LAB_VERDICT_JOB in needs else reviewed
         reads = any(job in str(condition).lower() for job in LAB_JOBS) or _reads_needs_freely(str(condition))
-        unwired = LAB_AUTHORITY_JOB in str(condition).lower() and not quick
+        unwired = LAB_AUTHORITY_JOB in str(condition).lower() and not (quick and LAB_AUTHORITY_JOB in needs)
         return reads and (unwired or condition not in (reviewed, lab_clause(reviewed, need), restored))
 
     return problems + [

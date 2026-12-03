@@ -437,9 +437,10 @@ admits one more job in the workflow that holds `Gate — Required`,
 so no gate passes or fails differently. The quick job reads the same protected
 base with the same `scripts.ci_lab_verdict authority` step, so each shard runs
 or skips in Actions as before. A base that already wires the job still holds a
-head to the exact cut, and a base job that carries the pinned install keeps it. The job is a wiring exemption rather than a need of
-`Gate — Required`, because `scripts.ci_gate_queue` holds that job's needs to
-the reviewed inventory.
+head to the exact cut, and a base job that carries the pinned install keeps
+it. A shard on such a base reads the job only while it still needs it. The job
+is a wiring exemption rather than a need of `Gate — Required`, because
+`scripts.ci_gate_queue` holds that job's needs to the reviewed inventory.
 
 ## Run a step locally
 
