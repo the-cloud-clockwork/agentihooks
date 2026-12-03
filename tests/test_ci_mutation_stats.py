@@ -256,9 +256,6 @@ def _statistics_reader_files(child: bool, metadata: bool, fixture: bool) -> tupl
             "def test_reader(request):\n    assert request.getfixturevalue('cached') in {'before', 'after'}\n"
             "def test_other_reader(request):\n    assert request.getfixturevalue('cached') in {'before', 'after'}\n"
         )
-    files["tests/conftest.py"] = (
-        'import json\nimport os\nfrom pathlib import Path\nfrom tests.dep_inputs import DepInputs\n_original_read = DepInputs.read\ndef traced(self, path, mode, frame):\n    report = os.environ.get("PROOF_REPORT_DIR")\n    if report and str(path).endswith(("feature-map.json", "test_sample.py")):\n        current = frame\n        stack = []\n        while current is not None and len(stack) < 12:\n            stack.append([current.f_code.co_filename, current.f_code.co_name, current.f_globals is _original_read.__globals__])\n            current = current.f_back\n        Path(report).mkdir(parents=True, exist_ok=True)\n        with (Path(report) / f"DEBUG-metadata-{os.getpid()}.jsonl").open("a") as output:\n            output.write(json.dumps({"path": str(path), "mode": str(mode), "shared": self.current is self.shared, "collecting": self.collecting, "stack": stack}) + "\\n")\n    return _original_read(self, path, mode, frame)\nDepInputs.read = traced\n'
-    )
     return nodes, files
 
 

@@ -83,7 +83,11 @@ class DepInputs:
             (*HELPERS, "genericpath.py", "posixpath.py", "<frozen genericpath>", "<frozen posixpath>")
         ):
             frame = frame.f_back
-        if frame is not None and frame.f_globals is not globals():
+        if (
+            frame is not None
+            and frame.f_globals is not globals()
+            and not frame.f_globals.get("__name__", "").startswith(("_pytest.", "coverage.", "pytest_cov."))
+        ):
             if options.get("dir_fd") is not None:
                 self.escape(self.current[1], "metadata.dir_fd", frame)
             else:
