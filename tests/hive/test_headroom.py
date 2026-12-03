@@ -485,6 +485,7 @@ def test_measure_reads_used_cpus_from_node_ticks_since_the_previous_reading(
             {"cpu_ticks": [500, 1000], "measured_at": 5_000, "used_cpus5": 9.0},
             9.0 * math.exp(-15_000 / 300_000) + 3.2 * (1 - math.exp(-15_000 / 300_000)),
         ),
+        ({"cpu_ticks": [500, 1000], "measured_at": 25_000, "used_cpus5": 9.0}, 9.0),
         ({"measured_at": 5_000, "used_cpus5": 9.0}, None),
     ],
 )
