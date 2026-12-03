@@ -185,7 +185,6 @@ def test_a_unit_whose_queued_job_vanished_is_dropped_on_the_next_pass(lab: Calla
     assert grade.run in run.lab.client.smembers(scheduler.LIVE)
 
 
-@pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
 def test_a_finished_job_its_retry_policy_reruns_goes_back_to_pending_and_leaves_its_grade_unwritten(
     lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -195,12 +194,17 @@ def test_a_finished_job_its_retry_policy_reruns_goes_back_to_pending_and_leaves_
     grant = run.lease()[0]
     run.finish(grant, "failed", {"seconds": 1.0})
     documents = _documents(run)
+    grade = run.grade(HEAD_A).run
+    client = run.lab.client
+    revised = (client.hget(scheduler.REVISIONS, grade), client.hget(scheduler.RECORDS, grade))
     sent = _record(run, monkeypatch)
     assert run.tick(1100) == []
     writes = [entry for entry in sent if entry[0] in WRITES]
     assert grant.job in run.engine.queue.pending()
     assert writes == []
     assert _documents(run) == documents
+    assert revised[0] is not None
+    assert (client.hget(scheduler.REVISIONS, grade), client.hget(scheduler.RECORDS, grade)) == revised
 
 
 @pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")

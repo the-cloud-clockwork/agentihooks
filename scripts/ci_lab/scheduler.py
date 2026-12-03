@@ -551,9 +551,9 @@ StoredGrade = str | bytes | Mapping[str, str]
 def grade_fields(document: Mapping[str, Any]) -> dict[str, str]:
     """Return the hash fields that store a grade state document: each top level key's JSON value, the unit refs in
     order under `units`, and each unit slot's JSON under `unit:<ref>`."""
-    fields = {key: json.dumps(value) for key, value in document.items() if key != "units"}
-    fields["units"] = json.dumps(list(document["units"]))
-    fields.update({UNIT_FIELD + ref: json.dumps(slot) for ref, slot in document["units"].items()})
+    units = document["units"]
+    fields = {key: json.dumps(value) for key, value in {**document, "units": list(units)}.items()}
+    fields.update({UNIT_FIELD + ref: json.dumps(slot) for ref, slot in units.items()})
     return fields
 
 
