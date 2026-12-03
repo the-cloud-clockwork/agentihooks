@@ -20,6 +20,6 @@
     "tests/test_ci_prepush.py::test_run_requires_the_fragment_of_the_named_branch_when_asked",
     "tests/test_ci_prepush.py::test_run_leaves_out_the_fragment_step_where_the_merge_base_holds_no_changelog_folder",
     "tests/test_ci_prepush.py::test_the_reference_shows_every_stage_in_plan_order",
-    "tests/swarm/test_publish.py::test_publish_names_the_pushed_branch_to_the_gate_over_the_tracked_one"
+    "tests/swarm/test_publish.py::test_publish_uses_its_current_branch_over_inherited_tracking"
   ]
 }

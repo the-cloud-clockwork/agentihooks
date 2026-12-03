@@ -196,7 +196,7 @@ def _lint_steps(root: Path) -> list[tuple[str, list[str]]]:
     ]
 
 
-def plan(root: Path, base: str, grade: Path) -> list[tuple[str, list[str]]]:
+def plan(root: Path, base: str, grade: Path, branch: str = "") -> list[tuple[str, list[str]]]:
     merge_base = _git(root, "merge-base", base, "HEAD")
     python = sys.executable
     steps = _lint_steps(root)
@@ -211,7 +211,13 @@ def plan(root: Path, base: str, grade: Path) -> list[tuple[str, list[str]]]:
     return steps
 
 
-def run(root: Path, base: str, execute: Callable[..., subprocess.CompletedProcess] = subprocess.run) -> int:
+def run(
+    root: Path,
+    base: str,
+    execute: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+    branch: str = "",
+    required: bool = False,
+) -> int:
     stamp = stamp_path(root)
     stamp.unlink(missing_ok=True)
     if _git(root, "status", "--porcelain", "--untracked-files=no"):

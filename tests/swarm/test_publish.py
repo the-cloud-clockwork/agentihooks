@@ -899,30 +899,7 @@ def test_prepare_selects_fresh_dev_after_the_recorded_pull_request_merged(
     assert publish.prepare("swarm", agent, str(repository), ledger) == result
 
 
-def test_publish_uses_its_current_branch_over_inherited_tracking(publication):
-    from scripts.swarm import publish
-
-    root = publication.root
-    git(root, "push", "origin", "HEAD:predecessor")
-    git(root, "fetch", "origin")
-    git(root, "branch", "--set-upstream-to=origin/predecessor")
-    publication.task.update(branch="predecessor", repository_branches={str(publication.repo): "engineer-test"})
-
-    result = publish.publish(
-        "swarm", publication.agent, str(publication.repo), publication.ledger, "Change chosen", ["chosen.txt"]
-    )
-
-    head = git(root, "rev-parse", "HEAD")
-    assert result["branch"] == publication.task["branch"] == "engineer-test"
-    assert publication.task["repository_branches"] == {str(publication.repo): "engineer-test"}
-    assert git(root, "ls-remote", "origin", "refs/heads/engineer-test").split()[0] == head
-    assert git(root, "ls-remote", "origin", "refs/heads/predecessor").split()[0] != head
-
-
-@pytest.mark.feature("prepush-changelog-fragments")
-def test_publish_names_the_pushed_branch_to_the_gate_over_the_tracked_one(
-    publication: SimpleNamespace, tmp_path: Path
-) -> None:
+def test_publish_uses_its_current_branch_over_inherited_tracking(publication: SimpleNamespace, tmp_path: Path) -> None:
     from scripts.swarm import publish
 
     root = publication.root
@@ -933,12 +910,16 @@ def test_publish_names_the_pushed_branch_to_the_gate_over_the_tracked_one(
     log = tmp_path / "venv.log"
     fake_python(publication.repo.parent / ".venv" / "bin" / "python", log, True)
 
-    publish.publish(
+    result = publish.publish(
         "swarm", publication.agent, str(publication.repo), publication.ledger, "Change chosen", ["chosen.txt"]
     )
 
-    assert log.read_text().splitlines()[-1] == "-m scripts.ci_prepush --branch engineer-test --require-fragment"
-    assert git(root, "ls-remote", "origin", "refs/heads/engineer-test").split()[0] == git(root, "rev-parse", "HEAD")
+    head = git(root, "rev-parse", "HEAD")
+    assert result["branch"] == publication.task["branch"] == "engineer-test"
+    assert publication.task["repository_branches"] == {str(publication.repo): "engineer-test"}
+    assert git(root, "ls-remote", "origin", "refs/heads/engineer-test").split()[0] == head
+    assert git(root, "ls-remote", "origin", "refs/heads/predecessor").split()[0] != head
+    assert log.read_text().splitlines()[-1] == GATE
 
 
 def test_publish_never_follows_a_tracked_protected_branch(publication):
@@ -1496,6 +1477,9 @@ def test_an_unchanged_publish_still_pushes_a_branch_the_remote_lacks(publication
     assert publish.remote_head(root, "engineer-absent") == ""
 
 
+GATE = "-m scripts.ci_prepush --branch engineer-test --require-fragment"
+
+
 def fake_python(path, log, ruff):
     import sys
 
@@ -1520,10 +1504,7 @@ def test_the_gate_runs_with_the_workspace_venv_python(
     )
     head = git(publication.root, "rev-parse", "HEAD")
     assert git(publication.repo, "ls-remote", "origin", "refs/heads/engineer-test").split()[0] == head
-    assert venv_log.read_text().splitlines() == [
-        "-I -c import ruff",
-        "-m scripts.ci_prepush --branch engineer-test --require-fragment",
-    ]
+    assert venv_log.read_text().splitlines() == ["-I -c import ruff", GATE]
     assert not tool_log.exists()
     assert publish.gate_python(publication.repo) == str(publication.repo.parent / ".venv" / "bin" / "python")
 
@@ -1543,10 +1524,7 @@ def test_a_workspace_venv_without_ruff_falls_back_to_the_running_python(
     head = git(publication.root, "rev-parse", "HEAD")
     assert git(publication.repo, "ls-remote", "origin", "refs/heads/engineer-test").split()[0] == head
     assert venv_log.read_text().splitlines() == ["-I -c import ruff"]
-    assert tool_log.read_text().splitlines() == [
-        "-I -c import ruff",
-        "-m scripts.ci_prepush --branch engineer-test --require-fragment",
-    ]
+    assert tool_log.read_text().splitlines() == ["-I -c import ruff", GATE]
     assert capfd.readouterr() == ("", "")
 
 
