@@ -1,3 +1,4 @@
+import threading
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -108,3 +109,51 @@ def test_readiness_deadline_covers_stalled_setup_without_spawning_more_checks(mo
     assert api.route("GET", "/v2/health/ready", "", None) == (200, {"redis": "ok"})
     assert threads.call_count == 2
     assert api.route("GET", health.LIVE_PATH, "", None)[0] == 200
+
+
+@pytest.mark.feature("controller-busy-node-probes")
+def test_overlapping_healthy_readiness_routes_share_one_ping(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm_v2.api import readiness
+
+    started = threading.Event()
+    release = threading.Event()
+    second_entered = threading.Event()
+    second_returned = threading.Event()
+    responses: dict[int, object] = {}
+
+    def ping(client: object) -> bool:
+        started.set()
+        assert release.wait(10)
+        return True
+
+    available = Mock(side_effect=ping)
+    monkeypatch.setattr(readiness, "available", available)
+    checker = Mock()
+    api = health.HealthAPI(checker)
+
+    def request(index: int) -> None:
+        if index == 1:
+            second_entered.set()
+        responses[index] = api.route("GET", health.READY_PATH, "", None)
+        if index == 1:
+            second_returned.set()
+
+    first = threading.Thread(target=request, args=(0,), daemon=True)
+    second = threading.Thread(target=request, args=(1,), daemon=True)
+    first.start()
+    try:
+        assert started.wait(10)
+        second.start()
+        assert second_entered.wait(10)
+        assert not second_returned.wait(0.1), responses
+    finally:
+        release.set()
+        first.join(10)
+        if second.ident is not None:
+            second.join(10)
+
+    assert not first.is_alive()
+    assert not second.is_alive()
+    assert responses == {0: (200, {"redis": "ok"}), 1: (200, {"redis": "ok"})}
+    available.assert_called_once_with(checker.store.redis)
+    checker.diagnose.assert_not_called()
