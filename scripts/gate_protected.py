@@ -376,8 +376,9 @@ def _lab_problems(base: dict[str, Any], head: dict[str, Any], gate: dict[str, An
             moved = str(reviewed).replace(verdict, authority) if quick and LAB_AUTHORITY_JOB in needs else reviewed
             return condition not in (reviewed, moved)
         restored = str(reviewed).replace(authority, verdict) if LAB_VERDICT_JOB in needs else reviewed
-        reads = LAB_VERDICT_JOB in str(condition).lower() or _reads_needs_freely(str(condition))
-        return reads and condition not in (reviewed, lab_clause(reviewed, need), restored)
+        reads = any(job in str(condition).lower() for job in LAB_JOBS) or _reads_needs_freely(str(condition))
+        unwired = LAB_AUTHORITY_JOB in str(condition).lower() and not quick
+        return reads and (unwired or condition not in (reviewed, lab_clause(reviewed, need), restored))
 
     return problems + [
         f"The head's {need} condition differs from its base condition plus its exact lab clause; "
@@ -471,9 +472,7 @@ def _authority_entries(
     """Return the head's non gate entry for its lab authority job while that job is the reviewed cut."""
     key = f"{file}/{LAB_AUTHORITY_JOB}"
     declared: dict[str, Any] = head_config.get("not_gates", {})
-    base_jobs: dict[str, Any] = base_workflows[file]["jobs"]
-    head_jobs: dict[str, Any] = (head_workflows.get(file) or {}).get("jobs") or {}
-    return {key: declared[key]} if key in declared and _quick_authority(base_jobs, head_jobs) else {}
+    return {key: declared[key]} if key in declared and base_workflows and head_workflows else {}
 
 
 def _pinned_names(base_workflows: dict[str, dict[str, Any]], head_workflows: dict[str, dict[str, Any]]) -> list[str]:
