@@ -579,6 +579,7 @@ def test_plan_names_the_fragment_from_the_remote_branch_the_checkout_tracks_unle
     _git(repo, "remote", "add", "origin", str(tmp_path / "origin.git"))
     _git(repo, "update-ref", "refs/remotes/origin/dev", "base")
     _git(repo, "update-ref", f"refs/remotes/origin/{tracked}", "base")
+    _git(repo, "branch", "--set-upstream-to=origin/dev", "dev")
     _git(repo, "branch", f"--set-upstream-to=origin/{tracked}")
     grade = tmp_path / "grade"
     grade.mkdir()
@@ -620,3 +621,19 @@ def test_plan_leaves_out_the_fragment_step_where_the_merge_base_holds_no_checker
         "size limits",
     ]
     assert capsys.readouterr().out == ""
+
+
+def test_snapshot_stops_when_the_revision_cannot_be_read(repo: Path, tmp_path: Path) -> None:
+    with pytest.raises(subprocess.CalledProcessError) as raised:
+        ci_prepush._snapshot(repo, "no-such-revision", tmp_path / "snapshot")
+
+    assert "read-tree" in raised.value.cmd
+
+
+def test_snapshot_stops_when_its_files_cannot_be_written(repo: Path, tmp_path: Path) -> None:
+    (tmp_path / "snapshot").write_text("")
+
+    with pytest.raises(subprocess.CalledProcessError) as raised:
+        ci_prepush._snapshot(repo, "base", tmp_path / "snapshot")
+
+    assert "checkout-index" in raised.value.cmd

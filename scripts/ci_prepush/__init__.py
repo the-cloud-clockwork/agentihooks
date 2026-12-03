@@ -56,11 +56,19 @@ def tests_for(root: Path, names: list[str]) -> list[str]:
     return sorted(selected, key=lambda name: (Path(name).parent.as_posix(), name))
 
 
-def _snapshot(root: Path, revision: str, folder: Path) -> Path:
-    """Check out every file of a revision into folder through a private index and return it."""
+def _snapshot(root: Path, revision: str, folder: Path, *paths: str) -> Path:
+    """Check out the files of a revision under paths, every file when none is named, into folder through a private
+    index and return it."""
     index = {**os.environ, "GIT_INDEX_FILE": f"{folder}.index"}
-    for command in (["read-tree", revision], ["checkout-index", "--all", f"--prefix={folder}/"]):
-        subprocess.run(["git", "-C", str(root), *command], check=True, env=index)
+    subprocess.run(["git", "-C", str(root), "read-tree", revision], check=True, env=index)
+    names = _git(root, "ls-tree", "-r", "-z", "--name-only", revision, *paths)
+    subprocess.run(
+        ["git", "-C", str(root), "checkout-index", "-z", "--stdin", f"--prefix={folder}/"],
+        input=names,
+        text=True,
+        check=True,
+        env=index,
+    )
     return folder
 
 
@@ -84,17 +92,17 @@ def _fragment_branch(root: Path, base: str) -> str:
     branch = _git(root, "branch", "--show-current")
     if not branch:
         return ""
-    upstream, _, ref = _git(
-        root, "for-each-ref", "--format=%(upstream) %(upstream:remoteref)", f"refs/heads/{branch}"
-    ).partition(" ")
-    tracked = ref.removeprefix("refs/heads/")
-    return tracked if tracked and upstream != _git(root, "rev-parse", "--symbolic-full-name", base) else branch
+    head = f"refs/heads/{branch}"
+    upstream = _git(root, "for-each-ref", "--format=%(upstream)", head)
+    if not upstream or upstream == _git(root, "rev-parse", "--symbolic-full-name", base):
+        return branch
+    return _git(root, "for-each-ref", "--format=%(upstream:remoteref)", head).removeprefix("refs/heads/")
 
 
 def _fragment_step(root: Path, base: str, revision: str, grade: Path) -> list[tuple[str, list[str]]]:
     """Return the changelog fragment step graded as CI's lint job grades a pull request.
 
-    The merge base checker grades the head against only the merge base fragments, checked out through a private index.
+    The merge base checker grades the head against a snapshot of only the merge base fragments and the checker.
     """
     if not _git(root, "ls-tree", revision, FRAGMENT_GRADER):
         return []
@@ -102,16 +110,7 @@ def _fragment_step(root: Path, base: str, revision: str, grade: Path) -> list[tu
     if not branch:
         print("ci_prepush: changelog fragments skipped; HEAD is on no branch to name the fragment from.")
         return []
-    folder = grade / "fragments-base"
-    index = {**os.environ, "GIT_INDEX_FILE": f"{folder}.index"}
-    names = _git(root, "ls-tree", "-r", "-z", "--name-only", revision, FRAGMENTS, FRAGMENT_GRADER)
-    subprocess.check_call(["git", "-C", str(root), "read-tree", revision], env=index)
-    subprocess.check_output(
-        ["git", "-C", str(root), "checkout-index", "-z", "--stdin", f"--prefix={folder}/"],
-        input=names,
-        text=True,
-        env=index,
-    )
+    folder = _snapshot(root, revision, grade / "fragments-base", FRAGMENTS, FRAGMENT_GRADER)
     command = [sys.executable, "-I", str(folder / FRAGMENT_GRADER), "--base", str(folder), "--head", str(root)]
     return [("changelog fragments", [*command, "--branch", branch])]
 
