@@ -1299,7 +1299,7 @@ def test_shard_stats_run_in_stats_mode_with_their_own_basetemp_and_record_everyt
                 "-p",
                 "pytest_rerunfailures",
                 "--reruns",
-                "1",
+                "2",
                 "-m",
                 "not wall_clock",
                 "--basetemp=/scratch/base",
@@ -1456,8 +1456,13 @@ def _gate_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / "pyproject.toml").write_text("[tool.pytest.ini_options]\n")
 
 
-@pytest.mark.parametrize("failures", [1, 2])
-def test_statistics_retry_a_flake_once_and_reject_a_persistent_failure(tmp_path, monkeypatch, failures):
+@pytest.mark.parametrize(
+    ("failures", "expected_attempts", "failed"), [(1, "2", False), (2, "3", False), (3, "3", True)]
+)
+@pytest.mark.feature("mutation-baseline-fail-fast")
+def test_statistics_retry_flakes_twice_and_reject_a_persistent_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failures: int, expected_attempts: str, failed: bool
+) -> None:
     _gate_tree(tmp_path, monkeypatch)
     attempts = tmp_path / "attempts"
     (tmp_path / "scripts/sample.py").write_text("def covered(value):\n    return value + 1\n")
@@ -1472,9 +1477,9 @@ def test_statistics_retry_a_flake_once_and_reject_a_persistent_failure(tmp_path,
         f"        assert count > {failures}\n"
     )
     report = run_gate(tmp_path, {"scripts/sample.py": {2}}, tmp_path / "evidence", 60)
-    assert attempts.read_text() == "2"
-    assert report["failed"] is (failures == 2)
-    if failures == 1:
+    assert attempts.read_text() == expected_attempts
+    assert report["failed"] is failed
+    if not failed:
         assert report["not_mutated"] == []
         assert report["files"][0]["counts"] == {"killed": 2}
 

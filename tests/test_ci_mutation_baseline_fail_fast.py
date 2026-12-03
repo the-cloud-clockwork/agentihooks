@@ -12,8 +12,12 @@ ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.unit
 
 
+def _jobs() -> dict[str, Any]:
+    return yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+
+
 def _job() -> dict[str, Any]:
-    return yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]["mutation-plan"]
+    return _jobs()["mutation-plan"]
 
 
 def _run_stats(tmp_path: Path, mode: str, event: str, parts: int = 1) -> subprocess.CompletedProcess[str]:
@@ -33,9 +37,10 @@ while (( $# )); do
 done
 [[ -z "${GH_TOKEN:-}" ]] || { echo 'Cancellation token reached tests'; exit 91; }
 if [[ "$STATS_PARTS" == 2 && "$part" == 0 ]]; then
+  trap 'touch "$EARLIER_STOPPED"; exit 143' TERM
   touch "$EARLIER_PENDING"
-  while [[ ! -e "$RELEASE_EARLIER" ]]; do sleep 0.01; done
-  rm "$EARLIER_PENDING"
+  while [[ ! -e "$CANCEL_RECORD" ]]; do sleep 0.01; done
+  touch "$EARLIER_COMPLETED"
   exit 0
 fi
 if [[ "$STATS_PARTS" == 2 ]]; then
@@ -52,16 +57,7 @@ esac
     )
     python.chmod(0o755)
     gh = tmp_path / "gh"
-    gh.write_text(
-        """#!/usr/bin/env bash
-set -euo pipefail
-[[ -n "$GH_TOKEN" ]]
-if [[ -e "$EARLIER_PENDING" ]]; then touch "$CANCEL_EARLY"; fi
-printf '%s\n' "$@" > "$CANCEL_RECORD"
-printf 'cancel called\n'
-touch "$RELEASE_EARLIER"
-"""
-    )
+    gh.write_text('#!/usr/bin/env bash\nset -euo pipefail\nprintf \'%s\\n\' "$@" > "$CANCEL_RECORD"\n')
     gh.chmod(0o755)
     env = {
         "PATH": f"{tmp_path}:/usr/bin:/bin",
@@ -73,10 +69,11 @@ touch "$RELEASE_EARLIER"
         "GITHUB_EVENT_NAME": event,
         "GITHUB_REPOSITORY": "o/r",
         "GITHUB_RUN_ID": "41",
+        "GITHUB_OUTPUT": str(tmp_path / "outputs"),
         "CANCEL_RECORD": str(tmp_path / "cancel-args"),
         "EARLIER_PENDING": str(tmp_path / "earlier-pending"),
-        "CANCEL_EARLY": str(tmp_path / "cancel-early"),
-        "RELEASE_EARLIER": str(tmp_path / "release-earlier"),
+        "EARLIER_STOPPED": str(tmp_path / "earlier-stopped"),
+        "EARLIER_COMPLETED": str(tmp_path / "earlier-completed"),
     }
     if "GH_TOKEN" in step["env"]:
         env["GH_TOKEN"] = "unused-test-token"
@@ -100,14 +97,13 @@ touch "$RELEASE_EARLIER"
 
 
 @pytest.mark.feature("mutation-baseline-fail-fast")
-def test_a_failed_baseline_cancels_the_same_run_before_an_earlier_part_finishes(tmp_path: Path) -> None:
+def test_a_failed_baseline_finishes_planning_and_stops_other_parts_without_cancelling(tmp_path: Path) -> None:
     result = _run_stats(tmp_path, "baseline", "pull_request", parts=2)
     assert result.returncode == 1, result.stdout + result.stderr
-    record = tmp_path / "cancel-args"
-    assert record.exists(), result.stdout + result.stderr
-    assert record.read_text().splitlines() == ["api", "--method", "POST", "repos/o/r/actions/runs/41/cancel"]
-    assert (tmp_path / "cancel-early").exists()
-    assert result.stdout.index("::error::Mutation clean baseline failed") < result.stdout.index("cancel called")
+    assert (tmp_path / "outputs").read_text().splitlines() == ["baseline_failed=true"]
+    assert not (tmp_path / "cancel-args").exists()
+    assert (tmp_path / "earlier-stopped").exists()
+    assert not (tmp_path / "earlier-completed").exists()
 
 
 @pytest.mark.parametrize(
@@ -128,24 +124,61 @@ def test_other_stats_results_keep_their_status_without_cancelling(
     assert result.returncode == status, result.stdout + result.stderr
     assert not (tmp_path / "cancel-args").exists()
     assert "Cancellation token reached tests" not in result.stdout
+    outputs = tmp_path / "outputs"
+    assert (outputs.read_text() if outputs.exists() else "") == ("baseline_failed=true\n" if mode == "baseline" else "")
 
 
 @pytest.mark.feature("mutation-baseline-fail-fast")
-def test_only_mutation_planning_gets_the_workflow_cancellation_permission() -> None:
-    job = _job()
-    assert job["permissions"] == {"contents": "read", "actions": "write"}
-    checkout = next(step for step in job["steps"] if step.get("uses") == "actions/checkout@v4")
-    assert checkout["with"]["persist-credentials"] is False
-    stats = next(step for step in job["steps"] if step.get("id") == "stats")
-    assert stats["env"]["GH_TOKEN"] == "${{ github.token }}"
-    app = next(step for step in job["steps"] if step.get("id") == "app-token")
-    assert app["with"]["permission-actions"] == "read"
+def test_cancellation_has_a_separate_job_without_head_code_and_waits_for_evidence() -> None:
+    jobs = _jobs()
+    plan, cancel = jobs["mutation-plan"], jobs["mutation-baseline-cancel"]
+    assert "actions" not in plan.get("permissions", {})
+    assert cancel["permissions"] == {"contents": "read", "actions": "write"}
+    assert cancel["needs"] == ["mutation-plan"]
+    assert cancel["if"] == (
+        "${{ always() && github.event_name == 'pull_request' && needs.mutation-plan.result == 'failure' "
+        "&& needs.mutation-plan.outputs.baseline_failed == 'true' }}"
+    )
+    assert len(cancel["steps"]) == 1
+    assert set(cancel["steps"][0]) == {"name", "env", "run"}
+    assert plan["outputs"]["baseline_failed"] == "${{ steps.stats.outputs.baseline_failed || 'false' }}"
+    stats = next(step for step in plan["steps"] if step.get("id") == "stats")
+    assert "GH_TOKEN" not in stats["env"]
+    names = [step.get("name") for step in plan["steps"]]
+    assert names.index(stats["name"]) < names.index("Prepare stats evidence") < names.index("Upload stats evidence")
+    evidence = next(step for step in plan["steps"] if step.get("name") == "Upload stats evidence")
+    assert evidence["if"] == "failure() && steps.stats.outcome == 'failure'"
+    assert "mutation-baseline-cancel" in jobs["gate-required"]["needs"]
 
 
 @pytest.mark.feature("mutation-baseline-fail-fast")
-def test_baseline_cancellation_remains_registered() -> None:
-    record = ROOT / "feature-map.d/39be3d28de3dc63cbb46d34543a570d4553614e49479e646da65f88a99b25874.json"
-    assert json.loads(record.read_text())["id"] == "mutation-baseline-fail-fast"
+def test_only_the_isolated_job_annotates_then_cancels_the_same_run(tmp_path: Path) -> None:
+    step = _jobs()["mutation-baseline-cancel"]["steps"][0]
+    gh = tmp_path / "gh"
+    gh.write_text(
+        "#!/usr/bin/env bash\nset -euo pipefail\nprintf '%s\\n' \"$@\" > \"$CANCEL_RECORD\"\nprintf 'cancel called\\n'\n"
+    )
+    gh.chmod(0o755)
+    record = tmp_path / "cancel-args"
+    result = subprocess.run(
+        ["/bin/bash", "-e", "-c", step["run"]],
+        env={
+            "PATH": f"{tmp_path}:/usr/bin:/bin",
+            "CANCEL_RECORD": str(record),
+            "GITHUB_REPOSITORY": "o/r",
+            "GITHUB_RUN_ID": "41",
+            "CHEAP_CHECK": step["env"]["CHEAP_CHECK"],
+        },
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.splitlines() == [
+        "::error::Mutation clean baseline failed; cancelling remaining pull request jobs.",
+        "cancel called",
+    ]
+    assert record.read_text().splitlines() == ["api", "--method", "POST", "repos/o/r/actions/runs/41/cancel"]
+    assert step["env"] == {"GH_TOKEN": "${{ github.token }}", "CHEAP_CHECK": "Mutation clean baseline"}
 
 
 @pytest.mark.parametrize(
