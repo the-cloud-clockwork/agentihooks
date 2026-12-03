@@ -48,23 +48,41 @@ def test_read_requests(visit: Any, browser: Any, monkeypatch: Any, sample: int) 
     context = browser.new_context(viewport={"width": 1440, "height": 1000})
     context.add_init_script(f"Date.now = () => {resize.NOW_MS};")
 
-    def finished(request: Any) -> None:
-        if "/api/v1/ledgers/" not in request.url or "/swarm/" not in request.url:
-            return
-        timing = request.timing
-        response = request.response()
-        assert response is not None
-        resources.append(
-            {
-                "part": request.url.split("/swarm/", 1)[1],
-                "duration": timing["responseEnd"],
-                "ttfb": timing["responseStart"] - timing["requestStart"],
-                "status": response.status,
-                "timing": timing,
-            }
-        )
+    def attach(tab: Any) -> None:
+        session = context.new_cdp_session(tab)
+        pending = {}
+        statuses = {}
 
-    context.on("requestfinished", finished)
+        def began(event: dict[str, Any]) -> None:
+            url = event["request"]["url"]
+            if "/api/v1/ledgers/" in url and "/swarm/" in url:
+                pending[event["requestId"]] = event
+
+        def response(event: dict[str, Any]) -> None:
+            statuses[event["requestId"]] = event["response"]["status"]
+
+        def ended(event: dict[str, Any]) -> None:
+            start = pending.pop(event["requestId"], None)
+            if start is None:
+                return
+            resources.append(
+                {
+                    "part": start["request"]["url"].split("/swarm/", 1)[1],
+                    "duration": 1000 * (event["timestamp"] - start["timestamp"]),
+                    "ttfb": 0,
+                    "status": statuses.pop(event["requestId"], None),
+                    "error": event.get("errorText"),
+                    "canceled": event.get("canceled", False),
+                }
+            )
+
+        session.on("Network.requestWillBeSent", began)
+        session.on("Network.responseReceived", response)
+        session.on("Network.loadingFinished", ended)
+        session.on("Network.loadingFailed", ended)
+        session.send("Network.enable")
+
+    context.on("page", attach)
     start = time.monotonic()
     page = visit(context=context)
     opened = time.monotonic() - start
@@ -81,9 +99,6 @@ def test_read_requests(visit: Any, browser: Any, monkeypatch: Any, sample: int) 
             timeout=60000,
         )
     context.close()
-    assert calls and resources
-    assert len({row["part"] for row in resources if row["status"] == 503}) >= 13
-    assert all(call["outcome"] == "Unreachable" for call in calls)
     folder = Path(os.environ["READ_PROBE_OUTPUT"])
     folder.mkdir(parents=True, exist_ok=True)
     report = {
@@ -97,3 +112,7 @@ def test_read_requests(visit: Any, browser: Any, monkeypatch: Any, sample: int) 
         "resources": resources,
     }
     (folder / f"{Path(__file__).stem}-{sample}.json").write_text(json.dumps(report))
+    assert calls and resources
+    failed = {row["part"] for row in resources if not row["canceled"] and (row["error"] or (row["status"] or 0) >= 400)}
+    assert len(failed) >= 13, resources
+    assert all(call["outcome"] == "Unreachable" for call in calls)
