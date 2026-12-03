@@ -570,6 +570,7 @@ def test_plan_grades_fragments_with_the_merge_base_checker_over_the_merge_base_f
         ("eng/pr", "origin/dev", "eng/pr"),
         ("dev", "origin/dev", "eng/one"),
         ("dev", "refs/remotes/origin/dev", "eng/one"),
+        ("dev", "dev", "eng/one"),
     ],
 )
 def test_plan_names_the_fragment_from_the_remote_branch_the_checkout_tracks_unless_it_is_the_base(

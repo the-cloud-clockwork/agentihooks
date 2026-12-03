@@ -86,17 +86,20 @@ def _comment_step(root: Path, revision: str, grade: Path) -> list[tuple[str, lis
 def _fragment_branch(root: Path, base: str) -> str:
     """Return the branch a push names its changelog fragment after, as CI names a pull request head.
 
-    That is the remote branch the checked out branch tracks, unless it tracks the ref base names, otherwise the checked
-    out branch; a detached HEAD names none.
+    That is the remote branch the checked out branch tracks, unless it tracks the ref base names, by its remote tracking
+    name or by its name on the remote, otherwise the checked out branch; a detached HEAD names none.
     """
     branch = _git(root, "branch", "--show-current")
     if not branch:
         return ""
     head = f"refs/heads/{branch}"
     upstream = _git(root, "for-each-ref", "--format=%(upstream)", head)
-    if not upstream or upstream == _git(root, "rev-parse", "--symbolic-full-name", base):
+    if not upstream:
         return branch
-    return _git(root, "for-each-ref", "--format=%(upstream:remoteref)", head).removeprefix("refs/heads/")
+    tracked = _git(root, "for-each-ref", "--format=%(upstream:remoteref)", head)
+    if _git(root, "rev-parse", "--symbolic-full-name", base) in (upstream, tracked):
+        return branch
+    return tracked.removeprefix("refs/heads/")
 
 
 def _fragment_step(root: Path, base: str, revision: str, grade: Path) -> list[tuple[str, list[str]]]:
