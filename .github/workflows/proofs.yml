@@ -92,10 +92,15 @@ jobs:
         uses: ./.github/actions/nats-server
       - name: Select the measured workflow setup implementation
         run: |
+          setup=(scripts/ci_wiring.py tests/test_ci_gate_workflow.py scripts/ci_mutation/runner.py)
           revision=$(git rev-parse HEAD)
           [[ "$MUTATION_STATS_VARIANT" != before ]] || revision=$(git merge-base "$MUTATION_STATS_BASE" HEAD)
+          if [[ "$MUTATION_STATS_VARIANT" == before ]] && git diff --quiet "$revision" HEAD -- "${setup[@]}"; then
+            echo "::error::Before leg setup files at $revision match HEAD; the pair would measure no change."
+            exit 1
+          fi
           echo "MUTATION_STATS_SETUP_REF=$revision" >> "$GITHUB_ENV"
-          for path in scripts/ci_wiring.py tests/test_ci_gate_workflow.py scripts/ci_mutation/runner.py; do
+          for path in "${setup[@]}"; do
             git cat-file -e "$revision:$path" || { echo "::error::The selected setup revision has no $path."; exit 1; }
             git show "$revision:$path" > "$path"
           done
