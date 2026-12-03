@@ -17,6 +17,8 @@ LINTED = ("hooks/", "scripts/", "tests/")
 ALLOWLIST = "tests/SIZE_ALLOWLIST.json"
 GRADER = "scripts/size_limits.py"
 TYPE_GRADER = "scripts/type_gate.py"
+FRAGMENTS = "changelog.d"
+FRAGMENT_GRADER = "scripts/ci_changelog_fragments.py"
 
 
 def _git(root: Path, *args: str) -> str:
@@ -71,6 +73,47 @@ def _comment_step(root: Path, revision: str, grade: Path) -> list[tuple[str, lis
     if not grader.is_file():
         grader = root / "scripts/no_comments.py"
     return [("Python comments", [sys.executable, "-I", str(grader), "--base", str(snapshot), "--head", str(root)])]
+
+
+def _fragment_branch(root: Path, base: str) -> str:
+    """Return the branch a push names its changelog fragment after, as CI names a pull request head.
+
+    That is the remote branch the checked out branch tracks, unless it tracks base, otherwise the checked out branch;
+    a detached HEAD names none.
+    """
+    branch = _git(root, "branch", "--show-current")
+    if not branch:
+        return ""
+    upstream, _, ref = _git(
+        root, "for-each-ref", "--format=%(upstream:short) %(upstream:remoteref)", f"refs/heads/{branch}"
+    ).partition(" ")
+    tracked = ref.removeprefix("refs/heads/")
+    return tracked if tracked and upstream != base else branch
+
+
+def _fragment_step(root: Path, base: str, revision: str, grade: Path) -> list[tuple[str, list[str]]]:
+    """Return the changelog fragment step graded as CI's lint job grades a pull request.
+
+    The merge base checker grades the head against only the merge base fragments, checked out through a private index.
+    """
+    if not _git(root, "ls-tree", revision, FRAGMENT_GRADER):
+        return []
+    branch = _fragment_branch(root, base)
+    if not branch:
+        print("ci_prepush: changelog fragments skipped; HEAD is on no branch to name the fragment from.")
+        return []
+    folder = grade / "fragments-base"
+    index = {**os.environ, "GIT_INDEX_FILE": f"{folder}.index"}
+    names = _git(root, "ls-tree", "-r", "-z", "--name-only", revision, FRAGMENTS, FRAGMENT_GRADER)
+    subprocess.check_call(["git", "-C", str(root), "read-tree", revision], env=index)
+    subprocess.check_output(
+        ["git", "-C", str(root), "checkout-index", "-z", "--stdin", f"--prefix={folder}/"],
+        input=names,
+        text=True,
+        env=index,
+    )
+    command = [sys.executable, "-I", str(folder / FRAGMENT_GRADER), "--base", str(folder), "--head", str(root)]
+    return [("changelog fragments", [*command, "--branch", branch])]
 
 
 def _type_step(root: Path, base: str, revision: str, grade: Path) -> list[tuple[str, list[str]]]:
@@ -153,6 +196,7 @@ def plan(root: Path, base: str, grade: Path) -> list[tuple[str, list[str]]]:
     steps = _lint_steps(root)
     steps.extend(_size_step(root, merge_base, grade))
     steps.extend(_comment_step(root, merge_base, grade))
+    steps.extend(_fragment_step(root, base, merge_base, grade))
     steps.extend(_type_step(root, base, merge_base, grade))
     from hooks.context.local_test_guard import local_tests_allowed
 

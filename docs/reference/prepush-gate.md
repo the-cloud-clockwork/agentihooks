@@ -7,9 +7,10 @@ nav_order: 44
 # Pre push gate
 
 `python -m scripts.ci_prepush` runs the cheap CI gates on the committed `HEAD`
-before a push: `ruff check`, `ruff format --check` and the size and complexity
-grader. `agentihooks swarm <id> publish` runs it after its commit and pushes
-only when it passes. The size stage grades the branch against the allowlist
+before a push: `ruff check`, `ruff format --check`, the size and complexity
+grader and the changelog fragment check. `agentihooks swarm <id> publish`
+runs it after its commit and pushes only when it passes. The size stage
+grades the branch against the allowlist
 and grader at the merge base of the branch and its base, so a unit the branch
 never touched does not fail the push after `dev` shrinks or removes that
 unit's allowlist entry.
@@ -28,6 +29,8 @@ ci_prepush: ruff check
 ci_prepush: ruff format
 ci_prepush: size limits
 412 units over a limit, 412 on the base allowlist, 0 errors
+ci_prepush: changelog fragments
+Changelog fragments: 1 added, 0 problems
 ci_prepush: every cheap gate passed on 1a2b3c4d5e6f; push it.
 ```
 
@@ -125,6 +128,32 @@ A branch whose merge with current `dev` grows a unit, or whose own allowlist
 file no longer matches that merged tree, fails there. See
 [Delivery tiers](delivery-tiers.md) for which tier runs each check.
 
+## How the changelog fragment stage names its branch
+
+The gate runs the changelog fragment check its merge base holds,
+`scripts/ci_changelog_fragments.py`, the check the pull request lint job runs
+as `Refuse changelog fragments named off the branch or opening without a
+section heading`. It checks out only `changelog.d/` and the check from the
+merge base through a private index and grades the branch tree against them:
+
+```bash
+python -I <grade>/fragments-base/scripts/ci_changelog_fragments.py \
+  --base <grade>/fragments-base --head <repo root> --branch <branch>
+```
+
+A fragment the branch adds under any name but `changelog.d/<branch>.md`, with
+`/` replaced by `-`, fails, and so does a new or changed fragment whose first
+line is no level three section heading. The branch is the one the pull request
+comes from: the remote branch the checked out branch tracks, which
+`agentihooks swarm <id> prepare` sets for a successor whose worktree branch
+differs from the pull request branch and `publish` sets with `push -u`, unless
+it tracks the base itself; otherwise the checked out branch. A branch without
+its own fragment still passes the gate; only the pull request run requires one.
+
+The stage is left out where the merge base holds no check, as in other fleet
+repositories, and on a detached `HEAD` with
+`ci_prepush: changelog fragments skipped; HEAD is on no branch to name the fragment from.`
+
 ## Troubleshooting
 
 | Symptom | Cause | Action |
@@ -134,6 +163,8 @@ file no longer matches that merged tree, fails there. See
 | The same refusal for a unit the branch never touched | The gate predates pull request 4770, or `scripts/ci_prepush` in the worktree is older than that change. | Merge `dev` into the branch once to take the gate change. |
 | `tests/SIZE_ALLOWLIST.json differs from the head's measurement` | The branch shrank or split a listed unit and left its entry. | Run `python -m scripts.size_limits --write`, commit the allowlist and run the gate again. |
 | The pre push gate passes but the pull request's size step fails | The merged tree with current `dev` grows a unit or changes the measurement. | Merge `dev` into the branch, fix the named unit or rewrite the allowlist, and push. |
+| `::error::changelog.d/<name>.md: a pull request from the branch <branch> adds its fragment as changelog.d/<branch>.md` | The branch adds its fragment under another name, or carries a fragment another branch added. | Rename the fragment to the path the message names, or merge `dev` when the other fragment already merged there. |
+| `::error::changelog.d/<name>.md: its first line is no section heading, ...` | The fragment opens without a level three heading. | Open it with `### Added`, `### Changed`, `### Deprecated`, `### Removed`, `### Fixed` or `### Security`. |
 | `ci_prepush: commit or set aside the tracked changes first; the gates grade HEAD.` | Tracked files are modified but not committed. | Commit them, then run the gate. |
 | `ci_prepush: missing gate tool ruff; interpreter: <path>` | The interpreter running the gate has no ruff. | Install the project dependencies into that interpreter. |
 
