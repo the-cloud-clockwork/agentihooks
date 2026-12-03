@@ -6,6 +6,6 @@
   "seam": "Swarm quota table in the real ledger browser shell with the routing payload",
   "tests": [
     "tests/swarm_ledger/test_quota_grid_layout.py::test_quota_cells_that_do_not_fit_end_in_an_ellipsis_with_their_text_on_hover",
-    "tests/swarm_ledger/test_quota_grid_layout.py::test_the_quota_table_turns_to_its_fixed_grid_at_the_design_record_desktop_width"
+    "tests/swarm_ledger/test_quota_grid_layout.py::test_the_quota_table_turns_to_its_fixed_grid_at_1024_where_the_design_record_tablet_width_ends"
   ]
 }

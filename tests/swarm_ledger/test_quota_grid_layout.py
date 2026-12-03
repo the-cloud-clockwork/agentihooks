@@ -19,19 +19,32 @@ TABLET = next(
     if point["name"] == "tablet"
 )
 CELLS = """
-() => [...document.querySelectorAll('#quota-table th, #quota-table td')].map((cell) => {
-  const style = getComputedStyle(cell);
-  const ink = document.createRange();
-  ink.selectNodeContents(cell);
-  return {
-    text: cell.textContent.replace(/\\s+/g, ' ').trim(),
-    tip: (window.ledgerTip(cell) || '').replace(/\\s+/g, ' ').trim(),
-    clipped: cell.scrollWidth > cell.clientWidth,
-    paintsOut: style.overflowX === 'visible' && ink.getBoundingClientRect().right > cell.getBoundingClientRect().right + 0.5,
-    ellipsis: style.overflowX === 'hidden' && style.textOverflow === 'ellipsis' && style.whiteSpace === 'nowrap',
-    control: Boolean(cell.querySelector('input, select, textarea')),
+() => {
+  const heads = [...document.querySelectorAll('#quota-table th')];
+  const nowrapEllipsis = (el) => {
+    const style = getComputedStyle(el);
+    return style.overflowX === 'hidden' && style.textOverflow === 'ellipsis' && style.whiteSpace === 'nowrap';
   };
-})
+  return [...document.querySelectorAll('#quota-table th, #quota-table td')].map((cell) => {
+    const style = getComputedStyle(cell);
+    const box = cell.getBoundingClientRect();
+    const ink = document.createRange();
+    ink.selectNodeContents(cell);
+    const inkRight = ink.getBoundingClientRect().right;
+    const painted = style.overflowX === 'visible' ? inkRight : Math.min(inkRight, box.right);
+    const next = heads.includes(cell) ? heads[heads.indexOf(cell) + 1] : null;
+    const clipped = [cell, ...cell.querySelectorAll('*')].filter((el) => !el.matches('.sr-only') && el.scrollWidth > el.clientWidth);
+    return {
+      text: cell.textContent.replace(/\\s+/g, ' ').trim(),
+      tip: (window.ledgerTip(cell) || '').replace(/\\s+/g, ' ').trim(),
+      paintsOut: painted > box.right + 0.5,
+      overlapsNext: Boolean(next) && painted > next.getBoundingClientRect().left + 0.5,
+      clipped: clipped.length > 0,
+      ellipsis: clipped.every((el) => !el.matches('input, select, textarea') && nowrapEllipsis(el)),
+      control: clipped.some((el) => el.matches('input, select, textarea') || Boolean(el.querySelector('input, select, textarea'))),
+    };
+  });
+}
 """
 
 
@@ -46,7 +59,7 @@ def test_quota_cells_that_do_not_fit_end_in_an_ellipsis_with_their_text_on_hover
     cells = page.tab.evaluate(CELLS)
     assert len(cells) == 13 * 5
     assert scroll[0] <= scroll[1], scroll
-    assert [cell["text"] for cell in cells if cell["paintsOut"]] == []
+    assert [cell["text"] for cell in cells if cell["paintsOut"] or cell["overlapsNext"]] == []
     assert [
         cell
         for cell in cells
@@ -55,7 +68,7 @@ def test_quota_cells_that_do_not_fit_end_in_an_ellipsis_with_their_text_on_hover
 
 
 @pytest.mark.feature("swarm-quota-grid-layout")
-def test_the_quota_table_turns_to_its_fixed_grid_at_the_design_record_desktop_width(
+def test_the_quota_table_turns_to_its_fixed_grid_at_1024_where_the_design_record_tablet_width_ends(
     routing_page: Callable[..., Any],
 ) -> None:
     page = routing_page(width=TABLET)
@@ -63,4 +76,4 @@ def test_the_quota_table_turns_to_its_fixed_grid_at_the_design_record_desktop_wi
     for width in (TABLET, TABLET + 1):
         page.tab.set_viewport_size({"width": width, "height": 1080})
         layouts.append(page.tab.eval_on_selector("#quota-table", "t => getComputedStyle(t).tableLayout"))
-    assert layouts == ["auto", "fixed"]
+    assert (TABLET + 1, layouts) == (1024, ["auto", "fixed"])
