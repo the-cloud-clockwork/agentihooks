@@ -14,7 +14,7 @@ def base_without_the_probe(dep: dict[str, Any], foreign: list[dict[str, Any]]) -
 
 def base_probing_another_branch(dep: dict[str, Any], other: str) -> str:
     branch = str(dep["branch"])
-    if _abandoned(dep, other):
+    if _abandoned(other):
         return _dev_base()
     # ruleid: park-fetches-unpushed-dependency-branch
     _fetch_origin(["git"], branch, f"cannot fetch {branch}")
@@ -23,7 +23,7 @@ def base_probing_another_branch(dep: dict[str, Any], other: str) -> str:
 
 def base_after_the_probe(dep: dict[str, Any], foreign: list[dict[str, Any]]) -> str:
     branch = str(dep["branch"])
-    if _merged_into_dev(dep) or dep in foreign or _abandoned(dep, branch):
+    if _merged_into_dev(dep) or dep in foreign or _abandoned(branch):
         return _dev_base()
     # ok: park-fetches-unpushed-dependency-branch
     _fetch_origin(["git"], branch, f"cannot fetch {branch}")
