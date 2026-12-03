@@ -80,14 +80,14 @@ class DepInputs:
     def metadata(self, operation: Callable[..., object], path: object, *args: object, **options: object) -> object:
         frame = sys._getframe(1)
         while frame is not None and frame.f_code.co_filename.endswith(
-            (*HELPERS, "<frozen genericpath>", "<frozen posixpath>")
+            (*HELPERS, "genericpath.py", "posixpath.py", "<frozen genericpath>", "<frozen posixpath>")
         ):
             frame = frame.f_back
-        if frame is not None and frame.f_code.co_filename != __file__ and not digesting(frame):
+        if frame is not None and frame.f_globals is not globals():
             if options.get("dir_fd") is not None:
                 self.escape(self.current[1], "metadata.dir_fd", frame)
             else:
-                self.audit("open", (path, None))
+                self.read(path, None, frame)
         return operation(path, *args, **options)
 
     def site_file(self) -> Path:
@@ -143,33 +143,35 @@ class DepInputs:
         return ""
 
     def audit(self, event: str, args: tuple) -> None:
-        test = self.current
         if event == "open":
-            path, mode = args[0], args[1]
-            if isinstance(path, os.PathLike):
-                path = os.fspath(path)
-            if isinstance(path, (str, bytes)) and (mode is None or not set(str(mode)) & set("wax")):
-                try:
-                    opened = os.path.abspath(os.fsdecode(path))
-                except OSError:
-                    return
-                if opened.startswith(self.own):
-                    return
-                if digesting(sys._getframe(1)):
-                    return
-                if opened.endswith(".py") and (test is self.shared or loading(sys._getframe(1))):
-                    return
-                owner = None
-                if self.collecting and opened.startswith(self.roots) and not opened.endswith((".py", ".pyc")):
-                    owner = self.importing(sys._getframe(1))
-                if owner is not None:
-                    self.collections.setdefault(owner, [set(), set()])[0].add(opened)
-                    return
-                self.fixture_read(opened, sys._getframe(1), test[0])
-                if self.collecting:
-                    self.loose.add(opened)
-        elif event in ESCAPES and (test is not self.shared or self.collecting):
-            self.escape(test[1], event, sys._getframe(1))
+            self.read(args[0], args[1], sys._getframe(1))
+        elif event in ESCAPES and (self.current is not self.shared or self.collecting):
+            self.escape(self.current[1], event, sys._getframe(1))
+
+    def read(self, path: object, mode: object, frame: FrameType | None) -> None:
+        test = self.current
+        if isinstance(path, os.PathLike):
+            path = os.fspath(path)
+        if isinstance(path, (str, bytes)) and (mode is None or not set(str(mode)) & set("wax")):
+            try:
+                opened = os.path.abspath(os.fsdecode(path))
+            except OSError:
+                return
+            if opened.startswith(self.own):
+                return
+            if digesting(frame):
+                return
+            if opened.endswith(".py") and (test is self.shared or loading(frame)):
+                return
+            owner = None
+            if self.collecting and opened.startswith(self.roots) and not opened.endswith((".py", ".pyc")):
+                owner = self.importing(frame)
+            if owner is not None:
+                self.collections.setdefault(owner, [set(), set()])[0].add(opened)
+                return
+            self.fixture_read(opened, frame, test[0])
+            if self.collecting:
+                self.loose.add(opened)
 
     def fixture_read(self, opened: str, frame: FrameType | None, reads: set[str]) -> None:
         owners = self.fixture_owners(frame) if opened.startswith(self.roots) else []
