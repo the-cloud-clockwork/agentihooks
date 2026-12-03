@@ -73,7 +73,24 @@
    "drain_left": 10
   },
   "sessions": {
-   "handoff_five": 5.0,
+   "five_hour_bands": [
+    [
+     60.0,
+     6
+    ],
+    [
+     40.0,
+     4
+    ],
+    [
+     10.0,
+     3
+    ],
+    [
+     5.0,
+     2
+    ]
+   ],
    "week_floor": 5.0,
    "hive_ceiling": 12,
    "hive_live_ms": 90000
