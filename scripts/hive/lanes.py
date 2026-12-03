@@ -98,7 +98,7 @@ def fit(store: Any, hive: str) -> Callable[[Envelope], bool]:
     return lambda event: readiness.fits(event, hive, capabilities)
 
 
-def spokes(store, bus, runtime, hive: str, taken: Iterable[str], held: dict) -> list[Spoke]:
+def spokes(store: Any, bus: Any, runtime: Any, hive: str, taken: Iterable[str], held: dict) -> list[Spoke]:
     current = []
     committed = next(iter(held.values())).committed if held else Committed()
     for slug in readiness.Source(store).slugs():

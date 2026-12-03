@@ -46,7 +46,7 @@ class MasterTasks:
         return None
 
 
-def spokes(store, bus, runtime, hive: str, held: dict[str, Spoke]) -> list[Spoke]:
+def spokes(store: Any, bus: Any, runtime: Any, hive: str, held: dict[str, Spoke]) -> list[Spoke]:
     slugs = store.slugs()
     for slug in slugs:
         if slug not in held:
