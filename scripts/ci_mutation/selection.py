@@ -19,6 +19,7 @@ from mutmut.utils.format_utils import get_mutant_name
 
 from scripts.ci_cpu_quota import quota_cpus
 from scripts.ci_cpu_quota import worker_count as quota_workers
+from scripts.ci_mutation import STARTED as PROCESS_STARTED
 from scripts.ci_mutation.killers import KillMemory
 from scripts.ci_mutation.mutant_shards import shard_names, shard_tests
 from scripts.ci_mutation.probe import SHARD_PLAN, read_probe_results, reuse_kills
@@ -40,7 +41,7 @@ if TYPE_CHECKING:
 GROUP = re.compile(r"xdist_group\(\s*(?:name\s*=\s*)?[\"']([^\"']+)[\"']")
 # This group only loads fakeredis once per xdist worker; it guards no shared resource.
 IMPORT_GROUPS = {"fakeredis"}
-STARTED = monotonic()
+STARTED = PROCESS_STARTED
 
 
 def changed_mutations(
