@@ -2,8 +2,8 @@
   "id": "focused-tests-proof-runs-parallel-legs",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-compat-contracts-parallel",
-  "behaviour": "A Proofs dispatch of the tests proof runs a plan job that checks the requested paths and splits them by recorded durations into at most six legs of about three hundred recorded seconds, keeping a file, its node ids and every path under a requested directory in one leg and a small request in one leg. A tests leg matrix job runs each leg with the focused steps, and each leg records its paths, the items pytest collected and the outcome counts. The job named tests needs the plan and every leg, republishes the leg reports as proof-reports, prints each leg's cases and the total, and is red unless the plan and every leg succeeded, the legs hold every requested path exactly once, each leg ran exactly its planned paths with nothing failed or errored, and every collected case reached an outcome.",
-  "seam": "scripts.ci_proof_legs plan, verdict and main, scripts.ci_proof_outcome record and counts, and the Proofs workflow tests-plan, tests-leg and tests jobs",
+  "behaviour": "A Proofs dispatch of the tests proof runs a plan job that checks the requested paths and splits them by recorded durations into at most six legs of about three hundred recorded seconds, keeping a file, its node ids and every path under a requested directory in one leg and a small request in one leg; paths compare with their file part in normal form, so a trailing slash or a dot segment selects the same recorded seconds and children. A tests leg matrix job runs each leg with the focused steps, and each leg records its paths, the items pytest collected and the outcome counts; a leg whose every case skipped passes its own check, and an internal error fails it. The job named tests needs the plan and every leg, republishes the leg reports as proof-reports, prints each leg's cases and the total, and is red unless the plan and every leg succeeded, the legs hold every requested path exactly once, each leg ran exactly its planned paths with nothing failed or errored, every collected case reached an outcome, and at least one case completed across the legs.",
+  "seam": "scripts.ci_proof_legs plan, normalized, verdict and main, scripts.ci_proof_outcome record, counts and main, and the Proofs workflow tests-plan, tests-leg and tests jobs",
   "tests": [
     "tests/test_ci_proofs.py::test_the_tests_plan_checks_the_paths_before_it_splits_them_into_legs",
     "tests/test_ci_proofs.py::test_each_leg_runs_its_planned_paths_with_the_focused_steps_and_its_own_artifacts",
@@ -34,6 +34,11 @@
     "tests/ci/test_proof_legs.py::test_a_red_leg_still_records_its_counts",
     "tests/ci/test_proof_legs.py::test_a_log_without_a_collection_line_records_no_items",
     "tests/ci/test_proof_legs.py::test_the_counts_name_each_number_by_every_word_after_it_on_the_last_summary",
-    "tests/ci/test_proof_legs.py::test_a_run_outside_a_leg_writes_no_record"
+    "tests/ci/test_proof_legs.py::test_a_run_outside_a_leg_writes_no_record",
+    "tests/test_ci_proofs.py::test_a_leg_whose_every_case_skipped_stays_green_and_records_its_cases",
+    "tests/ci/test_proof_legs.py::test_node_ids_of_one_file_share_one_leg_without_the_file_requested",
+    "tests/ci/test_proof_legs.py::test_a_directory_with_a_trailing_slash_or_dot_segment_groups_and_weighs_as_its_normal_form",
+    "tests/ci/test_proof_legs.py::test_a_skipped_only_leg_passes_while_some_leg_completed_a_case",
+    "tests/ci/test_proof_legs.py::test_a_leg_accepts_a_skipped_only_run_while_a_single_proof_needs_a_completed_case"
   ]
 }
