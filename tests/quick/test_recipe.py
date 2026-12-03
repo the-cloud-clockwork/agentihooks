@@ -410,6 +410,57 @@ def test_native_exec_preserves_routed_environment_and_literal_wrapper_prefix(tmp
     assert swarm.seats[1].command == command
 
 
+@pytest.mark.feature("custom-launch-command")
+@pytest.mark.parametrize("harness", ["claude", "codex"])
+def test_a_custom_launch_command_wins_over_the_wrapper_seat(tmp_path: Path, harness: str) -> None:
+    command = (TOOL, "two words", "$HOME;literal")
+    swarm = _swarm(tmp_path, command, harness)
+    environ = launch.environ(
+        {"AGENTIHOOKS_ROUTE_ACCOUNT": "alpha"},
+        tmp_path,
+        swarm,
+        swarm.seats[1],
+    )
+    override_env = {
+        "claude": "AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CC",
+        "codex": "AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CX",
+    }[harness]
+    other_env = {
+        "claude": "AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CX",
+        "codex": "AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CC",
+    }[harness]
+    environ = {**environ, override_env: "custom-alias", other_env: "ignored-alias", "SHELL": "/bin/sh"}
+    received: list[tuple[str, list[str], dict[str, str]]] = []
+
+    def execute(binary: str, argv: list[str], child: Mapping[str, str]) -> None:
+        received.append((binary, argv, dict(child)))
+
+    native = ["native", "--model", "chosen", "opening prompt"]
+    recipe.execute_native(harness, native, environ, execvpe=execute)
+    [(binary, argv, child)] = received
+    assert binary == "/bin/sh"
+    assert argv == ["/bin/sh", "-lic", 'custom-alias "$@"', "agentihooks-custom", "--model", "chosen", "opening prompt"]
+    assert recipe.PROMPT_ENV not in child
+    assert child["AGENTIHOOKS_ROUTE_ACCOUNT"] == "alpha"
+
+
+@pytest.mark.feature("custom-launch-command")
+def test_a_blank_custom_launch_command_is_treated_as_unset(tmp_path: Path) -> None:
+    command = (TOOL, "two words")
+    swarm = _swarm(tmp_path, command, "claude")
+    environ = launch.environ({}, tmp_path, swarm, swarm.seats[1])
+    environ = {**environ, "AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CC": "   "}
+    received: list[tuple[str, list[str], dict[str, str]]] = []
+
+    def execute(binary: str, argv: list[str], child: Mapping[str, str]) -> None:
+        received.append((binary, argv, dict(child)))
+
+    native = ["native", "--model", "chosen"]
+    recipe.execute_native("claude", native, environ, execvpe=execute)
+    [(binary, argv, _)] = received
+    assert binary == TOOL and argv == [*command, *native[1:]]
+
+
 @pytest.mark.feature("quick-local-command")
 def test_the_program_launcher_stops_when_its_directory_is_missing(tmp_path: Path) -> None:
     import subprocess

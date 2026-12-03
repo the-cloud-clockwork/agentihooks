@@ -11,7 +11,7 @@ from unittest.mock import Mock
 import pytest
 from nats.js.errors import BucketNotFoundError
 
-from scripts import session_bands, updater
+from scripts import updater
 from scripts.hive import account_slots, daemon, registry
 
 pytestmark = pytest.mark.unit
@@ -1741,7 +1741,7 @@ def test_subscription_records_include_caps_unknown_readings_and_login(observatio
         {"harness": "claude", "account": name, "kind": kind, "cap": cap}
         for name, kind, cap in sorted(
             [
-                ("one", "subscription", 4),
+                ("one", "subscription", 12),
                 ("unobserved", "subscription", 0),
                 (daemon.account_sessions.UNROUTED, "interactive", 0),
             ]
@@ -1790,36 +1790,36 @@ def test_stale_claude_reading_does_not_advertise_capacity(observations):
 @pytest.mark.parametrize(
     ("environ", "high", "near"),
     [
-        ({"AH_CC_TOKEN_high": "first", "AH_CC_TOKEN_near": "second"}, 11, 2),
+        ({"AH_CC_TOKEN_high": "first", "AH_CC_TOKEN_near": "second"}, 12, 0),
         (
             {"AH_CC_TOKEN_high": "first", "AH_CC_TOKEN_near": "second", "AGENTIHOOKS_HIVE_SESSION_CEILING": "8"},
-            7,
-            2,
+            8,
+            0,
         ),
     ],
 )
-def test_hive_worker_caps_admit_more_at_high_quota_and_fewer_near_a_limit(
-    observations, monkeypatch, environ, high, near
-):
+@pytest.mark.feature("worker-cap-exhaustion")
+def test_hive_worker_caps_run_to_the_ceiling_until_exhausted(
+    observations: Any, monkeypatch: pytest.MonkeyPatch, environ: dict[str, str], high: int, near: int
+) -> None:
     monkeypatch.setattr(daemon.balancer.operator_env, "block_tokens", lambda: {})
     window = observations.QuotaWindow
     observations.cached_observations.return_value = [
         (120, observations.ProbeResult("high", "allowed", "OK", 60, window(4, 1000), window(2, 2000))),
-        (120, observations.ProbeResult("near", "allowed", "OK", 60, window(92, 1000), window(2, 2000))),
+        (120, observations.ProbeResult("near", "allowed", "OK", 60, window(96, 1000), window(2, 2000))),
     ]
     slots, _ = daemon._subscriptions(environ, {"claude": {}, "codex": {}}, 122)
     assert slots == [
         {"harness": "claude", "account": "high", "kind": "subscription", "cap": high},
         {"harness": "claude", "account": "near", "kind": "subscription", "cap": near},
     ]
-    assert high > session_bands.TOP_BAND > near
 
 
 @pytest.mark.parametrize(
     ("environ", "expected"),
     [
-        ({"AH_CC_TOKEN_one": "same", "AH_CC_TOKEN_two": "same"}, [("one", 4)]),
-        ({"AH_CC_TOKEN_one": "first", "AH_CC_TOKEN_two": "second"}, [("one", 4), ("two", 0)]),
+        ({"AH_CC_TOKEN_one": "same", "AH_CC_TOKEN_two": "same"}, [("one", 12)]),
+        ({"AH_CC_TOKEN_one": "first", "AH_CC_TOKEN_two": "second"}, [("one", 12), ("two", 0)]),
     ],
 )
 def test_token_names_holding_one_token_report_one_slot(observations, monkeypatch, environ, expected):
