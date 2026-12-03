@@ -38,6 +38,43 @@ def test_proofs_dispatch_cannot_satisfy_required_tests() -> None:
     assert "proof" not in required[True]["workflow_dispatch"]["inputs"]
 
 
+@pytest.mark.feature("focused-tests-proof-keeps-one-verdict-job-named-tests")
+def test_the_tests_proof_keeps_one_single_job_named_tests_as_its_verdict() -> None:
+    jobs = _workflow()["jobs"]
+    assert [key for key, job in jobs.items() if job.get("name", key) == "tests"] == ["tests"]
+    verdict = jobs["tests"]
+    assert "inputs.proof == 'tests'" in verdict["if"]
+    assert {"strategy", "continue-on-error"}.isdisjoint(verdict)
+
+
+def test_staged_compatibility_admits_only_a_successful_job_named_exactly_tests(
+    name: str, conclusion: str, head: str, admitted: bool
+) -> None:
+    from scripts.swarm import staged_compatibility
+    from scripts.swarm.store import SwarmError
+
+    verdict = _workflow()["jobs"]["tests"]
+    job = {"id": 1, "name": name, "status": "completed", "conclusion": conclusion, "head_sha": head}
+    proof = {"contracts": [verdict.get("name", "tests")]}
+
+    def read(path: str) -> dict[str, object]:
+        return {"total_count": 1, "jobs": [job]}
+
+    if admitted:
+        staged_compatibility.contracts(proof, "repos/o/r/actions/runs/1", "a" * 40, read)
+    else:
+        with pytest.raises(SwarmError, match="missing successful contract jobs: tests$"):
+            staged_compatibility.contracts(proof, "repos/o/r/actions/runs/1", "a" * 40, read)
+
+
+@pytest.mark.feature("focused-tests-proof-keeps-one-verdict-job-named-tests")
+@pytest.mark.parametrize("proof", ["tests-docker", "coverage-carry"])
+def test_the_docker_and_coverage_carry_proofs_stay_single_jobs(proof: str) -> None:
+    job = _workflow()["jobs"][proof]
+    assert job["if"] == f"inputs.proof == '{proof}'"
+    assert {"strategy", "needs", "continue-on-error"}.isdisjoint(job)
+
+
 @pytest.mark.parametrize(
     ("paths", "code"),
     [
