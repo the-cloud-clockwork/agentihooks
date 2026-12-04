@@ -1,0 +1,25 @@
+{
+  "id": "seat-durable-consumer",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2938",
+  "behaviour": "Each seat has one durable inbox consumer per swarm that the seat's successor sessions share, while other seats and swarms keep their own and an item id sent in one swarm is refused in another. A delivered item stays unacknowledged until the session holding its latest delivery confirms that exact receipt: a forged, stale, conflicting, repeated or foreign mailbox receipt never acknowledges it, each item in a batch carries its own claim, and a claim conflict on redelivery leaves the item available to a later fetch. A send retried after a publish failure or a lost publish response returns the original event with its first timestamp and refuses changed content, and a confirmation whose acknowledgement was lost holds or can be retried, so the replay is never shown to a successor and confirmed work never repeats.",
+  "seam": "scripts.inbox.bus SeatInbox.send and SeatInbox.consumer, SeatConsumer.fetch and SeatConsumer.confirm over the in memory event bus of scripts.events.memory with a ten millisecond ack wait",
+  "tests": [
+    "tests/inbox/test_bus.py::test_one_consumer_is_shared_by_successor_sessions_and_seats_are_isolated",
+    "tests/inbox/test_bus.py::test_delivery_is_unacked_until_its_receiving_session_confirms",
+    "tests/inbox/test_bus.py::test_send_retries_keep_the_original_event_and_refuse_changed_content",
+    "tests/inbox/test_bus.py::test_a_publish_failure_can_be_retried_with_the_same_id",
+    "tests/inbox/test_bus.py::test_confirmation_survives_a_lost_ack_and_replay_is_not_shown",
+    "tests/inbox/test_bus.py::test_a_forged_confirmation_cannot_change_the_claim",
+    "tests/inbox/test_bus.py::test_confirmation_can_be_retried_after_its_ack_failed",
+    "tests/inbox/test_bus.py::test_conflicting_claims_and_confirmations_do_not_ack_unconfirmed_work",
+    "tests/inbox/test_bus.py::test_repeated_delivery_of_one_attempt_cannot_be_claimed_twice",
+    "tests/inbox/test_bus.py::test_receipts_cannot_be_confirmed_for_another_mailbox_or_unknown_item",
+    "tests/inbox/test_bus.py::test_the_saved_envelope_preserves_the_full_message_and_first_timestamp",
+    "tests/inbox/test_bus.py::test_swarms_have_distinct_durables_and_send_ids_cannot_cross_swarms",
+    "tests/inbox/test_bus.py::test_altering_a_receipt_address_cannot_confirm_another_mailbox",
+    "tests/inbox/test_bus.py::test_each_message_in_a_seat_batch_has_its_own_claim",
+    "tests/inbox/test_bus.py::test_a_redelivery_claim_conflict_keeps_work_available",
+    "tests/inbox/test_bus.py::test_a_lost_publish_response_does_not_repeat_confirmed_work"
+  ]
+}

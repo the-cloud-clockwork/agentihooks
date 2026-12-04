@@ -1,0 +1,26 @@
+{
+  "id": "inbox-wake-hub-timers",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2938",
+  "behaviour": "The hub InboxWake reactor runs each inbox item's wake and escalation ladder on durable deadline timers without the tick: it wakes an idle pane up to three times one window apart and then escalates to the master and then the operator, escalates a busy pane without typing into it and sends master mail straight to the operator. The reactors the configured hub registry builds deliver these wakes through HubRunner while a second hub stands by, and the default reactor uses the service ledger and a stable timer namespace. A restarted reactor or timer service, a duplicate arrival and a stale, forged or replayed expiry never repeat or advance a wake, and a next deadline whose publication failed is republished from its persisted state. Provider outage time is left out of the wake window, and a partial outage keeps the remaining window; an unconfirmed delivery stays delivered inside its confirmation window, then is requeued and keeps its timer retries; and seat mail waits for an occupant and times its window from the binding, unless its swarm is stopped.",
+  "seam": "scripts.hub.inbox_wake.InboxWake handle, reactor and expiry_reactor with scripts.hub.timers.Timers, run directly and through scripts.hub.runner.HubRunner over scripts.hub.registry.configured, on the in memory event bus with a fakeredis inbox store and fake herdr and ledger",
+  "tests": [
+    "tests/hub/test_inbox_wake.py::test_timer_retries_three_wakes_then_escalates_to_master_and_operator_without_tick",
+    "tests/hub/test_inbox_wake.py::test_busy_pane_escalates_on_timer_and_never_receives_typed_input",
+    "tests/hub/test_inbox_wake.py::test_master_mail_uses_timer_to_escalate_straight_to_operator",
+    "tests/hub/test_inbox_wake.py::test_timer_restart_and_duplicate_arrival_do_not_repeat_wakes",
+    "tests/hub/test_inbox_wake.py::test_unconfirmed_delivery_requeues_and_keeps_timer_retries_without_tick",
+    "tests/hub/test_inbox_wake.py::test_persisted_next_deadline_is_republished_after_publish_failure",
+    "tests/hub/test_inbox_wake.py::test_production_reactors_drive_wakes_through_hub_delivery",
+    "tests/hub/test_inbox_wake.py::test_outage_time_is_excluded_before_timer_retry",
+    "tests/hub/test_inbox_wake.py::test_unoccupied_seat_waits_for_binding_before_wake_and_escalation",
+    "tests/hub/test_inbox_wake.py::test_stale_expiry_and_duplicate_arrival_preserve_the_next_timer",
+    "tests/hub/test_inbox_wake.py::test_configured_hub_routes_arrivals_and_expiry_using_its_clock",
+    "tests/hub/test_inbox_wake.py::test_default_hub_ledger_uses_service_identity_and_stable_timer_namespace",
+    "tests/hub/test_inbox_wake.py::test_unknown_expiry_cause_or_version_cannot_advance_a_message",
+    "tests/hub/test_inbox_wake.py::test_late_first_expiry_keeps_a_delivery_inside_its_custom_confirmation_window",
+    "tests/hub/test_inbox_wake.py::test_partial_outage_keeps_the_remaining_window_instead_of_restarting_it",
+    "tests/hub/test_inbox_wake.py::test_seat_binding_mid_window_uses_the_binding_clock",
+    "tests/hub/test_inbox_wake.py::test_stopped_swarm_seat_mail_does_not_wait_for_an_unavailable_successor"
+  ]
+}
