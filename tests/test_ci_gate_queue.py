@@ -465,6 +465,14 @@ def test_the_early_gate_refuses_a_gate_that_names_no_needs() -> None:
         ci_gate_queue.normalize(workflows)
 
 
+@pytest.mark.feature("protected-grader-lab-poll-split")
+@pytest.mark.parametrize("lab", [(), ("lab-verdict",), ("lab-verdict", "lab-poll")])
+def test_the_early_gate_accepts_the_lab_verdict_and_lab_poll_needs(lab: tuple[str, ...]) -> None:
+    inventory = ci_gate_queue.REQUIRED | ci_gate_queue.SKIPPED | {"unit", "unit-lost", "unit-rerun", "queue-fail-fast"}
+    workflows = _reviewed_pair(sorted(inventory | set(lab)))
+    assert ci_gate_queue.normalize(workflows)["test.yml"]["jobs"]["gate-required"]["name"] == "Gate — Required"
+
+
 def test_pending_originals_wait_without_misclassifying_started_recovery():
     jobs = complete()
     next(job for job in jobs if job["name"] == "unit (3.12, 7)").update(status="in_progress", conclusion=None)
