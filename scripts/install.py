@@ -32,6 +32,7 @@ from scripts.cli_delegates import delegated_cli
 from scripts.cli_help import USAGE as _USAGE_TEXT
 from scripts.cli_parser import ArgumentParser
 from scripts.profiles import bundles
+from scripts.routing.envs import claude_command as _claude_command
 from scripts.targets import DEFAULT_TARGET, SUPPORTED_TARGETS, get_adapter, resolve_target
 from scripts.targets._common import LEGACY_MCP_SERVER_NAMES, MCP_SERVER_NAME
 
@@ -5313,13 +5314,6 @@ def _write_route_report(path: str, **fields: str) -> None:
     os.replace(temporary, target)
 
 
-def _claude_command(claude_bin: str, extra_args: list[str]) -> list[str]:
-    # --dangerously-skip-permissions overrides a named --permission-mode; the allow form keeps bypass reachable.
-    named = any(arg == "--permission-mode" or arg.startswith("--permission-mode=") for arg in extra_args)
-    skip = "--allow-dangerously-skip-permissions" if named else "--dangerously-skip-permissions"
-    return [claude_bin, skip, *extra_args]
-
-
 def cmd_claude(extra_args: list[str]) -> None:
     from hooks.context.account_sessions import sessions_by_account
     from scripts.claude_quota_balancer import (
@@ -5334,10 +5328,9 @@ def cmd_claude(extra_args: list[str]) -> None:
     from scripts.hive.account_slots import execute
     from scripts.master_claude_login import _token_lock
     from scripts.quick.recipe import execute_native as _exec
+    from scripts.routing import launch_preference
 
-    fallback_flag = "--agentihooks-fallback-bare"
-    fallback_bare = fallback_flag in extra_args
-    extra_args = [argument for argument in extra_args if argument != fallback_flag]
+    extra_args = [argument for argument in extra_args if argument != "--agentihooks-fallback-bare"]
     excluded, extra_args = _extract_internal_values(extra_args, "--agentihooks-exclude")
     reports, extra_args = _extract_internal_values(extra_args, "--agentihooks-report")
     report = reports[-1] if reports else ""
@@ -5350,6 +5343,8 @@ def cmd_claude(extra_args: list[str]) -> None:
     claude_bin = shutil.which("claude") or "claude"
     include_fable = route_requires_fable(extra_args, CLAUDE_HOME / "settings.json")
     route_lock = _token_lock(os.environ)
+    automatic = not route
+    route = (automatic and launch_preference.resolve("claude", os.environ)) or route
     try:
         if route in ROUTE_LAUNCHERS:
             if route != "interactive":
@@ -5367,7 +5362,8 @@ def cmd_claude(extra_args: list[str]) -> None:
             )
         )
     except RoutingError as exc:
-        if fallback_bare and not route:
+        launch_preference.remember_if(automatic, "claude", "bare", os.environ)
+        if automatic:
             print(f"[agenti] router unavailable ({exc}); launching bare Claude", file=sys.stderr, flush=True)
             _write_route_report(report, status="bare", error=str(exc))
             os.environ.pop("AGENTIHOOKS_ROUTE_ACCOUNT", None)
@@ -5378,6 +5374,7 @@ def cmd_claude(extra_args: list[str]) -> None:
             print(render_table(exc.results, include_fable=include_fable), file=sys.stderr)
         _write_route_report(report, status="failed", error=str(exc))
         raise SystemExit(3) from exc
+    launch_preference.remember_if(automatic, "claude", "pool", os.environ)
     _write_route_report(report, status="routed", account=decision.account, placement="forced" if route else "open")
     print(
         f"[agenti] account={decision.account} route=forced" if route else format_selection(decision, include_fable),

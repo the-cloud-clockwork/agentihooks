@@ -18,5 +18,4 @@ rules:
           $HERDR = HerdrRuntime(...)
           ...
           LocalHerdrRuntime($HERDR)
-      - pattern: session_bands.scaled_cap(...)
       - pattern: session_bands.hive_ceiling(...)

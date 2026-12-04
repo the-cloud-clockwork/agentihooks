@@ -29,8 +29,6 @@ def test_a_missing_week_reading_has_no_cap():
 def test_a_missing_five_hour_window_caps_from_the_week_alone():
     assert session_bands.cap(None, 50) == session_bands.TOP_BAND
     assert session_bands.cap(None, 4.9) == 0
-    assert session_bands.scaled_cap(None, 50, 20) == 10
-    assert session_bands.scaled_cap(None, 4.9, 20) == 0
 
 
 def test_todays_claude_accounts_and_codex():
@@ -125,33 +123,6 @@ def test_only_a_reset_still_ahead_counts_as_upcoming():
 
 
 @pytest.mark.parametrize(
-    ("five_left", "week_left", "ceiling", "seats"),
-    [
-        (100, 100, 12, 12),
-        (96, 100, 12, 11),
-        (96, 80, 12, 9),
-        (96, 38, 12, 6),
-        (50, 50, 12, 6),
-        (35, 60, 12, 4),
-        (20, 90, 12, 3),
-        (9.9, 90, 12, 2),
-        (4.9, 90, 12, 0),
-        (96, 4.9, 12, 0),
-        (100, 100, 20, 20),
-        (100, 100, 4, 4),
-        (100, 100, 0, 0),
-    ],
-)
-def test_a_hive_cap_grows_with_the_smaller_window_under_the_ceiling(five_left, week_left, ceiling, seats):
-    assert session_bands.scaled_cap(five_left, week_left, ceiling) == seats
-
-
-def test_a_hive_cap_without_a_week_reading_is_unknown():
-    assert session_bands.scaled_cap(None, None, 12) is None
-    assert session_bands.scaled_cap(50, None, 12) is None
-
-
-@pytest.mark.parametrize(
     ("environ", "ceiling"),
     [
         ({}, 12),
@@ -163,3 +134,24 @@ def test_a_hive_cap_without_a_week_reading_is_unknown():
 )
 def test_the_hive_ceiling_comes_from_the_environment(environ, ceiling):
     assert session_bands.hive_ceiling(environ) == ceiling
+
+
+@pytest.mark.feature("worker-cap-exhaustion")
+def test_a_worker_with_quota_left_takes_the_full_ceiling_not_a_band() -> None:
+    assert session_bands.worker_cap(96, 98, {}) == 12
+    assert session_bands.worker_cap(6, 98, {}) == 12
+    assert session_bands.worker_cap(None, 98, {}) == 12
+    assert session_bands.worker_cap(96, 98, {"AGENTIHOOKS_HIVE_SESSION_CEILING": "20"}) == 20
+
+
+@pytest.mark.feature("worker-cap-exhaustion")
+def test_an_exhausted_worker_account_still_refuses() -> None:
+    assert session_bands.worker_cap(4.9, 98, {}) == 0
+    assert session_bands.worker_cap(96, 4.9, {}) == 0
+    assert session_bands.worker_cap(96, None, {}) is None
+
+
+@pytest.mark.feature("worker-cap-exhaustion")
+def test_a_worker_exactly_at_a_floor_still_runs() -> None:
+    assert session_bands.worker_cap(96, session_bands.WEEK_FLOOR, {}) == 12
+    assert session_bands.worker_cap(session_bands.HANDOFF_FIVE, 98, {}) == 12
