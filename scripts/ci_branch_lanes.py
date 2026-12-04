@@ -235,7 +235,9 @@ def problems(workflow: object, baseline: object = None, ancestor: object = None)
         return ["has no jobs mapping"]
     found_events = events(cast(dict[Any, Any], workflow))
     on = found_events[0] if len(found_events) == 1 else None
-    if on == "pull_request_target" or isinstance(on, (list, dict)) and list(on) == ["pull_request_target"]:
+    if on == "pull_request_target" or isinstance(on, (list, dict)) and list(
+        cast("list[Any] | dict[Any, Any]", on)
+    ) == ["pull_request_target"]:
         return []
     trusted = (
         cast(dict[Any, Any], baseline)
