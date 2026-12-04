@@ -31,6 +31,7 @@
     "tests/swarm/test_master_loop.py::test_the_blockers_name_every_check_the_queue_the_release_and_each_open_dependency",
     "tests/swarm/test_master_loop.py::test_the_item_text_lists_every_row_of_every_section",
     "tests/tick/steps/test_master_loop.py::test_the_store_inbox_keeps_the_information_only_mark_on_an_identified_item",
-    "tests/tick/steps/test_master_loop.py::test_a_pass_reads_the_owner_hive_heartbeat_through_the_store_and_a_view_without_snapshots"
+    "tests/tick/steps/test_master_loop.py::test_a_pass_reads_the_owner_hive_heartbeat_through_the_store_and_a_view_without_snapshots",
+    "tests/swarm/test_master_loop.py::test_an_inbox_answer_that_is_no_item_keeps_the_window_open"
   ]
 }

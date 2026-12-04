@@ -12,6 +12,8 @@ from scripts.inbox.outbox import stable_id
 from scripts.swarm import master_loop, ready, stall_watch
 from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.store import AgentRecord
+from scripts.tick.adapters.fakes import FakeInbox
+from scripts.tick.deadline import Deadline
 
 pytestmark = pytest.mark.unit
 
@@ -293,6 +295,15 @@ def test_the_item_identity_is_fixed_per_swarm_and_window() -> None:
     assert master_loop.item_id(SLUG, "5") != first[0]
     assert master_loop.ref(SLUG, "5") == f"{SLUG}:master-loop:5"
     assert master_loop.item_id("other", None) != first[0]
+
+
+@pytest.mark.feature("master-loop-seat-inbox")
+def test_an_inbox_answer_that_is_no_item_keeps_the_window_open() -> None:
+    held = master_loop.item_id(SLUG, None)
+    assert master_loop.deliver(FakeInbox(), Deadline.after(5), SLUG, None, "duties") == (
+        False,
+        f"message {held} holds another item; the master loop window stays open",
+    )
 
 
 @pytest.mark.feature("master-loop-seat-inbox")
