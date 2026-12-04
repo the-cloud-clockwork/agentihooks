@@ -189,6 +189,7 @@ jobs:
             /scripts/__init__.py
             /scripts/gh_config.py
             /scripts/ci_runner_trust.py
+            /.github/workflows/trusted-actors.json
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Mint the organization App token
@@ -270,9 +271,12 @@ def source(event: str = "pull_request", **fields: Any) -> ci_runner_trust.Source
 
 
 def decide(
-    case: ci_runner_trust.Source, answers: dict[str, tuple[int, object]] | None = None, pool: str = "light"
+    case: ci_runner_trust.Source,
+    answers: dict[str, tuple[int, object]] | None = None,
+    pool: str = "light",
+    actors: list[str] = ACTORS,
 ) -> tuple[str, str]:
-    admission = ci_runner_trust.admit(case, pool, github(TRUSTED if answers is None else answers))
+    admission = ci_runner_trust.admit(case, pool, github(TRUSTED if answers is None else answers), actors)
     assert (admission.repository, admission.commit) == (case.repository, case.sha)
     return admission.runner, admission.reason
 
@@ -323,6 +327,13 @@ def executor() -> dict[Any, Any]:
 def caller(uses: str = ci_runner_trust.EXECUTOR, **inputs: object) -> dict[Any, Any]:
     called = {"pool": "standard", "command": "pytest -q", **inputs}
     return {"on": {"pull_request": {}}, "jobs": {"unit": {"uses": uses, "with": called, "secrets": "inherit"}}}
+
+
+def protect(root: Path, text: str = "") -> Path:
+    path = root / ci_runner_trust.ACTORS
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text or json.dumps({"actors": ACTORS, "queue_actor": QUEUE}))
+    return root
 
 
 def test_a_job_taking_its_runner_from_admission_outside_the_executor_is_red() -> None:
@@ -449,6 +460,20 @@ def test_untrusted_sources_fall_back_to_hosted(
 
 
 @pytest.mark.feature("runner-trust-admission-event-provenance")
+@pytest.mark.parametrize("app", ["agenticore-app[bot]", "tcc-main-ci[bot]"])
+def test_an_app_the_protected_actor_list_drops_falls_back_to_hosted(app: str) -> None:
+    seen: list[str] = []
+    listed = [actor for actor in ACTORS if actor != app]
+    case = source(actor=app, triggering_actor=app, payload={"pull_request": pull(8, app)})
+    admission = ci_runner_trust.admit(case, "light", github(TRUSTED, seen), listed)
+    assert (admission.runner, admission.reason) == (
+        "ubuntu-latest",
+        f"{app} is not an organization member or a verified organization App",
+    )
+    assert seen == []
+
+
+@pytest.mark.feature("runner-trust-admission-event-provenance")
 @pytest.mark.parametrize("event", ["pull_request_target", "workflow_run", "issue_comment", "check_suite", ""])
 def test_unknown_and_untrusted_events_fall_back_to_hosted(event: str) -> None:
     reason = f"the {event or 'unnamed'} event never reaches a home lab runner"
@@ -486,7 +511,7 @@ def test_admission_holds_its_identity_repository_pool_and_commit(
 ) -> None:
     seen: list[str] = []
     case = source(**fields)
-    admission = ci_runner_trust.admit(case, pool, github(TRUSTED, seen))
+    admission = ci_runner_trust.admit(case, pool, github(TRUSTED, seen), ACTORS)
     assert admission == ci_runner_trust.Admission("ubuntu-latest", case.repository, case.sha, reason)
     assert seen == []
 
@@ -511,7 +536,7 @@ def test_api_errors_fall_back_to_hosted(error: Exception, case: ci_runner_trust.
     def failing(path: str) -> tuple[int, object]:
         raise error
 
-    admission = ci_runner_trust.admit(case, "light", failing)
+    admission = ci_runner_trust.admit(case, "light", failing, ACTORS)
     assert admission == ci_runner_trust.Admission(
         "ubuntu-latest", REPOSITORY, COMMIT, f"provenance could not be proven: {error!r}"
     )
@@ -791,6 +816,16 @@ def test_protected_execution_lookalike_calls_are_red(workflow: dict[Any, Any]) -
     ]
 
 
+@pytest.mark.feature("runner-trust-executor-calls")
+def test_jobs_after_a_protected_execution_call_are_still_graded() -> None:
+    workflow = caller()
+    workflow["jobs"]["build"] = {"runs-on": "anton-oss", "steps": []}
+    problems = ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: executor(), "tests.yml": workflow}, ACTORS)
+    assert problems == [
+        "tests.yml/build: runner trust requires protected actors, triggering actor, same repository and no target event"
+    ]
+
+
 @pytest.mark.feature("runner-trust-admit-command")
 def test_the_admit_command_writes_the_admission_outputs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -833,7 +868,8 @@ def test_the_admit_command_writes_the_admission_outputs(
     }
     for name, value in environ.items():
         monkeypatch.setenv(name, value)
-    assert ci_runner_trust.main(["--admit"]) == 0
+    protect(tmp_path)
+    assert ci_runner_trust.main(["--root", str(tmp_path), "--admit"]) == 0
     assert outputs.read_text() == f"earlier=kept\nrunner=anton-oss-batch\nrepository={REPOSITORY}\ncommit={COMMIT}\n"
     assert capsys.readouterr().out == f"Admission: anton-oss-batch for {REPOSITORY} at {COMMIT}: admitted\n"
     headers = [
@@ -907,9 +943,79 @@ def test_the_admit_command_falls_back_to_hosted_without_proof(
         "GH_TOKEN": token,
         "GITHUB_OUTPUT": str(outputs),
     }
-    assert ci_runner_trust.admit_command(environ) == 0
+    assert ci_runner_trust.admit_command(environ, protect(tmp_path)) == 0
     assert outputs.read_text() == f"runner={runner}\nrepository={REPOSITORY}\ncommit={COMMIT}\n"
     assert capsys.readouterr().out == f"Admission: {runner} for {REPOSITORY} at {COMMIT}: {reason}\n"
+
+
+def admit_in(root: Path, event: str | None, policy: str | None, missing: str = "") -> tuple[str, str, str]:
+    path = root / "event.json"
+    if event is not None:
+        path.write_text(event)
+    if policy is not None:
+        protect(root, policy)
+    environ = {
+        "GITHUB_EVENT_NAME": "pull_request",
+        "GITHUB_EVENT_PATH": str(path),
+        "GITHUB_REPOSITORY": REPOSITORY,
+        "GITHUB_SHA": COMMIT,
+        "GITHUB_REF": "refs/pull/7/merge",
+        "GITHUB_ACTOR": "nestorcolt",
+        "GITHUB_TRIGGERING_ACTOR": "nestorcolt",
+        "JOB_WORKFLOW_REF": ci_runner_trust.EXECUTOR,
+        "POOL": "light",
+        "GH_TOKEN": "",
+        "GITHUB_OUTPUT": str(root / "outputs"),
+    }
+    environ.pop(missing, None)
+    assert ci_runner_trust.admit_command(environ, root) == 0
+    repository, commit = environ.get("GITHUB_REPOSITORY", ""), environ.get("GITHUB_SHA", "")
+    return (root / "outputs").read_text(), repository, commit
+
+
+@pytest.mark.feature("runner-trust-admit-command")
+@pytest.mark.parametrize("event", [None, "{", "[]", '"pull_request"'])
+def test_the_admit_command_falls_back_to_hosted_without_an_event_object(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], event: str | None
+) -> None:
+    outputs, _, _ = admit_in(tmp_path, event, "")
+    assert outputs == f"runner=ubuntu-latest\nrepository={REPOSITORY}\ncommit={COMMIT}\n"
+    reason = "the event file could not be read"
+    assert capsys.readouterr().out == f"Admission: ubuntu-latest for {REPOSITORY} at {COMMIT}: {reason}\n"
+
+
+@pytest.mark.feature("runner-trust-admit-command")
+@pytest.mark.parametrize("policy", [None, "{", json.dumps({"actors": ACTORS}), json.dumps(ACTORS + ["stranger"])])
+def test_the_admit_command_falls_back_to_hosted_without_the_protected_actor_list(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], policy: str | None
+) -> None:
+    outputs, _, _ = admit_in(tmp_path, json.dumps({"pull_request": pull(7, "nestorcolt")}), policy)
+    assert outputs == f"runner=ubuntu-latest\nrepository={REPOSITORY}\ncommit={COMMIT}\n"
+    reason = "the protected actor list could not be read"
+    assert capsys.readouterr().out == f"Admission: ubuntu-latest for {REPOSITORY} at {COMMIT}: {reason}\n"
+
+
+@pytest.mark.feature("runner-trust-admit-command")
+@pytest.mark.parametrize(
+    ("missing", "reason"),
+    [
+        ("GITHUB_EVENT_PATH", "the event file could not be read"),
+        ("GITHUB_EVENT_NAME", "the unnamed event never reaches a home lab runner"),
+        ("GITHUB_REPOSITORY", "an unnamed repository is not a protected repository"),
+        ("GITHUB_SHA", "the run names no full commit"),
+        ("GITHUB_ACTOR", "the run names no actor or triggering actor"),
+        ("GITHUB_TRIGGERING_ACTOR", "the run names no actor or triggering actor"),
+        ("JOB_WORKFLOW_REF", f"the executor runs as an unnamed workflow, not {ci_runner_trust.EXECUTOR}"),
+        ("POOL", "pool '' is not light, standard or batch"),
+    ],
+)
+def test_the_admit_command_falls_back_to_hosted_when_a_variable_is_missing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], missing: str, reason: str
+) -> None:
+    event = json.dumps({"pull_request": pull(7, "nestorcolt")})
+    outputs, repository, commit = admit_in(tmp_path, event, "", missing)
+    assert outputs == f"runner=ubuntu-latest\nrepository={repository}\ncommit={commit}\n"
+    assert capsys.readouterr().out == f"Admission: ubuntu-latest for {repository} at {commit}: {reason}\n"
 
 
 def test_protected_loader_reads_only_dev_approvals():

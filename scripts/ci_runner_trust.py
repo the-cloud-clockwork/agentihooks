@@ -6,7 +6,7 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -40,7 +40,6 @@ PROTECTED = ("refs/heads/dev", "refs/heads/main")
 CLASS_POOLS = {"light": "anton-oss-light", "standard": "anton-oss", "batch": "anton-oss-batch"}
 ACTOR_EVENTS = frozenset({"push", "workflow_dispatch", "schedule", "release", "repository_dispatch"})
 HOSTED = "ubuntu-latest"
-API = "https://api.github.com"
 CALL_BUDGET = 32
 CHAIN_LIMIT = 10
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -138,7 +137,7 @@ def executor_contract() -> dict[str, Any]:
                             "repository": f"{ORGANIZATION}/agentihooks",
                             "ref": "${{ job.workflow_sha }}",
                             "path": "policy",
-                            "sparse-checkout": "/scripts/__init__.py\n/scripts/gh_config.py\n/scripts/ci_runner_trust.py\n",
+                            "sparse-checkout": f"/scripts/__init__.py\n/scripts/gh_config.py\n/scripts/ci_runner_trust.py\n/{ACTORS}\n",
                             "sparse-checkout-cone-mode": False,
                             "persist-credentials": False,
                         },
@@ -400,8 +399,10 @@ def _budgeted(api: Api) -> Api:
     return call
 
 
-def _trusted(login: str, api: Api) -> bool:
+def _trusted(login: str, api: Api, actors: Collection[str]) -> bool:
     if login in APPS:
+        if login not in actors:
+            return False
         status, user = api(f"users/{urllib.parse.quote(login)}")
         return status == 200 and user["id"] == APPS[login] and user["type"] == "Bot"
     return bool(LOGIN.fullmatch(login)) and api(f"orgs/{ORGANIZATION}/members/{login}")[0] == 204
@@ -483,7 +484,7 @@ def _identities(source: Source, api: Api) -> set[str]:
     raise Refused(f"the {source.event or 'unnamed'} event never reaches a home lab runner")
 
 
-def _refusal(source: Source, pool: str, api: Api) -> str | None:
+def _refusal(source: Source, pool: str, api: Api, actors: Collection[str]) -> str | None:
     if source.workflow_ref != EXECUTOR:
         return f"the executor runs as {source.workflow_ref or 'an unnamed workflow'}, not {EXECUTOR}"
     if source.repository not in REPOSITORIES:
@@ -494,7 +495,7 @@ def _refusal(source: Source, pool: str, api: Api) -> str | None:
         return "the run names no full commit"
     try:
         for login in sorted(_identities(source, api)):
-            if not _trusted(login, api):
+            if not _trusted(login, api, actors):
                 return f"{login} is not an organization member or a verified organization App"
     except Refused as refused:
         return str(refused)
@@ -503,8 +504,8 @@ def _refusal(source: Source, pool: str, api: Api) -> str | None:
     return None
 
 
-def admit(source: Source, pool: str, api: Api) -> Admission:
-    refusal = _refusal(source, pool, _budgeted(api))
+def admit(source: Source, pool: str, api: Api, actors: Collection[str]) -> Admission:
+    refusal = _refusal(source, pool, _budgeted(api), actors)
     if refusal:
         return Admission(HOSTED, source.repository, source.sha, refusal)
     runner = CLASS_POOLS[pool]
@@ -518,7 +519,7 @@ def _github(token: str) -> Api:
         if not token:
             raise PermissionError("the admission holds no App token")
         request = urllib.request.Request(
-            f"{API}/{path}",
+            f"https://api.github.com/{path}",
             headers={
                 "Authorization": f"Bearer {token}",
                 "Accept": "application/vnd.github+json",
@@ -543,8 +544,16 @@ def _event(path: str) -> dict[str, Any] | None:
     return cast(dict[str, Any], payload) if isinstance(payload, dict) else None
 
 
-def admit_command(environ: Mapping[str, str]) -> int:
+def _actors(root: Path) -> list[str] | None:
+    try:
+        return validate_actors(json.loads((root / ACTORS).read_text()))
+    except (OSError, ValueError):
+        return None
+
+
+def admit_command(environ: Mapping[str, str], root: Path) -> int:
     payload = _event(environ.get("GITHUB_EVENT_PATH", ""))
+    actors = _actors(root)
     source = Source(
         event=environ.get("GITHUB_EVENT_NAME", ""),
         payload=payload or {},
@@ -557,8 +566,10 @@ def admit_command(environ: Mapping[str, str]) -> int:
     )
     if payload is None:
         decision = Admission(HOSTED, source.repository, source.sha, "the event file could not be read")
+    elif actors is None:
+        decision = Admission(HOSTED, source.repository, source.sha, "the protected actor list could not be read")
     else:
-        decision = admit(source, environ.get("POOL", ""), _github(environ.get("GH_TOKEN", "")))
+        decision = admit(source, environ.get("POOL", ""), _github(environ.get("GH_TOKEN", "")), actors)
     with Path(environ["GITHUB_OUTPUT"]).open("a") as outputs:
         outputs.write(f"runner={decision.runner}\nrepository={decision.repository}\ncommit={decision.commit}\n")
     print(f"Admission: {decision.runner} for {decision.repository} at {decision.commit}: {decision.reason}")
@@ -572,7 +583,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--admit", action="store_true")
     args = parser.parse_args(argv)
     if args.admit:
-        return admit_command(os.environ)
+        return admit_command(os.environ, args.root)
     policy = json.loads((args.root / ACTORS).read_text())
     actors = validate_actors(policy)
     if args.actors_output:

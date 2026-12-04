@@ -48,7 +48,7 @@ TESTS_GROUPS = tuple(
 PATH_FILTERS = ("paths", "paths-ignore")
 DEV_PUSH = "github.event_name == 'push' && github.ref == 'refs/heads/dev'"
 OWN = r"[a-z0-9-]+"
-EXECUTOR_DIGEST = "890972606d462fe71fbd18f4365469925dfa3df1e1f40f403801a440cd8708b9"
+EXECUTOR_DIGEST = "0bbb04beff00ce6705a61f04662174a08bf34392216e331f012c82d01a5aee06"
 
 
 def git(*args: str) -> str:

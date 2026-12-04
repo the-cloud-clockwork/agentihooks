@@ -2,10 +2,11 @@
   "id": "runner-trust-executor-calls",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2940",
-  "behaviour": "A job may call the protected executor only at the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@refs/heads/main with a light, standard or batch pool and only its declared inputs. A local, branch, short ref, SHA, other owner or case variant call, or a call passing a runner, a ref, a boolean or an unknown pool, is red.",
+  "behaviour": "A job may call the protected executor only at the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@refs/heads/main with a light, standard or batch pool and only its declared inputs. A local, branch, short ref, SHA, other owner or case variant call, or a call passing a runner, a ref, a boolean or an unknown pool, is red, and every other job of the calling workflow is still graded.",
   "seam": "scripts.ci_runner_trust._calls_executor and _executor_call through check",
   "tests": [
     "tests/test_ci_runner_trust.py::test_protected_execution_calls_pass_at_the_exact_identity",
-    "tests/test_ci_runner_trust.py::test_protected_execution_lookalike_calls_are_red"
+    "tests/test_ci_runner_trust.py::test_protected_execution_lookalike_calls_are_red",
+    "tests/test_ci_runner_trust.py::test_jobs_after_a_protected_execution_call_are_still_graded"
   ]
 }
