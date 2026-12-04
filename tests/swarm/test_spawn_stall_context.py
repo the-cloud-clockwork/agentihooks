@@ -5,10 +5,11 @@ import json
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+from typing import Any
 
 import pytest
 
-from scripts.swarm import timing
+from scripts.swarm import panic, timing
 from scripts.swarm.health import spawn_stall
 from tests.swarm.test_cli import env as env
 from tests.swarm.test_spawn_stall import stalled as stalled
@@ -28,6 +29,17 @@ def fail_step(error: BaseException) -> None:
     """Run a timed step that raises ``error`` and swallow it once it propagates."""
     with pytest.raises(type(error)):
         timing.call(raise_it, error)
+
+
+def propagate(error: BaseException) -> None:
+    """Run an inner timed step that raises ``error``, so the same error leaves this step too."""
+    timing.call(raise_it, error)
+
+
+def fail_nested(error: BaseException) -> None:
+    """Run a timed step whose inner timed step raises ``error`` and swallow it once it leaves both."""
+    with pytest.raises(type(error)):
+        timing.call(propagate, error)
 
 
 def recorder(earlier: list[str]) -> Callable[[str, BaseException], None]:
@@ -65,10 +77,20 @@ def test_a_watch_closed_in_its_own_context_restores_the_previous_callback(stalle
 
 
 @pytest.mark.feature("spawn-stall-watch-closes-across-contexts")
-def test_a_watch_opened_on_a_worker_context_closes_from_the_caller_and_leaves_no_live_callback(stalled: tuple) -> None:
+def test_a_watch_opened_on_a_worker_context_closes_from_the_caller_and_leaves_no_live_callback(
+    stalled: tuple, monkeypatch: pytest.MonkeyPatch
+) -> None:
     store, ledger, runtime, clock, _ = stalled
     earlier: list[str] = []
     previous = recorder(earlier)
+    observed: list[int] = []
+    observe = spawn_stall.observe
+
+    def counted(*args: Any) -> dict:
+        observed.append(args[3])
+        return observe(*args)
+
+    monkeypatch.setattr(spawn_stall, "observe", counted)
     watching = ExitStack()
     with timing.tick("sw"):
         token = timing.ON_FAILURE.set(previous)
@@ -78,7 +100,7 @@ def test_a_watch_opened_on_a_worker_context_closes_from_the_caller_and_leaves_no
             with ThreadPoolExecutor(1) as pool:
                 pool.submit(worker.run, watching.enter_context, watched).result()
                 inherited = pool.submit(worker.run, contextvars.copy_context).result()
-                pool.submit(inherited.run, fail_step, RuntimeError("inside")).result()
+                pool.submit(inherited.run, fail_nested, RuntimeError("inside")).result()
             watching.close()
             assert timing.ON_FAILURE.get() is previous
             worker.run(fail_step, RuntimeError("after"))
@@ -87,6 +109,8 @@ def test_a_watch_opened_on_a_worker_context_closes_from_the_caller_and_leaves_no
             timing.ON_FAILURE.reset(token)
     assert earlier == [STEP, STEP]
     assert stored_failure(stalled) == "RuntimeError: inside"
+    assert panic.errors_by_category(store, "sw", 0) == {"RuntimeError": 1}
+    assert observed == [clock[0]]
     assert spawn_stall.read(store, "sw")["at"] == clock[0]
 
 
