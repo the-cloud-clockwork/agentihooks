@@ -77,7 +77,7 @@ def test_recipe_preserves_explicit_checkout_sources_and_action_inputs() -> None:
 
 @pytest.mark.feature("protected-execution-native-recipes")
 @pytest.mark.parametrize(
-    "path", ["source", "source/other", "policy", "policy/other", "../escape", "/absolute", ".github"]
+    "path", [".", "source", "source/other", "policy", "policy/other", "../escape", "/absolute", ".github"]
 )
 def test_second_checkout_cannot_replace_the_execution_or_policy_root(path: str) -> None:
     api = import_module("scripts.ci_executor")
@@ -140,6 +140,18 @@ def test_recipe_selector_requires_a_finite_name_and_an_explicit_base() -> None:
         select("comparison", {})
     with pytest.raises(ValueError):
         select("comparison", {"BASE": "refs/heads/dev"})
+
+
+@pytest.mark.feature("protected-execution-native-recipes")
+def test_merge_group_comparison_uses_its_explicit_base_commit() -> None:
+    api = import_module("scripts.ci_executor")
+    step = api.candidate_contract()["jobs"]["admission"]["steps"][1]
+    assert (
+        step["env"]["BASE"]
+        == "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}"
+    )
+    select = import_module("scripts.ci_executor.__main__").select
+    assert select("comparison", {"BASE": "c" * 40}) == "recipe=comparison\nbase=" + "c" * 40 + "\n"
 
 
 @pytest.mark.feature("protected-execution-native-recipes")

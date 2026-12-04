@@ -34,7 +34,7 @@ class Revision(StrEnum):
 @dataclass(frozen=True)
 class RunStep:
     run: str
-    env: Mapping[str, str] = field(default_factory=dict)
+    env: Mapping[str, str] = field(default_factory=dict[str, str])
     shell: str = "bash"
     working_directory: str = "source"
 
@@ -42,7 +42,7 @@ class RunStep:
 @dataclass(frozen=True)
 class ActionStep:
     uses: str
-    inputs: Mapping[str, Scalar] = field(default_factory=dict)
+    inputs: Mapping[str, Scalar] = field(default_factory=dict[str, Scalar])
     revision: Revision | None = None
     checkout: str = ""
 
@@ -51,7 +51,7 @@ class ActionStep:
 class CheckoutStep:
     revision: Revision
     path: str
-    options: Mapping[str, Scalar] = field(default_factory=dict)
+    options: Mapping[str, Scalar] = field(default_factory=dict[str, Scalar])
 
 
 @dataclass(frozen=True)
@@ -64,6 +64,7 @@ def _path(value: str) -> str:
     path = PurePosixPath(value)
     if (
         not value
+        or not path.parts
         or path.is_absolute()
         or path.as_posix() != value
         or any(not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", part) or part in {".", ".."} for part in path.parts)
@@ -72,7 +73,7 @@ def _path(value: str) -> str:
     return value
 
 
-def _source(revision: Revision) -> tuple[str, str]:
+def _source(revision: object) -> tuple[str, str]:
     if not isinstance(revision, Revision):
         raise ValueError("A checkout needs an explicit revision")
     if revision == Revision.PROTECTED:
@@ -137,11 +138,9 @@ def render_steps(recipe: Recipe) -> list[dict[str, Any]]:
             checkouts[path] = step.revision
         elif isinstance(step, ActionStep):
             steps.append(_action(step, checkouts))
-        elif isinstance(step, RunStep):
+        else:
             path = _path(step.working_directory)
             if path != "source" and not path.startswith("source/"):
                 raise ValueError("Run steps must keep the guarded execution root")
             steps.append({"run": step.run, "env": dict(step.env), "shell": step.shell, "working-directory": path})
-        else:
-            raise ValueError("Unknown recipe step")
     return steps

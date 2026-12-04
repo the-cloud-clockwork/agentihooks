@@ -75,7 +75,7 @@ def candidate_contract() -> dict[str, Any]:
             "working-directory": "policy",
             "env": {
                 "RECIPE": "${{ inputs.recipe }}",
-                "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}",
+                "BASE": "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}",
             },
             "run": 'python3 -m scripts.ci_executor "$RECIPE"',
         },
