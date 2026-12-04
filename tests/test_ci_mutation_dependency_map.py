@@ -135,6 +135,26 @@ def test_dependency_map_reads_all_file_contexts_in_one_query(
     assert len(relations) == 1, relations
 
 
+@pytest.mark.feature("mutation-stats-dependency-map-one-query")
+def test_dependency_map_opens_coverage_read_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    coverage_file, work, root, nodes, tracked = sample(tmp_path, monkeypatch, False)
+    refused: list[str] = []
+    connect = sqlite3.connect
+
+    def probed_connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        connection = connect(*args, **kwargs)
+        if str(args[0]).startswith("file:"):
+            try:
+                connection.execute("CREATE TABLE probe (x)")
+            except sqlite3.OperationalError as error:
+                refused.append(str(error))
+        return connection
+
+    monkeypatch.setattr(sqlite3, "connect", probed_connect)
+    stats_dependencies.measured_dependencies(coverage_file, work, root, nodes, tracked)
+    assert refused == ["attempt to write a readonly database"]
+
+
 @pytest.mark.parametrize("same_root", [False, True])
 @pytest.mark.feature("mutation-stats-dependency-map-one-query")
 def test_dependency_map_resolves_each_path_once(
