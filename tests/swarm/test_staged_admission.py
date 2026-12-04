@@ -13,6 +13,7 @@ from scripts.swarm.store import AgentRecord, SwarmError
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports.source_control import ChangeRef, ChangeState
 from tests.swarm.test_merge_queue import ENTRY, OPEN, URL, checked_resource, runner
+from tests.swarm.test_merge_queue_priority import unlimited_admission as unlimited_admission
 
 pytestmark = pytest.mark.unit
 
