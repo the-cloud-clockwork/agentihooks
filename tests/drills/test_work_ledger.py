@@ -202,3 +202,49 @@ def test_missing_sources_and_incompatible_snapshots_fail(live: tuple[NatsBus, An
             capture(url, redis)
     with pytest.raises(ValueError, match="version"):
         compare({"version": 2}, {"version": 1})
+
+
+def test_published_start_and_exit_are_evidence_after_state_loss(live: tuple[NatsBus, Any, str]) -> None:
+    from scripts.hive.execution_events import started
+
+    bus, redis, url = live
+    initial = event("execution.started", "execution-one", name="engineer-one", generation=1, hive="hive-one")
+    started(bus, initial)
+    before = capture(url, redis)
+
+    async def purge() -> None:
+        nc = await nats.connect(url)
+        try:
+            await nc.jetstream().purge_stream(stream_name("drill", "STATE_execution-starts"))
+        finally:
+            await nc.close()
+
+    asyncio.run(purge())
+    retained = compare(before, capture(url, redis))
+    assert retained["lost"] == []
+    assert any(row["kind"] == "execution-starts" for row in retained["present"])
+    exited = event("execution.exited", "execution-one", name="engineer-one", generation=1)
+    bus.for_swarm("drill").events.publish(subject("drill", "execution", "exited"), exited)
+    assert any(row["kind"] == "execution-starts" for row in compare(before, capture(url, redis))["settled"])
+
+
+def test_snapshot_cli_writes_new_file_and_compare_passes(
+    live: tuple[NatsBus, Any, str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bus, redis, url = live
+    seed(bus, redis)
+    first, last = tmp_path / "before.json", tmp_path / "after.json"
+    with (
+        patch(
+            "scripts.drills.work_ledger.BusConfig.from_environ",
+            return_value=BusConfig(backend="nats", url=url, scoped=True),
+        ),
+        patch("scripts.drills.work_ledger.redis_module.Redis.from_url", return_value=redis),
+        patch("scripts.drills.work_ledger.ledger.resource", return_value=[]),
+    ):
+        assert main(["snapshot", "--swarm", "drill", "--out", str(first)]) == 0
+        assert main(["snapshot", "--swarm", "drill", "--out", str(last)]) == 0
+        with pytest.raises(FileExistsError):
+            main(["snapshot", "--swarm", "drill", "--out", str(first)])
+    assert main(["compare", str(first), str(last)]) == 0
+    assert json.loads(capsys.readouterr().out)["lost"] == []
