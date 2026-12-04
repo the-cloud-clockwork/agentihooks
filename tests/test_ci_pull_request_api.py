@@ -150,13 +150,13 @@ def test_a_reusable_workflow_call_passing_the_workflow_token_is_an_offender(monk
 
 class _Probes:
     def __init__(self) -> None:
-        self.paths: dict[str, Path] = {}
+        self.paths: dict[Path, Path] = {}
         self.scripts: dict[Path, bool] = {}
 
-    def resolve(self, name: str) -> Path:
-        if name not in self.paths:
-            self.paths[name] = (ROOT / name).resolve()
-        return self.paths[name]
+    def resolve(self, path: Path) -> Path:
+        if path not in self.paths:
+            self.paths[path] = path.resolve()
+        return self.paths[path]
 
     def script(self, path: Path) -> bool:
         if path not in self.scripts:
@@ -170,10 +170,10 @@ def _called(text: str, here: Path, probes: _Probes | None = None) -> Iterator[Pa
     for module in MODULE.findall(text):
         base = ROOT / Path(*module.split("."))
         candidates = (base.with_suffix(".py"), base / "__main__.py")
-        yield from (probes.resolve(str(path)) for path in candidates if probes.script(path))
+        yield from (probes.resolve(path) for path in candidates if probes.script(path))
     for token in re.findall(r"[\w./-]+", text):
-        path = probes.resolve(token)
-        inside = path.is_relative_to(ROOT) or path.is_relative_to(probes.resolve(str(here)))
+        path = probes.resolve(ROOT / token)
+        inside = path.is_relative_to(ROOT) or path.is_relative_to(probes.resolve(here))
         if inside and probes.script(path):
             yield path
 
@@ -539,48 +539,63 @@ def _counting(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
 
 
 def _scanned_with_repeats(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    tmp_path: Path,
 ) -> tuple[dict[Path, int], Counter[tuple[str, str]], dict[Path, int], Counter[tuple[str, str]]]:
     (tmp_path / "outer.sh").write_text('python "$(dirname "$0")/inner.py" missing-token\n')
     (tmp_path / "inner.py").write_text("print('merged')\n")
     run = 'bash "$GITHUB_ACTION_PATH/outer.sh" missing-token'
-    probes = _counting(monkeypatch)
-    once = _api_calls([(run, tmp_path)])
-    single = Counter(probes)
-    probes.clear()
-    repeated = _api_calls([("\n".join([run] * 20), tmp_path), (run, tmp_path)])
-    twice = Counter(probes)
-    monkeypatch.undo()
-    return once, single, repeated, twice
+    with pytest.MonkeyPatch.context() as patch:
+        probes = _counting(patch)
+        once = _api_calls([(run, tmp_path)])
+        once_probes = Counter(probes)
+        probes.clear()
+        repeated = _api_calls([("\n".join([run] * 20), tmp_path), (run, tmp_path)])
+        repeated_probes = Counter(probes)
+    return once, once_probes, repeated, repeated_probes
 
 
 @pytest.mark.feature("workflow-api-scan-probes-each-path-once")
-def test_a_repeated_token_keeps_the_result_and_the_probed_paths(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    once, single, repeated, twice = _scanned_with_repeats(monkeypatch, tmp_path)
-    scripts = {(tmp_path / name).resolve(): 0 for name in ("outer.sh", "inner.py")}
-    assert repeated == once == scripts
-    assert set(twice) == set(single)
-    assert {str(ROOT / "missing-token"), *map(str, scripts)} <= {path for _, path in single}
+def test_a_repeated_token_keeps_the_result_and_the_probed_paths(tmp_path: Path) -> None:
+    once, once_probes, repeated, repeated_probes = _scanned_with_repeats(tmp_path)
+    expected = {(tmp_path / name).resolve(): 0 for name in ("outer.sh", "inner.py")}
+    assert repeated == once == expected
+    assert set(repeated_probes) == set(once_probes)
+    assert {str(ROOT / "missing-token"), *map(str, expected)} <= {path for _, path in once_probes}
 
 
 @pytest.mark.feature("workflow-api-scan-probes-each-path-once")
-def test_a_repeated_token_probes_no_path_again(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    _, single, _, twice = _scanned_with_repeats(monkeypatch, tmp_path)
-    assert twice == single
+def test_a_repeated_token_probes_no_path_again(tmp_path: Path) -> None:
+    _, once_probes, _, repeated_probes = _scanned_with_repeats(tmp_path)
+    assert repeated_probes == once_probes
 
 
 @pytest.mark.feature("workflow-api-scan-probes-each-path-once")
-def test_a_second_native_scan_in_the_same_memory_probes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_second_native_scan_in_the_same_memory_probes_nothing() -> None:
     runs = _native_runs()
     memory = _Probes()
     once = _api_calls(runs, memory)
-    probes = _counting(monkeypatch)
-    again = _api_calls(runs, memory)
-    monkeypatch.undo()
+    with pytest.MonkeyPatch.context() as patch:
+        probes = _counting(patch)
+        again = _api_calls(runs, memory)
     assert again == once
     assert probes == []
+
+
+def _step_probes(runs: list[tuple[str, Path]]) -> tuple[list[Path], Counter[tuple[str, str]]]:
+    memory = _Probes()
+    with pytest.MonkeyPatch.context() as patch:
+        probes = _counting(patch)
+        called = [path for text, here in runs for path in _called(text, here, memory)]
+    return called, Counter(probes)
+
+
+@pytest.mark.feature("workflow-api-scan-probes-each-path-once")
+def test_repeated_native_steps_probe_the_same_paths_once() -> None:
+    runs = _native_runs()
+    once, once_probes = _step_probes(runs)
+    twice, twice_probes = _step_probes(runs + runs)
+    assert twice == once + once
+    assert twice_probes == once_probes
 
 
 @pytest.mark.parametrize(
