@@ -58,13 +58,24 @@ browser, run its task with the frontend profile
 |---|---|
 | Session opens | The Python proxy only. Playwright and `playwright-mcp` stay unstarted. |
 | Harness lists tools (`tools/list`) | Answered from the tool list cache when its key matches. With no matching cache, the upstream starts as on a first tool call, its list is written to the cache and the upstream stays running. |
-| First tool call, or a `tools/list` cache miss if that comes first | Playwright resolves the Chromium executable, then `playwright-mcp` starts headless and isolated with a 1920x1080 viewport. |
+| First tool call, or a `tools/list` cache miss if that comes first | Playwright resolves the Chromium executable, then `playwright-mcp` starts headless and isolated with a 1920x1080 viewport, on Linux without the [Chromium sandbox](#chromium-sandbox). |
 | Later tool calls | Reuse the same `playwright-mcp` session. |
 
 Screenshots and other files a tool names land in the task folder: the swarm
 task workspace (`AGENTIHOOKS_SWARM`, `AGENTIHOOKS_SWARM_TASK`, or the master
 folder when no task is set), else `~/.agentihooks/browser`. A `filename`
 argument keeps only its base name, so a call cannot write outside that folder.
+
+## Chromium sandbox
+
+On Linux the proxy passes `playwright-mcp` its `--no-sandbox` flag, so Chromium
+starts without its own namespace sandbox. That sandbox calls `chroot` inside a
+new user namespace, and hive worker pods refuse the call: their seccomp filter
+blocks `chroot` and the pod drops every capability. Without the flag,
+`playwright-mcp` turns the sandbox on for the executable the proxy names, and
+the first browser tool call on a hive aborts before any page opens. The browser
+still runs inside the host's own isolation, on a hive the pod's seccomp and
+AppArmor profiles. macOS and Windows keep the sandbox.
 
 ## Tool list cache
 
@@ -128,3 +139,4 @@ lane. #4540 removed that proxy from engineer, CI and planner homes.
 | Every session starts `playwright-mcp` at once | No `playwright-mcp` on `PATH`, so nothing is cached | Install `playwright-mcp` through `agentihooks deps ensure` |
 | The first browser call, or a tool listing after a cache miss, is slow | Playwright and the upstream start on that request | Expected once per session |
 | Browser tools stop answering in a session | The upstream failed to start and the proxy ended | Restart the session; read the harness MCP log for the start error |
+| The first browser call fails with `Check failed: sys_chroot("/proc/self/fdinfo/") == 0` and `Zygote process exited prematurely` | Chromium started with its sandbox on a Linux host that refuses `chroot`, such as a hive worker on a release before the `--no-sandbox` flag | Update agentihooks on that host; see [Chromium sandbox](#chromium-sandbox) |
