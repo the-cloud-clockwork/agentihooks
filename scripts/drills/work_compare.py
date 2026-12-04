@@ -11,6 +11,8 @@ TERMINAL = {"done", "settled", "dead", "cancelled", "blocked", "handed_off", "co
 
 def validate_sources(snapshot: Record, swarm: str) -> None:
     buckets = snapshot["buckets"].get(swarm)
+    if not isinstance(snapshot["registry"].get(swarm), list):
+        raise ValueError(f"missing execution registry source for swarm: {swarm}")
     if not isinstance(buckets, dict) or not isinstance(snapshot["reclaims"].get(swarm), dict):
         raise ValueError(f"missing snapshot source for swarm: {swarm}")
     for name in SCOPED_STATE_BUCKETS:
@@ -38,6 +40,7 @@ def validate(snapshot: Record) -> None:
         ("swarms", list),
         ("buckets", dict),
         ("reclaims", dict),
+        ("registry", dict),
         ("captured_ms", int),
     ):
         if not isinstance(snapshot.get(key), kind):
@@ -82,7 +85,24 @@ def reclaimed_execution(old: Record, after: Record) -> bool:
     return False
 
 
+def offered_execution(old: Record, after: Record) -> str | None:
+    if old["kind"] != "spoke-pending":
+        return None
+    for event in after["starts"]:
+        if (
+            event["swarm"] == old["swarm"]
+            and event.get("cause") == old.get("event")
+            and event["data"].get("task") == old.get("task")
+            and event["data"].get("task_generation") == old.get("task_generation", old.get("generation"))
+        ):
+            execution = {**old, "kind": "execution", "execution": event["key"], "generation": event["version"]}
+            return remaining_evidence(execution, after)
+    return None
+
+
 def remaining_evidence(old: Record, after: Record) -> str:
+    if offered := offered_execution(old, after):
+        return offered
     if reclaimed_execution(old, after):
         return "reclaimed"
     for row in after["work"]:
@@ -102,12 +122,14 @@ def remaining_evidence(old: Record, after: Record) -> str:
         if (event["swarm"], event["key"], event["version"]) == identity and event["type"] == "execution.exited":
             return "settled"
     for event in after["starts"]:
-        if (event["swarm"], event["key"], event["version"]) == identity:
+        if old["kind"] != "live-execution" and (event["swarm"], event["key"], event["version"]) == identity:
             return "present"
     return "lost"
 
 
 def classification(old: Record, current: Record | None, after: Record) -> str:
+    if old["kind"] == "inbox" and old.get("source") == "redis" and (not current or current.get("source") != "redis"):
+        return "lost"
     if (
         current
         and current.get("state") in TERMINAL

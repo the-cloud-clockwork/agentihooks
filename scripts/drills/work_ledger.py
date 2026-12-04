@@ -11,7 +11,8 @@ import nats
 import redis as redis_module
 
 from scripts.drills.work_compare import compare_snapshots
-from scripts.drills.work_sources import bus_sources, inbox_work, redis_tasks, state_work
+from scripts.drills.work_registry import registry_sources
+from scripts.drills.work_sources import bus_sources, inbox_work, redis_tasks, settle_exited, state_work
 from scripts.events import nats as nats_bus
 from scripts.events.config import BusConfig
 from scripts.swarm import store
@@ -24,6 +25,7 @@ async def snapshot(
     sources = await bus_sources(js, redis, swarms)
     records, starts, buckets = state_work(sources)
     records.extend(inbox_work(redis, sources))
+    registry = await registry_sources(js, redis, sources["swarms"])
     reclaims = {}
     for swarm in sources["swarms"]:
         rows = (
@@ -33,7 +35,20 @@ async def snapshot(
         )
         claims, reclaimed = redis_tasks(redis, swarm, rows)
         records.extend(claims)
+        for row in registry[swarm]:
+            claim = next(
+                (
+                    claim
+                    for claim in claims
+                    if claim["key"] == row.get("task") and claim.get("owner") == row.get("name")
+                ),
+                None,
+            )
+            if claim is not None:
+                row["task_generation"] = claim["generation"]
+        records.extend(registry[swarm])
         reclaims[swarm] = reclaimed
+    settle_exited(records, sources["events"])
     return {
         "version": 1,
         "captured_ms": sources["captured_ms"],
@@ -44,6 +59,7 @@ async def snapshot(
         "events": sources["events"],
         "dead": sources["dead"],
         "reclaims": reclaims,
+        "registry": registry,
         "work": sorted(records, key=lambda row: row["id"]),
     }
 

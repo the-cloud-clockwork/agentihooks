@@ -25,6 +25,8 @@
     "tests/drills/test_work_ledger.py::test_successor_claim_needs_recorded_continuation_to_reclaim_execution",
     "tests/drills/test_work_ledger.py::test_confirmed_receipt_does_not_settle_missing_inbox_work",
     "tests/drills/test_work_ledger.py::test_live_execution_registry_loss_is_not_hidden_by_start_history",
-    "tests/drills/test_work_ledger.py::test_pending_slot_reuse_keeps_only_the_matching_started_offer"
+    "tests/drills/test_work_ledger.py::test_pending_slot_reuse_keeps_only_the_matching_started_offer",
+    "tests/drills/test_work_ledger.py::test_registry_archive_settlement_requires_matching_execution_generation",
+    "tests/drills/test_work_ledger.py::test_registry_layouts_are_observed_without_writes"
   ]
 }
