@@ -158,25 +158,14 @@ on:
       pool:
         type: string
         required: true
-      run:
+      command:
         type: string
         required: true
-      fetch-depth:
-        type: number
-        default: 1
-      timeout-minutes:
-        type: number
-        default: 30
     secrets:
-      client-id:
+      "TCC_CI_CLIENT_ID":
         required: false
-      private-key:
+      "TCC_CI_APP_PRIVATE_KEY":
         required: false
-    outputs:
-      runner:
-        value: ${{ jobs.admission.outputs.runner }}
-      sha:
-        value: ${{ jobs.admission.outputs.sha }}
 
 permissions:
   contents: read
@@ -188,7 +177,7 @@ jobs:
     outputs:
       runner: ${{ steps.admit.outputs.runner }}
       repository: ${{ steps.admit.outputs.repository }}
-      sha: ${{ steps.admit.outputs.sha }}
+      commit: ${{ steps.admit.outputs.commit }}
     steps:
       - name: Read the protected admission policy
         uses: actions/checkout@v4
@@ -207,8 +196,8 @@ jobs:
         continue-on-error: true
         uses: actions/create-github-app-token@v3.2.0
         with:
-          client-id: ${{ secrets.client-id }}
-          private-key: ${{ secrets.private-key }}
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
           permission-contents: read
@@ -226,23 +215,22 @@ jobs:
   execute:
     needs: admission
     runs-on: ${{ needs.admission.outputs.runner }}
-    timeout-minutes: ${{ inputs.timeout-minutes }}
+    timeout-minutes: 60
     steps:
       - name: Check out the admitted commit
         uses: actions/checkout@v4
         with:
           repository: ${{ needs.admission.outputs.repository }}
-          ref: ${{ needs.admission.outputs.sha }}
-          fetch-depth: ${{ inputs.fetch-depth }}
+          ref: ${{ needs.admission.outputs.commit }}
           persist-credentials: false
       - name: Refuse any commit but the admitted one
         env:
-          ADMITTED: ${{ needs.admission.outputs.sha }}
+          ADMITTED: ${{ needs.admission.outputs.commit }}
         run: test "$(git rev-parse HEAD)" = "$ADMITTED"
       - name: Run the admitted command
         env:
-          RUN: ${{ inputs.run }}
-        run: bash --noprofile --norc -eo pipefail -c "$RUN"
+          COMMAND: ${{ inputs.command }}
+        run: bash --noprofile --norc -eo pipefail -c "$COMMAND"
 """
 
 
@@ -311,7 +299,7 @@ def merge_group(
     for index, (number, sha, author) in enumerate(zip(numbers, shas, authors)):
         answers[f"repos/{REPOSITORY}/pulls/{number}"] = (200, pull(number, author))
         merges = [pull(number, author, merged=sha)] if index < merged else []
-        answers[f"repos/{REPOSITORY}/commits/{sha}/pulls"] = (200, [pull(900, "nestorcolt"), *merges])
+        answers[f"repos/{REPOSITORY}/commits/{sha}/pulls?per_page=100"] = (200, [pull(900, "nestorcolt"), *merges])
     group = {"head_sha": shas[-1], "base_sha": BASE, "base_ref": "refs/heads/dev"}
     ref = f"refs/heads/gh-readonly-queue/dev/pr-{numbers[-1]}-{parents[-1]}"
     case = source("merge_group", sha=shas[-1], ref=ref, payload={"merge_group": group}, **identity)
@@ -322,7 +310,7 @@ def queue_push(authors: list[str], **identity: Any) -> tuple[ci_runner_trust.Sou
     shas, _, answers = chain(len(authors))
     for index, (sha, author) in enumerate(zip(shas, authors)):
         merges = [pull(200 + index, author, merged=sha)]
-        answers[f"repos/{REPOSITORY}/commits/{sha}/pulls"] = (200, [pull(900, "nestorcolt"), *merges])
+        answers[f"repos/{REPOSITORY}/commits/{sha}/pulls?per_page=100"] = (200, [pull(900, "nestorcolt"), *merges])
     fields: dict[str, Any] = {"actor": QUEUE, "triggering_actor": QUEUE, **identity}
     payload = {"before": BASE, "after": shas[-1]}
     return source("push", sha=shas[-1], ref="refs/heads/dev", payload=payload, **fields), answers
@@ -333,7 +321,7 @@ def executor() -> dict[Any, Any]:
 
 
 def caller(uses: str = ci_runner_trust.EXECUTOR, **inputs: object) -> dict[Any, Any]:
-    called = {"pool": "standard", "run": "pytest -q", **inputs}
+    called = {"pool": "standard", "command": "pytest -q", **inputs}
     return {"on": {"pull_request": {}}, "jobs": {"unit": {"uses": uses, "with": called, "secrets": "inherit"}}}
 
 
@@ -591,11 +579,6 @@ def test_a_trusted_merge_group_reaches_the_queue_pool(
         ("parent", f"commit {2:040x} traces to no queued or merged pull request"),
         ("head", "the merge group is not the admitted commit on a protected branch"),
         ("base", "the merge group is not the admitted commit on a protected branch"),
-        ("diverged", f"{BASE}...{3:040x} is not a linear chain of at most 10 commits"),
-        ("total", f"{BASE}...{3:040x} is not a linear chain of at most 10 commits"),
-        ("last", f"{BASE}...{3:040x} is not a linear chain of at most 10 commits"),
-        ("merge", f"{BASE}...{3:040x} is not a linear chain of at most 10 commits"),
-        ("empty", f"{BASE}...{3:040x} is not a linear chain of at most 10 commits"),
         ("refs", f"provenance could not be proven: ValueError('GET {QUEUE_REFS} answered 500')"),
         (
             "compare",
@@ -606,8 +589,6 @@ def test_a_trusted_merge_group_reaches_the_queue_pool(
 def test_merge_groups_with_untrusted_or_broken_provenance_fall_back_to_hosted(change: str, reason: str) -> None:
     case, answers = merge_group(["nestorcolt", "agenticore-app[bot]", "nestorcolt"])
     compare_path = f"repos/{REPOSITORY}/compare/{BASE}...{3:040x}"
-    compare = cast(dict[str, Any], answers[compare_path][1])
-    commits = cast(list[dict[str, Any]], compare["commits"])
     group = cast(dict[str, Any], case.payload["merge_group"])
     if change == "fork":
         answers[f"repos/{REPOSITORY}/pulls/101"] = (200, pull(101, "agenticore-app[bot]", head="someone/agentihooks"))
@@ -630,7 +611,20 @@ def test_merge_groups_with_untrusted_or_broken_provenance_fall_back_to_hosted(ch
         group["head_sha"] = f"{2:040x}"
     elif change == "base":
         group["base_ref"] = "refs/heads/feature"
-    elif change == "diverged":
+    elif change == "refs":
+        answers[QUEUE_REFS] = (500, None)
+    else:
+        del answers[compare_path]
+    assert decide(case, answers, "standard") == ("ubuntu-latest", reason)
+
+
+@pytest.mark.feature("runner-trust-admission-queue-provenance")
+@pytest.mark.parametrize("change", ["diverged", "total", "last", "merge", "empty"])
+def test_merge_groups_off_a_linear_chain_fall_back_to_hosted(change: str) -> None:
+    case, answers = merge_group(["nestorcolt", "agenticore-app[bot]", "nestorcolt"])
+    compare = cast(dict[str, Any], answers[f"repos/{REPOSITORY}/compare/{BASE}...{3:040x}"][1])
+    commits = cast(list[dict[str, Any]], compare["commits"])
+    if change == "diverged":
         compare["status"] = "diverged"
     elif change == "total":
         compare["total_commits"] = 4
@@ -639,13 +633,10 @@ def test_merge_groups_with_untrusted_or_broken_provenance_fall_back_to_hosted(ch
         compare["total_commits"] = 2
     elif change == "merge":
         commits[1]["parents"] = [{"sha": f"{1:040x}"}, {"sha": "f" * 40}]
-    elif change == "empty":
+    else:
         commits.clear()
         compare["total_commits"] = 0
-    elif change == "refs":
-        answers[QUEUE_REFS] = (500, None)
-    else:
-        del answers[compare_path]
+    reason = f"{BASE}...{3:040x} is not a linear chain of at most 10 commits"
     assert decide(case, answers, "standard") == ("ubuntu-latest", reason)
 
 
@@ -679,7 +670,7 @@ def test_a_queue_push_reaches_the_home_lab_only_through_merged_trusted_pull_requ
     change: str, result: tuple[str, str]
 ) -> None:
     case, answers = queue_push(["nestorcolt", "agenticore-app[bot]"])
-    pulls = f"repos/{REPOSITORY}/commits/{2:040x}/pulls"
+    pulls = f"repos/{REPOSITORY}/commits/{2:040x}/pulls?per_page=100"
     if change == "rerun":
         case = source("push", sha=case.sha, ref=case.ref, payload=case.payload, actor=QUEUE)
     elif change == "fork":
@@ -716,55 +707,38 @@ def test_the_protected_executor_contract_passes() -> None:
 
 @pytest.mark.feature("runner-trust-executor-contract")
 @pytest.mark.parametrize(
-    "plant",
+    ("path", "value"),
     [
-        "runner input",
-        "direct label",
-        "head ref",
-        "input ref",
-        "head repository",
-        "no head check",
-        "persisted credentials",
-        "candidate policy",
-        "candidate policy ref",
-        "caller workflow ref",
-        "self hosted admission",
-        "trusted input",
-        "extra job",
-        "lane",
+        (("jobs", "execute", "runs-on"), "${{ inputs.runner }}"),
+        (("jobs", "execute", "runs-on"), "anton-oss"),
+        (("jobs", "execute", "timeout-minutes"), "${{ inputs.timeout }}"),
+        (("jobs", "execute", "steps", 0, "with", "ref"), "${{ github.event.pull_request.head.sha }}"),
+        (("jobs", "execute", "steps", 0, "with", "ref"), "${{ inputs.ref }}"),
+        (
+            ("jobs", "execute", "steps", 0, "with", "repository"),
+            "${{ github.event.pull_request.head.repo.full_name }}",
+        ),
+        (("jobs", "execute", "steps", 0, "with", "persist-credentials"), True),
+        (("jobs", "execute", "steps", 1), None),
+        (("jobs", "execute", "steps", 2, "env", "COMMAND"), "${{ github.event.pull_request.title }}"),
+        (("jobs", "execute", "concurrency"), {"group": "executor", "queue": "max"}),
+        (("jobs", "admission", "runs-on"), "anton-oss-light"),
+        (("jobs", "admission", "steps", 0, "with", "repository"), None),
+        (("jobs", "admission", "steps", 0, "with", "ref"), "${{ github.sha }}"),
+        (("jobs", "admission", "steps", 2, "env", "JOB_WORKFLOW_REF"), "${{ github.workflow_ref }}"),
+        (("jobs", "shortcut"), {"runs-on": "anton-oss", "steps": [{"run": "make"}]}),
+        ((True, "workflow_call", "inputs", "trusted"), {"type": "boolean", "default": False}),
     ],
 )
-def test_executor_plants_are_red(plant: str) -> None:
+def test_executor_plants_are_red(path: tuple[Any, ...], value: object) -> None:
     workflow = executor()
-    admission, execute = workflow["jobs"]["admission"], workflow["jobs"]["execute"]
-    if plant == "runner input":
-        execute["runs-on"] = "${{ inputs.runner }}"
-    elif plant == "direct label":
-        execute["runs-on"] = "anton-oss"
-    elif plant == "head ref":
-        execute["steps"][0]["with"]["ref"] = "${{ github.event.pull_request.head.sha }}"
-    elif plant == "input ref":
-        execute["steps"][0]["with"]["ref"] = "${{ inputs.ref }}"
-    elif plant == "head repository":
-        execute["steps"][0]["with"]["repository"] = "${{ github.event.pull_request.head.repo.full_name }}"
-    elif plant == "no head check":
-        del execute["steps"][1]
-    elif plant == "persisted credentials":
-        execute["steps"][0]["with"]["persist-credentials"] = True
-    elif plant == "candidate policy":
-        del admission["steps"][0]["with"]["repository"]
-    elif plant == "candidate policy ref":
-        admission["steps"][0]["with"]["ref"] = "${{ github.sha }}"
-    elif plant == "caller workflow ref":
-        admission["steps"][2]["env"]["JOB_WORKFLOW_REF"] = "${{ github.workflow_ref }}"
-    elif plant == "self hosted admission":
-        admission["runs-on"] = "anton-oss-light"
-    elif plant == "trusted input":
-        workflow[True]["workflow_call"]["inputs"]["trusted"] = {"type": "boolean", "default": False}
-    elif plant == "extra job":
-        workflow["jobs"]["shortcut"] = {"runs-on": "anton-oss", "steps": [{"run": "make"}]}
+    node: Any = workflow
+    for key in path[:-1]:
+        node = node[key]
+    if value is None:
+        del node[path[-1]]
     else:
-        execute["concurrency"] = {"group": "executor", "queue": "max"}
+        node[path[-1]] = value
     problems = ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: workflow}, ACTORS)
     assert (
         f"{ci_runner_trust.EXECUTOR_FILE}: protected execution may only run the admitted runner on the admitted commit"
@@ -777,7 +751,7 @@ def test_protected_execution_calls_pass_at_the_exact_identity() -> None:
     workflows = {
         ci_runner_trust.EXECUTOR_FILE: executor(),
         "tests.yml": caller(),
-        "light.yml": caller(pool="light", **{"fetch-depth": 0, "timeout-minutes": 10}),
+        "light.yml": caller(pool="light"),
         "batch.yml": caller(pool="batch"),
     }
     assert ci_runner_trust.check(workflows, ACTORS) == []
@@ -800,7 +774,13 @@ def test_protected_execution_calls_pass_at_the_exact_identity() -> None:
         caller(trusted=True),
         caller(pool="queue"),
         caller(pool="${{ inputs.pool }}"),
-        {"on": {"pull_request": {}}, "jobs": {"unit": {"uses": ci_runner_trust.EXECUTOR, "with": {"run": "pytest"}}}},
+        caller(run="pytest -q"),
+        caller(timeout=10),
+        {
+            "on": {"pull_request": {}},
+            "jobs": {"unit": {"uses": ci_runner_trust.EXECUTOR, "with": {"command": "pytest"}}},
+        },
+        {"on": {"pull_request": {}}, "jobs": {"unit": {"uses": ci_runner_trust.EXECUTOR, "with": {"pool": "light"}}}},
         {"on": {"pull_request": {}}, "jobs": {"unit": {"uses": ci_runner_trust.EXECUTOR}}},
     ],
 )
@@ -854,7 +834,7 @@ def test_the_admit_command_writes_the_admission_outputs(
     for name, value in environ.items():
         monkeypatch.setenv(name, value)
     assert ci_runner_trust.main(["--admit"]) == 0
-    assert outputs.read_text() == f"earlier=kept\nrunner=anton-oss-batch\nrepository={REPOSITORY}\nsha={COMMIT}\n"
+    assert outputs.read_text() == f"earlier=kept\nrunner=anton-oss-batch\nrepository={REPOSITORY}\ncommit={COMMIT}\n"
     assert capsys.readouterr().out == f"Admission: anton-oss-batch for {REPOSITORY} at {COMMIT}: admitted\n"
     headers = [
         ("Accept", "application/vnd.github+json"),
@@ -928,7 +908,7 @@ def test_the_admit_command_falls_back_to_hosted_without_proof(
         "GITHUB_OUTPUT": str(outputs),
     }
     assert ci_runner_trust.admit_command(environ) == 0
-    assert outputs.read_text() == f"runner={runner}\nrepository={REPOSITORY}\nsha={COMMIT}\n"
+    assert outputs.read_text() == f"runner={runner}\nrepository={REPOSITORY}\ncommit={COMMIT}\n"
     assert capsys.readouterr().out == f"Admission: {runner} for {REPOSITORY} at {COMMIT}: {reason}\n"
 
 

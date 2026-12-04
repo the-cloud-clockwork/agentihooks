@@ -10,6 +10,7 @@ import pytest
 import yaml
 
 from scripts import ci_branch_lanes as lanes
+from scripts import ci_runner_trust
 
 pytestmark = pytest.mark.unit
 
@@ -136,14 +137,7 @@ UNLANED = "has no shared hosted lane concurrency group"
 
 
 def _executor() -> dict[Any, Any]:
-    return {
-        "name": "Protected execution",
-        "on": {"workflow_call": {"inputs": {"pool": {"type": "string", "required": True}}}},
-        "jobs": {
-            "admission": {"runs-on": "ubuntu-latest", "steps": [{"run": "true"}]},
-            "execute": {"needs": "admission", "runs-on": ADMITTED, "steps": [{"run": "true"}]},
-        },
-    }
+    return {"name": "Protected execution", **ci_runner_trust.executor_contract()}
 
 
 @pytest.mark.feature("branch-lanes-protected-executor")

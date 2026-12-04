@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -47,7 +48,7 @@ TESTS_GROUPS = tuple(
 PATH_FILTERS = ("paths", "paths-ignore")
 DEV_PUSH = "github.event_name == 'push' && github.ref == 'refs/heads/dev'"
 OWN = r"[a-z0-9-]+"
-EXECUTOR_RUNNERS = {"admission": "ubuntu-latest", "execute": "${{ needs.admission.outputs.runner }}"}
+EXECUTOR_DIGEST = "890972606d462fe71fbd18f4365469925dfa3df1e1f40f403801a440cd8708b9"
 
 
 def git(*args: str) -> str:
@@ -228,14 +229,12 @@ def dev_push_group(block: object, workflow: object) -> bool:
 
 
 def protected_executor(workflow: object) -> bool:
-    found = events(mapping(workflow))
-    jobs = mapping(mapping(workflow).get("jobs"))
-    return (
-        len(found) == 1
-        and set(mapping(found[0])) == {"workflow_call"}
-        and {name: mapping(job).get("runs-on") for name, job in jobs.items()} == EXECUTOR_RUNNERS
-        and not any("concurrency" in mapping(node) for node in (workflow, *jobs.values()))
-    )
+    shape = {"on" if key is True else key: value for key, value in mapping(workflow).items() if key != "name"}
+    try:
+        canonical = json.dumps(shape, sort_keys=True, separators=(",", ":"))
+    except (TypeError, ValueError):
+        return False
+    return hashlib.sha256(canonical.encode()).hexdigest() == EXECUTOR_DIGEST
 
 
 def problems(workflow: object, baseline: object = None, ancestor: object = None) -> list[str]:
