@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1384 · 2026-12-04
+
+### 2026-12-04 · ea90c7ba45d1 · #14979 · @agenticore-app
+
+**Integrate queue admission normalization after helper proof**
+
+This change wires the already-reviewed queue runner admission helper into the public normalization path, so workflows are only accepted once they match the exact proven ordering form, rejecting anything lacking the reviewed queue contexts. It preserves all eight original normalization definitions, the helper's 219 mutant definitions, and every existing assertion, with mutation testing and independent review confirming no regressions. This matters because it closes the gap between the audited helper and live traffic, ensuring the merge queue only admits verified workflow shapes before descendant groups can request queue runners, setting up the subsequent runtime scheduling change safely.
+
 ## v2.17.1381 · 2026-12-04
 
 ### 2026-12-04 · 7220883587d9 · #14989 · @agenticore-app
