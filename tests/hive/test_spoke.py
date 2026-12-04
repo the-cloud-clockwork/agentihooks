@@ -637,22 +637,22 @@ def test_a_spoke_that_never_read_counts_every_launch_its_hive_recorded() -> None
 
 
 @pytest.mark.feature("hive-spoke-committed-launches")
-def test_a_hive_count_keeps_only_the_launches_some_spoke_has_not_read_since() -> None:
+def test_a_hive_count_keeps_the_launches_some_spoke_has_not_read_since_or_the_trailing_minute_holds() -> None:
     from typing import Any, cast
 
     from scripts.hive.spoke import Committed
 
     alone = Committed()
-    alone.launched(1)
-    alone.launched(2)
+    for at in (1, 2, 60_002):
+        alone.launched(at)
     shared = Committed()
     shared.spokes = cast(Any, [SimpleNamespace(checked=10), SimpleNamespace(checked=20)])
-    for at in (5, 10, 12, 25):
+    for at in (5, 10, 12, 25, 60_011):
         shared.launched(at)
 
-    assert alone.launches == [2]
-    assert shared.launches == [10, 12, 25]
-    assert (shared.since(10), shared.since(12), shared.since(20)) == (3, 2, 1)
+    assert alone.launches == [2, 60_002]
+    assert shared.launches == [10, 12, 25, 60_011]
+    assert (shared.since(10), shared.since(12), shared.since(20)) == (4, 3, 2)
 
 
 @pytest.mark.feature("hive-spoke-committed-launches")
@@ -802,7 +802,9 @@ def test_every_launch_reading_logs_the_pod_load_it_judged_the_starting_launches_
     outcome: str,
 ) -> None:
     from scripts.hive import admission
+    from scripts.hive.spoke import Committed
 
+    rig.spoke.committed = Committed()
     readings = iter([reading(), measured])
     rig.spoke.measure = lambda: next(readings)
 
@@ -811,6 +813,59 @@ def test_every_launch_reading_logs_the_pod_load_it_judged_the_starting_launches_
     found = admission.room(measured)
     expected = launch_line(shown, 0, f"{found.room} ({found.reason}: {found.detail})")
     assert [line for line in capsys.readouterr().err.splitlines() if "launch reading" in line] == [expected]
+
+
+@pytest.mark.feature("hive-spoke-trailing-minute-room")
+def test_the_trailing_minute_starts_at_the_newest_sample_a_minute_old_or_else_the_oldest() -> None:
+    from scripts.hive.spoke import Committed
+
+    count = Committed()
+    assert count.trailing(pod_reading(0, 0, 9.0)) == pod_reading(0, 0, 9.0)
+
+    young = count.trailing(pod_reading(30_000, 60_000_000, 0.5))
+    edge = count.trailing(pod_reading(60_000, 150_000_000, 0.5))
+    later = count.trailing(pod_reading(90_000, 240_000_000, 0.5))
+
+    assert young == {**pod_reading(30_000, 60_000_000, 2.0), "trailing_pod_load": 2.0, "pod_load_since": 0}
+    assert edge == {**pod_reading(60_000, 150_000_000, 2.5), "trailing_pod_load": 2.5, "pod_load_since": 0}
+    assert later == {**pod_reading(90_000, 240_000_000, 3.0), "trailing_pod_load": 3.0, "pod_load_since": 30_000}
+    assert count.samples == [(30_000, 60_000_000), (60_000, 150_000_000), (90_000, 240_000_000)]
+
+
+@pytest.mark.feature("hive-spoke-trailing-minute-room")
+def test_a_trailing_reading_keeps_a_higher_own_pod_load_and_takes_the_trailing_one_when_it_has_none() -> None:
+    from scripts.hive.spoke import Committed
+
+    count = Committed()
+    count.trailing(pod_reading(0, 0, 1.0))
+    bare = {key: value for key, value in pod_reading(120_000, 120_000_000, 0).items() if key != "pod_load"}
+
+    high = count.trailing(pod_reading(60_000, 60_000_000, 4.0))
+    without = count.trailing(bare)
+
+    assert high == {**pod_reading(60_000, 60_000_000, 4.0), "trailing_pod_load": 1.0, "pod_load_since": 0}
+    assert without == {**bare, "pod_load": 1.0, "trailing_pod_load": 1.0, "pod_load_since": 60_000}
+
+
+@pytest.mark.feature("hive-spoke-trailing-minute-room")
+def test_a_reading_without_an_older_sample_or_a_pod_counter_keeps_its_own_pod_load() -> None:
+    from scripts.hive.spoke import Committed
+
+    count = Committed()
+    plain = {"cpus": 32, "load5": 0, "pod_load": 1.0}
+    assert count.trailing(None) is None
+    assert count.trailing(plain) is plain
+    assert count.samples == []
+    count.trailing(pod_reading(50_000, 500_000_000, 1.0))
+
+    assert count.trailing(pod_reading(40_000, 600_000_000, 1.5)) == pod_reading(40_000, 600_000_000, 1.5)
+    assert count.samples == [(40_000, 600_000_000)]
+    assert count.trailing(pod_reading(45_000, 1_000, 2.0)) == pod_reading(45_000, 1_000, 2.0)
+    assert count.samples == [(45_000, 1_000)]
+    assert count.trailing(pod_reading(45_000, 1_000, 2.5)) == pod_reading(45_000, 1_000, 2.5)
+    assert count.samples == [(45_000, 1_000)]
+    quiet = count.trailing(pod_reading(46_000, 1_000, 0.0))
+    assert quiet == {**pod_reading(46_000, 1_000, 0.0), "trailing_pod_load": 0.0, "pod_load_since": 45_000}
 
 
 @pytest.mark.feature("hive-spoke-launch-time-room")
