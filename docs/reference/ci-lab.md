@@ -2633,11 +2633,12 @@ key; the builders are pure and read no file, clock or network.
    `Queue.demote` marks them with `queue.LAG`, half a class band, and moves the pending ones that
    far back, which keeps them ahead of promotion work while the sequence number stays below
    `queue.LAG`. The mutation units of a hotfix or pull request grade enter the pull request class
-   with that same mark as soon as they are enqueued (`Queue.defer`), so they lease after every
+   with that same mark in the atomic enqueue (`Queue.enqueue`), so they lease after every
    unmarked hotfix and pull request job and ahead of every queue class job; a reap or retry keeps
    the mark. A unit that a more urgent grade enqueues
    again while it is still pending moves to that class and keeps its place there by its sequence
-   number, dropping any demote mark; a leased job is left alone,
+   number, dropping any demote mark unless it is a mutation job entering the pull request class;
+   that job takes the mutation lag atomically. A leased job is left alone,
    and so is a finished one that ended with a verdict, while a finished job that ended without a
    verdict, lost, crashed or unable to run, is replaced by a fresh pending job with its attempts
    reset, so a grade that needs the unit, a rerequest included, runs it again. A job enqueued with

@@ -1809,10 +1809,9 @@ class Scheduler:
                 if prompt:
                     self.queue.enqueue(prompt, state.head, {}, base, state.grader, state.tier, state.graded_commit)
                 if spare:
-                    added = self.queue.enqueue(
+                    self.queue.enqueue(
                         spare, state.head, {}, base, state.grader, int(Priority.PULL_REQUEST), state.graded_commit
                     )
-                    self.queue.defer(added, int(Priority.PULL_REQUEST))
                 if (state.repo, state.head) in self._reached:
                     self.queue.demote(state.head)
                 self._keep(state)
