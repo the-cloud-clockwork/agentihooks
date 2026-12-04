@@ -150,7 +150,7 @@ def readiness_view(swarm: str, generations: Callable[[], StateStore]) -> Callabl
 
 
 def seats(environ: dict[str, str], now: float, refresh: bool = False) -> list[capacity.Account]:
-    """One free Claude seat, so the event offer seat hold never reads the runner's empty quota."""
+    """One free Claude seat."""
     return [capacity.Account("claude", "chaos", "OPEN", 0, None, 90, 8)]
 
 
@@ -169,11 +169,16 @@ def ready_offer(swarm: str, task: str, generation: int, at: int) -> Envelope:
     )
 
 
+def spoke_config(swarm: str, hive: str) -> SpokeConfig:
+    """The eng lane spoke config of one chaos hive, reading its seats from ``seats``."""
+    return SpokeConfig(swarm=SimpleNamespace(slug=swarm), lane=LANE, hive=hive, accounts=seats)
+
+
 def serve(args: argparse.Namespace) -> None:
     journal = Journal(Path(args.journal), args.hive)
     runtime = ChaosRuntime(journal, args.hive, args.launch_ms, args.work_ms)
     tasks = ChaosTasks(journal)
-    config = SpokeConfig(swarm=SimpleNamespace(slug=args.swarm), lane=LANE, hive=args.hive, accounts=seats)
+    config = spoke_config(args.swarm, args.hive)
     current = {}
     view = readiness_view(args.swarm, lambda: current["bus"].state(GENERATIONS))
 

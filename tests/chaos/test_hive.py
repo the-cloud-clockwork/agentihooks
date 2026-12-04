@@ -1,9 +1,10 @@
+import pytest
+
 from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
 from scripts.events.memory import open_bus
 from scripts.hub import runner
-from scripts.swarm import offer_quota, readiness
-from scripts.swarm.store import SwarmConfig
+from scripts.swarm import capacity, offer_quota, readiness
 from tests.chaos import hive
 
 SWARM = "chaos"
@@ -78,10 +79,16 @@ def test_the_rows_readiness_offers_from_carry_the_recorded_generation():
     assert generations["t0012"] == 1
 
 
-def test_the_harness_offer_and_seat_reader_pass_the_event_offer_seat_hold() -> None:
-    config = SwarmConfig(SWARM, "/repo", 1, 1, scaling="manual")
-    fit = offer_quota.Fit(config, hive.LANE, readiness.anywhere, hive.seats)
+def test_the_harness_offer_and_seat_reader_pass_the_event_offer_seat_hold(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(offer_quota, "accounts", lambda *_args, **_kwargs: list[capacity.Account]())
+    config = hive.spoke_config(SWARM, "hive-1")
+    fit = offer_quota.Fit(config.swarm, config.lane, config.fit, config.accounts)
+    bare = offer_quota.Fit(config.swarm, config.lane, config.fit, config.accounts)
+    runner_quota = offer_quota.Fit(config.swarm, config.lane, config.fit)
 
     assert fit.free()
     assert fit(hive.ready_offer(SWARM, "t0011", 2, 0))
     assert not fit.held
+    assert not bare(_offer("t0011", 2))
+    assert bare.held
+    assert not runner_quota.free()
