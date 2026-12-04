@@ -361,3 +361,21 @@ def test_the_split_lab_aggregation_passes_off_pull_requests_with_both_lab_jobs_s
         POLL: {"result": "skipped", "outputs": {}},
     }
     assert _aggregate(_reuse("QUEUE_LAB_POLL_VERDICT"), "push", needs) == (0, "success")
+
+
+@pytest.mark.feature("protected-grader-lab-poll-split")
+@pytest.mark.parametrize(("lab", "code"), [("success", 0), ("failure", 1), (None, 1)], ids=["pass", "fail", "absent"])
+def test_the_split_gate_required_fails_an_authoritative_gate_without_a_passing_lab_result(
+    lab: str | None, code: int
+) -> None:
+    [step] = ci_reuse.lab_poll_verdict(ci_reuse.gate_steps(queue_tier=True))
+    passed = {"result": "success", "outputs": {}}
+    needs = {job: passed for job in ("durations", "test-count", "semgrep", "sonar")} | {
+        "select": {"result": "success", "outputs": {"scope": "none"}},
+        "lint": {"result": "skipped", "outputs": {}},
+        VERDICT: {"result": "success", "outputs": {"authoritative": LINT}},
+        POLL: {"result": "success", "outputs": {} if lab is None else {"lab_lint": lab}},
+    }
+    environment = {"PATH": os.environ["PATH"], "NEEDS": json.dumps(needs), "EVENT": "pull_request", "MUTATION": "false"}
+    shell = ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]]
+    assert subprocess.run(shell, env=environment, capture_output=True, text=True, check=False).returncode == code
