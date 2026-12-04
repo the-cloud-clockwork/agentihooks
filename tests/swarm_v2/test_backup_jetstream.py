@@ -164,6 +164,12 @@ async def _drop_consumer(url: str, stream: str, durable: str) -> None:
     await client.close()
 
 
+async def _renamed_consumer(url: str) -> None:
+    client = await nats.connect(url)
+    await client.jetstream().add_consumer(EVENTS, api.ConsumerConfig(durable_name=f"{READER}-impostor"))
+    await client.close()
+
+
 def _manifest(store: archive.ObjectStore, set_id: str) -> dict:
     return json.loads(store.get(set_id))
 
@@ -332,6 +338,18 @@ def test_verify_reports_a_planted_missing_consumer(source: str, target: str, sto
     set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW)
     backup_jetstream.restore(store, set_id, backup_jetstream.Server(target))
     asyncio.run(_drop_consumer(target, EVENTS, READER))
+    report = backup_jetstream.verify(store, set_id, backup_jetstream.Server(target))
+    assert (report["status"], report["lost"]) == (backup.PARTIAL, {EVENTS: ["consumers"]})
+
+
+@pytest.mark.feature("jetstream-backup-restore")
+def test_verify_reports_a_planted_consumer_under_another_name(
+    source: str, target: str, store: archive.ObjectStore
+) -> None:
+    set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW)
+    backup_jetstream.restore(store, set_id, backup_jetstream.Server(target))
+    asyncio.run(_drop_consumer(target, EVENTS, READER))
+    asyncio.run(_renamed_consumer(target))
     report = backup_jetstream.verify(store, set_id, backup_jetstream.Server(target))
     assert (report["status"], report["lost"]) == (backup.PARTIAL, {EVENTS: ["consumers"]})
 

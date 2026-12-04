@@ -9,7 +9,7 @@ import os
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from functools import partial
-from typing import Any, cast
+from typing import Any
 
 import nats as nats_client
 from nats.aio.client import Client
@@ -94,10 +94,11 @@ def _encoded(value: object) -> bytes:
 
 
 def _record(message: api.RawStreamMsg) -> dict[str, Any]:
+    headers: dict[str, str] = message.headers or {}  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
     return {
         "seq": message.seq,
         "subject": message.subject,
-        "headers": cast(dict[str, str], message.headers or {}),
+        "headers": headers,
         "data": base64.b64encode(message.data or b"").decode(),
     }
 
