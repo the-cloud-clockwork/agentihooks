@@ -18068,6 +18068,7 @@
         "tests/test_dep_manifest.py::test_resource_reads_reach_initial_conftests_and_every_cached_fixture_consumer",
         "tests/test_ci_mutation_stats_cache.py::test_audited_resource_evidence_unions_reports_and_keeps_unknown_escapes_conservative",
         "tests/test_dep_manifest.py::test_child_audit_registration_does_not_repeat_writes_inside_the_test",
+        "tests/test_dep_manifest.py::test_fixture_child_registration_runs_outside_application_setup_and_finalizers",
         "tests/ci_lab/test_digests.py::test_stats_key_is_the_stats_cache_identity"
       ]
     }

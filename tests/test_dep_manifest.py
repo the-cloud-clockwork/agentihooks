@@ -580,6 +580,32 @@ def test_child_audit_registration_does_not_repeat_writes_inside_the_test(tmp_pat
 
 @pytest.mark.feature("mutation-stats-resource-reads")
 @pytest.mark.parametrize("scope", ["function", "module", "session"])
+def test_fixture_child_registration_runs_outside_application_setup_and_finalizers(tmp_path: Path, scope: str) -> None:
+    (tmp_path / "setup.json").write_text("setup")
+    (tmp_path / "teardown.json").write_text("teardown")
+    (tmp_path / "test_sample.py").write_text(
+        "from pathlib import Path\nimport subprocess, sys, pytest\n"
+        "def child(resource):\n"
+        "    with pytest.MonkeyPatch.context() as patch:\n"
+        "        def denied(*args, **kwargs):\n            raise AssertionError('audit callback wrote inside application code')\n"
+        "        patch.setattr(Path, 'write_text', denied)\n"
+        "        subprocess.run([sys.executable, '-c', f'from pathlib import Path; Path({resource!r}).read_text()'], check=True)\n"
+        f"@pytest.fixture(scope={scope!r})\n"
+        "def resource():\n    child('setup.json')\n    yield\n    child('teardown.json')\n"
+        "def test_first(resource):\n    pass\n"
+        "def test_second(resource):\n    pass\n"
+        "def test_unrelated():\n    pass\n"
+    )
+    rows = {row["test"]: row for row in _recorded_inputs(tmp_path, ["test_sample.py"])}
+    for name in ("test_first", "test_second"):
+        assert rows[f"test_sample.py::{name}"]["files"] == ["setup.json", "teardown.json"]
+        assert rows[f"test_sample.py::{name}"]["escapes"] is True
+    assert rows["test_sample.py::test_unrelated"]["files"] == []
+    assert rows["test_sample.py::test_unrelated"]["escapes"] is False
+
+
+@pytest.mark.feature("mutation-stats-resource-reads")
+@pytest.mark.parametrize("scope", ["function", "module", "session"])
 def test_resource_reads_reach_initial_conftests_and_every_cached_fixture_consumer(tmp_path: Path, scope: str) -> None:
     from tests.dep_inputs import DepInputs
 
