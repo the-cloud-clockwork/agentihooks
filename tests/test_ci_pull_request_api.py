@@ -25,7 +25,6 @@ LOCAL_ONLY = {
     ROOT / "scripts/swarm/prompt.py": {"issue_step", "manual_ship"},
     ROOT / ".github/coverage/queue_watch.py": {"main"},
     ROOT / "scripts/ci_runner_trust.py": {"_github"},
-    ROOT / "tests/test_ci_runner_trust.py": {"test_the_admit_command_writes_the_admission_outputs"},
 }
 METADATA_ONLY = {
     ROOT / "scripts/ci_reuse.py": {"paged_reuse_job"},

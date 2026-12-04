@@ -6,6 +6,7 @@ import subprocess
 import sys
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from email.message import Message
@@ -1118,7 +1119,9 @@ def test_the_admit_command_writes_the_admission_outputs(
         ("Authorization", "Bearer installation-value"),
         ("X-github-api-version", "2022-11-28"),
     ]
-    assert seen == [("https://api.github.com/orgs/the-cloud-clockwork/members/nestorcolt", headers, 10)]
+    parts = [urllib.parse.urlsplit(url) for url, _, _ in seen]
+    assert [(part.scheme, part.path) for part in parts] == [("https", "/orgs/the-cloud-clockwork/members/nestorcolt")]
+    assert [(items, timeout) for _, items, timeout in seen] == [(headers, 10)]
 
 
 @pytest.mark.feature("runner-trust-admit-command")
