@@ -1,0 +1,12 @@
+{
+  "id": "ci-gate-queue-normalize-independent-copy",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-normalize-copy",
+  "behaviour": "Early queue gate normalization hands every caller a result that shares no dict or list with its input or with another call's result and leaves the input unchanged. Shared parts and cycles keep the shape deepcopy gives them, types other than plain YAML data still go through deepcopy, and plain YAML dicts, lists, strings, numbers, booleans and nulls are copied without deepcopy.",
+  "seam": "scripts.ci_gate_queue.normalize, scripts.ci_gate_queue._copy",
+  "tests": [
+    "tests/test_ci_gate_queue.py::test_normalization_copies_plain_yaml_data_without_deepcopy",
+    "tests/test_ci_gate_queue.py::test_normalization_results_share_no_container_with_the_input_or_each_other",
+    "tests/test_ci_gate_queue.py::test_normalization_keeps_shared_parts_and_cycles_and_deep_copies_other_types"
+  ]
+}
