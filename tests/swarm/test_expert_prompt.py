@@ -31,8 +31,8 @@ OPENING = (
 )
 NO_HISTORY = (
     "Your seat expert-1@sw has no history yet: no handoff document, no recap and no learned notes.\n"
-    "Run agentihooks seat brief before your first command: it prints your seat's handoff, culture, latest recap and "
-    "learned notes from the store that keeps them.\n"
+    "Run agentihooks seat brief before your first command: it prints your seat's culture, handoff, latest recap, canon "
+    "and newest own notes within a byte budget, and names the command that reads what it clipped or left out.\n"
 )
 LOOP = (
     "\n"
@@ -93,15 +93,14 @@ def test_a_successor_is_told_to_confirm_the_handoff_it_inherits_and_carries_it()
     assert built.endswith(LOOP)
     middle = built[len(OPENING) : -len(LOOP)]
     for carried in (
-        "Your seat expert-1@sw carries what earlier occupants left. Read it in this order:\n",
-        "Read this handoff before continuing. Confirm you read it and will take its first Next action by running "
-        f"{ME} confirm-handoff 9f2c --next '1. Finish slice two.'\n{HANDOFF}",
-        "1. Handoff runtime envelope:\n" + json.dumps(ENVELOPE, indent=2) + "\n",
-        "Handoff document: continue from it:\n" + HANDOFF,
-        "Read first: Open each address in rank order and answer its question before reading older recaps.\n"
-        f"- {MISSION} the mission and its deliverables\n",
+        "Your seat expert-1@sw carries what earlier occupants left.\n",
+        "After reading the handoff in your seat brief, confirm you read it and will take its first Next action by running "
+        f"{ME} confirm-handoff 9f2c --next '1. Finish slice two.'",
+        "Handoff runtime envelope:\n" + json.dumps(ENVELOPE, indent=2) + "\n",
+        prompt.SEAT_BRIEF,
     ):
         assert carried in middle, carried
+    assert HANDOFF not in middle
     assert NO_HISTORY not in built
 
 

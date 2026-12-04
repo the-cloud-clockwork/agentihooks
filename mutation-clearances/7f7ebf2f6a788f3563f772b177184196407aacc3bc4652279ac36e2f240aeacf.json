@@ -1,0 +1,6 @@
+{
+  "scripts/quick/recipe.py:scripts.quick.recipe.x__ended:530dbc4bfd86f3a9905f6c056b33626f81cfd3577b7a02cd91e991390fbd6cc9": {
+    "reader": "standards_reader",
+    "reason": "The <= mutant differs from the original only when time.monotonic() equals deadline exactly, and the extra poll it adds changes only timing, since the returned boolean and the signals still depend only on members() at the final check."
+  }
+}

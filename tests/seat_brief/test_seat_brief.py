@@ -61,9 +61,14 @@ def store(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
 
 
 def _part(out: str, label: str) -> str:
-    following = {"Handoff": "Culture", "Culture": "Latest recap", "Latest recap": "Learned notes"}
+    following = {
+        "Culture": "Handoff",
+        "Handoff": "Latest recap",
+        "Latest recap": "Canon notes",
+        "Canon notes": "Learned notes",
+    }
     text = out.split(f"\n{label}:\n", 1)[1]
-    return text.split(f"\n{following[label]}:\n", 1)[0] if label in following else text.rstrip("\n")
+    return text.split(f"\n{following[label]}:\n", 1)[0] if label in following else text.rsplit("\n", 2)[0]
 
 
 def _quick(folder: Path) -> dict[str, str]:
@@ -77,7 +82,7 @@ def _quick(folder: Path) -> dict[str, str]:
 
 
 @pytest.mark.feature("seat-brief")
-def test_a_swarm_seat_brief_prints_its_handoff_culture_latest_recap_and_learned_notes(
+def test_a_swarm_seat_brief_prints_its_culture_handoff_latest_recap_canon_and_own_notes(
     store: RedisStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
     store.put_handoff("sw", "t1", HANDOFF, seat=SEAT)
@@ -92,15 +97,15 @@ def test_a_swarm_seat_brief_prints_its_handoff_culture_latest_recap_and_learned_
     assert seat_brief.main(["brief"], SEATED) == 0
 
     out = capsys.readouterr().out
-    assert out.startswith(f"Seat {SEAT}.\nHandoff:\n")
-    assert out.index("\nHandoff:\n") < out.index("\nCulture:\n") < out.index("\nLatest recap:\n")
+    assert out.startswith(f"Seat {SEAT}.\nCulture:\n")
+    assert out.index("\nCulture:\n") < out.index("\nHandoff:\n") < out.index("\nLatest recap:\n")
     assert out.index("\nLatest recap:\n") < out.index("\nLearned notes:\n")
     assert _part(out, "Handoff") == HANDOFF.strip()
     assert _part(out, "Culture") == "Merge on green."
     assert _part(out, "Latest recap") == "newest recap"
-    assert _part(out, "Learned notes") == (
-        "- canon: shared canon\n- note: own note\n1 data entries are kept on the seat and not shown."
-    )
+    assert _part(out, "Canon notes") == "- canon: shared canon"
+    assert _part(out, "Learned notes") == "- note: own note"
+    assert out.endswith("1 notes omitted; read them with agentihooks seat notes.\n")
 
 
 @pytest.mark.feature("seat-brief")
@@ -110,7 +115,8 @@ def test_a_swarm_seat_with_nothing_kept_names_each_part_as_none(
     assert seat_brief.main(["brief"], SEATED) == 0
 
     assert capsys.readouterr().out == (
-        f"Seat {SEAT}.\nHandoff:\nnone\nCulture:\nnone\nLatest recap:\nnone\nLearned notes:\nnone\n"
+        f"Seat {SEAT}.\nCulture:\nnone\nHandoff:\nnone\nLatest recap:\nnone\nCanon notes:\nnone\nLearned notes:\nnone\n"
+        "0 notes omitted; read them with agentihooks seat notes.\n"
     )
 
 
@@ -147,7 +153,7 @@ def test_a_corrected_culture_line_stays_withheld_by_its_swarm_source(
 
 
 @pytest.mark.feature("seat-brief")
-def test_a_quick_seat_brief_prints_its_handoff_culture_derived_recap_and_learned_file(
+def test_a_quick_seat_brief_prints_its_culture_handoff_held_recap_and_notes_file(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     environ = _quick(tmp_path)
@@ -158,14 +164,16 @@ def test_a_quick_seat_brief_prints_its_handoff_culture_derived_recap_and_learned
     assert seat_brief.main(["brief"], environ) == 0
 
     out = capsys.readouterr().out
-    assert out.startswith("Seat eng-1 of quick swarm quick-abc.\nHandoff:\n")
+    assert out.startswith("Seat eng-1 of quick swarm quick-abc.\nCulture:\n")
     assert _part(out, "Handoff") == HANDOFF.strip()
     assert _part(out, "Culture") == "Ship small."
-    assert _part(out, "Latest recap") == (
-        "## Done\n- The reader is written. Evidence: run 1.\n\n## Stopped at\nWaiting on checks.\n\n"
-        "## Next\n1. Queue the pull request."
-    )
+    assert _part(out, "Latest recap") == seat_brief.HELD
     assert _part(out, "Learned notes") == "- Read the room first because seats post there."
+    assert seat_brief.main(["recap"], environ) == 0
+    assert capsys.readouterr().out == (
+        "## Done\n- The reader is written. Evidence: run 1.\n\n## Stopped at\nWaiting on checks.\n\n"
+        "## Next\n1. Queue the pull request.\n"
+    )
 
 
 @pytest.mark.feature("seat-brief")
@@ -175,8 +183,9 @@ def test_a_quick_seat_with_empty_files_names_each_part_as_none(
     assert seat_brief.main(["brief"], _quick(tmp_path)) == 0
 
     assert capsys.readouterr().out == (
-        "Seat eng-1 of quick swarm quick-abc.\nHandoff:\nnone\nCulture:\nnone\nLatest recap:\nnone\n"
-        "Learned notes:\nnone\n"
+        "Seat eng-1 of quick swarm quick-abc.\nCulture:\nnone\nHandoff:\nnone\nLatest recap:\nnone\n"
+        "Canon notes:\nnone\nLearned notes:\nnone\n"
+        "0 notes omitted; read them with agentihooks seat notes.\n"
     )
 
 
@@ -317,7 +326,7 @@ def test_the_seat_command_runs_through_the_agentihooks_command_line() -> None:
     assert parser.prog == "agentihooks seat"
     assert parser.description == "Read the seat this session holds."
     shown = " ".join(parser.format_help().split()) + " "
-    assert " brief Print the seat's handoff, culture, latest recap and learned notes, in order " in shown
+    assert " brief Print culture, continuity and newest notes within a byte budget " in shown
     with pytest.raises(SystemExit):
         seat_brief.main([], {})
 
@@ -331,10 +340,10 @@ def test_priming_lines_end_with_the_seat_brief_command_with_or_without_history()
         {"seat": SEAT, "culture": "Merge on green.", "recaps": recaps},
     ):
         assert prompt.priming_lines(task)[-1] == prompt.SEAT_BRIEF
-    assert prompt.priming_lines({"seat": SEAT, "culture": "Merge on green."})[-2] == "5. Older recaps: none."
+    assert "Merge on green." not in "\n".join(prompt.priming_lines({"seat": SEAT, "culture": "Merge on green."}))
     assert prompt.SEAT_BRIEF == (
-        "Run agentihooks seat brief before your first command: it prints your seat's handoff, culture, latest recap "
-        "and learned notes from the store that keeps them."
+        "Run agentihooks seat brief before your first command: it prints your seat's culture, handoff, latest recap, "
+        "canon and newest own notes within a byte budget, and names the command that reads what it clipped or left out."
     )
 
 

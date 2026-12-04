@@ -1,0 +1,10 @@
+{
+  "id": "ledger-local-page-session-legacy-off",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/promo-46873281125-0",
+  "behaviour": "Outside edge mode, a page session without an auth service and with legacy credentials disabled answers 503 without issuing a session cookie.",
+  "seam": "scripts.swarm_ledger.ledger_server.page_session and scripts.swarm_ledger.api_service.WriteHandler.post_session",
+  "tests": [
+    "tests/swarm_ledger/test_page_session.py::test_local_mode_without_an_auth_service_and_legacy_refuses_a_session"
+  ]
+}

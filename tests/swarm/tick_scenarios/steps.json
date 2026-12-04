@@ -12,7 +12,14 @@
   "expert seats": [
    "running"
   ],
+  "focus id push": [
+   "running",
+   "interval-slow"
+  ],
   "focus unclaimed": [
+   "running"
+  ],
+  "hive drain notice": [
    "running"
   ],
   "hive sweep": [
@@ -43,7 +50,8 @@
    "running"
   ],
   "reap": [
-   "hive-roll"
+   "hive-roll",
+   "running"
   ],
   "review pass": [
    "running"

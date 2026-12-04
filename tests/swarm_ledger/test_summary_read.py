@@ -150,8 +150,9 @@ def test_the_summary_derives_what_the_page_view_derives() -> None:
     state = document()
     view = ledger_server.page_view(copy.deepcopy(state), "", False)
     parts = {key: value for key, value in state.items() if key != "tasks"}
-    built = summary.build(parts, state["tasks"], ("", False), ledger_server.PAGE_LIMITS)
-    assert built["marks"] == view["marks"]
+    built = summary.build(parts, state["tasks"], ledger_server.PAGE_LIMITS)
+    assert "marks" not in built
+    assert summary.marks_part(state, ("", False)) == view["marks"]
     assert built["phase_status"] == view["phase_status"]
     hidden = cast(dict[str, dict[str, Any]], view["_meta"].get("closed", {}))
     named = summary.referenced(state)
@@ -177,7 +178,7 @@ def test_the_summary_of_a_production_sized_ledger_fits_one_reply() -> None:
     state["tasks"].append({"id": "t-waits", "title": "Waits", "state": "open", "depends_on": ["t-gone-0"]})
     state["followups"] += [{"id": f"f-gone-{n}", "text": "Closed", "done": True} for n in range(5700)]
     parts = {key: value for key, value in state.items() if key != "tasks"}
-    built = summary.build(parts, state["tasks"], ("", False), ledger_server.PAGE_LIMITS)
+    built = summary.build(parts, state["tasks"], ledger_server.PAGE_LIMITS)
     assert resources.reply_size({"data": built, "revision": resources.revision(built)}) < resources.MAX_REPLY
     assert not {"stamps", "join_history", "master_decisions", "members"} & set(built["_meta"])
     assert len(built["_meta"]["events"]) == summary.EVENTS_KEPT
@@ -185,6 +186,43 @@ def test_the_summary_of_a_production_sized_ledger_fits_one_reply() -> None:
     assert built["_meta"]["closed"]["tasks"]["ids"] == ["t-gone-0"]
     assert built["_meta"]["closed"]["followups"]["ids"] == []
     assert built["_meta"]["closed"]["tasks"]["hidden"] == 5301 - ledger_closed.KEPT
+
+
+@pytest.mark.feature("ledger-page-reply-size")
+def test_the_summary_of_a_heavily_frozen_production_ledger_fits_one_reply() -> None:
+    state = document()
+    state["freezes"] = [
+        {"id": "fz-lane", "verb": "freeze", "target": "lane:eng", "by": "operator", "at": 1, "reason": ""}
+    ]
+    state["tasks"] += [
+        {"id": f"t-gone-{n}", "title": "Gone", "state": "done", "done": True, "lane": "eng", "claimed_by": "eng"}
+        for n in range(6000)
+    ]
+    state["tasks"] += [
+        {"id": f"t-live-{n}", "title": "Live", "state": "open", "lane": "eng", "phase": "p1"} for n in range(3000)
+    ]
+    state["artifacts"] = [
+        {
+            "id": f"a-{n}",
+            "title": f"Artifact {n}",
+            "by": "eng",
+            "at": n,
+            "file": {"id": f"f-{n}", "type": "text/markdown"},
+        }
+        for n in range(3000)
+    ]
+    state["plans"] = [{"id": f"pl-{n}", "title": f"Plan {n}", "phase": "p1"} for n in range(3000)]
+    parts = {key: value for key, value in state.items() if key != "tasks"}
+    built = summary.build(parts, state["tasks"], ledger_server.PAGE_LIMITS)
+    assert resources.reply_size({"data": built, "revision": resources.revision(built)}) < resources.MAX_REPLY
+    assert "artifacts" not in built and "plans" not in built
+    assert built["sections"]["artifacts"]["open"] == 3000
+    assert built["sections"]["plans"]["open"] == 3000
+    assert "marks" not in built
+    frozen = summary.marks_part(state, ("", False))["frozen"]
+    assert "tasks/t-live-0" in frozen
+    assert "tasks/t-gone-0" not in frozen
+    assert len(frozen) < 3100
 
 
 @pytest.mark.feature("ledger-summary-read")
@@ -205,7 +243,7 @@ def test_build_keeps_the_trimmed_view_of_a_collection_outside_paged_sections() -
         {"id": f"q-{n}", "text": "Q", "answers": [{"by": "operator", "text": "A"}]} for n in range(11)
     ]
     parts = {key: value for key, value in state.items() if key != "tasks"}
-    built = summary.build(parts, state["tasks"], ("", False), {})
+    built = summary.build(parts, state["tasks"], {})
     assert built["questions"] == state["questions"][1:]
 
 

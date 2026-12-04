@@ -13,7 +13,7 @@ from scripts.swarm_ledger import plan_read
 STATE_DIR = AGENTIHOOKS_HOME / "swarm-refocus"
 DEFAULT_EVERY = 40
 DEFAULT_MAX_CHARS = 1500
-FOCUS_READ = "Every loop run agentihooks api --slug <slug> get focus; clear or fix each focus with nothing claimable."
+FOCUS_READ = "Every loop run agentihooks api --slug <slug> get focus; fix idle ones; only his words clear his orders."
 
 
 def build_block(ledger, task_id, cap):

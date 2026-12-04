@@ -1,0 +1,6 @@
+{
+  "scripts/instruction_register/redis_store.py:scripts.instruction_register.redis_store.xǁRedisVectorStoreǁput:3e5d2127876d0a33b4127e1606d9d6cfa57888bed7d48e37144296ba71ac3c06": {
+    "reader": "standards_reader",
+    "reason": "The encoder reads allow_nan as a truth value, so None behaves like False: json.dumps raises ValueError on NaN or inf in both cases. Finite payloads serialise identically. The NaN/inf rejection test kills True and argument removal, which are the mutants that do change behaviour."
+  }
+}

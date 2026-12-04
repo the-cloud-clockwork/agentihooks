@@ -241,7 +241,7 @@ See [Claude Account Load Balancing](../pillars/load-balancing.md).
 | `AGENTIHOOKS_ROUTE_ACCOUNT` | set by the router | Account a Claude launch was routed to (`api` for the api side) |
 | — | — | Api weights and caps are routing settings, not variables: `agentihooks balance set` (see [CLI Commands](cli-commands.md#agentihooks-balance)) |
 | — | — | Each account's live session cap comes from its five-hour window alone: 6 at 60%+ left, 4 at 40-60%, 3 at 10-40%, 2 at 5-10%, none below 5% until reset; no new session below 5% of the week. The next session goes to the eligible account with the fewest live sessions, ties to the soonest resetting week. |
-| `AGENTIHOOKS_HIVE_SESSION_CEILING` | `12` | Most live sessions a hive reports for one Claude subscription; the hive cap is this ceiling times the smaller of five hour and week left, at least the band unless the ceiling is lower |
+| `AGENTIHOOKS_HIVE_SESSION_CEILING` | `12` | Most live sessions a hive reports, the hub admits and the hive worker spawn takes for one Claude subscription; the cap is this ceiling times the smaller of five hour and week left, at least the band unless the ceiling is lower |
 | `QUOTA_POLICY_ENABLED` | `true` | Hand off / wait / stop when a session's own quota runs out |
 | `AGENTIHOOKS_HANDOFF_WEEK_PCT` | `98` | 7-day used % that triggers the quota policy |
 | `AGENTIHOOKS_HANDOFF_5H_PCT` | `99` | 5-hour used % that triggers the quota policy |
@@ -502,6 +502,22 @@ See [Grafana bottleneck alerts](grafana-bottleneck-alerts.md). The swarm tick re
 |----------|---------|-------------|
 | `MCP_KEY_GATEWAY` | — | LiteLLM gateway key; its LiteLLM unit must reach the `grafana` MCP server. Unset → the tick reads no alerts |
 | `LANGFUSE_MCP_URL` | — | Gateway MCP endpoint, shared with the Langfuse summary pass. Unset → the tick reads no alerts |
+
+---
+
+## Instructions register engine
+
+The [instructions register engine](instruction-register-engine.md) reads gateway
+settings on each adapter call. Its command reads `REDIS_URL` at invocation time.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `AGENTIHOOKS_INSTRUCTION_REGISTER_URL` | Built in gateway | HTTPS API base; HTTP also accepts loopback or cluster Service hosts ending in `.svc` or `.svc.cluster.local` |
+| `AGENTIHOOKS_INSTRUCTION_REGISTER_KEY` | Empty | Gateway bearer key, passed only by environment reference; workstation launchers and shells read it from OpenBao `k8s/gateway-tools` field `LITELLM_KEY` when unset |
+| `AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_MODEL` | `instruction-register-embedding` | Embedding route, which supplies dimension reduction; the default route accepts its alias or its known upstream model identity |
+| `AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_DIMENSION` | `256` | Expected embedding dimension; reindex after changing it or the model |
+| `AGENTIHOOKS_INSTRUCTION_REGISTER_RERANK_MODEL` | `instruction-register-rerank` | Chat route for relevance scoring |
+| `AGENTIHOOKS_INSTRUCTION_REGISTER_JUDGE_MODEL` | `instruction-register-judge` | Chat route returning a keep or replace verdict per candidate index as strict JSON |
 
 ---
 

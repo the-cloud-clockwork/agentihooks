@@ -25,13 +25,15 @@ SLUG = "sw"
 
 
 @pytest.fixture
-def episode(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+def episode(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iterator[Any]:
     import fakeredis
 
     monkeypatch.setattr(serena_router_daemon, "ensure", lambda: True)
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     store.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1, engine="events"))
     found = doc([task("lower"), task("higher", rank="high"), task("urgent", rank="urgent"), task("other")])
+    if getattr(request, "param", False):
+        found["freezes"] = [{"verb": "focus", "target": f"tasks/{key}"} for key in ("lower", "higher", "urgent")]
     rows = {row["id"]: row for row in found["tasks"]}
     ledger: Any = DocLedger(found)
     source: Any = SimpleNamespace(
@@ -77,7 +79,7 @@ def _leave(rig: Any, task_id: str) -> str:
 def _preempt(rig: Any) -> list[str]:
     holders = rig.store.agents(SLUG)
     full = {"eng": ([rig.rows["urgent"]], holders)} if len(holders) == 2 else {}
-    return preempt.step(SLUG, rig.store, rig.rows, rig.found, full, rig.now.ms, probe=lambda lane, row: "")
+    return preempt.step(SLUG, rig.store, rig.rows, rig.found, full, rig.now.ms)
 
 
 def _asks(rig: Any) -> list[Any]:
@@ -156,6 +158,21 @@ def test_the_urgent_task_starts_on_the_freed_seat_after_one_handoff(episode: Any
     assert len(_asks(episode)) == 1
 
 
+@pytest.mark.feature("hub-preemption-victim-rotation")
+@pytest.mark.parametrize("episode", [True], indirect=True)
+def test_urgent_task_claims_the_seat_released_by_a_focused_nonurgent_holder(episode: Any) -> None:
+    lower = episode.store.claimant(SLUG, "lower")
+    higher = episode.store.claimant(SLUG, "higher")
+    assert preempt.take_victim(episode.store, SLUG, lower)
+    assert not preempt.take_victim(episode.store, SLUG, higher)
+    seat = _leave(episode, "lower")
+    request = _spawn(episode, "urgent", Status.OK)
+    agent = next(agent for agent in episode.store.agents(SLUG) if agent.name == request.name)
+    assert (agent.task, agent.state, agent.seat) == ("urgent", "working", seat)
+    assert episode.store.claimant(SLUG, "urgent") == request.name
+    assert len(_asks(episode)) == 1
+
+
 def _successor(rig: Any, elapsed_ms: int) -> AgentRecord:
     _leave(rig, "lower")
     rig.now.ms = 2 + elapsed_ms
@@ -166,8 +183,8 @@ def _successor(rig: Any, elapsed_ms: int) -> AgentRecord:
 def _rotate(rig: Any, holders: list[AgentRecord]) -> list[str]:
     rig.rows["other"]["rank"] = "urgent"
     full = {"eng": ([rig.rows["other"]], holders)}
-    assert preempt.step(SLUG, rig.store, rig.rows, rig.found, full, rig.now.ms - 1, probe=lambda lane, row: "") == []
-    return preempt.step(SLUG, rig.store, rig.rows, rig.found, full, rig.now.ms, probe=lambda lane, row: "")
+    assert preempt.step(SLUG, rig.store, rig.rows, rig.found, full, rig.now.ms - 1) == []
+    return preempt.step(SLUG, rig.store, rig.rows, rig.found, full, rig.now.ms)
 
 
 @pytest.mark.feature("hub-preemption-victim-rotation")

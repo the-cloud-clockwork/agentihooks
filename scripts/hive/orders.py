@@ -206,10 +206,10 @@ class Consumer:
 
     @classmethod
     def local(cls, redis: "Redis", hive: str) -> "Consumer":
-        from scripts.swarm.runtime import HerdrRuntime
+        from scripts.swarm.runtime import worker_runtime
         from scripts.swarm_v2.runtime.local import LocalHerdrRuntime
 
-        return cls(redis, hive, LocalHerdrRuntime(HerdrRuntime()))
+        return cls(redis, hive, LocalHerdrRuntime(worker_runtime()))
 
     def poll(self) -> int:
         entries = self.store.redis.xrange(self.orders.stream(self.hive), count=32)
@@ -354,6 +354,9 @@ class Consumer:
             return FOREIGN
         launched = placed.launched_at or lease.now_ms(store)
         try:
+            from scripts.swarm import spawn_counts
+
+            spawn_counts.record(store, order.slug, current.harness, current.name, launched)
             store.put_agent(order.slug, replace(current, pane_id=placed.pane_id, launched_at=launched, idle_ticks=0))
         except Exception:
             runtime.terminate(replace(held, pane_id=placed.pane_id))

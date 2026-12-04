@@ -1,0 +1,6 @@
+{
+  "scripts/instruction_register/gateway.py:scripts.instruction_register.gateway.x__post:d963a5fe5815b02e97bf4ba52e585cc8357a36d6480bfb5579c97b3dd878946f": {
+    "reader": "standards-reader",
+    "reason": "Standards reader upheld identical urllib request output: Request.add_header capitalizes both authorization and Authorization to Authorization, producing identical stored and transmitted headers."
+  }
+}

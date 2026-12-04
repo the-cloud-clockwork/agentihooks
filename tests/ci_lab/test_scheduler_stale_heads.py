@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 import requests
 
-from scripts.ci_lab import budget, checks, intake, scheduler, stale_heads, webhooks
+from scripts.ci_lab import checks, intake, scheduler, stale_heads, webhooks
 from scripts.ci_lab.checks import API
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
@@ -78,10 +78,10 @@ class Wanted:
 class Listed(Lab):
     wanted: Wanted | None = None
 
-    def build(self, quiet_ms: int, retries: Policy, spending: budget.Budget | None) -> scheduler.Scheduler:
+    def build(self, quiet_ms: int, retries: Policy) -> scheduler.Scheduler:
         ports = scheduler.Ports(self.inbox, self.expander, self.checks, self.hotfixes, self.kube, self.wanted)
         settings = scheduler.Settings(frozenset({ACTOR}), quiet_ms, retries)
-        return scheduler.Scheduler(self.client, self.objects, ports, settings, spending)
+        return scheduler.Scheduler(self.client, self.objects, ports, settings)
 
 
 @dataclass
@@ -97,7 +97,7 @@ def lab(tmp_path: Path) -> Callable[..., Run]:
     def make(plans: dict[str, scheduler.Plan], quiet_ms: int = 0, listed: bool = True) -> Run:
         wanted = Wanted() if listed else None
         state = Listed(fake_redis(), LocalObjects(tmp_path / "objects"), Inbox(), Expander(plans), wanted=wanted)
-        return Run(state, state.build(quiet_ms, Policy(), None))
+        return Run(state, state.build(quiet_ms, Policy()))
 
     return make
 
@@ -109,7 +109,7 @@ def _wanted(run: Run) -> Wanted:
 
 
 def _restarted(run: Run) -> Run:
-    return Run(run.lab, run.lab.build(0, Policy(), None))
+    return Run(run.lab, run.lab.build(0, Policy()))
 
 
 def _pull(action: str, head: str, branch: str = "feature", owner: str = OWNER, base: str = BASE) -> dict[str, Any]:
@@ -755,6 +755,22 @@ def test_the_first_pass_retires_the_pull_request_grades_whose_head_nothing_wants
 
 
 @pytest.mark.feature("lab-retire-stale-pull-request-heads")
+def test_the_first_pass_retires_a_resolved_merge_grade_by_its_head(lab: Callable[..., Run]) -> None:
+    merge, parent = "9" * 40, "8" * 40
+    run = lab({HEAD_A: replace(plan({"lint": (unit(1),)}), merge_base=parent, graded_commit=merge)})
+    run.engine.ports = replace(run.engine.ports, merges=lambda repo, number, head: (merge, parent))
+    event = HeadEvent("pull_request", REPO, HEAD_A, BASE, ACTOR, "opened", HEAD_A, 41)
+    run.lab.inbox.pending.append(scheduler.Head(event, HEAD_A))
+    run.tick(1000)
+    stale = run.grade(HEAD_A).run
+    assert run.grade(HEAD_A).graded_commit == merge
+    _wanted(run).heads[REPO] = set()
+    again = _restarted(run)
+    assert again.tick(1100)[0] == _retired(stale, HEAD_A, 1)
+    assert again.lab.client.get(scheduler.GRADES + stale) is None
+
+
+@pytest.mark.feature("lab-retire-stale-pull-request-heads")
 def test_the_stale_grades_of_one_pass_are_retired_in_run_order_and_counted(lab: Callable[..., Run]) -> None:
     run = lab({HEAD_A: plan({"lint": (unit(1), unit(3))}), HEAD_B: plan({"lint": (unit(2),)})})
     _opened(run, HEAD_A)
@@ -1013,7 +1029,6 @@ def test_the_service_scheduler_lists_wanted_heads_through_the_lab_app(
         scheduler.REPOSITORY: "repository",
     }
     client = fake_redis()
-    spending = budget.Budget(client, lambda: 0, budget.Policy(100.0, {}))
-    built = scheduler.build(environ, client, LocalObjects(tmp_path / "objects"), Consumer([]), spending)
+    built = scheduler.build(environ, client, LocalObjects(tmp_path / "objects"), Consumer([]))
     wanted = built.ports.wanted
     assert isinstance(wanted, stale_heads.OpenHeads) and wanted.auth is stale_heads.app

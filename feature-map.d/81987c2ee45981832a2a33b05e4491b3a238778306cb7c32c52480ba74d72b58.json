@@ -1,0 +1,11 @@
+{
+  "id": "t-failed-panes-no-herdr",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-failed-panes-no-herdr",
+  "behaviour": "Failed pane sweeps release a held pane when its read reports no herdr server, without closing it or retrying it on later sweeps. Other pane read errors retain the hold for another pass.",
+  "seam": "scripts.swarm.failed_panes.sweep",
+  "tests": [
+    "tests/swarm/test_failed_panes_sweep.py::test_a_pane_without_a_herdr_server_is_dropped_without_retry",
+    "tests/swarm/test_failed_panes_sweep.py::test_a_pane_herdr_cannot_list_stays_held_for_the_next_tick"
+  ]
+}

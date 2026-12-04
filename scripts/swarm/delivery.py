@@ -7,6 +7,7 @@ Replies addressed to the operator are posted as a comment on the ledger entry hi
 import contextlib
 import functools
 import json
+from typing import Any
 
 from scripts.inbox import links, outbox
 from scripts.inbox.store import Contended, DuplicateItem, InboxError, InboxStore, Item
@@ -144,9 +145,9 @@ def relay_to_page(inbox, slug, agents, ledger):
     return shown
 
 
-def show(ledger, slug, item, sender, entry, line):
+def show(ledger: Any, slug: str, item: Any, sender: str, entry: str, line: str) -> bool | None:
     if entry:
-        return ledger.relay_comment(slug, entry, item.text, sender, item.id)
+        return ledger.relay_comment(slug, entry, item.text, sender, item.id, line)
     return ledger.relay(slug, item.text, sender, item.id, line)
 
 

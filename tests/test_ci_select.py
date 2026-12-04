@@ -12,11 +12,14 @@ import pytest
 import yaml
 
 from scripts import ci_select, locked_tests
+from scripts.feature_map import entry_path
 from tests.shard_budget import step_seconds
 
 pytestmark = pytest.mark.unit
 
 WORKFLOW = Path(__file__).parents[1] / ".github/workflows/test.yml"
+REPLAY_PATH = Path(__file__).parent / "fixtures/selected_leg_replay.json"
+REPLAY_MIN_STORED_SECONDS = 200.0
 EXPRESSION = re.compile(r"\$\{\{\s*([\w.]+)\s*\}\}")
 
 
@@ -418,6 +421,43 @@ def test_locked_test_and_manifest_changes_select_the_manifest_agreement_test(rep
     assert "tests/test_locked_tests.py" in ci_select.selected_tests(repo, [changed], False)
 
 
+@pytest.fixture
+def frozen_registry_readers(repo: Path) -> set[str]:
+    names = (
+        "test_gate_protected.py",
+        "test_gate_protected_frozen.py",
+        "test_gate_protected_lab_tools.py",
+        "test_gate_required_status.py",
+        "test_ci_frozen.py",
+        "test_gate_recovery_payload.py",
+    )
+    sources = {f"tests/{name}": Path(__file__).with_name(name).read_text() for name in names}
+    write(repo, sources)
+    return set(sources)
+
+
+@pytest.mark.feature("ci-select-frozen-candidate-tests")
+@pytest.mark.parametrize("present", [True, False])
+def test_a_frozen_candidate_change_selects_the_protected_registry_readers(
+    repo: Path, frozen_registry_readers: set[str], present: bool
+) -> None:
+    candidate = "tests/registry/FROZEN_CANDIDATES/" + "a" * 40
+    if present:
+        write(repo, {candidate: "candidate\n"})
+    scope, legs = decide(repo, [candidate])
+    assert {test for leg in legs for test in leg} == frozen_registry_readers
+    assert scope == "selected"
+
+
+@pytest.mark.feature("ci-select-frozen-candidate-tests")
+def test_a_candidate_sibling_directory_does_not_select_registry_readers(
+    repo: Path, frozen_registry_readers: set[str]
+) -> None:
+    candidate = "tests/registry/FROZEN_CANDIDATES_BACKUP/" + "a" * 40
+    write(repo, {candidate: "candidate\n"})
+    assert ci_select.selected_tests(repo, [candidate], False).isdisjoint(frozen_registry_readers)
+
+
 def test_a_python_source_is_not_selected_by_its_bare_file_name(repo):
     write(repo, {"tests/test_names.py": "NAME = 'lonely.py'\n"})
     assert decide(repo, ["scripts/lonely.py"]) == ("full", [])
@@ -617,6 +657,10 @@ def seconds(**files):
     return {f"tests/{name}.py::test_case": value for name, value in files.items()}
 
 
+def leg_durations(durations: dict[str, float]) -> dict[str, float]:
+    return {node: value * ci_select.LEG_SECONDS / 180.0 for node, value in durations.items()}
+
+
 @pytest.fixture
 def heavy(repo):
     write(repo, {f"tests/test_heavy{index}.py": "from hooks import sample\n" for index in range(1, 4)})
@@ -656,21 +700,102 @@ def test_a_harness_change_runs_the_full_suite_however_large_the_selection(heavy)
     assert decide(heavy, ["hooks/sample.py", "pyproject.toml"], durations) == ("full", [])
 
 
-@pytest.mark.parametrize(("total", "count"), [(1.0, 1), (180.0, 1), (180.5, 2), (360.0, 2), (360.5, 3)])
-def test_a_selection_uses_one_leg_per_leg_budget_of_stored_time(heavy, total, count):
+@pytest.mark.parametrize(
+    ("total", "count"),
+    [
+        (1.0, 1),
+        (ci_select.LEG_SECONDS, 1),
+        (ci_select.LEG_SECONDS + 0.5, 2),
+        (2 * ci_select.LEG_SECONDS, 2),
+        (2 * ci_select.LEG_SECONDS + 0.5, 3),
+    ],
+)
+def test_a_selection_uses_one_leg_per_leg_budget_of_stored_time(heavy: Path, total: float, count: int) -> None:
     durations = seconds(test_sample=total / 4, test_heavy1=total / 4, test_heavy2=total / 4, test_heavy3=total / 4)
     _, legs = decide(heavy, ["hooks/sample.py"], durations)
     assert len(legs) == count
 
 
-def test_a_test_file_sums_the_stored_time_of_all_its_tests(heavy):
+@pytest.mark.feature("ci-selected-leg-budget")
+@pytest.mark.parametrize(("total", "count"), [(620.0, 1), (620.5, 2), (1240.0, 2), (1240.5, 3)])
+def test_a_selected_leg_carries_620_stored_test_seconds(heavy: Path, total: float, count: int) -> None:
+    durations = seconds(test_sample=total / 4, test_heavy1=total / 4, test_heavy2=total / 4, test_heavy3=total / 4)
+    scope, legs = decide(heavy, ["hooks/sample.py"], durations, workflow_legs())
+    assert scope == "selected"
+    assert len(legs) == count
+
+
+def selected_leg_replay_ratio(path: Path) -> float:
+    ratio = max(
+        leg["test_step_seconds"] / leg["stored_seconds"]
+        for leg in json.loads(path.read_text())["legs"]
+        if leg["stored_seconds"] >= REPLAY_MIN_STORED_SECONDS
+    )
+    assert ratio == 291 / 385.4, "selected leg replay ratio changed; recalibrate its recorded worst ratio"
+    return ratio
+
+
+@pytest.mark.feature("ci-selected-leg-budget")
+def test_a_selected_leg_budget_fits_its_test_step() -> None:
+    assert ci_select.LEG_SECONDS * selected_leg_replay_ratio(REPLAY_PATH) <= step_seconds("unit-selected")
+
+
+@pytest.mark.feature("ci-selected-leg-budget")
+def test_a_selected_leg_fixture_cannot_lower_its_worst_time_ratio(tmp_path: Path) -> None:
+    replay = json.loads(REPLAY_PATH.read_text())
+    slowest = max(
+        (leg for leg in replay["legs"] if leg["stored_seconds"] >= REPLAY_MIN_STORED_SECONDS),
+        key=lambda leg: leg["test_step_seconds"] / leg["stored_seconds"],
+    )
+    replay["legs"].remove(slowest)
+    edited = tmp_path / REPLAY_PATH.name
+    edited.write_text(json.dumps(replay))
+    with pytest.raises(AssertionError, match="selected leg replay ratio"):
+        selected_leg_replay_ratio(edited)
+
+
+@pytest.mark.feature("ci-selected-leg-budget")
+@pytest.mark.parametrize("reference", ["delivery-tiers", "feature-map"])
+def test_a_selected_leg_budget_matches_its_documentation(reference: str) -> None:
+    root = Path(__file__).resolve().parents[1]
+    if reference == "delivery-tiers":
+        text = (root / "docs/reference/delivery-tiers.md").read_text()
+        match = re.search(r"^\| `selected` \|[^\n]*?about ([0-9]+(?:\.[0-9]+)?) stored seconds", text, re.MULTILINE)
+    else:
+        feature = json.loads(entry_path(root / "feature-map.json", "ci-selected-leg-budget").read_text())
+        assert feature["id"] == "ci-selected-leg-budget"
+        match = re.search(
+            r"\bselected unit legs carry ([0-9]+(?:\.[0-9]+)?) stored test seconds\b", feature["behaviour"]
+        )
+    assert match is not None, f"{reference} does not state the selected leg budget"
+    assert float(match.group(1)) == ci_select.LEG_SECONDS, reference
+
+
+@pytest.mark.feature("ci-selected-leg-budget")
+@pytest.mark.parametrize("extra", [0.0, 0.5])
+def test_a_selected_leg_budget_keeps_the_twenty_leg_cap(tmp_path: Path, extra: float) -> None:
+    files = [f"tests/test_leg{index:02}.py" for index in range(21)]
+    write(tmp_path, dict.fromkeys(files, "def test_case(): pass\n"))
+    total = 20 * ci_select.LEG_SECONDS + extra
+    durations = {f"{path}::test_case": total / len(files) for path in files}
+    legs = ci_select.legs_for(tmp_path, set(files), durations, workflow_legs())
+    assert len(legs) == workflow_legs() == 20
+    assert sorted(unit for leg in legs for unit in leg) == files
+
+
+def test_a_test_file_sums_the_stored_time_of_all_its_tests(heavy: Path) -> None:
     durations = {"tests/test_heavy1.py::Case::test_a": 100.0, "tests/test_heavy1.py::Case::test_b": 100.0}
+    durations = leg_durations(durations)
     _, legs = decide(heavy, ["hooks/sample.py"], durations)
     assert len(legs) == 2
 
 
-def test_a_leg_with_no_file_is_dropped(repo):
-    assert decide(repo, ["hooks/sample.py"], seconds(test_sample=200.0)) == ("selected", [["tests/test_sample.py"]])
+@pytest.mark.feature("ci-selected-leg-budget")
+def test_a_leg_with_no_file_is_dropped(repo: Path) -> None:
+    assert decide(repo, ["hooks/sample.py"], seconds(test_sample=ci_select.LEG_SECONDS + 20.0)) == (
+        "selected",
+        [["tests/test_sample.py"]],
+    )
 
 
 def test_a_test_file_without_stored_time_counts_its_estimate(heavy):
@@ -679,15 +804,16 @@ def test_a_test_file_without_stored_time_counts_its_estimate(heavy):
     assert len(legs) == 2
 
 
-def test_the_legs_balance_on_stored_time(heavy):
+def test_the_legs_balance_on_stored_time(heavy: Path) -> None:
     durations = seconds(test_sample=10.0, test_heavy1=170.0, test_heavy2=150.0, test_heavy3=20.0)
+    durations = leg_durations(durations)
     assert decide(heavy, ["hooks/sample.py"], durations) == (
         "selected",
         [["tests/test_heavy1.py", "tests/test_sample.py"], ["tests/test_heavy2.py", "tests/test_heavy3.py"]],
     )
 
 
-def test_a_file_over_its_leg_share_splits_its_tests_across_legs(heavy):
+def test_a_file_over_its_leg_share_splits_its_tests_across_legs(heavy: Path) -> None:
     write(
         heavy,
         {
@@ -701,6 +827,7 @@ def test_a_file_over_its_leg_share_splits_its_tests_across_legs(heavy):
         "tests/test_heavy1.py::TestC::test_d": 170.0,
         **seconds(test_sample=10.0, test_heavy2=10.0, test_heavy3=10.0),
     }
+    durations = leg_durations(durations)
     _, legs = decide(heavy, ["hooks/sample.py"], durations, limit=4)
     assert sorted(unit for leg in legs for unit in leg) == [
         "tests/test_heavy1.py::TestC",
@@ -714,7 +841,7 @@ def test_a_file_over_its_leg_share_splits_its_tests_across_legs(heavy):
     assert all(sum(unit.startswith("tests/test_heavy1.py") for unit in leg) == 1 for leg in legs[:3])
 
 
-def test_a_file_over_its_leg_share_with_an_imported_test_stays_whole(heavy):
+def test_a_file_over_its_leg_share_with_an_imported_test_stays_whole(heavy: Path) -> None:
     write(
         heavy,
         {
@@ -722,11 +849,12 @@ def test_a_file_over_its_leg_share_with_an_imported_test_stays_whole(heavy):
         },
     )
     durations = {f"tests/test_heavy1.py::{name}": 150.0 for name in ("test_a", "test_b", "test_made")}
+    durations = leg_durations(durations)
     _, legs = decide(heavy, ["hooks/sample.py"], durations)
     assert ["tests/test_heavy1.py"] in legs
 
 
-def test_a_split_file_keeps_its_new_tests(heavy):
+def test_a_split_file_keeps_its_new_tests(heavy: Path) -> None:
     write(
         heavy,
         {
@@ -734,6 +862,7 @@ def test_a_split_file_keeps_its_new_tests(heavy):
         },
     )
     durations = {"tests/test_heavy1.py::test_a": 200.0, "tests/test_heavy1.py::test_b": 200.0}
+    durations = leg_durations(durations)
     _, legs = decide(heavy, ["hooks/sample.py"], durations)
     units = {unit for leg in legs for unit in leg}
     assert "tests/test_heavy1.py::test_new" in units
@@ -755,7 +884,7 @@ def test_a_split_file_keeps_its_new_tests(heavy):
         "from tests.shared import TestShared\n",
     ],
 )
-def test_a_file_over_its_leg_share_with_an_unstored_test_pytest_may_skip_stays_whole(heavy, source):
+def test_a_file_over_its_leg_share_with_an_unstored_test_pytest_may_skip_stays_whole(heavy: Path, source: str) -> None:
     write(
         heavy,
         {
@@ -764,13 +893,14 @@ def test_a_file_over_its_leg_share_with_an_unstored_test_pytest_may_skip_stays_w
         },
     )
     durations = {"tests/test_heavy1.py::test_a": 200.0, "tests/test_heavy1.py::test_b": 200.0}
+    durations = leg_durations(durations)
     _, legs = decide(heavy, ["hooks/sample.py"], durations)
     assert ["tests/test_heavy1.py"] in legs
 
 
 def test_a_split_file_ignores_stored_tests_its_source_no_longer_has(heavy):
     write(heavy, {"tests/test_heavy1.py": "from hooks import sample\ndef test_a(): pass\ndef test_b(): pass\n"})
-    durations = {f"tests/test_heavy1.py::{name}": 200.0 for name in ("test_a", "test_b", "test_gone")}
+    durations = leg_durations({f"tests/test_heavy1.py::{name}": 200.0 for name in ("test_a", "test_b", "test_gone")})
     _, legs = decide(heavy, ["hooks/sample.py"], durations)
     units = {unit for leg in legs for unit in leg}
     assert {"tests/test_heavy1.py::test_a", "tests/test_heavy1.py::test_b"} <= units
@@ -781,7 +911,7 @@ def test_a_split_file_ignores_stored_tests_its_source_no_longer_has(heavy):
     "header",
     ["class TestInit:\n    def __init__(self): pass\n", "class TestInit(metaclass=type):\n"],
 )
-def test_a_file_over_its_leg_share_with_a_stored_class_pytest_may_refuse_stays_whole(heavy, header):
+def test_a_file_over_its_leg_share_with_a_stored_class_pytest_may_refuse_stays_whole(heavy: Path, header: str) -> None:
     write(
         heavy,
         {
@@ -791,6 +921,7 @@ def test_a_file_over_its_leg_share_with_a_stored_class_pytest_may_refuse_stays_w
         },
     )
     durations = {"tests/test_heavy1.py::test_a": 200.0, "tests/test_heavy1.py::TestInit::test_b": 200.0}
+    durations = leg_durations(durations)
     _, legs = decide(heavy, ["hooks/sample.py"], durations)
     assert ["tests/test_heavy1.py"] in legs
 
@@ -823,9 +954,10 @@ def test_a_file_holding_all_the_selected_time_stays_whole_on_one_leg(tmp_path):
     assert ci_select.legs_for(tmp_path, {"tests/test_heavy1.py"}, durations, 1) == [["tests/test_heavy1.py"]]
 
 
-def test_an_unmeasured_file_weighs_nothing_on_its_leg(tmp_path):
+def test_an_unmeasured_file_weighs_nothing_on_its_leg(tmp_path: Path) -> None:
     write(tmp_path, {f"tests/test_{name}.py": "def test_case(): pass\n" for name in ("a", "b", "x", "u")})
     durations = seconds(test_a=100.0, test_b=99.0, test_x=0.5)
+    durations = leg_durations(durations)
     tests = {f"tests/test_{name}.py" for name in ("a", "b", "x", "u")}
     assert ci_select.legs_for(tmp_path, tests, durations, 4) == [
         ["tests/test_a.py"],
@@ -833,8 +965,8 @@ def test_an_unmeasured_file_weighs_nothing_on_its_leg(tmp_path):
     ]
 
 
-def test_the_split_units_of_one_file_share_its_collection_on_a_leg(tmp_path):
-    padding = "#" + "x" * 2_000_000 + "\n"
+def test_the_split_units_of_one_file_share_its_collection_on_a_leg(tmp_path: Path) -> None:
+    padding = "#" + "x" * int(2_000_000 * ci_select.LEG_SECONDS / 180) + "\n"
     write(
         tmp_path,
         {
@@ -850,6 +982,7 @@ def test_the_split_units_of_one_file_share_its_collection_on_a_leg(tmp_path):
         "tests/test_heavy2.py::TestCase::test_two": 30.0,
         **seconds(test_heavy3=50.0),
     }
+    durations = leg_durations(durations)
     tests = {"tests/test_heavy1.py", "tests/test_heavy2.py", "tests/test_heavy3.py"}
     assert ci_select.legs_for(tmp_path, tests, durations, 4) == [
         ["tests/test_heavy1.py::test_a", "tests/test_heavy1.py::test_b"],
@@ -857,7 +990,7 @@ def test_the_split_units_of_one_file_share_its_collection_on_a_leg(tmp_path):
     ]
 
 
-def test_the_live_codex_file_runs_on_the_first_leg(repo):
+def test_the_live_codex_file_runs_on_the_first_leg(repo: Path) -> None:
     write(
         repo,
         {
@@ -866,6 +999,7 @@ def test_the_live_codex_file_runs_on_the_first_leg(repo):
         },
     )
     durations = seconds(test_sample=170.0, test_late=170.0)
+    durations = leg_durations(durations)
     _, legs = decide(repo, ["hooks/sample.py"], durations)
     assert len(legs) == 2
     assert legs[0][0] == "tests/routing/test_codex_api.py"
@@ -1016,8 +1150,9 @@ def test_main_writes_the_selected_legs_for_a_pull_request(repo, monkeypatch, tmp
     assert capsys.readouterr().out == expected
 
 
-def test_main_writes_every_selected_leg(heavy, monkeypatch, tmp_path):
+def test_main_writes_every_selected_leg(heavy: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     durations = seconds(test_sample=170.0, test_heavy1=170.0, test_heavy2=170.0, test_heavy3=1.0)
+    durations = leg_durations(durations)
     write(heavy, {"hooks/sample.py": "VALUE = 6\n", ".test_durations": json.dumps(durations)})
     git(heavy, "add", ".")
     git(heavy, "commit", "-m", "change")
@@ -1070,12 +1205,14 @@ def test_main_reads_the_working_folder_by_default(heavy, monkeypatch, tmp_path):
     )
 
 
-def test_main_budgets_on_the_given_durations_with_later_files_winning(heavy, monkeypatch, tmp_path):
+def test_main_budgets_on_the_given_durations_with_later_files_winning(
+    heavy: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     write(heavy, {"hooks/sample.py": "VALUE = 8\n"})
     git(heavy, "commit", "-am", "change")
     first, second = tmp_path / "first.json", tmp_path / "second.json"
-    first.write_text(json.dumps(seconds(test_sample=600.0, test_heavy1=170.0)))
-    second.write_text(json.dumps(seconds(test_sample=1.0)))
+    first.write_text(json.dumps(leg_durations(seconds(test_sample=600.0, test_heavy1=180.0))))
+    second.write_text(json.dumps(leg_durations(seconds(test_sample=1.0))))
     output = tmp_path / "github-output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     arguments = ["--base", "HEAD~1", "--head", "HEAD", "--event", "pull_request", "--legs", "3", "--root", str(heavy)]
@@ -1093,9 +1230,10 @@ def workflow_legs():
     return int(words[words.index("--legs") + 1])
 
 
-def test_the_workflow_selects_nine_legs_for_a_large_change(repo):
+def test_the_workflow_selects_nine_legs_for_a_large_change(repo: Path) -> None:
     write(repo, {f"tests/test_tick{index}.py": "from hooks import sample\n" for index in range(1, 10)})
     durations = seconds(test_sample=15.0, **{f"test_tick{index}": 160.0 for index in range(1, 10)})
+    durations = leg_durations(durations)
     scope, legs = decide(repo, ["hooks/sample.py"], durations, workflow_legs())
     assert scope == "selected"
     assert len(legs) == 9
@@ -1117,9 +1255,12 @@ def test_a_selected_leg_has_the_time_of_a_full_suite_shard():
     assert jobs()["unit-selected"]["timeout-minutes"] >= jobs()["unit"]["timeout-minutes"]
 
 
-def test_the_workflow_hands_every_leg_its_files(repo, monkeypatch, tmp_path, capsys):
+def test_the_workflow_hands_every_leg_its_files(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     write(repo, {f"tests/test_tick{index}.py": "from hooks import sample\n" for index in range(1, 10)})
     durations = seconds(test_sample=15.0, **{f"test_tick{index}": 160.0 for index in range(1, 10)})
+    durations = leg_durations(durations)
     write(repo, {"hooks/sample.py": "VALUE = 4\n", ".test_durations": json.dumps(durations)})
     git(repo, "add", ".")
     git(repo, "commit", "-m", "change")

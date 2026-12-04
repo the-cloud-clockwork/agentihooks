@@ -1,0 +1,6 @@
+{
+  "scripts/instruction_register/engine.py:scripts.instruction_register.engine.xǁRegisterǁregister:13a0a8cf6ddc7c499373bc44f7a55018ec729ed52f3ccf05967a16c00fe32e31": {
+    "reader": "standards_reader",
+    "reason": "_apply reads resuming only in `if resuming:` (engine.py:73), and None and False are both falsy. The parameter has no other use, so no output changes on any input."
+  }
+}

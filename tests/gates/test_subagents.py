@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from hooks.targets.normalizer import normalize_payload
 from scripts.gates import Call, Gate, Who, entry, modes
 from scripts.gates.budget import Budget
 from scripts.gates.recon import HEADINGS, RECON
@@ -148,7 +149,7 @@ def test_only_scouter_launches_before_a_valid_recon_plan_go_uncounted(tmp_path: 
     assert gate.decide(launch("scouter"), ME, state(tmp_path)).allowed
     assert gate.decide(launch("scouter", tool="Task"), ME, state(tmp_path)).allowed
     assert gate.decide(Call("SendMessage", {"subagent_type": "scouter"}), ME, state(tmp_path)).allowed
-    assert not gate.decide(Call("SendMessage", {"subagent_type": "scouter"}), ME, state(tmp_path)).allowed
+    assert gate.decide(Call("SendMessage", {"subagent_type": "scouter"}), ME, state(tmp_path)).allowed
     write_recon()
     assert not gate.decide(launch("scouter"), ME, state(tmp_path)).allowed
 
@@ -157,6 +158,21 @@ def test_the_refusal_names_the_spend_the_cap_and_the_way_out():
     assert refusal("demo", "t1", "launches", 8) == (
         "the sub-agent budget for task t1 is spent: 8 of 8 launches. Merge with the ruled findings, file the spec "
         'finding as a follow-up, or block with agentihooks swarm demo block "<why>"'
+    )
+
+
+@pytest.mark.feature("subagent-budget-keeps-readers")
+def test_a_continuation_refusal_names_each_owed_readers_fresh_launch(tmp_path: Path) -> None:
+    gate = SubagentBudget(continuations=1)
+    call = Call("SendMessage", {"to": "reader"})
+    assert gate.decide(call, ME, state(tmp_path)).allowed
+    decision = gate.decide(call, ME, state(tmp_path))
+    assert not decision.allowed
+    assert decision.reason == (
+        "the sub-agent budget for task t1 is spent: 1 of 1 continuations. "
+        "One fresh launch remains allowed for each still-owed review reader named standards-reader or spec-reader; "
+        "launch each reader separately. Merge with the ruled findings, file the spec finding as a follow-up, "
+        'or block with agentihooks swarm demo block "<why>"'
     )
 
 
@@ -187,6 +203,98 @@ def test_a_reader_launch_is_recorded_on_the_ledger_task_beside_its_local_counter
     ]
     budget = Budget("demo", "subagents", tmp_path)
     assert (budget.spent("t1", "standards-reader"), budget.spent("t1", "spec-reader")) == (1, 1)
+
+
+@pytest.mark.feature("codex-reader-launch-recorded")
+def test_a_codex_reader_launch_records_its_reader_on_the_ledger_task(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
+    monkeypatch.setattr(modes, "swarm_gates", lambda swarm, environ: {})
+    ledger = ReviewLedger(slug="demo")
+    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ledger))
+    environ = {"AGENTIHOOKS_SWARM": "demo", "AGENTIHOOKS_AGENT_NAME": ME.name, "AGENTIHOOKS_SWARM_TASK": "t1"}
+    for reader in ("standards_reader", "spec_reader"):
+        launch = {"task_name": reader, "message": "review the change"}
+        hook = {"hook_event_name": "PreToolUse", "session_id": "sid-1", "tool_name": "collaborationspawn_agent"}
+        payload = json.dumps(normalize_payload({**hook, "tool_input": launch}))
+        assert entry.main(["subagents"], io.StringIO(payload), environ, tmp_path) == 0
+    assert ledger.rows.get("t1", {}).get("review_readers") == ["spec-reader", "standards-reader"]
+
+
+@pytest.mark.feature("subagent-recon-scouters")
+@pytest.mark.parametrize(
+    ("arguments", "kind"),
+    [
+        ({"task_name": "scouter"}, "scouter"),
+        ({"task_name": "scouter", "subagent_type": "general-purpose"}, "general-purpose"),
+        ({"task_name": "scouter", "subagent_type": None}, None),
+        ({"task_name": "scouter_tests", "name": "scouter"}, None),
+        ({"task_name": "recon_scouter"}, None),
+        ({"task_name": "Scouter"}, None),
+        ({"task_name": ""}, None),
+        ({"task_name": None}, None),
+        ({"task_name": 7}, None),
+        ({"message": "launch a scouter", "name": "scouter"}, None),
+        ({"task_name": "standards_reader", "message": "scouter"}, None),
+    ],
+)
+def test_codex_normalization_carries_only_the_exact_scouter_identity(
+    monkeypatch: pytest.MonkeyPatch, arguments: dict[str, object], kind: str | None
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
+    payload = normalize_payload(
+        {"hook_event_name": "PreToolUse", "tool_name": "collaborationspawn_agent", "tool_input": arguments}
+    )
+    assert payload["tool_name"] == "Agent"
+    assert payload["tool_input"].get("subagent_type") == kind
+
+
+@pytest.mark.feature("subagent-recon-scouters")
+def test_codex_recon_scouters_leave_both_review_readers_their_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
+    monkeypatch.setattr(modes, "swarm_gates", lambda swarm, environ: {})
+    ledger = ReviewLedger(slug="demo")
+    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ledger))
+    environ = {"AGENTIHOOKS_SWARM": "demo", "AGENTIHOOKS_AGENT_NAME": ME.name, "AGENTIHOOKS_SWARM_TASK": "t1"}
+    hook = {"hook_event_name": "PreToolUse", "session_id": "sid-1", "tool_name": "collaborationspawn_agent"}
+    for _ in range(8):
+        payload = json.dumps(normalize_payload({**hook, "tool_input": {"task_name": "scouter"}}))
+        assert entry.main(["subagents"], io.StringIO(payload), environ, tmp_path) == 0
+    budget = Budget("demo", "subagents", tmp_path)
+    assert budget.spent("t1", "recon-scouters") == 8
+    assert budget.spent("t1", "launches") == 0
+    write_recon()
+    for reader in ("standards_reader", "spec_reader"):
+        payload = json.dumps(normalize_payload({**hook, "tool_input": {"task_name": reader}}))
+        assert entry.main(["subagents"], io.StringIO(payload), environ, tmp_path) == 0
+    assert ledger.rows.get("t1", {}).get("review_readers") == ["spec-reader", "standards-reader"]
+    assert budget.spent("t1", "launches") == 2
+    payload = json.dumps(normalize_payload({**hook, "tool_input": {"task_name": "scouter"}}))
+    assert entry.main(["subagents"], io.StringIO(payload), environ, tmp_path) == 0
+    assert budget.spent("t1", "launches") == 3
+
+
+@pytest.mark.feature("subagent-recon-scouters")
+@pytest.mark.parametrize("task_name", ["general_purpose", "scouter_tests", "recon_scouter", "Scouter"])
+def test_codex_non_scouter_launches_still_exhaust_the_ordinary_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, task_name: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
+    payload = normalize_payload(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "collaborationspawn_agent",
+            "tool_input": {"task_name": task_name, "name": "scouter", "message": "scouter"},
+        }
+    )
+    call = Call(payload["tool_name"], payload["tool_input"])
+    gate = SubagentBudget(launches=1)
+    assert gate.decide(call, ME, state(tmp_path)).allowed
+    assert not gate.decide(call, ME, state(tmp_path)).allowed
+    assert Budget("demo", "subagents", tmp_path).spent("t1", "recon-scouters") == 0
 
 
 class Unmoved(ReviewLedger):
@@ -249,6 +357,7 @@ def test_one_launch_naming_both_readers_records_the_second_when_the_first_fails(
 def test_a_refused_reader_launch_is_not_recorded_on_the_ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ledger = ReviewLedger(slug="demo")
     monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ledger))
+    Budget("demo", "subagents", tmp_path).spend("t1", "spec-reader", 1)
     decision = SubagentBudget(launches=0).decide(Call("Agent", {"name": "spec-reader"}), ME, state(tmp_path))
     assert (decision.allowed, ledger.writes) == (False, [])
 
@@ -264,3 +373,74 @@ def test_a_launch_naming_no_reader_never_reaches_the_ledger(tmp_path: Path, monk
     monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", Made)
     assert SubagentBudget().decide(launch(), ME, state(tmp_path)).allowed
     assert made == []
+
+
+@pytest.mark.feature("subagent-budget-keeps-readers")
+def test_a_spent_budget_launches_each_reader_the_task_lacks_once_and_nothing_else(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ledger = ReviewLedger(slug="demo")
+    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ledger))
+    gate = SubagentBudget(launches=1)
+    spec = Call("Agent", {"name": "spec-reader", "prompt": "go"})
+    standards = Call("Task", {"subagent_type": "standards-reader"})
+    calls = [launch(), spec, spec, launch("anything-else"), standards, standards, launch("Explore", tool="Task")]
+    decisions = [gate.decide(call, ME, state(tmp_path)) for call in calls]
+    assert [d.allowed for d in decisions] == [True, True, False, False, True, False, False]
+    assert {d.reason for d in decisions if not d.allowed} == {refusal("demo", "t1", "launches", 1)}
+    assert ledger.rows["t1"]["review_readers"] == ["spec-reader", "standards-reader"]
+    budget = Budget("demo", "subagents", tmp_path)
+    assert [budget.spent("t1", name) for name in ("launches", "spec-reader", "standards-reader")] == [1, 1, 1]
+    assert [(r["kind"], r["tool"], r["reason"]) for r in rows(tmp_path)] == [
+        ("count", "Agent", "sub-agent launches 1 of 1 for task t1"),
+        ("count", "Agent", "review reader spec-reader for task t1, launched past the spent budget"),
+        ("count", "Task", "review reader standards-reader for task t1, launched past the spent budget"),
+    ]
+
+
+@pytest.mark.feature("subagent-budget-keeps-readers")
+def test_a_spent_budget_refuses_a_reader_the_ledger_task_already_records(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ledger = ReviewLedger({"t1": {"id": "t1", "review_readers": ["spec-reader"]}}, slug="demo")
+    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ledger))
+    decision = SubagentBudget(launches=0).decide(Call("Agent", {"name": "spec-reader"}), ME, state(tmp_path))
+    assert (decision.allowed, ledger.writes) == (False, [])
+    assert Budget("demo", "subagents", tmp_path).spent("t1", "spec-reader") == 0
+
+
+@pytest.mark.feature("subagent-budget-keeps-readers")
+def test_a_spent_budget_refuses_a_launch_naming_both_readers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ledger = ReviewLedger(slug="demo")
+    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ledger))
+    gate = SubagentBudget(launches=0)
+    Budget("demo", "subagents", tmp_path).spend("t1", "spec-reader", 1)
+    call = Call("Agent", {"name": "spec-reader", "subagent_type": "standards-reader", "prompt": "go"})
+    assert (gate.decide(call, ME, state(tmp_path)).allowed, ledger.writes) == (False, [])
+    assert Budget("demo", "subagents", tmp_path).spent("t1", "standards-reader") == 0
+
+
+@pytest.mark.feature("subagent-budget-keeps-readers")
+def test_a_spent_budget_with_an_unreadable_ledger_launches_a_reader_this_machine_lacks_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(Unreachable()))
+    gate = SubagentBudget(launches=0)
+    call = Call("Agent", {"name": "spec-reader", "prompt": "go"})
+    assert [gate.decide(call, ME, state(tmp_path)).allowed for _ in range(2)] == [True, False]
+    assert Budget("demo", "subagents", tmp_path).spent("t1", "spec-reader") == 1
+
+
+@pytest.mark.feature("subagent-budget-keeps-readers")
+def test_a_spent_budget_refuses_a_reader_another_launch_claimed_while_the_ledger_was_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    budget = Budget("demo", "subagents", tmp_path)
+
+    def claimed_meanwhile(who: Who) -> list[str]:
+        budget.spend(who.task, "spec-reader", 1)
+        return []
+
+    monkeypatch.setattr("scripts.gates.subagents.ledger_readers", claimed_meanwhile)
+    decision = SubagentBudget(launches=0).decide(Call("Agent", {"name": "spec-reader"}), ME, state(tmp_path))
+    assert (decision.allowed, budget.spent("t1", "spec-reader")) == (False, 1)

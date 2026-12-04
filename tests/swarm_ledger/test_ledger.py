@@ -235,11 +235,13 @@ def test_a_phase_without_a_description_raises_no_size_warning():
 @pytest.mark.parametrize(
     ("value", "form"),
     [
-        ('proof={"evidence":"E","output":"O"}', "proof.evidence=E proof.output=O"),
-        ('contract={"must":"M"}', "contract.must=M contract.check=C"),
+        ("proof=plain", "proof.evidence=E proof.output=O"),
+        ("contract=plain", "contract.must=M contract.check=C"),
     ],
 )
-def test_task_set_refuses_a_whole_object_naming_the_dotted_form(cli, monkeypatch, value, form):
+def test_task_set_refuses_plain_objects_naming_the_dotted_form(
+    cli: Callable[..., object], monkeypatch: pytest.MonkeyPatch, value: str, form: str
+) -> None:
     name = value.partition("=")[0]
     allowed = ledger.OBJECT_FORMS[name][0]
     sent = []

@@ -23,10 +23,10 @@ def section(line: str) -> str | None:
 
 
 def heading_problems(text: str) -> list[str]:
-    """List why a fragment's entries would ship outside a Keep a Changelog section, in line order."""
-    lines = [line for line in text.splitlines() if line.strip()]
+    """List opening and section faults in physical line order."""
+    lines = text.splitlines()
     problems: list[str] = []
-    if not lines or section(lines[0]) is None:
+    if not lines or not lines[0].startswith("###") or section(lines[0]) is None:
         problems.append("its first line is no section heading, so the release notes file its entries under Changed")
     for line in lines:
         name = section(line)
@@ -36,23 +36,32 @@ def heading_problems(text: str) -> list[str]:
 
 
 def added(base: Path, head: Path) -> list[str]:
-    """List the files the head adds under the changelog folder, relative to the head and in path order."""
+    """List added Markdown fragments relative to the head and in path order."""
     for tree in (base, head):
         if not (tree / FOLDER).is_dir():
             raise ValueError(f"{tree} carries no {FOLDER} folder, so the check graded no fragment")
-    files = sorted(path.relative_to(head).as_posix() for path in (head / FOLDER).rglob("*") if path.is_file())
-    return [name for name in files if not (base / name).exists()]
+    files = sorted(
+        path.relative_to(head).as_posix()
+        for path in (head / FOLDER).rglob("*.md")
+        if path.is_file() and path != head / FOLDER / "README.md"
+    )
+    return [name for name in files if not (base / name).is_file()]
 
 
 def grade(base: Path, head: Path, branch: str, required: bool) -> tuple[list[str], list[str]]:
-    """Return the added fragments and one problem per misnamed fragment, heading fault and missing required fragment."""
+    """Return added fragments and problems for naming, new or changed headings, and missing requirements."""
     if not branch:
         raise ValueError("no branch name was given, so the check cannot name the fragment a pull request adds")
     expected = expected_name(branch)
     fragments = added(base, head)
     problems: list[str] = []
-    for name in fragments:
-        if name != expected:
+    for path in sorted((head / FOLDER).rglob("*.md"), key=Path.as_posix):
+        if not path.is_file() or path == head / FOLDER / "README.md":
+            continue
+        name = path.relative_to(head).as_posix()
+        if name not in fragments and path.read_bytes() == (base / name).read_bytes():
+            continue
+        if name in fragments and name != expected:
             problems.append(f"{name}: a pull request from the branch {branch} adds its fragment as {expected}")
         problems += [f"{name}: {problem}" for problem in heading_problems((head / name).read_text())]
     if required and expected not in fragments:

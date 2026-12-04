@@ -40,6 +40,7 @@ def pull_request(
         "repository": {"html_url": REPO},
         "sender": {"login": sender},
         "pull_request": {
+            "number": 7,
             "head": {"sha": HEAD, "ref": "feature", "label": "acme:feature"},
             "base": {"sha": BASE, "label": "acme:dev"},
             "user": {"login": author},
@@ -69,8 +70,17 @@ def check_run(action: str = "rerequested", name: str = "lab / unit", pulls: bool
     }
 
 
-def head(event: str, actor: str, action: str, base: str = BASE, lane: str = "") -> HeadEvent:
-    return HeadEvent(event=event, repo=REPO, head=HEAD, base=base, actor=actor, action=action, lane=lane)
+def head(event: str, actor: str, action: str, base: str = BASE, lane: str = "", pull_number: int = 0) -> HeadEvent:
+    return HeadEvent(
+        event=event,
+        repo=REPO,
+        head=HEAD,
+        base=base,
+        actor=actor,
+        action=action,
+        lane=lane,
+        pull_number=pull_number,
+    )
 
 
 @pytest.mark.feature("lab-promotion-grade-only-for-dev-push")
@@ -131,7 +141,7 @@ def test_a_branch_delete_or_a_tag_push_names_no_head(payload: dict[str, Any]) ->
 @pytest.mark.parametrize("action", ["opened", "synchronize", "reopened"])
 def test_a_pull_request_that_moves_its_head_is_a_head_event(action: str) -> None:
     assert webhooks.head_events("pull_request", pull_request(action)) == [
-        head("pull_request", "agenticore-app[bot]", action, lane="feature")
+        head("pull_request", "agenticore-app[bot]", action, lane="feature", pull_number=7)
     ]
 
 
@@ -148,7 +158,9 @@ def test_a_merge_group_asking_for_checks_is_a_head_event() -> None:
 
 
 def test_a_rerequested_lab_check_is_a_head_event() -> None:
-    assert webhooks.head_events("check_run", check_run()) == [head("check_run", "nestorcolt", "rerequested")]
+    assert webhooks.head_events("check_run", check_run()) == [
+        head("check_run", "nestorcolt", "rerequested", pull_number=7)
+    ]
     assert webhooks.head_events("check_run", check_run(pulls=False)) == [
         head("check_run", "nestorcolt", "rerequested", base="")
     ]
@@ -308,6 +320,63 @@ def test_a_head_notice_missing_a_field_is_refused() -> None:
         webhooks.notice_event({"repo": REPO, "head": HEAD, "base": BASE})
 
 
+REREQUEST = {
+    "repo": REPO,
+    "head": HEAD,
+    "base": BASE,
+    "actor": "agenticore-app[bot]",
+    "action": "rerequested",
+    "pull_number": 41,
+}
+
+
+@pytest.mark.feature("lab-rerequest-notice")
+@pytest.mark.parametrize("number", [1, 41])
+def test_a_rerequest_notice_is_the_rerequested_check_run_of_its_pull_request_head(number: int) -> None:
+    expected = head("check_run", "agenticore-app[bot]", "rerequested", pull_number=number)
+    assert webhooks.notice_event({**REREQUEST, "pull_number": number}) == expected
+
+
+@pytest.mark.feature("lab-rerequest-notice")
+def test_a_rerequest_notice_asks_for_a_pull_request_grade_that_bypasses_cached_negative_verdicts() -> None:
+    request = intake.request_from(webhooks.notice_event(REREQUEST))
+    assert (request.tier, request.bypass_negative, request.pull_number) == (Priority.PULL_REQUEST, True, 41)
+
+
+@pytest.mark.feature("lab-rerequest-notice")
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"action": "pushed"},
+        {"action": "synchronize"},
+        {"pull_number": 0},
+        {"pull_number": -1},
+        {"pull_number": "41"},
+        {"pull_number": True},
+        {"pull_number": 41.0},
+        {"pull_number": None},
+    ],
+)
+def test_a_notice_with_another_action_or_without_a_pull_request_number_is_refused(changes: dict[str, Any]) -> None:
+    with pytest.raises(ValueError) as refused:
+        webhooks.notice_event({**REREQUEST, **changes})
+    assert str(refused.value) == "a lab rerequest notice names action rerequested and a pull request number"
+
+
+@pytest.mark.feature("lab-rerequest-notice")
+def test_a_rerequest_notice_without_a_pull_request_number_is_refused() -> None:
+    notice = {key: value for key, value in REREQUEST.items() if key != "pull_number"}
+    with pytest.raises(ValueError) as refused:
+        webhooks.notice_event(notice)
+    assert str(refused.value) == "a lab rerequest notice names action rerequested and a pull request number"
+
+
+@pytest.mark.feature("lab-rerequest-notice")
+def test_a_notice_naming_a_pull_request_number_without_an_action_stays_a_pushed_notice() -> None:
+    notice = {key: value for key, value in REREQUEST.items() if key != "action"}
+    assert webhooks.notice_event(notice) == head("notice", "agenticore-app[bot]", "pushed")
+
+
 @pytest.mark.parametrize(
     ("event", "tier", "bypass"),
     [
@@ -360,6 +429,11 @@ def test_only_a_trusted_actors_head_becomes_a_grade_request() -> None:
     assert intake.admit(head("push", "stranger[bot]", "pushed"), trusted) is None
 
 
+def test_request_from_carries_the_pull_request_number_onto_the_grade_request() -> None:
+    event = head("pull_request", "agenticore-app[bot]", "opened", pull_number=41)
+    assert intake.request_from(event).pull_number == 41
+
+
 def test_a_trusted_sender_reopening_an_untrusted_authors_pull_request_admits_nothing() -> None:
     (event,) = webhooks.head_events("pull_request", pull_request("reopened", author="stranger", sender="nestorcolt"))
     assert isinstance(event, HeadEvent)
@@ -382,8 +456,9 @@ def test_a_cached_negative_answers_a_request_unless_it_is_a_rerequested_check() 
     assert seen == [(REPO, HEAD)]
 
 
-def open_pull(sha: str, author: str = "agenticore-app[bot]") -> dict[str, Any]:
+def open_pull(sha: str, author: str = "agenticore-app[bot]", number: int = 41) -> dict[str, Any]:
     return {
+        "number": number,
         "head": {"sha": sha, "ref": "feature", "label": "acme:feature"},
         "base": {"sha": BASE, "label": "acme:dev", "repo": {"html_url": REPO}},
         "user": {"login": author},
@@ -398,13 +473,23 @@ def test_reconcile_lists_the_open_heads_without_a_grade() -> None:
         seen.append((repo, sha))
         return (repo, sha) in graded
 
-    pulls = [open_pull(HEAD), open_pull("c" * 40), open_pull("d" * 40, "nestorcolt")]
+    pulls = [open_pull(HEAD, number=7), open_pull("c" * 40), open_pull("d" * 40, "nestorcolt", number=9)]
     assert intake.reconcile(pulls, has_grade) == [
-        HeadEvent("pull_request", REPO, HEAD, BASE, "agenticore-app[bot]", "reconcile", "feature"),
-        HeadEvent("pull_request", REPO, "d" * 40, BASE, "nestorcolt", "reconcile", "feature"),
+        HeadEvent("pull_request", REPO, HEAD, BASE, "agenticore-app[bot]", "reconcile", "feature", 7),
+        HeadEvent("pull_request", REPO, "d" * 40, BASE, "nestorcolt", "reconcile", "feature", 9),
     ]
     assert seen == [(REPO, HEAD), (REPO, "c" * 40), (REPO, "d" * 40)]
     assert intake.reconcile([], has_grade) == []
+
+
+def test_reconcile_of_a_pull_with_no_number_key_keeps_no_pull_request_number() -> None:
+    pull = {
+        "head": {"sha": HEAD, "ref": "feature", "label": "acme:feature"},
+        "base": {"sha": BASE, "label": "acme:dev", "repo": {"html_url": REPO}},
+        "user": {"login": "agenticore-app[bot]"},
+    }
+    (event,) = intake.reconcile([pull], lambda repo, sha: False)
+    assert event.pull_number == 0
 
 
 def test_a_reconciled_head_is_graded_in_the_pull_request_tier() -> None:

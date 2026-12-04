@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci_lab import budget, contract, intake, scheduler
+from scripts.ci_lab import contract, intake, open_pulls, scheduler
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.webhooks import NOTICE, PLANT, HeadEvent, envelope
@@ -56,7 +56,7 @@ def lab(tmp_path: Path) -> Callable[[frozenset[str] | None], Run]:
         state = Lab(fake_redis(), LocalObjects(tmp_path / "objects"), Inbox(), Based(plans))
         ports = scheduler.Ports(state.inbox, state.expander, state.checks, state.hotfixes, state.kube)
         settings = scheduler.Settings(frozenset({ACTOR}), 0, Policy(), served)
-        return Run(state, scheduler.Scheduler(state.client, state.objects, ports, settings, None))
+        return Run(state, scheduler.Scheduler(state.client, state.objects, ports, settings))
 
     return make
 
@@ -79,11 +79,16 @@ def _pods(found: Mapping[str, str]) -> FakeKube:
     return FakeKube()
 
 
+def _no_pulls(self: open_pulls.OpenPulls, repo: str) -> list[Mapping[str, object]]:
+    return []
+
+
 @pytest.fixture
 def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., scheduler.Scheduler]:
     monkeypatch.setattr(scheduler.MirrorExpander, "trusted", _trusted)
     monkeypatch.setattr(scheduler.MirrorExpander, "retries", _retries)
     monkeypatch.setattr(scheduler, "worker_pods", _pods)
+    monkeypatch.setattr(open_pulls.OpenPulls, "__call__", _no_pulls)
     environ = {
         contract.GIT_MIRROR: str(tmp_path / "node"),
         scheduler.MIRROR_STORE: str(tmp_path / "stores"),
@@ -92,9 +97,8 @@ def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., sc
 
     def build(extra: Mapping[str, str], events: tuple[HeadEvent, ...] = ()) -> scheduler.Scheduler:
         client = fake_redis()
-        spending = budget.Budget(client, lambda: 0, budget.Policy(100.0, {}))
         consumer = Consumer([Delivery(envelope(event)) for event in events])
-        return scheduler.build({**environ, **extra}, client, LocalObjects(tmp_path / "objects"), consumer, spending)
+        return scheduler.build({**environ, **extra}, client, LocalObjects(tmp_path / "objects"), consumer)
 
     return build
 

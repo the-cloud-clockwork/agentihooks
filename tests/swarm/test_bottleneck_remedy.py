@@ -475,6 +475,133 @@ def test_quota_held_samples_on_one_harness_move_its_pinned_lane_through_the_dete
     assert lane_of(store, "eng") == ("claude", "auto")
 
 
+@pytest.mark.feature("swarm-review-lane-remedy")
+@pytest.mark.usefixtures("home", "shipped")
+def test_a_review_lane_pinned_to_a_drained_harness_with_waiting_review_tasks_moves_through_the_detector(
+    store: RedisStore,
+) -> None:
+    from scripts.swarm import stage_detector
+    from tests.swarm import test_stages as recorded_stages
+
+    now = recorded_stages.at(9, 30)
+    held = [
+        {**recorded_stages.sample(at, 1, "quota"), "held_harness": "codex"}
+        for at in range(recorded_stages.at(7), now, bottleneck.SAMPLE_GAP_MS)
+    ]
+    found = stage_detector.report(
+        recorded_stages.rows(
+            ledger_events=[recorded_stages.ledger("task done", recorded_stages.at(7), "tasks/t0")],
+            host_samples=held,
+            agent_events=[recorded_stages.agent("claim", "t1", now)],
+        ),
+        [{**recorded_stages.TASK, "state": "claimed", "lane": "review"}],
+        now,
+    )
+    stage_detector.update_findings(store, SLUG, found, now)
+    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({"placeable": {"claude": 6, "codex": 0}}))
+    pin(store, "review", "codex")
+    targeted = "quota hold at 2.5 task hours, over its 2 threshold"
+    text = bottleneck_remedy.MOVED.format(lane="review", source="codex", target="claude", targeted=targeted)
+    assert run(store, at=now) == [text]
+    assert lane_of(store, "review") == ("claude", "auto")
+
+
+@pytest.mark.feature("swarm-review-lane-remedy")
+@pytest.mark.usefixtures("home", "shipped")
+def test_quota_hold_naming_both_harnesses_moves_a_review_lane_pinned_to_either(store: RedisStore) -> None:
+    pin(store, "review", "codex")
+    detect(store, "quota_hold", 3.0, 2.0, labels=("claude", "codex"))
+    text = bottleneck_remedy.MOVED.format(lane="review", source="codex", target="claude", targeted=HELD)
+    assert run(store) == [text]
+    assert lane_of(store, "review") == ("claude", "auto")
+
+
+@pytest.mark.feature("swarm-review-lane-remedy")
+@pytest.mark.usefixtures("home", "shipped")
+def test_quota_hold_keeps_a_review_lane_on_a_harness_with_available_accounts(store: RedisStore) -> None:
+    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({"placeable": {"claude": 6, "codex": 1}}))
+    pin(store, "review", "codex")
+    detect(store, "quota_hold", 3.0, 2.0, labels=("codex",))
+    assert run(store) == [proposed(HELD, "codex accounts still have room")]
+    assert lane_of(store, "review") == ("codex", "opus")
+
+
+@pytest.mark.feature("swarm-review-lane-remedy")
+@pytest.mark.usefixtures("home", "shipped")
+@pytest.mark.parametrize(("excluded", "moves"), [([], True), (["review"], False), (["reviewer"], False)])
+def test_quota_hold_moves_a_hive_only_review_lane_back_to_claude_only_into_a_hive_that_hosts_reviewers(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, excluded: list[str], moves: bool
+) -> None:
+    from scripts.hive import launch
+    from scripts.swarm import lease
+
+    hive_only(store, monkeypatch, excluded="review")
+    loaded = {"id": "h1", "excluded": excluded, "draining": "no", "heartbeat_at": NOW, "room": 2}
+    monkeypatch.setattr(launch, "loaded_hives", lambda found: [loaded] if found is store else [])
+    monkeypatch.setattr(lease, "now_ms", lambda found: NOW if found is store else 0)
+    pin(store, "review", "codex")
+    detect(store, "quota_hold", 3.0, 2.0, labels=("codex",))
+    text = bottleneck_remedy.MOVED.format(lane="review", source="codex", target="claude", targeted=HELD)
+    why = bottleneck_remedy.UNPLACEABLE.format(target="claude", lane="review")
+    assert run(store) == [text if moves else proposed(HELD, why)]
+    assert lane_of(store, "review") == (("claude", "auto") if moves else ("codex", "opus"))
+
+
+@pytest.mark.feature("swarm-review-lane-remedy")
+@pytest.mark.usefixtures("home", "shipped")
+@pytest.mark.parametrize("lane", ["eng", "ci"])
+def test_a_lane_pinned_to_the_failing_harness_moves_before_a_review_lane_pinned_there(
+    store: RedisStore, lane: str
+) -> None:
+    pin(store, lane, "codex")
+    pin(store, "review", "codex")
+    detect(store, "launch_failure", 0.5, 0.25, labels=("codex",))
+    text = bottleneck_remedy.MOVED.format(lane=lane, source="codex", target="claude", targeted=FAILED)
+    assert run(store) == [text]
+    assert (lane_of(store, lane), lane_of(store, "review")) == (("claude", "auto"), ("codex", "opus"))
+
+
+@pytest.mark.feature("swarm-review-lane-remedy")
+@pytest.mark.usefixtures("home", "shipped")
+@pytest.mark.parametrize("lane", ["eng", "ci"])
+def test_quota_hold_naming_both_harnesses_moves_the_lane_over_a_review_lane_pinned_to_the_other(
+    store: RedisStore, lane: str
+) -> None:
+    pin(store, lane, "codex")
+    pin(store, "review", "claude")
+    detect(store, "quota_hold", 3.0, 2.0, labels=("claude", "codex"))
+    text = bottleneck_remedy.MOVED.format(lane=lane, source="codex", target="claude", targeted=HELD)
+    assert run(store) == [text]
+    assert (lane_of(store, lane), lane_of(store, "review")) == (("claude", "auto"), ("claude", "opus"))
+
+
+@pytest.mark.feature("swarm-review-lane-remedy")
+@pytest.mark.usefixtures("home", "shipped")
+def test_quota_hold_naming_both_harnesses_with_no_pinnable_lane_on_either_is_proposed(store: RedisStore) -> None:
+    pin(store, "plan", "codex")
+    detect(store, "quota_hold", 3.0, 2.0, labels=("claude", "codex"))
+    assert run(store) == [proposed(HELD, bottleneck_remedy.UNKNOWN)]
+    assert lane_of(store, "plan") == ("codex", "opus")
+
+
+@pytest.mark.feature("swarm-review-lane-remedy")
+@pytest.mark.usefixtures("home", "shipped")
+@pytest.mark.parametrize("review", ["codex", "claude"])
+def test_quota_hold_naming_both_harnesses_with_eng_and_ci_on_both_is_proposed_whatever_the_review_pin(
+    store: RedisStore, review: str
+) -> None:
+    pin(store, "eng", "codex")
+    pin(store, "ci", "claude")
+    pin(store, "review", review)
+    detect(store, "quota_hold", 3.0, 2.0, labels=("claude", "codex"))
+    assert run(store) == [proposed(HELD, bottleneck_remedy.UNKNOWN)]
+    assert [lane_of(store, lane) for lane in ("eng", "ci", "review")] == [
+        ("codex", "opus"),
+        ("claude", "opus"),
+        (review, "opus"),
+    ]
+
+
 def test_a_stage_with_a_fix_task_raises_it_to_urgent(store, home, shipped):
     fire(store, "review")
     ledger = FakeLedger()

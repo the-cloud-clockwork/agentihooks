@@ -4,6 +4,7 @@ import functools
 import hashlib
 import json
 import subprocess
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,8 +21,13 @@ CONFIGURATION = {"pyproject.toml", "pytest.ini", "setup.cfg", "tox.ini", LOCKFIL
 # CI rewrites the durations from dev each run; they only order and split tests, and records keep their own durations.
 UNKEYED = {".test_durations"}
 TRACKED = ("git", "ls-files", "-z")
+PHASE = "Mutation stats phase:"
 report = functools.partial(print, flush=True)
 encode = functools.partial(json.dumps, sort_keys=True)
+
+
+def phase(name: str, started: float) -> None:
+    report(f"{PHASE} {name} {time.monotonic() - started:.2f} s")
 
 
 def loader_name(node: ast.AST) -> str | None:
@@ -346,6 +352,7 @@ def collect_cached_stats(
 ) -> list[dict]:
     from scripts.ci_mutation.stats_dependencies import StoredStats, cap
 
+    started = time.monotonic()
     tracked = subprocess.check_output(TRACKED, cwd=root, text=True).split("\0")
     sources = {
         path: hashlib.sha256((root / path).read_bytes()).hexdigest()
@@ -378,7 +385,11 @@ def collect_cached_stats(
     report(f"Mutation stats cache: reused {len(reused)} test files; collect {len(missing)}")
     if stored.misses:
         report(f"Mutation stats cache: misses {encode(stored.misses)}; changed inputs {stored.changed.most_common(5)}")
+    phase("cache graph", started)
+    started = time.monotonic()
     fresh = collect(missing) if missing else []
+    phase("test run", started)
+    started = time.monotonic()
     if any(result["status"] != 0 for result in fresh):
         raise SystemExit(1)
     functions = {function for result in fresh for function in result["tests"]}
@@ -389,6 +400,7 @@ def collect_cached_stats(
             dependencies = inputs.for_test(path, covered, fresh)
             stored.save(path, result, dependencies, covered is not None, inputs.discovery(dependencies))
     cap(folder)
+    phase("cache save", started)
     return reused + [
         {name: value for name, value in result.items() if name not in ("files", "modules")} for result in fresh
     ]

@@ -1,0 +1,12 @@
+{
+  "id": "instruction-register-reindex-pending-vectors",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ire-pending-vector-dims",
+  "behaviour": "Reindex rewrites a pending registration checkpoint whose text matches with the vector it just embedded, keeping its superseded instructions, completion state and reason, so a retry after an embedding model or dimension change stores the current vector and searches in the namespace keep working. A completed checkpoint stays as it was, and a checkpoint write failure is reported for that line, keeps its old vector and lets the next line reindex.",
+  "seam": "scripts.instruction_register.engine.Register.reindex followed by Register.register and Register.search, over MemoryVectorStore and RedisVectorStore",
+  "tests": [
+    "tests/instruction_register/test_engine.py::test_reindex_keeps_a_completed_same_text_checkpoint_as_it_was",
+    "tests/instruction_register/test_engine.py::test_retry_after_a_dimension_change_reindex_stores_the_reindexed_vector",
+    "tests/instruction_register/test_engine.py::test_a_checkpoint_rewrite_failure_at_reindex_reports_the_line_and_keeps_its_old_vector"
+  ]
+}

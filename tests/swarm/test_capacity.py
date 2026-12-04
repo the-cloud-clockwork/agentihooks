@@ -1593,8 +1593,9 @@ def test_allocation_skips_a_harness_whose_only_room_is_on_accounts_the_handoff_c
     seats = [session_bands.Seat("claude", "a", 1, 0), session_bands.Seat("codex", "x", 5, 0)]
     allocation, placements = capacity._allocate(
         None,
-        {"eng": 0, "ci": 0, "plan": 0, "review": 0},
-        {"eng": 1, "ci": 1, "plan": 0, "review": 0},
+        capacity.LaneCounts(
+            {"eng": 0, "ci": 0, "plan": 0, "review": 0}, {"eng": 1, "ci": 1, "plan": 0, "review": 0}, {}
+        ),
         seats,
         {"eng": [("claude", "codex")], "ci": [("claude",)], "plan": []},
         {"eng": {0: {("claude", "a")}}},
@@ -2511,9 +2512,9 @@ def test_an_api_account_round_trips_through_the_route_argument(tmp_path, monkeyp
         ("codex", None, 96, "CLOSED", 0),
         ("codex", None, 92, "DRAIN", 6),
         ("codex", 0, None, "UNKNOWN", None),
-        ("claude", None, 27, "OPEN", 8),
+        ("claude", None, 27, "OPEN", 12),
         ("claude", 100, 27, "CLOSED", 0),
-        ("claude", 92, 27, "DRAIN", 2),
+        ("claude", 92, 27, "DRAIN", 12),
     ],
 )
 def test_aggregate_capacity_uses_the_codex_week_rule(monkeypatch, harness, five_used, week_used, state, cap):
@@ -2583,8 +2584,8 @@ def test_aggregate_capacity_keeps_missing_or_stale_codex_quota_unknown(monkeypat
 @pytest.mark.parametrize(
     ("environ", "high", "near"),
     [
-        ({"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}, 9, 0),
-        ({"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes", "AGENTIHOOKS_HIVE_SESSION_CEILING": "8"}, 5, 0),
+        ({"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}, 10, 0),
+        ({"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes", "AGENTIHOOKS_HIVE_SESSION_CEILING": "8"}, 6, 0),
     ],
 )
 def test_hive_workers_are_admitted_more_at_high_quota_and_fewer_near_a_limit(monkeypatch, environ, high, near):
@@ -2598,10 +2599,79 @@ def test_hive_workers_are_admitted_more_at_high_quota_and_fewer_near_a_limit(mon
         }
         return {"harness": "claude", "account": account, "kind": "pool", "sessions": 2, "quota": quota}
 
-    monkeypatch.setattr(aggregate, "current", lambda now: {"high": record("high", 4), "near": record("near", 92)})
+    monkeypatch.setattr(aggregate, "current", lambda now: {"high": record("high", 4), "near": record("near", 96)})
     rows = capacity.accounts(environ, 100, refresh=False)
     assert {row.name: capacity.free_seats(row) for row in rows} == {"high": high, "near": near}
     assert high + 2 > session_bands.TOP_BAND
+
+
+@pytest.mark.feature("hub-hive-one-claude-cap")
+@pytest.mark.parametrize(("five_used", "cap", "free"), [(10, 12, 6), (30, 12, 6), (50, 12, 6), (70, 12, 6)])
+def test_a_hive_worker_spawn_reads_the_claude_cap_the_hub_admits_by(
+    monkeypatch: pytest.MonkeyPatch, five_used: int, cap: int, free: int
+) -> None:
+    from types import SimpleNamespace
+
+    from scripts.routing import aggregate
+    from scripts.swarm import runtime
+
+    five, week = {"used": five_used, "resets_at": 500}, {"used": 11, "resets_at": 600}
+    quota = {"observed_at": 100, "five_hour": five, "seven_day": week}
+    report = {"harness": "claude", "account": "a", "kind": "pool", "sessions": 6, "quota": quota}
+    result = balancer.ProbeResult(
+        "a",
+        "allowed",
+        "NORMAL",
+        100 - five_used,
+        balancer.QuotaWindow(used=five_used, resets_at=500),
+        balancer.QuotaWindow(used=11, resets_at=600),
+    )
+    monkeypatch.setattr(aggregate, "current", lambda now: {"a": report})
+    monkeypatch.setattr(balancer, "cached_observations", lambda **kw: [(100, result)])
+    monkeypatch.setattr(capacity.account_sessions, "sessions_by_account", lambda **_: {"a": 6})
+    monkeypatch.setattr(capacity.codex_router, "accounts", lambda env: [])
+
+    hub = capacity.accounts({"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}, 100, refresh=False)
+    hive = capacity.worker_accounts({"AH_CC_TOKEN_a": "fake"}, 100, refresh=False)
+
+    assert [(row.name, row.cap, capacity.free_seats(row)) for row in hub] == [("a", cap, free)]
+    assert [(row.name, row.cap, capacity.free_seats(row)) for row in hive] == [("a", cap, free)]
+
+    herdr = runtime.worker_runtime()
+    monkeypatch.setattr(runtime, "time", SimpleNamespace(time=lambda: 100.0))
+    monkeypatch.setenv("AH_CC_TOKEN_a", "fake")
+    monkeypatch.delenv("AGENTIHOOKS_RUNTIME_BACKEND", raising=False)
+    assert herdr.has_capacity(None) is (free > 0)
+
+
+@pytest.mark.feature("hub-hive-one-claude-cap")
+@pytest.mark.parametrize(
+    ("environ", "expected"),
+    [
+        ({}, [("claude", 100, True, {"worker": True}), ("codex", 100, True)]),
+        ({"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}, [("accounts", 100, True)]),
+    ],
+    ids=["local", "aggregate"],
+)
+def test_the_hive_worker_reader_passes_its_clock_and_default_refresh_to_the_reader_it_uses(
+    monkeypatch: pytest.MonkeyPatch, environ: dict[str, str], expected: list[tuple[Any, ...]]
+) -> None:
+    calls: list[tuple[Any, ...]] = []
+
+    def record(name: str) -> Any:
+        def read(given: dict[str, str], *args: Any, **kwargs: Any) -> list[capacity.Account]:
+            assert given is environ
+            calls.append((name, *args, *([kwargs] if kwargs else [])))
+            return []
+
+        return read
+
+    for name in ("accounts", "_claude", "_codex"):
+        monkeypatch.setattr(capacity, name, record(name.lstrip("_")))
+    monkeypatch.delenv("AGENTIHOOKS_RUNTIME_BACKEND", raising=False)
+
+    assert capacity.worker_accounts(environ, 100) == []
+    assert calls == expected
 
 
 @pytest.mark.parametrize("status", [balancer.REVOKED, "rejected"])
@@ -2654,7 +2724,7 @@ def test_aggregate_capacity_reopens_a_claude_account_whose_later_probe_is_allowe
     monkeypatch.setattr(balancer, "cached_observations", lambda **kw: readings)
     monkeypatch.setattr(aggregate, "current", lambda now: {"claude:a": record})
     (row,) = capacity.accounts({"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}, 100, refresh=False)
-    assert (row.state, row.cap) == ("OPEN", 11)
+    assert (row.state, row.cap) == ("OPEN", 12)
 
 
 def test_two_names_holding_one_token_offer_one_account(monkeypatch, tmp_path):

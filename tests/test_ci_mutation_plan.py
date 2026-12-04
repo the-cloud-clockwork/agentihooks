@@ -1453,6 +1453,7 @@ def test_main_writes_one_matrix_entry_per_shard(tmp_path, monkeypatch, capsys):
     assert plan.main() == 0
     assert calls == [(tmp_path, "base", "HEAD"), (tmp_path, ["earlier", "merged"], "HEAD")]
     assert json.loads((tmp_path / ".mutation-selection.json").read_text()) == {"scripts/budget.py": tests}
+    assert (tmp_path / ".mutation-plan.json").read_text() == '{"shards": 4, "stats_parts": 3}\n'
     assert output.read_text() == (
         "shards=[0, 1, 2, 3]\nstats_parts=[0, 1, 2]\nbases=earlier,merged\nchanged=1\nbrowser=false\n"
     )

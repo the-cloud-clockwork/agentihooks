@@ -109,6 +109,82 @@ def test_condition_lifecycle_marks_and_resets(tmp_path: Path, target: str) -> No
     assert run_hook(tmp_path, target, "pre", {"tool_name": "Write"})["block"]
 
 
+@pytest.mark.feature("first-read-full-brief")
+@pytest.mark.parametrize("target", ["claude", "codex"])
+def test_saved_brief_condition_requires_complete_read(tmp_path: Path, target: str) -> None:
+    side = tmp_path / "tool-results" / "brief.txt"
+    side.parent.mkdir()
+    content = "Seat eng-1@proof.\nHandoff:\nnone\n"
+    side.write_text(content)
+    run_hook(
+        tmp_path,
+        target,
+        "post",
+        {
+            "tool_name": "Bash",
+            "tool_input": {"command": "agentihooks seat brief"},
+            "tool_response": {"exit_code": 0, "persistedOutputPath": str(side)},
+        },
+    )
+    marker = tmp_path / "ahome" / "first-read" / "proof-session"
+    assert not marker.exists()
+    read = {"tool_name": "Read", "tool_input": {"file_path": str(side)}}
+    assert run_hook(tmp_path, target, "pre", read)["block"] is None
+    run_hook(
+        tmp_path,
+        target,
+        "post",
+        {
+            **read,
+            "tool_response": {
+                "file": {"content": "Seat eng-1@proof.\n", "startLine": 1, "numLines": 1, "totalLines": 3}
+            },
+        },
+    )
+    assert not marker.exists()
+    assert run_hook(tmp_path, target, "pre", {"tool_name": "Write"})["block"]
+    run_hook(
+        tmp_path,
+        target,
+        "post",
+        {**read, "tool_response": {"file": {"content": content, "startLine": 1, "numLines": 3, "totalLines": 3}}},
+    )
+    assert marker.read_text() == "1"
+    assert run_hook(tmp_path, target, "pre", {"tool_name": "Write"})["block"] is None
+    run_hook(tmp_path, target, "start", {"source": "compact"})
+    assert not marker.exists()
+    assert run_hook(tmp_path, target, "pre", read)["block"]
+
+
+@pytest.mark.feature("first-read-paged-brief")
+def test_saved_brief_condition_unlocks_after_paged_reads(tmp_path: Path) -> None:
+    side = tmp_path / "tool-results" / "brief.txt"
+    side.parent.mkdir()
+    lines = ["Seat eng-1@proof.", "Handoff:", "none", *(f"note {number}" for number in range(1, 8))]
+    side.write_text("\n".join(lines))
+    run_hook(
+        tmp_path,
+        "claude",
+        "post",
+        {
+            "tool_name": "Bash",
+            "tool_input": {"command": "agentihooks seat brief"},
+            "tool_response": {"exit_code": 0, "persistedOutputPath": str(side)},
+        },
+    )
+    marker = tmp_path / "ahome" / "first-read" / "proof-session"
+    for first in (1, 6):
+        assert not marker.exists()
+        assert run_hook(tmp_path, "claude", "pre", {"tool_name": "Write"})["block"]
+        read = {"tool_name": "Read", "tool_input": {"file_path": str(side), "offset": first, "limit": 5}}
+        assert run_hook(tmp_path, "claude", "pre", read)["block"] is None
+        page = lines[first - 1 : first + 4]
+        file = {"content": "\n".join(page), "startLine": first, "numLines": 5, "totalLines": 10}
+        run_hook(tmp_path, "claude", "post", {**read, "tool_response": {"type": "text", "file": file}})
+    assert marker.read_text() == "1"
+    assert run_hook(tmp_path, "claude", "pre", {"tool_name": "Write"})["block"] is None
+
+
 @pytest.mark.feature("first-read-gate")
 def test_shell_shim_fast_exits_without_python(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     shim = CONDITIONS / "pre-any-first_read.sh"

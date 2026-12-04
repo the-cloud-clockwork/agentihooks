@@ -34,12 +34,14 @@ THIN = "it waits for its enhancement plan task {}"
 SETTLED = "its enhancement target {} is done"
 
 
-def hold(task: dict[str, Any], rows: dict[str, Any], doc: dict[str, Any], graph: dict[str, Any], fix: str) -> str:
+def hold(
+    task: dict[str, Any], rows: dict[str, Any], doc: dict[str, Any], graph: dict[str, Any], fix: str, slug: str = ""
+) -> str:
     return (
         verification(task)
         or phased(task, doc)
         or frozen(task, doc, graph, fix)
-        or waits(task, rows)
+        or waits(task, rows, slug)
         or thin(task)
         or settled(task, rows)
     )
@@ -52,12 +54,13 @@ def holds(
     graph: dict[str, Any],
     fix: str,
     admitted_queue: Any = freeze.UNCACHED,
+    slug: str = "",
 ) -> bool:
     """Whether ``hold`` names a reason, without building the freeze reason text."""
     return (
         bool(verification(task) or phased(task, doc))
         or freeze.claim_gate(task, doc, graph, fix, admitted_queue)  # pyright: ignore[reportUnknownMemberType]
-        or bool(waits(task, rows) or thin(task) or settled(task, rows))
+        or bool(waits(task, rows, slug) or thin(task) or settled(task, rows))
     )
 
 
@@ -69,10 +72,25 @@ def thin(task: dict[str, Any]) -> str:
     return THIN.format(thin_task.ENHANCE.format(task["id"]))
 
 
+def grading(task: dict[str, Any]) -> list[str]:
+    eligible = task.get("lane", LAB_LANE) in THIN_LANES and not task.get("out_of_scope") and not task.get("done")
+    if not eligible or task.get("state", "open") != "open" or task.get("branch") or task.get("pr_url"):
+        return []
+    return thin_task.thin({"description": "", **task})  # pragma: no mutate
+
+
 def settled(task: dict[str, Any], rows: dict[str, Any]) -> str:
-    """Why a claim stays off an enhancement plan task whose target task is done: nothing is left to plan."""
     target = task.get("enhances")
-    if not target or rows.get(target, {}).get("state") != "done":
+    if not target:
+        return ""
+    row = rows.get(target, {})
+    if not (
+        task.get("out_of_scope")
+        or row.get("out_of_scope")
+        or row.get("done")
+        or row.get("state") == "done"
+        or row.get("enhancement") in ("planned", "skipped")
+    ):
         return ""
     return SETTLED.format(target)
 
@@ -137,12 +155,20 @@ def freezes(task: dict, doc: dict, graph: dict) -> str:
     return ""
 
 
-def urgent(task: dict[str, Any], rows: dict[str, Any], doc: dict[str, Any], graph: dict[str, Any], fix: str) -> str:
-    return phased(task, doc) or frozen(task, doc, graph, fix) or waits(task, rows) or thin(task) or settled(task, rows)
+def urgent(
+    task: dict[str, Any], rows: dict[str, Any], doc: dict[str, Any], graph: dict[str, Any], fix: str, slug: str = ""
+) -> str:
+    return (
+        phased(task, doc)
+        or frozen(task, doc, graph, fix)
+        or waits(task, rows, slug)
+        or thin(task)
+        or settled(task, rows)
+    )
 
 
-def waits(task: dict, rows: dict) -> str:
-    if task_dependencies.ready(task, rows):
+def waits(task: dict, rows: dict, slug: str = "") -> str:
+    if task_dependencies.ready(task, rows, slug):
         return ""
     named = dict.fromkeys((task.get("parked_on") or []) + (task.get("depends_on") or []))
     open_ = [dep for dep in named if rows.get(dep, {}).get("state") != "done"]

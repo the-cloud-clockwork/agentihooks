@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/focus_push.py:scripts.tick.steps.focus_push.x__focus_id_push:02c574a1f0ea539c1632cae4a16de6edb57e67d3db4fa46b9e263d670a6bf05e": {
+    "reader": "standards-reader",
+    "reason": "Equivalent: focus_push imports cast directly from typing. typing.cast ignores its first argument and returns its second argument unchanged. Replacing SwarmConfig with None preserves the coordination read, returned config object, subsequent attribute reads, state writes and inbox output."
+  }
+}

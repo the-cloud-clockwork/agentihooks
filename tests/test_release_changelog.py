@@ -2,9 +2,12 @@ import io
 import json
 import subprocess
 from email.message import Message
+from http.client import IncompleteRead
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 
 import pytest
+import yaml
 
 from scripts import release_changelog as rc
 
@@ -260,7 +263,7 @@ def test_gateway_headers_carry_the_key_and_the_access_pair_by_name():
 @pytest.mark.parametrize(
     ("error", "message"),
     [
-        (HTTPError("u", 401, "no", Message(), io.BytesIO(b"secret k1")), "^sonnet: HTTP 401$"),
+        (HTTPError("u", 401, "no", Message(), io.BytesIO(b"")), "^sonnet: HTTP 401$"),
         (URLError("down"), "^sonnet: URLError$"),
         (TimeoutError(), "^sonnet: TimeoutError$"),
     ],
@@ -280,6 +283,195 @@ def test_ask_model_reports_transport_failures_without_the_key(error, message):
 def test_ask_model_refuses_an_unreadable_answer(payload):
     with pytest.raises(rc.ModelError, match="^sonnet: unreadable response$"):
         rc.ask_model(_change(), "https://gw", ACCESS, "sonnet", lambda request, timeout: _Response(payload))
+
+
+def _refusal(code: int, body: bytes, headers: dict[str, str] | None = None) -> HTTPError:
+    message = Message()
+    for name, value in (headers or {}).items():
+        message[name] = value
+    return HTTPError("u", code, "no", message, io.BytesIO(body))
+
+
+def _refused(error: Exception, access: dict[str, str] = ACCESS) -> str:
+    def opener(request: object, timeout: float) -> None:
+        raise error
+
+    with pytest.raises(rc.ModelError) as raised:
+        rc.ask_model(_change(), "https://gw", access, "sonnet", opener)
+    return str(raised.value)
+
+
+class _UnreadableBody(io.BytesIO):
+    def __init__(self, failure: Exception) -> None:
+        super().__init__()
+        self.failure = failure
+
+    def read(self, size: int | None = -1) -> bytes:
+        raise self.failure
+
+
+@pytest.mark.feature("release-changelog-refusal-reason")
+def test_ask_model_keeps_the_litellm_refusal_type_and_message() -> None:
+    refusal = {
+        "error": {
+            "message": "Budget has been exceeded! Key=agentihooks-changelog-prod (sk-...zz9Q) Current cost: 5.0011, "
+            "Max budget: 5.0",
+            "type": "budget_exceeded",
+            "param": None,
+            "code": "422",
+        }
+    }
+    headers = {"server": "cloudflare", "content-type": "application/json"}
+    assert _refused(_refusal(422, json.dumps(refusal).encode(), headers)) == (
+        "sonnet: HTTP 422: litellm budget_exceeded: Budget has been exceeded! Key=agentihooks-changelog-prod ([redacted]) "
+        "Current cost: 5.0011, Max budget: 5.0"
+    )
+
+
+@pytest.mark.feature("release-changelog-refusal-reason")
+def test_ask_model_quotes_the_cloudflare_block_page_and_its_ray() -> None:
+    page = (
+        b"<!DOCTYPE html><html><head><title>Attention Required! | Cloudflare</title>"
+        b"<STYLE>\nbody { color: red }\n</STYLE><script>\nvar cf = 1;\n</script ></head>"
+        b"<body><h1>Sorry, you have been blocked</h1></body></html>"
+    )
+    headers = {"server": "cloudflare", "cf-ray": "9f8e7d6c5b4e3210-FRA", "content-type": "text/html; charset=UTF-8"}
+    assert _refused(_refusal(403, page, headers)) == (
+        "sonnet: HTTP 403: Attention Required! | Cloudflare Sorry, you have been blocked, "
+        "cloudflare ray 9f8e7d6c5b4e3210-FRA"
+    )
+
+
+@pytest.mark.feature("release-changelog-refusal-reason")
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        (b'{"detail": "Not authenticated"}', '{"detail": "Not authenticated"}'),
+        (b'["refused"]', '["refused"]'),
+        (b'{"error": "flat"}', '{"error": "flat"}'),
+        (b'{"error": {"message": "no type"}}', "litellm no type"),
+        (b'{"error": {"param": null}}', '{"error": {"param": null}}'),
+        (b"refused \xff here", "refused \N{REPLACEMENT CHARACTER} here"),
+        (b"secret k1", "secret [redacted]"),
+        (b"risk-based refusal", "risk-based refusal"),
+        (b'{"detail":"refus\\u00e9 &amp; logged"}', '{"detail": "refus\\u00e9 & logged"}'),
+    ],
+    ids=[
+        "detail",
+        "list",
+        "flat-error",
+        "message-only",
+        "error-says-nothing",
+        "invalid-utf8",
+        "plain-text-key",
+        "word-ending-in-sk",
+        "escapes-decoded",
+    ],
+)
+def test_ask_model_quotes_a_refusal_that_is_not_a_litellm_error_object(body: bytes, reason: str) -> None:
+    assert _refused(_refusal(401, body)) == f"sonnet: HTTP 401: {reason}"
+
+
+@pytest.mark.feature("release-changelog-refusal-reason")
+def test_ask_model_redacts_every_gateway_credential_the_refusal_echoes() -> None:
+    access = {"Authorization": "Bearer K7", "Cf-Access-Client-Id": "I5", "Cf-Access-Client-Secret": "S9"}
+    echoed = "Bearer K7 from I5 with S9 as sk-live0042 and [sk-live0043] refused"
+    body = json.dumps({"error": {"type": "auth_error", "message": echoed}}).encode()
+    assert _refused(_refusal(401, body), access) == (
+        "sonnet: HTTP 401: litellm auth_error: Bearer [redacted] from [redacted] with [redacted] as [redacted] "
+        "and [[redacted]] refused"
+    )
+
+
+@pytest.mark.feature("release-changelog-refusal-reason")
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        (b'{"detail":"denied K\\u0037"}', '{"detail": "denied [redacted]"}'),
+        (b'{"detail":["from \\u0049\\u0035"]}', '{"detail": ["from [redacted]"]}'),
+        (b'{"detail":"denied S\\u0039"}', '{"detail": "denied [redacted]"}'),
+        (b"<p>denied K&#55;</p>", "denied [redacted]"),
+        (b"<p>from &#x49;5</p>", "from [redacted]"),
+        (b"<p>denied S&#57;</p>", "denied [redacted]"),
+        (b'{"detail":"denied S&#57;"}', '{"detail": "denied [redacted]"}'),
+        (b'{"detail":"denied K&#92;u0037"}', '{"detail": "denied [redacted]"}'),
+        (b'{"detail":"denied K\\u0037', '{"detail":"denied [redacted]'),
+        (b"denied S&amp;amp;#57;", "denied [redacted]"),
+    ],
+    ids=[
+        "json-escaped-key",
+        "json-escaped-client-id",
+        "json-escaped-secret",
+        "html-decimal-key",
+        "html-hex-client-id",
+        "html-decimal-secret",
+        "html-reference-in-json",
+        "json-escape-behind-an-html-reference",
+        "json-escape-in-a-truncated-body",
+        "three-encodings-deep",
+    ],
+)
+def test_ask_model_redacts_encoded_echoes_of_every_gateway_credential(body: bytes, reason: str) -> None:
+    access = {"Authorization": "Bearer K7", "Cf-Access-Client-Id": "I5", "Cf-Access-Client-Secret": "S9"}
+    assert _refused(_refusal(401, body), access) == f"sonnet: HTTP 401: {reason}"
+
+
+@pytest.mark.feature("release-changelog-refusal-reason")
+def test_ask_model_keeps_the_bare_status_when_the_refusal_never_settles() -> None:
+    access = {"Authorization": "Bearer K7", "Cf-Access-Client-Id": "I5", "Cf-Access-Client-Secret": "S9"}
+    assert _refused(_refusal(401, b"denied S&amp;amp;amp;#57;"), access) == "sonnet: HTTP 401"
+
+
+@pytest.mark.feature("release-changelog-refusal-reason")
+@pytest.mark.parametrize("echoed", [b"S9ab", b"sk-live0042"], ids=["access-secret", "key-name"])
+def test_ask_model_redacts_a_credential_before_it_cuts_the_reason(echoed: bytes) -> None:
+    access = {"Authorization": "Bearer K7", "Cf-Access-Client-Id": "I5", "Cf-Access-Client-Secret": "S9ab"}
+    reason = _refused(_refusal(502, b"x" * 296 + b" " + echoed + b" refused"), access)
+    assert reason == "sonnet: HTTP 502: " + "x" * 296 + " [re"
+
+
+@pytest.mark.feature("release-changelog-refusal-reason")
+def test_ask_model_redacts_no_empty_credential() -> None:
+    access = {"Authorization": "Bearer ", "Cf-Access-Client-Id": "", "Cf-Access-Client-Secret": ""}
+    assert _refused(_refusal(401, b"refused"), access) == "sonnet: HTTP 401: refused"
+
+
+@pytest.mark.feature("release-changelog-refusal-reason")
+def test_ask_model_bounds_a_long_refusal_to_one_line() -> None:
+    reason = _refused(_refusal(502, b"upstream\n  connect error " + b"x" * 5000))
+    assert reason.startswith("sonnet: HTTP 502: upstream connect error x")
+    assert "\n" not in reason
+    assert len(reason) == len("sonnet: HTTP 502: ") + 300
+
+
+@pytest.mark.feature("release-changelog-refusal-reason")
+@pytest.mark.parametrize(
+    ("body", "headers"),
+    [(b"", None), (b"  \n ", None), (b"", {"cf-ray": "example-FRA"}), (b"  \n ", {"cf-ray": "example-FRA"})],
+    ids=["empty", "blank", "empty-with-ray", "blank-with-ray"],
+)
+def test_ask_model_keeps_the_bare_status_when_the_refusal_says_nothing(
+    body: bytes, headers: dict[str, str] | None
+) -> None:
+    assert _refused(_refusal(500, body, headers)) == "sonnet: HTTP 500"
+
+
+@pytest.mark.feature("release-changelog-refusal-reason")
+@pytest.mark.parametrize(
+    ("failure", "ray"),
+    [
+        (OSError("connection reset"), ""),
+        (IncompleteRead(b"partial"), ""),
+        (OSError("connection reset"), "example-FRA"),
+        (IncompleteRead(b"partial"), "example-FRA"),
+    ],
+    ids=["os-error", "incomplete-read", "os-error-with-ray", "incomplete-read-with-ray"],
+)
+def test_ask_model_keeps_the_status_when_the_refusal_body_cannot_be_read(failure: Exception, ray: str) -> None:
+    headers = Message()
+    if ray:
+        headers["cf-ray"] = ray
+    assert _refused(HTTPError("u", 502, "no", headers, _UnreadableBody(failure))) == "sonnet: HTTP 502"
 
 
 def test_render_release_names_date_hash_pull_request_and_author():
@@ -409,3 +601,61 @@ def test_main_explain_covers_the_whole_history_for_the_first_release(repo, monke
     section, asked = _explain(monkeypatch, tmp_path, "v1.0.1", {"p1": {"author": {"login": "a"}, "body": ""}})
     assert section.startswith(f"## v1.0.1 · 2026-10-27\n\n### 2026-10-27 · {graded[:12]} · #1 · @a\n")
     assert len(asked) == 1
+
+
+@pytest.mark.feature("changelog-explain-handoff")
+def test_hosted_explain_section_keeps_its_artifact_paths_and_access_secrets() -> None:
+    workflow = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/changelog.yml").read_text())
+    jobs = workflow["jobs"]
+    explain = jobs["explain"]
+    changelog = jobs["changelog"]
+    assert explain["runs-on"] == "ubuntu-latest"
+    assert changelog["needs"] == "explain"
+    upload = next(step for step in explain["steps"] if step.get("uses") == "./.github/actions/retry-upload")
+    download = next(step for step in changelog["steps"] if step.get("with", {}).get("name") == "changelog-section")
+    assert upload["with"]["name"] == download["with"]["name"] == "changelog-section"
+    assert upload["with"]["path"] == "${{ runner.temp }}/section.md"
+    assert upload["with"]["if-no-files-found"] == "error"
+    assert download["with"]["path"] == "${{ runner.temp }}"
+    global_settings = {key: value for key, value in workflow.items() if key != "jobs"}
+    for secret in ("CF_ACCESS_CLIENT_ID", "CF_ACCESS_CLIENT_SECRET"):
+        assert secret not in str(global_settings)
+        assert {name for name, job in jobs.items() if secret in str(job)} == {"explain"}
+        assert any(step.get("env", {}).get(secret) == "${{ secrets." + secret + " }}" for step in explain["steps"])
+
+
+@pytest.mark.feature("changelog-explain-handoff")
+def test_explained_section_download_uses_retry_with_the_artifact_read_app() -> None:
+    workflow = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/changelog.yml").read_text())
+    download = next(
+        step
+        for step in workflow["jobs"]["changelog"]["steps"]
+        if step.get("with", {}).get("name") == "changelog-section"
+    )
+    assert download["uses"] == "./.github/actions/retry-download"
+    assert download["with"]["client-id"] == "${{ secrets.TCC_CI_CLIENT_ID }}"
+    assert download["with"]["private-key"] == "${{ secrets.TCC_CI_APP_PRIVATE_KEY }}"
+
+
+@pytest.mark.feature("changelog-explain-handoff")
+@pytest.mark.parametrize(
+    "content, expected", [(None, 1), ("", 1), ("## v1.0.1\n\nA change\n", 0)], ids=["missing", "empty", "nonempty"]
+)
+def test_explained_section_download_verifies_nonempty_content(
+    tmp_path: Path, content: str | None, expected: int
+) -> None:
+    workflow = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/changelog.yml").read_text())
+    download = next(
+        step
+        for step in workflow["jobs"]["changelog"]["steps"]
+        if step.get("with", {}).get("name") == "changelog-section"
+    )
+    if content is not None:
+        (tmp_path / "section.md").write_text(content)
+    result = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-c", download["with"]["verify"]],
+        env={"RUNNER_TEMP": str(tmp_path)},
+        capture_output=True,
+        timeout=10,
+    )
+    assert result.returncode == expected

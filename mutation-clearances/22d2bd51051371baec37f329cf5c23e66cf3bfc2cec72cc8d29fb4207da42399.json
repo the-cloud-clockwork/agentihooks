@@ -1,0 +1,6 @@
+{
+  "scripts/seat_brief/__init__.py:scripts.seat_brief.x_clip:6bd63e032debd897cfed923a133a73982818116b6e21ae43f5825d4f3fa855ce": {
+    "reader": "Standards /root/standards_reader",
+    "reason": "Python normalizes codec names: utf-8 and UTF-8 decode every byte slice identically with the same errors=ignore policy."
+  }
+}

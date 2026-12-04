@@ -1,0 +1,6 @@
+{
+  "scripts/seat_brief/sources.py:scripts.seat_brief.sources.x_seat_notes:9631b1d5a6eae7625a765e2454ac4f25cbd57316a85520949e5d4e823bbced81": {
+    "reader": "Standards /root/standards_reader",
+    "reason": "RedisSeat passes its own swarm slug and an agent seat belonging to that swarm. Removing its explicit learned.command selects the default empty string then render fallback, which constructs the identical command from that seat suffix; no public printed output changes."
+  }
+}

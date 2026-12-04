@@ -90,6 +90,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | quiet pass | wrapper events | tick | 2 | 60 | none | none | none |
 | stall watch | wrapper events | tick | 18 | 60 | page relay, tick view | none | none |
 | waits end | wrapper events | tick | 3 | 60 | tick view | none | none |
+| hive drain notice | wrapper health | slow | 2 | 120 | none | coordination | hive-stop-drain-notice |
 | hive sweep | wrapper health | slow | 2 | 600 | none | coordination | hive-quiet-sweep |
 | host pressure | wrapper health | slow | 2 | 120 | none | none | none |
 | ledger probe | wrapper health | slow | 7 | 120 | none | none | none |
@@ -102,11 +103,12 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | metrics record | wrapper metrics | slow | 29 | 600 | health findings | none | none |
 | snapshot job | wrapper metrics | tick | 2 | 60 | none | none | none |
 | dependency audit | wrapper phases | tick | 2 | 60 | none | none | swarm-ordering-dependency-audit |
+| focus id push | wrapper phases | slow | 2 | 60 | none | coordination, inbox | swarm-focus-id-push |
 | focus unclaimed | wrapper phases | tick | 2 | 60 | none | coordination | swarm-focus-unclaimed-finding |
 | order waiting | wrapper phases | slow | 2 | 600 | none | coordination | swarm-order-waiting-finding |
 | planning after phase | wrapper phases | tick | 12 | 60 | planning and phase pass | none | none |
 | planning and phase pass | wrapper phases | tick | 12 | 60 | none | none | none |
-| review pass | wrapper phases | tick | 2 | 60 | none | ledger | swarm-review-trigger |
+| review pass | wrapper phases | tick | 2 | 60 | none | coordination, ledger | swarm-review-trigger |
 | thin task pass | wrapper phases | tick | 2 | 120 | none | inbox, ledger | tick-thin-task-pass |
 | urgent hold | wrapper phases | tick | 2 | 60 | none | none | none |
 | workflow runner | wrapper phases | slow | 2 | 60 | drained resume, ledger state, planning and phase pass | host | swarm-workflow-runner |

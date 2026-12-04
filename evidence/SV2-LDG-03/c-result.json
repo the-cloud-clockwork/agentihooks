@@ -4,7 +4,7 @@
   "observed": {
     "case": "T-SV2-LDG-03-C",
     "evidence_class": "mocked Redis and server clock; SQLite fixture ledger; signed fixture grants",
-    "input_sha256": "d398bb2096487a5e0fe517c41511bc1e409b3e90578ca17c1bb24f17c8b92683",
+    "input_sha256": "31d0760b65c8cde44af75d68af8ae6aa3a70b63c089520a8f4b642d2bd493413",
     "observed": {
       "ledger_revision_conflicts_total": 0,
       "replayed": [

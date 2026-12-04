@@ -1,0 +1,6 @@
+{
+  "scripts/instruction_register/gateway.py:scripts.instruction_register.gateway.x__post:f5bee13d652a4d966755c646c10d8365130c751a21da0bb80406de3bfcee58f4": {
+    "reader": "standards-reader",
+    "reason": "Standards reader upheld HTTP semantic equivalence: APPLICATION/JSON and application/json identify the same media type under RFC 9110 section 8.3.1. Python Message.get_content_type lowercases them. Raw media type casing is outside the adapter contract."
+  }
+}

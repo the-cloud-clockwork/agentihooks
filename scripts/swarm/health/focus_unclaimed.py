@@ -3,7 +3,7 @@ a focus unclaimed health finding for the master."""
 
 from typing import Any
 
-from scripts.swarm import freeze
+from scripts.swarm import capacity, freeze
 from scripts.swarm.health import focus_check, kept
 from scripts.swarm.health.findings import Finding
 from scripts.swarm.store import RedisStore
@@ -17,17 +17,32 @@ def read(store: RedisStore, slug: str) -> dict[str, Any]:
     return kept.read(store, slug, KEY)
 
 
+def full_lanes(store: RedisStore, slug: str) -> frozenset[str]:
+    """The lanes whose effective count sits at or over their quota capacity ceiling, autoscaled under auto scaling, in
+    the tick's scaling reading."""
+    reading = capacity.read(store, slug)
+    live: dict[str, int] = reading.get("effective", {})
+    ceilings: dict[str, int] = reading.get("configured", {})
+    return frozenset(lane for lane, ceiling in ceilings.items() if live.get(lane, 0) >= ceiling)
+
+
 def observe(store: RedisStore, slug: str, doc: dict[str, Any], at: int) -> dict[str, Any]:
-    """Count one more tick for every focused task whose verdict is claimable; any other verdict drops its count."""
+    """Count one more tick for every focused task whose verdict is claimable and whose lane has a free seat; any other
+    verdict or a full lane drops its count."""
     before = read(store, slug).get("tasks", {})
-    seen = focus_check.view(doc, freeze.fix_phase(store.config(slug)))
+    full = full_lanes(store, slug)
+    seen = focus_check.view(doc, freeze.fix_phase(store.config(slug)), slug)
     counted: dict[str, Any] = {}
     records: list[dict[str, Any]] = doc.get("freezes") or []
     for record in records:
         if record["verb"] != "focus":
             continue
         for task in focus_check.under(record["target"], seen):
-            if task["id"] in counted or focus_check.verdict(task, seen) != focus_check.CLAIMABLE:
+            if (
+                task["id"] in counted
+                or task.get("lane") in full
+                or focus_check.verdict(task, seen) != focus_check.CLAIMABLE
+            ):
                 continue
             previous = before.get(task["id"], {})
             counted[task["id"]] = {

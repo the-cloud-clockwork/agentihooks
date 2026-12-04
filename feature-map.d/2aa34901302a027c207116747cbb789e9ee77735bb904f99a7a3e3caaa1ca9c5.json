@@ -1,0 +1,15 @@
+{
+  "id": "frozen-sonar-preparation-candidates",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-sonar-after-unit-review-fixes",
+  "behaviour": "Exact future preparation grader sources are stored by computed blob and announced before activation. Exact landing passes; changed bytes and simultaneous announcement with activation fail.",
+  "seam": "The frozen candidate store and protected base registry admission",
+  "tests": [
+    "tests/test_sonar_prepare_frozen.py::test_preparation_candidates_are_stored_with_their_announced_bytes",
+    "tests/test_sonar_prepare_frozen.py::test_landing_the_exact_preparation_candidate_is_green",
+    "tests/test_sonar_prepare_frozen.py::test_a_changed_preparation_candidate_is_red",
+    "tests/test_sonar_prepare_frozen.py::test_announcing_and_activating_preparation_together_is_red",
+    "tests/test_sonar_prepare_frozen.py::test_preparation_rendering_keeps_the_exact_original_aggregation",
+    "tests/test_sonar_prepare_frozen.py::test_preparation_rendering_does_not_accept_a_partial_or_duplicate_form"
+  ]
+}

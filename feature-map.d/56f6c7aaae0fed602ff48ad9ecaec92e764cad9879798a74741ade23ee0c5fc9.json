@@ -1,0 +1,13 @@
+{
+  "id": "events-consumer-one-pull-subscription",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-review-pass-pull-subs",
+  "behaviour": "A NATS event log keeps one pull subscription per durable and subject. Repeated lookups and empty fetches reuse that binding. When the durable is deleted on the server, the next lookup recreates it under the same binding and delivery resumes without increasing the subscription count.",
+  "seam": "scripts.events.nats.NatsEventLog.consumer and scripts.tick.steps.review.review_pass over a real nats-server, counted on the bus connection subscriptions",
+  "tests": [
+    "tests/events/test_nats.py::test_a_repeat_event_log_consumer_reuses_its_one_pull_subscription",
+    "tests/tick/steps/test_review_queue.py::test_review_passes_on_a_nats_bus_keep_one_pull_subscription_per_kind",
+    "tests/events/test_nats.py::test_an_event_log_rebinds_after_its_durable_is_deleted",
+    "tests/events/test_nats.py::test_an_empty_event_log_fetch_keeps_its_cached_binding"
+  ]
+}

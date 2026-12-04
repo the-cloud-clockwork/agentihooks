@@ -24,7 +24,9 @@ Removing the queue tier, so that a pull request merges on its pull request verdi
 
 ## Lab authority and back pressure
 
-The CI lab grades pull request heads from content addressed units and a verdict cache ([CI lab service contract](ci-lab.md)). A gate moves to the lab only when the base branch's `delivery.yaml` names it under `lab.authoritative`. On a `pull_request` run the `lab-verdict` job reads that list, the Actions job of each named gate is skipped, and `lab-verdict` waits for the lab's check run for that gate instead. An empty list keeps every pull request gate on Actions. `lab.queue.authoritative` names the gates the lab is to grade on merge groups. Each name must be a workflow job, and `scripts.ci_wiring` requires a `lab/<gate>` lab gate in `.github/gate-wiring.json` for it. `AGENTIHOOKS_LAB_OFF=true` empties the list, and `python -m scripts.ci_lab_verdict authority <grader root> merge_group` publishes it. An absent key is an empty list. `delivery.yaml` leaves the key out until the deployed lab scheduler runs a release whose delivery schema accepts it, because the scheduler validates dev's `delivery.yaml` against its own schema when it starts and the merge group base's on each merge group grade. No workflow reads that merge group output yet, so the queue and promotion tiers run on Actions whatever the list holds. The lab grades their heads too: a merge group head gets its [test units](ci-lab.md#test-units), and a promotion or backfill head its test units and [mutation units](ci-lab.md#mutation-units).
+The CI lab grades pull request heads from content addressed units and a verdict cache ([CI lab service contract](ci-lab.md)), the same test merge commit GitHub Actions grades once the lab resolves it, falling back to the bare head when GitHub has none yet. A gate moves to the lab only when the base branch's `delivery.yaml` names it under `lab.authoritative`. On a `pull_request` run the `lab-verdict` job reads that list, the Actions job of each named gate is skipped, and `lab-verdict` waits for the lab's check run for that gate instead. An empty list keeps every pull request gate on Actions. The repository lists `lint`, `type-gate` and `test-count`; `docs`, `writer-lock` and `semgrep` stay on Actions, see [static units](ci-lab.md#static-units). While the lab posts no check for a listed gate on pull request heads, `lab-verdict` reads the missing verdict as a failure once its 1200 second wait ends and `Gate — Required` fails every pull request. `lab.queue.authoritative` names the gates the lab is to grade on merge groups. Each name must be a workflow job, and `scripts.ci_wiring` requires a `lab/<gate>` lab gate in `.github/gate-wiring.json` for it. `AGENTIHOOKS_LAB_OFF=true` empties the list, and `python -m scripts.ci_lab_verdict authority <grader root> merge_group` publishes it. An absent key is an empty list. `delivery.yaml` leaves the key out until the deployed lab scheduler runs a release whose delivery schema accepts it, because the scheduler validates dev's `delivery.yaml` against its own schema when it starts and the merge group base's on each merge group grade. No workflow reads that merge group output yet, so the queue and promotion tiers run on Actions whatever the list holds. The lab grades their heads too: a merge group head gets its [test units](ci-lab.md#test-units), and a promotion or backfill head its test units and [mutation units](ci-lab.md#mutation-units).
+
+A pull request or hotfix grade runs lab units only for the jobs the pull request rules require. For every listed gate it runs no unit of, such as `unit`, `unit-selected`, `shard-check` or `mutation`, the lab posts a `lab/<gate>` check run completed with conclusion `skipped` on its first pass, so `lab-verdict` publishes `lab_<gate>=skipped` once that check run is on the pull request head instead of `failure` when its 20 minute wait ends. `Gate — Required` accepts `skipped` only for a gate the head does not require: listing `unit` passes a pull request whose `select` scope is `selected` or `none` and keeps one whose scope is `full` red, while a verdict still missing at the deadline stays red. [Skipped checks for authoritative gates](ci-lab.md#skipped-checks-for-authoritative-gates) has the decision table, an example list, limits and troubleshooting.
 
 A long lab wait is back pressure, never a red. Each tick pass reads the lab's capacity document. When its predicted pull request wait exceeds `AGENTIHOOKS_HEALTH_CI_BEHIND_MINUTES` (default 20), the swarm holds new claims of eng tasks outside the fix phase and raises the standing `lab_wait` finding. A reading older than ten minutes holds nothing, and the finding clears once the wait falls back. Nobody retries or dispatches to catch up. [Lab wait and capacity](../ci-timing.md#lab-wait-and-capacity) shows how to read the wait.
 
@@ -242,7 +244,7 @@ On a pull request, the `select` job in `.github/workflows/test.yml` runs `script
 | Scope | When | What runs |
 |---|---|---|
 | `full` | The change touches a harness file or a `conftest.py`, or no test was selected and the change is not documentation only | `split`, `unit` and `shard-check`, the whole suite |
-| `selected` | One or more tests were selected | `unit-selected`, one job per leg of about 180 stored seconds, at most twenty legs (the `unit` shard count); a larger selection shares those twenty legs, each running longer, on the `files_<leg>` line of the `selection` artifact the `select` job uploads |
+| `selected` | One or more tests were selected | `unit-selected`, one job per leg of about 620 stored seconds, at most twenty legs (the `unit` shard count); a larger selection shares those twenty legs, each running longer, on the `files_<leg>` line of the `selection` artifact the `select` job uploads |
 | `none` | Every changed file is documentation (`docs/` or a `.md` file) | no unit tests |
 
 The merge queue always runs the whole suite. `tests/test_suite_speed.py` holds two whole suite checks that read every test module mentioning `fakeredis`:
@@ -793,7 +795,7 @@ The same planner serves every sharded unit run:
 
 | Caller | Runs on | What it plans |
 |---|---|---|
-| `--shard N/M` collection, `_shard_files` and `pytest_collection_modifyitems` in `tests/conftest.py` | Each `unit (<python>, <shard>)` job, with `--dist loadgroup` and one worker per usable CPU (`scripts.ci_cpu_quota`); the plan itself assumes four | Which test files the shard collects and which collected tests it keeps |
+| `--shard N/M` collection, `_shard_files` and `pytest_collection_modifyitems` in `tests/conftest.py` | Each `unit (<python>, <shard>)` job, with `--dist loadgroup` and one worker per usable CPU (`scripts.ci_cpu_quota`), capped on merge groups at the CPU request rounded up; a merge group shard plans with that capped count, every other sharded run with four | Which test files the shard collects and which collected tests it keeps |
 | `tests.queue_shards` | The merge group `split` job | The predicted slowest shard used for [queue shard sizing](#queue-shard-sizing) |
 
 ### How a grouped file is placed
@@ -835,7 +837,7 @@ The planner has no setting of its own. Its inputs are:
 | Group membership | Any `pytest.mark.xdist_group(...)` call in a test file, read from source with `ast` |
 | Stored durations | `.test_durations` at the repository root, which each unit job rewrites from the latest dev durations of its Python version (`tests.dev_durations.adopt`: the shared file overlaid with `.test_durations-<version>`) when a dev durations cache exists |
 | Shard count | `--shard N/M`: 20 for the 3.12 unit job, or the queue plan's `total` on merge groups |
-| Workers | 4 in the planner call in `tests/conftest.py` and `WORKERS` in `tests/queue_shards.py` |
+| Workers | `scripts.ci_cpu_quota.request_workers`, the queue runner's CPU request rounded up (2 for 1850 millicores), in `tests/queue_shards.py` and in `tests/conftest.py` for a shard of a queue plan (`QUEUE_SHARDS` set); 4 for every other sharded run and for a plan without a CPU request (`WORKERS`) |
 | Source size cost | `SECONDS_PER_SOURCE_BYTE` in `scripts/shard_sizing.py` |
 
 To keep a set of tests together, put them in one file with one group:
@@ -1307,7 +1309,7 @@ $ python -m scripts.gate_protected --base origin/dev --head HEAD
 graded HEAD against merge base fad7e9be3aac: 0 protected gate problems
 ```
 
-The Tests `lint` job runs `python -m scripts.gate_protected --head <pull request head>` with no `--base`, from its grader checkout at the event base, so `--base` is that checkout's `HEAD`. [Protected gate step in lint](grader-gate-steps.md#protected-gate-step-in-lint) describes that step.
+The Tests `lint` job runs `python -m scripts.gate_protected --head <pull request head>` with no `--base`, from its grader checkout at the first parent of the pull request merge commit, the `dev` head that merge was built on, so `--base` is that checkout's `HEAD`. [Protected gate step in lint](grader-gate-steps.md#protected-gate-step-in-lint) describes that step.
 
 ### Changing the pinned names or the inventory
 

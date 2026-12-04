@@ -196,6 +196,7 @@ def main(
     )
     pump = None
     try:
+        supervisor.watch_children(spec.environ, record)
         pump = subprocess.Popen(
             # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
             [sys.executable, "-P", "-m", "scripts.inbox.codex", spec.slug, record.execution_id],

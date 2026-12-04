@@ -1,0 +1,12 @@
+{
+  "id": "swarm-publish-prerequisite-branch",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-publish-prerequisite-branch",
+  "behaviour": "The current task holder can publish its plain or numbered worktree branch when another branch in the same holder family is recorded, without changing that retained branch. Foreign worktree branches are refused before commit, task mutation or push; unrelated predecessor safeguards remain in force.",
+  "seam": "scripts.swarm.publish.publish",
+  "tests": [
+    "tests/swarm/test_publish.py::test_publish_from_second_worktree_pushes_and_records_its_branch",
+    "tests/swarm/test_publish.py::test_publish_from_plain_holder_branch_preserves_its_numbered_branch",
+    "tests/swarm/test_publish.py::test_publish_refuses_foreign_worktree_branches_before_mutation"
+  ]
+}

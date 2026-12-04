@@ -11,7 +11,7 @@ agentihooks swarm <id> set KEY=VALUE | autoscale | verdict | freeze | focus | un
 agentihooks swarm <id> learned [--all]  caller notes and shared guidance; --all lists every seat
 agentihooks swarm <id> learned TEXT [--maturity data|note|insight|canon]
 agentihooks swarm <id> promote SEAT NUMBER insight|canon --reason TEXT | retire SEAT NUMBER --reason TEXT
-agentihooks swarm <id> culture set FILE | culture show
+agentihooks swarm <id> culture add TEXT | culture set FILE | culture show | reindex
 Agent identity comes from --as or AGENTIHOOKS_AGENT_NAME.
 Agent work: issue URL | pr URL | branch | publish | review | done | block NOTE | progress | wait
 Continuity: handoff DOC | park DOC | ready DOC | restack | confirm-handoff | restore-decision
@@ -81,6 +81,7 @@ from scripts.swarm import (
     expert_commands,
     expert_launch,
     failed_panes,
+    focus_push,
     git_https,
     handoff_commands,
     hive_release,
@@ -130,9 +131,7 @@ from scripts.swarm import (
     waits,
 )
 from scripts.swarm import ledger_client as ledger_client
-from scripts.swarm import (
-    queue_exit as queue_exit,
-)
+from scripts.swarm import queue_exit as queue_exit
 from scripts.swarm import refresh_job as refresh_job
 from scripts.swarm import snapshot_job as snapshot_job
 from scripts.swarm.cli_parser import build_parser
@@ -181,6 +180,7 @@ from scripts.swarm_ledger import (
     ledger_route,
     ledger_workspace,
     plan_shape,
+    task_branches,
     workflow_task,
 )
 from scripts.swarm_v2 import front_door, master_scale, masters
@@ -219,6 +219,7 @@ SETTABLE = {
     "local-max-agents": "local_max_agents",
     "focus-weight": "focus_weight",
     "review-share": "review_share",
+    "focus-push-minutes": "focus_push_minutes",
 }
 LANE_KEYS = {f"{lane}-{key}": (lane, key) for lane in templates.LANES for key in templates.LANE_FIELDS}
 EFFORT_KEYS = {"effort-min": "effort_min", "effort-max": "effort_max"}
@@ -1452,7 +1453,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
         changes[SETTABLE[key]] = int(value)
     changes = _engine_origin(store.config(args.slug), changes)
     restored = plan_cap_floor.restored(store.config(args.slug), changes)
-    config = store.update(args.slug, **{**changes, **_pinned(changes), **restored})
+    config = focus_push.store_settings(store, args.slug, {**changes, **_pinned(changes), **restored})
     _store_master_counts(store, args.slug, counts, hives)
     _store_master_rules(store, args.slug, rules)
     asked = any(pair.startswith("master-agent=") for pair in args.pairs)
@@ -1614,6 +1615,10 @@ def cmd_status(store: Any, args: Any) -> None:
         + "  ".join(f"{name}={modes.label(mode)}" for name, mode in catalog.current(config.gates).items())
     )
     print("tasks  " + "  ".join(f"{k} {v}" for k, v in counts.items()))
+    spawned = store.spawns(args.slug)
+    print(
+        "spawns last hour  " + ("  ".join(f"{harness} {count}" for harness, count in sorted(spawned.items())) or "none")
+    )
     print(plan_shape.report(tasks, config.max_eng)["summary"])
     for phase_id, state, held in phase_state.report(doc):
         print(f"phase {phase_id}  {state}" + (f"  holds {', '.join(held)}" if held else ""))
@@ -1624,9 +1629,11 @@ def cmd_status(store: Any, args: Any) -> None:
     held = spawn_holds(store, args.slug) + failed_panes.status_lines(store, args.slug)
     held += incidents.status_lines(store, args.slug)
     from scripts.hive import admission, placement_waits
+    from scripts.hub import exit_holds
 
     held += admission.status_lines(placement_waits.read(store, args.slug))
     held += master_refusals.status_lines(store, args.slug, now_ms())
+    held += exit_holds.status_lines(store, args.slug, now_ms())
     held += section_lines("hive admission", lambda: hive_admission(store, config.slug)["lines"])
     for line in ledger_freezes.lines(doc) + quota + held + outbox.status_lines():
         print(line)
@@ -1676,7 +1683,7 @@ def cmd_freeze(store: RedisStore, args: argparse.Namespace) -> None:
             "below full autonomy the master writes freezes only with the operator's words: pass them with --quote"
         )
     given: dict[str, Any] = vars(args)
-    queue = {key: given[key] for key in ("position", "only") if given.get(key)}
+    queue = {key: given[key] for key in ("position", "only", "lock") if given.get(key)}
     words = FreezeWords(reason=args.reason or "", quote=args.quote or "", **queue)
     LedgerClient().freeze(args.slug, args.command, args.target, by=by, words=words)
     print(json.dumps({args.command: args.target, "by": writer, **queue}))
@@ -2077,12 +2084,12 @@ def cmd_publish(store, args):
     print(json.dumps(publication_command(store, args)))
 
 
-def cmd_branch(store, args):
+def cmd_branch(store: RedisStore, args: argparse.Namespace) -> None:
     agent = _worker(store, args)
     ledger = LedgerClient()
     row = ledger.task(args.slug, agent.task) or {}
     branch = worktree_branch(row.get("branch"))
-    fields = {"branch": branch, "branch_repo": origin_repo()}
+    fields = task_branches.branch_fields(row, branch, origin_repo(), lambda: store.config(args.slug).repo)
     ledger.update_task(args.slug, agent.task, fields, by=agent.name)
     carried = {"pr_url": row["pr_url"]} if row.get("pr_url") else {}
     print(json.dumps({"task": agent.task, **fields, **carried}))
@@ -2617,6 +2624,12 @@ def _own_rows(ledger, slug, task_id):
 
 
 def cmd_learned(store: Any, args: argparse.Namespace) -> None:
+    from scripts.swarm import learned_cli
+
+    if args.prune:
+        _master_or_operator(store, args, "only the master or the operator prunes learned notes")
+        learned_cli.prune(store, args, now_ms())
+        return
     if not args.text:
         seat = "" if args.all else _seat(_me(store, args))
         _list_learned(store, args.slug, seat, all_seats=args.all)
@@ -2628,8 +2641,7 @@ def cmd_learned(store: Any, args: argparse.Namespace) -> None:
         raise SwarmError("a learned note needs a because clause with a reason")
     if refused := quarantine.patch_refusal(args.text):
         raise SwarmError(refused)
-    store.memory.learn(_seat(agent), agent.name, args.text, now_ms(), args.maturity)
-    print(json.dumps({"seat": agent.seat, "learned": args.text, "maturity": args.maturity}))
+    learned_cli.learn(store, _seat(agent), agent.name, args, now_ms())
 
 
 def _list_learned(store: Any, slug: str, seat: str, *, all_seats: bool) -> None:
@@ -2673,19 +2685,17 @@ def _swarm_seat(slug, seat):
     return address
 
 
-def cmd_culture(store, args):
-    store.config(args.slug)
-    if args.action == "set":
-        text = _read(args.file, "culture file")
-        if refused := quarantine.patch_refusal(text):
-            raise SwarmError(refused)
-        store.culture.set(args.slug, text)
-        print(json.dumps({"swarm": args.slug, "culture": "set"}))
-        return
-    text = store.culture.get(args.slug)
-    if not text:
-        print(f"swarm {args.slug} has no culture yet; write one with culture set FILE", file=sys.stderr)
-    print(text, end="")
+def cmd_culture(store: RedisStore, args: argparse.Namespace) -> None:
+    from scripts.swarm import instruction_cli
+
+    instruction_cli.culture(store, args, _read)
+
+
+def cmd_reindex(store: RedisStore, args: argparse.Namespace) -> None:
+    from scripts.swarm.instruction_cli import reindex
+
+    _master_or_operator(store, args, "reindex requires the master or operator")
+    reindex(store, args)
 
 
 def cmd_masters_channel(store, args):

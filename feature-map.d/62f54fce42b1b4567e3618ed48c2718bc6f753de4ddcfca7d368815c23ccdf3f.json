@@ -1,0 +1,14 @@
+{
+  "id": "statusline-skips-swarm-imports",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2875",
+  "behaviour": "A status line refresh loads neither the Redis client nor its OpenTelemetry metrics SDK, the swarm Redis helper, the swarm store or the swarm heartbeat module when the session is outside a swarm or its model and effort were reported less than the report window ago. A swarm session reports its model and effort on its first refresh, again when the swarm, agent name, model or effort changes, again once the last report is a window old, and again on the next refresh after a failed report or over an unreadable marker.",
+  "seam": "hooks.statusline.main run as python -m hooks.statusline, with the per session report marker in the context usage folder of the agentihooks home",
+  "tests": [
+    "tests/test_statusline.py::test_a_refresh_whose_model_is_already_reported_loads_no_redis_swarm_store_or_otel_sdk",
+    "tests/test_statusline.py::test_a_swarm_session_reports_its_model_again_only_when_the_report_changes",
+    "tests/test_statusline.py::test_a_failed_model_report_is_sent_again_on_the_next_refresh",
+    "tests/test_statusline.py::test_a_model_report_is_sent_again_once_the_last_one_is_a_window_old",
+    "tests/test_statusline.py::test_an_unreadable_model_report_marker_is_reported_over"
+  ]
+}

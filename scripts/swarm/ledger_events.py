@@ -22,7 +22,7 @@ from datetime import datetime
 from typing import Any
 
 from scripts.inbox.store import CLOSED, InboxError
-from scripts.swarm import github_reads, idle, merge_queue, outage, run_wait, stack, timing
+from scripts.swarm import github_reads, gitlab_pull, idle, merge_queue, outage, pull_head, run_wait, stack, timing
 from scripts.swarm.health import stall_blockers
 from scripts.swarm.health.verdicts import VERDICTS
 from scripts.swarm.naming import lane_of
@@ -334,6 +334,8 @@ def _gate_files(tree):
 def view(
     url: str, source: SourceControl | None = None, required_checks: dict[str, int] | None = None
 ) -> "PullRequest | None":
+    if pull_head.gitlab_link(url):
+        return gitlab_pull.pull(url)
     number = _number(url)
     if run_wait.backing_off():
         return None
@@ -884,14 +886,14 @@ def _by_agent(mail, event):
     return not (lane_of(by) == MASTER and mail.store.names.slug_of(by) == mail.slug)
 
 
-def _events(mail, events, tasks, raised):
+def _events(mail: Any, events: list[dict[str, Any]], tasks: dict[str, Any], raised: set[str]) -> list[str]:
     sent = []
     for event in filter(lambda e: _by_agent(mail, e) and e.get("target") not in raised, events):
         text = _describe(mail.slug, event, tasks)
         if text:
             sent += mail.send(
                 f"event:{event['rev']}:{event['kind']}:{event['target']}",
-                mail.owner(event["target"]),
+                event.get("recipient") or mail.owner(event["target"]),
                 text,
                 ref=f"{mail.slug}:event:{event['target']}:{event['rev']}",
                 fyi=event["kind"] == "task done",
@@ -899,12 +901,13 @@ def _events(mail, events, tasks, raised):
     return sent
 
 
-def _describe(slug, event, tasks):
+def _describe(slug: str, event: dict[str, Any], tasks: dict[str, dict[str, Any]]) -> str:
     kind, target, by = event["kind"], event.get("target", ""), event["by"]
     name, _, item = target.partition("/")
     if kind == "added" and name == "followups":
+        critical = "critical " if event.get("critical") else ""
         return (
-            f"{by} added a follow-up {item} on ledger {slug}: {event.get('text', '')}\n"
+            f"{by} added a {critical}follow-up {item} on ledger {slug}: {event.get('text', '')}\n"
             "Decide it: turn it into a task, close it with a status, or flag it for the operator.\n"
             f"Close it: agentihooks api --slug {slug} followup done {item}"
         )
@@ -912,6 +915,8 @@ def _describe(slug, event, tasks):
         return f"{by} asked on ledger {slug}: {event.get('text', '')}\nAnswer it, or raise it to the operator."
     task = tasks.get(item, {})
     title = f"task {item} ({task.get('title', 'no title')})"
+    if kind == "enhancement withdrawn":
+        return f"Planning for {title} was withdrawn on ledger {slug}. Read its current target before continuing."
     if kind == "task blocked":
         return f"{by} blocked {title} on ledger {slug}. Read its last comment, then unblock, rewrite or raise it."
     if kind == "task done":
@@ -920,7 +925,7 @@ def _describe(slug, event, tasks):
     return ""
 
 
-def _followups(mail, doc, events, ledger, now_ms):
+def _followups(mail: Any, doc: dict[str, Any], events: list[dict[str, Any]], ledger: Any, now_ms: int) -> list[str]:
     added = {
         e["target"]: e for e in events if e.get("kind") == "added" and e.get("target", "").startswith("followups/")
     }
@@ -932,8 +937,9 @@ def _followups(mail, doc, events, ledger, now_ms):
             continue
         age = now_ms - event["at"]
         if age >= FOLLOWUP_RAISE_MS:
+            critical = "critical " if followup.get("critical") else ""
             text = (
-                f"A follow-up {followup['id']} on ledger {mail.slug} is still open fifteen minutes "
+                f"A {critical}follow-up {followup['id']} on ledger {mail.slug} is still open fifteen minutes "
                 f"after {event['by']} added it: {followup['text']}\n"
                 "Decide it now, or it goes to the operator's Priorities.\n"
                 f"Close it: agentihooks api --slug {mail.slug} followup done {followup['id']}"

@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from scripts import claude_quota_balancer as balancer
-from scripts import claude_usage
+from scripts import claude_usage, session_bands
 from scripts.routing import place
 from scripts.routing.slots import API, API_UNBOUNDED, INTERACTIVE, SUBSCRIPTION
 
@@ -941,21 +941,26 @@ def test_a_non_primary_login_at_the_same_usage_is_unaffected(monkeypatch):
     assert balancer.account_cap(other, 1000) == 6
 
 
-def test_a_ceiling_scales_the_cap_with_the_tighter_window():
+@pytest.mark.feature("worker-cap-exhaustion")
+def test_a_worker_takes_the_host_ceiling_until_its_quota_is_exhausted() -> None:
     full = balancer.ProbeResult("a", "allowed", "NORMAL", 96.0, balancer.QuotaWindow(4.0), balancer.QuotaWindow(2.0))
     assert balancer.account_cap(full, 1000) == 6
-    assert balancer.account_cap(full, 1000, ceiling=12) == 11
-    assert balancer.account_cap(full, 1000, ceiling=0) == 0
+    assert balancer.account_cap(full, 1000, environ={}) == 12
+    assert balancer.account_cap(full, 1000, environ={session_bands.HIVE_CEILING_ENV: "0"}) == 0
     spent = balancer.ProbeResult(
         "a", "allowed", "NORMAL", 0.0, balancer.QuotaWindow(4.0), balancer.QuotaWindow(100.0, 2000)
     )
-    assert balancer.account_cap(spent, 1000, ceiling=12) == 0
+    assert balancer.account_cap(spent, 1000, environ={}) == 0
+    exhausted_five = balancer.ProbeResult(
+        "a", "allowed", "NORMAL", 96.0, balancer.QuotaWindow(96.0), balancer.QuotaWindow(2.0)
+    )
+    assert balancer.account_cap(exhausted_five, 1000, environ={}) == 0
     fable = balancer.ProbeResult(
         "a", "allowed", "NORMAL", 96.0, balancer.QuotaWindow(4.0), balancer.QuotaWindow(2.0), balancer.QuotaWindow(50.0)
     )
-    assert balancer.account_cap(fable, 1000, include_fable=True, ceiling=12) == 6
+    assert balancer.account_cap(fable, 1000, include_fable=True, environ={}) == 12
     rejected = balancer.ProbeResult("x", "rejected", "BLOCKED", 0.0, full.five_hour, full.seven_day)
-    assert balancer.account_cap(rejected, 1000, ceiling=12) == 0
+    assert balancer.account_cap(rejected, 1000, environ={}) == 0
 
 
 def test_fable_routing_caps_on_the_tighter_weekly_window():
@@ -1510,7 +1515,6 @@ def test_agenti_outside_a_swarm_launches_on_the_open_account_when_swarm_agents_f
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from scripts import install
-    from scripts.routing import reservation
 
     for name, value in _three(monkeypatch).items():
         monkeypatch.setenv(name, value)
@@ -1521,7 +1525,6 @@ def test_agenti_outside_a_swarm_launches_on_the_open_account_when_swarm_agents_f
     monkeypatch.setattr("scripts.deps_preflight.ensure", lambda: None)
     monkeypatch.setattr(install.shutil, "which", lambda name: "/opt/claude")
     monkeypatch.setattr(balancer, "route_requires_fable", lambda *args: False)
-    monkeypatch.setattr(reservation, "for_worker", lambda harness, environ: None)
     monkeypatch.setattr("hooks.context.account_sessions.sessions_by_account", lambda: {"BEST": 6, "MID": 6, "LOW": 6})
     launched: dict[str, str] = {}
 

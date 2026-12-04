@@ -13,7 +13,7 @@ OP = {"op": "task_add", "id": "a", "by": "master", "task": "f1", "title": "Follo
 
 
 def ctx() -> Any:
-    return SimpleNamespace(refused=[], record=lambda *a, **k: None)
+    return SimpleNamespace(refused=[], record=lambda *a, **k: None, stamp=lambda *a: None, at=123)
 
 
 @pytest.fixture
@@ -144,7 +144,9 @@ def sliced():
 
 
 def update_ctx() -> Any:
-    return SimpleNamespace(refused=[], record=lambda *a, **k: None, stamp=lambda *a: None, meta={}, dirty=False)
+    return SimpleNamespace(
+        refused=[], record=lambda *a, **k: None, stamp=lambda *a: None, meta={}, dirty=False, slug="proof"
+    )
 
 
 def task_set(fields):

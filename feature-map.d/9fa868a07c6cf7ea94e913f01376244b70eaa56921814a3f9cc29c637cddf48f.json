@@ -1,0 +1,15 @@
+{
+  "id": "swarm-focus-unclaimed-lane-room",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-focus-unclaimed-lane-room",
+  "behaviour": "The focus unclaimed tick step counts a focused task whose claim gate verdict is claimable only while the task's lane has a free seat in the tick's scaling reading, the capacity decision stored under the swarm's quota capacity key: a lane whose effective count is at or over its quota capacity ceiling, autoscaled under auto scaling, is full, and a lane whose ceiling is zero is always full; its focused tasks are not counted and their count drops, so no focus unclaimed finding names them. A lane the reading does not hold, or no reading at all, counts as free.",
+  "seam": "scripts.swarm.health.focus_unclaimed.observe and findings over the scaling reading capacity.read returns, called by the focus unclaimed tick step and read by swarm status findings",
+  "tests": [
+    "tests/swarm/health/test_focus_unclaimed_lane_room.py::test_a_focused_claimable_task_in_a_full_lane_raises_no_finding",
+    "tests/swarm/health/test_focus_unclaimed_lane_room.py::test_the_same_task_with_a_free_seat_raises_a_finding_after_three_ticks",
+    "tests/swarm/health/test_focus_unclaimed_lane_room.py::test_no_scaling_reading_leaves_every_lane_a_free_seat",
+    "tests/swarm/health/test_focus_unclaimed_lane_room.py::test_a_ceiling_with_no_live_count_for_the_lane_leaves_a_free_seat",
+    "tests/swarm/health/test_focus_unclaimed_lane_room.py::test_a_reading_with_no_effective_counts_leaves_every_lane_a_free_seat",
+    "tests/swarm/health/test_focus_unclaimed_lane_room.py::test_a_lane_whose_ceiling_is_zero_counts_as_full"
+  ]
+}

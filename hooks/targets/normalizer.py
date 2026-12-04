@@ -330,10 +330,22 @@ _CODEX_TOOL_NAMES = {
     "unified_exec": "Bash",
     "read_file": "Read",
     "request_user_input": "AskUserQuestion",
+    "collaborationspawn_agent": "Agent",
+    "collaborationsend_message": "SendMessage",
+    "collaborationfollowup_task": "SendMessage",
 }
 
 # `*** Add File: path` / `*** Update File: path` / `*** Delete File: path`
 _CODEX_PATCH_TARGET = re.compile(r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$", re.MULTILINE)
+
+
+def _codex_launch_names(args: Any) -> None:
+    """Fill the ``name`` the gates read on a Codex sub-agent launch from its task name, which Codex allows only with
+    underscores, in the hyphenated form Claude readers carry."""
+    if isinstance(args.get("task_name"), str):
+        args.setdefault("name", args["task_name"].replace("_", "-"))
+        if args["task_name"] == "scouter":
+            args.setdefault("subagent_type", "scouter")
 
 
 def _codex_tool_call(name: str, args: Any) -> tuple[str, dict[str, Any]]:
@@ -341,6 +353,8 @@ def _codex_tool_call(name: str, args: Any) -> tuple[str, dict[str, Any]]:
     if not isinstance(args, dict):
         args = {}
     mapped = _CODEX_TOOL_NAMES.get(name, name)
+    if mapped == "Agent":
+        _codex_launch_names(args)
 
     # 0.147 sent {"command": ["ls", "-la"]}; a list reaches every guard as an
     # AttributeError, which hook_manager turns into "guard bypassed".

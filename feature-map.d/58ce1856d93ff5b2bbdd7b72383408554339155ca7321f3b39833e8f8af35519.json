@@ -1,0 +1,12 @@
+{
+  "id": "ledger-read-commits-before-assembly",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-idle-read-transactions",
+  "behaviour": "A ledger repository read of named parts fetches their stored rows, and the event log rows when the event log is among them, inside one read transaction, gives back its database connection, and only then assembles the rows into the returned parts, so the Postgres connection is never idle in transaction while a large read such as the ledger summary assembles; the returned parts and the refusal of a ledger that is not stored are unchanged.",
+  "seam": "scripts.swarm_ledger.repository.sqlite.SQLiteLedgerRepository.read, inherited by the Postgres ledger repository and called by the ledger summary route",
+  "tests": [
+    "tests/swarm_ledger/test_read_commits_before_assembly.py::test_a_repository_read_assembles_its_rows_after_giving_back_its_connection",
+    "tests/swarm_ledger/test_read_commits_before_assembly.py::test_a_repository_read_of_the_event_log_returns_the_events_table_rows",
+    "tests/swarm_ledger/test_read_commits_before_assembly.py::test_a_repository_read_of_a_ledger_not_stored_is_refused_as_missing"
+  ]
+}

@@ -38,6 +38,7 @@ WORKER_KEYS = (
     "swarm:*:codex-openings",
     "swarm:*:codex-viewers",
     "swarm:*:launch-endings",
+    "swarm:*:spawned",
     "swarm:*:identity-conflicts",
     "swarm:*:desired-routes",
     "swarm:*:state-since",
@@ -71,6 +72,7 @@ WORKER_KEYS = (
     "seat:*:learned",
     "seat-learned:*",
     "seat-of:*:exit",
+    "instruction-register:*",
 )
 INDEX = hive_state.LEGACY_INDEX
 ENV_FILE = "hive.env"

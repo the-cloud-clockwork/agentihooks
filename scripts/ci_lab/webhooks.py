@@ -30,6 +30,7 @@ PLANT_PREFIX = "refs/heads/diffcheck/lab-plant-"
 CLOSED = "closed"
 PULL_ACTIONS = frozenset({"opened", "synchronize", "reopened", CLOSED})
 NOTICE_FIELDS = ("repo", "head", "base", "actor")
+RERUN = "rerequested"
 NOTICE_SECRET_ENV = "AGENTIHOOKS_CI_LAB_NOTICE_SECRET"
 NO_NOTICE_SECRET = f"{NOTICE_SECRET_ENV} must be set to verify lab head notices"
 
@@ -38,7 +39,8 @@ NO_NOTICE_SECRET = f"{NOTICE_SECRET_ENV} must be set to verify lab head notices"
 class HeadEvent:
     """One head the lab may grade: the event and action that named it, its repository, head and base, and the actor.
     A pull request head also names its lane, the pull request's head branch, a push to dev names dev, and a closed
-    pull request names the lane whose work ends."""
+    pull request names the lane whose work ends. A pull request head also keeps its pull request number, 0 for
+    every other event."""
 
     event: str
     repo: str
@@ -47,6 +49,7 @@ class HeadEvent:
     actor: str
     action: str
     lane: str = ""
+    pull_number: int = 0
 
 
 @dataclass(frozen=True)
@@ -87,7 +90,10 @@ def _pull_request(payload: Mapping[str, Any]) -> list[HeadEvent]:
         return []
     pull, repo = payload["pull_request"], payload["repository"]["html_url"]
     head, base, author = pull["head"]["sha"], pull["base"]["sha"], pull["user"]["login"]
-    return [HeadEvent("pull_request", repo, head, base, author, payload["action"], pull_lane(pull))]
+    number = pull.get("number", 0)
+    return [
+        HeadEvent("pull_request", repo, head, base, author, payload["action"], lane=pull_lane(pull), pull_number=number)
+    ]
 
 
 def _merge_group(payload: Mapping[str, Any]) -> list[HeadEvent]:
@@ -118,8 +124,9 @@ def _check_run(payload: Mapping[str, Any]) -> list[HeadEvent | CheckEvent]:
         return []
     pulls = run["pull_requests"]
     base = pulls[0]["base"]["sha"] if pulls else ""
+    number = pulls[0].get("number", 0) if pulls else 0
     repo, actor = payload["repository"]["html_url"], payload["sender"]["login"]
-    return [HeadEvent("check_run", repo, run["head_sha"], base, actor, payload["action"])]
+    return [HeadEvent("check_run", repo, run["head_sha"], base, actor, payload["action"], pull_number=number)]
 
 
 HEADS: Mapping[str, Callable[[Mapping[str, Any]], Sequence[HeadEvent | CheckEvent]]] = {
@@ -147,18 +154,33 @@ def head_events(name: str | None, payload: Mapping[str, Any]) -> Sequence[HeadEv
 
 
 def notice_event(payload: Mapping[str, Any]) -> HeadEvent:
-    """Return the head a signed head notice names, refusing a notice without non empty repo, head, base and actor."""
+    """Return the head a signed head notice names, refusing a notice without non empty repo, head, base and actor.
+
+    A notice whose action is rerequested names a positive whole pull request number and becomes the rerequested
+    check run head a GitHub rerequest of that pull request head's lab check records; a notice with any other action
+    is refused, and one without an action is a pushed head.
+    """
     values = [payload[field] for field in NOTICE_FIELDS]
     if not all(isinstance(value, str) and value for value in values):
         raise ValueError(f"a lab head notice needs non empty {', '.join(NOTICE_FIELDS)}")
     repo, head, base, actor = values
-    return HeadEvent(NOTICE, repo, head, base, actor, PUSHED)
+    if "action" not in payload:
+        return HeadEvent(NOTICE, repo, head, base, actor, PUSHED)
+    number = payload.get("pull_number")
+    if payload["action"] != RERUN or type(number) is not int or number < 1:
+        raise ValueError(f"a lab rerequest notice names action {RERUN} and a pull request number")
+    return HeadEvent("check_run", repo, head, base, actor, RERUN, pull_number=number)
 
 
-def head_data(event: HeadEvent) -> dict[str, str]:
-    """Return the envelope data of a head: its six fields and, for a head that names one, its lane."""
-    data = asdict(event)
-    return data if event.lane else {name: value for name, value in data.items() if name != "lane"}
+def head_data(event: HeadEvent) -> dict[str, str | int]:
+    """Return the envelope data of a head: its six fields and, for a head that names one, its lane and pull request
+    number."""
+    data: dict[str, str | int] = asdict(event)
+    if not event.lane:
+        del data["lane"]
+    if not event.pull_number:
+        del data["pull_number"]
+    return data
 
 
 def envelope(event: HeadEvent | CheckEvent) -> Envelope:

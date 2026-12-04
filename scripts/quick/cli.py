@@ -146,6 +146,7 @@ def _member(environ: Mapping[str, str]) -> member.Member:
 
 def _status_row(seat: registry.Seat) -> dict[str, object]:
     row: dict[str, object] = {key: value for key, value in dataclasses.asdict(seat).items() if key != "command"}
+    row["auth"], row["account"] = recipe.auth(seat)
     if seat.position > 1:
         row["automatic_tiers"] = recipe.kind(seat) != recipe.PROGRAM and seat.auth == "routed"
     return {**row, "identity": recipe.identity(seat), "capabilities": recipe.capabilities(seat)}

@@ -1,0 +1,14 @@
+{
+  "id": "ledger-export-paths-agree",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-export-path-test-shared",
+  "behaviour": "Every answer that recognises a ledger export agrees on which requests are exports: the router sends each export the API contract names to the export answer, the HTTP reply, the in process ledger answer and the in process exchange of a full API request leave its reply unbounded, so a swarm export above the reply limit is answered, and the warm writer answers it under the hang up watcher, with or without a query; any other path is a plain request to all of them. The export paths are one constant in the api routes module and equal the exports the API contract names, and a path dropped from that constant is a plain request to every answer.",
+  "seam": "scripts.swarm_ledger.api.routes.EXPORT_PATHS read through routes.ledger_operation, routes.handle, scripts.tick.adapters.database_ledger.settled, scripts.tick.adapters.database_ledger.exchanged and scripts.swarm_ledger.warm_writer.watched",
+  "tests": [
+    "tests/swarm_ledger/test_export_paths.py::test_every_answer_takes_each_contract_export_as_an_export",
+    "tests/swarm_ledger/test_export_paths.py::test_every_answer_takes_another_path_as_a_plain_request",
+    "tests/swarm_ledger/test_export_paths.py::test_every_answer_reads_the_export_paths_constant",
+    "tests/swarm_ledger/test_export_paths.py::test_the_export_paths_are_the_exports_the_api_contract_names",
+    "tests/swarm_ledger/test_export_paths.py::test_a_swarm_export_above_the_reply_limit_passes_the_in_process_exchange"
+  ]
+}
