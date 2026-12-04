@@ -52,7 +52,32 @@ def test_a_hotfix_or_pull_request_head_names_the_mutants_of_each_changed_functio
 
 @pytest.mark.feature("lab-scheduler-mutation-units")
 @pytest.mark.usefixtures("staticless")
-def test_a_plant_pull_request_head_runs_its_test_units_and_no_mutation_unit(tmp_path: Path) -> None:
+def test_a_plant_pull_request_head_runs_its_test_units_and_names_the_mutants_of_each_changed_function(
+    tmp_path: Path,
+) -> None:
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    port = fixtures.Port(fixtures.SUITE_MANIFEST)
+    found = port.expander(tmp_path).expand(replace(suite.request(Priority.PULL_REQUEST), plant=True))
+    mutation = fixtures._mutation_gates(suite, suite.head, {"scripts/alpha.py": [6]}, TRACED, COVERED)
+    assert {job: found.gates.get(job) for job in mutation} == mutation
+    assert "unit" in found.gates
+    assert port.asked == [(suite.remote, [suite.base, suite.seed])]
+
+
+@pytest.mark.feature("lab-scheduler-mutation-units")
+@pytest.mark.usefixtures("staticless")
+@pytest.mark.parametrize(
+    "error",
+    [SyntaxError("cannot parse"), subprocess.CalledProcessError(128, ["git", "worktree", "add"]), KeyError("units")],
+    ids=["syntax", "checkout", "manifest"],
+)
+def test_a_plant_pull_request_head_whose_mutation_units_fail_to_build_keeps_its_test_units(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    def failing(*args: object) -> dict[str, Any]:
+        raise error
+
+    monkeypatch.setattr(scheduler.MirrorExpander, "_mutation", failing)
     suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
     port = fixtures.Port(fixtures.SUITE_MANIFEST)
     found = port.expander(tmp_path).expand(replace(suite.request(Priority.PULL_REQUEST), plant=True))
