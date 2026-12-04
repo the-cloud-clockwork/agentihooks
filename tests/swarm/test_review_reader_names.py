@@ -11,6 +11,8 @@ tree = one_push_tree
 
 ENGINEER = "engineer@a1b2c3-0003"
 SKILL = Path(__file__).resolve().parents[2] / "profiles/package/roles/engineer/.claude/skills/swarm-engineer/SKILL.md"
+DOCS = Path(__file__).resolve().parents[2] / "docs/pillars/swarm.md"
+CODEX_READERS = ("standards_reader", "spec_reader")
 
 
 def _review_step(kind: str) -> str:
@@ -28,9 +30,10 @@ def _skill_review() -> str:
 def test_the_engineer_spawn_review_step_names_every_counted_reader(kind: str) -> None:
     step = _review_step(kind)
 
-    assert [reader for reader in READERS if reader not in step] == []
+    assert [reader for reader in (*READERS, *CODEX_READERS) if reader not in step] == []
     assert (
-        "Standards and Spec, launched with the exact names standards-reader and spec-reader, the only names the "
+        "Standards and Spec, launched with the exact names standards-reader and spec-reader (standards_reader and "
+        "spec_reader in Codex), the only names the "
         "Claude Code gate that opens your pull request counts; they never edit and send every finding back to you; "
         "fix each finding, the same reader re-reviews, and review closes after three rounds. "
     ) in step
@@ -51,4 +54,23 @@ def test_the_one_push_refusal_names_every_reader_still_owed(tree: Path, tmp_path
 def test_the_packaged_engineer_skill_review_names_every_counted_reader() -> None:
     review = _skill_review()
 
-    assert [reader for reader in READERS if f"`{reader}`" not in review] == []
+    assert [reader for reader in (*READERS, *CODEX_READERS) if f"`{reader}`" not in review] == []
+
+
+def _docs_hints() -> list[str]:
+    text = DOCS.read_text()
+    reviewers = text.split("- **Both reviewers ran for the task.**", 1)[1].split("\n- **", 1)[0]
+    row = next(line for line in text.splitlines() if line.startswith("| `gh pr create` refused although both readers"))
+    return [reviewers, row]
+
+
+@pytest.mark.feature("review-reader-names")
+def test_the_swarm_docs_reader_hints_name_both_spellings() -> None:
+    hints = _docs_hints()
+
+    assert [
+        (index, reader)
+        for index, hint in enumerate(hints)
+        for reader in (*READERS, *CODEX_READERS)
+        if f"`{reader}`" not in hint
+    ] == []
