@@ -172,7 +172,7 @@ def test_large_ledger_clears_one_named_locked_focus_within_budget() -> None:
     assert elapsed < 1.0, f"one locked focus clear used {elapsed:.3f} CPU seconds"
 
 
-@pytest.mark.feature("ledger-focus-release-write-cost")
+@pytest.mark.feature("swarm-plan-task-focus-stored-on-planned-work")
 def test_a_clear_outside_the_plan_lane_projects_the_ledger_once(monkeypatch: pytest.MonkeyPatch) -> None:
     projected: list[int] = []
     real = ledger_freezes.project
