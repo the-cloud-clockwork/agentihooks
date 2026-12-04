@@ -14,7 +14,9 @@ import sys
 import time
 from pathlib import Path
 
-from hooks.memory.archive import ObjectStore
+from nats.js.errors import APIError
+
+from hooks.memory import archive
 from scripts.events.envelope import Envelope
 from scripts.events.subjects import subject
 from scripts.hub import reconciler
@@ -27,7 +29,7 @@ from tests.chaos.run import HUBS, Chaos, last_kind
 class Restore(Chaos):
     def __init__(self, args: argparse.Namespace, folder: Path) -> None:
         super().__init__(args, folder)
-        self.archive = ObjectStore(folder / "archive")
+        self.archive = archive.ObjectStore(folder / "archive")
         self.target = backup_jetstream.Server(self.server.url)
 
     def _signal(self, sent: signal.Signals) -> None:
@@ -39,19 +41,28 @@ class Restore(Chaos):
         hives = [name for name in self.fleet.procs if name.startswith("hive-")]
         self.run_for(15, lambda: any(last_kind(self.folder / f"{name}.jsonl") == "launching" for name in hives))
         self._signal(signal.SIGSTOP)
-        time.sleep(self.args.settle_s)
-        at = now_ms()
-        set_id = backup_jetstream.capture(self.target, self.archive, at / 1000)
-        self.journal.write("captured", set_id=set_id, at=at)
-        self.server.kill()
-        self._drop_bus()
-        shutil.rmtree(self.server.store)
-        self.journal.write("wiped")
-        self.server.start()
-        streams = backup_jetstream.restore(self.archive, set_id, self.target)
+        try:
+            time.sleep(self.args.settle_s)
+            at = now_ms()
+            set_id = backup_jetstream.capture(self.target, self.archive, at / 1000)
+            self.journal.write("captured", set_id=set_id, at=at)
+            self.server.kill()
+            self._drop_bus()
+            shutil.rmtree(self.server.store)
+            self.journal.write("wiped")
+            self.server.start()
+            self._restore(set_id)
+        finally:
+            self._signal(signal.SIGCONT)
+
+    def _restore(self, set_id: str) -> None:
+        try:
+            streams = backup_jetstream.restore(self.archive, set_id, self.target)
+            self.journal.write("restored", streams=len(streams))
+        except (archive.EvidenceIntegrityError, backup_jetstream.Shifted, APIError) as error:
+            self.journal.write("restored", streams=0, error=type(error).__name__)
         found = backup_jetstream.verify(self.archive, set_id, self.target)
-        self.journal.write("restored", streams=len(streams), status=found["status"], lost=found["lost"])
-        self._signal(signal.SIGCONT)
+        self.journal.write("verified", status=found["status"], lost=found["lost"])
 
     def _reconciled(self, requested: int) -> bool:
         try:
@@ -103,9 +114,9 @@ def summary(found: dict) -> str:
     restore, final = found["restore"], found["final"]
     return "\n".join(
         [
-            f"restore: {restore['status']} over {restore['streams']} streams, lost streams "
-            f"{json.dumps(restore['lost_streams'])}, restore {restore['restore_s']} s, capture age "
-            f"{restore['capture_age_s']} s, reconcile pass {restore['reconcile_s']} s after the request",
+            f"restore: {restore['status']} over {restore['streams']} streams, error {restore['restore_error']}, lost "
+            f"streams {json.dumps(restore['lost_streams'])}, restore {restore['restore_s']} s, capture age "
+            f"{restore['capture_age_s']} s, reconciler pass observed {restore['reconcile_s']} s after the request",
             f"final: offered {final['offered']}, launches {final['launches']}, duplicate claims "
             f"{final['duplicate_claims']}, reruns {final['reruns']}, orphans {final['orphans']} "
             f"{json.dumps(final['orphaned'])}, exit events handled twice {final['exit_events_handled_twice']}, "

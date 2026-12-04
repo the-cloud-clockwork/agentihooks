@@ -223,14 +223,17 @@ def _between(start: int | None, end: int | None) -> float | None:
 
 
 def restore_measures(records: list[dict]) -> dict:
-    """The restore's verify status, stream count and lost streams, its duration from the wipe, the capture's age when
-    the restore verified and the reconcile pass's delay after the request, in seconds or None when not observed."""
+    """The restore's verify status, restored stream count, lost streams and error, its duration from the wipe until
+    the streams were restored, the capture's age when they were, and how long after the reconcile request a reconciler
+    pass was observed, in seconds or None when not observed."""
     captured, wiped, restored = _last(records, "captured"), _last(records, "wiped"), _last(records, "restored")
-    requested, reconciled = _last(records, "reconcile-requested"), _last(records, "reconciled")
+    verified, requested = _last(records, "verified"), _last(records, "reconcile-requested")
+    reconciled = _last(records, "reconciled")
     return {
-        "status": restored.get("status"),
+        "status": verified.get("status"),
         "streams": restored.get("streams"),
-        "lost_streams": restored.get("lost"),
+        "lost_streams": verified.get("lost"),
+        "restore_error": restored.get("error"),
         "restore_s": _between(wiped.get("t"), restored.get("t")),
         "capture_age_s": _between(captured.get("at"), restored.get("t")),
         "reconcile_s": _between(requested.get("t"), reconciled.get("t")),
@@ -239,8 +242,8 @@ def restore_measures(records: list[dict]) -> dict:
 
 def restore_report(records: list[dict]) -> dict:
     """The restore drill's verdict over its merged journals: met only when the captured set restored and verified,
-    a hub reconcile pass was observed after the request, and no offered work was lost, claimed twice, launched again
-    after it completed or left with an exit no hub handled."""
+    a hub reconcile pass was observed after the request, work was offered and launched, and no offered work was lost,
+    claimed twice, launched again after it completed or left with an exit no hub handled."""
     final_at = records[-1]["t"]
     runs = executions(records)
     lost = orphans(records, runs, final_at, final_at)
@@ -257,9 +260,10 @@ def restore_report(records: list[dict]) -> dict:
         "exit_events_never_handled": len(handled["never_handled"]),
     }
     restored = measures["status"] == RESTORED and measures["reconcile_s"] is not None
+    worked = bool(final["offered"] and final["launches"])
     doubled = final["duplicate_claims"] or final["reruns"]
     return {
         "restore": measures,
         "final": final,
-        "contract_met": restored and not (doubled or lost or final["exit_events_never_handled"]),
+        "contract_met": restored and worked and not (doubled or lost or final["exit_events_never_handled"]),
     }

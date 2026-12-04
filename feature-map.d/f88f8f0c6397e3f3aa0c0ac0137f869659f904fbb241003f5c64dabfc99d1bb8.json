@@ -2,7 +2,7 @@
   "id": "chaos-restore-drill-verdict",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/drill-restore-reconcile-ci",
-  "behaviour": "The restore drill's audit passes only when the JetStream set restored and verified, a hub reconcile pass was observed after the request, and no work offered before the drill ended was lost, claimed twice, launched again after it completed or left with an exit no hub handled; it records the restore duration, the capture age and the reconcile latency.",
+  "behaviour": "The restore drill's audit passes only when the JetStream set restored and verified, a hub reconciler pass was observed after the request, work was offered and launched, and no work offered before the drill ended was lost, claimed twice, launched again after it completed or left with an exit no hub handled; it records the restore duration, the capture age, any restore error and how long after the request the reconciler pass was observed.",
   "seam": "tests.chaos.audit restore_report over the merged drill journals, the record set the Chaos workflow restore job audits",
   "tests": [
     "tests/chaos/test_audit.py::test_a_clean_restore_meets_the_contract_with_every_measure_recorded",
@@ -12,6 +12,8 @@
     "tests/chaos/test_audit.py::test_a_restore_with_no_observed_reconcile_pass_fails",
     "tests/chaos/test_audit.py::test_a_restore_the_manifest_did_not_verify_fails",
     "tests/chaos/test_audit.py::test_a_drill_that_never_captured_or_restored_fails",
-    "tests/chaos/test_audit.py::test_an_exit_the_restored_hub_never_handled_fails"
+    "tests/chaos/test_audit.py::test_an_exit_the_restored_hub_never_handled_fails",
+    "tests/chaos/test_audit.py::test_a_drill_that_offered_and_launched_no_work_fails",
+    "tests/chaos/test_audit.py::test_a_restore_that_raised_reports_its_error_and_fails"
   ]
 }

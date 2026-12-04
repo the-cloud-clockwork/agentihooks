@@ -3,7 +3,6 @@ import pytest
 from tests.chaos import audit
 
 CLAIM = "c-{}"
-RESTORE = "chaos-restore-drill-verdict"
 
 
 def _offer(t, task):
@@ -97,7 +96,8 @@ def _restored(status: str = "verified") -> list[dict]:
     records += _run(200, "hive-2", "t2", 30_000)
     records += [{"t": 10_000, "proc": "chaos", "kind": "captured", "set_id": "s", "at": 9_500}]
     records += [{"t": 10_100, "proc": "chaos", "kind": "wiped"}]
-    records += [{"t": 12_100, "proc": "chaos", "kind": "restored", "streams": 9, "status": status, "lost": {}}]
+    records += [{"t": 12_100, "proc": "chaos", "kind": "restored", "streams": 9}]
+    records += [{"t": 12_150, "proc": "chaos", "kind": "verified", "status": status, "lost": {}}]
     records += [{"t": 12_200, "proc": "chaos", "kind": "reconcile-requested"}]
     records += _run(21_000, "hive-3", "t3", 27_000)
     records += [{"t": 200_000, "proc": "chaos", "kind": "reconciled"}]
@@ -108,7 +108,7 @@ def _restore_report(records: list[dict]) -> dict:
     return audit.restore_report(sorted(records, key=lambda record: record["t"]))
 
 
-@pytest.mark.feature(RESTORE)
+@pytest.mark.feature("chaos-restore-drill-verdict")
 def test_a_clean_restore_meets_the_contract_with_every_measure_recorded() -> None:
     found = _restore_report(_restored())
     assert found["contract_met"], found
@@ -116,6 +116,7 @@ def test_a_clean_restore_meets_the_contract_with_every_measure_recorded() -> Non
         "status": "verified",
         "streams": 9,
         "lost_streams": {},
+        "restore_error": None,
         "restore_s": 2.0,
         "capture_age_s": 2.6,
         "reconcile_s": 187.8,
@@ -132,7 +133,7 @@ def test_a_clean_restore_meets_the_contract_with_every_measure_recorded() -> Non
     }
 
 
-@pytest.mark.feature(RESTORE)
+@pytest.mark.feature("chaos-restore-drill-verdict")
 def test_work_launched_again_after_it_completed_is_duplicated_work() -> None:
     found = _restore_report(_restored() + _run(40_000, "hive-3", "t1", 46_000))
     assert found["final"]["duplicate_claims"] == 0
@@ -140,7 +141,7 @@ def test_work_launched_again_after_it_completed_is_duplicated_work() -> None:
     assert not found["contract_met"]
 
 
-@pytest.mark.feature(RESTORE)
+@pytest.mark.feature("chaos-restore-drill-verdict")
 def test_a_task_claimed_twice_after_the_restore_is_duplicated_work() -> None:
     found = _restore_report(_restored() + _run(15_000, "hive-3", "t2", 25_000))
     assert found["final"]["duplicate_claims"] == 1
@@ -148,7 +149,7 @@ def test_a_task_claimed_twice_after_the_restore_is_duplicated_work() -> None:
     assert not found["contract_met"]
 
 
-@pytest.mark.feature(RESTORE)
+@pytest.mark.feature("chaos-restore-drill-verdict")
 def test_work_offered_before_the_restore_and_never_launched_is_lost() -> None:
     records = [record for record in _restored() if not (record["proc"] == "hive-3" and record.get("task") == "t3")]
     found = _restore_report(records)
@@ -156,32 +157,54 @@ def test_work_offered_before_the_restore_and_never_launched_is_lost() -> None:
     assert not found["contract_met"]
 
 
-@pytest.mark.feature(RESTORE)
+@pytest.mark.feature("chaos-restore-drill-verdict")
 def test_a_restore_with_no_observed_reconcile_pass_fails() -> None:
     found = _restore_report([record for record in _restored() if record["kind"] != "reconciled"])
     assert found["restore"]["reconcile_s"] is None
     assert not found["contract_met"]
 
 
-@pytest.mark.feature(RESTORE)
+@pytest.mark.feature("chaos-restore-drill-verdict")
 def test_a_restore_the_manifest_did_not_verify_fails() -> None:
     found = _restore_report(_restored(status="partial"))
     assert found["restore"]["status"] == "partial"
     assert not found["contract_met"]
 
 
-@pytest.mark.feature(RESTORE)
+@pytest.mark.feature("chaos-restore-drill-verdict")
 def test_a_drill_that_never_captured_or_restored_fails() -> None:
-    found = _restore_report([record for record in _restored() if record["kind"] not in ("captured", "restored")])
+    unrestored = ("captured", "restored", "verified")
+    found = _restore_report([record for record in _restored() if record["kind"] not in unrestored])
     assert found["restore"]["status"] is None
     assert found["restore"]["capture_age_s"] is None
     assert found["restore"]["restore_s"] is None
     assert not found["contract_met"]
 
 
-@pytest.mark.feature(RESTORE)
+@pytest.mark.feature("chaos-restore-drill-verdict")
 def test_an_exit_the_restored_hub_never_handled_fails() -> None:
     records = [record for record in _restored() if not (record["kind"] == "settled" and record["task"] == "t3")]
     found = _restore_report(records)
     assert found["final"]["exit_events_never_handled"] == 1
+    assert not found["contract_met"]
+
+
+@pytest.mark.feature("chaos-restore-drill-verdict")
+def test_a_drill_that_offered_and_launched_no_work_fails() -> None:
+    work = ("offered", "launching", "launched", "exited", "settled")
+    found = _restore_report([record for record in _restored() if record["kind"] not in work])
+    assert found["final"]["offered"] == 0
+    assert found["final"]["launches"] == 0
+    assert not found["contract_met"]
+
+
+@pytest.mark.feature("chaos-restore-drill-verdict")
+def test_a_restore_that_raised_reports_its_error_and_fails() -> None:
+    records = [record for record in _restored() if record["kind"] not in ("restored", "verified")]
+    records += [{"t": 12_100, "proc": "chaos", "kind": "restored", "streams": 0, "error": "Shifted"}]
+    records += [{"t": 12_150, "proc": "chaos", "kind": "verified", "status": "failed", "lost": {"S": ["messages"]}}]
+    found = _restore_report(records)
+    assert found["restore"]["restore_error"] == "Shifted"
+    assert found["restore"]["lost_streams"] == {"S": ["messages"]}
+    assert found["restore"]["streams"] == 0
     assert not found["contract_met"]
