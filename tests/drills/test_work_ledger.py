@@ -240,7 +240,7 @@ def test_snapshot_cli_writes_new_file_and_compare_passes(
             "scripts.drills.work_ledger.BusConfig.from_environ",
             return_value=BusConfig(backend="nats", url=url, scoped=True),
         ),
-        patch("scripts.drills.work_ledger.redis_module.Redis.from_url", return_value=redis),
+        patch("redis.Redis.from_url", return_value=redis),
         patch("scripts.drills.work_ledger.ledger.resource", return_value=[]),
     ):
         assert main(["snapshot", "--swarm", "drill", "--out", str(first)]) == 0
