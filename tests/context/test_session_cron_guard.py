@@ -150,6 +150,7 @@ def test_seat_crons_one_shot_wakes_and_plain_mentions_pass(
 
 
 @pytest.mark.feature("session-cron-block")
+@pytest.mark.usefixtures("pre_tool_use")
 @pytest.mark.parametrize(
     ("target", "stdin", "envelope"),
     [
@@ -164,7 +165,6 @@ def test_seat_crons_one_shot_wakes_and_plain_mentions_pass(
     ids=["claude", "codex", "copilot"],
 )
 def test_each_harness_gets_its_refusal_envelope_and_exit_code(
-    pre_tool_use: Callable[[str, str, dict[str, Any]], None],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     target: str,
@@ -182,7 +182,8 @@ def test_each_harness_gets_its_refusal_envelope_and_exit_code(
     with pytest.raises(SystemExit) as exited:
         hook_manager.main()
     out, err = capsys.readouterr()
-    assert (exited.value.code, REFUSAL in err) == (2, True)
+    assert exited.value.code == 2
+    assert REFUSAL in err.splitlines()
     assert [line for line in out.splitlines() if '"decision"' in line] == ([envelope] if envelope else [])
 
 
@@ -215,16 +216,15 @@ def test_a_call_the_guard_cannot_read_passes_to_the_other_guards(agent: None, pa
 
 
 @pytest.mark.feature("session-cron-block")
-@pytest.mark.parametrize(
-    "unset",
-    [("AGENTIHOOKS_SWARM", "AGENTIHOOKS_AGENT_NAME"), ("AGENTIHOOKS_SWARM",), ("AGENTIHOOKS_AGENT_NAME",)],
-    ids=["no-swarm", "named-outside-a-swarm", "swarm-without-a-name"],
-)
+@pytest.mark.parametrize("name", [None, "", "s-261204-174800", "operator"], ids=["unset", "empty", "session", "word"])
 def test_a_session_outside_any_swarm_keeps_its_session_crons(
-    pre_tool_use: Callable[[str, str, dict[str, Any]], None], monkeypatch: pytest.MonkeyPatch, unset: tuple[str, ...]
+    pre_tool_use: Callable[[str, str, dict[str, Any]], None], monkeypatch: pytest.MonkeyPatch, name: str | None
 ) -> None:
-    for name in unset:
-        monkeypatch.delenv(name)
+    monkeypatch.delenv("AGENTIHOOKS_SWARM")
+    if name is None:
+        monkeypatch.delenv("AGENTIHOOKS_AGENT_NAME")
+    else:
+        monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
     pre_tool_use("claude", "CronCreate", NATIVE)
     pre_tool_use("claude", "mcp__agentihooks__cron_add", {**TOOL, "target": "session"})
     pre_tool_use("claude", "Bash", {"command": SESSION_CRON})

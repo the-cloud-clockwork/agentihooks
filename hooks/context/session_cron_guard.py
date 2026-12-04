@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from hooks.context.shell_commands import commands
+from scripts.swarm.naming import parse  # pyright: ignore[reportUnknownVariableType]
 
 REFUSAL = (
     "A recurring schedule owned by this session is refused because it ends with the session. "
@@ -20,7 +21,7 @@ SHORTEST = len("--ses")
 def refusal(payload: dict[str, Any]) -> str | None:
     """Return the refusal for a tool call that would create a recurring schedule aimed at the session, else None."""
     tool_input = payload.get("tool_input")
-    if not (os.environ.get("AGENTIHOOKS_SWARM") and os.environ.get("AGENTIHOOKS_AGENT_NAME")):
+    if parse(os.environ.get("AGENTIHOOKS_AGENT_NAME")) is None:
         return None
     if not isinstance(tool_input, dict):
         return None
