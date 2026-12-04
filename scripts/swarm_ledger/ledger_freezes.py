@@ -352,11 +352,13 @@ def _exposure_refusal(doc: dict[str, Any], target: str, by: str, words: str) -> 
 
 
 def _clear(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words: str) -> bool:
+    """Unfreeze the target: every row on it, and for a plan task the focus stored for it on the work it plans, never a
+    freeze there. The rows are matched inline, so the writer calls no function per freeze row."""
     target: str = op["target"]
     rows: list[dict[str, Any]] = doc.get("freezes", [])
     index = _WriteIndex(doc)
     focus: str = _planned(doc, {"verb": "focus", "target": target})["target"]
-    gone = [row for row in rows if _cleared(row, target, focus)]
+    gone = [row for row in rows if row["target"] == target or row["verb"] == "focus" and row["target"] == focus]
     if not gone and not selector(target) and target not in project(doc)[0]:
         ctx.refused.append(f"{op['op']} refused: target {target} does not exist")
         return False
@@ -368,17 +370,12 @@ def _clear(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, wor
         ctx.refused.append(refusal)
         return False
     if gone:
-        doc["freezes"] = [row for row in rows if not _cleared(row, target, focus)]
+        dropped = {id(row) for row in gone}
+        doc["freezes"] = [row for row in rows if id(row) not in dropped]
         cleared = [row["target"] for row in gone]
         ctx.record(by, "unfrozen", target, id=op["id"], cleared=cleared, reason=op.get("reason", ""))
         ctx.stamp("freezes", by)
     return True
-
-
-def _cleared(row: dict[str, Any], target: str, focus: str) -> bool:
-    """Whether an unfreeze of the target clears the row: every row on the target, and the focus a plan task's focus
-    was stored on, never a freeze there."""
-    return row["target"] == target or row["verb"] == "focus" and row["target"] == focus
 
 
 @dataclass
