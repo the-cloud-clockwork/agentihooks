@@ -62,6 +62,7 @@ from scripts.inbox.seats import CANON, SeatError, is_seat, seat_address
 from scripts.inbox.seats import DEFAULT_MATURITY as DEFAULT_MATURITY
 from scripts.inbox.seats import MATURITIES as MATURITIES
 from scripts.inbox.store import InboxError, InboxStore
+from scripts.review import gate as review_gate
 from scripts.swarm import (
     affinity,
     agent_up,
@@ -2191,8 +2192,6 @@ def _require_target(store: object, args: argparse.Namespace, agent: AgentRecord)
 
 
 def cmd_merge(store: Any, args: argparse.Namespace) -> None:
-    from scripts.review import gate as review
-
     if args.action == "priority":
         sender = _master_or_operator(store, args, "only the master or the operator prioritizes the merge queue")
         tasks = LedgerClient().tasks(args.slug)
@@ -2204,8 +2203,7 @@ def cmd_merge(store: Any, args: argparse.Namespace) -> None:
         caller = _me(store, args) if args.action != "state" and not hotfix else None
         master = args.action == "queue" and caller is not None and caller.lane == MASTER
         stalled = master_queue.route(store, args.slug, args.url, LedgerClient()) if master else None
-        hotfix = hotfix or stalled is not None
-        tasked = caller is not None and not hotfix and caller.lane != expert_launch.LANE
+        tasked = caller is not None and not hotfix and stalled is None and caller.lane != expert_launch.LANE
         agent = _worker(store, args) if tasked else None
         if agent is not None:
             done_gate.require_local(store, args.slug, agent.task)
@@ -2215,15 +2213,14 @@ def cmd_merge(store: Any, args: argparse.Namespace) -> None:
                 result = merge_queue.operate(
                     args.action,
                     args.url,
-                    admit=lambda head: review.queue_admit(
+                    admit=lambda head: review_gate.queue_admit(
                         store, args, agent, _me(store, args), head, _queue_intent, stalled
                     ),
                     journal=queue_record.Journal(args.url, context=stalled or (agent and {"task": agent.task})),
                     attempts=merge_queue.ATTEMPTS,
                     priority=lambda: queue_priority.automatic(store, args.slug, args.url, LedgerClient()),
                 )
-            if result.get("waiting") and agent is not None:
-                ready.queue_hold(store, args.slug, agent, args.url, result["head"], LedgerClient(), now_ms())
+            ready.queue_hold(store, args.slug, agent, args.url, result, LedgerClient, now_ms)
         else:
             result = merge_queue.operate(args.action, args.url, journal=queue_record.Journal(args.url))
     print(json.dumps(result))

@@ -231,7 +231,7 @@ def operate(
                 lambda: building(url, run),
                 lambda: journaled(journal, "queue", url, raw["headRefOid"], lambda: graphql(QUEUE, variables, run)),
             )
-            merged = {"waiting": queued["waiting"]} if queued.get("waiting") else {}
+            merged = queued if queued.get("waiting") else {}
             if priority is not None and not merged:
                 merged = _prioritized(priority)
         raw = graphql(STATE, {"url": url}, run)["resource"]

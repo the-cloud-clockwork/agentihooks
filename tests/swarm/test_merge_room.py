@@ -207,7 +207,8 @@ def test_a_held_worker_cli_request_is_queued_by_the_merge_pass(
     monkeypatch.setattr(ready, "_checkout", lambda *args: TOP)
     monkeypatch.setattr(merge_queue, "operate", lambda *args, **kwargs: {"waiting": "full", "head": HEAD})
     cli.cmd_merge(merging.store, argparse.Namespace(action="queue", slug="sw", url=URL))
-    assert ready.record(merging.store, "sw", "t1")["on"]["kind"] == "checks"
+    found = ready.record(merging.store, "sw", "t1")
+    assert found is not None and found["on"]["kind"] == "checks"
     assert row["awaiting"] == "merge"
     merging.pulls[URL] = GREEN
     assert passing(merging, ready.Room(2, read=lambda url: 2)) == []

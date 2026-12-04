@@ -223,12 +223,23 @@ def release(store, slug, task_id, found, ledger, by, github):
     ledger.update_task(slug, task_id, {"state": "pr", "awaiting": AWAITING}, by=by)
 
 
-def queue_hold(store: Any, slug: str, agent: AgentRecord, url: str, head: str, ledger: Any, at: int) -> None:
+def queue_hold(
+    store: Any,
+    slug: str,
+    agent: AgentRecord | None,
+    url: str,
+    result: dict[str, Any],
+    ledger: Callable[[], Any],
+    clock: Callable[[], int],
+) -> None:
     from scripts.swarm import ledger_events
 
+    if agent is None or not result.get("waiting"):
+        return
+    head = result["head"]
     previous = record(store, slug, agent.task)
-    found = held_record(url, head, _checkout(url, head, previous), agent.name, at)
-    release(store, slug, agent.task, found, ledger, agent.name, ledger_events.view)
+    found = held_record(url, head, _checkout(url, head, previous), agent.name, clock())
+    release(store, slug, agent.task, found, ledger(), agent.name, ledger_events.view)
 
 
 def withdraw(store, slug, task_id, ledger, by):
@@ -554,7 +565,10 @@ def _queue(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> list[str]:
                 priority=_priority(run, url),
             )
         if result and result.get("waiting"):
-            _hold(run, row, url, result["waiting"])
+            if result.get("building") is None:
+                _hold(run, row, url, QUEUE_UNREAD)
+            else:
+                _hold(run, row, url, FULL.format(building=result["building"], limit=run.room.limit))
             save(run.store, run.slug, task_id, found)
             return []
     except SwarmError as exc:

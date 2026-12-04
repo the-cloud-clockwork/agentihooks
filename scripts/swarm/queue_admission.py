@@ -37,9 +37,13 @@ def held(read: Callable[[], int | None]) -> dict[str, Any]:
         return {}
     count = read()
     if count is None:
-        return {"waiting": "merge queue building count is unreadable"}
+        return {"waiting": "merge queue building count is unreadable", "building": None, "limit": limit}
     if count >= limit:
-        return {"waiting": f"merge queue builds {count} entries against the limit of {limit}"}
+        return {
+            "waiting": f"merge queue builds {count} entries against the limit of {limit}",
+            "building": count,
+            "limit": limit,
+        }
     return {}
 
 
