@@ -596,6 +596,7 @@ def test_plan_grades_fragments_with_the_base_tip_checker_over_the_merge_base_fra
     steps = dict(ci_prepush.plan(repo, "base", grade))
 
     base = grade / "fragments-base"
+    head = grade / "fragments-head"
     assert steps["changelog fragments"] == [
         sys.executable,
         "-I",
@@ -603,13 +604,17 @@ def test_plan_grades_fragments_with_the_base_tip_checker_over_the_merge_base_fra
         "--base",
         str(base),
         "--head",
-        str(repo),
+        str(head),
         "--branch",
         "eng/one",
     ]
     assert (grade / "ci_changelog_fragments.py").read_text() == "TIP = 1\n"
     assert sorted(path.relative_to(base).as_posix() for path in base.rglob("*") if path.is_file()) == [
         "changelog.d/README.md"
+    ]
+    assert sorted(path.relative_to(head).as_posix() for path in head.rglob("*") if path.is_file()) == [
+        "changelog.d/README.md",
+        "changelog.d/eng-one.md",
     ]
     assert _git(repo, "status", "--porcelain") == ""
 
