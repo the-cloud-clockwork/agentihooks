@@ -30,6 +30,8 @@ COVERAGE = (
     "--cov-context=test",
 )
 SKIPPED = (".git/", ".venv/", ".playwright/", "node_modules/", ".pytest_cache/")
+NO_TESTS_COLLECTED = 5
+GREEN = (0, NO_TESTS_COLLECTED)
 SITE = (
     "import importlib.util\n"
     "_spec = importlib.util.spec_from_file_location('ci_lab_open_capture', {path!r})\n"
@@ -153,19 +155,19 @@ def flake_rows(first: Attempt, batch: Sequence[str]) -> list[dict[str, Any]]:
 
 def run(batch: Sequence[str], tree: Path, venv: Path, slots: int, lab: Lab) -> Verdict:
     """Run a batch from tree with venv's python on slots workers, at least one, and once more on identical inputs after
-    a failure."""
+    a failure; a batch whose tests the invocation all deselects passes."""
     attempts = [_attempt(batch, tree, venv, slots, lab)]
-    if attempts[0].code != 0:
+    if attempts[0].code not in GREEN:
         attempts.append(_attempt(batch, tree, venv, slots, lab))
     final = attempts[-1]
-    flaky = final.code == 0 and len(attempts) == 2
+    flaky = final.code in GREEN and len(attempts) == 2
     rows = flake_rows(attempts[0], batch) if flaky else []
     if flaky:
         with lab.flakes.open("a") as ledger:
             ledger.writelines(json.dumps(row) + "\n" for row in rows)
     opened = {path for attempt in attempts for path in _opened(attempt)}
     return Verdict(
-        outcome=PASSED if final.code == 0 else FAILED,
+        outcome=PASSED if final.code in GREEN else FAILED,
         flaky=flaky,
         outside=outside(opened, batch, tree, lab.manifest),
         durations=_durations(final),

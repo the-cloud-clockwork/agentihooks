@@ -10,7 +10,7 @@ import pytest
 
 from tests.swarm_ledger import page_replay
 
-pytestmark = pytest.mark.timeout(180)
+pytestmark = [pytest.mark.timeout(180), pytest.mark.browser]
 
 ROOT = Path(__file__).resolve().parents[2]
 SHELL = ROOT / "scripts/swarm_ledger/shell.html"
