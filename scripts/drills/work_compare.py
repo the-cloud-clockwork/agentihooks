@@ -53,13 +53,21 @@ def remaining_evidence(old: Record, after: Record) -> str:
 
 
 def classification(old: Record, current: Record | None, after: Record) -> str:
-    if current is None or (old.get("event") and current.get("event") != old["event"]):
+    if (
+        current is None
+        or (old["kind"] == "spoke-pending" and old.get("event") != current.get("event"))
+        or (old.get("execution") and old["execution"] != current.get("execution"))
+    ):
         return remaining_evidence(old, after)
     if current.get("state") in TERMINAL:
         return "settled"
-    if current.get("generation", 0) > old.get("generation", 0):
+    if old.get("generation") and current.get("generation", 0) > old["generation"]:
         return "reclaimed"
-    if current.get("owner") != old.get("owner") and current.get("revision", 0) > old.get("revision", 0):
+    if (
+        old.get("owner")
+        and current.get("owner") != old["owner"]
+        and current.get("revision", 0) > old.get("revision", 0)
+    ):
         return "reclaimed"
     reclaim = after.get("reclaims", {}).get(old["swarm"], {}).get(old.get("owner"))
     if reclaim and reclaim.get("task") == old["key"] and current.get("state") == "open":
@@ -77,7 +85,7 @@ def compare_snapshots(before: Record, after: Record) -> Record:
     for row in before["work"]:
         if row.get("state") not in TERMINAL:
             result[classification(row, indexed.get(row["id"]), after)].append(row)
-    result["duplicates"] = duplicates(after)
+    result["duplicates"] = duplicates({"starts": before["starts"] + after["starts"]})
     for stream in sorted(before["dead"].keys() | after["dead"].keys()):
         old = before["dead"].get(stream, {"count": 0, "ids": []})
         current = after["dead"].get(stream)

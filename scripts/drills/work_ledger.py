@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import importlib
 import json
 import os
 import sys
@@ -11,9 +12,9 @@ import redis as redis_module
 
 from scripts.drills.work_compare import compare_snapshots
 from scripts.drills.work_sources import bus_sources, inbox_work, redis_tasks, state_work
+from scripts.events import nats as nats_bus
 from scripts.events.config import BusConfig
-from scripts.events.nats import DEFAULT_URL, auth_options, connect_options
-from scripts.swarm.store import redis_url
+from scripts.swarm import store
 from scripts.swarm_ledger import ledger
 
 
@@ -52,11 +53,15 @@ def compare(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
 
 
 async def capture_live(swarms: list[str] | None) -> dict[str, Any]:
-    import hooks.config  # noqa: F401
+    importlib.import_module("hooks.config")
 
     config = BusConfig.from_environ()
-    client = redis_module.Redis.from_url(redis_url(os.environ), decode_responses=True)
-    nc = await nats.connect(config.url or DEFAULT_URL, **auth_options(config.credentials), **connect_options(config))
+    client = cast(Any, redis_module).Redis.from_url(cast(Any, store).redis_url(os.environ), decode_responses=True)
+    nc = await cast(Any, nats).connect(
+        config.url or nats_bus.DEFAULT_URL,
+        **cast(Any, nats_bus).auth_options(config.credentials),
+        **nats_bus.connect_options(config),
+    )
     try:
         client.ping()
         return await snapshot(nc.jetstream(), client, swarms=swarms)
