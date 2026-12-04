@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1380 · 2026-12-04
+
+### 2026-12-04 · 02aa2c0791b5 · #14978 · @agenticore-app
+
+**Stage exact queue admission helper with direct graph proof**
+
+This change stages the exact queue runner admission helper, unchanged from the reviewed source, along with direct graph tests covering ordering and missing-consumer cases, keeping it isolated from the public normalizer and scheduling workflow which will build on it in later stages. It matters because separating the helper's correctness proof from public integration avoids pricing unrelated callers against every equivalent survivor, keeps mutation testing scoped and auditable, and ensures the upcoming normalization hook can safely depend on this verified, byte-identical helper without risking regressions in existing public behavior.
+
 ## v2.17.1379 · 2026-12-04
 
 ### 2026-12-04 · 2fb9b8bfefcc · #14945 · @agenticore-app
