@@ -438,7 +438,8 @@ def test_inline_phase_seconds_take_the_longest_part_within_the_collection_step()
 @pytest.mark.feature("mutation-stats-timing-report")
 def test_inline_phase_seconds_sum_within_a_part_before_the_longest_part() -> None:
     log = "\n".join(
-        (
+        f"2026-12-04T01:35:41.9766869Z {line}"
+        for line in (
             "Mutation stats part: 1 of 2",
             "Mutation stats cache: reused 0 test files; collect 2",
             "Mutation stats phase: test run 50.50 s",
@@ -474,6 +475,14 @@ def test_inline_phase_seconds_sum_within_a_part_before_the_longest_part() -> Non
             ),
         ),
         ("inline", ("Mutation stats phase: test run 40.50 s", "Mutation stats phase: test run 20.25 s")),
+        (
+            "inline",
+            (
+                "Mutation stats phase: test run 40.50 s",
+                "Mutation stats part: 1 of 1",
+                "Mutation stats phase: test run 20.25 s",
+            ),
+        ),
         (
             "matrix",
             (
