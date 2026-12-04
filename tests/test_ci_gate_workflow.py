@@ -5,6 +5,7 @@ import subprocess
 import sys
 import zipfile
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -40,10 +41,10 @@ ACTIONS_SETUP = [
 ]
 
 
-def _workflow():
-    from scripts import ci_gate_queue
+def _workflow() -> dict[Any, Any]:
+    from scripts import ci_gate_queue, ci_wiring
 
-    workflow = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
+    workflow = yaml.load((_ROOT / ".github/workflows/test.yml").read_text(), Loader=ci_wiring.LOADER)
     return ci_gate_queue.normalize({"test.yml": workflow})["test.yml"]
 
 

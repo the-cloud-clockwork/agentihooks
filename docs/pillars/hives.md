@@ -5462,6 +5462,10 @@ helm template proof deploy/helm/agentihooks-swarm -f my-hives.yaml \
 No output means every worker hive in the release can schedule on any node. The chart's other components set their
 own affinity in their own values keys; a match the grep shows outside a `-worker-hive` Deployment is theirs.
 
+`workers.priorityClassName` sets the `priorityClassName` of every hive pod, and a `workers.hives` entry inherits it or
+names its own. It must name a PriorityClass that already exists in the cluster, or the API server refuses the pod.
+Empty, the default, the pod carries no `priorityClassName` and the chart renders as before. No other workload takes it.
+
 **Raising agents step by step.** Raise `maxAgents` on one hive at a time, so each step proves the new agents launch
 before the next one:
 
