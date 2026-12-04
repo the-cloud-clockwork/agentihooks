@@ -2,6 +2,7 @@ import copy
 import json
 import re
 import subprocess
+from collections import OrderedDict
 from typing import Any
 
 import pytest
@@ -191,6 +192,8 @@ def _containers(value: Any) -> set[int]:
         return {id(value)}.union(*(_containers(item) for item in value.values()))
     if isinstance(value, list):
         return {id(value)}.union(*(_containers(item) for item in value))
+    if isinstance(value, tuple):
+        return set[int]().union(*(_containers(item) for item in value))
     return set()
 
 
@@ -204,6 +207,7 @@ def test_normalization_copies_plain_yaml_data_without_deepcopy(monkeypatch: pyte
 
     monkeypatch.setattr(ci_gate_queue, "deepcopy", recording)
     build = {
+        "needs": ["lint"],
         "timeout-minutes": 1.5,
         "strategy": {"max-parallel": 2},
         "continue-on-error": False,
@@ -217,7 +221,10 @@ def test_normalization_copies_plain_yaml_data_without_deepcopy(monkeypatch: pyte
 @pytest.mark.feature("ci-gate-queue-normalize-independent-copy")
 def test_normalization_results_share_no_container_with_the_input_or_each_other() -> None:
     checkout = {"uses": "actions/checkout@v4", "with": {"fetch-depth": 0}}
-    jobs = {"build": {"needs": ["lint"], "steps": [checkout, {"run": "make"}]}, "test": {"steps": [checkout]}}
+    jobs = {
+        "build": {"needs": ["lint"], "steps": [checkout, {"run": "make"}]},
+        "test": {"steps": [checkout], "matrix": (["unit"],)},
+    }
     workflow: dict[str, dict[Any, Any]] = {"ci.yml": {True: {"push": {"branches": ["dev"]}}, "jobs": jobs}}
     before = copy.deepcopy(workflow)
     first = ci_gate_queue.normalize(workflow)
@@ -238,18 +245,17 @@ def test_normalization_keeps_shared_parts_and_cycles_and_deep_copies_other_types
     labels = {"linux"}
     loop: list[Any] = []
     loop.append(loop)
-    jobs = {"build": {"steps": [step, step]}, "test": {"pair": (step, labels)}}
-    workflow: dict[str, dict[Any, Any]] = {
-        "ci.yml": {"jobs": jobs, ("on", "push"): {"branches": ["dev"]}, "loop": loop}
-    }
+    jobs = {"build": {"steps": [step, step]}, "test": {"pair": (step, labels), "ordered": OrderedDict(step=step)}}
+    event = frozenset({"push"})
+    workflow: dict[str, dict[Any, Any]] = {"ci.yml": {"jobs": jobs, event: {"branches": ["dev"]}, "loop": loop}}
     result = ci_gate_queue.normalize(workflow)["ci.yml"]
     steps = result["jobs"]["build"]["steps"]
     assert steps[0] == step and steps[0] is not step
-    assert steps[0] is steps[1] is result["jobs"]["test"]["pair"][0]
+    assert steps[0] is steps[1] is result["jobs"]["test"]["pair"][0] is result["jobs"]["test"]["ordered"]["step"]
+    assert type(result["jobs"]["test"]["ordered"]) is OrderedDict
     assert result["jobs"]["test"]["pair"][1] == labels and result["jobs"]["test"]["pair"][1] is not labels
-    assert result[("on", "push")] == {"branches": ["dev"]}
+    assert result[event] == {"branches": ["dev"]} and all(key is not event for key in result)
     assert result["loop"] is not loop and result["loop"][0] is result["loop"]
-    assert jobs["build"]["steps"][0] is step
 
 
 @pytest.mark.parametrize("deferred", [False, True])
