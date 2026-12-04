@@ -6,6 +6,15 @@
   "seam": "Finite protected recipe definitions to native workflow contracts and runner validation.",
   "tests": [
     "tests/test_ci_execution_recipes.py::test_installed_command_contract_remains_accepted",
-    "tests/test_ci_execution_recipes.py::test_candidate_renders_ordered_native_setup_actions"
+    "tests/test_ci_execution_recipes.py::test_candidate_renders_ordered_native_setup_actions",
+    "tests/test_ci_execution_recipes.py::test_recipe_preserves_explicit_checkout_sources_and_action_inputs",
+    "tests/test_ci_execution_recipes.py::test_second_checkout_cannot_replace_the_execution_or_policy_root",
+    "tests/test_ci_execution_recipes.py::test_local_actions_require_the_declared_admitted_or_protected_checkout",
+    "tests/test_ci_execution_recipes.py::test_exact_candidate_contract_is_accepted_by_all_runner_validators",
+    "tests/test_ci_execution_recipes.py::test_candidate_provenance_plants_are_red",
+    "tests/test_ci_execution_recipes.py::test_recipe_selector_requires_a_finite_name_and_an_explicit_base",
+    "tests/test_ci_execution_recipes.py::test_native_action_identity_cannot_replace_checkout_or_be_dynamic",
+    "tests/test_ci_execution_recipes.py::test_checkout_sources_cannot_be_overridden_by_action_options",
+    "tests/test_ci_execution_recipes.py::test_checkout_destinations_cannot_overlap"
   ]
 }
