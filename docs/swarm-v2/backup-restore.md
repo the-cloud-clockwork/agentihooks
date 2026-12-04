@@ -98,6 +98,32 @@ config is then applied and the durable consumers are recreated.
 | `partial` | some streams match; `lost` names each stream that does not and the facts that differ |
 | `failed` | no stream matches, or the restore stopped (a missing or altered chunk, a shifted sequence, a server refusal) |
 
+## Restore drill in the chaos harness
+
+`python -m tests.chaos.restore --folder <new folder>` proves the JetStream part against a live loaded swarm bus. It
+is the `restore` job of the Chaos workflow, dispatched by hand beside the `chaos` job.
+
+1. Start a pinned `nats-server`, two chaos hubs with the hub reconciler and three chaos hives, and offer one task
+   every `--offer-s` seconds for the warmup.
+2. Once a hive is launching, pause every hub and hive (SIGSTOP), so nothing writes to the bus between the capture
+   and the restore and the capture is the recovery point.
+3. Capture the set into an archive under the run folder, kill NATS, wipe its storage, start an empty server on the
+   same port, restore the set and verify it against its manifest, then resume the fleet.
+4. Publish a `reconcile.requested` event for the swarm and wait for the hub reconciler's `completed` stamp in the
+   `hub-reconciler` bucket to move past the request. The reconciler runs at most once per `INTERVAL_MS` (five
+   minutes) and the restore brings back the stamp from before the capture, so the wait is up to 330 seconds.
+5. Keep offering for `--window-s`, stop offering, drain, and audit the merged journals with
+   `tests.chaos.audit.restore_report`.
+
+The drill exits 0 only when the restore verified, a reconcile pass was observed, and no offered work was lost, claimed
+by two hives at once, launched again after it completed, or left with an exit no hub handled. `report.json` records
+the verify status, the restored stream count, the restore duration from the wipe, the capture age when the restore
+verified and the reconcile pass delay after the request.
+
+The chaos hubs keep a per process fakeredis store with no execution registry, so the drill's reconcile pass proves
+the request and the pass run on the restored bus, not a repair of executions; the live restore drill reconciles a
+scratch swarm with a real store.
+
 ## Limitations
 
 - The grant's corpus gates a restore and its projects gate the query and the rebuild; its principal is not checked

@@ -9,6 +9,7 @@ from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
 from scripts.events.subjects import subject
 from scripts.hub import hive_loss, runner
+from scripts.hub.reconciler import Reconciler
 from scripts.hub.registry import Reactor, Registry
 from scripts.swarm import readiness
 from scripts.swarm.store import EVENTS_ENGINE, PREFIX, RedisStore
@@ -24,6 +25,7 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="chaos hub")
     for flag in ("--url", "--swarm", "--name", "--journal"):
         parser.add_argument(flag, required=True)
+    parser.add_argument("--reconcile", action="store_true")
     args = parser.parse_args(argv)
     journal = Journal(Path(args.journal), args.name)
 
@@ -56,7 +58,10 @@ def main(argv: list[str]) -> int:
     store.redis.sadd(f"{PREFIX}:index", args.swarm)
     store.redis.hset(store.key(args.swarm, "config"), "engine", EVENTS_ENGINE)
     loss = hive_loss.HiveLoss(bus, store=store)
-    hub = runner.HubRunner(bus, Registry([loss.reactor(), reactor]), args.name)
+    reactors = [loss.reactor(), reactor]
+    if args.reconcile:
+        reactors.append(Reconciler(bus, store=store).reactor())
+    hub = runner.HubRunner(bus, Registry(reactors), args.name)
     journal.write("connected")
     try:
         return runner._run(hub, False)

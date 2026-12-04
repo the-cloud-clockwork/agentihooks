@@ -198,5 +198,68 @@ def report(records: list[dict]) -> dict:
     }
 
 
+RESTORED = "verified"
+
+
+def reruns(runs: list[dict]) -> list[dict]:
+    """Every run of a task that began after an earlier run of it exited: completed work done again."""
+    completed: defaultdict[str, list[float]] = defaultdict(list)
+    for run in runs:
+        if run["how"] == "exited":
+            completed[run["task"]].append(run["end"])
+    return [
+        {"task": run["task"], "hive": run["hive"], "at": run["start"]}
+        for run in runs
+        if any(end <= run["start"] for end in completed[run["task"]])
+    ]
+
+
+def _last(records: list[dict], kind: str) -> dict:
+    return next((record for record in reversed(records) if record["kind"] == kind), {})
+
+
+def _between(start: int | None, end: int | None) -> float | None:
+    return None if start is None else _seconds(start, end)
+
+
+def restore_measures(records: list[dict]) -> dict:
+    """The restore's verify status, stream count and lost streams, its duration from the wipe, the capture's age when
+    the restore verified and the reconcile pass's delay after the request, in seconds or None when not observed."""
+    captured, wiped, restored = _last(records, "captured"), _last(records, "wiped"), _last(records, "restored")
+    requested, reconciled = _last(records, "reconcile-requested"), _last(records, "reconciled")
+    return {
+        "status": restored.get("status"),
+        "streams": restored.get("streams"),
+        "lost_streams": restored.get("lost"),
+        "restore_s": _between(wiped.get("t"), restored.get("t")),
+        "capture_age_s": _between(captured.get("at"), restored.get("t")),
+        "reconcile_s": _between(requested.get("t"), reconciled.get("t")),
+    }
+
+
 def restore_report(records: list[dict]) -> dict:
-    raise NotImplementedError
+    """The restore drill's verdict over its merged journals: met only when the captured set restored and verified,
+    a hub reconcile pass was observed after the request, and no offered work was lost, claimed twice, launched again
+    after it completed or left with an exit no hub handled."""
+    final_at = records[-1]["t"]
+    runs = executions(records)
+    lost = orphans(records, runs, final_at, final_at)
+    handled = settles(records, -math.inf, final_at + SETTLE_GRACE_MS)
+    measures = restore_measures(records)
+    final = {
+        "offered": sum(1 for r in records if r["kind"] == "offered"),
+        "launches": len(runs),
+        "duplicate_claims": len(duplicates(runs)),
+        "reruns": len(reruns(runs)),
+        "orphans": len(lost),
+        "orphaned": lost,
+        "exit_events_handled_twice": len(handled["handled_twice"]),
+        "exit_events_never_handled": len(handled["never_handled"]),
+    }
+    restored = measures["status"] == RESTORED and measures["reconcile_s"] is not None
+    doubled = final["duplicate_claims"] or final["reruns"]
+    return {
+        "restore": measures,
+        "final": final,
+        "contract_met": restored and not (doubled or lost or final["exit_events_never_handled"]),
+    }
