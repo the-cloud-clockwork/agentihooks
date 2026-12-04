@@ -2222,6 +2222,8 @@ def cmd_merge(store: Any, args: argparse.Namespace) -> None:
                     attempts=merge_queue.ATTEMPTS,
                     priority=lambda: queue_priority.automatic(store, args.slug, args.url, LedgerClient()),
                 )
+            if result.get("waiting") and agent is not None:
+                ready.queue_hold(store, args.slug, agent, args.url, result["head"], LedgerClient(), now_ms())
         else:
             result = merge_queue.operate(args.action, args.url, journal=queue_record.Journal(args.url))
     print(json.dumps(result))

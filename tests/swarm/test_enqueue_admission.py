@@ -134,8 +134,9 @@ def test_cli_queue_obeys_configured_room(
 
 
 @pytest.mark.parametrize("count", [1, 2])
+@pytest.mark.parametrize("base", ["dev", "integration"])
 def test_tick_enqueue_waits_without_claiming_an_entry(
-    count: int, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    count: int, base: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     written: list[dict[str, Any]] = []
 
@@ -144,12 +145,13 @@ def test_tick_enqueue_waits_without_claiming_an_entry(
         if query == github._PULL:
             return {"repository": {"mergeQueue": {"id": "Q"}, "pullRequest": {"id": "P9", "headRefOid": "head9"}}}
         if "entries(" in query:
+            assert variables.get("base", "dev") == base
             return {"resource": {"repository": {"mergeQueue": {"entries": {"nodes": [{"state": "QUEUED"}] * count}}}}}
         written.append(variables)
         return {"enqueuePullRequest": {"mergeQueueEntry": {"position": 2}}}
 
     monkeypatch.setattr(github.GitHubSourceControl, "_graphql", graph)
-    provider = github.GitHubSourceControl("o/r", tmp_path, "dev")
+    provider = github.GitHubSourceControl("o/r", tmp_path, base)
     reference = ChangeRef("o/r", 9)
     if count == 2:
         with pytest.raises(RuntimeError, match="waiting"):
@@ -160,14 +162,17 @@ def test_tick_enqueue_waits_without_claiming_an_entry(
 
 
 @pytest.mark.parametrize("count", [1, 2])
-def test_hive_enqueue_reports_the_hold(count: int, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("base", ["dev", "integration"])
+def test_hive_enqueue_reports_the_hold(count: int, base: str, monkeypatch: pytest.MonkeyPatch) -> None:
     written: list[list[str]] = []
 
     def gh(run: Any, argv: list[str], **kwargs: Any) -> str:
         query = next(word[6:] for word in argv if word.startswith("query="))
         if query == create_github.PULL:
-            return json.dumps({"id": "P9", "headRefOid": "head9", "mergeQueueEntry": None})
+            return json.dumps({"id": "P9", "headRefOid": "head9", "mergeQueueEntry": None, "baseRefName": base})
         if "entries(" in query:
+            values = dict(word.split("=", 1) for word in argv if "=" in word)
+            assert values.get("base", "dev") == base
             return json.dumps(
                 {"resource": {"repository": {"mergeQueue": {"entries": {"nodes": [{"state": "QUEUED"}] * count}}}}}
             )
@@ -176,7 +181,7 @@ def test_hive_enqueue_reports_the_hold(count: int, monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr(create_github, "gh", gh)
     if count == 2:
-        with pytest.raises(RuntimeError, match="waiting"):
+        with pytest.raises(create_github.auth.HiveError, match="waiting"):
             create_github.enqueue(Mock(), URL)
     else:
         create_github.enqueue(Mock(), URL)

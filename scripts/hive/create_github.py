@@ -18,7 +18,7 @@ TRUNCATED = "truncated"
 TREE = f'if .truncated then "{TRUNCATED}" else .tree[].path end'
 REQUIRED = '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | unique'
 QUEUED = 'any(.[]; .type == "merge_queue")'
-PULL = "query($url: URI!) { resource(url: $url) { ... on PullRequest { id headRefOid mergeQueueEntry { id } } } }"
+PULL = "query($url: URI!) { resource(url: $url) { ... on PullRequest { id headRefOid baseRefName mergeQueueEntry { id } } } }"
 ENQUEUE = (
     "mutation($id: ID!, $head: GitObjectID!) "
     "{ enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $head}) { mergeQueueEntry { id } } }"
@@ -138,9 +138,21 @@ def enqueue(run: Run, url: str) -> None:
     result = queue_admission.enqueue(
         lambda: queue_admission.building(
             lambda query, values: json.loads(
-                gh(run, ["api", "graphql", "-f", f"query={query}", "-f", f"url={values['url']}", "--jq", ".data"])
+                gh(
+                    run,
+                    [
+                        "api",
+                        "graphql",
+                        "-f",
+                        f"query={query}",
+                        *[part for key, value in values.items() for part in ("-f", f"{key}={value}")],
+                        "--jq",
+                        ".data",
+                    ],
+                )
             ),
             url,
+            pull["baseRefName"],
         ),
         lambda: {
             "queued": gh(

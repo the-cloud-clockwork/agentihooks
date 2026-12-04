@@ -19,9 +19,13 @@ def using(limit: int) -> Generator[None, None, None]:
         LIMIT.reset(token)
 
 
-def building(graph: Callable[[str, dict[str, str]], dict[str, Any]], url: str) -> int | None:
+def building(graph: Callable[[str, dict[str, str]], dict[str, Any]], url: str, base: str = "dev") -> int | None:
+    query, variables = ENTRIES, {"url": url}
+    if base != "dev":
+        query = ENTRIES.replace("$url: URI!", "$url: URI!, $base: String!").replace('branch: "dev"', "branch: $base")
+        variables["base"] = base
     try:
-        queue = graph(ENTRIES, {"url": url})["resource"]["repository"]["mergeQueue"]
+        queue = graph(query, variables)["resource"]["repository"]["mergeQueue"]
         return 0 if queue is None else sum(entry["state"] in BUILDING for entry in queue["entries"]["nodes"])
     except (RuntimeError, OSError, ValueError, KeyError, TypeError):
         return None

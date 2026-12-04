@@ -1065,7 +1065,7 @@ def test_cli_queue_applies_the_judged_intent_mode(
 
     def config(slug):
         assert slug == "sw"
-        return SimpleNamespace(gates={"intent": mode})
+        return SimpleNamespace(gates={"intent": mode}, merge_groups=0)
 
     store.config = config
     monkeypatch.setattr(cli, "connect", lambda: store)

@@ -12,6 +12,7 @@ from tests.swarm.test_alert_sources import CheckedLedger
 from tests.swarm.test_cli import env
 from tests.swarm.test_merge_queue import swarm_of
 from tests.swarm.test_merge_queue_priority import READ_PULL, URL, FakeQueue, Killed
+from tests.swarm.test_merge_queue_priority import unlimited_admission as unlimited_admission
 
 pytestmark = pytest.mark.unit
 _fixture = env

@@ -223,6 +223,14 @@ def release(store, slug, task_id, found, ledger, by, github):
     ledger.update_task(slug, task_id, {"state": "pr", "awaiting": AWAITING}, by=by)
 
 
+def queue_hold(store: Any, slug: str, agent: AgentRecord, url: str, head: str, ledger: Any, at: int) -> None:
+    from scripts.swarm import ledger_events
+
+    previous = record(store, slug, agent.task)
+    found = held_record(url, head, _checkout(url, head, previous), agent.name, at)
+    release(store, slug, agent.task, found, ledger, agent.name, ledger_events.view)
+
+
 def withdraw(store, slug, task_id, ledger, by):
     forget(store, slug, task_id)
     ledger.update_task(slug, task_id, {"awaiting": ""}, by=by)

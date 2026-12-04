@@ -266,7 +266,9 @@ class GitHubSourceControl:
         pull = repository["pullRequest"]
         url = f"https://github.com/{reference.repository}/pull/{reference.number}"
         data = queue_admission.enqueue(
-            lambda: queue_admission.building(lambda query, values: self._graphql(query, values, deadline), url),
+            lambda: queue_admission.building(
+                lambda query, values: self._graphql(query, values, deadline), url, self.base
+            ),
             lambda: self._graphql(_ENQUEUE, {"id": pull["id"], "head": pull["headRefOid"]}, deadline),
         )
         if data.get("waiting"):
