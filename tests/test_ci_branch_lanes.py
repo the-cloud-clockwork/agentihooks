@@ -1552,3 +1552,99 @@ def test_a_job_after_an_accepted_dev_push_job_is_still_graded() -> None:
         },
     }
     assert lanes.problems(workflow) == ["job push has no shared hosted lane concurrency group"]
+
+
+@pytest.mark.feature("branch-lanes-trust-target-base")
+@pytest.mark.parametrize("key", ["on", True])
+@pytest.mark.parametrize(
+    "trigger",
+    [
+        "pull_request_target",
+        ["pull_request_target"],
+        {"pull_request_target": None},
+        {"pull_request_target": {"types": ["opened", "edited"]}},
+    ],
+)
+def test_a_target_only_workflow_trusts_the_base_execution_context(key: object, trigger: object) -> None:
+    baseline = _workflow({"group": "protected", "cancel-in-progress": True})
+    baseline["on"] = {"pull_request_target": {"types": ["opened"]}}
+    workflow = _workflow({"group": "changed", "cancel-in-progress": True}, new_job={"runs-on": "ubuntu-latest"})
+    workflow.pop("on")
+    workflow[key] = trigger
+    assert lanes.problems(workflow, baseline) == []
+
+
+@pytest.mark.feature("branch-lanes-trust-target-base")
+@pytest.mark.parametrize(
+    "triggers",
+    [
+        {"on": {"pull_request_target": None, "push": None}},
+        {"on": ["pull_request_target", "pull_request"]},
+        {"on": "pull_request_target", True: "push"},
+        {"on": "push", True: "pull_request_target"},
+        {"on": []},
+        {"on": {}},
+        {},
+    ],
+)
+def test_target_with_head_events_keeps_lane_validation(triggers: dict[object, object]) -> None:
+    workflow = _workflow()
+    workflow.pop("on")
+    workflow.update(triggers)
+    assert lanes.problems(workflow) == ["job replay has no shared hosted lane concurrency group"]
+
+
+@pytest.mark.feature("branch-lanes-preserve-target-grades")
+@pytest.mark.parametrize(
+    ("trigger", "expected"),
+    [
+        ("pull_request_target", False),
+        (["pull_request_target"], False),
+        ({"pull_request_target": {"types": ["edited"]}}, False),
+        ("push", True),
+        (["pull_request"], True),
+        ({"pull_request_target": None, "push": None}, True),
+    ],
+)
+@pytest.mark.parametrize("key", ["on", True])
+def test_only_head_triggers_fire_on_the_head(
+    monkeypatch: pytest.MonkeyPatch, key: object, trigger: object, expected: bool
+) -> None:
+    monkeypatch.setattr(lanes, "git", lambda *args: yaml.safe_dump({key: trigger}))
+    assert lanes.fires_on_head("abc", "protected.yml") is expected
+
+
+@pytest.mark.feature("branch-lanes-preserve-target-grades")
+@pytest.mark.parametrize("status", ["in_progress", "queued", "completed"])
+@pytest.mark.parametrize("event", ["push", "pull_request"])
+def test_cancel_never_stops_a_target_run_on_a_refused_head_workflow(
+    monkeypatch: pytest.MonkeyPatch, status: str, event: str
+) -> None:
+    runs = [
+        {**_run(1, "shared.yml", status), "event": "pull_request_target"},
+        {**_run(2, "shared.yml"), "event": event},
+    ]
+    stopped: list[int] = []
+    monkeypatch.setattr(lanes, "api", lambda endpoint: {"workflow_runs": runs})
+    monkeypatch.setattr(lanes, "stop", lambda repo, run: stopped.append(run) or True)
+    assert lanes.cancel("o/r", "abc", {"shared.yml"}, 0) == {2}
+    assert stopped == [2]
+
+
+@pytest.mark.feature("branch-lanes-preserve-target-grades")
+def test_target_run_does_not_finish_waiting_for_a_head_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    pages = [
+        [{**_run(1, "shared.yml", "completed"), "event": "pull_request_target"}],
+        [{**_run(2, "shared.yml"), "event": "push"}],
+    ]
+    calls: list[str] = []
+    stopped: list[int] = []
+    sleeps: list[float] = []
+    monkeypatch.setattr(lanes.time, "monotonic", lambda: 0.0)
+    monkeypatch.setattr(lanes.time, "sleep", sleeps.append)
+    monkeypatch.setattr(lanes, "api", lambda endpoint: calls.append(endpoint) or {"workflow_runs": pages.pop(0)})
+    monkeypatch.setattr(lanes, "stop", lambda repo, run: stopped.append(run) or True)
+    assert lanes.cancel("o/r", "abc", {"shared.yml"}, 60) == {2}
+    assert stopped == [2]
+    assert calls == ["repos/o/r/actions/runs?head_sha=abc&per_page=100"] * 2
+    assert sleeps == [5.0]
