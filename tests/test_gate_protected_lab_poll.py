@@ -166,7 +166,9 @@ def test_a_base_already_split_raises_no_lab_problem_for_its_own_split() -> None:
 @pytest.mark.feature("protected-grader-lab-poll-split")
 def test_the_split_poll_job_waits_on_the_authority_job_with_every_lab_output() -> None:
     job = _jobs()[VERDICT]
-    cut, poll = gate_protected._lab_split(job)
+    split = gate_protected._lab_split(job)
+    assert split is not None
+    cut, poll = split
     assert cut == gate_protected._authority_cut(job)
     assert (poll["needs"], poll["if"]) == (VERDICT, CONDITION)
     assert [step.get("id") for step in poll["steps"]] == [None, None, None, "app-token", "verdict"]
