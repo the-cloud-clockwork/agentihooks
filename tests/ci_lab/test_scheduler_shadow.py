@@ -1,8 +1,12 @@
+import json
 import logging
-from collections.abc import Mapping
-from dataclasses import replace
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, field, replace
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from threading import Event, Thread
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from redis.exceptions import RedisError
@@ -62,6 +66,54 @@ def completed_check(
 
 def read_name(data: Mapping[str, Any]) -> str:
     return str(data["check_run"]["name"])
+
+
+@dataclass
+class ClickHouse:
+    """What a fake ClickHouse HTTP endpoint received: each statement with its body, and whether an insert arrived."""
+
+    url: str = ""
+    received: list[tuple[str, bytes]] = field(default_factory=list[tuple[str, bytes]])
+    inserted: Event = field(default_factory=Event)
+
+
+@pytest.fixture
+def clickhouse() -> Iterator[ClickHouse]:
+    found = ClickHouse()
+
+    class Endpoint(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            query = parse_qs(urlsplit(self.path).query)["query"][0]
+            found.received.append((query, self.rfile.read(int(self.headers["Content-Length"]))))
+            if query.startswith("INSERT"):
+                found.inserted.set()
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Endpoint)
+    Thread(target=server.serve_forever, daemon=True).start()
+    found.url = f"http://127.0.0.1:{server.server_port}"
+    yield found
+    server.shutdown()
+    server.server_close()
+
+
+def shadow_environ(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, metrics_url: str) -> dict[str, str]:
+    monkeypatch.setattr(scheduler.MirrorExpander, "trusted", lambda self, repo: frozenset({ACTOR}))
+    monkeypatch.setattr(scheduler.MirrorExpander, "retries", lambda self, repo: Policy())
+    monkeypatch.setattr(scheduler.MirrorExpander, "static_jobs", lambda self, repo: frozenset({"lint"}))
+    monkeypatch.setattr(scheduler, "worker_pods", lambda found: FakeKube())
+    return {
+        scheduler.contract.GIT_MIRROR: str(tmp_path / "node"),
+        scheduler.MIRROR_STORE: str(tmp_path / "stores"),
+        scheduler.REPOSITORY: f"{GITHUB}.git",
+        "AGENTIHOOKS_LAB_APP": LAB_APP,
+        "AGENTIHOOKS_METRICS_URL": metrics_url,
+        "AGENTIHOOKS_METRICS_USER": "swarm_writer",
+    }
 
 
 @pytest.mark.feature("lab-completed-check-shadow")
@@ -188,3 +240,21 @@ def test_a_static_gate_id_is_the_first_job_of_its_label() -> None:
         return StaticGate("scan", job, "run", (), (), "", (), ())
 
     assert shadow.gate_ids([gate("semgrep/scan/run"), gate("lint")]) == frozenset({"semgrep", "lint"})
+
+
+@pytest.mark.feature("lab-shadow-rows-delivered")
+def test_the_built_scheduler_delivers_one_shadow_row_with_its_gate_head_and_both_verdicts_to_clickhouse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clickhouse: ClickHouse
+) -> None:
+    environ = shadow_environ(tmp_path, monkeypatch, clickhouse.url)
+    checks = [completed_check("lint", "success"), completed_check("lab-shadow/lint", "failure", app=LAB_APP)]
+    consumer = Consumer([Delivery(check) for check in checks])
+    built = scheduler.build(environ, fake_redis(), LocalObjects(tmp_path / "objects"), consumer)
+    built.tick(1000)
+    assert clickhouse.inserted.wait(timeout=10)
+    received = list(clickhouse.received)
+    insert = "INSERT INTO swarm.lab_shadow FORMAT JSONEachRow"
+    assert [query for query, _ in received] == [shadow.TABLE.ddl(), shadow.TABLE.widen(), insert]
+    rows = [json.loads(line) for line in received[2][1].splitlines()]
+    verdicts = [(row["gate"], row["head"], row["lab_verdict"], row["actions_verdict"]) for row in rows]
+    assert verdicts == [("lint", HEAD_A, "fail", "pass")]
