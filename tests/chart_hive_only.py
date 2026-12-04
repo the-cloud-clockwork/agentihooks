@@ -1,5 +1,6 @@
 import subprocess
 import sys
+from copy import deepcopy
 from pathlib import Path
 
 import yaml
@@ -19,6 +20,8 @@ ALONE += ["--set", "workers.node=node-one", "--set", "hiveStorage.default.homes=
 TWO = '[{"name": "two", "credentialSecret": {"name": "two", "key": "credential"}}]'
 FULL = ["--set-json", f"workers.hives={TWO}", "--set", "worker.enabled=true", "--set", "worker.replicas=1"]
 FULL += ["--set-json", 'worker.command=["agentihooks"]']
+OWN = '[{"name": "two", "credentialSecret": {"name": "two", "key": "credential"}}, '
+OWN += '{"name": "three", "credentialSecret": {"name": "three", "key": "credential"}, "priorityClassName": "hive-own"}]'
 
 
 def documents(chart: str, *extra: str) -> list[dict]:
@@ -79,6 +82,18 @@ def pod_spec(document: dict) -> dict:
     return (spec.get("template") or {}).get("spec") or {}
 
 
+def hives(documents: list[dict]) -> list[dict]:
+    return [d for d in documents if d["kind"] == "Deployment" and "-worker-hive" in d["metadata"]["name"]]
+
+
+def without_priority(document: dict) -> dict:
+    if not hives([document]):
+        return document
+    unclassed = deepcopy(document)
+    pod_spec(unclassed).pop("priorityClassName", None)
+    return unclassed
+
+
 def priority_problems(chart: str) -> list[str]:
     paths = {"hive only": (1, ALONE), "default": (2, ["-f", f"{chart}/ci/kind-workers.yaml", *FULL])}
     found = []
@@ -90,15 +105,27 @@ def priority_problems(chart: str) -> list[str]:
             if "priorityClassName" in pod_spec(d)
         ]
         configured = documents(chart, *extra, "--set", f"workers.priorityClassName={PRIORITY}")
-        hives = [d for d in configured if d["kind"] == "Deployment" and "-worker-hive" in d["metadata"]["name"]]
-        if len(hives) != count:
-            found.append(f"the {path} release renders {len(hives)} hives, expected {count}")
-        for hive in hives:
-            if pod_spec(hive).pop("priorityClassName", None) != PRIORITY:
-                found.append(f"the {path} release hive {hive['metadata']['name']} lacks workers.priorityClassName")
-        if configured != unset:
+        classed = hives(configured)
+        if len(classed) != count:
+            found.append(f"the {path} release renders {len(classed)} hives, expected {count}")
+        found += [
+            f"the {path} release hive {hive['metadata']['name']} lacks workers.priorityClassName"
+            for hive in classed
+            if pod_spec(hive).get("priorityClassName") != PRIORITY
+        ]
+        if [without_priority(d) for d in configured] != unset:
             found.append(f"workers.priorityClassName changes more than the hive pod priority in the {path} release")
     return found
+
+
+def entry_problems(chart: str) -> list[str]:
+    rendered = documents(chart, "--set", f"workers.priorityClassName={PRIORITY}", "--set-json", f"workers.hives={OWN}")
+    found = {
+        d["metadata"]["name"].rsplit("-worker-hive", 1)[1]: pod_spec(d).get("priorityClassName")
+        for d in hives(rendered)
+    }
+    expected = {"": PRIORITY, "-two": PRIORITY, "-three": "hive-own"}
+    return [] if found == expected else [f"workers.hives entries carry priority classes {found}, expected {expected}"]
 
 
 def problems(chart: str) -> list[str]:
@@ -116,7 +143,7 @@ def problems(chart: str) -> list[str]:
     found += [
         f"the default release lost its {kind} {suffix}" for kind, suffix in SWARM if not matches(swarm, kind, suffix)
     ]
-    return found + example_problems(chart) + priority_problems(chart)
+    return found + example_problems(chart) + priority_problems(chart) + entry_problems(chart)
 
 
 if __name__ == "__main__":
