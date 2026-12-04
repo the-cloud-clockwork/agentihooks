@@ -55,17 +55,17 @@ def rerun(
     return run
 
 
-def rerun_rows(item: Unit) -> list[dict[str, Any]]:
-    """Return the flake rows a pass on the unit's first rerun writes, one per batch test."""
+def rerun_rows(item: Unit, runs: int = 2) -> list[dict[str, Any]]:
+    """Return the flake rows a pass on the unit's run number runs writes, one per batch test naming the run before."""
     return [
         {
             "test": test,
-            "errors": ["lab attempt 1 failed"],
+            "errors": [f"lab attempt {runs - 1} failed"],
             "tracebacks": [],
-            "attempts": 2,
+            "attempts": runs,
             "outcome": "flaky",
             "run": item.key,
-            "run_attempt": 2,
+            "run_attempt": runs,
         }
         for test in item.members
     ]
@@ -118,6 +118,21 @@ def test_a_test_unit_that_passes_on_its_rerun_is_stored_flaky_with_one_flake_row
     assert run.grade(HEAD_A).conclusion == "success"
     assert run.store.get(item.kind, item.key) == Verdict(item.kind, item.key, True, True, 3.0)
     assert stored_rows(run, item) == rerun_rows(item)
+    assert kept(run) == []
+
+
+@pytest.mark.feature("lab-rerun-flake-rows")
+def test_a_pass_after_two_failed_runs_writes_the_rows_of_the_last_failed_run(lab: Callable[..., Run]) -> None:
+    item = batch()
+    run = lab({HEAD_A: plan({"unit": (item,)})}, retries=Policy(failed=2))
+    run.push(HEAD_A)
+    run.tick(1000)
+    for at, outcome in ((1100, scheduler.FAILED), (1200, scheduler.FAILED), (1300, scheduler.PASSED)):
+        (grant,) = run.lease()
+        run.finish(grant, outcome, REPORT)
+        run.tick(at)
+    assert run.store.get(item.kind, item.key) == Verdict(item.kind, item.key, True, True, 3.0)
+    assert stored_rows(run, item) == rerun_rows(item, runs=3)
     assert kept(run) == []
 
 

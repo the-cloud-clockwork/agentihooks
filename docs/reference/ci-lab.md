@@ -4171,7 +4171,7 @@ redis-cli -u "$CI_LAB_REDIS_URL" SMEMBERS agentihooks-ci:disabled
 | `lab/grades/<run>/grade.json` | `evidence.record`, write once, called by the scheduler when it closes a grade | One grade run's evidence: its inputs and the units it used |
 | `lab/heads/<head>/<run>` | `evidence.record`, write once | An empty marker naming each grade run of a head commit |
 | `lab/uploads/<job>/report.json` and `log.txt` | A worker, through an [upload URL](#worker-uploads) | A leased job's report and log |
-| `lab/uploads/<job>/failed.jsonl` | The scheduler, write once, before a failed test job's rerun; removed when the job ends | The failed run's flake rows a [pass on the rerun](#a-pass-on-a-scheduler-rerun) writes |
+| `lab/uploads/<job>/failed.jsonl` | The scheduler, when a failed test job goes back to pending, replacing earlier rows; removed when the job ends with a result | The failed run's flake rows a [pass on the rerun](#a-pass-on-a-scheduler-rerun) writes |
 
 `<digest>` is the 64 hex digest at the end of the key, so `test-v1-<digest>` lands in
 `lab/test/<digest>/`. The schema version stays out of the path because the digest already covers
@@ -4949,19 +4949,21 @@ the run, `1` or `2`, while `UnitResult.attempts` counts reruns of the unit; with
 
 ### A pass on a scheduler rerun
 
-With `lab.retry.failed` above `0` the scheduler also reruns a failed unit as the same job. Before a
-failed test unit goes back to pending, it keeps the failed run's flake rows in
-`lab/uploads/<job>/failed.jsonl`: one row per batch test with the error `lab attempt <n> failed`,
-because the report of a red run names no failing test. It writes them before the rerun can start, since
-the rerun's worker replaces the job's `report.json`.
+With `lab.retry.failed` above `0` the scheduler also reruns a failed unit as the same job. When a
+failed test unit goes back to pending, the scheduler keeps that run's flake rows in
+`lab/uploads/<job>/failed.jsonl`, in place of any rows an earlier failed run kept: one row per batch
+test with the error `lab attempt <n> failed`, because the report of a red run names no failing test
+and the rerun's worker replaces the job's `report.json`. It reads them only when it takes the rerun's
+result in a later pass.
 
 - A pass on the rerun is stored with `flaky` set, and the unit's flakes object gets the kept rows
   with `outcome` `flaky`, `run` the unit key, and `attempts` and `run_attempt` the number of runs. A
   rerun report that carries flake rows of its own, from the in run retry, writes those rows instead.
 - A rerun that fails again is final and red, and writes no flake rows.
 - A lease that runs out keeps no rows, so a pass after a lost lease is not flaky.
-- A job that ran again removes its kept rows when it ends, so a fresh job under the same
-  `<head>:<kind>:<key>` id never reads them.
+- A job that ran again removes its kept rows when it ends with a result, so a fresh job under the
+  same `<head>:<kind>:<key>` id does not read them. A job a newer head drops before it ends leaves
+  them behind, as it leaves its uploads.
 
 Static gate and mutant units keep no rows: a pass on their rerun is stored as a plain pass.
 

@@ -1880,14 +1880,16 @@ class Scheduler:
                 self.objects.remove(failed_path(job.id))
 
     def _rerun(self, job: Job) -> bool:
-        """Move a finished job back to pending when the retry policy allows its outcome a rerun, a failed test job
-        keeping its flake rows first; return whether it moved."""
+        """Move a finished job back to pending when the retry policy allows its outcome a rerun, a failed test job then
+        keeping this run's flake rows in place of any an earlier run kept; return whether it moved. The scheduler reads
+        the kept rows only when it takes the rerun's result in a later pass."""
         result = UnitResult(job.outcome, job.attempts)
-        if decide(result, self.settings.retries) != "retry":
-            return False
-        if job.outcome == FAILED and job.unit.kind == expand_tests.KIND:
-            self.objects.write_once(failed_path(job.id), _failed_rows(job))
-        return self.queue.retry(job)
+        moved = decide(result, self.settings.retries) == "retry" and self.queue.retry(job)
+        if moved and job.outcome == FAILED and job.unit.kind == expand_tests.KIND:
+            path = failed_path(job.id)
+            self.objects.remove(path)
+            self.objects.write_once(path, _failed_rows(job))
+        return moved
 
     def _remember(self, job: Job, uploaded: tuple[dict[str, Any], bytes] | None, state: State) -> None:
         """Store the verdict of a graded job from the report and log its worker uploaded, write a flaky verdict's flake
