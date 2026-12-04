@@ -14,13 +14,20 @@ DIGEST = f"{os.sep}scripts{os.sep}swarm_ledger{os.sep}server_code.py"
 
 
 def registered_log(children: str) -> str | None:
+    import hashlib
+
+    key = "DEP_INPUTS_LOG_" + hashlib.sha256(children.encode()).hexdigest()[:16]
+    hint = os.environ.get(key)
+    if hint is not None and os.path.dirname(hint) == children:
+        return hint
     pid = os.getppid()
     try:
         while pid > 1:
-            registration = os.path.join(children, str(pid))
-            if os.path.isfile(registration):
-                with open(registration) as found:
-                    return found.read()
+            for suffix in ("", ".child"):
+                registration = os.path.join(children, f"{pid}{suffix}")
+                if os.path.isfile(registration):
+                    with open(registration) as found:
+                        return found.read()
             with open(f"/proc/{pid}/stat", "rb") as stat:
                 pid = int(stat.read().rpartition(b")")[2].split()[1])
     except (OSError, ValueError):
@@ -43,8 +50,14 @@ def digesting(frame: FrameType | None) -> bool:
 
 
 def follow(children: str, root: str) -> None:
+    import atexit
+    from pathlib import Path
+
     if (log := registered_log(children)) is None:
         return
+    registration = Path(children) / f"{os.getpid()}.child"
+    registration.write_text(log)
+    atexit.register(registration.unlink, missing_ok=True)
     descriptor = os.open(log, os.O_WRONLY | os.O_APPEND | os.O_CREAT)
     seen = set()
 

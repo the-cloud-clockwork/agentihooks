@@ -59,6 +59,7 @@ class DepInputs:
         self.setting_up = []
         self.escaping = {}
         self.children = folder / "children"
+        self.hint = "DEP_INPUTS_LOG_" + hashlib.sha256(str(self.children).encode()).hexdigest()[:16]
         self.child_log = self.children / f"{os.getpid()}-shared"
         self.registered_log: Path | None = None
         self.metadata_patches = pytest.MonkeyPatch()
@@ -78,23 +79,30 @@ class DepInputs:
         for name in ("stat", "lstat", "access"):
             self.metadata_patches.setattr(os, name, partial(self.metadata, getattr(os, name)))
 
-    def observe_fixtures(self) -> None:
-        from _pytest.fixtures import SubRequest
+    def observe_children(self) -> None:
+        import inspect
+        import subprocess
+        from functools import wraps
+        from typing import Any
 
-        finish = pytest.FixtureDef.finish
+        initialize = subprocess.Popen.__init__
+        signature = inspect.signature(initialize)
 
-        def tracked_finish(fixturedef: pytest.FixtureDef[object], request: SubRequest) -> None:
-            previous = self.registered_log
-            reads = self.fixture_reads.get(fixturedef)
-            if reads is not None:
-                self.register(min(reads[2]))
-            try:
-                finish(fixturedef, request)
-            finally:
-                if previous is not None:
-                    self.register(previous)
+        @wraps(initialize)
+        def start(process: Any, *args: Any, **options: Any) -> None:
+            owners = self.fixture_owners(sys._getframe(1))
+            log = min(self.fixture_reads[owners[-1]][2]) if owners else self.child_log
+            bound = signature.bind(process, *args, **options)
+            supplied = bound.arguments.get("env")
+            environment = dict(os.environ) if supplied is None else dict(supplied)
+            binary = any(isinstance(key, bytes) for key in environment)
+            environment.pop(self.hint, None)
+            environment.pop(os.fsencode(self.hint), None)
+            environment[os.fsencode(self.hint) if binary else self.hint] = os.fsencode(log) if binary else str(log)
+            bound.arguments["env"] = environment
+            initialize(*bound.args, **bound.kwargs)
 
-        self.metadata_patches.setattr(pytest.FixtureDef, "finish", tracked_finish)
+        self.metadata_patches.setattr(subprocess.Popen, "__init__", start)
 
     def metadata(self, operation: Callable[..., object], path: object, *args: object, **options: object) -> object:
         if isinstance(path, (str, bytes, os.PathLike)) and os.fsdecode(path).endswith((".py", ".pyc")):
@@ -175,7 +183,7 @@ class DepInputs:
         if event == "open":
             self.read(args[0], args[1], sys._getframe(1))
         elif event in ESCAPES and (self.current is not self.shared or self.collecting):
-            self.escape(self.current[1], event, sys._getframe(1))
+            self.escape(self.current[1], event, sys._getframe(1), args)
 
     def read(self, path: object, mode: object, frame: FrameType | None) -> None:
         test = self.current
@@ -221,10 +229,20 @@ class DepInputs:
             frame = frame.f_back
         return found
 
-    def escape(self, reasons: set[Reason], event: str, frame: FrameType | None) -> None:
+    def child_destination(self, event: str, args: tuple) -> Path:
+        if not args or event not in {"subprocess.Popen", "os.posix_spawn"}:
+            return self.child_log
+        environment = os.environ if args[-1] is None else args[-1]
+        hint = environment.get(self.hint) or environment.get(os.fsencode(self.hint))
+        if not isinstance(hint, (str, bytes)):
+            return self.child_log
+        path = Path(os.fsdecode(hint))
+        return path if path.parent == self.children else self.child_log
+
+    def escape(self, reasons: set[Reason], event: str, frame: FrameType | None, args: tuple = ()) -> None:
         owners = self.fixture_owners(frame)
-        if event == "subprocess.Popen":
-            log = self.registered_log or self.child_log
+        if event.startswith(("subprocess.", "os.")):
+            log = self.child_destination(event, args)
             for fixture in owners:
                 self.fixture_reads[fixture][2].add(log)
         reason = (event, self.origin(frame), any(fixture.scope != "function" for fixture in owners))
@@ -328,15 +346,11 @@ class DepInputs:
         self, fixturedef: pytest.FixtureDef[object], request: pytest.FixtureRequest
     ) -> Iterator[None]:
         self.fixture_reads[fixturedef] = (set(), set(), {self.children / f"{os.getpid()}-fixture-{uuid.uuid4().hex}"})
-        previous = self.registered_log
-        self.register(min(self.fixture_reads[fixturedef][2]))
         self.setting_up.append(fixturedef)
         try:
             yield
         finally:
             self.setting_up.pop()
-            if previous is not None:
-                self.register(previous)
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtest_makereport(self, item: pytest.Item) -> None:
@@ -435,7 +449,7 @@ def pytest_configure(config: pytest.Config) -> None:
     sys.addaudithook(plugin.audit)
     plugin.follow_children()
     plugin.observe_metadata()
-    plugin.observe_fixtures()
+    plugin.observe_children()
     config.pluginmanager.register(plugin, "dep-inputs")
 
 

@@ -675,6 +675,7 @@ def test_cached_fixture_nested_children_keep_their_resource_reads(
             "from pathlib import Path\nfrom tests.dep_inputs import DepInputs\n"
             "other = DepInputs(Path('other-inputs').resolve(), Path.cwd())\n"
             "other.follow_children()\n"
+            "other.observe_children()\n"
             "def pytest_sessionfinish():\n"
             "    try:\n"
             "        assert str(Path('setup.json').resolve()) in other.child_reads(other.child_log)\n"
@@ -686,9 +687,18 @@ def test_cached_fixture_nested_children_keep_their_resource_reads(
         "clean": "{'PATH': os.environ['PATH']}",
         "bytes": "{b'PATH': os.fsencode(os.environ['PATH'])}",
     }[environment]
+    invocation = (
+        "    with subprocess.Popen(command, -1, None, None, None, None, None, True, False, None, environment) as process:\n"
+        "        assert process.wait() == 0\n"
+        if environment == "bytes"
+        else "    subprocess.run(command, env=environment, check=True)\n"
+    )
     (tmp_path / "test_sample.py").write_text(
-        "import os, subprocess, sys, pytest\n"
-        f"def child(name):\n    subprocess.run([sys.executable, 'child.py', name], env={child_environment}, check=True)\n"
+        "import inspect, os, subprocess, sys, pytest\n"
+        "assert 'env' in inspect.signature(subprocess.Popen.__init__).parameters\n"
+        f"def child(name):\n    environment = {child_environment}\n"
+        "    before = None if environment is None else environment.copy()\n"
+        "    command = [sys.executable, 'child.py', name]\n" + invocation + "    assert environment == before\n"
         "@pytest.fixture(scope='session')\n"
         "def cached():\n    child('setup.json')\n    yield\n    child('teardown.json')\n"
         "def test_first(cached):\n    pass\n"
@@ -700,6 +710,26 @@ def test_cached_fixture_nested_children_keep_their_resource_reads(
     for name in ("test_first", "test_second"):
         assert resources <= set(rows[f"test_sample.py::{name}"]["files"])
     assert not resources.intersection(rows["test_sample.py::test_unrelated"]["files"])
+
+
+@pytest.mark.feature("mutation-stats-resource-reads")
+def test_cached_fixture_system_children_keep_computed_resource_reads(tmp_path: Path) -> None:
+    (tmp_path / "computed-input.json").write_text("resource")
+    (tmp_path / "test_sample.py").write_text(
+        "import os, shlex, sys, pytest\n"
+        "@pytest.fixture(scope='session')\n"
+        "def cached():\n"
+        "    code = \"from pathlib import Path; Path('computed-' + 'input.json').read_text()\"\n"
+        "    assert os.system(shlex.quote(sys.executable) + ' -c ' + shlex.quote(code)) == 0\n"
+        "def test_first(cached):\n    pass\n"
+        "def test_second(cached):\n    pass\n"
+        "def test_unrelated():\n    pass\n"
+    )
+    rows = {row["test"]: row for row in _recorded_inputs(tmp_path, ["test_sample.py"])}
+    for name in ("test_first", "test_second"):
+        assert "computed-input.json" in rows[f"test_sample.py::{name}"]["files"]
+        assert rows[f"test_sample.py::{name}"]["escapes"] is True
+    assert "computed-input.json" not in rows["test_sample.py::test_unrelated"]["files"]
 
 
 @pytest.mark.feature("mutation-stats-resource-reads")
