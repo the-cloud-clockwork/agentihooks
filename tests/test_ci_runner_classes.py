@@ -118,6 +118,34 @@ def test_a_routed_runner_must_carry_the_protected_actor_list():
     assert trust({"b.yml": workflow(runner)}) != []
 
 
+EXECUTE = f"{ci_runner_trust.EXECUTOR_FILE}/execute"
+ADMISSION = f"{ci_runner_trust.EXECUTOR_FILE}/admission"
+
+
+@pytest.mark.parametrize("cls", ["hosted", "dind", "light", "standard", "batch", "admitted"])
+def test_a_job_taking_its_runner_from_admission_elsewhere_is_red(cls: str) -> None:
+    elsewhere = {"b.yml": workflow("${{ needs.admission.outputs.runner }}")}
+    assert classes(elsewhere, {"b.yml/build": cls}) != []
+
+
+@pytest.mark.feature("runner-trust-executor-contract")
+def test_the_admitted_class_holds_only_the_protected_executor_job() -> None:
+    executor = {ci_runner_trust.EXECUTOR_FILE: ci_runner_trust.executor_contract()}
+    assert classes(executor, {ADMISSION: "hosted", EXECUTE: "admitted"}) == []
+    assert classes(executor, {ADMISSION: "light", EXECUTE: "admitted"}) == [f"{ADMISSION}: runner class must be hosted"]
+    assert classes(executor, {ADMISSION: "hosted", EXECUTE: "standard"}) == [
+        f"{EXECUTE}: runs-on must be ubuntu-latest or the routed standard runner"
+    ]
+    elsewhere = {"b.yml": workflow(ci_runner_trust.ADMITTED_RUNNER)}
+    assert classes(elsewhere, {"b.yml/build": "admitted"}) == [
+        "b.yml/build: only the protected executor job takes its runner from admission"
+    ]
+    hosted = {ci_runner_trust.EXECUTOR_FILE: {"jobs": {"execute": {"runs-on": "ubuntu-latest"}}}}
+    assert classes(hosted, {EXECUTE: "admitted"}) == [
+        f"{EXECUTE}: only the protected executor job takes its runner from admission"
+    ]
+
+
 @pytest.mark.parametrize("key", sorted(ci_runner_classes.PINNED_HOSTED))
 def test_publish_pages_release_protected_gate_and_reuse_stay_hosted(key):
     file, job = key.split("/")

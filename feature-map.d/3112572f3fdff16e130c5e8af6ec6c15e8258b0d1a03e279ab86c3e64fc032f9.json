@@ -1,0 +1,11 @@
+{
+  "id": "runner-trust-admit-command",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2940",
+  "behaviour": "python -m scripts.ci_runner_trust --admit reads only the runner environment and event file, asks the GitHub API with the App token as a bearer header and a ten second timeout, appends runner, repository and commit to GITHUB_OUTPUT and prints its reason. With no token or an HTTP error answer it appends ubuntu-latest.",
+  "seam": "scripts.ci_runner_trust.main with --admit through admit_command and _github",
+  "tests": [
+    "tests/test_ci_runner_trust.py::test_the_admit_command_writes_the_admission_outputs",
+    "tests/test_ci_runner_trust.py::test_the_admit_command_falls_back_to_hosted_without_proof"
+  ]
+}

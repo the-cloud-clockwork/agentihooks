@@ -1,6 +1,8 @@
 import argparse
 import json
 import re
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
@@ -21,6 +23,44 @@ GUARD = (
     "(github.triggering_actor != fromJSON(needs.runner-trust.outputs.queue_actor) || github.event_name == 'merge_group' || "
     "(github.event_name == 'push' && github.ref == 'refs/heads/dev'))"
 )
+EXECUTOR_FILE = "protected-execution.yml"
+EXECUTOR = f"the-cloud-clockwork/agentihooks/.github/workflows/{EXECUTOR_FILE}@refs/heads/main"
+EXECUTOR_INPUTS = frozenset({"pool", "run", "fetch-depth", "timeout-minutes"})
+ADMITTED_RUNNER = "${{ needs.admission.outputs.runner }}"
+ORGANIZATION = "the-cloud-clockwork"
+REPOSITORIES = frozenset({f"{ORGANIZATION}/agentihooks", f"{ORGANIZATION}/agentibrain-kernel"})
+APPS = {"agenticore-app[bot]": 265009420, "tcc-main-ci[bot]": 339839781}
+QUEUE_BOT = "github-merge-queue[bot]"
+PROTECTED = ("refs/heads/dev", "refs/heads/main")
+CLASS_POOLS = {"light": "anton-oss-light", "standard": "anton-oss", "batch": "anton-oss-batch"}
+ACTOR_EVENTS = frozenset({"push", "workflow_dispatch", "schedule", "release", "repository_dispatch"})
+HOSTED = "ubuntu-latest"
+API = "https://api.github.com"
+CALL_BUDGET = 32
+CHAIN_LIMIT = 10
+SHA = re.compile(r"[0-9a-f]{40}")
+LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}")
+Api = Callable[[str], tuple[int, Any]]
+
+
+@dataclass(frozen=True)
+class Source:
+    event: str
+    payload: dict[str, Any]
+    repository: str
+    sha: str
+    ref: str
+    actor: str
+    triggering_actor: str
+    workflow_ref: str
+
+
+@dataclass(frozen=True)
+class Admission:
+    runner: str
+    repository: str
+    sha: str
+    reason: str
 
 
 def loader_contract() -> dict[str, Any]:
@@ -59,6 +99,10 @@ def loader_contract() -> dict[str, Any]:
             }
         },
     }
+
+
+def executor_contract() -> dict[str, Any]:
+    return {}
 
 
 def validate_actors(actors: object) -> list[str]:
@@ -206,6 +250,14 @@ def check(workflows: dict[str, dict[Any, Any]], actors: object = None) -> list[s
                     f"{file}/{name}: runner trust requires protected actors, triggering actor, same repository and no target event"
                 )
     return problems
+
+
+def admit(source: Source, pool: str, api: Api) -> Admission:
+    return Admission(HOSTED, source.repository, source.sha, "")
+
+
+def admit_command(environ: Mapping[str, str]) -> int:
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:

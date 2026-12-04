@@ -131,6 +131,62 @@ def test_every_job_without_a_lane_is_named():
     ]
 
 
+ADMITTED = "${{ needs.admission.outputs.runner }}"
+UNLANED = "has no shared hosted lane concurrency group"
+
+
+def _executor() -> dict[Any, Any]:
+    return {
+        "name": "Protected execution",
+        "on": {"workflow_call": {"inputs": {"pool": {"type": "string", "required": True}}}},
+        "jobs": {
+            "admission": {"runs-on": "ubuntu-latest", "steps": [{"run": "true"}]},
+            "execute": {"needs": "admission", "runs-on": ADMITTED, "steps": [{"run": "true"}]},
+        },
+    }
+
+
+@pytest.mark.feature("branch-lanes-protected-executor")
+def test_the_protected_executor_needs_no_lane_and_asks_only_for_public_runners() -> None:
+    assert lanes.problems(_executor()) == []
+    assert lanes.runner_problems(_executor()) == []
+    assert lanes.grade(yaml.safe_dump(_executor())) == []
+
+
+@pytest.mark.feature("branch-lanes-protected-executor")
+@pytest.mark.parametrize(
+    ("change", "unlaned", "private"),
+    [
+        ("workflow lane", [], ADMITTED),
+        ("job lane", ["admission"], ADMITTED),
+        ("third job", ["admission", "execute", "extra"], ADMITTED),
+        ("other runner", ["admission", "execute"], "${{ needs.admission.outputs.label }}"),
+        ("other event", ["admission", "execute"], ADMITTED),
+        ("second trigger", ["admission", "execute"], ADMITTED),
+        ("self hosted admission", ["admission", "execute"], ADMITTED),
+    ],
+)
+def test_executor_lookalikes_are_still_graded(change: str, unlaned: list[str], private: str) -> None:
+    workflow = _executor()
+    jobs = workflow["jobs"]
+    if change == "workflow lane":
+        workflow["concurrency"] = LANED
+    elif change == "job lane":
+        jobs["execute"]["concurrency"] = LANED
+    elif change == "third job":
+        jobs["extra"] = {"runs-on": "ubuntu-latest"}
+    elif change == "other runner":
+        jobs["execute"]["runs-on"] = private
+    elif change == "other event":
+        workflow["on"] = {"workflow_call": {}, "push": {}}
+    elif change == "second trigger":
+        workflow[True] = {"workflow_dispatch": None}
+    else:
+        jobs["admission"]["runs-on"] = "anton-oss-light"
+    assert lanes.problems(workflow) == [f"job {name} {UNLANED}" for name in unlaned]
+    assert lanes.runner_problems(workflow) == [f"job execute asks for private runner label {private}"]
+
+
 def test_a_workflow_without_jobs_has_no_problem_and_a_non_mapping_is_refused():
     assert lanes.problems({"name": "Empty", "jobs": None}) == []
     assert lanes.problems({"name": "Empty"}) == []
