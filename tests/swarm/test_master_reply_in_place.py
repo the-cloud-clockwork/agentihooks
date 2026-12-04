@@ -21,6 +21,8 @@ CONFLICTS = (
     "operator's words from your pane:",
     "words typed in your pane go on the ledger",
     "relay operator words",
+    "answers at once with say",
+    "first ledger chat line",
 )
 
 
@@ -28,12 +30,26 @@ def assert_routes(text: str) -> None:
     text = " ".join(text.replace("`", "").split())
     assert LEDGER in text
     assert PANE in text
+    assert_no_conflicts(text)
+
+
+def assert_no_conflicts(text: str) -> None:
+    text = " ".join(text.replace("`", "").split())
     for wrong in CONFLICTS:
         assert wrong not in text
 
 
 @pytest.mark.feature("master-reply-in-place")
-@pytest.mark.parametrize("path", sorted(MASTER.rglob("*.md")))
+@pytest.mark.parametrize(
+    "path",
+    [
+        MASTER / "CLAUDE.md",
+        MASTER / ".claude/rules/master-role.md",
+        MASTER / ".claude/skills/swarm-master/SKILL.md",
+        ROOT / "profiles/package/skills/swarm-ledger/SKILL.md",
+        ROOT / "profiles/package/skills/take-master/SKILL.md",
+    ],
+)
 def test_each_master_instruction_source_has_the_same_reply_routes(path: Path) -> None:
     assert_routes(path.read_text())
 
@@ -43,10 +59,15 @@ def test_every_installed_master_instruction_has_the_same_reply_routes(world: dic
     world["install"]._save_state({})
     out = render.render_claude("master")
     assert out is not None
-    instructions = [out / "CLAUDE.md", *sorted((out / "skills/swarm-master").rglob("*.md"))]
-    assert out / "skills/swarm-master/SKILL.md" in instructions
-    for path in instructions:
-        assert_routes(path.read_text())
+    assert_routes((out / "CLAUDE.md").read_text())
+    for name in ("swarm-master", "swarm-ledger", "take-master"):
+        assert_routes((out / "skills" / name / "SKILL.md").read_text())
+    names = {path.name for path in (MASTER / ".claude/skills").iterdir() if path.is_dir()}
+    for name in names | {"swarm-ledger", "take-master"}:
+        directory = out / "skills" / name
+        assert (directory / "SKILL.md").is_file()
+        for path in sorted(directory.rglob("*.md")):
+            assert_no_conflicts(path.read_text())
 
 
 @pytest.mark.feature("master-reply-in-place")

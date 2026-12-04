@@ -151,12 +151,13 @@ def build_master(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
             if codex
             else []
         ),
-        "- Answer every operator chat message. Messages from the page reach this session as inbox messages from "
-        'operator: answer each with agentihooks msg reply <id> "<text>", which shows the answer under his comment '
-        "or chat line on the page and closes the message. Answer what the operator types in this pane here.",
+        "- For a message from ledger chat or a ledger comment, answer first on that same message with "
+        'agentihooks msg reply <id> "<text>", so the answer shows under his line.'
+        " A reply appears under the source comment or chat line.",
+        "- Answer a message typed in the master pane in the pane only; never post it or its answer to the ledger.",
         "- A message that needs no work, such as a thanks, a confirmation or a reply that asks for nothing, carries "
-        '--fyi: agentihooks msg send <address> --fyi "<text>", agentihooks msg reply <id> --fyi "<text>" or '
-        f'{me} say "<text>" --to <agent name> --fyi. Information closes on read or confirmed receipt. '
+        '--fyi: agentihooks msg send <address> --fyi "<text>", agentihooks msg reply <id> --fyi "<text>". '
+        "Information closes on read or confirmed receipt. "
         "After handling a confirmed work item, explicitly reply or close it with where the work went; "
         "keep unresolved work and proof checks open.",
         f'- Record progress through the api: {led} phase <phase id> done|open, {led} comment phases/<phase id> "<status>", '
@@ -196,8 +197,7 @@ def build_master(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
         f"- Give every new health finding a verdict once you have checked its evidence: {me} verdict <finding id> "
         f'{"|".join(VERDICTS)} --note "<why>". {me} status lists each finding with its id. A verdicted finding '
         "stays hidden for its cooldown, an hour by default, and comes back once only if its evidence grew.",
-        f'- Talk to agents with {me} say "<text>" --to <agent name>, eng or ci, and relay operator words with '
-        f'{me} send-message "<text>".',
+        '- Talk to agents with agentihooks msg send <agent name> "<text>".',
         "- When an engineer merges work that changes a page, check it in a real browser on localhost "
         f"(the ledger page link {me} url prints) with the playwright-cmd tools, tell the operator what you "
         "saw, then close the shared browser with browser_close.",
