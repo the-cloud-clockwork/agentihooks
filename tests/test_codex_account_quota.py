@@ -305,7 +305,9 @@ def test_next_account_is_open_placement_over_unrefused_accounts():
     pool = [CodexAccount("alpha", "AH_CX_TOKEN_alpha"), CodexAccount("beta", "AH_CX_TOKEN_beta")]
     quotas = {name: CodexQuota(NOW, "pro", seven_day=QuotaWindow(10.0, NOW + 6000)) for name in ("alpha", "beta")}
     assert agents_quota.next_account(pool, quotas, {"beta": 5}, NOW, env) == "beta"
-    assert agents_quota.next_account(pool, quotas, {"beta": 6}, NOW, env) == ""
+    assert agents_quota.next_account(pool, quotas, {"beta": 6}, NOW, env) == "beta"
+    spent = {**quotas, "beta": CodexQuota(NOW, "pro", seven_day=QuotaWindow(96.0, NOW + 6000))}
+    assert agents_quota.next_account(pool, spent, {}, NOW, env) == ""
     assert agents_quota.next_account(pool, {}, {}, NOW, env) == ""
 
 

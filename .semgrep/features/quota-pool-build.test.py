@@ -44,15 +44,3 @@ def _worker_cap_through_its_module(five, week, environ):
 
     # ok: worker-cap-exhaustion
     return session_bands.worker_cap(five, week, environ)
-
-
-def _account_capped_at_a_fixed_band():
-    # ruleid: no-account-session-cap
-    return session_bands.TOP_BAND
-
-
-def _account_open_until_exhausted(five, week):
-    from scripts import session_bands
-
-    # ok: no-account-session-cap
-    return session_bands.cap(five, week)

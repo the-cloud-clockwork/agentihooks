@@ -229,7 +229,7 @@ def test_route_reads_quotas_for_a_forced_account_and_refreshes_them_otherwise(mo
         lambda p, environ, now, run: calls.append(("fresh", p, environ, run)) or {"default": _quota(1.0, time.time())},
     )
     assert router._route(ENV, "alpha", runner, "") == (pool[1], "forced", 0, "?")
-    assert router._route(ENV, "", runner, "") == (pool[0], "open", 0, "6")
+    assert router._route(ENV, "", runner, "") == (pool[0], "open", 0, str(OPEN))
     assert calls == [("quotas", pool, ENV), ("fresh", pool, ENV, runner)]
 
 

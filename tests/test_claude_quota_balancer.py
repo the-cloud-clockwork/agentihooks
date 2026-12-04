@@ -1121,7 +1121,7 @@ def test_routing_fails_only_when_the_pool_and_the_api_are_both_closed(monkeypatc
 def test_a_reserved_account_is_used_before_the_api_at_weight_0(monkeypatch, tmp_path):
     env = {**_three(monkeypatch), "ANTHROPIC_API_KEY": "key", "AGENTIHOOKS_RESERVE_ACCOUNTS": "BEST,MID"}
     _weighted(monkeypatch, 0, cap=1)
-    assert _pick(env, tmp_path, {"LOW": 4}).account == "BEST"
+    assert _pick(env, tmp_path, {"LOW": 4}, exclude=["LOW"]).account == "BEST"
     assert _pick(env, tmp_path, {"LOW": 3}).account == "LOW"
 
 
@@ -1478,26 +1478,25 @@ def test_entry_is_fresh_rejects_a_non_dict_entry_even_when_it_looks_fresh() -> N
 
 
 @pytest.mark.feature("agenti-operator-launch-overflow")
-def test_an_operator_launch_takes_the_open_account_with_most_room_when_swarm_agents_fill_every_seat(
+def test_an_operator_launch_takes_the_account_with_the_fewest_sessions_however_busy(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     env = _three(monkeypatch)
-    full = {"BEST": 6, "MID": 6, "LOW": 4}
-    decision = balancer.select_launch_credential(env, cache_file=tmp_path / "c.json", sessions=full, now=1000)
-    assert (decision.account, decision.source) == ("BEST", "master overflow")
-    assert decision.credential == balancer.Credential("AH_CC_TOKEN_BEST", "b")
+    busy = {"BEST": 6, "MID": 6, "LOW": 4}
+    decision = balancer.select_launch_credential(env, cache_file=tmp_path / "c.json", sessions=busy, now=1000)
+    assert (decision.account, decision.source) == ("LOW", "cached")
+    assert decision.credential == balancer.Credential("AH_CC_TOKEN_LOW", "l")
 
 
 @pytest.mark.feature("agenti-operator-launch-overflow")
 @pytest.mark.parametrize("marker", ["AGENTIHOOKS_SWARM", "AGENTIHOOKS_SLOT_HIVE"])
-def test_a_swarm_or_hive_launch_keeps_the_session_cap_when_every_seat_is_full(
+def test_a_swarm_or_hive_launch_takes_a_busy_account_while_its_quota_lasts(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, marker: str
 ) -> None:
     env = {**_three(monkeypatch), marker: "x"}
-    full = {"BEST": 6, "MID": 6, "LOW": 4}
-    with pytest.raises(balancer.RoutingError) as raised:
-        balancer.select_launch_credential(env, cache_file=tmp_path / "c.json", sessions=full, now=1000)
-    assert str(raised.value) == "no Claude account has a free session under its quota band"
+    busy = {"BEST": 6, "MID": 6, "LOW": 4}
+    decision = balancer.select_launch_credential(env, cache_file=tmp_path / "c.json", sessions=busy, now=1000)
+    assert (decision.account, decision.sessions, decision.max_sessions) == ("LOW", 4, session_bands.OPEN)
 
 
 @pytest.mark.feature("agenti-operator-launch-overflow")
@@ -1510,7 +1509,7 @@ def test_an_operator_launch_takes_a_free_seat_the_normal_way(monkeypatch: pytest
 
 
 @pytest.mark.feature("agenti-operator-launch-overflow")
-def test_agenti_outside_a_swarm_launches_on_the_open_account_when_swarm_agents_fill_every_seat(
+def test_agenti_outside_a_swarm_launches_on_the_account_with_the_fewest_sessions_when_every_account_is_busy(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from scripts import install
@@ -1524,7 +1523,7 @@ def test_agenti_outside_a_swarm_launches_on_the_open_account_when_swarm_agents_f
     monkeypatch.setattr("scripts.deps_preflight.ensure", lambda: None)
     monkeypatch.setattr(install.shutil, "which", lambda name: "/opt/claude")
     monkeypatch.setattr(balancer, "route_requires_fable", lambda *args: False)
-    monkeypatch.setattr("hooks.context.account_sessions.sessions_by_account", lambda: {"BEST": 6, "MID": 6, "LOW": 6})
+    monkeypatch.setattr("hooks.context.account_sessions.sessions_by_account", lambda: {"BEST": 6, "MID": 6, "LOW": 5})
     launched: dict[str, str] = {}
 
     def execvpe(binary: str, argv: list[str], env: dict[str, str]) -> None:
@@ -1534,9 +1533,9 @@ def test_agenti_outside_a_swarm_launches_on_the_open_account_when_swarm_agents_f
     monkeypatch.setattr(install.os, "execvpe", execvpe)
     with pytest.raises(RuntimeError, match="^exec reached$"):
         install.cmd_claude([])
-    assert launched == {"binary": "/opt/claude", "token": "b"}
+    assert launched == {"binary": "/opt/claude", "token": "l"}
     assert capsys.readouterr().out == (
-        "[agenti] account=BEST routing_left=80% 5h_left=90% 7d_left=80% source=master overflow\n"
+        f"[agenti] account=LOW routing_left=30% 5h_left=50% 7d_left=30% sessions=5/{session_bands.OPEN} source=cached\n"
     )
 
 
@@ -1549,9 +1548,9 @@ def test_an_operator_launch_skips_an_account_under_five_percent_of_its_five_hour
     low = balancer.parse_probe("LOW", _stream(0.50, 0.70), 100)
     monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([tired, mid, low], "cached"))
     env = {"AH_CC_TOKEN_TIRED": "t", "AH_CC_TOKEN_MID": "m", "AH_CC_TOKEN_LOW": "l"}
-    full = {"TIRED": 0, "MID": 6, "LOW": 4}
-    decision = balancer.select_launch_credential(env, cache_file=tmp_path / "c.json", sessions=full, now=1000)
-    assert (decision.account, decision.source) == ("MID", "master overflow")
+    busy = {"TIRED": 0, "MID": 6, "LOW": 4}
+    decision = balancer.select_launch_credential(env, cache_file=tmp_path / "c.json", sessions=busy, now=1000)
+    assert (decision.account, decision.source) == ("LOW", "cached")
 
 
 @pytest.mark.feature("agenti-operator-launch-overflow")
