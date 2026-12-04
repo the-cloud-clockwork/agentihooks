@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1379 · 2026-12-04
+
+### 2026-12-04 · 2fb9b8bfefcc · #14945 · @agenticore-app
+
+**Run spawn room tick assertions on the injected lane clock**
+
+This change fixes flaky spawn room tests that previously relied on real pool worker startup time, which could eat into short lane budgets on busy CI runners and cause intermittent failures. By driving tick assertions off injected lane and context clocks instead, tests now get deterministic, intended reserve outcomes regardless of runner speed. A new checker fixture also verifies deadline remaining bounds whether collected directly or through helper callbacks, guarding future queue tests. Production timing and spawn reservation logic are untouched; only test infrastructure changes.
+
 ## v2.17.1378 · 2026-12-04
 
 ### 2026-12-04 · 798b64343206 · #14983 · @nestorcolt
