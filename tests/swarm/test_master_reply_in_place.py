@@ -42,6 +42,7 @@ def test_each_master_instruction_source_has_the_same_reply_routes(path: Path) ->
 def test_every_installed_master_instruction_has_the_same_reply_routes(world: dict[str, Any]) -> None:
     world["install"]._save_state({})
     out = render.render_claude("master")
+    assert out is not None
     instructions = [out / "CLAUDE.md", *sorted((out / "skills/swarm-master").rglob("*.md"))]
     assert out / "skills/swarm-master/SKILL.md" in instructions
     for path in instructions:
