@@ -2653,13 +2653,13 @@ class MirrorExpander:
         head: Mapping[str, str],
         since: str,
         manifest: dict[str, Any] | None = None,
-        contents: dict[str, bytes] | None = None,
+        contents: Mapping[str, bytes] | None = None,
     ) -> dict[str, list[Unit]]:
         """Return the mutation units of a hotfix, ordinary or plant pull request head, or none when they cannot be
         built without waiting or failing: no dependency manifest stored on the base's first parent chain, its fetch
         still running or unanswered, or an error that would leave any other head unexpanded, so mutation never holds
         the grade of the head's other gates nor leaves it unexpanded. A plant passes the manifest and file contents
-        its test units already read, so it asks for its manifest and reads its files once."""
+        its test units read."""
         try:
             found = manifest if manifest is not None else self._manifest(mirror, request)
             read = contents if contents is not None else self._contents(mirror, head)

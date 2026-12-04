@@ -59,7 +59,8 @@ def test_a_plant_pull_request_head_runs_its_test_units_and_names_the_mutants_of_
     port = fixtures.Port(fixtures.SUITE_MANIFEST)
     found = port.expander(tmp_path).expand(replace(suite.request(Priority.PULL_REQUEST), plant=True))
     mutation = fixtures._mutation_gates(suite, suite.head, {"scripts/alpha.py": [6]}, TRACED, COVERED)
-    assert {job: found.gates.get(job) for job in mutation} == mutation
+    assert mutation
+    assert {job: found.gates[job] for job in MUTATION_JOBS} == {job: mutation.get(job, ()) for job in MUTATION_JOBS}
     assert "unit" in found.gates
     assert port.asked == [(suite.remote, [suite.base, suite.seed])]
 
@@ -69,7 +70,7 @@ def test_a_plant_pull_request_head_runs_its_test_units_and_names_the_mutants_of_
 @pytest.mark.parametrize(
     "error",
     [SyntaxError("cannot parse"), subprocess.CalledProcessError(128, ["git", "worktree", "add"]), KeyError("units")],
-    ids=["syntax", "checkout", "manifest"],
+    ids=["syntax", "checkout", "key"],
 )
 def test_a_plant_pull_request_head_whose_mutation_units_fail_to_build_keeps_its_test_units(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
