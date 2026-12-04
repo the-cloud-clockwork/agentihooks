@@ -1024,6 +1024,20 @@ def test_a_target_workflow_never_calls_protected_execution(events: object) -> No
             },
             ["target.yml/call"],
         ),
+        (
+            {
+                "target.yml": local("guarded.yml", "pull_request_target"),
+                "guarded.yml": {
+                    "on": {"workflow_call": {}},
+                    "jobs": {
+                        "runner-trust": {"uses": ci_runner_trust.LOADER},
+                        "unit": {**caller()["jobs"]["unit"], "needs": ["runner-trust"], "if": GUARD},
+                        "build": {"runs-on": "anton-oss", "needs": ["runner-trust"], "if": GUARD, "steps": []},
+                    },
+                },
+            },
+            ["guarded.yml/unit", "guarded.yml/build"],
+        ),
     ],
 )
 def test_a_target_workflow_never_reaches_protected_execution_through_local_workflows(
@@ -1106,11 +1120,13 @@ def test_the_admission_client_answers_a_redirect_without_following_it(monkeypatc
         def do_GET(self) -> None:
             seen.append((self.path, self.headers.get("Authorization")))
             moved = self.path.endswith("/members/nestorcolt")
+            body = b'{"message": "moved"}' if moved else b""
             self.send_response(302 if moved else 204)
             if moved:
                 self.send_header("Location", "/orgs/the-cloud-clockwork/public_members/nestorcolt")
-            self.send_header("Content-Length", "0")
+            self.send_header("Content-Length", str(len(body)))
             self.end_headers()
+            self.wfile.write(body)
 
         def log_message(self, format: str, *args: Any) -> None:
             return None

@@ -10,7 +10,7 @@ from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
-from typing import IO, Any, cast
+from typing import Any, cast
 
 ACTORS = ".github/workflows/trusted-actors.json"
 LOADER = "the-cloud-clockwork/agentihooks/.github/workflows/runner-trust.yml@dev"
@@ -390,7 +390,6 @@ def check(workflows: dict[str, dict[Any, Any]], actors: object = None) -> list[s
     problems.extend(_executor_problems(workflows))
     targeted = _targeted(workflows)
     for file, workflow in workflows.items():
-        events = _events(workflow)
         jobs = workflow.get("jobs", {})
         for name, job in jobs.items():
             uses = job.get("uses", "")
@@ -402,7 +401,7 @@ def check(workflows: dict[str, dict[Any, Any]], actors: object = None) -> list[s
                 continue
             if _trusted_runner(job, actors):
                 continue
-            if "pull_request_target" in events or not _guarded(job, jobs):
+            if file in targeted or not _guarded(job, jobs):
                 problems.append(
                     f"{file}/{name}: runner trust requires protected actors, triggering actor, same repository and no target event"
                 )
@@ -548,21 +547,14 @@ def admit(source: Source, pool: str, api: Api, actors: Collection[str]) -> Admis
     return Admission(runner, source.repository, source.sha, "admitted")
 
 
-class _NoRedirects(urllib.request.HTTPRedirectHandler):
-    def redirect_request(
-        self,
-        req: urllib.request.Request,
-        fp: IO[bytes],
-        code: int,
-        msg: str,
-        headers: http.client.HTTPMessage,
-        newurl: str,
-    ) -> None:
-        return None
-
-
 def _github(token: str) -> Api:
-    opener = urllib.request.build_opener(_NoRedirects)
+    opener = urllib.request.OpenerDirector()
+    for handler in (
+        urllib.request.HTTPSHandler(),
+        urllib.request.HTTPDefaultErrorHandler(),
+        urllib.request.HTTPErrorProcessor(),
+    ):
+        opener.add_handler(handler)
 
     def call(path: str) -> tuple[int, Any]:
         if not token:
