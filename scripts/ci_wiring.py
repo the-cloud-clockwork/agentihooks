@@ -62,7 +62,9 @@ def on_pull_requests(job: dict[str, Any]) -> bool:
 def load(root: Path) -> dict[str, dict[Any, Any]]:
     folder = root / ".github/workflows"
     paths = sorted([*folder.glob("*.yml"), *folder.glob("*.yaml")])
-    return {path.name: yaml.safe_load(path.read_text()) or cast(dict[Any, Any], {}) for path in paths}
+    return {
+        path.name: yaml.load(path.read_text(), Loader=yaml.CSafeLoader) or cast(dict[Any, Any], {}) for path in paths
+    }
 
 
 def _gate_problems(file: str, workflow: dict[Any, Any], events: tuple[str, ...]) -> list[str]:

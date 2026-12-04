@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from scripts import ci_gate_queue, ci_reuse, ci_runner_trust, ci_wiring, gate_protected
+from tests.ci.lab_wiring import legacy_lab_wiring
 
 pytestmark = pytest.mark.unit
 
@@ -53,6 +54,7 @@ def _forms() -> tuple[Workflows, Workflows, ci_wiring.Wiring, dict[str, Any]]:
     summary = _summary(workflows)
     summary["run"] = summary["run"].replace(ci_reuse.QUEUE_LAB_VERDICT, ci_reuse.LAB_VERDICT)
     config = json.loads((_ROOT / ci_wiring.CONFIG).read_text())
+    legacy_lab_wiring(workflows, config)
     actors = json.loads((_ROOT / ci_runner_trust.ACTORS).read_text())
     return workflows, copy.deepcopy(workflows), config, actors
 
