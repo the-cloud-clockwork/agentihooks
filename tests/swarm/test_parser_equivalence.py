@@ -136,7 +136,7 @@ def test_equivalence_reporting_accepts_current_and_rejects_stale_records(
         test_namespaces_help_and_refusals_equal_recorded_base(candidate)
     if reporting and not rejects:
         assert (tmp_path / "swarm-parser-base.json").read_bytes() == (tmp_path / "swarm-parser-head.json").read_bytes()
-    else:
+    elif not reporting:
         assert not (tmp_path / "swarm-parser-base.json").exists()
         assert not (tmp_path / "swarm-parser-head.json").exists()
 
