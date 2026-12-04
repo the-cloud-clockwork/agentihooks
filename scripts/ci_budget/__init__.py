@@ -22,6 +22,7 @@ BUDGETS = {
     "reuse": 30,
     "split": 90,
     "select": 120,
+    "lab-authority": 60,
     "lab-verdict": 60,
     "unit": 300,
     # Merge queue only, after a lost runner; stage budgets grade push and dispatch runs.
@@ -35,6 +36,7 @@ BUDGETS = {
     "lint-actions": 240,
     "docs": 120,
     "sonar": 240,
+    "sonar-prepare": 120,
     "sonar-after-unit": 570,
     "dep-manifest": 120,
     "coverage-ratchet": 90,

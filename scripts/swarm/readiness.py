@@ -123,19 +123,21 @@ class Source:
         )
 
 
-def ready(task: dict, rows: dict, doc: dict, graph: dict, fix: str, admitted_queue: Any = freeze.UNCACHED) -> bool:
+def ready(
+    task: dict, rows: dict, doc: dict, graph: dict, fix: str, admitted_queue: Any = freeze.UNCACHED, slug: str = ""
+) -> bool:
     return (
         task.get("state") == "open"
         and not task.get("out_of_scope")
         and not task.get("merged_into")
-        and not claim_hold.holds(task, rows, doc, graph, fix, admitted_queue)  # pyright: ignore[reportUnknownArgumentType]
+        and not claim_hold.holds(task, rows, doc, graph, fix, admitted_queue, slug)  # pyright: ignore[reportUnknownArgumentType]
     )
 
 
 def claimable(task: dict, lane: str, view: Snapshot) -> bool:
     return (
         task.get("lane") == lane
-        and ready(task, view.rows, view.doc, view.graph, view.fix, admitted_queue=view.admitted)
+        and ready(task, view.rows, view.doc, view.graph, view.fix, admitted_queue=view.admitted, slug=view.slug)
         and not view.claimed(task["id"])
         and view.admits(task)
     )
@@ -329,8 +331,8 @@ def withdrawal(event: Envelope, view: Snapshot) -> str:
         return f"it is at generation {generation(task)}"
     if task.get("lane") != event.data["lane"]:
         return f"it moved to lane {task.get('lane')}"
-    if not ready(task, view.rows, view.doc, view.graph, view.fix):
-        return claim_hold.hold(task, view.rows, view.doc, view.graph, view.fix) or "it is not ready"
+    if not ready(task, view.rows, view.doc, view.graph, view.fix, slug=view.slug):
+        return claim_hold.hold(task, view.rows, view.doc, view.graph, view.fix, view.slug) or "it is not ready"
     return "" if view.admits(task) else "a release or apply wait holds it"
 
 

@@ -42,14 +42,6 @@ def cap(five_left: float | None, week_left: float | None) -> int | None:
     return min(week, five_hour_cap(five_left))
 
 
-def scaled_cap(five_left: float | None, week_left: float | None, ceiling: int) -> int | None:
-    banded = cap(five_left, week_left)
-    if not banded:
-        return banded
-    left = min(window for window in (five_left, week_left) if window is not None)
-    return min(ceiling, max(banded, int(ceiling * left / 100)))
-
-
 def hive_ceiling(environ: Mapping[str, str]) -> int:
     try:
         return max(0, int(environ.get(HIVE_CEILING_ENV) or HIVE_CEILING))
@@ -58,8 +50,15 @@ def hive_ceiling(environ: Mapping[str, str]) -> int:
 
 
 def worker_cap(five_left: float | None, week_left: float | None, environ: Mapping[str, str]) -> int | None:
-    """The live sessions one Claude subscription takes for swarm workers, read alike by hub admission and hive spawn."""
-    return scaled_cap(five_left, week_left, hive_ceiling(environ))
+    """A worker session runs until its quota is exhausted; only the host ceiling still bounds it. None without a
+    week reading, 0 once the week floor or the five hour handoff margin is crossed, else the ceiling."""
+    if week_left is None:
+        return None
+    if week_left < WEEK_FLOOR:
+        return 0
+    if five_left is not None and five_left < HANDOFF_FIVE:
+        return 0
+    return hive_ceiling(environ)
 
 
 def upcoming(resets_at: float | None, now: float) -> float | None:

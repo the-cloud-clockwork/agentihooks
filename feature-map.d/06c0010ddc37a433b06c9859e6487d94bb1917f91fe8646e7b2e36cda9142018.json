@@ -1,0 +1,12 @@
+{
+  "id": "pr-shards-lab-authority-quick",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-pr-shards-lab-authority-quick",
+  "behaviour": "Unit shards read protected lab authority independently of the lab verdict wait while preserving their gate conditions and the final lab verdict checks.",
+  "seam": "Tests workflow authority prefix and unit shard dependencies",
+  "tests": [
+    "tests/ci/test_pr_shards_lab_authority.py::test_shards_preserve_their_gate_decisions",
+    "tests/ci/test_pr_shards_lab_authority.py::test_quick_authority_reads_only_the_protected_prefix",
+    "tests/ci/test_pr_shards_lab_authority.py::test_shards_become_ready_without_the_lab_verdict_wait"
+  ]
+}

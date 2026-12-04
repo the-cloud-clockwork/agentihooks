@@ -22,7 +22,7 @@ def test_only_pull_request_scans_size_jvm_processors_to_the_cpu_limit(tmp_path: 
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     python = bin_dir / "python"
-    python.write_text('#!/usr/bin/env bash\nset -euo pipefail\nprintf "%s\\n" 2\n')
+    python.write_text('#!/usr/bin/env bash\nset -euo pipefail\nprintf "%s\\n" 7\n')
     python.chmod(0o755)
     result = subprocess.run(
         ["bash", "-euo", "pipefail", "-c", step["run"]],
@@ -46,6 +46,8 @@ def test_only_pull_request_scans_size_jvm_processors_to_the_cpu_limit(tmp_path: 
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    options = (tmp_path / "scanner-options").read_text()
-    assert ("-XX:ActiveProcessorCount=2" in options) is capped
+    options = (tmp_path / "scanner-options").read_text().split()
+    processors = [option for option in options if option.startswith("-XX:ActiveProcessorCount")]
+    assert processors == (["-XX:ActiveProcessorCount=7"] if capped else [])
     assert "-Xmx3g" in options
+    assert f"-Xlog:gc:file={tmp_path}/sonar-gc.log" in options

@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _job():
-    return yaml.safe_load((ROOT / ".github/workflows/proofs.yml").read_text())["jobs"]["tests"]
+    return yaml.safe_load((ROOT / ".github/workflows/proofs.yml").read_text())["jobs"]["tests-leg"]
 
 
 def test_proof_dependencies_use_the_baked_playwright_constraint():

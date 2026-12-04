@@ -18,6 +18,9 @@ from scripts.tick.steps import agents as agents_step
 from tests.helpers import store_seed
 from tests.helpers.narrow_ledger import DocLedger
 from tests.swarm.test_readiness import doc, snapshot, task
+from tests.swarm_ledger.test_stacked_branch_readiness import Branches, branches
+
+published_remote = branches
 
 SLUG = "sw"
 
@@ -547,18 +550,31 @@ def test_a_task_whose_dependencies_are_done_is_admitted_with_an_empty_stack_base
         ),
     ],
 )
-def test_a_task_on_an_open_dependency_stacks_on_its_branch_by_the_stored_origin(rig, branch_repo, stacked):
+def test_a_task_on_an_open_dependency_stacks_on_its_branch_by_the_stored_origin(
+    rig: SimpleNamespace, branch_repo: str, stacked: dict[str, str], published_remote: Branches
+) -> None:
+    from scripts.swarm import stack
+
+    published_remote.origin = stack.repo_key(branch_repo)
+    published_remote.ahead = {f"repos/{published_remote.origin.split('/', 1)[1]}/compare/dev...feat-two": 1}
     rig.store.update(SLUG, repo_origin="github.com/acme/app")
     rig.rows["t2"].update(state="pr", branch="feat-two", branch_repo=branch_repo)
     rig.rows["t1"]["depends_on"] = ["t2"]
+    rig.rows["t1"]["repositories"] = [published_remote.repository]
 
     assert rig.admitter.admit(SLUG, ask())["task"]["stack_base"] == [stacked]
 
 
-def test_a_swarm_without_a_stored_origin_compares_with_its_checkout_origin(rig, monkeypatch):
-    from scripts.swarm import stack
+def test_a_swarm_without_a_stored_origin_compares_with_its_checkout_origin(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, published_remote: Branches
+) -> None:
+    from scripts.hive import daemon
+    from scripts.swarm import dependency_branches, stack
 
+    published_remote.ahead = {"repos/acme/app/compare/dev...feat-two": 1}
     monkeypatch.setattr(stack, "origin_key", lambda repo: {"/repo": "github.com/acme/app"}.get(repo, ""))
+    monkeypatch.setattr(daemon, "origin", lambda repo: stack.origin_key(str(repo)))
+    monkeypatch.setattr(dependency_branches.store, "connect", lambda: rig.store)
     rig.rows["t2"].update(state="pr", branch="feat-two", branch_repo="git@github.com:acme/app.git")
     rig.rows["t1"]["depends_on"] = ["t2"]
 

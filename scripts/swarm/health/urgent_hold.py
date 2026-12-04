@@ -41,7 +41,7 @@ def observe(store: RedisStore, slug: str, doc: dict[str, Any], at: int) -> dict[
         why = (
             BLOCKED_WHY
             if task["state"] == BLOCKED
-            else claim_hold.urgent(task, rows, doc, graph, fix)
+            else claim_hold.urgent(task, rows, doc, graph, fix, slug)
             or lab(task)
             or (not released(task) and RELEASE.format(**task))
             or full()
