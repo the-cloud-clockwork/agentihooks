@@ -34,6 +34,7 @@ NOT_EMPTY = "the restore target already holds an agentihooks stream; restore int
 SHIFTED = "a restored message landed on another sequence than the captured one; the restore stopped"
 
 
+@dataclass(frozen=True)
 class Server:
     url: str
     credentials: str | None = None
