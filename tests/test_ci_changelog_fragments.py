@@ -196,7 +196,7 @@ def test_every_pull_request_run_grades_the_fragments_once_with_the_protected_gra
 def _admitted(jobs: dict[str, Any], leg: str, host: str, result: str, scope: str) -> bool:
     passed = SimpleNamespace(result="success", outputs=SimpleNamespace(scope=scope, sonar="run", authoritative=""))
     failed = SimpleNamespace(result=result, outputs=SimpleNamespace(scope="", sonar="", authoritative=""))
-    needs = {name: failed if name == host else passed for name in jobs[leg]["needs"]}
+    needs = {name: failed if name == host and result != "success" else passed for name in jobs[leg]["needs"]}
     return enabled(jobs[leg]["if"], "pull_request", needs)
 
 
