@@ -245,9 +245,9 @@ STAGES = ("captured", "wiped", "restored", "verified", "reconcile-requested", "r
 
 def staged(records: list[dict]) -> bool:
     """Whether every restore stage was journalled, the capture's own time first, in drill order."""
-    captured = _last(records, "captured")
-    times = [captured.get("at"), *(_last(records, kind).get("t") for kind in STAGES)]
-    return None not in times and times == sorted(times)
+    stamps = [_last(records, "captured").get("at"), *(_last(records, kind).get("t") for kind in STAGES)]
+    times = [stamp for stamp in stamps if stamp is not None]
+    return len(times) == len(stamps) and times == sorted(times)
 
 
 def unfinished(records: list[dict], runs: list[dict], at: int) -> dict[str, str]:
