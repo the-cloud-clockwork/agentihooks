@@ -1,6 +1,7 @@
 import ast
 import importlib
 import importlib.util
+import inspect
 import json
 import os
 import re
@@ -364,16 +365,20 @@ def _top_classes(path: Path) -> set[str]:
     return {node.name for node in ast.parse(path.read_text()).body if isinstance(node, ast.ClassDef)}
 
 
-def _lab_attribute(dotted: str) -> object:
-    parts = dotted.removeprefix("scripts.ci_lab.").split(".")
-    if importlib.util.find_spec(f"scripts.ci_lab.{parts[0]}") is None:
-        homes = [path.stem for path in sorted(LAB.glob("*.py")) if parts[0] in _top_classes(path)]
-        assert len(homes) == 1, (dotted, homes)
-        parts = [homes[0], *parts]
-    owner: object = importlib.import_module(f"scripts.ci_lab.{parts[0]}")
-    for part in parts[1:]:
-        assert hasattr(owner, part), dotted
-        owner = getattr(owner, part)
+def _lab_path(dotted: str) -> tuple[str, list[str]]:
+    first, *rest = dotted.removeprefix("scripts.ci_lab.").split(".")
+    if importlib.util.find_spec(f"scripts.ci_lab.{first}") is not None:
+        return f"scripts.ci_lab.{first}", rest
+    homes = [path.stem for path in sorted(LAB.glob("*.py")) if first in _top_classes(path)]
+    assert len(homes) == 1, (dotted, homes)
+    return f"scripts.ci_lab.{homes[0]}", [first, *rest]
+
+
+def _attribute(module: str, names: list[str]) -> object:
+    owner: object = importlib.import_module(module)
+    for name in names:
+        assert hasattr(owner, name), (module, names)
+        owner = getattr(owner, name)
     return owner
 
 
@@ -388,6 +393,8 @@ def test_the_lab_series_table_names_a_lab_setter_in_each_row_and_no_stale_shadow
         names = SETTER.findall(setters)
         assert names, cell
         for name in names:
-            assert callable(_lab_attribute(name)), name
+            module, attributes = _lab_path(name)
+            setter = _attribute(module, attributes)
+            assert inspect.isfunction(setter) and setter.__module__ == module, name
     page = " ".join(DOC.read_text().split())
     assert [claim for claim in STALE_SHADOW_CLAIMS if claim in page] == []
