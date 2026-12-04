@@ -8,6 +8,7 @@
     "tests/hive/test_spoke.py::test_an_admission_answered_in_time_is_given_back_when_the_trailing_minute_pod_load_has_no_room",
     "tests/hive/test_spoke.py::test_an_admission_asked_again_is_given_back_when_the_trailing_minute_pod_load_has_no_room",
     "tests/hive/test_spoke.py::test_a_launch_inside_the_trailing_minute_still_counts_as_starting_after_the_spoke_has_read_since",
+    "tests/hive/test_spoke.py::test_a_launch_reading_shows_its_trailing_window_as_the_seconds_since_its_oldest_sample",
     "tests/hive/test_spoke.py::test_every_launch_reading_logs_the_pod_load_it_judged_the_starting_launches_and_the_room",
     "tests/hive/test_spoke.py::test_a_spoke_without_its_hive_count_spawns_with_no_launch_reading_line",
     "tests/hive/test_spoke.py::test_the_trailing_minute_starts_at_the_newest_sample_a_minute_old_or_else_the_oldest",

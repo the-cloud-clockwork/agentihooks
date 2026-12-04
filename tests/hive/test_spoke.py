@@ -794,6 +794,15 @@ def test_a_launch_inside_the_trailing_minute_still_counts_as_starting_after_the_
 
 
 @pytest.mark.feature("hive-spoke-trailing-minute-room")
+def test_a_launch_reading_shows_its_trailing_window_as_the_seconds_since_its_oldest_sample() -> None:
+    from scripts.hive.spoke import _pod_shown
+
+    measured = {**pod_reading(90_520, 300_000_000, 5.0), "trailing_pod_load": 4.5, "pod_load_since": 30_000}
+
+    assert _pod_shown(measured) == "pod load 5.00, trailing 4.50 over 61 s"
+
+
+@pytest.mark.feature("hive-spoke-trailing-minute-room")
 @pytest.mark.parametrize(
     ("measured", "shown", "outcome"),
     [
