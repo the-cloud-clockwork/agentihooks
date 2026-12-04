@@ -553,7 +553,9 @@ def test_a_kept_split_whose_head_lacks_a_fitting_direct_test_is_cut_again(tmp_pa
     assert sorted(node for chosen in split["slices"] for node in chosen) == ["a", "b", "fast"]
 
 
-def test_splits_cover_untimed_tests_cap_at_ten_slices_and_reach_the_refined_plan(tmp_path, monkeypatch):
+def test_splits_cover_untimed_tests_cap_at_ten_slices_and_reach_the_refined_plan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts.ci_mutation import measured
     from scripts.ci_mutation.stats import SharedStats, stats_key, write_part
 
@@ -573,7 +575,7 @@ def test_splits_cover_untimed_tests_cap_at_ten_slices_and_reach_the_refined_plan
     write_part(stats.group(0).folder / "part-0.json", stats_key("head", selected), (0, 1), results)
     refined = measured.refine_plan(tmp_path, selected, stats)
     assert list(refined["splits"]) == ["scripts.sample.x_f"]
-    assert len(refined["assignments"]) >= 10 and refined["shards"] > 10
+    assert len(refined["assignments"]) >= 10 and refined["shards"] == 10
     assert max(refined["shard_worker_seconds"]) <= 4 * 1080
     assert all(len(shards) == 10 for shards in refined["assignments"].values())
 
@@ -790,8 +792,8 @@ def test_measured_cli_fails_at_plan_time_when_the_shard_ceiling_cannot_fit_the_b
     assert (
         "::error title=Mutation plan over budget::The slowest mutation shard needs 31000 worker seconds,"
         " 10333 seconds on 3 workers, against the 1080 second shard budget less 180 seconds of setup. The change"
-        " needs 310000 worker seconds and 12 shards in 2 waves of 6 runners hold at most 32400, so split it into"
-        " at least 10 pull requests." in text
+        " needs 310000 worker seconds and 6 shards in 2 waves of 3 runners hold at most 16200, so split it into"
+        " at least 20 pull requests." in text
     )
 
 
@@ -849,7 +851,7 @@ def test_a_split_mutant_overruns_alone_only_when_one_of_its_units_outgrows_a_sha
     }
     split = budget_overrun({**planned, "unit_costs": {"scripts.sample.x__mutmut_1": [2000.0, 1000.0]}}, 1080)
     assert split.startswith("The slowest mutation shard needs 2800 worker seconds")
-    assert split.endswith("hold at most 32400, so split it into at least 2 pull requests.")
+    assert split.endswith("hold at most 16200, so split it into at least 2 pull requests.")
     fits = budget_overrun({**planned, "unit_costs": {"scripts.sample.x__mutmut_1": [2700.0, 300.0]}}, 1080)
     assert fits.startswith("The slowest mutation shard needs 2800 worker seconds")
     whole = budget_overrun({**planned, "unit_costs": {"scripts.sample.x__mutmut_1": [2701.0, 299.0]}}, 1080)
