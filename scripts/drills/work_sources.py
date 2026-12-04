@@ -253,7 +253,9 @@ def redis_tasks(redis: Any, swarm: str, tasks: list[Record]) -> tuple[list[Recor
         result.append(work("task", swarm, key, fields))
     reclaims = {
         name: {
-            key: value for key, value in json.loads(raw).items() if key in {"task", "action", "reason", "generation"}
+            key: value
+            for key, value in json.loads(raw).items()
+            if key in {"task", "action", "reason", "generation", "continue_from"}
         }
         for name, raw in redis.hgetall(f"{PREFIX}:{swarm}:reclaims").items()
     }

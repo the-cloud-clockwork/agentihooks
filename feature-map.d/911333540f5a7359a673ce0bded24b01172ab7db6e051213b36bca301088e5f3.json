@@ -19,6 +19,9 @@
     "tests/drills/test_work_ledger.py::test_production_started_record_has_recoverable_execution_identity",
     "tests/drills/test_work_ledger.py::test_only_matching_task_generation_settles_missing_execution",
     "tests/drills/test_work_ledger.py::test_scoped_snapshot_excludes_unrelated_inbox_items",
-    "tests/drills/test_work_ledger.py::test_incomplete_snapshots_are_refused"
+    "tests/drills/test_work_ledger.py::test_incomplete_snapshots_are_refused",
+    "tests/drills/test_work_ledger.py::test_empty_snapshot_scope_is_refused",
+    "tests/drills/test_work_ledger.py::test_restored_older_pending_tombstone_does_not_settle_offer",
+    "tests/drills/test_work_ledger.py::test_successor_claim_needs_recorded_continuation_to_reclaim_execution"
   ]
 }
