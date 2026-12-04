@@ -14,6 +14,7 @@ COLLECTION = {
 }
 COUNTS = re.compile(r"Mutation stats cache: reused (\d+) test files; collect (\d+)")
 PHASES = re.compile(r"Mutation stats phase: ([a-z ]+) (\d+\.\d+) s")
+PARTS = re.compile(r"Mutation stats part: (\d+) of (\d+)")
 CATEGORIES = {
     "checkout": ("checkout", "Check out", "workflow revision", "protected grader"),
     "python": ("setup-python", "setup-uv"),
@@ -57,7 +58,8 @@ def timing_row(job: dict[str, Any], log: str | None) -> tuple[dict[str, Any], st
         return {}, "missing logs"
     counts = [(int(reused), int(collected)) for reused, collected in COUNTS.findall(log)]
     phases = phase_seconds(log)
-    if not counts and "test run" not in phases:
+    route = COLLECTION[active[0]["name"]]
+    if not counts and not (route == "inline" and PARTS.findall(log) == [("1", "1")] and "test run" in phases):
         return {}, "missing selection counts"
     if counts and not any(reused + collected for reused, collected in counts):
         return {}, "empty"
@@ -84,7 +86,7 @@ def timing_row(job: dict[str, Any], log: str | None) -> tuple[dict[str, Any], st
         "job_id": job["id"],
         "run_id": job["run_id"],
         "attempt": job["run_attempt"],
-        "route": COLLECTION[active[0]["name"]],
+        "route": route,
         "labels": job["labels"],
         "wall_seconds": wall,
         "queue_seconds": elapsed(job["created_at"], start) if job.get("created_at") else None,
