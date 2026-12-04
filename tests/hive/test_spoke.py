@@ -367,7 +367,7 @@ def test_a_recovered_started_claim_reports_its_launch_decision_before_taking_wor
     assert rig.spoke.poll() == "retry"
     rig.tasks.launched.assert_not_called()
     rig.bus.events.publish = real_publish
-    monkeypatch.setattr(spoke.admission, "room", lambda value: SimpleNamespace(room=0))
+    monkeypatch.setattr(spoke.admission, "room", lambda value, **_: SimpleNamespace(room=0))
 
     assert rig.spoke.poll() == "started"
 
@@ -560,16 +560,164 @@ def test_an_admission_the_hub_leaves_unanswered_keeps_asking_past_the_delivery_c
 
 
 @pytest.mark.feature("hub-admission-hive-asks-again")
-def test_an_admission_asked_again_launches_without_measuring_room_again(rig: SimpleNamespace) -> None:
+def test_an_admission_asked_again_gives_its_claim_back_when_the_launch_reading_has_no_room(
+    rig: SimpleNamespace,
+) -> None:
+    import json
+
     from scripts.hive import admission
 
     rig.tasks.request.side_effect = [admission.Unanswered("no responders for 'slots.rig.hive-a'"), rig.request]
     assert rig.spoke.poll() == "asked"
     rig.spoke.measure = lambda: None
 
+    assert rig.spoke.poll() == "retry"
+
+    rig.runtime.spawn.assert_not_called()
+    assert claim(rig) == {"state": "ready"}
+    assert json.loads(rig.bus.state("spoke-pending").get(rig.spoke._pending_key).value) == {}
+    rig.tasks.reopen.assert_called_once_with(rig.event)
+
+
+@pytest.mark.feature("hive-spoke-launch-time-room")
+def test_an_admission_answered_in_time_gives_its_claim_back_when_the_launch_reading_has_no_room(
+    rig: SimpleNamespace, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import json
+
+    from scripts.hive import admission
+
+    full = reading(cpus=16, load5=12.0, used_cpus=12.5)
+    readings = iter([reading(), full])
+    rig.spoke.measure = lambda: next(readings)
+
+    assert rig.spoke.poll() == "retry"
+
+    rig.runtime.spawn.assert_not_called()
+    assert claim(rig) == {"state": "ready"}
+    assert json.loads(rig.bus.state("spoke-pending").get(rig.spoke._pending_key).value) == {}
+    rig.tasks.reopen.assert_called_once_with(rig.event)
+    assert f"poll failed (SpawnUnavailable: spawn refused: {admission.refusal(admission.room(full))})" in (
+        capsys.readouterr().err
+    )
+
+
+@pytest.mark.feature("hive-spoke-committed-launches")
+def test_an_offer_another_spoke_holds_never_refuses_this_spokes_launch(rig: SimpleNamespace) -> None:
+    from typing import Any, cast
+
+    from scripts.hive.spoke import Committed
+
+    count = Committed()
+    count.spokes = cast(Any, [rig.spoke, SimpleNamespace(checked=0, holding=lambda: True)])
+    rig.spoke.committed = count
+    readings = iter([reading(cpus=16, load5=12.0, used_cpus=11.5), reading(cpus=16, load5=12.0, used_cpus=12.3)])
+    rig.spoke.measure = lambda: next(readings)
+
     assert rig.spoke.poll() == "started"
 
     rig.runtime.spawn.assert_called_once()
+
+
+@pytest.mark.feature("hive-spoke-committed-launches")
+def test_a_spoke_that_never_read_counts_every_launch_its_hive_recorded() -> None:
+    from typing import Any, cast
+
+    from scripts.hive.spoke import Committed, Spoke, SpokeConfig
+
+    count = Committed()
+    bus = Mock()
+    bus.for_swarm.return_value = bus
+    config = SpokeConfig(SimpleNamespace(slug="rig"), "eng", "hive-a", committed=count)
+    worker = Spoke(config, bus, Mock(), Mock(), lambda: reading(cpus=16, load5=12.0, used_cpus=12.3), clock=lambda: 0)
+    count.spokes = cast(Any, [worker])
+    count.launched(0)
+
+    assert worker._room(take=False).room == 0
+
+
+@pytest.mark.feature("hive-spoke-committed-launches")
+def test_a_hive_count_keeps_only_the_launches_some_spoke_has_not_read_since() -> None:
+    from typing import Any, cast
+
+    from scripts.hive.spoke import Committed
+
+    alone = Committed()
+    alone.launched(1)
+    alone.launched(2)
+    shared = Committed()
+    shared.spokes = cast(Any, [SimpleNamespace(checked=10), SimpleNamespace(checked=20)])
+    for at in (5, 10, 12, 25):
+        shared.launched(at)
+
+    assert alone.launches == [2]
+    assert shared.launches == [10, 12, 25]
+    assert (shared.since(10), shared.since(12), shared.since(20)) == (3, 2, 1)
+
+
+@pytest.mark.feature("hive-spoke-committed-launches")
+def test_a_spoke_counts_offers_only_other_spokes_hold_and_only_before_a_take() -> None:
+    from typing import Any, cast
+
+    from scripts.hive.spoke import Committed
+
+    count = Committed()
+    first = SimpleNamespace(checked=0, holding=lambda: True)
+    second = SimpleNamespace(checked=0, holding=lambda: True)
+    count.spokes = cast(Any, [first, second])
+    count.launched(5)
+
+    assert count.pending(cast(Any, first), take=True) == 2
+    assert count.pending(cast(Any, first), take=False) == 1
+
+
+@pytest.mark.feature("hive-spoke-committed-launches")
+def test_a_sibling_whose_pending_read_fails_counts_as_one_held_offer_and_never_fails_the_take(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from typing import Any, cast
+
+    from scripts.hive.spoke import Committed
+
+    def broken() -> bool:
+        raise RuntimeError("scoped state migration is incomplete")
+
+    count = Committed()
+    polling = SimpleNamespace(checked=0, holding=lambda: False)
+    count.spokes = cast(Any, [polling, SimpleNamespace(checked=0, holding=broken)])
+
+    assert count.pending(cast(Any, polling), take=True) == 1
+    assert count.pending(cast(Any, polling), take=False) == 0
+    assert "pending read failed (RuntimeError: scoped state migration is incomplete)" in capsys.readouterr().err
+
+
+@pytest.mark.feature("hive-spoke-committed-launches")
+def test_a_spoke_holds_an_offer_only_while_its_pending_record_carries_one(rig: SimpleNamespace) -> None:
+    import json
+
+    assert rig.spoke.holding() is False
+    pending = rig.bus.state("spoke-pending")
+    revision = pending.create(rig.spoke._pending_key, json.dumps({"event": rig.event.to_dict(), "attempt": 1}).encode())
+    assert rig.spoke.holding() is True
+    pending.update(rig.spoke._pending_key, b"{}", revision)
+    assert rig.spoke.holding() is False
+
+
+@pytest.mark.feature("hive-spoke-launch-time-room")
+def test_a_launch_time_room_refusal_on_the_last_delivery_dead_letters_the_offer(rig: SimpleNamespace) -> None:
+    full = reading(cpus=16, load5=12.0, used_cpus=12.5)
+    readings = iter([reading(), full] * rig.config.policy.max_deliver)
+    rig.spoke.measure = lambda: next(readings)
+
+    assert rig.spoke.poll() == "retry"
+    rig.clock.now = 10
+    assert rig.spoke.poll() == "retry"
+    rig.clock.now = 30
+    assert rig.spoke.poll() == "dead"
+
+    rig.runtime.spawn.assert_not_called()
+    assert rig.tasks.reopen.call_args_list == [((rig.event,),)] * 2
+    assert rig.tasks.dead_lettered.call_args_list == [((rig.event,),)]
 
 
 @pytest.mark.feature("hive-spoke-own-claimed-leftover-asked-again")
@@ -1068,7 +1216,7 @@ def test_one_remaining_admission_slot_takes_without_waiting_and_reports_queue_fa
     bus.for_swarm.return_value = bus
     bus.state.return_value.get.return_value = None
     bus.queue.return_value.take.return_value = None
-    monkeypatch.setattr(spoke.admission, "room", lambda value: SimpleNamespace(room=1))
+    monkeypatch.setattr(spoke.admission, "room", lambda value, **_: SimpleNamespace(room=1))
     worker = spoke.Spoke(spoke.SpokeConfig(SimpleNamespace(slug="rig"), "eng", "hive-a"), bus, Mock(), Mock(), reading)
     assert worker.poll() == "empty"
     bus.queue.return_value.take.assert_called_once_with(0)
@@ -1084,7 +1232,7 @@ def test_a_failed_poll_is_logged_with_its_swarm_lane_and_error(monkeypatch, caps
     bus = Mock()
     bus.for_swarm.return_value = bus
     bus.state.return_value.get.return_value = None
-    monkeypatch.setattr(spoke.admission, "room", lambda value: SimpleNamespace(room=1))
+    monkeypatch.setattr(spoke.admission, "room", lambda value, **_: SimpleNamespace(room=1))
     if boundary == "queue":
         bus.queue.side_effect = RuntimeError("unavailable")
     else:

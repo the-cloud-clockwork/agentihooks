@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/ready.py:scripts.swarm.ready.x__turns:ab073e3624c491673496976ac70d661e4e1224c5cdc02b538940a3f710a9626f": {
+    "reader": "standards_reader",
+    "reason": "Equivalent, it changes no output: strict=False is zip's default, and turns is sorted() of the items at slots, which _turn cannot add to or drop from, so both sequences always have equal length and strict=False yields the same pairs as strict=True."
+  }
+}

@@ -17,7 +17,7 @@ from hooks.context.account_sessions import API_MARKER, INTERACTIVE_PREFIX, TOKEN
 from scripts import aicode_tokens, openbao_kv
 from scripts.claude_config import claude_home, claude_json
 from scripts.profiles import binding
-from scripts.routing import master_account
+from scripts.routing import launch_override, master_account
 from scripts.routing.settings import SettingsStore, open_store
 
 ROUTE = "master-login"
@@ -847,7 +847,7 @@ def launch_token(binary: str, args: list[str], environ: Mapping[str, str], repor
                 report, status="routed", account=decision.account, placement="fallback", remote_control="off"
             )
             print(f"[agenti] account={decision.account} route=token-fallback remote-control=off", flush=True)
-            os.execvpe(binary, _claude_command(binary, _token_args(args)), env)
+            launch_override.execvpe("claude", _claude_command(binary, _token_args(args)), env)
 
         try:
             execute("claude", decision.account, child_env, invoke, master=True)
@@ -875,5 +875,5 @@ def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], repo
         "claude",
         found,
         child(environ, target, found),
-        lambda env: os.execvpe(binary, _claude_command(binary, [*SETTINGS, *args]), env),
+        lambda env: launch_override.execvpe("claude", _claude_command(binary, [*SETTINGS, *args]), env),
     )
