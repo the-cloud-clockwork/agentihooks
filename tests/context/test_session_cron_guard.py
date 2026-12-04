@@ -1,0 +1,133 @@
+"""A recurring schedule aimed at the agent session is refused at the pre tool hook on every harness, while seat
+crons, one shot wakes, swarm waits and text that only mentions cron pass."""
+
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+
+from hooks.hook_manager import BlockAction
+
+pytestmark = [pytest.mark.unit, pytest.mark.feature("session-cron-block")]
+
+REFUSAL = (
+    "A recurring schedule owned by this session is refused because it ends with the session. "
+    'Aim it at a seat on the durable scheduler: agentihooks cron add --expr "<cron>" --tz UTC --seat SEAT@SLUG '
+    '"<prompt>". One shot wakes stay open: agentihooks timer add, ScheduleWakeup, CronCreate with recurring false, '
+    "or agentihooks swarm SLUG wait."
+)
+SESSION_CRON = 'agentihooks cron add --expr "*/30 * * * *" --session sid-1 check in'
+NATIVE = {"cron": "*/30 * * * *", "prompt": "check in"}
+TOOL = {"message": "check in", "expression": "*/30 * * * *", "name": "sid-1"}
+FLAGS = (
+    "QUOTA_POLICY_ENABLED",
+    "QUOTA_USAGE_INJECTION_ENABLED",
+    "BRAIN_ENABLED",
+    "BROADCAST_ENABLED",
+    "ENFORCEMENT_INJECTION_ENABLED",
+    "RETRY_BREAKER_ENABLED",
+    "CONTEXT_AUDIT_ENABLED",
+)
+UNSET = (
+    "AGENTIHOOKS_SWARM",
+    "AGENTIHOOKS_SWARM_TASK",
+    "AGENTIHOOKS_SWARM_LANE",
+    "AGENTIHOOKS_AGENT_NAME",
+    "AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN",
+)
+
+
+@pytest.fixture
+def pre_tool_use(monkeypatch: pytest.MonkeyPatch) -> Callable[[str, str, dict[str, Any]], None]:
+    """Run one tool call through the pre tool hook as the named harness sends it."""
+    from hooks import config, hook_manager
+    from hooks.targets.normalizer import normalize_payload
+
+    monkeypatch.setattr(config, "SECRETS_MODE", "off")
+    for flag in FLAGS:
+        monkeypatch.setattr(config, flag, False)
+    for name in UNSET:
+        monkeypatch.delenv(name, raising=False)
+
+    def call(target: str, tool_name: str, tool_input: dict[str, Any]) -> None:
+        monkeypatch.setenv("AGENTIHOOKS_TARGET", target)
+        payload = {"tool_name": tool_name, "tool_input": tool_input, "session_id": "session-cron-guard"}
+        hook_manager.on_pre_tool_use(normalize_payload(payload))
+
+    return call
+
+
+@pytest.mark.parametrize(
+    ("target", "tool_name", "tool_input"),
+    [
+        ("claude", "CronCreate", NATIVE),
+        ("claude", "CronCreate", {**NATIVE, "recurring": True}),
+        ("claude", "mcp__wrapper__cronCreate", NATIVE),
+        ("claude", "mcp__agentihooks__cron_add", {**TOOL, "target": "session"}),
+        ("codex", "mcp__agentihooks__cron_add", {**TOOL, "target": "session"}),
+        ("claude", "Bash", {"command": SESSION_CRON}),
+        ("codex", "exec", {"cmd": SESSION_CRON}),
+        ("copilot", "bash", {"command": SESSION_CRON}),
+        ("claude", "Bash", {"command": 'agentihooks cron add --expr "0 * * * *" --session=sid-1 hourly'}),
+        ("claude", "Bash", {"command": 'agentihooks cron add --expr "0 * * * *" --ses sid-1 hourly'}),
+        ("claude", "Bash", {"command": f"/home/me/.local/bin/{SESSION_CRON}"}),
+        ("claude", "Bash", {"command": f"env AGENTIHOOKS_AGENT_NAME=me {SESSION_CRON}"}),
+        ("claude", "Bash", {"command": f"sh -c '{SESSION_CRON}'"}),
+    ],
+    ids=[
+        "native-default",
+        "native-recurring",
+        "native-wrapped",
+        "tool-session-claude",
+        "tool-session-codex",
+        "shell-claude",
+        "shell-codex",
+        "shell-copilot",
+        "shell-equals",
+        "shell-prefix",
+        "shell-path",
+        "shell-env",
+        "shell-wrapped",
+    ],
+)
+def test_a_recurring_schedule_aimed_at_the_session_is_refused(
+    pre_tool_use: Callable[[str, str, dict[str, Any]], None], target: str, tool_name: str, tool_input: dict[str, Any]
+) -> None:
+    with pytest.raises(BlockAction) as refused:
+        pre_tool_use(target, tool_name, tool_input)
+    assert str(refused.value) == REFUSAL
+
+
+@pytest.mark.parametrize(
+    ("tool_name", "tool_input"),
+    [
+        ("CronCreate", {**NATIVE, "recurring": False}),
+        ("ScheduleWakeup", {"delaySeconds": 1200, "prompt": "check in", "reason": "waiting"}),
+        ("mcp__agentihooks__cron_add", {**TOOL, "target": "seat", "name": "master@sw"}),
+        ("mcp__agentihooks__timer_add", {"message": "wake", "delay": "300", "target": "session", "name": "sid-1"}),
+        ("Bash", {"command": 'agentihooks cron add --expr "*/30 * * * *" --tz UTC --seat master@sw check in'}),
+        ("Bash", {"command": 'agentihooks cron add --expr "*/30 * * * *" --se sid-1 check in'}),
+        ("Bash", {"command": 'agentihooks timer add --at "2026-12-04T18:00:00+00:00" --session sid-1 "window reset"'}),
+        ("Bash", {"command": 'agentihooks swarm sw wait 30 --reason "quota window"'}),
+        ("Bash", {"command": f"echo '{SESSION_CRON}'"}),
+        ("Bash", {"command": "grep -rn 'cron add --session' docs"}),
+        ("Read", {"file_path": "/repo/README.md"}),
+    ],
+    ids=[
+        "native-one-shot",
+        "wakeup",
+        "tool-seat",
+        "tool-session-timer",
+        "shell-seat",
+        "shell-ambiguous-prefix",
+        "shell-session-timer",
+        "swarm-wait",
+        "echo",
+        "grep",
+        "read",
+    ],
+)
+def test_seat_crons_one_shot_wakes_and_plain_mentions_pass(
+    pre_tool_use: Callable[[str, str, dict[str, Any]], None], tool_name: str, tool_input: dict[str, Any]
+) -> None:
+    pre_tool_use("claude", tool_name, tool_input)
