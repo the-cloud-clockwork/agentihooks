@@ -553,13 +553,15 @@ def test_a_workflow_only_plant_reuses_unrelated_tests_and_a_graded_plant_runs_it
 
 def _recorded_inputs(root: Path, modules: list[str], plugin: str = "tests.dep_inputs") -> list[dict]:
     out = root / "inputs"
-    subprocess.run(
+    done = subprocess.run(
         [sys.executable, "-m", "pytest", "-q", "-p", plugin, "-p", "no:cacheprovider", *modules],
         cwd=root,
         env={**os.environ, "PYTHONPATH": str(ROOT), "DEP_INPUTS_DIR": str(out), "PYTEST_ADDOPTS": ""},
-        check=True,
+        check=False,
         capture_output=True,
+        text=True,
     )
+    assert done.returncode == 0, done.stdout + done.stderr
     return [json.loads(line) for report in out.glob("*.jsonl") for line in report.read_text().splitlines()]
 
 

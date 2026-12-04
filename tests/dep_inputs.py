@@ -94,7 +94,7 @@ class DepInputs:
             log = min(self.fixture_reads[owners[-1]][2]) if owners else self.child_log
             bound = signature.bind(process, *args, **options)
             supplied = bound.arguments.get("env")
-            environment = dict(os.environ) if supplied is None else dict(supplied)
+            environment: dict[Any, Any] = dict(os.environ) if supplied is None else dict(supplied)
             binary = any(isinstance(key, bytes) for key in environment)
             environment.pop(self.hint, None)
             environment.pop(os.fsencode(self.hint), None)
