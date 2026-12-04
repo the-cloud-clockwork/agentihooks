@@ -531,6 +531,7 @@ def test_audited_resource_evidence_unions_reports_and_keeps_unknown_escapes_cons
     from scripts.ci_mutation.stats_dependencies import measured_resource_reads, resource_reads
 
     records = [
+        {"test": "irrelevant", "files": ["feature-map.json"], "escapes": False},
         {"test": "empty", "files": [], "escapes": False},
         {"test": "reader", "files": ["feature-map.json", "untracked"], "escapes": False},
         {"test": "reader", "files": ["fixture.json"], "escapes": False},
@@ -605,6 +606,75 @@ def test_audited_resource_evidence_unions_reports_and_keeps_unknown_escapes_cons
     assert resource_reads({"durations": {"reader": 1}, "reads": {"reader": [1]}}) is None
     assert resource_reads({"durations": {}, "reads": {"reader": ["feature-map.json"]}}) is None
     assert resource_reads({"durations": {"reader": 1}, "reads": []}) is None
+
+
+@pytest.mark.feature("mutation-stats-resource-reads")
+def test_mixed_audited_and_legacy_statistics_keep_incomplete_resource_evidence() -> None:
+    from scripts.ci_mutation.stats_cache import per_test_stats
+    from scripts.ci_mutation.stats_dependencies import resource_reads
+
+    nodes = ["tests/test_sample.py::test_reader", "tests/test_sample.py::test_legacy"]
+    fresh = [
+        {
+            "status": 0,
+            "tests": {"scripts.sample.x_value": [node]},
+            "durations": {node: 1},
+            "cpu": 1,
+            "dependencies": {node: ["scripts/sample.py"]},
+            **({"reads": {node: ["feature-map.json"]}} if index == 0 else {}),
+        }
+        for index, node in enumerate(nodes)
+    ]
+    result, covered = per_test_stats("tests/test_sample.py", fresh, 1, {"scripts.sample.x_value"})
+    assert result is not None
+    assert result["reads"] == {nodes[0]: ["feature-map.json"]}
+    assert resource_reads(result) is None
+    assert covered == ["scripts/sample.py"]
+
+
+@pytest.mark.feature("mutation-stats-resource-reads")
+@pytest.mark.parametrize("observed", ["scripts/extra.py", "dynamic.json", ".test_durations"])
+def test_observed_inputs_outside_static_imports_keep_their_own_invalidation(tmp_path: Path, observed: str) -> None:
+    from scripts.ci_mutation.stats_cache import collect_cached_stats
+
+    root = tmp_path / "repo"
+    _repository(
+        root,
+        {
+            "scripts/sample.py": "def value():\n    return 1\n",
+            "scripts/extra.py": "from scripts import leaf\n",
+            "scripts/leaf.py": "value = 1\n",
+            "tests/test_sample.py": "from scripts.sample import value\n",
+            "dynamic.json": "before",
+            ".test_durations": "{}",
+        },
+    )
+    node = "tests/test_sample.py::test_observed"
+    calls = []
+
+    def collect(chosen: list[str]) -> list[dict]:
+        calls.append(chosen)
+        return [
+            {
+                "status": 0,
+                "tests": {"scripts.sample.x_value": chosen},
+                "durations": {node: 1},
+                "cpu": 1,
+                "dependencies": {node: ["scripts/sample.py"]},
+                "reads": {node: [observed]},
+            }
+        ]
+
+    cache = tmp_path / "cache"
+    collect_cached_stats(root, cache, {}, [node], [], collect)
+    before = collect_cached_stats(root, cache, {}, [node], [], collect)
+    assert calls == [[node]]
+    assert before[0]["reused"] is True
+    changed = "scripts/leaf.py" if observed.endswith(".py") else observed
+    (root / changed).write_text("value = 2\n" if changed.endswith(".py") else "after")
+    after = collect_cached_stats(root, cache, {}, [node], [], collect)
+    assert calls == [[node]] * (1 if observed == ".test_durations" else 2)
+    assert bool(after[0].get("reused")) == (observed == ".test_durations")
 
 
 @pytest.mark.parametrize("changed", ["unrelated", "imported", "test", "scope"])

@@ -78,6 +78,24 @@ class DepInputs:
         for name in ("stat", "lstat", "access"):
             self.metadata_patches.setattr(os, name, partial(self.metadata, getattr(os, name)))
 
+    def observe_fixtures(self) -> None:
+        from _pytest.fixtures import SubRequest
+
+        finish = pytest.FixtureDef.finish
+
+        def tracked_finish(fixturedef: pytest.FixtureDef[object], request: SubRequest) -> None:
+            previous = self.registered_log
+            reads = self.fixture_reads.get(fixturedef)
+            if reads is not None:
+                self.register(min(reads[2]))
+            try:
+                finish(fixturedef, request)
+            finally:
+                if previous is not None:
+                    self.register(previous)
+
+        self.metadata_patches.setattr(pytest.FixtureDef, "finish", tracked_finish)
+
     def metadata(self, operation: Callable[..., object], path: object, *args: object, **options: object) -> object:
         if isinstance(path, (str, bytes, os.PathLike)) and os.fsdecode(path).endswith((".py", ".pyc")):
             return operation(path, *args, **options)
@@ -205,10 +223,9 @@ class DepInputs:
     def escape(self, reasons: set[Reason], event: str, frame: FrameType | None) -> None:
         owners = self.fixture_owners(frame)
         if event == "subprocess.Popen":
-            log = min(self.fixture_reads[owners[-1]][2]) if owners else self.child_log
+            log = self.registered_log or self.child_log
             for fixture in owners:
                 self.fixture_reads[fixture][2].add(log)
-            self.register(log)
         reason = (event, self.origin(frame), any(fixture.scope != "function" for fixture in owners))
         if not owners:
             reasons.add(reason)
@@ -310,11 +327,15 @@ class DepInputs:
         self, fixturedef: pytest.FixtureDef[object], request: pytest.FixtureRequest
     ) -> Iterator[None]:
         self.fixture_reads[fixturedef] = (set(), set(), {self.children / f"{os.getpid()}-fixture-{uuid.uuid4().hex}"})
+        previous = self.registered_log
+        self.register(min(self.fixture_reads[fixturedef][2]))
         self.setting_up.append(fixturedef)
         try:
             yield
         finally:
             self.setting_up.pop()
+            if previous is not None:
+                self.register(previous)
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtest_makereport(self, item: pytest.Item) -> None:
@@ -413,6 +434,7 @@ def pytest_configure(config: pytest.Config) -> None:
     sys.addaudithook(plugin.audit)
     plugin.follow_children()
     plugin.observe_metadata()
+    plugin.observe_fixtures()
     config.pluginmanager.register(plugin, "dep-inputs")
 
 

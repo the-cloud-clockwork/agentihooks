@@ -228,8 +228,8 @@ def _statistics_reader_files(child: bool, metadata: bool, fixture: bool) -> tupl
         nodes.append("tests/test_sample.py::test_other_reader")
     if metadata:
         sample = (
-            "from pathlib import Path\ndef value():\n    return 1\ndef read_map():\n"
-            '    return "before" if Path("feature-map.json").stat().st_size == 6 else "after"\n'
+            "from pathlib import Path\nimport os\ndef value():\n    return 1\ndef read_map():\n"
+            '    return "before" if (Path(os.environ["MUTATION_STATS_ROOT"]) / "feature-map.json").stat().st_size == 6 else "after"\n'
         )
     if child:
         code = "from pathlib import Path; print(Path('dynamic-' + 'input.json').read_text(), end='')"
@@ -306,6 +306,7 @@ def test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled(
         else:
             monkeypatch.delenv(name, raising=False)
     previous = {name: os.environ.get(name) for name in ("DEP_INPUTS_DIR", "DEP_INPUTS_ROOT")}
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path / "unavailable"))
     exported = []
     calls = []
     parts = []
@@ -359,6 +360,8 @@ def test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled(
     assert "scripts/sample.py" in parts[0]["dependencies"][nodes[0]]
     assert "tests/test_sample.py" in parts[0]["dependencies"][nodes[0]]
     assert "scripts/untracked.py" not in parts[0]["dependencies"][nodes[0]]
+    if not child:
+        assert all("feature-map.json" not in paths for paths in parts[0]["dependencies"].values())
     reused = [node for row in after if row.get("reused") for node in row["durations"]]
     assert reused == ([nodes[0]] if audited else [])
     selected = {
@@ -395,6 +398,32 @@ def test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled(
         collect_cached_stats(original, cache, {}, nodes, [], collect)
         assert len(calls) == 3
         assert calls[-1] == readers
+
+
+@pytest.mark.feature("mutation-stats-resource-reads")
+def test_a_measured_node_without_an_audit_row_keeps_its_python_dependencies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import subprocess
+    from types import SimpleNamespace
+
+    from scripts.ci_mutation import selection, stats_dependencies
+
+    (tmp_path / "sample.py").write_text("value = 1\n")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(["git", "add", "sample.py"], cwd=tmp_path, check=True)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("MUTATION_STATS_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setenv("MUTATION_STATS_ROOT", str(tmp_path))
+    node = "tests/test_sample.py::test_missing"
+    monkeypatch.setattr(selection, "run_stats_with_flake_ledger", lambda *args: 0)
+    monkeypatch.setattr(stats_dependencies, "measured_dependencies", lambda *args: {node: ["sample.py"]})
+    runner = SimpleNamespace(mutmut=SimpleNamespace(tests_by_mangled_function_name={}, duration_by_test={node: 1}))
+    output = tmp_path / "part.json"
+    selection.collect_shard_stats(runner, SimpleNamespace(_pytest_add_cli_args=[]), [node], output, "base")
+    result = json.loads(output.read_text())
+    assert result["reads"] == {}
+    assert result["dependencies"] == {node: ["sample.py"]}
 
 
 @pytest.mark.feature("mutation-stats-per-node-dependencies")
