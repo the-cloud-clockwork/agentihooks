@@ -3,6 +3,7 @@ import os
 import time
 from collections.abc import Callable, Collection, Mapping
 from copy import deepcopy
+from types import NoneType
 from typing import Any, cast
 
 import scripts.ci_budget.jobs
@@ -203,8 +204,35 @@ def watcher(runner: str, *, deferred: bool = False, lab: bool = False) -> dict[s
     }
 
 
+_SCALARS = {str, int, float, bool, NoneType}
+
+
+def _copy(workflows: dict[str, dict[Any, Any]]) -> dict[str, dict[Any, Any]]:
+    """Walk dicts and lists in a nested function so a mutation trampoline wraps one call per copy, not per node."""
+    memo: dict[int, Any] = {}
+
+    def clone(value: Any) -> Any:
+        if id(value) in memo:
+            return memo[id(value)]
+        if dict is type(value):
+            copied: dict[Any, Any] = {}
+            memo[id(value)] = copied
+            for key, item in value.items():
+                copied[key if type(key) in _SCALARS else clone(key)] = item if type(item) in _SCALARS else clone(item)
+            return copied
+        if list is type(value):
+            items: list[Any] = []
+            memo[id(value)] = items
+            for item in value:
+                items.append(item if type(item) in _SCALARS else clone(item))
+            return items
+        return deepcopy(value, memo)
+
+    return clone(workflows)
+
+
 def normalize(workflows: dict[str, dict[Any, Any]]) -> dict[str, dict[Any, Any]]:
-    normalized = deepcopy(workflows)
+    normalized = _copy(workflows)
     for workflow in normalized.values():
         jobs = cast("dict[str, dict[str, Any]]", workflow.get("jobs") or {})
         dynamic = [
