@@ -2571,9 +2571,10 @@ these are independent medians and must not be added to reproduce the job median.
 
 Installation ranges from 6 to 11 seconds and cache restore from 12 to 19 seconds.
 The cache logs count selectors, despite calling them test files: these runs
-collect 2474, 2806 and 795 selectors and reuse none. Buffered output cannot split
-internal collection phases. The earlier 185 second collection lead for the third
-run is refuted by its complete step timestamps: the maximum is 165 seconds.
+collect 2474, 2806 and 795 selectors and reuse none. These runs predate the
+phase lines, so their buffered output cannot split internal collection phases.
+The earlier 185 second collection lead for the third run is refuted by its
+complete step timestamps: the maximum is 165 seconds.
 
 ### Measured source changes
 
@@ -2603,6 +2604,8 @@ python -m pytest tests/mutation_stats_probe.py -n 0 -s --tb=short
 
 The before leg selects the runner and two YAML setup files from merge base
 `a6de7227f`; the after leg selects them from the graded head through the same step.
+The step fails the before leg when its merge base holds the same three files as
+HEAD, so a dispatch on a branch that already carries the change reports no pair.
 Every other collector module retains its hash. The source under mutation is the
 unchanged `ci_gate_queue.normalize`, with SHA256
 `a92fbb9c7824247217add47dc241578f870af74b426341905f3824acb601e4ca`.
@@ -2680,9 +2683,14 @@ python -m scripts.ci_budget.mutation_stats --jobs jobs.json --logs logs.zip
 ```
 
 The report requires complete unique job metadata, a single archived run attempt,
-valid timestamps and collection logs. It normalizes Actions nested job names,
-keeps variants and routes separate, records exclusions and leaves residual time
-unattributed. Raw pages, logs, manifests, complete part records and the exact
-semantic comparison command and output remain in the task proof folder. No pool
-expansion, test narrowing, statistics schema change or weakened verdict supplies
-the measured reduction.
+valid timestamps and collection logs. A collection log counts when it prints the
+stats cache count line or, on the single part inline route that runs without the
+stats cache, the `Mutation stats part: 1 of 1` line and the `test run` phase
+line; that row leaves `selectors` null. The report sums every
+`Mutation stats phase:` line per phase across the job's parts into
+`internal_collection_seconds`, null when the log prints none. It normalizes
+Actions nested job names, keeps variants and routes separate, records exclusions
+and leaves residual time unattributed. Raw pages, logs, manifests, complete part
+records and the exact semantic comparison command and output remain in the task
+proof folder. No pool expansion, test narrowing, statistics schema change or
+weakened verdict supplies the measured reduction.
