@@ -148,11 +148,14 @@ named off the branch or opening without a section heading`, so a check `dev`
 tightened after the branch was cut grades the push too. The fragments it grades
 against come from the merge base, checked out alone through a private index,
 so fragments `dev` gained or lost since the branch point count as neither
-added nor changed:
+added nor changed. The fragments it grades come from the committed `HEAD` the
+same way, as the pull request checkout holds no untracked file, so an
+untracked fragment in the checkout neither satisfies `--require-fragment` nor
+fails the push:
 
 ```bash
 python -I <grade>/ci_changelog_fragments.py \
-  --base <grade>/fragments-base --head <repo root> --branch <branch>
+  --base <grade>/fragments-base --head <grade>/fragments-head --branch <branch>
 ```
 
 A fragment the branch adds under any name but `changelog.d/<branch>.md`, with
@@ -197,7 +200,7 @@ where the branch was cut before `changelog.d` existed; and on a detached
 | The pre push gate passes but the pull request's size step fails | The merged tree with current `dev` grows a unit or changes the measurement. | Merge `dev` into the branch, fix the named unit or rewrite the allowlist, and push. |
 | `::error::changelog.d/<name>.md: a pull request from the branch <branch> adds its fragment as changelog.d/<branch>.md` | The branch adds its fragment under another name, or carries a fragment another branch added. | Rename the fragment to the path the message names, or merge `dev` when the other fragment already merged there. |
 | `::error::changelog.d/<name>.md: its first line is no section heading, ...` | The fragment opens without a level three heading. | Open it with `### Added`, `### Changed`, `### Deprecated`, `### Removed`, `### Fixed` or `### Security`. |
-| `::error::changelog.d/<branch>.md: a pull request from the branch <branch> adds no fragment at this path` | The gate ran with `--require-fragment`, as `publish` runs it, and the branch adds no fragment of its own. | Add `changelog.d/<branch>.md` opening with a section heading, commit and publish again. |
+| `::error::changelog.d/<branch>.md: a pull request from the branch <branch> adds no fragment at this path` | The gate ran with `--require-fragment`, as `publish` runs it, and the branch commits no fragment of its own; a fragment left untracked, as one `publish` was not given, does not count. | Add `changelog.d/<branch>.md` opening with a section heading, commit it or name it to `publish`, and publish again. |
 | `ci_prepush: commit or set aside the tracked changes first; the gates grade HEAD.` | Tracked files are modified but not committed. | Commit them, then run the gate. |
 | `ci_prepush: missing gate tool ruff; interpreter: <path>` | The interpreter running the gate has no ruff. | Install the project dependencies into that interpreter. |
 
