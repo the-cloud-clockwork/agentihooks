@@ -13,6 +13,9 @@
     "tests/routing/test_launch_override.py::test_each_harness_reads_its_own_variable",
     "tests/routing/test_launch_override.py::test_wrap_builds_a_login_shell_command_forwarding_the_rest",
     "tests/routing/test_launch_override.py::test_wrap_uses_the_callers_shell_when_set",
+    "tests/routing/test_launch_override.py::test_applied_leaves_the_argv_alone_without_an_override",
+    "tests/routing/test_launch_override.py::test_applied_wraps_the_argv_in_the_harness_override",
+    "tests/routing/test_launch_override.py::test_execvpe_execs_the_applied_argv_with_the_given_environment",
     "tests/quick/test_recipe.py::test_a_custom_launch_command_wins_over_the_wrapper_seat",
     "tests/quick/test_recipe.py::test_a_blank_custom_launch_command_is_treated_as_unset",
     "tests/routing/test_hive_slots.py::test_the_custom_launch_command_wins_on_every_launch_path_under_hive_admission"

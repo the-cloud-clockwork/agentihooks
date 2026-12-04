@@ -90,7 +90,9 @@ CUSTOM = {
 
 
 @pytest.mark.feature("custom-launch-command")
-@pytest.mark.parametrize("route", ["subscription", "interactive", "claude-ai", "master-login", "codex"])
+@pytest.mark.parametrize(
+    "route", ["subscription", "interactive", "claude-ai", "master-login", "master-login-token", "codex"]
+)
 def test_the_custom_launch_command_wins_on_every_launch_path_under_hive_admission(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: str
 ) -> None:
@@ -113,6 +115,17 @@ def test_the_custom_launch_command_wins_on_every_launch_path_under_hive_admissio
     monkeypatch.setattr(interactive, "account", lambda *args: SimpleNamespace(slug="resolved"))
     monkeypatch.setattr(claude_ai, "prepare", lambda environ, cwd: (dict(environ), "resolved", 1))
     if route == "master-login":
+        master_claude_login.launch_claude("claude", [], dict(CUSTOM), "")
+    elif route == "master-login-token":
+        decision = SimpleNamespace(account="resolved")
+        monkeypatch.setattr(master_claude_login, "prepare_launch", lambda *args: None)
+        monkeypatch.setattr(master_claude_login, "token_home", lambda env: tmp_path / "token")
+        monkeypatch.setattr(master_claude_login, "trust_launch_folder", lambda *args: None)
+        monkeypatch.setattr("scripts.master_login_chain.notification", lambda *args, **kwargs: None)
+        monkeypatch.setattr("hooks.context.account_sessions.sessions_by_account", lambda: {})
+        monkeypatch.setattr("scripts.claude_quota_balancer._cache_path", lambda env: tmp_path / "quota.json")
+        monkeypatch.setattr("scripts.claude_quota_balancer.select_master_credential", lambda *a, **k: decision)
+        monkeypatch.setattr("scripts.claude_quota_balancer.launch_environment", lambda decision, env: dict(env))
         master_claude_login.launch_claude("claude", [], dict(CUSTOM), "")
     elif route == "interactive":
         interactive.launch_claude("claude", [], dict(CUSTOM), "")
