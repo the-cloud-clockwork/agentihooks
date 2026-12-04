@@ -101,8 +101,8 @@ def hives(rendered: list[dict]) -> list[dict]:
     return [d for d in rendered if d["kind"] == "Deployment" and "-worker-hive" in d["metadata"]["name"]]
 
 
-def without_priority(document: dict, classed: bool) -> dict:
-    if not classed:
+def without_priority(document: dict, strip: bool) -> dict:
+    if not strip:
         return document
     unclassed = deepcopy(document)
     pod_spec(unclassed).pop("priorityClassName", None)

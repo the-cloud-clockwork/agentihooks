@@ -32,7 +32,8 @@ def section(values: dict, key: str) -> dict:
 @pytest.mark.feature("control-pods-take-optional-priority-class")
 def test_each_control_pod_spec_renders_only_its_own_optional_priority_class() -> None:
     values = yaml.safe_load((CHART / "values.yaml").read_text())
-    templates = {path.name: path.read_text() for path in (CHART / "templates").rglob("*") if path.is_file()}
+    root = CHART / "templates"
+    templates = {path.relative_to(root).as_posix(): path.read_text() for path in root.rglob("*") if path.is_file()}
     found = {}
     for (kind, suffix), key in CONTROL_PODS.items():
         template = templates[f"{suffix[1:]}.yaml"]
