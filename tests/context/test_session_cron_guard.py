@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from hooks.context.session_cron_guard import refusal
 from hooks.hook_manager import BlockAction
 
 pytestmark = pytest.mark.unit
@@ -63,6 +64,7 @@ def pre_tool_use(monkeypatch: pytest.MonkeyPatch) -> Callable[[str, str, dict[st
     [
         ("claude", "CronCreate", NATIVE),
         ("claude", "CronCreate", {**NATIVE, "recurring": True}),
+        ("claude", "CronCreate", {**NATIVE, "recurring": 0}),
         ("claude", "mcp__wrapper__cronCreate", NATIVE),
         ("claude", "mcp__agentihooks__cron_add", {**TOOL, "target": "session"}),
         ("codex", "mcp__agentihooks__cron_add", {**TOOL, "target": "session"}),
@@ -78,6 +80,7 @@ def pre_tool_use(monkeypatch: pytest.MonkeyPatch) -> Callable[[str, str, dict[st
     ids=[
         "native-default",
         "native-recurring",
+        "native-recurring-not-false",
         "native-wrapped",
         "tool-session-claude",
         "tool-session-codex",
@@ -111,6 +114,7 @@ def test_a_recurring_schedule_aimed_at_the_session_is_refused(
         ("Bash", {"command": 'agentihooks cron add --expr "*/30 * * * *" --se sid-1 check in'}),
         ("Bash", {"command": 'agentihooks timer add --at "2026-12-04T18:00:00+00:00" --session sid-1 "window reset"'}),
         ("Bash", {"command": 'agentihooks swarm sw wait 30 --reason "quota window"'}),
+        ("Bash", {"command": 'othertool cron add --expr "0 * * * *" --session sid-1 x'}),
         ("Bash", {"command": f"echo '{SESSION_CRON}'"}),
         ("Bash", {"command": "grep -rn 'cron add --session' docs"}),
         ("Read", {"file_path": "/repo/README.md"}),
@@ -124,6 +128,7 @@ def test_a_recurring_schedule_aimed_at_the_session_is_refused(
         "shell-ambiguous-prefix",
         "shell-session-timer",
         "swarm-wait",
+        "other-tool",
         "echo",
         "grep",
         "read",
@@ -145,10 +150,7 @@ def test_seat_crons_one_shot_wakes_and_plain_mentions_pass(
     ids=["session-first", "longer-prefix"],
 )
 def test_the_session_option_is_refused_wherever_it_sits(payload: dict[str, Any]) -> None:
-    from hooks.context.session_cron_guard import REFUSAL as GUARD_REFUSAL
-    from hooks.context.session_cron_guard import refusal
-
-    assert (refusal(payload), GUARD_REFUSAL) == (REFUSAL, REFUSAL)
+    assert refusal(payload) == REFUSAL
 
 
 @pytest.mark.feature("session-cron-block")
@@ -163,6 +165,4 @@ def test_the_session_option_is_refused_wherever_it_sits(payload: dict[str, Any])
     ids=["input-not-a-mapping", "command-not-text", "unparsed-command", "no-tool-name"],
 )
 def test_a_call_the_guard_cannot_read_passes_to_the_other_guards(payload: dict[str, Any]) -> None:
-    from hooks.context.session_cron_guard import refusal
-
     assert refusal(payload) is None

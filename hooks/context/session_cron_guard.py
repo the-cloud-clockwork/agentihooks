@@ -47,7 +47,7 @@ def _shell(command: object) -> bool:
 
 def _session_cron(tokens: list[str]) -> bool:
     """Return True for one simple command that is agentihooks cron add with a session option."""
-    if not tokens or Path(tokens[0]).name != "agentihooks" or tokens[1:3] != ["cron", "add"]:
+    if tokens[1:3] != ["cron", "add"] or Path(tokens[0]).name != "agentihooks":
         return False
     return any(_session_option(token) for token in tokens)
 
