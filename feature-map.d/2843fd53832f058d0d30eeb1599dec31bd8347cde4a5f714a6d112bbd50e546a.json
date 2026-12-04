@@ -1,0 +1,11 @@
+{
+  "id": "protected-execution-native-recipes",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2950",
+  "behaviour": "Protected native setup recipes preserve the installed command contract and explicit checkout provenance.",
+  "seam": "Finite protected recipe definitions to native workflow contracts and runner validation.",
+  "tests": [
+    "tests/test_ci_execution_recipes.py::test_installed_command_contract_remains_accepted",
+    "tests/test_ci_execution_recipes.py::test_candidate_renders_ordered_native_setup_actions"
+  ]
+}
