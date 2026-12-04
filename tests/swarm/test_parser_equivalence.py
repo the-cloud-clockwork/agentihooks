@@ -112,6 +112,36 @@ def test_namespaces_help_and_refusals_equal_recorded_base(records: dict[str, Any
 
 
 @pytest.mark.feature("swarm-parser-extraction")
+@pytest.mark.parametrize("reporting", [False, True], ids=["reporting-off", "reporting-on"])
+@pytest.mark.parametrize("recording", ["current", "stale-builder", "stale-source"])
+def test_equivalence_reporting_accepts_current_and_rejects_stale_records(
+    records: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, reporting: bool, recording: str
+) -> None:
+    candidate = records.copy()
+    if recording == "stale-builder":
+        candidate["builder"] = records["builder"].replace(
+            'frozen.add_argument("--lock", choices=("on", "off"), default="")',
+            'frozen.add_argument("--as-by", default="", help=argparse.SUPPRESS)\n'
+            '            frozen.add_argument("--as-at", type=int, default=0, help=argparse.SUPPRESS)',
+        )
+        assert candidate["builder"] != records["builder"]
+    elif recording == "stale-source":
+        candidate["base"] = "a5258ec52a0fb56858f06410644fc96baae059b5"
+    if reporting:
+        monkeypatch.setenv("PROOF_REPORT_DIR", str(tmp_path))
+    else:
+        monkeypatch.delenv("PROOF_REPORT_DIR", raising=False)
+    rejects = recording == "stale-builder" or (recording == "stale-source" and reporting)
+    with pytest.raises(AssertionError) if rejects else contextlib.nullcontext():
+        test_namespaces_help_and_refusals_equal_recorded_base(candidate)
+    if reporting and not rejects:
+        assert (tmp_path / "swarm-parser-base.json").read_bytes() == (tmp_path / "swarm-parser-head.json").read_bytes()
+    else:
+        assert not (tmp_path / "swarm-parser-base.json").exists()
+        assert not (tmp_path / "swarm-parser-head.json").exists()
+
+
+@pytest.mark.feature("swarm-parser-extraction")
 def test_recorded_invalid_arguments_are_refused(records: dict[str, Any]) -> None:
     parser = cli.build_parser()
     assert all(_refusal(parser, argv)["code"] == 2 for argv in records["rejected"])
