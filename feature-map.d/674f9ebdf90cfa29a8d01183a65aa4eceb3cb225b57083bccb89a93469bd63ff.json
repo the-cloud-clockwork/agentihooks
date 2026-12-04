@@ -1,6 +1,6 @@
 {
   "id": "protected-grader-lab-poll-split",
-  "origin": "operator",
+  "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-authority-split-rules",
   "behaviour": "The protected grader accepts, beside the single lab-verdict job, the split of any lab-verdict rendering the base accepts into its authority cut, kept under the name lab-verdict, and a lab-poll job. The lab-poll job needs lab-verdict, runs only while its authoritative output is not {}, holds every other step with the authority read taken from needs.lab-verdict, and publishes every lab result output. A base lab-poll job stays unchanged. Any other lab-poll job, a lab-verdict job that still polls beside one, a dropped base lab-poll job and a gate condition reading lab-poll are refused. Gate Required that needs lab-poll is accepted only with the split lab aggregation, which takes authority from lab-verdict and each lab result from lab-poll and requires lab-poll to succeed while any gate is authoritative. The queue normalizer accepts lab-poll among Gate Required's needs.",
   "seam": "scripts.gate_protected._lab_problems and scripts.gate_protected._aggregator_problems over the repository tests workflow jobs, scripts.ci_reuse.lab_poll_verdict and queue_lab_poll_verdict under bash and jq, and scripts.ci_gate_queue.normalize",
