@@ -90,7 +90,7 @@ def test_snapshot_reads_live_sources_without_mutation(live: tuple[NatsBus, Any, 
     assert {row["kind"] for row in result["work"]} >= {"spoke-work", "spoke-pending", "inbox", "task"}
     assert result["streams"][stream_name("drill", "STATE_spoke-work")]["last_seq"] == 1
     assert "private payload" not in json.dumps(result)
-    assert set(commands) <= {"scan", "get", "hgetall", "smembers", "ping", "type"}
+    assert set(commands) <= {"scan", "get", "hget", "hgetall", "smembers", "ping", "type"}
     assert redis.dump(f"{INBOX}:item:mail-one") == before
     assert (
         compare(
@@ -485,14 +485,18 @@ def test_confirmed_receipt_does_not_settle_missing_inbox_work(
     assert main(["compare", str(tmp_path / "before"), str(tmp_path / "after")]) == 1
 
 
-def test_live_execution_registry_loss_is_not_hidden_by_start_history(live: tuple[NatsBus, Any, str]) -> None:
+@pytest.mark.parametrize("backend", ["redis", "bus"])
+def test_live_execution_registry_loss_is_not_hidden_by_start_history(
+    live: tuple[NatsBus, Any, str], monkeypatch: pytest.MonkeyPatch, backend: str
+) -> None:
     from scripts.events.redis_state import RedisStateStore
 
     bus, redis, url = live
     seed(bus, redis)
+    monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", backend)
     started = event("execution.started", "execution-one", task="task-one", name="engineer-one", hive="hive-one")
     bus.for_swarm("drill").events.publish(subject("drill", "execution", "started"), started)
-    states = RedisStateStore(redis, "fencing")
+    states = RedisStateStore(redis, "fencing") if backend == "redis" else bus.state("fencing")
     document = {
         "executions": {
             "execution-one": {
@@ -508,6 +512,7 @@ def test_live_execution_registry_loss_is_not_hidden_by_start_history(live: tuple
     }
     states.create("drill", json.dumps(document).encode())
     before = capture(url, redis)
+    assert any(row["kind"] == "live-execution" for row in before["work"])
     entry = states.get("drill")
     assert entry is not None
     document["executions"] = {}
@@ -516,6 +521,80 @@ def test_live_execution_registry_loss_is_not_hidden_by_start_history(live: tuple
     result = compare(before, after)
     assert any(row["kind"] == "live-execution" and row["execution"] == "execution-one" for row in result["lost"])
     assert after["starts"] == before["starts"]
+
+
+@pytest.mark.parametrize("generation", [1, 2])
+def test_registry_archive_settlement_requires_matching_execution_generation(
+    live: tuple[NatsBus, Any, str], generation: int
+) -> None:
+    from scripts.events.redis_state import RedisStateStore
+
+    _, redis, url = live
+    states = RedisStateStore(redis, "fencing")
+    row = {
+        "execution_id": "execution-one",
+        "generation": 1,
+        "state": "working",
+        "name": "engineer-one",
+        "task": "task-one",
+        "hive": "hive-one",
+    }
+    states.create("drill", json.dumps({"executions": {"execution-one": row}}).encode())
+    before = capture(url, redis)
+    entry = states.get("drill")
+    assert entry is not None
+    states.create(
+        "archive-one",
+        json.dumps(
+            {
+                "rows": {"execution-one": {**row, "state": "finished", "generation": generation}},
+                "removed": [],
+                "parent": "",
+            }
+        ).encode(),
+    )
+    states.update("drill", json.dumps({"executions": {}, "archive_ref": "archive-one"}).encode(), entry.revision)
+    result = compare(before, capture(url, redis))
+    expected = "settled" if generation == 1 else "lost"
+    assert any(row["kind"] == "live-execution" for row in result[expected])
+    states.delete("archive-one")
+    with pytest.raises(ValueError, match="archive"):
+        capture(url, redis)
+
+
+@pytest.mark.parametrize("layout", ["legacy", "records"])
+def test_registry_layouts_are_observed_without_writes(live: tuple[NatsBus, Any, str], layout: str) -> None:
+    from scripts.tick.adapters.records_redis import LAYOUT, META, fence_key
+
+    _, redis, url = live
+    row = {
+        "execution_id": "execution-one",
+        "generation": 1,
+        "state": "working",
+        "name": "engineer-one",
+        "task": "task-one",
+        "hive": "hive-one",
+        "input_prompt": "private payload",
+    }
+    if layout == "records":
+        redis.hset(fence_key("drill", META), LAYOUT, json.dumps({"r": 1, "v": "records"}))
+        key = fence_key("drill", "executions")
+        redis.hset(key, "execution-one", json.dumps({"r": 1, "v": row}))
+    else:
+        key = f"{PREFIX}:drill:executions"
+        redis.hset(key, "execution-one", json.dumps(row))
+    keys = sorted(redis.scan_iter())
+    with patch.object(redis, "hset", side_effect=AssertionError("wrote registry")):
+        before = capture(url, redis)
+    assert sorted(redis.scan_iter()) == keys
+    assert "private payload" not in json.dumps(before)
+    assert any(row["kind"] == "live-execution" for row in before["work"])
+    redis.hdel(key, "execution-one")
+    after = capture(url, redis)
+    assert any(row["kind"] == "live-execution" for row in compare(before, after)["lost"])
+    del after["registry"]
+    with pytest.raises(ValueError, match="registry"):
+        compare(before, after)
 
 
 @pytest.mark.parametrize("matching", [True, False])

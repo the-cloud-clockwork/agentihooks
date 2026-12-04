@@ -44,7 +44,8 @@ def work(kind: str, swarm: str, key: str, fields: Record) -> Record:
 
 def event_summary(raw: Record) -> Record:
     return {name: raw[name] for name in ("id", "type", "swarm", "key", "version", "author")} | {
-        "data": {name: raw["data"][name] for name in FIELDS if name in raw["data"]}
+        "cause": raw.get("cause"),
+        "data": {name: raw["data"][name] for name in FIELDS if name in raw["data"]},
     }
 
 
@@ -270,14 +271,8 @@ def inbox_work(redis: Any, sources: Record) -> list[Record]:
             raw = json.loads(entry["value"])
             if raw.get("type") != "inbox.sent":
                 continue
-            delivery = "delivery." + hashlib.sha256(json.dumps((swarm, raw["key"], raw["id"])).encode()).hexdigest()
-            confirmed = (
-                json.loads(buckets["inbox"][delivery]["value"]).get("confirmed")
-                if delivery in buckets["inbox"]
-                else False
-            )
             found[raw["id"]] = work(
-                "inbox", swarm, raw["id"], {"state": "settled" if confirmed else "pending", "owner": raw["key"]}
+                "inbox", swarm, raw["id"], {"state": "pending", "owner": raw["key"], "source": "nats"}
             )
     for key in sorted(redis.scan_iter(match="*:inbox:item:*")):
         raw = redis.hgetall(key)
@@ -291,5 +286,5 @@ def inbox_work(redis: Any, sources: Record) -> list[Record]:
         if not swarm and not sources["all_swarms"]:
             continue
         state = "settled" if raw["state"] in CLOSED else raw["state"]
-        found[raw["id"]] = work("inbox", swarm, raw["id"], {"state": state, "owner": address})
+        found[raw["id"]] = work("inbox", swarm, raw["id"], {"state": state, "owner": address, "source": "redis"})
     return sorted(found.values(), key=lambda row: row["id"])
