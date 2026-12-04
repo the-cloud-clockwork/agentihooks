@@ -222,7 +222,7 @@
   "scripts/ci_mutation/probe.py": 57,
   "scripts/ci_mutation/replay.py": 47,
   "scripts/ci_mutation/report.py": 60,
-  "scripts/ci_mutation/runner.py": 106,
+  "scripts/ci_mutation/runner.py": 88,
   "scripts/ci_mutation/scope.py": 22,
   "scripts/ci_mutation/selection.py": 225,
   "scripts/ci_mutation/stats.py": 9,
