@@ -16,6 +16,8 @@ from scripts.swarm.store import PREFIX
 
 Record = dict[str, Any]
 FIELDS = (
+    "task_generation",
+    "hive",
     "state",
     "owner",
     "name",
@@ -109,6 +111,7 @@ async def bus_sources(js: Any, redis: Any, swarms: list[str] | None) -> Record:
     result: Record = {
         "swarms": names,
         "captured_ms": presence.now_ms(),
+        "all_swarms": swarms is None,
         "streams": {},
         "buckets": {},
         "events": [],
@@ -140,6 +143,38 @@ async def bus_sources(js: Any, redis: Any, swarms: list[str] | None) -> Record:
     return result
 
 
+def publication_work(sources: Record) -> list[Record]:
+    events = {(row["swarm"], hashlib.sha256(row["id"].encode()).hexdigest()): row for row in sources["events"]}
+    result: list[Record] = []
+    for swarm, buckets in sources["buckets"].items():
+        for key, entry in buckets["hive-executions"].items():
+            fields: Record = {"state": "sent", "revision": entry["revision"]}
+            if event := events.get((swarm, key)):
+                fields.update(event["data"], execution=event["key"], generation=event["version"], event=event["id"])
+            result.append(work("hive-executions", swarm, key, fields))
+    return result
+
+
+def execution_work(starts: list[Record]) -> list[Record]:
+    indexed = {(row["swarm"], row["key"], row["version"]): row for row in starts}
+    return [
+        work(
+            "execution",
+            swarm,
+            json.dumps([key, generation]),
+            {**row["data"], "state": "started", "execution": key, "generation": generation},
+        )
+        for (swarm, key, generation), row in indexed.items()
+    ]
+
+
+def settle_exited(records: list[Record], events: list[Record]) -> None:
+    exited = {(row["swarm"], row["key"], row["version"]) for row in events if row["type"] == "execution.exited"}
+    for row in records:
+        if (row["swarm"], row.get("execution"), row.get("generation")) in exited:
+            row["state"] = "settled"
+
+
 def state_work(sources: Record) -> tuple[list[Record], list[Record], Record]:
     records: list[Record] = []
     starts: dict[str, Record] = {}
@@ -160,7 +195,11 @@ def state_work(sources: Record) -> tuple[list[Record], list[Record], Record]:
     for row in sources["events"]:
         if row["type"] == "execution.started":
             starts[row["id"]] = row
-    return records, sorted(starts.values(), key=lambda row: row["id"]), summaries
+    ordered = sorted(starts.values(), key=lambda row: row["id"])
+    records.extend(publication_work(sources))
+    records.extend(execution_work(ordered))
+    settle_exited(records, sources["events"])
+    return records, ordered, summaries
 
 
 def state_fields(name: str, value: bytes) -> tuple[Record, Record | None]:
@@ -176,16 +215,23 @@ def state_fields(name: str, value: bytes) -> tuple[Record, Record | None]:
             "state": "started",
             "execution": summary["key"],
             "generation": summary["version"],
+            "owner": summary["data"].get("hive", ""),
         }, summary
     if not raw:
         return {"state": "settled"}, None
     fields = {key: raw[key] for key in FIELDS if key in raw}
+    start: Record | None = None
     if "event" in raw:
         event = event_summary(raw["event"])
+        fields.update({key: value for key, value in event["data"].items() if key not in {"state", "owner"}})
         fields.update(
             {"event": event["id"], "task": event["data"].get("task", event["key"]), "generation": event["version"]}
         )
-    return fields, None
+        if event["type"].startswith("execution."):
+            fields.update(execution=event["key"], owner=event["data"].get("hive", ""))
+        if event["type"] == "execution.started":
+            start = event
+    return fields, start
 
 
 def redis_tasks(redis: Any, swarm: str, tasks: list[Record]) -> tuple[list[Record], Record]:
@@ -239,6 +285,9 @@ def inbox_work(redis: Any, sources: Record) -> list[Record]:
         swarm = next(
             (name for name in sources["swarms"] if address.endswith("@" + name) or address in members[name]), ""
         )
+        swarm = swarm or found.get(raw["id"], {}).get("swarm", "")
+        if not swarm and not sources["all_swarms"]:
+            continue
         state = "settled" if raw["state"] in CLOSED else raw["state"]
         found[raw["id"]] = work("inbox", swarm, raw["id"], {"state": state, "owner": address})
     return sorted(found.values(), key=lambda row: row["id"])

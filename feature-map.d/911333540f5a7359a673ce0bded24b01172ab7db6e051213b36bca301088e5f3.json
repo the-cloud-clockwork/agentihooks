@@ -13,6 +13,12 @@
     "tests/drills/test_work_ledger.py::test_missing_sources_and_incompatible_snapshots_fail",
     "tests/drills/test_work_ledger.py::test_published_start_and_exit_are_evidence_after_state_loss",
     "tests/drills/test_work_ledger.py::test_snapshot_cli_writes_new_file_and_compare_passes",
-    "tests/drills/test_work_ledger.py::test_overwritten_start_cannot_hide_a_duplicate_or_lost_execution"
+    "tests/drills/test_work_ledger.py::test_overwritten_start_cannot_hide_a_duplicate_or_lost_execution",
+    "tests/drills/test_work_ledger.py::test_stream_only_execution_loss_and_orphan_markers_are_visible",
+    "tests/drills/test_work_ledger.py::test_pending_launch_clear_preserves_work",
+    "tests/drills/test_work_ledger.py::test_production_started_record_has_recoverable_execution_identity",
+    "tests/drills/test_work_ledger.py::test_only_matching_task_generation_settles_missing_execution",
+    "tests/drills/test_work_ledger.py::test_scoped_snapshot_excludes_unrelated_inbox_items",
+    "tests/drills/test_work_ledger.py::test_incomplete_snapshots_are_refused"
   ]
 }
