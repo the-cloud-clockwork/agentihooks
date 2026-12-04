@@ -162,6 +162,29 @@ def test_a_scoped_refresh_never_raises_an_entry_past_the_base(
 
 
 @pytest.mark.feature("type-baseline-scoped-refresh")
+def test_a_scoped_refresh_clears_the_drift_the_gate_grades_on_an_entry_the_branch_edits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    files = {**IMPORTS, "hooks/lib.py": "x = 1\n", "hooks/other.py": "y = 1\n"}
+    base = _tree(tmp_path / "base", files, {"hooks/lib.py": 3, "hooks/other.py": 2})
+    head = _tree(tmp_path / "head", files, {"hooks/lib.py": 1, "hooks/other.py": 2})
+    asked = _measured(monkeypatch, {"hooks/lib.py": 3, "hooks/other.py": 1})
+    gate = ["--base", str(base), "--head", str(head)]
+
+    assert type_gate.main(gate) == 1
+    drift = capsys.readouterr().out.splitlines()[1:]
+    assert _refresh(base, head) == 0
+    assert type_gate.main(gate) == 0
+
+    assert asked == [["hooks/lib.py"], ["hooks/lib.py"], []]
+    assert (head / type_gate.BASELINE).read_text() == '{\n  "hooks/lib.py": 3,\n  "hooks/other.py": 2\n}\n'
+    assert drift == [
+        f"::error::{type_gate.BASELINE} records 1 type errors in hooks/lib.py, the head has 3; "
+        "run python -m scripts.ci_prepush --refresh-types"
+    ]
+
+
+@pytest.mark.feature("type-baseline-scoped-refresh")
 @pytest.mark.parametrize("bare", ["base", "head"])
 def test_a_scoped_refresh_without_a_base_or_head_baseline_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], bare: str
