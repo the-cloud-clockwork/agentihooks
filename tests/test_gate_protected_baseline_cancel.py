@@ -120,6 +120,17 @@ def test_the_cancel_job_stays_refused_without_its_own_declaration() -> None:
 
 
 @pytest.mark.feature("protected-grader-baseline-cancel-non-gate")
+def test_the_admission_reads_only_the_cancel_job_needs_never_its_body() -> None:
+    base, head = _pair(["mutation-plan"])
+    head["jobs"][CANCEL] |= {
+        "if": "${{ always() }}",
+        "permissions": {"contents": "write", "actions": "write"},
+        "steps": [{"name": "Any other step", "run": "echo any other body"}],
+    }
+    assert _graded(base, head) == []
+
+
+@pytest.mark.feature("protected-grader-baseline-cancel-non-gate")
 @pytest.mark.parametrize(
     ("needs", "expected"),
     [
