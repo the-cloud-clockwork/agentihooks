@@ -631,6 +631,31 @@ def test_fixture_method_patch_does_not_replace_the_recorder_writer(tmp_path: Pat
 
 
 @pytest.mark.feature("mutation-stats-resource-reads")
+def test_fixture_child_routing_does_not_rewrite_registration_per_fixture(tmp_path: Path) -> None:
+    (tmp_path / "conftest.py").write_text(
+        "import json, sys\nfrom pathlib import Path\n"
+        "writes = []\n"
+        "def audit(event, args):\n"
+        "    if event == 'open' and str(args[0]).endswith('.new') and Path(str(args[0])).parent.name == 'children':\n"
+        "        writes.append(str(args[0]))\n"
+        "sys.addaudithook(audit)\n"
+        "def pytest_sessionfinish():\n    Path('registration-count.json').write_text(json.dumps(len(writes)))\n"
+    )
+    fixtures = "".join(f"@pytest.fixture\ndef resource_{index}():\n    return {index}\n" for index in range(20))
+    arguments = ", ".join(f"resource_{index}" for index in range(20))
+    (tmp_path / "test_sample.py").write_text(
+        "import pytest\n" + fixtures + f"def test_first({arguments}):\n    pass\ndef test_second({arguments}):\n    pass\n"
+    )
+    _recorded_inputs(tmp_path, ["test_sample.py"])
+    writes = json.loads((tmp_path / "registration-count.json").read_text())
+    if report := os.environ.get("PROOF_REPORT_DIR"):
+        (Path(report) / "fixture-registration-writes.json").write_text(
+            json.dumps({"nodes": 2, "fixtures": 40, "writes": writes})
+        )
+    assert writes == 4
+
+
+@pytest.mark.feature("mutation-stats-resource-reads")
 @pytest.mark.parametrize("scope", ["function", "module", "session"])
 def test_resource_reads_reach_initial_conftests_and_every_cached_fixture_consumer(tmp_path: Path, scope: str) -> None:
     from tests.dep_inputs import DepInputs
