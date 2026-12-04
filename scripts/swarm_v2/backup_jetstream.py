@@ -7,6 +7,7 @@ import hashlib
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any, cast
 
 import nats as nats_client
@@ -100,7 +101,7 @@ def _name(info: api.StreamInfo) -> str:
 
 
 async def _session[T](server: Server, work: Callable[[_Bus], Awaitable[T]]) -> T:
-    options = cast(dict[str, Any], auth_options(server.credentials))
+    options: dict[str, Any] = auth_options(server.credentials)  # pyright: ignore[reportUnknownVariableType]
     connect = nats_client.connect  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
     client = await connect(server.url, allow_reconnect=False, **options)
     try:
@@ -109,34 +110,35 @@ async def _session[T](server: Server, work: Callable[[_Bus], Awaitable[T]]) -> T
         await client.close()
 
 
+async def _listed[T](page: Callable[[int], Awaitable[list[T]]], name: Callable[[T], str]) -> list[T]:
+    found: dict[str, T] = {}
+    while fresh := {name(item): item for item in await page(len(found)) if name(item) not in found}:
+        found.update(fresh)
+    return list(found.values())
+
+
 async def _streams(js: JetStreamContext) -> list[api.StreamInfo]:
-    found: list[api.StreamInfo] = []
-    while page := await js.streams_info(offset=len(found)):
-        found.extend(page)
-    return found
+    return await _listed(js.streams_info, _name)
 
 
 async def _consumers(js: JetStreamContext, stream: str) -> list[dict[str, object]]:
-    found: list[api.ConsumerInfo] = []
-    while page := await js.consumers_info(stream, offset=len(found)):
-        found.extend(page)
-    durable = sorted((info.config for info in found if info.config.durable_name), key=lambda c: str(c.durable_name))
-    return [config.as_dict() for config in durable]
+    found = await _listed(partial(js.consumers_info, stream), lambda info: info.name)
+    return [info.config.as_dict() for info in found if info.config.durable_name]
 
 
 def _durables(consumers: list[dict[str, Any]]) -> list[str]:
     return [str(consumer["durable_name"]) for consumer in consumers]
 
 
-async def _records(js: JetStreamContext, stream: str, first: int, last: int) -> AsyncIterator[dict[str, Any]]:
-    sequence = first
-    while 0 < sequence <= last:
+async def _records(js: JetStreamContext, stream: str, state: api.StreamState) -> AsyncIterator[dict[str, Any]]:
+    sequence = state.first_seq
+    for _ in range(state.messages):
         try:
             message = await js.get_msg(stream, seq=sequence, subject=EVERY, next=True)
         except NotFoundError:
             return
-        found = cast(int, message.seq)
-        if found > last:
+        found = int(message.seq)  # pyright: ignore[reportArgumentType]
+        if not sequence <= found <= state.last_seq:
             return
         yield _record(message)
         sequence = found + 1
@@ -147,7 +149,7 @@ async def _captured(js: JetStreamContext, store: archive.ObjectStore, info: api.
     summary = _Summary(name.startswith(BUCKET))
     chunks: list[str] = []
     batch: list[dict[str, Any]] = []
-    async for record in _records(js, name, state.first_seq, state.last_seq):
+    async for record in _records(js, name, state):
         summary.add(record)
         batch.append(record)
         if len(batch) == CHUNK:
@@ -179,11 +181,14 @@ async def _capture(js: JetStreamContext, store: archive.ObjectStore, now: float)
     return store.put(_encoded(manifest))
 
 
+def _landed(ack: api.PubAck, sequence: int) -> None:
+    if ack.seq != sequence:
+        raise Shifted(SHIFTED)
+
+
 async def _published(js: JetStreamContext, record: dict[str, Any]) -> None:
     headers = canonical(record["headers"]) or None
-    ack = await js.publish(record["subject"], base64.b64decode(record["data"]), headers=headers)
-    if ack.seq != record["seq"]:
-        raise Shifted(SHIFTED)
+    _landed(await js.publish(record["subject"], base64.b64decode(record["data"]), headers=headers), record["seq"])
 
 
 async def _fill(bus: _Bus, gap: str, start: int, end: int) -> None:
@@ -191,16 +196,29 @@ async def _fill(bus: _Bus, gap: str, start: int, end: int) -> None:
         stop = min(end, start + FILL)
         for _ in range(stop - start - 1):
             await bus.client.publish(gap)
-        await _published(bus.js, {"subject": gap, "data": "", "headers": {}, "seq": stop - 1})
+        _landed(await bus.js.publish(gap), stop - 1)
         start = stop
 
 
-async def _restored(bus: _Bus, store: archive.ObjectStore, name: str, entry: dict[str, Any]) -> None:
+async def _consumers_added(js: JetStreamContext, name: str, consumers: list[dict[str, Any]]) -> None:
+    add_consumer = js.add_consumer  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    for consumer in consumers:
+        await add_consumer(name, api.ConsumerConfig.from_response(consumer))
+
+
+async def _restored(bus: _Bus, store: archive.ObjectStore, name: str, entry: dict[str, Any], replicas: int) -> None:
     js = bus.js
     config = api.StreamConfig.from_response(entry["config"])
     gap = f"{GAP}.{name}"
-    staging = replace(config, subjects=[*(config.subjects or []), gap], deny_purge=False, first_seq=entry["first_seq"])
-    sequence = (await js.add_stream(staging)).state.last_seq + 1  # pyright: ignore[reportUnknownMemberType]
+    subjects = [*(config.subjects or []), gap]
+    staging = replace(
+        config, subjects=subjects, deny_purge=False, first_seq=entry["first_seq"], max_msgs=None, max_bytes=None
+    )
+    created = await js.add_stream(staging, num_replicas=replicas)  # pyright: ignore[reportUnknownMemberType]
+    interest = config.retention == api.RetentionPolicy.INTEREST
+    if interest:
+        await _consumers_added(js, name, entry["consumers"])
+    sequence = created.state.last_seq + 1
     for digest in entry["chunks"]:
         for record in json.loads(store.get(digest)):
             await _fill(bus, gap, sequence, record["seq"])
@@ -208,13 +226,12 @@ async def _restored(bus: _Bus, store: archive.ObjectStore, name: str, entry: dic
             sequence = record["seq"] + 1
     await _fill(bus, gap, sequence, entry["last_seq"] + 1)
     await js.purge_stream(name, subject=gap)
-    await js.update_stream(replace(config, first_seq=entry["first_seq"]))  # pyright: ignore[reportUnknownMemberType]
-    add_consumer = js.add_consumer  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    for consumer in entry["consumers"]:
-        await add_consumer(name, api.ConsumerConfig.from_response(consumer))
+    await js.update_stream(replace(config, num_replicas=created.config.num_replicas))  # pyright: ignore[reportUnknownMemberType]
+    if not interest:
+        await _consumers_added(js, name, entry["consumers"])
 
 
-async def _restore(bus: _Bus, store: archive.ObjectStore, set_id: str, force: bool) -> list[str]:
+async def _restore(bus: _Bus, store: archive.ObjectStore, set_id: str, force: bool, replicas: int) -> list[str]:
     manifest = json.loads(store.get(set_id))
     present = [_name(info) for info in await _streams(bus.js) if owned(_name(info))]
     if present and not force:
@@ -223,7 +240,7 @@ async def _restore(bus: _Bus, store: archive.ObjectStore, set_id: str, force: bo
         if name in manifest["streams"]:
             await bus.js.delete_stream(name)
     for name, entry in manifest["streams"].items():
-        await _restored(bus, store, name, entry)
+        await _restored(bus, store, name, entry, replicas)
     return list(manifest["streams"])
 
 
@@ -232,7 +249,7 @@ async def _found(js: JetStreamContext, info: api.StreamInfo | None) -> dict[str,
         return {}
     name, state = _name(info), info.state
     summary = _Summary(name.startswith(BUCKET))
-    async for record in _records(js, name, state.first_seq, state.last_seq):
+    async for record in _records(js, name, state):
         summary.add(record)
     consumers = _durables(await _consumers(js, name))
     return {"first_seq": state.first_seq, "last_seq": state.last_seq, "consumers": consumers, **summary.facts()}
@@ -266,8 +283,9 @@ def capture(server: Server, store: archive.ObjectStore, now: float) -> str:
 
 
 def restore(store: archive.ObjectStore, set_id: str, server: Server, force: bool = False) -> list[str]:
-    """Restore a captured set into an empty server and return the names of the streams it recreated."""
-    return asyncio.run(_session(server, lambda bus: _restore(bus, store, set_id, force)))
+    """Restore a captured set into an empty server at its replica count and return the names of the streams it
+    recreated."""
+    return asyncio.run(_session(server, lambda bus: _restore(bus, store, set_id, force, server.replicas)))
 
 
 def verify(store: archive.ObjectStore, set_id: str, server: Server) -> dict[str, Any]:
