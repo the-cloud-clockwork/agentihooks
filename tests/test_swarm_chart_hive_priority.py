@@ -18,4 +18,4 @@ def test_only_the_hive_pod_spec_renders_the_optional_workers_priority_class() ->
     assert yaml.safe_load((CHART / "values.yaml").read_text())["workers"].get("priorityClassName") == ""
     assert BLOCK in hive_pod
     assert template.count("priorityClassName") == 2
-    assert [path.name for path in others if "priorityClassName" in path.read_text()] == []
+    assert [path.name for path in others if "workers.priorityClassName" in path.read_text()] == []

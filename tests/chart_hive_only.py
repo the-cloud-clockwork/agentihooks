@@ -22,6 +22,21 @@ FULL = ["--set-json", f"workers.hives={TWO}", "--set", "worker.enabled=true", "-
 FULL += ["--set-json", 'worker.command=["agentihooks"]']
 OWN = '[{"name": "two", "credentialSecret": {"name": "two", "key": "credential"}}, '
 OWN += '{"name": "three", "credentialSecret": {"name": "three", "key": "credential"}, "priorityClassName": "hive-own"}]'
+CONTROL = {
+    ("StatefulSet", "-ledger"): "ledger",
+    ("Deployment", "-controller"): "controller",
+    ("Deployment", "-hub"): "hub",
+    ("Deployment", "-api"): "api",
+    ("StatefulSet", "-redis"): "redis",
+    ("Deployment", "-github-webhook"): "githubWebhook",
+    ("Deployment", "-hive-join"): "hive.join",
+}
+ENABLED = ["--set", "hub.enabled=true", "--set", "api.enabled=true", "--set", "githubWebhook.enabled=true"]
+ENABLED += ["--set-json", 'ledger.env={"AGENTIHOOKS_SWARM_DATABASE_URL": "postgresql://ledger@db/ledger"}']
+ENABLED += ["--set", "githubWebhook.secretName=webhook", "--set", "hive.join.enabled=true"]
+ENABLED += ["--set", "hive.join.tlsSecretName=join-tls", "--set", "hive.join.memberRedisUrl=rediss://redis.test:6379/0"]
+ENABLED += ["--set-json", 'hive.join.ingressFrom=[{"ipBlock": {"cidr": "10.0.0.0/24"}}]']
+ENABLED += ["--set", "hive.join.redisSecret.name=redis-admin", "--set", "hive.join.redisSecret.key=url"]
 
 
 def documents(chart: str, *extra: str) -> list[dict]:
@@ -128,6 +143,37 @@ def entry_problems(chart: str) -> list[str]:
     return [] if found == expected else [f"workers.hives entries carry priority classes {found}, expected {expected}"]
 
 
+def control(document: dict) -> str:
+    kind, name = document["kind"], document["metadata"]["name"]
+    return next((key for (wanted, suffix), key in CONTROL.items() if kind == wanted and name.endswith(suffix)), "")
+
+
+def without_control(document: dict) -> dict:
+    if not control(document):
+        return document
+    unclassed = deepcopy(document)
+    pod_spec(unclassed).pop("priorityClassName", None)
+    return unclassed
+
+
+def control_problems(chart: str) -> list[str]:
+    expected = {key: f"{suffix[1:]}-first" for (_, suffix), key in CONTROL.items()}
+    classes = [arg for key, name in expected.items() for arg in ("--set", f"{key}.priorityClassName={name}")]
+    unset = documents(chart, *ENABLED)
+    configured = documents(chart, *ENABLED, *classes)
+    found = [
+        f"the control release names a priority class on {d['kind']} {d['metadata']['name']} with none set"
+        for d in unset
+        if "priorityClassName" in pod_spec(d)
+    ]
+    carried = {control(d): pod_spec(d).get("priorityClassName") for d in configured if control(d)}
+    if carried != expected:
+        found.append(f"control pods carry priority classes {carried}, expected {expected}")
+    if [without_control(d) for d in configured] != unset:
+        found.append("a control priorityClassName changes more than its own pod priority")
+    return found
+
+
 def problems(chart: str) -> list[str]:
     alone = render(
         chart,
@@ -143,7 +189,7 @@ def problems(chart: str) -> list[str]:
     found += [
         f"the default release lost its {kind} {suffix}" for kind, suffix in SWARM if not matches(swarm, kind, suffix)
     ]
-    return found + example_problems(chart) + priority_problems(chart) + entry_problems(chart)
+    return found + example_problems(chart) + priority_problems(chart) + entry_problems(chart) + control_problems(chart)
 
 
 if __name__ == "__main__":
@@ -154,5 +200,5 @@ if __name__ == "__main__":
         sys.exit(1)
     print(
         "a hive only release renders only the worker hive; the default release keeps the swarm; "
-        "workers.priorityClassName reaches only the hive pods"
+        "workers.priorityClassName reaches only the hive pods; each control priorityClassName reaches only its own pod"
     )
