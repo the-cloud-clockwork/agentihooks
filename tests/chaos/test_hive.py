@@ -79,6 +79,7 @@ def test_the_rows_readiness_offers_from_carry_the_recorded_generation():
     assert generations["t0012"] == 1
 
 
+@pytest.mark.feature("chaos-harness-spoke-seat")
 def test_the_harness_offer_and_seat_reader_pass_the_event_offer_seat_hold(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(offer_quota, "accounts", lambda *_args, **_kwargs: list[capacity.Account]())
     config = hive.spoke_config(SWARM, "hive-1")
