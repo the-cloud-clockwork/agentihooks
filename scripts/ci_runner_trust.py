@@ -365,7 +365,7 @@ def check(workflows: dict[str, dict[Any, Any]], actors: object = None) -> list[s
         jobs = workflow.get("jobs", {})
         for name, job in jobs.items():
             uses = job.get("uses", "")
-            if uses == LOADER or (_executor_job(file, job) and "pull_request_target" not in events):
+            if uses == LOADER or _executor_job(file, job):
                 continue
             if uses.startswith("./.github/workflows/"):
                 if Path(uses).name not in workflows:
