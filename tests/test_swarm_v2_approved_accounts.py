@@ -140,7 +140,7 @@ def test_a_key_whose_fleet_slots_are_full_is_never_chosen():
 
 def test_the_quota_band_lowers_the_launch_cap_of_an_observed_key():
     store, route = _route({"akey", "bkey"}, {"akey": 2, "bkey": 2})
-    _observe(store, "akey", five_used=93.0)
+    _observe(store, "akey", five_used=96.0)
     assert route.choose(3) == "bkey"
     _observe(store, "akey", five_used=10.0)
     assert route.choose(3) == "akey"
@@ -308,7 +308,7 @@ def test_a_secret_key_reads_the_quota_a_live_hive_published_under_its_token_slug
         0,
         7.0,
         60.0,
-        2,
+        session_bands.OPEN,
         NOW_MS // 1000 + 48 * HOUR,
         five_resets_at=NOW_MS // 1000 + HOUR,
     )
