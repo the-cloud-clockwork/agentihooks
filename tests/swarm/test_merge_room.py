@@ -204,6 +204,12 @@ def test_a_held_worker_cli_request_is_queued_by_the_merge_pass(
     monkeypatch.setattr(review, "queue_admit", lambda *args: None)
     monkeypatch.setattr(cli, "now_ms", lambda: NOW)
     monkeypatch.setattr(cli, "LedgerClient", lambda: merging.ledger)
+
+    def update_task(slug: str, task_id: str, fields: dict[str, Any], by: str) -> None:
+        assert slug == "sw" and task_id == "t1" and by == agent.name
+        row.update(fields)
+
+    monkeypatch.setattr(merging.ledger, "update_task", update_task)
     monkeypatch.setattr(ready, "_checkout", lambda *args: TOP)
     monkeypatch.setattr(merge_queue, "operate", lambda *args, **kwargs: {"waiting": "full", "head": HEAD})
     cli.cmd_merge(merging.store, argparse.Namespace(action="queue", slug="sw", url=URL))
