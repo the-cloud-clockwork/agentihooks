@@ -177,7 +177,7 @@ class Spoke:
     def _room(self, take: bool) -> admission.Room:
         """The room this spoke's reading allows less, for a spoke sharing its hive's count, the launches still starting
         and before a take also the offers the hive's other spokes hold, with the pod load judged over the hive's
-        trailing minute; the reading right before a spawn is logged."""
+        trailing minute; that spoke's reading right before a spawn is logged."""
         measured: dict[str, Any] | None = self.measure()
         pending = 0
         if self.committed:
@@ -185,7 +185,7 @@ class Spoke:
             pending = self.committed.pending(self, take, measured.get("pod_load_since") if measured else None)
         self.checked = self.clock()
         found = admission.room(measured, pending=pending)
-        if not take:
+        if self.committed and not take:
             swarm, lane = self.config.swarm.slug, self.config.lane
             print(
                 f"hive spoke for swarm {swarm} lane {lane} launch reading {_pod_shown(measured)}, {pending} launches "

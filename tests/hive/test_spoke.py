@@ -816,6 +816,18 @@ def test_every_launch_reading_logs_the_pod_load_it_judged_the_starting_launches_
 
 
 @pytest.mark.feature("hive-spoke-trailing-minute-room")
+def test_a_spoke_without_its_hive_count_spawns_with_no_launch_reading_line(
+    rig: SimpleNamespace, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert rig.spoke.committed is None
+
+    assert rig.spoke.poll() == "started"
+
+    rig.runtime.spawn.assert_called_once()
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.feature("hive-spoke-trailing-minute-room")
 def test_the_trailing_minute_starts_at_the_newest_sample_a_minute_old_or_else_the_oldest() -> None:
     from scripts.hive.spoke import Committed
 
