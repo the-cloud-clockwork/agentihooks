@@ -192,10 +192,9 @@ def run(root: Path, base: str, execute: Callable[..., subprocess.CompletedProces
 def refresh_types(
     root: Path, base: str, execute: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
 ) -> int:
-    """Refresh the type baseline entries of the sources changed since the merge base and of their direct importers.
+    """Refresh the type baseline entries the pull request gate grades against the merge base.
 
-    The head's own type gate measures them in the CI matched environment against a snapshot of the merge base; the base
-    tip copy the type step grades with can predate the scoped refresh and would rewrite the whole baseline instead.
+    The head's own type gate measures them in the CI matched environment against a snapshot of the merge base.
     """
     if base == BASE:
         _git(root, "fetch", "--no-tags", "origin", "dev")

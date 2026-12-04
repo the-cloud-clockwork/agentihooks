@@ -284,7 +284,8 @@ def write(head: Path, counts: dict[str, int] | None = None) -> None:
 
 
 def write_scoped(base: Path, head: Path) -> list[str]:
-    """Rewrite the entries of the sources the head changes against the base and of their direct importers.
+    """Rewrite the entries the pull request gate grades: the sources the head changes against the base, their direct
+    importers and every entry the head's baseline edits against the base's.
 
     Each is counted in its run of the head's every source layout, as the full refresh counts it, and recorded at the
     lower of that count and the base's entry, so no entry grows; one the head no longer has loses its entry, and every
@@ -295,6 +296,7 @@ def write_scoped(base: Path, head: Path) -> list[str]:
         raise GradeError(f"a scoped refresh needs {BASELINE} in the base and the head")
     every = sources(head)
     scope = graded(base, head, transitive=False)
+    scope |= edited(allowed, recorded)
     counts = measure(head, [path for path in every if path in scope])
     floors = {path: min(count, allowed.get(path, 0)) for path, count in counts.items()}
     kept = {path: count for path, count in recorded.items() if path not in scope}
@@ -303,7 +305,7 @@ def write_scoped(base: Path, head: Path) -> list[str]:
 
 
 def _write(base: Path | None, head: Path) -> int:
-    """Refresh the whole baseline without a base, else only the entries of the changed sources and their importers."""
+    """Refresh the whole baseline without a base, else only the entries the pull request gate grades."""
     if base is None:
         write(head)
         return 0
@@ -333,12 +335,14 @@ def grade(
     Growth and drift are graded on ``touched``, the files the head changes and their importers, drift also on any
     baseline entry it edits; with ``touched`` None, on every file. An untouched file keeps the
     count the base recorded until a change to it, or a baseline refresh from the gate's own measurement, rewrites it, so one merge order cannot turn every later head red.
+    A drift error names the scoped refresh when both baselines exist, else the full refresh.
     """
     errors = _growth(base, head, touched)
+    refresh = "type_gate --write" if touched is None or recorded is None else "ci_prepush --refresh-types"
     recorded = recorded or {}
     errors += [
         f"{BASELINE} records {recorded.get(path, 0)} type errors in {path}, the head has {head.get(path, 0)}; "
-        "run python -m scripts.type_gate --write"
+        f"run python -m scripts.{refresh}"
         for path in sorted(set(recorded) | set(head))
         if (
             head.get(path, 0) > recorded.get(path, 0)
@@ -384,7 +388,7 @@ def _grade_tree(head: Path) -> int:
 def main(argv: list[str] | None = None) -> int:
     """Grade the head against the base, the whole tree with --tree, or record the head's baseline with --write.
 
-    With --base, --write records only the changed sources and their direct importers.
+    With --base, --write records only the entries the pull request gate grades.
     """
     parser = build_parser()
     args = parser.parse_args(argv)

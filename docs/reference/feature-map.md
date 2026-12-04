@@ -141,8 +141,10 @@ integer. An empty `tests/TYPE_BASELINE.json` preserves the baseline marker.
 records whose measured count becomes zero. Legacy aggregate baselines remain
 readable; the same source cannot appear in both layouts. Counts still cannot
 grow against the base. Lowering a count changes only that source record.
-`python -m scripts.ci_prepush --refresh-types` refreshes only the sources a
-branch changes against its merge base with dev and their direct importers, in
-the CI matched environment. Each count matches the full refresh's for that
-source and never rises above the merge base's; every other entry keeps its
-bytes.
+`python -m scripts.ci_prepush --refresh-types` refreshes only the entries the
+pull request type gate grades: the sources a branch changes against its merge
+base with dev, their direct importers and the entries the branch's baseline
+already edits, in the CI matched environment. Each count matches the full
+refresh's for that source and never rises above the merge base's; every other
+entry keeps its bytes. The gate's drift error names this command when the base
+and the head both carry a baseline.
