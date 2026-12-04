@@ -878,6 +878,7 @@ def test_executor_plants_are_red(path: tuple[Any, ...], value: object) -> None:
     )
 
 
+@pytest.mark.feature("runner-trust-executor-calls")
 def test_protected_execution_calls_pass_at_the_exact_identity() -> None:
     workflows = {
         ci_runner_trust.EXECUTOR_FILE: executor(),
@@ -930,7 +931,7 @@ def test_protected_execution_calls_pass_at_the_exact_identity() -> None:
 def test_protected_execution_lookalike_calls_are_red(workflow: dict[Any, Any]) -> None:
     problems = ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: executor(), "tests.yml": workflow}, ACTORS)
     assert problems == [
-        f"tests.yml/unit: protected execution is called only at {ci_runner_trust.EXECUTOR} with a class pool"
+        f"tests.yml/unit: protected execution is called only at {ci_runner_trust.EXECUTOR} with a class pool and the App secrets"
     ]
 
 
@@ -942,8 +943,17 @@ def test_a_malformed_protected_execution_call_hides_no_other_problem(called: obj
     unguarded = {"on": {"push": {}}, "jobs": {"build": {"runs-on": "anton-oss", "steps": []}}}
     workflows = {ci_runner_trust.EXECUTOR_FILE: executor(), "tests.yml": workflow, "build.yml": unguarded}
     assert ci_runner_trust.check(workflows, ACTORS) == [
-        f"tests.yml/unit: protected execution is called only at {ci_runner_trust.EXECUTOR} with a class pool",
+        f"tests.yml/unit: protected execution is called only at {ci_runner_trust.EXECUTOR} with a class pool and the App secrets",
         "build.yml/build: runner trust requires protected actors, triggering actor, same repository and no target event",
+    ]
+
+
+@pytest.mark.feature("runner-trust-executor-calls")
+def test_a_workflow_without_triggers_hides_no_other_problem() -> None:
+    unguarded = {"on": {"push": {}}, "jobs": {"build": {"runs-on": "anton-oss", "steps": []}}}
+    workflows = {"empty.yml": {"on": None, "jobs": {}}, "build.yml": unguarded}
+    assert ci_runner_trust.check(workflows, ACTORS) == [
+        "build.yml/build: runner trust requires protected actors, triggering actor, same repository and no target event"
     ]
 
 
@@ -978,15 +988,15 @@ def test_a_target_workflow_never_calls_protected_execution(events: object) -> No
 
 @pytest.mark.feature("runner-trust-executor-calls")
 @pytest.mark.parametrize(
-    ("workflows", "red"),
+    ("workflows", "expected"),
     [
-        ({"target.yml": local("inner.yml", "pull_request_target")}, True),
+        ({"target.yml": local("inner.yml", "pull_request_target")}, ["inner.yml/unit"]),
         (
             {
                 "target.yml": local("middle.yml", "pull_request", "pull_request_target"),
                 "middle.yml": local("inner.yml", "workflow_call"),
             },
-            True,
+            ["inner.yml/unit"],
         ),
         (
             {
@@ -999,24 +1009,39 @@ def test_a_target_workflow_never_calls_protected_execution(events: object) -> No
                     },
                 },
             },
-            True,
+            ["inner.yml/unit"],
         ),
         (
             {"tests.yml": local("inner.yml", "pull_request"), "middle.yml": local("inner.yml", "workflow_call")},
-            False,
+            [],
+        ),
+        (
+            {
+                "target.yml": {
+                    "on": {"pull_request_target": {}},
+                    "jobs": {"call": {"uses": "someone/other/.github/workflows/inner.yml"}},
+                }
+            },
+            ["target.yml/call"],
         ),
     ],
 )
 def test_a_target_workflow_never_reaches_protected_execution_through_local_workflows(
-    workflows: dict[str, dict[Any, Any]], red: bool
+    workflows: dict[str, dict[Any, Any]], expected: list[str]
 ) -> None:
     inner = caller()
     inner["on"] = {"workflow_call": {}}
     graded = {ci_runner_trust.EXECUTOR_FILE: executor(), "inner.yml": inner, **workflows}
-    refused = (
-        "inner.yml/unit: runner trust requires protected actors, triggering actor, same repository and no target event"
-    )
-    assert ci_runner_trust.check(graded, ACTORS) == ([refused] if red else [])
+    refused = "runner trust requires protected actors, triggering actor, same repository and no target event"
+    assert ci_runner_trust.check(graded, ACTORS) == [f"{job}: {refused}" for job in expected]
+
+
+@pytest.mark.feature("runner-trust-executor-calls")
+def test_a_target_workflow_calling_a_missing_local_workflow_names_it() -> None:
+    target = local("missing.yml", "pull_request_target")
+    assert ci_runner_trust.check({"target.yml": target}, ACTORS) == [
+        "target.yml/call: runner trust cannot resolve local workflow ./.github/workflows/missing.yml"
+    ]
 
 
 @pytest.mark.feature("runner-trust-admit-command")

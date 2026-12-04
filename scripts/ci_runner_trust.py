@@ -10,7 +10,7 @@ from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
-from typing import Any, cast
+from typing import IO, Any, cast
 
 ACTORS = ".github/workflows/trusted-actors.json"
 LOADER = "the-cloud-clockwork/agentihooks/.github/workflows/runner-trust.yml@dev"
@@ -32,6 +32,7 @@ GUARD = (
 EXECUTOR_FILE = "protected-execution.yml"
 EXECUTOR = f"the-cloud-clockwork/agentihooks/.github/workflows/{EXECUTOR_FILE}@refs/heads/main"
 EXECUTOR_INPUTS = frozenset({"pool", "command"})
+EXECUTOR_SECRETS = ("TCC_CI_CLIENT_ID", "TCC_CI_APP_PRIVATE_KEY")
 ADMITTED_RUNNER = "${{ needs.admission.outputs.runner }}"
 ORGANIZATION = "the-cloud-clockwork"
 REPOSITORIES = frozenset({f"{ORGANIZATION}/agentihooks", f"{ORGANIZATION}/agentibrain-kernel"})
@@ -42,6 +43,7 @@ CLASS_POOLS = {"light": "anton-oss-light", "standard": "anton-oss", "batch": "an
 ACTOR_EVENTS = frozenset({"push", "workflow_dispatch", "schedule", "release", "repository_dispatch"})
 HOSTED = "ubuntu-latest"
 CALL_BUDGET = 32
+API_SECONDS = 120
 CHAIN_LIMIT = 10
 SHA = re.compile(r"[0-9a-f]{40}")
 LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}")
@@ -119,7 +121,7 @@ def executor_contract() -> dict[str, Any]:
                     "pool": {"type": "string", "required": True},
                     "command": {"type": "string", "required": True},
                 },
-                "secrets": {"TCC_CI_CLIENT_ID": {"required": False}, "TCC_CI_APP_PRIVATE_KEY": {"required": False}},
+                "secrets": {name: {"required": False} for name in EXECUTOR_SECRETS},
             }
         },
         "permissions": {"contents": "read"},
@@ -321,8 +323,16 @@ def _calls_executor(uses: str) -> bool:
 
 
 def _executor_call(job: dict[Any, Any]) -> bool:
-    inputs = cast(dict[Any, Any], job.get("with") or {})
-    return job.get("uses") == EXECUTOR and frozenset(inputs) == EXECUTOR_INPUTS and inputs["pool"] in CLASS_POOLS
+    called = job.get("with")
+    if job.get("uses") != EXECUTOR or not isinstance(called, dict):
+        return False
+    inputs = cast(dict[Any, Any], called)
+    secrets = {name: "${{ secrets." + name + " }}" for name in EXECUTOR_SECRETS}
+    return (
+        frozenset(inputs) == EXECUTOR_INPUTS
+        and inputs["pool"] in tuple(CLASS_POOLS)
+        and job.get("secrets") in ("inherit", secrets)
+    )
 
 
 def _executor_job(file: str, job: dict[Any, Any]) -> bool:
@@ -341,11 +351,29 @@ def _executor_problems(workflows: dict[str, dict[Any, Any]]) -> list[str]:
                 f"{EXECUTOR_FILE}: protected execution may only run the admitted runner on the admitted commit"
             )
     return problems + [
-        f"{file}/{name}: protected execution is called only at {EXECUTOR} with a class pool"
+        f"{file}/{name}: protected execution is called only at {EXECUTOR} with a class pool and the App secrets"
         for file, workflow in workflows.items()
         for name, job in workflow.get("jobs", {}).items()
         if _calls_executor(job.get("uses", "")) and not _executor_call(job)
     ]
+
+
+def _events(workflow: dict[Any, Any]) -> Any:
+    events = workflow.get("on", workflow.get(True, {}))
+    return [events] if isinstance(events, str) else events or {}
+
+
+def _targeted(workflows: dict[str, dict[Any, Any]]) -> set[str]:
+    pending = [file for file, workflow in workflows.items() if "pull_request_target" in _events(workflow)]
+    targeted = set(pending)
+    while pending:
+        for job in workflows[pending.pop()].get("jobs", {}).values():
+            uses = job.get("uses", "")
+            called = Path(uses).name
+            if uses.startswith("./.github/workflows/") and called in workflows and called not in targeted:
+                targeted.add(called)
+                pending.append(called)
+    return targeted
 
 
 def check(workflows: dict[str, dict[Any, Any]], actors: object = None) -> list[str]:
@@ -360,13 +388,13 @@ def check(workflows: dict[str, dict[Any, Any]], actors: object = None) -> list[s
         if loader != loader_contract():
             problems.append("runner-trust.yml: runner trust loader may not override protected actor data")
     problems.extend(_executor_problems(workflows))
+    targeted = _targeted(workflows)
     for file, workflow in workflows.items():
-        events = workflow.get("on", workflow.get(True, {}))
-        events = [events] if isinstance(events, str) else events
+        events = _events(workflow)
         jobs = workflow.get("jobs", {})
         for name, job in jobs.items():
             uses = job.get("uses", "")
-            if uses == LOADER or (_executor_job(file, job) and "pull_request_target" not in events):
+            if uses == LOADER or (_executor_job(file, job) and file not in targeted):
                 continue
             if uses.startswith("./.github/workflows/"):
                 if Path(uses).name not in workflows:
@@ -390,10 +418,13 @@ def _read(api: Api, path: str) -> Any:
 
 def _budgeted(api: Api) -> Api:
     left = [CALL_BUDGET]
+    deadline = monotonic() + API_SECONDS
 
     def call(path: str) -> tuple[int, Any]:
         if left[0] <= 0:
             raise ValueError("the API call budget is spent")
+        if monotonic() > deadline:
+            raise ValueError("the API deadline has passed")
         left[0] -= 1
         return api(path)
 
@@ -517,7 +548,22 @@ def admit(source: Source, pool: str, api: Api, actors: Collection[str]) -> Admis
     return Admission(runner, source.repository, source.sha, "admitted")
 
 
+class _NoRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: http.client.HTTPMessage,
+        newurl: str,
+    ) -> None:
+        return None
+
+
 def _github(token: str) -> Api:
+    opener = urllib.request.build_opener(_NoRedirects)
+
     def call(path: str) -> tuple[int, Any]:
         if not token:
             raise PermissionError("the admission holds no App token")
@@ -530,7 +576,7 @@ def _github(token: str) -> Api:
             },
         )
         try:
-            with urllib.request.urlopen(request, timeout=10) as response:
+            with opener.open(request, timeout=10) as response:
                 body = response.read()
                 return response.status, json.loads(body) if body else None
         except urllib.error.HTTPError as error:
