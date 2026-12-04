@@ -232,8 +232,12 @@ class DepInputs:
     def child_destination(self, event: str, args: tuple) -> Path:
         if not args or event not in {"subprocess.Popen", "os.posix_spawn"}:
             return self.child_log
-        environment = os.environ if args[-1] is None else args[-1]
-        hint = environment.get(self.hint) or environment.get(os.fsencode(self.hint))
+        environment = args[-1]
+        hint = (
+            os.environ.get(self.hint)
+            if environment is None
+            else environment.get(self.hint) or environment.get(os.fsencode(self.hint))
+        )
         if not isinstance(hint, (str, bytes)):
             return self.child_log
         path = Path(os.fsdecode(hint))

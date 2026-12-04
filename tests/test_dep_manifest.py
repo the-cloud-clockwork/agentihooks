@@ -653,6 +653,7 @@ def test_fixture_child_routing_does_not_rewrite_registration_per_fixture(tmp_pat
     _recorded_inputs(tmp_path, ["test_sample.py"])
     writes = json.loads((tmp_path / "registration-count.json").read_text())
     if report := os.environ.get("PROOF_REPORT_DIR"):
+        Path(report).mkdir(parents=True, exist_ok=True)
         (Path(report) / "fixture-registration-writes.json").write_text(
             json.dumps({"nodes": 2, "fixtures": 40, "writes": writes})
         )
@@ -680,8 +681,8 @@ def test_cached_fixture_nested_children_keep_their_resource_reads(
             "other.observe_children()\n"
             "def pytest_sessionfinish():\n"
             "    try:\n"
-            "        assert str(Path('setup.json').resolve()) in other.child_reads(other.child_log)\n"
-            "        assert str(Path('teardown.json').resolve()) in other.child_reads(other.child_log)\n"
+            "        assert str(Path('setup.json').absolute()) in other.child_reads(other.child_log)\n"
+            "        assert str(Path('teardown.json').absolute()) in other.child_reads(other.child_log)\n"
             "    finally:\n        other.pytest_unconfigure(None)\n"
         )
     child_environment = {
