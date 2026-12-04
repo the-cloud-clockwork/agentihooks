@@ -12,7 +12,7 @@ Open the draft pull request into `dev` at the first push; for a stacked branch, 
 
 When the base branch's `delivery.yaml` names `mutation` under `lab.authoritative`, the Tests `mutation` job is skipped on pull request runs and the `lab-verdict` job waits for the lab's mutation check run instead ([Lab authority and back pressure](delivery-tiers.md#lab-authority-and-back-pressure)).
 
-The lab builds mutation units only for promotion and backfill heads: one unit per function the head changes on the lines this gate grades, and one stats unit per test file that runs such a function ([CI lab mutation units](ci-lab.md#mutation-units)).
+The lab builds mutation units for pull request, hotfix, plant pull request, promotion and backfill heads: one unit per function the head changes on the lines this gate grades, and one stats unit per test file that runs such a function ([CI lab mutation units](ci-lab.md#mutation-units)). A plant pull request, a push under `diffcheck/lab-plant-`, grades its mutation units beside its test units, so the plants below can be graded on the lab as well as by a Tests dispatch.
 
 ## Required gate proof
 

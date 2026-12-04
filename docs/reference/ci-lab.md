@@ -3602,7 +3602,8 @@ fixture it reads rekeys the mutant units as well.
 | Head | Mutation jobs |
 |---|---|
 | Pull request, hotfix | Both, unless the head changes no Python line under `hooks/` or `scripts/`, its dependency manifest cannot be read without waiting (none stored on the base's first parent chain, a fetch still running, GitHub unanswered), or building them raises an error that would leave any other head unexpanded; the head's other gates expand either way. They post as `lab-shadow/mutation` and `lab-shadow/mutation-stats` until `lab.authoritative` lists `mutation`; the pull request's mutation jobs keep running on Actions, as [Pull request mutation gate](mutation-gate.md) describes. They lease after every other hotfix and pull request unit and load as backfill |
-| Plant pull request, merge group | None. A plant grades its test units only; the merge group `Gate — Required` rules require no mutation job and the test workflow runs none on `merge_group` |
+| Plant pull request | Both, beside its test units and under the same conditions as a pull request, diffed against the dev merge base the plant is graded on and read from the manifest and files its test units read. The [mutation gate's both ways plants](mutation-gate.md#required-gate-proof) grade on the lab this way |
+| Merge group | None. The merge group `Gate — Required` rules require no mutation job and the test workflow runs none on `merge_group` |
 | Promotion, backfill | Both, unless the head changes no Python line under `hooks/` or `scripts/` |
 
 A mutant unit passes only when every mutant is killed, so a surviving mutant fails the `mutation`
