@@ -360,8 +360,7 @@ def test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled(
     assert "scripts/sample.py" in parts[0]["dependencies"][nodes[0]]
     assert "tests/test_sample.py" in parts[0]["dependencies"][nodes[0]]
     assert "scripts/untracked.py" not in parts[0]["dependencies"][nodes[0]]
-    if not child:
-        assert all("feature-map.json" not in paths for paths in parts[0]["dependencies"].values())
+    assert child or all("feature-map.json" not in paths for paths in parts[0]["dependencies"].values())
     reused = [node for row in after if row.get("reused") for node in row["durations"]]
     assert reused == ([nodes[0]] if audited else [])
     selected = {
