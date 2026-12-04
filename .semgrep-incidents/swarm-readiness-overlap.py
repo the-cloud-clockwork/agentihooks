@@ -1,8 +1,13 @@
 from threading import Lock
+from typing import Protocol
+
+
+class ReadinessCheck(Protocol):
+    def check(self) -> bool: ...
 
 
 def refused_overlap() -> bool:
-    class Probe:
+    class Probe(ReadinessCheck):
         def __init__(self) -> None:
             self.running = Lock()
 
@@ -17,7 +22,7 @@ def refused_overlap() -> bool:
 
 
 def shared_deadline() -> bool:
-    class Probe:
+    class Probe(ReadinessCheck):
         def __init__(self) -> None:
             self.running = Lock()
 
@@ -32,7 +37,7 @@ def shared_deadline() -> bool:
 
 
 def unrelated_nonblocking_lock() -> bool:
-    class Admission:
+    class Admission(ReadinessCheck):
         def __init__(self) -> None:
             self.running = Lock()
 

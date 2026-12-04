@@ -12,7 +12,7 @@ rules:
         - swarm-readiness-overlap.py
     patterns:
       - pattern-inside: |
-          class Probe:
+          class Probe(...):
               ...
               def check(...):
                   ...
