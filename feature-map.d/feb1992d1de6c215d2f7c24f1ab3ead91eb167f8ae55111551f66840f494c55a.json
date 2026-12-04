@@ -1,0 +1,18 @@
+{
+  "id": "protected-execution-budget-carrier",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2955",
+  "behaviour": "Recipe budgets preserve fixed and protected event deadlines through one hundred twenty minutes while caller scheduling stays independent.",
+  "seam": "Protected recipe and event to bounded job and step deadline before allocation.",
+  "tests": [
+    "tests/test_ci_execution_budgets.py::test_installed_deadlines_and_parallel_callers_are_preserved",
+    "tests/test_ci_execution_budgets.py::test_fixed_recipe_budgets_keep_their_actual_bound",
+    "tests/test_ci_execution_budgets.py::test_missing_recipe_budget_has_a_bounded_default",
+    "tests/test_ci_execution_budgets.py::test_protected_event_budgets_resolve_before_runner_allocation",
+    "tests/test_ci_execution_budgets.py::test_invalid_or_unbounded_budgets_are_refused",
+    "tests/test_ci_execution_budgets.py::test_event_overrides_have_the_same_strict_bound",
+    "tests/test_ci_execution_budgets.py::test_unknown_timeout_computations_are_refused",
+    "tests/test_ci_execution_budgets.py::test_step_bounds_hold_for_each_job_event",
+    "tests/test_ci_execution_budgets.py::test_every_public_workflow_timeout_has_a_bounded_representation"
+  ]
+}

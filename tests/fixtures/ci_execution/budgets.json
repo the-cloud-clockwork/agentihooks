@@ -1,0 +1,8 @@
+[
+  {"workflow": "changelog-seed.yml", "job": "seed", "budget": 120},
+  {"workflow": "test.yml", "job": "shard-check", "budget": "${{ github.event_name == 'merge_group' && 42 || 60 }}"},
+  {"workflow": "test.yml", "job": "sonar", "budget": "${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 90 || 60 }}"},
+  {"workflow": "test.yml", "job": "sonar-after-unit", "budget": "${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 90 || 60 }}"},
+  {"workflow": "test.yml", "job": "sonar", "step": "Take each shard's coverage as it lands", "budget": "${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 75 || 45 }}"},
+  {"workflow": "test.yml", "job": "sonar-after-unit", "step": "Take each shard's coverage as it lands", "budget": "${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 75 || 45 }}"}
+]
