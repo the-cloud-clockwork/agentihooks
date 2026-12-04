@@ -152,6 +152,7 @@ class _Probes:
     def __init__(self) -> None:
         self.paths: dict[Path, Path] = {}
         self.scripts: dict[Path, bool] = {}
+        self.names: dict[tuple[str, Path], Path | None] = {}
 
     def resolve(self, path: Path) -> Path:
         if path not in self.paths:
@@ -163,6 +164,13 @@ class _Probes:
             self.scripts[path] = path.is_file() and (path.suffix in {".sh", ".py"} or os.access(path, os.X_OK))
         return self.scripts[path]
 
+    def named(self, token: str, here: Path) -> Path | None:
+        if (token, here) not in self.names:
+            path = self.resolve(ROOT / token)
+            inside = path.is_relative_to(ROOT) or path.is_relative_to(self.resolve(here))
+            self.names[token, here] = path if inside and self.script(path) else None
+        return self.names[token, here]
+
 
 def _called(text: str, here: Path, probes: _Probes | None = None) -> Iterator[Path]:
     probes = _Probes() if probes is None else probes
@@ -172,9 +180,7 @@ def _called(text: str, here: Path, probes: _Probes | None = None) -> Iterator[Pa
         candidates = (base.with_suffix(".py"), base / "__main__.py")
         yield from (probes.resolve(path) for path in candidates if probes.script(path))
     for token in re.findall(r"[\w./-]+", text):
-        path = probes.resolve(ROOT / token)
-        inside = path.is_relative_to(ROOT) or path.is_relative_to(probes.resolve(here))
-        if inside and probes.script(path):
+        if (path := probes.named(token, here)) is not None:
             yield path
 
 
