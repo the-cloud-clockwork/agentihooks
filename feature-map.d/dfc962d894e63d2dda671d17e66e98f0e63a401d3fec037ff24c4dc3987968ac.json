@@ -2,7 +2,7 @@
   "id": "seat-feed-reconnect",
   "origin": "inventory",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2938",
-  "behaviour": "A seat feed follows the seat its receiver holds, binds each seat's consumer once and rebinds when the receiver moves to another seat. A feed whose bus fails raises a feed error, closes that bus and opens a new one only once the reopen cooldown has passed, and a seat publisher whose bus refuses a publish logs the refusal, closes the bus and opens a new one only after the same cooldown.",
+  "behaviour": "A seat feed follows the seat its receiver holds, binding each seat's consumer once and rebinding when the receiver moves, and a seat feed or seat publisher whose bus fails closes that bus and opens a new one only after the reopen cooldown.",
   "seam": "scripts.inbox.bus SeatFeed.wait over the in memory event bus of scripts.events.memory, and SeatPublisher.publish over a stub bus whose state store raises, with time.monotonic patched against the scripts.inbox.bus REOPEN_S cooldown",
   "tests": [
     "tests/inbox/test_seat_feed.py::test_a_feed_without_a_seat_reader_follows_the_receivers_seat",
