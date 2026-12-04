@@ -10,7 +10,7 @@ import json
 import os
 import sys
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
 from typing import Any, cast
@@ -76,6 +76,12 @@ PROOF = (
     "handoff its engineer left."
 )
 HELD = "{slug}: merge pass holds task {task} {url}: {reason}"
+ROOMLESS = (
+    "The swarm holds {url} out of the merge queue while the queue holds {building} entries building or waiting, the "
+    "most this swarm allows. It queues the pull request once an entry leaves the queue, so the task keeps its claim."
+)
+QUEUE_UNREAD = "GitHub did not answer a read of the merge queue"
+FULL = "the merge queue holds {building} entries building or waiting and this swarm allows {limit}"
 UNREAD = "GitHub did not answer a read of its pull request"
 DEPENDS = "it waits on its dependency {target}"
 CHECKS_RUN = "its required checks have not all finished"
@@ -222,6 +228,31 @@ def withdraw(store, slug, task_id, ledger, by):
     ledger.update_task(slug, task_id, {"awaiting": ""}, by=by)
 
 
+@dataclass
+class Room:
+    """The building merge queue entry limit of one merge pass, 0 for no limit, with the dev merge queue reader it
+    asks and the entries it read per repository."""
+
+    limit: int = 0
+    read: Callable[[str], int | None] = merge_queue.building
+    entries: dict[str, int | None] = field(default_factory=dict)
+
+    def building(self, url: str) -> int | None:
+        """The entries the dev merge queue of ``url``'s repository builds or waits to build, read at most once per
+        pass and repository and raised by each pull request this pass queued there; None when GitHub did not answer."""
+        repository = url.rpartition("/pull/")[0]
+        if repository not in self.entries:
+            self.entries[repository] = self.read(url)
+        return self.entries[repository]
+
+    def took(self, url: str) -> None:
+        """Count one pull request this pass queued in ``url``'s repository as one more building entry."""
+        repository = url.rpartition("/pull/")[0]
+        found = self.entries.get(repository)
+        if found is not None:
+            self.entries[repository] = found + 1
+
+
 @dataclass(frozen=True)
 class Pass:
     store: object
@@ -233,12 +264,13 @@ class Pass:
     queue: Callable = merge_queue.operate
     exits: Callable = queue_exit.own_failures
     journal: Callable = queue_record.Journal
+    room: Room = field(default_factory=Room)
 
 
 def merge_pass(run: Pass, rows: Mapping[str, dict[str, Any]]) -> list[str]:
     actions: list[str] = []
     closed: set[str] = set()
-    for task_id, row in rows.items():
+    for task_id, row in _turns(run, rows):
         row = dict(row)
         if row.get("awaiting") != AWAITING:
             if row.get("state") == "pr" and row.get("pr_url"):
@@ -255,6 +287,54 @@ def merge_pass(run: Pass, rows: Mapping[str, dict[str, Any]]) -> list[str]:
             continue
         actions += _advance(run, rows, row, found, closed)
     return actions + _dependents(run, rows, closed)
+
+
+def _turns(run: Pass, rows: Mapping[str, dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
+    """The rows in ledger order, except that under a building group limit the released rows trade places among their
+    own slots: urgent and focused tasks first, then the longest released."""
+    items = list(rows.items())
+    slots = [index for index, (_, row) in enumerate(items) if row.get("awaiting") == AWAITING]
+    if not run.room.limit or len(slots) < 2:
+        return items
+    turns = sorted((items[index] for index in slots), key=lambda item: _turn(run, item[1]))
+    for index, item in zip(slots, turns, strict=True):
+        items[index] = item
+    return items
+
+
+def _turn(run: Pass, row: dict[str, Any]) -> tuple[bool, int]:
+    """The queue turn of released task ``row``: entitled tasks first, a refused focus read counting as not entitled,
+    then by the time its ready record was written, now when it has none."""
+    from scripts.swarm import queue_priority
+
+    try:
+        behind = not queue_priority.entitled(run.ledger, run.slug, [row])
+    except (OSError, SwarmError):
+        behind = True
+    found = record(run.store, run.slug, row["id"])
+    return behind, found["at"] if found else run.now_ms
+
+
+def _roomless(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> bool:
+    """Hold task ``row`` when the dev merge queue builds the swarm's limit of groups or did not answer its read.
+
+    A full queue restarts the green stall and tells the task once per hold; an unread queue keeps the stall running.
+    """
+    url, limit = found["url"], run.room.limit
+    building = run.room.building(url) if limit else None
+    if not limit or (building is not None and building < limit):
+        found.pop("room", None)
+        return False
+    if building is None:
+        _hold(run, row, url, QUEUE_UNREAD)
+    else:
+        found.pop("green_since", None)
+        if not found.get("room"):
+            found["room"] = True
+            run.ledger.notice(run.slug, row["id"], ROOMLESS.format(url=url, building=building))
+        _hold(run, row, url, FULL.format(building=building, limit=limit))
+    save(run.store, run.slug, row["id"], found)
+    return True
 
 
 def _dependents(run: Pass, rows: Mapping[str, dict[str, Any]], closed: set[str]) -> list[str]:
@@ -454,6 +534,8 @@ def _review(run: Pass, row: Mapping[str, Any], url: str, head: str) -> None:
 
 def _queue(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> list[str]:
     task_id, url = row["id"], found["url"]
+    if _roomless(run, row, found):
+        return []
     try:
         run.queue(
             "queue",
@@ -471,6 +553,7 @@ def _queue(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> list[str]:
             return _reopen(run, row, found, f"could not be queued: {exc}")
         save(run.store, run.slug, task_id, found)
         return [f"could not queue {url} for task {task_id}: {exc}"]
+    run.room.took(url)
     found["on"], found["queued_at"] = {"kind": "merge", "target": url}, run.now_ms
     save(run.store, run.slug, task_id, found)
     return [f"queued {url} for task {task_id}"]
@@ -576,6 +659,8 @@ def _recover(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> list[str]
         return _reopen(run, row, found, "has red checks")
     if fresh.merge_problem or not fresh.resolved:
         return _retry(run, row, found, f"{url} for task {task_id} is not yet mergeable and green; it retries later")
+    if _roomless(run, row, found):
+        return []
     try:
         run.queue(
             "queue",
@@ -587,6 +672,7 @@ def _recover(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> list[str]
     except SwarmError as exc:
         run.ledger.raise_alert(run.slug, ALERT_SOURCE, REQUEUE_FAILED.format(url=url, task=task_id, why=exc))
         return _retry(run, row, found, f"could not requeue {url} for task {task_id}: {exc}")
+    run.room.took(url)
     found["on"], found["queued_at"] = {"kind": "merge", "target": url}, run.now_ms
     found["recoveries"] += 1
     save(run.store, run.slug, task_id, found)
