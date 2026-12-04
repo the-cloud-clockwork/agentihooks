@@ -84,7 +84,7 @@ def test_a_stale_table_entry_is_red():
 
 def test_an_unknown_class_is_red():
     problems = classes({"b.yml": workflow()}, {"b.yml/build": "huge"})
-    assert problems == ["b.yml/build: runner class huge is not one of hosted, dind, light, standard, batch"]
+    assert problems == ["b.yml/build: runner class huge is not one of hosted, dind, light, standard, batch, admitted"]
 
 
 @pytest.mark.parametrize(
@@ -241,3 +241,35 @@ def test_every_standard_test_job_sends_merge_group_runs_to_the_queue_pool():
         )
         for name in standard
     }
+
+
+ADMITTED_ALONE = "runner class admitted is the protected executor job's class alone"
+EXECUTOR_TABLE = {"protected-execution.yml/admission": "hosted", "protected-execution.yml/execute": "admitted"}
+
+
+def executor(runner: str = "${{ needs.admission.outputs.runner }}") -> dict[str, dict[str, object]]:
+    jobs = {
+        "admission": {"runs-on": "ubuntu-latest", "steps": []},
+        "execute": {"needs": "admission", "runs-on": runner, "steps": []},
+    }
+    return {"protected-execution.yml": {"jobs": jobs}}
+
+
+@pytest.mark.feature("runner-classes-admitted-executor")
+def test_the_protected_executor_job_carries_the_admitted_class() -> None:
+    assert classes(executor(), EXECUTOR_TABLE) == []
+
+
+@pytest.mark.feature("runner-classes-admitted-executor")
+def test_the_admitted_class_belongs_to_the_protected_executor_job_alone() -> None:
+    assert classes({"b.yml": workflow()}, {"b.yml/build": "admitted"}) == [f"b.yml/build: {ADMITTED_ALONE}"]
+    table = {**EXECUTOR_TABLE, "protected-execution.yml/execute": "standard"}
+    assert classes(executor(), table) == [f"protected-execution.yml/execute: {ADMITTED_ALONE}"]
+
+
+@pytest.mark.parametrize("runner", ["anton-oss", "${{ inputs.runner }}", "${{ needs.admission.outputs.label }}"])
+@pytest.mark.feature("runner-classes-admitted-executor")
+def test_the_admitted_class_accepts_only_the_admission_output(runner: str) -> None:
+    assert classes(executor(runner), EXECUTOR_TABLE) == [
+        "protected-execution.yml/execute: runs-on must be the protected admission output"
+    ]

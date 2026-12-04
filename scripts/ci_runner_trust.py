@@ -1,6 +1,7 @@
 import argparse
 import json
 import re
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, cast
 
@@ -21,6 +22,11 @@ GUARD = (
     "(github.triggering_actor != fromJSON(needs.runner-trust.outputs.queue_actor) || github.event_name == 'merge_group' || "
     "(github.event_name == 'push' && github.ref == 'refs/heads/dev'))"
 )
+
+
+HOSTED = "ubuntu-latest"
+CALLS = 24
+Api = Callable[[str], tuple[int, Any]]
 
 
 def loader_contract() -> dict[str, Any]:
@@ -206,6 +212,14 @@ def check(workflows: dict[str, dict[Any, Any]], actors: object = None) -> list[s
                     f"{file}/{name}: runner trust requires protected actors, triggering actor, same repository and no target event"
                 )
     return problems
+
+
+def github(token: str, budget: int = CALLS) -> Api:
+    return lambda path: (0, None)
+
+
+def decide(environ: Mapping[str, str], event: dict[str, Any], api: Api) -> str:
+    return HOSTED
 
 
 def main(argv: list[str] | None = None) -> int:

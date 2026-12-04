@@ -1,0 +1,12 @@
+{
+  "id": "runner-trust-executor-contract",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2940",
+  "behaviour": "The runner trust gate holds protected-execution.yml to one exact contract, its name aside: a hosted admission job that checks out only the runner trust module from agentihooks at the workflow's own commit and runs the admit command with the App token, the pool input and the job workflow ref, and an execute job on the admission output that checks out exactly the admitted repository and commit without persisted credentials, refuses any other HEAD and then runs the caller command. A runner, ref or repository taken from caller input, a dropped head check, policy read from the candidate, persisted credentials, a home lab admission job, a caller boolean, an extra job or job environment turn the file red, and the same jobs under any other file name are graded as unguarded.",
+  "seam": "scripts.ci_runner_trust.check against executor_contract",
+  "tests": [
+    "tests/test_ci_runner_trust.py::test_protected_executor_contract_is_admitted_as_written",
+    "tests/test_ci_runner_trust.py::test_executor_plants_are_red",
+    "tests/test_ci_runner_trust.py::test_executor_copy_under_another_name_cannot_allocate_the_admitted_runner"
+  ]
+}

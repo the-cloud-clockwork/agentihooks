@@ -1,0 +1,13 @@
+{
+  "id": "runner-trust-admission-queue-provenance",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2940",
+  "behaviour": "A merge group reaches the home lab (the standard pool as anton-oss-queue) only when its enqueuer and triggering actor are trusted and every commit between dev and the group head, compared complete and ahead of dev, is the target of a gh-readonly-queue/dev pull request ref whose pull request comes from the same repository and a trusted author. A dev push by the merge queue bot, or its rerun by a trusted member, reaches the home lab only when every pushed commit is the merge commit of a same repository pull request by a trusted author. A mixed provenance group, a fork or outsider constituent, a commit outside the queue, a diverged, behind or truncated comparison, an outsider enqueuer or rerun, an open pull request alone or a push to another branch select ubuntu-latest.",
+  "seam": "scripts.ci_runner_trust.decide through the queue chain and merged chain provenance",
+  "tests": [
+    "tests/test_ci_runner_trust.py::test_merge_group_of_trusted_pull_requests_reaches_its_pool",
+    "tests/test_ci_runner_trust.py::test_merge_group_with_any_unproven_constituent_falls_back_to_hosted",
+    "tests/test_ci_runner_trust.py::test_queue_push_of_merged_trusted_pull_requests_reaches_the_home_lab",
+    "tests/test_ci_runner_trust.py::test_queue_push_without_merged_trusted_provenance_falls_back_to_hosted"
+  ]
+}

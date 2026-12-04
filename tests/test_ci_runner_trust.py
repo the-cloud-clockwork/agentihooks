@@ -1,4 +1,11 @@
+import json
+import urllib.error
+from email.message import Message
+from pathlib import Path
+from typing import Any
+
 import pytest
+import yaml
 
 from scripts import ci_runner_trust
 
@@ -556,3 +563,534 @@ def test_runner_cli_discovers_both_yaml_suffixes_and_reports_full_counts(tmp_pat
     assert "3 workflows, 3 jobs, 2 problems" in output
     assert "::error::first.yml/private" in output
     assert "::error::second.yaml/private" in output
+
+
+EXECUTOR = "the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@refs/heads/main"
+EXECUTOR_YAML = """\
+name: Protected execution
+
+on:
+  workflow_call:
+    inputs:
+      pool:
+        type: string
+        required: true
+      command:
+        type: string
+        required: true
+      timeout:
+        type: number
+        default: 30
+
+permissions:
+  contents: read
+
+jobs:
+  admission:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      runner: ${{ steps.admit.outputs.runner }}
+      repository: ${{ steps.admit.outputs.repository }}
+      commit: ${{ steps.admit.outputs.commit }}
+    steps:
+      - name: Mint the organization membership reader
+        id: token
+        uses: actions/create-github-app-token@v3.2.0
+        continue-on-error: true
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-members: read
+      - uses: actions/checkout@v4
+        with:
+          repository: the-cloud-clockwork/agentihooks
+          ref: ${{ job.workflow_sha }}
+          sparse-checkout: scripts/ci_runner_trust.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Admit only proven organization code
+        id: admit
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          POOL: ${{ inputs.pool }}
+          WORKFLOW_REF: ${{ job.workflow_ref }}
+        run: python3 -I scripts/ci_runner_trust.py --admit >> "$GITHUB_OUTPUT"
+
+  execute:
+    needs: admission
+    runs-on: ${{ needs.admission.outputs.runner }}
+    timeout-minutes: ${{ inputs.timeout }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ needs.admission.outputs.repository }}
+          ref: ${{ needs.admission.outputs.commit }}
+          persist-credentials: false
+      - name: Refuse any commit but the admitted one
+        env:
+          COMMIT: ${{ needs.admission.outputs.commit }}
+        run: test "$(git rev-parse HEAD)" = "$COMMIT"
+      - name: Run the caller command
+        env:
+          COMMAND: ${{ inputs.command }}
+        run: bash -eo pipefail -c "$COMMAND"
+"""
+CONTRACT = "protected-execution.yml: protected executor may not change how it admits, allocates or checks out"
+LOOKALIKE = "ci.yml/unit: runner trust requires the protected executor identity with only its declared inputs"
+UNGUARDED = "runner trust requires protected actors, triggering actor, same repository and no target event"
+REPOSITORY = "the-cloud-clockwork/agentihooks"
+BASE, QUEUED, HEAD = "a" * 40, "b" * 40, "c" * 40
+QUEUE_BOT = "github-merge-queue[bot]"
+FAKE_APP = "users/agenticore-app%5Bbot%5D"
+Routes = dict[str, tuple[int, Any]]
+
+
+def executor() -> dict[Any, Any]:
+    return yaml.safe_load(EXECUTOR_YAML)
+
+
+class FakeGitHub:
+    def __init__(self, routes: Routes | None = None) -> None:
+        self.routes: Routes = {
+            "orgs/the-cloud-clockwork/members/nestorcolt": (204, None),
+            FAKE_APP: (200, {"login": "agenticore-app[bot]", "id": 265009420, "type": "Bot"}),
+            "users/tcc-main-ci%5Bbot%5D": (200, {"login": "tcc-main-ci[bot]", "id": 339839781, "type": "Bot"}),
+            **(routes or {}),
+        }
+
+    def __call__(self, path: str) -> tuple[int, Any]:
+        return self.routes.get(path, (404, None))
+
+
+def environ(**changes: str) -> dict[str, str]:
+    return {
+        "GITHUB_EVENT_NAME": "pull_request",
+        "GITHUB_REPOSITORY": REPOSITORY,
+        "GITHUB_SHA": HEAD,
+        "GITHUB_REF": "refs/pull/7/merge",
+        "GITHUB_ACTOR": "nestorcolt",
+        "GITHUB_TRIGGERING_ACTOR": "nestorcolt",
+        "WORKFLOW_REF": EXECUTOR,
+        "POOL": "standard",
+        **changes,
+    }
+
+
+def pull(author: str = "nestorcolt", head: str = REPOSITORY, merged: str = "") -> dict[str, Any]:
+    found: dict[str, Any] = {"user": {"login": author}, "head": {"repo": {"full_name": head}}}
+    if merged:
+        found["merge_commit_sha"] = merged
+    return found
+
+
+@pytest.mark.parametrize(
+    ("pool", "label"), [("light", "anton-oss-light"), ("standard", "anton-oss"), ("batch", "anton-oss-batch")]
+)
+@pytest.mark.feature("runner-trust-admission-event-provenance")
+def test_member_pull_request_from_the_same_repository_reaches_its_pool(pool: str, label: str) -> None:
+    assert ci_runner_trust.decide(environ(POOL=pool), {"pull_request": pull()}, FakeGitHub()) == label
+
+
+@pytest.mark.parametrize("app", ["agenticore-app[bot]", "tcc-main-ci[bot]"])
+@pytest.mark.feature("runner-trust-admission-event-provenance")
+def test_approved_app_pull_request_reaches_the_home_lab(app: str) -> None:
+    source = environ(GITHUB_ACTOR=app, GITHUB_TRIGGERING_ACTOR=app)
+    assert ci_runner_trust.decide(source, {"pull_request": pull(author=app)}, FakeGitHub()) == "anton-oss"
+
+
+@pytest.mark.parametrize("event", ["push", "workflow_dispatch", "schedule", "release", "repository_dispatch"])
+@pytest.mark.feature("runner-trust-admission-event-provenance")
+def test_member_runs_of_other_trusted_events_reach_the_home_lab(event: str) -> None:
+    source = environ(GITHUB_EVENT_NAME=event, GITHUB_REF="refs/heads/feature")
+    assert ci_runner_trust.decide(source, {}, FakeGitHub()) == "anton-oss"
+
+
+REFUSED: dict[str, tuple[dict[str, str], dict[str, Any], Routes]] = {
+    "outsider actor": (environ(GITHUB_ACTOR="stranger"), {"pull_request": pull()}, {}),
+    "outsider rerun": (environ(GITHUB_TRIGGERING_ACTOR="stranger"), {"pull_request": pull()}, {}),
+    "missing triggering actor": (environ(GITHUB_TRIGGERING_ACTOR=""), {"pull_request": pull()}, {}),
+    "removed member": (
+        environ(),
+        {"pull_request": pull()},
+        {"orgs/the-cloud-clockwork/members/nestorcolt": (404, None)},
+    ),
+    "membership error": (
+        environ(),
+        {"pull_request": pull()},
+        {"orgs/the-cloud-clockwork/members/nestorcolt": (500, None)},
+    ),
+    "outsider author": (environ(), {"pull_request": pull(author="stranger")}, {}),
+    "fork": (environ(), {"pull_request": pull(head="stranger/agentihooks")}, {}),
+    "member fork": (environ(), {"pull_request": pull(head="nestorcolt/agentihooks")}, {}),
+    "member rerun of a fork": (
+        environ(GITHUB_ACTOR="stranger"),
+        {"pull_request": pull(author="stranger", head="stranger/agentihooks")},
+        {},
+    ),
+    "deleted fork": (environ(), {"pull_request": {"user": {"login": "nestorcolt"}, "head": {"repo": None}}}, {}),
+    "fake bot id": (
+        environ(GITHUB_ACTOR="agenticore-app[bot]"),
+        {"pull_request": pull()},
+        {FAKE_APP: (200, {"id": 1, "type": "Bot"})},
+    ),
+    "fake bot type": (
+        environ(GITHUB_ACTOR="agenticore-app[bot]"),
+        {"pull_request": pull()},
+        {FAKE_APP: (200, {"id": 265009420, "type": "User"})},
+    ),
+    "unknown bot": (
+        environ(GITHUB_ACTOR="stranger[bot]", GITHUB_TRIGGERING_ACTOR="stranger[bot]"),
+        {"pull_request": pull(author="stranger[bot]")},
+        {"orgs/the-cloud-clockwork/members/stranger[bot]": (204, None)},
+    ),
+    "queue bot pull request": (
+        environ(GITHUB_ACTOR=QUEUE_BOT, GITHUB_TRIGGERING_ACTOR=QUEUE_BOT),
+        {"pull_request": pull()},
+        {},
+    ),
+    "target event": (environ(GITHUB_EVENT_NAME="pull_request_target"), {"pull_request": pull()}, {}),
+    "workflow run": (environ(GITHUB_EVENT_NAME="workflow_run"), {}, {}),
+    "comment": (environ(GITHUB_EVENT_NAME="issue_comment"), {}, {}),
+    "unprotected executor ref": (
+        environ(WORKFLOW_REF=EXECUTOR.replace("@refs/heads/main", "@refs/heads/dev")),
+        {"pull_request": pull()},
+        {},
+    ),
+    "executor at the candidate ref": (
+        environ(WORKFLOW_REF=EXECUTOR.replace("@refs/heads/main", "@refs/pull/7/merge")),
+        {"pull_request": pull()},
+        {},
+    ),
+    "copied executor": (
+        environ(WORKFLOW_REF="stranger/agentihooks/.github/workflows/protected-execution.yml@refs/heads/main"),
+        {"pull_request": pull()},
+        {},
+    ),
+    "foreign repository": (
+        environ(GITHUB_REPOSITORY="stranger/agentihooks"),
+        {"pull_request": pull(head="stranger/agentihooks")},
+        {},
+    ),
+    "runner label as pool": (environ(POOL="anton-oss"), {"pull_request": pull()}, {}),
+    "short commit": (environ(GITHUB_SHA="c" * 12), {"pull_request": pull()}, {}),
+    "branch as commit": (environ(GITHUB_SHA="refs/heads/main"), {"pull_request": pull()}, {}),
+}
+
+
+@pytest.mark.parametrize("case", sorted(REFUSED))
+@pytest.mark.feature("runner-trust-admission-event-provenance")
+def test_untrusted_or_unproven_sources_fall_back_to_hosted(case: str) -> None:
+    source, event, routes = REFUSED[case]
+    assert ci_runner_trust.decide(source, event, FakeGitHub(routes)) == "ubuntu-latest"
+
+
+@pytest.mark.feature("runner-trust-admission-event-provenance")
+def test_admission_errors_fall_back_to_hosted_and_name_the_cause(capsys: pytest.CaptureFixture[str]) -> None:
+    def unreachable(path: str) -> tuple[int, Any]:
+        raise OSError(f"no route to {path}")
+
+    assert ci_runner_trust.decide(environ(), {"pull_request": pull()}, unreachable) == "ubuntu-latest"
+    assert capsys.readouterr() == (
+        "",
+        "Admission refused: OSError('no route to orgs/the-cloud-clockwork/members/nestorcolt')\n",
+    )
+
+
+GROUPED = environ(GITHUB_EVENT_NAME="merge_group", GITHUB_REF=f"refs/heads/gh-readonly-queue/dev/pr-12-{QUEUED}")
+
+
+def queue(
+    pulls: dict[int, dict[str, Any]], status: str = "ahead", total: int = 2, queued: tuple[str, ...] = (QUEUED, HEAD)
+) -> FakeGitHub:
+    names = {QUEUED: f"pr-11-{BASE}", HEAD: f"pr-12-{QUEUED}", "d" * 40: f"pr-9-{BASE}"}
+    refs = [
+        {"ref": f"refs/heads/gh-readonly-queue/dev/{names[sha]}", "object": {"sha": sha}} for sha in (*queued, "d" * 40)
+    ]
+    commits = {"status": status, "total_commits": total, "commits": [{"sha": QUEUED}, {"sha": HEAD}]}
+    return FakeGitHub(
+        {
+            f"repos/{REPOSITORY}/compare/dev...{HEAD}": (200, commits),
+            f"repos/{REPOSITORY}/git/matching-refs/heads/gh-readonly-queue/dev/": (200, refs),
+            **{f"repos/{REPOSITORY}/pulls/{number}": (200, body) for number, body in pulls.items()},
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("pool", "label"), [("standard", "anton-oss-queue"), ("light", "anton-oss-light"), ("batch", "anton-oss-batch")]
+)
+@pytest.mark.feature("runner-trust-admission-queue-provenance")
+def test_merge_group_of_trusted_pull_requests_reaches_its_pool(pool: str, label: str) -> None:
+    api = queue({11: pull(), 12: pull(author="agenticore-app[bot]")})
+    assert ci_runner_trust.decide({**GROUPED, "POOL": pool}, {"merge_group": {"head_sha": HEAD}}, api) == label
+
+
+UNPROVEN_GROUPS: dict[str, tuple[dict[str, str], FakeGitHub]] = {
+    "outsider constituent": (GROUPED, queue({11: pull(), 12: pull(author="stranger")})),
+    "fork constituent": (GROUPED, queue({11: pull(head="stranger/agentihooks"), 12: pull()})),
+    "commit outside the queue": (GROUPED, queue({11: pull(), 12: pull()}, queued=(QUEUED,))),
+    "diverged from dev": (GROUPED, queue({11: pull(), 12: pull()}, status="diverged")),
+    "already behind dev": (GROUPED, queue({11: pull(), 12: pull()}, status="behind")),
+    "truncated comparison": (GROUPED, queue({11: pull(), 12: pull()}, total=3)),
+    "outsider enqueued": ({**GROUPED, "GITHUB_ACTOR": "stranger"}, queue({11: pull(), 12: pull()})),
+}
+
+
+@pytest.mark.parametrize("case", sorted(UNPROVEN_GROUPS))
+@pytest.mark.feature("runner-trust-admission-queue-provenance")
+def test_merge_group_with_any_unproven_constituent_falls_back_to_hosted(case: str) -> None:
+    source, api = UNPROVEN_GROUPS[case]
+    assert ci_runner_trust.decide(source, {"merge_group": {"head_sha": HEAD}}, api) == "ubuntu-latest"
+
+
+QUEUE_PUSH = environ(
+    GITHUB_EVENT_NAME="push",
+    GITHUB_REF="refs/heads/dev",
+    GITHUB_ACTOR=QUEUE_BOT,
+    GITHUB_TRIGGERING_ACTOR=QUEUE_BOT,
+)
+
+
+def merged(head: list[dict[str, Any]], status: str = "ahead") -> FakeGitHub:
+    commits = {"status": status, "total_commits": 2, "commits": [{"sha": QUEUED}, {"sha": HEAD}]}
+    return FakeGitHub(
+        {
+            f"repos/{REPOSITORY}/compare/{BASE}...{HEAD}": (200, commits),
+            f"repos/{REPOSITORY}/commits/{QUEUED}/pulls": (200, [pull(merged=QUEUED)]),
+            f"repos/{REPOSITORY}/commits/{HEAD}/pulls": (200, head),
+        }
+    )
+
+
+@pytest.mark.parametrize("trigger", [QUEUE_BOT, "nestorcolt"])
+@pytest.mark.feature("runner-trust-admission-queue-provenance")
+def test_queue_push_of_merged_trusted_pull_requests_reaches_the_home_lab(trigger: str) -> None:
+    api = merged([pull(author="tcc-main-ci[bot]", merged=HEAD), pull(author="stranger", merged="e" * 40)])
+    source = {**QUEUE_PUSH, "GITHUB_TRIGGERING_ACTOR": trigger}
+    assert ci_runner_trust.decide(source, {"before": BASE}, api) == "anton-oss"
+
+
+UNPROVEN_PUSHES: dict[str, tuple[dict[str, str], FakeGitHub]] = {
+    "open pull request only": (QUEUE_PUSH, merged([pull(merged="e" * 40)])),
+    "outsider pull request": (QUEUE_PUSH, merged([pull(author="stranger", merged=HEAD)])),
+    "fork pull request": (QUEUE_PUSH, merged([pull(head="stranger/agentihooks", merged=HEAD)])),
+    "other branch": ({**QUEUE_PUSH, "GITHUB_REF": "refs/heads/feature"}, merged([pull(merged=HEAD)])),
+    "outsider rerun": ({**QUEUE_PUSH, "GITHUB_TRIGGERING_ACTOR": "stranger"}, merged([pull(merged=HEAD)])),
+    "diverged push": (QUEUE_PUSH, merged([pull(merged=HEAD)], status="diverged")),
+}
+
+
+@pytest.mark.parametrize("case", sorted(UNPROVEN_PUSHES))
+@pytest.mark.feature("runner-trust-admission-queue-provenance")
+def test_queue_push_without_merged_trusted_provenance_falls_back_to_hosted(case: str) -> None:
+    source, api = UNPROVEN_PUSHES[case]
+    assert ci_runner_trust.decide(source, {"before": BASE}, api) == "ubuntu-latest"
+
+
+@pytest.mark.feature("runner-trust-executor-contract")
+def test_protected_executor_contract_is_admitted_as_written() -> None:
+    assert ci_runner_trust.check({"protected-execution.yml": executor()}, POLICY) == []
+
+
+def plant(change: str) -> dict[Any, Any]:
+    workflow = executor()
+    admission, execute = workflow["jobs"]["admission"], workflow["jobs"]["execute"]
+    if change == "runner from caller":
+        execute["runs-on"] = "${{ inputs.runner || needs.admission.outputs.runner }}"
+    elif change == "ref from caller":
+        execute["steps"][0]["with"]["ref"] = "${{ inputs.ref || needs.admission.outputs.commit }}"
+    elif change == "repository from caller":
+        execute["steps"][0]["with"]["repository"] = "${{ inputs.repository }}"
+    elif change == "no head check":
+        del execute["steps"][1]
+    elif change == "policy from the candidate":
+        admission["steps"][1]["with"] = {"ref": "${{ github.sha }}", "persist-credentials": False}
+    elif change == "persisted credentials":
+        execute["steps"][0]["with"]["persist-credentials"] = True
+    elif change == "home lab admission":
+        admission["runs-on"] = "anton-oss-light"
+    elif change == "caller boolean":
+        workflow[True]["workflow_call"]["inputs"]["trusted"] = {"type": "boolean", "default": True}
+    elif change == "extra job":
+        workflow["jobs"]["report"] = {"runs-on": "ubuntu-latest", "steps": []}
+    else:
+        execute["env"] = {"WORKFLOW_REF": EXECUTOR}
+    return workflow
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "runner from caller",
+        "ref from caller",
+        "repository from caller",
+        "no head check",
+        "policy from the candidate",
+        "persisted credentials",
+        "home lab admission",
+        "caller boolean",
+        "extra job",
+        "job env",
+    ],
+)
+@pytest.mark.feature("runner-trust-executor-contract")
+def test_executor_plants_are_red(change: str) -> None:
+    assert CONTRACT in ci_runner_trust.check({"protected-execution.yml": plant(change)}, POLICY)
+
+
+@pytest.mark.feature("runner-trust-executor-contract")
+def test_executor_copy_under_another_name_cannot_allocate_the_admitted_runner() -> None:
+    problems = ci_runner_trust.check({"copied-execution.yml": executor()}, POLICY)
+    assert problems == [f"copied-execution.yml/execute: {UNGUARDED}"]
+
+
+def test_loader_override_is_named_with_its_protected_actor_data() -> None:
+    root = Path(__file__).resolve().parents[1]
+    loader = yaml.safe_load((root / ".github/workflows/runner-trust.yml").read_text())
+    loader["jobs"]["actors"]["steps"].append({"run": "true"})
+    problems = ci_runner_trust.check({"runner-trust.yml": loader}, ACTORS)
+    assert problems == ["runner-trust.yml: runner trust loader may not override protected actor data"]
+
+
+def call(uses: str = EXECUTOR, inputs: dict[str, object] | None = None) -> dict[str, Any]:
+    job = {"uses": uses, "secrets": "inherit", "with": inputs or {"pool": "standard", "command": "pytest"}}
+    return {"on": {"pull_request": {}}, "jobs": {"unit": job}}
+
+
+@pytest.mark.parametrize(
+    "inputs", [{"pool": "standard", "command": "pytest"}, {"pool": "light", "command": "ruff check .", "timeout": 10}]
+)
+@pytest.mark.feature("runner-trust-executor-calls")
+def test_exact_executor_identity_call_passes(inputs: dict[str, object]) -> None:
+    assert ci_runner_trust.check({"ci.yml": call(inputs=inputs)}, POLICY) == []
+
+
+@pytest.mark.parametrize(
+    "uses",
+    [
+        "./.github/workflows/protected-execution.yml",
+        EXECUTOR.replace("@refs/heads/main", "@main"),
+        EXECUTOR.replace("@refs/heads/main", "@dev"),
+        EXECUTOR.replace("@refs/heads/main", "@refs/heads/dev"),
+        EXECUTOR.replace("@refs/heads/main", "@" + "a" * 40),
+        EXECUTOR.replace("the-cloud-clockwork", "The-Cloud-Clockwork"),
+        EXECUTOR.replace("the-cloud-clockwork", "stranger"),
+        EXECUTOR.replace("agentihooks", "agentibrain-kernel"),
+    ],
+)
+@pytest.mark.feature("runner-trust-executor-calls")
+def test_executor_lookalike_calls_are_red(uses: str) -> None:
+    workflows = {"ci.yml": call(uses), "protected-execution.yml": executor()}
+    assert ci_runner_trust.check(workflows, POLICY) == [LOOKALIKE]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [{"runner": "anton-oss"}, {"ref": "${{ github.head_ref }}"}, {"repository": "stranger/x"}, {"trusted": True}],
+)
+@pytest.mark.feature("runner-trust-executor-calls")
+def test_executor_call_with_undeclared_inputs_is_red(extra: dict[str, object]) -> None:
+    candidate = call(inputs={"pool": "standard", "command": "pytest", **extra})
+    assert ci_runner_trust.check({"ci.yml": candidate}, POLICY) == [LOOKALIKE]
+
+
+@pytest.mark.feature("runner-trust-executor-calls")
+def test_caller_workflow_cannot_target_a_home_lab_label_directly() -> None:
+    candidate = {"on": {"pull_request": {}}, "jobs": {"unit": {"runs-on": "anton-oss", "steps": []}}}
+    assert ci_runner_trust.check({"ci.yml": candidate}, POLICY) == [f"ci.yml/unit: {UNGUARDED}"]
+
+
+class Response:
+    def __init__(self, status: int, body: bytes) -> None:
+        self.status = status
+        self.body = body
+
+    def __enter__(self) -> "Response":
+        return self
+
+    def __exit__(self, *details: object) -> None:
+        return None
+
+    def read(self) -> bytes:
+        return self.body
+
+
+def admission_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"pull_request": pull()}))
+    for name, value in {**environ(), "GITHUB_EVENT_PATH": str(event), "GH_TOKEN": "app-token"}.items():
+        monkeypatch.setenv(name, value)
+
+
+@pytest.mark.feature("runner-trust-admit-command")
+def test_admit_command_prints_the_admitted_runner_repository_and_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    admission_run(tmp_path, monkeypatch)
+    tokens: list[str | None] = []
+
+    def urlopen(request: Any, timeout: float) -> Response:
+        tokens.append(request.get_header("Authorization"))
+        return Response(204, b"")
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    assert ci_runner_trust.main(["--admit"]) == 0
+    assert capsys.readouterr() == (f"runner=anton-oss\nrepository={REPOSITORY}\ncommit={HEAD}\n", "")
+    assert tokens == ["Bearer app-token"] * 3
+
+
+@pytest.mark.feature("runner-trust-admit-command")
+def test_admit_command_selects_hosted_when_github_cannot_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    admission_run(tmp_path, monkeypatch)
+
+    def urlopen(request: Any, timeout: float) -> Response:
+        raise urllib.error.URLError("no route")
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    assert ci_runner_trust.main(["--admit"]) == 0
+    assert capsys.readouterr() == (
+        f"runner=ubuntu-latest\nrepository={REPOSITORY}\ncommit={HEAD}\n",
+        "Admission refused: URLError('no route')\n",
+    )
+
+
+@pytest.mark.feature("runner-trust-admit-command")
+def test_github_reader_sends_the_token_and_parses_answers(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[tuple[object, ...]] = []
+
+    def urlopen(request: Any, timeout: float) -> Response:
+        headers = [request.get_header(name) for name in ("Authorization", "Accept", "X-github-api-version")]
+        seen.append((request.full_url, *headers, timeout))
+        return Response(204, b"") if request.full_url.endswith("/nestorcolt") else Response(200, b'{"id": 7}')
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    api = ci_runner_trust.github("app-token")
+    assert api("orgs/the-cloud-clockwork/members/nestorcolt") == (204, None)
+    assert api("users/x") == (200, {"id": 7})
+    headers = ("Bearer app-token", "application/vnd.github+json", "2022-11-28", 10)
+    assert seen == [
+        ("https://api.github.com/orgs/the-cloud-clockwork/members/nestorcolt", *headers),
+        ("https://api.github.com/users/x", *headers),
+    ]
+
+
+@pytest.mark.feature("runner-trust-admit-command")
+def test_github_reader_answers_http_errors_with_their_status(monkeypatch: pytest.MonkeyPatch) -> None:
+    def urlopen(request: Any, timeout: float) -> Response:
+        raise urllib.error.HTTPError(request.full_url, 404, "Not Found", Message(), None)
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    assert ci_runner_trust.github("app-token")("orgs/the-cloud-clockwork/members/stranger") == (404, None)
+
+
+@pytest.mark.feature("runner-trust-admit-command")
+def test_github_reader_refuses_the_twenty_fifth_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("urllib.request.urlopen", lambda request, timeout: Response(200, b"{}"))
+    api = ci_runner_trust.github("app-token")
+    assert [api("users/x") for _ in range(24)] == [(200, {})] * 24
+    with pytest.raises(RuntimeError, match=r"^admission spent its 24 GitHub API calls$"):
+        api("users/x")

@@ -1552,3 +1552,57 @@ def test_a_job_after_an_accepted_dev_push_job_is_still_graded() -> None:
         },
     }
     assert lanes.problems(workflow) == ["job push has no shared hosted lane concurrency group"]
+
+
+def _executor(change: str = "") -> dict[Any, Any]:
+    jobs: dict[str, dict[str, Any]] = {
+        "admission": {"runs-on": "ubuntu-latest", "steps": []},
+        "execute": {"needs": "admission", "runs-on": "${{ needs.admission.outputs.runner }}", "steps": []},
+    }
+    workflow: dict[Any, Any] = {"name": "Protected execution", "on": {"workflow_call": {}}, "jobs": jobs}
+    if change == "third job":
+        jobs["report"] = {"runs-on": "ubuntu-latest", "steps": []}
+    elif change == "pushed":
+        workflow["on"]["push"] = {}
+    elif change == "two event keys":
+        workflow[True] = {"workflow_call": {}}
+    elif change == "workflow concurrency":
+        workflow["concurrency"] = {"group": "hosted-lane-a", "cancel-in-progress": True}
+    elif change == "job concurrency":
+        jobs["execute"]["concurrency"] = {"group": "hosted-lane-a", "cancel-in-progress": True}
+    elif change == "home lab admission":
+        jobs["admission"]["runs-on"] = "anton-oss-light"
+    elif change == "other runner":
+        jobs["execute"]["runs-on"] = "${{ needs.admission.outputs.label }}"
+    return workflow
+
+
+@pytest.mark.feature("branch-lanes-protected-executor")
+def test_the_protected_executor_shape_needs_no_lane_and_asks_for_no_private_label() -> None:
+    assert lanes.problems(_executor()) == []
+    assert lanes.runner_problems(_executor()) == []
+    assert lanes.grade(yaml.safe_dump(_executor())) == []
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "third job",
+        "pushed",
+        "two event keys",
+        "workflow concurrency",
+        "job concurrency",
+        "home lab admission",
+        "other runner",
+    ],
+)
+@pytest.mark.feature("branch-lanes-protected-executor")
+def test_executor_lookalikes_are_still_graded(change: str) -> None:
+    assert lanes.problems(_executor(change)) != []
+
+
+@pytest.mark.feature("branch-lanes-protected-executor")
+def test_the_admitted_runner_expression_outside_the_executor_shape_is_a_private_label() -> None:
+    assert lanes.runner_problems(_executor("third job")) == [
+        "job execute asks for private runner label ${{ needs.admission.outputs.runner }}"
+    ]

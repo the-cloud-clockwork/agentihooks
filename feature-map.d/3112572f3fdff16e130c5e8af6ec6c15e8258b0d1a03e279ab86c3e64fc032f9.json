@@ -1,0 +1,14 @@
+{
+  "id": "runner-trust-admit-command",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2940",
+  "behaviour": "python scripts/ci_runner_trust.py --admit reads only the runner environment, the event file and GH_TOKEN, and prints the step outputs runner, repository and commit, the runner being ubuntu-latest whenever GitHub cannot answer. Its GitHub reader sends the token as a bearer with the GitHub JSON media type and API version 2022-11-28 and a ten second timeout, answers an HTTP error with its status and no body, and refuses the twenty fifth call.",
+  "seam": "scripts.ci_runner_trust.main --admit through admit and github",
+  "tests": [
+    "tests/test_ci_runner_trust.py::test_admit_command_prints_the_admitted_runner_repository_and_commit",
+    "tests/test_ci_runner_trust.py::test_admit_command_selects_hosted_when_github_cannot_answer",
+    "tests/test_ci_runner_trust.py::test_github_reader_sends_the_token_and_parses_answers",
+    "tests/test_ci_runner_trust.py::test_github_reader_answers_http_errors_with_their_status",
+    "tests/test_ci_runner_trust.py::test_github_reader_refuses_the_twenty_fifth_call"
+  ]
+}

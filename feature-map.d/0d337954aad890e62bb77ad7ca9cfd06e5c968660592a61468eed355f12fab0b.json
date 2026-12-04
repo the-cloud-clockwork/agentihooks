@@ -1,0 +1,12 @@
+{
+  "id": "branch-lanes-protected-executor",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2940",
+  "behaviour": "The branch lanes grader needs no shared hosted lane on a called only workflow of exactly two jobs, a hosted admission job and an execute job on ${{ needs.admission.outputs.runner }}, with no concurrency block anywhere, and does not count that admission output as a private runner label there. A third job, another event, two event keys, a workflow or job concurrency block, a home lab admission job or another runner expression keep the lane rule, and the admission output outside that shape is a private runner label.",
+  "seam": "scripts.ci_branch_lanes.problems and runner_problems through executor_shape",
+  "tests": [
+    "tests/test_ci_branch_lanes.py::test_the_protected_executor_shape_needs_no_lane_and_asks_for_no_private_label",
+    "tests/test_ci_branch_lanes.py::test_executor_lookalikes_are_still_graded",
+    "tests/test_ci_branch_lanes.py::test_the_admitted_runner_expression_outside_the_executor_shape_is_a_private_label"
+  ]
+}
