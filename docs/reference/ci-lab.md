@@ -4945,7 +4945,9 @@ unit run:
 
 `lab.retry.failed` does not control that rerun. `run_tests.Verdict.attempts` counts attempts inside
 the run, `1` or `2`, while `UnitResult.attempts` counts reruns of the unit; with the default
-`failed: 0` every failure is final whichever number is passed.
+`failed: 0` every failure is final whichever number is passed. A failure that stays red after the in run
+retry and then passes on a rerun `lab.retry.failed` allows is flaky too; see
+[A pass on a scheduler rerun](#a-pass-on-a-scheduler-rerun).
 
 ### A pass on a scheduler rerun
 
@@ -4960,7 +4962,8 @@ result in a later pass.
   with `outcome` `flaky`, `run` the unit key, and `attempts` and `run_attempt` the number of runs. A
   rerun report that carries flake rows of its own, from the in run retry, writes those rows instead.
 - A rerun that fails again is final and red, and writes no flake rows.
-- A lease that runs out keeps no rows, so a pass after a lost lease is not flaky.
+- A lease that runs out keeps no rows of its own: a pass after a lost lease is flaky only when an
+  earlier run of the job failed, and then writes that failed run's rows.
 - A job that ran again removes its kept rows when it ends with a result, so a fresh job under the
   same `<head>:<kind>:<key>` id does not read them. A job a newer head drops before it ends leaves
   them behind, as it leaves its uploads.

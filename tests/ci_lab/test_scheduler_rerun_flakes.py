@@ -137,6 +137,27 @@ def test_a_pass_after_two_failed_runs_writes_the_rows_of_the_last_failed_run(lab
 
 
 @pytest.mark.feature("lab-rerun-flake-rows")
+def test_a_pass_after_a_failed_run_and_a_lost_rerun_is_flaky_with_the_failed_runs_rows(
+    lab: Callable[..., Run],
+) -> None:
+    item = batch()
+    run = lab({HEAD_A: plan({"unit": (item,)})}, retries=Policy(lost=2, failed=1))
+    run.push(HEAD_A)
+    run.tick(1000)
+    (first,) = run.lease()
+    run.finish(first, scheduler.FAILED, REPORT)
+    run.tick(1100)
+    (lost,) = run.lease(ttl_ms=100)
+    assert f"reaped {lost.job} pending" in run.tick(1200)
+    (last,) = run.lease()
+    run.finish(last, scheduler.PASSED, REPORT)
+    run.tick(1300)
+    assert run.store.get(item.kind, item.key) == Verdict(item.kind, item.key, True, True, 3.0)
+    assert stored_rows(run, item) == [{**row, "attempts": 3, "run_attempt": 3} for row in rerun_rows(item)]
+    assert kept(run) == []
+
+
+@pytest.mark.feature("lab-rerun-flake-rows")
 def test_a_rerun_pass_whose_report_carries_its_own_flake_rows_writes_those_rows(lab: Callable[..., Run]) -> None:
     item = batch()
     run = rerun(lab, item, scheduler.PASSED, (None, OWN))
