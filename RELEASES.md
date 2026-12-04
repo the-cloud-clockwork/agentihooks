@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1378 · 2026-12-04
+
+### 2026-12-04 · 798b64343206 · #14983 · @nestorcolt
+
+**Remove per-account session cap instructions**
+
+This change strips the per-account session cap bands (6/4/3/2) and the "free quota seats" wording from CLAUDE.md and four related skills, so agents and masters no longer reason about a fixed cap per account. It's text-only, matching the operator's 3 December order that accounts should take sessions until quota is exhausted rather than stopping at a cap; the actual enforcement change lands separately in PR 14986. Until that lands, agents reading this text may expect more sessions per account than the router currently allows.
+
 ## v2.17.1375 · 2026-12-03
 
 ### 2026-12-03 · ec2d69f893b2 · #14896 · @agenticore-app
