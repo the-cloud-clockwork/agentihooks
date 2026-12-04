@@ -112,12 +112,13 @@ def monitor(mode: str, workload: Path, output: Path) -> int:
     probe = Path(__file__).resolve()
     env = {**os.environ, "PYTHONHASHSEED": "0", "PYTHONUNBUFFERED": "1"}
     launch = [sys.executable, *COMMAND]
-    if mode == "heap":
+    if mode in ("heap", "heap-child"):
         site = output / "site"
         site.mkdir(exist_ok=True)
         (site / "sitecustomize.py").write_text(SITE.format(path=str(probe)))
         env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(site), env.get("PYTHONPATH", "")]))
         env["PROBE_HEAP_OUT"] = str(output)
+    if mode == "heap":
         launch = [sys.executable, str(probe), "execute", str(output)]
     enter = f'echo $$ | sudo tee {CGROUP}/cgroup.procs >/dev/null && exec "$@"'
     started = time.monotonic()
@@ -273,15 +274,19 @@ def child_hook() -> None:
     out = os.environ.get("PROBE_HEAP_OUT", "")
     if not out or not any(argument.endswith("shared-stats.json") for argument in sys.argv):
         return
-    import tracemalloc
+    import resource
 
+    page = os.sysconf("SC_PAGE_SIZE")
     phases: list[dict[str, Any]] = []
     state = {"loaded": 0}
     record = Path(out) / f"heap-child-{os.getpid()}.json"
 
+    def rss() -> int:
+        return int(Path("/proc/self/statm").read_text().split()[1]) * page
+
     def phase(name: str, before: int, extra: dict[str, Any]) -> None:
-        current, peak = tracemalloc.get_traced_memory()
-        phases.append({"process": "child", "phase": name, "before": before, "after": current, "peak": peak, **extra})
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
+        phases.append({"process": "child", "phase": name, "before": before, "after": rss(), "peak": peak, **extra})
         print("PROBE_HEAP " + json.dumps(phases[-1]), flush=True)
         record.write_text(json.dumps(phases, indent=1) + "\n")
 
@@ -290,8 +295,7 @@ def child_hook() -> None:
     def read_text(self: Path, *args: Any, **kwargs: Any) -> str:
         if self.name != "shared-stats.json":
             return original_read(self, *args, **kwargs)
-        tracemalloc.reset_peak()
-        before = tracemalloc.get_traced_memory()[0]
+        before = rss()
         text = original_read(self, *args, **kwargs)
         phase("read_text", before, {"chars": len(text)})
         return text
@@ -301,12 +305,10 @@ def child_hook() -> None:
     def loads(text: Any, *args: Any, **kwargs: Any) -> Any:
         if not isinstance(text, (str, bytes)) or len(text) < 1 << 26:
             return original_loads(text, *args, **kwargs)
-        tracemalloc.reset_peak()
-        before = tracemalloc.get_traced_memory()[0]
+        before = rss()
         value = original_loads(text, *args, **kwargs)
         phase("json.loads", before, {"results": len(value) if isinstance(value, list) else -1})
-        state["loaded"] = tracemalloc.get_traced_memory()[0]
-        tracemalloc.reset_peak()
+        state["loaded"] = rss()
         return value
 
     original_dump = json.dump
@@ -319,17 +321,14 @@ def child_hook() -> None:
             name: deep_size(getattr(mutmut, name, None)) for name in ("tests_by_mangled_function_name", "duration_by_test")
         }
         phase("apply_stats", state["loaded"], {"aggregate_objects_and_bytes": sizes})
-        tracemalloc.reset_peak()
-        before = tracemalloc.get_traced_memory()[0]
+        before = rss()
         written = original_dump(value, stream, *args, **kwargs)
         phase("json.dump", before, {})
-        tracemalloc.stop()
         return written
 
     Path.read_text = read_text  # type: ignore[method-assign]
     json.loads = loads
     json.dump = dump
-    tracemalloc.start(1)
 
 
 def compare(folder: Path) -> int:
