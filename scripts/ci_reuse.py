@@ -155,6 +155,29 @@ QUEUE_LAB_VERDICT = LAB_VERDICT.replace(
     'if $event != "pull_request" then .', 'if $event != "pull_request" and $event != "merge_group" then .'
 )
 
+LAB_POLL_VERDICT = """if ! NEEDS=$(jq -c --arg event "${EVENT:-}" '
+  (."lab-verdict" // {"result": "success"}) as $verdict
+  | (."lab-poll" // {"result": "skipped"}) as $poll
+  | ($verdict.outputs.authoritative // "" | if . == "" then {} else fromjson end) as $authoritative
+  | if ($authoritative | type) != "object" then error("authoritative is not a JSON object")
+    elif $verdict.result != "success" and ($event == "pull_request" or $verdict.result != "skipped")
+    then error("the lab verdict job ended \\($verdict.result)")
+    elif $poll.result != "success" and ($authoritative != {} or $poll.result != "skipped")
+    then error("the lab poll job ended \\($poll.result)")
+    else del(."lab-verdict", ."lab-poll") end
+  | if $event != "pull_request" then . else with_entries(
+      if $authoritative[.key] == true and ($poll.outputs["lab_" + .key] // "") != ""
+      then .value.result = $poll.outputs["lab_" + .key] else . end) end
+' <<< "$NEEDS"); then
+  echo "::error::The lab verdict job must succeed, or be skipped off pull requests, and publish its authoritative gates as one JSON object; the lab poll job must succeed while any gate is authoritative."
+  exit 1
+fi
+"""
+
+QUEUE_LAB_POLL_VERDICT = LAB_POLL_VERDICT.replace(
+    'if $event != "pull_request" then .', 'if $event != "pull_request" and $event != "merge_group" then .'
+)
+
 
 def gate_steps(
     selected: bool = False,
@@ -366,6 +389,18 @@ def queue_lab_verdict(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Prefix the aggregation with the lab verdict that grades authoritative gates on pull requests and merge groups."""
     [aggregation, *rest] = steps
     return [{**aggregation, "run": QUEUE_LAB_VERDICT + aggregation["run"]}, *rest]
+
+
+def lab_poll_verdict(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Prefix the aggregation with the split lab verdict that reads each lab result from the lab poll job."""
+    [aggregation, *rest] = steps
+    return [{**aggregation, "run": LAB_POLL_VERDICT + aggregation["run"]}, *rest]
+
+
+def queue_lab_poll_verdict(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Prefix the aggregation with the split lab verdict for pull requests and merge groups."""
+    [aggregation, *rest] = steps
+    return [{**aggregation, "run": QUEUE_LAB_POLL_VERDICT + aggregation["run"]}, *rest]
 
 
 def reuse_job() -> dict[str, Any]:

@@ -190,10 +190,10 @@ def test_split_aggregation_adds_exactly_the_split_jobs_of_the_queue_gate() -> No
     "needs,postgres,asked",
     [
         ((), False, []),
-        (("docs",), False, [(False, False, True, False)]),
-        (("type-gate",), False, [(True, False, False, False)]),
-        (("collect", "lint-actions"), False, [(False, False, False, True)]),
-        (("docs", "type-gate", "collect", "lint-actions"), True, [(True, True, True, True)]),
+        (("docs",), False, [(False, False, True, False, False)]),
+        (("type-gate",), False, [(True, False, False, False, False)]),
+        (("collect", "lint-actions"), False, [(False, False, False, True, False)]),
+        (("docs", "type-gate", "collect", "lint-actions"), True, [(True, True, True, True, False)]),
     ],
     ids=["no forcing need", "docs", "type gate", "split jobs", "every need over postgres"],
 )
@@ -236,4 +236,4 @@ def test_the_split_renderings_are_the_unsplit_ones_of_the_same_gate_that_hold_th
         assert renderings(True, True, True, True) == [ci_reuse.split_required(listed)]
     finally:
         renderings.cache_clear()
-    assert asked == [(True, True, True, False)]
+    assert asked == [(True, True, True, False, False)]

@@ -43,10 +43,14 @@ LEDGER_SELECT_OUTPUT = {"ledger": "${{ steps.select.outputs.ledger }}"}
 FROZEN = "tests/registry/FROZEN_GATES.json"
 LAB_VERDICT_JOB = "lab-verdict"
 LAB_AUTHORITY_JOB = "lab-authority"
-LAB_JOBS = (LAB_VERDICT_JOB, LAB_AUTHORITY_JOB)
+LAB_POLL_JOB = "lab-poll"
+LAB_JOBS = (LAB_VERDICT_JOB, LAB_AUTHORITY_JOB, LAB_POLL_JOB)
 LAB_CLAUSE_PREFIX = f"fromJSON(needs.{LAB_VERDICT_JOB}.outputs.authoritative || '{{}}')"
 LAB_AUTHORITY_PREFIX = f"fromJSON(needs.{LAB_AUTHORITY_JOB}.outputs.authoritative || '{{}}')"
-LAB_UPSTREAM = frozenset({"reuse", LAB_VERDICT_JOB})
+LAB_UPSTREAM = frozenset({"reuse", LAB_VERDICT_JOB, LAB_POLL_JOB})
+LAB_STEP_AUTHORITY = "steps.authority.outputs.authoritative"
+LAB_NEEDS_AUTHORITY = f"needs.{LAB_VERDICT_JOB}.outputs.authoritative"
+LAB_POLL_CONDITION = f"{LAB_NEEDS_AUTHORITY} != '{{}}'"
 LAB_INSTALL = {
     "name": "Install the lab verdict dependencies",
     "run": "python -m pip install --quiet PyYAML==6.0.3 jsonschema==4.25.1",
@@ -146,15 +150,25 @@ def reuse_jobs(policy: object = None) -> list[dict]:
 
 
 @lru_cache(maxsize=None)
-def _accepted_steps_renderings(type_gate: bool, postgres: bool, docs: bool, split: bool) -> list[list[dict[str, Any]]]:
-    """Every rendering of the gate-required job's steps the protected branch still accepts, for one (type_gate, postgres, docs, split) combination."""
+def _accepted_steps_renderings(
+    type_gate: bool, postgres: bool, docs: bool, split: bool, poll: bool = False
+) -> list[list[dict[str, Any]]]:
+    """Every rendering of the gate-required job's steps the protected branch still accepts, for one (type_gate, postgres, docs, split, poll) combination.
+
+    A gate-required job that needs the lab poll job reads each lab result from it through the split lab verdict only.
+    """
     if split:
         return [
             ci_reuse.split_required(steps)
-            for steps in _accepted_steps_renderings(type_gate, postgres, docs, False)
+            for steps in _accepted_steps_renderings(type_gate, postgres, docs, False, poll)
             if ci_reuse.split_lists(steps)
         ]
     requirements = (ci_reuse.postgres_required,) if postgres else (list, ci_reuse.postgres_required)
+    labs = (
+        (ci_reuse.lab_poll_verdict, ci_reuse.queue_lab_poll_verdict)
+        if poll
+        else (list[dict[str, Any]], ci_reuse.lab_verdict, ci_reuse.queue_lab_verdict)
+    )
     return [
         typing(
             sonar(
@@ -201,7 +215,7 @@ def _accepted_steps_renderings(type_gate: bool, postgres: bool, docs: bool, spli
         for summary in (False, True)
         for watcher_loss in (False, True)
         for required in requirements
-        for lab in (list[dict[str, Any]], ci_reuse.lab_verdict, ci_reuse.queue_lab_verdict)
+        for lab in labs
         for ledger in (list[dict[str, Any]], ci_reuse.ledger_required)
         for rerun in (list, ci_reuse.lost_rerun)
         for shape in (list, ci_reuse.inline_mutation)
@@ -244,7 +258,10 @@ def _aggregator_problems(
         and not (
             field == "steps"
             and base_id == "gate-required"
-            and head_steps in _accepted_steps_renderings("type-gate" in needs, postgres, "docs" in needs, bool(split))
+            and head_steps
+            in _accepted_steps_renderings(
+                "type-gate" in needs, postgres, "docs" in needs, bool(split), LAB_POLL_JOB in needs
+            )
         )
         and not (field == "runs-on" and head_job.get(field) in runners(policy))
     ]
@@ -333,6 +350,47 @@ def _authority_cut(job: dict[str, Any] | None) -> dict[str, Any] | None:
     return {**reviewed, "outputs": kept, "steps": steps[: ends[0]]}
 
 
+def _lab_split(job: dict[str, Any] | None) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """Return a lab verdict job that publishes lab results split into its authority cut and its lab poll job, or None.
+
+    The lab poll job needs the cut and runs only while the cut names an authoritative gate. It keeps every step but
+    the authority read, reads that read's output from the cut, drops the step condition its own condition now holds
+    and publishes every output but the authoritative one.
+    """
+    cut = _authority_cut(job)
+    reviewed: dict[str, Any] = job or {}
+    published: dict[str, Any] = reviewed.get("outputs") or {}
+    outputs = {key: value for key, value in published.items() if key != "authoritative"}
+    if cut is None or not outputs:
+        return None
+    rest = [step for step in reviewed["steps"] if step.get("id") != "authority"]
+    polled: list[dict[str, Any]] = json.loads(json.dumps(rest).replace(LAB_STEP_AUTHORITY, LAB_NEEDS_AUTHORITY))
+    steps = [
+        {key: value for key, value in step.items() if (key, value) != ("if", LAB_POLL_CONDITION)} for step in polled
+    ]
+    return cut, {**reviewed, "needs": LAB_VERDICT_JOB, "if": LAB_POLL_CONDITION, "outputs": outputs, "steps": steps}
+
+
+def _lab_job_problems(base: dict[str, Any], head: dict[str, Any]) -> list[str]:
+    """Refuse a head lab verdict and lab poll job pair off the reviewed single job and split renderings.
+
+    The head keeps a reviewed rendering of the lab verdict job beside the base's own lab poll job, or splits one such
+    rendering into its authority cut and its lab poll job.
+    """
+    forms = _lab_forms(base.get(LAB_VERDICT_JOB))
+    verdict, poll, kept = head.get(LAB_VERDICT_JOB), head.get(LAB_POLL_JOB), base.get(LAB_POLL_JOB)
+    if (verdict, poll) in [_lab_split(form) for form in forms] or (verdict in forms and poll == kept):
+        return []
+    if poll == kept:
+        return [
+            "The head's lab verdict job differs from the reviewed rendering; the protected branch grades with its own."
+        ]
+    return [
+        "The head's lab verdict and lab poll jobs differ from the reviewed lab verdict job split after its authority "
+        "read; the protected branch grades with its own."
+    ]
+
+
 def _quick_authority(base: dict[str, Any], head: dict[str, Any]) -> bool:
     """Return whether the head's lab authority job is a reviewed lab verdict rendering cut after its authority read.
 
@@ -357,11 +415,7 @@ def _lab_problems(base: dict[str, Any], head: dict[str, Any], gate: dict[str, An
     verdict job may gain the grader checkout's parser and lint tool locks on its exact dependency install, and never
     loses them. It may also gain its exact merge group rendering, and never loses that.
     """
-    problems: list[str] = []
-    if head.get(LAB_VERDICT_JOB) not in _lab_forms(base.get(LAB_VERDICT_JOB)):
-        problems.append(
-            "The head's lab verdict job differs from the reviewed rendering; the protected branch grades with its own."
-        )
+    problems = _lab_job_problems(base, head)
     quick = _quick_authority(base, head)
     if LAB_AUTHORITY_JOB in head and not quick:
         problems.append(

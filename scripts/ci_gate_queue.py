@@ -46,7 +46,7 @@ SKIPPED = {
 # A promotion gate the protected grader accepts before the pull request that adds it lands.
 ANNOUNCED = {"install-smoke", "dep-manifest", "type-gate"}
 SPLIT = {"collect", "lint-actions"}
-LAB_VERDICT = {"lab-verdict"}
+LAB_VERDICT = {"lab-verdict", "lab-poll"}
 
 
 def inventory(
