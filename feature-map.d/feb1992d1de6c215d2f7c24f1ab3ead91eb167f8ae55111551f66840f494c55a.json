@@ -13,6 +13,9 @@
     "tests/test_ci_execution_budgets.py::test_event_overrides_have_the_same_strict_bound",
     "tests/test_ci_execution_budgets.py::test_unknown_timeout_computations_are_refused",
     "tests/test_ci_execution_budgets.py::test_step_bounds_hold_for_each_job_event",
-    "tests/test_ci_execution_budgets.py::test_every_public_workflow_timeout_has_a_bounded_representation"
+    "tests/test_ci_execution_budgets.py::test_every_public_workflow_timeout_has_a_bounded_representation",
+    "tests/test_ci_execution_budgets.py::test_all_four_pools_retain_merge_group_provenance",
+    "tests/test_ci_execution_budgets.py::test_candidate_recipe_budgets_do_not_add_internal_scheduling",
+    "tests/test_ci_execution_budgets.py::test_independent_protected_calls_need_no_shared_lane"
   ]
 }

@@ -151,6 +151,58 @@ def test_step_bounds_hold_for_each_job_event() -> None:
 
 
 @pytest.mark.feature("protected-execution-budget-carrier")
+@pytest.mark.parametrize("pool", ["light", "standard", "batch", "queue"])
+def test_all_four_pools_retain_merge_group_provenance(pool: str) -> None:
+    from tests import test_ci_runner_trust as provenance
+
+    case, answers = provenance.merge_group(["nestorcolt"])
+    expected = {
+        "light": "anton-oss-light",
+        "standard": "anton-oss-queue",
+        "batch": "anton-oss-batch",
+        "queue": "anton-oss-queue",
+    }
+    assert provenance.decide(case, answers, pool) == (expected[pool], "admitted")
+    assert provenance.decide(case, {}, pool)[0] == "ubuntu-latest"
+    if pool == "queue":
+        assert provenance.decide(provenance.source(), pool=pool)[0] == "ubuntu-latest"
+
+
+@pytest.mark.feature("protected-execution-budget-carrier")
+def test_candidate_recipe_budgets_do_not_add_internal_scheduling() -> None:
+    api = importlib.import_module("scripts.ci_executor")
+    policy = importlib.import_module("scripts.ci_executor.budgets")
+    contract = api.candidate_contract()
+    assert "concurrency" not in contract
+    for name in api.RECIPE_NAMES:
+        job = contract["jobs"]["execute" if name == "command" else "execute_" + name]
+        assert "concurrency" not in job
+        assert "strategy" not in job
+        assert job["timeout-minutes"] == api.recipe(name).budget.expression()
+    assert api.recipe("long").budget == policy.Budget(120)
+    assert api.recipe("coverage").budget == policy.Budget(60, dev_push=90)
+    assert api.recipe("queue_check").budget == policy.Budget(60, merge_group=42)
+    assert ci_branch_lanes.protected_executor(contract)
+    assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: contract}) == []
+
+
+@pytest.mark.feature("protected-execution-budget-carrier")
+def test_independent_protected_calls_need_no_shared_lane() -> None:
+    from tests import test_ci_runner_trust as provenance
+
+    workflow = provenance.caller()
+    workflow["jobs"]["unit"]["strategy"] = {"fail-fast": False, "max-parallel": 2, "matrix": {"part": [1, 2]}}
+    workflow["jobs"]["another"] = copy.deepcopy(workflow["jobs"]["unit"])
+    before = copy.deepcopy(workflow)
+    assert ci_branch_lanes.problems(workflow) == []
+    assert workflow == before
+    workflow["jobs"]["sibling"] = {"runs-on": "ubuntu-latest", "steps": [{"run": "true"}]}
+    assert any("sibling" in problem for problem in ci_branch_lanes.problems(workflow))
+    workflow["jobs"]["unit"]["with"]["timeout"] = 120
+    assert any("unit" in problem for problem in ci_branch_lanes.problems(workflow))
+
+
+@pytest.mark.feature("protected-execution-budget-carrier")
 def test_every_public_workflow_timeout_has_a_bounded_representation() -> None:
     policy = importlib.import_module("scripts.ci_executor.budgets")
 
