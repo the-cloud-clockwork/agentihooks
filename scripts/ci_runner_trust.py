@@ -409,8 +409,6 @@ def _trusted(login: str, api: Api, actors: Collection[str]) -> bool:
 
 
 def _author(pull: Any, repository: str) -> str:
-    if pull["head"]["repo"]["full_name"] != repository:
-        raise Refused(f"pull request {pull['number']} comes from outside {repository}")
     return str(pull["user"]["login"])
 
 
