@@ -354,8 +354,10 @@ def _clear(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, wor
     target: str = op["target"]
     rows: list[dict[str, Any]] = doc.get("freezes", [])
     index = _WriteIndex(doc)
-    gone = [row for row in rows if row["target"] == target]
-    if not gone and not selector(target) and target not in project(doc)[0]:
+    graph = project(doc)[0]
+    focus: str = _planned(doc, {"verb": "focus", "target": target}, graph)["target"]
+    gone = [row for row in rows if _cleared(row, target, focus)]
+    if not gone and not selector(target) and target not in graph:
         ctx.refused.append(f"{op['op']} refused: target {target} does not exist")
         return False
     guard = next((row for row in gone if row.get("locked") and not _released(row, doc, op, by, words, index)), None)
@@ -366,11 +368,17 @@ def _clear(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, wor
         ctx.refused.append(refusal)
         return False
     if gone:
-        doc["freezes"] = [row for row in rows if row["target"] != target]
+        doc["freezes"] = [row for row in rows if not _cleared(row, target, focus)]
         cleared = [row["target"] for row in gone]
         ctx.record(by, "unfrozen", target, id=op["id"], cleared=cleared, reason=op.get("reason", ""))
         ctx.stamp("freezes", by)
     return True
+
+
+def _cleared(row: dict[str, Any], target: str, focus: str) -> bool:
+    """Whether an unfreeze of the target clears the row: every row on the target, and the focus a plan task's focus
+    was stored on, never a freeze there."""
+    return row["target"] == target or row["verb"] == "focus" and row["target"] == focus
 
 
 @dataclass

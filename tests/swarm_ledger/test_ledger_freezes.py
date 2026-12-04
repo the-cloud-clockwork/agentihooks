@@ -1255,15 +1255,17 @@ def test_a_plan_task_that_enhances_no_task_on_the_ledger_is_focused_on_its_phase
 
 
 @pytest.mark.feature("swarm-plan-task-focus-stored-on-planned-work")
-def test_a_plan_task_focus_is_cleared_on_the_phase_it_is_stored_on() -> None:
+def test_unfreezing_a_plan_task_clears_the_focus_stored_for_it_and_no_freeze_on_its_phase() -> None:
     add_plan_task("plan-p2", phase="p2")
     freeze("tasks/plan-p2", verb="focus", by=MASTER)
     state, rejected = write("freeze_clear", target="tasks/plan-p2")
     assert rejected == []
-    assert targets(state) == [("focus", "phases/p2")]
-    state, rejected = write("freeze_clear", target="phases/p2")
-    assert rejected == []
     assert targets(state) == []
+    assert event_of(state)["cleared"] == ["phases/p2"]
+    freeze("phases/p2", by=MASTER)
+    state, rejected = write("freeze_clear", target="tasks/plan-p2")
+    assert rejected == []
+    assert targets(state) == [("freeze", "phases/p2")]
 
 
 @pytest.mark.feature("swarm-plan-task-focus-stored-on-planned-work")
