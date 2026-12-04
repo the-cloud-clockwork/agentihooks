@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any, cast
 
 import nats
-import redis as redis_module
 
 from scripts.drills.work_compare import compare_snapshots
 from scripts.drills.work_registry import registry_sources
@@ -69,6 +68,8 @@ def compare(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
 
 
 async def capture_live(swarms: list[str] | None) -> dict[str, Any]:
+    import redis as redis_module
+
     importlib.import_module("hooks.config")
 
     config = BusConfig.from_environ()
