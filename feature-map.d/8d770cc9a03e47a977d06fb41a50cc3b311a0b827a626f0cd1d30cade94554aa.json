@@ -1,0 +1,11 @@
+{
+  "id": "jetstream-backup-schedule-chart",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/drill-backup-schedule-chart",
+  "behaviour": "The swarm chart omits scheduled JetStream backup by default and for hive only releases; an enabled job captures to shared scratch then uploads a complete independent archive to the configured MinIO bucket with schedule, retention and existing Secret references.",
+  "seam": "Chart defaults and wiring of the enabled and disabled Helm render proof",
+  "tests": [
+    "tests/deployment/test_swarm_chart_backup.py::test_existing_releases_keep_backup_disabled",
+    "tests/deployment/test_swarm_chart_backup.py::test_backup_render_proof_is_wired_into_chart_ci"
+  ]
+}
