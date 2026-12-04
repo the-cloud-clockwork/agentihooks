@@ -69,16 +69,16 @@ def _split(job: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     end = 1 + next(index for index, step in enumerate(steps) if step.get("id") == "authority")
     outputs: dict[str, Any] = job["outputs"]
     cut = {**job, "outputs": {"authoritative": outputs["authoritative"]}, "steps": steps[:end]}
-    polled: list[dict[str, Any]] = json.loads(
-        json.dumps(steps[: end - 1] + steps[end:]).replace(STEP_AUTHORITY, NEEDS_AUTHORITY)
-    )
     poll = {
         **job,
         "needs": VERDICT,
         "if": CONDITION,
-        "outputs": {key: value for key, value in outputs.items() if key != "authoritative"},
-        "steps": [{key: value for key, value in step.items() if (key, value) != ("if", CONDITION)} for step in polled],
+        "outputs": {key: value for key, value in outputs.items() if key.startswith("lab_")},
+        "steps": copy.deepcopy(steps[: end - 1] + steps[end:]),
     }
+    for step in poll["steps"][end - 1 :]:
+        del step["if"]
+    _step(poll, "verdict")["env"]["AUTHORITATIVE"] = f"${{{{ {NEEDS_AUTHORITY} }}}}"
     return copy.deepcopy(cut), poll
 
 
@@ -174,6 +174,7 @@ def test_the_split_poll_job_waits_on_the_authority_job_with_every_lab_output() -
     assert [step.get("id") for step in poll["steps"]] == [None, None, None, "app-token", "verdict"]
     assert [step for step in poll["steps"] if "if" in step] == []
     assert _step(poll, "verdict")["env"]["AUTHORITATIVE"] == f"${{{{ {NEEDS_AUTHORITY} }}}}"
+    assert STEP_AUTHORITY not in json.dumps(poll)
     assert set(poll["outputs"]) == {key for key in job["outputs"] if key.startswith("lab_")} != set()
     assert gate_protected._lab_split(cut) is None
 
@@ -327,6 +328,7 @@ def _aggregate(prefix: str, event: str, needs: dict[str, Any]) -> tuple[int, str
     [
         ("success", LINT, "success", "failure", (0, "failure")),
         ("success", LINT, "success", "success", (0, "success")),
+        ("success", LINT, "success", None, (0, "skipped")),
         ("success", "{}", "skipped", None, (0, "skipped")),
         ("success", LINT, "skipped", None, (1, None)),
         ("success", LINT, "failure", None, (1, None)),

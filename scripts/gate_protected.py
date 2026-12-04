@@ -413,8 +413,7 @@ def _lab_problems(base: dict[str, Any], head: dict[str, Any], gate: dict[str, An
     authority job, or the needs context by a computed key or as a whole, only through its base condition plus its
     exact lab clause, and reads the lab authority job only while the head holds that cut and the gate needs it. The lab
     verdict job may gain the grader checkout's parser and lint tool locks on its exact dependency install, and never
-    loses them. It may also gain its exact merge group rendering, and never loses that. It may instead be split into
-    its authority cut and the lab poll job that waits on the lab, and a lab poll job the base holds stays as it is.
+    loses them. It may also gain its exact merge group rendering, and never loses that.
     """
     problems = _lab_job_problems(base, head)
     quick = _quick_authority(base, head)
