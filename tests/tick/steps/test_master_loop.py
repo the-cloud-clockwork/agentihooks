@@ -17,7 +17,7 @@ from scripts.tick.adapters.coordination import StoreCoordination
 from scripts.tick.adapters.fakes import FakeInbox, fake_tools
 from scripts.tick.adapters.inbox import StoreInbox
 from scripts.tick.deadline import Deadline
-from scripts.tick.steps import hook_domains, pass_domains
+from scripts.tick.steps import DeclaredBox, declared_keys, hook_domains, pass_domains
 
 SLUG = "sw"
 OTHER = "sw2"
@@ -52,6 +52,7 @@ def run(
 ) -> list[str]:
     """One pass of the registered step at time ``at`` for swarm ``slug``, its ports over the store."""
     monkeypatch.setattr(cli, "now_ms", lambda: at)
+    step = _step()
     ports = replace(
         fake_tools(),
         coordination=StoreCoordination(store, slug, "test"),
@@ -65,9 +66,11 @@ def run(
         "view": Namespace(snapshots={URL: GREEN}),
         "tools": ports.for_effects(EFFECTS),
         "deadline": Deadline.after(5),
-        "box": {"live": {"engineer@one"}} if box is None else box,
+        "box": DeclaredBox(
+            {"live": {"engineer@one"}} if box is None else box, "master loop", declared_keys(step.reads)
+        ),
     }
-    found: list[str] = _step().call(None, state.__getitem__)
+    found: list[str] = step.call(None, state.__getitem__)
     return found
 
 

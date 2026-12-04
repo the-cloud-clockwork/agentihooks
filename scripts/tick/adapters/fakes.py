@@ -301,8 +301,9 @@ class FakeInbox:
     def send(
         self, address: str, body: str, *, deadline: Deadline, ref: str = "", fyi: bool = False, item_id: str = ""
     ) -> object:
-        """Record the send, with its ref and information only mark after the body when either is set."""
-        marks = (ref, fyi) if ref or fyi else ()
+        """Record the send, with its ref and information only mark after the body when either is set, and its item id
+        after those when one is given."""
+        marks = (ref, fyi, item_id) if item_id else (ref, fyi) if ref or fyi else ()
         return _record(self, "send", (address, body, *marks), deadline)
 
     def close(self, item_id: str, outcome: str, detail: str = "", *, deadline: Deadline) -> object:
