@@ -1,6 +1,8 @@
 """A recurring schedule aimed at the agent session is refused at the pre tool hook on every harness, while seat
 crons, one shot wakes, swarm waits and text that only mentions cron pass."""
 
+import io
+import json
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
@@ -145,6 +147,43 @@ def test_seat_crons_one_shot_wakes_and_plain_mentions_pass(
     pre_tool_use: Callable[[str, str, dict[str, Any]], None], tool_name: str, tool_input: dict[str, Any]
 ) -> None:
     pre_tool_use("claude", tool_name, tool_input)
+
+
+@pytest.mark.feature("session-cron-block")
+@pytest.mark.parametrize(
+    ("target", "stdin", "envelope"),
+    [
+        ("claude", {"hook_event_name": "PreToolUse", "tool_name": "CronCreate", "tool_input": NATIVE}, ""),
+        ("codex", {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": SESSION_CRON}}, ""),
+        (
+            "copilot",
+            {"toolCalls": [{"name": "bash", "args": json.dumps({"command": SESSION_CRON})}]},
+            json.dumps({"decision": "block", "reason": REFUSAL}),
+        ),
+    ],
+    ids=["claude", "codex", "copilot"],
+)
+def test_each_harness_gets_its_refusal_envelope_and_exit_code(
+    pre_tool_use: Callable[[str, str, dict[str, Any]], None],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    target: str,
+    stdin: dict[str, Any],
+    envelope: str,
+) -> None:
+    from hooks import hook_manager
+
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", target)
+    monkeypatch.setenv("AGENTIHOOKS_COPILOT_EVENT", "preToolUse")
+    monkeypatch.setattr(
+        hook_manager.sys, "stdin", io.StringIO(json.dumps({"session_id": "session-cron-guard", **stdin}))
+    )
+    monkeypatch.setattr(hook_manager.os, "_exit", hook_manager.sys.exit)
+    with pytest.raises(SystemExit) as exited:
+        hook_manager.main()
+    out, err = capsys.readouterr()
+    assert (exited.value.code, REFUSAL in err) == (2, True)
+    assert [line for line in out.splitlines() if '"decision"' in line] == ([envelope] if envelope else [])
 
 
 @pytest.mark.feature("session-cron-block")
