@@ -22,7 +22,7 @@ FULL = ["--set-json", f"workers.hives={TWO}", "--set", "worker.enabled=true", "-
 FULL += ["--set-json", 'worker.command=["agentihooks"]']
 OWN = '[{"name": "two", "credentialSecret": {"name": "two", "key": "credential"}}, '
 OWN += '{"name": "three", "credentialSecret": {"name": "three", "key": "credential"}, "priorityClassName": "hive-own"}]'
-CONTROL = {
+CONTROL_PODS = {
     ("StatefulSet", "-ledger"): "ledger",
     ("Deployment", "-controller"): "controller",
     ("Deployment", "-hub"): "hub",
@@ -101,12 +101,20 @@ def hives(rendered: list[dict]) -> list[dict]:
     return [d for d in rendered if d["kind"] == "Deployment" and "-worker-hive" in d["metadata"]["name"]]
 
 
-def without_priority(document: dict) -> dict:
-    if not hives([document]):
+def without_priority(document: dict, classed: bool) -> dict:
+    if not classed:
         return document
     unclassed = deepcopy(document)
     pod_spec(unclassed).pop("priorityClassName", None)
     return unclassed
+
+
+def unset_problems(path: str, rendered: list[dict]) -> list[str]:
+    return [
+        f"the {path} release names a priority class on {d['kind']} {d['metadata']['name']} with none set"
+        for d in rendered
+        if "priorityClassName" in pod_spec(d)
+    ]
 
 
 def priority_problems(chart: str) -> list[str]:
@@ -114,11 +122,7 @@ def priority_problems(chart: str) -> list[str]:
     found = []
     for path, (count, extra) in paths.items():
         unset = documents(chart, *extra)
-        found += [
-            f"the {path} release names a priority class on {d['kind']} {d['metadata']['name']} with none set"
-            for d in unset
-            if "priorityClassName" in pod_spec(d)
-        ]
+        found += unset_problems(path, unset)
         configured = documents(chart, *extra, "--set", f"workers.priorityClassName={PRIORITY}")
         classed = hives(configured)
         if len(classed) != count:
@@ -128,7 +132,7 @@ def priority_problems(chart: str) -> list[str]:
             for hive in classed
             if pod_spec(hive).get("priorityClassName") != PRIORITY
         ]
-        if [without_priority(d) for d in configured] != unset:
+        if [without_priority(d, bool(hives([d]))) for d in configured] != unset:
             found.append(f"workers.priorityClassName changes more than the hive pod priority in the {path} release")
     return found
 
@@ -143,33 +147,21 @@ def entry_problems(chart: str) -> list[str]:
     return [] if found == expected else [f"workers.hives entries carry priority classes {found}, expected {expected}"]
 
 
-def control(document: dict) -> str:
+def control_component(document: dict) -> str:
     kind, name = document["kind"], document["metadata"]["name"]
-    return next((key for (wanted, suffix), key in CONTROL.items() if kind == wanted and name.endswith(suffix)), "")
-
-
-def without_control(document: dict) -> dict:
-    if not control(document):
-        return document
-    unclassed = deepcopy(document)
-    pod_spec(unclassed).pop("priorityClassName", None)
-    return unclassed
+    return next((key for (wanted, suffix), key in CONTROL_PODS.items() if kind == wanted and name.endswith(suffix)), "")
 
 
 def control_problems(chart: str) -> list[str]:
-    expected = {key: f"{suffix[1:]}-first" for (_, suffix), key in CONTROL.items()}
+    expected = {key: f"{suffix[1:]}-first" for (_, suffix), key in CONTROL_PODS.items()}
     classes = [arg for key, name in expected.items() for arg in ("--set", f"{key}.priorityClassName={name}")]
     unset = documents(chart, *ENABLED)
     configured = documents(chart, *ENABLED, *classes)
-    found = [
-        f"the control release names a priority class on {d['kind']} {d['metadata']['name']} with none set"
-        for d in unset
-        if "priorityClassName" in pod_spec(d)
-    ]
-    carried = {control(d): pod_spec(d).get("priorityClassName") for d in configured if control(d)}
+    found = unset_problems("control", unset)
+    carried = {control_component(d): pod_spec(d).get("priorityClassName") for d in configured if control_component(d)}
     if carried != expected:
         found.append(f"control pods carry priority classes {carried}, expected {expected}")
-    if [without_control(d) for d in configured] != unset:
+    if [without_priority(d, bool(control_component(d))) for d in configured] != unset:
         found.append("a control priorityClassName changes more than its own pod priority")
     return found
 
