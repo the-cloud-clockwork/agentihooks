@@ -5306,7 +5306,7 @@ grader)` writes:
 |---|---|
 | Redis `agentihooks-ci:shadow:<gate>:<head>` | A hash with one `lab:<check run>` or `github-actions:<check run>` field per check run, and `head`, `gate`, `grader`, `lab_verdict`, `actions_verdict`, `mismatch` (`0` or `1`) |
 | `lab/shadow/<gate>/<head>/<lab>-<actions>.json` | The row, written once per verdict pair |
-| ClickHouse `swarm.lab_shadow` | One row per gate, head and verdict pair. The scheduler's root filesystem is read only, so `scripts.ci_lab.memory_sink` keeps the rows in memory under their event ids, at most ten thousand, and posts them every second in inserts of at most a thousand rows when `AGENTIHOOKS_METRICS_URL` and `AGENTIHOOKS_METRICS_USER` name the writer; a refused post keeps its rows for the next flush. Rows still waiting when the scheduler restarts are lost from ClickHouse only. Without the writer settings the rows are dropped |
+| ClickHouse `swarm.lab_shadow` | One row per gate, head and verdict pair. The scheduler's root filesystem is read only, so `scripts.ci_lab.memory_sink` keeps the rows in memory under their event ids, at most ten thousand, and posts them every second in inserts of at most a thousand rows when `AGENTIHOOKS_METRICS_URL` and `AGENTIHOOKS_METRICS_USER` name the writer; a refused post keeps its rows for the next flush. An error a flush raises is logged with its traceback and stops the flushes until the scheduler restarts. Rows still waiting when the scheduler restarts are lost from ClickHouse only. Without the writer settings the rows are dropped |
 | `ci_lab_verdict_mismatch_total{gate}` | Plus one each time a gate and head turn into a mismatch |
 
 ### Report

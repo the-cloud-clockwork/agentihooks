@@ -169,3 +169,22 @@ def test_waiting_rows_go_out_in_inserts_of_a_thousand_and_a_refused_insert_keeps
         (INSERT, body(*rows[1000:2000])),
         (INSERT, body(*rows[2000:])),
     ]
+
+
+@pytest.mark.feature("lab-shadow-rows-delivered")
+def test_an_error_a_flush_raises_is_logged_with_its_traceback_and_raised_to_end_the_flush_thread(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    clickhouse = ClickHouse(monkeypatch)
+    sink = memory_sink.MemorySink(SETTINGS)
+    sink.append(TABLE, [{**row("a"), "gate": object()}])
+    with caplog.at_level(logging.ERROR, logger=memory_sink.__name__), pytest.raises(TypeError):
+        sink.flush()
+    [record] = caplog.records
+    assert (record.name, record.levelno, record.getMessage()) == (
+        memory_sink.__name__,
+        logging.ERROR,
+        "flush failed; rows stop reaching ClickHouse until a restart",
+    )
+    assert record.exc_info is not None and record.exc_info[0] is TypeError
+    assert clickhouse.sent == []

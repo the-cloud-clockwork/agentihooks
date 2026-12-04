@@ -4,8 +4,9 @@ The scheduler's root filesystem is read only, so it cannot spool through the met
 table's rows under their event ids, never waits on ClickHouse, and drops a new event id once `CAP` rows of its table
 wait. `flush`, which the scheduler runs every `FLUSH_S` seconds on its own thread, posts a table's create and widen
 statements until both succeed once, then its waiting rows as JSONEachRow inserts of at most `metrics_outbox.BATCH`
-rows, and keeps the rows of a refused post for the next flush. Rows still waiting when the process ends are lost;
-Redis and the object store keep every shadow row.
+rows, and keeps the rows of a refused post for the next flush. An error a flush raises is logged with its traceback
+before it ends that thread. Rows still waiting when the process ends are lost; Redis and the object store keep every
+shadow row.
 """
 
 import json
@@ -43,6 +44,15 @@ class MemorySink:
             logging.getLogger(__name__).warning("dropped %d %s rows past %d waiting", dropped, table.name, CAP)
 
     def flush(self) -> None:
+        """Post the waiting rows; an error the posting raises is logged with its traceback, then raised, which ends the
+        scheduler's flush interval, so no row reaches ClickHouse until the scheduler restarts."""
+        try:
+            self._post_waiting()
+        except Exception:
+            logging.getLogger(__name__).exception("flush failed; rows stop reaching ClickHouse until a restart")
+            raise
+
+    def _post_waiting(self) -> None:
         """Post each table's waiting rows in inserts of at most `metrics_outbox.BATCH` rows once the table exists; a
         row replaced while its insert is posted waits for the next flush, and the first refused post ends the flush."""
         with self.lock:
