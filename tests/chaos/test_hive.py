@@ -83,12 +83,11 @@ def test_the_harness_offer_and_seat_reader_pass_the_event_offer_seat_hold(monkey
     monkeypatch.setattr(offer_quota, "accounts", lambda *_args, **_kwargs: list[capacity.Account]())
     config = hive.spoke_config(SWARM, "hive-1")
     fit = offer_quota.Fit(config.swarm, config.lane, config.fit, config.accounts)
-    no_quota = offer_quota.Fit(config.swarm, config.lane, config.fit, config.accounts)
     runner_quota = offer_quota.Fit(config.swarm, config.lane, config.fit)
 
     assert fit.free()
     assert fit(hive.ready_offer(SWARM, "t0011", 2, 0))
     assert not fit.held
-    assert not no_quota(_offer("t0011", 2))
-    assert no_quota.held
+    assert not fit(_offer("t0011", 2))
+    assert fit.held
     assert not runner_quota.free()
