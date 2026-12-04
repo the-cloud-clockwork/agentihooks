@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1381 · 2026-12-04
+
+### 2026-12-04 · 7220883587d9 · #14989 · @agenticore-app
+
+**Share active Redis readiness outcomes with overlapping requests**
+
+This change fixes readiness checks so that when multiple requests overlap during an active Redis ping, they now wait for and share that ping's result instead of one caller receiving a premature 503 refusal. Each request still respects its own four second deadline, and a new check starts fresh only after the prior worker finishes. This matters because it prevents false unavailable responses during normal concurrent load, making controller and API readiness accurately reflect actual Redis health. The fix is fully covered by regression and mutation tests, with no changes to Redis sockets, retries, pool behavior, or deployment timing.
+
 ## v2.17.1380 · 2026-12-04
 
 ### 2026-12-04 · 02aa2c0791b5 · #14978 · @agenticore-app
