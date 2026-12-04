@@ -2,6 +2,9 @@ import ast
 import json
 import os
 import re
+from collections import Counter
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -177,8 +180,12 @@ def _reached_source(path: Path) -> str:
     return "\n".join(lines)
 
 
+def _native_runs() -> list[tuple[str, Path]]:
+    return [(step.get("run", ""), here) for _, step, here in _all_steps()]
+
+
 def test_no_script_a_step_runs_calls_the_api() -> None:
-    calls = _api_calls((step.get("run", ""), here) for _, step, here in _all_steps())
+    calls = _api_calls(_native_runs())
     expected = [
         ".github/actions/browser-cache/select-artifacts.sh",
         ".github/actions/browser-cache/verify.sh",
@@ -491,6 +498,58 @@ def test_an_api_call_planted_in_a_called_script_is_counted(tmp_path, plant, plan
         script.write(f"{plant}\n")
     calls = _api_calls([('timeout 60s bash "$GITHUB_ACTION_PATH/outer.sh"', tmp_path)])
     assert calls == {(tmp_path / name).resolve(): int(name == planted) for name in ("outer.sh", "inner.py")}
+
+
+def _counted(
+    probes: list[tuple[str, str]],
+    name: str,
+    probe: Callable[..., object],
+    path: object,
+    *args: object,
+    **options: object,
+) -> object:
+    probes.append((name, str(path)))
+    return probe(path, *args, **options)
+
+
+def _counting(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    probes: list[tuple[str, str]] = []
+    for name in ("stat", "lstat", "access"):
+        monkeypatch.setattr(os, name, partial(_counted, probes, name, getattr(os, name)))
+    return probes
+
+
+def _scanned_with_repeats(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> tuple[dict[Path, int], Counter[tuple[str, str]], dict[Path, int], Counter[tuple[str, str]]]:
+    (tmp_path / "outer.sh").write_text('python "$(dirname "$0")/inner.py" missing-token\n')
+    (tmp_path / "inner.py").write_text("print('merged')\n")
+    run = 'bash "$GITHUB_ACTION_PATH/outer.sh" missing-token'
+    probes = _counting(monkeypatch)
+    once = _api_calls([(run, tmp_path)])
+    single = Counter(probes)
+    probes.clear()
+    repeated = _api_calls([("\n".join([run] * 20), tmp_path), (run, tmp_path)])
+    twice = Counter(probes)
+    monkeypatch.undo()
+    return once, single, repeated, twice
+
+
+@pytest.mark.feature("workflow-api-scan-probes-each-path-once")
+def test_a_repeated_token_keeps_the_result_and_the_probed_paths(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    once, single, repeated, twice = _scanned_with_repeats(monkeypatch, tmp_path)
+    scripts = {(tmp_path / name).resolve(): 0 for name in ("outer.sh", "inner.py")}
+    assert repeated == once == scripts
+    assert set(twice) == set(single)
+    assert {str(ROOT / "missing-token"), *map(str, scripts)} <= {path for _, path in single}
+
+
+@pytest.mark.feature("workflow-api-scan-probes-each-path-once")
+def test_a_repeated_token_probes_no_path_again(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _, single, _, twice = _scanned_with_repeats(monkeypatch, tmp_path)
+    assert twice == single
 
 
 @pytest.mark.parametrize(
