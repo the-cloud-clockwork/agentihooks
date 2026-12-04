@@ -19,6 +19,7 @@ from scripts.ci_lab.static_gates import StaticGate
 from scripts.ci_lab.webhooks import HeadEvent, envelope, head_events
 from scripts.dep_manifest import _git
 from scripts.events.envelope import Envelope
+from scripts.scheduler.process_interval import Interval
 from tests.ci_lab.test_scheduler import (
     ACTOR,
     BASE,
@@ -99,6 +100,21 @@ def clickhouse() -> Iterator[ClickHouse]:
     yield found
     server.shutdown()
     server.server_close()
+
+
+@pytest.fixture
+def intervals(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Interval]]:
+    started: list[Interval] = []
+
+    class Closed(Interval):
+        def start(self) -> None:
+            started.append(self)
+            super().start()
+
+    monkeypatch.setattr(scheduler, "Interval", Closed)
+    yield started
+    for interval in started:
+        interval.close()
 
 
 def shadow_environ(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, metrics_url: str) -> dict[str, str]:
@@ -244,7 +260,7 @@ def test_a_static_gate_id_is_the_first_job_of_its_label() -> None:
 
 @pytest.mark.feature("lab-shadow-rows-delivered")
 def test_the_built_scheduler_delivers_one_shadow_row_with_its_gate_head_and_both_verdicts_to_clickhouse(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clickhouse: ClickHouse
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clickhouse: ClickHouse, intervals: list[Interval]
 ) -> None:
     environ = shadow_environ(tmp_path, monkeypatch, clickhouse.url)
     checks = [completed_check("lint", "success"), completed_check("lab-shadow/lint", "failure", app=LAB_APP)]
@@ -258,3 +274,19 @@ def test_the_built_scheduler_delivers_one_shadow_row_with_its_gate_head_and_both
     rows = [json.loads(line) for line in received[2][1].splitlines()]
     verdicts = [(row["gate"], row["head"], row["lab_verdict"], row["actions_verdict"]) for row in rows]
     assert verdicts == [("lint", HEAD_A, "fail", "pass")]
+    assert [interval.every for interval in intervals] == [1.0]
+
+
+@pytest.mark.feature("lab-shadow-rows-delivered")
+def test_a_scheduler_built_without_a_metrics_writer_records_shadow_rows_and_starts_no_flush_thread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, intervals: list[Interval]
+) -> None:
+    environ = shadow_environ(tmp_path, monkeypatch, "")
+    checks = [completed_check("lint", "success"), completed_check("lab-shadow/lint", "failure", app=LAB_APP)]
+    client = fake_redis()
+    built = scheduler.build(
+        environ, client, LocalObjects(tmp_path / "objects"), Consumer([Delivery(c) for c in checks])
+    )
+    built.tick(1000)
+    assert client.hget(f"agentihooks-ci:shadow:lint:{HEAD_A}", "mismatch") == "1"
+    assert intervals == []
