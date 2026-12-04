@@ -3,7 +3,7 @@ import json
 import os
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from functools import partial
 from pathlib import Path
 
@@ -148,26 +148,45 @@ def test_a_reusable_workflow_call_passing_the_workflow_token_is_an_offender(monk
     assert [job for job, step, _ in _all_steps() if _offends(step)] == offenders
 
 
-def _called(text: str, here: Path):
+class _Probes:
+    def __init__(self) -> None:
+        self.paths: dict[str, Path] = {}
+        self.scripts: dict[Path, bool] = {}
+
+    def resolve(self, name: str) -> Path:
+        if name not in self.paths:
+            self.paths[name] = (ROOT / name).resolve()
+        return self.paths[name]
+
+    def script(self, path: Path) -> bool:
+        if path not in self.scripts:
+            self.scripts[path] = path.is_file() and (path.suffix in {".sh", ".py"} or os.access(path, os.X_OK))
+        return self.scripts[path]
+
+
+def _called(text: str, here: Path, probes: _Probes | None = None) -> Iterator[Path]:
+    probes = _Probes() if probes is None else probes
     text = WORKSPACE.sub(str(ROOT), BESIDE.sub(str(here), text))
     for module in MODULE.findall(text):
         base = ROOT / Path(*module.split("."))
-        yield from (path.resolve() for path in (base.with_suffix(".py"), base / "__main__.py") if path.is_file())
+        candidates = (base.with_suffix(".py"), base / "__main__.py")
+        yield from (probes.resolve(str(path)) for path in candidates if probes.script(path))
     for token in re.findall(r"[\w./-]+", text):
-        path = (ROOT / token).resolve()
-        inside = path.is_relative_to(ROOT) or path.is_relative_to(here.resolve())
-        if inside and path.is_file() and (path.suffix in {".sh", ".py"} or os.access(path, os.X_OK)):
+        path = probes.resolve(token)
+        inside = path.is_relative_to(ROOT) or path.is_relative_to(probes.resolve(str(here)))
+        if inside and probes.script(path):
             yield path
 
 
-def _api_calls(runs) -> dict[Path, int]:
-    pending = [path for run, here in runs for path in _called(run, here)]
-    seen = set()
+def _api_calls(runs: Iterable[tuple[str, Path]], probes: _Probes | None = None) -> dict[Path, int]:
+    probes = _Probes() if probes is None else probes
+    pending = [path for run, here in runs for path in _called(run, here, probes)]
+    seen: set[Path] = set()
     while pending:
         path = pending.pop()
         if path not in seen:
             seen.add(path)
-            pending.extend(_called(path.read_text(), path.parent))
+            pending.extend(_called(path.read_text(), path.parent, probes))
     return {path: len(API_CALL.findall(_reached_source(path))) for path in seen}
 
 
@@ -550,6 +569,18 @@ def test_a_repeated_token_keeps_the_result_and_the_probed_paths(
 def test_a_repeated_token_probes_no_path_again(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     _, single, _, twice = _scanned_with_repeats(monkeypatch, tmp_path)
     assert twice == single
+
+
+@pytest.mark.feature("workflow-api-scan-probes-each-path-once")
+def test_a_second_native_scan_in_the_same_memory_probes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    runs = _native_runs()
+    memory = _Probes()
+    once = _api_calls(runs, memory)
+    probes = _counting(monkeypatch)
+    again = _api_calls(runs, memory)
+    monkeypatch.undo()
+    assert again == once
+    assert probes == []
 
 
 @pytest.mark.parametrize(

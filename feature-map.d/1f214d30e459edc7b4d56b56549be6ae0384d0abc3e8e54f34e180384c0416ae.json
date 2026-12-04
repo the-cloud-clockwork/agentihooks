@@ -6,6 +6,7 @@
   "seam": "tests.test_ci_pull_request_api._api_calls and _called with the per scan probe memory",
   "tests": [
     "tests/test_ci_pull_request_api.py::test_a_repeated_token_keeps_the_result_and_the_probed_paths",
-    "tests/test_ci_pull_request_api.py::test_a_repeated_token_probes_no_path_again"
+    "tests/test_ci_pull_request_api.py::test_a_repeated_token_probes_no_path_again",
+    "tests/test_ci_pull_request_api.py::test_a_second_native_scan_in_the_same_memory_probes_nothing"
   ]
 }
