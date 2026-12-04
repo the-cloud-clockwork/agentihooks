@@ -13,12 +13,22 @@ HIVE = [
     ("ExternalSecret", "member"),
 ]
 SWARM = [("Deployment", "-controller"), ("StatefulSet", "-ledger"), ("StatefulSet", "-redis"), ("NetworkPolicy", "")]
+PRIORITY = "hive-first"
+ALONE = ["--set", "hiveOnly=true", "--set", "nats.enabled=false", "--set", "workers.rollout.enabled=true"]
+ALONE += ["--set", "workers.node=node-one", "--set", "hiveStorage.default.homes=/homes"]
+TWO = '[{"name": "two", "credentialSecret": {"name": "two", "key": "credential"}}]'
+FULL = ["--set-json", f"workers.hives={TWO}", "--set", "worker.enabled=true", "--set", "worker.replicas=1"]
+FULL += ["--set-json", 'worker.command=["agentihooks"]']
+
+
+def documents(chart: str, *extra: str) -> list[dict]:
+    argv = ["helm", "template", "hive", chart, *WORKERS, "--set-json", f"externalSecrets={SECRET}", *extra]
+    text = subprocess.run(argv, capture_output=True, text=True, check=True).stdout
+    return [d for d in yaml.safe_load_all(text) if d]
 
 
 def render(chart: str, *extra: str) -> list[tuple[str, str]]:
-    argv = ["helm", "template", "hive", chart, *WORKERS, "--set-json", f"externalSecrets={SECRET}", *extra]
-    text = subprocess.run(argv, capture_output=True, text=True, check=True).stdout
-    return [(d["kind"], d["metadata"]["name"]) for d in yaml.safe_load_all(text) if d]
+    return [(d["kind"], d["metadata"]["name"]) for d in documents(chart, *extra)]
 
 
 def matches(found: list[tuple[str, str]], kind: str, suffix: str) -> bool:
@@ -62,6 +72,35 @@ def example_problems(chart: str) -> list[str]:
     return []
 
 
+def pod_spec(document: dict) -> dict:
+    spec = document.get("spec") or {}
+    if document["kind"] == "Pod":
+        return spec
+    return (spec.get("template") or {}).get("spec") or {}
+
+
+def priority_problems(chart: str) -> list[str]:
+    paths = {"hive only": (1, ALONE), "default": (2, ["-f", f"{chart}/ci/kind-workers.yaml", *FULL])}
+    found = []
+    for path, (count, extra) in paths.items():
+        unset = documents(chart, *extra)
+        found += [
+            f"the {path} release names a priority class on {d['kind']} {d['metadata']['name']} with none set"
+            for d in unset
+            if "priorityClassName" in pod_spec(d)
+        ]
+        configured = documents(chart, *extra, "--set", f"workers.priorityClassName={PRIORITY}")
+        hives = [d for d in configured if d["kind"] == "Deployment" and "-worker-hive" in d["metadata"]["name"]]
+        if len(hives) != count:
+            found.append(f"the {path} release renders {len(hives)} hives, expected {count}")
+        for hive in hives:
+            if pod_spec(hive).pop("priorityClassName", None) != PRIORITY:
+                found.append(f"the {path} release hive {hive['metadata']['name']} lacks workers.priorityClassName")
+        if configured != unset:
+            found.append(f"workers.priorityClassName changes more than the hive pod priority in the {path} release")
+    return found
+
+
 def problems(chart: str) -> list[str]:
     alone = render(
         chart,
@@ -77,7 +116,7 @@ def problems(chart: str) -> list[str]:
     found += [
         f"the default release lost its {kind} {suffix}" for kind, suffix in SWARM if not matches(swarm, kind, suffix)
     ]
-    return found + example_problems(chart)
+    return found + example_problems(chart) + priority_problems(chart)
 
 
 if __name__ == "__main__":
@@ -86,4 +125,7 @@ if __name__ == "__main__":
         print(line, file=sys.stderr)
     if failures:
         sys.exit(1)
-    print("a hive only release renders only the worker hive; the default release keeps the swarm")
+    print(
+        "a hive only release renders only the worker hive; the default release keeps the swarm; "
+        "workers.priorityClassName reaches only the hive pods"
+    )
