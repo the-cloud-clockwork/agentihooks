@@ -538,20 +538,40 @@ def test_full_scope_shard_check_grades_and_summarizes_the_branch_plan():
         ({"github.event_name": "merge_group"}, False),
         ({"github.event_name": "push"}, False),
         ({"github.event.pull_request.head.repo.full_name": "fork/r"}, False),
-        ({"steps.source.outputs.test_only": "true"}, False),
+        ({"needs.select.outputs.sonar": "skip"}, False),
     ],
 )
 def test_sonar_carries_the_branch_coverage_only_on_same_repo_pull_requests(
     values: dict[str, str], carried: bool
 ) -> None:
-    base = {**SAME_REPO, "needs.select.outputs.scope": "selected", "steps.source.outputs.test_only": "false"}
-    names = [step.get("name") for step in _jobs()["sonar"]["steps"]]
-    carry = _step("sonar", "Carry the pull request runs' coverage of the reused tests")
-    mint = next(step for step in _jobs()["sonar"]["steps"] if step.get("id") == "app-token")
-    assert mint["if"] == carry["if"]
-    assert _evaluate(carry["if"], {**base, **values}) is carried
-    arrivals = "Take each shard's coverage as it lands"
-    assert names.index(carry["name"]) < names.index(arrivals) < names.index("Merge shard coverage")
+    base = {
+        **SAME_REPO,
+        "needs.select.result": "success",
+        "needs.select.outputs.scope": "selected",
+        "needs.select.outputs.sonar": "run",
+    }
+    preparation = _jobs()["sonar-prepare"]
+    names = [step.get("name") for step in preparation["steps"]]
+    carry = _step("sonar-prepare", "Carry the pull request runs' coverage of the reused tests")
+    mint = next(step for step in preparation["steps"] if step.get("id") == "app-token")
+    assert mint.get("if") is carry.get("if") is None
+    prefix = "${{ !cancelled() && "
+    suffix = " && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['sonar'] != true }}"
+    assert preparation["if"].startswith(prefix) and preparation["if"].endswith(suffix)
+    assert _evaluate(preparation["if"][len(prefix) : -len(suffix)], {**base, **values}) is carried
+    assert (
+        names.index(carry["name"])
+        < names.index("Mark carried coverage ready")
+        < names.index("Upload prepared pull request coverage")
+    )
+    analysis = _jobs()["sonar"]
+    analysis_names = [step.get("name") for step in analysis["steps"]]
+    assert "sonar-prepare" in analysis["needs"]
+    assert (
+        analysis_names.index("Download prepared pull request coverage")
+        < analysis_names.index("Take each shard's coverage as it lands")
+        < analysis_names.index("Merge shard coverage")
+    )
     assert carry["env"] == {
         "GH_TOKEN": "${{ steps.app-token.outputs.token }}",
         "GRADER": "${{ github.event.pull_request.base.sha }}",

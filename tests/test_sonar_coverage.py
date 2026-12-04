@@ -30,7 +30,16 @@ def test_sonar_uses_all_shards_without_running_tests_again() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     jobs = workflow["jobs"]
     scan = jobs["sonar"]
-    assert scan["needs"] == ["select", "reuse", "admission", "lab-verdict", "collect", "unit", "unit-selected"]
+    assert scan["needs"] == [
+        "select",
+        "reuse",
+        "admission",
+        "lab-verdict",
+        "collect",
+        "unit",
+        "unit-selected",
+        "sonar-prepare",
+    ]
     merge = next(step for step in scan["steps"] if step.get("name") == "Merge shard coverage")
     assert "pytest" not in merge["run"]
     assert "combine.sh" in merge["run"]
@@ -72,7 +81,8 @@ def test_sonar_takes_each_shards_coverage_after_the_producers_finish() -> None:
     }
     order = [
         "Install coverage",
-        "Carry the pull request runs' coverage of the reused tests",
+        "Download prepared pull request coverage",
+        "Verify prepared pull request coverage",
         "Take each shard's coverage as it lands",
         "Take each selected leg's latest branch coverage",
         "Merge shard coverage",

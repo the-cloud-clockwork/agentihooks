@@ -24,11 +24,11 @@ BASE_CHECKOUT = "Check out the base revision"
 FLOORS = "Guard rules hold on their fixtures and at their computed floors"
 SCENARIOS = {"dev-unmoved": (False, False), "dev-moved": (True, False), "head-merged-dev": (True, True)}
 EVENT_BASE_GRADERS = {
+    ("test.yml", "lab-authority", "grader"),
     ("test.yml", "lab-verdict", "grader"),
     ("test.yml", "select", "provenance-grader"),
     ("test.yml", "select", GRADER_CHECKOUT),
-    ("test.yml", "sonar", "Carry the pull request runs' coverage of the reused tests"),
-    ("test.yml", "sonar-after-unit", "Carry the pull request runs' coverage of the reused tests"),
+    ("test.yml", "sonar-prepare", "Carry the pull request runs' coverage of the reused tests"),
     ("test.yml", "type-gate", GRADER_CHECKOUT),
     ("test.yml", "mutation-plan", GRADER_CHECKOUT),
     ("test.yml", "mutation-stats", "Check out the protected mutation grader"),

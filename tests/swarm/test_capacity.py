@@ -2512,9 +2512,9 @@ def test_an_api_account_round_trips_through_the_route_argument(tmp_path, monkeyp
         ("codex", None, 96, "CLOSED", 0),
         ("codex", None, 92, "DRAIN", 6),
         ("codex", 0, None, "UNKNOWN", None),
-        ("claude", None, 27, "OPEN", 8),
+        ("claude", None, 27, "OPEN", 12),
         ("claude", 100, 27, "CLOSED", 0),
-        ("claude", 92, 27, "DRAIN", 2),
+        ("claude", 92, 27, "DRAIN", 12),
     ],
 )
 def test_aggregate_capacity_uses_the_codex_week_rule(monkeypatch, harness, five_used, week_used, state, cap):
@@ -2584,8 +2584,8 @@ def test_aggregate_capacity_keeps_missing_or_stale_codex_quota_unknown(monkeypat
 @pytest.mark.parametrize(
     ("environ", "high", "near"),
     [
-        ({"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}, 9, 0),
-        ({"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes", "AGENTIHOOKS_HIVE_SESSION_CEILING": "8"}, 5, 0),
+        ({"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}, 10, 0),
+        ({"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes", "AGENTIHOOKS_HIVE_SESSION_CEILING": "8"}, 6, 0),
     ],
 )
 def test_hive_workers_are_admitted_more_at_high_quota_and_fewer_near_a_limit(monkeypatch, environ, high, near):
@@ -2599,14 +2599,14 @@ def test_hive_workers_are_admitted_more_at_high_quota_and_fewer_near_a_limit(mon
         }
         return {"harness": "claude", "account": account, "kind": "pool", "sessions": 2, "quota": quota}
 
-    monkeypatch.setattr(aggregate, "current", lambda now: {"high": record("high", 4), "near": record("near", 92)})
+    monkeypatch.setattr(aggregate, "current", lambda now: {"high": record("high", 4), "near": record("near", 96)})
     rows = capacity.accounts(environ, 100, refresh=False)
     assert {row.name: capacity.free_seats(row) for row in rows} == {"high": high, "near": near}
     assert high + 2 > session_bands.TOP_BAND
 
 
 @pytest.mark.feature("hub-hive-one-claude-cap")
-@pytest.mark.parametrize(("five_used", "cap", "free"), [(10, 10, 4), (30, 8, 2), (50, 6, 0), (70, 3, 0)])
+@pytest.mark.parametrize(("five_used", "cap", "free"), [(10, 12, 6), (30, 12, 6), (50, 12, 6), (70, 12, 6)])
 def test_a_hive_worker_spawn_reads_the_claude_cap_the_hub_admits_by(
     monkeypatch: pytest.MonkeyPatch, five_used: int, cap: int, free: int
 ) -> None:
@@ -2724,7 +2724,7 @@ def test_aggregate_capacity_reopens_a_claude_account_whose_later_probe_is_allowe
     monkeypatch.setattr(balancer, "cached_observations", lambda **kw: readings)
     monkeypatch.setattr(aggregate, "current", lambda now: {"claude:a": record})
     (row,) = capacity.accounts({"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}, 100, refresh=False)
-    assert (row.state, row.cap) == ("OPEN", 11)
+    assert (row.state, row.cap) == ("OPEN", 12)
 
 
 def test_two_names_holding_one_token_offer_one_account(monkeypatch, tmp_path):
