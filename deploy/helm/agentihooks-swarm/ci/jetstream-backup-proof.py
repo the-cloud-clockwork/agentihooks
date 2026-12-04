@@ -6,8 +6,8 @@ from typing import Any
 import yaml
 
 
-def render(chart: Path, values: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    command = ["helm", "template", "backup-proof", str(chart)]
+def render(chart: Path, values: dict[str, str], release: str = "backup-proof") -> subprocess.CompletedProcess[str]:
+    command = ["helm", "template", release, str(chart)]
     for key, value in values.items():
         option = "--set" if value in ("true", "false") else "--set-string"
         command.extend([option, f"{key}={value}"])
@@ -102,6 +102,8 @@ def prove(chart: Path) -> None:
         "backup.busCredentialsSecret.name": "backup-bus",
         "backup.busCredentialsSecret.key": "nats.creds",
     }
+    long_name = jobs(render(chart, values, "b" * 53))[0]["metadata"]["name"]
+    assert len(long_name) <= 52 and long_name.endswith("-js-backup")
     capture_env = configured_job(chart, values)
     assert capture_env["AGENTIHOOKS_BUS_URL"]["value"] == "nats://backup-proof-nats:4222"
     external = configured_job(chart, values | {"nats.enabled": "false", "hub.bus.url": "nats://external:4222"})
