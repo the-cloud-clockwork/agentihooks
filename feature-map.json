@@ -18109,7 +18109,7 @@
       "id": "mutation-stats-timing-report",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-startup-measure",
-      "behaviour": "Mutation statistics timing reports retain complete job boundaries and every part, separate inline and matrix routes and attempts, and expose exclusions and unknown internal intervals.",
+      "behaviour": "Mutation statistics timing reports retain complete job boundaries and every part, separate inline and matrix routes and attempts, count a single part inline run without the stats cache as collected from its one of one part line and test run phase line, sum logged internal phase seconds per phase across parts, and expose exclusions and unknown intervals.",
       "seam": "scripts.ci_budget.mutation_stats.summarize",
       "tests": [
         "tests/test_ci_mutation_stats_timing.py::test_three_complete_records_keep_every_part_and_group_wall_metrics",
@@ -18136,18 +18136,35 @@
         "tests/test_ci_mutation_stats_timing.py::test_empty_and_skipped_routes_do_not_hide_later_complete_jobs",
         "tests/test_ci_mutation_stats_timing.py::test_rejected_step_boundaries_keep_the_exact_exclusion_reason",
         "tests/test_ci_mutation_stats_timing.py::test_an_unfinished_job_without_a_conclusion_is_explicitly_incomplete",
-        "tests/test_ci_mutation_stats_timing.py::test_archive_uses_only_the_matching_root_job_log"
+        "tests/test_ci_mutation_stats_timing.py::test_archive_uses_only_the_matching_root_job_log",
+        "tests/test_ci_mutation_stats_timing.py::test_a_single_part_inline_run_without_the_stats_cache_counts_as_collected",
+        "tests/test_ci_mutation_stats_timing.py::test_internal_phase_seconds_sum_every_part_of_the_job",
+        "tests/test_ci_mutation_stats_timing.py::test_phase_lines_without_a_test_run_are_not_collection_evidence",
+        "tests/test_ci_mutation_stats_timing.py::test_cache_counts_win_over_phase_lines_in_a_cached_run",
+        "tests/test_ci_mutation_stats_timing.py::test_phase_lines_count_only_for_a_single_part_inline_run"
       ]
     },
     {
       "id": "mutation-stats-yaml-setup",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-startup-measure",
-      "behaviour": "Workflow discovery and selected mutation test setup use the safe native YAML parser while preserving boolean keys, anchors, fresh mutable values and parser failures.",
-      "seam": "scripts.ci_wiring.load and tests.test_ci_gate_workflow._workflow",
+      "behaviour": "Workflow discovery parses with the native safe YAML loader when libyaml is present and the pure safe loader otherwise, preserving boolean keys, anchors, fresh mutable values and parser failures.",
+      "seam": "scripts.ci_wiring.load",
       "tests": [
-        "tests/test_ci_mutation_yaml_setup.py::test_workflow_setup_avoids_python_yaml_parsing_and_keeps_fresh_values",
-        "tests/test_ci_mutation_yaml_setup.py::test_safe_workflow_setup_still_rejects_invalid_yaml"
+        "tests/test_ci_mutation_yaml_setup.py::test_workflow_setup_uses_the_module_loader_and_keeps_fresh_values",
+        "tests/test_ci_mutation_yaml_setup.py::test_safe_workflow_setup_still_rejects_invalid_yaml",
+        "tests/test_ci_mutation_yaml_setup.py::test_workflow_setup_falls_back_to_the_pure_loader_without_libyaml"
+      ]
+    },
+    {
+      "id": "mutation-stats-proof-before-leg",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-single-part-evidence",
+      "behaviour": "The mutation statistics proof selects its setup files from the merge base for the before leg and from HEAD for every other leg, and refuses a before leg whose setup files match HEAD.",
+      "seam": "the run text of the step Select the measured workflow setup implementation of the mutation-stats job in proofs.yml, run in bash over a temporary git repository",
+      "tests": [
+        "tests/test_ci_proofs.py::test_the_before_leg_refuses_setup_files_equal_to_head",
+        "tests/test_ci_proofs.py::test_the_before_leg_selects_merge_base_setup_files_that_differ"
       ]
     },
     {
