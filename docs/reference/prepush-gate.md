@@ -162,19 +162,22 @@ that adds no `changelog.d/<branch>.md` fails too, as the pull request run
 refuses it; without the option such a branch passes.
 
 The branch is the one `--branch` names; `agentihooks swarm <id> publish`
-passes the branch it pushes. Without the option, as in a run by hand or from
+passes the branch it pushes, with `--require-fragment`, when the worktree's
+gate declares the options, and runs the gate of a branch cut before them
+without either. Without the option, as in a run by hand or from
 the stop hook, it is the remote branch the checked out branch tracks, which
 `agentihooks swarm <id> prepare` sets for a successor whose worktree branch
 differs from the pull request branch and `publish` sets with `push -u`, unless
 it tracks the base itself; otherwise the checked out branch.
 
 A branch stacked on open work counts that work's fragment as base. Every
-`origin` branch whose tip `HEAD` holds and the base does not is an open
-dependency, other than the branch the push names and the remote branch the
-checkout tracks, which the branch continues rather than builds on. Each
-dependency's own `changelog.d/<dependency>.md` joins the base fragments, so a
-branch cut with `wt.sh new <name> --from origin/<dependency>` is graded on its
-own fragment only.
+`origin` branch the base has not merged is an open dependency, other than the
+branch the push names and the remote branch the checkout tracks, which the
+branch continues rather than builds on. A fragment the branch adds under a
+dependency's name, `changelog.d/<dependency>.md`, joins the base fragments as
+the merge base of `HEAD` and that dependency holds it, so a branch cut with
+`wt.sh new <name> --from origin/<dependency>` is graded on its own fragment
+only, even after the dependency takes more commits.
 
 The stage is left out silently where the base holds no check, as in other
 fleet repositories; with

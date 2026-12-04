@@ -677,20 +677,27 @@ def test_plan_leaves_out_the_fragment_step_where_the_base_holds_no_checker(
 
 @pytest.mark.feature("prepush-changelog-fragments")
 @pytest.mark.parametrize(
-    ("text", "code", "verdict"),
+    ("text", "review", "code", "verdict"),
     [
-        ("### Added\n\n- Builds on the dependency.\n", 0, "Changelog fragments: 1 added, 0 problems\n"),
+        ("### Added\n\n- Builds on the dependency.\n", {}, 0, "Changelog fragments: 1 added, 0 problems\n"),
         (
             "- Builds on the dependency without a heading.\n",
+            {},
             1,
             "Changelog fragments: 1 added, 1 problems\n::error::changelog.d/eng-one.md: its first line is no section "
             "heading, so the release notes file its entries under Changed\n",
         ),
+        (
+            "### Added\n\n- Builds on the dependency.\n",
+            {"scripts/beta.py": "B = 2\n"},
+            0,
+            "Changelog fragments: 1 added, 0 problems\n",
+        ),
     ],
-    ids=["well-formed", "unheaded"],
+    ids=["well-formed", "unheaded", "dependency-moved"],
 )
 def test_run_counts_the_fragment_of_an_open_dependency_as_base(
-    repo: Path, capfd: pytest.CaptureFixture[str], text: str, code: int, verdict: str
+    repo: Path, capfd: pytest.CaptureFixture[str], text: str, review: dict[str, str], code: int, verdict: str
 ) -> None:
     _fragments(repo)
     _git(repo, "checkout", "-q", "-b", "eng/dep", "base")
@@ -698,6 +705,11 @@ def test_run_counts_the_fragment_of_an_open_dependency_as_base(
     _git(repo, "update-ref", "refs/remotes/origin/eng/dep", "HEAD")
     _git(repo, "checkout", "-q", "-B", "eng/one")
     _commit(repo, {"changelog.d/eng-one.md": text}, "stacked on the dependency")
+    if review:
+        _git(repo, "checkout", "-q", "eng/dep")
+        _commit(repo, review, "review fix on the dependency")
+        _git(repo, "update-ref", "refs/remotes/origin/eng/dep", "HEAD")
+        _git(repo, "checkout", "-q", "eng/one")
 
     assert ci_prepush.run(repo, "base", _check_fragments) == code
 
@@ -725,6 +737,7 @@ def test_plan_writes_into_the_base_only_the_own_fragments_of_open_dependencies(r
     ):
         _commit(repo, files, name)
         _git(repo, "update-ref", f"refs/remotes/origin/{name}", "HEAD")
+    _commit(repo, {"changelog.d/eng-old.md": "### Added\n\n- A dependency dev merged.\n"}, "brings back a released one")
     _git(repo, "update-ref", "refs/remotes/origin/dev", "base")
     _git(repo, "branch", "--set-upstream-to=origin/dev", "dev")
     _git(repo, "branch", "--set-upstream-to=origin/eng/prior")

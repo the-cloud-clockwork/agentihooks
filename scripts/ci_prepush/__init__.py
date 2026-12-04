@@ -107,21 +107,25 @@ def _fragment_branch(root: Path, base: str) -> str:
 def _dependency_fragments(root: Path, base: str, branch: str, folder: Path) -> None:
     """Write into folder the fragment each open dependency of HEAD adds under its own name, so it counts as base.
 
-    An open dependency is an origin branch whose tip HEAD holds and base does not, other than the pushed branch and
-    the remote branch the checkout tracks, which HEAD continues rather than builds on.
+    An open dependency is an origin branch base has not merged, other than the pushed branch and the remote branch the
+    checkout tracks, which HEAD continues rather than builds on. Only a fragment HEAD adds is looked up, as the merge
+    base of HEAD and the branch named for it holds it, so a dependency that took commits after HEAD was cut counts too.
     """
     tracked = _git(
         root, "for-each-ref", "--format=%(upstream)", _git(root, "rev-parse", "--symbolic-full-name", "HEAD")
     )
-    held = _git(root, "branch", "--remotes", "--merged=HEAD", f"--no-merged={base}", "--format=%(refname)")
-    for ref in held.splitlines():
+    owners: dict[str, str] = {}
+    for ref in _git(root, "branch", "--remotes", f"--no-merged={base}", "--format=%(refname)").splitlines():
         name = ref.removeprefix("refs/remotes/origin/")
-        if name == branch or ref == tracked:
-            continue
-        fragment = expected_name(name)
-        shown = subprocess.run(["git", "-C", str(root), "show", f"{ref}:{fragment}"], capture_output=True)
-        if shown.returncode == 0:
-            (folder / fragment).write_bytes(shown.stdout)
+        if name != branch and ref != tracked:
+            owners[expected_name(name)] = ref
+    for path in sorted((root / FRAGMENTS).glob("*.md")):
+        fragment = f"{FRAGMENTS}/{path.name}"
+        if fragment in owners and not (folder / fragment).is_file():
+            point = _git(root, "merge-base", owners[fragment], "HEAD")
+            shown = subprocess.run(["git", "-C", str(root), "show", f"{point}:{fragment}"], capture_output=True)
+            if shown.returncode == 0:
+                (folder / fragment).write_bytes(shown.stdout)
 
 
 def _fragment_step(root: Path, base: str, revision: str, grade: Path, branch: str) -> list[tuple[str, list[str]]]:

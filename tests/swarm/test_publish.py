@@ -31,7 +31,7 @@ def repository(tmp_path):
     gate = root / "scripts" / "ci_prepush"
     gate.mkdir(parents=True)
     (root / "scripts" / "__init__.py").write_text("")
-    (gate / "__init__.py").write_text("")
+    (gate / "__init__.py").write_text('OPTIONS = ("--branch", "--require-fragment")\n')
     (root / "chosen.txt").write_text("before")
     (root / "other.txt").write_text("unrelated")
     (root / "sub").mkdir()
@@ -1527,6 +1527,24 @@ def test_a_workspace_venv_without_ruff_falls_back_to_the_running_python(
     assert venv_log.read_text().splitlines() == ["-I -c import ruff"]
     assert tool_log.read_text().splitlines() == ["-I -c import ruff", GATE]
     assert capfd.readouterr() == ("", "")
+
+
+@pytest.mark.feature("prepush-changelog-fragments")
+def test_publish_runs_a_gate_that_lacks_the_fragment_options_without_them(
+    publication: SimpleNamespace, tmp_path: Path
+) -> None:
+    from scripts.swarm import publish
+
+    (publication.root / "scripts" / "ci_prepush" / "__init__.py").write_text("")
+    git(publication.root, "commit", "-qm", "Gate from before the fragment options", "scripts/ci_prepush/__init__.py")
+    log = tmp_path / "venv.log"
+    fake_python(publication.repo.parent / ".venv" / "bin" / "python", log, True)
+
+    publish.publish(
+        "swarm", publication.agent, str(publication.repo), publication.ledger, "Change chosen", ["chosen.txt"]
+    )
+
+    assert log.read_text().splitlines()[-1] == "-m scripts.ci_prepush"
 
 
 def test_no_python_with_ruff_refuses_before_the_push(publication, monkeypatch, tmp_path):

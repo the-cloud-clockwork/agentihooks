@@ -587,7 +587,9 @@ def gate_python(repo: Path) -> str:
 
 def native_gate(python: str, root: Path, branch: str) -> list[str]:
     if (root / "scripts" / "__init__.py").is_file():
-        return [python, "-m", "scripts.ci_prepush", "--branch", branch, "--require-fragment"]
+        gate = root / "scripts" / "ci_prepush" / "__init__.py"
+        declared = gate.is_file() and "--require-fragment" in gate.read_text()
+        return [python, "-m", "scripts.ci_prepush", *(["--branch", branch, "--require-fragment"] if declared else [])]
     code = (
         "import runpy, sys, types; "
         "package = types.ModuleType('scripts'); package.__path__ = [sys.argv[1]]; "
