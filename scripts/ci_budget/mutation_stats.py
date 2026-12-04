@@ -50,7 +50,8 @@ def phase_seconds(log: str, route: str) -> dict[str, float]:
     for totals in parts:
         for name, total in totals.items():
             phases.setdefault(name, []).append(total)
-    return {name: float(max(values) if route == "inline" else sum(values)) for name, values in phases.items()}
+    parallel = route == "inline" and len(parts) > 2
+    return {name: float(max(values) if parallel else sum(values)) for name, values in phases.items()}
 
 
 def timing_row(job: dict[str, Any], log: str | None) -> tuple[dict[str, Any], str]:
