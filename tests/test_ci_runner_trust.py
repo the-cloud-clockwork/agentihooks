@@ -285,7 +285,7 @@ def decide(
     case: ci_runner_trust.Source, answers: dict[str, tuple[int, object]] | None = None, pool: str = "light"
 ) -> tuple[str, str]:
     admission = ci_runner_trust.admit(case, pool, github(TRUSTED if answers is None else answers))
-    assert (admission.repository, admission.sha) == (case.repository, case.sha)
+    assert (admission.repository, admission.commit) == (case.repository, case.sha)
     return admission.runner, admission.reason
 
 

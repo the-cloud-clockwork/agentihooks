@@ -30,7 +30,7 @@ GUARD = (
 )
 EXECUTOR_FILE = "protected-execution.yml"
 EXECUTOR = f"the-cloud-clockwork/agentihooks/.github/workflows/{EXECUTOR_FILE}@refs/heads/main"
-EXECUTOR_INPUTS = frozenset({"pool", "run", "fetch-depth", "timeout-minutes"})
+EXECUTOR_INPUTS = frozenset({"pool", "command"})
 ADMITTED_RUNNER = "${{ needs.admission.outputs.runner }}"
 ORGANIZATION = "the-cloud-clockwork"
 REPOSITORIES = frozenset({f"{ORGANIZATION}/agentihooks", f"{ORGANIZATION}/agentibrain-kernel"})
@@ -68,7 +68,7 @@ class Source:
 class Admission:
     runner: str
     repository: str
-    sha: str
+    commit: str
     reason: str
 
 
@@ -111,20 +111,15 @@ def loader_contract() -> dict[str, Any]:
 
 
 def executor_contract() -> dict[str, Any]:
-    admitted = {name: "${{ needs.admission.outputs." + name + " }}" for name in ("repository", "sha")}
+    admitted = {name: "${{ needs.admission.outputs." + name + " }}" for name in ("repository", "commit")}
     return {
         "on": {
             "workflow_call": {
                 "inputs": {
                     "pool": {"type": "string", "required": True},
-                    "run": {"type": "string", "required": True},
-                    "fetch-depth": {"type": "number", "default": 1},
-                    "timeout-minutes": {"type": "number", "default": 30},
+                    "command": {"type": "string", "required": True},
                 },
-                "secrets": {"client-id": {"required": False}, "private-key": {"required": False}},
-                "outputs": {
-                    name: {"value": "${{ jobs.admission.outputs." + name + " }}"} for name in ("runner", "sha")
-                },
+                "secrets": {"TCC_CI_CLIENT_ID": {"required": False}, "TCC_CI_APP_PRIVATE_KEY": {"required": False}},
             }
         },
         "permissions": {"contents": "read"},
@@ -133,7 +128,7 @@ def executor_contract() -> dict[str, Any]:
                 "runs-on": HOSTED,
                 "timeout-minutes": 5,
                 "outputs": {
-                    name: "${{ steps.admit.outputs." + name + " }}" for name in ("runner", "repository", "sha")
+                    name: "${{ steps.admit.outputs." + name + " }}" for name in ("runner", "repository", "commit")
                 },
                 "steps": [
                     {
@@ -154,8 +149,8 @@ def executor_contract() -> dict[str, Any]:
                         "continue-on-error": True,
                         "uses": "actions/create-github-app-token@v3.2.0",
                         "with": {
-                            "client-id": "${{ secrets.client-id }}",
-                            "private-key": "${{ secrets.private-key }}",
+                            "client-id": "${{ secrets.TCC_CI_CLIENT_ID }}",
+                            "private-key": "${{ secrets.TCC_CI_APP_PRIVATE_KEY }}",
                             "owner": "${{ github.repository_owner }}",
                             "repositories": "${{ github.event.repository.name }}",
                             "permission-contents": "read",
@@ -179,27 +174,26 @@ def executor_contract() -> dict[str, Any]:
             "execute": {
                 "needs": "admission",
                 "runs-on": ADMITTED_RUNNER,
-                "timeout-minutes": "${{ inputs.timeout-minutes }}",
+                "timeout-minutes": 60,
                 "steps": [
                     {
                         "name": "Check out the admitted commit",
                         "uses": "actions/checkout@v4",
                         "with": {
                             "repository": admitted["repository"],
-                            "ref": admitted["sha"],
-                            "fetch-depth": "${{ inputs.fetch-depth }}",
+                            "ref": admitted["commit"],
                             "persist-credentials": False,
                         },
                     },
                     {
                         "name": "Refuse any commit but the admitted one",
-                        "env": {"ADMITTED": admitted["sha"]},
+                        "env": {"ADMITTED": admitted["commit"]},
                         "run": 'test "$(git rev-parse HEAD)" = "$ADMITTED"',
                     },
                     {
                         "name": "Run the admitted command",
-                        "env": {"RUN": "${{ inputs.run }}"},
-                        "run": 'bash --noprofile --norc -eo pipefail -c "$RUN"',
+                        "env": {"COMMAND": "${{ inputs.command }}"},
+                        "run": 'bash --noprofile --norc -eo pipefail -c "$COMMAND"',
                     },
                 ],
             },
@@ -328,7 +322,30 @@ def _calls_executor(uses: str) -> bool:
 
 def _executor_call(job: dict[Any, Any]) -> bool:
     inputs = cast(dict[Any, Any], job.get("with") or {})
-    return job.get("uses") == EXECUTOR and set(inputs) <= EXECUTOR_INPUTS and inputs.get("pool") in CLASS_POOLS
+    return job.get("uses") == EXECUTOR and set(inputs) == EXECUTOR_INPUTS and inputs["pool"] in CLASS_POOLS
+
+
+def _executor_job(file: str, job: dict[Any, Any]) -> bool:
+    return _calls_executor(job.get("uses", "")) or file == EXECUTOR_FILE and job.get("runs-on") == ADMITTED_RUNNER
+
+
+def _executor_problems(workflows: dict[str, dict[Any, Any]]) -> list[str]:
+    problems: list[str] = []
+    if EXECUTOR_FILE in workflows:
+        executor = dict(workflows[EXECUTOR_FILE])
+        executor.pop("name", None)
+        if True in executor:
+            executor["on"] = executor.pop(True)
+        if executor != executor_contract():
+            problems.append(
+                f"{EXECUTOR_FILE}: protected execution may only run the admitted runner on the admitted commit"
+            )
+    return problems + [
+        f"{file}/{name}: protected execution is called only at {EXECUTOR} with a class pool"
+        for file, workflow in workflows.items()
+        for name, job in workflow.get("jobs", {}).items()
+        if _calls_executor(job.get("uses", "")) and not _executor_call(job)
+    ]
 
 
 def check(workflows: dict[str, dict[Any, Any]], actors: object = None) -> list[str]:
@@ -342,28 +359,14 @@ def check(workflows: dict[str, dict[Any, Any]], actors: object = None) -> list[s
             loader["on"] = loader.pop(True)
         if loader != loader_contract():
             problems.append("runner-trust.yml: runner trust loader may not override protected actor data")
-    if EXECUTOR_FILE in workflows:
-        executor = dict(workflows[EXECUTOR_FILE])
-        executor.pop("name", None)
-        if True in executor:
-            executor["on"] = executor.pop(True)
-        if executor != executor_contract():
-            problems.append(
-                f"{EXECUTOR_FILE}: protected execution may only run the admitted runner on the admitted commit"
-            )
+    problems.extend(_executor_problems(workflows))
     for file, workflow in workflows.items():
         events = workflow.get("on", workflow.get(True, {}))
         events = [events] if isinstance(events, str) else events
         jobs = workflow.get("jobs", {})
         for name, job in jobs.items():
             uses = job.get("uses", "")
-            if uses == LOADER or file == EXECUTOR_FILE and job.get("runs-on") == ADMITTED_RUNNER:
-                continue
-            if _calls_executor(uses):
-                if not _executor_call(job):
-                    problems.append(
-                        f"{file}/{name}: protected execution is called only at {EXECUTOR} with a class pool"
-                    )
+            if uses == LOADER or _executor_job(file, job):
                 continue
             if uses.startswith("./.github/workflows/"):
                 if Path(uses).name not in workflows:
@@ -410,7 +413,7 @@ def _author(pull: Any, repository: str) -> str:
     return str(pull["user"]["login"])
 
 
-def _chain(repository: str, base: str, head: str, api: Api) -> list[tuple[str, str]]:
+def _commits_ahead(repository: str, base: str, head: str, api: Api) -> list[tuple[str, str]]:
     compare = _read(api, f"repos/{repository}/compare/{base}...{head}")
     commits = [
         (str(commit["sha"]), [str(parent["sha"]) for parent in commit["parents"]]) for commit in compare["commits"]
@@ -428,7 +431,7 @@ def _chain(repository: str, base: str, head: str, api: Api) -> list[tuple[str, s
 
 
 def _merged_pull(repository: str, sha: str, api: Api) -> Any:
-    for pull in _read(api, f"repos/{repository}/commits/{sha}/pulls"):
+    for pull in _read(api, f"repos/{repository}/commits/{sha}/pulls?per_page=100"):
         if pull["merge_commit_sha"] == sha and pull["merged_at"]:
             return pull
     raise Refused(f"commit {sha} traces to no queued or merged pull request")
@@ -446,7 +449,7 @@ def _merge_group_authors(source: Source, api: Api) -> set[str]:
         if (match := entry.fullmatch(str(ref["ref"])))
     }
     authors: set[str] = set()
-    for sha, parent in _chain(source.repository, str(group["base_sha"]), source.sha, api):
+    for sha, parent in _commits_ahead(source.repository, str(group["base_sha"]), source.sha, api):
         found = queued.get(sha)
         if found and found[1] == parent:
             pull = _read(api, f"repos/{source.repository}/pulls/{found[0]}")
@@ -461,7 +464,7 @@ def _queue_push_authors(source: Source, api: Api) -> set[str]:
         raise Refused("the merge queue push is not the admitted commit on a protected branch")
     return {
         _author(_merged_pull(source.repository, sha, api), source.repository)
-        for sha, _ in _chain(source.repository, str(source.payload["before"]), source.sha, api)
+        for sha, _ in _commits_ahead(source.repository, str(source.payload["before"]), source.sha, api)
     }
 
 
@@ -532,21 +535,33 @@ def _github(token: str) -> Api:
     return call
 
 
+def _event(path: str) -> dict[str, Any] | None:
+    try:
+        payload = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return None
+    return cast(dict[str, Any], payload) if isinstance(payload, dict) else None
+
+
 def admit_command(environ: Mapping[str, str]) -> int:
+    payload = _event(environ.get("GITHUB_EVENT_PATH", ""))
     source = Source(
-        event=environ["GITHUB_EVENT_NAME"],
-        payload=json.loads(Path(environ["GITHUB_EVENT_PATH"]).read_text()),
-        repository=environ["GITHUB_REPOSITORY"],
-        sha=environ["GITHUB_SHA"],
-        ref=environ["GITHUB_REF"],
-        actor=environ["GITHUB_ACTOR"],
-        triggering_actor=environ["GITHUB_TRIGGERING_ACTOR"],
-        workflow_ref=environ["JOB_WORKFLOW_REF"],
+        event=environ.get("GITHUB_EVENT_NAME", ""),
+        payload=payload or {},
+        repository=environ.get("GITHUB_REPOSITORY", ""),
+        sha=environ.get("GITHUB_SHA", ""),
+        ref=environ.get("GITHUB_REF", ""),
+        actor=environ.get("GITHUB_ACTOR", ""),
+        triggering_actor=environ.get("GITHUB_TRIGGERING_ACTOR", ""),
+        workflow_ref=environ.get("JOB_WORKFLOW_REF", ""),
     )
-    decision = admit(source, environ["POOL"], _github(environ["GH_TOKEN"]))
+    if payload is None:
+        decision = Admission(HOSTED, source.repository, source.sha, "the event file could not be read")
+    else:
+        decision = admit(source, environ.get("POOL", ""), _github(environ.get("GH_TOKEN", "")))
     with Path(environ["GITHUB_OUTPUT"]).open("a") as outputs:
-        outputs.write(f"runner={decision.runner}\nrepository={decision.repository}\nsha={decision.sha}\n")
-    print(f"Admission: {decision.runner} for {decision.repository} at {decision.sha}: {decision.reason}")
+        outputs.write(f"runner={decision.runner}\nrepository={decision.repository}\ncommit={decision.commit}\n")
+    print(f"Admission: {decision.runner} for {decision.repository} at {decision.commit}: {decision.reason}")
     return 0
 
 
