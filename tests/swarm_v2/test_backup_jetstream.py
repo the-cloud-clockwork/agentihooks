@@ -1,4 +1,4 @@
-"""The JetStream part of the swarm backup against real nats servers: capture, restore into an empty server, verify and planted faults."""
+"""The JetStream part of the swarm backup against real nats servers: capture, restore, verify and planted faults."""
 
 import asyncio
 import base64
@@ -100,6 +100,12 @@ async def _delete(url: str, stream: str, sequence: int) -> None:
     await client.close()
 
 
+async def _drop_consumer(url: str, stream: str, durable: str) -> None:
+    client = await nats.connect(url)
+    await client.jetstream().delete_consumer(stream, durable)
+    await client.close()
+
+
 def _manifest(store: archive.ObjectStore, set_id: str) -> dict:
     return json.loads(store.get(set_id))
 
@@ -175,7 +181,9 @@ def test_restore_fills_gaps_in_bounded_batches(
     monkeypatch.setattr(backup_jetstream, "FILL", 1)
     set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW)
     report = backup_jetstream.drill(store, set_id, backup_jetstream.Server(target))
+    restored = asyncio.run(_restored(target))
     assert report["status"] == backup.VERIFIED
+    assert (restored["events"], restored["beta"]) == ((2, 7, 4), (b"5", 6))
 
 
 @pytest.mark.feature("jetstream-backup-restore")
@@ -217,6 +225,15 @@ def test_verify_reports_a_planted_missing_message(source: str, target: str, stor
         "status": backup.PARTIAL,
         "lost": {EVENTS: ["digest", "messages"]},
     }
+
+
+@pytest.mark.feature("jetstream-backup-restore")
+def test_verify_reports_a_planted_missing_consumer(source: str, target: str, store: archive.ObjectStore) -> None:
+    set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW)
+    backup_jetstream.restore(store, set_id, backup_jetstream.Server(target))
+    asyncio.run(_drop_consumer(target, EVENTS, READER))
+    report = backup_jetstream.verify(store, set_id, backup_jetstream.Server(target))
+    assert (report["status"], report["lost"]) == (backup.PARTIAL, {EVENTS: ["consumers"]})
 
 
 @pytest.mark.feature("jetstream-backup-restore")

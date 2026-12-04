@@ -15,6 +15,7 @@
     "tests/swarm_v2/test_backup_jetstream.py::test_restore_ignores_streams_it_does_not_own",
     "tests/swarm_v2/test_backup_jetstream.py::test_forced_restore_replaces_a_stale_owned_stream",
     "tests/swarm_v2/test_backup_jetstream.py::test_verify_reports_a_planted_missing_message",
+    "tests/swarm_v2/test_backup_jetstream.py::test_verify_reports_a_planted_missing_consumer",
     "tests/swarm_v2/test_backup_jetstream.py::test_verify_fails_when_no_stream_matches",
     "tests/swarm_v2/test_backup_jetstream.py::test_drill_fails_when_a_captured_chunk_is_missing"
   ]

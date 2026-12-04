@@ -81,9 +81,9 @@ The manifest holds `format`, `part`, `captured_at`, `streams` and `buckets`. Eac
 durable consumer configs, `first_seq`, `last_seq`, `messages`, a `digest` over the messages in sequence order and the
 archive digests of its `chunks` (at most 512 messages each, holding subject, sequence, headers and base64 data).
 KV streams also record `keys`, the live keys after delete and purge markers. `buckets` maps each bucket name to its
-stream, `keys` and `last_revision`. Headers are kept as published, `Nats-Msg-Id` and `KV-Operation` included;
-`Nats-Expected-*` publish conditions are dropped because the server would check them again against a history that
-the stream limits already trimmed.
+stream, `keys` and `last_revision`. Chunks keep every header as stored, `Nats-Msg-Id` and `KV-Operation` included.
+Restore republishes them without the `Nats-Expected-*` publish conditions, and the digest leaves those out too,
+because the server would check them again against a history that the stream limits already trimmed.
 
 Restore refuses a server that already holds an owned stream unless `force` is set; a forced restore deletes the owned
 streams the manifest names and leaves the others. Each stream is created at its captured first sequence with a

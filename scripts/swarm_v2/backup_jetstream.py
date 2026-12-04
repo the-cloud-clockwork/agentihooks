@@ -60,7 +60,7 @@ class _Summary:
 
     def add(self, record: dict[str, Any]) -> None:
         self.messages += 1
-        self._digest.update(_encoded(record) + b"\n")
+        self._digest.update(_encoded({**record, "headers": canonical(record["headers"])}) + b"\n")
         if self._live is not None:
             self._live[record["subject"]] = record["headers"].get(KV_OPERATION) not in REMOVED
 
@@ -77,7 +77,7 @@ def owned(name: str) -> bool:
 
 
 def canonical(headers: dict[str, str]) -> dict[str, str]:
-    """Return the headers a restore republishes, without the publish expectations the server checks."""
+    """Return the headers a restore republishes and the digest covers, without the publish expectations."""
     return {key: value for key, value in headers.items() if not key.startswith(EXPECTATION)}
 
 
@@ -89,7 +89,7 @@ def _record(message: api.RawStreamMsg) -> dict[str, Any]:
     return {
         "seq": message.seq,
         "subject": message.subject,
-        "headers": canonical(cast(dict[str, str], message.headers or {})),
+        "headers": cast(dict[str, str], message.headers or {}),
         "data": base64.b64encode(message.data or b"").decode(),
     }
 
@@ -100,7 +100,8 @@ def _name(info: api.StreamInfo) -> str:
 
 async def _session[T](server: Server, work: Callable[[_Bus], Awaitable[T]]) -> T:
     options = cast(dict[str, Any], auth_options(server.credentials))
-    client = await nats_client.connect(server.url, allow_reconnect=False, **options)  # pyright: ignore[reportUnknownMemberType]
+    connect = nats_client.connect  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    client = await connect(server.url, allow_reconnect=False, **options)
     try:
         return await work(_Bus(client, client.jetstream()))  # pyright: ignore[reportUnknownMemberType]
     finally:
@@ -178,7 +179,8 @@ async def _capture(js: JetStreamContext, store: archive.ObjectStore, now: float)
 
 
 async def _published(js: JetStreamContext, record: dict[str, Any]) -> None:
-    ack = await js.publish(record["subject"], base64.b64decode(record["data"]), headers=record["headers"] or None)
+    headers = canonical(record["headers"]) or None
+    ack = await js.publish(record["subject"], base64.b64decode(record["data"]), headers=headers)
     if ack.seq != record["seq"]:
         raise Shifted(SHIFTED)
 
@@ -206,8 +208,9 @@ async def _restored(bus: _Bus, store: archive.ObjectStore, name: str, entry: dic
     await _fill(bus, gap, sequence, entry["last_seq"] + 1)
     await js.purge_stream(name, subject=gap)
     await js.update_stream(replace(config, first_seq=entry["first_seq"]))  # pyright: ignore[reportUnknownMemberType]
+    add_consumer = js.add_consumer  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
     for consumer in entry["consumers"]:
-        await js.add_consumer(name, api.ConsumerConfig.from_response(consumer))  # pyright: ignore[reportUnknownMemberType]
+        await add_consumer(name, api.ConsumerConfig.from_response(consumer))
 
 
 async def _restore(bus: _Bus, store: archive.ObjectStore, set_id: str, force: bool) -> list[str]:
@@ -272,7 +275,11 @@ def verify(store: archive.ObjectStore, set_id: str, server: Server) -> dict[str,
 
 
 def drill(store: archive.ObjectStore, set_id: str, server: Server, force: bool = False) -> dict[str, Any]:
-    """Restore a captured set and verify it, reporting failed when the restore stops."""
+    """Restore a captured set and verify it.
+
+    A missing or altered chunk, a shifted sequence or a server refusal reports failed. A refused non empty target and
+    an unreachable server raise and produce no report, as they say nothing about the set.
+    """
     try:
         restore(store, set_id, server, force)
     except (archive.EvidenceIntegrityError, Shifted, APIError) as error:
