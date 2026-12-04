@@ -1,0 +1,17 @@
+{
+  "id": "lab-test-unit-editable-head",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-unit-editable-head",
+  "behaviour": "Each lab test unit attempt installs its graded tree editable and offline into its private writable venv view before pytest, the way Actions installs the head. The stale install of the tree's project is first unlinked from the view only, so the shared venv never changes. The build takes its backend from the wheelhouse when the worker has one and writes its egg info inside the view, so a sealed tree builds. In the view, package metadata reports the head version with an editable direct url at the tree, a module only the stale install held is gone and the console script runs head code. A tree with no pyproject installs nothing, a worker without uv cannot run, and a head that does not install fails the attempt with the install log.",
+  "seam": "scripts.ci_lab.venvs release and editable over a fixture view, and scripts.ci_lab.run_tests run over a fixture project tree",
+  "tests": [
+    "tests/ci_lab/test_venvs.py::test_release_unlinks_only_the_view_entries_of_the_stale_install",
+    "tests/ci_lab/test_venvs.py::test_the_head_build_takes_its_backend_from_the_wheelhouse_the_image_bakes",
+    "tests/ci_lab/test_venvs.py::test_the_head_installs_editable_and_offline_from_the_tree_with_the_view_python",
+    "tests/ci_lab/test_venvs.py::test_a_tree_without_a_project_installs_nothing",
+    "tests/ci_lab/test_venvs.py::test_a_worker_without_uv_cannot_install_the_head",
+    "tests/ci_lab/test_venvs.py::test_a_view_resolves_metadata_imports_and_console_scripts_to_the_editable_head",
+    "tests/ci_lab/test_run_tests.py::test_a_batch_grades_the_editable_head_and_not_the_stale_install",
+    "tests/ci_lab/test_run_tests.py::test_a_head_that_does_not_install_fails_both_attempts_with_the_install_log"
+  ]
+}

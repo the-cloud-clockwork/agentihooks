@@ -8,6 +8,7 @@ manifest records leave out is listed on the verdict and makes it broad.
 
 import json
 import os
+import shutil
 import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -15,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts import dep_manifest
-from scripts.ci_lab import open_capture
+from scripts.ci_lab import open_capture, venvs
 from scripts.ci_lab.expand_tests import PYTEST_INVOCATION
 from scripts.ci_lab.outcomes import FAILED, PASSED
 from scripts.ci_lab.sandbox import PortAllocator, Sandbox
@@ -108,15 +109,24 @@ def _environment(tree: Path, venv: Path, folder: Path, whitelist: Mapping[str, s
 
 
 def _attempt(batch: Sequence[str], tree: Path, venv: Path, slots: int, lab: Lab) -> Attempt:
-    """Run the batch's pytest once in a fresh output folder under the lab root."""
+    """Run the batch's pytest once in a fresh output folder under the lab root, on a writable view of venv made in
+    that folder, holding the tree's editable install and removed after the run; an install that fails ends the
+    attempt with its code and log."""
     folder = Path(tempfile.mkdtemp(dir=lab.root))
     for name in ("site", "opened"):
         (folder / name).mkdir()
     (folder / "site" / "sitecustomize.py").write_text(SITE.format(path=open_capture.__file__))
-    durations = ("--store-durations", "--durations-path", str(folder / "durations.json"))
-    argv = [str(venv / "bin" / "python"), "-m", *PYTEST_INVOCATION, "-n", str(slots), *COVERAGE, *durations]
-    box = Sandbox(lab.root, tree, lab.ports, _environment(tree, venv, folder, lab.whitelist))
-    outcome = box.run([*argv, *_nodes(batch)], lab.timeout, lab.net)
+    viewed = venvs.view(venv, folder)
+    try:
+        installed = venvs.editable(viewed, tree, folder, venvs.Build(lab.ports, lab.whitelist, lab.timeout), lab.net)
+        if installed is not None and installed.code != 0:
+            return Attempt(code=installed.code, folder=folder, log=installed.log)
+        durations = ("--store-durations", "--durations-path", str(folder / "durations.json"))
+        argv = [str(viewed / "bin" / "python"), "-m", *PYTEST_INVOCATION, "-n", str(slots), *COVERAGE, *durations]
+        box = Sandbox(lab.root, tree, lab.ports, _environment(tree, viewed, folder, lab.whitelist))
+        outcome = box.run([*argv, *_nodes(batch)], lab.timeout, lab.net)
+    finally:
+        shutil.rmtree(viewed)
     return Attempt(code=outcome.code, folder=folder, log=outcome.log)
 
 

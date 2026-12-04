@@ -5566,6 +5566,24 @@ verdict stored under the old lock answers them. Mutant unit keys, built in `expa
 take neither input. A head without the lock is still expanded, with an empty `lockfile` input and
 a null stats `runtime`, and its units then crash on the worker as the last row above shows.
 
+Each test unit attempt runs on its own writable view of that venv. `run_tests._attempt` calls
+`venvs.view(venv, folder)`, which builds `<attempt folder>/venv`, and removes it once the
+attempt's sandbox run ends, so a retry builds a fresh one. The view holds real folders only on
+the way to `bin` and each `lib/python*/site-packages` (`venvs.VIEWED`). Every other entry, and
+every entry inside those folders, is a link that keeps the venv entry's own link text. The
+attempt runs the view's `bin/python` with the view's `bin` first on `PATH`, so Python reads the
+view's `pyvenv.cfg` link and takes the view as `sys.prefix`. A file a test writes into
+`sysconfig.get_path("purelib")` or `bin`, such as the `.pth` file `tests/dep_inputs.py` writes
+before it starts a child pytest, lands in the view: the shared venv, read only for the baked venv,
+never sees it, and the retry does not either. A prefix with no `pyvenv.cfg`, such as a system
+Python, still resolves its real prefix through the interpreter link and runs as before. Static
+and mutation units run on the shared venv unchanged. A write that opens an existing file inside a
+linked package follows the link into the shared venv, and console scripts in the view's `bin`
+are links whose shebang names the shared venv's python. The view costs one link per entry and
+copies no data: the worker image's bubblewrap, from the Ubuntu 24.04 packages, predates the
+overlay options of bubblewrap 0.11.0, and a full copy of a venv costs gigabytes per attempt
+against the pod's 20 GiB `ephemeral-storage` limit.
+
 #### Verify the venv keying
 
 From a checkout, print the digest a head's units select their venv by:

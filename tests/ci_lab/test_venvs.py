@@ -2,6 +2,7 @@ import fcntl
 import json
 import os
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -12,6 +13,7 @@ from typing import Any
 import pytest
 
 from scripts.ci_lab import sandbox, venvs
+from tests.ci_lab import editable_head
 
 DIGEST = "a" * 64
 OTHER = "b" * 64
@@ -224,3 +226,196 @@ def test_a_second_caller_waits_for_the_running_build(tmp_path: Path, uv: Uv) -> 
     second.join(10)
     assert sorted(built) == [(tmp_path / "venvs" / DIGEST, False), (tmp_path / "venvs" / DIGEST, True)]
     assert [_call(seen) for seen in uv.seen()] == _built(tree, tmp_path / "venvs" / DIGEST)
+
+
+def _layout(tmp_path: Path) -> Path:
+    venv = tmp_path / "venv"
+    purelib = venv / "lib" / "python3.12" / "site-packages"
+    (purelib / "pkg").mkdir(parents=True)
+    (purelib / "pkg" / "__init__.py").write_text("")
+    (purelib / "one.pth").write_text("")
+    (venv / "include").mkdir()
+    (venv / "bin").mkdir()
+    (venv / "bin" / "tool").write_text("#!/bin/sh\n")
+    (venv / "bin" / "python").symlink_to("/usr/bin/python3")
+    (venv / "bin" / "python3").symlink_to("python")
+    (venv / "lib64").symlink_to("lib")
+    (venv / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    (venv / venvs.MARKER).write_text(f"{DIGEST}\n")
+    return venv
+
+
+def _links(view: Path) -> dict[str, str]:
+    found: dict[str, str] = {}
+    for folder, dirs, files in view.walk():
+        for name in (*dirs, *files):
+            path = folder / name
+            if path.is_symlink():
+                found[str(path.relative_to(view))] = str(path.readlink())
+    return found
+
+
+@pytest.mark.feature("lab-test-unit-private-venv-view")
+def test_a_view_links_every_venv_entry_and_keeps_relative_link_text(tmp_path: Path) -> None:
+    venv = _layout(tmp_path)
+    attempt = tmp_path / "attempt"
+    attempt.mkdir()
+
+    view = venvs.view(venv, attempt)
+
+    assert view.parent == attempt
+    folders = ("", "bin", "lib", "lib/python3.12", "lib/python3.12/site-packages")
+    assert all((view / name).is_dir() and not (view / name).is_symlink() for name in folders)
+    purelib = "lib/python3.12/site-packages"
+    assert _links(view) == {
+        "pyvenv.cfg": str(venv / "pyvenv.cfg"),
+        venvs.MARKER: str(venv / venvs.MARKER),
+        "include": str(venv / "include"),
+        "lib64": "lib",
+        "bin/tool": str(venv / "bin" / "tool"),
+        "bin/python": "/usr/bin/python3",
+        "bin/python3": "python",
+        f"{purelib}/pkg": str(venv / purelib / "pkg"),
+        f"{purelib}/one.pth": str(venv / purelib / "one.pth"),
+    }
+
+
+@pytest.mark.feature("lab-test-unit-private-venv-view")
+def test_a_file_written_into_a_view_stays_out_of_the_venv(tmp_path: Path) -> None:
+    venv = _layout(tmp_path)
+    attempt = tmp_path / "attempt"
+    attempt.mkdir()
+
+    view = venvs.view(venv, attempt)
+    (view / "lib" / "python3.12" / "site-packages" / "two.pth").write_text("")
+    (view / "bin" / "new-tool").write_text("")
+
+    assert sorted(path.name for path in (venv / "lib" / "python3.12" / "site-packages").iterdir()) == ["one.pth", "pkg"]
+    assert sorted(path.name for path in (venv / "bin").iterdir()) == ["python", "python3", "tool"]
+
+
+@pytest.mark.feature("lab-test-unit-private-venv-view")
+def test_a_view_leaves_the_marker_check_reading_the_shared_venv(tmp_path: Path) -> None:
+    venv = _layout(tmp_path)
+    attempt = tmp_path / "attempt"
+    attempt.mkdir()
+
+    venvs.view(venv, attempt)
+
+    assert venvs.venv_for(DIGEST, _tree(tmp_path), tmp_path / "venvs", _build(), venv) == (venv, False)
+
+
+HEAD_PROBE = """import importlib.metadata, importlib.util, json
+dist = importlib.metadata.distribution("ci-lab-head")
+url = json.loads(dist.read_text("direct_url.json"))
+print(json.dumps([dist.version, url, importlib.util.find_spec("ci_lab_stale_only") is None]))
+"""
+
+
+def _staled(tmp_path: Path) -> tuple[Path, Path, Path]:
+    venv = _layout(tmp_path)
+    info = editable_head.stale(venv)
+    attempt = tmp_path / "attempt"
+    attempt.mkdir()
+    return venv, info, venvs.view(venv, attempt)
+
+
+@pytest.mark.feature("lab-test-unit-editable-head")
+def test_release_unlinks_only_the_view_entries_of_the_stale_install(tmp_path: Path) -> None:
+    venv, info, view = _staled(tmp_path)
+    before, record = editable_head.listing(venv), (info / "RECORD").read_bytes()
+
+    venvs.release(view, editable_head.NAME)
+
+    assert editable_head.listing(view) == {"site": ["one.pth", "pkg"], "bin": ["python", "python3", "tool"]}
+    assert editable_head.listing(venv) == before
+    assert (info / "RECORD").read_bytes() == record
+
+
+@pytest.mark.feature("lab-test-unit-editable-head")
+def test_the_head_build_takes_its_backend_from_the_wheelhouse_the_image_bakes() -> None:
+    assert venvs.WHEELHOUSE == Path("/opt/wheelhouse")
+
+
+@pytest.mark.feature("lab-test-unit-editable-head")
+@pytest.mark.parametrize("wheelhouse", [True, False])
+def test_the_head_installs_editable_and_offline_from_the_tree_with_the_view_python(
+    tmp_path: Path, uv: Uv, monkeypatch: pytest.MonkeyPatch, wheelhouse: bool
+) -> None:
+    _, _, view = _staled(tmp_path)
+    tree, runs, house = editable_head.head(tmp_path / "tree"), tmp_path / "runs", tmp_path / "wheelhouse"
+    runs.mkdir()
+    if wheelhouse:
+        house.mkdir()
+    monkeypatch.setattr(venvs, "WHEELHOUSE", house)
+
+    outcome = venvs.editable(view, tree, runs, _build(), net=True)
+
+    links = ["--find-links", str(house)] if wheelhouse else []
+    install = ["pip", "install", "--offline", "--no-index", *links, "--no-deps", "--no-cache"]
+    (call,) = uv.seen()
+    argv = [*install, "--python", str(view / "bin" / "python"), "--editable", str(tree)]
+    assert _call(call) == {"argv": argv, "cwd": str(tree.resolve())}
+    eggs = view / "eggs"
+    own = {
+        "PATH": os.defpath,
+        "KEEP": "1",
+        "SETUPTOOLS_SCM_PRETEND_VERSION": "0.dev0",
+        "DIST_EXTRA_CONFIG": str(eggs / "egg_info.cfg"),
+    }
+    directory = Path(call["env"]["HOME"]).parent
+    assert call["env"] == sandbox.environment(directory, sandbox.PortRange(first=20000, last=20099), own)
+    assert directory.parent == runs
+    assert (eggs / "egg_info.cfg").read_text() == f"[egg_info]\negg_base = {eggs}\n"
+    assert outcome is not None
+    assert (outcome.code, outcome.log.read_text()) == (0, "uv answered 0\n")
+    assert editable_head.listing(view)["site"] == ["one.pth", "pkg"]
+
+
+@pytest.mark.feature("lab-test-unit-editable-head")
+def test_a_tree_without_a_project_installs_nothing(tmp_path: Path, uv: Uv) -> None:
+    _, _, view = _staled(tmp_path)
+    before = editable_head.listing(view)
+
+    assert venvs.editable(view, _tree(tmp_path), tmp_path, _build(), net=True) is None
+
+    assert uv.seen() == []
+    assert editable_head.listing(view) == before
+
+
+@pytest.mark.feature("lab-test-unit-editable-head")
+def test_a_worker_without_uv_cannot_install_the_head(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, _, view = _staled(tmp_path)
+    before = editable_head.listing(view)
+    monkeypatch.setenv("PATH", str(tmp_path))
+
+    with pytest.raises(sandbox.CannotRun, match="^uv is not installed, so the head cannot be installed$"):
+        venvs.editable(view, editable_head.head(tmp_path / "tree"), tmp_path, _build(), net=True)
+
+    assert editable_head.listing(view) == before
+
+
+@pytest.mark.feature("lab-test-unit-editable-head")
+def test_a_view_resolves_metadata_imports_and_console_scripts_to_the_editable_head(tmp_path: Path) -> None:
+    venv = tmp_path / "venv"
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(venv)], check=True)
+    info = editable_head.stale(venv)
+    before, record = editable_head.listing(venv), (info / "RECORD").read_bytes()
+    tree = editable_head.head(tmp_path / "tree")
+    for path in (*tree.iterdir(), tree):
+        path.chmod(path.stat().st_mode & ~0o222)
+    attempt = tmp_path / "attempt"
+    attempt.mkdir()
+    view = venvs.view(venv, attempt)
+
+    outcome = venvs.editable(view, tree, attempt, _build(), net=True)
+
+    assert outcome is not None
+    assert outcome.code == 0, outcome.log.read_text()
+    run = {"cwd": tmp_path, "env": {"PATH": os.defpath}, "capture_output": True, "text": True, "check": True}
+    found = subprocess.run([str(view / "bin" / "python"), "-c", HEAD_PROBE], **run)
+    url = {"url": tree.resolve().as_uri(), "dir_info": {"editable": True}}
+    assert json.loads(found.stdout) == [editable_head.VERSION, url, True]
+    assert subprocess.run([str(view / "bin" / editable_head.SCRIPT)], **run).stdout == "head\n"
+    assert editable_head.listing(venv) == before
+    assert (info / "RECORD").read_bytes() == record
