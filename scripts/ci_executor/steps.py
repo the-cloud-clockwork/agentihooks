@@ -1,0 +1,146 @@
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from enum import StrEnum
+from pathlib import PurePosixPath
+from typing import Any
+
+Scalar = str | bool | int | float
+NATIVE_ACTIONS = frozenset(
+    {"actions/setup-python@v5", "astral-sh/setup-uv@v10.2.0", "azure/setup-helm@v4", "docker/setup-buildx-action@v3"}
+)
+CHECKOUT_OPTIONS = frozenset(
+    {
+        "fetch-depth",
+        "fetch-tags",
+        "filter",
+        "sparse-checkout",
+        "sparse-checkout-cone-mode",
+        "submodules",
+        "lfs",
+        "clean",
+        "show-progress",
+        "set-safe-directory",
+    }
+)
+
+
+class Revision(StrEnum):
+    HEAD = "head"
+    BASE = "base"
+    PROTECTED = "protected"
+
+
+@dataclass(frozen=True)
+class RunStep:
+    run: str
+    env: Mapping[str, str] = field(default_factory=dict[str, str])
+    shell: str = "bash"
+    working_directory: str = "source"
+
+
+@dataclass(frozen=True)
+class ActionStep:
+    uses: str
+    inputs: Mapping[str, Scalar] = field(default_factory=dict[str, Scalar])
+    revision: Revision | None = None
+    checkout: str = ""
+
+
+@dataclass(frozen=True)
+class CheckoutStep:
+    revision: Revision
+    path: str
+    options: Mapping[str, Scalar] = field(default_factory=dict[str, Scalar])
+
+
+@dataclass(frozen=True)
+class Recipe:
+    name: str
+    steps: tuple[RunStep | ActionStep | CheckoutStep, ...]
+
+
+def _path(value: str) -> str:
+    path = PurePosixPath(value)
+    if (
+        not value
+        or not path.parts
+        or path.is_absolute()
+        or path.as_posix() != value
+        or any(not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", part) or part in {".", ".."} for part in path.parts)
+    ):
+        raise ValueError(f"Invalid recipe path: {value}")
+    return value
+
+
+def _source(revision: object) -> tuple[str, str]:
+    if not isinstance(revision, Revision):
+        raise ValueError("A checkout needs an explicit revision")
+    if revision == Revision.PROTECTED:
+        return "the-cloud-clockwork/agentihooks", "${{ job.workflow_sha }}"
+    field = "commit" if revision == Revision.HEAD else "base"
+    return "${{ needs.admission.outputs.repository }}", "${{ needs.admission.outputs." + field + " }}"
+
+
+def _checkout(step: CheckoutStep) -> list[dict[str, Any]]:
+    repository, revision = _source(step.revision)
+    if set(step.options) - CHECKOUT_OPTIONS:
+        raise ValueError("Checkout options cannot replace source identity or credentials")
+    return [
+        {
+            "uses": "actions/checkout@v4",
+            "with": {
+                **step.options,
+                "repository": repository,
+                "ref": revision,
+                "path": step.path,
+                "persist-credentials": False,
+            },
+        },
+        {
+            "run": 'test "$(git rev-parse HEAD)" = "$ADMITTED"',
+            "env": {"ADMITTED": revision},
+            "working-directory": step.path,
+        },
+    ]
+
+
+def _action(step: ActionStep, checkouts: Mapping[str, Revision]) -> dict[str, Any]:
+    if step.uses.startswith("./"):
+        local = step.uses[2:]
+        if "${{" in local or not local.startswith((".github/actions/", "tests/fixtures/ci_executor/")):
+            raise ValueError("Local action paths must name a reviewed composite")
+        _path(local.removeprefix(".github/"))
+        if not isinstance(step.revision, Revision) or step.revision == Revision.BASE:
+            raise ValueError("Local actions need an explicit admitted or protected revision")
+        if checkouts.get(step.checkout) != step.revision:
+            raise ValueError("The local action source was not checked out at its declared revision")
+        uses = f"./{step.checkout}/{local}"
+    else:
+        if step.uses not in NATIVE_ACTIONS or step.revision is not None or step.checkout:
+            raise ValueError("Unknown native action identity or source override")
+        uses = step.uses
+    return {"uses": uses, "with": dict(step.inputs)}
+
+
+def render_steps(recipe: Recipe) -> list[dict[str, Any]]:
+    checkouts = {"source": Revision.HEAD}
+    steps = _checkout(CheckoutStep(Revision.HEAD, "source"))
+    for step in recipe.steps:
+        if isinstance(step, CheckoutStep):
+            path = _path(step.path)
+            if any(
+                path == root or path.startswith(root + "/") or root.startswith(path + "/")
+                for root in (*checkouts, "policy")
+            ):
+                raise ValueError("A checkout cannot replace policy, execution or another checkout")
+            steps.extend(_checkout(step))
+            checkouts[path] = step.revision
+        elif isinstance(step, ActionStep):
+            steps.append(_action(step, checkouts))
+        else:
+            path = _path(step.working_directory)
+            if path != "source" and not path.startswith("source/"):
+                raise ValueError("Run steps must keep the guarded execution root")
+            steps.append({"run": step.run, "env": dict(step.env), "shell": step.shell, "working-directory": path})
+    return steps

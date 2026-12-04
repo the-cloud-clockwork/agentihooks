@@ -1,0 +1,13 @@
+name: Protected recipe composite fixture
+description: Exercise a local composite from its declared checkout
+inputs:
+  message:
+    description: Source label
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        MESSAGE: ${{ inputs.message }}
+      run: printf '%s\n' "$MESSAGE"
