@@ -78,7 +78,7 @@ if redis.call('HSETNX', KEYS[1], 'head', ARGV[2]) == 0 then
   redis.call('HSET', KEYS[1], 'head', ARGV[2])
 end
 for index = 4, #ARGV, 2 do redis.call('HSET', KEYS[1], ARGV[index], ARGV[index + 1]) end
-redis.call('ZADD', KEYS[2], score(redis.call('INCR', KEYS[3]), rank) + lag_of(KEYS[1]), ARGV[1])
+redis.call('ZADD', KEYS[2], score(redis.call('INCR', KEYS[3]), rank), ARGV[1])
 redis.call('SADD', KEYS[4], ARGV[1])
 return 1
 """
@@ -160,7 +160,7 @@ return 1
 DEMOTE = (
     SCORE
     + f"""
-if rank_of(KEYS[1]) ~= {QUEUE} or redis.call('HEXISTS', KEYS[1], 'lag') == 1 then return 0 end
+if rank_of(KEYS[1]) ~= tonumber(ARGV[2]) or redis.call('HEXISTS', KEYS[1], 'lag') == 1 then return 0 end
 redis.call('HSET', KEYS[1], 'lag', {LAG})
 local placed = redis.call('ZSCORE', KEYS[2], ARGV[1])
 if placed then redis.call('ZADD', KEYS[2], tonumber(placed) + {LAG}, ARGV[1]) end
@@ -254,7 +254,6 @@ class Queue:
         grader: str = "",
         rank: int = UNRANKED,
         graded_commit: str = "",
-        lag: int = 0,
     ) -> list[str]:
         """Add each unit of the head as a pending job, with the base and grader revision its grade reads, unless that
         job is already known. The pending order is the rank first, the most urgent class lowest, then the order of
@@ -262,9 +261,8 @@ class Queue:
         known job still pending under a less urgent rank moves to this one and keeps its place by enqueue order. A
         known job that ended without a verdict, lost, crashed or unable to run, is replaced in the same step by a
         fresh pending job that has used none of its attempts and holds no expiry, so a grade that needs the unit runs
-        it again. A queue class job that Queue.demote marked sorts after every unmarked one of its class, and a job
-        enqueued with a lag, which it keeps through reaps and retries, sorts that far behind its enqueue order: the
-        half band LAG puts it after every job of its rank enqueued without one and before the next rank."""
+        it again. A queue class job that Queue.demote marked, or any job Queue.defer marked, sorts after every
+        unmarked one of its class."""
         added: list[str] = []
         for unit in units:
             job = f"{head}:{unit.kind}:{unit.key}"
@@ -285,8 +283,6 @@ class Queue:
                 "rank": rank,
                 "graded_commit": graded_commit,
             }
-            if lag:
-                record["lag"] = lag
             fields = [item for pair in record.items() for item in pair]
             keys = [_job(job), _key("pending"), _key("seq"), _head(head, "pending"), _head(head, "done")]
             if self._enqueue(keys=keys, args=[job, head, rank, *fields]):
@@ -319,10 +315,16 @@ class Queue:
         pipe = self.client.pipeline(transaction=False)
         for state in ("pending", "leased", "done"):
             pipe.smembers(_head(head, state))
-        jobs = sorted(set[str]().union(*pipe.execute()))
+        return self.defer(sorted(set[str]().union(*pipe.execute())), QUEUE)
+
+    def defer(self, jobs: Sequence[str], rank: int) -> list[str]:
+        """Mark each of the jobs ranked in the rank with LAG, half a class band, and move it that far back if it is
+        pending, so it leases after every unmarked job of its rank and still before the next rank, in enqueue order
+        among the marked ones; a reap or retry keeps the mark. A job already marked or ranked otherwise is left as it
+        is. The jobs are marked in one pipeline that opens no transaction; return the jobs marked now."""
         pipe = self.client.pipeline(transaction=False)
         for job in jobs:
-            self._demote(keys=[_job(job), _key("pending")], args=[job], client=pipe)
+            self._demote(keys=[_job(job), _key("pending")], args=[job, rank], client=pipe)
         return [job for job, marked in zip(jobs, pipe.execute()) if marked]
 
     def pending(self) -> list[str]:

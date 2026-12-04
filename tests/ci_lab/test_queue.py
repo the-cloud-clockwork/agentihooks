@@ -561,7 +561,8 @@ def test_a_demoted_job_a_more_urgent_class_enqueues_again_leaves_its_lag_behind(
 def test_a_lagged_job_sorts_after_every_unlagged_job_of_its_rank_and_keeps_its_lag_when_retried(
     jobs: queue.Queue,
 ) -> None:
-    jobs.enqueue([unit("m", kind="mutant")], "pull", {}, rank=1, lag=queue.LAG)
+    assert jobs.defer(jobs.enqueue([unit("m", kind="mutant")], "pull", {}, rank=1), 1) == ["pull:mutant:m"]
+    assert jobs.defer(["pull:mutant:m"], 1) == []
     jobs.enqueue([unit("q")], "merge", {}, rank=2)
     jobs.enqueue([unit("p")], "later", {}, rank=1)
     jobs.enqueue([unit("x")], "fix", {}, rank=0)
