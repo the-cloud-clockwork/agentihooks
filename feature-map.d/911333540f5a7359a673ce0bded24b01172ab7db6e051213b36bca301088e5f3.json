@@ -10,6 +10,9 @@
     "tests/drills/test_work_ledger.py::test_terminal_evidence_and_new_claim_generation_are_classified",
     "tests/drills/test_work_ledger.py::test_start_revisions_and_dead_payload_parts_are_not_duplicates",
     "tests/drills/test_work_ledger.py::test_snapshot_does_not_skip_records_after_deleted_sequences",
-    "tests/drills/test_work_ledger.py::test_missing_sources_and_incompatible_snapshots_fail"
+    "tests/drills/test_work_ledger.py::test_missing_sources_and_incompatible_snapshots_fail",
+    "tests/drills/test_work_ledger.py::test_published_start_and_exit_are_evidence_after_state_loss",
+    "tests/drills/test_work_ledger.py::test_snapshot_cli_writes_new_file_and_compare_passes",
+    "tests/drills/test_work_ledger.py::test_overwritten_start_cannot_hide_a_duplicate_or_lost_execution"
   ]
 }
