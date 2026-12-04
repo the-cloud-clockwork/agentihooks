@@ -458,3 +458,90 @@ def test_successor_claim_needs_recorded_continuation_to_reclaim_execution(
         assert any(row["kind"] == "execution" for row in result["reclaimed"])
     else:
         assert any(row["kind"] == "execution" for row in result["lost"])
+
+
+@pytest.mark.parametrize("state", ["read", "confirmed"])
+def test_confirmed_receipt_does_not_settle_missing_inbox_work(
+    live: tuple[NatsBus, Any, str], tmp_path: Path, state: str
+) -> None:
+    import hashlib
+
+    bus, redis, url = live
+    seed(bus, redis)
+    sent = Envelope("mail-one", "inbox.sent", "drill", "inbox", "eng-1@drill", 1, 100, "sender", {})
+    inbox = bus.for_swarm("drill").state("inbox")
+    inbox.create("mail-one", json.dumps(sent.to_dict()).encode())
+    delivery = "delivery." + hashlib.sha256(json.dumps(("drill", sent.key, sent.id)).encode()).hexdigest()
+    inbox.create(delivery, json.dumps({"confirmed": True}).encode())
+    redis.hset(f"{INBOX}:item:mail-one", "state", state)
+    before = capture(url, redis)
+    redis.delete(f"{INBOX}:item:mail-one")
+    after = capture(url, redis)
+    result = compare(before, after)
+    assert any(row["kind"] == "inbox" and row["key"] == "mail-one" for row in result["lost"])
+    assert not any(row["kind"] == "inbox" for row in result["settled"])
+    for name, value in (("before", before), ("after", after)):
+        (tmp_path / name).write_text(json.dumps(value))
+    assert main(["compare", str(tmp_path / "before"), str(tmp_path / "after")]) == 1
+
+
+def test_live_execution_registry_loss_is_not_hidden_by_start_history(live: tuple[NatsBus, Any, str]) -> None:
+    from scripts.events.redis_state import RedisStateStore
+
+    bus, redis, url = live
+    seed(bus, redis)
+    started = event("execution.started", "execution-one", task="task-one", name="engineer-one", hive="hive-one")
+    bus.for_swarm("drill").events.publish(subject("drill", "execution", "started"), started)
+    states = RedisStateStore(redis, "fencing")
+    document = {
+        "executions": {
+            "execution-one": {
+                "execution_id": "execution-one",
+                "generation": 1,
+                "state": "running",
+                "name": "engineer-one",
+                "task": "task-one",
+                "hive": "hive-one",
+            }
+        },
+        "archive": {},
+    }
+    states.create("drill", json.dumps(document).encode())
+    before = capture(url, redis)
+    entry = states.get("drill")
+    assert entry is not None
+    document["executions"] = {}
+    states.update("drill", json.dumps(document).encode(), entry.revision)
+    after = capture(url, redis)
+    result = compare(before, after)
+    assert any(row["kind"] == "live-execution" and row["execution"] == "execution-one" for row in result["lost"])
+    assert after["starts"] == before["starts"]
+
+
+@pytest.mark.parametrize("matching", [True, False])
+def test_pending_slot_reuse_keeps_only_the_matching_started_offer(
+    live: tuple[NatsBus, Any, str], matching: bool
+) -> None:
+    from dataclasses import replace
+
+    bus, redis, url = live
+    scoped = bus.for_swarm("drill")
+    pending = scoped.state("spoke-pending")
+    offer = event("task.offered", "task-one", task_generation=1)
+    pending.create("hive-one", json.dumps({"event": offer.to_dict(), "attempt": 1}).encode())
+    before = capture(url, redis)
+    started = replace(
+        event("execution.started", "execution-one", task="task-one", task_generation=1, name="engineer-one"),
+        cause=offer.id if matching else "unrelated-offer",
+    )
+    scoped.state("spoke-work").create(
+        "work-one", json.dumps({"state": "started", "event": started.to_dict(), "claim_revision": 1}).encode()
+    )
+    scoped.events.publish(subject("drill", "execution", "started"), started)
+    entry = pending.get("hive-one")
+    assert entry is not None
+    second = event("task.offered", "task-two", task_generation=1)
+    pending.update("hive-one", json.dumps({"event": second.to_dict(), "attempt": 1}).encode(), entry.revision)
+    result = compare(before, capture(url, redis))
+    expected = "present" if matching else "lost"
+    assert any(row["kind"] == "spoke-pending" for row in result[expected])
