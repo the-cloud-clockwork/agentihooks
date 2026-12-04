@@ -1233,7 +1233,7 @@ class Scheduler:
             return ended
         head = origins[run]["head"]
         kept = {origin["head"] for live, origin in origins.items() if live not in gone}
-        dropped = [] if head in kept else self.queue.drop(head)
+        dropped = [] if head in kept else self._drop_pending(head, self.queue.drop)
         for each in gone:
             self._forget(each)
         if not stay:
@@ -1462,7 +1462,7 @@ class Scheduler:
             gone.update(ejected)
         kept = {origin["head"] for run, origin in origins.items() if run not in gone}
         for run, (repo, head) in sorted(gone.items()):
-            dropped = [] if head in kept else self.queue.drop(head)
+            dropped = [] if head in kept else self._drop_pending(head, self.queue.drop)
             self._forget(run)
             reason = (
                 f"{head} merged while the {CLASSES[Priority.QUEUE]} class is shed"
@@ -1513,7 +1513,7 @@ class Scheduler:
         kept = {origin["head"] for run, origin in origins.items() if run not in gone}
         units: defaultdict[str, int] = defaultdict(int)
         for run, (repo, head) in sorted(gone.items()):
-            dropped = [] if head in kept else self.queue.drop(head)
+            dropped = [] if head in kept else self._drop_pending(head, self.queue.drop)
             self._forget(run)
             units[repo] += len(dropped)
             reason = f"{head} is no open pull request head or plant head of {repo}"
@@ -1549,7 +1549,7 @@ class Scheduler:
         kept = {origin["head"] for run, origin in origins.items() if run not in gone}
         dropped = 0
         for run, head in sorted(gone.items()):
-            dropped += 0 if head in kept else len(self.queue.drop(head))
+            dropped += 0 if head in kept else len(self._drop_pending(head, self.queue.drop))
             self._forget(run)
         return [stale_heads.unbranched(len(waiting), len(gone), dropped)] if waiting or gone else []
 
@@ -1713,7 +1713,7 @@ class Scheduler:
             if old.required != list(_frame_required(old.tier, _scope(old))):
                 return self._replace_frame(old)
             return {}
-        dropped = set(self.queue.supersede(old.head))
+        dropped = set(self._drop_pending(old.head, self.queue.supersede))
         old.superseded = True
         for slot in old.units.values():
             if slot.held:
@@ -1859,12 +1859,9 @@ class Scheduler:
         return actions
 
     def _collect(self, slot: Slot, job: Job | None, tiers: Mapping[str, int], state: State) -> None:
-        """Take a finished job read for an open slot into it in the class of its tier; a vanished job was dropped, and
-        a dropped test job leaves no kept flake rows for a fresh job under its id to read."""
+        """Take a finished job read for an open slot into it in the class of its tier; a vanished job was dropped."""
         if job is None:
             slot.outcome = DROPPED
-            if slot.kind == expand_tests.KIND and slot.job:
-                self.objects.remove(failed_path(slot.job))
         elif job.state in FINISHED:
             self._finished(slot, job, tiers[job.id], state)
         else:
@@ -1883,15 +1880,19 @@ class Scheduler:
                 self.objects.remove(failed_path(job.id))
 
     def _rerun(self, job: Job) -> bool:
-        """Move a finished job back to pending when the retry policy allows its outcome a rerun, a failed test job then
-        keeping this run's flake rows in place of any an earlier run kept; return whether it moved. The scheduler reads
-        the kept rows only when it takes the rerun's result in a later pass."""
+        """Move a finished job back to pending when the retry policy allows its outcome a rerun, a failed test job
+        first storing this run's flake rows in place of any an earlier run kept, so it is runnable again only once they
+        are stored; return whether it moved, a refused move keeping no rows."""
         result = UnitResult(job.outcome, job.attempts)
-        moved = decide(result, self.settings.retries) == "retry" and self.queue.retry(job)
-        if moved and job.outcome == FAILED and job.unit.kind == expand_tests.KIND:
-            path = failed_path(job.id)
-            self.objects.remove(path)
-            self.objects.write_once(path, _failed_rows(job))
+        if decide(result, self.settings.retries) != "retry":
+            return False
+        keeps = job.outcome == FAILED and job.unit.kind == expand_tests.KIND
+        if keeps:
+            self.objects.remove(failed_path(job.id))
+            self.objects.write_once(failed_path(job.id), _failed_rows(job))
+        moved = self.queue.retry(job)
+        if keeps and not moved:
+            self.objects.remove(failed_path(job.id))
         return moved
 
     def _remember(self, job: Job, uploaded: tuple[dict[str, Any], bytes] | None, state: State) -> None:
@@ -1929,6 +1930,20 @@ class Scheduler:
         runs = job.attempts + 1
         rows = [json.loads(line) for line in self.objects.read(path).decode().splitlines()]
         return [{**row, "attempts": runs, "outcome": "flaky", "run": job.unit.key, "run_attempt": runs} for row in rows]
+
+    def _drop_pending(self, head: str, drop: Callable[[str], list[str]]) -> list[str]:
+        """Drop the head's pending jobs through drop, a queue drop or supersede, and remove the kept flake rows of each
+        dropped test job that ran again, so a fresh job under its id never reads them; return the dropped jobs."""
+        names = sorted(self.queue.members(head, "pending"))
+        rerun = {
+            name
+            for name, job in zip(names, self.queue.jobs(names), strict=True)
+            if job is not None and job.attempts and job.unit.kind == expand_tests.KIND
+        }
+        dropped = drop(head)
+        for name in rerun.intersection(dropped):
+            self.objects.remove(failed_path(name))
+        return dropped
 
     def _uploaded(self, job: Job) -> tuple[dict[str, Any], bytes] | None:
         """Return the report and log a finished job's worker uploaded, the log empty when it uploaded none; None

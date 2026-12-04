@@ -10,13 +10,27 @@ from typing import Any
 import pytest
 
 from scripts.ci_lab import expand_tests, flakes, scheduler
-from scripts.ci_lab.objects import flakes_path
+from scripts.ci_lab.objects import LocalObjects, flakes_path
 from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.store import Verdict
-from scripts.ci_lab.units import Unit
+from scripts.ci_lab.units import Priority, Unit
 from tests import flake_budget
-from tests.ci_lab.test_scheduler import FIRST_TEST, HEAD_A, OTHER_TEST, Run, key, plan, ref
+from tests.ci_lab.test_scheduler import (
+    BASE,
+    FIRST_TEST,
+    HEAD_A,
+    HEAD_B,
+    OTHER_TEST,
+    TREE,
+    Inbox,
+    Lab,
+    Run,
+    fake_redis,
+    key,
+    plan,
+)
 from tests.ci_lab.test_scheduler import lab as _lab
+from tests.ci_lab.test_scheduler_retire import MergeGroups, _retired
 
 lab = _lab
 RERUN = Policy(failed=1)
@@ -158,18 +172,87 @@ def test_a_pass_after_a_failed_run_and_a_lost_rerun_is_flaky_with_the_failed_run
 
 
 @pytest.mark.feature("lab-rerun-flake-rows")
-def test_a_test_job_dropped_after_a_failed_run_leaves_no_kept_rows(lab: Callable[..., Run]) -> None:
+def test_a_failed_write_of_the_kept_rows_leaves_the_failed_job_for_the_next_pass(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
     item = batch()
     run = lab({HEAD_A: plan({"unit": (item,)})}, retries=RERUN)
     run.push(HEAD_A)
     run.tick(1000)
     (first,) = run.lease()
     run.finish(first, scheduler.FAILED, REPORT)
+    store = run.lab.objects
+    write = store.write_once
+
+    def refuse(path: str, data: bytes) -> bool:
+        if path.endswith("/failed.jsonl"):
+            raise OSError("object store unavailable")
+        return write(path, data)
+
+    monkeypatch.setattr(store, "write_once", refuse)
+    with pytest.raises(OSError):
+        run.tick(1100)
+    job = run.engine.queue.job(first.job)
+    assert job is not None and (job.state, job.outcome) == ("done", scheduler.FAILED)
+    monkeypatch.setattr(store, "write_once", write)
+    run.tick(1200)
+    (second,) = run.lease()
+    assert second.job == first.job
+    run.finish(second, scheduler.PASSED, REPORT)
+    run.tick(1300)
+    assert run.store.get(item.kind, item.key) == Verdict(item.kind, item.key, True, True, 3.0)
+    assert stored_rows(run, item) == rerun_rows(item)
+
+
+@pytest.mark.feature("lab-rerun-flake-rows")
+def test_a_rerun_the_queue_refuses_to_move_keeps_no_rows_and_stores_the_red_verdict(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item = batch()
+    run = lab({HEAD_A: plan({"unit": (item,)})}, retries=RERUN)
+    run.push(HEAD_A)
+    run.tick(1000)
+    (first,) = run.lease()
+    run.finish(first, scheduler.FAILED, REPORT)
+    monkeypatch.setattr(run.engine.queue, "retry", lambda job: False)
+    run.tick(1100)
+    assert run.store.get(item.kind, item.key) == Verdict(item.kind, item.key, False, False, 3.0)
+    assert kept(run) == []
+
+
+@pytest.mark.feature("lab-rerun-flake-rows")
+def test_a_newer_head_that_drops_a_rerun_test_job_removes_its_kept_rows(lab: Callable[..., Run]) -> None:
+    item = batch()
+    run = lab({HEAD_A: plan({"unit": (item,)}), HEAD_B: plan({"unit": (item,)})}, retries=RERUN)
+    run.push(HEAD_A)
+    run.tick(1000)
+    (first,) = run.lease()
+    run.finish(first, scheduler.FAILED, REPORT)
     run.tick(1100)
     assert kept(run) == [f"lab/uploads/{first.job}/failed.jsonl"]
-    run.engine.queue.drop(HEAD_A)
+    run.push(HEAD_B)
     run.tick(1200)
-    assert run.grade(HEAD_A).units[ref(item)].outcome == "dropped"
+    assert run.grade(HEAD_A).superseded
+    assert run.engine.queue.job(first.job) is None
+    assert kept(run) == []
+
+
+@pytest.mark.feature("lab-rerun-flake-rows")
+def test_an_ejected_merge_group_removes_the_kept_rows_of_its_rerun_test_job(tmp_path: Path) -> None:
+    item = batch()
+    groups = MergeGroups({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (item,)})})
+    state = Lab(fake_redis(), LocalObjects(tmp_path / "objects"), Inbox(), groups)
+    run = Run(state, state.build(0, RERUN))
+    run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
+    run.tick(1000)
+    live = run.grade(HEAD_A).run
+    (first,) = run.lease()
+    run.finish(first, scheduler.FAILED, REPORT)
+    run.tick(1100)
+    assert kept(run) == [f"lab/uploads/{first.job}/failed.jsonl"]
+    groups.gone.add(HEAD_A)
+    assert _retired(live, 1) in run.tick(1200)
+    assert run.engine.queue.pending() == []
     assert kept(run) == []
 
 
