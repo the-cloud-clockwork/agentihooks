@@ -1207,7 +1207,12 @@ def test_a_head_dropping_the_lab_verdict_job_is_red() -> None:
 def test_a_gate_condition_off_its_base_plus_its_exact_lab_clause_is_red(gate: str, edit: Callable[[str], str]) -> None:
     workflows, head, config, actors = _repository_lab_form()
     job = head["test.yml"]["jobs"][gate]
-    job["if"] = edit(job["if"])
+    clause = "(github.event_name != 'merge_group' || needs.queue-order.result == 'success') && "
+    condition = edit(job["if"].replace(clause, "", 1))
+    job["if"] = condition
+    if "queue-order" in job["needs"]:
+        prefix = "${{ !cancelled() && "
+        job["if"] = prefix + clause + condition.removeprefix(prefix).removeprefix("${{ ")
     assert gate_protected.grade(workflows, config, head, config, actors) == [
         f"The head's {gate} condition differs from its base condition plus its exact lab clause; "
         "the protected branch grades with its own."
