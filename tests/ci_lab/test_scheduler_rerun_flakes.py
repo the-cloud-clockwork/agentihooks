@@ -15,7 +15,7 @@ from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.store import Verdict
 from scripts.ci_lab.units import Unit
 from tests import flake_budget
-from tests.ci_lab.test_scheduler import FIRST_TEST, HEAD_A, OTHER_TEST, Run, key, plan
+from tests.ci_lab.test_scheduler import FIRST_TEST, HEAD_A, OTHER_TEST, Run, key, plan, ref
 from tests.ci_lab.test_scheduler import lab as _lab
 
 lab = _lab
@@ -154,6 +154,22 @@ def test_a_pass_after_a_failed_run_and_a_lost_rerun_is_flaky_with_the_failed_run
     run.tick(1300)
     assert run.store.get(item.kind, item.key) == Verdict(item.kind, item.key, True, True, 3.0)
     assert stored_rows(run, item) == [{**row, "attempts": 3, "run_attempt": 3} for row in rerun_rows(item)]
+    assert kept(run) == []
+
+
+@pytest.mark.feature("lab-rerun-flake-rows")
+def test_a_test_job_dropped_after_a_failed_run_leaves_no_kept_rows(lab: Callable[..., Run]) -> None:
+    item = batch()
+    run = lab({HEAD_A: plan({"unit": (item,)})}, retries=RERUN)
+    run.push(HEAD_A)
+    run.tick(1000)
+    (first,) = run.lease()
+    run.finish(first, scheduler.FAILED, REPORT)
+    run.tick(1100)
+    assert kept(run) == [f"lab/uploads/{first.job}/failed.jsonl"]
+    run.engine.queue.drop(HEAD_A)
+    run.tick(1200)
+    assert run.grade(HEAD_A).units[ref(item)].outcome == "dropped"
     assert kept(run) == []
 
 

@@ -4171,7 +4171,7 @@ redis-cli -u "$CI_LAB_REDIS_URL" SMEMBERS agentihooks-ci:disabled
 | `lab/grades/<run>/grade.json` | `evidence.record`, write once, called by the scheduler when it closes a grade | One grade run's evidence: its inputs and the units it used |
 | `lab/heads/<head>/<run>` | `evidence.record`, write once | An empty marker naming each grade run of a head commit |
 | `lab/uploads/<job>/report.json` and `log.txt` | A worker, through an [upload URL](#worker-uploads) | A leased job's report and log |
-| `lab/uploads/<job>/failed.jsonl` | The scheduler, when a failed test job goes back to pending, replacing earlier rows; removed when the job ends with a result | The failed run's flake rows a [pass on the rerun](#a-pass-on-a-scheduler-rerun) writes |
+| `lab/uploads/<job>/failed.jsonl` | The scheduler, when a failed test job goes back to pending, replacing earlier rows; removed when the job ends with a result or is dropped | The failed run's flake rows a [pass on the rerun](#a-pass-on-a-scheduler-rerun) writes |
 
 `<digest>` is the 64 hex digest at the end of the key, so `test-v1-<digest>` lands in
 `lab/test/<digest>/`. The schema version stays out of the path because the digest already covers
@@ -4964,9 +4964,9 @@ result in a later pass.
 - A rerun that fails again is final and red, and writes no flake rows.
 - A lease that runs out keeps no rows of its own: a pass after a lost lease is flaky only when an
   earlier run of the job failed, and then writes that failed run's rows.
-- A job that ran again removes its kept rows when it ends with a result, so a fresh job under the
-  same `<head>:<kind>:<key>` id does not read them. A job a newer head drops before it ends leaves
-  them behind, as it leaves its uploads.
+- A job that ran again removes its kept rows when it ends with a result, and a test job that
+  vanishes from the queue, dropped by a newer head, removes them too, so a fresh job under the same
+  `<head>:<kind>:<key>` id never reads them.
 
 Static gate and mutant units keep no rows: a pass on their rerun is stored as a plain pass.
 

@@ -1859,9 +1859,12 @@ class Scheduler:
         return actions
 
     def _collect(self, slot: Slot, job: Job | None, tiers: Mapping[str, int], state: State) -> None:
-        """Take a finished job read for an open slot into it in the class of its tier; a vanished job was dropped."""
+        """Take a finished job read for an open slot into it in the class of its tier; a vanished job was dropped, and
+        a dropped test job leaves no kept flake rows for a fresh job under its id to read."""
         if job is None:
             slot.outcome = DROPPED
+            if slot.kind == expand_tests.KIND and slot.job:
+                self.objects.remove(failed_path(slot.job))
         elif job.state in FINISHED:
             self._finished(slot, job, tiers[job.id], state)
         else:
