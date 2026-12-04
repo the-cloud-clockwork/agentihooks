@@ -19,6 +19,10 @@
     "test.yml/mutation-shard": {
       "reason": "Grades one share of the changed line mutants; the mutation job merges every shard report, grades split units and fails when any shard does not succeed.",
       "owner": "ci-5@rig-grade-swarm"
+    },
+    "test.yml/lab-authority": {
+      "reason": "Reads protected lab authority without waiting; the required lab verdict repeats the read and grades every authoritative result.",
+      "owner": "ci-2@rig-grade-swarm"
     }
   },
   "outside_gate": {
