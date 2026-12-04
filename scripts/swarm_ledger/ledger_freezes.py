@@ -248,7 +248,9 @@ def _planned(doc: dict[str, Any], op: dict[str, Any], graph: dict[str, Any]) -> 
     task: dict[str, Any] = next((row for row in doc.get("tasks", []) if row["id"] == task_id), {})
     if task.get("lane") != "plan":
         return op
-    nodes = (f"tasks/{task.get('enhances')}", f"phases/{task.get('phase')}")
+    nodes = [
+        f"{kind}/{name}" for kind, name in (("tasks", task.get("enhances")), ("phases", task.get("phase"))) if name
+    ]
     return {**op, "target": next((node for node in nodes if node in graph), op["target"])}
 
 

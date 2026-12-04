@@ -9,7 +9,7 @@ import pytest
 
 from hooks.context import operator_words
 from scripts.swarm import troubleshooting_crew
-from scripts.swarm.freeze import admitted
+from scripts.swarm.freeze import held
 from scripts.swarm_ledger import ledger_core as core
 from scripts.swarm_ledger import ledger_enhancement, ledger_freezes, ledger_relay, ledger_tasks, new_ledger
 from scripts.swarm_ledger.api import resources, schemas
@@ -1239,7 +1239,31 @@ def test_a_focus_on_a_phase_plan_task_is_stored_on_its_phase_and_holds_the_tasks
     state, rejected = write("task_add", by="planner", task="t3", title="Sliced work", lane="eng", phase="p2")
     assert rejected == []
     done = {**state, "tasks": [{**t, "state": "done"} if t["id"] == "plan-p2" else t for t in state["tasks"]]}
-    assert {"t1", "t2", "t3"} <= (admitted(done, project(done)[0]) or frozenset())
+    sliced = next(t for t in done["tasks"] if t["id"] == "t3")
+    assert not held(sliced, done, project(done)[0], "")
+
+
+@pytest.mark.feature("swarm-plan-task-focus-stored-on-planned-work")
+@pytest.mark.parametrize("enhances", [None, "gone"])
+def test_a_plan_task_that_enhances_no_task_on_the_ledger_is_focused_on_its_phase(enhances: str | None) -> None:
+    _, rejected = write("task_add", by="planner", task="None", title="Sibling", lane="eng", phase="p2")
+    assert rejected == []
+    add_plan_task("plan-p2", phase="p2", **({"enhances": enhances} if enhances else {}))
+    state, rejected = freeze("tasks/plan-p2", verb="focus", by=MASTER)
+    assert rejected == []
+    assert targets(state) == [("focus", "phases/p2")]
+
+
+@pytest.mark.feature("swarm-plan-task-focus-stored-on-planned-work")
+def test_a_plan_task_focus_is_cleared_on_the_phase_it_is_stored_on() -> None:
+    add_plan_task("plan-p2", phase="p2")
+    freeze("tasks/plan-p2", verb="focus", by=MASTER)
+    state, rejected = write("freeze_clear", target="tasks/plan-p2")
+    assert rejected == []
+    assert targets(state) == [("focus", "phases/p2")]
+    state, rejected = write("freeze_clear", target="phases/p2")
+    assert rejected == []
+    assert targets(state) == []
 
 
 @pytest.mark.feature("swarm-plan-task-focus-stored-on-planned-work")
