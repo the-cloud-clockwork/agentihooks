@@ -256,6 +256,7 @@ def test_normalization_keeps_shared_parts_and_cycles_and_deep_copies_other_types
     assert result["jobs"]["test"]["pair"][1] == labels and result["jobs"]["test"]["pair"][1] is not labels
     assert result[event] == {"branches": ["dev"]} and all(key is not event for key in result)
     assert result["loop"] is not loop and result["loop"][0] is result["loop"]
+    assert jobs["build"]["steps"][0] is step == {"run": "make"} and labels == {"linux"} and loop == [loop]
 
 
 @pytest.mark.parametrize("deferred", [False, True])
