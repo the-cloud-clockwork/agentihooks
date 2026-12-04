@@ -7,6 +7,7 @@
   "tests": [
     "tests/test_ci_runner_trust.py::test_the_protected_executor_contract_passes",
     "tests/test_ci_runner_trust.py::test_executor_plants_are_red",
-    "tests/test_ci_runner_classes.py::test_the_admitted_class_holds_only_the_protected_executor_job"
+    "tests/test_ci_runner_classes.py::test_the_admitted_class_holds_only_the_protected_executor_job",
+    "tests/test_ci_runner_trust.py::test_the_admission_runs_from_its_sparse_policy_checkout_alone"
   ]
 }

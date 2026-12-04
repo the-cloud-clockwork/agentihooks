@@ -1,5 +1,9 @@
 import http.client
 import json
+import os
+import shlex
+import subprocess
+import sys
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -474,6 +478,18 @@ def test_an_app_the_protected_actor_list_drops_falls_back_to_hosted(app: str) ->
 
 
 @pytest.mark.feature("runner-trust-admission-event-provenance")
+def test_a_removed_member_falls_back_to_hosted() -> None:
+    seen: list[str] = []
+    removed = {**TRUSTED, "orgs/the-cloud-clockwork/members/nestorcolt": (404, None)}
+    admission = ci_runner_trust.admit(source(), "light", github(removed, seen), ACTORS)
+    assert (admission.runner, admission.reason) == (
+        "ubuntu-latest",
+        "nestorcolt is not an organization member or a verified organization App",
+    )
+    assert seen == ["orgs/the-cloud-clockwork/members/nestorcolt"]
+
+
+@pytest.mark.feature("runner-trust-admission-event-provenance")
 @pytest.mark.parametrize("event", ["pull_request_target", "workflow_run", "issue_comment", "check_suite", ""])
 def test_unknown_and_untrusted_events_fall_back_to_hosted(event: str) -> None:
     reason = f"the {event or 'unnamed'} event never reaches a home lab runner"
@@ -604,6 +620,7 @@ def test_a_trusted_merge_group_reaches_the_queue_pool(
         ("parent", f"commit {2:040x} traces to no queued or merged pull request"),
         ("head", "the merge group is not the admitted commit on a protected branch"),
         ("base", "the merge group is not the admitted commit on a protected branch"),
+        ("base commit", "'../../orgs' is not a full base commit"),
         ("refs", f"provenance could not be proven: ValueError('GET {QUEUE_REFS} answered 500')"),
         (
             "compare",
@@ -636,6 +653,8 @@ def test_merge_groups_with_untrusted_or_broken_provenance_fall_back_to_hosted(ch
         group["head_sha"] = f"{2:040x}"
     elif change == "base":
         group["base_ref"] = "refs/heads/feature"
+    elif change == "base commit":
+        group["base_sha"] = "../../orgs"
     elif change == "refs":
         answers[QUEUE_REFS] = (500, None)
     else:
@@ -688,6 +707,7 @@ def test_a_merge_group_chain_holds_at_most_the_chain_limit() -> None:
         ("unmerged", ("ubuntu-latest", f"commit {2:040x} traces to no queued or merged pull request")),
         ("branch", ("ubuntu-latest", "the merge queue push is not the admitted commit on a protected branch")),
         ("after", ("ubuntu-latest", "the merge queue push is not the admitted commit on a protected branch")),
+        ("before", ("ubuntu-latest", "'dev' is not a full base commit")),
         ("rerunner", ("ubuntu-latest", OUTSIDER)),
     ],
 )
@@ -717,6 +737,15 @@ def test_a_queue_push_reaches_the_home_lab_only_through_merged_trusted_pull_requ
             actor=QUEUE,
             triggering_actor=QUEUE,
         )
+    elif change == "before":
+        case = source(
+            "push",
+            sha=case.sha,
+            ref=case.ref,
+            payload={"before": "dev", "after": case.sha},
+            actor=QUEUE,
+            triggering_actor=QUEUE,
+        )
     elif change == "rerunner":
         case = source(
             "push", sha=case.sha, ref=case.ref, payload=case.payload, actor=QUEUE, triggering_actor="Outsider 1"
@@ -728,6 +757,37 @@ def test_a_queue_push_reaches_the_home_lab_only_through_merged_trusted_pull_requ
 def test_the_protected_executor_contract_passes() -> None:
     assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: executor()}, ACTORS) == []
     assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: {**executor(), "name": "Renamed"}}, ACTORS) == []
+
+
+@pytest.mark.feature("runner-trust-executor-contract")
+def test_the_admission_runs_from_its_sparse_policy_checkout_alone(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[1]
+    steps = ci_runner_trust.executor_contract()["jobs"]["admission"]["steps"]
+    for name in steps[0]["with"]["sparse-checkout"].split():
+        target = tmp_path / name.lstrip("/")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((root / name.lstrip("/")).read_bytes())
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"pull_request": pull(7, "nestorcolt")}))
+    environ = {
+        "PATH": os.environ.get("PATH", ""),
+        "GITHUB_ACTIONS": "true",
+        "GITHUB_EVENT_NAME": "pull_request",
+        "GITHUB_EVENT_PATH": str(event),
+        "GITHUB_REPOSITORY": REPOSITORY,
+        "GITHUB_SHA": COMMIT,
+        "GITHUB_ACTOR": "nestorcolt",
+        "GITHUB_TRIGGERING_ACTOR": "nestorcolt",
+        "JOB_WORKFLOW_REF": ci_runner_trust.EXECUTOR,
+        "POOL": "light",
+        "GITHUB_OUTPUT": str(tmp_path / "outputs"),
+    }
+    command = [sys.executable, *shlex.split(steps[2]["run"])[1:]]
+    result = subprocess.run(command, cwd=tmp_path, env=environ, capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "outputs").read_text() == f"runner=ubuntu-latest\nrepository={REPOSITORY}\ncommit={COMMIT}\n"
+    reason = "provenance could not be proven: PermissionError('the admission holds no App token')"
+    assert result.stdout == f"Admission: ubuntu-latest for {REPOSITORY} at {COMMIT}: {reason}\n"
 
 
 @pytest.mark.feature("runner-trust-executor-contract")
@@ -823,6 +883,25 @@ def test_jobs_after_a_protected_execution_call_are_still_graded() -> None:
     problems = ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: executor(), "tests.yml": workflow}, ACTORS)
     assert problems == [
         "tests.yml/build: runner trust requires protected actors, triggering actor, same repository and no target event"
+    ]
+
+
+@pytest.mark.feature("runner-trust-executor-calls")
+@pytest.mark.parametrize(
+    "events",
+    [
+        {"pull_request_target": {}},
+        {"pull_request": {}, "pull_request_target": {"types": ["opened"]}},
+        "pull_request_target",
+        ["push", "pull_request_target"],
+    ],
+)
+def test_a_target_workflow_never_calls_protected_execution(events: object) -> None:
+    workflow = caller(command="${{ github.event.pull_request.title }}")
+    workflow["on"] = events
+    problems = ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: executor(), "tests.yml": workflow}, ACTORS)
+    assert problems == [
+        "tests.yml/unit: runner trust requires protected actors, triggering actor, same repository and no target event"
     ]
 
 

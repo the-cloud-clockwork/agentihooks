@@ -365,7 +365,7 @@ def check(workflows: dict[str, dict[Any, Any]], actors: object = None) -> list[s
         jobs = workflow.get("jobs", {})
         for name, job in jobs.items():
             uses = job.get("uses", "")
-            if uses == LOADER or _executor_job(file, job):
+            if uses == LOADER or (_executor_job(file, job) and "pull_request_target" not in events):
                 continue
             if uses.startswith("./.github/workflows/"):
                 if Path(uses).name not in workflows:
@@ -415,6 +415,8 @@ def _author(pull: Any, repository: str) -> str:
 
 
 def _commits_ahead(repository: str, base: str, head: str, api: Api) -> list[tuple[str, str]]:
+    if not SHA.fullmatch(base):
+        raise Refused(f"{base!r} is not a full base commit")
     compare = _read(api, f"repos/{repository}/compare/{base}...{head}")
     commits = [
         (str(commit["sha"]), [str(parent["sha"]) for parent in commit["parents"]]) for commit in compare["commits"]

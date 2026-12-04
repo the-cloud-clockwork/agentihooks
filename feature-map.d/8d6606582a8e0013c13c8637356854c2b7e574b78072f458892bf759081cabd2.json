@@ -14,6 +14,7 @@
     "tests/test_ci_runner_trust.py::test_api_errors_fall_back_to_hosted",
     "tests/test_ci_runner_trust.py::test_unreadable_provenance_falls_back_to_hosted",
     "tests/test_ci_runner_trust.py::test_the_call_budget_bounds_api_reads",
-    "tests/test_ci_runner_trust.py::test_an_app_the_protected_actor_list_drops_falls_back_to_hosted"
+    "tests/test_ci_runner_trust.py::test_an_app_the_protected_actor_list_drops_falls_back_to_hosted",
+    "tests/test_ci_runner_trust.py::test_a_removed_member_falls_back_to_hosted"
   ]
 }

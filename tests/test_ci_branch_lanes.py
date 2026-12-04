@@ -1,6 +1,9 @@
 import ast
+import datetime
 import functools
+import hashlib
 import inspect
+import json
 import subprocess
 from collections import Counter
 from pathlib import Path
@@ -142,9 +145,17 @@ def _executor() -> dict[Any, Any]:
 
 @pytest.mark.feature("branch-lanes-protected-executor")
 def test_the_protected_executor_needs_no_lane_and_asks_only_for_public_runners() -> None:
-    assert lanes.problems(_executor()) == []
-    assert lanes.runner_problems(_executor()) == []
+    parsed = {True if key == "on" else key: value for key, value in _executor().items()}
+    for workflow in (_executor(), parsed):
+        assert lanes.problems(workflow) == []
+        assert lanes.runner_problems(workflow) == []
     assert lanes.grade(yaml.safe_dump(_executor())) == []
+
+
+@pytest.mark.feature("branch-lanes-protected-executor")
+def test_the_lanes_exemption_digest_is_the_executor_contract_digest() -> None:
+    canonical = json.dumps(ci_runner_trust.executor_contract(), sort_keys=True, separators=(",", ":"))
+    assert lanes.EXECUTOR_DIGEST == hashlib.sha256(canonical.encode()).hexdigest()
 
 
 @pytest.mark.feature("branch-lanes-protected-executor")
@@ -158,6 +169,7 @@ def test_the_protected_executor_needs_no_lane_and_asks_only_for_public_runners()
         ("other event", ["admission", "execute"], ADMITTED),
         ("second trigger", ["admission", "execute"], ADMITTED),
         ("self hosted admission", ["admission", "execute"], ADMITTED),
+        ("unserializable value", ["admission", "execute"], ADMITTED),
     ],
 )
 def test_executor_lookalikes_are_still_graded(change: str, unlaned: list[str], private: str) -> None:
@@ -175,6 +187,8 @@ def test_executor_lookalikes_are_still_graded(change: str, unlaned: list[str], p
         workflow["on"] = {"workflow_call": {}, "push": {}}
     elif change == "second trigger":
         workflow[True] = {"workflow_dispatch": None}
+    elif change == "unserializable value":
+        jobs["execute"]["timeout-minutes"] = datetime.date(2026, 12, 4)
     else:
         jobs["admission"]["runs-on"] = "anton-oss-light"
     assert lanes.problems(workflow) == [f"job {name} {UNLANED}" for name in unlaned]
