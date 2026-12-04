@@ -150,7 +150,7 @@ The operator's page chat, agent follow ups, questions, blocked and done tasks
 all arrive as inbox items. `agentihooks msg inbox` lists them,
 `agentihooks msg read <id>` shows one.
 
-- For a message from ledger chat or a ledger comment, answer first on that same message with `agentihooks msg reply <id> "<text>"`, so the answer shows under his line.
+- For a message from ledger chat or a ledger comment, answer first on that same message with `agentihooks msg reply <id> "<text>"`, so the answer shows under his line. It stays under the source comment or chat line.
 - Answer a message typed in the master pane in the pane only; never post it or its answer to the ledger.
 - Keep acknowledgements and completion replies on the originating message or pane.
 - An automated delivery alone never authorizes an operator reply; answer its sender and record operational proof.
