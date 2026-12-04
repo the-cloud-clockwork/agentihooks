@@ -1112,7 +1112,7 @@ def test_the_admission_client_answers_a_redirect_without_following_it(monkeypatc
             self.send_header("Content-Length", "0")
             self.end_headers()
 
-        def log_message(self, *args: object) -> None:
+        def log_message(self, format: str, *args: Any) -> None:
             return None
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Members)
