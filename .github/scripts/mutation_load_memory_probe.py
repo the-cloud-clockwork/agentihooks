@@ -13,7 +13,7 @@ COMMAND = [
     "-m",
     "scripts.ci_mutation",
     "--bases",
-    "49d556f99ec94afffac9e06eab467b206ab977",
+    "49d556f9d99ec94afffac9e06eab467b206ab977",
     "--head",
     "f214d319342380121929d48ffbd458e20ab32d93",
     "--budget",
