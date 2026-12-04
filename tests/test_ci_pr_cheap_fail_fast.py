@@ -113,15 +113,18 @@ def test_selected_tests_keep_parallel_dependencies_and_independent_failure_signa
 
 
 @pytest.mark.feature("pr-cheap-fail-fast")
-def test_only_the_three_named_cheap_checks_can_cancel() -> None:
+def test_only_the_three_cheap_checks_and_mutation_baseline_can_cancel() -> None:
     jobs = _jobs()
     found = [
-        (job, step["env"]["CHEAP_CHECK"])
+        (job, step["name"])
         for job, config in jobs.items()
         for step in config.get("steps", [])
         if "api --method POST" in str(step.get("run", "")) and "/actions/runs/$GITHUB_RUN_ID/cancel" in step["run"]
     ]
-    assert found == CHEAP
+    assert found == [
+        *((job, f"Cancel remaining pull request jobs after {title}") for job, title in CHEAP),
+        ("mutation-baseline-cancel", "Cancel remaining pull request jobs after Mutation clean baseline"),
+    ]
 
 
 @pytest.mark.feature("pr-cheap-fail-fast")

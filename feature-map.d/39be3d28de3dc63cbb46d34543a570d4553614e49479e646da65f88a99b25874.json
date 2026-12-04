@@ -1,0 +1,15 @@
+{
+  "id": "mutation-baseline-fail-fast",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-baseline-fail-fast",
+  "behaviour": "A definitive clean mutation baseline failure finishes mutation planning promptly, preserves its evidence and cancels its pull request Tests run from an isolated job that runs no head code. Passing baselines, generic errors and other events keep their existing behavior. Baseline tests receive the same two reruns as selected tests.",
+  "seam": "Mutation planning stats subprocess reports and GitHub Actions run cancellation",
+  "tests": [
+    "tests/test_ci_mutation_baseline_fail_fast.py::test_a_failed_baseline_finishes_planning_and_stops_other_parts_without_cancelling",
+    "tests/test_ci_mutation_baseline_fail_fast.py::test_other_stats_results_keep_their_status_without_cancelling",
+    "tests/test_ci_mutation_baseline_fail_fast.py::test_cancellation_has_a_separate_job_without_head_code_and_waits_for_evidence",
+    "tests/test_ci_mutation_baseline_fail_fast.py::test_only_the_isolated_job_annotates_then_cancels_the_same_run",
+    "tests/test_ci_mutation_baseline_fail_fast.py::test_baseline_cancellation_does_not_allow_unrelated_api_calls",
+    "tests/test_ci_mutation_selection.py::test_statistics_retry_flakes_twice_and_reject_a_persistent_failure"
+  ]
+}

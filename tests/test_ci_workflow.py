@@ -2356,7 +2356,7 @@ def test_mutation_shards_grade_their_rows_with_the_protected_grader(
     assert names.index(checkout["name"]) < names.index(mutate) < names.index(grade["name"]) < names.index(upload)
 
 
-def test_mutation_shards_come_from_a_plan_sized_on_stored_timings():
+def test_mutation_shards_come_from_a_plan_sized_on_stored_timings() -> None:
     jobs = _mutation_workflow()["jobs"]
     plan, mutation = jobs["mutation-plan"], jobs["mutation-shard"]
     assert plan.get("needs", []) in ([], ["admission"])
@@ -2403,7 +2403,11 @@ def test_mutation_shards_come_from_a_plan_sized_on_stored_timings():
         assert selection["with"]["name"] == "mutation-selection"
         assert not any(step.get("id") == "selection" for step in job["steps"])
     checkout = next(step for step in plan["steps"] if step.get("uses", "").startswith("actions/checkout"))
-    assert checkout["with"] == {"fetch-depth": 0, "ref": "${{ github.event.pull_request.head.sha }}"}
+    assert checkout["with"] == {
+        "fetch-depth": 0,
+        "ref": "${{ github.event.pull_request.head.sha }}",
+        "persist-credentials": False,
+    }
     assert mutation["strategy"] == {
         "fail-fast": False,
         "matrix": {

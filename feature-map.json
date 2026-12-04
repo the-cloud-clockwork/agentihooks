@@ -18089,7 +18089,7 @@
         "tests/test_ci_pr_cheap_fail_fast.py::test_an_unrelated_failure_does_not_cancel",
         "tests/test_ci_pr_cheap_fail_fast.py::test_the_failed_check_is_annotated_before_the_same_run_is_cancelled",
         "tests/test_ci_pr_cheap_fail_fast.py::test_selected_tests_keep_parallel_dependencies_and_independent_failure_signal",
-        "tests/test_ci_pr_cheap_fail_fast.py::test_only_the_three_named_cheap_checks_can_cancel",
+        "tests/test_ci_pr_cheap_fail_fast.py::test_only_the_three_cheap_checks_and_mutation_baseline_can_cancel",
         "tests/test_ci_pr_cheap_fail_fast.py::test_the_behavior_remains_registered_as_an_active_feature"
       ]
     },

@@ -87,6 +87,7 @@
   "test.yml/lint": "standard",
   "test.yml/lint-actions": "standard",
   "test.yml/mutation": "light",
+  "test.yml/mutation-baseline-cancel": "hosted",
   "test.yml/mutation-plan": "standard",
   "test.yml/mutation-probe": "batch",
   "test.yml/mutation-refine": "light",
