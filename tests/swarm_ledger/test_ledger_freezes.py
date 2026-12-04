@@ -1239,8 +1239,8 @@ def test_a_focus_on_a_phase_plan_task_is_stored_on_its_phase_and_holds_the_tasks
     state, rejected = write("task_add", by="planner", task="t3", title="Sliced work", lane="eng", phase="p2")
     assert rejected == []
     done = {**state, "tasks": [{**t, "state": "done"} if t["id"] == "plan-p2" else t for t in state["tasks"]]}
-    sliced = next(t for t in done["tasks"] if t["id"] == "t3")
-    assert not held(sliced, done, project(done)[0], "")
+    graph = project(done)[0]
+    assert [t["id"] for t in done["tasks"] if t["id"] in ("t1", "t2", "t3") and held(t, done, graph, "")] == []
 
 
 @pytest.mark.feature("swarm-plan-task-focus-stored-on-planned-work")
