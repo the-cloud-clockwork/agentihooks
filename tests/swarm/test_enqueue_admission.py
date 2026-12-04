@@ -1,12 +1,13 @@
 import importlib
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
 
 from scripts import ci_requeue
 from scripts.swarm import merge_queue, queue_priority, queue_record
+from scripts.swarm.store import RedisStore
 from tests.swarm.test_merge_queue import swarm_of
 from tests.swarm.test_merge_queue_priority import URL, FakeQueue
 
@@ -65,7 +66,7 @@ def test_existing_priority_restores_only_the_entries_it_removed(queue: FakeQueue
 def test_interrupted_priority_retains_held_entries(
     queue: FakeQueue, count: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    store = swarm_of("master")
+    store = cast(RedisStore, swarm_of("master"))
     queue.entries = queue.entries[:count]
     displaced = queue_priority.Displaced(store, "sw")
     displaced.add({"id": "P9", "url": URL, "headRefOid": "head9"})
