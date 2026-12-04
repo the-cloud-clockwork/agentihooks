@@ -512,7 +512,7 @@ def test_a_codex_fleet_reading_with_a_spent_five_hours_keeps_its_week_band() -> 
     )
     store.redis.hset(quota.latest_key("codex"), "ckey", quota.encode(observation))
     [row] = approved.FleetAccounts(route, 6)({}, NOW_MS / 1000, refresh=False)
-    assert (row.harness, row.state, row.cap) == ("codex", "OPEN", 6)
+    assert (row.harness, row.state, row.cap) == ("codex", "OPEN", session_bands.OPEN)
 
 
 def _sizing(runtime):

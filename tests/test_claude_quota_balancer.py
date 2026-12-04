@@ -784,7 +784,7 @@ def test_every_account_at_its_band_cap_refuses_the_launch(monkeypatch, tmp_path)
     env = _three(monkeypatch)
 
     with pytest.raises(balancer.RoutingError, match="free session under its quota band"):
-        _pick(env, tmp_path, {"BEST": 6, "MID": 6, "LOW": 4})
+        _pick(env, tmp_path, dict.fromkeys(("BEST", "MID", "LOW"), session_bands.OPEN))
 
 
 def test_excluded_account_is_never_selected(monkeypatch, tmp_path):
@@ -964,7 +964,7 @@ def test_a_worker_takes_the_host_ceiling_until_its_quota_is_exhausted() -> None:
 
 def test_fable_routing_caps_on_the_tighter_weekly_window():
     result = balancer.parse_probe("FABLE", _stream(0.20, 0.30, 0.97), 100, include_fable=True)
-    assert balancer.account_cap(result, 1000) == 6
+    assert balancer.account_cap(result, 1000) == session_bands.OPEN
     assert balancer.account_cap(result, 1000, include_fable=True) == 0
     assert balancer.is_routable(result, 1000)
     assert not balancer.is_routable(result, 1000, include_fable=True)
@@ -979,10 +979,10 @@ def test_an_api_slot_renders_as_its_own_open_row_with_weight_and_cap():
     slot = Slot("claude", "api", 3, 1, kind=API, weight=25, provider="gateway")
     table = balancer.render_table([result], now=1000, sessions={"ALPHA": 2, "api": 1}, api=[slot])
     assert table.splitlines() == [
-        "#  ACCOUNT        KIND          STATE   SESSIONS  WEIGHT  CAP  ROUTING LEFT  5H LEFT  5H RESET  7D LEFT  7D RESET",
-        "-  -------------  ------------  ------  --------  ------  ---  ------------  -------  --------  -------  --------",
-        "1  ALPHA          subscription  NORMAL  2/6       -       6    70%           80%      ?         70%      ?       ",
-        "-  api (gateway)  api           OPEN    1/3       25%     3    n/a           n/a      n/a       n/a      n/a     ",
+        "#  ACCOUNT        KIND          STATE   SESSIONS  WEIGHT  CAP   ROUTING LEFT  5H LEFT  5H RESET  7D LEFT  7D RESET",
+        "-  -------------  ------------  ------  --------  ------  ----  ------------  -------  --------  -------  --------",
+        "1  ALPHA          subscription  NORMAL  2/none    -       none  70%           80%      ?         70%      ?       ",
+        "-  api (gateway)  api           OPEN    1/3       25%     3     n/a           n/a      n/a       n/a      n/a     ",
     ]
     wide = balancer.render_table([result], now=1000, include_fable=True, observed={"ALPHA": 990}, api=[slot])
     assert wide.splitlines()[3] == (
@@ -995,7 +995,7 @@ def test_a_week_that_reset_before_now_counts_as_full():
     spent = balancer.ProbeResult(
         "a", "allowed", "NORMAL", 1.0, balancer.QuotaWindow(10.0), balancer.QuotaWindow(99.0, 500)
     )
-    assert balancer.account_cap(spent, 1000) == 6
+    assert balancer.account_cap(spent, 1000) == session_bands.OPEN
     assert balancer.account_cap(spent, 400) == 0
 
 
@@ -1025,9 +1025,9 @@ def test_an_unreadable_routing_setting_closes_only_the_api_side(monkeypatch, tmp
     assert _pick(env, tmp_path, {"BEST": 1, "MID": 1}).account == "LOW"
     assert capsys.readouterr().err == "[claude] api side closed: routing settings are unreadable: KeyError\n"
     with pytest.raises(balancer.RoutingError) as raised:
-        _pick(env, tmp_path, {"BEST": 9, "MID": 9, "LOW": 9})
+        _pick(env, tmp_path, {"BEST": 9, "MID": 9, "LOW": 9}, exclude=["BEST", "MID", "LOW"])
     assert str(raised.value) == (
-        "no Claude account has a free session under its quota band; "
+        "no Claude account has a free session under its quota band outside BEST, LOW, MID; "
         "api side closed: routing settings are unreadable: KeyError"
     )
     assert nows == [1000]
@@ -1107,7 +1107,7 @@ def test_without_an_api_endpoint_no_routing_setting_is_read(monkeypatch, tmp_pat
 
 def test_routing_fails_only_when_the_pool_and_the_api_are_both_closed(monkeypatch, tmp_path):
     env = {**_three(monkeypatch), "ANTHROPIC_API_KEY": "key"}
-    full = {"BEST": 6, "MID": 6, "LOW": 4}
+    full = dict.fromkeys(("BEST", "MID", "LOW"), session_bands.OPEN)
     _weighted(monkeypatch, 0, cap=2)
     assert _pick(env, tmp_path, {**full, "api": 1}).kind == API
     with pytest.raises(balancer.RoutingError) as raised:
@@ -1181,7 +1181,7 @@ def test_a_token_launch_carries_only_its_own_token_and_no_api_credential():
 
 def test_the_master_takes_the_open_account_with_most_room_when_lane_agents_fill_every_seat(monkeypatch, tmp_path):
     env = _three(monkeypatch)
-    full = {"BEST": 6, "MID": 6, "LOW": 4}
+    full = dict.fromkeys(("BEST", "MID", "LOW"), session_bands.OPEN)
     decision = balancer.select_master_credential(env, cache_file=tmp_path / "c.json", sessions=full, now=1000)
     assert (decision.account, decision.source, decision.sessions, decision.max_sessions) == (
         "BEST",
@@ -1207,7 +1207,7 @@ def test_the_master_overflow_skips_closed_and_excluded_accounts(monkeypatch, tmp
     mid = balancer.parse_probe("MID", _stream(0.30, 0.40), 100)
     monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([closed, best, mid], "cached"))
     env = {"AH_CC_TOKEN_CLOSED": "c", "AH_CC_TOKEN_BEST": "b", "AH_CC_TOKEN_MID": "m"}
-    full = {"CLOSED": 0, "BEST": 6, "MID": 6}
+    full = {"CLOSED": 0, "BEST": 6, "MID": session_bands.OPEN}
     decision = balancer.select_master_credential(
         env, cache_file=tmp_path / "c.json", sessions=full, exclude=["BEST"], now=1000
     )
@@ -1227,7 +1227,7 @@ def test_the_master_overflow_still_fails_when_every_account_is_closed(monkeypatc
 
 def test_the_master_overflow_keeps_off_a_reserved_account_while_another_is_open(monkeypatch, tmp_path):
     env = {**_three(monkeypatch), "AGENTIHOOKS_RESERVE_ACCOUNTS": "BEST, MID"}
-    full = {"BEST": 6, "MID": 6, "LOW": 4}
+    full = dict.fromkeys(("BEST", "MID", "LOW"), session_bands.OPEN)
     decision = balancer.select_master_credential(env, cache_file=tmp_path / "c.json", sessions=full, now=1000)
     assert (decision.account, decision.source) == ("LOW", "master overflow")
     reserved = {**env, "AGENTIHOOKS_RESERVE_ACCOUNTS": "BEST,MID,LOW"}
@@ -1273,7 +1273,7 @@ def test_a_forced_master_with_every_account_excluded_still_fails(
 def test_the_master_overflow_reads_the_clock_when_no_time_is_given(monkeypatch, tmp_path):
     env = _three(monkeypatch)
     monkeypatch.setattr(balancer.time, "time", lambda: 1000)
-    full = {"BEST": 6, "MID": 6, "LOW": 4}
+    full = dict.fromkeys(("BEST", "MID", "LOW"), session_bands.OPEN)
     decision = balancer.select_master_credential(env, cache_file=tmp_path / "c.json", sessions=full)
     assert (decision.account, decision.source) == ("BEST", "master overflow")
 
@@ -1284,12 +1284,16 @@ def test_the_master_overflow_honours_the_fable_week_when_asked(monkeypatch, tmp_
     monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([spent, open_], "cached"))
     env = {"AH_CC_TOKEN_SPENT": "s", "AH_CC_TOKEN_OPEN": "o"}
     decision = balancer.select_master_credential(
-        env, cache_file=tmp_path / "c.json", sessions={"SPENT": 6, "OPEN": 6}, include_fable=True, now=1000
+        env,
+        cache_file=tmp_path / "c.json",
+        sessions=dict.fromkeys(("SPENT", "OPEN"), session_bands.OPEN),
+        include_fable=True,
+        now=1000,
     )
     assert (decision.account, decision.source) == ("OPEN", "master overflow")
     assert (
         balancer.select_master_credential(
-            env, cache_file=tmp_path / "c.json", sessions={"SPENT": 6, "OPEN": 6}, now=1000
+            env, cache_file=tmp_path / "c.json", sessions=dict.fromkeys(("SPENT", "OPEN"), session_bands.OPEN), now=1000
         ).account
         == "SPENT"
     )
@@ -1300,7 +1304,7 @@ def test_the_master_overflow_ranks_by_the_fable_week_when_asked(monkeypatch, tmp
     second = balancer.parse_probe("B", _stream(0.10, 0.20, 0.10), 100)
     monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([first, second], "cached"))
     env = {"AH_CC_TOKEN_A": "a", "AH_CC_TOKEN_B": "b"}
-    full = {"A": 6, "B": 6}
+    full = dict.fromkeys(("A", "B"), session_bands.OPEN)
     ranked = balancer.select_master_credential(
         env, cache_file=tmp_path / "c.json", sessions=full, include_fable=True, now=1000
     )

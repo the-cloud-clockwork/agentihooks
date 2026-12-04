@@ -457,11 +457,13 @@ def test_without_token_variables_the_default_login_is_judged_by_its_week(monkeyp
     assert "CODEX_ACCESS_TOKEN" not in seen["env"]
     assert report.read_text() == "status=routed\naccount=default\nplacement=open\n"
     rc, seen, report = _launch(monkeypatch, tmp_path, environ, [], {"default": _quota(50.0)}, {"default": 6})
-    assert rc == 3 and not seen
+    assert rc == 0 and seen
     monkeypatch.setattr(router, "codex_sessions_by_account", lambda: {"default": 5})
-    assert router._route(environ, "", _status(0), "") == (router.CodexAccount("default"), "open", 5, "6")
+    assert router._route(environ, "", _status(0), "") == (router.CodexAccount("default"), "open", 5, str(OPEN))
     with pytest.raises(router.RoutingError, match="no signed in Codex account"):
         router._route(environ, "", _status(1), "")
+    rc, seen, report = _launch(monkeypatch, tmp_path, environ, [], {"default": _quota(96.0)}, {"default": 6})
+    assert rc == 3 and not seen
 
 
 def test_the_api_route_is_forced_with_its_own_live_count_and_no_cap(monkeypatch):

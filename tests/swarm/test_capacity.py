@@ -176,7 +176,7 @@ def test_a_fresh_codex_reading_with_only_the_week_gets_the_top_band(monkeypatch)
     monkeypatch.setattr(capacity.codex_router, "quotas", lambda accounts, env: {"a": weekly})
     monkeypatch.setattr(capacity.codex_router, "probe", lambda *a, **kw: pytest.fail("reached the real codex probe"))
     seen = capacity.accounts({"AH_CX_TOKEN_a": "fake-a"}, 100)
-    assert seen == [capacity.Account("codex", "a", "OPEN", 0, None, 90, 6, 500)]
+    assert seen == [capacity.Account("codex", "a", "OPEN", 0, None, 90, OPEN, 500)]
 
 
 def test_accounts_judge_every_window_at_the_given_time_and_pass_the_environment(monkeypatch):
@@ -202,8 +202,8 @@ def test_accounts_judge_every_window_at_the_given_time_and_pass_the_environment(
         capacity.codex_router, "quotas", lambda p, environ: calls.append(("quotas", [a.name for a in p], environ)) or {}
     )
     assert capacity.accounts(env, now) == [
-        capacity.Account("claude", "a", "DRAIN", 0, 5.0, 100.0, 2, five_resets_at=now + 100),
-        capacity.Account("codex", "default", "OPEN", 0, 60.0, 100.0, 6, five_resets_at=now + 100),
+        capacity.Account("claude", "a", "DRAIN", 0, 5.0, 100.0, OPEN, five_resets_at=now + 100),
+        capacity.Account("codex", "default", "OPEN", 0, 60.0, 100.0, OPEN, five_resets_at=now + 100),
         capacity.Account("codex", "x", "UNKNOWN", 1, None, None, None),
     ]
     assert calls == [("pool", env), ("fresh", env, now), ("quotas", ["x"], env)]
@@ -241,7 +241,7 @@ def test_codex_token_accounts_from_the_rc_block_get_seats_and_default_none(monke
     monkeypatch.setattr(capacity.codex_router, "quotas", lambda accounts, env: {a.name: weekly for a in accounts})
     monkeypatch.setattr(capacity.codex_router, "probe", lambda *a, **kw: None)
     assert capacity._codex(environ, 100 + 3600, True) == [
-        capacity.Account("codex", "alpha", "OPEN", 0, None, 90, 6, 10**10)
+        capacity.Account("codex", "alpha", "OPEN", 0, None, 90, OPEN, 10**10)
     ]
     assert [credential.account for credential in balancer.discover_credentials(environ)] == ["mail"]
 
@@ -279,7 +279,7 @@ def test_tick_capacity_balance_and_quota_list_the_same_accounts_and_caps(monkeyp
     tick = [(row.name, row.cap) for row in capacity._codex(environ, now, True)]
     pool = capacity.codex_router.accounts(environ)
     rows = agents_quota.codex_rows(pool, capacity.codex_router.quotas(pool, environ), {}, now)
-    assert tick == [(row.account, row.cap) for row in rows] == [("alpha", 6), ("beta", 0), ("gamma", None)]
+    assert tick == [(row.account, row.cap) for row in rows] == [("alpha", OPEN), ("beta", 0), ("gamma", None)]
     assert [row.state for row in rows][2] == "STALE"
     assert [credential.account for credential in balancer.discover_credentials(environ)] == ["mail", "other"]
 
@@ -492,8 +492,11 @@ def test_codex_accounts_with_live_sessions_keep_their_own_quotas(monkeypatch):
     monkeypatch.setattr(capacity.codex_router, "quotas", quotas)
     monkeypatch.setattr(capacity.codex_router, "probe", lambda *a, **kw: pytest.fail("reached the real codex probe"))
     seen = capacity.accounts({"AH_CX_TOKEN_a": "fake-a"}, 100)
-    assert [(row.name, row.sessions, row.week_left, row.cap) for row in seen] == [("a", 1, 80, 6), ("b", 2, 80, None)]
-    assert [(seat.account, seat.free) for seat in capacity.offered(seen)] == [("a", 5), ("b", 0)]
+    assert [(row.name, row.sessions, row.week_left, row.cap) for row in seen] == [
+        ("a", 1, 80, OPEN),
+        ("b", 2, 80, None),
+    ]
+    assert [(seat.account, seat.free) for seat in capacity.offered(seen)] == [("a", OPEN - 1), ("b", 0)]
 
 
 def test_a_signed_out_codex_account_adds_no_capacity_and_no_routing_left(monkeypatch):
@@ -541,8 +544,8 @@ def test_codex_rows_count_a_managed_execution_once_and_hold_it_until_termination
     )
     monkeypatch.setattr(capacity.codex_router, "probe", lambda *a, **kw: pytest.fail("reached the real codex probe"))
     seen = capacity.accounts({"AH_CX_TOKEN_alpha": "fake-a"}, 100)
-    assert [(row.name, row.sessions, row.cap) for row in seen] == [("alpha", 2, 6)]
-    assert capacity.free_seats(seen[0]) == 4
+    assert [(row.name, row.sessions, row.cap) for row in seen] == [("alpha", 2, OPEN)]
+    assert capacity.free_seats(seen[0]) == OPEN - 2
 
 
 def test_runtime_honors_reserved_harness_seats(tmp_path):
@@ -672,7 +675,7 @@ def test_claude_caps_come_from_the_shared_cache_whatever_tokens_the_session_hold
     def seats(env, now=100):
         return [(row.name, row.state, row.cap, capacity.free_seats(row)) for row in capacity.accounts(env, now)]
 
-    assert [seats(env) for env in sessions] == [[("a", "OPEN", 6, 5), ("b", "OPEN", 4, 4)]] * 3
+    assert [seats(env) for env in sessions] == [[("a", "OPEN", OPEN, OPEN - 1), ("b", "OPEN", OPEN, OPEN)]] * 3
     stale = 100 + session_bands.FRESH_SECONDS + 1
     assert [seats(env, stale) for env in sessions] == [[("a", "UNKNOWN", None, 0), ("b", "UNKNOWN", None, 0)]] * 3
     rows = capacity.accounts(home, 100)
@@ -681,7 +684,7 @@ def test_claude_caps_come_from_the_shared_cache_whatever_tokens_the_session_hold
     monkeypatch.setattr(balancer, "collect_results", COLLECT)
     monkeypatch.setattr(balancer, "probe_credentials", lambda found, *_: [results[0] for _ in found])
     probed = sorted(seats({**home, "AH_CC_TOKEN_a": "fake-a"}, stale))
-    assert probed == sorted(seats(home, stale)) == [("a", "OPEN", 6, 5), ("b", "UNKNOWN", None, 0)]
+    assert probed == sorted(seats(home, stale)) == [("a", "OPEN", OPEN, OPEN - 1), ("b", "UNKNOWN", None, 0)]
 
 
 def test_the_reason_leads_with_lanes_held_by_missing_ready_work_ahead_of_unknown_accounts():
@@ -720,7 +723,7 @@ def test_stale_short_name_records_never_hold_a_ready_ci_task_off_its_cap(monkeyp
     assert decision["effective"] == {"eng": 6, "ci": 1, "plan": 0, "review": 0}
     assert decision["placements"]["ci"] == [{"index": 0, "harness": "claude", "account": "mail_com"}]
     assert decision["reason"] == (
-        "eng has no more ready tasks; accounts have quota; Claude has 6 free seats and Codex has 0 free seats"
+        f"eng has no more ready tasks; accounts have quota; Claude has {OPEN} free seats and Codex has 0 free seats"
     )
 
 
@@ -2511,10 +2514,10 @@ def test_an_api_account_round_trips_through_the_route_argument(tmp_path, monkeyp
 @pytest.mark.parametrize(
     "harness,five_used,week_used,state,cap",
     [
-        ("codex", None, 27, "OPEN", 6),
-        ("codex", 100, 27, "OPEN", 6),
+        ("codex", None, 27, "OPEN", OPEN),
+        ("codex", 100, 27, "OPEN", OPEN),
         ("codex", None, 96, "CLOSED", 0),
-        ("codex", None, 92, "DRAIN", 6),
+        ("codex", None, 92, "DRAIN", OPEN),
         ("codex", 0, None, "UNKNOWN", None),
         ("claude", None, 27, "OPEN", 12),
         ("claude", 100, 27, "CLOSED", 0),
@@ -2702,7 +2705,7 @@ def test_aggregate_capacity_closes_a_claude_account_the_probe_reads_refused(monk
     rows = capacity.accounts(env, 100, refresh=False)
     assert {row.harness: (row.state, row.cap, row.sessions, capacity.free_seats(row)) for row in rows} == {
         "claude": ("CLOSED", 0, 3, 0),
-        "codex": ("OPEN", 6, 3, 3),
+        "codex": ("OPEN", OPEN, 3, OPEN - 3),
     }
 
 

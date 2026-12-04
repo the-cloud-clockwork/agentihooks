@@ -219,7 +219,7 @@ def test_a_limit_reached_before_the_week_reset_stops_counting_after_it(monkeypat
     blocked = CodexQuota(NOW - 3600, "pro", seven_day=QuotaWindow(100.0, NOW + 60), reached="workspace")
     assert (codex_router.account_cap(blocked, NOW), blocked.state_at(NOW)) == (0, "BLOCKED")
     after = NOW + 60
-    assert (codex_router.account_cap(blocked, after), blocked.state_at(after)) == (6, "NORMAL")
+    assert (codex_router.account_cap(blocked, after), blocked.state_at(after)) == (session_bands.OPEN, "NORMAL")
 
 
 @pytest.mark.parametrize(

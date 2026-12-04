@@ -70,7 +70,7 @@ def test_the_claude_token_source_forwards_now_only_when_given(monkeypatch):
 
 def test_the_claude_token_source_reads_the_fable_week_only_when_asked():
     result = ProbeResult("a", "allowed", "NORMAL", 90, QuotaWindow(10), QuotaWindow(10), QuotaWindow(97, NOW + 60))
-    assert balancer.ClaudeTokenSource().cap(result, NOW) == 6
+    assert balancer.ClaudeTokenSource().cap(result, NOW) == session_bands.OPEN
     assert balancer.ClaudeTokenSource({"include_fable": True}).cap(result, NOW) == 0
 
 
@@ -100,7 +100,9 @@ def test_the_codex_source_marks_the_default_login_interactive_and_tokens_subscri
     monkeypatch.setattr(codex_router, "quotas", lambda pool, environ: {a.name: readings[a.name] for a in pool})
     source = codex_router.CodexAccountSource(status, {"default": 2}, refresh=False)
     assert source.slots(CODEX_ENV, NOW) == [Slot("codex", "alpha", 0, 0, NOW + 600, kind="subscription")]
-    assert source.slots({"HOME": "/h"}, NOW) == [Slot("codex", "default", 6, 2, NOW + 600, kind="interactive")]
+    assert source.slots({"HOME": "/h"}, NOW) == [
+        Slot("codex", "default", session_bands.OPEN, 2, NOW + 600, kind="interactive")
+    ]
     assert seen == [["login", "status"]]
 
 
