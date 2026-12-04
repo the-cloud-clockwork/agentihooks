@@ -61,6 +61,43 @@ attempt with a different report is refused. `accepted` is true while the latest 
 keeps it. `retention_allowed` is true only while the newest set is `verified`, so a
 newer unverified, partial or failed set stops destructive retention until coverage is restored.
 
+## JetStream
+
+`scripts.swarm_v2.backup_jetstream` is the JetStream part of the backup. It writes to the same content addressed
+archive and reports the same status words; a JetStream set has its own manifest digest.
+
+| Call | What it does |
+|---|---|
+| `capture(Server(url, credentials), store, now)` | reads every owned stream with read only calls and returns the manifest digest |
+| `restore(store, set_id, server, force=False)` | recreates the captured streams in an empty server and returns their names |
+| `verify(store, set_id, server)` | compares the server with the manifest and returns the status report |
+| `drill(store, set_id, server, force=False)` | restores, then verifies; a stopped restore reports `failed` with its error |
+
+Owned streams are named `AGENTIHOOKS-*` or `AGENTIHOOKS_*`; every `KV_*` stream is a KV bucket and is captured too.
+Other streams on the server are left out. Capture uses `streams_info`, `consumers_info` and `get_msg` only, so it
+creates no consumer and never drains a work queue.
+
+The manifest holds `format`, `part`, `captured_at`, `streams` and `buckets`. Each stream records its config, its
+durable consumer configs, `first_seq`, `last_seq`, `messages`, a `digest` over the messages in sequence order and the
+archive digests of its `chunks` (at most 512 messages each, holding subject, sequence, headers and base64 data).
+KV streams also record `keys`, the live keys after delete and purge markers. `buckets` maps each bucket name to its
+stream, `keys` and `last_revision`. Headers are kept as published, `Nats-Msg-Id` and `KV-Operation` included;
+`Nats-Expected-*` publish conditions are dropped because the server would check them again against a history that
+the stream limits already trimmed.
+
+Restore refuses a server that already holds an owned stream unless `force` is set; a forced restore deletes the owned
+streams the manifest names and leaves the others. Each stream is created at its captured first sequence with a
+temporary filler subject, every message is republished in order, and the sequences the source no longer holds are
+filled with filler messages that are purged once the stream is complete, so sequences and KV revisions match the
+source. Every acknowledgement is checked against the captured sequence; a mismatch stops the restore. The captured
+config is then applied and the durable consumers are recreated.
+
+| `status` | Meaning |
+|---|---|
+| `verified` | every stream matches the manifest in counts, sequences, digest, consumers and live keys |
+| `partial` | some streams match; `lost` names each stream that does not and the facts that differ |
+| `failed` | no stream matches, or the restore stopped (a missing or altered chunk, a shifted sequence, a server refusal) |
+
 ## Limitations
 
 - The grant's corpus gates a restore and its projects gate the query and the rebuild; its principal is not checked
@@ -74,3 +111,9 @@ newer unverified, partial or failed set stops destructive retention until covera
   `retention_allowed` and `preserved` before deleting a backup set.
 - Capture records the exports it is given under one capture time; taking the ledger, coordination and brain exports
   under one fence is the caller's job.
+- A JetStream restore recreates durable consumers from their configs only: their delivered and acknowledged
+  positions cannot be set through the API, so a restored consumer redelivers the messages its stream retains.
+- A JetStream restore stops when two messages of one stream share a `Nats-Msg-Id` published more than a duplicate
+  window apart, because the server would drop the second inside the restore's window.
+- Filling a sequence gap costs one filler message per missing sequence, so a bucket with a short history and many
+  updates takes longer to restore than its size suggests.
