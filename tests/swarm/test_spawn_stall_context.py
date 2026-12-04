@@ -46,7 +46,7 @@ def stored_failure(stalled: tuple) -> str:
 
 
 @pytest.mark.feature("spawn-stall-watch-closes-across-contexts")
-def test_a_watch_closed_in_its_own_context_restores_the_previous_callback(stalled):
+def test_a_watch_closed_in_its_own_context_restores_the_previous_callback(stalled: tuple) -> None:
     store, ledger, runtime, clock, _ = stalled
     earlier: list[str] = []
     previous = recorder(earlier)
@@ -65,7 +65,7 @@ def test_a_watch_closed_in_its_own_context_restores_the_previous_callback(stalle
 
 
 @pytest.mark.feature("spawn-stall-watch-closes-across-contexts")
-def test_a_watch_opened_on_a_worker_context_closes_from_the_caller_and_leaves_no_live_callback(stalled):
+def test_a_watch_opened_on_a_worker_context_closes_from_the_caller_and_leaves_no_live_callback(stalled: tuple) -> None:
     store, ledger, runtime, clock, _ = stalled
     earlier: list[str] = []
     previous = recorder(earlier)
@@ -106,7 +106,7 @@ def report(step: str, error: BaseException) -> None:
 
 
 @pytest.mark.feature("spawn-stall-watch-closes-across-contexts")
-def test_an_inner_scope_closed_from_the_caller_falls_back_to_its_open_outer_scope():
+def test_an_inner_scope_closed_from_the_caller_falls_back_to_its_open_outer_scope() -> None:
     calls: list[tuple[str, str, BaseException]] = []
     error = RuntimeError("boom")
     outer, inner = ExitStack(), ExitStack()
@@ -125,7 +125,7 @@ def test_an_inner_scope_closed_from_the_caller_falls_back_to_its_open_outer_scop
 
 
 @pytest.mark.feature("spawn-stall-watch-closes-across-contexts")
-def test_an_outer_scope_closed_from_the_caller_keeps_an_open_inner_scope():
+def test_an_outer_scope_closed_from_the_caller_keeps_an_open_inner_scope() -> None:
     calls: list[tuple[str, str, BaseException]] = []
     error = RuntimeError("boom")
     outer, inner = ExitStack(), ExitStack()
@@ -140,3 +140,47 @@ def test_an_outer_scope_closed_from_the_caller_keeps_an_open_inner_scope():
     nested.run(report, "third", error)
     assert calls == [("inner", "first", error)]
     assert timing.ON_FAILURE.get() is None
+
+
+@pytest.mark.feature("spawn-stall-watch-closes-across-contexts")
+def test_a_new_scope_skips_the_closed_scopes_its_context_still_holds() -> None:
+    calls: list[tuple[str, str, BaseException]] = []
+    error = RuntimeError("boom")
+    base = tagged("base", calls)
+    outer, inner = ExitStack(), ExitStack()
+    worker = contextvars.copy_context()
+    worker.run(timing.ON_FAILURE.set, base)
+    worker.run(outer.enter_context, timing.on_failure(tagged("outer", calls)))
+    worker.run(inner.enter_context, timing.on_failure(tagged("inner", calls)))
+    outer.close()
+    inner.close()
+    latest = ExitStack()
+    worker.run(latest.enter_context, timing.on_failure(tagged("latest", calls)))
+    scope = worker.run(timing.ON_FAILURE.get)
+    assert isinstance(scope, timing.FailureScope) and scope.previous is base
+    latest.close()
+    worker.run(report, "after", error)
+    assert calls == [("base", "after", error)]
+
+
+class RefusingVar:
+    """A failure variable whose reset fails for a reason other than a token from another context."""
+
+    def get(self) -> None:
+        """Hold no callback."""
+        return None
+
+    def set(self, value: object) -> object:
+        """Return a token for ``value``."""
+        return object()
+
+    def reset(self, token: object) -> None:
+        """Refuse every ``token``."""
+        raise RuntimeError("token already used")
+
+
+@pytest.mark.feature("spawn-stall-watch-closes-across-contexts")
+def test_a_reset_failing_for_another_reason_still_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(timing, "ON_FAILURE", RefusingVar())
+    with pytest.raises(RuntimeError, match="token already used"), timing.on_failure(tagged("scope", [])):
+        pass

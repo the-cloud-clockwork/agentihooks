@@ -88,8 +88,12 @@ def on_failure(callback: Callable[[str, BaseException], None]) -> Generator[None
     """Route failed steps to ``callback`` until the block ends, in its context and every context copied from it.
 
     The block may end on another context, which cannot reset this one's value: the callback then retires in every
-    context that saw it, each falling back to the callback it had before."""
-    scope = FailureScope(callback, ON_FAILURE.get())
+    context that saw it, each falling back to the callback it had before. A new scope skips the closed scopes its
+    context still holds, so a context that runs many blocks keeps one scope over its last open callback."""
+    previous = ON_FAILURE.get()
+    while isinstance(previous, FailureScope) and not previous.open:
+        previous = previous.previous
+    scope = FailureScope(callback, previous)
     token = ON_FAILURE.set(scope)
     try:
         yield
