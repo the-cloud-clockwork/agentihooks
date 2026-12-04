@@ -3988,6 +3988,7 @@
         "tests/hive/test_spoke.py::test_an_offer_another_spoke_holds_never_refuses_this_spokes_launch",
         "tests/hive/test_spoke.py::test_a_spoke_that_never_read_counts_every_launch_its_hive_recorded",
         "tests/hive/test_spoke.py::test_a_sibling_whose_pending_read_fails_counts_as_one_held_offer_and_never_fails_the_take",
+        "tests/hive/test_spoke.py::test_a_spoke_holds_an_offer_only_while_its_pending_record_carries_one",
         "tests/hive/test_lanes.py::test_a_swarm_whose_pending_store_fails_never_stops_another_swarms_take"
       ]
     },
