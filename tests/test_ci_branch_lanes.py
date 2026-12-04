@@ -1413,7 +1413,8 @@ def test_a_proofs_head_that_runs_off_a_dispatch_or_leaves_the_proofs_workflow_ke
     "path", sorted(file.name for file in (ROOT / lanes.WORKFLOWS).iterdir() if file.suffix in (".yml", ".yaml"))
 )
 def test_no_lane_rule_skip_lets_a_job_edited_outside_its_block_onto_a_group_of_its_own(path: str) -> None:
-    trusted = _workflow_file(path)
+    trusted = {key: value for key, value in _workflow_file(path).items() if key not in ("on", True)}
+    trusted["on"] = {"push": None}
     blocks = [
         {"group": group, "queue": "max", "cancel-in-progress": False}
         for group in ["lane-probe", *(entry[2] for entry in DEDICATED_GROUPS.values())]
