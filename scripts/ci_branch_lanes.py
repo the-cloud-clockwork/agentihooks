@@ -47,6 +47,7 @@ TESTS_GROUPS = tuple(
 PATH_FILTERS = ("paths", "paths-ignore")
 DEV_PUSH = "github.event_name == 'push' && github.ref == 'refs/heads/dev'"
 OWN = r"[a-z0-9-]+"
+EXECUTOR_RUNNERS = {"admission": "ubuntu-latest", "execute": "${{ needs.admission.outputs.runner }}"}
 
 
 def git(*args: str) -> str:
@@ -226,10 +227,23 @@ def dev_push_group(block: object, workflow: object) -> bool:
     ) is not None and queue in ("max", f"${{{{ {DEV_PUSH} && 'single' || 'max' }}}}")
 
 
+def protected_executor(workflow: object) -> bool:
+    found = events(mapping(workflow))
+    jobs = mapping(mapping(workflow).get("jobs"))
+    return (
+        len(found) == 1
+        and set(mapping(found[0])) == {"workflow_call"}
+        and {name: mapping(job).get("runs-on") for name, job in jobs.items()} == EXECUTOR_RUNNERS
+        and not any("concurrency" in mapping(node) for node in (workflow, *jobs.values()))
+    )
+
+
 def problems(workflow: object, baseline: object = None, ancestor: object = None) -> list[str]:
     proofs: dict[Any, Any] = mapping(baseline) if dispatched_proofs(workflow) else {}
     if not isinstance(workflow, dict):
         return ["is not a workflow mapping"]
+    if protected_executor(workflow):
+        return []
     jobs = cast(dict[Any, Any], workflow).get("jobs") or cast(dict[Any, Any], {})
     if not isinstance(jobs, dict):
         return ["has no jobs mapping"]
@@ -316,6 +330,8 @@ def private_runners(runner: object) -> list[str]:
 
 
 def runner_problems(workflow: object) -> list[str]:
+    if protected_executor(workflow):
+        return []
     jobs = cast(dict[Any, Any], workflow).get("jobs") if isinstance(workflow, dict) else None
     return [
         f"job {name} asks for private runner label {', '.join(found)}"

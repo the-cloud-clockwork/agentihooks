@@ -651,6 +651,8 @@ def test_merge_groups_with_untrusted_or_broken_provenance_fall_back_to_hosted(ch
 
 @pytest.mark.feature("runner-trust-admission-queue-provenance")
 def test_a_merge_group_chain_holds_at_most_the_chain_limit() -> None:
+    case, answers = merge_group(["nestorcolt"])
+    assert decide(case, answers, "standard") == ("anton-oss-queue", "admitted")
     authors = ["nestorcolt"] * ci_runner_trust.CHAIN_LIMIT
     case, answers = merge_group(authors)
     assert decide(case, answers, "standard") == ("anton-oss-queue", "admitted")
@@ -917,6 +919,7 @@ def test_the_admit_command_falls_back_to_hosted_without_proof(
         "GITHUB_EVENT_PATH": str(event),
         "GITHUB_REPOSITORY": REPOSITORY,
         "GITHUB_SHA": COMMIT,
+        "GITHUB_REF": "refs/pull/7/merge",
         "GITHUB_ACTOR": APP,
         "GITHUB_TRIGGERING_ACTOR": APP,
         "JOB_WORKFLOW_REF": ci_runner_trust.EXECUTOR,
