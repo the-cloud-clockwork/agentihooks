@@ -1,0 +1,25 @@
+rules:
+  - id: swarm-readiness-overlap
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Probe.check refuses a readiness caller solely because another Redis ping is running.
+      Concurrent healthy readiness requests then receive unavailable. Share the running
+      ping outcome and wait within each request deadline, retaining ownership until exit.
+    paths:
+      include:
+        - /scripts/swarm_v2/api/readiness.py
+        - swarm-readiness-overlap.py
+    patterns:
+      - pattern-inside: |
+          class Probe(...):
+              ...
+              def check(...):
+                  ...
+      - pattern-either:
+          - pattern: |
+              if not $SELF.running.acquire(blocking=False):
+                  return False
+          - pattern: |
+              if not $SELF.running.acquire(False):
+                  return False
