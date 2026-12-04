@@ -9,7 +9,8 @@ import yaml
 def render(chart: Path, values: dict[str, str]) -> subprocess.CompletedProcess[str]:
     command = ["helm", "template", "backup-proof", str(chart)]
     for key, value in values.items():
-        command.extend(["--set-string", f"{key}={value}"])
+        option = "--set" if value in ("true", "false") else "--set-string"
+        command.extend([option, f"{key}={value}"])
     return subprocess.run(command, capture_output=True, text=True, check=False)
 
 
@@ -21,50 +22,69 @@ def jobs(result: subprocess.CompletedProcess[str]) -> list[dict[str, Any]]:
 def configured_job(chart: Path, values: dict[str, str]) -> dict[str, Any]:
     rendered = jobs(render(chart, values))
     assert len(rendered) == 1, "enabled backup must render exactly one CronJob"
-    job = rendered[0]
-    spec = job["spec"]
+    spec = rendered[0]["spec"]
     assert spec["schedule"] == "17 */6 * * *"
     assert spec["concurrencyPolicy"] == "Forbid"
     pod = spec["jobTemplate"]["spec"]["template"]["spec"]
     assert pod["restartPolicy"] == "Never"
     assert pod["automountServiceAccountToken"] is False
     assert pod["securityContext"]["runAsNonRoot"] is True
-    capture = pod["initContainers"][0]
-    upload = pod["containers"][0]
+    assert [item["name"] for item in pod["initContainers"]] == ["capture", "configure-store", "upload"]
+    capture, configure, upload = pod["initContainers"]
+    expire = pod["containers"][0]
+    assert expire["name"] == "expire"
     assert capture["image"].endswith(":release")
-    assert upload["image"].startswith("minio/mc:")
-    for container in (capture, upload):
+    for container in (capture, configure, upload, expire):
         security = container["securityContext"]
         assert security["allowPrivilegeEscalation"] is False
         assert security["capabilities"]["drop"] == ["ALL"]
         assert container["resources"]["requests"]["cpu"]
         assert container["resources"]["requests"]["memory"]
-        assert container["volumeMounts"][0]["name"] == "archive"
+    for container in (configure, upload, expire):
+        assert container["image"].startswith("minio/mc:")
+        assert container["command"] == ["mc"]
+        assert container["args"][:2] == ["--config-dir", "/client-config"]
     capture_env = {item["name"]: item for item in capture["env"]}
     assert capture_env["AGENTIHOOKS_BUS_CREDENTIALS"]["valueFrom"]["secretKeyRef"] == {
         "name": "backup-bus",
         "key": "nats.creds",
     }
     assert set(capture_env) == {"AGENTIHOOKS_BUS_URL", "AGENTIHOOKS_BUS_CREDENTIALS"}
-    upload_env = {item["name"]: item for item in upload["env"]}
-    expected = {
-        "BACKUP_ENDPOINT": "http://minio:9000",
-        "BACKUP_BUCKET": "swarm-backups",
-        "BACKUP_PREFIX": "jetstream",
-        "BACKUP_RETENTION": "14d",
-    }
-    for name, value in expected.items():
-        assert upload_env[name]["value"] == value
+    configure_env = {item["name"]: item for item in configure["env"]}
+    assert configure_env["BACKUP_ENDPOINT"]["value"] == "http://minio:9000"
     for name, key in (("BACKUP_ACCESS_KEY", "access-key"), ("BACKUP_SECRET_KEY", "secret-key")):
-        assert upload_env[name]["valueFrom"]["secretKeyRef"] == {
+        assert configure_env[name]["valueFrom"]["secretKeyRef"] == {
             "name": "backup-object-store",
             "key": key,
         }
+    for container in (upload, expire):
+        env = {item["name"]: item for item in container["env"]}
+        assert env["BACKUP_BUCKET"]["value"] == "swarm-backups"
+        assert env["BACKUP_PREFIX"]["value"] == "jetstream"
+    upload_env = {item["name"]: item for item in upload["env"]}
+    assert upload_env["CAPTURE_ID"]["valueFrom"]["fieldRef"]["fieldPath"] == "metadata.uid"
+    assert configure["args"][2:] == [
+        "alias",
+        "set",
+        "backup",
+        "$(BACKUP_ENDPOINT)",
+        "$(BACKUP_ACCESS_KEY)",
+        "$(BACKUP_SECRET_KEY)",
+    ]
+    assert upload["args"][2:] == ["mirror", "/archive/data", "backup/$(BACKUP_BUCKET)/$(BACKUP_PREFIX)/$(CAPTURE_ID)/"]
+    assert expire["args"][2:] == [
+        "rm",
+        "--recursive",
+        "--force",
+        "--older-than",
+        "14d",
+        "backup/$(BACKUP_BUCKET)/$(BACKUP_PREFIX)/",
+    ]
     assert "capture(" in capture["args"][0]
     assert "credentials_from" in capture["args"][0]
-    assert "mc mirror" in upload["args"][0]
-    assert "--older-than" in upload["args"][0]
-    assert "capture-id" in upload["args"][0]
+    assert "manifest.digest" in capture["args"][0]
+    assert capture["volumeMounts"][0] == {"name": "archive", "mountPath": "/archive"}
+    assert upload["volumeMounts"][0] == {"name": "archive", "mountPath": "/archive", "readOnly": True}
     assert any(item["name"] == "archive" and "emptyDir" in item for item in pod["volumes"])
     return capture_env
 
