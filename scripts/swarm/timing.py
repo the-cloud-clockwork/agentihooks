@@ -25,7 +25,7 @@ PASS: ContextVar[dict[str, Any] | None] = ContextVar("tick_pass", default=None)
 STORE: ContextVar[Any] = ContextVar("tick_store", default=None)
 SWARM: ContextVar[str | None] = ContextVar("tick_swarm", default=None)
 BEFORE_STEP = ContextVar("tick_before_step", default=None)
-ON_FAILURE = ContextVar("tick_failure", default=None)
+ON_FAILURE: ContextVar[Callable[[str, BaseException], None] | None] = ContextVar("tick_failure", default=None)
 AGENT = ContextVar("tick_agent", default=None)
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = ("scripts", "hooks", "tests")
