@@ -196,3 +196,7 @@ def report(records: list[dict]) -> dict:
         "final": final,
         "contract_met": clean and not (unsettled or final["duplicate_claims"] or lost),
     }
+
+
+def restore_report(records: list[dict]) -> dict:
+    raise NotImplementedError
