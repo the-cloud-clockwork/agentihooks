@@ -1,13 +1,22 @@
+import argparse
 import importlib
+import json
 from collections.abc import Iterator
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
 
-from scripts import ci_requeue
-from scripts.swarm import merge_queue, queue_priority, queue_record
+from scripts import ci_queue_retry, ci_requeue
+from scripts.hive import create_github
+from scripts.review import gate as review
+from scripts.swarm import cli, merge_queue, queue_priority, queue_record
 from scripts.swarm.store import RedisStore
+from scripts.tick.adapters import github
+from scripts.tick.deadline import Deadline
+from scripts.tick.ports.source_control import ChangeRef, QueueEntry
 from tests.swarm.test_merge_queue import swarm_of
 from tests.swarm.test_merge_queue_priority import URL, FakeQueue
 
@@ -102,3 +111,107 @@ def test_zero_limit_skips_the_read_and_scoped_limits_restore() -> None:
         assert admission.enqueue(read, mutate) == {"queued": True}
     assert admission.enqueue(read, mutate)["waiting"]
     assert mutate.call_count == 2
+
+
+@pytest.mark.parametrize("count", [1, 2])
+def test_cli_queue_obeys_configured_room(
+    queue: FakeQueue, count: int, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    queue.entries = queue.entries[:count]
+    store = SimpleNamespace(config=lambda slug: SimpleNamespace(merge_groups=2))
+    graph = merge_queue.graphql
+    monkeypatch.setattr(merge_queue, "graphql", lambda query, variables, run: graph(query, variables, queue.run))
+    monkeypatch.setattr(cli, "_hotfix_master", lambda *args: True)
+    monkeypatch.setattr(cli, "_me", lambda *args: None)
+    monkeypatch.setattr(review, "queue_admit", lambda *args: None)
+    monkeypatch.setattr(queue_record, "Journal", lambda *args, **kwargs: None)
+    monkeypatch.setattr(queue_priority, "automatic", lambda *args: {})
+    cli.cmd_merge(store, argparse.Namespace(action="queue", slug="sw", url=URL))
+    result = json.loads(capsys.readouterr().out)
+    assert bool(result.get("waiting")) == (count == 2)
+    assert queue.mutations == ([] if count == 2 else [("queue", 9)])
+
+
+@pytest.mark.parametrize("count", [1, 2])
+def test_tick_enqueue_waits_without_claiming_an_entry(
+    count: int, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    written: list[dict[str, Any]] = []
+
+    def graph(self: Any, query: str, variables: dict[str, Any], deadline: Deadline) -> dict[str, Any]:
+        deadline.live()
+        if query == github._PULL:
+            return {"repository": {"mergeQueue": {"id": "Q"}, "pullRequest": {"id": "P9", "headRefOid": "head9"}}}
+        if "entries(" in query:
+            return {"resource": {"repository": {"mergeQueue": {"entries": {"nodes": [{"state": "QUEUED"}] * count}}}}}
+        written.append(variables)
+        return {"enqueuePullRequest": {"mergeQueueEntry": {"position": 2}}}
+
+    monkeypatch.setattr(github.GitHubSourceControl, "_graphql", graph)
+    provider = github.GitHubSourceControl("o/r", tmp_path, "dev")
+    reference = ChangeRef("o/r", 9)
+    if count == 2:
+        with pytest.raises(RuntimeError, match="waiting"):
+            provider.enqueue(reference, deadline=Deadline.after(10))
+    else:
+        assert provider.enqueue(reference, deadline=Deadline.after(10)) == QueueEntry(reference, 2)
+    assert written == ([] if count == 2 else [{"id": "P9", "head": "head9"}])
+
+
+@pytest.mark.parametrize("count", [1, 2])
+def test_hive_enqueue_reports_the_hold(count: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    written: list[list[str]] = []
+
+    def gh(run: Any, argv: list[str], **kwargs: Any) -> str:
+        query = next(word[6:] for word in argv if word.startswith("query="))
+        if query == create_github.PULL:
+            return json.dumps({"id": "P9", "headRefOid": "head9", "mergeQueueEntry": None})
+        if "entries(" in query:
+            return json.dumps(
+                {"resource": {"repository": {"mergeQueue": {"entries": {"nodes": [{"state": "QUEUED"}] * count}}}}}
+            )
+        written.append(argv)
+        return "{}"
+
+    monkeypatch.setattr(create_github, "gh", gh)
+    if count == 2:
+        with pytest.raises(RuntimeError, match="waiting"):
+            create_github.enqueue(Mock(), URL)
+    else:
+        create_github.enqueue(Mock(), URL)
+    assert len(written) == (0 if count == 2 else 1)
+
+
+@pytest.mark.parametrize("count", [1, 2])
+def test_ci_retry_enqueue_obeys_the_common_hold(count: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    written: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        ci_queue_retry,
+        "pull_state",
+        lambda *args: {
+            "id": "P9",
+            "state": "OPEN",
+            "isInMergeQueue": False,
+            "commits": {"nodes": [{"commit": {"oid": "head9"}}]},
+        },
+    )
+
+    def api(*args: str) -> str:
+        query = next(word[6:] for word in args if word.startswith("query="))
+        if "entries(" in query:
+            return json.dumps(
+                {
+                    "data": {
+                        "resource": {
+                            "repository": {"mergeQueue": {"entries": {"nodes": [{"state": "QUEUED"}] * count}}}
+                        }
+                    }
+                }
+            )
+        written.append(args)
+        return json.dumps({"data": {"enqueuePullRequest": {"mergeQueueEntry": {"id": "E9"}}}})
+
+    monkeypatch.setattr(ci_queue_retry, "_api", api)
+    result = getattr(ci_queue_retry, "enqueue")("o/r", 9, "head9")
+    assert bool(result.get("waiting")) == (count == 2)
+    assert len(written) == (0 if count == 2 else 1)
