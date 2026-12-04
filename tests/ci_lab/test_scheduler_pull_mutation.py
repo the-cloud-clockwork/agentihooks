@@ -2,6 +2,7 @@ import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from unittest.mock import Mock
 from typing import Any
 
 import pytest
@@ -202,12 +203,12 @@ def test_mutation_load_class_keeps_the_queue_boundary(tier: int, kind: str, expe
 @pytest.mark.feature("lab-pull-mutation-capacity")
 def test_mutation_leases_carry_the_graded_merge_commit(lab: Callable[..., Run]) -> None:
     stats, mutant = unit(2, "stats"), unit(3, "mutant")
-    found = replace(
-        plan({"mutation-stats": (stats,), "mutation": (mutant,)}),
-        graded_commit=HEAD_M,
-    )
+    found = plan({"mutation-stats": (stats,), "mutation": (mutant,)})
     run = lab({HEAD_A: found})
+    run.engine.ports = replace(run.engine.ports, merges=Mock(return_value=(HEAD_M, found.grader)))
     run.push(HEAD_A, lane="pr-1", event="pull_request", action="synchronize")
+    held = run.lab.inbox.pending[-1]
+    run.lab.inbox.pending[-1] = replace(held, event=replace(held.event, pull_number=41))
     run.tick(1000)
 
     assert [(grant.job, grant.graded_commit) for grant in run.lease(slots=2)] == [
