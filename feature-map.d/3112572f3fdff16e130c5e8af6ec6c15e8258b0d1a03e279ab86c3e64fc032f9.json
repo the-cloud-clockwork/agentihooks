@@ -9,6 +9,8 @@
     "tests/test_ci_runner_trust.py::test_the_admit_command_falls_back_to_hosted_without_proof",
     "tests/test_ci_runner_trust.py::test_the_admit_command_falls_back_to_hosted_without_an_event_object",
     "tests/test_ci_runner_trust.py::test_the_admit_command_falls_back_to_hosted_without_the_protected_actor_list",
-    "tests/test_ci_runner_trust.py::test_the_admit_command_falls_back_to_hosted_when_a_variable_is_missing"
+    "tests/test_ci_runner_trust.py::test_the_admit_command_falls_back_to_hosted_when_a_variable_is_missing",
+    "tests/test_ci_runner_trust.py::test_the_admit_command_reads_the_pushed_ref_of_a_queue_push",
+    "tests/test_ci_runner_trust.py::test_the_admit_command_reads_no_working_directory_file_without_an_event_path"
   ]
 }

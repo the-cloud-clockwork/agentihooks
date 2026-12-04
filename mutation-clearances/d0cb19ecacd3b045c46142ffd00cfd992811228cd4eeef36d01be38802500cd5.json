@@ -1,0 +1,6 @@
+{
+  "scripts/ci_runner_trust.py:scripts.ci_runner_trust.x__executor_call:42a2f90e74b411bc62be0eac369ed8ff0b0d2e103eb0c69140fc300f894b1823": {
+    "reader": "standards_reader",
+    "reason": "cast is an identity at runtime, so cast(None, job.get(\"with\") or {}) returns the same mapping and _executor_call cannot observe the difference."
+  }
+}

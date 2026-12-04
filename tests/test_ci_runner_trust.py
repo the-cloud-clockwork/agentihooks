@@ -587,6 +587,8 @@ def test_the_call_budget_bounds_api_reads(monkeypatch: pytest.MonkeyPatch) -> No
     assert decide(source()) == ("anton-oss-light", "admitted")
     spent = "provenance could not be proven: ValueError('the API call budget is spent')"
     assert decide(source(triggering_actor="agenticore-app[bot]")) == ("ubuntu-latest", spent)
+    monkeypatch.setattr(ci_runner_trust, "CALL_BUDGET", 2)
+    assert decide(source(triggering_actor="agenticore-app[bot]")) == ("anton-oss-light", "admitted")
 
 
 @pytest.mark.feature("runner-trust-admission-queue-provenance")
@@ -757,6 +759,7 @@ def test_a_queue_push_reaches_the_home_lab_only_through_merged_trusted_pull_requ
 def test_the_protected_executor_contract_passes() -> None:
     assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: executor()}, ACTORS) == []
     assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: {**executor(), "name": "Renamed"}}, ACTORS) == []
+    assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: ci_runner_trust.executor_contract()}, ACTORS) == []
 
 
 @pytest.mark.feature("runner-trust-executor-contract")
@@ -1086,15 +1089,62 @@ def test_the_admit_command_falls_back_to_hosted_without_the_protected_actor_list
         ("GITHUB_TRIGGERING_ACTOR", "the run names no actor or triggering actor"),
         ("JOB_WORKFLOW_REF", f"the executor runs as an unnamed workflow, not {ci_runner_trust.EXECUTOR}"),
         ("POOL", "pool '' is not light, standard or batch"),
+        ("GH_TOKEN", "provenance could not be proven: PermissionError('the admission holds no App token')"),
     ],
 )
 def test_the_admit_command_falls_back_to_hosted_when_a_variable_is_missing(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], missing: str, reason: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], missing: str, reason: str
 ) -> None:
+    def refuse(request: urllib.request.Request, timeout: float) -> object:
+        raise AssertionError(f"admission without a token asked {request.full_url}")
+
+    monkeypatch.setattr(urllib.request, "urlopen", refuse)
     event = json.dumps({"pull_request": pull(7, "nestorcolt")})
     outputs, repository, commit = admit_in(tmp_path, event, "", missing)
     assert outputs == f"runner=ubuntu-latest\nrepository={repository}\ncommit={commit}\n"
     assert capsys.readouterr().out == f"Admission: ubuntu-latest for {repository} at {commit}: {reason}\n"
+
+
+@pytest.mark.feature("runner-trust-admit-command")
+def test_the_admit_command_reads_the_pushed_ref_of_a_queue_push(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case, answers = queue_push(["nestorcolt", "agenticore-app[bot]"])
+
+    def fake(token: str) -> Callable[[str], tuple[int, object]]:
+        return github(answers)
+
+    monkeypatch.setattr(ci_runner_trust, "_github", fake)
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps(case.payload))
+    environ = {
+        "GITHUB_EVENT_NAME": "push",
+        "GITHUB_EVENT_PATH": str(event),
+        "GITHUB_REPOSITORY": REPOSITORY,
+        "GITHUB_SHA": case.sha,
+        "GITHUB_REF": case.ref,
+        "GITHUB_ACTOR": QUEUE,
+        "GITHUB_TRIGGERING_ACTOR": QUEUE,
+        "JOB_WORKFLOW_REF": ci_runner_trust.EXECUTOR,
+        "POOL": "light",
+        "GH_TOKEN": "installation-value",
+        "GITHUB_OUTPUT": str(tmp_path / "outputs"),
+    }
+    assert ci_runner_trust.admit_command(environ, protect(tmp_path)) == 0
+    outputs = (tmp_path / "outputs").read_text()
+    assert outputs == f"runner=anton-oss-light\nrepository={REPOSITORY}\ncommit={case.sha}\n"
+
+
+@pytest.mark.feature("runner-trust-admit-command")
+def test_the_admit_command_reads_no_working_directory_file_without_an_event_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "XXXX").write_text(json.dumps({"pull_request": pull(7, "nestorcolt")}))
+    outputs, _, _ = admit_in(tmp_path, None, "", "GITHUB_EVENT_PATH")
+    assert outputs == f"runner=ubuntu-latest\nrepository={REPOSITORY}\ncommit={COMMIT}\n"
+    reason = "the event file could not be read"
+    assert capsys.readouterr().out == f"Admission: ubuntu-latest for {REPOSITORY} at {COMMIT}: {reason}\n"
 
 
 def test_protected_loader_reads_only_dev_approvals():
