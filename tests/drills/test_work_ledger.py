@@ -557,7 +557,9 @@ def test_registry_archive_settlement_requires_matching_execution_generation(
     result = compare(before, capture(url, redis))
     expected = "settled" if generation == 1 else "lost"
     assert any(row["kind"] == "live-execution" for row in result[expected])
-    states.delete("archive-one")
+    entry = states.get("drill")
+    assert entry is not None
+    states.update("drill", json.dumps({"executions": {}, "archive_ref": "missing-archive"}).encode(), entry.revision)
     with pytest.raises(ValueError, match="archive"):
         capture(url, redis)
 

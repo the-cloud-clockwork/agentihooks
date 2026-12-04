@@ -40,7 +40,7 @@ async def archived_registry(document: Record, read: Callable[[str], Awaitable[Re
 
 
 def registry_work(swarm: str, rows: Record) -> list[Record]:
-    result = []
+    result: list[Record] = []
     for key, raw in sorted(rows.items()):
         execution = raw.get("execution_id") or key
         fields = {name: raw[name] for name in FIELDS if name in raw}
@@ -70,7 +70,7 @@ async def registry_sources(js: Any, redis: Any, swarms: list[str]) -> dict[str, 
             return None
         return json.loads(await nats_payload.decode(chunk, raw))
 
-    result = {}
+    result: dict[str, list[Record]] = {}
     port = RedisRecords(redis)
     for swarm in swarms:
         if backend == "redis" and port.layout(swarm) == fencing.RECORDS:
