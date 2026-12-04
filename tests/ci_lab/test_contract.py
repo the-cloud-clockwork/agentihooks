@@ -1,5 +1,9 @@
+import ast
+import importlib
+import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -9,6 +13,13 @@ from scripts.ci_lab import __main__ as lab_cli
 from scripts.ci_lab import contract
 
 DOC = Path(__file__).resolve().parents[2] / "docs" / "reference" / "ci-lab.md"
+LAB = Path(contract.__file__).resolve().parent
+SERIES_TABLE = "### Lab series the rules read"
+SETTER = re.compile(r"`([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+)`")
+STALE_SHADOW_CLAIMS = (
+    "no service builds a `Shadow`",
+    "`ci_lab_verdict_mismatch_total` answers from no queue, lease or worker state and stays without samples",
+)
 
 EXPECTED_METRICS = {
     "ci_lab_units_queued": ("class",),
@@ -341,3 +352,43 @@ def test_doc_lists_the_contract() -> None:
         assert f"`{port}`" in text, port
     for command in ("agentihooks ci-lab-scheduler --self-test", "agentihooks ci-lab-worker --self-test"):
         assert command in text, command
+
+
+def _series_rows() -> list[tuple[str, str]]:
+    section = DOC.read_text().split(SERIES_TABLE, 1)[1].split("\n#", 1)[0]
+    rows = [line.split("|")[1:-1] for line in section.splitlines() if line.startswith("| `")]
+    return [(cells[0], cells[2]) for cells in rows]
+
+
+def _top_classes(path: Path) -> set[str]:
+    return {node.name for node in ast.parse(path.read_text()).body if isinstance(node, ast.ClassDef)}
+
+
+def _lab_attribute(dotted: str) -> object:
+    parts = dotted.removeprefix("scripts.ci_lab.").split(".")
+    if importlib.util.find_spec(f"scripts.ci_lab.{parts[0]}") is None:
+        homes = [path.stem for path in sorted(LAB.glob("*.py")) if parts[0] in _top_classes(path)]
+        assert len(homes) == 1, (dotted, homes)
+        parts = [homes[0], *parts]
+    owner: object = importlib.import_module(f"scripts.ci_lab.{parts[0]}")
+    for part in parts[1:]:
+        assert hasattr(owner, part), dotted
+        owner = getattr(owner, part)
+    return owner
+
+
+@pytest.mark.feature("lab-reference-series-setters")
+def test_the_lab_series_table_names_a_lab_setter_for_each_contract_series_and_no_stale_shadow_claim() -> None:
+    rows = _series_rows()
+    assert rows
+    series = [name for cell, _ in rows for name in contract.METRIC_NAME.findall(cell)]
+    assert len(series) == len(set(series)), series
+    assert set(series) <= set(contract.METRICS), series
+    for cell, setters in rows:
+        names = SETTER.findall(setters)
+        assert names, cell
+        for name in names:
+            assert callable(_lab_attribute(name)), name
+    page = " ".join(DOC.read_text().split())
+    for claim in STALE_SHADOW_CLAIMS:
+        assert claim not in page, claim
