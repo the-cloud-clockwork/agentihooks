@@ -155,9 +155,12 @@ def control_component(document: dict) -> str:
 def control_problems(chart: str) -> list[str]:
     expected = {key: f"{suffix[1:]}-first" for (_, suffix), key in CONTROL_PODS.items()}
     classes = [arg for key, name in expected.items() for arg in ("--set", f"{key}.priorityClassName={name}")]
-    unset = documents(chart, *ENABLED)
-    configured = documents(chart, *ENABLED, *classes)
+    extra = ["-f", f"{chart}/ci/kind-workers.yaml", *ENABLED]
+    unset = documents(chart, *extra)
+    configured = documents(chart, *extra, *classes)
     found = unset_problems("control", unset)
+    if not any(d["kind"] == "ConfigMap" and d["metadata"]["name"].endswith("-pod-policy") for d in configured):
+        found.append("the control release renders no controller runtime worker pod policy to compare")
     carried = {control_component(d): pod_spec(d).get("priorityClassName") for d in configured if control_component(d)}
     if carried != expected:
         found.append(f"control pods carry priority classes {carried}, expected {expected}")
