@@ -201,7 +201,7 @@ class _WriteIndex:
 
 def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words: str) -> bool:
     graph = project(doc)[0]
-    op = _planned(doc, op, graph)
+    op = _planned(doc, op)
     target: str = op["target"]
     index = _WriteIndex(doc, target, graph)
     if not selector(target) and target not in graph:
@@ -238,16 +238,17 @@ def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words
     return True
 
 
-def _planned(doc: dict[str, Any], op: dict[str, Any], graph: dict[str, Any]) -> dict[str, Any]:
+def _planned(doc: dict[str, Any], op: dict[str, Any]) -> dict[str, Any]:
     """The op with a focus sent on a plan lane task moved onto the work that task plans: the task it enhances, else its
     phase. Focus coverage follows ancestry, where the tasks a planner adds hang under the phase and never under its plan
-    task, so the focus keeps covering them once the plan task is done."""
+    task, so the focus keeps covering them once the plan task is done. Only a plan lane task pays for the projection."""
     if op["verb"] != "focus":
         return op
     task_id = op["target"].removeprefix("tasks/")
     task: dict[str, Any] = next((row for row in doc.get("tasks", []) if row["id"] == task_id), {})
     if task.get("lane") != "plan":
         return op
+    graph = project(doc)[0]
     nodes = [
         f"{kind}/{name}" for kind, name in (("tasks", task.get("enhances")), ("phases", task.get("phase"))) if name
     ]
@@ -354,10 +355,9 @@ def _clear(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, wor
     target: str = op["target"]
     rows: list[dict[str, Any]] = doc.get("freezes", [])
     index = _WriteIndex(doc)
-    graph = project(doc)[0]
-    focus: str = _planned(doc, {"verb": "focus", "target": target}, graph)["target"]
+    focus: str = _planned(doc, {"verb": "focus", "target": target})["target"]
     gone = [row for row in rows if _cleared(row, target, focus)]
-    if not gone and not selector(target) and target not in graph:
+    if not gone and not selector(target) and target not in project(doc)[0]:
         ctx.refused.append(f"{op['op']} refused: target {target} does not exist")
         return False
     guard = next((row for row in gone if row.get("locked") and not _released(row, doc, op, by, words, index)), None)
