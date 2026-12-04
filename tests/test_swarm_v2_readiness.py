@@ -70,8 +70,11 @@ def test_readiness_redis_uses_bounded_sockets_without_retries(failure: bool, mon
     pool.disconnect.assert_called_once_with()
 
 
+@pytest.mark.parametrize(("coordination", "remaining", "elapsed"), [(1.5, 2.5, 4), (3.75, 0.25, 4)])
 @pytest.mark.feature("controller-busy-node-probes")
-def test_readiness_deadline_covers_stalled_setup_without_spawning_more_checks(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_readiness_deadline_covers_stalled_setup_without_spawning_more_checks(
+    monkeypatch: pytest.MonkeyPatch, coordination: float, remaining: float, elapsed: float
+) -> None:
     clock = [0.0]
     workers: list["Worker"] = []
     immediate = [False]
@@ -107,18 +110,18 @@ def test_readiness_deadline_covers_stalled_setup_without_spawning_more_checks(mo
 
     def acquire(*, timeout: float) -> bool:
         assert timeout == 4
-        clock[0] += 1.5
+        clock[0] += coordination
         return running.acquire(timeout=timeout)
 
     monkeypatch.setattr(api.readiness, "running", SimpleNamespace(acquire=acquire, release=running.release))
     assert api.route("GET", health.READY_PATH, "", None) == (503, {"redis": "unavailable"})
-    assert clock[0] == 4
+    assert clock[0] == elapsed
     assert len(workers) == 1
-    assert workers[0].waits == [2.5]
+    assert workers[0].waits == [remaining]
     assert api.route("GET", health.READY_PATH, "", None) == (503, {"redis": "unavailable"})
-    assert clock[0] == 8
+    assert clock[0] == elapsed * 2
     assert len(workers) == 1
-    assert workers[0].waits == [2.5, 2.5]
+    assert workers[0].waits == [remaining, remaining]
     ping.assert_not_called()
     assert api.route("GET", health.LIVE_PATH, "", None)[0] == 200
 
@@ -126,7 +129,7 @@ def test_readiness_deadline_covers_stalled_setup_without_spawning_more_checks(mo
     ping.assert_called_once_with(checker.store.redis)
     assert api.route("GET", health.READY_PATH, "", None) == (503, {"redis": "unavailable"})
     assert len(workers) == 1
-    assert workers[0].waits == [2.5, 2.5, 2.5]
+    assert workers[0].waits == [remaining, remaining, remaining]
     workers[0].alive = False
     immediate[0] = True
 
@@ -145,7 +148,7 @@ def test_overlapping_readiness_calls_share_one_ping(
 
     started = threading.Event()
     release = threading.Event()
-    second_entered = threading.Event()
+    joined_or_returned = threading.Event()
     second_returned = threading.Event()
     responses: dict[int, object] = {}
     active = 0
@@ -167,6 +170,24 @@ def test_overlapping_readiness_calls_share_one_ping(
             with tracking:
                 active -= 1
 
+    class Worker:
+        def __init__(self, *, target: Callable[[], None], daemon: bool) -> None:
+            self.thread = threading.Thread(target=target, daemon=daemon)
+
+        def start(self) -> None:
+            self.thread.start()
+
+        def is_alive(self) -> bool:
+            return self.thread.is_alive()
+
+        def join(self, *, timeout: float) -> None:
+            if threading.current_thread() is second:
+                joined_or_returned.set()
+            self.thread.join(timeout)
+
+    monkeypatch.setattr(
+        readiness, "threading", SimpleNamespace(Lock=threading.Lock, Thread=Worker, Event=threading.Event)
+    )
     pool = Mock()
     pool_factory = Mock(return_value=pool)
     redis_client = Mock()
@@ -178,11 +199,10 @@ def test_overlapping_readiness_calls_share_one_ping(
     api = health.HealthAPI(checker)
 
     def request(index: int) -> None:
-        if index == 1:
-            second_entered.set()
         responses[index] = api.readiness.check() if direct else api.route("GET", health.READY_PATH, "", None)
         if index == 1:
             second_returned.set()
+            joined_or_returned.set()
 
     first = threading.Thread(target=request, args=(0,), daemon=True)
     second = threading.Thread(target=request, args=(1,), daemon=True)
@@ -190,8 +210,8 @@ def test_overlapping_readiness_calls_share_one_ping(
     try:
         assert started.wait(10)
         second.start()
-        assert second_entered.wait(10)
-        assert not second_returned.wait(0.1), responses
+        assert joined_or_returned.wait(10)
+        assert not second_returned.is_set(), responses
     finally:
         release.set()
         first.join(10)
@@ -318,18 +338,21 @@ def test_overlapping_readiness_deadlines_keep_the_worker_until_exit(monkeypatch:
     assert available.call_count == 2
 
 
+@pytest.mark.parametrize(("now", "timeout"), [(11, 3), (13.75, 0.25), (15, 0)])
 @pytest.mark.feature("controller-busy-node-probes")
-def test_readiness_coordination_wait_uses_the_request_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_readiness_coordination_wait_uses_the_request_deadline(
+    monkeypatch: pytest.MonkeyPatch, now: float, timeout: float
+) -> None:
     probe = readiness.Probe(Mock())
     running = Mock()
     running.acquire.return_value = False
     monkeypatch.setattr(probe, "running", running)
-    monkeypatch.setattr(readiness, "monotonic", Mock(side_effect=[10, 11]))
+    monkeypatch.setattr(readiness, "monotonic", Mock(side_effect=[10, now]))
     threads = Mock()
     monkeypatch.setattr(readiness, "threading", SimpleNamespace(Thread=threads))
 
     assert probe.check() is False
-    running.acquire.assert_called_once_with(timeout=3)
+    running.acquire.assert_called_once_with(timeout=timeout)
     running.release.assert_not_called()
     threads.assert_not_called()
 
