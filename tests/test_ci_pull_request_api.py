@@ -531,10 +531,10 @@ def _counted(
     return probe(path, *args, **options)
 
 
-def _counting(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+def _counting(patch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     probes: list[tuple[str, str]] = []
     for name in ("stat", "lstat", "access"):
-        monkeypatch.setattr(os, name, partial(_counted, probes, name, getattr(os, name)))
+        patch.setattr(os, name, partial(_counted, probes, name, getattr(os, name)))
     return probes
 
 
@@ -596,6 +596,7 @@ def test_repeated_native_steps_probe_the_same_paths_once() -> None:
     twice, twice_probes = _step_probes(runs + runs)
     assert twice == once + once
     assert twice_probes == once_probes
+    assert str(ROOT / "python") in {path for _, path in once_probes}
 
 
 @pytest.mark.parametrize(
