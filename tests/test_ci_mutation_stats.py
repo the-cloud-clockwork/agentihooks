@@ -92,7 +92,7 @@ def test_a_part_collected_for_another_commit_or_selection_is_stale(tmp_path):
 
 
 @pytest.mark.feature("mutation-stats-bounded-handoff")
-def test_the_shared_stats_are_the_merged_list_bytes_in_part_file_order(tmp_path):
+def test_the_shared_stats_are_the_merged_list_bytes_in_part_file_order(tmp_path: Path) -> None:
     work = tmp_path / "work"
     folder = work / "parts"
     for index in range(11):
@@ -107,7 +107,7 @@ def test_the_shared_stats_are_the_merged_list_bytes_in_part_file_order(tmp_path)
 
 @pytest.mark.feature("mutation-stats-bounded-handoff")
 @pytest.mark.parametrize("change", ["absent", "empty", "stale", "missing", "split"])
-def test_the_shared_stats_refuse_what_load_parts_refuses_and_leave_no_file(tmp_path, change):
+def test_the_shared_stats_refuse_what_load_parts_refuses_and_leave_no_file(tmp_path: Path, change: str) -> None:
     work = tmp_path / "work"
     folder = work / "parts"
     for index in range(3):
@@ -137,9 +137,12 @@ def test_the_shared_stats_refuse_what_load_parts_refuses_and_leave_no_file(tmp_p
         '[{"a": 1}]',
         '[{"a": "]", "b": [1, {"c": ", "}]}, {}, {"d": 2.5e-3}]',
         '\n[\n  {"x": [ ]} ,\n\t{"y": null}\n]\n',
+        '[{},{"a":1}]',
     ],
 )
-def test_reading_shared_stats_yields_what_json_loads_reads(tmp_path, monkeypatch, chunk, text):
+def test_reading_shared_stats_yields_what_json_loads_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, chunk: int, text: str
+) -> None:
     monkeypatch.setattr("scripts.ci_mutation.stats.SHARED_CHUNK", chunk)
     path = tmp_path / "shared.json"
     path.write_text(text)
@@ -147,23 +150,38 @@ def test_reading_shared_stats_yields_what_json_loads_reads(tmp_path, monkeypatch
 
 
 @pytest.mark.feature("mutation-stats-bounded-handoff")
-@pytest.mark.parametrize("text", ["", " ", "[", "[{}", '[{"a": }]', "[{} {}]", "[{},"])
-def test_reading_shared_stats_refuses_what_json_loads_refuses(tmp_path, monkeypatch, text):
+@pytest.mark.parametrize(
+    ("text", "error"),
+    [
+        ("", "Expecting value: line 1 column 1 (char 0)"),
+        (" ", "Expecting value: line 1 column 1 (char 0)"),
+        ("[", "Expecting value: line 1 column 1 (char 0)"),
+        ("[{}", "Expecting value: line 1 column 1 (char 0)"),
+        ('[{"a": }]', "Expecting value: line 1 column 7 (char 6)"),
+        ("[{} {}]", "Expecting ',' delimiter: line 1 column 1 (char 0)"),
+        ("[{},", "Expecting value: line 1 column 1 (char 0)"),
+    ],
+)
+def test_reading_shared_stats_refuses_what_json_loads_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str, error: str
+) -> None:
     monkeypatch.setattr("scripts.ci_mutation.stats.SHARED_CHUNK", 2)
     path = tmp_path / "shared.json"
     path.write_text(text)
     with pytest.raises(json.JSONDecodeError):
         json.loads(text)
-    with pytest.raises(json.JSONDecodeError):
+    with pytest.raises(json.JSONDecodeError) as refused:
         list(read_shared(path))
+    assert str(refused.value) == error
 
 
 @pytest.mark.feature("mutation-stats-bounded-handoff")
-def test_reading_shared_stats_refuses_a_file_that_is_not_a_list(tmp_path):
+def test_reading_shared_stats_refuses_a_file_that_is_not_a_list(tmp_path: Path) -> None:
     path = tmp_path / "shared.json"
     path.write_text("{}")
-    with pytest.raises(json.JSONDecodeError, match="Expecting '\\['"):
+    with pytest.raises(json.JSONDecodeError) as refused:
         list(read_shared(path))
+    assert str(refused.value) == "Expecting '[': line 1 column 1 (char 0)"
 
 
 def _wide_part(index):
