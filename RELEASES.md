@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1385 · 2026-12-04
+
+### 2026-12-04 · 45028a9b1dac · #14105 · @agenticore-app
+
+**Master loop tick step delivers the master seat's computed loop duties**
+
+This change adds the master loop tick step, which every twenty minutes sends the master seat a single inbox digest covering ready focus records, urgent tasks, focused pull request blockers, green unqueued focused or urgent pull requests, and pull request tasks whose owner is gone. It also extends the tick inbox port with an optional item_id so a retried send after an accepted write does not duplicate the item. This gives the master seat a reliable, de-duplicated summary of what needs attention without manual polling, closing out issue #14102.
+
 ## v2.17.1384 · 2026-12-04
 
 ### 2026-12-04 · ea90c7ba45d1 · #14979 · @agenticore-app
