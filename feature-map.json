@@ -18119,7 +18119,7 @@
       "id": "mutation-stats-timing-report",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-startup-measure",
-      "behaviour": "Mutation statistics timing reports retain complete job boundaries and every part, separate inline and matrix routes and attempts, count a single part inline run without the stats cache as collected from its one of one part line and test run phase line, report logged internal phase seconds per phase as the longest part on the inline route, whose parts run in parallel inside the collection step so each phase stays within that step, and as the plain sum on a matrix job, and expose exclusions and unknown intervals.",
+      "behaviour": "Mutation statistics timing reports retain complete job boundaries and every part, separate inline and matrix routes and attempts, count a single part inline run without the stats cache as collected from its one of one part line and test run phase line, report logged internal phase seconds per phase as the longest part on an inline job with more than one part, whose parts run in parallel inside the collection step so each phase stays within that step, and as the plain sum on every other job, and expose exclusions and unknown intervals.",
       "seam": "scripts.ci_budget.mutation_stats.summarize",
       "tests": [
         "tests/test_ci_mutation_stats_timing.py::test_three_complete_records_keep_every_part_and_group_wall_metrics",

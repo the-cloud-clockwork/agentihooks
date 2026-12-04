@@ -2689,12 +2689,13 @@ stats cache, the `Mutation stats part: 1 of 1` line and the `test run` phase
 line; that row leaves `selectors` null. `internal_collection_seconds` holds
 seconds per phase, null when the log prints no `Mutation stats phase:` line.
 Each `Mutation stats part:` line starts a part, and a part sums its own phase
-lines. The inline route runs its parts in parallel inside the collection step,
-so each phase reports the longest time one part spent in it and stays within
-that step; the maxima of different phases can come from different parts. A
-matrix job, which carries one part, reports the plain sum. It normalizes
-Actions nested job names, keeps variants and routes separate, records exclusions
-and leaves residual time unattributed. Raw pages, logs, manifests, complete part
-records and the exact semantic comparison command and output remain in the task
-proof folder. No pool expansion, test narrowing, statistics schema change or
-weakened verdict supplies the measured reduction.
+lines. An inline job with more than one part runs them in parallel inside the
+collection step, so each phase reports the longest time one part spent in it
+and stays within that step; the maxima of different phases can come from
+different parts. Every other job, a matrix job or an inline job with one part,
+reports the plain sum. It normalizes Actions nested job names, keeps variants
+and routes separate, records exclusions and leaves residual time unattributed.
+Raw pages, logs, manifests, complete part records and the exact semantic
+comparison command and output remain in the task proof folder. No pool
+expansion, test narrowing, statistics schema change or weakened verdict supplies
+the measured reduction.
