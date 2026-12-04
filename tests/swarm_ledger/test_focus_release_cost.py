@@ -173,6 +173,21 @@ def test_large_ledger_clears_one_named_locked_focus_within_budget() -> None:
 
 
 @pytest.mark.feature("ledger-focus-release-write-cost")
+def test_a_clear_outside_the_plan_lane_projects_the_ledger_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    projected: list[int] = []
+    real = ledger_freezes.project
+
+    def counted(doc: dict[str, Any]) -> tuple[dict[str, Any], set[Any]]:
+        projected.append(len(doc["tasks"]))
+        return real(doc)
+
+    monkeypatch.setattr(ledger_freezes, "project", counted)
+    ctx = write(ledger(8), "tasks/t0", "Clear Work item 0 now")
+    assert ctx.refused == []
+    assert projected == [8]
+
+
+@pytest.mark.feature("ledger-focus-release-write-cost")
 def test_a_named_other_locked_title_keeps_the_requested_focus() -> None:
     doc = ledger(8)
     before = deepcopy(doc)
