@@ -52,7 +52,8 @@
     "ba71c6a599ef1a14dd90b1b15cedb8ef682479cd",
     "36cee07047bd0dfe8e8c4acf229c548d377ccd8c",
     "63471a9ec743006a1539796d752693413c3f8d17",
-    "c27a55631c1508edac1ed16b6cd4bb7c5d45e26f"
+    "c27a55631c1508edac1ed16b6cd4bb7c5d45e26f",
+    "bb64b26cbe2c84ae0de01c0f512fda215b53607d"
   ],
   ".github/workflows/gate-protected.yml": [
     "ceb96c5d549c6766bc317390d4278f1d3644edd0",
