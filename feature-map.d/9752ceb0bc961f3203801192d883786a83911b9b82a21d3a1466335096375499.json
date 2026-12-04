@@ -1,0 +1,12 @@
+{
+  "id": "spawn-stall-watch-context-cleanup",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-spawn-stall-context-reset",
+  "behaviour": "Spawn stall watches retire on caller cleanup after copied worker entry without stale failure writes or lost predecessor callbacks.",
+  "seam": "spawn_stall.watch entry and ExitStack cleanup with timing.call failures in retained copied contexts",
+  "tests": [
+    "tests/swarm/test_spawn_stall_context.py::test_same_context_exit_restores_the_previous_handler",
+    "tests/swarm/test_spawn_stall_context.py::test_worker_entry_and_caller_close_retire_inherited_watches",
+    "tests/swarm/test_spawn_stall_context.py::test_closing_an_outer_watch_preserves_the_active_inner_watch"
+  ]
+}
