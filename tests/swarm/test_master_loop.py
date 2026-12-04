@@ -199,7 +199,11 @@ def test_an_ownerless_pull_request_task_is_gone_and_a_closed_one_is_not() -> Non
         held("t2", "p1", "engineer@gone"),
         held("t3", "p1", "engineer@gone", state="claimed"),
     ]
-    pulls = {url("t1"): GREEN, url("t2"): pull(state="MERGED", resolved=True), url("t3"): pull(state="CLOSED")}
+    pulls: dict[str, PullRequest | None] = {
+        url("t1"): GREEN,
+        url("t2"): pull(state="MERGED", resolved=True),
+        url("t3"): pull(state="CLOSED"),
+    }
     found = master_loop.digest(snapshot(ledger(tasks=rows), pulls))
     assert found.gone == (master_loop.Gone("t1", url("t1"), ""),)
 
