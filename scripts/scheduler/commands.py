@@ -177,7 +177,7 @@ def add_cron(
     timezone: str = "UTC",
     now: float | None = None,
 ) -> dict:
-    from scripts.inbox.seats import is_seat
+    from scripts.inbox.seats import is_seat  # pyright: ignore[reportUnknownVariableType]
 
     if isinstance(slot, InboxSlot) and not is_seat(slot.address):
         raise CommandError(SESSION_CRON)

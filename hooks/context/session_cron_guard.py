@@ -2,7 +2,7 @@
 creates it; seat crons and one shot wakes pass."""
 
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from hooks.context.shell_commands import commands
 
@@ -21,13 +21,14 @@ def refusal(payload: dict[str, Any]) -> str | None:
     tool_input = payload.get("tool_input")
     if not isinstance(tool_input, dict):
         return None
+    fields = cast("dict[str, object]", tool_input)
     name = str(payload.get("tool_name")).split("__")[-1].lower()
     if name == "croncreate":
-        refused = tool_input.get("recurring") is not False
+        refused = fields.get("recurring") is not False
     elif name == "cron_add":
-        refused = tool_input.get("target") == "session"
+        refused = fields.get("target") == "session"
     elif name == "bash":
-        refused = _shell(tool_input.get("command") or tool_input.get("cmd"))
+        refused = _shell(fields.get("command") or fields.get("cmd"))
     else:
         refused = False
     return REFUSAL if refused else None
