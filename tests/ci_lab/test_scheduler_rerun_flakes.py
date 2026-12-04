@@ -1,0 +1,145 @@
+"""A test unit the lab scheduler reruns after a failed run: a pass on the rerun grades it flaky and writes one flake row
+per batch test with the unit key as run, which the flake budget counts once from the lab; a red rerun and a pass after a
+lost lease write none."""
+
+import json
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from scripts.ci_lab import expand_tests, flakes, scheduler
+from scripts.ci_lab.objects import flakes_path
+from scripts.ci_lab.retry import Policy
+from scripts.ci_lab.store import Verdict
+from scripts.ci_lab.units import Unit
+from tests import flake_budget
+from tests.ci_lab.test_scheduler import FIRST_TEST, HEAD_A, OTHER_TEST, Run, key, plan
+from tests.ci_lab.test_scheduler import lab as _lab
+
+lab = _lab
+RERUN = Policy(failed=1)
+REPORT: dict[str, Any] = {"flaky": False, "seconds": 3.0, "flakes": []}
+OWN: dict[str, Any] = {
+    "flaky": True,
+    "seconds": 3.0,
+    "flakes": [{"test": FIRST_TEST, "errors": ["E own"], "tracebacks": [], "attempts": 2, "outcome": "flaky"}],
+}
+NOW_S = 1_800_000_000.0
+
+
+def batch() -> Unit:
+    """Return a test unit whose batch holds two tests."""
+    return Unit(expand_tests.KIND, key(expand_tests.KIND, 1), (FIRST_TEST, OTHER_TEST))
+
+
+def rerun(
+    lab: Callable[..., Run],
+    item: Unit,
+    outcome: str,
+    reports: tuple[dict[str, Any] | None, dict[str, Any]] = (REPORT, REPORT),
+) -> Run:
+    """Return a lab whose test unit failed its first run and ended its rerun with the outcome, each run uploading its
+    report of reports, the first none when it is None."""
+    run = lab({HEAD_A: plan({"unit": (item,)})}, retries=RERUN)
+    run.push(HEAD_A)
+    run.tick(1000)
+    (first,) = run.lease()
+    run.finish(first, scheduler.FAILED, reports[0])
+    run.tick(1100)
+    (second,) = run.lease()
+    assert second.job == first.job
+    run.finish(second, outcome, reports[1])
+    run.tick(1200)
+    return run
+
+
+def rerun_rows(item: Unit) -> list[dict[str, Any]]:
+    """Return the flake rows a pass on the unit's first rerun writes, one per batch test."""
+    return [
+        {
+            "test": test,
+            "errors": ["lab attempt 1 failed"],
+            "tracebacks": [],
+            "attempts": 2,
+            "outcome": "flaky",
+            "run": item.key,
+            "run_attempt": 2,
+        }
+        for test in item.members
+    ]
+
+
+def stored_rows(run: Run, item: Unit) -> list[dict[str, Any]]:
+    """Return the rows of the unit's flakes object, the only object under the flakes folder."""
+    assert run.lab.objects.keys("lab/flakes/") == [flakes_path(item.kind, item.key)]
+    return [json.loads(line) for line in run.lab.objects.read(flakes_path(item.kind, item.key)).decode().splitlines()]
+
+
+def kept(run: Run) -> list[str]:
+    """Return every kept failure object left under the uploads folder."""
+    return [path for path in run.lab.objects.keys("lab/uploads/") if path.endswith("/failed.jsonl")]
+
+
+@pytest.mark.feature("lab-rerun-flake-rows")
+def test_a_test_unit_red_on_its_rerun_stores_a_red_verdict_and_writes_no_flake_rows(lab: Callable[..., Run]) -> None:
+    item = batch()
+    run = rerun(lab, item, scheduler.FAILED)
+    assert run.grade(HEAD_A).conclusion == "failure"
+    assert run.store.get(item.kind, item.key) == Verdict(item.kind, item.key, False, False, 3.0)
+    assert run.lab.objects.keys("lab/flakes/") == []
+    assert kept(run) == []
+
+
+@pytest.mark.feature("lab-rerun-flake-rows")
+def test_a_test_unit_whose_lease_is_lost_before_it_passes_writes_no_flake_rows(lab: Callable[..., Run]) -> None:
+    item = batch()
+    run = lab({HEAD_A: plan({"unit": (item,)})}, retries=RERUN)
+    run.push(HEAD_A)
+    run.tick(1000)
+    (first,) = run.lease(ttl_ms=100)
+    assert f"reaped {first.job} pending" in run.tick(1100)
+    (second,) = run.lease()
+    assert second.job == first.job
+    run.finish(second, scheduler.PASSED, REPORT)
+    run.tick(1200)
+    assert run.store.get(item.kind, item.key) == Verdict(item.kind, item.key, True, False, 3.0)
+    assert run.lab.objects.keys("lab/flakes/") == []
+    assert kept(run) == []
+
+
+@pytest.mark.feature("lab-rerun-flake-rows")
+def test_a_test_unit_that_passes_on_its_rerun_is_stored_flaky_with_one_flake_row_per_batch_test(
+    lab: Callable[..., Run],
+) -> None:
+    item = batch()
+    run = rerun(lab, item, scheduler.PASSED)
+    assert run.grade(HEAD_A).conclusion == "success"
+    assert run.store.get(item.kind, item.key) == Verdict(item.kind, item.key, True, True, 3.0)
+    assert stored_rows(run, item) == rerun_rows(item)
+    assert kept(run) == []
+
+
+@pytest.mark.feature("lab-rerun-flake-rows")
+def test_a_rerun_pass_whose_report_carries_its_own_flake_rows_writes_those_rows(lab: Callable[..., Run]) -> None:
+    item = batch()
+    run = rerun(lab, item, scheduler.PASSED, (None, OWN))
+    assert run.store.get(item.kind, item.key) == Verdict(item.kind, item.key, True, True, 3.0)
+    assert stored_rows(run, item) == OWN["flakes"]
+    assert kept(run) == []
+
+
+@pytest.mark.feature("lab-rerun-flake-rows")
+def test_the_flake_budget_counts_each_test_of_a_rerun_flake_once_with_source_lab(
+    lab: Callable[..., Run], tmp_path: Path
+) -> None:
+    item = batch()
+    run = rerun(lab, item, scheduler.PASSED)
+    exported = flakes.export(run.lab.objects, 0.0, tmp_path / "lab")
+    reports = [json.loads(line) for line in exported.read_text().splitlines()]
+    history = flake_budget.gather([], reports, NOW_S, flake_budget.LAB)
+    again = flake_budget.gather(history, reports, NOW_S + 3600, flake_budget.LAB)
+    assert again == [{"test": test, "run": item.key, "at": NOW_S, "source": "lab"} for test in item.members]
+    retried = [{"test": test, "count": 1, "runs": [item.key], "sources": {item.key: "lab"}} for test in item.members]
+    assert flake_budget.budget(again) == {"flaky_tests": 2, "over_budget": [], "retried": retried}

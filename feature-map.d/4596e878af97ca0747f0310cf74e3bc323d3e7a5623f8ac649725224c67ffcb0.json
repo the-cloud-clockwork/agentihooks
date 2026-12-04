@@ -1,0 +1,14 @@
+{
+  "id": "lab-rerun-flake-rows",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-rerun-flake-rows",
+  "behaviour": "A test unit that fails and passes on a rerun the lab retry policy allows is stored flaky, and its flakes object holds one flake row per batch test naming the failed lab attempt, with the unit key as run and the number of runs as attempts and run_attempt; a rerun report that carries its own flake rows writes those rows instead. A test unit red on its rerun stores a red verdict that is not flaky, and a test unit whose lease was lost before it passed stores a verdict that is not flaky; neither writes a flakes object, and no job keeps its failure rows once it ends. The flake budget counts each test of a rerun flake once with source lab.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis and the local object store under a retry policy that reruns a failed unit, scripts.ci_lab.flakes.export and tests.flake_budget.gather and budget",
+  "tests": [
+    "tests/ci_lab/test_scheduler_rerun_flakes.py::test_a_test_unit_red_on_its_rerun_stores_a_red_verdict_and_writes_no_flake_rows",
+    "tests/ci_lab/test_scheduler_rerun_flakes.py::test_a_test_unit_whose_lease_is_lost_before_it_passes_writes_no_flake_rows",
+    "tests/ci_lab/test_scheduler_rerun_flakes.py::test_a_test_unit_that_passes_on_its_rerun_is_stored_flaky_with_one_flake_row_per_batch_test",
+    "tests/ci_lab/test_scheduler_rerun_flakes.py::test_a_rerun_pass_whose_report_carries_its_own_flake_rows_writes_those_rows",
+    "tests/ci_lab/test_scheduler_rerun_flakes.py::test_the_flake_budget_counts_each_test_of_a_rerun_flake_once_with_source_lab"
+  ]
+}
