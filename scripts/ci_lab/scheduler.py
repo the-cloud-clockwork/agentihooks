@@ -49,6 +49,7 @@ from scripts.ci_lab import (
     git_auth,
     interaction,
     lease_api,
+    memory_sink,
     merges,
     metrics,
     open_pulls,
@@ -81,6 +82,7 @@ from scripts.ci_mutation import scope
 from scripts.ci_runner_trust import ACTORS, validate_actors
 from scripts.events.bus import Consumer, Delivery
 from scripts.github_app import GitAuthRefused, GitHubAppAuth
+from scripts.scheduler.process_interval import Interval
 from scripts.swarm import metrics_outbox
 
 __all__ = [
@@ -2595,19 +2597,32 @@ class MirrorExpander:
 
 
 class _Unshipped(metrics.Sink):
-    """The table sink of the scheduler's shadow recorder: the scheduler runs no metrics outbox, so lab_shadow table rows
-    are dropped while each shadow row still lands in Redis and the object store."""
+    """The table sink of the scheduler's shadow recorder when the environment names no metrics writer: lab_shadow
+    table rows are dropped while each shadow row still lands in Redis and the object store."""
 
     def append(self, table: metrics_outbox.Table, rows: list[dict[str, object]]) -> None:
         """Drop the rows."""
 
 
+def _table_sink(environ: Mapping[str, str]) -> metrics.Sink:
+    """Return the table sink of the scheduler's shadow recorder: a memory sink posting to the ClickHouse metrics writer
+    the environment names, flushed every `memory_sink.FLUSH_S` seconds on its own interval thread, or one dropping the
+    rows when the environment names no writer."""
+    found = metrics_outbox.settings(environ)  # pyright: ignore[reportUnknownMemberType]
+    if found is None:
+        return _Unshipped()
+    sink = memory_sink.MemorySink(found)
+    Interval(sink.flush, every=memory_sink.FLUSH_S).start()
+    return sink
+
+
 def _shadow_observer(
-    scheduler: Scheduler, sources: shadow.Sources, repository: str
+    scheduler: Scheduler, sources: shadow.Sources, repository: str, sink: metrics.Sink
 ) -> Callable[[Mapping[str, Any]], None]:
     """Return the observer that folds each completed check of the repository into a shadow recorder on the
-    scheduler's Redis, objects and registry; a check of another repository is left unrecorded."""
-    recorder = shadow.Shadow(scheduler.client, scheduler.objects, _Unshipped(), scheduler.registry, sources)
+    scheduler's Redis, objects and registry, writing its lab_shadow rows to sink; a check of another repository is
+    left unrecorded."""
+    recorder = shadow.Shadow(scheduler.client, scheduler.objects, sink, scheduler.registry, sources)
     compared = _slug(repository).removesuffix(".git")
 
     def observe(check: Mapping[str, Any]) -> None:
@@ -2621,8 +2636,9 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
     """Return the service's scheduler over its clients, trusting the runner trust list of the
     repository's dev, serving the repositories the environment lists or else that one repository, its mirrors
     falling back to the lab remote the environment names. Once `AGENTIHOOKS_LAB_APP` names the lab's GitHub App, its
-    bus inbox hands each completed check of the repository to a shadow recorder on the scheduler's registry; without
-    it completed checks are acknowledged unrecorded."""
+    bus inbox hands each completed check of the repository to a shadow recorder on the scheduler's registry, whose
+    lab_shadow rows reach the ClickHouse metrics writer the environment names; without it completed checks are
+    acknowledged unrecorded."""
     toolchain = Toolchain(sys.version.split()[0], {}, "", "", environ.get(IMAGE, ""), {})
     node, root = Path(environ[contract.GIT_MIRROR]), Path(environ[MIRROR_STORE])
     credentials: dict[str, GitHubAppAuth] = {}
@@ -2666,7 +2682,7 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
     app = environ.get(shadow_report.LAB_APP)
     if app:
         sources = shadow.Sources(expander.static_jobs(repository), app)
-        inbox.observe = _shadow_observer(scheduler, sources, repository)
+        inbox.observe = _shadow_observer(scheduler, sources, repository, _table_sink(environ))
     return scheduler
 
 
