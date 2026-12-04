@@ -180,7 +180,8 @@ def fixture_files(root: Path, work: Path, tests: list[str]) -> list[str]:
         else None
     )
     files = set()
-    candidates = {}
+    checked: set[Path] = set()
+    candidates: dict[str, list[Path]] = {}
     for source in sorted(sources):
         if not source.is_file():
             continue
@@ -188,6 +189,9 @@ def fixture_files(root: Path, work: Path, tests: list[str]) -> list[str]:
             if literal not in candidates:
                 candidates[literal] = fixture_candidates(root, work, literal)
             for candidate in candidates[literal]:
+                if candidate in checked:
+                    continue
+                checked.add(candidate)
                 name = candidate.relative_to(root)
                 if tracked is not None and name.as_posix() not in tracked:
                     continue
