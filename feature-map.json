@@ -18058,7 +18058,6 @@
       ]
     },
     {
-<<<<<<< HEAD
       "id": "mutation-stats-resource-reads",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-stats-lookup-feature-map-key",
@@ -18078,7 +18077,9 @@
         "tests/test_ci_mutation_stats_cache.py::test_mixed_audited_and_legacy_statistics_keep_incomplete_resource_evidence",
         "tests/test_ci_mutation_stats_cache.py::test_observed_inputs_outside_static_imports_keep_their_own_invalidation",
         "tests/ci_lab/test_digests.py::test_stats_key_is_the_stats_cache_identity"
-=======
+      ]
+    },
+    {
       "id": "mutation-stats-timing-report",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-startup-measure",
@@ -18132,7 +18133,6 @@
       "tests": [
         "tests/test_ci_mutation_fixture_candidates.py::test_shared_fixture_candidates_are_checked_once_without_losing_inputs",
         "tests/test_ci_mutation_fixture_candidates.py::test_a_shared_candidate_never_hides_later_new_fixture_inputs"
->>>>>>> origin/dev
       ]
     }
   ],
