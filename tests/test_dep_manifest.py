@@ -606,6 +606,27 @@ def test_fixture_child_registration_runs_outside_application_setup_and_finalizer
 
 @pytest.mark.feature("mutation-stats-resource-reads")
 @pytest.mark.parametrize("scope", ["function", "module", "session"])
+def test_fixture_method_patch_does_not_replace_the_recorder_writer(tmp_path: Path, scope: str) -> None:
+    (tmp_path / "feature-map.json").write_text("map")
+    (tmp_path / "test_sample.py").write_text(
+        "from pathlib import Path\nimport subprocess, sys, pytest\n"
+        f"@pytest.fixture(scope={scope!r})\n"
+        "def guarded():\n"
+        "    with pytest.MonkeyPatch.context() as patch:\n"
+        "        def denied(*args, **kwargs):\n            raise AssertionError('application writer called')\n"
+        "        patch.setattr(Path, 'write_text', denied)\n"
+        "        yield\n"
+        "def test_child(guarded):\n"
+        "    subprocess.run([sys.executable, '-c', \"from pathlib import Path; Path('feature-map.json').read_text()\"], check=True)\n"
+        "def test_no_child(guarded):\n    pass\n"
+    )
+    rows = {row["test"]: row for row in _recorded_inputs(tmp_path, ["test_sample.py"])}
+    assert rows["test_sample.py::test_child"]["files"] == ["feature-map.json"]
+    assert rows["test_sample.py::test_no_child"]["files"] == []
+
+
+@pytest.mark.feature("mutation-stats-resource-reads")
+@pytest.mark.parametrize("scope", ["function", "module", "session"])
 def test_resource_reads_reach_initial_conftests_and_every_cached_fixture_consumer(tmp_path: Path, scope: str) -> None:
     from tests.dep_inputs import DepInputs
 

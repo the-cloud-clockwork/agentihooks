@@ -18069,6 +18069,7 @@
         "tests/test_ci_mutation_stats_cache.py::test_audited_resource_evidence_unions_reports_and_keeps_unknown_escapes_conservative",
         "tests/test_dep_manifest.py::test_child_audit_registration_does_not_repeat_writes_inside_the_test",
         "tests/test_dep_manifest.py::test_fixture_child_registration_runs_outside_application_setup_and_finalizers",
+        "tests/test_dep_manifest.py::test_fixture_method_patch_does_not_replace_the_recorder_writer",
         "tests/test_ci_mutation_stats.py::test_a_measured_node_without_an_audit_row_keeps_its_python_dependencies",
         "tests/test_ci_mutation_stats_cache.py::test_mixed_audited_and_legacy_statistics_keep_incomplete_resource_evidence",
         "tests/test_ci_mutation_stats_cache.py::test_observed_inputs_outside_static_imports_keep_their_own_invalidation",

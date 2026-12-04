@@ -124,7 +124,8 @@ class DepInputs:
             return
         registration = self.children / str(os.getpid())
         staged = registration.with_suffix(".new")
-        staged.write_text(str(log))
+        with staged.open("w") as stream:
+            stream.write(str(log))
         staged.replace(registration)
         self.registered_log = log
 
