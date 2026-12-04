@@ -143,7 +143,7 @@ def test_a_pull_request_grade_posts_its_mutation_check_and_folds_it_into_require
     assert run.lab.poster.moves(HEAD_B, scheduler.REQUIRED)[-1] == ("completed", conclusion)
 
 
-def _admitted(lab: Callable[..., Run]) -> tuple[Run, list[str]]:
+def _admitted(lab: Callable[..., Run], hotfix: bool = False) -> tuple[Run, list[str]]:
     linted, stats, mutant, later, grouped = unit(1), unit(2, "stats"), unit(3, "mutant"), unit(4), unit(5)
     run = lab(
         {
@@ -152,6 +152,8 @@ def _admitted(lab: Callable[..., Run]) -> tuple[Run, list[str]]:
             HEAD_M: plan({"lint": (grouped,)}),
         }
     )
+    if hotfix:
+        run.lab.fixes.add("pr-1")
     run.push(HEAD_A, lane="pr-1", event="pull_request", action="synchronize")
     run.tick(1000)
     run.push(HEAD_M, lane="gh-readonly-queue/dev/pr-3", event="merge_group", action="checks_requested")
@@ -162,10 +164,11 @@ def _admitted(lab: Callable[..., Run]) -> tuple[Run, list[str]]:
 
 
 @pytest.mark.feature("lab-pull-mutation-capacity")
+@pytest.mark.parametrize("hotfix", [False, True])
 def test_a_pull_request_grade_queues_its_mutation_units_after_every_pull_request_unit_and_before_merge_groups(
-    lab: Callable[..., Run],
+    lab: Callable[..., Run], hotfix: bool
 ) -> None:
-    run, order = _admitted(lab)
+    run, order = _admitted(lab, hotfix)
     assert run.engine.queue.pending() == order
     assert [grant.job for grant in run.lease(slots=4)] == order[:4]
 
@@ -184,3 +187,13 @@ def test_a_pull_request_grade_s_mutation_units_count_in_the_backfill_class_of_th
     assert "\nci_lab_slots_wanted 3.0\n" in scrape(run, 2000)
     run.lease(slots=5)
     assert run.engine.load(2000).running == {"pull_request": 2, "backfill": 2, "queue": 1}
+
+
+@pytest.mark.feature("lab-pull-mutation-capacity")
+@pytest.mark.parametrize("kind", ["stats", "mutant"])
+@pytest.mark.parametrize(
+    ("tier", "expected"),
+    [(0, "backfill"), (1, "backfill"), (2, "queue"), (3, "promotion"), (4, "backfill")],
+)
+def test_mutation_load_class_keeps_the_queue_boundary(tier: int, kind: str, expected: str) -> None:
+    assert scheduler._load_class(f"head:{kind}:key", tier) == expected
