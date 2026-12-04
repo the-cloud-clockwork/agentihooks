@@ -2434,9 +2434,9 @@ class MirrorExpander:
         """Return one unit per supported static gate outside the protected exclusion catalog, with Actions retaining
         authority for jobs with exclusions, keyed by the files each gate reads at head and at the merge base of head
         and base, the unit job's test units of a plant pull request, merge group, promotion or backfill head and the
-        mutation stats and mutant units of a hotfix, ordinary pull request, promotion or backfill head, framed by the
-        request's tier with the authoritative gates of the grader's delivery.yaml for a hotfix or pull request head,
-        with the dev commit of the manifest its test units are keyed on. The plan names
+        mutation stats and mutant units of a hotfix, ordinary or plant pull request, promotion or backfill head,
+        framed by the request's tier with the authoritative gates of the grader's delivery.yaml for a hotfix or pull
+        request head, with the dev commit of the manifest its test units are keyed on. The plan names
         the merge base when it is not the base itself. A request that carries a resolved test merge reads the files,
         tree and unit keys from that commit instead of the bare head, and its static units diff against the merge's
         first parent instead of the merge base of head and base.
@@ -2476,6 +2476,10 @@ class MirrorExpander:
             )
             if request.tier >= Priority.PROMOTION:
                 gates.update(self._mutation(mirror, request, manifest, contents, request.base))
+            elif request.plant:
+                gates.update(
+                    self._pulled_mutation(mirror, request, head, merge_base or request.base, manifest, contents)
+                )
         elif request.tier < Priority.QUEUE:
             gates.update(self._pulled_mutation(mirror, request, head, merge_base or request.base))
         listed = frozenset[str]()
@@ -2643,15 +2647,23 @@ class MirrorExpander:
         return {job: list(units) for job, units in ((STATS_JOB, stats), (MUTANT_JOB, named)) if units}
 
     def _pulled_mutation(
-        self, mirror: Mirror, request: GradeRequest, head: Mapping[str, str], since: str
+        self,
+        mirror: Mirror,
+        request: GradeRequest,
+        head: Mapping[str, str],
+        since: str,
+        manifest: dict[str, Any] | None = None,
+        contents: dict[str, bytes] | None = None,
     ) -> dict[str, list[Unit]]:
-        """Return the mutation units of a hotfix or ordinary pull request head, or none when they cannot be built
-        without waiting or failing: no dependency manifest stored on the base's first parent chain, its fetch still
-        running or unanswered, or an error that would leave any other head unexpanded, so mutation never holds the
-        grade of the head's other gates nor leaves it unexpanded."""
+        """Return the mutation units of a hotfix, ordinary or plant pull request head, or none when they cannot be
+        built without waiting or failing: no dependency manifest stored on the base's first parent chain, its fetch
+        still running or unanswered, or an error that would leave any other head unexpanded, so mutation never holds
+        the grade of the head's other gates nor leaves it unexpanded. A plant passes the manifest and file contents
+        its test units already read, so it asks for its manifest and reads its files once."""
         try:
-            manifest = self._manifest(mirror, request)
-            return self._mutation(mirror, request, manifest, self._contents(mirror, head), since)
+            found = manifest if manifest is not None else self._manifest(mirror, request)
+            read = contents if contents is not None else self._contents(mirror, head)
+            return self._mutation(mirror, request, found, read, since)
         except (subprocess.CalledProcessError, ValueError, KeyError, SyntaxError):
             return {}
 
