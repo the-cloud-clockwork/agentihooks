@@ -1,10 +1,16 @@
 import hashlib
 import json
 from importlib import import_module
+from pathlib import Path
 
 import pytest
 
 from scripts import ci_branch_lanes, ci_runner_classes, ci_runner_trust
+from scripts.ci_executor import candidate_contract, candidate_digest, is_candidate
+from scripts.ci_executor.__main__ import main as select_main
+from scripts.ci_executor.__main__ import select
+from scripts.ci_executor.digests import CANDIDATE_DIGEST
+from scripts.ci_executor.steps import render_steps
 
 pytestmark = pytest.mark.unit
 
@@ -25,7 +31,7 @@ def test_installed_command_contract_remains_accepted() -> None:
 
 @pytest.mark.feature("protected-execution-native-recipes")
 def test_candidate_renders_ordered_native_setup_actions() -> None:
-    contract = import_module("scripts.ci_executor").candidate_contract()
+    contract = candidate_contract()
     steps = contract["jobs"]["execute_toolchain"]["steps"]
     assert [step["uses"] for step in steps if "uses" in step] == [
         "actions/checkout@v4",
@@ -52,7 +58,7 @@ def test_recipe_preserves_explicit_checkout_sources_and_action_inputs() -> None:
             api.RunStep('printf "%s" "$VALUE"', {"VALUE": "literal"}, "bash", "source"),
         ),
     )
-    steps = api.render_steps(recipe)
+    steps = render_steps(recipe)
     checkouts = [step["with"] for step in steps if step.get("uses") == "actions/checkout@v4"]
     assert checkouts[1]["fetch-depth"] == 2
     assert checkouts[1]["filter"] == "blob:none"
@@ -82,7 +88,7 @@ def test_recipe_preserves_explicit_checkout_sources_and_action_inputs() -> None:
 def test_second_checkout_cannot_replace_the_execution_or_policy_root(path: str) -> None:
     api = import_module("scripts.ci_executor")
     with pytest.raises(ValueError):
-        api.render_steps(api.Recipe("reviewed", (api.CheckoutStep(api.Revision.BASE, path),)))
+        render_steps(api.Recipe("reviewed", (api.CheckoutStep(api.Revision.BASE, path),)))
 
 
 @pytest.mark.feature("protected-execution-native-recipes")
@@ -91,13 +97,12 @@ def test_local_actions_require_the_declared_admitted_or_protected_checkout(sourc
     api = import_module("scripts.ci_executor")
     action = api.ActionStep("./tests/fixtures/ci_executor/local", {}, source, "source")
     with pytest.raises(ValueError):
-        api.render_steps(api.Recipe("reviewed", (action,)))
+        render_steps(api.Recipe("reviewed", (action,)))
 
 
 @pytest.mark.feature("protected-execution-native-recipes")
 def test_exact_candidate_contract_is_accepted_by_all_runner_validators() -> None:
-    api = import_module("scripts.ci_executor")
-    contract = api.candidate_contract()
+    contract = candidate_contract()
     table = {
         f"{ci_runner_trust.EXECUTOR_FILE}/{name}": "hosted" if name == "admission" else "admitted"
         for name in contract["jobs"]
@@ -105,25 +110,23 @@ def test_exact_candidate_contract_is_accepted_by_all_runner_validators() -> None
     assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: contract}) == []
     assert ci_runner_classes.check({ci_runner_trust.EXECUTOR_FILE: contract}, table, {}) == []
     assert ci_branch_lanes.protected_executor(contract)
-    assert api.candidate_digest() == import_module("scripts.ci_executor.digests").CANDIDATE_DIGEST
-    assert api.candidate_contract() == contract
+    assert candidate_digest() == CANDIDATE_DIGEST
+    assert candidate_contract() == contract
     contract["jobs"]["execute_toolchain"]["steps"].clear()
-    assert api.candidate_contract()["jobs"]["execute_toolchain"]["steps"]
+    assert candidate_contract()["jobs"]["execute_toolchain"]["steps"]
 
 
 @pytest.mark.feature("protected-execution-native-recipes")
 def test_candidate_requires_its_announced_digest(monkeypatch: pytest.MonkeyPatch) -> None:
-    api = import_module("scripts.ci_executor")
-    contract = api.candidate_contract()
+    contract = candidate_contract()
     monkeypatch.setattr(import_module("scripts.ci_executor.digests"), "CANDIDATE_DIGEST", "0" * 64)
-    assert not api.is_candidate(contract)
+    assert not is_candidate(contract)
 
 
 @pytest.mark.feature("protected-execution-native-recipes")
 @pytest.mark.parametrize("plant", ["missing_guard", "admission_ref", "root_overwrite", "unregistered_recipe"])
 def test_candidate_provenance_plants_are_red(plant: str) -> None:
-    api = import_module("scripts.ci_executor")
-    contract = api.candidate_contract()
+    contract = candidate_contract()
     if plant == "missing_guard":
         del contract["jobs"]["execute_toolchain"]["steps"][1]
     elif plant == "admission_ref":
@@ -132,14 +135,13 @@ def test_candidate_provenance_plants_are_red(plant: str) -> None:
         contract["jobs"]["execute_comparison"]["steps"][2]["with"]["path"] = "source"
     else:
         contract["on"]["workflow_call"]["inputs"]["recipe"]["default"] = "unregistered"
-    assert not api.is_candidate(contract)
+    assert not is_candidate(contract)
     assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: contract})
     assert not ci_branch_lanes.protected_executor(contract)
 
 
 @pytest.mark.feature("protected-execution-native-recipes")
 def test_recipe_selector_requires_a_finite_name_and_an_explicit_base() -> None:
-    select = import_module("scripts.ci_executor.__main__").select
     assert select("toolchain", {}) == "recipe=toolchain\nbase=\n"
     assert select("comparison", {"BASE": "b" * 40}) == "recipe=comparison\nbase=" + "b" * 40 + "\n"
     with pytest.raises(ValueError):
@@ -151,14 +153,30 @@ def test_recipe_selector_requires_a_finite_name_and_an_explicit_base() -> None:
 
 
 @pytest.mark.feature("protected-execution-native-recipes")
+def test_recipe_selector_writes_only_reviewed_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    output = tmp_path / "outputs"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setenv("BASE", "b" * 40)
+    expected = "recipe=comparison\nbase=" + "b" * 40 + "\n"
+    assert select_main(["comparison"]) == 0
+    assert output.read_text() == expected
+    with pytest.raises(ValueError):
+        select_main(["unregistered"])
+    assert output.read_text() == expected
+    with pytest.raises(ValueError):
+        select_main([])
+    monkeypatch.setattr("sys.argv", ["selector", "command"])
+    assert select_main() == 0
+    assert output.read_text() == expected + "recipe=command\nbase=\n"
+
+
+@pytest.mark.feature("protected-execution-native-recipes")
 def test_merge_group_comparison_uses_its_explicit_base_commit() -> None:
-    api = import_module("scripts.ci_executor")
-    step = api.candidate_contract()["jobs"]["admission"]["steps"][1]
+    step = candidate_contract()["jobs"]["admission"]["steps"][1]
     assert (
         step["env"]["BASE"]
         == "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}"
     )
-    select = import_module("scripts.ci_executor.__main__").select
     assert select("comparison", {"BASE": "c" * 40}) == "recipe=comparison\nbase=" + "c" * 40 + "\n"
 
 
@@ -169,7 +187,7 @@ def test_merge_group_comparison_uses_its_explicit_base_commit() -> None:
 def test_native_action_identity_cannot_replace_checkout_or_be_dynamic(uses: str) -> None:
     api = import_module("scripts.ci_executor")
     with pytest.raises(ValueError):
-        api.render_steps(api.Recipe("reviewed", (api.ActionStep(uses),)))
+        render_steps(api.Recipe("reviewed", (api.ActionStep(uses),)))
 
 
 @pytest.mark.feature("protected-execution-native-recipes")
@@ -182,7 +200,7 @@ def test_checkout_sources_cannot_be_overridden_by_action_options() -> None:
         {"persist-credentials": True},
     ):
         with pytest.raises(ValueError):
-            api.render_steps(api.Recipe("reviewed", (api.CheckoutStep(api.Revision.HEAD, "head", options),)))
+            render_steps(api.Recipe("reviewed", (api.CheckoutStep(api.Revision.HEAD, "head", options),)))
     with pytest.raises(TypeError):
         api.ActionStep("actions/setup-python@v5", runner="ubuntu-latest")
 
@@ -191,7 +209,7 @@ def test_checkout_sources_cannot_be_overridden_by_action_options() -> None:
 def test_checkout_destinations_cannot_overlap() -> None:
     api = import_module("scripts.ci_executor")
     with pytest.raises(ValueError):
-        api.render_steps(
+        render_steps(
             api.Recipe(
                 "reviewed",
                 (api.CheckoutStep(api.Revision.BASE, "base"), api.CheckoutStep(api.Revision.HEAD, "base/nested")),
