@@ -83,6 +83,24 @@ def test_every_installed_master_instruction_has_the_same_reply_routes(world: dic
 def test_master_spawn_prompt_replies_at_the_message_source(harness: str) -> None:
     text = prompt.build("sw", "/repo", "master", "master", {"id": "master", "title": "Master", "harness": harness})
     assert_routes(text)
+    lines = text.splitlines()
+    for line in (
+        f"- {LEDGER} A reply appears under the source comment or chat line.",
+        f"- {PANE}",
+        "- A message that needs no work, such as a thanks, a confirmation or a reply that asks for nothing, carries "
+        '--fyi: agentihooks msg send <address> --fyi "<text>", agentihooks msg reply <id> --fyi "<text>". '
+        "Information closes on read or confirmed receipt. "
+        "After handling a confirmed agent work item, explicitly reply or close it with where the work went; "
+        "keep unresolved agent work and proof checks open.",
+        "- Keep acknowledgements and completion replies on the originating message or pane.",
+        "- An automated delivery alone never authorizes an operator reply; answer its sender and record operational proof.",
+        '- Talk to agents with agentihooks msg send <agent name> "<text>".',
+        "- When an engineer merges work that changes a page, check it in a real browser on localhost "
+        "(the ledger page link agentihooks swarm sw --as master url prints) with the playwright-cmd tools, "
+        "tell the operator what you saw only when answering an outstanding operator request; "
+        "otherwise record the proof on the task. Then close the shared browser with browser_close.",
+    ):
+        assert line in lines
 
 
 @pytest.mark.feature("master-reply-in-place")
