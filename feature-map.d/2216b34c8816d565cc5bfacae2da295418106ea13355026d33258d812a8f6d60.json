@@ -22,7 +22,7 @@
     "tests/swarm_v2/test_backup_jetstream.py::test_capture_reads_listings_longer_than_one_server_page",
     "tests/swarm_v2/test_backup_jetstream.py::test_drill_fails_when_a_record_would_land_on_another_sequence",
     "tests/swarm_v2/test_backup_jetstream.py::test_drill_reports_a_chunk_missing_the_first_message_as_partial",
-    "tests/swarm_v2/test_backup_jetstream.py::test_restore_creates_every_stream_at_the_target_replica_count",
+    "tests/swarm_v2/test_backup_jetstream.py::test_restore_creates_every_stream_at_the_bus_replica_count",
     "tests/swarm_v2/test_backup_jetstream.py::test_the_bus_provisions_a_restored_stream_again_as_it_does_on_the_source",
     "tests/swarm_v2/test_backup_jetstream.py::test_restore_keeps_a_sparse_stream_held_at_its_message_and_byte_limits",
     "tests/swarm_v2/test_backup_jetstream.py::test_restore_keeps_the_unacknowledged_messages_of_an_interest_stream"

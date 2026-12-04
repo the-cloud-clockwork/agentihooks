@@ -5,8 +5,9 @@ import asyncio
 import base64
 import hashlib
 import json
+import os
 from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Any, cast
 
@@ -16,6 +17,7 @@ from nats.js import JetStreamContext, api
 from nats.js.errors import APIError, NotFoundError
 
 from hooks.memory import archive
+from scripts.events.config import REPLICAS_ENV
 from scripts.events.nats import auth_options  # pyright: ignore[reportUnknownVariableType]
 from scripts.swarm_v2.backup import FAILED, PARTIAL, VERIFIED, Refused
 
@@ -35,11 +37,15 @@ NOT_EMPTY = "the restore target already holds an agentihooks stream; restore int
 SHIFTED = "a restored message landed on another sequence than the captured one; the restore stopped"
 
 
+def _bus_replicas() -> int:
+    return int(os.environ.get(REPLICAS_ENV) or 1)
+
+
 @dataclass(frozen=True)
 class Server:
     url: str
     credentials: str | None = None
-    replicas: int = 1
+    replicas: int = field(default_factory=_bus_replicas)
 
 
 class Shifted(Exception):

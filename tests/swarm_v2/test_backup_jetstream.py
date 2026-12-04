@@ -14,6 +14,7 @@ from nats.js import api
 
 from hooks.memory import archive
 from scripts.events import nats_replicas
+from scripts.events.config import REPLICAS_ENV
 from scripts.swarm_v2 import backup, backup_jetstream
 from tests.events import nats_server
 
@@ -99,6 +100,13 @@ async def _limited(url: str) -> None:
     info = await js.stream_info(LIMITED)
     await js.update_stream(replace(info.config, max_bytes=info.state.bytes))
     await client.close()
+
+
+async def _limits(url: str) -> tuple[int | None, int | None, int]:
+    client = await nats.connect(url)
+    info = await client.jetstream().stream_info(LIMITED)
+    await client.close()
+    return info.config.max_msgs, info.config.max_bytes, info.state.messages
 
 
 async def _interest(url: str) -> None:
@@ -351,7 +359,8 @@ def test_capture_reads_listings_longer_than_one_server_page(source: str, store: 
     asyncio.run(_crowd(source))
     manifest = _manifest(store, backup_jetstream.capture(backup_jetstream.Server(source), store, NOW))
     assert sorted(manifest["streams"]) == [EVENTS, STATE]
-    assert len(manifest["streams"][EVENTS]["consumers"]) == PAGE + 1
+    names = [consumer["durable_name"] for consumer in manifest["streams"][EVENTS]["consumers"]]
+    assert names == [READER, *(f"page-{index:03}" for index in range(PAGE))]
 
 
 @pytest.mark.feature("jetstream-backup-restore")
@@ -380,12 +389,13 @@ def test_drill_reports_a_chunk_missing_the_first_message_as_partial(
 
 
 @pytest.mark.feature("jetstream-backup-restore")
-def test_restore_creates_every_stream_at_the_target_replica_count(
-    source: str, store: archive.ObjectStore, tmp_path: Path
+def test_restore_creates_every_stream_at_the_bus_replica_count(
+    source: str, store: archive.ObjectStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW)
+    monkeypatch.setenv(REPLICAS_ENV, "3")
     with nats_server.cluster(tmp_path / "cluster") as urls:
-        report = backup_jetstream.drill(store, set_id, backup_jetstream.Server(urls[0], replicas=3))
+        report = backup_jetstream.drill(store, set_id, backup_jetstream.Server(urls[0]))
         replicas = asyncio.run(_replicas(urls[0]))
     assert report["status"] == backup.VERIFIED
     assert replicas == {EVENTS: 3, STATE: 3}
@@ -409,6 +419,7 @@ def test_restore_keeps_a_sparse_stream_held_at_its_message_and_byte_limits(
     set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW)
     report = backup_jetstream.drill(store, set_id, backup_jetstream.Server(target))
     assert (report["status"], report["lost"]) == (backup.VERIFIED, {})
+    assert asyncio.run(_limits(target)) == asyncio.run(_limits(source))
 
 
 @pytest.mark.feature("jetstream-backup-restore")

@@ -86,16 +86,16 @@ stream, `keys` and `last_revision`. Chunks keep every header as stored, `Nats-Ms
 Restore republishes them without the `Nats-Expected-*` publish conditions, and the digest leaves those out too,
 because the server would check them again against a history that the stream limits already trimmed.
 
-Restore refuses a server that already holds an owned stream unless `force` is set; a forced restore deletes the owned
-streams the manifest names and leaves the others. Each stream is created at `server.replicas` replicas, the bus
-replica count the caller passes, starting at its captured first sequence with a temporary filler subject and without
-its message and byte limits, so filler messages never evict or refuse a captured one. Every message is republished
-in order, and the sequences the source no longer holds are filled with filler messages that are purged once the
-stream is complete, so sequences and KV revisions match the source. Every acknowledgement is checked against the
-captured sequence; a mismatch stops the restore. The captured config is then applied unchanged at the created
-replica count, so the bus provisions a restored stream again exactly as it does the source. Durable consumers are
-recreated after the messages, except on an interest retention stream, where they are created before the first
-message so the server keeps what they had not acknowledged.
+Restore refuses a server that already holds an owned stream unless `force` is set; a forced restore deletes the
+owned streams the manifest names and leaves the others. Each stream is created at `server.replicas` replicas, which
+defaults to the bus replica count in `AGENTIHOOKS_BUS_REPLICAS`, starting at its captured first sequence with a
+temporary filler subject and without its message and byte limits, so filler messages never evict or refuse a
+captured one. Every message is republished in order, and the sequences the source no longer holds are filled with
+filler messages that are purged once the stream is complete, so sequences and KV revisions match the source. Every
+acknowledgement is checked against the captured sequence; a mismatch stops the restore. The captured config is then
+applied unchanged at the created replica count, so the bus provisions a restored stream again exactly as it does the
+source. Durable consumers are recreated after the messages, except on an interest retention stream, where they are
+created before the first message so the server keeps what they had not acknowledged.
 
 | `status` | Meaning |
 |---|---|
