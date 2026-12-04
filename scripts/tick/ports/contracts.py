@@ -233,6 +233,7 @@ class Inbox(Protocol):
         deadline: Deadline,
         ref: str = "",
         fyi: bool = False,
+        item_id: str = "",
     ) -> object: ...
 
     def close(self, item_id: str, outcome: str, detail: str, *, deadline: Deadline) -> object: ...
