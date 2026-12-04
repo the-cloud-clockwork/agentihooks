@@ -127,7 +127,7 @@ async def _consumers(js: JetStreamContext, stream: str) -> list[dict[str, object
 
 
 def _durables(consumers: list[dict[str, Any]]) -> list[str]:
-    return [str(consumer["durable_name"]) for consumer in consumers]
+    return sorted(str(consumer["durable_name"]) for consumer in consumers)
 
 
 async def _records(js: JetStreamContext, stream: str, state: api.StreamState) -> AsyncIterator[dict[str, Any]]:
