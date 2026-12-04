@@ -569,7 +569,7 @@ def test_splits_cover_untimed_tests_cap_at_ten_slices_and_reach_the_refined_plan
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("mutmut.configuration._config", None)
     _project(tmp_path, {})
-    (tmp_path / "scripts/sample.py").write_text("def f(a, b):\n    return a - b + 1 - 2 + 3 - 4 + 5 - 6\n")
+    (tmp_path / "scripts/sample.py").write_text("def f(a, b):\n    return a - b + 1 - 2 + 3 - 4 + 5\n")
     selected = {"scripts/sample.py": ({2}, ["tests/test_sample.py"])}
     stats = SharedStats(tmp_path / "stats", "head")
     write_part(stats.group(0).folder / "part-0.json", stats_key("head", selected), (0, 1), results)
