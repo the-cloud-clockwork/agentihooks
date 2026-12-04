@@ -11,7 +11,7 @@ from unittest.mock import Mock
 import pytest
 from nats.js.errors import BucketNotFoundError
 
-from scripts import updater
+from scripts import session_bands, updater
 from scripts.hive import account_slots, daemon, registry
 
 pytestmark = pytest.mark.unit
@@ -1746,7 +1746,7 @@ def test_subscription_records_include_caps_unknown_readings_and_login(observatio
                 (daemon.account_sessions.UNROUTED, "interactive", 0),
             ]
         )
-    ] + [{"harness": "codex", "account": "two", "kind": "subscription", "cap": 6}]
+    ] + [{"harness": "codex", "account": "two", "kind": "subscription", "cap": session_bands.OPEN}]
     assert quota["claude:unobserved"] == {
         "five_hour": {"used": None, "resets_at": None},
         "seven_day": {"used": None, "resets_at": None},

@@ -220,6 +220,7 @@ SETTABLE = {
     "focus-weight": "focus_weight",
     "review-share": "review_share",
     "focus-push-minutes": "focus_push_minutes",
+    "merge-groups": "merge_groups",
 }
 LANE_KEYS = {f"{lane}-{key}": (lane, key) for lane in templates.LANES for key in templates.LANE_FIELDS}
 EFFORT_KEYS = {"effort-min": "effort_min", "effort-max": "effort_max"}
@@ -234,7 +235,6 @@ SCALING_KEYS = {
 LAB_URL = "lab-url"
 ADDRESS_KEYS = {LAB_URL: "lab_url"}
 TOP_LEVEL = ("list", "tick", "templates", "rename", "waker", "prober", "waits", "tick-watch", "spoke")
-NO_LAB_ADDRESS = "lab-url takes an http or https address with a host and no credentials"
 TRANSPORT_KEYS = {"codex-inbox-transport": "codex_inbox_transport"}
 HIVE_PLACEMENT = "hive-placement"
 ON_OFF = {"on": True, "off": False}
@@ -1356,7 +1356,7 @@ def config_value(key: str, value: str) -> str | bool | int | float:
             raise SwarmError("placement-nodes takes a whole number of hives, 0 for no limit")
         return int(value)
     if key == LAB_URL:
-        return api_address(value, NO_LAB_ADDRESS)
+        return api_address(value, "lab-url takes an http or https address with a host and no credentials")
     return scaling_value(key, value)
 
 
