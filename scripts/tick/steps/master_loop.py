@@ -31,7 +31,7 @@ def _master_loop(cli: Any, get: Get) -> list[str]:
         return []
     snap = master_loop.Snapshot(
         get("doc"),
-        get("view").snapshots,
+        getattr(get("view"), "snapshots", {}),
         get("agents"),
         frozenset(get("box")["live"]),
         partial(_hget, tools, deadline),
