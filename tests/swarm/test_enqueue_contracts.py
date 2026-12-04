@@ -16,6 +16,7 @@ from scripts.tick.ports.source_control import ChangeRef, QueueEntry
 from tests.swarm.test_merge_queue import swarm_of
 from tests.swarm.test_merge_queue_priority import URL, FakeQueue
 from tests.swarm.test_ready import HEAD, NOW, TOP, merging
+from tests.swarm.test_ready import URL as READY_URL
 
 _fixtures = (merging,)
 
@@ -179,7 +180,8 @@ def test_tick_room_read_keeps_the_pull_url_and_deadline(monkeypatch: pytest.Monk
     deadline = Deadline.after(10)
     calls: list[dict[str, Any]] = []
 
-    def graph(query: str, values: dict[str, Any], actual: Deadline) -> dict[str, Any]:
+    def graph(self: Any, query: str, values: dict[str, Any], actual: Deadline) -> dict[str, Any]:
+        assert self is provider
         assert actual is deadline
         calls.append(values)
         if query == github._PULL:
@@ -190,7 +192,7 @@ def test_tick_room_read_keeps_the_pull_url_and_deadline(monkeypatch: pytest.Monk
         assert values == {"id": "P9", "head": "head9"}
         return {"enqueuePullRequest": {"mergeQueueEntry": {"position": 1}}}
 
-    monkeypatch.setattr(provider, "_graphql", graph)
+    monkeypatch.setattr(github.GitHubSourceControl, "_graphql", graph)
     reference = ChangeRef("o/r", 9)
     assert provider.enqueue(reference, deadline=deadline) == QueueEntry(reference, 1)
     assert len(calls) == 3
@@ -275,11 +277,11 @@ def test_merge_pass_preserves_a_late_hold_and_its_diagnostic(
     room = ready.Room(3, read=lambda url: 0)
     run = ready.Pass(merging.store, "sw", merging.ledger, Mock(), Mock(), NOW, queue, journal=Mock(), room=room)
     assert ready._queue(run, row, found) == []
-    assert room.entries == {URL.rpartition("/pull/")[0]: 0}
+    assert room.entries == {READY_URL.rpartition("/pull/")[0]: 0}
     assert ready.record(merging.store, "sw", "t1") == original
     assert row["awaiting"] == "merge"
     reason = ready.QUEUE_UNREAD if building is None else ready.FULL.format(building=3, limit=3)
-    assert capsys.readouterr().err == ready.HELD.format(slug="sw", task="t1", url=URL, reason=reason) + "\n"
+    assert capsys.readouterr().err == ready.HELD.format(slug="sw", task="t1", url=READY_URL, reason=reason) + "\n"
 
 
 @pytest.mark.feature("enqueue-paths-respect-merge-groups")
@@ -291,18 +293,18 @@ def test_a_held_worker_preserves_the_matching_checkout_and_release_boundary(
     ledger = Mock(return_value=merging.ledger)
     monkeypatch.setattr(stack, "worktree", Mock(side_effect=SwarmError("primary checkout")))
     monkeypatch.setattr(ready, "release", release)
-    ready.queue_hold(merging.store, "sw", agent, URL, {"waiting": "full", "head": HEAD}, ledger, lambda: NOW)
+    ready.queue_hold(merging.store, "sw", agent, READY_URL, {"waiting": "full", "head": HEAD}, ledger, lambda: NOW)
     release.assert_called_once_with(
         merging.store,
         "sw",
         "t1",
         {
-            "url": URL,
+            "url": READY_URL,
             "head": HEAD,
             "worktree": TOP,
             "agent": agent.name,
             "at": NOW,
-            "on": {"kind": "checks", "target": URL, "head": HEAD},
+            "on": {"kind": "checks", "target": READY_URL, "head": HEAD},
         },
         merging.ledger,
         agent.name,
