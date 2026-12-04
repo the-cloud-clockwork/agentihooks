@@ -1568,7 +1568,9 @@ def test_a_job_after_an_accepted_dev_push_job_is_still_graded() -> None:
 def test_a_target_only_workflow_trusts_the_base_execution_context(key: object, trigger: object) -> None:
     baseline = _workflow({"group": "protected", "cancel-in-progress": True})
     baseline["on"] = {"pull_request_target": {"types": ["opened"]}}
-    workflow = _workflow({"group": "changed", "cancel-in-progress": True}, new_job={"runs-on": "ubuntu-latest"})
+    workflow = dict[object, object](
+        _workflow({"group": "changed", "cancel-in-progress": True}, new_job={"runs-on": "ubuntu-latest"})
+    )
     workflow.pop("on")
     workflow[key] = trigger
     assert lanes.problems(workflow, baseline) == []
@@ -1588,7 +1590,7 @@ def test_a_target_only_workflow_trusts_the_base_execution_context(key: object, t
     ],
 )
 def test_target_with_head_events_keeps_lane_validation(triggers: dict[object, object]) -> None:
-    workflow = _workflow()
+    workflow = dict[object, object](_workflow())
     workflow.pop("on")
     workflow.update(triggers)
     assert lanes.problems(workflow) == ["job replay has no shared hosted lane concurrency group"]
