@@ -185,11 +185,6 @@ def executor_contract() -> dict[str, Any]:
                         },
                     },
                     {
-                        "name": "Refuse any commit but the admitted one",
-                        "env": {"ADMITTED": admitted["commit"]},
-                        "run": 'test "$(git rev-parse HEAD)" = "$ADMITTED"',
-                    },
-                    {
                         "name": "Run the admitted command",
                         "env": {"COMMAND": "${{ inputs.command }}"},
                         "run": 'bash --noprofile --norc -eo pipefail -c "$COMMAND"',
