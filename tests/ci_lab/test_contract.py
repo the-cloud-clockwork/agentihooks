@@ -378,7 +378,7 @@ def _lab_attribute(dotted: str) -> object:
 
 
 @pytest.mark.feature("lab-reference-series-setters")
-def test_the_lab_series_table_names_a_lab_setter_for_each_contract_series_and_no_stale_shadow_claim() -> None:
+def test_the_lab_series_table_names_a_lab_setter_in_each_row_and_no_stale_shadow_claim() -> None:
     rows = _series_rows()
     assert rows
     series = [name for cell, _ in rows for name in contract.METRIC_NAME.findall(cell)]
@@ -390,5 +390,4 @@ def test_the_lab_series_table_names_a_lab_setter_for_each_contract_series_and_no
         for name in names:
             assert callable(_lab_attribute(name)), name
     page = " ".join(DOC.read_text().split())
-    for claim in STALE_SHADOW_CLAIMS:
-        assert claim not in page, claim
+    assert [claim for claim in STALE_SHADOW_CLAIMS if claim in page] == []

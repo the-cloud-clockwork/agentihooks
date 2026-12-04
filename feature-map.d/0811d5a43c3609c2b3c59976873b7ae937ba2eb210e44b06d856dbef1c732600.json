@@ -2,9 +2,9 @@
   "id": "lab-reference-series-setters",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2756",
-  "behaviour": "The CI lab reference table of the series the alert rules read lists each contract series in one row and names, for every row, the lab code that sets it, and the page carries no stale claim that no service records shadow verdict mismatches.",
+  "behaviour": "The CI lab reference table of the series the alert rules read lists each series it holds in only one row, every one of them a contract series, names in each row the lab code that sets it, and the page carries no stale claim that no service records shadow verdict mismatches.",
   "seam": "docs/reference/ci-lab.md, the Series, Read by and Set by table under Lab series the rules read, whose backticked dotted Set by names resolve to attributes of scripts.ci_lab modules and classes",
   "tests": [
-    "tests/ci_lab/test_contract.py::test_the_lab_series_table_names_a_lab_setter_for_each_contract_series_and_no_stale_shadow_claim"
+    "tests/ci_lab/test_contract.py::test_the_lab_series_table_names_a_lab_setter_in_each_row_and_no_stale_shadow_claim"
   ]
 }
