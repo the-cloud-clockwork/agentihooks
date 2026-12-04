@@ -39,7 +39,12 @@ REPOSITORIES = frozenset({f"{ORGANIZATION}/agentihooks", f"{ORGANIZATION}/agenti
 APPS = {"agenticore-app[bot]": 265009420, "tcc-main-ci[bot]": 339839781}
 QUEUE_BOT = "github-merge-queue[bot]"
 PROTECTED = ("refs/heads/dev", "refs/heads/main")
-CLASS_POOLS = {"light": "anton-oss-light", "standard": "anton-oss", "batch": "anton-oss-batch"}
+CLASS_POOLS = {
+    "light": "anton-oss-light",
+    "standard": "anton-oss",
+    "batch": "anton-oss-batch",
+    "queue": "anton-oss-queue",
+}
 ACTOR_EVENTS = frozenset({"push", "workflow_dispatch", "schedule", "release", "repository_dispatch"})
 HOSTED = "ubuntu-latest"
 CALL_BUDGET = 32
@@ -530,7 +535,9 @@ def _refusal(source: Source, pool: str, api: Api, actors: Collection[str]) -> st
     if source.repository not in REPOSITORIES:
         return f"{source.repository or 'an unnamed repository'} is not a protected repository"
     if pool not in CLASS_POOLS:
-        return f"pool {pool!r} is not light, standard or batch"
+        return f"pool {pool!r} is not light, standard, batch or queue"
+    if pool == "queue" and source.event != "merge_group":
+        return "the queue pool requires merge group provenance"
     if not SHA.fullmatch(source.sha):
         return "the run names no full commit"
     try:

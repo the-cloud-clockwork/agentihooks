@@ -5,6 +5,8 @@ from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import Any
 
+from .budgets import Budget
+
 Scalar = str | bool | int | float
 NATIVE_ACTIONS = frozenset(
     {"actions/setup-python@v5", "astral-sh/setup-uv@v10.2.0", "azure/setup-helm@v4", "docker/setup-buildx-action@v3"}
@@ -58,6 +60,7 @@ class CheckoutStep:
 class Recipe:
     name: str
     steps: tuple[RunStep | ActionStep | CheckoutStep, ...]
+    budget: Budget = Budget()
 
 
 def _path(value: str) -> str:

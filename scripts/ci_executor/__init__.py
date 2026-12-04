@@ -3,6 +3,7 @@ import json
 from copy import deepcopy
 from typing import Any, cast
 
+from .budgets import Budget
 from .steps import ActionStep as ActionStep
 from .steps import CheckoutStep as CheckoutStep
 from .steps import Recipe as Recipe
@@ -10,7 +11,7 @@ from .steps import Revision as Revision
 from .steps import RunStep as RunStep
 from .steps import render_steps as render_steps
 
-RECIPE_NAMES = ("command", "toolchain", "comparison", "composites")
+RECIPE_NAMES = ("command", "toolchain", "comparison", "composites", "long", "coverage", "queue_check")
 
 
 def recipe(name: str) -> Recipe:
@@ -55,6 +56,13 @@ def recipe(name: str) -> Recipe:
             ),
         ),
     }
+    recipes.update(
+        {
+            "long": Recipe("long", (command,), Budget(120)),
+            "coverage": Recipe("coverage", (command,), Budget(60, dev_push=90)),
+            "queue_check": Recipe("queue_check", (command,), Budget(60, merge_group=42)),
+        }
+    )
     if name not in RECIPE_NAMES:
         raise ValueError(f"Unknown protected recipe: {name}")
     return recipes[name]
@@ -82,13 +90,14 @@ def candidate_contract() -> dict[str, Any]:
     )
     admission["outputs"].update({name: "${{ steps.select.outputs." + name + " }}" for name in ("recipe", "base")})
     execute = contract["jobs"]["execute"]
+    execute["timeout-minutes"] = recipe("command").budget.expression()
     execute["if"] = "${{ needs.admission.outputs.recipe == 'command' }}"
     for name in RECIPE_NAMES[1:]:
         contract["jobs"]["execute_" + name] = {
             "needs": "admission",
             "if": "${{ needs.admission.outputs.recipe == '" + name + "' }}",
             "runs-on": execute["runs-on"],
-            "timeout-minutes": execute["timeout-minutes"],
+            "timeout-minutes": recipe(name).budget.expression(),
             "steps": render_steps(recipe(name)),
         }
     return contract

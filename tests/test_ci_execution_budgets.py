@@ -203,6 +203,53 @@ def test_independent_protected_calls_need_no_shared_lane() -> None:
 
 
 @pytest.mark.feature("protected-execution-budget-carrier")
+@pytest.mark.parametrize("plant", ["unbounded", "shared_concurrency"])
+def test_budget_and_scheduling_plants_are_refused(plant: str) -> None:
+    api = importlib.import_module("scripts.ci_executor")
+    contract = api.candidate_contract()
+    if plant == "unbounded":
+        contract["jobs"]["execute_long"]["timeout-minutes"] = 0
+    else:
+        contract["concurrency"] = {"group": "every-caller", "cancel-in-progress": True}
+    assert not api.is_candidate(contract)
+    assert not ci_branch_lanes.protected_executor(contract)
+    assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: contract})
+
+
+@pytest.mark.feature("protected-execution-budget-carrier")
+def test_queue_allocation_stays_in_the_admitted_class() -> None:
+    from scripts import ci_runner_classes
+    from tests import test_ci_runner_trust as provenance
+
+    api = importlib.import_module("scripts.ci_executor")
+    contract = api.candidate_contract()
+    table = {
+        ci_runner_trust.EXECUTOR_FILE + "/" + name: ("hosted" if name == "admission" else "admitted")
+        for name in contract["jobs"]
+    }
+    assert ci_runner_classes.check({ci_runner_trust.EXECUTOR_FILE: contract}, table, provenance.POLICY) == []
+    workflow = {"jobs": {"queue": {"runs-on": "anton-oss-queue"}}}
+    assert ci_runner_classes.check({"caller.yml": workflow}, {"caller.yml/queue": "queue"}, provenance.POLICY)
+
+
+@pytest.mark.feature("protected-execution-budget-carrier")
+def test_both_event_alternatives_and_frozen_recipe_bounds_hold() -> None:
+    from dataclasses import FrozenInstanceError
+
+    policy = importlib.import_module("scripts.ci_executor.budgets")
+    bound = policy.Budget(15, merge_group=42, dev_push=90)
+    assert bound.resolve("merge_group", DEV) == 42
+    assert bound.resolve("push", DEV) == 90
+    assert bound.resolve("push", "refs/heads/main") == 15
+    assert (
+        bound.expression()
+        == "${{ github.event_name == 'merge_group' && 42 || github.event_name == 'push' && github.ref == 'refs/heads/dev' && 90 || 15 }}"
+    )
+    with pytest.raises(FrozenInstanceError):
+        bound.minutes = 360
+
+
+@pytest.mark.feature("protected-execution-budget-carrier")
 def test_every_public_workflow_timeout_has_a_bounded_representation() -> None:
     policy = importlib.import_module("scripts.ci_executor.budgets")
 

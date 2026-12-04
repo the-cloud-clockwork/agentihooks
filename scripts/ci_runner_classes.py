@@ -31,6 +31,8 @@ def _runner_problem(key: str, cls: str, runner: object, policy: dict[str, Any]) 
         return f"{key}: only the protected executor job takes its runner from admission"
     if runner == "ubuntu-latest":
         return None
+    if cls == "queue":
+        return f"{key}: queue runners require protected executor admission"
     if cls in UNROUTED:
         return f"{key}: runs-on must be ubuntu-latest for a {cls} job"
     if not isinstance(runner, str) or _compact(runner) not in selectors(policy, LABELS[cls]):
