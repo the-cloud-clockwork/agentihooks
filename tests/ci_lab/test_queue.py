@@ -557,6 +557,27 @@ def test_a_demoted_job_a_more_urgent_class_enqueues_again_leaves_its_lag_behind(
     assert found(jobs, "merged:test:a").rank == 1
 
 
+@pytest.mark.feature("lab-pull-mutation-capacity")
+def test_a_lagged_job_sorts_after_every_unlagged_job_of_its_rank_and_keeps_its_lag_when_retried(
+    jobs: queue.Queue,
+) -> None:
+    jobs.enqueue([unit("m", kind="mutant")], "pull", {}, rank=1, lag=queue.LAG)
+    jobs.enqueue([unit("q")], "merge", {}, rank=2)
+    jobs.enqueue([unit("p")], "later", {}, rank=1)
+    jobs.enqueue([unit("x")], "fix", {}, rank=0)
+
+    assert jobs.pending() == ["fix:test:x", "later:test:p", "pull:mutant:m", "merge:test:q"]
+    assert jobs.client.hget(f"{queue.PREFIX}job:pull:mutant:m", "lag") == str(queue.LAG)
+    assert jobs.client.hget(f"{queue.PREFIX}job:later:test:p", "lag") is None
+    assert take(jobs, "pull:mutant:m")
+    record = found(jobs, "pull:mutant:m")
+    assert jobs.finish(record, "tok", "crash")
+    assert jobs.retry(record) is True
+    jobs.enqueue([unit("r")], "last", {}, rank=1)
+
+    assert jobs.pending() == ["fix:test:x", "later:test:p", "last:test:r", "pull:mutant:m", "merge:test:q"]
+
+
 def test_every_key_carries_the_lab_prefix(jobs: queue.Queue, client) -> None:
     jobs.enqueue([unit("a"), unit("b")], "h1", {})
     assert take(jobs, "h1:test:a")

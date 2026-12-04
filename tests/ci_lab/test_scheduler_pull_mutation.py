@@ -1,3 +1,4 @@
+import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -34,19 +35,48 @@ class Waiting(fixtures.Port):
 
 @pytest.mark.feature("lab-scheduler-mutation-units")
 @pytest.mark.usefixtures("staticless")
-@pytest.mark.parametrize(
-    ("tier", "plant"), [(Priority.HOTFIX, False), (Priority.PULL_REQUEST, False), (Priority.PULL_REQUEST, True)]
-)
+@pytest.mark.parametrize("tier", [Priority.HOTFIX, Priority.PULL_REQUEST])
 def test_a_hotfix_or_pull_request_head_names_the_mutants_of_each_changed_function(
-    tmp_path: Path, tier: Priority, plant: bool
+    tmp_path: Path, tier: Priority
 ) -> None:
     suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
     port = fixtures.Port(fixtures.SUITE_MANIFEST)
-    found = port.expander(tmp_path).expand(replace(suite.request(tier), plant=plant))
+    found = port.expander(tmp_path).expand(suite.request(tier))
     mutation = fixtures._mutation_gates(suite, suite.head, {"scripts/alpha.py": [6]}, TRACED, COVERED)
     assert {job: found.gates.get(job) for job in mutation} == mutation
-    assert ("unit" in found.gates) is plant
+    assert "unit" not in found.gates
+    assert (port.asked, port.looked) == ([(suite.remote, [suite.base, suite.seed])], [])
+    assert list((tmp_path / "stores").iterdir()) == [fixtures._store(tmp_path, suite)]
+
+
+@pytest.mark.feature("lab-scheduler-mutation-units")
+@pytest.mark.usefixtures("staticless")
+def test_a_plant_pull_request_head_runs_its_test_units_and_no_mutation_unit(tmp_path: Path) -> None:
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    port = fixtures.Port(fixtures.SUITE_MANIFEST)
+    found = port.expander(tmp_path).expand(replace(suite.request(Priority.PULL_REQUEST), plant=True))
+    assert {job: found.gates[job] for job in MUTATION_JOBS} == dict.fromkeys(MUTATION_JOBS, ())
+    assert "unit" in found.gates
     assert port.asked == [(suite.remote, [suite.base, suite.seed])]
+
+
+@pytest.mark.feature("lab-scheduler-mutation-units")
+@pytest.mark.usefixtures("staticless")
+@pytest.mark.parametrize(
+    "error",
+    [SyntaxError("cannot parse"), subprocess.CalledProcessError(128, ["git", "worktree", "add"]), KeyError("units")],
+    ids=["syntax", "checkout", "manifest"],
+)
+def test_a_pull_request_head_whose_mutation_units_fail_to_build_expands_its_gates_without_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    def failing(root: Path, base: str, head: str) -> dict[str, list[int]]:
+        raise error
+
+    monkeypatch.setattr(scheduler.scope, "changes_since", failing)
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    found = fixtures.Port(fixtures.SUITE_MANIFEST).expander(tmp_path).expand(suite.request(Priority.PULL_REQUEST))
+    assert found == scheduler.frame(Priority.PULL_REQUEST, fixtures._tree(suite, suite.head), suite.base, {})
     assert list((tmp_path / "stores").iterdir()) == [fixtures._store(tmp_path, suite)]
 
 

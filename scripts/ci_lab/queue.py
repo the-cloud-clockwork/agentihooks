@@ -78,7 +78,7 @@ if redis.call('HSETNX', KEYS[1], 'head', ARGV[2]) == 0 then
   redis.call('HSET', KEYS[1], 'head', ARGV[2])
 end
 for index = 4, #ARGV, 2 do redis.call('HSET', KEYS[1], ARGV[index], ARGV[index + 1]) end
-redis.call('ZADD', KEYS[2], score(redis.call('INCR', KEYS[3]), rank), ARGV[1])
+redis.call('ZADD', KEYS[2], score(redis.call('INCR', KEYS[3]), rank) + lag_of(KEYS[1]), ARGV[1])
 redis.call('SADD', KEYS[4], ARGV[1])
 return 1
 """
@@ -254,6 +254,7 @@ class Queue:
         grader: str = "",
         rank: int = UNRANKED,
         graded_commit: str = "",
+        lag: int = 0,
     ) -> list[str]:
         """Add each unit of the head as a pending job, with the base and grader revision its grade reads, unless that
         job is already known. The pending order is the rank first, the most urgent class lowest, then the order of
@@ -261,7 +262,9 @@ class Queue:
         known job still pending under a less urgent rank moves to this one and keeps its place by enqueue order. A
         known job that ended without a verdict, lost, crashed or unable to run, is replaced in the same step by a
         fresh pending job that has used none of its attempts and holds no expiry, so a grade that needs the unit runs
-        it again. A queue class job that Queue.demote marked sorts after every unmarked one of its class."""
+        it again. A queue class job that Queue.demote marked sorts after every unmarked one of its class, and a job
+        enqueued with a lag, which it keeps through reaps and retries, sorts that far behind its enqueue order: the
+        half band LAG puts it after every job of its rank enqueued without one and before the next rank."""
         added: list[str] = []
         for unit in units:
             job = f"{head}:{unit.kind}:{unit.key}"
@@ -282,6 +285,8 @@ class Queue:
                 "rank": rank,
                 "graded_commit": graded_commit,
             }
+            if lag:
+                record["lag"] = lag
             fields = [item for pair in record.items() for item in pair]
             keys = [_job(job), _key("pending"), _key("seq"), _head(head, "pending"), _head(head, "done")]
             if self._enqueue(keys=keys, args=[job, head, rank, *fields]):
