@@ -644,7 +644,9 @@ def test_fixture_child_routing_does_not_rewrite_registration_per_fixture(tmp_pat
     fixtures = "".join(f"@pytest.fixture\ndef resource_{index}():\n    return {index}\n" for index in range(20))
     arguments = ", ".join(f"resource_{index}" for index in range(20))
     (tmp_path / "test_sample.py").write_text(
-        "import pytest\n" + fixtures + f"def test_first({arguments}):\n    pass\ndef test_second({arguments}):\n    pass\n"
+        "import pytest\n"
+        + fixtures
+        + f"def test_first({arguments}):\n    pass\ndef test_second({arguments}):\n    pass\n"
     )
     _recorded_inputs(tmp_path, ["test_sample.py"])
     writes = json.loads((tmp_path / "registration-count.json").read_text())
@@ -653,6 +655,51 @@ def test_fixture_child_routing_does_not_rewrite_registration_per_fixture(tmp_pat
             json.dumps({"nodes": 2, "fixtures": 40, "writes": writes})
         )
     assert writes == 4
+
+
+@pytest.mark.feature("mutation-stats-resource-reads")
+@pytest.mark.parametrize("environment", ["inherit", "clean", "bytes"])
+@pytest.mark.parametrize("second_recorder", [False, True])
+def test_cached_fixture_nested_children_keep_their_resource_reads(
+    tmp_path: Path, environment: str, second_recorder: bool
+) -> None:
+    for name in ("setup.json", "teardown.json"):
+        (tmp_path / name).write_text(name)
+    (tmp_path / "child.py").write_text(
+        "import os, subprocess, sys\n"
+        "code = f'from pathlib import Path; Path({sys.argv[1]!r}).read_text()'\n"
+        "subprocess.run([sys.executable, '-c', code], env={'PATH': os.environ['PATH']}, check=True)\n"
+    )
+    if second_recorder:
+        (tmp_path / "conftest.py").write_text(
+            "from pathlib import Path\nfrom tests.dep_inputs import DepInputs\n"
+            "other = DepInputs(Path('other-inputs').resolve(), Path.cwd())\n"
+            "other.follow_children()\n"
+            "def pytest_sessionfinish():\n"
+            "    try:\n"
+            "        assert str(Path('setup.json').resolve()) in other.child_reads(other.child_log)\n"
+            "        assert str(Path('teardown.json').resolve()) in other.child_reads(other.child_log)\n"
+            "    finally:\n        other.pytest_unconfigure(None)\n"
+        )
+    child_environment = {
+        "inherit": "None",
+        "clean": "{'PATH': os.environ['PATH']}",
+        "bytes": "{b'PATH': os.fsencode(os.environ['PATH'])}",
+    }[environment]
+    (tmp_path / "test_sample.py").write_text(
+        "import os, subprocess, sys, pytest\n"
+        f"def child(name):\n    subprocess.run([sys.executable, 'child.py', name], env={child_environment}, check=True)\n"
+        "@pytest.fixture(scope='session')\n"
+        "def cached():\n    child('setup.json')\n    yield\n    child('teardown.json')\n"
+        "def test_first(cached):\n    pass\n"
+        "def test_second(cached):\n    pass\n"
+        "def test_unrelated():\n    pass\n"
+    )
+    rows = {row["test"]: row for row in _recorded_inputs(tmp_path, ["test_sample.py"])}
+    resources = {"setup.json", "teardown.json"}
+    for name in ("test_first", "test_second"):
+        assert resources <= set(rows[f"test_sample.py::{name}"]["files"])
+    assert not resources.intersection(rows["test_sample.py::test_unrelated"]["files"])
 
 
 @pytest.mark.feature("mutation-stats-resource-reads")
