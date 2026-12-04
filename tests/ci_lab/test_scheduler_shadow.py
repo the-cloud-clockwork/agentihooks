@@ -285,7 +285,7 @@ def test_a_scheduler_built_without_a_metrics_writer_records_shadow_rows_and_star
     checks = [completed_check("lint", "success"), completed_check("lab-shadow/lint", "failure", app=LAB_APP)]
     client = fake_redis()
     built = scheduler.build(
-        environ, client, LocalObjects(tmp_path / "objects"), Consumer([Delivery(c) for c in checks])
+        environ, client, LocalObjects(tmp_path / "objects"), Consumer([Delivery(check) for check in checks])
     )
     built.tick(1000)
     assert client.hget(f"agentihooks-ci:shadow:lint:{HEAD_A}", "mismatch") == "1"

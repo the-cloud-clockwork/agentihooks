@@ -4,8 +4,8 @@ The scheduler's root filesystem is read only, so it cannot spool through the met
 table's rows under their event ids, never waits on ClickHouse, and drops a new event id once `CAP` rows of its table
 wait. `flush`, which the scheduler runs every `FLUSH_S` seconds on its own thread, posts a table's create and widen
 statements until both succeed once, then its waiting rows as JSONEachRow inserts of at most `metrics_outbox.BATCH`
-rows, and keeps the rows of a refused post for the next flush. Rows still waiting when the process ends are lost; Redis and the object store keep every
-shadow row.
+rows, and keeps the rows of a refused post for the next flush. Rows still waiting when the process ends are lost;
+Redis and the object store keep every shadow row.
 """
 
 import json
