@@ -22,7 +22,7 @@ for _redis_name in list(os.environ):
     if "REDIS" in _redis_name.upper():
         os.environ.pop(_redis_name)
 
-from scripts.ci_cpu_quota import request_workers, requested_cpus
+from scripts.ci_cpu_quota import active_workers, request_workers, requested_cpus
 from scripts.shard_sizing import FIRST_SHARD_FILES, SECONDS_PER_SOURCE_BYTE, source_sizes
 from tests import installer_isolation, ledger_guard, mutation_trace, redis_key_guard, swarm_v2_isolation
 from tests.flake_ledger import WORKER_FILES
@@ -163,7 +163,13 @@ def _shard_files(config: Any) -> frozenset[str]:
             if node.split("::", 1)[0] in files and re.sub(r"@[^\[\]]*$", "", node) not in reused
         }
         sizes = source_sizes(config.rootpath, files)
-        workers = request_workers(requested_cpus()) if os.environ.pop("QUEUE_SHARDS", "") else 4
+        queue = os.environ.pop("QUEUE_SHARDS", "")
+        if queue:
+            workers = request_workers(requested_cpus())
+        elif os.environ.get("CI_CPU_REQUEST_LIMIT") in {"floor", "request"}:
+            workers = active_workers()
+        else:
+            workers = 4
         parts = assign_nodes(measured, shards, grouped_files(config.rootpath, files), workers, sizes=sizes)
         config.stash[NODE_SHARDS] = {node: shard for shard, part in enumerate(parts) for node in part}
         owners = {}
