@@ -1,6 +1,6 @@
 import json
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from types import SimpleNamespace
 from typing import Any
 
@@ -16,6 +16,12 @@ READ_PULL = ledger_events.view
 @pytest.fixture(autouse=True)
 def read_required_checks(monkeypatch):
     monkeypatch.setattr(ledger_events, "view", READ_PULL)
+
+
+@pytest.fixture(autouse=True)
+def unlimited_admission() -> Iterator[None]:
+    with merge_queue.queue_admission.using(0):
+        yield
 
 
 class FakeQueue:

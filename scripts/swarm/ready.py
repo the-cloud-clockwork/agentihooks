@@ -537,13 +537,18 @@ def _queue(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> list[str]:
     if _roomless(run, row, found):
         return []
     try:
-        run.queue(
-            "queue",
-            url,
-            admit=lambda head: _review(run, row, url, head),
-            journal=_journal(run, task_id, url),
-            priority=_priority(run, url),
-        )
+        with merge_queue.queue_admission.using(run.room.limit):
+            result = run.queue(
+                "queue",
+                url,
+                admit=lambda head: _review(run, row, url, head),
+                journal=_journal(run, task_id, url),
+                priority=_priority(run, url),
+            )
+        if result and result.get("waiting"):
+            _hold(run, row, url, result["waiting"])
+            save(run.store, run.slug, task_id, found)
+            return []
     except SwarmError as exc:
         if str(exc).startswith(REFUSALS):
             found["refusals"] = found.get("refusals", 0) + 1

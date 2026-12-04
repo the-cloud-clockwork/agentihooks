@@ -2211,16 +2211,17 @@ def cmd_merge(store: Any, args: argparse.Namespace) -> None:
             done_gate.require_local(store, args.slug, agent.task)
             _require_target(store, args, agent)
         if args.action == "queue":
-            result = merge_queue.operate(
-                args.action,
-                args.url,
-                admit=lambda head: review.queue_admit(
-                    store, args, agent, _me(store, args), head, _queue_intent, stalled
-                ),
-                journal=queue_record.Journal(args.url, context=stalled or (agent and {"task": agent.task})),
-                attempts=merge_queue.ATTEMPTS,
-                priority=lambda: queue_priority.automatic(store, args.slug, args.url, LedgerClient()),
-            )
+            with merge_queue.queue_admission.using(store.config(args.slug).merge_groups):
+                result = merge_queue.operate(
+                    args.action,
+                    args.url,
+                    admit=lambda head: review.queue_admit(
+                        store, args, agent, _me(store, args), head, _queue_intent, stalled
+                    ),
+                    journal=queue_record.Journal(args.url, context=stalled or (agent and {"task": agent.task})),
+                    attempts=merge_queue.ATTEMPTS,
+                    priority=lambda: queue_priority.automatic(store, args.slug, args.url, LedgerClient()),
+                )
         else:
             result = merge_queue.operate(args.action, args.url, journal=queue_record.Journal(args.url))
     print(json.dumps(result))

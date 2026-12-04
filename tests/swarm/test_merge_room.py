@@ -172,6 +172,16 @@ def test_a_full_merge_queue_holds_a_green_released_pull_request_and_tells_its_ta
     assert (merging.rows["t1"]["state"], merging.rows["t1"]["awaiting"]) == ("pr", "merge")
 
 
+@pytest.mark.feature("enqueue-paths-respect-merge-groups")
+def test_a_shared_enqueue_hold_does_not_consume_room_or_claim_success(merging: SimpleNamespace) -> None:
+    merging.pulls[URL] = GREEN
+    merging.queue = lambda *args, **kwargs: {"waiting": "queue filled after the pass read"}
+    available = ready.Room(2, read=lambda url: 0)
+    assert passing(merging, available) == []
+    assert available.entries == {URL.rpartition("/pull/")[0]: 0}
+    assert (merging.rows["t1"]["state"], merging.rows["t1"]["awaiting"]) == ("pr", "merge")
+
+
 @pytest.mark.feature("merge-pass-queue-group-limit")
 def test_a_pull_request_queued_after_a_full_queue_hold_is_told_again_at_its_next_hold(
     merging: SimpleNamespace,

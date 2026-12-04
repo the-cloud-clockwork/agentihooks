@@ -15,6 +15,7 @@
     "tests/swarm/test_enqueue_admission.py::test_cli_queue_obeys_configured_room",
     "tests/swarm/test_enqueue_admission.py::test_tick_enqueue_waits_without_claiming_an_entry",
     "tests/swarm/test_enqueue_admission.py::test_hive_enqueue_reports_the_hold",
-    "tests/swarm/test_enqueue_admission.py::test_ci_retry_enqueue_obeys_the_common_hold"
+    "tests/swarm/test_enqueue_admission.py::test_ci_retry_enqueue_obeys_the_common_hold",
+    "tests/swarm/test_merge_room.py::test_a_shared_enqueue_hold_does_not_consume_room_or_claim_success"
   ]
 }

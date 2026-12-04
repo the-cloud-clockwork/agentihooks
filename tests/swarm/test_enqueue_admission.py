@@ -76,6 +76,7 @@ def test_interrupted_priority_retains_held_entries(
     queue: FakeQueue, count: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store = cast(RedisStore, swarm_of("master"))
+    monkeypatch.setattr(store, "config", lambda slug: SimpleNamespace(merge_groups=2))
     queue.entries = queue.entries[:count]
     displaced = queue_priority.Displaced(store, "sw")
     displaced.add({"id": "P9", "url": URL, "headRefOid": "head9"})

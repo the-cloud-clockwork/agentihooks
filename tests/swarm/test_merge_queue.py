@@ -1,6 +1,6 @@
 import json
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -831,7 +831,13 @@ def test_dequeue_removes_the_pull_request_then_reports_its_state():
     )
 
 
-def swarm_of(lane):
+@pytest.fixture(autouse=True)
+def unlimited_admission() -> Iterator[None]:
+    with merge_queue.queue_admission.using(0):
+        yield
+
+
+def swarm_of(lane: str) -> Any:
     from types import SimpleNamespace
 
     import fakeredis
@@ -841,7 +847,13 @@ def swarm_of(lane):
     metadata = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     agent = SimpleNamespace(name="engineer@a1b2c3-0001", lane=lane, task="t1")
     names = SimpleNamespace(swarm_slug=lambda slug: slug, resolve=lambda name: name)
-    return SimpleNamespace(names=names, agents=lambda slug: [agent], redis=metadata.redis, key=metadata.key)
+    return SimpleNamespace(
+        names=names,
+        agents=lambda slug: [agent],
+        redis=metadata.redis,
+        key=metadata.key,
+        config=lambda slug: SimpleNamespace(merge_groups=0),
+    )
 
 
 @pytest.mark.parametrize("action", ["queue", "dequeue", "state"])
