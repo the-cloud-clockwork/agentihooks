@@ -1601,6 +1601,49 @@ def test_a_measured_record_parses_each_closure_source_once(tmp_path: Path, monke
     assert calls == [["tests/test_measured.py"]]
 
 
+@pytest.mark.feature("mutation-stats-single-parse")
+def test_runtime_loaded_package_scanners_keep_relative_package_discovery(tmp_path: Path) -> None:
+    from scripts.ci_mutation.stats_cache import collect_cached_stats
+
+    root = tmp_path / "repo"
+    path = "tests/test_plugins.py"
+    _repository(
+        root,
+        {
+            path: "import importlib\nimport sys\nimportlib.import_module(sys.argv[0])\n",
+            "plugins/__init__.py": "",
+            "plugins/catalog.py": "from . import nested\nimport pkgutil\nlist(pkgutil.iter_modules(nested.__path__))\n",
+            "plugins/nested/__init__.py": "",
+            "plugins/nested/first.py": "value = 1\n",
+        },
+    )
+    calls: list[list[str]] = []
+
+    def collect(chosen: list[str]) -> list[dict[str, object]]:
+        calls.append(chosen)
+        return [
+            {
+                "status": 0,
+                "tests": {},
+                "durations": {},
+                "cpu": 1,
+                "files": chosen,
+                "modules": [*chosen, "plugins/catalog.py", "plugins/nested/__init__.py"],
+            }
+        ]
+
+    cache = tmp_path / "cache"
+    collect_cached_stats(root, cache, {}, [path], [], collect)
+    (root / "elsewhere.py").write_text("value = 2\n")
+    subprocess.run(["git", "add", "--", "elsewhere.py"], cwd=root, check=True)
+    collect_cached_stats(root, cache, {}, [path], [], collect)
+    assert calls == [[path]]
+    (root / "plugins/nested/second.py").write_text("value = 3\n")
+    subprocess.run(["git", "add", "--", "plugins/nested/second.py"], cwd=root, check=True)
+    collect_cached_stats(root, cache, {}, [path], [], collect)
+    assert calls == [[path], [path]]
+
+
 def _walked_lists(walked: list[str | list[str]]) -> list[list[str]]:
     return [path for path in walked if isinstance(path, list)]
 
