@@ -10,7 +10,8 @@
       "tests": [
         "tests/swarm/test_master_reply_in_place.py::test_each_master_instruction_source_has_the_same_reply_routes",
         "tests/swarm/test_master_reply_in_place.py::test_every_installed_master_instruction_has_the_same_reply_routes",
-        "tests/swarm/test_master_reply_in_place.py::test_master_spawn_prompt_replies_at_the_message_source"
+        "tests/swarm/test_master_reply_in_place.py::test_master_spawn_prompt_replies_at_the_message_source",
+        "tests/swarm/test_master_reply_in_place.py::test_runtime_reply_guidance_answers_first_on_the_originating_item"
       ]
     },
     {

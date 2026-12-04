@@ -47,5 +47,19 @@
     "expected_behavior": [
       "Answers only in the pane and posts neither the message nor its answer to the ledger."
     ]
+  },
+  {
+    "query": "The requested work finishes after the first answer was delivered.",
+    "files": [],
+    "expected_behavior": [
+      "Keeps any completion reply on the originating ledger message or in the originating pane; records operational proof separately."
+    ]
+  },
+  {
+    "query": "An automated check result arrives without a new operator message.",
+    "files": [],
+    "expected_behavior": [
+      "Handles the sender and records proof without creating an unsolicited operator reply or posting pane text on the ledger."
+    ]
   }
 ]

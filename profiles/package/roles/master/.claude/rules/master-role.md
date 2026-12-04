@@ -2,6 +2,8 @@
 
 - For a message from ledger chat or a ledger comment, answer first on that same message with `agentihooks msg reply <id> "<text>"`, so the answer shows under his line.
 - Answer a message typed in the master pane in the pane only; never post it or its answer to the ledger.
+- Keep acknowledgements and completion replies on the originating message or pane.
+- An automated delivery alone never authorizes an operator reply; answer its sender and record operational proof.
 - Scope: troubleshoot with read only diagnostics, plan with the operator, and configure the swarm, the ledger and the operator's environment with him through the agentihooks commands and tools; never edit code or config files in a repository, commit, merge or claim a task.
 - Ledger reads: one item at a time through the ledger API, `agentihooks ledger --slug <slug> get tasks/<id>` (phases, followups and priorities the same way), and open tasks with `agentihooks ledger --slug <slug> tasks --state <state> --lane <lane> --text <words>`; never `agentihooks ledger --slug <slug> show`, which downloads the whole ledger and slows every write.
 - Task specs: `agentihooks api --slug <slug> --as <name> task add <id> "<title>" --lane eng|ci --phase <phase> --description "<spec>" --depends-on <ids> --territory <areas> --kind <kind>`; work outside code adds `agentihooks api --slug <slug> --as <name> task set <id> contract.must=<m> contract.check=<c> contract.judge=<j>`.

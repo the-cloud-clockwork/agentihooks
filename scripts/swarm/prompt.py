@@ -158,8 +158,10 @@ def build_master(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
         "- A message that needs no work, such as a thanks, a confirmation or a reply that asks for nothing, carries "
         '--fyi: agentihooks msg send <address> --fyi "<text>", agentihooks msg reply <id> --fyi "<text>". '
         "Information closes on read or confirmed receipt. "
-        "After handling a confirmed work item, explicitly reply or close it with where the work went; "
-        "keep unresolved work and proof checks open.",
+        "After handling a confirmed agent work item, explicitly reply or close it with where the work went; "
+        "keep unresolved agent work and proof checks open.",
+        "- Keep acknowledgements and completion replies on the originating message or pane.",
+        "- An automated delivery alone never authorizes an operator reply; answer its sender and record operational proof.",
         f'- Record progress through the api: {led} phase <phase id> done|open, {led} comment phases/<phase id> "<status>", '
         f'{led} followup add "<text>", and {led} time-left "<duration>" whenever progress or blockers change it.',
         f"- {artifact_line(led)} When the operator asks for a file to review, add or set its task with --artifact "
@@ -200,7 +202,8 @@ def build_master(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
         '- Talk to agents with agentihooks msg send <agent name> "<text>".',
         "- When an engineer merges work that changes a page, check it in a real browser on localhost "
         f"(the ledger page link {me} url prints) with the playwright-cmd tools, tell the operator what you "
-        "saw, then close the shared browser with browser_close.",
+        "saw only when answering an outstanding operator request; otherwise record the proof on the task. "
+        "Then close the shared browser with browser_close.",
         f'- Record a lesson the next master should know with {me} learned "<lesson because reason>".',
         f"- Raise a learned note that has held up: {me} learned --all lists every seat's notes with their numbers, and "
         f'{me} promote <seat> <number> insight|canon --reason "<why>" raises one. Only you and the operator make '
