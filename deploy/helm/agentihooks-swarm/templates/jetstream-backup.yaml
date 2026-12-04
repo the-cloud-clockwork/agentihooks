@@ -1,0 +1,169 @@
+{{- if and .Values.backup.enabled (not .Values.hiveOnly) }}
+{{- $backup := .Values.backup }}
+{{- $bucket := required "backup.bucket names an existing MinIO bucket" $backup.bucket }}
+{{- $endpoint := required "backup.endpoint names the MinIO endpoint" $backup.endpoint }}
+{{- $secret := required "backup.credentialsSecret.name names the MinIO credential Secret" $backup.credentialsSecret.name }}
+{{- $prefix := required "backup.prefix must name a dedicated backup prefix" (trimAll "/" $backup.prefix) }}
+{{- if not (regexMatch "^[A-Za-z0-9][A-Za-z0-9/_-]*$" $prefix) }}
+{{- fail "backup.prefix must contain only letters, numbers, slashes, underscores and hyphens" }}
+{{- end }}
+{{- if not (regexMatch "^[1-9][0-9]*d$" $backup.retention) }}
+{{- fail "backup.retention must be a positive number of days such as 7d" }}
+{{- end }}
+{{- if ne $backup.image.tag "release" }}
+{{- fail "backup.image.tag must be release" }}
+{{- end }}
+{{- $bus := required "backup requires hub.bus.url when nats.enabled is false" (include "swarm.busUrl" .) }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "swarm.fullname" . | trunc 42 | trimSuffix "-" }}-js-backup
+  labels:
+    {{- include "swarm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: jetstream-backup
+spec:
+  schedule: {{ required "backup.schedule sets the capture schedule" $backup.schedule | quote }}
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: {{ $backup.activeDeadlineSeconds }}
+      template:
+        metadata:
+          labels:
+            {{- include "swarm.podLabels" . | nindent 12 }}
+            app.kubernetes.io/component: jetstream-backup
+        spec:
+          {{- include "swarm.podSecurity" . | nindent 10 }}
+          restartPolicy: Never
+          initContainers:
+            - name: capture
+              image: {{ include "swarm.image" (dict "Values" (dict "image" $backup.image)) }}
+              imagePullPolicy: {{ $backup.image.pullPolicy }}
+              {{- include "swarm.containerSecurity" . | nindent 14 }}
+              command: [python, -c]
+              args:
+                - |
+                  import os
+                  import time
+                  from pathlib import Path
+
+                  from hooks.memory.archive import ObjectStore
+                  from scripts.events.config import credentials_from
+                  from scripts.swarm_v2.backup_jetstream import Server, capture
+
+                  root = Path("/archive/data")
+                  digest = capture(Server(os.environ["AGENTIHOOKS_BUS_URL"], credentials_from(os.environ)), ObjectStore(root), time.time())
+                  (root / "manifest.digest").write_text(digest + "\n")
+              env:
+                - name: AGENTIHOOKS_BUS_URL
+                  value: {{ $bus | quote }}
+                {{- with $backup.busCredentialsSecret.name }}
+                - name: AGENTIHOOKS_BUS_CREDENTIALS
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ . | quote }}
+                      key: {{ required "backup.busCredentialsSecret.key names the credential key" $backup.busCredentialsSecret.key | quote }}
+                {{- end }}
+              resources:
+                {{- toYaml $backup.resources | nindent 16 }}
+              volumeMounts:
+                - name: archive
+                  mountPath: /archive
+            - name: configure-store
+              image: {{ $backup.clientImage }}
+              imagePullPolicy: IfNotPresent
+              {{- include "swarm.containerSecurity" . | nindent 14 }}
+              command: [mc]
+              args:
+                - --config-dir
+                - /client-config
+                - alias
+                - set
+                - backup
+                - $(BACKUP_ENDPOINT)
+                - $(BACKUP_ACCESS_KEY)
+                - $(BACKUP_SECRET_KEY)
+              env:
+                - name: BACKUP_ENDPOINT
+                  value: {{ $endpoint | quote }}
+                - name: BACKUP_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $secret | quote }}
+                      key: {{ required "backup.credentialsSecret.accessKey names the access key" $backup.credentialsSecret.accessKey | quote }}
+                - name: BACKUP_SECRET_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $secret | quote }}
+                      key: {{ required "backup.credentialsSecret.secretKey names the secret key" $backup.credentialsSecret.secretKey | quote }}
+              resources:
+                {{- toYaml $backup.resources | nindent 16 }}
+              volumeMounts:
+                - name: client-config
+                  mountPath: /client-config
+            - name: upload
+              image: {{ $backup.clientImage }}
+              imagePullPolicy: IfNotPresent
+              {{- include "swarm.containerSecurity" . | nindent 14 }}
+              command: [mc]
+              args:
+                - --config-dir
+                - /client-config
+                - mirror
+                - /archive/data
+                - backup/$(BACKUP_BUCKET)/$(BACKUP_PREFIX)/$(CAPTURE_ID)/
+              env:
+                - name: BACKUP_BUCKET
+                  value: {{ $bucket | quote }}
+                - name: BACKUP_PREFIX
+                  value: {{ $prefix | quote }}
+                - name: CAPTURE_ID
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.uid
+              resources:
+                {{- toYaml $backup.resources | nindent 16 }}
+              volumeMounts:
+                - name: archive
+                  mountPath: /archive
+                  readOnly: true
+                - name: client-config
+                  mountPath: /client-config
+          containers:
+            - name: expire
+              image: {{ $backup.clientImage }}
+              imagePullPolicy: IfNotPresent
+              {{- include "swarm.containerSecurity" . | nindent 14 }}
+              command: [mc]
+              args:
+                - --config-dir
+                - /client-config
+                - rm
+                - --recursive
+                - --force
+                - --older-than
+                - {{ $backup.retention | quote }}
+                - backup/$(BACKUP_BUCKET)/$(BACKUP_PREFIX)/
+              env:
+                - name: BACKUP_BUCKET
+                  value: {{ $bucket | quote }}
+                - name: BACKUP_PREFIX
+                  value: {{ $prefix | quote }}
+              resources:
+                {{- toYaml $backup.resources | nindent 16 }}
+              volumeMounts:
+                - name: client-config
+                  mountPath: /client-config
+          volumes:
+            - name: archive
+              emptyDir:
+                sizeLimit: {{ $backup.scratchSizeLimit }}
+            - name: client-config
+              emptyDir:
+                medium: Memory
+                sizeLimit: 1Mi
+{{- end }}
