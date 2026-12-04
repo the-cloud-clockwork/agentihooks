@@ -958,6 +958,15 @@ def test_a_workflow_without_triggers_hides_no_other_problem() -> None:
 
 
 @pytest.mark.feature("runner-trust-executor-calls")
+def test_a_target_workflow_without_jobs_hides_no_other_problem() -> None:
+    unguarded = {"on": {"push": {}}, "jobs": {"build": {"runs-on": "anton-oss", "steps": []}}}
+    workflows = {"jobless.yml": {"on": {"pull_request_target": {}}}, "build.yml": unguarded}
+    assert ci_runner_trust.check(workflows, ACTORS) == [
+        "build.yml/build: runner trust requires protected actors, triggering actor, same repository and no target event"
+    ]
+
+
+@pytest.mark.feature("runner-trust-executor-calls")
 def test_jobs_after_a_protected_execution_call_are_still_graded() -> None:
     workflow = caller()
     workflow["jobs"]["build"] = {"runs-on": "anton-oss", "steps": []}
