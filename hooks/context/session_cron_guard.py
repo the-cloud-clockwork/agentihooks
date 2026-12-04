@@ -3,7 +3,7 @@ creates it; seat crons, one shot wakes and sessions outside any swarm pass."""
 
 import os
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, TypeGuard
 
 from hooks.context.shell_commands import commands
 from scripts.swarm.naming import parse  # pyright: ignore[reportUnknownVariableType]
@@ -20,12 +20,11 @@ SHORTEST = len("--ses")
 
 def refusal(payload: dict[str, Any]) -> str | None:
     """Return the refusal for a tool call that would create a recurring schedule aimed at the session, else None."""
-    tool_input = payload.get("tool_input")
+    fields: object = payload.get("tool_input")
     if parse(os.environ.get("AGENTIHOOKS_AGENT_NAME")) is None:
         return None
-    if not isinstance(tool_input, dict):
+    if not _mapping(fields):
         return None
-    fields = cast("dict[str, object]", tool_input)
     name = str(payload.get("tool_name")).split("__")[-1].lower()
     if name == "croncreate":
         refused = fields.get("recurring") is not False
@@ -34,8 +33,13 @@ def refusal(payload: dict[str, Any]) -> str | None:
     elif name == "bash":
         refused = _shell(fields.get("command") or fields.get("cmd"))
     else:
-        refused = False
+        return None
     return REFUSAL if refused else None
+
+
+def _mapping(value: object) -> TypeGuard[dict[str, object]]:
+    """Return True when a tool input is a mapping of named fields."""
+    return isinstance(value, dict)
 
 
 def _shell(command: object) -> bool:
