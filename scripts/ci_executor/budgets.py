@@ -22,7 +22,9 @@ class Budget:
     def expression(self) -> int | str:
         expression = str(self.minutes)
         if self.dev_push is not None:
-            expression = f"github.event_name == 'push' && github.ref == 'refs/heads/dev' && {self.dev_push} || {expression}"
+            expression = (
+                f"github.event_name == 'push' && github.ref == 'refs/heads/dev' && {self.dev_push} || {expression}"
+            )
         if self.merge_group is not None:
             expression = f"github.event_name == 'merge_group' && {self.merge_group} || {expression}"
         if self.merge_group is None and self.dev_push is None:
