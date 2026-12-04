@@ -39,11 +39,18 @@ def step_category(name: str) -> str:
     return next((category for category, names in CATEGORIES.items() if any(value in name for value in names)), "other")
 
 
-def phase_seconds(log: str) -> dict[str, float]:
-    totals: dict[str, Decimal] = {}
-    for name, seconds in PHASES.findall(log):
-        totals[name] = totals.get(name, Decimal()) + Decimal(seconds)
-    return {name: float(total) for name, total in totals.items()}
+def phase_seconds(log: str, route: str) -> dict[str, float]:
+    parts: list[dict[str, Decimal]] = [{}]
+    for line in log.splitlines():
+        if PARTS.search(line):
+            parts.append({})
+        for name, seconds in PHASES.findall(line):
+            parts[-1][name] = parts[-1].get(name, Decimal()) + Decimal(seconds)
+    phases: dict[str, list[Decimal]] = {}
+    for totals in parts:
+        for name, total in totals.items():
+            phases.setdefault(name, []).append(total)
+    return {name: float(max(values) if route == "inline" else sum(values)) for name, values in phases.items()}
 
 
 def timing_row(job: dict[str, Any], log: str | None) -> tuple[dict[str, Any], str]:
@@ -57,8 +64,8 @@ def timing_row(job: dict[str, Any], log: str | None) -> tuple[dict[str, Any], st
     if log is None:
         return {}, "missing logs"
     counts = [(int(reused), int(collected)) for reused, collected in COUNTS.findall(log)]
-    phases = phase_seconds(log)
     route = COLLECTION[active[0]["name"]]
+    phases = phase_seconds(log, route)
     if not counts and not (route == "inline" and PARTS.findall(log) == [("1", "1")] and "test run" in phases):
         return {}, "missing selection counts"
     if counts and not any(reused + collected for reused, collected in counts):
