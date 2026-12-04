@@ -3,8 +3,8 @@
 The scheduler's root filesystem is read only, so it cannot spool through the metrics outbox's file. `append` keeps a
 table's rows under their event ids, never waits on ClickHouse, and drops a new event id once `CAP` rows of its table
 wait. `flush`, which the scheduler runs every `FLUSH_S` seconds on its own thread, posts a table's create and widen
-statements until both succeed once, then its waiting rows as one JSONEachRow insert, and keeps the rows of a refused
-post for the next flush. Rows still waiting when the process ends are lost; Redis and the object store keep every
+statements until both succeed once, then its waiting rows as JSONEachRow inserts of at most `metrics_outbox.BATCH`
+rows, and keeps the rows of a refused post for the next flush. Rows still waiting when the process ends are lost; Redis and the object store keep every
 shadow row.
 """
 
@@ -43,20 +43,22 @@ class MemorySink:
             logging.getLogger(__name__).warning("dropped %d %s rows past %d waiting", dropped, table.name, CAP)
 
     def flush(self) -> None:
-        """Post each table's waiting rows as one insert once the table exists; a row replaced while its insert is
-        posted waits for the next flush, and the first refused post ends the flush."""
+        """Post each table's waiting rows in inserts of at most `metrics_outbox.BATCH` rows once the table exists; a
+        row replaced while its insert is posted waits for the next flush, and the first refused post ends the flush."""
         with self.lock:
-            batches = [(table, dict(rows)) for table, rows in self.waiting.items() if rows]
-        for table, rows in batches:
+            tables = [(table, list(rows.items())) for table, rows in self.waiting.items() if rows]
+        for table, rows in tables:
             query = f"INSERT INTO {metrics_outbox.DATABASE}.{table.name} FORMAT JSONEachRow"
-            body = "\n".join(json.dumps(row) for row in rows.values()).encode()
-            if not (self._created(table) and self._post(query, body)):
-                return
-            with self.lock:
-                waiting = self.waiting[table]
-                for event, row in rows.items():
-                    if waiting.get(event) is row:
-                        del waiting[event]
+            for start in range(0, len(rows), metrics_outbox.BATCH):
+                batch = rows[start : start + metrics_outbox.BATCH]
+                body = "\n".join(json.dumps(row) for _, row in batch).encode()
+                if not (self._created(table) and self._post(query, body)):
+                    return
+                with self.lock:
+                    waiting = self.waiting[table]
+                    for event, row in batch:
+                        if waiting.get(event) is row:
+                            del waiting[event]
 
     def _created(self, table: metrics_outbox.Table) -> bool:
         """Whether the table exists, posting its create and widen statements until both succeed once."""

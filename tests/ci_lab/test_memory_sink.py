@@ -36,13 +36,13 @@ class ClickHouse:
     def post(self, settings: metrics_outbox.Settings, query: str, data: bytes) -> bool:
         assert settings is SETTINGS
         self.sent.append((query, data))
+        refused = query in self.refused
+        if refused:
+            self.refused.remove(query)
         if query == INSERT:
             self.during_insert()
             self.during_insert = lambda: None
-        if query in self.refused:
-            self.refused.remove(query)
-            return False
-        return True
+        return not refused
 
 
 @pytest.mark.feature("lab-shadow-rows-delivered")
@@ -148,4 +148,24 @@ def test_past_ten_thousand_waiting_rows_a_new_event_id_is_dropped_with_a_warning
     assert caplog.record_tuples == [
         (memory_sink.__name__, logging.WARNING, "dropped 2 lab_shadow rows past 10000 waiting")
     ]
-    assert clickhouse.sent[2:] == [(INSERT, body(row("0", "tests"), *full[1:]))]
+    sent = [row("0", "tests"), *full[1:]]
+    assert clickhouse.sent[2:] == [(INSERT, body(*sent[start : start + 1000])) for start in range(0, 10_000, 1000)]
+
+
+@pytest.mark.feature("lab-shadow-rows-delivered")
+def test_waiting_rows_go_out_in_inserts_of_a_thousand_and_a_refused_insert_keeps_only_its_own_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clickhouse = ClickHouse(monkeypatch)
+    sink = memory_sink.MemorySink(SETTINGS)
+    rows = [row(str(number)) for number in range(2001)]
+    sink.append(TABLE, rows)
+    clickhouse.during_insert = lambda: clickhouse.refused.append(INSERT)
+    sink.flush()
+    sink.flush()
+    assert clickhouse.sent[2:] == [
+        (INSERT, body(*rows[:1000])),
+        (INSERT, body(*rows[1000:2000])),
+        (INSERT, body(*rows[1000:2000])),
+        (INSERT, body(*rows[2000:])),
+    ]
