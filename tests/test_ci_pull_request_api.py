@@ -96,18 +96,22 @@ def _offends(step: dict) -> bool:
 
 def _is_cheap_cancellation(job: str, step: dict[str, object]) -> bool:
     checks = {
-        "lint": {"lint-check": "Lint check", "format-check": "Format check"},
-        "lint-actions": {
-            "refuse-changelog-fragments-named-off-the-branch-or-opening-without-a-section-heading": "Refuse changelog fragments named off the branch or opening without a section heading",
-        },
+        "lint": ("${{ github.token }}", {"lint-check": "Lint check", "format-check": "Format check"}),
+        "select": (
+            "${{ steps.cancel-token.outputs.token }}",
+            {
+                "refuse-changelog-fragments-named-off-the-branch-or-opening-without-a-section-heading": "Refuse changelog fragments named off the branch or opening without a section heading",
+            },
+        ),
     }
-    for ident, title in checks.get(job, {}).items():
+    token, titles = checks.get(job, ("", {}))
+    for ident, title in titles.items():
         if step.get("name") != f"Cancel remaining pull request jobs after {title}":
             continue
         assert step.get("if") == (
             f"${{{{ failure() && github.event_name == 'pull_request' && steps['{ident}'].outcome == 'failure' }}}}"
         )
-        assert step.get("env") == {"GH_TOKEN": "${{ github.token }}", "CHEAP_CHECK": title}
+        assert step.get("env") == {"GH_TOKEN": token, "CHEAP_CHECK": title}
         assert step.get("run") == (
             'echo "::error::$CHEAP_CHECK failed; cancelling remaining pull request jobs."\n'
             'gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"\n'
@@ -688,7 +692,7 @@ def test_no_job_is_granted_the_actions_api(job: str) -> None:
     permissions = _jobs()[job].get("permissions") or {}
     if job == "select":
         assert permissions in ({"contents": "read"}, {"contents": "read", "actions": "read"})
-    elif job in {"lint", "lint-actions"}:
+    elif job == "lint":
         assert permissions == {"contents": "read", "actions": "write"}
     else:
         assert "actions" not in permissions
