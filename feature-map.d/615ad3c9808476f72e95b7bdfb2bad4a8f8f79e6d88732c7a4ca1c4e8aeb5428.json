@@ -1,0 +1,10 @@
+{
+  "id": "prepush-refresh-types-integration",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-refresh-types-integration",
+  "behaviour": "The pre push refresh types command runs the real pinned checker environment in a minimal repository, refreshes changed sources, their direct importers and entries the branch baseline already edits, preserves unrelated entries and returns clean or red with the correctly clipped baseline.",
+  "seam": "python -m scripts.ci_prepush --refresh-types --base and its written type baseline",
+  "tests": [
+    "tests/test_ci_prepush_types_integration.py::test_refresh_types_runs_the_pinned_environment_and_writes_only_its_scope"
+  ]
+}
