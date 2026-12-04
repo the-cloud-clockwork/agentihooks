@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from scripts import ci_runner_trust, ci_wiring, gate_protected
+from tests.ci.lab_wiring import edited_lab_condition
 from tests.test_gate_protected_lab_queue import _forms
 
 pytestmark = pytest.mark.unit
@@ -211,12 +212,7 @@ def test_every_other_read_of_the_authority_job_is_red(gate: str, edit: Callable[
     base, config, head, head_config, actors = _wired(moved=())
     job = head["test.yml"]["jobs"][gate]
     job["needs"] = [QUICK if need == VERDICT else need for need in job["needs"]]
-    clause = "(github.event_name != 'merge_group' || needs.queue-order.result == 'success') && "
-    condition = edit(job["if"].replace(clause, "", 1))
-    job["if"] = condition
-    if "queue-order" in job["needs"]:
-        prefix = "${{ !cancelled() && "
-        job["if"] = prefix + clause + condition.removeprefix(prefix).removeprefix("${{ ")
+    job["if"] = edited_lab_condition(job, edit)
     assert gate_protected.grade(base, config, head, head_config, actors) == [_refused(gate)]
 
 
