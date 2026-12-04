@@ -691,6 +691,18 @@ def test_a_sibling_whose_pending_read_fails_counts_as_one_held_offer_and_never_f
     assert "pending read failed (RuntimeError: scoped state migration is incomplete)" in capsys.readouterr().err
 
 
+@pytest.mark.feature("hive-spoke-committed-launches")
+def test_a_spoke_holds_an_offer_only_while_its_pending_record_carries_one(rig: SimpleNamespace) -> None:
+    import json
+
+    assert rig.spoke.holding() is False
+    pending = rig.bus.state("spoke-pending")
+    revision = pending.create(rig.spoke._pending_key, json.dumps({"event": rig.event.to_dict(), "attempt": 1}).encode())
+    assert rig.spoke.holding() is True
+    pending.update(rig.spoke._pending_key, b"{}", revision)
+    assert rig.spoke.holding() is False
+
+
 def pod_reading(at: int, usec: int, load: float) -> dict[str, float]:
     return {
         "cpus": 32,

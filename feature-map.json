@@ -4025,6 +4025,7 @@
         "tests/hive/test_spoke.py::test_an_offer_another_spoke_holds_never_refuses_this_spokes_launch",
         "tests/hive/test_spoke.py::test_a_spoke_that_never_read_counts_every_launch_its_hive_recorded",
         "tests/hive/test_spoke.py::test_a_sibling_whose_pending_read_fails_counts_as_one_held_offer_and_never_fails_the_take",
+        "tests/hive/test_spoke.py::test_a_spoke_holds_an_offer_only_while_its_pending_record_carries_one",
         "tests/hive/test_lanes.py::test_a_swarm_whose_pending_store_fails_never_stops_another_swarms_take"
       ]
     },
@@ -18090,6 +18091,62 @@
         "tests/test_ci_pr_cheap_fail_fast.py::test_selected_tests_keep_parallel_dependencies_and_independent_failure_signal",
         "tests/test_ci_pr_cheap_fail_fast.py::test_only_the_three_named_cheap_checks_can_cancel",
         "tests/test_ci_pr_cheap_fail_fast.py::test_the_behavior_remains_registered_as_an_active_feature"
+      ]
+    },
+    {
+      "id": "mutation-stats-timing-report",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-startup-measure",
+      "behaviour": "Mutation statistics timing reports retain complete job boundaries and every part, separate inline and matrix routes and attempts, and expose exclusions and unknown internal intervals.",
+      "seam": "scripts.ci_budget.mutation_stats.summarize",
+      "tests": [
+        "tests/test_ci_mutation_stats_timing.py::test_three_complete_records_keep_every_part_and_group_wall_metrics",
+        "tests/test_ci_mutation_stats_timing.py::test_inline_and_attempts_never_mix_with_matrix_groups",
+        "tests/test_ci_mutation_stats_timing.py::test_non_success_jobs_are_explicit_exclusions",
+        "tests/test_ci_mutation_stats_timing.py::test_empty_collection_is_excluded_and_missing_logs_are_incomplete",
+        "tests/test_ci_mutation_stats_timing.py::test_missing_job_timestamps_cannot_produce_a_complete_report",
+        "tests/test_ci_mutation_stats_timing.py::test_skipped_inline_collection_never_becomes_a_measured_route",
+        "tests/test_ci_mutation_stats_timing.py::test_overlapping_steps_are_rejected_instead_of_hiding_negative_residual",
+        "tests/test_ci_mutation_stats_timing.py::test_incomplete_or_reversed_step_boundaries_are_incomplete",
+        "tests/test_ci_mutation_stats_timing.py::test_a_log_without_selection_evidence_cannot_be_a_measured_run",
+        "tests/test_ci_mutation_stats_timing.py::test_an_absent_queue_timestamp_stays_unknown",
+        "tests/test_ci_mutation_stats_timing.py::test_saved_pages_and_archived_logs_reconcile_every_job",
+        "tests/test_ci_mutation_stats_timing.py::test_missing_or_duplicate_pages_cannot_grade_partial_metadata",
+        "tests/test_ci_mutation_stats_timing.py::test_a_saved_archive_without_the_collection_log_is_incomplete",
+        "tests/test_ci_mutation_stats_timing.py::test_no_eligible_jobs_cannot_be_a_complete_measurement",
+        "tests/test_ci_mutation_stats_timing.py::test_nested_proof_job_names_keep_the_same_matrix_metric",
+        "tests/test_ci_mutation_stats_timing.py::test_before_and_after_proof_legs_have_separate_medians",
+        "tests/test_ci_mutation_stats_timing.py::test_a_partial_matrix_never_reports_complete",
+        "tests/test_ci_mutation_stats_timing.py::test_post_setup_steps_remain_upload_cleanup_time",
+        "tests/test_ci_mutation_stats_timing.py::test_saved_nested_job_names_match_actions_archive_names",
+        "tests/test_ci_mutation_stats_timing.py::test_saved_archive_cannot_attribute_logs_to_multiple_attempts",
+        "tests/test_ci_mutation_stats_timing.py::test_complete_row_preserves_runner_labels_and_every_step_category",
+        "tests/test_ci_mutation_stats_timing.py::test_empty_and_skipped_routes_do_not_hide_later_complete_jobs",
+        "tests/test_ci_mutation_stats_timing.py::test_rejected_step_boundaries_keep_the_exact_exclusion_reason",
+        "tests/test_ci_mutation_stats_timing.py::test_an_unfinished_job_without_a_conclusion_is_explicitly_incomplete",
+        "tests/test_ci_mutation_stats_timing.py::test_archive_uses_only_the_matching_root_job_log"
+      ]
+    },
+    {
+      "id": "mutation-stats-yaml-setup",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-startup-measure",
+      "behaviour": "Workflow discovery and selected mutation test setup use the safe native YAML parser while preserving boolean keys, anchors, fresh mutable values and parser failures.",
+      "seam": "scripts.ci_wiring.load and tests.test_ci_gate_workflow._workflow",
+      "tests": [
+        "tests/test_ci_mutation_yaml_setup.py::test_workflow_setup_avoids_python_yaml_parsing_and_keeps_fresh_values",
+        "tests/test_ci_mutation_yaml_setup.py::test_safe_workflow_setup_still_rejects_invalid_yaml"
+      ]
+    },
+    {
+      "id": "mutation-fixture-candidate-once",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-startup-measure",
+      "behaviour": "Mutation workspace fixture discovery checks each shared candidate path once while preserving the complete selected fixture inputs.",
+      "seam": "scripts.ci_mutation.runner.fixture_files",
+      "tests": [
+        "tests/test_ci_mutation_fixture_candidates.py::test_shared_fixture_candidates_are_checked_once_without_losing_inputs",
+        "tests/test_ci_mutation_fixture_candidates.py::test_a_shared_candidate_never_hides_later_new_fixture_inputs"
       ]
     }
   ],
