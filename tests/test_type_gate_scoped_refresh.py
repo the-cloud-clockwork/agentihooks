@@ -172,16 +172,17 @@ def test_a_scoped_refresh_clears_the_drift_the_gate_grades_on_an_entry_the_branc
     gate = ["--base", str(base), "--head", str(head)]
 
     assert type_gate.main(gate) == 1
-    drift = capsys.readouterr().out.splitlines()[1:]
+    drift = capsys.readouterr().out
     assert _refresh(base, head) == 0
     assert type_gate.main(gate) == 0
 
     assert asked == [["hooks/lib.py"], ["hooks/lib.py"], []]
     assert (head / type_gate.BASELINE).read_text() == '{\n  "hooks/lib.py": 3,\n  "hooks/other.py": 2\n}\n'
-    assert drift == [
+    assert drift == (
+        "3 type errors in 1 files, 5 allowed, 1 errors\n"
         f"::error::{type_gate.BASELINE} records 1 type errors in hooks/lib.py, the head has 3; "
-        "run python -m scripts.ci_prepush --refresh-types"
-    ]
+        "run python -m scripts.ci_prepush --refresh-types\n"
+    )
 
 
 @pytest.mark.feature("type-baseline-scoped-refresh")

@@ -192,7 +192,7 @@ def run(root: Path, base: str, execute: Callable[..., subprocess.CompletedProces
 def refresh_types(
     root: Path, base: str, execute: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
 ) -> int:
-    """Refresh the type baseline entries the pull request gate grades against the merge base.
+    """Refresh the type baseline entries the pull request type gate grades against the merge base.
 
     The head's own type gate measures them in the CI matched environment against a snapshot of the merge base.
     """
