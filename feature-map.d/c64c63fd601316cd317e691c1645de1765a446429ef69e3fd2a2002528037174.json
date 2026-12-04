@@ -23,6 +23,7 @@
     "tests/swarm/test_master_loop.py::test_a_stale_hive_heartbeat_marks_its_owner_gone",
     "tests/swarm/test_master_loop.py::test_the_item_text_holds_every_section_and_says_none_for_an_empty_one",
     "tests/swarm/test_master_loop.py::test_the_item_identity_is_fixed_per_swarm_and_window",
-    "tests/swarm/test_master_loop.py::test_a_window_is_due_first_and_then_every_twenty_minutes"
+    "tests/swarm/test_master_loop.py::test_a_window_is_due_first_and_then_every_twenty_minutes",
+    "tests/tick/steps/test_master_loop.py::test_a_pass_without_the_tick_view_skips_and_keeps_the_window_open"
   ]
 }

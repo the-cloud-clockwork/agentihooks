@@ -30,6 +30,7 @@ DOC = {
     "tasks": [{"id": "t1", "lane": "eng", "state": "pr", "rank": "urgent", "claimed_by": "engineer@one", "pr_url": URL}]
 }
 GREEN = PullRequest("OPEN", None, None, False, resolved=True)
+VIEW = Namespace(snapshots={URL: GREEN})
 
 
 @pytest.fixture
@@ -48,7 +49,12 @@ def _step() -> Any:
 
 
 def run(
-    store: RedisStore, at: int, monkeypatch: pytest.MonkeyPatch, slug: str = SLUG, box: dict[str, Any] | None = None
+    store: RedisStore,
+    at: int,
+    monkeypatch: pytest.MonkeyPatch,
+    slug: str = SLUG,
+    box: dict[str, Any] | None = None,
+    view: object = VIEW,
 ) -> list[str]:
     """One pass of the registered step at time ``at`` for swarm ``slug``, its ports over the store."""
     monkeypatch.setattr(cli, "now_ms", lambda: at)
@@ -63,7 +69,7 @@ def run(
         "slug": slug,
         "doc": DOC,
         "agents": store.agents(slug),
-        "view": Namespace(snapshots={URL: GREEN}),
+        "view": view,
         "tools": ports.for_effects(EFFECTS),
         "deadline": Deadline.after(5),
         "box": DeclaredBox(
@@ -219,4 +225,12 @@ def test_a_pass_without_the_stall_watch_live_set_sends_nothing(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert run(store, START, monkeypatch, box={}) == []
+    assert (items(store), marked(store)) == ([], None)
+
+
+@pytest.mark.feature("master-loop-seat-inbox")
+def test_a_pass_without_the_tick_view_skips_and_keeps_the_window_open(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert run(store, START, monkeypatch, view=None) == ["skipped master loop: no step stored the tick view this pass"]
     assert (items(store), marked(store)) == ([], None)
