@@ -99,6 +99,8 @@ def candidate_digest() -> str:
 
 
 def is_candidate(workflow: object) -> bool:
+    from .digests import CANDIDATE_DIGEST
+
     if not isinstance(workflow, dict):
         return False
     shape = {
@@ -106,4 +108,4 @@ def is_candidate(workflow: object) -> bool:
         for key, value in cast(dict[object, object], workflow).items()
         if key != "name"
     }
-    return shape == candidate_contract()
+    return shape == candidate_contract() and candidate_digest() == CANDIDATE_DIGEST

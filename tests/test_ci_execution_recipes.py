@@ -112,6 +112,14 @@ def test_exact_candidate_contract_is_accepted_by_all_runner_validators() -> None
 
 
 @pytest.mark.feature("protected-execution-native-recipes")
+def test_candidate_requires_its_announced_digest(monkeypatch: pytest.MonkeyPatch) -> None:
+    api = import_module("scripts.ci_executor")
+    contract = api.candidate_contract()
+    monkeypatch.setattr(import_module("scripts.ci_executor.digests"), "CANDIDATE_DIGEST", "0" * 64)
+    assert not api.is_candidate(contract)
+
+
+@pytest.mark.feature("protected-execution-native-recipes")
 @pytest.mark.parametrize("plant", ["missing_guard", "admission_ref", "root_overwrite", "unregistered_recipe"])
 def test_candidate_provenance_plants_are_red(plant: str) -> None:
     api = import_module("scripts.ci_executor")
