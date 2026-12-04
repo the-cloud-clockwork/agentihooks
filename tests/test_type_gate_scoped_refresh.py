@@ -84,6 +84,26 @@ def test_a_scoped_refresh_keeps_every_other_shared_baseline_entry_byte_identical
 
 
 @pytest.mark.feature("type-baseline-scoped-refresh")
+def test_a_scoped_refresh_that_drops_the_last_shared_baseline_entry_changes_only_the_comma_before_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    same = {"hooks/far.py": "w = 1\n", "hooks/other.py": "y = 1\n"}
+    recorded = {"hooks/far.py": 3, "hooks/other.py": 9, "hooks/zz.py": 7}
+    base = _tree(tmp_path / "base", {**same, "hooks/zz.py": "x = 1\n"}, recorded)
+    head = _tree(tmp_path / "head", {**same, "hooks/zz.py": "x = 2\n"}, recorded)
+    before = (head / type_gate.BASELINE).read_text().splitlines()
+    asked = _measured(monkeypatch, {"hooks/far.py": 1, "hooks/other.py": 1})
+
+    assert _refresh(base, head) == 0
+
+    assert capsys.readouterr().out == ""
+    assert asked == [["hooks/zz.py"]]
+    after = (head / type_gate.BASELINE).read_text().splitlines()
+    assert before == ["{", '  "hooks/far.py": 3,', '  "hooks/other.py": 9,', '  "hooks/zz.py": 7', "}"]
+    assert after == ["{", '  "hooks/far.py": 3,', '  "hooks/other.py": 9', "}"]
+
+
+@pytest.mark.feature("type-baseline-scoped-refresh")
 def test_a_scoped_refresh_keeps_every_other_record_byte_identical(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

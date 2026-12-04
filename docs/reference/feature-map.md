@@ -146,5 +146,6 @@ pull request type gate grades: the sources a branch changes against its merge
 base with dev, their direct importers and the entries the branch's baseline
 already edits, in the CI matched environment. Each count matches the full
 refresh's for that source and never rises above the merge base's; every other
-entry keeps its bytes. The gate's drift error names this command when the base
-and the head both carry a baseline.
+entry keeps its bytes, save the trailing comma of an entry that becomes the
+shared baseline's last line. The gate's drift error names this command when the
+base and the head both carry a baseline.

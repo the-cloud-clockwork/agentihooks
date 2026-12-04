@@ -289,8 +289,8 @@ def write_scoped(base: Path, head: Path) -> list[str]:
     Those are the sources the head changes against the base, their direct importers and every entry the head's
     baseline edits against the base's. Each is counted in its run of the head's every source layout, as the full
     refresh counts it, and recorded at the lower of that count and the base's entry, so no entry grows; one the head
-    no longer has loses its entry, and every other entry keeps its bytes. Returns the growth of every refreshed
-    source past the base's entry.
+    no longer has loses its entry, and every other entry keeps its bytes, save the trailing comma of an entry that
+    becomes the shared baseline's last line. Returns the growth of every refreshed source past the base's entry.
     """
     allowed, recorded = load(base), load(head)
     if allowed is None or recorded is None:
