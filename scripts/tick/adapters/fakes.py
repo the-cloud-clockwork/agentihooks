@@ -303,7 +303,9 @@ class FakeInbox:
     ) -> object:
         """Record the send, with its ref and information only mark after the body when either is set, and its item id
         after those when one is given."""
-        marks = (ref, fyi, item_id) if item_id else (ref, fyi) if ref or fyi else ()
+        marks: tuple[object, ...] = (ref, fyi) if ref or fyi else ()
+        if item_id:
+            marks = (ref, fyi, item_id)
         return _record(self, "send", (address, body, *marks), deadline)
 
     def close(self, item_id: str, outcome: str, detail: str = "", *, deadline: Deadline) -> object:

@@ -200,15 +200,18 @@ def test_a_lost_answer_is_retried_into_exactly_one_item_and_a_kept_mark(
 
 
 @pytest.mark.feature("master-loop-seat-inbox")
+@pytest.mark.parametrize(
+    ("address", "named"), [(f"master@{SLUG}", "elsewhere"), ("engineer@other", master_loop.ref(SLUG, None))]
+)
 def test_a_foreign_item_holding_the_identity_leaves_the_window_open(
-    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, address: str, named: str
 ) -> None:
     held = master_loop.item_id(SLUG, None)
-    InboxStore(store.redis).send("someone", f"master@{SLUG}", "other", ref="elsewhere", item_id=held)
+    InboxStore(store.redis).send("someone", address, "other", ref=named, item_id=held)
     lines = run(store, START, monkeypatch)
     assert marked(store) is None
     assert any(held in line for line in lines)
-    assert [item.ref for item in items(store)] == ["elsewhere"]
+    assert [item.text for item in InboxStore(store.redis).inbox(address)] == ["other"]
 
 
 @pytest.mark.feature("master-loop-seat-inbox")

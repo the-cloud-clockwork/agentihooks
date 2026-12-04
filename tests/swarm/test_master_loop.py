@@ -57,6 +57,8 @@ TASKS = [
     held("t11", "p3", "engineer@left", rank="urgent", awaiting=ready.AWAITING),
     held("t12", "p3", "engineer@stale", state="claimed"),
     task("t13", "p3", "done"),
+    held("t14", "p3", "engineer@three", rank="urgent"),
+    held("t15", "p3", "engineer@three", rank="urgent"),
 ]
 PULLS: dict[str, PullRequest | None] = {
     url("t1"): pull(draft=True, mergeable="CONFLICTING", red=True, resolved=True, failed=("tests",)),
@@ -66,6 +68,8 @@ PULLS: dict[str, PullRequest | None] = {
     url("t10"): pull(resolved=True, draft=True),
     url("t11"): GREEN,
     url("t12"): pull(red=True, resolved=True, failed=("lint",)),
+    url("t14"): pull(resolved=True, unpassed_gate="semgrep"),
+    url("t15"): pull(resolved=True, merge_problem="behind dev"),
 }
 HIVE = AgentRecord("engineer@hive", "eng", "t10", hive="hive-one", execution_id="x1", generation=1)
 AGENTS = [
@@ -102,6 +106,8 @@ def test_one_seeded_snapshot_fills_all_five_sections_in_a_stable_order() -> None
     assert found.urgent == (
         master_loop.Urgent("t10", "pr", "engineer@hive"),
         master_loop.Urgent("t11", "pr", "engineer@left"),
+        master_loop.Urgent("t14", "pr", "engineer@three"),
+        master_loop.Urgent("t15", "pr", "engineer@three"),
         master_loop.Urgent("t2", "claimed", "engineer@two"),
         master_loop.Urgent("t6", "open", ""),
         master_loop.Urgent("t7", "pr", "engineer@three"),

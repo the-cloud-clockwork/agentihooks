@@ -163,14 +163,7 @@ def blockers(task: dict[str, Any], pull: PullRequest | None, rows: Mapping[str, 
 
 
 def _green(task: dict[str, Any], pull: PullRequest | None) -> bool:
-    return (
-        pull is not None
-        and pull.state == OPEN
-        and pull.resolved
-        and not (pull.red or pull.queued or pull.draft or pull.required_pending)
-        and pull.mergeable != CONFLICTING
-        and not _awaiting(task)
-    )
+    return pull is not None and pull.state == OPEN and not pull.queued and not _checks(pull) and not _awaiting(task)
 
 
 def _hive(snap: Snapshot) -> Callable[[AgentRecord | None], bool]:
@@ -256,6 +249,7 @@ def deliver(inbox: Inbox, deadline: Deadline, slug: str, last: str | None, body:
         answer = inbox.send(seat, body, deadline=deadline, ref=named, item_id=wanted)
     except (InboxError, TimeoutError) as exc:
         return False, f"could not send the master loop duties to {seat}: {exc}"
-    if getattr(answer, "id", None) == wanted and getattr(answer, "ref", None) == named:
+    held = (getattr(answer, "id", None), getattr(answer, "ref", None), getattr(answer, "address", None))
+    if held == (wanted, named, seat):
         return True, f"sent the master loop duties to {seat}"
     return False, f"message {wanted} holds another item; the master loop window stays open"
