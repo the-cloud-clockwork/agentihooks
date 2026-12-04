@@ -1,6 +1,7 @@
 """The master loop tick step sends the master seat one durable inbox item per twenty minute window, with a fixed
 identity per swarm and window, and marks the window sent only once the inbox store holds that item."""
 
+import json
 from argparse import Namespace
 from dataclasses import replace
 from importlib import import_module
@@ -8,10 +9,11 @@ from typing import Any
 
 import pytest
 
+from scripts.hive import join_report
 from scripts.inbox.store import InboxError, InboxStore, Item
 from scripts.swarm import cli, master_loop
 from scripts.swarm.ledger_events import PullRequest
-from scripts.swarm.store import RedisStore, SwarmConfig
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.tick import registry
 from scripts.tick.adapters.coordination import StoreCoordination
 from scripts.tick.adapters.fakes import FakeInbox, fake_tools
@@ -26,6 +28,8 @@ START = 1_800_000_000_000
 WINDOW = master_loop.WINDOW_MS
 EFFECTS = frozenset({"coordination", "inbox"})
 URL = "https://github.com/o/r/pull/1"
+OWNED = "https://github.com/o/r/pull/2"
+HIVED = "engineer@hive"
 DOC = {
     "tasks": [{"id": "t1", "lane": "eng", "state": "pr", "rank": "urgent", "claimed_by": "engineer@one", "pr_url": URL}]
 }
@@ -55,8 +59,10 @@ def run(
     slug: str = SLUG,
     box: dict[str, Any] | None = None,
     view: object = VIEW,
+    extra: dict[str, Any] | None = None,
 ) -> list[str]:
-    """One pass of the registered step at time ``at`` for swarm ``slug``, its ports over the store."""
+    """One pass of the registered step at time ``at`` for swarm ``slug``, its ports over the store, with the pass
+    values in ``extra`` replacing the defaults."""
     monkeypatch.setattr(cli, "now_ms", lambda: at)
     step = _step()
     ports = replace(
@@ -75,6 +81,7 @@ def run(
         "box": DeclaredBox(
             {"live": {"engineer@one"}} if box is None else box, "master loop", declared_keys(step.reads)
         ),
+        **(extra or {}),
     }
     found: list[str] = step.call(None, state.__getitem__)
     return found
@@ -119,12 +126,25 @@ def test_the_store_inbox_writes_an_identified_item_once_and_answers_the_held_ite
 
 
 @pytest.mark.feature("master-loop-seat-inbox")
+def test_the_store_inbox_keeps_the_information_only_mark_on_an_identified_item(store: RedisStore) -> None:
+    port = StoreInbox(InboxStore(store.redis), f"tick@{SLUG}")
+    sent = port.send(f"master@{SLUG}", "note", deadline=Deadline.after(5), ref="r1", fyi=True, item_id="abc")
+    assert isinstance(sent, Item) and sent.fyi is True
+    assert [(item.id, item.fyi) for item in items(store)] == [("abc", True)]
+
+
+@pytest.mark.feature("master-loop-seat-inbox")
 def test_the_fake_inbox_records_an_item_id_only_when_one_is_given() -> None:
     fake = FakeInbox()
     deadline = Deadline.after(5)
     fake.send("a", "plain", deadline=deadline)
     fake.send("a", "named", deadline=deadline, ref="r", item_id="abc")
-    assert [call.args for call in fake.calls] == [("a", "plain"), ("a", "named", "r", False, "abc")]
+    fake.send("a", "ref only", deadline=deadline, ref="r")
+    assert [call.args for call in fake.calls] == [
+        ("a", "plain"),
+        ("a", "named", "r", False, "abc"),
+        ("a", "ref only", "r", False),
+    ]
 
 
 @pytest.mark.feature("master-loop-seat-inbox")
@@ -136,6 +156,7 @@ def test_the_master_seat_gets_one_item_per_twenty_minute_window(
     assert [(item.address, item.id, item.ref) for item in sent] == [
         (f"master@{SLUG}", master_loop.item_id(SLUG, None), master_loop.ref(SLUG, None))
     ]
+    assert sent[0].text.splitlines()[0] == master_loop.HEADER.format(slug=SLUG)
     assert f"- t1 {URL}" in sent[0].text.splitlines()
     assert marked(store) == str(START)
     for at in (START + MINUTE, START + 10 * MINUTE, START + WINDOW - 1):
@@ -234,3 +255,22 @@ def test_a_pass_without_the_tick_view_skips_and_keeps_the_window_open(
 ) -> None:
     assert run(store, START, monkeypatch, view=None) == ["skipped master loop: no step stored the tick view this pass"]
     assert (items(store), marked(store)) == ([], None)
+
+
+@pytest.mark.feature("master-loop-seat-inbox")
+@pytest.mark.parametrize(
+    ("beat_at", "gone"),
+    [(START, [f"- {master_loop.NONE}"]), (START - 2 * join_report.HEARTBEAT_MS - 1, [f"- t2 {OWNED}, owner {HIVED}"])],
+)
+def test_a_pass_reads_the_owner_hive_heartbeat_through_the_store_and_a_view_without_snapshots(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, beat_at: int, gone: list[str]
+) -> None:
+    agent = AgentRecord(HIVED, "eng", "t2", hive="hive-one", execution_id="x1", generation=1)
+    report = {"agent": HIVED, "execution_id": "x1", "status": "running", "generation": 1, "heartbeat_at": beat_at}
+    store.redis.hset(join_report.key("hive-one"), "x1", json.dumps(report))
+    owned = {"id": "t2", "lane": "eng", "state": "pr", "claimed_by": HIVED, "pr_url": OWNED}
+    run(
+        store, START, monkeypatch, view=Namespace(), extra={"agents": [agent], "doc": {"tasks": [*DOC["tasks"], owned]}}
+    )
+    lines = items(store)[0].text.splitlines()
+    assert lines[lines.index(f"5. {master_loop.SECTIONS[4]}:") + 1 :] == gone

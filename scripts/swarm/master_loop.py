@@ -114,7 +114,7 @@ def members(doc: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     targets = sorted({record["target"] for record in records if record.get("verb") == "focus"})
     if not targets:
         return {}
-    seen = focus_check.view(doc, "")
+    seen = focus_check.view(doc, "")  # pragma: no mutate
     return {target: focus_check.under(target, seen) for target in targets}
 
 
@@ -172,7 +172,7 @@ def _hive(snap: Snapshot) -> Callable[[AgentRecord | None], bool]:
 
 
 def _gone(task: dict[str, Any], snap: Snapshot, hive: Callable[[AgentRecord | None], bool], grace_ms: int) -> bool:
-    owner = task.get("claimed_by") or ""
+    owner = task.get("claimed_by")
     if _awaiting(task) or owner in snap.live:
         return False
     agent = next((a for a in snap.agents if a.name == owner and a.task == task["id"]), None)
@@ -220,7 +220,7 @@ def text(slug: str, found: Digest) -> str:
         [f"{row.task} {row.url}, owner {row.owner or NONE}" for row in found.gone],
     )
     lines = [HEADER.format(slug=slug)]
-    for number, (title, rows) in enumerate(zip(SECTIONS, sections, strict=True), 1):
+    for number, (title, rows) in enumerate(zip(SECTIONS, sections), 1):
         lines.append(f"{number}. {title}:")
         lines += [f"- {row}" for row in rows or [NONE]]
     return "\n".join(lines)

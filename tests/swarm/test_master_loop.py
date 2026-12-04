@@ -8,7 +8,8 @@ from typing import Any
 import pytest
 
 from scripts.hive import join_report
-from scripts.swarm import master_loop, ready
+from scripts.inbox.outbox import stable_id
+from scripts.swarm import master_loop, ready, stall_watch
 from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.store import AgentRecord
 
@@ -186,6 +187,68 @@ def test_a_stale_hive_heartbeat_marks_its_owner_gone() -> None:
 
 
 @pytest.mark.feature("master-loop-seat-inbox")
+def test_a_task_without_a_state_reads_as_open() -> None:
+    rows = [{"id": "t1", "lane": "eng", "phase": "p1", "rank": "urgent"}]
+    assert master_loop.digest(snapshot(ledger(tasks=rows), {})).urgent == (master_loop.Urgent("t1", "open", ""),)
+
+
+@pytest.mark.feature("master-loop-seat-inbox")
+def test_an_ownerless_pull_request_task_is_gone_and_a_closed_one_is_not() -> None:
+    rows = [
+        task("t1", "p1", "pr", pr_url=url("t1")),
+        held("t2", "p1", "engineer@gone"),
+        held("t3", "p1", "engineer@gone", state="claimed"),
+    ]
+    pulls = {url("t1"): GREEN, url("t2"): pull(state="MERGED", resolved=True), url("t3"): pull(state="CLOSED")}
+    found = master_loop.digest(snapshot(ledger(tasks=rows), pulls))
+    assert found.gone == (master_loop.Gone("t1", url("t1"), ""),)
+
+
+@pytest.mark.feature("master-loop-seat-inbox")
+def test_an_owner_record_counts_only_on_its_own_task_and_the_grace_ends_at_its_limit() -> None:
+    grace = stall_watch.limits().owner * MINUTE
+    rows = [held("t1", "p1", "engineer@moved"), held("t2", "p1", "engineer@edge")]
+    agents = [
+        AgentRecord("engineer@moved", "eng", "t9", started_at=NOW),
+        AgentRecord("engineer@edge", "eng", "t2", started_at=NOW - grace),
+    ]
+    snap = master_loop.Snapshot(ledger(tasks=rows), {}, agents, LIVE, lambda name, key: None, NOW)
+    assert [row.task for row in master_loop.digest(snap).gone] == ["t1", "t2"]
+
+
+@pytest.mark.feature("master-loop-seat-inbox")
+def test_the_blockers_name_every_check_the_queue_the_release_and_each_open_dependency() -> None:
+    rows = {"d1": task("d1", "p1"), "d2": task("d2", "p1", "done")}
+    waiting = held("t1", "p1", "engineer@one", depends_on=["d1", "d2", "d3"])
+    released = held("t2", "p1", "engineer@one", awaiting=ready.AWAITING)
+    red = pull(
+        red=True, failed=("lint", "tests"), required_pending=True, merge_problem="behind dev", unpassed_gate="semgrep"
+    )
+    assert master_loop.blockers(waiting, red, rows) == (
+        "failed required checks: lint, tests",
+        "required checks running",
+        "merge problem: behind dev",
+        "gate not passed: semgrep",
+        "not queued",
+        "not released for merge",
+        "waits on d1, d3",
+    )
+    assert master_loop.blockers(released, pull(red=True, running=True, queued=True), {}) == (
+        "failed required checks",
+        "required checks running",
+        "queued",
+        "released for merge",
+        "no open dependency",
+    )
+    assert master_loop.blockers(released, pull(), {}) == (
+        "required checks unresolved",
+        "not queued",
+        "released for merge",
+        "no open dependency",
+    )
+
+
+@pytest.mark.feature("master-loop-seat-inbox")
 def test_the_item_text_holds_every_section_and_says_none_for_an_empty_one() -> None:
     body = master_loop.text(SLUG, master_loop.digest(snapshot(ledger())))
     heads = [line for line in body.splitlines() if line[:1].isdigit()]
@@ -195,10 +258,34 @@ def test_the_item_text_holds_every_section_and_says_none_for_an_empty_one() -> N
 
 
 @pytest.mark.feature("master-loop-seat-inbox")
+def test_the_item_text_lists_every_row_of_every_section() -> None:
+    found = master_loop.Digest(
+        (master_loop.Focus("phases/p1", (("t1", "pr"), ("t2", "done"))),),
+        (master_loop.Urgent("t3", "open", ""),),
+        (master_loop.Pull("t1", url("t1"), ("draft", "not queued")),),
+        (master_loop.Green("t4", url("t4")),),
+        (master_loop.Gone("t5", url("t5"), ""),),
+    )
+    assert master_loop.text(SLUG, found).splitlines() == [
+        f"Master loop duties for swarm {SLUG}, computed by the tick from this pass. Evidence only: nothing was changed.",
+        f"1. {master_loop.SECTIONS[0]}:",
+        "- phases/p1: t1 pr, t2 done",
+        f"2. {master_loop.SECTIONS[1]}:",
+        "- t3 open, owner none",
+        f"3. {master_loop.SECTIONS[2]}:",
+        f"- t1 {url('t1')}: draft; not queued",
+        f"4. {master_loop.SECTIONS[3]}:",
+        f"- t4 {url('t4')}",
+        f"5. {master_loop.SECTIONS[4]}:",
+        f"- t5 {url('t5')}, owner none",
+    ]
+
+
+@pytest.mark.feature("master-loop-seat-inbox")
 def test_the_item_identity_is_fixed_per_swarm_and_window() -> None:
     first = (master_loop.item_id(SLUG, None), master_loop.ref(SLUG, None))
     assert first == (master_loop.item_id(SLUG, None), master_loop.ref(SLUG, None))
-    assert first[1] == f"{SLUG}:master-loop:first"
+    assert first == (stable_id("master loop", SLUG, ""), f"{SLUG}:master-loop:first")
     assert master_loop.item_id(SLUG, "5") != first[0]
     assert master_loop.ref(SLUG, "5") == f"{SLUG}:master-loop:5"
     assert master_loop.item_id("other", None) != first[0]
