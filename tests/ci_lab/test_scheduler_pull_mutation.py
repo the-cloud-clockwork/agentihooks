@@ -197,3 +197,19 @@ def test_a_pull_request_grade_s_mutation_units_count_in_the_backfill_class_of_th
 )
 def test_mutation_load_class_keeps_the_queue_boundary(tier: int, kind: str, expected: str) -> None:
     assert scheduler._load_class(f"head:{kind}:key", tier) == expected
+
+
+@pytest.mark.feature("lab-pull-mutation-capacity")
+def test_mutation_leases_carry_the_graded_merge_commit(lab: Callable[..., Run]) -> None:
+    stats, mutant = unit(2, "stats"), unit(3, "mutant")
+    found = replace(
+        plan({"mutation-stats": (stats,), "mutation": (mutant,)}),
+        graded_commit=HEAD_M,
+    )
+    run = lab({HEAD_A: found})
+    run.push(HEAD_A, lane="pr-1", event="pull_request", action="synchronize")
+    run.tick(1000)
+
+    assert [(grant.job, grant.graded_commit) for grant in run.lease(slots=2)] == [
+        (scheduler.job_id(HEAD_A, item), HEAD_M) for item in (stats, mutant)
+    ]

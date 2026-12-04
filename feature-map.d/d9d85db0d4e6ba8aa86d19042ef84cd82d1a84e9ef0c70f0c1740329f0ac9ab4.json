@@ -10,6 +10,7 @@
     "tests/ci_lab/test_queue.py::test_a_lagged_job_sorts_after_every_unlagged_job_of_its_rank_and_keeps_its_lag_when_retried",
     "tests/ci_lab/test_queue.py::test_mutation_lag_is_visible_when_enqueue_returns_from_redis",
     "tests/ci_lab/test_queue.py::test_interrupted_mutation_enqueue_keeps_its_lag_on_replay_and_replacement",
-    "tests/ci_lab/test_scheduler_pull_mutation.py::test_mutation_load_class_keeps_the_queue_boundary"
+    "tests/ci_lab/test_scheduler_pull_mutation.py::test_mutation_load_class_keeps_the_queue_boundary",
+    "tests/ci_lab/test_scheduler_pull_mutation.py::test_mutation_leases_carry_the_graded_merge_commit"
   ]
 }
