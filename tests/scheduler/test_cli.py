@@ -215,9 +215,11 @@ def test_cron_add_on_a_seat_and_timer_add_on_a_session_still_arm(
     capsys: pytest.CaptureFixture[str], scheduler: Any
 ) -> None:
     code, cron, _ = run(capsys, cli.cron, ["add", "--expr", "*/30 * * * *", "--seat", "master@sw", "check", "in"])
-    assert (code, cron["targets"]) == (0, [{"kind": "inbox", "address": "master@sw"}])
+    assert code == 0 and cron is not None
+    assert cron["targets"] == [{"kind": "inbox", "address": "master@sw"}]
     code, timer, _ = run(capsys, cli.timer, ["add", "--in", "5m", "--session", "sid-1", "window", "reset"])
-    assert (code, timer["targets"]) == (0, [{"kind": "inbox", "address": "sid-1"}])
+    assert code == 0 and timer is not None
+    assert timer["targets"] == [{"kind": "inbox", "address": "sid-1"}]
 
 
 @pytest.mark.parametrize(("command", "prog"), [(cli.timer, "timer"), (cli.stopwatch, "stopwatch"), (cli.cron, "cron")])
