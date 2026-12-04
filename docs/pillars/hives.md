@@ -4767,8 +4767,8 @@ The `agentihooks-swarm` chart runs worker pods from the hive worker image. Each 
    the chart value.
 6. Runs `agentihooks hive run`.
 
-When the pod stops, for an image update, a rollout or a node drain, its preStop runs `agentihooks hive drain --wait
-<workers.drainSeconds>` (default 3600): the hive sets `draining=yes`, so placement sends it no new agent, sends
+When the pod stops, for an image update, a rollout or a node drain, its preStop runs
+`agentihooks hive drain --wait <workers.drainSeconds>` (default 3600): the hive sets `draining=yes`, so placement sends it no new agent, sends
 each agent it hosts one inbox order to hand off, so the agent's successor starts on another hive, and waits until no
 agent it hosts is running. An agent counts as running while its join report has not ended; see
 [Join reports after a hive restart](#join-reports-after-a-hive-restart). The drain writes its result to the pod log.
@@ -5087,8 +5087,8 @@ refused with `the linked bundle at <path> is not on a branch`. The pod reads the
 
 The pod uses them in steps 2 and 4 of [Worker hives in Kubernetes](#worker-hives-in-kubernetes). `HIVE_BUNDLE_REF`
 defaults to `dev`. A clone a persistent home kept is fast forwarded from the origin instead of cloned again; a failed
-fast forward logs `worker-hive: bundle fast forward failed; init runs on the kept clone`. `agentihooks init --bundle
-<clone>` links the bundle and renders its rules, skills, MCP servers and the `agenti` alias.
+fast forward logs `worker-hive: bundle fast forward failed; init runs on the kept clone`.
+`agentihooks init --bundle <clone>` links the bundle and renders its rules, skills, MCP servers and the `agenti` alias.
 
 | Situation | Log line | Result |
 |---|---|---|
