@@ -579,6 +579,59 @@ def test_a_lagged_job_sorts_after_every_unlagged_job_of_its_rank_and_keeps_its_l
     assert jobs.pending() == ["fix:test:x", "later:test:p", "last:test:r", "pull:mutant:m", "merge:test:q"]
 
 
+@pytest.mark.feature("lab-pull-mutation-capacity")
+@pytest.mark.parametrize("kind", ["stats", "mutant"])
+@pytest.mark.parametrize("previous", [None, 3])
+def test_mutation_lag_is_visible_when_enqueue_returns_from_redis(
+    jobs: queue.Queue, monkeypatch: pytest.MonkeyPatch, kind: str, previous: int | None
+) -> None:
+    mutation = unit("m", kind=kind)
+    target = f"pull:{kind}:m"
+    if previous is not None:
+        jobs.enqueue([mutation], "pull", {}, rank=previous)
+    enqueue = jobs._enqueue
+    observed: list[list[str]] = []
+
+    def published(*, keys: list[str], args: list[object]) -> int:
+        added = int(enqueue(keys=keys, args=args))
+        if args[0] == target:
+            jobs.enqueue([unit("p")], "ordinary", {}, rank=1)
+            observed.append(jobs.pending())
+        return added
+
+    monkeypatch.setattr(jobs, "_enqueue", published)
+    jobs.enqueue([mutation], "pull", {}, rank=1)
+
+    assert observed == [["ordinary:test:p", target]]
+
+
+@pytest.mark.feature("lab-pull-mutation-capacity")
+@pytest.mark.parametrize("kind", ["stats", "mutant"])
+def test_interrupted_mutation_enqueue_keeps_its_lag_on_replay_and_replacement(
+    jobs: queue.Queue, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    mutation = unit("m", kind=kind)
+    target = f"pull:{kind}:m"
+    enqueue = jobs._enqueue
+
+    def interrupted(*, keys: list[str], args: list[object]) -> int:
+        enqueue(keys=keys, args=args)
+        raise RuntimeError("interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs, "_enqueue", interrupted)
+        with pytest.raises(RuntimeError, match="interrupted"):
+            jobs.enqueue([mutation], "pull", {}, rank=1)
+    assert jobs.enqueue([mutation], "pull", {}, rank=1) == []
+    jobs.enqueue([unit("p")], "ordinary", {}, rank=1)
+    assert jobs.pending() == ["ordinary:test:p", target]
+    assert take(jobs, target)
+    assert jobs.finish(found(jobs, target), "tok", "crash")
+    assert jobs.enqueue([mutation], "pull", {}, rank=1) == [target]
+    jobs.enqueue([unit("p")], "newer", {}, rank=1)
+    assert jobs.pending() == ["ordinary:test:p", "newer:test:p", target]
+
+
 def test_every_key_carries_the_lab_prefix(jobs: queue.Queue, client) -> None:
     jobs.enqueue([unit("a"), unit("b")], "h1", {})
     assert take(jobs, "h1:test:a")
