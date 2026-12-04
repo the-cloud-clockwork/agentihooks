@@ -579,6 +579,7 @@ def test_unknown_expiry_cause_or_version_cannot_advance_a_message(rig):
     assert rig.herdr.prompts == []
 
 
+@pytest.mark.feature("inbox-wake-hub-timers")
 @pytest.mark.parametrize("redelivery", ["1", "1000"])
 def test_redelivery_window_uses_the_reactors_environment(rig, redelivery):
     rig.reactor.environ = {"AGENTIHOOKS_INBOX_REDELIVER_S": redelivery}
