@@ -335,6 +335,36 @@ nats:
   natsBox:
     enabled: false
 
+backup:
+  enabled: false
+  schedule: "0 3 * * *"
+  endpoint: ""
+  bucket: ""
+  prefix: jetstream
+  retention: 7d
+  image:
+    repository: ghcr.io/the-cloud-clockwork/agentihooks-swarm
+    tag: release
+    pullPolicy: Always
+  clientImage: minio/mc:RELEASE.2025-08-13T08-35-41Z
+  credentialsSecret:
+    name: ""
+    accessKey: access-key
+    secretKey: secret-key
+  busCredentialsSecret:
+    name: ""
+    key: nats.creds
+  scratchSizeLimit: 20Gi
+  activeDeadlineSeconds: 1800
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+      ephemeral-storage: 64Mi
+    limits:
+      memory: 1Gi
+      ephemeral-storage: 20Gi
+
 workers:
   replicas: 0
   maxAgents: 20
