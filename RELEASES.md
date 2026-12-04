@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1386 · 2026-12-04
+
+### 2026-12-04 · f5ea44a7307f · #14984 · @nestorcolt
+
+**Announce the protected grader bytes that admit the mutation baseline cancel job**
+
+This change pre-registers the exact bytes of the upcoming `scripts/gate_protected.py` (from #14982) in `tests/registry/FROZEN_GATES.json`, storing the candidate blob under `tests/registry/FROZEN_CANDIDATES/` via `python -m scripts.ci_frozen announce`. It does not alter any current grading behavior; it simply lets the Gate Protected check accept that file's future content, which requires exactly `mutation-plan`, or `mutation-plan` plus `mutation-stats`. This clears the way for #14982 to land afterward without being blocked by the frozen-gate protection.
+
 ## v2.17.1385 · 2026-12-04
 
 ### 2026-12-04 · 45028a9b1dac · #14105 · @agenticore-app
