@@ -9,6 +9,7 @@ from hooks import hook_manager
 from scripts import agents_quota, codex_quota, codex_rollouts, codex_router
 from scripts.claude_quota_balancer import QuotaWindow
 from scripts.codex_router import CodexAccount
+from scripts.session_bands import OPEN
 
 NOW = 2_000_000_000.0
 ALPHA = "11111111-1111-1111-1111-111111111111"
@@ -153,7 +154,7 @@ def test_a_stale_row_whose_week_has_reset_reads_unknown_instead_of_a_full_window
     assert (row.state, row.seven_day_left, row.routing_left, row.cap) == ("STALE", None, None, None)
     recent = codex_quota.CodexQuota(NOW - 3600, "pro", seven_day=QuotaWindow(80.0, int(NOW - 60)))
     [row] = agents_quota.codex_rows([account], {"alpha": recent}, {}, NOW)
-    assert (row.seven_day_left, row.routing_left, row.cap) == (100.0, 100.0, 6)
+    assert (row.seven_day_left, row.routing_left, row.cap) == (100.0, 100.0, OPEN)
     running = codex_quota.CodexQuota(NOW - 7 * 3600, "pro", seven_day=QuotaWindow(80.0, int(NOW + 3600)))
     [row] = agents_quota.codex_rows([account], {"alpha": running}, {}, NOW)
     assert (row.state, row.seven_day_left, row.routing_left) == ("STALE", 20.0, 20.0)
