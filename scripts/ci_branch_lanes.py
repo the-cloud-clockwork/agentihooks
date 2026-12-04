@@ -239,10 +239,10 @@ def protected_executor(workflow: object) -> bool:
 
 def problems(workflow: object, baseline: object = None, ancestor: object = None) -> list[str]:
     proofs: dict[Any, Any] = mapping(baseline) if dispatched_proofs(workflow) else {}
-    if not isinstance(workflow, dict):
-        return ["is not a workflow mapping"]
     if protected_executor(workflow):
         return []
+    if not isinstance(workflow, dict):
+        return ["is not a workflow mapping"]
     jobs = cast(dict[Any, Any], workflow).get("jobs") or cast(dict[Any, Any], {})
     if not isinstance(jobs, dict):
         return ["has no jobs mapping"]

@@ -322,7 +322,7 @@ def _calls_executor(uses: str) -> bool:
 
 def _executor_call(job: dict[Any, Any]) -> bool:
     inputs = cast(dict[Any, Any], job.get("with") or {})
-    return job.get("uses") == EXECUTOR and set(inputs) == EXECUTOR_INPUTS and inputs["pool"] in CLASS_POOLS
+    return job.get("uses") == EXECUTOR and frozenset(inputs) == EXECUTOR_INPUTS and inputs["pool"] in CLASS_POOLS
 
 
 def _executor_job(file: str, job: dict[Any, Any]) -> bool:
