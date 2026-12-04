@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
@@ -11,7 +11,7 @@ BUILDING = ("AWAITING_CHECKS", "QUEUED")
 
 
 @contextmanager
-def using(limit: int) -> Iterator[None]:
+def using(limit: int) -> Generator[None, None, None]:
     token = LIMIT.set(limit)
     try:
         yield
