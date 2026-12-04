@@ -1,0 +1,156 @@
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from scripts.ci_lab import scheduler
+from scripts.ci_lab.manifests import FetchPending, FetchUnanswered
+from scripts.ci_lab.units import Priority
+from scripts.dep_manifest import _git
+from tests.ci_lab import test_scheduler as fixtures
+from tests.ci_lab.test_scheduler import BASE, HEAD_A, HEAD_B, TREE, Run, plan, pull_plan, scrape, unit
+from tests.ci_lab.test_scheduler import lab as lab
+from tests.ci_lab.test_scheduler import staticless as staticless
+
+HEAD_M = "9" * 40
+TRACED = ["tests/test_beta.py"]
+COVERED = {fixtures.SECOND: [fixtures.SECOND_TEST]}
+MUTATION_JOBS = ("mutation-plan", "mutation-stats", "mutation")
+NEWER = "LIMIT = 1\n\n\n" + fixtures.ALPHA.replace("return 1", "return 4")
+
+
+@dataclass
+class Waiting(fixtures.Port):
+    error: Exception | None = None
+
+    def manifests(self, repo: str, commits: Sequence[str]) -> dict[str, Any] | None:
+        self.asked.append((repo, list(commits)))
+        if self.error is not None:
+            raise self.error
+        return None
+
+
+@pytest.mark.feature("lab-scheduler-mutation-units")
+@pytest.mark.usefixtures("staticless")
+@pytest.mark.parametrize(
+    ("tier", "plant"), [(Priority.HOTFIX, False), (Priority.PULL_REQUEST, False), (Priority.PULL_REQUEST, True)]
+)
+def test_a_hotfix_or_pull_request_head_names_the_mutants_of_each_changed_function(
+    tmp_path: Path, tier: Priority, plant: bool
+) -> None:
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    port = fixtures.Port(fixtures.SUITE_MANIFEST)
+    found = port.expander(tmp_path).expand(replace(suite.request(tier), plant=plant))
+    mutation = fixtures._mutation_gates(suite, suite.head, {"scripts/alpha.py": [6]}, TRACED, COVERED)
+    assert {job: found.gates.get(job) for job in mutation} == mutation
+    assert ("unit" in found.gates) is plant
+    assert port.asked == [(suite.remote, [suite.base, suite.seed])]
+    assert list((tmp_path / "stores").iterdir()) == [fixtures._store(tmp_path, suite)]
+
+
+@pytest.mark.feature("lab-scheduler-mutation-units")
+@pytest.mark.usefixtures("staticless")
+def test_a_pull_request_head_with_a_test_merge_names_its_mutants_from_the_merge_against_its_first_parent(
+    tmp_path: Path,
+) -> None:
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    _git(suite.repo, "switch", "-q", "-c", "newer", suite.base)
+    fixtures._commit(suite.repo, {"scripts/alpha.py": NEWER})
+    _git(suite.repo, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-ff", "-m", "test", suite.head)
+    merged = _git(suite.repo, "rev-parse", "HEAD").strip()
+    request = replace(suite.request(Priority.PULL_REQUEST), graded_commit=merged)
+    found = fixtures.Port(fixtures.SUITE_MANIFEST).expander(tmp_path).expand(request)
+    mutation = fixtures._mutation_gates(suite, merged, {"scripts/alpha.py": [9]}, TRACED, COVERED)
+    assert {job: found.gates.get(job) for job in mutation} == mutation
+
+
+@pytest.mark.feature("lab-scheduler-mutation-units")
+@pytest.mark.usefixtures("staticless")
+@pytest.mark.parametrize(
+    "error",
+    [None, FetchPending("still fetching"), FetchUnanswered("no answer")],
+    ids=["absent", "pending", "unanswered"],
+)
+@pytest.mark.parametrize("tier", [Priority.HOTFIX, Priority.PULL_REQUEST])
+def test_a_hotfix_or_pull_request_head_whose_manifest_needs_a_wait_expands_its_gates_without_mutation_units(
+    tmp_path: Path, tier: Priority, error: Exception | None
+) -> None:
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    found = Waiting(error=error).expander(tmp_path).expand(suite.request(tier))
+    assert found == scheduler.frame(tier, fixtures._tree(suite, suite.head), suite.base, {})
+
+
+@pytest.mark.feature("lab-pull-mutation-frame")
+@pytest.mark.parametrize("tier", [Priority.HOTFIX, Priority.PULL_REQUEST])
+def test_a_hotfix_or_pull_request_frame_requires_the_mutation_jobs_under_the_mutation_flag(tier: Priority) -> None:
+    linted, stats, mutants = (unit(1),), (unit(2, "stats"),), (unit(3, "mutant"),)
+    framed = scheduler.frame(tier, TREE, BASE, {"lint": linted, "mutation-stats": stats, "mutation": mutants})
+    assert framed.required[-3:] == MUTATION_JOBS
+    assert {job: framed.gates[job] for job in ("lint", *MUTATION_JOBS)} == {
+        "lint": linted,
+        "mutation-plan": (),
+        "mutation-stats": stats,
+        "mutation": mutants,
+    }
+    assert framed.flags == scheduler.Flags(mutation="true")
+
+
+@pytest.mark.feature("lab-pull-mutation-frame")
+@pytest.mark.parametrize(("outcome", "conclusion"), [("passed", "success"), ("failed", "failure")])
+def test_a_pull_request_grade_posts_its_mutation_check_and_folds_it_into_required(
+    lab: Callable[..., Run], outcome: str, conclusion: str
+) -> None:
+    linted, stats, mutant = unit(1), unit(2, "stats"), unit(3, "mutant")
+    run = lab({HEAD_B: pull_plan({"lint": (linted,), "mutation-stats": (stats,), "mutation": (mutant,)})})
+    run.push(HEAD_B, lane="pr-2", event="pull_request", action="synchronize")
+    run.tick(1000)
+    for grant in run.lease(slots=3):
+        run.finish(grant, outcome if grant.job == scheduler.job_id(HEAD_B, mutant) else "passed", {"seconds": 1.0})
+    run.tick(1100)
+    assert run.lab.poster.moves(HEAD_B, "mutation")[-1] == ("completed", conclusion)
+    assert run.lab.poster.moves(HEAD_B, scheduler.REQUIRED)[-1] == ("completed", conclusion)
+
+
+def _admitted(lab: Callable[..., Run]) -> tuple[Run, list[str]]:
+    linted, stats, mutant, later, grouped = unit(1), unit(2, "stats"), unit(3, "mutant"), unit(4), unit(5)
+    run = lab(
+        {
+            HEAD_A: plan({"lint": (linted,), "mutation-stats": (stats,), "mutation": (mutant,)}),
+            HEAD_B: plan({"lint": (later,)}),
+            HEAD_M: plan({"lint": (grouped,)}),
+        }
+    )
+    run.push(HEAD_A, lane="pr-1", event="pull_request", action="synchronize")
+    run.tick(1000)
+    run.push(HEAD_M, lane="gh-readonly-queue/dev/pr-3", event="merge_group", action="checks_requested")
+    run.push(HEAD_B, lane="pr-2", event="pull_request", action="synchronize")
+    run.tick(2000)
+    order = [(HEAD_A, linted), (HEAD_B, later), (HEAD_A, stats), (HEAD_A, mutant), (HEAD_M, grouped)]
+    return run, [scheduler.job_id(head, item) for head, item in order]
+
+
+@pytest.mark.feature("lab-pull-mutation-capacity")
+def test_a_pull_request_grade_queues_its_mutation_units_after_every_pull_request_unit_and_before_merge_groups(
+    lab: Callable[..., Run],
+) -> None:
+    run, order = _admitted(lab)
+    assert run.engine.queue.pending() == order
+    assert [grant.job for grant in run.lease(slots=4)] == order[:4]
+
+
+@pytest.mark.feature("lab-pull-mutation-capacity")
+def test_a_pull_request_grade_s_mutation_units_count_in_the_backfill_class_of_the_lab_load(
+    lab: Callable[..., Run],
+) -> None:
+    run, _ = _admitted(lab)
+    waiting = run.engine.load(2000)
+    assert {name: len(estimates) for name, estimates in waiting.pending.items()} == {
+        "pull_request": 2,
+        "backfill": 2,
+        "queue": 1,
+    }
+    assert "\nci_lab_slots_wanted 3.0\n" in scrape(run, 2000)
+    run.lease(slots=5)
+    assert run.engine.load(2000).running == {"pull_request": 2, "backfill": 2, "queue": 1}

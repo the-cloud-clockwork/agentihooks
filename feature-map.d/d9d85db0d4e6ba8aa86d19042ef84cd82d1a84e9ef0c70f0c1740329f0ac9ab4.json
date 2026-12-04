@@ -1,0 +1,11 @@
+{
+  "id": "lab-pull-mutation-capacity",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-pr-mutation-units",
+  "behaviour": "The mutation units of a hotfix or pull request grade take only lab capacity no authoritative unit waits for: Scheduler.tick enqueues them after the grade's other units at the pull request rank with the queue's half band lag, so they lease after every pending hotfix and pull request unit and before merge group, promotion and backfill units, and Scheduler.load counts them in the backfill class, so they raise neither the pull request wait the swarm claim hold reads nor the slots the worker autoscaler wants.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick admitting grades of two tiers, Scheduler.load and the metrics exposition over fakeredis",
+  "tests": [
+    "tests/ci_lab/test_scheduler_pull_mutation.py::test_a_pull_request_grade_queues_its_mutation_units_after_every_pull_request_unit_and_before_merge_groups",
+    "tests/ci_lab/test_scheduler_pull_mutation.py::test_a_pull_request_grade_s_mutation_units_count_in_the_backfill_class_of_the_lab_load"
+  ]
+}
