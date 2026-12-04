@@ -20,14 +20,14 @@ class Budget:
         return self.minutes
 
     def expression(self) -> int | str:
-        choices = []
-        if self.merge_group is not None:
-            choices.append(f"github.event_name == 'merge_group' && {self.merge_group}")
+        expression = str(self.minutes)
         if self.dev_push is not None:
-            choices.append(f"github.event_name == 'push' && github.ref == 'refs/heads/dev' && {self.dev_push}")
-        if not choices:
+            expression = f"github.event_name == 'push' && github.ref == 'refs/heads/dev' && {self.dev_push} || {expression}"
+        if self.merge_group is not None:
+            expression = f"github.event_name == 'merge_group' && {self.merge_group} || {expression}"
+        if self.merge_group is None and self.dev_push is None:
             return self.minutes
-        return "${{ " + " || ".join([*choices, str(self.minutes)]) + " }}"
+        return "${{ " + expression + " }}"
 
 
 def parse_budget(value: object) -> Budget:
