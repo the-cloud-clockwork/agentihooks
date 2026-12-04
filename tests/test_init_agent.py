@@ -1958,6 +1958,21 @@ def test_only_a_codex_app_server_launch_renders_its_profile_home_with_push(monke
     assert select_profile.PUSH not in environ
 
 
+@pytest.mark.parametrize(
+    ("resume", "flags"),
+    [("c0ffee", []), ("", ["--resume", "c0ffee"]), ("", ["--route", "claude-ai", "--resume", "c0ffee"])],
+)
+def test_resuming_a_default_profile_session_keeps_its_flags(resume: str, flags: list[str]) -> None:
+    args = argparse.Namespace(handoff="", resume=resume, profile=None, overlay=[], bundle_revision="")
+    assert init_agent._prepare_profile(args, "claude", flags, {}) == flags
+
+
+def test_a_handoff_without_a_profile_is_still_refused() -> None:
+    args = argparse.Namespace(handoff="doc.md", resume="", profile=None, overlay=[], bundle_revision="")
+    with pytest.raises(ValueError, match="original required profile is missing"):
+        init_agent._prepare_profile(args, "claude", [], {})
+
+
 @pytest.mark.parametrize(("held", "argv"), [("1", "<a b>\n"), ("", "<a b><Start the task.>\n")])
 def test_the_codex_launcher_line_runs_its_command_without_the_prompt_only_when_held(tmp_path, held, argv):
     spec = init_agent.AgentSpec(agent="codex")
