@@ -57,6 +57,7 @@ async def _seed(url: str) -> None:
     await js.delete_msg(EVENTS, 3)
     await js.delete_msg(EVENTS, 7)
     await js.purge_stream(EVENTS, seq=2)
+    await js.update_stream(replace((await js.stream_info(EVENTS)).config, deny_purge=True))
     await js.add_consumer(EVENTS, api.ConsumerConfig(durable_name=READER, filter_subject="drill.event.>"))
     kv = await js.create_key_value(bucket=BUCKET, history=1)
     await kv.put("alpha", b"1")
@@ -114,7 +115,9 @@ async def _interest(url: str) -> None:
 
 async def _provisioned(url: str) -> int:
     client = await nats.connect(url)
-    info = await nats_replicas.create(client.jetstream(), 1, EVENTS, api.StreamConfig(subjects=["drill.>"]))
+    info = await nats_replicas.create(
+        client.jetstream(), 1, EVENTS, api.StreamConfig(subjects=["drill.>"], deny_purge=True)
+    )
     await client.close()
     return info.state.messages
 
