@@ -80,7 +80,7 @@ def _holds(spoke: "Spoke") -> bool:
 
 
 def _pod_shown(measured: dict[str, Any] | None) -> str:
-    """The pod load a launch reading judged and, when the hive's trailing minute gave one, that figure and its window."""
+    """The pod load a launch reading judged and, when the hive's trailing window gave one, that figure and its span."""
     if measured is None or "pod_load" not in measured:
         return "no pod load"
     shown = f"pod load {measured['pod_load']:.2f}"
@@ -121,10 +121,10 @@ class Committed:
         self.launches = [launched for launched in self.launches if launched >= oldest] + [at]
 
     def trailing(self, measured: dict[str, Any] | None) -> dict[str, Any] | None:
-        """The reading with its pod load raised to the pod load over the trailing minute of the hive's pod CPU samples,
-        taken from the newest sample at least a minute old or else the oldest one, and the start of that window; a
-        reading with no pod CPU counter, or with no older sample once samples a backward clock or a restarted counter
-        left ahead of it are dropped, keeps its own pod load."""
+        """The reading with its pod load raised to the pod load since the newest of the hive's pod CPU samples at least
+        a minute old, or else the oldest one, and the start of that window, which spans more than a minute only when no
+        reading fell inside the last minute; a reading with no pod CPU counter, or with no older sample left once a
+        backward clock or a restarted counter has dropped the samples ahead of it, keeps its own pod load."""
         if measured is None or "pod_cpu_usec" not in measured:
             return measured
         at, usec = measured["measured_at"], measured["pod_cpu_usec"]
