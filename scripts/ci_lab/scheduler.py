@@ -1934,10 +1934,9 @@ class Scheduler:
     def _drop_pending(self, head: str, drop: Callable[[str], list[str]]) -> list[str]:
         """Drop the head's pending jobs through drop, a queue drop or supersede, and remove the kept flake rows of each
         dropped test job that ran again, so a fresh job under its id never reads them; return the dropped jobs."""
-        names = sorted(self.queue.members(head, "pending"))
         rerun = {
-            name
-            for name, job in zip(names, self.queue.jobs(names), strict=True)
+            job.id
+            for job in self.queue.jobs(sorted(self.queue.members(head, "pending")))
             if job is not None and job.attempts and job.unit.kind == expand_tests.KIND
         }
         dropped = drop(head)

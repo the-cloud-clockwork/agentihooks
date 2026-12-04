@@ -21,6 +21,7 @@ from tests.ci_lab.test_scheduler import (
     HEAD_A,
     HEAD_B,
     OTHER_TEST,
+    SECOND_TEST,
     TREE,
     Inbox,
     Lab,
@@ -96,6 +97,28 @@ def kept(run: Run) -> list[str]:
     return [path for path in run.lab.objects.keys("lab/uploads/") if path.endswith("/failed.jsonl")]
 
 
+def watch(run: Run, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Return the list that records, from now on, every listing of an uploads folder and every removal of kept rows
+    the scheduler makes."""
+    calls: list[str] = []
+    store = run.lab.objects
+    keys, remove = store.keys, store.remove
+
+    def listed(prefix: str) -> list[str]:
+        if prefix.startswith("lab/uploads/"):
+            calls.append(f"keys {prefix}")
+        return keys(prefix)
+
+    def removed(path: str) -> None:
+        if path.endswith("/failed.jsonl"):
+            calls.append(f"remove {path}")
+        remove(path)
+
+    monkeypatch.setattr(store, "keys", listed)
+    monkeypatch.setattr(store, "remove", removed)
+    return calls
+
+
 @pytest.mark.feature("lab-rerun-flake-rows")
 def test_a_test_unit_red_on_its_rerun_stores_a_red_verdict_and_writes_no_flake_rows(lab: Callable[..., Run]) -> None:
     item = batch()
@@ -104,6 +127,25 @@ def test_a_test_unit_red_on_its_rerun_stores_a_red_verdict_and_writes_no_flake_r
     assert run.store.get(item.kind, item.key) == Verdict(item.kind, item.key, False, False, 3.0)
     assert run.lab.objects.keys("lab/flakes/") == []
     assert kept(run) == []
+
+
+@pytest.mark.feature("lab-rerun-flake-rows")
+def test_a_red_rerun_reads_no_kept_rows_and_removes_them_once(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item = batch()
+    run = lab({HEAD_A: plan({"unit": (item,)})}, retries=RERUN)
+    run.push(HEAD_A)
+    run.tick(1000)
+    (first,) = run.lease()
+    run.finish(first, scheduler.FAILED, REPORT)
+    run.tick(1100)
+    (second,) = run.lease()
+    run.finish(second, scheduler.FAILED, REPORT)
+    calls = watch(run, monkeypatch)
+    run.tick(1200)
+    folder = f"lab/uploads/{first.job}/"
+    assert calls == [f"keys {folder}", f"remove {folder}failed.jsonl"]
 
 
 @pytest.mark.feature("lab-rerun-flake-rows")
@@ -221,19 +263,25 @@ def test_a_rerun_the_queue_refuses_to_move_keeps_no_rows_and_stores_the_red_verd
 
 
 @pytest.mark.feature("lab-rerun-flake-rows")
-def test_a_newer_head_that_drops_a_rerun_test_job_removes_its_kept_rows(lab: Callable[..., Run]) -> None:
-    item = batch()
-    run = lab({HEAD_A: plan({"unit": (item,)}), HEAD_B: plan({"unit": (item,)})}, retries=RERUN)
+def test_a_newer_head_that_drops_a_rerun_test_job_removes_its_kept_rows(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item, fresh = batch(), Unit(expand_tests.KIND, key(expand_tests.KIND, 2), (SECOND_TEST,))
+    run = lab({HEAD_A: plan({"unit": (item, fresh)}), HEAD_B: plan({"unit": (item, fresh)})}, retries=RERUN)
     run.push(HEAD_A)
     run.tick(1000)
     (first,) = run.lease()
+    assert first.unit == item
     run.finish(first, scheduler.FAILED, REPORT)
     run.tick(1100)
     assert kept(run) == [f"lab/uploads/{first.job}/failed.jsonl"]
+    calls = watch(run, monkeypatch)
     run.push(HEAD_B)
     run.tick(1200)
     assert run.grade(HEAD_A).superseded
     assert run.engine.queue.job(first.job) is None
+    assert run.engine.queue.job(scheduler.job_id(HEAD_A, fresh)) is None
+    assert [call for call in calls if call.startswith("remove ")] == [f"remove lab/uploads/{first.job}/failed.jsonl"]
     assert kept(run) == []
 
 
