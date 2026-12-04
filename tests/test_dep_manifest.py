@@ -551,6 +551,111 @@ def test_a_workflow_only_plant_reuses_unrelated_tests_and_a_graded_plant_runs_it
     ]
 
 
+@pytest.mark.feature("mutation-stats-resource-reads")
+@pytest.mark.parametrize("operation", ["stat", "lstat"])
+def test_directory_metadata_avoids_fixture_attribution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    from unittest.mock import Mock
+
+    from tests.dep_inputs import DepInputs
+
+    directory = tmp_path / "nested"
+    directory.mkdir()
+    recorder = DepInputs(tmp_path / "inputs", tmp_path)
+    owners = Mock(wraps=recorder.fixture_owners)
+    monkeypatch.setattr(recorder, "fixture_owners", owners)
+    perform = Mock(wraps=getattr(os, operation))
+    for _ in range(40):
+        assert isinstance(recorder.metadata(perform, directory), os.stat_result)
+    if report := os.environ.get("PROOF_REPORT_DIR"):
+        Path(report).mkdir(parents=True, exist_ok=True)
+        (Path(report) / f"directory-metadata-{operation}.json").write_text(
+            json.dumps({"operations": perform.call_count, "attributions": owners.call_count})
+        )
+    assert perform.call_count == 40
+    assert owners.call_count == 0
+    assert recorder.current[0] == set()
+
+
+@pytest.mark.feature("mutation-stats-resource-reads")
+@pytest.mark.parametrize("operation", ["stat", "lstat", "access"])
+def test_file_metadata_preserves_its_result_and_attribution(tmp_path: Path, operation: str) -> None:
+    from unittest.mock import Mock
+
+    from tests.dep_inputs import DepInputs
+
+    resource = tmp_path / "resource.json"
+    resource.write_text("{}")
+    recorder = DepInputs(tmp_path / "inputs", tmp_path)
+    arguments = (os.R_OK,) if operation == "access" else ()
+    expected = getattr(os, operation)(resource, *arguments)
+    perform = Mock(return_value=expected)
+    assert recorder.metadata(perform, resource, *arguments) is expected
+    perform.assert_called_once_with(resource, *arguments)
+    assert recorder.current[0] == {str(resource)}
+
+
+@pytest.mark.feature("mutation-stats-resource-reads")
+@pytest.mark.parametrize("operation", ["stat", "lstat"])
+def test_failed_metadata_keeps_attribution_and_the_original_exception(tmp_path: Path, operation: str) -> None:
+    from unittest.mock import Mock
+
+    from tests.dep_inputs import DepInputs
+
+    resource = tmp_path / "missing.json"
+    recorder = DepInputs(tmp_path / "inputs", tmp_path)
+    error = FileNotFoundError(operation)
+    perform = Mock(side_effect=error)
+    with pytest.raises(FileNotFoundError) as caught:
+        recorder.metadata(perform, resource)
+    assert caught.value is error
+    perform.assert_called_once_with(resource)
+    assert recorder.current[0] == {str(resource)}
+
+
+@pytest.mark.feature("mutation-stats-resource-reads")
+@pytest.mark.parametrize("operation", ["stat", "lstat"])
+@pytest.mark.parametrize("fails", [False, True])
+def test_directory_descriptor_metadata_keeps_its_escape(tmp_path: Path, operation: str, fails: bool) -> None:
+    from unittest.mock import Mock
+
+    from tests.dep_inputs import DepInputs
+
+    recorder = DepInputs(tmp_path / "inputs", tmp_path)
+    expected = getattr(os, operation)(tmp_path)
+    error = FileNotFoundError(operation)
+    perform = Mock(side_effect=error) if fails else Mock(return_value=expected)
+    if fails:
+        with pytest.raises(FileNotFoundError) as caught:
+            recorder.metadata(perform, "nested", dir_fd=123)
+        assert caught.value is error
+    else:
+        assert recorder.metadata(perform, "nested", dir_fd=123) is expected
+    perform.assert_called_once_with("nested", dir_fd=123)
+    assert {reason[0] for reason in recorder.current[1]} == {"metadata.dir_fd"}
+
+
+@pytest.mark.feature("mutation-stats-resource-reads")
+@pytest.mark.parametrize("operation", ["stat", "lstat", "access"])
+def test_directory_symlink_metadata_preserves_operation_semantics(tmp_path: Path, operation: str) -> None:
+    from unittest.mock import Mock
+
+    from tests.dep_inputs import DepInputs
+
+    directory = tmp_path / "nested"
+    directory.mkdir()
+    link = tmp_path / "linked"
+    link.symlink_to(directory, target_is_directory=True)
+    recorder = DepInputs(tmp_path / "inputs", tmp_path)
+    arguments = (os.R_OK,) if operation == "access" else ()
+    expected = getattr(os, operation)(link, *arguments)
+    perform = Mock(return_value=expected)
+    assert recorder.metadata(perform, link, *arguments) is expected
+    perform.assert_called_once_with(link, *arguments)
+    assert recorder.current[0] == (set() if operation == "stat" else {str(link)})
+
+
 def _recorded_inputs(root: Path, modules: list[str], plugin: str = "tests.dep_inputs") -> list[dict]:
     out = root / "inputs"
     done = subprocess.run(
