@@ -172,7 +172,7 @@ def test_each_approved_key_is_offered_as_a_claude_seat_with_its_cap_held_slots_a
     _observe(store, "bkey", five_used=60.0, week_reset=NOW_MS // 1000 + 24 * HOUR)
     assert route.seats(5) == [
         session_bands.Seat("claude", "akey", 5, 1),
-        session_bands.Seat("claude", "bkey", 4, 0, NOW_MS / 1000 + 24 * HOUR),
+        session_bands.Seat("claude", "bkey", 5, 0, NOW_MS // 1000 + 24 * HOUR),
     ]
 
 
