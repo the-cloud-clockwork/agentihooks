@@ -208,3 +208,44 @@ def test_a_restore_that_raised_reports_its_error_and_fails() -> None:
     assert found["restore"]["lost_streams"] == {"S": ["messages"]}
     assert found["restore"]["streams"] == 0
     assert not found["contract_met"]
+
+
+@pytest.mark.feature("chaos-restore-drill-verdict")
+def test_a_restore_error_fails_even_when_the_set_verified() -> None:
+    records = [record for record in _restored() if record["kind"] != "restored"]
+    records += [{"t": 12_100, "proc": "chaos", "kind": "restored", "streams": 9, "error": "APIError"}]
+    found = _restore_report(records)
+    assert found["restore"]["status"] == "verified"
+    assert found["restore"]["restore_error"] == "APIError"
+    assert not found["contract_met"]
+
+
+@pytest.mark.feature("chaos-restore-drill-verdict")
+def test_an_offered_task_still_running_when_the_drill_ends_is_lost() -> None:
+    stalled = [_offer(30_000, "t4"), *_run(31_000, "hive-1", "t4", 0)[:2]]
+    found = _restore_report(_restored() + stalled)
+    assert found["final"]["orphaned"] == {"t4": "running"}
+    assert not found["contract_met"]
+
+
+@pytest.mark.feature("chaos-restore-drill-verdict")
+@pytest.mark.parametrize("stage", ["captured", "wiped", "restored", "verified", "reconcile-requested", "reconciled"])
+def test_a_drill_missing_any_restore_stage_fails(stage: str) -> None:
+    found = _restore_report([record for record in _restored() if record["kind"] != stage])
+    assert not found["contract_met"]
+
+
+@pytest.mark.feature("chaos-restore-drill-verdict")
+def test_a_reconcile_pass_journalled_before_the_request_fails() -> None:
+    records = [record for record in _restored() if record["kind"] != "reconciled"]
+    found = _restore_report(records + [{"t": 12_190, "proc": "chaos", "kind": "reconciled"}])
+    assert found["restore"]["reconcile_s"] == -0.01
+    assert not found["contract_met"]
+
+
+@pytest.mark.feature("chaos-restore-drill-verdict")
+def test_a_capture_stamped_after_its_restore_fails() -> None:
+    records = [record for record in _restored() if record["kind"] != "captured"]
+    found = _restore_report(records + [{"t": 10_000, "proc": "chaos", "kind": "captured", "set_id": "s", "at": 13_000}])
+    assert found["restore"]["capture_age_s"] == -0.9
+    assert not found["contract_met"]

@@ -240,13 +240,30 @@ def restore_measures(records: list[dict]) -> dict:
     }
 
 
+STAGES = ("captured", "wiped", "restored", "verified", "reconcile-requested", "reconciled")
+
+
+def staged(records: list[dict]) -> bool:
+    """Whether every restore stage was journalled, the capture's own time first, in drill order."""
+    captured = _last(records, "captured")
+    times = [captured.get("at"), *(_last(records, kind).get("t") for kind in STAGES)]
+    return None not in times and times == sorted(times)
+
+
+def unfinished(records: list[dict], runs: list[dict], at: int) -> dict[str, str]:
+    """Every offered task with no completed run by ``at``, with its state: lost work when the drill has ended."""
+    offered = {r["task"] for r in records if r["kind"] == "offered"}
+    found = {task: state(task, runs, at) for task in sorted(offered)}
+    return {task: why for task, why in found.items() if why != "completed"}
+
+
 def restore_report(records: list[dict]) -> dict:
-    """The restore drill's verdict over its merged journals: met only when the captured set restored and verified,
-    a hub reconcile pass was observed after the request, work was offered and launched, and no offered work was lost,
-    claimed twice, launched again after it completed or left with an exit no hub handled."""
+    """The restore drill's verdict over its merged journals: met only when every restore stage was journalled in drill
+    order with no restore error and the set verified, work was offered and launched, and every offered task completed
+    once, with no task claimed twice, launched again after it completed or left with an exit no hub handled."""
     final_at = records[-1]["t"]
     runs = executions(records)
-    lost = orphans(records, runs, final_at, final_at)
+    lost = unfinished(records, runs, final_at)
     handled = settles(records, -math.inf, final_at + SETTLE_GRACE_MS)
     measures = restore_measures(records)
     final = {
@@ -259,7 +276,7 @@ def restore_report(records: list[dict]) -> dict:
         "exit_events_handled_twice": len(handled["handled_twice"]),
         "exit_events_never_handled": len(handled["never_handled"]),
     }
-    restored = measures["status"] == RESTORED and measures["reconcile_s"] is not None
+    restored = staged(records) and measures["status"] == RESTORED and measures["restore_error"] is None
     worked = bool(final["offered"] and final["launches"])
     doubled = final["duplicate_claims"] or final["reruns"]
     return {
