@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Any, cast
 from unittest.mock import patch
 
-import fakeredis
 import nats
 import pytest
 
@@ -28,6 +27,8 @@ def event(kind: str, key: str, **data: Any) -> Envelope:
 
 @pytest.fixture
 def live(tmp_path: Path) -> Iterator[tuple[NatsBus, Any, str]]:
+    import fakeredis
+
     with running(tmp_path / "jetstream") as url:
         bus = open_bus(BusConfig(backend="nats", url=url, scoped=True))
         bus.for_swarm("drill")
@@ -407,6 +408,7 @@ def test_empty_snapshot_scope_is_refused() -> None:
         "streams": {},
         "buckets": {},
         "reclaims": {},
+        "registry": {},
         "dead": {},
     }
     with pytest.raises(ValueError, match="scope"):
