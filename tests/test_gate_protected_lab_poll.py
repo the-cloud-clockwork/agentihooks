@@ -20,7 +20,6 @@ from tests.test_gate_protected_lab_queue import _forms, _queued
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
-FEATURE = "protected-grader-lab-poll-split"
 VERDICT = "lab-verdict"
 POLL = "lab-poll"
 SUMMARY = "gate-required"
@@ -41,9 +40,9 @@ Edit = Callable[[dict[str, Any]], dict[str, Any]]
 Gate = tuple[str, str, dict[str, Any]]
 
 
-def _new(module: object, name: str) -> Any:
-    """Return an attribute this change adds, read by name so the tests load before it exists."""
-    return getattr(module, name)
+def _reuse(name: str) -> Any:
+    """Return the ci_reuse attribute with the name, so parametrized test ids read as names."""
+    return getattr(ci_reuse, name)
 
 
 def _jobs() -> Jobs:
@@ -138,46 +137,46 @@ FORGERIES: dict[str, Edit] = {
 }
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("protected-grader-lab-poll-split")
 def test_the_single_lab_verdict_job_raises_no_lab_problem() -> None:
     jobs = _jobs()
     assert _problems(jobs, copy.deepcopy(jobs)) == []
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("protected-grader-lab-poll-split")
 @pytest.mark.parametrize("form", sorted(FORMS))
 def test_the_split_of_every_reviewed_lab_verdict_form_raises_no_lab_problem(form: str) -> None:
     base = _legacy()
     assert _problems(base, _split_jobs(base, FORMS[form])) == []
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("protected-grader-lab-poll-split")
 @pytest.mark.parametrize("edit", [copy.deepcopy, _pinned], ids=["reviewed", "pinned"])
 def test_the_split_of_the_repository_lab_verdict_job_raises_no_lab_problem(edit: Edit) -> None:
     jobs = _jobs()
     assert _problems(jobs, _split_jobs(jobs, edit)) == []
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("protected-grader-lab-poll-split")
 def test_a_base_already_split_raises_no_lab_problem_for_its_own_split() -> None:
     split = _split_jobs(_jobs())
     assert _problems(split, copy.deepcopy(split)) == []
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("protected-grader-lab-poll-split")
 def test_the_split_poll_job_waits_on_the_authority_job_with_every_lab_output() -> None:
     job = _jobs()[VERDICT]
-    cut, poll = _new(gate_protected, "_lab_split")(job)
+    cut, poll = gate_protected._lab_split(job)
     assert cut == gate_protected._authority_cut(job)
     assert (poll["needs"], poll["if"]) == (VERDICT, CONDITION)
     assert [step.get("id") for step in poll["steps"]] == [None, None, None, "app-token", "verdict"]
     assert [step for step in poll["steps"] if "if" in step] == []
     assert _step(poll, "verdict")["env"]["AUTHORITATIVE"] == f"${{{{ {NEEDS_AUTHORITY} }}}}"
     assert set(poll["outputs"]) == {key for key in job["outputs"] if key.startswith("lab_")} != set()
-    assert _new(gate_protected, "_lab_split")(cut) is None
+    assert gate_protected._lab_split(cut) is None
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("protected-grader-lab-poll-split")
 @pytest.mark.parametrize("forgery", sorted(FORGERIES))
 @pytest.mark.parametrize("split_base", [False, True], ids=["single base", "split base"])
 def test_a_forged_lab_poll_job_is_red(forgery: str, split_base: bool) -> None:
@@ -187,7 +186,7 @@ def test_a_forged_lab_poll_job_is_red(forgery: str, split_base: bool) -> None:
     assert _problems(_split_jobs(jobs) if split_base else jobs, head) == [POLL_REFUSED]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("protected-grader-lab-poll-split")
 def test_a_lab_verdict_job_that_still_polls_beside_the_lab_poll_job_is_red() -> None:
     jobs = _jobs()
     head = _split_jobs(jobs)
@@ -195,7 +194,7 @@ def test_a_lab_verdict_job_that_still_polls_beside_the_lab_poll_job_is_red() -> 
     assert _problems(jobs, head) == [POLL_REFUSED]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("protected-grader-lab-poll-split")
 def test_a_head_dropping_the_base_lab_poll_job_is_red() -> None:
     base = _split_jobs(_jobs())
     head = copy.deepcopy(base)
@@ -203,7 +202,7 @@ def test_a_head_dropping_the_base_lab_poll_job_is_red() -> None:
     assert _problems(base, head) == [POLL_REFUSED]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("protected-grader-lab-poll-split")
 def test_a_cut_lab_verdict_job_without_its_lab_poll_job_is_red() -> None:
     jobs = _jobs()
     head = _split_jobs(jobs)
@@ -211,7 +210,7 @@ def test_a_cut_lab_verdict_job_without_its_lab_poll_job_is_red() -> None:
     assert _problems(jobs, head) == [VERDICT_REFUSED]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("protected-grader-lab-poll-split")
 def test_a_gate_condition_reading_the_lab_poll_job_is_red() -> None:
     jobs = _jobs()
     head = _split_jobs(jobs)
@@ -242,7 +241,7 @@ def _repository_summary(prefix: str, poll: bool) -> tuple[Gate, Gate]:
     return ("test.yml", SUMMARY, job), ("test.yml", SUMMARY, head)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("protected-grader-lab-poll-split")
 @pytest.mark.parametrize(
     "form",
     [{}, {"selected": True}, {"queue_tier": True, "consolidated": True}, {"queue_tier": True, "promotion": True}],
@@ -251,29 +250,27 @@ def _repository_summary(prefix: str, poll: bool) -> tuple[Gate, Gate]:
 def test_a_head_switching_to_the_split_lab_aggregation_with_the_lab_poll_need_is_green(
     form: dict[str, bool], render: str
 ) -> None:
-    head = _summary(["unit", "lint", "wiring", VERDICT, POLL], _new(ci_reuse, render)(ci_reuse.gate_steps(**form)))
+    head = _summary(["unit", "lint", "wiring", VERDICT, POLL], _reuse(render)(ci_reuse.gate_steps(**form)))
     assert gate_protected._aggregator_problems(_base_summary(), head) == []
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("protected-grader-lab-poll-split")
 def test_the_repository_aggregator_with_the_split_lab_aggregation_and_the_lab_poll_need_is_green() -> None:
-    assert (
-        gate_protected._aggregator_problems(*_repository_summary(_new(ci_reuse, "QUEUE_LAB_POLL_VERDICT"), True)) == []
-    )
+    assert gate_protected._aggregator_problems(*_repository_summary(_reuse("QUEUE_LAB_POLL_VERDICT"), True)) == []
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("protected-grader-lab-poll-split")
 @pytest.mark.parametrize(
     ("prefix", "poll"),
     [("QUEUE_LAB_POLL_VERDICT", False), ("QUEUE_LAB_VERDICT", True)],
     ids=["split aggregation without the lab poll need", "single aggregation with the lab poll need"],
 )
 def test_the_repository_aggregator_mixing_a_lab_aggregation_and_a_lab_job_form_is_red(prefix: str, poll: bool) -> None:
-    graded = _repository_summary(_new(ci_reuse, prefix), poll)
+    graded = _repository_summary(_reuse(prefix), poll)
     assert gate_protected._aggregator_problems(*graded) == [STEPS_REFUSED]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("protected-grader-lab-poll-split")
 @pytest.mark.parametrize(
     "edit",
     [
@@ -283,21 +280,21 @@ def test_the_repository_aggregator_mixing_a_lab_aggregation_and_a_lab_job_form_i
     ],
 )
 def test_a_hand_edited_split_lab_aggregation_is_red(edit: tuple[str, str]) -> None:
-    [step] = _new(ci_reuse, "queue_lab_poll_verdict")(ci_reuse.gate_steps(queue_tier=True, consolidated=True))
+    [step] = _reuse("queue_lab_poll_verdict")(ci_reuse.gate_steps(queue_tier=True, consolidated=True))
     assert edit[0] in step["run"]
     head = _summary(["unit", "lint", "wiring", VERDICT, POLL], [{**step, "run": step["run"].replace(*edit)}])
     assert gate_protected._aggregator_problems(_base_summary(), head) == [STEPS_REFUSED]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("protected-grader-lab-poll-split")
 @pytest.mark.parametrize(
     ("render", "prefix"),
     [("lab_poll_verdict", "LAB_POLL_VERDICT"), ("queue_lab_poll_verdict", "QUEUE_LAB_POLL_VERDICT")],
 )
 def test_the_split_renderers_prefix_the_aggregation_with_the_split_lab_aggregation(render: str, prefix: str) -> None:
     steps = [{"name": "Require every gate to succeed", "run": "exit 0\n"}, {"run": "true"}]
-    assert _new(ci_reuse, render)(steps) == [
-        {"name": "Require every gate to succeed", "run": _new(ci_reuse, prefix) + "exit 0\n"},
+    assert _reuse(render)(steps) == [
+        {"name": "Require every gate to succeed", "run": _reuse(prefix) + "exit 0\n"},
         {"run": "true"},
     ]
 
@@ -314,7 +311,7 @@ def _aggregate(prefix: str, event: str, needs: dict[str, Any]) -> tuple[int, str
     return 0, left["lint"]["result"]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("protected-grader-lab-poll-split")
 @pytest.mark.parametrize(
     ("prefix", "event"),
     [
@@ -349,14 +346,14 @@ def test_the_split_lab_aggregation_takes_each_lab_result_from_the_lab_poll_job(
         VERDICT: {"result": verdict, "outputs": {"authoritative": authoritative}},
         POLL: {"result": poll, "outputs": {} if lab is None else {"lab_lint": lab}},
     }
-    assert _aggregate(_new(ci_reuse, prefix), event, needs) == expected
+    assert _aggregate(_reuse(prefix), event, needs) == expected
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("protected-grader-lab-poll-split")
 def test_the_split_lab_aggregation_passes_off_pull_requests_with_both_lab_jobs_skipped() -> None:
     needs = {
         "lint": {"result": "success", "outputs": {}},
         VERDICT: {"result": "skipped", "outputs": {}},
         POLL: {"result": "skipped", "outputs": {}},
     }
-    assert _aggregate(_new(ci_reuse, "QUEUE_LAB_POLL_VERDICT"), "push", needs) == (0, "success")
+    assert _aggregate(_reuse("QUEUE_LAB_POLL_VERDICT"), "push", needs) == (0, "success")
