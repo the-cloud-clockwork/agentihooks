@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/ready.py:scripts.swarm.ready.x__turns:55c1c59bcdfec10b7c4c1e5e2be0939d875bbf61bbf8657db809618980d75567": {
+    "reader": "standards_reader",
+    "reason": "Equivalent, it changes no output: _turns builds turns with sorted() over exactly the items at slots, one per index, and _turn only orders or raises, never adds or drops an item, so turns and slots always have equal length; zip without strict then yields the same pairs as strict=True."
+  }
+}

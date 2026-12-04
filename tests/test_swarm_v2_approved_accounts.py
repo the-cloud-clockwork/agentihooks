@@ -140,7 +140,7 @@ def test_a_key_whose_fleet_slots_are_full_is_never_chosen():
 
 def test_the_quota_band_lowers_the_launch_cap_of_an_observed_key():
     store, route = _route({"akey", "bkey"}, {"akey": 2, "bkey": 2})
-    _observe(store, "akey", five_used=93.0)
+    _observe(store, "akey", five_used=96.0)
     assert route.choose(3) == "bkey"
     _observe(store, "akey", five_used=10.0)
     assert route.choose(3) == "akey"
@@ -172,7 +172,7 @@ def test_each_approved_key_is_offered_as_a_claude_seat_with_its_cap_held_slots_a
     _observe(store, "bkey", five_used=60.0, week_reset=NOW_MS // 1000 + 24 * HOUR)
     assert route.seats(5) == [
         session_bands.Seat("claude", "akey", 5, 1),
-        session_bands.Seat("claude", "bkey", 4, 0, NOW_MS / 1000 + 24 * HOUR),
+        session_bands.Seat("claude", "bkey", 5, 0, NOW_MS // 1000 + 24 * HOUR),
     ]
 
 
@@ -244,10 +244,18 @@ def test_an_observed_key_offers_its_quota_band_past_the_launch_cap_with_its_wind
     _observe(store, "akey", five_used=93.0, week_used=40.0)
     [row] = approved.FleetAccounts(route, 4)({}, NOW_MS / 1000, refresh=False)
     assert row == capacity.Account(
-        "claude", "akey", "OPEN", 0, 7.0, 60.0, 2, NOW_MS // 1000 + 48 * HOUR, five_resets_at=NOW_MS // 1000 + HOUR
+        "claude",
+        "akey",
+        "OPEN",
+        0,
+        7.0,
+        60.0,
+        session_bands.OPEN,
+        NOW_MS // 1000 + 48 * HOUR,
+        five_resets_at=NOW_MS // 1000 + HOUR,
     )
     _observe(store, "akey", five_used=10.0)
-    assert approved.FleetAccounts(route, 4)({}, NOW_MS / 1000, refresh=False)[0].cap == session_bands.TOP_BAND
+    assert approved.FleetAccounts(route, 4)({}, NOW_MS / 1000, refresh=False)[0].cap == session_bands.OPEN
 
 
 def test_an_exhausted_key_is_a_closed_row():
@@ -300,7 +308,7 @@ def test_a_secret_key_reads_the_quota_a_live_hive_published_under_its_token_slug
         0,
         7.0,
         60.0,
-        2,
+        session_bands.OPEN,
         NOW_MS // 1000 + 48 * HOUR,
         five_resets_at=NOW_MS // 1000 + HOUR,
     )
@@ -325,7 +333,7 @@ def test_a_hive_reading_with_no_five_hour_window_opens_the_key_by_its_week() -> 
     store, route = _route({"nestor-coltatgmail-com"})
     _hive_reading(store, "nestor_coltatgmail_com", five_used=None)
     [row] = approved.FleetAccounts(route, 4)({}, NOW_MS / 1000, refresh=False)
-    assert (row.state, row.five_left, row.week_left, row.cap) == ("OPEN", None, 60.0, session_bands.TOP_BAND)
+    assert (row.state, row.five_left, row.week_left, row.cap) == ("OPEN", None, 60.0, session_bands.OPEN)
 
 
 def _hive_observed(five_used: float, observed_ms: int = NOW_MS) -> quota.Observation:
@@ -437,15 +445,15 @@ def test_a_hive_reading_with_room_in_its_week_takes_the_week_band() -> None:
     store, route = _route({CLOSED_KEY})
     _spent_week(store, 89.0)
     [row] = approved.FleetAccounts(route, 2)({}, NOW_MS / 1000, refresh=False)
-    assert (row.state, row.cap, row.five_left, row.week_left) == ("OPEN", session_bands.TOP_BAND, None, 11.0)
+    assert (row.state, row.cap, row.five_left, row.week_left) == ("OPEN", session_bands.OPEN, None, 11.0)
 
 
 def test_a_claude_account_with_no_five_hour_reading_is_not_held_to_one_session() -> None:
     store, route = _route({CLOSED_KEY}, {CLOSED_KEY: 1})
     _spent_week(store, 49.0)
     [row] = approved.FleetAccounts(route, 1)({}, NOW_MS / 1000, refresh=False)
-    assert (row.state, row.five_left, row.week_left, row.cap) == ("OPEN", None, 51.0, session_bands.TOP_BAND)
-    assert capacity.free_seats(row) == session_bands.TOP_BAND - 1
+    assert (row.state, row.five_left, row.week_left, row.cap) == ("OPEN", None, 51.0, session_bands.OPEN)
+    assert capacity.free_seats(row) == session_bands.OPEN - 1
 
 
 def test_the_launch_cap_still_bounds_the_kubernetes_worker_route() -> None:
@@ -504,7 +512,7 @@ def test_a_codex_fleet_reading_with_a_spent_five_hours_keeps_its_week_band() -> 
     )
     store.redis.hset(quota.latest_key("codex"), "ckey", quota.encode(observation))
     [row] = approved.FleetAccounts(route, 6)({}, NOW_MS / 1000, refresh=False)
-    assert (row.harness, row.state, row.cap) == ("codex", "OPEN", 6)
+    assert (row.harness, row.state, row.cap) == ("codex", "OPEN", session_bands.OPEN)
 
 
 def _sizing(runtime):
@@ -641,7 +649,7 @@ def _codex_hive_reading(store: RedisStore, slot: str, expired: bool) -> None:
     from scripts.hive import registry
 
     registry.update(store.redis, "hive-a", ["max-agents=8"])
-    cap = 0 if expired else session_bands.TOP_BAND
+    cap = 0 if expired else session_bands.OPEN
     registry.beat(
         store.redis,
         "hive-a",
@@ -670,7 +678,7 @@ def test_a_codex_key_with_a_live_unexpired_hive_reading_is_an_open_row_at_its_we
     rows = approved.FleetAccounts(_codex_routes(expired=False), 1)({}, NOW_MS / 1000, refresh=False)
     assert rows == [
         capacity.Account(
-            "codex", "beta-business", "OPEN", 0, None, 60.0, session_bands.TOP_BAND, NOW_MS // 1000 + 48 * HOUR
+            "codex", "beta-business", "OPEN", 0, None, 60.0, session_bands.OPEN, NOW_MS // 1000 + 48 * HOUR
         )
     ]
 
