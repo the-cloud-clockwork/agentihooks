@@ -111,6 +111,8 @@ config is then applied and the durable consumers are recreated.
   `retention_allowed` and `preserved` before deleting a backup set.
 - Capture records the exports it is given under one capture time; taking the ledger, coordination and brain exports
   under one fence is the caller's job.
+- A JetStream capture is a point in time per stream: it reads up to the last sequence listed when capture starts,
+  and messages removed from the source during the read are absent from the set as they are from the source.
 - A JetStream restore recreates durable consumers from their configs only: their delivered and acknowledged
   positions cannot be set through the API, so a restored consumer redelivers the messages its stream retains.
 - A JetStream restore stops when two messages of one stream share a `Nats-Msg-Id` published more than a duplicate
