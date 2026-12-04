@@ -578,9 +578,6 @@ on:
       command:
         type: string
         required: true
-      timeout:
-        type: number
-        default: 30
 
 permissions:
   contents: read
@@ -621,7 +618,7 @@ jobs:
   execute:
     needs: admission
     runs-on: ${{ needs.admission.outputs.runner }}
-    timeout-minutes: ${{ inputs.timeout }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -678,6 +675,12 @@ def environ(**changes: str) -> dict[str, str]:
     }
 
 
+def decided(tmp_path: Path, source: dict[str, str], event: dict[str, Any], api: ci_runner_trust.Api) -> str:
+    path = tmp_path / "event.json"
+    path.write_text(json.dumps(event))
+    return ci_runner_trust.decide({**source, "GITHUB_EVENT_PATH": str(path)}, api)
+
+
 def pull(author: str = "nestorcolt", head: str = REPOSITORY, merged: str = "") -> dict[str, Any]:
     found: dict[str, Any] = {"user": {"login": author}, "head": {"repo": {"full_name": head}}}
     if merged:
@@ -689,22 +692,22 @@ def pull(author: str = "nestorcolt", head: str = REPOSITORY, merged: str = "") -
     ("pool", "label"), [("light", "anton-oss-light"), ("standard", "anton-oss"), ("batch", "anton-oss-batch")]
 )
 @pytest.mark.feature("runner-trust-admission-event-provenance")
-def test_member_pull_request_from_the_same_repository_reaches_its_pool(pool: str, label: str) -> None:
-    assert ci_runner_trust.decide(environ(POOL=pool), {"pull_request": pull()}, FakeGitHub()) == label
+def test_member_pull_request_from_the_same_repository_reaches_its_pool(tmp_path: Path, pool: str, label: str) -> None:
+    assert decided(tmp_path, environ(POOL=pool), {"pull_request": pull()}, FakeGitHub()) == label
 
 
 @pytest.mark.parametrize("app", ["agenticore-app[bot]", "tcc-main-ci[bot]"])
 @pytest.mark.feature("runner-trust-admission-event-provenance")
-def test_approved_app_pull_request_reaches_the_home_lab(app: str) -> None:
+def test_approved_app_pull_request_reaches_the_home_lab(tmp_path: Path, app: str) -> None:
     source = environ(GITHUB_ACTOR=app, GITHUB_TRIGGERING_ACTOR=app)
-    assert ci_runner_trust.decide(source, {"pull_request": pull(author=app)}, FakeGitHub()) == "anton-oss"
+    assert decided(tmp_path, source, {"pull_request": pull(author=app)}, FakeGitHub()) == "anton-oss"
 
 
 @pytest.mark.parametrize("event", ["push", "workflow_dispatch", "schedule", "release", "repository_dispatch"])
 @pytest.mark.feature("runner-trust-admission-event-provenance")
-def test_member_runs_of_other_trusted_events_reach_the_home_lab(event: str) -> None:
+def test_member_runs_of_other_trusted_events_reach_the_home_lab(tmp_path: Path, event: str) -> None:
     source = environ(GITHUB_EVENT_NAME=event, GITHUB_REF="refs/heads/feature")
-    assert ci_runner_trust.decide(source, {}, FakeGitHub()) == "anton-oss"
+    assert decided(tmp_path, source, {}, FakeGitHub()) == "anton-oss"
 
 
 REFUSED: dict[str, tuple[dict[str, str], dict[str, Any], Routes]] = {
@@ -781,17 +784,19 @@ REFUSED: dict[str, tuple[dict[str, str], dict[str, Any], Routes]] = {
 
 @pytest.mark.parametrize("case", sorted(REFUSED))
 @pytest.mark.feature("runner-trust-admission-event-provenance")
-def test_untrusted_or_unproven_sources_fall_back_to_hosted(case: str) -> None:
+def test_untrusted_or_unproven_sources_fall_back_to_hosted(tmp_path: Path, case: str) -> None:
     source, event, routes = REFUSED[case]
-    assert ci_runner_trust.decide(source, event, FakeGitHub(routes)) == "ubuntu-latest"
+    assert decided(tmp_path, source, event, FakeGitHub(routes)) == "ubuntu-latest"
 
 
 @pytest.mark.feature("runner-trust-admission-event-provenance")
-def test_admission_errors_fall_back_to_hosted_and_name_the_cause(capsys: pytest.CaptureFixture[str]) -> None:
+def test_admission_errors_fall_back_to_hosted_and_name_the_cause(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     def unreachable(path: str) -> tuple[int, Any]:
         raise OSError(f"no route to {path}")
 
-    assert ci_runner_trust.decide(environ(), {"pull_request": pull()}, unreachable) == "ubuntu-latest"
+    assert decided(tmp_path, environ(), {"pull_request": pull()}, unreachable) == "ubuntu-latest"
     assert capsys.readouterr() == (
         "",
         "Admission refused: OSError('no route to orgs/the-cloud-clockwork/members/nestorcolt')\n",
@@ -822,9 +827,9 @@ def queue(
     ("pool", "label"), [("standard", "anton-oss-queue"), ("light", "anton-oss-light"), ("batch", "anton-oss-batch")]
 )
 @pytest.mark.feature("runner-trust-admission-queue-provenance")
-def test_merge_group_of_trusted_pull_requests_reaches_its_pool(pool: str, label: str) -> None:
+def test_merge_group_of_trusted_pull_requests_reaches_its_pool(tmp_path: Path, pool: str, label: str) -> None:
     api = queue({11: pull(), 12: pull(author="agenticore-app[bot]")})
-    assert ci_runner_trust.decide({**GROUPED, "POOL": pool}, {"merge_group": {"head_sha": HEAD}}, api) == label
+    assert decided(tmp_path, {**GROUPED, "POOL": pool}, {"merge_group": {"head_sha": HEAD}}, api) == label
 
 
 UNPROVEN_GROUPS: dict[str, tuple[dict[str, str], FakeGitHub]] = {
@@ -840,9 +845,9 @@ UNPROVEN_GROUPS: dict[str, tuple[dict[str, str], FakeGitHub]] = {
 
 @pytest.mark.parametrize("case", sorted(UNPROVEN_GROUPS))
 @pytest.mark.feature("runner-trust-admission-queue-provenance")
-def test_merge_group_with_any_unproven_constituent_falls_back_to_hosted(case: str) -> None:
+def test_merge_group_with_any_unproven_constituent_falls_back_to_hosted(tmp_path: Path, case: str) -> None:
     source, api = UNPROVEN_GROUPS[case]
-    assert ci_runner_trust.decide(source, {"merge_group": {"head_sha": HEAD}}, api) == "ubuntu-latest"
+    assert decided(tmp_path, source, {"merge_group": {"head_sha": HEAD}}, api) == "ubuntu-latest"
 
 
 QUEUE_PUSH = environ(
@@ -858,18 +863,18 @@ def merged(head: list[dict[str, Any]], status: str = "ahead") -> FakeGitHub:
     return FakeGitHub(
         {
             f"repos/{REPOSITORY}/compare/{BASE}...{HEAD}": (200, commits),
-            f"repos/{REPOSITORY}/commits/{QUEUED}/pulls": (200, [pull(merged=QUEUED)]),
-            f"repos/{REPOSITORY}/commits/{HEAD}/pulls": (200, head),
+            f"repos/{REPOSITORY}/commits/{QUEUED}/pulls?per_page=100": (200, [pull(merged=QUEUED)]),
+            f"repos/{REPOSITORY}/commits/{HEAD}/pulls?per_page=100": (200, head),
         }
     )
 
 
 @pytest.mark.parametrize("trigger", [QUEUE_BOT, "nestorcolt"])
 @pytest.mark.feature("runner-trust-admission-queue-provenance")
-def test_queue_push_of_merged_trusted_pull_requests_reaches_the_home_lab(trigger: str) -> None:
+def test_queue_push_of_merged_trusted_pull_requests_reaches_the_home_lab(tmp_path: Path, trigger: str) -> None:
     api = merged([pull(author="tcc-main-ci[bot]", merged=HEAD), pull(author="stranger", merged="e" * 40)])
     source = {**QUEUE_PUSH, "GITHUB_TRIGGERING_ACTOR": trigger}
-    assert ci_runner_trust.decide(source, {"before": BASE}, api) == "anton-oss"
+    assert decided(tmp_path, source, {"before": BASE}, api) == "anton-oss"
 
 
 UNPROVEN_PUSHES: dict[str, tuple[dict[str, str], FakeGitHub]] = {
@@ -884,9 +889,19 @@ UNPROVEN_PUSHES: dict[str, tuple[dict[str, str], FakeGitHub]] = {
 
 @pytest.mark.parametrize("case", sorted(UNPROVEN_PUSHES))
 @pytest.mark.feature("runner-trust-admission-queue-provenance")
-def test_queue_push_without_merged_trusted_provenance_falls_back_to_hosted(case: str) -> None:
+def test_queue_push_without_merged_trusted_provenance_falls_back_to_hosted(tmp_path: Path, case: str) -> None:
     source, api = UNPROVEN_PUSHES[case]
-    assert ci_runner_trust.decide(source, {"before": BASE}, api) == "ubuntu-latest"
+    assert decided(tmp_path, source, {"before": BASE}, api) == "ubuntu-latest"
+
+
+@pytest.mark.parametrize("event", ["missing", "malformed"])
+@pytest.mark.feature("runner-trust-admission-event-provenance")
+def test_an_unreadable_event_file_falls_back_to_hosted(tmp_path: Path, event: str) -> None:
+    path = tmp_path / "event.json"
+    if event == "malformed":
+        path.write_text("{")
+    source = {**environ(), "GITHUB_EVENT_PATH": str(path)}
+    assert ci_runner_trust.decide(source, FakeGitHub()) == "ubuntu-latest"
 
 
 @pytest.mark.feature("runner-trust-executor-contract")
@@ -960,7 +975,7 @@ def call(uses: str = EXECUTOR, inputs: dict[str, object] | None = None) -> dict[
 
 
 @pytest.mark.parametrize(
-    "inputs", [{"pool": "standard", "command": "pytest"}, {"pool": "light", "command": "ruff check .", "timeout": 10}]
+    "inputs", [{"pool": "standard", "command": "pytest"}, {"pool": "light", "command": "ruff check ."}]
 )
 @pytest.mark.feature("runner-trust-executor-calls")
 def test_exact_executor_identity_call_passes(inputs: dict[str, object]) -> None:
@@ -982,13 +997,19 @@ def test_exact_executor_identity_call_passes(inputs: dict[str, object]) -> None:
 )
 @pytest.mark.feature("runner-trust-executor-calls")
 def test_executor_lookalike_calls_are_red(uses: str) -> None:
-    workflows = {"ci.yml": call(uses), "protected-execution.yml": executor()}
+    workflows = {"protected-execution.yml": executor(), "ci.yml": call(uses)}
     assert ci_runner_trust.check(workflows, POLICY) == [LOOKALIKE]
 
 
 @pytest.mark.parametrize(
     "extra",
-    [{"runner": "anton-oss"}, {"ref": "${{ github.head_ref }}"}, {"repository": "stranger/x"}, {"trusted": True}],
+    [
+        {"runner": "anton-oss"},
+        {"ref": "${{ github.head_ref }}"},
+        {"repository": "stranger/x"},
+        {"trusted": True},
+        {"timeout": 30},
+    ],
 )
 @pytest.mark.feature("runner-trust-executor-calls")
 def test_executor_call_with_undeclared_inputs_is_red(extra: dict[str, object]) -> None:
@@ -1000,6 +1021,13 @@ def test_executor_call_with_undeclared_inputs_is_red(extra: dict[str, object]) -
 def test_caller_workflow_cannot_target_a_home_lab_label_directly() -> None:
     candidate = {"on": {"pull_request": {}}, "jobs": {"unit": {"runs-on": "anton-oss", "steps": []}}}
     assert ci_runner_trust.check({"ci.yml": candidate}, POLICY) == [f"ci.yml/unit: {UNGUARDED}"]
+
+
+@pytest.mark.feature("runner-trust-executor-calls")
+def test_jobs_after_an_executor_call_are_still_graded() -> None:
+    candidate = call()
+    candidate["jobs"]["private"] = {"runs-on": "anton-oss", "steps": []}
+    assert ci_runner_trust.check({"ci.yml": candidate}, POLICY) == [f"ci.yml/private: {UNGUARDED}"]
 
 
 class Response:
@@ -1068,7 +1096,7 @@ def test_github_reader_sends_the_token_and_parses_answers(monkeypatch: pytest.Mo
         return Response(204, b"") if request.full_url.endswith("/nestorcolt") else Response(200, b'{"id": 7}')
 
     monkeypatch.setattr("urllib.request.urlopen", urlopen)
-    api = ci_runner_trust.github("app-token")
+    api = ci_runner_trust.github({"GH_TOKEN": "app-token"})
     assert api("orgs/the-cloud-clockwork/members/nestorcolt") == (204, None)
     assert api("users/x") == (200, {"id": 7})
     headers = ("Bearer app-token", "application/vnd.github+json", "2022-11-28", 10)
@@ -1084,13 +1112,13 @@ def test_github_reader_answers_http_errors_with_their_status(monkeypatch: pytest
         raise urllib.error.HTTPError(request.full_url, 404, "Not Found", Message(), None)
 
     monkeypatch.setattr("urllib.request.urlopen", urlopen)
-    assert ci_runner_trust.github("app-token")("orgs/the-cloud-clockwork/members/stranger") == (404, None)
+    assert ci_runner_trust.github({"GH_TOKEN": "app-token"})("orgs/the-cloud-clockwork/members/stranger") == (404, None)
 
 
 @pytest.mark.feature("runner-trust-admit-command")
 def test_github_reader_refuses_the_twenty_fifth_call(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("urllib.request.urlopen", lambda request, timeout: Response(200, b"{}"))
-    api = ci_runner_trust.github("app-token")
+    api = ci_runner_trust.github({"GH_TOKEN": "app-token"})
     assert [api("users/x") for _ in range(24)] == [(200, {})] * 24
     with pytest.raises(RuntimeError, match=r"^admission spent its 24 GitHub API calls$"):
         api("users/x")

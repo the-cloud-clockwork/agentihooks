@@ -2,13 +2,14 @@
   "id": "runner-trust-admission-event-provenance",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2940",
-  "behaviour": "The protected execution admission decides from the GitHub event payload and GitHub API answers alone. A run reaches its home lab pool (light anton-oss-light, standard anton-oss, batch anton-oss-batch) only when the job runs inside the protected executor at the exact identity the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@refs/heads/main, the repository is agentihooks or agentibrain-kernel, the commit is a full SHA, the actor and the triggering actor are current organization members (membership answer 204) or the pinned organization Apps whose bot account GitHub confirms by id and Bot type, and the event is a same repository pull request by such an author or a push, dispatch, schedule, release or repository dispatch by them. Outsiders, forks (a member's own fork and a member's rerun of a fork included), removed members, membership errors, fake or unknown bots, the queue bot outside a dev push, target, workflow run and comment events, another executor identity or repository, a runner label passed as the pool, a short or symbolic commit and any API error or malformed payload select ubuntu-latest, and an error is named on stderr.",
+  "behaviour": "The protected execution admission decides from the GitHub event payload and GitHub API answers alone. A run reaches its home lab pool (light anton-oss-light, standard anton-oss, batch anton-oss-batch) only when the job runs inside the protected executor at the exact identity the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@refs/heads/main, the repository is agentihooks or agentibrain-kernel, the commit is a full SHA, the actor and the triggering actor are current organization members (membership answer 204) or the pinned organization Apps whose bot account GitHub confirms by id and Bot type, and the event is a same repository pull request by such an author or a push, dispatch, schedule, release or repository dispatch by them. Outsiders, forks (a member's own fork and a member's rerun of a fork included), removed members, membership errors, fake or unknown bots, the queue bot outside a dev push, target, workflow run and comment events, another executor identity or repository, a runner label passed as the pool, a short or symbolic commit and any API error, unreadable event file or malformed payload select ubuntu-latest, and an error is named on stderr.",
   "seam": "scripts.ci_runner_trust.decide through trusted and the event provenance rules",
   "tests": [
     "tests/test_ci_runner_trust.py::test_member_pull_request_from_the_same_repository_reaches_its_pool",
     "tests/test_ci_runner_trust.py::test_approved_app_pull_request_reaches_the_home_lab",
     "tests/test_ci_runner_trust.py::test_member_runs_of_other_trusted_events_reach_the_home_lab",
     "tests/test_ci_runner_trust.py::test_untrusted_or_unproven_sources_fall_back_to_hosted",
-    "tests/test_ci_runner_trust.py::test_admission_errors_fall_back_to_hosted_and_name_the_cause"
+    "tests/test_ci_runner_trust.py::test_admission_errors_fall_back_to_hosted_and_name_the_cause",
+    "tests/test_ci_runner_trust.py::test_an_unreadable_event_file_falls_back_to_hosted"
   ]
 }

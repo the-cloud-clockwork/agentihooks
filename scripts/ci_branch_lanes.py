@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -47,7 +48,7 @@ TESTS_GROUPS = tuple(
 PATH_FILTERS = ("paths", "paths-ignore")
 DEV_PUSH = "github.event_name == 'push' && github.ref == 'refs/heads/dev'"
 OWN = r"[a-z0-9-]+"
-EXECUTOR_RUNNER = "${{ needs.admission.outputs.runner }}"
+EXECUTOR_DIGEST = "2e8f643d20aa0cac73105b4b9f7b005e3d92e8c42842f18dcbc92e5d940ab84b"
 
 
 def git(*args: str) -> str:
@@ -227,23 +228,16 @@ def dev_push_group(block: object, workflow: object) -> bool:
     ) is not None and queue in ("max", f"${{{{ {DEV_PUSH} && 'single' || 'max' }}}}")
 
 
-def executor_shape(workflow: object) -> bool:
+def protected_executor(workflow: object) -> bool:
     found = mapping(workflow)
-    jobs = mapping(found.get("jobs"))
-    on = events(found)
-    return (
-        len(on) == 1
-        and set(mapping(on[0])) == {"workflow_call"}
-        and set(jobs) == {"admission", "execute"}
-        and "concurrency" not in found
-        and all("concurrency" not in mapping(job) for job in jobs.values())
-        and mapping(jobs["admission"]).get("runs-on") == "ubuntu-latest"
-        and mapping(jobs["execute"]).get("runs-on") == EXECUTOR_RUNNER
-    )
+    if set(mapping(found.get("jobs"))) != {"admission", "execute"}:
+        return False
+    contract = {"on" if key is True else key: value for key, value in found.items() if key != "name"}
+    return hashlib.sha256(json.dumps(contract, sort_keys=True).encode()).hexdigest() == EXECUTOR_DIGEST
 
 
 def problems(workflow: object, baseline: object = None, ancestor: object = None) -> list[str]:
-    if executor_shape(workflow):
+    if protected_executor(workflow):
         return []
     proofs: dict[Any, Any] = mapping(baseline) if dispatched_proofs(workflow) else {}
     if not isinstance(workflow, dict):
@@ -336,7 +330,7 @@ def private_runners(runner: object) -> list[str]:
 def runner_problems(workflow: object) -> list[str]:
     jobs = (
         cast(dict[Any, Any], workflow).get("jobs")
-        if not executor_shape(workflow) and isinstance(workflow, dict)
+        if not protected_executor(workflow) and isinstance(workflow, dict)
         else None
     )
     return [

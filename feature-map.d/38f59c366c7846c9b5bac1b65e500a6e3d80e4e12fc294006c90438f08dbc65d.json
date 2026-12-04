@@ -2,12 +2,13 @@
   "id": "runner-trust-executor-calls",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2940",
-  "behaviour": "The runner trust gate admits a job that calls the protected executor only at the exact identity the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@refs/heads/main with no inputs beyond pool, command and timeout. A local call, another ref, a commit pin, a changed owner case, another owner or repository, and a runner, ref, repository or boolean input are red, and a caller job that names a home lab label directly stays red as unguarded.",
+  "behaviour": "The runner trust gate admits a job that calls the protected executor only at the exact identity the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@refs/heads/main with no inputs beyond pool and command. A local call, another ref, a commit pin, a changed owner case, another owner or repository, and a runner, ref, repository, boolean or timeout input are red, and a caller job that names a home lab label directly stays red as unguarded.",
   "seam": "scripts.ci_runner_trust.check through the executor call rule",
   "tests": [
     "tests/test_ci_runner_trust.py::test_exact_executor_identity_call_passes",
     "tests/test_ci_runner_trust.py::test_executor_lookalike_calls_are_red",
     "tests/test_ci_runner_trust.py::test_executor_call_with_undeclared_inputs_is_red",
-    "tests/test_ci_runner_trust.py::test_caller_workflow_cannot_target_a_home_lab_label_directly"
+    "tests/test_ci_runner_trust.py::test_caller_workflow_cannot_target_a_home_lab_label_directly",
+    "tests/test_ci_runner_trust.py::test_jobs_after_an_executor_call_are_still_graded"
   ]
 }

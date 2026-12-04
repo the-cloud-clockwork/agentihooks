@@ -31,7 +31,7 @@ LABELS = {"light": "anton-oss-light", "standard": "anton-oss", "batch": "anton-o
 HOSTED = "ubuntu-latest"
 EXECUTOR_FILE = "protected-execution.yml"
 EXECUTOR = f"the-cloud-clockwork/agentihooks/.github/workflows/{EXECUTOR_FILE}@refs/heads/main"
-EXECUTOR_INPUTS = frozenset({"pool", "command", "timeout"})
+EXECUTOR_INPUTS = frozenset({"pool", "command"})
 ADMITTED = "${{ needs.admission.outputs.runner }}"
 ORGANIZATION = "the-cloud-clockwork"
 REPOSITORIES = frozenset({f"{ORGANIZATION}/agentihooks", f"{ORGANIZATION}/agentibrain-kernel"})
@@ -93,7 +93,6 @@ def executor_contract() -> dict[str, Any]:
                 "inputs": {
                     "pool": {"type": "string", "required": True},
                     "command": {"type": "string", "required": True},
-                    "timeout": {"type": "number", "default": 30},
                 }
             }
         },
@@ -143,7 +142,7 @@ def executor_contract() -> dict[str, Any]:
             "execute": {
                 "needs": "admission",
                 "runs-on": ADMITTED,
-                "timeout-minutes": "${{ inputs.timeout }}",
+                "timeout-minutes": 60,
                 "steps": [
                     {
                         "uses": "actions/checkout@v4",
@@ -340,7 +339,7 @@ def check(workflows: dict[str, dict[Any, Any]], actors: object = None) -> list[s
     return problems
 
 
-def github(token: str, budget: int = CALLS) -> Api:
+def github(environ: Mapping[str, str], budget: int = CALLS) -> Api:
     spent = 0
 
     def call(path: str) -> tuple[int, Any]:
@@ -348,9 +347,11 @@ def github(token: str, budget: int = CALLS) -> Api:
         if spent == budget:
             raise RuntimeError(f"admission spent its {budget} GitHub API calls")
         spent += 1
-        request = urllib.request.Request(API + path, headers={**HEADERS, "Authorization": f"Bearer {token}"})
+        headers = {**HEADERS, "Authorization": f"Bearer {environ['GH_TOKEN']}"}
         try:
-            with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+            with urllib.request.urlopen(
+                urllib.request.Request(API + path, headers=headers), timeout=TIMEOUT
+            ) as response:
                 return response.status, json.loads(response.read() or b"null")
         except urllib.error.HTTPError as error:
             return error.code, None
@@ -369,30 +370,28 @@ def _same_repository(repository: str, pull: Any, api: Api) -> bool:
     return pull["head"]["repo"]["full_name"] == repository and trusted(pull["user"]["login"], api)
 
 
-def _ahead(repository: str, base: str, sha: str, api: Api) -> list[str]:
+def _commits_ahead(repository: str, base: str, sha: str, api: Api) -> list[str]:
     comparison = api(f"repos/{repository}/compare/{base}...{sha}")[1]
     commits: list[str] = [commit["sha"] for commit in comparison["commits"]]
     return commits if comparison["status"] == "ahead" and comparison["total_commits"] == len(commits) else []
 
 
 def _queued(repository: str, sha: str, api: Api) -> bool:
-    commits = _ahead(repository, "dev", sha, api)
-    if not commits:
-        return False
     refs = api(f"repos/{repository}/git/matching-refs/heads/gh-readonly-queue/dev/")[1]
     pulls = {ref["object"]["sha"]: found[1] for ref in refs if (found := QUEUE_REF.fullmatch(ref["ref"]))}
-    return all(
+    commits = _commits_ahead(repository, "dev", sha, api)
+    return bool(commits) and all(
         commit in pulls and _same_repository(repository, api(f"repos/{repository}/pulls/{pulls[commit]}")[1], api)
         for commit in commits
     )
 
 
 def _merged(repository: str, before: str, sha: str, api: Api) -> bool:
-    commits = _ahead(repository, before, sha, api)
+    commits = _commits_ahead(repository, before, sha, api)
     return bool(commits) and all(
         any(
             pull["merge_commit_sha"] == commit and _same_repository(repository, pull, api)
-            for pull in api(f"repos/{repository}/commits/{commit}/pulls")[1]
+            for pull in api(f"repos/{repository}/commits/{commit}/pulls?per_page=100")[1]
         )
         for commit in commits
     )
@@ -430,17 +429,16 @@ def _label(environ: Mapping[str, str], event: dict[str, Any], api: Api) -> str:
     return QUEUE_POOLS.get(label, label) if name == "merge_group" else label
 
 
-def decide(environ: Mapping[str, str], event: dict[str, Any], api: Api) -> str:
+def decide(environ: Mapping[str, str], api: Api) -> str:
     try:
-        return _label(environ, event, api)
+        return _label(environ, json.loads(Path(environ["GITHUB_EVENT_PATH"]).read_text()), api)
     except Exception as error:
         print(f"Admission refused: {error!r}", file=sys.stderr)
         return HOSTED
 
 
 def admit(environ: Mapping[str, str]) -> str:
-    event = json.loads(Path(environ["GITHUB_EVENT_PATH"]).read_text())
-    runner = decide(environ, event, github(environ["GH_TOKEN"]))
+    runner = decide(environ, github(environ))
     return f"runner={runner}\nrepository={environ['GITHUB_REPOSITORY']}\ncommit={environ['GITHUB_SHA']}"
 
 

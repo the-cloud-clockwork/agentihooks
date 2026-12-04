@@ -1,6 +1,8 @@
 import ast
 import functools
+import hashlib
 import inspect
+import json
 import subprocess
 from collections import Counter
 from pathlib import Path
@@ -10,6 +12,7 @@ import pytest
 import yaml
 
 from scripts import ci_branch_lanes as lanes
+from scripts import ci_runner_trust
 
 pytestmark = pytest.mark.unit
 
@@ -1555,33 +1558,38 @@ def test_a_job_after_an_accepted_dev_push_job_is_still_graded() -> None:
 
 
 def _executor(change: str = "") -> dict[Any, Any]:
-    jobs: dict[str, dict[str, Any]] = {
-        "admission": {"runs-on": "ubuntu-latest", "steps": []},
-        "execute": {"needs": "admission", "runs-on": "${{ needs.admission.outputs.runner }}", "steps": []},
-    }
-    workflow: dict[Any, Any] = {"name": "Protected execution", "on": {"workflow_call": {}}, "jobs": jobs}
-    if change == "third job":
+    contract = ci_runner_trust.executor_contract()
+    workflow: dict[Any, Any] = {"name": "Protected execution", True: contract.pop("on"), **contract}
+    jobs = workflow["jobs"]
+    if change == "renamed":
+        workflow["name"] = "Copied execution"
+    elif change == "third job":
         jobs["report"] = {"runs-on": "ubuntu-latest", "steps": []}
     elif change == "pushed":
-        workflow["on"]["push"] = {}
-    elif change == "two event keys":
-        workflow[True] = {"workflow_call": {}}
+        workflow[True]["push"] = {}
     elif change == "workflow concurrency":
         workflow["concurrency"] = {"group": "hosted-lane-a", "cancel-in-progress": True}
     elif change == "job concurrency":
         jobs["execute"]["concurrency"] = {"group": "hosted-lane-a", "cancel-in-progress": True}
     elif change == "home lab admission":
         jobs["admission"]["runs-on"] = "anton-oss-light"
-    elif change == "other runner":
-        jobs["execute"]["runs-on"] = "${{ needs.admission.outputs.label }}"
+    elif change == "other step":
+        jobs["execute"]["steps"][2]["run"] = "true"
     return workflow
 
 
 @pytest.mark.feature("branch-lanes-protected-executor")
 def test_the_protected_executor_shape_needs_no_lane_and_asks_for_no_private_label() -> None:
-    assert lanes.problems(_executor()) == []
-    assert lanes.runner_problems(_executor()) == []
+    for change in ("", "renamed"):
+        assert lanes.problems(_executor(change)) == []
+        assert lanes.runner_problems(_executor(change)) == []
     assert lanes.grade(yaml.safe_dump(_executor())) == []
+
+
+@pytest.mark.feature("branch-lanes-protected-executor")
+def test_the_executor_digest_is_the_runner_trust_contract() -> None:
+    contract = json.dumps(ci_runner_trust.executor_contract(), sort_keys=True).encode()
+    assert hashlib.sha256(contract).hexdigest() == lanes.EXECUTOR_DIGEST
 
 
 @pytest.mark.parametrize(
@@ -1589,11 +1597,10 @@ def test_the_protected_executor_shape_needs_no_lane_and_asks_for_no_private_labe
     [
         "third job",
         "pushed",
-        "two event keys",
         "workflow concurrency",
         "job concurrency",
         "home lab admission",
-        "other runner",
+        "other step",
     ],
 )
 @pytest.mark.feature("branch-lanes-protected-executor")
