@@ -1,6 +1,7 @@
-"""Refuse a recurring schedule owned by the agent session before a native tool, the scheduler tool or the shell
-creates it; seat crons and one shot wakes pass."""
+"""Refuse a recurring schedule owned by a swarm agent's session before a native tool, the scheduler tool or the shell
+creates it; seat crons, one shot wakes and sessions outside any swarm pass."""
 
+import os
 from pathlib import Path
 from typing import Any, cast
 
@@ -19,6 +20,8 @@ SHORTEST = len("--ses")
 def refusal(payload: dict[str, Any]) -> str | None:
     """Return the refusal for a tool call that would create a recurring schedule aimed at the session, else None."""
     tool_input = payload.get("tool_input")
+    if not (os.environ.get("AGENTIHOOKS_SWARM") and os.environ.get("AGENTIHOOKS_AGENT_NAME")):
+        return None
     if not isinstance(tool_input, dict):
         return None
     fields = cast("dict[str, object]", tool_input)

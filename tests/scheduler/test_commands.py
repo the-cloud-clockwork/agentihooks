@@ -333,6 +333,12 @@ def test_a_cron_aimed_at_a_seat_and_a_timer_aimed_at_a_session_still_arm(schedul
     assert (timer["state"], timer["targets"]) == ("active", [{"kind": "inbox", "address": OWNER}])
 
 
+@pytest.mark.feature("session-cron-block")
+def test_a_session_outside_any_swarm_keeps_its_own_cron(scheduler: Any) -> None:
+    cron = commands.add_cron(scheduler, "sid-operator", InboxSlot("sid-operator"), "x", expression="0 9 * * *", now=100)
+    assert (cron["owner"], cron["targets"]) == ("sid-operator", [{"kind": "inbox", "address": "sid-operator"}])
+
+
 def test_a_timer_whose_delivery_is_in_flight_stays_listed(scheduler, monkeypatch):
     soon = commands.add_timer(scheduler, OWNER, InboxSlot(OWNER), "soon", delay=10, now=100)
     late = commands.add_timer(scheduler, OWNER, InboxSlot(OWNER), "late", delay=90, now=100)

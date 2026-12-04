@@ -178,8 +178,9 @@ def add_cron(
     now: float | None = None,
 ) -> dict:
     from scripts.inbox.seats import is_seat  # pyright: ignore[reportUnknownVariableType]
+    from scripts.swarm.naming import parse  # pyright: ignore[reportUnknownVariableType]
 
-    if isinstance(slot, InboxSlot) and not is_seat(slot.address):
+    if isinstance(slot, InboxSlot) and not is_seat(slot.address) and parse(owner) is not None:
         raise CommandError(SESSION_CRON)
     now = time.time() if now is None else now
     _reachable(scheduler, slot)

@@ -2,6 +2,7 @@
 crons, one shot wakes, swarm waits and text that only mentions cron pass."""
 
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -29,26 +30,32 @@ FLAGS = (
     "RETRY_BREAKER_ENABLED",
     "CONTEXT_AUDIT_ENABLED",
 )
-UNSET = (
-    "AGENTIHOOKS_SWARM",
-    "AGENTIHOOKS_SWARM_TASK",
-    "AGENTIHOOKS_SWARM_LANE",
-    "AGENTIHOOKS_AGENT_NAME",
-    "AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN",
-)
+WORKER = {"AGENTIHOOKS_SWARM": "rig", "AGENTIHOOKS_SWARM_TASK": "t7", "AGENTIHOOKS_AGENT_NAME": "engineer@abc123-0001"}
+UNSET = ("AGENTIHOOKS_SWARM_LANE", "AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN")
 
 
 @pytest.fixture
-def pre_tool_use(monkeypatch: pytest.MonkeyPatch) -> Callable[[str, str, dict[str, Any]], None]:
+def agent(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run as a swarm engineer, the only session the guard holds to seat crons."""
+    for key, value in WORKER.items():
+        monkeypatch.setenv(key, value)
+    for name in UNSET:
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture
+def pre_tool_use(agent: None, monkeypatch: pytest.MonkeyPatch) -> Callable[[str, str, dict[str, Any]], None]:
     """Run one tool call through the pre tool hook as the named harness sends it."""
+    import fakeredis
+
     from hooks import config, hook_manager
     from hooks.targets.normalizer import normalize_payload
 
+    fake = fakeredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr("scripts.swarm.store.connect", lambda: SimpleNamespace(redis=fake))
     monkeypatch.setattr(config, "SECRETS_MODE", "off")
     for flag in FLAGS:
         monkeypatch.setattr(config, flag, False)
-    for name in UNSET:
-        monkeypatch.delenv(name, raising=False)
 
     def call(target: str, tool_name: str, tool_input: dict[str, Any]) -> None:
         monkeypatch.setenv("AGENTIHOOKS_TARGET", target)
@@ -149,7 +156,7 @@ def test_seat_crons_one_shot_wakes_and_plain_mentions_pass(
     ],
     ids=["session-first", "longer-prefix"],
 )
-def test_the_session_option_is_refused_wherever_it_sits(payload: dict[str, Any]) -> None:
+def test_the_session_option_is_refused_wherever_it_sits(agent: None, payload: dict[str, Any]) -> None:
     assert refusal(payload) == REFUSAL
 
 
@@ -164,5 +171,21 @@ def test_the_session_option_is_refused_wherever_it_sits(payload: dict[str, Any])
     ],
     ids=["input-not-a-mapping", "command-not-text", "unparsed-command", "no-tool-name"],
 )
-def test_a_call_the_guard_cannot_read_passes_to_the_other_guards(payload: dict[str, Any]) -> None:
+def test_a_call_the_guard_cannot_read_passes_to_the_other_guards(agent: None, payload: dict[str, Any]) -> None:
     assert refusal(payload) is None
+
+
+@pytest.mark.feature("session-cron-block")
+@pytest.mark.parametrize(
+    "unset",
+    [("AGENTIHOOKS_SWARM", "AGENTIHOOKS_AGENT_NAME"), ("AGENTIHOOKS_SWARM",), ("AGENTIHOOKS_AGENT_NAME",)],
+    ids=["no-swarm", "named-outside-a-swarm", "swarm-without-a-name"],
+)
+def test_a_session_outside_any_swarm_keeps_its_session_crons(
+    pre_tool_use: Callable[[str, str, dict[str, Any]], None], monkeypatch: pytest.MonkeyPatch, unset: tuple[str, ...]
+) -> None:
+    for name in unset:
+        monkeypatch.delenv(name)
+    pre_tool_use("claude", "CronCreate", NATIVE)
+    pre_tool_use("claude", "mcp__agentihooks__cron_add", {**TOOL, "target": "session"})
+    pre_tool_use("claude", "Bash", {"command": SESSION_CRON})
