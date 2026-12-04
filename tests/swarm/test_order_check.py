@@ -97,6 +97,28 @@ def test_an_ordered_task_lists_itself_and_an_order_with_no_task_lists_none() -> 
 
 
 @pytest.mark.feature("swarm-orders-read")
+@pytest.mark.parametrize(
+    ("fields", "expected_verdict", "claimable"),
+    [
+        ({}, "claimable", 1),
+        ({"merged_into": ""}, "claimable", 1),
+        ({"merged_into": "t9"}, "it is folded into tasks/t9", 0),
+    ],
+)
+def test_an_order_holds_a_folded_member_and_keeps_an_unfolded_task_claimable(
+    fields: dict[str, str], expected_verdict: str, claimable: int
+) -> None:
+    found = order_check.read(ledger_doc([task("t1", **fields)], p1=ORDER), "")
+    assert len(found) == 1
+    assert found[0]["tasks"] == [
+        {"id": "t1", "lane": "eng", "state": "open", "verdict": expected_verdict},
+    ]
+    assert found[0]["claimable"] == claimable
+    assert found[0]["busy"] == 0
+    assert f", {claimable} claimable," in found[0]["line"]
+
+
+@pytest.mark.feature("swarm-orders-read")
 def test_orders_read_oldest_first_and_an_entry_he_wrote_reads_as_the_request() -> None:
     asked = {"at": 3, "by": MASTER, "request": "c1"}
     found = order_check.read(ledger_doc([task("t1", ordered=asked), task("t2", ordered=ORDER)], p1=ORDER, p2=asked), "")

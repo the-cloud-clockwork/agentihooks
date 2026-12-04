@@ -16645,7 +16645,8 @@
         "tests/swarm/test_order_check.py::test_a_task_filed_under_a_slice_is_listed_on_a_read_that_carries_no_slices",
         "tests/swarm/test_order_check.py::test_one_ledger_reads_the_same_orders_with_and_without_its_slices",
         "tests/swarm/test_order_check.py::test_a_member_merged_into_a_lead_under_a_slice_is_listed_on_a_read_that_carries_no_slices",
-        "tests/swarm/test_order_check.py::test_a_whole_ledger_lists_a_task_under_the_phase_of_its_slice_whatever_phase_its_row_names"
+        "tests/swarm/test_order_check.py::test_a_whole_ledger_lists_a_task_under_the_phase_of_its_slice_whatever_phase_its_row_names",
+        "tests/swarm/test_order_check.py::test_an_order_holds_a_folded_member_and_keeps_an_unfolded_task_claimable"
       ]
     },
     {
@@ -16755,7 +16756,8 @@
         "tests/swarm/test_focus_check.py::test_unfreeze_of_a_target_that_does_not_exist_is_refused",
         "tests/swarm/test_focus_check.py::test_a_task_with_no_state_lane_or_claimant_reads_as_open_unlaned_and_claimed_by_an_agent",
         "tests/swarm/test_focus_check.py::test_the_fix_phase_passes_a_doctor_fix_through_a_focus_elsewhere",
-        "tests/swarm/test_focus_check.py::test_a_selector_target_is_known_only_with_a_value_and_split_at_its_first_colon"
+        "tests/swarm/test_focus_check.py::test_a_selector_target_is_known_only_with_a_value_and_split_at_its_first_colon",
+        "tests/swarm/test_focus_check.py::test_a_folded_member_is_held_and_an_unfolded_task_stays_claimable"
       ]
     },
     {
