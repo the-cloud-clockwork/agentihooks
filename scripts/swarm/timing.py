@@ -7,8 +7,9 @@ import sys
 import time
 import traceback
 from collections.abc import Callable, Generator, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
+from dataclasses import dataclass
 from functools import wraps
 from pathlib import Path
 from typing import Any
@@ -64,6 +65,38 @@ def acting(name: str) -> Iterator[None]:
         yield
     finally:
         AGENT.reset(token)
+
+
+@dataclass
+class FailureScope:
+    """A failure callback that answers through the callback before it once its scope has closed."""
+
+    callback: Callable[[str, BaseException], None]
+    previous: Callable[[str, BaseException], None] | None
+    open: bool = True
+
+    def __call__(self, step: str, error: BaseException) -> None:
+        """Hand the failed ``step`` and its ``error`` to the callback while open, else to the one before it."""
+        if self.open:
+            self.callback(step, error)
+        elif self.previous is not None:
+            self.previous(step, error)
+
+
+@contextmanager
+def on_failure(callback: Callable[[str, BaseException], None]) -> Generator[None, None, None]:
+    """Route failed steps to ``callback`` until the block ends, in its context and every context copied from it.
+
+    The block may end on another context, which cannot reset this one's value: the callback then retires in every
+    context that saw it, each falling back to the callback it had before."""
+    scope = FailureScope(callback, ON_FAILURE.get())
+    token = ON_FAILURE.set(scope)
+    try:
+        yield
+    finally:
+        scope.open = False
+        with suppress(ValueError):
+            ON_FAILURE.reset(token)
 
 
 def append_record(store: Any, slug: str, stream: str, record: dict[str, Any]) -> None:

@@ -88,3 +88,55 @@ def test_a_watch_opened_on_a_worker_context_closes_from_the_caller_and_leaves_no
     assert earlier == [STEP, STEP]
     assert stored_failure(stalled) == "RuntimeError: inside"
     assert spawn_stall.read(store, "sw")["at"] == clock[0]
+
+
+def tagged(name: str, calls: list[tuple[str, str, BaseException]]) -> Callable[[str, BaseException], None]:
+    """Return a failure callback that records ``name`` with each failed step and its error in ``calls``."""
+
+    def callback(step: str, error: BaseException) -> None:
+        calls.append((name, step, error))
+
+    return callback
+
+
+def report(step: str, error: BaseException) -> None:
+    """Hand a failure to the current context's failure callback, as a failing step does."""
+    if (callback := timing.ON_FAILURE.get()) is not None:
+        callback(step, error)
+
+
+@pytest.mark.feature("spawn-stall-watch-closes-across-contexts")
+def test_an_inner_scope_closed_from_the_caller_falls_back_to_its_open_outer_scope():
+    calls: list[tuple[str, str, BaseException]] = []
+    error = RuntimeError("boom")
+    outer, inner = ExitStack(), ExitStack()
+    worker = contextvars.copy_context()
+    worker.run(outer.enter_context, timing.on_failure(tagged("outer", calls)))
+    nested = worker.run(contextvars.copy_context)
+    nested.run(inner.enter_context, timing.on_failure(tagged("inner", calls)))
+    nested.run(report, "first", error)
+    inner.close()
+    nested.run(report, "second", error)
+    outer.close()
+    nested.run(report, "third", error)
+    worker.run(report, "fourth", error)
+    assert calls == [("inner", "first", error), ("outer", "second", error)]
+    assert timing.ON_FAILURE.get() is None
+
+
+@pytest.mark.feature("spawn-stall-watch-closes-across-contexts")
+def test_an_outer_scope_closed_from_the_caller_keeps_an_open_inner_scope():
+    calls: list[tuple[str, str, BaseException]] = []
+    error = RuntimeError("boom")
+    outer, inner = ExitStack(), ExitStack()
+    worker = contextvars.copy_context()
+    worker.run(outer.enter_context, timing.on_failure(tagged("outer", calls)))
+    nested = worker.run(contextvars.copy_context)
+    nested.run(inner.enter_context, timing.on_failure(tagged("inner", calls)))
+    outer.close()
+    nested.run(report, "first", error)
+    worker.run(report, "second", error)
+    inner.close()
+    nested.run(report, "third", error)
+    assert calls == [("inner", "first", error)]
+    assert timing.ON_FAILURE.get() is None
