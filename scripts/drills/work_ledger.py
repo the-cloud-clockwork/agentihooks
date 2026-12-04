@@ -1,15 +1,89 @@
-from typing import Any
+import argparse
+import asyncio
+import json
+import os
+import sys
+from pathlib import Path
+from typing import Any, cast
+
+import nats
+import redis as redis_module
+
+from scripts.drills.work_compare import compare_snapshots
+from scripts.drills.work_sources import bus_sources, inbox_work, redis_tasks, state_work
+from scripts.events.config import BusConfig
+from scripts.events.nats import DEFAULT_URL, auth_options, connect_options
+from scripts.swarm.store import redis_url
+from scripts.swarm_ledger import ledger
 
 
 async def snapshot(
     js: Any, redis: Any, *, swarms: list[str] | None = None, tasks: dict[str, list[dict[str, Any]]] | None = None
 ) -> dict[str, Any]:
-    raise NotImplementedError
+    sources = await bus_sources(js, redis, swarms)
+    records, starts, buckets = state_work(sources)
+    records.extend(inbox_work(redis, sources))
+    reclaims = {}
+    for swarm in sources["swarms"]:
+        rows = (
+            tasks[swarm]
+            if tasks is not None
+            else cast(list[dict[str, Any]], ledger.resource(swarm, "tasks", collection=True))
+        )
+        claims, reclaimed = redis_tasks(redis, swarm, rows)
+        records.extend(claims)
+        reclaims[swarm] = reclaimed
+    return {
+        "version": 1,
+        "captured_ms": sources["captured_ms"],
+        "swarms": sources["swarms"],
+        "streams": sources["streams"],
+        "buckets": buckets,
+        "starts": starts,
+        "events": sources["events"],
+        "dead": sources["dead"],
+        "reclaims": reclaims,
+        "work": sorted(records, key=lambda row: row["id"]),
+    }
 
 
 def compare(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
-    raise NotImplementedError
+    return compare_snapshots(before, after)
+
+
+async def capture_live(swarms: list[str] | None) -> dict[str, Any]:
+    import hooks.config  # noqa: F401
+
+    config = BusConfig.from_environ()
+    client = redis_module.Redis.from_url(redis_url(os.environ), decode_responses=True)
+    nc = await nats.connect(config.url or DEFAULT_URL, **auth_options(config.credentials), **connect_options(config))
+    try:
+        client.ping()
+        return await snapshot(nc.jetstream(), client, swarms=swarms)
+    finally:
+        await nc.close()
+        client.close()
 
 
 def main(argv: list[str] | None = None) -> int:
-    raise NotImplementedError
+    parser = argparse.ArgumentParser(description="Read only live swarm work ledger")
+    sub = parser.add_subparsers(dest="command", required=True)
+    capture = sub.add_parser("snapshot")
+    capture.add_argument("--out", type=Path, required=True)
+    capture.add_argument("--swarm", action="append")
+    diff = sub.add_parser("compare")
+    diff.add_argument("before", type=Path)
+    diff.add_argument("after", type=Path)
+    args = parser.parse_args(argv)
+    if args.command == "snapshot":
+        result = asyncio.run(capture_live(args.swarm))
+        with args.out.open("x") as output:
+            output.write(json.dumps(result, sort_keys=True, indent=2) + "\n")
+        return 0
+    result = compare(json.loads(args.before.read_text()), json.loads(args.after.read_text()))
+    print(json.dumps(result, sort_keys=True, indent=2))
+    return int(any(result[key] for key in ("lost", "duplicates", "dead_grew")))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

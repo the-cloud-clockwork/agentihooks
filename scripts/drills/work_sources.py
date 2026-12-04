@@ -1,0 +1,239 @@
+import hashlib
+import json
+from typing import Any
+
+from nats.js.errors import NotFoundError
+
+from scripts.events import nats_payload
+from scripts.events.config import SCOPED_STATE_BUCKETS
+from scripts.events.nats_names import existing_stream
+from scripts.events.nats_scope import discover_swarms
+from scripts.events.nats_state import IMPORT_PENDING, REVISION, REVISION_BASE
+from scripts.events.resource_names import legacy_stream_name
+from scripts.events.subjects import stream_name, subject
+from scripts.hive import presence
+from scripts.inbox.store import CLOSED
+from scripts.swarm.store import PREFIX
+
+Record = dict[str, Any]
+FIELDS = (
+    "state",
+    "owner",
+    "name",
+    "generation",
+    "execution",
+    "claim_key",
+    "claim_revision",
+    "task",
+    "attempt",
+    "expires_ms",
+    "heartbeat_ms",
+)
+
+
+def work(kind: str, swarm: str, key: str, fields: Record) -> Record:
+    return {
+        "id": json.dumps([swarm, kind, key], separators=(",", ":")),
+        "kind": kind,
+        "swarm": swarm,
+        "key": key,
+        **fields,
+    }
+
+
+def event_summary(raw: Record) -> Record:
+    return {name: raw[name] for name in ("id", "type", "swarm", "key", "version", "author")} | {
+        "data": {name: raw["data"][name] for name in FIELDS if name in raw["data"]}
+    }
+
+
+async def inventory(js: Any) -> dict[str, Any]:
+    offset, result = 0, {}
+    while True:
+        page = await js.streams_info_iterator(offset=offset)
+        for info in page:
+            result[info.config.name] = info
+        offset += len(page.streams)
+        if offset >= page.total:
+            return result
+        if not page.streams:
+            raise RuntimeError("NATS stream inventory did not advance")
+
+
+async def messages(js: Any, info: Any) -> list[Any]:
+    result = []
+    for sequence in range(info.state.first_seq, info.state.last_seq + 1):
+        try:
+            result.append(await js.get_msg(info.config.name, sequence))
+        except NotFoundError:
+            continue
+    if len(result) != info.state.messages:
+        raise RuntimeError(f"NATS stream changed during capture: {info.config.name}")
+    return result
+
+
+async def bucket(js: Any, info: Any, swarm: str, name: str) -> dict[str, Record]:
+    metadata = info.config.metadata or {}
+    if metadata.get(IMPORT_PENDING):
+        raise RuntimeError("scoped state migration is incomplete")
+    prefix = subject(swarm, "state", name) + "."
+    latest = {message.subject: message for message in await messages(js, info)}
+
+    async def chunk(key: str) -> bytes:
+        return latest[prefix + key].data
+
+    result = {}
+    for address, message in latest.items():
+        if not address.startswith(prefix):
+            raise ValueError(f"unexpected state subject in {info.config.name}")
+        key = address[len(prefix) :]
+        if key.startswith("_chunks.") or (message.headers or {}).get("KV-Operation") in {"DEL", "PURGE"}:
+            continue
+        value = await nats_payload.decode(chunk, message.data)
+        result[key] = {
+            "revision": int((message.headers or {}).get(REVISION, int(metadata.get(REVISION_BASE, 0)) + message.seq)),
+            "value": value,
+        }
+    return result
+
+
+async def bus_sources(js: Any, redis: Any, swarms: list[str] | None) -> Record:
+    infos = await inventory(js)
+    names = sorted(
+        set(swarms if swarms is not None else await discover_swarms(js))
+        | (set() if swarms is not None else set(redis.smembers(f"{PREFIX}:index")))
+    )
+    if not names:
+        raise ValueError("no scoped swarms found")
+    result: Record = {
+        "swarms": names,
+        "captured_ms": presence.now_ms(),
+        "streams": {},
+        "buckets": {},
+        "events": [],
+        "dead": {},
+    }
+    for name, info in sorted(infos.items()):
+        result["streams"][name] = {
+            "messages": info.state.messages,
+            "first_seq": info.state.first_seq,
+            "last_seq": info.state.last_seq,
+        }
+    for swarm in names:
+        result["buckets"][swarm] = {}
+        for name in SCOPED_STATE_BUCKETS:
+            stream = await existing_stream(
+                js, stream_name(swarm, f"STATE_{name}"), legacy_stream_name(swarm, f"STATE_{name}")
+            )
+            result["buckets"][swarm][name] = await bucket(js, infos[stream], swarm, name)
+        for family in ("EVENTS", "DEAD"):
+            stream = await existing_stream(js, stream_name(swarm, family), legacy_stream_name(swarm, family))
+            rows = [json.loads(message.data) for message in await messages(js, infos[stream])]
+            if family == "DEAD":
+                letters = sorted({row["id"] for row in rows if row["type"] == "dead_lettered"})
+                result["dead"][stream] = {**result["streams"][stream], "count": len(letters), "ids": letters}
+            else:
+                result["events"].extend(event_summary(row) for row in rows if row["type"].startswith("execution."))
+    return result
+
+
+def state_work(sources: Record) -> tuple[list[Record], list[Record], Record]:
+    records, starts, summaries = [], {}, {}
+    for swarm, buckets in sources["buckets"].items():
+        summaries[swarm] = {}
+        for name, entries in buckets.items():
+            summaries[swarm][name] = {}
+            for key, entry in entries.items():
+                fields, start = state_fields(name, entry["value"])
+                summaries[swarm][name][key] = {"revision": entry["revision"], **fields}
+                if start:
+                    starts[start["id"]] = start
+                if name in {"execution-starts", "spoke-work", "spoke-pending"}:
+                    records.append(work(name, swarm, key, {"revision": entry["revision"], **fields}))
+        for hive, row in summaries[swarm][presence.BUCKET].items():
+            row["lost"] = row.get("expires_ms", 0) <= sources["captured_ms"]
+    for row in sources["events"]:
+        if row["type"] == "execution.started":
+            starts[row["id"]] = row
+    return records, sorted(starts.values(), key=lambda row: row["id"]), summaries
+
+
+def state_fields(name: str, value: bytes) -> tuple[Record, Record | None]:
+    if name == "hive-executions":
+        return {"state": value.decode()}, None
+    raw = json.loads(value)
+    if name == "execution-starts":
+        if raw is None:
+            return {"state": "reserved"}, None
+        summary = event_summary(raw)
+        return {
+            **summary["data"],
+            "state": "started",
+            "execution": summary["key"],
+            "generation": summary["version"],
+        }, summary
+    if not raw:
+        return {"state": "settled"}, None
+    fields = {key: raw[key] for key in FIELDS if key in raw}
+    if "event" in raw:
+        event = event_summary(raw["event"])
+        fields.update(
+            {"event": event["id"], "task": event["data"].get("task", event["key"]), "generation": event["version"]}
+        )
+    return fields, None
+
+
+def redis_tasks(redis: Any, swarm: str, tasks: list[Record]) -> tuple[list[Record], Record]:
+    prefix = f"{PREFIX}:{swarm}:claim:"
+    claims = {}
+    for key in redis.scan_iter(match=prefix + "*"):
+        if key.endswith(":generation"):
+            continue
+        if owner := redis.get(key):
+            claims[key[len(prefix) :]] = {"owner": owner, "generation": int(redis.get(key + ":generation") or 0)}
+    indexed = {task["id"]: task for task in tasks}
+    result = []
+    for key in sorted(indexed.keys() | claims.keys()):
+        task = indexed.get(key, {})
+        state = "done" if task.get("done") else task.get("state", "claimed")
+        fields = {"state": state, "owner": task.get("claimed_by", ""), "generation": task.get("claim_generation", 0)}
+        if state != "done":
+            fields.update(claims.get(key, {}))
+        result.append(work("task", swarm, key, fields))
+    reclaims = {
+        name: {
+            key: value for key, value in json.loads(raw).items() if key in {"task", "action", "reason", "generation"}
+        }
+        for name, raw in redis.hgetall(f"{PREFIX}:{swarm}:reclaims").items()
+    }
+    return result, reclaims
+
+
+def inbox_work(redis: Any, sources: Record) -> list[Record]:
+    found = {}
+    members = {swarm: set(redis.hgetall(f"{PREFIX}:{swarm}:agents")) for swarm in sources["swarms"]}
+    for swarm, buckets in sources["buckets"].items():
+        for entry in buckets["inbox"].values():
+            raw = json.loads(entry["value"])
+            if raw.get("type") != "inbox.sent":
+                continue
+            delivery = "delivery." + hashlib.sha256(json.dumps((swarm, raw["key"], raw["id"])).encode()).hexdigest()
+            confirmed = (
+                json.loads(buckets["inbox"][delivery]["value"]).get("confirmed")
+                if delivery in buckets["inbox"]
+                else False
+            )
+            found[raw["id"]] = work(
+                "inbox", swarm, raw["id"], {"state": "settled" if confirmed else "pending", "owner": raw["key"]}
+            )
+    for key in sorted(redis.scan_iter(match="*:inbox:item:*")):
+        raw = redis.hgetall(key)
+        if not raw:
+            raise RuntimeError("inbox item expired during snapshot")
+        address = raw["address"]
+        swarm = next(
+            (name for name in sources["swarms"] if address.endswith("@" + name) or address in members[name]), ""
+        )
+        state = "settled" if raw["state"] in CLOSED else raw["state"]
+        found[raw["id"]] = work("inbox", swarm, raw["id"], {"state": state, "owner": address})
+    return sorted(found.values(), key=lambda row: row["id"])
