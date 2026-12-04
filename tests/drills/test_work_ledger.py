@@ -2,14 +2,14 @@ import asyncio
 import json
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
 import fakeredis
 import nats
 import pytest
-from scripts.drills.work_ledger import compare, main, snapshot
 
+from scripts.drills.work_ledger import compare, main, snapshot
 from scripts.events.config import BusConfig
 from scripts.events.dead import dead_letter
 from scripts.events.envelope import Envelope
@@ -209,7 +209,7 @@ def test_published_start_and_exit_are_evidence_after_state_loss(live: tuple[Nats
 
     bus, redis, url = live
     initial = event("execution.started", "execution-one", name="engineer-one", generation=1, hive="hive-one")
-    started(bus, initial)
+    started(cast(Any, bus), initial)
     before = capture(url, redis)
 
     async def purge() -> None:
@@ -248,3 +248,16 @@ def test_snapshot_cli_writes_new_file_and_compare_passes(
             main(["snapshot", "--swarm", "drill", "--out", str(first)])
     assert main(["compare", str(first), str(last)]) == 0
     assert json.loads(capsys.readouterr().out)["lost"] == []
+
+
+def test_overwritten_start_cannot_hide_a_duplicate_or_lost_execution(live: tuple[NatsBus, Any, str]) -> None:
+    bus, redis, url = live
+    store = bus.for_swarm("drill").state("execution-starts")
+    first = event("execution.started", "first-execution", name="engineer-one", generation=1)
+    revision = store.create("same-generation", first.encode())
+    before = capture(url, redis)
+    replacement = event("execution.started", "second-execution", name="engineer-one", generation=1)
+    store.update("same-generation", replacement.encode(), revision)
+    result = compare(before, capture(url, redis))
+    assert len(result["lost"]) == 1
+    assert len(result["duplicates"]) == 1

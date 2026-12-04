@@ -1,12 +1,11 @@
 import hashlib
 import json
-from typing import Any
+from typing import Any, cast
 
 from nats.js.errors import NotFoundError
 
-from scripts.events import nats_payload
+from scripts.events import nats_names, nats_payload
 from scripts.events.config import SCOPED_STATE_BUCKETS
-from scripts.events.nats_names import existing_stream
 from scripts.events.nats_scope import discover_swarms
 from scripts.events.nats_state import IMPORT_PENDING, REVISION, REVISION_BASE
 from scripts.events.resource_names import legacy_stream_name
@@ -48,7 +47,8 @@ def event_summary(raw: Record) -> Record:
 
 
 async def inventory(js: Any) -> dict[str, Any]:
-    offset, result = 0, {}
+    offset = 0
+    result: dict[str, Any] = {}
     while True:
         page = await js.streams_info_iterator(offset=offset)
         for info in page:
@@ -61,8 +61,8 @@ async def inventory(js: Any) -> dict[str, Any]:
 
 
 async def messages(js: Any, info: Any) -> list[Any]:
-    result = []
-    for sequence in range(info.state.first_seq, info.state.last_seq + 1):
+    result: list[Any] = []
+    for sequence in range(max(1, info.state.first_seq), info.state.last_seq + 1):
         try:
             result.append(await js.get_msg(info.config.name, sequence))
         except NotFoundError:
@@ -73,7 +73,7 @@ async def messages(js: Any, info: Any) -> list[Any]:
 
 
 async def bucket(js: Any, info: Any, swarm: str, name: str) -> dict[str, Record]:
-    metadata = info.config.metadata or {}
+    metadata: Record = info.config.metadata or {}
     if metadata.get(IMPORT_PENDING):
         raise RuntimeError("scoped state migration is incomplete")
     prefix = subject(swarm, "state", name) + "."
@@ -82,16 +82,17 @@ async def bucket(js: Any, info: Any, swarm: str, name: str) -> dict[str, Record]
     async def chunk(key: str) -> bytes:
         return latest[prefix + key].data
 
-    result = {}
+    result: dict[str, Any] = {}
     for address, message in latest.items():
         if not address.startswith(prefix):
             raise ValueError(f"unexpected state subject in {info.config.name}")
         key = address[len(prefix) :]
-        if key.startswith("_chunks.") or (message.headers or {}).get("KV-Operation") in {"DEL", "PURGE"}:
+        headers: Record = message.headers or {}
+        if key.startswith("_chunks.") or headers.get("KV-Operation") in {"DEL", "PURGE"}:
             continue
         value = await nats_payload.decode(chunk, message.data)
         result[key] = {
-            "revision": int((message.headers or {}).get(REVISION, int(metadata.get(REVISION_BASE, 0)) + message.seq)),
+            "revision": int(headers.get(REVISION, int(metadata.get(REVISION_BASE, 0)) + message.seq)),
             "value": value,
         }
     return result
@@ -122,12 +123,14 @@ async def bus_sources(js: Any, redis: Any, swarms: list[str] | None) -> Record:
     for swarm in names:
         result["buckets"][swarm] = {}
         for name in SCOPED_STATE_BUCKETS:
-            stream = await existing_stream(
+            stream = await cast(Any, nats_names).existing_stream(
                 js, stream_name(swarm, f"STATE_{name}"), legacy_stream_name(swarm, f"STATE_{name}")
             )
             result["buckets"][swarm][name] = await bucket(js, infos[stream], swarm, name)
         for family in ("EVENTS", "DEAD"):
-            stream = await existing_stream(js, stream_name(swarm, family), legacy_stream_name(swarm, family))
+            stream = await cast(Any, nats_names).existing_stream(
+                js, stream_name(swarm, family), legacy_stream_name(swarm, family)
+            )
             rows = [json.loads(message.data) for message in await messages(js, infos[stream])]
             if family == "DEAD":
                 letters = sorted({row["id"] for row in rows if row["type"] == "dead_lettered"})
@@ -138,7 +141,9 @@ async def bus_sources(js: Any, redis: Any, swarms: list[str] | None) -> Record:
 
 
 def state_work(sources: Record) -> tuple[list[Record], list[Record], Record]:
-    records, starts, summaries = [], {}, {}
+    records: list[Record] = []
+    starts: dict[str, Record] = {}
+    summaries: Record = {}
     for swarm, buckets in sources["buckets"].items():
         summaries[swarm] = {}
         for name, entries in buckets.items():
@@ -150,7 +155,7 @@ def state_work(sources: Record) -> tuple[list[Record], list[Record], Record]:
                     starts[start["id"]] = start
                 if name in {"execution-starts", "spoke-work", "spoke-pending"}:
                     records.append(work(name, swarm, key, {"revision": entry["revision"], **fields}))
-        for hive, row in summaries[swarm][presence.BUCKET].items():
+        for row in summaries[swarm][presence.BUCKET].values():
             row["lost"] = row.get("expires_ms", 0) <= sources["captured_ms"]
     for row in sources["events"]:
         if row["type"] == "execution.started":
@@ -185,14 +190,14 @@ def state_fields(name: str, value: bytes) -> tuple[Record, Record | None]:
 
 def redis_tasks(redis: Any, swarm: str, tasks: list[Record]) -> tuple[list[Record], Record]:
     prefix = f"{PREFIX}:{swarm}:claim:"
-    claims = {}
+    claims: dict[str, Record] = {}
     for key in redis.scan_iter(match=prefix + "*"):
         if key.endswith(":generation"):
             continue
         if owner := redis.get(key):
             claims[key[len(prefix) :]] = {"owner": owner, "generation": int(redis.get(key + ":generation") or 0)}
     indexed = {task["id"]: task for task in tasks}
-    result = []
+    result: list[Any] = []
     for key in sorted(indexed.keys() | claims.keys()):
         task = indexed.get(key, {})
         state = "done" if task.get("done") else task.get("state", "claimed")
@@ -210,7 +215,7 @@ def redis_tasks(redis: Any, swarm: str, tasks: list[Record]) -> tuple[list[Recor
 
 
 def inbox_work(redis: Any, sources: Record) -> list[Record]:
-    found = {}
+    found: dict[str, Record] = {}
     members = {swarm: set(redis.hgetall(f"{PREFIX}:{swarm}:agents")) for swarm in sources["swarms"]}
     for swarm, buckets in sources["buckets"].items():
         for entry in buckets["inbox"].values():
