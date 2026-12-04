@@ -4,10 +4,12 @@ import os
 import shlex
 import subprocess
 import sys
+import threading
 import urllib.error
 import urllib.request
 from collections.abc import Callable
 from email.message import Message
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, cast
 
@@ -333,6 +335,25 @@ def caller(uses: str = ci_runner_trust.EXECUTOR, **inputs: object) -> dict[Any, 
     return {"on": {"pull_request": {}}, "jobs": {"unit": {"uses": uses, "with": called, "secrets": "inherit"}}}
 
 
+SECRETS = {
+    "TCC_CI_CLIENT_ID": "${{ secrets.TCC_CI_CLIENT_ID }}",
+    "TCC_CI_APP_PRIVATE_KEY": "${{ secrets.TCC_CI_APP_PRIVATE_KEY }}",
+}
+
+
+def secreted(value: object) -> dict[Any, Any]:
+    workflow = caller(pool="light")
+    if value is None:
+        del workflow["jobs"]["unit"]["secrets"]
+    else:
+        workflow["jobs"]["unit"]["secrets"] = value
+    return workflow
+
+
+def local(called: str, *events: str) -> dict[Any, Any]:
+    return {"on": {event: {} for event in events}, "jobs": {"call": {"uses": f"./.github/workflows/{called}"}}}
+
+
 def protect(root: Path, text: str = "") -> Path:
     path = root / ci_runner_trust.ACTORS
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -591,6 +612,29 @@ def test_the_call_budget_bounds_api_reads(monkeypatch: pytest.MonkeyPatch) -> No
     assert decide(source(triggering_actor="agenticore-app[bot]")) == ("anton-oss-light", "admitted")
 
 
+@pytest.mark.feature("runner-trust-admission-event-provenance")
+@pytest.mark.parametrize(
+    ("seconds", "result"),
+    [
+        (120, ("anton-oss-light", "admitted")),
+        (121, ("ubuntu-latest", "provenance could not be proven: ValueError('the API deadline has passed')")),
+    ],
+)
+def test_the_api_deadline_bounds_admission_time(
+    monkeypatch: pytest.MonkeyPatch, seconds: int, result: tuple[str, str]
+) -> None:
+    clock = [1000.0]
+    monkeypatch.setattr(ci_runner_trust, "monotonic", lambda: clock[0])
+    answers = github(TRUSTED)
+
+    def slow(path: str) -> tuple[int, object]:
+        clock[0] += seconds
+        return answers(path)
+
+    admission = ci_runner_trust.admit(source(triggering_actor="agenticore-app[bot]"), "light", slow, ACTORS)
+    assert (admission.runner, admission.reason) == result
+
+
 @pytest.mark.feature("runner-trust-admission-queue-provenance")
 @pytest.mark.parametrize(
     ("pool", "identity", "merged", "runner"),
@@ -834,13 +878,13 @@ def test_executor_plants_are_red(path: tuple[Any, ...], value: object) -> None:
     )
 
 
-@pytest.mark.feature("runner-trust-executor-calls")
 def test_protected_execution_calls_pass_at_the_exact_identity() -> None:
     workflows = {
         ci_runner_trust.EXECUTOR_FILE: executor(),
         "tests.yml": caller(),
         "light.yml": caller(pool="light"),
         "batch.yml": caller(pool="batch"),
+        "mapped.yml": secreted(SECRETS),
     }
     assert ci_runner_trust.check(workflows, ACTORS) == []
 
@@ -870,12 +914,36 @@ def test_protected_execution_calls_pass_at_the_exact_identity() -> None:
         },
         {"on": {"pull_request": {}}, "jobs": {"unit": {"uses": ci_runner_trust.EXECUTOR, "with": {"pool": "light"}}}},
         {"on": {"pull_request": {}}, "jobs": {"unit": {"uses": ci_runner_trust.EXECUTOR}}},
+        {
+            "on": {"pull_request": {}},
+            "jobs": {"unit": {"uses": ci_runner_trust.EXECUTOR, "with": ["pool", "command"], "secrets": "inherit"}},
+        },
+        caller(pool=["light"]),
+        caller(pool={"light": "standard"}),
+        secreted(None),
+        secreted("inherited"),
+        secreted({"TCC_CI_CLIENT_ID": SECRETS["TCC_CI_CLIENT_ID"]}),
+        secreted({**SECRETS, "TCC_CI_CLIENT_ID": "${{ secrets.OTHER_CLIENT_ID }}"}),
+        secreted({**SECRETS, "EXTRA_SECRET": "${{ secrets.EXTRA_SECRET }}"}),
     ],
 )
 def test_protected_execution_lookalike_calls_are_red(workflow: dict[Any, Any]) -> None:
     problems = ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: executor(), "tests.yml": workflow}, ACTORS)
     assert problems == [
         f"tests.yml/unit: protected execution is called only at {ci_runner_trust.EXECUTOR} with a class pool"
+    ]
+
+
+@pytest.mark.feature("runner-trust-executor-calls")
+@pytest.mark.parametrize("called", [["pool", "command"], {"pool": ["light"], "command": "pytest"}])
+def test_a_malformed_protected_execution_call_hides_no_other_problem(called: object) -> None:
+    workflow = caller()
+    workflow["jobs"]["unit"]["with"] = called
+    unguarded = {"on": {"push": {}}, "jobs": {"build": {"runs-on": "anton-oss", "steps": []}}}
+    workflows = {ci_runner_trust.EXECUTOR_FILE: executor(), "tests.yml": workflow, "build.yml": unguarded}
+    assert ci_runner_trust.check(workflows, ACTORS) == [
+        f"tests.yml/unit: protected execution is called only at {ci_runner_trust.EXECUTOR} with a class pool",
+        "build.yml/build: runner trust requires protected actors, triggering actor, same repository and no target event",
     ]
 
 
@@ -908,6 +976,49 @@ def test_a_target_workflow_never_calls_protected_execution(events: object) -> No
     ]
 
 
+@pytest.mark.feature("runner-trust-executor-calls")
+@pytest.mark.parametrize(
+    ("workflows", "red"),
+    [
+        ({"target.yml": local("inner.yml", "pull_request_target")}, True),
+        (
+            {
+                "target.yml": local("middle.yml", "pull_request", "pull_request_target"),
+                "middle.yml": local("inner.yml", "workflow_call"),
+            },
+            True,
+        ),
+        (
+            {
+                "target.yml": local("middle.yml", "pull_request_target"),
+                "middle.yml": {
+                    "on": {"workflow_call": {}},
+                    "jobs": {
+                        "again": {"uses": "./.github/workflows/middle.yml"},
+                        "call": {"uses": "./.github/workflows/inner.yml"},
+                    },
+                },
+            },
+            True,
+        ),
+        (
+            {"tests.yml": local("inner.yml", "pull_request"), "middle.yml": local("inner.yml", "workflow_call")},
+            False,
+        ),
+    ],
+)
+def test_a_target_workflow_never_reaches_protected_execution_through_local_workflows(
+    workflows: dict[str, dict[Any, Any]], red: bool
+) -> None:
+    inner = caller()
+    inner["on"] = {"workflow_call": {}}
+    graded = {ci_runner_trust.EXECUTOR_FILE: executor(), "inner.yml": inner, **workflows}
+    refused = (
+        "inner.yml/unit: runner trust requires protected actors, triggering actor, same repository and no target event"
+    )
+    assert ci_runner_trust.check(graded, ACTORS) == ([refused] if red else [])
+
+
 @pytest.mark.feature("runner-trust-admit-command")
 def test_the_admit_command_writes_the_admission_outputs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -930,11 +1041,11 @@ def test_the_admit_command_writes_the_admission_outputs(
         def __exit__(self, *exc: object) -> None:
             return None
 
-    def urlopen(request: urllib.request.Request, timeout: float) -> Answer:
+    def opened(opener: object, request: urllib.request.Request, data: object = None, timeout: float = 0) -> Answer:
         seen.append((request.full_url, sorted(request.header_items()), timeout))
         return Answer()
 
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", opened)
     environ = {
         "GITHUB_EVENT_NAME": "pull_request",
         "GITHUB_EVENT_PATH": str(event),
@@ -960,6 +1071,43 @@ def test_the_admit_command_writes_the_admission_outputs(
         ("X-github-api-version", "2022-11-28"),
     ]
     assert seen == [("https://api.github.com/orgs/the-cloud-clockwork/members/nestorcolt", headers, 10)]
+
+
+@pytest.mark.feature("runner-trust-admit-command")
+def test_the_admission_client_answers_a_redirect_without_following_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[tuple[str, str | None]] = []
+
+    class Members(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen.append((self.path, self.headers.get("Authorization")))
+            moved = self.path.endswith("/members/nestorcolt")
+            self.send_response(302 if moved else 204)
+            if moved:
+                self.send_header("Location", "/orgs/the-cloud-clockwork/public_members/nestorcolt")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args: object) -> None:
+            return None
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Members)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    address = (str(server.server_address[0]), int(server.server_address[1]))
+
+    def connect(host: str, **options: Any) -> http.client.HTTPConnection:
+        return http.client.HTTPConnection(*address, **options)
+
+    def https_open(handler: urllib.request.HTTPSHandler, request: urllib.request.Request) -> object:
+        return handler.do_open(connect, request)
+
+    monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", https_open)
+    try:
+        answer = ci_runner_trust._github("installation-value")("orgs/the-cloud-clockwork/members/nestorcolt")
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert answer == (302, None)
+    assert seen == [("/orgs/the-cloud-clockwork/members/nestorcolt", "Bearer installation-value")]
 
 
 @pytest.mark.feature("runner-trust-admit-command")
@@ -1006,12 +1154,12 @@ def test_the_admit_command_falls_back_to_hosted_without_proof(
         def __exit__(self, *exc: object) -> None:
             return None
 
-    def urlopen(request: urllib.request.Request, timeout: float) -> Answer:
+    def opened(opener: object, request: urllib.request.Request, data: object = None, timeout: float = 0) -> Answer:
         if code == 404:
             raise urllib.error.HTTPError(request.full_url, 404, "Not Found", Message(), None)
         return Answer()
 
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", opened)
     environ = {
         "GITHUB_EVENT_NAME": "pull_request",
         "GITHUB_EVENT_PATH": str(event),
@@ -1095,10 +1243,10 @@ def test_the_admit_command_falls_back_to_hosted_without_the_protected_actor_list
 def test_the_admit_command_falls_back_to_hosted_when_a_variable_is_missing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], missing: str, reason: str
 ) -> None:
-    def refuse(request: urllib.request.Request, timeout: float) -> object:
+    def refuse(opener: object, request: urllib.request.Request, data: object = None, timeout: float = 0) -> object:
         raise AssertionError(f"admission without a token asked {request.full_url}")
 
-    monkeypatch.setattr(urllib.request, "urlopen", refuse)
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", refuse)
     event = json.dumps({"pull_request": pull(7, "nestorcolt")})
     outputs, repository, commit = admit_in(tmp_path, event, "", missing)
     assert outputs == f"runner=ubuntu-latest\nrepository={repository}\ncommit={commit}\n"

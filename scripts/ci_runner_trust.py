@@ -9,6 +9,7 @@ import urllib.request
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from time import monotonic
 from typing import Any, cast
 
 ACTORS = ".github/workflows/trusted-actors.json"
