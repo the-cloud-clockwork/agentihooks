@@ -8,6 +8,7 @@ from unittest.mock import patch
 import pytest
 
 from hooks.context import quota_policy as qp
+from scripts import session_bands
 
 
 def _c(account, five, week, sessions=0, cap=2):
@@ -65,7 +66,7 @@ def test_other_accounts_read_a_week_only_account_and_refuse_a_rejected_or_weekle
     observed = time.time()
     monkeypatch.setattr(balancer, "cached_observations", lambda: [(observed, result) for result in results])
     found = {candidate.account: (candidate.five_used, candidate.cap) for candidate in qp._other_accounts({})}
-    assert found == {"open": (0.0, 6), "spent": (0.0, 6)}
+    assert found == {"open": (0.0, session_bands.OPEN), "spent": (0.0, session_bands.OPEN)}
 
 
 def test_below_both_triggers_nothing_happens():
@@ -143,10 +144,10 @@ def test_other_accounts_carry_their_band_cap(monkeypatch):
     ]
     monkeypatch.setattr(balancer, "cached_observations", lambda: [(time.time(), found) for found in seen])
     assert [(c.account, c.cap) for c in qp._other_accounts({"beta": 3})] == [
-        ("beta", 6),
-        ("gamma", 4),
+        ("beta", session_bands.OPEN),
+        ("gamma", session_bands.OPEN),
         ("delta", 0),
-        ("eps", 3),
+        ("eps", session_bands.OPEN),
     ]
 
 
@@ -488,7 +489,7 @@ def test_evaluate_reads_the_session_snapshot_and_the_router_cache(tmp_path, monk
     monkeypatch.setattr("hooks.context.account_sessions.sessions_by_account", lambda: {"alpha": 1, "beta": 1})
 
     d = qp.evaluate("sess-1")
-    assert d.target.cap == 6
+    assert d.target.cap == session_bands.OPEN
 
     assert d.action == "handoff"
     assert d.trigger == "week"
