@@ -17,7 +17,7 @@
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: {{ include "swarm.fullname" . }}-js-backup
+  name: {{ include "swarm.fullname" . | trunc 42 | trimSuffix "-" }}-js-backup
   labels:
     {{- include "swarm.labels" . | nindent 4 }}
     app.kubernetes.io/component: jetstream-backup
