@@ -17,6 +17,7 @@
     "tests/test_ci_mutation_stats.py::test_the_shared_stats_refuse_what_load_parts_refuses_and_leave_no_file",
     "tests/test_ci_mutation_stats.py::test_reading_shared_stats_yields_what_json_loads_reads",
     "tests/test_ci_mutation_stats.py::test_reading_shared_stats_refuses_what_json_loads_refuses",
+    "tests/test_ci_mutation_stats.py::test_reading_shared_stats_refuses_a_file_that_is_not_a_list",
     "tests/test_ci_mutation_stats.py::test_writing_shared_stats_holds_about_one_part",
     "tests/test_ci_mutation_stats.py::test_reading_shared_stats_holds_about_one_result"
   ]

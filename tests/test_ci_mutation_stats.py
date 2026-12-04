@@ -93,21 +93,23 @@ def test_a_part_collected_for_another_commit_or_selection_is_stale(tmp_path):
 
 @pytest.mark.feature("mutation-stats-bounded-handoff")
 def test_the_shared_stats_are_the_merged_list_bytes_in_part_file_order(tmp_path):
-    folder = tmp_path / "parts"
+    work = tmp_path / "work"
+    folder = work / "parts"
     for index in range(11):
         result = {"tests": {"f": [f"t{index}é"]}, "durations": {f"t{index}": 0.1 * index}, "cpu": 1 / 3}
         write_part(folder / f"part-{index}.json", "k", (index, 11), [result] * (index % 3), "s")
-    assert write_shared(folder, "k", tmp_path / "shared.json") == ""
+    assert write_shared(folder, "k", work / "shared.json") == ""
     merged, reason = load_parts(folder, "k")
     assert (reason, len(merged)) == ("", 10)
-    assert (tmp_path / "shared.json").read_bytes() == json.dumps(merged).encode()
-    assert sorted(path.name for path in tmp_path.iterdir()) == ["parts", "shared.json"]
+    assert (work / "shared.json").read_bytes() == json.dumps(merged).encode()
+    assert sorted(path.name for path in work.iterdir()) == ["parts", "shared.json"]
 
 
 @pytest.mark.feature("mutation-stats-bounded-handoff")
 @pytest.mark.parametrize("change", ["absent", "empty", "stale", "missing", "split"])
 def test_the_shared_stats_refuse_what_load_parts_refuses_and_leave_no_file(tmp_path, change):
-    folder = tmp_path / "parts"
+    work = tmp_path / "work"
+    folder = work / "parts"
     for index in range(3):
         write_part(folder / f"part-{index}.json", "k", (index, 3), [{"cpu": index}], "s")
     if change in ("absent", "empty"):
@@ -121,8 +123,8 @@ def test_the_shared_stats_refuse_what_load_parts_refuses_and_leave_no_file(tmp_p
         write_part(folder / "part-1.json", "other" if change == "stale" else "k", (1, 3), [], "other")
     reason = load_parts(folder, "k")[1]
     assert reason.startswith("mutation stats")
-    assert write_shared(folder, "k", tmp_path / "shared.json") == reason
-    assert sorted(path.name for path in tmp_path.iterdir()) == ([] if change == "absent" else ["parts"])
+    assert write_shared(folder, "k", work / "shared.json") == reason
+    assert sorted(path.name for path in work.iterdir()) == ([] if change == "absent" else ["parts"])
 
 
 @pytest.mark.feature("mutation-stats-bounded-handoff")
@@ -145,7 +147,7 @@ def test_reading_shared_stats_yields_what_json_loads_reads(tmp_path, monkeypatch
 
 
 @pytest.mark.feature("mutation-stats-bounded-handoff")
-@pytest.mark.parametrize("text", ["", " ", "{}", "[", "[{}", '[{"a": }]', "[{} {}]", "[{},"])
+@pytest.mark.parametrize("text", ["", " ", "[", "[{}", '[{"a": }]', "[{} {}]", "[{},"])
 def test_reading_shared_stats_refuses_what_json_loads_refuses(tmp_path, monkeypatch, text):
     monkeypatch.setattr("scripts.ci_mutation.stats.SHARED_CHUNK", 2)
     path = tmp_path / "shared.json"
@@ -153,6 +155,14 @@ def test_reading_shared_stats_refuses_what_json_loads_refuses(tmp_path, monkeypa
     with pytest.raises(json.JSONDecodeError):
         json.loads(text)
     with pytest.raises(json.JSONDecodeError):
+        list(read_shared(path))
+
+
+@pytest.mark.feature("mutation-stats-bounded-handoff")
+def test_reading_shared_stats_refuses_a_file_that_is_not_a_list(tmp_path):
+    path = tmp_path / "shared.json"
+    path.write_text("{}")
+    with pytest.raises(json.JSONDecodeError, match="Expecting '\\['"):
         list(read_shared(path))
 
 
