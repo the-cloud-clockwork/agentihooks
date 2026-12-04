@@ -9,7 +9,7 @@ import pytest
 from scripts import ci_queue_retry
 from scripts.hive import create_github
 from scripts.swarm import ledger_events, merge_queue, queue_admission, queue_priority, ready, stack
-from scripts.swarm.store import RedisStore, SwarmError
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 from scripts.tick.adapters import github
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports.source_control import ChangeRef, QueueEntry
@@ -288,7 +288,7 @@ def test_merge_pass_preserves_a_late_hold_and_its_diagnostic(
 def test_a_held_worker_preserves_the_matching_checkout_and_release_boundary(
     merging: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    agent = SimpleNamespace(name=merging.rows["t1"]["claimed_by"], task="t1")
+    agent = AgentRecord(name=merging.rows["t1"]["claimed_by"], lane="eng", task="t1")
     release = Mock()
     ledger = Mock(return_value=merging.ledger)
     monkeypatch.setattr(stack, "worktree", Mock(side_effect=SwarmError("primary checkout")))
