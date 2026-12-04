@@ -1,16 +1,49 @@
 from collections import defaultdict
 from typing import Any
 
+from scripts.events.config import SCOPED_STATE_BUCKETS
+from scripts.events.resource_names import legacy_stream_name
+from scripts.events.subjects import stream_name
+
 Record = dict[str, Any]
 TERMINAL = {"done", "settled", "dead", "cancelled", "blocked", "handed_off", "completed", "failed"}
+
+
+def validate_sources(snapshot: Record, swarm: str) -> None:
+    buckets = snapshot["buckets"].get(swarm)
+    if not isinstance(buckets, dict) or not isinstance(snapshot["reclaims"].get(swarm), dict):
+        raise ValueError(f"missing snapshot source for swarm: {swarm}")
+    for name in SCOPED_STATE_BUCKETS:
+        if not isinstance(snapshot["buckets"][swarm].get(name), dict):
+            raise ValueError(f"missing snapshot source: {name}")
+    for resource in ("EVENTS", "DEAD", *(f"STATE_{name}" for name in SCOPED_STATE_BUCKETS)):
+        names = (stream_name(swarm, resource), legacy_stream_name(swarm, resource))
+        stream = next((name for name in names if name in snapshot["streams"]), None)
+        if stream is None or (resource == "DEAD" and stream not in snapshot["dead"]):
+            raise ValueError(f"missing snapshot source: {resource}")
+        for field in ("messages", "first_seq", "last_seq"):
+            if not isinstance(snapshot["streams"][stream].get(field), int):
+                raise ValueError(f"missing snapshot source counter: {field}")
 
 
 def validate(snapshot: Record) -> None:
     if snapshot.get("version") != 1:
         raise ValueError("unsupported snapshot version")
-    for key, kind in (("work", list), ("starts", list), ("dead", dict), ("streams", dict), ("swarms", list)):
+    for key, kind in (
+        ("work", list),
+        ("starts", list),
+        ("events", list),
+        ("dead", dict),
+        ("streams", dict),
+        ("swarms", list),
+        ("buckets", dict),
+        ("reclaims", dict),
+        ("captured_ms", int),
+    ):
         if not isinstance(snapshot.get(key), kind):
             raise ValueError(f"missing snapshot source: {key}")
+    for swarm in snapshot["swarms"]:
+        validate_sources(snapshot, swarm)
     ids = [row["id"] for row in snapshot["work"]]
     if len(ids) != len(set(ids)):
         raise ValueError("duplicate work identities in snapshot")
@@ -40,6 +73,10 @@ def remaining_evidence(old: Record, after: Record) -> str:
             and row["kind"] == "task"
             and row["key"] == old.get("task")
             and row.get("state") in TERMINAL
+            and old.get("task_generation") is not None
+            and row.get("generation") == old["task_generation"]
+            and old.get("name")
+            and row.get("owner") == old["name"]
         ):
             return "settled"
     identity = (old["swarm"], old.get("execution"), old.get("generation"))
@@ -54,13 +91,17 @@ def remaining_evidence(old: Record, after: Record) -> str:
 
 def classification(old: Record, current: Record | None, after: Record) -> str:
     if (
+        current
+        and current.get("state") in TERMINAL
+        and (not old.get("execution") or current.get("execution") == old["execution"])
+    ):
+        return "settled"
+    if (
         current is None
         or (old["kind"] == "spoke-pending" and old.get("event") != current.get("event"))
         or (old.get("execution") and old["execution"] != current.get("execution"))
     ):
         return remaining_evidence(old, after)
-    if current.get("state") in TERMINAL:
-        return "settled"
     if old.get("generation") and current.get("generation", 0) > old["generation"]:
         return "reclaimed"
     if (

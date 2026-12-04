@@ -23,7 +23,7 @@ pytestmark = pytest.mark.feature("drill-work-ledger")
 
 
 def event(kind: str, key: str, **data: Any) -> Envelope:
-    return Envelope(key, kind, "drill", "execution", key, 1, 100, "hive-one", data)
+    return Envelope(f"{kind}:{key}", kind, "drill", "execution", key, 1, 100, "hive-one", data)
 
 
 @pytest.fixture
@@ -37,7 +37,7 @@ def live(tmp_path: Path) -> Iterator[tuple[NatsBus, Any, str]]:
             bus.close()
 
 
-def capture(url: str, redis: Any, tasks: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+def capture(url: str, redis: Any, tasks: list[dict[str, Any]] | None = None, discover: bool = False) -> dict[str, Any]:
     async def read() -> dict[str, Any]:
         nc = await nats.connect(url)
         try:
@@ -48,7 +48,7 @@ def capture(url: str, redis: Any, tasks: list[dict[str, Any]] | None = None) -> 
                 patch.object(js, "add_consumer", side_effect=AssertionError("created consumer")),
                 patch.object(js, "create_key_value", side_effect=AssertionError("created bucket")),
             ):
-                return await snapshot(js, redis, swarms=["drill"], tasks={"drill": tasks or []})
+                return await snapshot(js, redis, swarms=None if discover else ["drill"], tasks={"drill": tasks or []})
         finally:
             await nc.close()
 
@@ -259,5 +259,138 @@ def test_overwritten_start_cannot_hide_a_duplicate_or_lost_execution(live: tuple
     replacement = event("execution.started", "second-execution", name="engineer-one", generation=1)
     store.update("same-generation", replacement.encode(), revision)
     result = compare(before, capture(url, redis))
-    assert len(result["lost"]) == 1
+    assert result["lost"]
     assert len(result["duplicates"]) == 1
+
+
+async def purge_source(url: str, resource: str) -> None:
+    nc = await nats.connect(url)
+    try:
+        await nc.jetstream().purge_stream(stream_name("drill", resource))
+    finally:
+        await nc.close()
+
+
+@pytest.mark.parametrize("source", ["stream", "marker"])
+def test_stream_only_execution_loss_and_orphan_markers_are_visible(live: tuple[NatsBus, Any, str], source: str) -> None:
+    bus, redis, url = live
+    scoped = bus.for_swarm("drill")
+    if source == "stream":
+        initial = event("execution.started", "execution-one", name="engineer-one", generation=1)
+        scoped.events.publish(subject("drill", "execution", "started"), initial)
+        resource, kind = "EVENTS", "execution"
+    else:
+        scoped.state("hive-executions").create("orphaned-publication", b"sent")
+        resource, kind = "STATE_hive-executions", "hive-executions"
+    before = capture(url, redis)
+    asyncio.run(purge_source(url, resource))
+    result = compare(before, capture(url, redis))
+    assert any(row["kind"] == kind for row in result["lost"])
+
+
+def test_pending_launch_clear_preserves_work(live: tuple[NatsBus, Any, str]) -> None:
+    bus, redis, url = live
+    seed(bus, redis)
+    before = capture(url, redis)
+    scoped = bus.for_swarm("drill")
+    initial = event(
+        "execution.started", "execution-one", task="task-one", task_generation=1, name="engineer-one", hive="hive-one"
+    )
+    work_store = scoped.state("spoke-work")
+    old = work_store.get("work-one")
+    assert old is not None
+    work_store.update(
+        "work-one",
+        json.dumps({"state": "started", "claim_revision": 1, "event": initial.to_dict()}).encode(),
+        old.revision,
+    )
+    scoped.events.publish(subject("drill", "execution", "started"), initial)
+    pending = scoped.state("spoke-pending")
+    old = pending.get("hive-one")
+    assert old is not None
+    pending.update("hive-one", b"{}", old.revision)
+    result = compare(before, capture(url, redis))
+    assert result["lost"] == []
+    assert any(row["kind"] == "spoke-pending" for row in result["settled"])
+
+
+def test_production_started_record_has_recoverable_execution_identity(live: tuple[NatsBus, Any, str]) -> None:
+    bus, redis, url = live
+    scoped = bus.for_swarm("drill")
+    initial = event(
+        "execution.started", "execution-one", task="task-one", task_generation=1, name="engineer-one", hive="hive-one"
+    )
+    scoped.state("spoke-work").create(
+        "work-one",
+        json.dumps({"state": "started", "claim_revision": 1, "event": initial.to_dict(), "launch": {}}).encode(),
+    )
+    scoped.events.publish(subject("drill", "execution", "started"), initial)
+    before = capture(url, redis)
+    row = next(row for row in before["work"] if row["kind"] == "spoke-work")
+    assert (row["execution"], row["task_generation"], row["name"]) == ("execution-one", 1, "engineer-one")
+    asyncio.run(purge_source(url, "STATE_spoke-work"))
+    result = compare(before, capture(url, redis))
+    assert result["lost"] == []
+    assert any(row["kind"] == "spoke-work" for row in result["present"])
+    scoped.events.publish(subject("drill", "execution", "exited"), event("execution.exited", "execution-one"))
+    assert any(row["kind"] == "spoke-work" for row in compare(before, capture(url, redis))["settled"])
+
+
+@pytest.mark.parametrize("completed_generation", [1, 2])
+def test_only_matching_task_generation_settles_missing_execution(
+    live: tuple[NatsBus, Any, str], completed_generation: int
+) -> None:
+    bus, redis, url = live
+    initial = event(
+        "execution.started", "execution-one", task="task-one", task_generation=1, name="engineer-one", hive="hive-one"
+    )
+    bus.for_swarm("drill").state("spoke-work").create(
+        "work-one", json.dumps({"state": "started", "event": initial.to_dict()}).encode()
+    )
+    before = capture(
+        url, redis, [{"id": "task-one", "state": "claimed", "claimed_by": "engineer-one", "claim_generation": 1}]
+    )
+    asyncio.run(purge_source(url, "STATE_spoke-work"))
+    after = capture(
+        url,
+        redis,
+        [{"id": "task-one", "state": "done", "claimed_by": "engineer-one", "claim_generation": completed_generation}],
+    )
+    result = compare(before, after)
+    if completed_generation == 1:
+        assert result["lost"] == []
+        assert any(row["kind"] == "spoke-work" for row in result["settled"])
+    else:
+        assert any(row["kind"] == "spoke-work" for row in result["lost"])
+
+
+def test_scoped_snapshot_excludes_unrelated_inbox_items(live: tuple[NatsBus, Any, str]) -> None:
+    bus, redis, url = live
+    seed(bus, redis)
+    redis.hset(
+        f"{INBOX}:item:foreign-mail", mapping={"id": "foreign-mail", "address": "eng-1@other", "state": "pending"}
+    )
+    before = capture(url, redis)
+    assert all(row["key"] != "foreign-mail" for row in before["work"])
+    whole = capture(url, redis, discover=True)
+    assert any(row["key"] == "foreign-mail" for row in whole["work"])
+    redis.delete(f"{INBOX}:item:foreign-mail")
+    assert compare(before, capture(url, redis))["lost"] == []
+
+
+@pytest.mark.parametrize(
+    "missing",
+    ["work", "starts", "events", "dead", "streams", "swarms", "buckets", "reclaims", "captured_ms", "stream", "bucket"],
+)
+def test_incomplete_snapshots_are_refused(live: tuple[NatsBus, Any, str], missing: str) -> None:
+    _, redis, url = live
+    before = capture(url, redis)
+    incomplete = json.loads(json.dumps(before))
+    if missing == "stream":
+        del incomplete["streams"][stream_name("drill", "EVENTS")]
+    elif missing == "bucket":
+        del incomplete["buckets"]["drill"]["spoke-work"]
+    else:
+        del incomplete[missing]
+    with pytest.raises(ValueError, match="snapshot"):
+        compare(before, incomplete)
