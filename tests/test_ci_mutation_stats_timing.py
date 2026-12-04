@@ -443,6 +443,15 @@ def test_phase_lines_without_a_test_run_are_not_collection_evidence() -> None:
 
 
 @pytest.mark.feature("mutation-stats-timing-report")
+@pytest.mark.parametrize(("route", "parts"), [("matrix", ["1 of 1"]), ("inline", ["1 of 2", "2 of 2"])])
+def test_phase_lines_count_only_for_a_single_part_inline_run(route: str, parts: list[str]) -> None:
+    log = "\n".join(f"Mutation stats part: {part}\nMutation stats phase: test run 14.88 s" for part in parts)
+    report = summarize([job(0, route=route)], {"0": log})
+    assert report["complete"] is False
+    assert report["excluded"] == [{"job_id": 0, "reason": "missing selection counts"}]
+
+
+@pytest.mark.feature("mutation-stats-timing-report")
 def test_cache_counts_win_over_phase_lines_in_a_cached_run() -> None:
     phase = "\nMutation stats phase: test run 3.50 s"
     report = summarize(

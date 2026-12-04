@@ -579,6 +579,7 @@ def _select_setup(workspace: Path, variant: str, base: str) -> subprocess.Comple
         for step in _workflow()["jobs"]["mutation-stats"]["steps"]
         if step.get("name") == "Select the measured workflow setup implementation"
     )
+    assert f"setup=({' '.join(_STATS_SETUP)})" in step["run"]
     env = {
         **os.environ,
         "MUTATION_STATS_VARIANT": variant,
