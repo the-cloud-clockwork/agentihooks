@@ -3,12 +3,12 @@ import json
 from pathlib import Path
 from typing import Any, cast
 
-from scripts.ci_runner_trust import ACTORS, _compact, selectors
+from scripts.ci_runner_trust import ACTORS, ADMITTED, EXECUTOR_FILE, LABELS, _compact, selectors
 
 TABLE = ".github/runner-classes.json"
-LABELS = {"light": "anton-oss-light", "standard": "anton-oss", "batch": "anton-oss-batch"}
 UNROUTED = ("hosted", "dind")
-CLASSES = (*UNROUTED, *LABELS)
+CLASSES = (*UNROUTED, *LABELS, "admitted")
+EXECUTE = f"{EXECUTOR_FILE}/execute"
 PINNED_HOSTED = frozenset(
     {
         "gate-protected.yml/grade",
@@ -27,6 +27,8 @@ def _runner_problem(key: str, cls: str, runner: object, policy: dict[str, Any]) 
         return None
     if cls in UNROUTED:
         return f"{key}: runs-on must be ubuntu-latest for a {cls} job"
+    if cls == "admitted":
+        return None if runner == ADMITTED else f"{key}: runs-on must be the protected admission output"
     if not isinstance(runner, str) or _compact(runner) not in selectors(policy, LABELS[cls]):
         return f"{key}: runs-on must be ubuntu-latest or the routed {cls} runner"
     return None
@@ -53,6 +55,8 @@ def check(workflows: dict[str, dict[str, Any]], table: dict[str, str], policy: d
             problems.append(f"{key}: runner class {cls} is not one of {', '.join(CLASSES)}")
         elif key in PINNED_HOSTED and cls != "hosted":
             problems.append(f"{key}: runner class must be hosted")
+        elif (key == EXECUTE) != (cls == "admitted"):
+            problems.append(f"{key}: runner class admitted is the protected executor job's class alone")
         elif problem := _runner_problem(key, cls, job.get("runs-on"), policy):
             problems.append(problem)
     problems += [f"{key}: runner class names no job" for key in table if key not in jobs]

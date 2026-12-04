@@ -1,6 +1,11 @@
 import argparse
 import json
+import os
 import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, cast
@@ -22,9 +27,23 @@ GUARD = (
     "(github.triggering_actor != fromJSON(needs.runner-trust.outputs.queue_actor) || github.event_name == 'merge_group' || "
     "(github.event_name == 'push' && github.ref == 'refs/heads/dev'))"
 )
-
-
+LABELS = {"light": "anton-oss-light", "standard": "anton-oss", "batch": "anton-oss-batch"}
 HOSTED = "ubuntu-latest"
+EXECUTOR_FILE = "protected-execution.yml"
+EXECUTOR = f"the-cloud-clockwork/agentihooks/.github/workflows/{EXECUTOR_FILE}@refs/heads/main"
+EXECUTOR_INPUTS = frozenset({"pool", "command", "timeout"})
+ADMITTED = "${{ needs.admission.outputs.runner }}"
+ORGANIZATION = "the-cloud-clockwork"
+REPOSITORIES = frozenset({f"{ORGANIZATION}/agentihooks", f"{ORGANIZATION}/agentibrain-kernel"})
+APPS = {"agenticore-app[bot]": 265009420, "tcc-main-ci[bot]": 339839781}
+QUEUE_BOT = "github-merge-queue[bot]"
+ACTOR_EVENTS = frozenset({"push", "workflow_dispatch", "schedule", "release", "repository_dispatch"})
+LOGIN = re.compile(r"[A-Za-z0-9-]+")
+SHA = re.compile(r"[0-9a-f]{40}")
+QUEUE_REF = re.compile(r"refs/heads/gh-readonly-queue/dev/pr-([0-9]+)-[0-9a-f]{40}")
+API = "https://api.github.com/"
+HEADERS = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+TIMEOUT = 10
 CALLS = 24
 Api = Callable[[str], tuple[int, Any]]
 
@@ -63,6 +82,89 @@ def loader_contract() -> dict[str, Any]:
                     {"name": "Read protected actor approvals", "id": "actors", "run": command},
                 ],
             }
+        },
+    }
+
+
+def executor_contract() -> dict[str, Any]:
+    return {
+        "on": {
+            "workflow_call": {
+                "inputs": {
+                    "pool": {"type": "string", "required": True},
+                    "command": {"type": "string", "required": True},
+                    "timeout": {"type": "number", "default": 30},
+                }
+            }
+        },
+        "permissions": {"contents": "read"},
+        "jobs": {
+            "admission": {
+                "runs-on": HOSTED,
+                "timeout-minutes": 5,
+                "outputs": {
+                    name: "${{ steps.admit.outputs." + name + " }}" for name in ("runner", "repository", "commit")
+                },
+                "steps": [
+                    {
+                        "name": "Mint the organization membership reader",
+                        "id": "token",
+                        "uses": "actions/create-github-app-token@v3.2.0",
+                        "continue-on-error": True,
+                        "with": {
+                            "client-id": "${{ secrets.TCC_CI_CLIENT_ID }}",
+                            "private-key": "${{ secrets.TCC_CI_APP_PRIVATE_KEY }}",
+                            "owner": "${{ github.repository_owner }}",
+                            "permission-members": "read",
+                        },
+                    },
+                    {
+                        "uses": "actions/checkout@v4",
+                        "with": {
+                            "repository": f"{ORGANIZATION}/agentihooks",
+                            "ref": "${{ job.workflow_sha }}",
+                            "sparse-checkout": "scripts/ci_runner_trust.py",
+                            "sparse-checkout-cone-mode": False,
+                            "persist-credentials": False,
+                        },
+                    },
+                    {
+                        "name": "Admit only proven organization code",
+                        "id": "admit",
+                        "env": {
+                            "GH_TOKEN": "${{ steps.token.outputs.token }}",
+                            "POOL": "${{ inputs.pool }}",
+                            "WORKFLOW_REF": "${{ job.workflow_ref }}",
+                        },
+                        "run": 'python3 -I scripts/ci_runner_trust.py --admit >> "$GITHUB_OUTPUT"',
+                    },
+                ],
+            },
+            "execute": {
+                "needs": "admission",
+                "runs-on": ADMITTED,
+                "timeout-minutes": "${{ inputs.timeout }}",
+                "steps": [
+                    {
+                        "uses": "actions/checkout@v4",
+                        "with": {
+                            "repository": "${{ needs.admission.outputs.repository }}",
+                            "ref": "${{ needs.admission.outputs.commit }}",
+                            "persist-credentials": False,
+                        },
+                    },
+                    {
+                        "name": "Refuse any commit but the admitted one",
+                        "env": {"COMMIT": "${{ needs.admission.outputs.commit }}"},
+                        "run": 'test "$(git rev-parse HEAD)" = "$COMMIT"',
+                    },
+                    {
+                        "name": "Run the caller command",
+                        "env": {"COMMAND": "${{ inputs.command }}"},
+                        "run": 'bash -eo pipefail -c "$COMMAND"',
+                    },
+                ],
+            },
         },
     }
 
@@ -182,24 +284,48 @@ def _trusted_runner(job: dict[Any, Any], actors: object) -> bool:
     return _hosted(runner) or _selector(runner, actors)
 
 
+def _normalized(workflow: dict[Any, Any]) -> dict[Any, Any]:
+    found = dict(workflow)
+    found.pop("name", None)
+    if True in found:
+        found["on"] = found.pop(True)
+    return found
+
+
+def _executor_call(uses: str) -> bool:
+    return uses.split("@")[0].endswith("/" + EXECUTOR_FILE)
+
+
 def check(workflows: dict[str, dict[Any, Any]], actors: object = None) -> list[str]:
     if actors is not None:
         validate_actors(actors)
-    problems: list[str] = []
-    if "runner-trust.yml" in workflows:
-        loader = dict(workflows["runner-trust.yml"])
-        loader.pop("name", None)
-        if True in loader:
-            loader["on"] = loader.pop(True)
-        if loader != loader_contract():
-            problems.append("runner-trust.yml: runner trust loader may not override protected actor data")
+    problems = [
+        f"{file}: {message}"
+        for file, contract, message in (
+            ("runner-trust.yml", loader_contract, "runner trust loader may not override protected actor data"),
+            (
+                EXECUTOR_FILE,
+                executor_contract,
+                "protected executor may not change how it admits, allocates or checks out",
+            ),
+        )
+        if file in workflows and _normalized(workflows[file]) != contract()
+    ]
     for file, workflow in workflows.items():
+        if file == EXECUTOR_FILE:
+            continue
         events = workflow.get("on", workflow.get(True, {}))
         events = [events] if isinstance(events, str) else events
         jobs = workflow.get("jobs", {})
         for name, job in jobs.items():
             uses = job.get("uses", "")
             if uses == LOADER:
+                continue
+            if _executor_call(uses):
+                if uses != EXECUTOR or not set(job.get("with") or {}) <= EXECUTOR_INPUTS:
+                    problems.append(
+                        f"{file}/{name}: runner trust requires the protected executor identity with only its declared inputs"
+                    )
                 continue
             if uses.startswith("./.github/workflows/"):
                 if Path(uses).name not in workflows:
@@ -215,18 +341,118 @@ def check(workflows: dict[str, dict[Any, Any]], actors: object = None) -> list[s
 
 
 def github(token: str, budget: int = CALLS) -> Api:
-    return lambda path: (0, None)
+    spent = 0
+
+    def call(path: str) -> tuple[int, Any]:
+        nonlocal spent
+        if spent == budget:
+            raise RuntimeError(f"admission spent its {budget} GitHub API calls")
+        spent += 1
+        request = urllib.request.Request(API + path, headers={**HEADERS, "Authorization": f"Bearer {token}"})
+        try:
+            with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+                return response.status, json.loads(response.read() or b"null")
+        except urllib.error.HTTPError as error:
+            return error.code, None
+
+    return call
+
+
+def trusted(login: str, api: Api) -> bool:
+    if login in APPS:
+        user = api("users/" + urllib.parse.quote(login))[1]
+        return user["type"] == "Bot" and user["id"] == APPS[login]
+    return LOGIN.fullmatch(login) is not None and api(f"orgs/{ORGANIZATION}/members/{login}")[0] == 204
+
+
+def _same_repository(repository: str, pull: Any, api: Api) -> bool:
+    return pull["head"]["repo"]["full_name"] == repository and trusted(pull["user"]["login"], api)
+
+
+def _ahead(repository: str, base: str, sha: str, api: Api) -> list[str]:
+    comparison = api(f"repos/{repository}/compare/{base}...{sha}")[1]
+    commits: list[str] = [commit["sha"] for commit in comparison["commits"]]
+    return commits if comparison["status"] == "ahead" and comparison["total_commits"] == len(commits) else []
+
+
+def _queued(repository: str, sha: str, api: Api) -> bool:
+    commits = _ahead(repository, "dev", sha, api)
+    if not commits:
+        return False
+    refs = api(f"repos/{repository}/git/matching-refs/heads/gh-readonly-queue/dev/")[1]
+    pulls = {ref["object"]["sha"]: found[1] for ref in refs if (found := QUEUE_REF.fullmatch(ref["ref"]))}
+    return all(
+        commit in pulls and _same_repository(repository, api(f"repos/{repository}/pulls/{pulls[commit]}")[1], api)
+        for commit in commits
+    )
+
+
+def _merged(repository: str, before: str, sha: str, api: Api) -> bool:
+    commits = _ahead(repository, before, sha, api)
+    return bool(commits) and all(
+        any(
+            pull["merge_commit_sha"] == commit and _same_repository(repository, pull, api)
+            for pull in api(f"repos/{repository}/commits/{commit}/pulls")[1]
+        )
+        for commit in commits
+    )
+
+
+def _provenance(name: str, environ: Mapping[str, str], event: dict[str, Any], api: Api) -> bool:
+    repository, sha = environ["GITHUB_REPOSITORY"], environ["GITHUB_SHA"]
+    actor, trigger = environ["GITHUB_ACTOR"], environ["GITHUB_TRIGGERING_ACTOR"]
+    if name == "push" and actor == QUEUE_BOT:
+        return (
+            environ["GITHUB_REF"] == "refs/heads/dev"
+            and (trigger == QUEUE_BOT or trusted(trigger, api))
+            and _merged(repository, event["before"], sha, api)
+        )
+    if not (trusted(actor, api) and trusted(trigger, api)):
+        return False
+    if name == "pull_request":
+        return _same_repository(repository, event["pull_request"], api)
+    if name == "merge_group":
+        return _queued(repository, sha, api)
+    return name in ACTOR_EVENTS
+
+
+def _label(environ: Mapping[str, str], event: dict[str, Any], api: Api) -> str:
+    label = LABELS.get(environ["POOL"], "")
+    name = environ["GITHUB_EVENT_NAME"]
+    if (
+        not label
+        or environ["WORKFLOW_REF"] != EXECUTOR
+        or environ["GITHUB_REPOSITORY"] not in REPOSITORIES
+        or SHA.fullmatch(environ["GITHUB_SHA"]) is None
+        or not _provenance(name, environ, event, api)
+    ):
+        return HOSTED
+    return QUEUE_POOLS.get(label, label) if name == "merge_group" else label
 
 
 def decide(environ: Mapping[str, str], event: dict[str, Any], api: Api) -> str:
-    return HOSTED
+    try:
+        return _label(environ, event, api)
+    except Exception as error:
+        print(f"Admission refused: {error!r}", file=sys.stderr)
+        return HOSTED
+
+
+def admit(environ: Mapping[str, str]) -> str:
+    event = json.loads(Path(environ["GITHUB_EVENT_PATH"]).read_text())
+    runner = decide(environ, event, github(environ["GH_TOKEN"]))
+    return f"runner={runner}\nrepository={environ['GITHUB_REPOSITORY']}\ncommit={environ['GITHUB_SHA']}"
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, default=Path("."))
     parser.add_argument("--actors-output", action="store_true")
+    parser.add_argument("--admit", action="store_true")
     args = parser.parse_args(argv)
+    if args.admit:
+        print(admit(os.environ))
+        return 0
     policy = json.loads((args.root / ACTORS).read_text())
     actors = validate_actors(policy)
     if args.actors_output:
