@@ -1,8 +1,10 @@
+from types import SimpleNamespace
+
 from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
 from scripts.events.memory import open_bus
 from scripts.hub import runner
-from scripts.swarm import readiness
+from scripts.swarm import offer_quota, readiness
 from tests.chaos import hive
 
 SWARM = "chaos"
@@ -75,3 +77,11 @@ def test_the_rows_readiness_offers_from_carry_the_recorded_generation():
     generations = {row["id"]: row["claim_generation"] for row in view.rows.values()}
     assert generations["t0011"] == 2
     assert generations["t0012"] == 1
+
+
+def test_the_harness_offer_and_seat_reader_pass_the_event_offer_seat_hold() -> None:
+    fit = offer_quota.Fit(SimpleNamespace(slug=SWARM), hive.LANE, readiness.anywhere, hive.seats)
+
+    assert fit.free()
+    assert fit(hive.ready_offer(SWARM, "t0011", 2, 0))
+    assert not fit.held
