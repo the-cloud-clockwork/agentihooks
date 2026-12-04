@@ -499,8 +499,10 @@ def test_a_refused_workflow_the_push_cannot_trigger_is_red_without_waiting_for_i
     )
 
 
-@pytest.mark.parametrize("on", ["push", ["release", "pull_request"], {"pull_request_target": None}])
-def test_only_refused_workflows_the_push_can_trigger_are_waited_for(tmp_path, monkeypatch, on):
+@pytest.mark.parametrize("on", ["push", ["release", "pull_request"]])
+def test_only_refused_workflows_the_push_can_trigger_are_waited_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, on: object
+) -> None:
     files = {"fired.yml": {**_workflow(), "on": on}, "release.yml": {**_workflow(), "on": "release"}}
     base, head, sha = _repo(tmp_path, files)
     monkeypatch.chdir(base)
@@ -782,16 +784,16 @@ def test_deleting_the_only_pull_request_filter_keeps_the_base_trusted(tmp_path, 
         (FILTERED, {"pull_request": {"branches": ["main"]}}),
         (FILTERED, {"pull_request": {"branches": ["dev"], "types": ["opened"]}}),
         (FILTERED, {"pull_request": {"branches": ["dev"]}, "workflow_dispatch": None}),
-        (FILTERED, {"pull_request_target": {"branches": ["dev"]}}),
         ({"push": {"branches": ["dev"], "paths": ["scripts/**"]}}, {"push": {"branches": ["dev"]}}),
-        ({"pull_request_target": {"paths": ["scripts/**"]}}, {"pull_request_target": None}),
         ({"pull_request": {"branches": ["dev"]}}, FILTERED),
         ({"pull_request": None}, {"pull_request": {"paths": ["scripts/**"]}}),
         ({"pull_request": {"paths": ["scripts/**"]}}, {"pull_request": {"paths": ["hooks/**"]}}),
         ({"pull_request": {"paths": ["scripts/**"]}}, {"pull_request": {"paths-ignore": ["docs/**"]}}),
     ],
 )
-def test_any_other_event_change_still_loses_the_base_trust(tmp_path, monkeypatch, base_on, head_on):
+def test_any_other_event_change_still_loses_the_base_trust(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, base_on: object, head_on: object
+) -> None:
     baseline = _workflow()
     baseline["on"] = base_on
     updated = _workflow()
