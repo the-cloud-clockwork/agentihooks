@@ -20,7 +20,8 @@ def _jobs() -> dict[str, Any]:
     [
         (
             "unit",
-            "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success')"
+            "${{ !cancelled() && (github.event_name != 'merge_group' || needs.queue-order.result == 'success')"
+            " && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success')"
             " && (github.event_name != 'pull_request' || needs.select.outputs.scope == 'full')"
             " && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['unit'] != true }}",
         ),
@@ -68,7 +69,7 @@ def test_shards_become_ready_without_the_lab_verdict_wait() -> None:
     consumers = {name for name, job in jobs.items() if "lab-authority" in job.get("needs", [])}
     assert consumers == {"unit", "unit-selected"}
     for gate, needs in (
-        ("unit", ["split", "select", "reuse", "admission", "lab-authority"]),
+        ("unit", ["split", "select", "reuse", "admission", "lab-authority", "queue-order"]),
         ("unit-selected", ["select", "lab-authority"]),
     ):
         assert jobs[gate]["needs"] == needs
