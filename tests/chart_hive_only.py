@@ -82,8 +82,8 @@ def pod_spec(document: dict) -> dict:
     return (spec.get("template") or {}).get("spec") or {}
 
 
-def hives(documents: list[dict]) -> list[dict]:
-    return [d for d in documents if d["kind"] == "Deployment" and "-worker-hive" in d["metadata"]["name"]]
+def hives(rendered: list[dict]) -> list[dict]:
+    return [d for d in rendered if d["kind"] == "Deployment" and "-worker-hive" in d["metadata"]["name"]]
 
 
 def without_priority(document: dict) -> dict:
