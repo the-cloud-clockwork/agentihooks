@@ -42,6 +42,8 @@ def validate(snapshot: Record) -> None:
     ):
         if not isinstance(snapshot.get(key), kind):
             raise ValueError(f"missing snapshot source: {key}")
+    if not snapshot["swarms"]:
+        raise ValueError("snapshot scope is empty")
     for swarm in snapshot["swarms"]:
         validate_sources(snapshot, swarm)
     ids = [row["id"] for row in snapshot["work"]]
@@ -66,7 +68,23 @@ def duplicates(snapshot: Record) -> list[Record]:
     ]
 
 
+def reclaimed_execution(old: Record, after: Record) -> bool:
+    if old.get("task_generation") is None:
+        return False
+    for row in after["work"]:
+        if row["swarm"] != old["swarm"] or row["kind"] != "task" or row["key"] != old.get("task"):
+            continue
+        if row.get("generation", 0) <= old["task_generation"] or row.get("owner") == old.get("name"):
+            continue
+        reclaim = after["reclaims"][old["swarm"]].get(row.get("owner"), {})
+        if reclaim.get("continue_from", "").startswith("origin/"):
+            return True
+    return False
+
+
 def remaining_evidence(old: Record, after: Record) -> str:
+    if reclaimed_execution(old, after):
+        return "reclaimed"
     for row in after["work"]:
         if (
             row["swarm"] == old["swarm"]
@@ -95,6 +113,8 @@ def classification(old: Record, current: Record | None, after: Record) -> str:
         and current.get("state") in TERMINAL
         and (not old.get("execution") or current.get("execution") == old["execution"])
     ):
+        if old["kind"] == "spoke-pending" and current.get("revision", 0) <= old.get("revision", 0):
+            return remaining_evidence(old, after)
         return "settled"
     if (
         current is None
@@ -109,9 +129,6 @@ def classification(old: Record, current: Record | None, after: Record) -> str:
         and current.get("owner") != old["owner"]
         and current.get("revision", 0) > old.get("revision", 0)
     ):
-        return "reclaimed"
-    reclaim = after.get("reclaims", {}).get(old["swarm"], {}).get(old.get("owner"))
-    if reclaim and reclaim.get("task") == old["key"] and current.get("state") == "open":
         return "reclaimed"
     return "present"
 

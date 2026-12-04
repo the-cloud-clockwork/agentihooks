@@ -394,3 +394,67 @@ def test_incomplete_snapshots_are_refused(live: tuple[NatsBus, Any, str], missin
         del incomplete[missing]
     with pytest.raises(ValueError, match="snapshot"):
         compare(before, incomplete)
+
+
+def test_empty_snapshot_scope_is_refused() -> None:
+    empty = {
+        "version": 1,
+        "captured_ms": 1,
+        "swarms": [],
+        "work": [],
+        "starts": [],
+        "events": [],
+        "streams": {},
+        "buckets": {},
+        "reclaims": {},
+        "dead": {},
+    }
+    with pytest.raises(ValueError, match="scope"):
+        compare(empty, empty)
+
+
+def test_restored_older_pending_tombstone_does_not_settle_offer(live: tuple[NatsBus, Any, str]) -> None:
+    bus, redis, url = live
+    pending = bus.for_swarm("drill").state("spoke-pending")
+    revision = pending.create("hive-one", b"{}")
+    older = capture(url, redis)
+    pending.update(
+        "hive-one", json.dumps({"event": event("task.offered", "offer-one").to_dict(), "attempt": 1}).encode(), revision
+    )
+    before = capture(url, redis)
+    result = compare(before, older)
+    assert any(row["kind"] == "spoke-pending" for row in result["lost"])
+
+
+@pytest.mark.parametrize("recorded", [True, False])
+def test_successor_claim_needs_recorded_continuation_to_reclaim_execution(
+    live: tuple[NatsBus, Any, str], recorded: bool
+) -> None:
+    bus, redis, url = live
+    initial = event(
+        "execution.started", "execution-one", task="task-one", task_generation=1, name="engineer-one", hive="hive-one"
+    )
+    bus.for_swarm("drill").state("spoke-work").create(
+        "work-one", json.dumps({"state": "started", "event": initial.to_dict()}).encode()
+    )
+    before = capture(
+        url, redis, [{"id": "task-one", "state": "claimed", "claimed_by": "engineer-one", "claim_generation": 1}]
+    )
+    asyncio.run(purge_source(url, "STATE_spoke-work"))
+    redis.set(f"{PREFIX}:drill:claim:task-one", "engineer-two")
+    redis.set(f"{PREFIX}:drill:claim:task-one:generation", "2")
+    if recorded:
+        redis.hset(
+            f"{PREFIX}:drill:reclaims",
+            "engineer-two",
+            json.dumps({"continue_from": "origin/engineer-one", "reason": "retained work"}),
+        )
+    after = capture(
+        url, redis, [{"id": "task-one", "state": "claimed", "claimed_by": "engineer-two", "claim_generation": 2}]
+    )
+    result = compare(before, after)
+    if recorded:
+        assert result["lost"] == []
+        assert any(row["kind"] == "execution" for row in result["reclaimed"])
+    else:
+        assert any(row["kind"] == "execution" for row in result["lost"])
