@@ -8,7 +8,7 @@ import pytest
 
 from hooks.hook_manager import BlockAction
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("session-cron-block")]
+pytestmark = pytest.mark.unit
 
 REFUSAL = (
     "A recurring schedule owned by this session is refused because it ends with the session. "
@@ -57,6 +57,7 @@ def pre_tool_use(monkeypatch: pytest.MonkeyPatch) -> Callable[[str, str, dict[st
     return call
 
 
+@pytest.mark.feature("session-cron-block")
 @pytest.mark.parametrize(
     ("target", "tool_name", "tool_input"),
     [
@@ -98,6 +99,7 @@ def test_a_recurring_schedule_aimed_at_the_session_is_refused(
     assert str(refused.value) == REFUSAL
 
 
+@pytest.mark.feature("session-cron-block")
 @pytest.mark.parametrize(
     ("tool_name", "tool_input"),
     [
@@ -131,3 +133,36 @@ def test_seat_crons_one_shot_wakes_and_plain_mentions_pass(
     pre_tool_use: Callable[[str, str, dict[str, Any]], None], tool_name: str, tool_input: dict[str, Any]
 ) -> None:
     pre_tool_use("claude", tool_name, tool_input)
+
+
+@pytest.mark.feature("session-cron-block")
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"tool_name": "Bash", "tool_input": {"command": 'agentihooks cron add --session sid-1 --expr "0 * * * *" x'}},
+        {"tool_name": "Bash", "tool_input": {"command": "  agentihooks   cron add   --sessio sid-1  x"}},
+    ],
+    ids=["session-first", "longer-prefix"],
+)
+def test_the_session_option_is_refused_wherever_it_sits(payload: dict[str, Any]) -> None:
+    from hooks.context.session_cron_guard import REFUSAL as GUARD_REFUSAL
+    from hooks.context.session_cron_guard import refusal
+
+    assert (refusal(payload), GUARD_REFUSAL) == (REFUSAL, REFUSAL)
+
+
+@pytest.mark.feature("session-cron-block")
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"tool_name": "Bash", "tool_input": "agentihooks cron add --session sid-1 x"},
+        {"tool_name": "Bash", "tool_input": {"command": ["agentihooks", "cron", "add", "--session", "sid-1"]}},
+        {"tool_name": "Bash", "tool_input": {"command": "agentihooks cron add --session 'sid-1 x"}},
+        {"tool_input": {"cron": "*/30 * * * *", "prompt": "check in"}},
+    ],
+    ids=["input-not-a-mapping", "command-not-text", "unparsed-command", "no-tool-name"],
+)
+def test_a_call_the_guard_cannot_read_passes_to_the_other_guards(payload: dict[str, Any]) -> None:
+    from hooks.context.session_cron_guard import refusal
+
+    assert refusal(payload) is None
