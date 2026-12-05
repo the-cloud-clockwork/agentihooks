@@ -624,6 +624,7 @@ def test_change_refuses_a_url_that_names_no_github_change(url: str) -> None:
         assert str(refused.value) == f"refused: {url} is not a GitHub pull request or issue url"
 
 
+@pytest.mark.usefixtures("frozen_deadlines")
 def test_change_reads_through_the_port_inside_its_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
     state = _state(merged=True)
     provider = FakeSourceControl(answers={"change": state})
@@ -631,7 +632,7 @@ def test_change_reads_through_the_port_inside_its_deadline(monkeypatch: pytest.M
     assert stack.change(DEPENDENCY_PR, "refused") is state
     [call] = provider.calls
     assert (call.operation, call.args) == ("change", (REFERENCE,))
-    assert 0 < call.deadline.remaining <= stack.PORT_SECONDS
+    assert call.deadline.remaining == stack.PORT_SECONDS
     assert stack.PORT_SECONDS == 60.0
 
 
