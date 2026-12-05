@@ -14,7 +14,7 @@ import pytest
 import scripts.swarm.cli  # noqa: F401
 from hooks.context import broadcast
 from scripts.hub import lifecycle  # noqa: F401
-from scripts.swarm import idle, ledger_client, master_critical, master_fallback, master_launch
+from scripts.swarm import idle, ledger_client, master_critical, master_fallback, master_launch, master_lock
 from scripts.swarm import runtime as runtime_module
 from scripts.swarm import store as store_module
 from scripts.swarm.status import status_report
@@ -312,6 +312,11 @@ def front_door(held: RedisStore, state: str = "working", seat: str = f"{MASTER}@
     return name
 
 
+def held_off() -> int:
+    """How long a forced start with no outcome holds off the next one: the launch bound and a minute."""
+    return int(master_lock.launch_bound_s() * 1000) + MINUTE
+
+
 def test_the_critical_minutes_default_to_thirty_and_follow_the_env() -> None:
     assert master_critical.minutes({}) == 30
     assert master_critical.minutes({master_critical.MINUTES: ""}) == 30
@@ -390,7 +395,7 @@ def test_a_forced_start_with_no_bound_master_by_the_retry_counts_as_failed(
     at = critical(store, forced)
     if code is not None:
         master_critical.ended(store, "sw", at, code, '{"master": "master@a1b2c3-0002"}\n', at + MINUTE)
-    retry = at + (13 * MINUTE if code is None else master_critical.RETRY_MS)
+    retry = at + (held_off() if code is None else master_critical.RETRY_MS)
 
     assert watch(store, retry, forced) == [
         f"forced master up of swarm sw at 1970-01-01 00:30Z failed: {reason}",
@@ -415,7 +420,7 @@ def test_a_forced_start_with_no_outcome_is_not_replaced_before_its_runners_bound
 ) -> None:
     forced = Forced()
     at = critical(store, forced)
-    due = at + 13 * MINUTE
+    due = at + held_off()
 
     watch(store, due - 1, forced)
     assert forced.calls == [("sw", at)]

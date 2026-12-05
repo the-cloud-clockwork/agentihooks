@@ -90,6 +90,49 @@ def test_a_redis_error_in_one_renewal_leaves_the_next_renewal_to_run(
     assert failed == [master_lock.key(store, "sw")]
 
 
+@pytest.mark.feature("master-fallback-reboot-hardening")
+def test_the_lock_renews_its_five_minute_lease_every_minute() -> None:
+    assert (master_lock.RENEW_S, master_lock.LEASE_MS) == (60, LEASE_MS)
+
+
+class Conflicted:
+    """A store whose lock key changes between the renewal's watch and its write."""
+
+    def __init__(self) -> None:
+        self.redis = self
+
+    def pipeline(self) -> "Conflicted":
+        return self
+
+    def __enter__(self) -> "Conflicted":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def watch(self, name: str) -> None:
+        return None
+
+    def get(self, name: str) -> str:
+        return "master up 1"
+
+    def multi(self) -> None:
+        return None
+
+    def pexpire(self, name: str, ms: int) -> None:
+        return None
+
+    def execute(self) -> None:
+        from redis.exceptions import WatchError
+
+        raise WatchError("the lock changed during the renewal")
+
+
+@pytest.mark.feature("master-fallback-reboot-hardening")
+def test_a_renewal_whose_lock_changes_during_its_write_stops_renewing() -> None:
+    assert master_lock._renew(Conflicted(), "lock", "master up 1") is False
+
+
 def renewed(store: Any, above: int, within: float) -> bool:
     """Whether swarm sw's master launch lock lease climbs above ``above`` milliseconds within ``within`` seconds."""
     deadline = time.monotonic() + within

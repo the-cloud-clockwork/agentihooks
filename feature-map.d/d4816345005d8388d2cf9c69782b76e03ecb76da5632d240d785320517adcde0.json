@@ -11,6 +11,8 @@
     "tests/swarm/test_master_critical.py::test_a_forced_start_with_no_outcome_is_not_replaced_before_its_runners_bound_and_a_minute",
     "tests/swarm/test_master_lock.py::test_a_held_lock_renews_its_lease_while_its_launch_runs",
     "tests/swarm/test_master_lock.py::test_a_lock_that_changed_hands_is_never_renewed_by_its_old_holder",
-    "tests/swarm/test_master_lock.py::test_a_redis_error_in_one_renewal_leaves_the_next_renewal_to_run"
+    "tests/swarm/test_master_lock.py::test_a_redis_error_in_one_renewal_leaves_the_next_renewal_to_run",
+    "tests/swarm/test_master_lock.py::test_the_lock_renews_its_five_minute_lease_every_minute",
+    "tests/swarm/test_master_lock.py::test_a_renewal_whose_lock_changes_during_its_write_stops_renewing"
   ]
 }
