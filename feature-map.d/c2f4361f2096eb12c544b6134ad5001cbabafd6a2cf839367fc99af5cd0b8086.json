@@ -2,7 +2,7 @@
   "id": "merge-pass-queue-group-limit",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-queue-depth-cap",
-  "behaviour": "The swarm setting merge-groups (default 2, 0 turns it off, a swarm stored before it loads 2) caps the dev merge queue entries that build or wait to build. Under the limit the merge pass reads each repository's queue once per pass, only when a green released pull request is about to be queued or requeued, counts its own enqueues, and visits released tasks urgent or focused first, then the longest released, other rows keeping their ledger places. Every enqueue path now shares the group admission hold, including a pull request queued by hand. A full queue holds the task with its ready record kept, writes a hold line, tells the task once per hold and restarts the green stall timer; an unread queue holds with its own line and keeps the timer. Without a limit every green released pull request queues in ledger order.",
+  "behaviour": "The swarm setting merge-groups (default 2, 0 turns it off, a swarm stored before it loads 2) caps the dev merge queue entries that build or wait to build. Under the limit the merge pass reads each repository's queue once per pass, only when a green released pull request is about to be queued or requeued, counts its own enqueues, and visits released tasks urgent or focused first, then the longest released, other rows keeping their ledger places. Every enqueue path now shares the group admission hold, including a pull request queued by hand. A full queue holds the task with its ready record kept, writes a hold line, tells the task once per hold and restarts the green stall timer; an unread queue holds with its own line and keeps the timer. Without a limit every green released pull request queues in ledger order. A full queue holds before fresh required check or requeue reads; dropped heads are probed once per head and queue entry and failed own runs still reopen promptly.",
   "seam": "scripts.swarm.ready.merge_pass with ready.Pass room=ready.Room, scripts.swarm.merge_queue.building, agentihooks swarm set merge-groups and RedisStore.config, and the tick step merge pass building its room from the swarm config",
   "tests": [
     "tests/swarm/test_merge_room.py::test_without_a_limit_every_green_released_pull_request_queues_in_ledger_order",
@@ -26,6 +26,12 @@
     "tests/swarm/test_merge_room.py::test_each_repository_merge_queue_has_its_own_room",
     "tests/swarm/test_merge_room.py::test_a_repository_named_pull_keeps_its_own_room",
     "tests/swarm/test_merge_room.py::test_a_requeue_after_a_green_drop_waits_for_room_in_the_merge_queue",
-    "tests/tick/test_report.py::test_the_merge_pass_step_builds_its_room_from_the_swarm_merge_group_limit"
+    "tests/tick/test_report.py::test_the_merge_pass_step_builds_its_room_from_the_swarm_merge_group_limit",
+    "tests/swarm/test_merge_room_first.py::test_a_full_queue_holds_before_reading_required_checks",
+    "tests/swarm/test_merge_room_first.py::test_a_full_queue_remembers_a_clean_dropped_head_before_requeue_reads",
+    "tests/swarm/test_merge_room_first.py::test_a_failed_dropped_head_reopens_while_full_without_rereading_after_a_rejected_write",
+    "tests/swarm/test_merge_room_first.py::test_a_new_dropped_head_gets_its_own_failure_verdict",
+    "tests/swarm/test_merge_room_first.py::test_a_new_queue_entry_on_the_same_head_gets_its_own_failure_verdict",
+    "tests/swarm/test_merge_room_first.py::test_an_incomplete_dropped_head_probe_is_retried_before_a_full_queue_hold"
   ]
 }
