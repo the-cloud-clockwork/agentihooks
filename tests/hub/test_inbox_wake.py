@@ -77,6 +77,7 @@ def steps(rig, item):
     return [row["event"] for row in rig.inbox.history(item.id) if "event" in row]
 
 
+@pytest.mark.feature("inbox-wake-timer-ladder")
 def test_timer_retries_three_wakes_then_escalates_to_master_and_operator_without_tick(rig):
     item, _ = send(rig)
     advance(rig, 1000)
@@ -95,6 +96,7 @@ def test_timer_retries_three_wakes_then_escalates_to_master_and_operator_without
     assert rig.ledger.alert_keys[0][0] == "inbox"
 
 
+@pytest.mark.feature("inbox-wake-timer-ladder")
 def test_busy_pane_escalates_on_timer_and_never_receives_typed_input(rig):
     rig.herdr.status["p1"] = "working"
     item, _ = send(rig)
@@ -104,6 +106,7 @@ def test_busy_pane_escalates_on_timer_and_never_receives_typed_input(rig):
     assert steps(rig, item) == ["escalated_master"]
 
 
+@pytest.mark.feature("inbox-wake-timer-ladder")
 def test_master_mail_uses_timer_to_escalate_straight_to_operator(rig):
     item, _ = send(rig, "boss")
     advance(rig, 1000 + W)
@@ -112,6 +115,7 @@ def test_master_mail_uses_timer_to_escalate_straight_to_operator(rig):
     assert rig.ledger.alert_keys[0][0] == "inbox"
 
 
+@pytest.mark.feature("inbox-wake-timer-fencing")
 def test_timer_restart_and_duplicate_arrival_do_not_repeat_wakes(rig):
     from scripts.hub.inbox_wake import InboxWake
     from scripts.hub.timers import Timers
@@ -129,6 +133,7 @@ def test_timer_restart_and_duplicate_arrival_do_not_repeat_wakes(rig):
     assert steps(rig, item) == ["woken", "woken"]
 
 
+@pytest.mark.feature("inbox-wake-timer-fencing")
 def test_closed_item_and_unrelated_deadline_never_advance_ladder(rig):
     item, event = send(rig)
     rig.inbox.close(item.id, "worker", "done", "handled")
@@ -190,6 +195,7 @@ def test_hive_mail_is_resolved_from_its_own_world(rig, monkeypatch):
     ]
 
 
+@pytest.mark.feature("inbox-wake-unconfirmed-redelivery")
 def test_unconfirmed_delivery_requeues_and_keeps_timer_retries_without_tick(rig):
     item, _ = send(rig)
     rig.inbox.deliver(item.id, "worker")
@@ -200,6 +206,7 @@ def test_unconfirmed_delivery_requeues_and_keeps_timer_retries_without_tick(rig)
     assert steps(rig, item) == ["woken"]
 
 
+@pytest.mark.feature("inbox-wake-timer-fencing")
 def test_persisted_next_deadline_is_republished_after_publish_failure(rig, monkeypatch):
     from scripts.events import deadlines
     from scripts.events.envelope import Envelope
@@ -225,6 +232,7 @@ def test_persisted_next_deadline_is_republished_after_publish_failure(rig, monke
     assert steps(rig, item) == ["woken", "woken"]
 
 
+@pytest.mark.feature("inbox-wake-arrival-outbox")
 def test_failed_arrival_publication_stays_in_the_durable_outbox(rig, monkeypatch):
     from scripts.swarm.naming import NameRegistry
 
@@ -255,6 +263,7 @@ def test_suppressed_escalation_reference_has_no_millisecond_timer_loop(rig):
     assert [row.event.data["deadline_ms"] for row in requests] == [1000, 1000 + 2 * W]
 
 
+@pytest.mark.feature("inbox-wake-hub-wiring")
 def test_production_reactors_drive_wakes_through_hub_delivery(rig):
     from scripts.hub.registry import Registry
     from scripts.hub.runner import HubRunner
@@ -275,6 +284,7 @@ def test_production_reactors_drive_wakes_through_hub_delivery(rig):
     assert steps(rig, item) == ["woken", "woken"]
 
 
+@pytest.mark.feature("events-outage-hold-hub-agents")
 def test_outage_time_is_excluded_before_timer_retry(rig):
     from scripts.swarm import outage
 
@@ -318,6 +328,7 @@ def test_the_hub_wake_reads_the_outage_the_tick_shared_from_another_home(
     assert steps(rig, item) == ["woken", "woken"]
 
 
+@pytest.mark.feature("inbox-wake-seat-binding")
 def test_unoccupied_seat_waits_for_binding_before_wake_and_escalation(rig):
     item, _ = send(rig, "eng-1@sw")
     advance(rig, 1000)
@@ -330,6 +341,7 @@ def test_unoccupied_seat_waits_for_binding_before_wake_and_escalation(rig):
     assert steps(rig, item) == ["woken"]
 
 
+@pytest.mark.feature("inbox-wake-timer-fencing")
 def test_stale_expiry_and_duplicate_arrival_preserve_the_next_timer(rig):
     from scripts.events import deadlines
 
@@ -346,6 +358,7 @@ def test_stale_expiry_and_duplicate_arrival_preserve_the_next_timer(rig):
     assert steps(rig, item) == ["woken", "woken"]
 
 
+@pytest.mark.feature("inbox-wake-arrival-outbox")
 def test_pooled_master_arrival_is_recovered_by_the_outbox_and_escalates(rig):
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
@@ -367,6 +380,7 @@ def test_pooled_master_arrival_is_recovered_by_the_outbox_and_escalates(rig):
     assert rig.ledger.alert_keys[0][0] == "inbox"
 
 
+@pytest.mark.feature("inbox-wake-hub-wiring")
 def test_configured_hub_routes_arrivals_and_expiry_using_its_clock(rig, monkeypatch):
     from scripts.hub import inbox_wake, registry
     from scripts.hub.runner import HubRunner
@@ -397,6 +411,7 @@ def test_configured_hub_routes_arrivals_and_expiry_using_its_clock(rig, monkeypa
     assert steps(rig, item) == ["woken", "woken"]
 
 
+@pytest.mark.feature("inbox-wake-hub-wiring")
 def test_default_hub_ledger_uses_service_identity_and_stable_timer_namespace(rig):
     from scripts.hub.inbox_wake import InboxWake
 
@@ -518,6 +533,7 @@ def test_an_outbox_id_whose_message_is_gone_is_dropped_without_failing_the_pass(
     assert delivery.event.data["id"] == item.id
 
 
+@pytest.mark.feature("inbox-wake-timer-cancel")
 @pytest.mark.parametrize("state", ["read", "confirmed", "done", "fyi"])
 def test_settled_or_information_items_cancel_their_timer(rig, state):
     item = rig.inbox.send("sender", "worker", "request", fyi=state == "fyi")
@@ -537,6 +553,7 @@ def test_settled_or_information_items_cancel_their_timer(rig, state):
     assert rig.ledger.alerts == [] and rig.ledger.followups == []
 
 
+@pytest.mark.feature("inbox-wake-timer-cancel")
 def test_a_missing_message_cancels_cleanly(rig):
     SeatInbox(rig.bus, "sw").send("worker", Message("missing", "sender", "request"))
     pump(rig)
@@ -546,6 +563,7 @@ def test_a_missing_message_cancels_cleanly(rig):
     assert rig.herdr.prompts == []
 
 
+@pytest.mark.feature("inbox-wake-timer-cancel")
 def test_operator_escalation_cancels_the_timer_with_a_stable_target(rig):
     item, _ = send(rig, "boss")
     [original] = rig.bus.events.consumer("original-proof", "swarm.*.deadline.scheduled").fetch(10, 0)
@@ -555,6 +573,7 @@ def test_operator_escalation_cancels_the_timer_with_a_stable_target(rig):
     assert cancelled.event.data == {"kind": "inbox", "entity": "inbox-wake", "key": item.id, "deadline_ms": None}
 
 
+@pytest.mark.feature("inbox-wake-timer-fencing")
 def test_unknown_expiry_cause_or_version_cannot_advance_a_message(rig):
     from scripts.events import deadlines
 
@@ -566,6 +585,7 @@ def test_unknown_expiry_cause_or_version_cannot_advance_a_message(rig):
     assert rig.herdr.prompts == []
 
 
+@pytest.mark.feature("inbox-wake-unconfirmed-redelivery")
 @pytest.mark.parametrize("redelivery", ["1", "1000"])
 def test_redelivery_window_uses_the_reactors_environment(rig, redelivery):
     rig.reactor.environ = {"AGENTIHOOKS_INBOX_REDELIVER_S": redelivery}
@@ -583,6 +603,7 @@ def test_redelivery_window_uses_the_reactors_environment(rig, redelivery):
         assert pending[0]["reason"] == "redelivered: never confirmed inside the redelivery window"
 
 
+@pytest.mark.feature("inbox-wake-unconfirmed-redelivery")
 def test_late_first_expiry_keeps_a_delivery_inside_its_custom_confirmation_window(rig):
     rig.reactor.environ = {"AGENTIHOOKS_INBOX_REDELIVER_S": "1000"}
     item, _ = send(rig)
@@ -613,6 +634,7 @@ def test_finished_panes_are_not_woken(rig):
     assert steps(rig, item) == []
 
 
+@pytest.mark.feature("events-outage-hold-hub-agents")
 def test_partial_outage_keeps_the_remaining_window_instead_of_restarting_it(rig):
     from scripts.swarm import outage
 
@@ -628,6 +650,7 @@ def test_partial_outage_keeps_the_remaining_window_instead_of_restarting_it(rig)
     assert steps(rig, item) == ["escalated_master"]
 
 
+@pytest.mark.feature("inbox-wake-seat-binding")
 def test_seat_binding_mid_window_uses_the_binding_clock(rig):
     item, _ = send(rig, "eng-1@sw")
     advance(rig, 1000)
@@ -640,6 +663,7 @@ def test_seat_binding_mid_window_uses_the_binding_clock(rig):
     assert steps(rig, item) == ["escalated_master"]
 
 
+@pytest.mark.feature("inbox-wake-seat-binding")
 def test_stopped_swarm_seat_mail_does_not_wait_for_an_unavailable_successor(rig):
     from scripts.swarm.store import RedisStore, SwarmConfig
 
@@ -665,6 +689,7 @@ def test_inbox_maintenance_keeps_redelivery_actions_from_each_world(rig, monkeyp
     ]
 
 
+@pytest.mark.feature("inbox-wake-timer-fencing")
 def test_non_inbox_deadlines_and_wrong_arrival_entities_are_ignored(rig):
     from scripts.events import deadlines
 
