@@ -1065,3 +1065,22 @@ def test_a_kept_tab_does_not_stop_the_tabs_after_it(env):
     restored(herdr, "w1:p1", "engineer-323133-2505")
     later = restored(herdr, "w1:p2", "engineer-323133-2506")
     assert herdr_gc.close_dead_tabs(env, NOW, herdr, {"engineer@323133-2505"}) == [later]
+
+
+
+@pytest.mark.feature("herdr-dead-master-tab-sweep")
+@pytest.mark.parametrize("label", ["master-1-rig-grade-swarm", "master-2-rig-grade-swarm"])
+def test_a_restored_master_seat_tab_with_no_live_session_closes(env, label):
+    herdr = FakeHerdr()
+    tab = restored(herdr, "w1:p1", label)
+    assert herdr_gc.close_dead_tabs(env, NOW, herdr, {"master@323133-1316"}) == [tab]
+    assert herdr.closed == [("tab", tab)]
+
+
+@pytest.mark.feature("herdr-dead-master-tab-sweep")
+@pytest.mark.parametrize("info", [CLAUDE, LAUNCHER])
+def test_a_master_seat_tab_whose_session_runs_is_kept(env, info):
+    herdr = FakeHerdr()
+    restored(herdr, "w1:p1", "master-1-rig-grade-swarm", info)
+    assert herdr_gc.close_dead_tabs(env, NOW, herdr, {"master@323133-1316"}) == []
+    assert herdr.closed == []

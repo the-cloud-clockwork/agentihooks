@@ -1,0 +1,11 @@
+{
+  "id": "herdr-dead-master-tab-sweep",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-dead-tab-sweep-master-tabs",
+  "behaviour": "The dead tab sweep closes a master seat tab herdr restored as a bare shell after a reboot, and keeps a master seat tab whose pane runs the master or its launcher.",
+  "seam": "herdr_gc.close_dead_tabs over the herdr tab list, the tabs it returns and closes",
+  "tests": [
+    "tests/test_herdr_gc.py::test_a_restored_master_seat_tab_with_no_live_session_closes",
+    "tests/test_herdr_gc.py::test_a_master_seat_tab_whose_session_runs_is_kept"
+  ]
+}
