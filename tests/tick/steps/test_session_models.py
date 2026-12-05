@@ -56,18 +56,27 @@ def _reports(store: RedisStore, monkeypatch: pytest.MonkeyPatch, placement: str)
     if placement == "missing":
         store.redis.hdel(store.key("fixture", "hosts"), remote, local, unjoined, absent)
     if placement == "disabled":
+        store.redis.hset(store.key("fixture", "hosts"), remote, "unknown")
         monkeypatch.setenv("SWARM_HOST_PROJECTION_ENABLED", "false")
     if placement == "member":
         monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "m1")
         monkeypatch.setenv("REDIS_URL", "redis://member.invalid")
         monkeypatch.setenv("AGENTIHOOKS_HIVE_REDIS_URL", "redis://member.invalid")
-    report = {"model": "claude-opus-5-5", "effort": "xhigh", "at": 3}
+    reports = {
+        remote: {"model": "claude-opus-5-5", "effort": "xhigh", "at": 3},
+        local: {"model": "sonnet", "effort": "high", "at": 4},
+        unjoined: {"model": "gpt-5.3-codex", "effort": "medium", "at": 5},
+    }
     for name, hive in ((remote, "m1"), (local, ""), (unjoined, "")):
         world = "m1" if placement == "member" else hive
-        store.redis.set(f"{scope.root(world)}:swarm:fixture:session-model:{name}", json.dumps(report))
+        store.redis.set(f"{scope.root(world)}:swarm:fixture:session-model:{name}", json.dumps(reports[name]))
     store.redis.set(f"{scope.root('m1')}:swarm:fixture:session-model:{absent}", "")
-    names = [remote, alias, local, unjoined, absent, "missing-agent"]
-    return names, {name: report if name in names[:4] else None for name in names}
+    return [remote, alias, local, unjoined, absent, "missing-agent"], {
+        **reports,
+        alias: reports[remote],
+        absent: None,
+        "missing-agent": None,
+    }
 
 
 @pytest.mark.feature("swarm-tick-agents-session-models")
@@ -89,6 +98,17 @@ def test_batch_model_reads_equal_single_reads(
     with scope.one_pass():
         single = {name: session_model.get(store.redis, "fixture", name) for name in names}
         assert getattr(session_model, "get_many")(store.redis, "fixture", names) == single == expected
+
+
+@pytest.mark.feature("swarm-tick-agents-session-models")
+@pytest.mark.parametrize("flag", ["false", "0", "no", "off", " FALSE "])
+def test_batch_model_reads_honor_disabled_projection_spellings(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, flag: str
+) -> None:
+    names, expected = _reports(store, monkeypatch, "disabled")
+    monkeypatch.setenv("SWARM_HOST_PROJECTION_ENABLED", flag)
+    with scope.one_pass():
+        assert session_model.get_many(store.redis, "fixture", names) == expected
 
 
 @pytest.mark.feature("swarm-tick-agents-session-models")
@@ -135,13 +155,19 @@ def test_empty_batch_model_read_issues_no_commands(store: RedisStore, monkeypatc
 
 @pytest.mark.feature("swarm-tick-agents-session-models")
 @pytest.mark.parametrize("population", [0, 1, 16, 128])
-def test_unchanged_session_models_use_at_most_seven_round_trips(
-    store: RedisStore, monkeypatch: pytest.MonkeyPatch, population: int
+@pytest.mark.parametrize("projection,bound", [("projected", 7), ("missing", 10), ("disabled", 9), ("unjoined", 6)])
+def test_unchanged_session_models_use_fixed_round_trips(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, population: int, projection: str, bound: int
 ) -> None:
-    _join(store.redis, "m1")
+    if projection != "unjoined":
+        _join(store.redis, "m1")
     for _ in range(population):
         name = _agent(store)
         session_model.put(store.redis, "fixture", name, "opus", "high", 3)
+    if projection == "missing":
+        store.redis.delete(store.key("fixture", "hosts"))
+    if projection == "disabled":
+        monkeypatch.setenv("SWARM_HOST_PROJECTION_ENABLED", "false")
     before = store.agents("fixture")
     with scope.one_pass():
         scope.joined(store.redis)
@@ -150,7 +176,7 @@ def test_unchanged_session_models_use_at_most_seven_round_trips(
             with patch.object(store, "put_agent") as written:
                 agents._session_models("fixture", store)
             written.assert_not_called()
-            assert len(issued) <= 7, issued
+            assert len(issued) <= bound, issued
     assert store.agents("fixture") == before
 
 

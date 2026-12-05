@@ -3,7 +3,7 @@
 import json
 import re
 from dataclasses import replace
-from typing import Any
+from typing import Any, cast
 
 SESSION = "session"
 TTL_S = 24 * 3600
@@ -35,7 +35,7 @@ def get_many(redis: Any, slug: str, names: list[str]) -> dict[str, Any]:
 
     if not names:
         return {}
-    resolved = NameRegistry(redis).resolve_many(names)
+    resolved = cast(dict[str, str], cast(Any, NameRegistry(redis)).resolve_many(names))
     own = scope.member()
     placed = {name: own for name in resolved.values()} if own else scope.host_many(redis, slug, list(resolved.values()))
     keys = [f"{scope.root(placed[resolved[name]])}:swarm:{slug}:session-model:{resolved[name]}" for name in names]
