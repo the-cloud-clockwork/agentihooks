@@ -195,3 +195,23 @@ def test_unrecoverable_records_produce_no_owner_or_write(state: str) -> None:
     before = _keyspace(store.redis)
     assert resume.recover_outages("sw", store, ledger, runtime, rows_of(ledger), NOW) == []
     assert _keyspace(store.redis) == before
+
+
+@pytest.mark.feature("swarm-tick-agents-recover-outages")
+@pytest.mark.parametrize("state", [idle.IDLE, idle.WORKING])
+def test_recovered_owner_discards_its_previous_blocker(state: str) -> None:
+    store = _swarm()
+    ledger, runtime, agents = _owners(store, 1)
+    agent = agents[0]
+    runtime.statuses[agent.name] = state
+    record = {**_record(agent, 0, "pending"), "blocked": "previous typed input"}
+    key = store.key("sw", resume.RECOVERY)
+    store.redis.hset(key, agent.name, json.dumps(record))
+    actions = resume.recover_outages("sw", store, ledger, runtime, rows_of(ledger), NOW)
+    expected = {
+        **_record(agent, 0, "done"),
+        "attempts": 1 if state == idle.IDLE else 0,
+        "last_at": NOW if state == idle.IDLE else 0,
+    }
+    assert json.loads(store.redis.hget(key, agent.name)) == expected
+    assert actions == ([f"outage resume for {agent.name}"] if state == idle.IDLE else [])

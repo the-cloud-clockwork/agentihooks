@@ -14,6 +14,8 @@
     "tests/tick/steps/test_track_outages.py::test_outage_owner_requires_its_projected_claim_and_seat",
     "tests/tick/steps/test_track_outages.py::test_unfenced_recovery_is_limited_to_legacy_or_local_owners",
     "tests/tick/steps/test_track_outages.py::test_empty_heartbeat_and_owner_batches_need_no_redis_read",
-    "tests/tick/steps/test_track_outages.py::test_batched_hosts_keep_only_joined_execution_placements"
+    "tests/tick/steps/test_track_outages.py::test_batched_hosts_keep_only_joined_execution_placements",
+    "tests/tick/steps/test_track_outages.py::test_closed_outage_records_the_single_owners_pane_state",
+    "tests/tick/steps/test_track_outages.py::test_batched_owner_reads_decode_missing_records_and_vacant_seats"
   ]
 }

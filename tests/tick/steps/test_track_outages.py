@@ -370,3 +370,28 @@ def test_batched_hosts_keep_only_joined_execution_placements(projection: str, mo
             "unjoined": "",
             "unknown": "",
         }
+
+
+@pytest.mark.feature("swarm-tick-observe-track-outages")
+@pytest.mark.parametrize("state", [idle.IDLE, idle.WORKING])
+def test_closed_outage_records_the_single_owners_pane_state(state: str) -> None:
+    store = _swarm()
+    ledger, runtime, agents = _owners(store, 1)
+    agent = agents[0]
+    runtime.statuses[agent.name] = state
+    outage.observe("sw", "provider", ["unavailable"], MINUTE)
+    outage.observe("sw", "provider", [], 9 * MINUTE)
+    resume.track_outages("sw", store, runtime, rows_of(ledger), NOW)
+    recorded = json.loads(store.redis.hget(store.key("sw", resume.RECOVERY), agent.name))
+    assert recorded == _record(agent, 0, "pending" if state == idle.IDLE else "done")
+
+
+@pytest.mark.feature("swarm-tick-observe-track-outages")
+def test_batched_owner_reads_decode_missing_records_and_vacant_seats() -> None:
+    store = _swarm()
+    agent = AgentRecord("owner", "eng", "t1", seat="eng-1@sw")
+    store.redis.set(store.key("sw", "claim", agent.task), agent.name)
+    reads = resume._pass_reads(store, "sw", [agent], {}, [agent])
+    assert reads.records == {agent.name: {}}
+    assert reads.holders == {agent.task: agent.name}
+    assert reads.occupants == {agent.seat: ""}

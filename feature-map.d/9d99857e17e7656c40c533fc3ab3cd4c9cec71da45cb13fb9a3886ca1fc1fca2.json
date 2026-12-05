@@ -10,6 +10,7 @@
     "tests/tick/steps/test_recover_outages.py::test_an_owner_whose_claim_moves_during_the_pass_is_left_as_it_was",
     "tests/tick/steps/test_recover_outages.py::test_pending_owners_take_the_same_reads_however_many_wait",
     "tests/tick/steps/test_recover_outages.py::test_exhausted_recovery_matches_the_current_claim_identity",
-    "tests/tick/steps/test_recover_outages.py::test_unrecoverable_records_produce_no_owner_or_write"
+    "tests/tick/steps/test_recover_outages.py::test_unrecoverable_records_produce_no_owner_or_write",
+    "tests/tick/steps/test_recover_outages.py::test_recovered_owner_discards_its_previous_blocker"
   ]
 }
