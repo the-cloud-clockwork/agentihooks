@@ -778,9 +778,7 @@ def _pane_ids(herdr: "HerdrRuntime") -> list[str] | None:
         return None
 
 
-def _departed_managed_names(
-    store: "RedisStore", local_id: str, records: list[tuple[str, "AgentRecord"]]
-) -> set[str]:
+def _departed_managed_names(store: "RedisStore", local_id: str, records: list[tuple[str, "AgentRecord"]]) -> set[str]:
     from scripts.swarm import live_binding
 
     members = (registry.show(store.redis, local_id) or {}).get("members", {})
