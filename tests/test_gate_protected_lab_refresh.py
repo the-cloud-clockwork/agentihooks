@@ -33,6 +33,21 @@ def test_the_exact_current_lab_transport_and_its_revert_are_admitted() -> None:
 
 
 @pytest.mark.feature("protected-current-lab-verdict-transport")
+def test_current_lab_transport_acceptance_survives_workflow_adoption(monkeypatch: pytest.MonkeyPatch) -> None:
+    original, adopted, config, actors = _forms()
+
+    def load_adopted(root: object) -> dict[str, Any]:
+        return copy.deepcopy(adopted)
+
+    monkeypatch.setattr(ci_wiring, "load", load_adopted)
+    base, head, _, _ = _forms()
+    assert base == original
+    assert head == adopted
+    assert gate_protected.grade(base, config, head, config, actors) == []
+    assert gate_protected.grade(head, config, base, config, actors) == []
+
+
+@pytest.mark.feature("protected-current-lab-verdict-transport")
 @pytest.mark.parametrize(
     ("step", "field", "value"),
     [
