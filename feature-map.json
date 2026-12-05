@@ -4962,7 +4962,9 @@
         "tests/tick/steps/test_reap_batch_reads.py::test_the_pass_snapshot_answers_what_the_single_reads_answer",
         "tests/tick/steps/test_reap_batch_reads.py::test_reap_round_trips_stay_fixed_as_agents_grow",
         "tests/tick/steps/test_reap_batch_reads.py::test_reap_judges_the_same_with_and_without_the_snapshot",
-        "tests/tick/steps/test_reap_batch_reads.py::test_a_pass_lists_the_agents_once_for_lease_renewal_and_admission"
+        "tests/tick/steps/test_reap_batch_reads.py::test_a_pass_lists_the_agents_once_for_lease_renewal_and_admission",
+        "tests/tick/steps/test_reap_batch_reads.py::test_live_agents_are_judged_from_the_snapshot_heartbeat_and_wait",
+        "tests/tick/steps/test_reap_batch_reads.py::test_a_wait_or_beat_landed_after_the_load_keeps_an_agent_at_the_idle_kill_threshold"
       ]
     },
     {
