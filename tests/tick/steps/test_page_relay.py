@@ -44,8 +44,9 @@ def swarm() -> RedisStore:
 
 def mixed(store: RedisStore) -> tuple[InboxStore, dict[str, Item]]:
     """An operator inbox holding pending items from this swarm, a departed agent, another swarm and a stranger, an
-    answer on a ledger entry, and done and cancelled items."""
+    answer on a ledger entry, and done and cancelled items, its pending index built before the first send."""
     box = InboxStore(store.redis)
+    box.pending_items("operator")
     box.about("op-1", "phases/p1")
     asked = box.send("operator", "sw-master-1", "is the phase done", item_id="op-1")
     departed = store.names.next(SLUG, "eng")
@@ -64,16 +65,22 @@ def mixed(store: RedisStore) -> tuple[InboxStore, dict[str, Item]]:
     return box, items
 
 
-def every_item_rule(box: InboxStore, agents: list[AgentRecord]) -> list[str]:
-    """The items the relay shows by the rule over every item ever sent to the operator: pending, and sent by one of
-    the swarm's agents or by a name of this swarm."""
+def every_item_rule(box: InboxStore, agents: list[AgentRecord]) -> list[tuple[str, str, str, str]]:
+    """The posts the relay makes by the rule over every item ever sent to the operator: each pending item sent by
+    one of the swarm's agents or by a name of this swarm, on its ledger entry or else the page chat."""
     names = {agent.name for agent in agents}
-    shown: list[str] = []
+    posts: list[tuple[str, str, str, str]] = []
     for item in box.inbox("operator"):
         sender = box.names.resolve(item.sender)
         if item.state == "pending" and (sender in names or box.names.slug_of(sender) == SLUG):
-            shown.append(item.id)
-    return shown
+            posts.append((box.entry_of(item.id) or "chat", item.id, sender, item.text))
+    return posts
+
+
+def index_agrees(box: InboxStore) -> bool:
+    """Whether the operator's pending index lists exactly the operator items whose state is pending."""
+    pending = {item.id for item in box.inbox("operator") if item.state == "pending"}
+    return {item.id for item in box.pending_items("operator")} == pending
 
 
 @pytest.mark.feature("swarm-tick-host-page-relay")
@@ -82,32 +89,35 @@ def test_page_relay_matches_the_every_item_rule_over_a_mixed_inbox() -> None:
     box, items = mixed(store)
     agents = store.agents(SLUG)
     expected = every_item_rule(box, agents)
+    shown_ids = [op_id for _, op_id, _, _ in expected]
     before = {item.id: box.get(item.id).state for item in items.values()}
+    assert index_agrees(box)
     page = Page()
     assert delivery.relay_to_page(box, SLUG, agents, page) == 3
-    assert expected == [items[name].id for name in ("swarm", "departed", "answer")]
-    assert [op_id for _, op_id, _, _ in page.posts] == expected
+    assert shown_ids == [items[name].id for name in ("swarm", "departed", "answer")]
+    assert page.posts == expected
     assert page.posts[-1] == ("phases/p1", items["answer"].id, "sw-master-1", "the phase is done")
     after = {item.id: box.get(item.id).state for item in items.values()}
-    assert after == before | dict.fromkeys(expected, "done")
+    assert after == before | dict.fromkeys(shown_ids, "done")
     shown = close_reason("done", "shown on the ledger page")[1]
-    assert all(box.get(item_id).reason == shown for item_id in expected)
+    assert all(box.get(item_id).reason == shown for item_id in shown_ids)
+    assert index_agrees(box)
     assert delivery.relay_to_page(box, SLUG, agents, page) == 0
 
 
 def relay_trips(closed: int) -> tuple[int, int, list[str]]:
-    """Relay two pending swarm items next to ``closed`` closed items, answering the count shown, the Redis round
-    trips of the relay and the texts posted."""
+    """Relay two pending swarm items next to ``closed`` closed items, with the pending index built before the first
+    send as on a live swarm, answering the count shown, the Redis round trips of the relay and the texts posted."""
     from redis.client import Pipeline
 
     store = swarm()
     box = InboxStore(store.redis)
+    box.pending_items("operator")
     for number in range(closed):
         item = box.send(("sw-eng-1", "someone-else")[number % 2], "operator", f"closed note {number}")
         box.close(item.id, "operator", ("done", "cancel")[number % 2], "settled")
     box.send("sw-eng-1", "operator", "the slow job is fixed")
     box.send("sw-eng-2", "operator", "the docs are merged")
-    box.pending_items("operator")
     agents = store.agents(SLUG)
     page = Page()
     trips: list[str] = []
