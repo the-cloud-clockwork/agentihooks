@@ -17011,7 +17011,6 @@
       "tests": [
         "tests/test_ci_mutation_stats.py::test_measured_dependencies_include_collection_phases_and_preloaded_modules",
         "tests/test_ci_mutation_stats.py::test_measured_dependencies_keep_only_the_test_modules_a_node_runs",
-        "tests/test_ci_mutation_stats.py::test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled",
         "tests/test_ci_mutation_stats.py::test_measured_dependencies_give_a_node_without_a_context_the_shared_modules",
         "tests/test_ci_mutation_stats.py::test_a_stats_bucket_with_a_test_skipped_by_a_mark_records_dependencies_for_every_test"
       ]
@@ -18171,7 +18170,8 @@
         "tests/test_dep_manifest.py::test_file_metadata_preserves_its_result_and_attribution",
         "tests/test_dep_manifest.py::test_failed_metadata_keeps_attribution_and_the_original_exception",
         "tests/test_dep_manifest.py::test_directory_descriptor_metadata_keeps_its_escape",
-        "tests/test_dep_manifest.py::test_directory_symlink_metadata_preserves_operation_semantics"
+        "tests/test_dep_manifest.py::test_directory_symlink_metadata_preserves_operation_semantics",
+        "tests/test_ci_mutation_stats.py::test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled"
       ]
     },
     {
