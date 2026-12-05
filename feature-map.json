@@ -5541,6 +5541,7 @@
       "seam": "timing.step finished record, the swarm store's pooled Redis client and swarm tick-report",
       "tests": [
         "tests/swarm/test_step_round_trips.py::test_a_step_counts_each_command_and_each_pipeline_that_reaches_redis_as_one_round_trip",
+        "tests/swarm/test_step_round_trips.py::test_a_connection_opened_inside_a_step_counts_its_handshake_for_that_step",
         "tests/swarm/test_step_round_trips.py::test_a_watched_pipeline_counts_each_command_it_sends_at_once_and_its_unwatch",
         "tests/swarm/test_step_round_trips.py::test_a_thread_carrying_the_step_context_counts_for_it_and_a_plain_thread_for_no_step",
         "tests/swarm/test_step_round_trips.py::test_a_nested_step_counts_for_itself_and_for_the_step_around_it",

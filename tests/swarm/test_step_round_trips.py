@@ -55,6 +55,28 @@ def test_a_step_counts_each_command_and_each_pipeline_that_reaches_redis_as_one_
 
 
 @pytest.mark.feature("swarm-tick-step-round-trips")
+def test_a_connection_opened_inside_a_step_counts_its_handshake_for_that_step(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import fakeredis
+
+    server = fakeredis.FakeServer()
+    client = swarm_store._pooled_client(
+        lambda url, **options: fakeredis.FakeRedis(server=server, db=1, decode_responses=True),
+        "redis://trips/handshake",
+        os.getpid(),
+    )
+    with timing.tick("sw"):
+        with timing.step("opens"):
+            client.get("a")
+        with timing.step("reuses"):
+            client.get("a")
+    err = capsys.readouterr().err
+    assert finished(err, "opens")["redis_trips"] >= 2
+    assert finished(err, "reuses")["redis_trips"] == 1
+
+
+@pytest.mark.feature("swarm-tick-step-round-trips")
 def test_a_watched_pipeline_counts_each_command_it_sends_at_once_and_its_unwatch(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
