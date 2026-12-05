@@ -38,13 +38,14 @@ def test_both_unit_routes_wait_for_the_checked_selection(jobs):
     assert jobs["select"]["needs"] == ["reuse", "admission"]
 
 
-def test_size_admission_uses_the_protected_grader_and_actual_base(jobs):
+def test_size_admission_uses_the_protected_grader_and_actual_base(jobs: dict[str, Any]) -> None:
     steps = jobs["select"]["steps"]
     size = next(step for step in steps if "scripts.size_limits" in step.get("run", ""))
     assert 'cd "$RUNNER_TEMP/grader"' in size["run"]
     assert '--base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE"' in size["run"]
     base = next(step for step in steps if '"$RUNNER_TEMP/base"' in step.get("run", "") and step is not size)
-    assert base["env"]["BASE"] == "${{ github.event.pull_request.base.sha }}"
+    assert "git rev-parse HEAD^1" in base["run"]
+    assert "github.event.pull_request.base.sha" not in repr(base)
     assert steps.index(base) < steps.index(size)
 
 
