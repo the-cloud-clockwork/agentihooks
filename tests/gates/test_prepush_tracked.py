@@ -347,6 +347,43 @@ def test_work_keeps_a_stamp_only_when_it_names_the_graded_commit(
     assert ci_prepush.passed(rig.tree) is current
 
 
+@pytest.mark.feature("prepush-stop-tracked-run")
+def test_work_keeps_neither_a_stamp_nor_a_result_when_the_tree_ends_dirty(
+    monkeypatch: pytest.MonkeyPatch, rig: Any
+) -> None:
+    monkeypatch.delenv("AGENTIHOOKS_PREPUSH_HEAD", raising=False)
+    stamp = ci_prepush.stamp_path(rig.tree)
+    state = stamp.with_name("ci_prepush.run")
+    install_gate(
+        rig,
+        1,
+        before=f"Path({str(stamp)!r}).write_text(head)\nPath('readme').write_text('edited')\nraise SystemExit(0)\n",
+    )
+    head = git(rig.tree, "rev-parse", "HEAD")
+    state.write_text(head)
+    descriptor = os.open(rig.root / "lock", os.O_WRONLY | os.O_CREAT)
+    try:
+        assert tracked.work(rig.tree, head, state, descriptor) == 0
+    finally:
+        os.close(descriptor)
+
+    assert not stamp.exists()
+    assert state.read_text() == head
+
+
+@pytest.mark.feature("prepush-stop-tracked-run")
+def test_a_run_refused_on_a_dirty_tree_is_run_again_once_the_tree_is_clean(rig: Any) -> None:
+    log = install_gate(rig, 0)
+    readme = rig.tree / "readme"
+    readme.write_text("edited\n")
+
+    assert tracked.observe(rig.tree, 10) == "failed"
+    assert not ci_prepush.stamp_path(rig.tree).exists()
+    readme.write_text("seed\n")
+    assert tracked.observe(rig.tree, 10) == "passed"
+    assert len(log.read_text().splitlines()) == 2
+
+
 def one_step(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ci_prepush, "plan", lambda *args: [("controlled", [sys.executable, "-c", "pass"])])
 

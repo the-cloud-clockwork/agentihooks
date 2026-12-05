@@ -23,6 +23,8 @@
     "tests/gates/test_prepush_tracked.py::test_observe_reruns_an_unfinished_record_for_the_current_commit",
     "tests/gates/test_prepush_tracked.py::test_a_gate_stamping_the_head_it_reads_last_cannot_stamp_a_commit_made_during_the_run",
     "tests/gates/test_prepush_tracked.py::test_work_keeps_a_stamp_only_when_it_names_the_graded_commit",
-    "tests/gates/test_prepush_tracked.py::test_run_leaves_no_stamp_when_tracked_files_change_during_the_gates"
+    "tests/gates/test_prepush_tracked.py::test_run_leaves_no_stamp_when_tracked_files_change_during_the_gates",
+    "tests/gates/test_prepush_tracked.py::test_work_keeps_neither_a_stamp_nor_a_result_when_the_tree_ends_dirty",
+    "tests/gates/test_prepush_tracked.py::test_a_run_refused_on_a_dirty_tree_is_run_again_once_the_tree_is_clean"
   ]
 }
