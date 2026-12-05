@@ -11,6 +11,7 @@ from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import wraps
+from itertools import count
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -28,6 +29,7 @@ SWARM: ContextVar[str | None] = ContextVar("tick_swarm", default=None)
 BEFORE_STEP = ContextVar("tick_before_step", default=None)
 ON_FAILURE: ContextVar[Callable[[str, BaseException], None] | None] = ContextVar("tick_failure", default=None)
 AGENT = ContextVar("tick_agent", default=None)
+TRIPS: ContextVar[tuple[Iterator[int], ...]] = ContextVar("tick_redis_trips", default=())
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = ("scripts", "hooks", "tests")
 
@@ -45,6 +47,12 @@ def raised_at(exc: BaseException) -> str:
 def emit(stream, line: str) -> None:
     stream.write(line + "\n")
     stream.flush()
+
+
+def round_trip() -> None:
+    """Count one Redis round trip for every step running in this context, the innermost and each one around it."""
+    for trips in TRIPS.get():
+        next(trips)
 
 
 @contextmanager
@@ -261,6 +269,8 @@ def step(name: str, report: bool = True) -> Iterator[dict[str, Any] | None]:
     if (agent := AGENT.get()) is not None:
         record["agent"] = agent
     emit(sys.stderr, json.dumps(record))
+    trips = count()
+    counting = TRIPS.set((*TRIPS.get(), trips))
     outcome = "success"
     try:
         yield record
@@ -276,6 +286,7 @@ def step(name: str, report: bool = True) -> Iterator[dict[str, Any] | None]:
             record_failure(name, exc)
         raise
     finally:
+        TRIPS.reset(counting)
         ended = time.monotonic()
         own_end = resource.getrusage(resource.RUSAGE_THREAD)
         child_end = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -286,6 +297,7 @@ def step(name: str, report: bool = True) -> Iterator[dict[str, Any] | None]:
             wall_s=ended - started,
             own_cpu_s=(own_end.ru_utime - own.ru_utime) + (own_end.ru_stime - own.ru_stime),
             reaped_child_cpu_s=(child_end.ru_utime - child.ru_utime) + (child_end.ru_stime - child.ru_stime),
+            redis_trips=next(trips),
         )
         emit(sys.stderr, json.dumps(record))
         tick_metrics.step_finished(slug, record)

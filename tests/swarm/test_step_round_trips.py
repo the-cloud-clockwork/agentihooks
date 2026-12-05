@@ -7,7 +7,6 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 
-import fakeredis
 import pytest
 
 from scripts.swarm import store as swarm_store
@@ -19,6 +18,8 @@ pytestmark = pytest.mark.unit
 
 def pooled(url: str) -> Any:
     """Return a fakeredis client from the store's pooled client for ``url``, its connection already open."""
+    import fakeredis
+
     server = fakeredis.FakeServer()
     client = swarm_store._pooled_client(
         lambda url, **options: fakeredis.FakeRedis(server=server, decode_responses=True), url, os.getpid()
@@ -111,6 +112,8 @@ def test_the_appended_step_record_carries_its_count_and_its_own_append_counts_fo
 
 @pytest.mark.feature("swarm-tick-step-round-trips")
 def test_the_pooled_client_counts_a_redis_client_in_place_and_leaves_a_double_as_it_is() -> None:
+    import fakeredis
+
     real = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
     double = SimpleNamespace(ping=Mock())
     assert swarm_store._pooled_client(lambda url, **options: real, "redis://trips/real", os.getpid()) is real
@@ -122,6 +125,8 @@ def test_the_pooled_client_counts_a_redis_client_in_place_and_leaves_a_double_as
 def test_the_tick_report_prints_the_median_and_most_round_trips_of_each_counted_step(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    import fakeredis
+
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     passed = {"pass_id": "a", "start_ms": 1000, "end_ms": 2000, "wall_s": 1.0}
     store.redis.xadd(store.key("sw", "tick:passes"), {"record": json.dumps(passed)})
