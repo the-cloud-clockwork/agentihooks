@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from importlib import import_module
 from typing import Any, cast
 
-from scripts.swarm import seat_heads, waits
+from scripts.swarm import agent_reads, seat_heads, waits
 from scripts.swarm.store import AgentRecord, RedisStore
 from scripts.tick import registry
 from scripts.tick.adapters.calls import LedgerCalls, RuntimeCalls
@@ -23,6 +23,21 @@ ENDED = "ended"
 
 
 def _reap(
+    slug: str,
+    store: Any,
+    ledger: Any,
+    runtime: Any,
+    rows: dict[str, dict[str, Any]],
+    now_ms: int,
+    deadline: Deadline | None = None,
+) -> list[str]:
+    """Judge every agent of the swarm inside one agent reads pass: the agents are listed once and their launch,
+    recovery, heartbeat and wait values read in one batched snapshot before any agent is judged."""
+    with agent_reads.one_pass(store, slug):
+        return _reap_pass(slug, store, ledger, runtime, rows, now_ms, deadline)
+
+
+def _reap_pass(
     slug: str,
     store: Any,
     ledger: Any,
@@ -46,6 +61,7 @@ def _reap(
     agents = list(tick.timing.timed(legacy_agents, store, slug))
     tick.timing.timed(owned_leases.renew, store, slug, agents, tick.LEASE_MS)
     admitted = list(tick.timing.timed(admitted_agents, store, slug, agents))
+    tick.timing.timed(agent_reads.load, store, slug)
     hub_owned = {agent.name for agent in admitted}
     agents += admitted
     by_task: dict[str, list[int]] = {}
@@ -489,12 +505,7 @@ def _watch_idle(
         tick.timing.timed(tick.elapsed.hold, store, slug, tick.elapsed.IDLE_SINCE, agent.name, agent.idle_ticks)
         tick.timing.timed(store.put_agent, slug, agent)
         return nudged
-    state = tick.idle_state.verdict(
-        observed.state,
-        tick.timing.timed(tick.idle_state.heartbeat, store.redis, slug, agent.name),
-        _holding_wait(store, slug, tick.timing.timed(tick.idle_state.wait, store.redis, slug, agent.name), now_ms),
-        now_ms,
-    )
+    state = _idle_verdict(slug, store, agent.name, observed, now_ms)
     if state in {tick.idle_state.WAITING, tick.idle_state.WORKING}:
         tick.timing.timed(store.put_agent, slug, tick.replace(agent, idle_ticks=0))
         return nudged
@@ -519,7 +530,11 @@ def _watch_idle(
     )
     if tick.timing.timed(tick.resume.recovery_holds, store, slug, agent, now_ms):
         return nudged
-    if idle.idle_ticks >= tick.IDLE_KILL_TICKS and tick._retire_or_stop(slug, runtime, idle, "idle", store):
+    if (
+        idle.idle_ticks >= tick.IDLE_KILL_TICKS
+        and tick.timing.timed(_idle_live_or_cleared, slug, store, idle, observed, now_ms)
+        and tick._retire_or_stop(slug, runtime, idle, "idle", store)
+    ):
         why = (
             f"; outage recovery could not proceed: {tick.timing.timed(tick.resume.recovery_blocker, store, slug, agent)}"
             if pending
@@ -529,6 +544,28 @@ def _watch_idle(
         tick.timing.timed(tick._stop_hive, slug, store, idle, "idle", dropped)
         return nudged + [f"stalled {agent.name}" + dropped + why]
     return nudged
+
+
+def _idle_verdict(slug: str, store: Any, name: str, observed: Any, now_ms: int) -> str:
+    """The idle verdict of the pane ``observed`` with the heartbeat and the holding declared wait of ``name``."""
+    return tick.idle_state.verdict(
+        observed.state,
+        tick.timing.timed(tick.idle_state.heartbeat, store.redis, slug, name),
+        _holding_wait(store, slug, tick.timing.timed(tick.idle_state.wait, store.redis, slug, name), now_ms),
+        now_ms,
+    )
+
+
+def _idle_live_or_cleared(slug: str, store: Any, agent: AgentRecord, observed: Any, now_ms: int) -> bool:
+    """True when ``agent`` is still idle on its heartbeat and wait read live from Redis; otherwise its idle count is
+    saved cleared and False returned, so a beat or wait that landed after the pass read its snapshot keeps the agent,
+    as a read at judgment would have."""
+    with agent_reads.live():
+        state = _idle_verdict(slug, store, agent.name, observed, now_ms)
+    if state in {tick.idle_state.WAITING, tick.idle_state.WORKING}:
+        tick.timing.timed(store.put_agent, slug, tick.replace(agent, idle_ticks=0))
+        return False
+    return True
 
 
 def _holding_wait(store: Any, slug: str, found: Any, now_ms: int) -> Any:

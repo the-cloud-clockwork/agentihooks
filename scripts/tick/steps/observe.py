@@ -11,6 +11,7 @@ from inspect import signature
 from types import MappingProxyType
 from typing import Any
 
+from scripts.swarm import agent_reads
 from scripts.swarm.ledger_client import LedgerOffline
 from scripts.swarm.store import MASTER, SwarmConfig
 from scripts.tick import registry
@@ -370,7 +371,7 @@ def _retire_launch(slug: str, store: Any, runtime: Any, agent: Any, now_ms: int)
 def _acknowledging(slug: str, store: Any, agent: Any) -> bool:
     if agent.lane == MASTER:
         return False
-    raw = store.redis.hget(store.key(slug, "launches"), agent.name)
+    raw = agent_reads.hget(store.redis, store.key(slug, agent_reads.LAUNCHES), agent.name)
     return bool(raw) and json.loads(raw).get("state") in (tick.ACKNOWLEDGING, "launching")
 
 
