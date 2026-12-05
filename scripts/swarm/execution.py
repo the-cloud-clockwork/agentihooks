@@ -188,7 +188,7 @@ class ExecutionRegistry:
         return result
 
     def current_task(self, slug: str, name: str, seat: str | None = None) -> str | None:
-        raw = self.store.redis.hget(self.store.key(slug, "agents"), name)
+        raw = cast(Any, self.store).redis.hget(self.store.key(slug, "agents"), name)
         if raw is None:
             return None
         agent = _record(json.loads(raw))

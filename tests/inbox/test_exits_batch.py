@@ -235,16 +235,19 @@ def test_occupant_replacement_keeps_task_decisions_current(fleet: tuple[Any, Red
     store.drop_agent("sw", gone)
     live = occupy(store, 1, previous_execution_id=previous)
     previous = next(agent.execution_id for agent in store.agents("sw") if agent.name == live)
+    admitted = []
 
     def tasks() -> dict[str, dict[str, str]]:
         store.drop_agent("sw", live)
         current = store.next_name("sw", "eng")
         store.start_execution("sw", AgentRecord(current, "eng", "new", seat="eng-1@sw", hive="m1"), previous)
         store.seats.occupy("eng-1@sw", current, 4)
+        admitted.append(source.send("sender", "eng-1@sw", "new task", task="new").id)
         return {"t1": {"id": "t1", "claimed_by": gone, "state": "claimed"}}
 
     exits.sweep(inbox, "sw", store, tasks)
     assert source.get(item.id).state == "cancelled"
+    assert source.get(admitted[0]).state == "pending"
 
 
 @pytest.mark.feature("exits-sweep-batch-home")
