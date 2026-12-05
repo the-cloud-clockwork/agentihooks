@@ -1,7 +1,7 @@
 import json
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
@@ -17,12 +17,13 @@ pytestmark = pytest.mark.feature("hive-departed-managed-name-recovery")
 
 @pytest.fixture
 def member(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    from scripts.hive import commands, registry
+    from scripts.hive import registry
+    from scripts.swarm import commands
     from scripts.swarm_v2.runtime import process
 
     monkeypatch.setattr("socket.gethostname", lambda: "current-pod")
     monkeypatch.setattr(commands, "hive_id", lambda: "owning-hive")
-    monkeypatch.setattr(daemon.time, "time", lambda: 1000)
+    monkeypatch.setattr(daemon.time, "time", lambda: 1300)
     monkeypatch.setattr(process, "started_ms", lambda: 900_001)
     rig.members = {"current-pod": {"heartbeat_at": 1_000_000}}
     monkeypatch.setattr(registry, "show", lambda *args: {"members": rig.members})
@@ -92,7 +93,7 @@ def test_a_departed_managed_member_releases_its_record_task_and_slot_within_two_
     report = daemon.execution_report(member.store.redis, agent.hive, member.runner)
     member.store.redis.sadd(registry.INDEX, agent.hive)
     member.store.redis.set(reports.key(agent.hive), json.dumps(report))
-    bus = memory.open_bus(BusConfig())
+    bus = cast(Any, memory.open_bus(BusConfig()))
     returned = Mock()
     try:
         event = Envelope(
@@ -116,7 +117,7 @@ def test_a_departed_managed_member_releases_its_record_task_and_slot_within_two_
         execution_events.started(bus, event)
         bus.state("spoke-work").create("claim", json.dumps({"state": "started", "claim_revision": 1}).encode())
         life = lifecycle.Lifecycle(bus, member.store, ledger, release=returned)
-        repair = reconciler.Reconciler(bus, store=member.store, lifecycle=life, clock=lambda: 1_000_000)
+        repair = reconciler.Reconciler(bus, store=member.store, lifecycle=life, clock=lambda: 1_300_000)
 
         repair.poll()
         repair.poll()
