@@ -88,14 +88,19 @@ jobs:
     - name: Run focused statistics protections
       if: matrix.case == 'after'
       working-directory: engine
-      run: python -m pytest tests/test_ci_mutation_startup.py tests/test_ci_mutation_inline_stats.py tests/test_ci_mutation_stats_cache.py tests/test_ci_mutation_cache_presence.py tests/test_ci_mutation_main.py tests/ci_mutation/test_stats_save_trim.py -q
+      run: python -m pytest tests/test_ci_mutation_startup.py tests/test_ci_mutation_inline_stats.py tests/test_ci_mutation_stats_cache.py tests/test_ci_mutation_cache_presence.py tests/test_ci_mutation_main.py tests/test_ci_mutation_scope.py -q
     - name: Download the retained two statistics parts
       uses: actions/download-artifact@v8.0.2
       with:
-        name: mutation-stats-0
-        path: probe-parts
-        run-id: 47078566340
+        name: mutation-stats-cost-before
+        path: retained-parts
+        run-id: 47146897608
         github-token: ${{ github.token }}
+    - name: Restore the unchanged replay result arrays
+      run: |
+        mkdir -p probe-parts/group-0
+        cp retained-parts/benchmark/part-0/result.json probe-parts/group-0/part-0.json
+        cp retained-parts/benchmark/part-1/result.json probe-parts/group-0/part-1.json
     - name: Restore the unchanged inline cache
       uses: actions/download-artifact@v8.0.2
       with:
