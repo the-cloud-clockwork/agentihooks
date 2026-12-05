@@ -1,0 +1,132 @@
+"""The page relay tick step shows the operator's pending items from this swarm on the ledger page and closes them,
+reading only the pending items however many closed items the operator's inbox holds."""
+
+from typing import Any
+
+import fakeredis
+import pytest
+from redis.client import Pipeline
+
+from scripts.inbox.store import InboxStore, Item
+from scripts.swarm import delivery
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+
+pytestmark = pytest.mark.unit
+
+SLUG = "sw"
+
+
+class Page:
+    """A ledger page that records every chat line and entry comment the relay posts, in order."""
+
+    def __init__(self) -> None:
+        self.posts: list[tuple[str, str, str, str]] = []
+
+    def relay(self, slug: str, text: str, by: str, op_id: str = "", reply_to: str = "") -> None:
+        assert slug == SLUG
+        self.posts.append(("chat", op_id, by, text))
+
+    def relay_comment(self, slug: str, entry: str, text: str, by: str, op_id: str, reply_to: str = "") -> None:
+        assert slug == SLUG
+        self.posts.append((entry, op_id, by, text))
+
+
+def swarm() -> RedisStore:
+    """A swarm sw with two engineers, a ci agent and a seated master, on its own fake Redis."""
+    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store.create(SwarmConfig(SLUG, "/repo", 2, 1))
+    for name, lane, pane in (("sw-eng-1", "eng", "p1"), ("sw-eng-2", "eng", "p2"), ("sw-ci-1", "ci", "p3")):
+        store.put_agent(SLUG, AgentRecord(name, lane, "t", pane_id=pane))
+    store.put_agent(SLUG, AgentRecord("sw-master-1", "master", "master", pane_id="pm", seat=f"master@{SLUG}"))
+    store.seats.occupy(f"master@{SLUG}", "sw-master-1", 1)
+    return store
+
+
+def mixed(store: RedisStore) -> tuple[InboxStore, dict[str, Item]]:
+    """An operator inbox holding pending items from this swarm, a departed agent, another swarm and a stranger, an
+    answer on a ledger entry, and done and cancelled items."""
+    box = InboxStore(store.redis)
+    box.about("op-1", "phases/p1")
+    asked = box.send("operator", "sw-master-1", "is the phase done", item_id="op-1")
+    departed = store.names.next(SLUG, "eng")
+    store.create(SwarmConfig("elsewhere", "/repo", 1, 1))
+    items = {
+        "swarm": box.send("sw-eng-1", "operator", "the slow job is fixed"),
+        "done": box.send("sw-eng-2", "operator", "already answered"),
+        "foreign": box.send(store.names.next("elsewhere", "eng"), "operator", "from another swarm"),
+        "cancelled": box.send("sw-ci-1", "operator", "withdrawn before it was shown"),
+        "departed": box.send(departed, "operator", "handed off before any branch existed"),
+        "stranger": box.send("someone-else", "operator", "not from this swarm"),
+        "answer": box.reply(asked.id, "sw-master-1", "the phase is done"),
+    }
+    box.close(items["done"].id, "operator", "done", "answered elsewhere")
+    box.close(items["cancelled"].id, "operator", "cancel", "withdrawn")
+    return box, items
+
+
+def every_item_rule(box: InboxStore, agents: list[AgentRecord]) -> list[str]:
+    """The items the relay shows by the rule over every item ever sent to the operator: pending, and sent by one of
+    the swarm's agents or by a name of this swarm."""
+    names = {agent.name for agent in agents}
+    shown: list[str] = []
+    for item in box.inbox("operator"):
+        sender = box.names.resolve(item.sender)
+        if item.state == "pending" and (sender in names or box.names.slug_of(sender) == SLUG):
+            shown.append(item.id)
+    return shown
+
+
+@pytest.mark.feature("swarm-tick-host-page-relay")
+def test_page_relay_matches_the_every_item_rule_over_a_mixed_inbox() -> None:
+    store = swarm()
+    box, items = mixed(store)
+    agents = store.agents(SLUG)
+    expected = every_item_rule(box, agents)
+    before = {item.id: box.get(item.id).state for item in items.values()}
+    page = Page()
+    assert delivery.relay_to_page(box, SLUG, agents, page) == 3
+    assert expected == [items[name].id for name in ("swarm", "departed", "answer")]
+    assert [op_id for _, op_id, _, _ in page.posts] == expected
+    assert page.posts[-1] == ("phases/p1", items["answer"].id, "sw-master-1", "the phase is done")
+    after = {item.id: box.get(item.id).state for item in items.values()}
+    assert after == before | dict.fromkeys(expected, "done")
+    assert all(box.get(item_id).reason == "shown on the ledger page" for item_id in expected)
+    assert delivery.relay_to_page(box, SLUG, agents, page) == 0
+
+
+def relay_trips(closed: int) -> tuple[int, int, list[str]]:
+    """Relay two pending swarm items next to ``closed`` closed items, answering the count shown, the Redis round
+    trips of the relay and the texts posted."""
+    store = swarm()
+    box = InboxStore(store.redis)
+    for number in range(closed):
+        item = box.send(("sw-eng-1", "someone-else")[number % 2], "operator", f"closed note {number}")
+        box.close(item.id, "operator", ("done", "cancel")[number % 2], "settled")
+    box.send("sw-eng-1", "operator", "the slow job is fixed")
+    box.send("sw-eng-2", "operator", "the docs are merged")
+    box.pending_items("operator")
+    agents = store.agents(SLUG)
+    page = Page()
+    trips: list[str] = []
+    direct, batched = store.redis.execute_command, Pipeline.execute
+
+    def command(*args: Any, **kwargs: Any) -> Any:
+        trips.append(str(args[0]))
+        return direct(*args, **kwargs)
+
+    def pipeline(pipe: Pipeline, *args: Any, **kwargs: Any) -> Any:
+        trips.append("pipeline")
+        return batched(pipe, *args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(store.redis, "execute_command", command)
+        patch.setattr(Pipeline, "execute", pipeline)
+        shown = delivery.relay_to_page(box, SLUG, agents, page)
+    return shown, len(trips), [text for _, _, _, text in page.posts]
+
+
+@pytest.mark.feature("swarm-tick-host-page-relay")
+def test_page_relay_round_trips_do_not_grow_with_closed_operator_items() -> None:
+    fresh, history = relay_trips(0), relay_trips(150)
+    assert fresh[0] == 2 and fresh[2] == ["the slow job is fixed", "the docs are merged"]
+    assert history == fresh
