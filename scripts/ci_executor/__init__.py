@@ -3,6 +3,7 @@ import json
 from copy import deepcopy
 from typing import Any, cast
 
+from .authority import Authority, authorized
 from .steps import ActionStep as ActionStep
 from .steps import CheckoutStep as CheckoutStep
 from .steps import Recipe as Recipe
@@ -10,7 +11,8 @@ from .steps import Revision as Revision
 from .steps import RunStep as RunStep
 from .steps import render_steps as render_steps
 
-RECIPE_NAMES = ("command", "toolchain", "comparison", "composites")
+RECIPE_NAMES = ("command", "toolchain", "comparison", "composites", "registry", "credentials")
+SONAR = ("SONAR_HOST_URL", "SONAR_TOKEN")
 
 
 def recipe(name: str) -> Recipe:
@@ -54,6 +56,26 @@ def recipe(name: str) -> Recipe:
                 command,
             ),
         ),
+        "registry": Recipe(
+            "registry",
+            (
+                ActionStep(
+                    "docker/login-action@v3",
+                    {
+                        "registry": "ghcr.io",
+                        "username": "${{ github.actor }}",
+                        "password": "${{ secrets.GITHUB_TOKEN }}",
+                    },
+                ),
+                command,
+            ),
+            Authority("write-packages"),
+        ),
+        "credentials": Recipe(
+            "credentials",
+            (RunStep(command.run, {**command.env, **{name: "${{ secrets." + name + " }}" for name in SONAR}}),),
+            Authority("read", frozenset(SONAR)),
+        ),
     }
     if name not in RECIPE_NAMES:
         raise ValueError(f"Unknown protected recipe: {name}")
@@ -91,7 +113,13 @@ def candidate_contract() -> dict[str, Any]:
             "timeout-minutes": execute["timeout-minutes"],
             "steps": render_steps(recipe(name)),
         }
-    return contract
+    return authorized(
+        contract,
+        {
+            "execute": recipe("command").authority,
+            **{"execute_" + name: recipe(name).authority for name in RECIPE_NAMES[1:]},
+        },
+    )
 
 
 def candidate_digest() -> str:

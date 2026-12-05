@@ -34,6 +34,8 @@ EXECUTOR = f"the-cloud-clockwork/agentihooks/.github/workflows/{EXECUTOR_FILE}@r
 EXECUTOR_INPUTS = frozenset({"pool", "command"})
 EXECUTOR_SECRETS = ("TCC_CI_CLIENT_ID", "TCC_CI_APP_PRIVATE_KEY")
 ADMITTED_RUNNER = "${{ needs.admission.outputs.runner }}"
+DEFAULT_GRANT = {"contents": "read", "packages": "read"}
+LEVELS = {"read": 1, "write": 2}
 ORGANIZATION = "the-cloud-clockwork"
 REPOSITORIES = frozenset({f"{ORGANIZATION}/agentihooks", f"{ORGANIZATION}/agentibrain-kernel"})
 APPS = {"agenticore-app[bot]": 265009420, "tcc-main-ci[bot]": 339839781}
@@ -323,21 +325,46 @@ def _calls_executor(uses: str) -> bool:
 
 
 def _executor_call(job: dict[Any, Any]) -> bool:
-    from scripts.ci_executor import RECIPE_NAMES
+    from scripts.ci_executor import RECIPE_NAMES, recipe
 
     called = job.get("with")
     if job.get("uses") != EXECUTOR or not isinstance(called, dict):
         return False
     inputs = cast(dict[Any, Any], called)
-    secrets = {name: "${{ secrets." + name + " }}" for name in EXECUTOR_SECRETS}
-    return (
+    selected = inputs.get("recipe", "command")
+    if not (
         frozenset(inputs) in (EXECUTOR_INPUTS, EXECUTOR_INPUTS | {"recipe"})
         and isinstance(inputs["command"], str)
-        and isinstance(inputs.get("recipe", "command"), str)
-        and inputs.get("recipe", "command") in RECIPE_NAMES
+        and isinstance(selected, str)
+        and selected in RECIPE_NAMES
         and inputs["pool"] in tuple(CLASS_POOLS)
-        and job.get("secrets") in ("inherit", secrets)
-    )
+    ):
+        return False
+    names = (*EXECUTOR_SECRETS, *sorted(recipe(selected).authority.secrets))
+    return job.get("secrets") == {name: "${{ secrets." + name + " }}" for name in names}
+
+
+def covers(granted: object, needed: Mapping[str, str]) -> bool:
+    if granted is None:
+        granted = DEFAULT_GRANT
+    if granted in ("read-all", "write-all"):
+        granted = {scope: str(granted).removesuffix("-all") for scope in needed}
+    if not isinstance(granted, dict):
+        return False
+    scopes = cast(dict[Any, Any], granted)
+    return all(LEVELS.get(str(scopes.get(scope)), 0) >= LEVELS[level] for scope, level in needed.items())
+
+
+def _call_problems(key: str, job: dict[Any, Any], inherited: object) -> list[str]:
+    from scripts.ci_executor import recipe
+
+    if not _executor_call(job):
+        return [f"{key}: protected execution is called only at {EXECUTOR} with a class pool and the App secrets"]
+    needed = recipe(cast(dict[Any, Any], job["with"]).get("recipe", "command")).authority.permissions
+    if covers(job.get("permissions", inherited), needed):
+        return []
+    grant = ", ".join(f"{scope} {level}" for scope, level in sorted(needed.items()))
+    return [f"{key}: protected execution needs the caller to grant {grant}"]
 
 
 def _executor_job(file: str, job: dict[Any, Any]) -> bool:
@@ -358,10 +385,11 @@ def _executor_problems(workflows: dict[str, dict[Any, Any]]) -> list[str]:
                 f"{EXECUTOR_FILE}: protected execution may only run the admitted runner on the admitted commit"
             )
     return problems + [
-        f"{file}/{name}: protected execution is called only at {EXECUTOR} with a class pool and the App secrets"
+        problem
         for file, workflow in workflows.items()
         for name, job in workflow.get("jobs", {}).items()
-        if _calls_executor(job.get("uses", "")) and not _executor_call(job)
+        if _calls_executor(job.get("uses", ""))
+        for problem in _call_problems(f"{file}/{name}", job, workflow.get("permissions"))
     ]
 
 

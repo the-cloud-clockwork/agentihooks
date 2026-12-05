@@ -1,20 +1,16 @@
 import json
 import re
 from copy import deepcopy
-from importlib import import_module
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 import yaml
 
-from scripts import ci_runner_trust
+from scripts import ci_executor, ci_runner_trust
+from scripts.ci_executor import authority, report
 
 pytestmark = pytest.mark.unit
-
-ci_executor = import_module("scripts.ci_executor")
-authority = import_module("scripts.ci_executor.authority")
-report = import_module("scripts.ci_executor.report")
 
 ROOT = Path(__file__).resolve().parents[1]
 ACTORS = ["nestorcolt", "agenticore-app[bot]", "tcc-main-ci[bot]"]

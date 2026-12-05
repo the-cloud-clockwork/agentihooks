@@ -1,0 +1,266 @@
+import json
+import re
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
+from typing import Any, cast
+
+from scripts.ci_runner_trust import ADMITTED_RUNNER, CLASS_POOLS, EXECUTOR_SECRETS, QUEUE_POOLS
+
+PROFILES: dict[str, dict[str, str]] = {
+    "read": {"contents": "read"},
+    "read-actions": {"actions": "read", "contents": "read"},
+    "read-pull-requests": {"actions": "read", "contents": "read", "pull-requests": "read"},
+    "dispatch": {"actions": "write"},
+    "write-actions": {"actions": "write", "contents": "read"},
+    "write-checks": {"checks": "write", "contents": "read"},
+    "write-contents": {"contents": "write"},
+    "write-issues": {"contents": "read", "issues": "write"},
+    "write-packages": {"contents": "read", "packages": "write"},
+}
+APPS = {"TCC_CI_CLIENT_ID": "TCC_CI_APP_PRIVATE_KEY", "AGENTICORE_APP_ID": "AGENTICORE_APP_PRIVATE_KEY"}
+SECRETS = frozenset(
+    {
+        *APPS,
+        *APPS.values(),
+        "CF_ACCESS_CLIENT_ID",
+        "CF_ACCESS_CLIENT_SECRET",
+        "CHANGELOG_LITELLM_KEY",
+        "CI_LAB_FLAKES_ACCESS_KEY",
+        "CI_LAB_FLAKES_BUCKET",
+        "CI_LAB_FLAKES_ENDPOINT",
+        "CI_LAB_FLAKES_SECRET_KEY",
+        "DOCS_SANITY_KEYWORDS",
+        "SONAR_HOST_URL",
+        "SONAR_READ_TOKEN",
+        "SONAR_TOKEN",
+    }
+)
+TOKEN = "GITHUB_TOKEN"
+ADMISSION = "admission"
+ADMITTED_POOLS = tuple(sorted({*CLASS_POOLS.values(), *QUEUE_POOLS.values()}))
+TRUSTED = (
+    "contains(fromJSON('"
+    + json.dumps(list(ADMITTED_POOLS), separators=(",", ":"))
+    + "'), needs.admission.outputs.runner)"
+)
+ADMISSION_OUTPUTS = {
+    **{name: "${{ steps.admit.outputs." + name + " }}" for name in ("runner", "repository", "commit")},
+    **{name: "${{ steps.select.outputs." + name + " }}" for name in ("recipe", "base")},
+}
+ADMISSION_BINDINGS = sorted(
+    (secret, f"steps.token.with.{target}") for secret, target in zip(EXECUTOR_SECRETS, ("client-id", "private-key"))
+)
+ADMISSION_SCOPE = {"permission-contents": "read", "permission-members": "read", "permission-pull-requests": "read"}
+MINT = "actions/create-github-app-token@"
+MENTION = re.compile(r"\bsecrets\b|\bgithub\.token\b")
+EXACT = re.compile(r"\$\{\{ (?:secrets\.([A-Za-z_][A-Za-z0-9_]*)|github\.token) \}\}")
+Route = tuple[str | int, ...]
+
+
+@dataclass(frozen=True)
+class Binding:
+    secret: str
+    place: str
+
+
+@dataclass(frozen=True)
+class Authority:
+    profile: str = "read"
+    secrets: frozenset[str] = frozenset()
+
+    def __post_init__(self) -> None:
+        if self.profile not in PROFILES:
+            raise ValueError(f"{self.profile} is not a protected permission profile")
+        if not self.secrets <= SECRETS:
+            raise ValueError(f"{', '.join(sorted(self.secrets - SECRETS))} is outside the named secret catalogue")
+
+    @property
+    def permissions(self) -> dict[str, str]:
+        return dict(PROFILES[self.profile])
+
+    @property
+    def privileged(self) -> bool:
+        return "write" in PROFILES[self.profile].values() or bool(self.secrets)
+
+
+def _mapping(node: object) -> dict[Any, Any]:
+    return cast(dict[Any, Any], node) if isinstance(node, dict) else {}
+
+
+def _strings(node: object, route: Route) -> Iterator[tuple[Route, str]]:
+    if isinstance(node, str):
+        yield route, node
+    elif isinstance(node, dict):
+        for key, value in cast(dict[Any, Any], node).items():
+            yield from _strings(value, (*route, str(key)))
+    elif isinstance(node, list):
+        for index, value in enumerate(cast(list[Any], node)):
+            yield from _strings(value, (*route, index))
+
+
+def _steps(job: Mapping[Any, Any]) -> list[dict[Any, Any]]:
+    steps = job.get("steps")
+    return [_mapping(step) for step in cast(list[Any], steps)] if isinstance(steps, list) else []
+
+
+def _place(job: Mapping[Any, Any], route: Route) -> str:
+    parts = [str(part) for part in route]
+    if len(route) > 1 and route[0] == "steps" and isinstance(route[1], int):
+        parts[1] = str(_steps(job)[route[1]].get("id") or route[1])
+    return ".".join(parts)
+
+
+def _references(job: Mapping[Any, Any]) -> tuple[list[Binding], list[str]]:
+    bindings: list[Binding] = []
+    stray: list[str] = []
+    for route, text in _strings(job, ()):
+        if MENTION.search(text) is None:
+            continue
+        match = EXACT.fullmatch(text)
+        if match and len(route) == 4 and route[0] == "steps" and route[2] in ("env", "with"):
+            bindings.append(Binding(match.group(1) or TOKEN, _place(job, route)))
+        else:
+            stray.append(_place(job, route))
+    return bindings, stray
+
+
+def profile_of(permissions: object) -> str | None:
+    return next((name for name, profile in PROFILES.items() if permissions == profile), None)
+
+
+def authority_of(job: Mapping[Any, Any], inherited: object) -> Authority | None:
+    profile = profile_of(job.get("permissions", inherited))
+    secrets = frozenset(binding.secret for binding in _references(job)[0]) - {TOKEN}
+    if profile is None or not secrets <= SECRETS:
+        return None
+    return Authority(profile, secrets)
+
+
+def guard(condition: str) -> str:
+    return "${{ (" + condition.removeprefix("${{ ").removesuffix(" }}") + ") && " + TRUSTED + " }}"
+
+
+def _enclosed(text: str) -> bool:
+    depth = 0
+    quoted = False
+    for index, char in enumerate(text):
+        if char == "'":
+            quoted = not quoted
+        elif char in "()" and not quoted:
+            depth += 1 if char == "(" else -1
+            if depth == 0 and index < len(text) - 1:
+                return False
+    return text.startswith("(") and depth == 0 and not quoted
+
+
+def _guarded(condition: object) -> bool:
+    if not isinstance(condition, str):
+        return False
+    body = condition[4:-3] if condition.startswith("${{ ") and condition.endswith(" }}") else condition
+    head = body.removesuffix(" && " + TRUSTED)
+    return body == TRUSTED or (head != body and _enclosed(head))
+
+
+def _behind_guard(job: Mapping[Any, Any]) -> bool:
+    needs = job.get("needs")
+    after = needs == ADMISSION or (isinstance(needs, list) and ADMISSION in cast(list[Any], needs))
+    return after and job.get("runs-on") == ADMITTED_RUNNER and _guarded(job.get("if"))
+
+
+def _named(value: object) -> str | None:
+    match = EXACT.fullmatch(value) if isinstance(value, str) else None
+    return match.group(1) if match else None
+
+
+def _minted(step: Mapping[Any, Any]) -> bool:
+    inputs = _mapping(step.get("with"))
+    scope = {str(value) for key, value in inputs.items() if str(key).startswith("permission-")}
+    pair = (_named(inputs.get("client-id", inputs.get("app-id"))), _named(inputs.get("private-key")))
+    return bool(scope) and scope <= {"read", "write"} and pair in APPS.items()
+
+
+def _admission_problems(job: Mapping[Any, Any], bindings: list[Binding]) -> list[str]:
+    outputs = _mapping(job.get("outputs"))
+    token = next((step for step in _steps(job) if step.get("id") == "token"), dict[Any, Any]())
+    scope = {
+        str(key): value for key, value in _mapping(token.get("with")).items() if str(key).startswith("permission-")
+    }
+    reached = [_place(job, route) for route, text in _strings(job, ()) if "steps.token." in text]
+    checks = (
+        (outputs.items() <= ADMISSION_OUTPUTS.items(), "admission outputs only its decision and its selected recipe"),
+        (
+            sorted((binding.secret, binding.place) for binding in bindings) == ADMISSION_BINDINGS,
+            "admission binds only the App pair to its token step",
+        ),
+        (scope == ADMISSION_SCOPE, "the admission token stays read only"),
+        (reached == ["steps.admit.env.GH_TOKEN"], "the admission token reaches only the admission decision"),
+    )
+    return [f"{ADMISSION}: {message}" for held, message in checks if not held]
+
+
+def _execution_problems(name: str, job: Mapping[Any, Any], held: Authority | None) -> list[str]:
+    problems: list[str] = []
+    if (held is None or held.privileged) and not _behind_guard(job):
+        problems.append(f"{name}: secret or write authority runs only behind the trusted admission guard")
+    if not all(_minted(step) for step in _steps(job) if str(step.get("uses", "")).startswith(MINT)):
+        problems.append(f"{name}: an execution App token comes from an existing App pair and names its permissions")
+    return problems
+
+
+def _job_problems(name: str, job: Mapping[Any, Any], inherited: object, declared: frozenset[str]) -> list[str]:
+    if "uses" in job:
+        return [f"{name}: protected execution makes no nested reusable call"]
+    bindings, stray = _references(job)
+    problems: list[str] = (
+        []
+        if profile_of(job.get("permissions", inherited))
+        else [f"{name}: its permissions are not a protected profile"]
+    )
+    problems += [f"{name}: secrets reach only a step env or input by exact reference at {place}" for place in stray]
+    problems += [
+        f"{name}: {binding.secret} is not declared by the protected workflow"
+        for binding in bindings
+        if binding.secret not in declared | {TOKEN}
+    ]
+    if name == ADMISSION:
+        return problems + _admission_problems(job, bindings)
+    return problems + _execution_problems(name, job, authority_of(job, inherited))
+
+
+def contract_problems(contract: Mapping[Any, Any]) -> list[str]:
+    workflow = {"on" if key is True else key: value for key, value in contract.items()}
+    declared = frozenset(
+        str(name) for name in _mapping(_mapping(_mapping(workflow.get("on")).get("workflow_call")).get("secrets"))
+    )
+    inherited = workflow.get("permissions")
+    problems: list[str] = (
+        [] if inherited == PROFILES["read"] else ["workflow: the workflow token defaults to the read profile"]
+    )
+    problems += [f"workflow: {name} is outside the named secret catalogue" for name in sorted(declared - SECRETS)]
+    problems += [
+        "workflow: secrets reach only a step env or input by exact reference at "
+        + ".".join(str(part) for part in route)
+        for route, text in _strings({key: value for key, value in workflow.items() if key != "jobs"}, ())
+        if MENTION.search(text)
+    ]
+    for name, job in _mapping(workflow.get("jobs")).items():
+        problems += _job_problems(str(name), _mapping(job), inherited, declared)
+    return problems
+
+
+def authorized(contract: dict[str, Any], authorities: Mapping[str, Authority]) -> dict[str, Any]:
+    jobs = cast(dict[str, dict[str, Any]], contract["jobs"])
+    declared = cast(dict[str, Any], contract["on"]["workflow_call"]["secrets"])
+    for name, held in authorities.items():
+        jobs[name]["permissions"] = held.permissions
+        if held.privileged:
+            jobs[name]["if"] = guard(str(jobs[name]["if"]))
+        declared.update({secret: {"required": False} for secret in sorted(held.secrets)})
+    problems = contract_problems(contract) + [
+        f"{name}: its steps hold other secrets than its recipe declares"
+        for name, held in authorities.items()
+        if authority_of(jobs[name], contract["permissions"]) != held
+    ]
+    if problems:
+        raise ValueError("; ".join(problems))
+    return contract

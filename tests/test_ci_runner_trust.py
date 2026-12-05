@@ -11,7 +11,6 @@ import urllib.request
 from collections.abc import Callable
 from email.message import Message
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from importlib import import_module
 from pathlib import Path
 from typing import Any, cast
 
@@ -19,6 +18,7 @@ import pytest
 import yaml
 
 from scripts import ci_executor, ci_runner_trust
+from scripts.ci_executor import authority
 
 pytestmark = pytest.mark.unit
 
@@ -876,18 +876,18 @@ def test_the_installed_execution_token_is_read_only_and_holds_no_secret() -> Non
 
 @pytest.mark.feature("protected-execution-named-secrets")
 def test_a_fork_falls_back_to_a_runner_no_secret_or_write_job_accepts() -> None:
-    authority = import_module("scripts.ci_executor.authority")
     fork = source(payload={"pull_request": pull(7, "nestorcolt", head="someone/agentihooks")})
     assert decide(fork) == (ci_runner_trust.HOSTED, f"pull request 7 comes from outside {REPOSITORY}")
     assert ci_runner_trust.HOSTED not in authority.ADMITTED_POOLS
     contract = ci_executor.candidate_contract()
-    privileged = {
-        name: job["if"]
+    held = {
+        name: authority.authority_of(job, contract["permissions"])
         for name, job in contract["jobs"].items()
-        if name != "admission" and authority.authority_of(job, contract["permissions"]).privileged
+        if name != "admission"
     }
-    assert sorted(privileged) == ["execute_credentials", "execute_registry"]
-    assert all(condition.endswith(f" && {authority.TRUSTED} }}}}") for condition in privileged.values())
+    privileged = sorted(name for name, value in held.items() if value is None or value.privileged)
+    assert privileged == ["execute_credentials", "execute_registry"]
+    assert all(contract["jobs"][name]["if"].endswith(f" && {authority.TRUSTED} }}}}") for name in privileged)
 
 
 @pytest.mark.feature("runner-trust-executor-contract")
@@ -1079,7 +1079,7 @@ def test_a_malformed_call_reports_its_shape_before_its_ceiling() -> None:
     ],
 )
 def test_covers_grades_every_scope_at_its_level(grant: object, needed: dict[str, str], covered: bool) -> None:
-    assert import_module("scripts.ci_runner_trust").covers(grant, needed) is covered
+    assert ci_runner_trust.covers(grant, needed) is covered
 
 
 @pytest.mark.feature("runner-trust-executor-calls")
