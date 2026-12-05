@@ -34,6 +34,6 @@ def test_send_message_reaches_every_live_agent_through_the_inbox_and_never_chat(
     inbox = InboxStore(store.redis)
     for agent in store.agents("sw"):
         address = agent.seat if agent.lane == "master" else agent.name
-        [item] = [i for i in inbox.inbox(address) if not i.fyi]
+        [item] = [i for i in inbox.inbox(address) if not i.fyi and not i.ref.startswith("sw:master-loop:")]
         assert (item.sender, item.text) == ("operator", "pause new work for a moment")
     assert sorted(json.loads(capsys.readouterr().out)["sent"]) == live and len(live) == 3

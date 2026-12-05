@@ -21,6 +21,7 @@ from scripts.swarm_ledger.api.client import ResourceClient
 from scripts.swarm_ledger.api.errors import APIError
 from scripts.swarm_ledger.repository import sqlite as store
 from tests.swarm.test_merge_queue_priority import URL
+from tests.swarm.test_merge_queue_priority import unlimited_admission as unlimited_admission
 from tests.swarm.test_queue_priority import priority
 from tests.swarm_ledger.api_fakes import as_services
 
