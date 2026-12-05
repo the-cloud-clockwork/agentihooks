@@ -18,6 +18,7 @@ ROOT = primary(Path(__file__).resolve().parents[2])
 COMPOSE_FILE = ROOT / "deploy" / "compose" / "ledger.yaml"
 SERVICE = "ledger"
 ADOPTED_SERVICE = "swarm"
+IMAGE_SERVICES = (ADOPTED_SERVICE, "api", "controller")
 TIMEOUT_S = 120
 ERROR_KEPT = 200
 
@@ -48,10 +49,12 @@ def used(
     return shared and which("docker") is not None and compose_file.is_file()
 
 
-def _compose(action: list[str], folder: Path, environ: dict, run: Run) -> str:
+def _compose(
+    action: list[str], folder: Path, environ: dict, run: Run, services: tuple[str, ...] = (ADOPTED_SERVICE,)
+) -> str:
     if adopted(folder, environ):
         stack_init = ports.swarm().stack_init
-        argv, env = stack_init.compose(stack_init.stack_home(environ), *action, ADOPTED_SERVICE), environ
+        argv, env = stack_init.compose(stack_init.stack_home(environ), *action, *services), environ
     elif recorded := adoption(environ):
         return f"the swarm stack adopts {recorded}, not {folder}; the legacy ledger service stays down"
     else:
@@ -79,9 +82,10 @@ def _legacy(action: list[str], folder: Path, environ: dict) -> tuple[list[str], 
 
 
 def start(folder: Path, environ: dict = os.environ, run: Run = subprocess.run) -> str:
-    """Pull the service image, then bring the service up; a failed pull still starts the local image."""
-    _compose(["pull"], folder, environ, run)
-    return _compose(["up", "-d"], folder, environ, run)
+    """Pull the service image, then bring the service up; a failed pull still starts the local image. An adopted stack
+    pulls and brings up every service on the shared swarm image, so none keeps the image it was created from."""
+    _compose(["pull"], folder, environ, run, IMAGE_SERVICES)
+    return _compose(["up", "-d"], folder, environ, run, IMAGE_SERVICES)
 
 
 def stop(folder: Path, environ: dict = os.environ, run: Run = subprocess.run) -> str:
