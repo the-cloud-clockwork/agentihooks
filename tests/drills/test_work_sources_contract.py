@@ -251,7 +251,7 @@ def test_publications_and_started_records_keep_complete_identity() -> None:
 
 @pytest.mark.feature("drill-work-ledger")
 @pytest.mark.parametrize(
-    "change", [{}, {"swarm": "other"}, {"key": "other"}, {"version": 3}, {"type": "execution.started"}]
+    "change", [{}, {"swarm": "other"}, {"key": "unmatched"}, {"version": 4}, {"type": "execution.started"}]
 )
 def test_exit_settlement_changes_only_the_matching_execution(change: dict[str, Any]) -> None:
     records = [
