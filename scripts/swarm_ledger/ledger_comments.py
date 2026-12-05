@@ -106,7 +106,7 @@ def post_status(
     elif mine["text"] != text or (attachments is not None and mine.get("attachments") != attachments):
         from ledger_core import text_diff
 
-        ctx.record(by, "comment edited", target, id=mine["id"], diff=text_diff(mine["text"], text))
+        ctx.record(by, "comment edited", target, id=mine["id"], op=entry_id, diff=text_diff(mine["text"], text))
         mine.update(text=text, edited_at=ctx.at)
         if attachments is not None:
             mine["attachments"] = attachments

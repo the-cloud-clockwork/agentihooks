@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from itertools import takewhile
 from typing import Any, cast
 from urllib.parse import unquote
 
@@ -237,13 +238,26 @@ def answer(
     rows: list[Doc] | None, operations: list[Doc], rejected: list[str], meta: Doc, screen: ledger_task_duplicates.Screen
 ) -> Doc:
     warnings: list[str] = [*meta.get("warnings", [])[:20], *screen.warnings.values()]
+    replaced = amended(operations, meta)
     reply: Doc = {
         **({"tasks": rows} if rows is not None else {}),
         "applied": [op["id"] for op in operations if op["id"] not in rejected],
         "rejected": rejected,
+        **({"amended": replaced} if replaced else {}),
         "_meta": {"rev": meta["rev"], "warnings": [warning[:1000] for warning in warnings]},
     }
     return bounded_ack(reply)
+
+
+def amended(operations: list[Doc], meta: Doc) -> dict[str, str]:
+    """The comment each op of this write amended in place instead of adding a row, by op id."""
+    sent = {op["id"] for op in operations}
+    written = takewhile(lambda event: event.get("rev") == meta["rev"], reversed(meta.get("events", [])))
+    return {
+        event["op"]: event["id"]
+        for event in written
+        if event.get("kind") == "comment edited" and event.get("op") in sent
+    }
 
 
 def bounded_ack(reply: dict) -> dict:
