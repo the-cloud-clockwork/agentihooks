@@ -1,0 +1,10 @@
+{
+  "id": "pr-sonar-text-threads-fit-cpu-quota",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-sonar-light-threads",
+  "behaviour": "Pull request Sonar text and secrets analysis uses the runner CPU quota as its thread count. Other events keep their text thread default, and all events preserve Python threads and pull request identity arguments.",
+  "seam": "The SonarQube Scan shell step and its scanner argument array",
+  "tests": [
+    "tests/test_ci_sonar_speed.py::test_text_threads_follow_cpu_quota_only_on_pull_requests"
+  ]
+}
