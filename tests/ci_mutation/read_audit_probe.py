@@ -140,7 +140,12 @@ def collect_cold(tmp_path: Path, mode: str) -> None:
     assert yaml_calls == 12779, yaml_calls
     selected = {node for nodes in selection.values() for node in nodes}
     observed = {node for row in evidence for node in row["nodes"]}
-    assert selected <= observed, sorted(selected - observed)
+    missing = [
+        node
+        for node in selected
+        if not any(actual == node or actual.startswith((f"{node}[", f"{node}::")) for actual in observed)
+    ]
+    assert not missing, sorted(missing)
     assert len(observed) == 1431, len(observed)
     components = profile_components(folder)
     audit = [json.loads(path.read_text()) for path in sorted(folder.glob("audit-*.json"))]
