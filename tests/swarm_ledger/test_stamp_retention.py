@@ -1,5 +1,6 @@
 """Writes drop the stamps of items closed over a week ago and keep every other stamp."""
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -202,3 +203,68 @@ def test_the_narrow_claim_write_drops_no_stamp_and_the_next_full_write_does(
     assert "tasks/t1/done" in repo.read(LARGE, "_meta.stamps")["_meta"]["stamps"]
     repo.apply_ops(LARGE, ops=[CHAT])
     assert "tasks/t1/done" not in repo.read(LARGE, "_meta.stamps")["_meta"]["stamps"]
+
+
+def seeded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, expired: int, kept: int
+) -> tuple[SQLiteLedgerRepository, dict[str, Any]]:
+    monkeypatch.setattr(stamp_retention, "EVERY_REVISIONS", 1)
+    clock = [NOW - 8 * DAY]
+    repo = ledger(tmp_path, monkeypatch, clock)
+    close(repo, "t1")
+    clock[0] = NOW
+    held = {f"tasks/t2/f{n}": stamp(NOW - 8 * DAY) for n in range(kept)}
+    state = repo.export_document("ledger")
+    state["_meta"]["stamps"].update({f"tasks/t1/f{n}": stamp(NOW - 8 * DAY) for n in range(expired)})
+    state["_meta"]["stamps"].update(held)
+    repo.import_document("ledger", state, replace=True)
+    return repo, held
+
+
+def pruned(paths: str) -> int:
+    parts: list[Any] = [json.loads(path) for path in json.loads(paths)]
+    return sum(
+        1 for part in parts if part[:2] == ["_meta", "stamps"] and len(part) == 3 and part[2].startswith("tasks/t1/")
+    )
+
+
+@pytest.mark.feature("ledger-stamp-retention")
+def test_a_prune_of_over_five_thousand_stamps_writes_several_path_changes_and_never_a_whole_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, kept = seeded(tmp_path, monkeypatch, 6000, 1000)
+    writes = 9
+    for n in range(writes):
+        repo.apply_ops("ledger", ops=[{**CHAT, "id": f"m{n}"}])
+    with repo.connect() as connection:
+        recorded = [
+            paths
+            for (paths,) in connection.execute(
+                "SELECT paths FROM row_changes WHERE slug=? ORDER BY generation DESC LIMIT ?", ("ledger", writes)
+            )
+        ]
+    assert len(recorded) == writes
+    assert "null" not in recorded
+    assert len([paths for paths in recorded if pruned(paths)]) >= 2
+    left = stamps(repo)
+    assert [path for path in left if path.startswith("tasks/t1/")] == []
+    assert {path: left[path] for path in kept} == kept
+
+
+@pytest.mark.feature("ledger-stamp-retention")
+def test_a_second_pass_after_the_move_prunes_only_expired_stamps_and_keeps_every_kept_stamp(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(stamp_retention, "CAP", 2)
+    period = stamp_retention.EVERY_REVISIONS
+    old = NOW - 8 * DAY
+    kept = {"tasks/t-open/state": stamp(old), "tasks/t-recent/done": stamp(NOW - DAY), "chat": stamp(old)}
+    held = {f"tasks/t-done/f{n}": stamp(old) for n in range(3)} | {path: dict(value) for path, value in kept.items()}
+    meta: dict[str, Any] = {"rev": period, "stamps": held}
+    stamp_retention.keep_stamps(doc(), meta, NOW)
+    assert list(held) == ["tasks/t-done/f0", "tasks/t-recent/done", "chat", "tasks/t-open/state"]
+    meta["rev"] = 2 * period
+    stamp_retention.keep_stamps(doc(), meta, NOW)
+    assert meta["stamps"] is held
+    assert list(held) == ["tasks/t-open/state", "tasks/t-recent/done", "chat"]
+    assert held == kept
