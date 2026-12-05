@@ -58,6 +58,10 @@ Publish it with
 and add every task built from it with `--plan-slice <id>`, so its agent reads
 only its chunk.
 
+- For a message from ledger chat or a ledger comment, answer first on that same message with `agentihooks msg reply <id> "<text>"`, so the answer shows under his line.
+- Answer a message typed in the master pane in the pane only; never post it or its answer to the ledger.
+- Keep acknowledgements and completion replies on the originating message or pane.
+- An automated delivery alone never authorizes an operator reply; answer its sender and record operational proof.
+
 Completion criterion: the priming is printed, `agentihooks swarm <slug> status`
-lists this session's master name once, and its first ledger chat line follows
-the priming.
+lists this session's master name once, and the answer follows the source routes above.

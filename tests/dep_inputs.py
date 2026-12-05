@@ -6,10 +6,11 @@ Loaded with `-p tests.dep_inputs`; idle unless DEP_INPUTS_DIR names the folder f
 import hashlib
 import json
 import os
+import stat
 import sys
 import sysconfig
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import FrameType
 
@@ -47,6 +48,10 @@ class DepInputs:
     def __init__(self, folder: Path, root: Path) -> None:
         self.folder = folder
         self.root = str(root) + os.sep
+        extra = os.environ.get("DEP_INPUTS_ROOT")
+        self.roots = (self.root,) + ((str(Path(extra).resolve()) + os.sep,) if extra else ())
+        self.fixture_reads = {}
+        self.fixture_inputs = {}
         self.shared = [set(), set()]
         self.current = self.shared
         self.tests = {}
@@ -55,6 +60,10 @@ class DepInputs:
         self.setting_up = []
         self.escaping = {}
         self.children = folder / "children"
+        self.hint = "DEP_INPUTS_LOG_" + hashlib.sha256(str(self.children).encode()).hexdigest()[:16]
+        self.child_log = self.children / f"{os.getpid()}-shared"
+        self.registered_log: Path | None = None
+        self.metadata_patches = pytest.MonkeyPatch()
         self.logs = {}
         self.finished = folder / "finished" / f"{os.getpid()}.jsonl"
         self.own = str(folder) + os.sep
@@ -65,15 +74,76 @@ class DepInputs:
         self.parsed = {}
         self.closures = {}
 
+    def observe_metadata(self) -> None:
+        from functools import partial
+
+        for name in ("stat", "lstat", "access"):
+            self.metadata_patches.setattr(os, name, partial(self.metadata, getattr(os, name)))
+
+    def observe_children(self) -> None:
+        import inspect
+        import subprocess
+        from functools import wraps
+        from typing import Any
+
+        initialize = subprocess.Popen.__init__
+        signature = inspect.signature(initialize)
+
+        @wraps(initialize)
+        def start(process: Any, *args: Any, **options: Any) -> None:
+            owners = self.fixture_owners(sys._getframe(1))
+            log = min(self.fixture_reads[owners[-1]][2]) if owners else self.child_log
+            bound = signature.bind(process, *args, **options)
+            supplied = bound.arguments.get("env")
+            environment: dict[Any, Any] = dict(os.environ) if supplied is None else dict(supplied)
+            binary = any(isinstance(key, bytes) for key in environment)
+            environment.pop(self.hint, None)
+            environment.pop(os.fsencode(self.hint), None)
+            environment[os.fsencode(self.hint) if binary else self.hint] = os.fsencode(log) if binary else str(log)
+            bound.arguments["env"] = environment
+            initialize(*bound.args, **bound.kwargs)
+
+        self.metadata_patches.setattr(subprocess.Popen, "__init__", start)
+
+    def metadata(self, operation: Callable[..., object], path: object, *args: object, **options: object) -> object:
+        if isinstance(path, (str, bytes, os.PathLike)) and os.fsdecode(path).endswith((".py", ".pyc")):
+            return operation(path, *args, **options)
+        result = None
+        try:
+            result = operation(path, *args, **options)
+        finally:
+            if not (
+                isinstance(result, os.stat_result) and stat.S_ISDIR(result.st_mode) and options.get("dir_fd") is None
+            ):
+                frame = sys._getframe(1)
+                while frame is not None and frame.f_code.co_filename.endswith(
+                    (*HELPERS, "genericpath.py", "posixpath.py", "<frozen genericpath>", "<frozen posixpath>")
+                ):
+                    frame = frame.f_back
+                if (
+                    frame is not None
+                    and frame.f_globals is not globals()
+                    and not frame.f_globals.get("__name__", "").startswith(("_pytest.", "coverage.", "pytest_cov."))
+                ):
+                    if options.get("dir_fd") is not None:
+                        self.escape(self.current[1], "metadata.dir_fd", frame)
+                    else:
+                        self.read(path, None, frame)
+        return result
+
     def site_file(self) -> Path:
         name = hashlib.sha256(str(self.children).encode()).hexdigest()[:16]
         return Path(sysconfig.get_path("purelib")) / f"agentihooks-dep-inputs-{name}.pth"
 
     def register(self, log: Path) -> None:
+        if self.registered_log == log:
+            return
         registration = self.children / str(os.getpid())
         staged = registration.with_suffix(".new")
-        staged.write_text(str(log))
+        with staged.open("w") as stream:
+            stream.write(str(log))
         staged.replace(registration)
+        self.registered_log = log
 
     def follow_children(self) -> None:
         self.children.mkdir(parents=True, exist_ok=True)
@@ -87,7 +157,8 @@ class DepInputs:
         )
         staged.replace(site)
 
-    def pytest_unconfigure(self, config):
+    def pytest_unconfigure(self, config: pytest.Config) -> None:
+        self.metadata_patches.undo()
         (self.children / str(os.getpid())).unlink(missing_ok=True)
         if not any(path.name.isdigit() for path in self.children.iterdir()):
             self.site_file().unlink(missing_ok=True)
@@ -117,39 +188,80 @@ class DepInputs:
         return ""
 
     def audit(self, event: str, args: tuple) -> None:
-        test = self.current
         if event == "open":
-            path, mode = args[0], args[1]
-            if isinstance(path, os.PathLike):
-                path = os.fspath(path)
-            if isinstance(path, (str, bytes)) and (mode is None or not set(str(mode)) & set("wax")):
-                try:
-                    opened = os.path.abspath(os.fsdecode(path))
-                except OSError:
-                    return
-                if opened.startswith(self.own):
-                    return
-                if digesting(sys._getframe(1)):
-                    return
-                if opened.endswith(".py") and (test is self.shared or loading(sys._getframe(1))):
-                    return
-                owner = None
-                if self.collecting and opened.startswith(self.root) and not opened.endswith((".py", ".pyc")):
-                    owner = self.importing(sys._getframe(1))
-                if owner is not None:
-                    self.collections.setdefault(owner, [set(), set()])[0].add(opened)
-                    return
-                test[0].add(opened)
-                if self.collecting:
-                    self.loose.add(opened)
-        elif event in ESCAPES and test is not self.shared:
-            self.escape(test[1], event, sys._getframe(1))
+            self.read(args[0], args[1], sys._getframe(1))
+        elif event in ESCAPES and (self.current is not self.shared or self.collecting):
+            self.escape(self.current[1], event, sys._getframe(1), args)
 
-    def escape(self, reasons: set[Reason], event: str, frame: FrameType | None) -> None:
-        """Add why a process start escapes the running test or module: its event, the repository code that started
-        it, and whether a shared fixture being set up carries it on to every test that uses that fixture."""
-        reason = (event, self.origin(frame), any(fixture.scope != "function" for fixture in self.setting_up))
-        reasons.add(reason)
+    def read(self, path: object, mode: object, frame: FrameType | None) -> None:
+        test = self.current
+        if isinstance(path, os.PathLike):
+            path = os.fspath(path)
+        if isinstance(path, (str, bytes)) and (mode is None or not set(str(mode)) & set("wax")):
+            try:
+                opened = os.path.abspath(os.fsdecode(path))
+            except OSError:
+                return
+            if opened.startswith(self.own):
+                return
+            if digesting(frame):
+                return
+            if opened.endswith(".py") and (test is self.shared or loading(frame)):
+                return
+            owner = None
+            if self.collecting and opened.startswith(self.roots) and not opened.endswith((".py", ".pyc")):
+                owner = self.importing(frame)
+            if owner is not None:
+                self.collections.setdefault(owner, [set(), set()])[0].add(opened)
+                return
+            self.fixture_read(opened, frame, test[0])
+            if self.collecting:
+                self.loose.add(opened)
+
+    def fixture_read(self, opened: str, frame: FrameType | None, reads: set[str]) -> None:
+        owners = self.fixture_owners(frame) if opened.startswith(self.roots) else []
+        if not owners:
+            reads.add(opened)
+        for fixture in owners:
+            self.fixture_reads[fixture][0].add(opened)
+
+    def fixture_owners(self, frame: FrameType | None) -> list[pytest.FixtureDef[object]]:
+        found = list(self.setting_up)
+        while frame is not None:
+            if frame.f_code.co_name == "finish" and frame.f_code.co_filename.endswith(
+                f"{os.sep}_pytest{os.sep}fixtures.py"
+            ):
+                fixture = frame.f_locals.get("self")
+                if fixture in self.fixture_reads:
+                    found.append(fixture)
+            frame = frame.f_back
+        return found
+
+    def child_destination(self, event: str, args: tuple) -> Path:
+        if not args or event not in {"subprocess.Popen", "os.posix_spawn"}:
+            return self.child_log
+        environment = args[-1]
+        hint = (
+            os.environ.get(self.hint)
+            if environment is None
+            else environment.get(self.hint) or environment.get(os.fsencode(self.hint))
+        )
+        if not isinstance(hint, (str, bytes)):
+            return self.child_log
+        path = Path(os.fsdecode(hint))
+        return path if path.parent == self.children else self.child_log
+
+    def escape(self, reasons: set[Reason], event: str, frame: FrameType | None, args: tuple = ()) -> None:
+        owners = self.fixture_owners(frame)
+        if event.startswith(("subprocess.", "os.")):
+            log = self.child_destination(event, args)
+            for fixture in owners:
+                self.fixture_reads[fixture][2].add(log)
+        reason = (event, self.origin(frame), any(fixture.scope != "function" for fixture in owners))
+        if not owners:
+            reasons.add(reason)
+        for fixture in owners:
+            self.fixture_reads[fixture][1].add(reason)
         for fixture in self.setting_up:
             self.escaping.setdefault(fixture.argname, set()).add(reason)
 
@@ -223,7 +335,13 @@ class DepInputs:
         cached = self.closures.get(path)
         if cached and cached[0] == loaded:
             return cached[1]
-        reads, escapes, pending, seen = set(), set(), [path], {path}
+        conftests = {
+            (parent / "conftest.py").as_posix()
+            for parent in Path(path).parents
+            if (Path(self.root) / parent / "conftest.py").is_file()
+        }
+        starts = {path} | conftests
+        reads, escapes, pending, seen = set(), set(), list(starts), set(starts)
         while pending:
             current = pending.pop()
             found = self.collections.get(current, [set(), set()])
@@ -239,11 +357,21 @@ class DepInputs:
     def pytest_fixture_setup(
         self, fixturedef: pytest.FixtureDef[object], request: pytest.FixtureRequest
     ) -> Iterator[None]:
+        self.fixture_reads[fixturedef] = (set(), set(), {self.children / f"{os.getpid()}-fixture-{uuid.uuid4().hex}"})
         self.setting_up.append(fixturedef)
         try:
             yield
         finally:
             self.setting_up.pop()
+
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_runtest_makereport(self, item: pytest.Item) -> None:
+        request = getattr(item, "_request", None)
+        self.fixture_inputs[item.nodeid] = [
+            self.fixture_reads[fixture]
+            for fixture in getattr(request, "_fixture_defs", {}).values()
+            if fixture in self.fixture_reads
+        ]
 
     @pytest.hookimpl(hookwrapper=True)
     def pytest_runtest_protocol(self, item: pytest.Item, nextitem: pytest.Item | None) -> Iterator[None]:
@@ -253,11 +381,13 @@ class DepInputs:
         self.current[1].update(collected[1])
         self.fixtures[item.nodeid] = set(getattr(item, "fixturenames", ()))
         log = self.logs.setdefault(item.nodeid, self.children / f"{os.getpid()}-{len(self.logs)}")
+        self.child_log = log
         self.register(log)
         try:
             yield
         finally:
-            self.register(self.children / f"{os.getpid()}-shared")
+            self.child_log = self.children / f"{os.getpid()}-shared"
+            self.register(self.child_log)
             test, self.current = self.current, self.shared
             reads, escapes = self.closure(item.nodeid.split("::", 1)[0])
             test[0].update(reads)
@@ -267,9 +397,9 @@ class DepInputs:
     def kept(self, opened: set[str]) -> dict[str, str]:
         kept = {}
         for full in opened:
-            if not full.startswith(self.root):
+            relative = next((full[len(root) :] for root in self.roots if full.startswith(root)), None)
+            if relative is None:
                 continue
-            relative = full[len(self.root) :]
             if relative.endswith(".pyc") or relative.startswith(SKIPPED) or "__pycache__" in relative:
                 continue
             if not Path(full).is_relative_to(self.folder):
@@ -281,7 +411,15 @@ class DepInputs:
 
     def line(self, test: str, shared: set[str]) -> str:
         opened, reasons = self.tests[test]
-        reasons = reasons.union(*(self.escaping[fixture] for fixture in self.fixtures[test] & self.escaping.keys()))
+        fixtures = self.fixture_inputs.get(test, ())
+        opened = opened.union(
+            *(fixture[0].union(*(self.child_reads(log) for log in fixture[2])) for fixture in fixtures)
+        )
+        reasons = reasons.union(
+            self.shared[1],
+            *(fixture[1] for fixture in fixtures),
+            *(self.escaping[fixture] for fixture in self.fixtures[test] & self.escaping.keys()),
+        )
         found = {"test": test, "files": sorted(shared.union(self.relative(opened))), "escapes": bool(reasons)}
         return json.dumps({**found, "reasons": sorted(reasons)} if reasons else found)
 
@@ -314,12 +452,27 @@ class DepInputs:
         (self.folder / f"{uuid.uuid4().hex}.jsonl").write_text("".join(line + "\n" for line in lines))
 
 
-def pytest_configure(config):
+def pytest_configure(config: pytest.Config) -> None:
     folder = os.environ.get("DEP_INPUTS_DIR")
     controller = not hasattr(config, "workerinput") and config.getoption("dist", "no") != "no"
-    if not folder or controller:
+    if not folder or controller or config.pluginmanager.hasplugin("dep-inputs"):
         return
     plugin = DepInputs(Path(os.path.abspath(folder)), config.rootpath)
     sys.addaudithook(plugin.audit)
     plugin.follow_children()
+    plugin.observe_metadata()
+    plugin.observe_children()
     config.pluginmanager.register(plugin, "dep-inputs")
+
+
+@pytest.hookimpl(hookwrapper=True, tryfirst=True)
+def pytest_load_initial_conftests(early_config: pytest.Config) -> Iterator[None]:
+    pytest_configure(early_config)
+    plugin = early_config.pluginmanager.getplugin("dep-inputs")
+    if isinstance(plugin, DepInputs):
+        plugin.collecting = "initial"
+    try:
+        yield
+    finally:
+        if isinstance(plugin, DepInputs):
+            plugin.collecting = None
