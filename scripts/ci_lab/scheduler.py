@@ -2478,7 +2478,7 @@ class MirrorExpander:
             if request.tier >= Priority.PROMOTION:
                 gates.update(self._mutation(mirror, request, manifest, contents, request.base))
             elif request.plant:
-                gates.update(self._planted_mutation(mirror, request, manifest, contents, merge_base or request.base))
+                gates.update(self._plant_mutation(mirror, request, manifest, contents, merge_base or request.base))
         elif request.tier < Priority.QUEUE:
             gates.update(self._pulled_mutation(mirror, request, head, merge_base or request.base))
         listed = frozenset[str]()
@@ -2658,7 +2658,7 @@ class MirrorExpander:
         except MUTATION_BUILD_ERRORS:
             return {}
 
-    def _planted_mutation(
+    def _plant_mutation(
         self,
         mirror: Mirror,
         request: GradeRequest,
