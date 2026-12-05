@@ -101,6 +101,11 @@ def test_mint_and_refresh_each_record_their_grant_replacement_without_secrets(
         _secret_free(record, _secrets(grant, refreshed))
     assert renewed["members"][0]["before"] == minted_rules
 
+    record = auth.grant(admin, grant["id"], "rotated", "refresh")
+
+    assert record == _streamed(admin)[-1] == _logged(capsys)[0]
+    _secret_free(record, ["rotated", hashlib.sha256(b"rotated").hexdigest()])
+
 
 @pytest.mark.feature("hive-grant-replace-record")
 def test_startup_regrant_records_every_indexed_member_with_its_rules_before_and_after(
@@ -113,9 +118,10 @@ def test_startup_regrant_records_every_indexed_member_with_its_rules_before_and_
     narrowed = {user: _rules(admin, user) for user in full}
     capsys.readouterr()
 
-    auth.regrant(admin)
+    record = auth.regrant(admin)
 
     regranted = _streamed(admin)[-1]
+    assert record == regranted
     assert _logged(capsys) == [regranted]
     assert regranted["event"] == EVENT
     assert regranted["writer"] == "regrant"

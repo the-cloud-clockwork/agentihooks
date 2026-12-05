@@ -15,7 +15,7 @@ from urllib.parse import urlsplit, urlunsplit
 from scripts.auth import switch
 from scripts.events import state
 from scripts.events.bus import StateStore
-from scripts.hive import hive_state, redis_acl
+from scripts.hive import grant_writes, hive_state, redis_acl
 from scripts.swarm.keyspace import ROOT
 
 # Outside the ROOT keyspace, so a member's ACL user cannot read the credential store.
@@ -176,7 +176,7 @@ def mint(redis, name: str, redis_url: str) -> dict:
         hive_state.amend(store, f"ledger.{digest}", lambda _: member_id)
         hive_state.amend(store, f"holder.{member_id}", lambda _: digest)
         hive_state.indexed(redis, member_id, True)
-        _set_user(redis, member_id, password)
+        grant(redis, member_id, password, "mint")
         redis_acl.save(redis)
     except _refusals() as exc:
         _forget(redis, member_id, digest)
@@ -203,7 +203,7 @@ def refresh(redis, credential: str, redis_url: str) -> dict:
         if member_id is None:
             raise HiveError("the ledger credential belongs to no hive member")
         hive_state.indexed(redis, member_id, True)
-        _set_user(redis, member_id, password)
+        grant(redis, member_id, password, "refresh")
         if ledger_member(redis, credential) != member_id:
             hive_state.indexed(redis, member_id, False)
             redis_acl.drop(redis, f"hive-{member_id}")
@@ -213,6 +213,10 @@ def refresh(redis, credential: str, redis_url: str) -> dict:
     except _refusals() as exc:
         raise _refused(exc, "the refreshed member") from exc
     return {"id": member_id, "redis_url": _with_user(redis_url, f"hive-{member_id}", password)}
+
+
+def grant(client: Any, member_id: str, password: str, writer: str) -> dict[str, Any]:
+    return grant_writes.replaced(client, writer, {f"hive-{member_id}": lambda: _set_user(client, member_id, password)})
 
 
 def _set_user(client, member_id: str, password: str) -> None:
@@ -235,10 +239,16 @@ def _acl_keys(member_id: str) -> tuple[str, ...]:
     )
 
 
-def regrant(redis) -> None:
-    for member_id in hive_state.index(redis):
-        redis_acl.regrant(redis, f"hive-{member_id}", ACL_CATEGORIES, _acl_keys(member_id), ACL_PATTERNS)
+def regrant(redis: Any) -> dict[str, Any]:
+    writes = {
+        f"hive-{member_id}": partial(
+            redis_acl.regrant, redis, f"hive-{member_id}", ACL_CATEGORIES, _acl_keys(member_id), ACL_PATTERNS
+        )
+        for member_id in hive_state.index(redis)
+    }
+    record = grant_writes.replaced(redis, "regrant", writes)
     redis_acl.save(redis)
+    return record
 
 
 def _forget(redis, member_id: str, digest: str) -> None:

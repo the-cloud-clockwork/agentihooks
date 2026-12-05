@@ -1,9 +1,11 @@
 """Redis ACL users for hive members, kept while members still talk Redis."""
 
 from collections.abc import Callable
+from typing import Any
 
 # A Redis started without --aclfile keeps users in memory only; there is nothing to save.
 NO_ACL_FILE = "not configured to use an ACL file"
+RULES = ("keys", "channels", "categories", "commands")
 
 
 class Refused(Exception):
@@ -45,6 +47,11 @@ def regrant(client, user: str, categories, keys, channels) -> None:
             channels=channels,
         )
     )
+
+
+def rules(client: Any, user: str) -> dict[str, object] | None:
+    found: Any = _call(lambda: client.acl_getuser(user))
+    return None if found is None else {rule: found[rule] for rule in RULES}
 
 
 def drop(client, user: str) -> None:
