@@ -141,9 +141,9 @@ def test_live_capture_uses_configured_clients_and_closes_them_on_failures(url: s
         return "redis://localhost/9"
 
     with (
+        patch("redis.Redis.from_url", return_value=client) as redis_factory,
         patch.object(work_ledger.importlib, "import_module") as load,
         patch.object(work_ledger.BusConfig, "from_environ", return_value=config),
-        patch("redis.Redis.from_url", return_value=client) as redis_factory,
         patch.object(work_ledger.store, "redis_url", side_effect=redis_url),
         patch.object(work_ledger.nats, "connect", new=AsyncMock(return_value=nc)) as connect,
         patch.object(work_ledger.nats_bus, "auth_options", return_value={}) as auth,
