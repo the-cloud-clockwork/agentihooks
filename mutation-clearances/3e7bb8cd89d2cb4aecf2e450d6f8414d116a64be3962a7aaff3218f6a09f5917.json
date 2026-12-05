@@ -1,0 +1,6 @@
+{
+  "scripts/hive/workstation.py:scripts.hive.workstation.x_spokes:a98d9c94a61285f025fac10b6257fac6622104dfb295f8a66021d0a9540a2c7a": {
+    "reader": "standards_reader",
+    "reason": "SpokeConfig.room_at_launch has one reader, Spoke._spawn, where and short-circuits on falsy values, so False and None take the same branch and the field's value is never returned or stored. No SpokeConfig instance is compared or serialized in scripts or tests."
+  }
+}

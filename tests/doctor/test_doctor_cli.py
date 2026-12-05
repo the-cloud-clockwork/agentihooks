@@ -745,7 +745,7 @@ def test_the_swarm_tick_reports_a_finding_and_task_turns_its_verdict_into_ledger
     from scripts.swarm import refresh_job
 
     refresh_job.refreshes(store, DOCTOR, FileLedger(), swarm_cli.now_ms())[0]()
-    [item] = InboxStore(store.redis).inbox(f"master@{DOCTOR}")
+    [item] = [i for i in InboxStore(store.redis).inbox(f"master@{DOCTOR}") if ":master-loop:" not in i.ref]
     assert f"agentihooks doctor {WATCHED} verdict {STALE.id}" in item.text
     assert not any("new finding" in action for action in tick(store, rt))
     assert doctor.main([WATCHED, "task", STALE.id, "--fix", "tune"]) == 1

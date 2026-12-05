@@ -266,6 +266,22 @@ def waiting_around(url: str, target: str, run: Callable[..., Any], lift: bool) -
         variables["after"] = page["pageInfo"]["endCursor"]
 
 
+ENTRIES = """query($url: URI!) { resource(url: $url) { ... on PullRequest {
+  repository { mergeQueue(branch: "dev") { entries(first: 100) { nodes { state } } } }
+} } }"""
+BUILDING = ("AWAITING_CHECKS", "QUEUED")
+
+
+def building(url: str, run: Callable[..., Any] = subprocess.run) -> int | None:
+    """The dev merge queue entries that build or wait to build, read through the repository of ``url``; None when
+    GitHub does not answer the read."""
+    try:
+        queue = graphql(ENTRIES, {"url": url}, run)["resource"]["repository"]["mergeQueue"]
+        return 0 if queue is None else sum(entry["state"] in BUILDING for entry in queue["entries"]["nodes"])
+    except (SwarmError, KeyError, TypeError):
+        return None
+
+
 class Untracked:
     def add(self, pull: dict) -> None:
         pass
