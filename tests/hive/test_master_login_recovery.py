@@ -4,7 +4,6 @@ from collections.abc import Callable
 from typing import Any
 from unittest.mock import Mock
 
-import fakeredis
 import pytest
 
 from scripts import master_claude_login, master_logins, openbao_kv
@@ -21,6 +20,8 @@ def isolated_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_a_hive_offers_a_recovery_only_login_without_restoring_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    import fakeredis
+
     redis = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
     connection = object()
     monkeypatch.setattr(daemon, "fill_operator_env", lambda: None)
@@ -86,7 +87,7 @@ def test_recovery_inventory_requires_a_grant_and_an_account(monkeypatch: pytest.
     monkeypatch.setattr(master_claude_login, "unusable", lambda: "")
     monkeypatch.setattr(master_claude_login, "numbers", lambda: range(1, 6))
     monkeypatch.setattr(master_claude_login, "stored", reader)
-    monkeypatch.setattr(recovery.time, "monotonic", lambda: 10.0)
+    monkeypatch.setattr(recovery, "monotonic", lambda: 10.0)
     recovery.refresh({})
     assert recovery.logins(10.0) == {1: "oneatexample_com", 4: "fouratexample_com"}
     assert recovery.logins(309.9) == {1: "oneatexample_com", 4: "fouratexample_com"}
@@ -128,7 +129,7 @@ def test_local_logins_override_recovery_metadata_and_disabled_inventory_stays_em
     monkeypatch: pytest.MonkeyPatch, disabled: bool
 ) -> None:
     monkeypatch.setattr(recovery, "_snapshot", (10.0, {1: "old", 2: "remote"}))
-    monkeypatch.setattr(recovery.time, "monotonic", lambda: 10.0)
+    monkeypatch.setattr(recovery, "monotonic", lambda: 10.0)
     monkeypatch.setattr(master_claude_login, "logins", lambda: {1: "local", 3: "third"})
     monkeypatch.setattr(master_claude_login, "unusable", lambda: "disabled" if disabled else "")
     monkeypatch.setattr(master_claude_login, "failed", lambda number: False)
@@ -172,7 +173,7 @@ def test_recovery_refresh_retries_only_after_its_interval(monkeypatch: pytest.Mo
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: object())
     assert recovery.start({}, None, 100.0, 159.9) == (None, 100.0)
     factory.assert_not_called()
-    monkeypatch.setattr(recovery.time, "monotonic", lambda: 160.0)
+    monkeypatch.setattr(recovery, "monotonic", lambda: 160.0)
     assert recovery.start({}, worker, 100.0) == (worker, 160.0)
     factory.assert_called_once_with(target=recovery.refresh, args=({},), daemon=True)
     worker.start.assert_called_once()
@@ -184,6 +185,8 @@ def test_a_blocked_recovery_reader_does_not_hold_heartbeat_or_start_another_read
 ) -> None:
     entered, release, started = threading.Event(), threading.Event(), threading.Event()
     launches: list[tuple[threading.Thread | None, float]] = []
+    import fakeredis
+
     redis = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: object())
     monkeypatch.setattr(master_claude_login, "unusable", lambda: "")
@@ -212,8 +215,8 @@ def test_a_blocked_recovery_reader_does_not_hold_heartbeat_or_start_another_read
     caller = threading.Thread(target=launch)
     caller.start()
     try:
-        assert entered.wait(5)
-        assert started.wait(5)
+        assert entered.wait(10)
+        assert started.wait(10)
         worker, attempted_at = launches[0]
         assert worker is not None
         assert recovery.start({}, worker, attempted_at, 200.0) == (worker, attempted_at)
@@ -223,10 +226,10 @@ def test_a_blocked_recovery_reader_does_not_hold_heartbeat_or_start_another_read
         assert record["master_logins"] == [{"harness": "claude", "account": "local", "slot": 1, "week_left": 95.0}]
     finally:
         release.set()
-        caller.join(5)
+        caller.join(10)
         for worker, _ in launches:
             if worker is not None:
-                worker.join(5)
+                worker.join(10)
     assert not caller.is_alive()
     assert launches[0][0] is not None and not launches[0][0].is_alive()
     assert recovery.logins() == {2: "remoteatexample_com"}

@@ -1,6 +1,6 @@
 import threading
-import time
 from collections.abc import Mapping
+from time import monotonic
 
 from scripts import master_claude_login, openbao_kv
 
@@ -19,11 +19,11 @@ def refresh(environ: Mapping[str, str]) -> None:
             copy = master_claude_login.stored(bao, number)
             if copy.get("grant") and (account := master_claude_login.login_account(number, copy)):
                 offered[number] = account
-    _snapshot = (time.monotonic(), offered)
+    _snapshot = (monotonic(), offered)
 
 
 def logins(now: float | None = None) -> dict[int, str]:
-    now = time.monotonic() if now is None else now
+    now = monotonic() if now is None else now
     refreshed_at, offered = _snapshot
     return dict(offered) if now - refreshed_at < CACHE_SECONDS else {}
 
@@ -31,7 +31,7 @@ def logins(now: float | None = None) -> dict[int, str]:
 def start(
     environ: Mapping[str, str], worker: threading.Thread | None, attempted_at: float, now: float | None = None
 ) -> tuple[threading.Thread | None, float]:
-    now = time.monotonic() if now is None else now
+    now = monotonic() if now is None else now
     if worker is not None and worker.is_alive():
         return worker, attempted_at
     if now - attempted_at < RETRY_SECONDS or master_claude_login.unusable() or openbao_kv.from_env(environ) is None:
