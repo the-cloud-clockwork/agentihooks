@@ -510,6 +510,7 @@ def test_observe_runs_the_gate_again_when_a_passing_record_lost_its_stamp(rig: A
     assert log.is_file() and len(log.read_text().splitlines()) == 1
 
 
+@pytest.mark.feature("prepush-stop-tracked-run")
 def test_the_running_record_names_the_worker_and_its_start(rig: Any) -> None:
     release = rig.root / "release"
     install_gate(
