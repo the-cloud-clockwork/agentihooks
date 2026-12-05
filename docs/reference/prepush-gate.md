@@ -128,13 +128,16 @@ file no longer matches that merged tree, fails there. See
 ## Stop hook run
 
 The swarm Stop hook starts the gate in a detached process that outlives the
-Stop call. Each later Stop reads that run instead of starting another, and
-keeps three files beside the stamp in the repository's git directory:
+Stop call. Each later Stop on the same commit reads that run instead of
+starting another. A Stop on a newer commit stops the older run and starts its
+own in the same call. The run keeps four files beside the stamp in the
+repository's git directory:
 
 | File | Holds |
 |---|---|
-| `ci_prepush.lock` | A lock the running gate holds. While it is held, Stop reports the gate still running and starts nothing. |
+| `ci_prepush.lock` | A lock the running gate holds. While it is held for the current commit, Stop reports the gate still running and starts nothing. While it is held for an older commit, Stop sends that run's process group SIGTERM, waits within its budget for the lock and starts the current commit's run. |
 | `ci_prepush.run` | The commit the run grades, then its exit code and seconds once it ends. A record without all three is unfinished, and the next Stop runs the gate again. |
+| `ci_prepush.pid` | The commit and process group of the running worker, written while the lock is held. Stop stops an older run only when this names the same commit as `ci_prepush.run`. |
 | `ci_prepush.log` | The run's output. |
 
 The stamp in `ci_prepush` stays the only pass. A run that ends with tracked
@@ -155,7 +158,7 @@ removes a stamp that names a commit other than the one it graded.
 | `ci_prepush: HEAD changed before the tracked run started; run again on the current commit.` | A commit landed between the Stop that started the run and the run itself. | Let the next Stop run the gate on the new commit, or run it by hand. |
 | `ci_prepush: HEAD changed during the run; run again on the current commit.` | A commit landed while the gates graded. | Run the gate again on the new commit. |
 | `ci_prepush: tracked files changed during the run; commit or set them aside and run again.` | Files changed while the gates read them, so the result names no commit. | Commit or set the changes aside, then run the gate again. |
-| `The pre push gate is still running in <path>, so the stop hook did not push it.` | A run started by an earlier Stop still holds `ci_prepush.lock`. | Read `ci_prepush.log` in the git directory; a later Stop reads the result, or starts a run for a newer commit once this one ends. |
+| `The pre push gate is still running in <path>, so the stop hook did not push it.` | A run started by an earlier Stop still holds `ci_prepush.lock`. | Read `ci_prepush.log` in the git directory; a later Stop reads the result, or stops the run and starts one for a newer commit. |
 
 ## Proof
 

@@ -1,26 +1,29 @@
+import contextlib
 import fcntl
 import os
+import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Literal
+from typing import IO, Literal
 
 
 def observe(root: Path, seconds: float) -> Literal["running", "failed", "passed"]:
     from scripts.ci_prepush import passed, stamp_path
 
+    deadline = time.monotonic() + seconds
     stamp = stamp_path(root)
     state = stamp.with_name("ci_prepush.run")
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     with stamp.with_name("ci_prepush.lock").open("a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+        if not take(lock, state, head, deadline):
             return "running"
         record = state.read_text().split() if state.is_file() else []
         if len(record) == 3 and record[0] == head:
             return "passed" if passed(root) else "failed"
+        owner = state.with_suffix(".pid")
+        owner.unlink(missing_ok=True)
         state.write_text(head)
         with stamp.with_name("ci_prepush.log").open("wb") as log:
             worker = subprocess.Popen(
@@ -32,11 +35,39 @@ def observe(root: Path, seconds: float) -> Literal["running", "failed", "passed"
                 start_new_session=True,
                 pass_fds=(lock.fileno(),),
             )
+        owner.write_text(f"{head} {worker.pid}")
         try:
-            worker.wait(seconds)
+            worker.wait(deadline - time.monotonic())
         except subprocess.TimeoutExpired:
             return "running"
     return "passed" if passed(root) else "failed"
+
+
+def take(lock: IO[str], state: Path, head: str, deadline: float) -> bool:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except BlockingIOError:
+        group = stale(state, head)
+    if group is None:
+        return False
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(group, signal.SIGTERM)
+    while time.monotonic() < deadline:
+        time.sleep(0.01)
+        with contextlib.suppress(BlockingIOError):
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+    return False
+
+
+def stale(state: Path, head: str) -> int | None:
+    record = state.read_text().split() if state.is_file() else []
+    owner = state.with_suffix(".pid")
+    worker = owner.read_text().split() if owner.is_file() else []
+    if record[:1] in ([], [head]) or worker[:1] != record[:1]:
+        return None
+    return int(worker[1])
 
 
 def work(root: Path, head: str, state: Path, descriptor: int) -> int:

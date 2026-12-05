@@ -172,10 +172,10 @@ def test_a_new_commit_invalidates_a_running_or_finished_run(
         if not finished:
             rig.ticks[:] = [0.0]
             assert not rig.stop(started=0.0).allowed
-            assert len(log.read_text().splitlines()) == 1
+            until_lines(log, 2)
             release.touch()
             until_finished(rig.tree)
-            assert not ci_prepush.passed(rig.tree)
+            assert ci_prepush.passed(rig.tree)
         assert rig.remote_head() == ""
         monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", 10)
         assert rig.stop().allowed
