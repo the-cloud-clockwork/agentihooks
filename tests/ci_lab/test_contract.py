@@ -5,7 +5,9 @@ import inspect
 import json
 import os
 import re
+import textwrap
 from pathlib import Path
+from types import FunctionType
 
 import pytest
 
@@ -16,6 +18,8 @@ from scripts.ci_lab import contract
 DOC = Path(__file__).resolve().parents[2] / "docs" / "reference" / "ci-lab.md"
 LAB = Path(contract.__file__).resolve().parent
 SERIES_TABLE = "### Lab series the rules read"
+METRICS_HEADING = "\n## Metrics\n"
+MISMATCH_SERIES = "`ci_lab_verdict_mismatch_total`"
 SETTER = re.compile(r"`([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+)`")
 STALE_SHADOW_CLAIMS = (
     "no service builds a `Shadow`",
@@ -382,6 +386,44 @@ def _attribute(module: str, names: list[str]) -> object:
     return owner
 
 
+def _lab_function(name: str) -> tuple[str, FunctionType]:
+    module, attributes = _lab_path(name)
+    function = _attribute(module, attributes)
+    assert inspect.isfunction(function) and function.__module__ == module, name
+    return module, function
+
+
+def _names(tree: ast.AST) -> set[str]:
+    return {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)} | {
+        node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)
+    }
+
+
+def _module_values(module: str) -> dict[str, ast.expr]:
+    values: dict[str, ast.expr] = {}
+    for node in ast.parse(inspect.getsource(importlib.import_module(module))).body:
+        if isinstance(node, ast.Assign):
+            values.update({target.id: node.value for target in node.targets if isinstance(target, ast.Name)})
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
+            values[node.target.id] = node.value
+    return values
+
+
+def _reached(module: str, function: FunctionType) -> set[str]:
+    read = _names(ast.parse(textwrap.dedent(inspect.getsource(function))))
+    values = _module_values(module)
+    return read.union(*(_names(values[name]) for name in read & values.keys()))
+
+
+def _mismatch_paragraph() -> str:
+    section = DOC.read_text().split(METRICS_HEADING, 1)[1].split("\n## ", 1)[0]
+    paragraphs = [
+        text for text in section.split("\n\n") if MISMATCH_SERIES in text and not text.lstrip().startswith("|")
+    ]
+    assert len(paragraphs) == 1, len(paragraphs)
+    return paragraphs[0]
+
+
 @pytest.mark.feature("lab-reference-series-setters")
 def test_the_lab_series_table_names_a_lab_setter_in_each_row_and_no_stale_shadow_claim() -> None:
     rows = _series_rows()
@@ -389,12 +431,20 @@ def test_the_lab_series_table_names_a_lab_setter_in_each_row_and_no_stale_shadow
     series = [name for cell, _ in rows for name in contract.METRIC_NAME.findall(cell)]
     assert len(series) == len(set(series)), series
     assert set(series) <= set(contract.METRICS), series
+    constants = {name: constant for constant, name in NAMED_CONSTANTS.items()}
     for cell, setters in rows:
         names = SETTER.findall(setters)
         assert names, cell
-        for name in names:
-            module, attributes = _lab_path(name)
-            setter = _attribute(module, attributes)
-            assert inspect.isfunction(setter) and setter.__module__ == module, name
+        reached = set[str]().union(*(_reached(*_lab_function(name)) for name in names))
+        assert [name for name in contract.METRIC_NAME.findall(cell) if constants.get(name) not in reached] == [], cell
     page = " ".join(DOC.read_text().split())
     assert [claim for claim in STALE_SHADOW_CLAIMS if claim in page] == []
+
+
+@pytest.mark.feature("lab-reference-series-setters")
+def test_the_metrics_paragraph_on_the_mismatch_counter_names_the_shadow_recorder_and_only_lab_functions() -> None:
+    paragraph = _mismatch_paragraph()
+    names = SETTER.findall(paragraph)
+    assert "shadow.Shadow.record" in names, paragraph
+    for name in names:
+        _lab_function(name)
