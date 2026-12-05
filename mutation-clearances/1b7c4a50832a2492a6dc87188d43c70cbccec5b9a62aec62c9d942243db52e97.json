@@ -1,0 +1,6 @@
+{
+  "scripts/ci_runner_trust.py:scripts.ci_runner_trust.x_admit_command:320ba6b117d3bcb9eacc6c217bf340a6773160028497e47b1b5e89fd2bb9f6ee": {
+    "reader": "standards_reader",
+    "reason": "A None or empty GH_TOKEN is falsy and raises the same PermissionError before any request, so the default changes no observable result."
+  }
+}
