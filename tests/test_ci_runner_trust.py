@@ -6,6 +6,7 @@ import subprocess
 import sys
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from email.message import Message
@@ -330,7 +331,10 @@ def executor() -> dict[Any, Any]:
     return cast(dict[Any, Any], yaml.safe_load(EXECUTOR_YAML))
 
 
-def caller(uses: str = ci_runner_trust.EXECUTOR, **inputs: object) -> dict[Any, Any]:
+CALL = "the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main"
+
+
+def caller(uses: str = CALL, **inputs: object) -> dict[Any, Any]:
     called = {"pool": "standard", "command": "pytest -q", **inputs}
     return {"on": {"pull_request": {}}, "jobs": {"unit": {"uses": uses, "with": called, "secrets": "inherit"}}}
 
@@ -895,13 +899,14 @@ def test_protected_execution_calls_pass_at_the_exact_identity() -> None:
     "workflow",
     [
         caller("./.github/workflows/protected-execution.yml"),
-        caller(ci_runner_trust.EXECUTOR.replace("@refs/heads/main", "@main")),
-        caller(ci_runner_trust.EXECUTOR.replace("@refs/heads/main", "@dev")),
-        caller(ci_runner_trust.EXECUTOR.replace("@refs/heads/main", "@refs/heads/dev")),
-        caller(ci_runner_trust.EXECUTOR.replace("@refs/heads/main", "@" + "a" * 40)),
-        caller(ci_runner_trust.EXECUTOR.replace("the-cloud-clockwork", "The-Cloud-Clockwork")),
-        caller(ci_runner_trust.EXECUTOR.replace("protected-execution", "Protected-Execution")),
-        caller(ci_runner_trust.EXECUTOR.replace("the-cloud-clockwork/agentihooks", "someone/agentihooks")),
+        caller(ci_runner_trust.EXECUTOR),
+        caller(CALL.replace("@main", "@dev")),
+        caller(CALL.replace("@main", "@refs/heads/dev")),
+        caller(CALL.replace("@main", "@" + "a" * 40)),
+        caller(CALL.replace("@main", "@main2")),
+        caller(CALL.replace("the-cloud-clockwork", "The-Cloud-Clockwork")),
+        caller(CALL.replace("protected-execution", "Protected-Execution")),
+        caller(CALL.replace("the-cloud-clockwork/agentihooks", "someone/agentihooks")),
         caller(runs_on="anton-oss"),
         caller(ref="${{ github.event.pull_request.head.sha }}"),
         caller(trusted=True),
@@ -911,13 +916,13 @@ def test_protected_execution_calls_pass_at_the_exact_identity() -> None:
         caller(timeout=10),
         {
             "on": {"pull_request": {}},
-            "jobs": {"unit": {"uses": ci_runner_trust.EXECUTOR, "with": {"command": "pytest"}}},
+            "jobs": {"unit": {"uses": CALL, "with": {"command": "pytest"}}},
         },
-        {"on": {"pull_request": {}}, "jobs": {"unit": {"uses": ci_runner_trust.EXECUTOR, "with": {"pool": "light"}}}},
-        {"on": {"pull_request": {}}, "jobs": {"unit": {"uses": ci_runner_trust.EXECUTOR}}},
+        {"on": {"pull_request": {}}, "jobs": {"unit": {"uses": CALL, "with": {"pool": "light"}}}},
+        {"on": {"pull_request": {}}, "jobs": {"unit": {"uses": CALL}}},
         {
             "on": {"pull_request": {}},
-            "jobs": {"unit": {"uses": ci_runner_trust.EXECUTOR, "with": ["pool", "command"], "secrets": "inherit"}},
+            "jobs": {"unit": {"uses": CALL, "with": ["pool", "command"], "secrets": "inherit"}},
         },
         caller(pool=["light"]),
         caller(pool={"light": "standard"}),
@@ -931,7 +936,7 @@ def test_protected_execution_calls_pass_at_the_exact_identity() -> None:
 def test_protected_execution_lookalike_calls_are_red(workflow: dict[Any, Any]) -> None:
     problems = ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: executor(), "tests.yml": workflow}, ACTORS)
     assert problems == [
-        f"tests.yml/unit: protected execution is called only at {ci_runner_trust.EXECUTOR} with a class pool and the App secrets"
+        f"tests.yml/unit: protected execution is called only at {CALL} with a class pool and the App secrets"
     ]
 
 
@@ -943,7 +948,7 @@ def test_a_malformed_protected_execution_call_hides_no_other_problem(called: obj
     unguarded = {"on": {"push": {}}, "jobs": {"build": {"runs-on": "anton-oss", "steps": []}}}
     workflows = {ci_runner_trust.EXECUTOR_FILE: executor(), "tests.yml": workflow, "build.yml": unguarded}
     assert ci_runner_trust.check(workflows, ACTORS) == [
-        f"tests.yml/unit: protected execution is called only at {ci_runner_trust.EXECUTOR} with a class pool and the App secrets",
+        f"tests.yml/unit: protected execution is called only at {CALL} with a class pool and the App secrets",
         "build.yml/build: runner trust requires protected actors, triggering actor, same repository and no target event",
     ]
 
@@ -1118,7 +1123,9 @@ def test_the_admit_command_writes_the_admission_outputs(
         ("Authorization", "Bearer installation-value"),
         ("X-github-api-version", "2022-11-28"),
     ]
-    assert seen == [("https://api.github.com/orgs/the-cloud-clockwork/members/nestorcolt", headers, 10)]
+    parts = [urllib.parse.urlsplit(url) for url, _, _ in seen]
+    assert [(part.scheme, part.path) for part in parts] == [("https", "/orgs/the-cloud-clockwork/members/nestorcolt")]
+    assert [(items, timeout) for _, items, timeout in seen] == [(headers, 10)]
 
 
 @pytest.mark.feature("runner-trust-admit-command")

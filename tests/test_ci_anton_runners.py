@@ -88,6 +88,7 @@ MOVED = {
     ("test-leaks.yml", "followup"): LIGHT,
     ("test-leaks.yml", "one-process"): BATCH,
     ("test.yml", "admission"): LIGHT,
+    ("test.yml", "queue-order"): LIGHT,
     ("test.yml", "collect"): QUEUED,
     ("test.yml", "coverage-baseline"): LIGHT,
     ("test.yml", "coverage-ratchet"): LIGHT,

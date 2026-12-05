@@ -1,0 +1,6 @@
+{
+  "scripts/ci_mutation/stats.py:scripts.ci_mutation.stats.x_read_shared:749ff99235a1db82c5dce91d16cb67f6924c3beacd2183b2e6d3ded21a4d0a9c": {
+    "reader": "standards_reader",
+    "reason": "`next_text`'s only use of `index` before any data is read is `TOKEN.search(text, index)` against `text == \"\"` (the literal passed in at this call site). `re.Pattern.search` with `pos` past the end of an empty string returns `None` for every `pos`, including both 0 and 1 — it never raises. So `TOKEN.search(\"\", 0)` and `TOKEN.search(\"\", 1)` are both `None`, taking the same loop branch (`stream.read(SHARED_CHUNK)`) regardless of which literal was passed; the subsequent raise or reset-to-`index=0` path is identical either way, and no later code ever reads back the original `index` argument's value once that branch is taken. No input can distinguish the two since the call always passes `text=\"\"` and the mutated argument is never observed before being overwritten."
+  }
+}

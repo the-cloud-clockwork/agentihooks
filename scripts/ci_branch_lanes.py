@@ -248,6 +248,14 @@ def problems(workflow: object, baseline: object = None, ancestor: object = None)
     jobs = cast(dict[Any, Any], workflow).get("jobs") or cast(dict[Any, Any], {})
     if not isinstance(jobs, dict):
         return ["has no jobs mapping"]
+    found_events = events(cast(dict[Any, Any], workflow))
+    on = found_events[0] if len(found_events) == 1 else None
+    if (
+        on == "pull_request_target"
+        or isinstance(on, (list, dict))
+        and list(cast("list[Any] | dict[Any, Any]", on)) == ["pull_request_target"]
+    ):
+        return []
     trusted = (
         cast(dict[Any, Any], baseline)
         if isinstance(baseline, dict)
@@ -431,7 +439,7 @@ def fires_on_head(head: str, path: str) -> bool:
         return True
     for on in events(cast(dict[Any, Any], workflow)):
         names = cast("list[Any] | dict[Any, Any]", on) if isinstance(on, (list, dict)) else [on]
-        if any(name in ("push", "pull_request", "pull_request_target") for name in names):
+        if any(name in ("push", "pull_request") for name in names):
             return True
     return False
 
@@ -445,7 +453,7 @@ def cancel(repo: str, head: str, paths: set[str], wait: float, step: float = 5.0
             "workflow_runs", cast(list[Any], [])
         ):
             path = run["path"].split("@")[0]
-            if path in paths:
+            if path in paths and run.get("event") != "pull_request_target":
                 seen.add(path)
                 if run["status"] != "completed" and run["id"] not in cancelled:
                     live.append(run["id"])

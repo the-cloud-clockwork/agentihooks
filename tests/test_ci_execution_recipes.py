@@ -16,6 +16,25 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.mark.feature("protected-execution-native-recipes")
+def test_hosted_native_fixture_is_generated_from_reviewed_recipes() -> None:
+    from pathlib import Path
+
+    import yaml
+
+    from scripts.ci_executor import recipe
+
+    proof = import_module("scripts.ci_executor.proof")
+
+    fixture = Path(__file__).resolve().parents[1] / ".github/workflows/executor-recipes-proof.yml"
+    workflow = yaml.safe_load(fixture.read_text())
+    assert workflow == proof.proof_contract()
+    for name in ("toolchain", "comparison", "composites"):
+        job = workflow["jobs"][name]
+        assert job["runs-on"] == "ubuntu-latest"
+        assert job["steps"][:-1] == render_steps(recipe(name))[:-1]
+
+
+@pytest.mark.feature("protected-execution-native-recipes")
 def test_installed_command_contract_remains_accepted() -> None:
     contract = ci_runner_trust.executor_contract()
     assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: contract}) == []

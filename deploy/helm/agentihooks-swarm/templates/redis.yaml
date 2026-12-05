@@ -43,6 +43,9 @@ spec:
         fsGroup: 999
         seccompProfile:
           type: RuntimeDefault
+      {{- with .Values.redis.priorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
       containers:
         - name: redis
           image: {{ printf "%s:%s" .Values.redis.image.repository (toString .Values.redis.image.tag) }}

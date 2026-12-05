@@ -1,0 +1,33 @@
+{
+  "id": "queue-head-admission-protected",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-head-runner-priority",
+  "behaviour": "The protected base grader accepts only the complete reviewed queue runner admission job and its five explicit prerequisites. Normalization preserves every existing required gate, the queue watcher, unrelated jobs including lab authority and the original workflow mapping. Missing guards or altered job forms remain red.",
+  "seam": "ci_wiring.check and gate_protected.grade over full workflow candidates, plus ci_gate_queue.normalize over copied workflow graphs",
+  "tests": [
+    "tests/test_ci_queue_order_compat.py::test_the_reviewed_scheduling_form_preserves_all_protected_checks",
+    "tests/test_ci_queue_order_compat.py::test_only_the_scheduling_additions_leave_the_normalized_graph",
+    "tests/test_ci_queue_order_compat.py::test_an_unreviewed_scheduling_job_is_red",
+    "tests/test_ci_queue_order_compat.py::test_a_missing_runner_prerequisite_or_success_guard_is_red",
+    "tests/test_ci_queue_order_compat.py::test_admission_cannot_hide_a_weakened_required_inventory",
+    "tests/test_ci_queue_order_compat.py::test_admission_cannot_hide_a_changed_queue_verifier",
+    "tests/test_ci_queue_order_compat.py::test_unrelated_lab_authority_jobs_pass_through_unchanged",
+    "tests/test_ci_queue_order_compat.py::test_a_missing_admission_job_cannot_leave_live_prerequisites",
+    "tests/test_ci_queue_order_compat.py::test_unreviewed_prerequisite_lists_stay_red",
+    "tests/test_ci_queue_order_compat.py::test_only_the_exact_success_predicate_is_admitted",
+    "tests/test_ci_queue_order_compat.py::test_queue_admission_cannot_hide_outside_the_reviewed_context_pair",
+    "tests/test_ci_queue_order_compat.py::test_an_unrelated_step_label_is_not_an_admission_prerequisite",
+    "tests/test_ci_queue_order_compat.py::test_admission_reads_use_only_the_existing_read_scoped_app_token",
+    "tests/test_ci_queue_order_direct.py::test_direct_admission_restores_every_consumer_and_preserves_unrelated_jobs",
+    "tests/test_ci_queue_order_direct.py::test_direct_absent_admission_leaves_an_unreferenced_graph_unchanged",
+    "tests/test_ci_queue_order_direct.py::test_direct_absent_admission_rejects_each_independent_reference",
+    "tests/test_ci_queue_order_direct.py::test_direct_admission_requires_one_final_dependency_in_each_consumer",
+    "tests/test_ci_queue_order_direct.py::test_direct_admission_requires_the_exact_single_success_guard",
+    "tests/test_ci_queue_order_direct.py::test_direct_admission_rejects_an_altered_job_before_normalizing",
+    "tests/test_ci_queue_order_direct.py::test_direct_normalization_rejects_admission_without_dynamic_contexts",
+    "tests/test_ci_queue_order_direct.py::test_direct_normalization_copies_the_reviewed_pair_and_restores_only_admission",
+    "tests/test_ci_queue_order_direct.py::test_direct_admission_rejects_each_missing_consumer_as_a_workflow_error",
+    "tests/test_ci_queue_order_direct.py::test_direct_admission_preserves_every_retained_dependency",
+    "tests/test_ci_queue_order_direct.py::test_direct_absent_admission_preserves_a_graph_with_a_missing_consumer"
+  ]
+}

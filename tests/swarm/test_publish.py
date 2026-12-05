@@ -31,7 +31,7 @@ def repository(tmp_path):
     gate = root / "scripts" / "ci_prepush"
     gate.mkdir(parents=True)
     (root / "scripts" / "__init__.py").write_text("")
-    (gate / "__init__.py").write_text("")
+    (gate / "__init__.py").write_text('OPTIONS = ("--branch", "--require-fragment")\n')
     (root / "chosen.txt").write_text("before")
     (root / "other.txt").write_text("unrelated")
     (root / "sub").mkdir()
@@ -899,7 +899,8 @@ def test_prepare_selects_fresh_dev_after_the_recorded_pull_request_merged(
     assert publish.prepare("swarm", agent, str(repository), ledger) == result
 
 
-def test_publish_uses_its_current_branch_over_inherited_tracking(publication):
+@pytest.mark.feature("prepush-changelog-fragments")
+def test_publish_uses_its_current_branch_over_inherited_tracking(publication: SimpleNamespace, tmp_path: Path) -> None:
     from scripts.swarm import publish
 
     root = publication.root
@@ -907,6 +908,8 @@ def test_publish_uses_its_current_branch_over_inherited_tracking(publication):
     git(root, "fetch", "origin")
     git(root, "branch", "--set-upstream-to=origin/predecessor")
     publication.task.update(branch="predecessor", repository_branches={str(publication.repo): "engineer-test"})
+    log = tmp_path / "venv.log"
+    fake_python(publication.repo.parent / ".venv" / "bin" / "python", log, True)
 
     result = publish.publish(
         "swarm", publication.agent, str(publication.repo), publication.ledger, "Change chosen", ["chosen.txt"]
@@ -917,6 +920,7 @@ def test_publish_uses_its_current_branch_over_inherited_tracking(publication):
     assert publication.task["repository_branches"] == {str(publication.repo): "engineer-test"}
     assert git(root, "ls-remote", "origin", "refs/heads/engineer-test").split()[0] == head
     assert git(root, "ls-remote", "origin", "refs/heads/predecessor").split()[0] != head
+    assert log.read_text().splitlines()[-1] == GATE
 
 
 def test_publish_never_follows_a_tracked_protected_branch(publication):
@@ -1474,6 +1478,9 @@ def test_an_unchanged_publish_still_pushes_a_branch_the_remote_lacks(publication
     assert publish.remote_head(root, "engineer-absent") == ""
 
 
+GATE = "-m scripts.ci_prepush --branch engineer-test --require-fragment"
+
+
 def fake_python(path, log, ruff):
     import sys
 
@@ -1485,7 +1492,9 @@ def fake_python(path, log, ruff):
 
 
 @pytest.mark.parametrize("tool_has_ruff", [False, True])
-def test_the_gate_runs_with_the_workspace_venv_python(publication, monkeypatch, tmp_path, tool_has_ruff):
+def test_the_gate_runs_with_the_workspace_venv_python(
+    publication: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tool_has_ruff: bool
+) -> None:
     from scripts.swarm import publish
 
     venv_log, tool_log = tmp_path / "venv.log", tmp_path / "tool.log"
@@ -1496,12 +1505,14 @@ def test_the_gate_runs_with_the_workspace_venv_python(publication, monkeypatch, 
     )
     head = git(publication.root, "rev-parse", "HEAD")
     assert git(publication.repo, "ls-remote", "origin", "refs/heads/engineer-test").split()[0] == head
-    assert venv_log.read_text().splitlines() == ["-I -c import ruff", "-m scripts.ci_prepush"]
+    assert venv_log.read_text().splitlines() == ["-I -c import ruff", GATE]
     assert not tool_log.exists()
     assert publish.gate_python(publication.repo) == str(publication.repo.parent / ".venv" / "bin" / "python")
 
 
-def test_a_workspace_venv_without_ruff_falls_back_to_the_running_python(publication, monkeypatch, tmp_path, capfd):
+def test_a_workspace_venv_without_ruff_falls_back_to_the_running_python(
+    publication: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
     from scripts.swarm import publish
 
     venv_log, tool_log = tmp_path / "venv.log", tmp_path / "tool.log"
@@ -1514,8 +1525,26 @@ def test_a_workspace_venv_without_ruff_falls_back_to_the_running_python(publicat
     head = git(publication.root, "rev-parse", "HEAD")
     assert git(publication.repo, "ls-remote", "origin", "refs/heads/engineer-test").split()[0] == head
     assert venv_log.read_text().splitlines() == ["-I -c import ruff"]
-    assert tool_log.read_text().splitlines() == ["-I -c import ruff", "-m scripts.ci_prepush"]
+    assert tool_log.read_text().splitlines() == ["-I -c import ruff", GATE]
     assert capfd.readouterr() == ("", "")
+
+
+@pytest.mark.feature("prepush-changelog-fragments")
+def test_publish_runs_a_gate_that_lacks_the_fragment_options_without_them(
+    publication: SimpleNamespace, tmp_path: Path
+) -> None:
+    from scripts.swarm import publish
+
+    (publication.root / "scripts" / "ci_prepush" / "__init__.py").write_text("")
+    git(publication.root, "commit", "-qm", "Gate from before the fragment options", "scripts/ci_prepush/__init__.py")
+    log = tmp_path / "venv.log"
+    fake_python(publication.repo.parent / ".venv" / "bin" / "python", log, True)
+
+    publish.publish(
+        "swarm", publication.agent, str(publication.repo), publication.ledger, "Change chosen", ["chosen.txt"]
+    )
+
+    assert log.read_text().splitlines()[-1] == "-m scripts.ci_prepush"
 
 
 def test_no_python_with_ruff_refuses_before_the_push(publication, monkeypatch, tmp_path):

@@ -18,6 +18,7 @@
     "tests/test_ci_execution_recipes.py::test_merge_group_comparison_uses_its_explicit_base_commit",
     "tests/test_ci_execution_recipes.py::test_native_action_identity_cannot_replace_checkout_or_be_dynamic",
     "tests/test_ci_execution_recipes.py::test_checkout_sources_cannot_be_overridden_by_action_options",
-    "tests/test_ci_execution_recipes.py::test_checkout_destinations_cannot_overlap"
+    "tests/test_ci_execution_recipes.py::test_checkout_destinations_cannot_overlap",
+    "tests/test_ci_execution_recipes.py::test_hosted_native_fixture_is_generated_from_reviewed_recipes"
   ]
 }

@@ -512,6 +512,7 @@ def test_a_held_task_a_freeze_holds_is_never_released() -> None:
 
 
 @pytest.mark.feature("swarm-enhance-release")
+@pytest.mark.usefixtures("frozen_deadlines")
 def test_the_release_skips_each_released_mark_and_scopes_out_its_open_plan_task_by_its_author() -> None:
     ledger = FakeLedger(dict(ANSWERS))
     pauses: list[float] = []
@@ -520,7 +521,7 @@ def test_the_release_skips_each_released_mark_and_scopes_out_its_open_plan_task_
     assert (result.released, result.failed) == (4, 0)
     assert _calls(ledger) == RELEASE_CALLS
     assert pauses == [3.0, 3.0, 3.0]
-    assert all(29 < call.deadline.remaining <= 30 for call in ledger.calls)
+    assert {call.deadline.remaining for call in ledger.calls} == {30.0}
 
 
 @pytest.mark.feature("swarm-enhance-release")

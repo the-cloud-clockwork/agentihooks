@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from scripts.ci_mutation.stats import SharedStats, load_parts, stats_key, write_part
+from scripts.ci_mutation.stats import SharedStats, load_parts, read_shared, stats_key, write_part, write_shared
 
 SELECTED = {"hooks/a.py": ({3, 1}, ["tests/test_b.py", "tests/test_a.py"]), "hooks/b.py": (set(), [])}
 RECORDER = (("mutmut", "__main__.py"), "record_trampoline_hit")
@@ -89,6 +89,141 @@ def test_a_part_collected_for_another_commit_or_selection_is_stale(tmp_path):
         [],
         "mutation stats stale: parts [1, 2] were collected for another commit or selection",
     )
+
+
+@pytest.mark.feature("mutation-stats-bounded-handoff")
+def test_the_shared_stats_are_the_merged_list_bytes_in_part_file_order(tmp_path: Path) -> None:
+    work = tmp_path / "work"
+    folder = work / "parts"
+    for index in range(11):
+        result = {"tests": {"f": [f"t{index}é"]}, "durations": {f"t{index}": 0.1 * index}, "cpu": 1 / 3}
+        write_part(folder / f"part-{index}.json", "k", (index, 11), [result] * (index % 3), "s")
+    assert write_shared(folder, "k", work / "shared.json") == ""
+    merged, reason = load_parts(folder, "k")
+    assert (reason, len(merged)) == ("", 10)
+    assert (work / "shared.json").read_bytes() == json.dumps(merged).encode()
+    assert sorted(path.name for path in work.iterdir()) == ["parts", "shared.json"]
+
+
+@pytest.mark.feature("mutation-stats-bounded-handoff")
+@pytest.mark.parametrize("change", ["absent", "empty", "stale", "missing", "split"])
+def test_the_shared_stats_refuse_what_load_parts_refuses_and_leave_no_file(tmp_path: Path, change: str) -> None:
+    work = tmp_path / "work"
+    folder = work / "parts"
+    for index in range(3):
+        write_part(folder / f"part-{index}.json", "k", (index, 3), [{"cpu": index}], "s")
+    if change in ("absent", "empty"):
+        for path in folder.iterdir():
+            path.unlink()
+        if change == "absent":
+            folder.rmdir()
+    elif change == "missing":
+        (folder / "part-1.json").unlink()
+    else:
+        write_part(folder / "part-1.json", "other" if change == "stale" else "k", (1, 3), [], "other")
+    reason = load_parts(folder, "k")[1]
+    assert reason.startswith("mutation stats")
+    assert write_shared(folder, "k", work / "shared.json") == reason
+    assert sorted(path.name for path in work.iterdir()) == ([] if change == "absent" else ["parts"])
+
+
+@pytest.mark.feature("mutation-stats-bounded-handoff")
+@pytest.mark.parametrize("chunk", [1, 2, 3, 5, 8, 1 << 27])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[]",
+        " \n[ \t]\r\n",
+        '[{"a": 1}]',
+        '[{"a": "]", "b": [1, {"c": ", "}]}, {}, {"d": 2.5e-3}]',
+        '\n[\n  {"x": [ ]} ,\n\t{"y": null}\n]\n',
+        '[{},{"a":1}]',
+    ],
+)
+def test_reading_shared_stats_yields_what_json_loads_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, chunk: int, text: str
+) -> None:
+    monkeypatch.setattr("scripts.ci_mutation.stats.SHARED_CHUNK", chunk)
+    path = tmp_path / "shared.json"
+    path.write_text(text)
+    assert list(read_shared(path)) == json.loads(text)
+
+
+@pytest.mark.feature("mutation-stats-bounded-handoff")
+@pytest.mark.parametrize(
+    ("text", "error"),
+    [
+        ("", "Expecting value: line 1 column 1 (char 0)"),
+        (" ", "Expecting value: line 1 column 1 (char 0)"),
+        ("[", "Expecting value: line 1 column 1 (char 0)"),
+        ("[{}", "Expecting value: line 1 column 1 (char 0)"),
+        ('[{"a": }]', "Expecting value: line 1 column 7 (char 6)"),
+        ("[{} {}]", "Expecting ',' delimiter: line 1 column 1 (char 0)"),
+        ("[{},", "Expecting value: line 1 column 1 (char 0)"),
+    ],
+)
+def test_reading_shared_stats_refuses_what_json_loads_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str, error: str
+) -> None:
+    monkeypatch.setattr("scripts.ci_mutation.stats.SHARED_CHUNK", 2)
+    path = tmp_path / "shared.json"
+    path.write_text(text)
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(text)
+    with pytest.raises(json.JSONDecodeError) as refused:
+        list(read_shared(path))
+    assert str(refused.value) == error
+
+
+@pytest.mark.feature("mutation-stats-bounded-handoff")
+def test_reading_shared_stats_refuses_a_file_that_is_not_a_list(tmp_path: Path) -> None:
+    path = tmp_path / "shared.json"
+    path.write_text("{}")
+    with pytest.raises(json.JSONDecodeError) as refused:
+        list(read_shared(path))
+    assert str(refused.value) == "Expecting '[': line 1 column 1 (char 0)"
+
+
+def _wide_part(index):
+    paths = [f"hooks/module_{number:03}.py" for number in range(300)]
+    tests = [f"tests/test_{index:02}.py::test_{number:02}" for number in range(40)]
+    return {"dependencies": dict.fromkeys(tests, paths), "tests": {"f": tests}, "cpu": 0.5}
+
+
+@pytest.mark.feature("mutation-stats-bounded-handoff")
+def test_writing_shared_stats_holds_about_one_part(tmp_path):
+    import tracemalloc
+
+    folder = tmp_path / "parts"
+    for index in range(20):
+        write_part(folder / f"part-{index}.json", "k", (index, 20), [_wide_part(index)])
+    total = sum(path.stat().st_size for path in folder.iterdir())
+    tracemalloc.start()
+    try:
+        reason = write_shared(folder, "k", tmp_path / "shared.json")
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert reason == ""
+    assert peak < total / 2
+
+
+@pytest.mark.feature("mutation-stats-bounded-handoff")
+def test_reading_shared_stats_holds_about_one_result(tmp_path, monkeypatch):
+    import tracemalloc
+
+    monkeypatch.setattr("scripts.ci_mutation.stats.SHARED_CHUNK", 1 << 16)
+    path = tmp_path / "shared.json"
+    path.write_text(json.dumps([_wide_part(index) for index in range(20)]))
+    total = path.stat().st_size
+    tracemalloc.start()
+    try:
+        count = sum(1 for _ in read_shared(path))
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert count == 20
+    assert peak < total / 2
 
 
 @pytest.mark.feature("mutation-stats-per-node-dependencies")
