@@ -4921,7 +4921,7 @@
       "id": "swarm-tick-agents-reap",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/tc-h10",
-      "behaviour": "The reap cluster lives in the agents step module, the swarm tick module re-exports each moved name, a moved helper reaches its siblings through the tick module so a patched tick seam still applies, and the reap step declares the ledger, runtime and inbox ports, its feature and its lane.",
+      "behaviour": "The reap cluster lives in the agents step module, the swarm tick module re-exports each moved name, a moved helper reaches its siblings through the tick module so a patched tick seam still applies, and the reap step declares the ledger, runtime and inbox ports, its feature and its lane. Each reap pass lists the agents once and reads every listed agent's launch, recovery, heartbeat and wait values in one batched snapshot that the single reads answer from, so the step's round trips stay fixed as the agent count grows and its decisions match the single reads.",
       "seam": "scripts.tick.steps.agents, re-exported by scripts.swarm.tick",
       "tests": [
         "tests/tick/test_agents.py::test_the_reap_cluster_lives_in_the_agents_step_module_and_tick_reexports_it",
@@ -4958,7 +4958,11 @@
         "tests/tick/steps/test_reap_watch.py::test_a_freeing_retire_asks_the_hive_report_with_its_store_agent_homes_and_time",
         "tests/tick/steps/test_reap.py::test_reap",
         "tests/tick/steps/test_reap.py::test_reap_refuses_a_guarded_ownership_write_without_watching_the_agent",
-        "tests/tick/steps/test_reap.py::test_reap_skips_one_agents_identity_conflict_and_finishes_the_rest"
+        "tests/tick/steps/test_reap.py::test_reap_skips_one_agents_identity_conflict_and_finishes_the_rest",
+        "tests/tick/steps/test_reap_batch_reads.py::test_the_pass_snapshot_answers_what_the_single_reads_answer",
+        "tests/tick/steps/test_reap_batch_reads.py::test_reap_round_trips_stay_fixed_as_agents_grow",
+        "tests/tick/steps/test_reap_batch_reads.py::test_reap_judges_the_same_with_and_without_the_snapshot",
+        "tests/tick/steps/test_reap_batch_reads.py::test_a_pass_lists_the_agents_once_for_lease_renewal_and_admission"
       ]
     },
     {
@@ -5864,6 +5868,19 @@
       "seam": "scripts.tick.steps.observe._verify and the runtime bindings it calls",
       "tests": [
         "tests/swarm/test_launch_check.py::test_verify_binds_a_managed_agent_whose_launch_check_is_held"
+      ]
+    },
+    {
+      "id": "swarm-tick-observe-verify",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-verify-batch-agent-reads",
+      "behaviour": "The tick verify step lists the swarm's agents once inside the reap agent snapshot pass and answers each agent's launch, heartbeat and wait reads from that snapshot, the herdr runtime reads every local managed agent's transport record in one batch per swarm for its bindings and live names, and verify stores every live binding report it judged in one write, even when a later agent fails; for agents that need no change the step's round trips stay fixed as the agent count grows, and its actions, ledger updates, agent states and stored reports match the single reads.",
+      "seam": "scripts.tick.steps.observe._verify, scripts.swarm.runtime.HerdrRuntime.bindings and live_names, and scripts.swarm.live_binding.transports",
+      "tests": [
+        "tests/tick/steps/test_verify_batch_reads.py::test_batched_transport_reads_answer_what_the_single_reads_answer",
+        "tests/tick/steps/test_verify_batch_reads.py::test_verify_judges_the_same_with_and_without_the_snapshot",
+        "tests/tick/steps/test_verify_batch_reads.py::test_verify_round_trips_stay_fixed_as_agents_grow",
+        "tests/tick/steps/test_verify_batch_reads.py::test_runtime_binding_reads_stay_fixed_as_managed_agents_grow"
       ]
     },
     {

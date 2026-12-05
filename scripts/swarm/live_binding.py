@@ -130,6 +130,33 @@ def transport(store: RedisStore, agent: AgentRecord) -> TransportRecord | None:
     return record
 
 
+def transports(store: Any, agents: list[AgentRecord]) -> dict[str, TransportRecord | None]:
+    """Each agent's transport record as ``transport`` answers it, read with one name read for every agent, then one
+    occupants read and one record read per swarm."""
+    from scripts.codex_session.binding import RECORDS, decode
+
+    found: dict[str, TransportRecord | None] = {agent.name: None for agent in agents}
+    slugs: dict[str, str] = store.names.slugs_of(list(found)) if agents else {}
+    for slug in dict.fromkeys(slugs.values()):
+        occupants: dict[str, AgentRecord] = store.execution_occupants(slug)
+        held = [agent for agent in agents if slugs[agent.name] == slug and _occupies(occupants, agent)]
+        ids = [agent.execution_id for agent in held]
+        rows: list[str | None] = store.redis.hmget(store.key(slug, RECORDS), ids) if held else []
+        for agent, raw in zip(held, rows):
+            record = decode(raw) if raw else None
+            found[agent.name] = record if record is not None and _carries(record, agent) else None
+    return found
+
+
+def _occupies(occupants: dict[str, AgentRecord], agent: AgentRecord) -> bool:
+    current = occupants.get(agent.seat)
+    return current is not None and current.execution_id == agent.execution_id
+
+
+def _carries(record: TransportRecord, agent: AgentRecord) -> bool:
+    return (record.execution_generation, record.agent_name, record.seat) == (agent.generation, agent.name, agent.seat)
+
+
 def server_alive(record: TransportRecord | None) -> bool | None:
     import socket
 
@@ -329,7 +356,10 @@ def provenance(store: RedisStore, agent: AgentRecord, facts: dict[str, Any]) -> 
     return {"observer": facts.get("observer") or socket.gethostname(), "owner": owner}
 
 
-def record(store: RedisStore, slug: str, agent: AgentRecord, facts: dict, now_ms: int) -> dict:
+def record(
+    store: RedisStore, slug: str, agent: AgentRecord, facts: dict, now_ms: int, pending: dict[str, str] | None = None
+) -> dict:
+    """Judge the agent's facts against its assignment and store the report, or add it to ``pending`` for ``write``."""
     differences = (
         {"pane": {"expected": "closed", "actual": facts["pane"]}} if "pane" in facts else compare(agent, facts)
     )
@@ -344,8 +374,17 @@ def record(store: RedisStore, slug: str, agent: AgentRecord, facts: dict, now_ms
     if "pane" not in facts and facts.get("process") is not False:
         report["unknown"] = unknown(agent, facts)
         report["unobserved"] = unobserved(agent, facts)
-    store.redis.hset(store.key(slug, "live-bindings"), agent.name, json.dumps(report))
+    if pending is None:
+        store.redis.hset(store.key(slug, "live-bindings"), agent.name, json.dumps(report))
+    else:
+        pending[agent.name] = json.dumps(report)
     return differences
+
+
+def write(store: Any, slug: str, pending: dict[str, str]) -> None:
+    """Store every pending live binding report of ``slug`` in one write."""
+    if pending:
+        store.redis.hset(store.key(slug, "live-bindings"), mapping=pending)
 
 
 def _seated(agents: list[AgentRecord]) -> set[str]:

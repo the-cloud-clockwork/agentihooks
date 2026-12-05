@@ -11,6 +11,7 @@ from inspect import signature
 from types import MappingProxyType
 from typing import Any
 
+from scripts.swarm import agent_reads
 from scripts.swarm.ledger_client import LedgerOffline
 from scripts.swarm.store import MASTER, SwarmConfig
 from scripts.tick import registry
@@ -188,10 +189,24 @@ ROWS = pass_domains("rows")
 
 
 def _verify(slug: str, store: Any, ledger: Any, runtime: Any, rows: dict[str, Any], now_ms: int) -> list[str]:
+    """Judge every listed agent's binding inside one agent reads pass and store every judged report in one write,
+    the reports already judged included when a later agent fails."""
+    pending: dict[str, str] = {}
+    try:
+        with agent_reads.one_pass(store, slug):
+            return _verify_pass(slug, store, ledger, runtime, rows, now_ms, pending)
+    finally:
+        live_binding.write(store, slug, pending)
+
+
+def _verify_pass(
+    slug: str, store: Any, ledger: Any, runtime: Any, rows: dict[str, Any], now_ms: int, pending: dict[str, str]
+) -> list[str]:
     from scripts.hub.reconciler import admitted_agents, legacy_agents
 
     judged, legacy = launch_check.judged(store, slug), legacy_agents(store, slug)
     listed = legacy + admitted_agents(store, slug, legacy)
+    agent_reads.load(store, slug)
     agents, actions = [a for a in listed if a.name not in judged], list[str]()
     bound = [a for a in listed if a.name not in judged or live_binding.managed(a)]
     facts, live_names = runtime.bindings(bound), runtime.live_names()
@@ -222,7 +237,9 @@ def _verify(slug: str, store: Any, ledger: Any, runtime: Any, rows: dict[str, An
         if filled != agent:
             store.put_agent(slug, filled)
             agent = filled
-        differences = live_binding.record(store, slug, agent, facts.get(agent.name, {"process": False}), now_ms)
+        differences = live_binding.record(
+            store, slug, agent, facts.get(agent.name, {"process": False}), now_ms, pending
+        )
         if not differences:
             if agent.state == "retiring":
                 store.put_agent(slug, replace(agent, state="working"))
@@ -370,7 +387,7 @@ def _retire_launch(slug: str, store: Any, runtime: Any, agent: Any, now_ms: int)
 def _acknowledging(slug: str, store: Any, agent: Any) -> bool:
     if agent.lane == MASTER:
         return False
-    raw = store.redis.hget(store.key(slug, "launches"), agent.name)
+    raw = agent_reads.hget(store.redis, store.key(slug, agent_reads.LAUNCHES), agent.name)
     return bool(raw) and json.loads(raw).get("state") in (tick.ACKNOWLEDGING, "launching")
 
 
@@ -402,7 +419,7 @@ STEPS = (
     CallStep("master start watch", "observe", partial(_run, step_master_start_watch), CONFIGURED, CONFIG),
     CallStep("launch checks", "observe", partial(_run, step_launch_checks), LISTED, pass_domains("rows", "doc")),
     CallStep("track outages", "observe", partial(_run, step_track_outages), LISTED, ROWS),
-    CallStep("verify", "observe", partial(_run, step_verify), LISTED, ROWS),
+    CallStep("verify", "observe", partial(_run, step_verify), LISTED, ROWS, feature="swarm-tick-observe-verify"),
 )
 
 list(map(registry.register, STEPS))

@@ -72,6 +72,9 @@
   "tick master": [
    "running"
   ],
+  "verify": [
+   "running"
+  ],
   "view wait": [
    "running"
   ],
@@ -163,7 +166,6 @@
   "track outages",
   "urgent hold",
   "verification notices",
-  "verify",
   "waits end"
  ]
 }

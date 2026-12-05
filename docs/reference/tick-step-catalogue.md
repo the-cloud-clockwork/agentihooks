@@ -51,7 +51,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | pane evidence | observe | slow | 2 | 120 | none | none | none |
 | recover master | observe | tick | 2 | 60 | stopped branch | none | none |
 | track outages | observe | tick | 6 | 60 | automated cleanup, ledger state, stopped branch | none | none |
-| verify | observe | tick | 2 | 60 | automated cleanup, ledger state, stopped branch | none | none |
+| verify | observe | tick | 2 | 60 | automated cleanup, ledger state, stopped branch | none | swarm-tick-observe-verify |
 | pass budget | pass setup | tick | 2 | 60 | none | none | none |
 | spawn hold clear | pass setup | tick | 2 | 60 | none | none | none |
 | bottleneck remedy | placement | tick | 2 | 60 | ledger state | none | none |
