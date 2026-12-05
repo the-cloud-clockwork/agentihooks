@@ -1,18 +1,15 @@
 """Prune removes the transfer rows whose binding ended past the retention window, one scan page a call, and keeps every
 row a pass, a current agent or a restore decision may still read."""
 
-import json
 from typing import Any
 
 import pytest
 
 from scripts.handoff import transfers
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from tests.handoff.transfer_rows import DAY, DOC, NOW, put_row
 
 pytestmark = pytest.mark.unit
-DOC = "# Handoff v2\n## Next\nCheck the saved proof and verify it passed.\n## Read first\nNone\n"
-DAY = 24 * 60 * 60 * 1000
-NOW = 30 * DAY
 
 
 @pytest.fixture
@@ -22,27 +19,6 @@ def store() -> RedisStore:
     found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     found.create(SwarmConfig("sw", "/repo", 1, 0))
     return found
-
-
-def _put(store: RedisStore, name: str, state: str, at: int, **row: Any) -> str:
-    """A row of task t9 handed from one gone session to another, its binding ``state`` since ``at``."""
-    binding = {"state": state} if state == "pending" else {"state": state, "at": at, "session": "sw-gone-b"}
-    stored = {
-        "id": name,
-        "reason": "recycle",
-        "seat": "eng-9@sw",
-        "task": "t9",
-        "predecessor": "sw-gone-a",
-        "successor": "sw-gone-b",
-        "at": at,
-        "handoff": DOC,
-        "next": "",
-        "continuity": {"state": "confirmed"},
-        "binding": binding,
-        **row,
-    }
-    store.redis.hset(store.key("sw", "transfers"), name, json.dumps(stored))
-    return name
 
 
 def _ids(store: RedisStore) -> set[str]:
@@ -81,16 +57,16 @@ def test_prune_removes_rows_whose_binding_ended_past_the_window_and_keeps_every_
     store.put_agent("sw", AgentRecord("sw-held-b", "eng", "t8"))
     store.put_restored("sw", [{"name": "sw-gone-b", "transfer": "named"}])
     edge = NOW - transfers.PRUNE_AFTER_MS
-    _put(store, "live", "live", edge - 1)
-    _put(store, "absent", "absent", edge - 1)
+    put_row(store, "live", "live", edge - 1)
+    put_row(store, "absent", "absent", edge - 1)
     kept = {
-        _put(store, "pending", "pending", 1, successor=""),
-        _put(store, "attached", "pending", 1),
-        _put(store, "edge", "live", edge),
-        _put(store, "recent", "absent", NOW - DAY),
-        _put(store, "succeeded", "live", 1, successor="sw-held-b"),
-        _put(store, "handed", "absent", 1, predecessor="sw-held-a"),
-        _put(store, "named", "live", 1),
+        put_row(store, "pending", "pending", 1, successor=""),
+        put_row(store, "attached", "pending", 1),
+        put_row(store, "edge", "live", edge),
+        put_row(store, "recent", "absent", NOW - DAY),
+        put_row(store, "succeeded", "live", 1, successor="sw-held-b"),
+        put_row(store, "handed", "absent", 1, predecessor="sw-held-a"),
+        put_row(store, "named", "live", 1),
     }
 
     assert transfers.prune(store, "sw", NOW) == ["removed 2 ended handoff transfers"]
@@ -100,13 +76,35 @@ def test_prune_removes_rows_whose_binding_ended_past_the_window_and_keeps_every_
 
 
 @pytest.mark.feature("swarm-handoff-transfer-prune")
+def test_a_successor_still_an_agent_reads_and_confirms_its_old_bound_handoff_after_a_prune(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = AgentRecord("sw-old", "eng", "t9", seat="eng-9@sw", state="finished")
+    store.seats.occupy(old.seat, old.name, 1)
+    row = transfers.record(store, "sw", old, "recycle", DOC, 1)
+    new = AgentRecord("sw-new", "eng", "t9", seat="eng-9@sw", launched_at=2)
+    store.put_agent("sw", new)
+    store.seats.occupy(new.seat, new.name, 2)
+    transfers.attach(store, "sw", new)
+    monkeypatch.setattr(transfers, "now_ms", lambda: 1)
+    transfers.observe(store, "sw", {new.name})
+    assert transfers.get(store, "sw", row["id"])["binding"] == {"state": "live", "at": 1, "session": new.name}
+
+    transfers.prune(store, "sw", NOW)
+
+    assert transfers.last_handoff(store, "sw", "t9") == DOC
+    confirmed = transfers.confirm(store, "sw", row["id"], new, transfers.first_next(DOC), NOW)
+    assert confirmed["continuity"]["state"] == "confirmed"
+
+
+@pytest.mark.feature("swarm-handoff-transfer-prune")
 def test_prune_removes_at_most_one_batch_a_call_and_sweeps_the_whole_hash_across_calls(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(transfers, "PRUNE_BATCH", 4)
     for number in range(30):
-        _put(store, f"ended{number:02d}", "live", 1)
-        _put(store, f"pending{number:02d}", "pending", 1, successor="")
+        put_row(store, f"ended{number:02d}", "live", 1)
+        put_row(store, f"pending{number:02d}", "pending", 1, successor="")
     sizes = [len(_ids(store))]
 
     for _ in range(60):
@@ -123,12 +121,12 @@ def test_prune_makes_the_same_round_trips_however_many_rows_the_hash_holds(
 ) -> None:
     monkeypatch.setattr(transfers, "PRUNE_BATCH", 4)
     for number in range(3):
-        _put(store, f"small{number}", "live", 1)
+        put_row(store, f"small{number}", "live", 1)
     trips = _counted(store, monkeypatch)
     transfers.prune(store, "sw", NOW)
     small = list(trips)
     for number in range(200):
-        _put(store, f"large{number:03d}", "live", 1)
+        put_row(store, f"large{number:03d}", "live", 1)
     start = len(trips)
 
     transfers.prune(store, "sw", NOW)
