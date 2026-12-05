@@ -1,0 +1,15 @@
+rules:
+  - id: hub-preemption-unconditional-placement
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Hub preemption must build its Seats placement with _placement, which checks each
+      holder hive before asking for handoff. A default or always eligible placement
+      discards running work on hives that cannot serve the waiting task.
+    paths:
+      include:
+        - /scripts/hub/preemption.py
+        - hub-preemption-unconditional-placement.py
+    patterns:
+      - pattern: preempt.Seats(...)
+      - pattern-not: preempt.Seats($ROWS, $ENDED, $OWNER, $READY, _placement(...), ...)

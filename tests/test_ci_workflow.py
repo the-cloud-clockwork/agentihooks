@@ -1007,7 +1007,7 @@ def _workflow() -> dict:
     return yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
 
 
-def test_shards_wait_only_on_the_durations_lookup():
+def test_shards_wait_only_on_the_durations_lookup() -> None:
     jobs = _workflow()["jobs"]
     assert "already-tested" not in jobs
     assert jobs["split"]["needs"] in (
@@ -1015,7 +1015,7 @@ def test_shards_wait_only_on_the_durations_lookup():
         ["select", "reuse", "admission"],
         ["test-count", "select", "reuse", "admission"],
     )
-    assert jobs["unit"]["needs"] == ["split", "select", "reuse", "admission", "lab-verdict"]
+    assert jobs["unit"]["needs"] == ["split", "select", "reuse", "admission", "lab-authority"]
     assert jobs["lint"]["needs"] in (["reuse"], ["reuse", "admission"], ["reuse", "admission", "lab-verdict"])
 
 
@@ -1294,22 +1294,19 @@ def test_shard_verification_starts_from_the_plan_and_prefetches_complete_reports
 
 def test_queue_verifier_and_shard_check_wait_for_the_units_instead_of_holding_a_runner() -> None:
     jobs = _workflow()["jobs"]
-    assert jobs["queue-fail-fast"] == ci_gate_queue.watcher(jobs["gate-required"]["runs-on"], deferred=True)
+    assert jobs["queue-fail-fast"] == ci_gate_queue.watcher(jobs["gate-required"]["runs-on"], deferred=True, lab=True)
     condition = jobs["shard-check"]["if"]
     assert "(needs.unit-lost.result == 'success' || needs.unit-lost.result == 'skipped')" in condition
     assert "(needs.unit-rerun.result == 'success' || needs.unit-rerun.result == 'skipped')" in condition
     assert jobs["queue-fail-fast"]["if"].startswith("${{ !cancelled() ")
 
 
-def test_queue_gate_is_the_early_verifier_and_the_standard_gate_summarizes_queue_runs():
+def test_queue_gate_is_the_early_verifier_and_the_standard_gate_summarizes_queue_runs() -> None:
     workflow = _workflow()
     jobs = workflow["jobs"]
     summary = jobs["gate-required"]
     assert summary["name"] == ci_gate_queue.SUMMARY_NAME
-    assert jobs["queue-fail-fast"] in (
-        ci_gate_queue.watcher(summary["runs-on"]),
-        ci_gate_queue.watcher(summary["runs-on"], deferred=True),
-    )
+    assert jobs["queue-fail-fast"] == ci_gate_queue.watcher(summary["runs-on"], deferred=True, lab=True)
     normalized = ci_gate_queue.normalize({"test.yml": workflow})["test.yml"]["jobs"]
     assert normalized["gate-required"]["name"] == "Gate — Required"
     assert normalized["queue-fail-fast"]["name"] == "queue-fail-fast"
@@ -1801,10 +1798,10 @@ def test_selected_legs_record_elapsed_time_and_their_job_and_preserve_pytest_sta
     assert elapsed["seconds"] >= 0
 
 
-def test_selected_legs_upload_elapsed_time_beside_their_durations():
+def test_selected_legs_upload_elapsed_time_beside_their_durations() -> None:
     steps = _workflow()["jobs"]["unit-selected"]["steps"]
-    upload = next(step for step in steps if step.get("name") == "Upload selected test durations")
-    assert upload["with"]["path"].split() == ["durations.json", "elapsed.json"]
+    upload = next(step for step in steps if step.get("name") == "Upload selected test records")
+    assert {"durations.json", "elapsed.json"} <= set(upload["with"]["path"].split())
 
 
 def _selected_step(name: str) -> dict:

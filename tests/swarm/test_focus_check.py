@@ -408,8 +408,8 @@ def test_the_focus_route_reads_the_slug_state_fix_phase_and_clock(monkeypatch: p
         fixes.append((given, slug))
         return "p9"
 
-    def read(doc: dict[str, Any], asked: str, fix: str, now_ms: int) -> Any:
-        reads.append((doc, asked, fix, now_ms))
+    def read(doc: dict[str, Any], asked: str, fix: str, now_ms: int, slug: str) -> Any:
+        reads.append((doc, asked, fix, now_ms, slug))
         return found
 
     monkeypatch.setattr(routes, "time", SimpleNamespace(time=lambda: 12.5))
@@ -418,7 +418,7 @@ def test_the_focus_route_reads_the_slug_state_fix_phase_and_clock(monkeypatch: p
     reply = routes.focus_read(services, "demo", path)  # type: ignore[arg-type]
     assert repository.asked == ["demo"]
     assert fixes == [(services, "demo")]
-    assert reads == [(state, path, "p9", 12_500)]
+    assert reads == [(state, path, "p9", 12_500, "demo")]
     assert reply["data"] == found
     assert reply["revision"] == resources.revision(found)
     assert ("next_cursor" in reply) is (path == "focus")
@@ -428,7 +428,7 @@ def test_the_focus_route_reads_the_slug_state_fix_phase_and_clock(monkeypatch: p
 def test_the_focus_route_answers_404_for_a_target_that_does_not_exist(monkeypatch: pytest.MonkeyPatch) -> None:
     services = SimpleNamespace(repository=Current({"tasks": []}))
     monkeypatch.setattr(routes, "fix_phase", lambda given, slug: "")
-    monkeypatch.setattr(focus_check, "read", lambda doc, asked, fix, now_ms: None)
+    monkeypatch.setattr(focus_check, "read", lambda doc, asked, fix, now_ms, slug: None)
     with pytest.raises(APIError) as raised:
         routes.focus_read(services, "demo", "focus/tasks/nope")  # type: ignore[arg-type]
     assert (raised.value.status, raised.value.code, str(raised.value)) == (404, "resource_missing", "No such target")
@@ -460,20 +460,20 @@ def test_the_focus_tasks_route_hands_the_fix_phase_of_the_slug_to_task_rows(monk
     state: dict[str, Any] = {"tasks": []}
     services = SimpleNamespace(repository=Current(state))
     fixes: list[tuple[Any, str]] = []
-    reads: list[tuple[Any, str, str]] = []
+    reads: list[tuple[Any, str, str, str]] = []
     rows = [{"id": "t1", "lane": "eng", "state": "open", "verdict": "claimable"}]
 
     def fix_phase(given: Any, slug: str) -> str:
         fixes.append((given, slug))
         return "p9"
 
-    def task_rows(given_doc: dict[str, Any], path: str, fix: str) -> list[dict[str, Any]]:
-        reads.append((given_doc, path, fix))
+    def task_rows(given_doc: dict[str, Any], path: str, fix: str, slug: str) -> list[dict[str, Any]]:
+        reads.append((given_doc, path, fix, slug))
         return rows
 
     monkeypatch.setattr(routes, "fix_phase", fix_phase)
     monkeypatch.setattr(focus_check, "task_rows", task_rows)
     reply = routes.focus_tasks(services, "demo", "focus/lane:eng/tasks", {})  # type: ignore[arg-type]
     assert fixes == [(services, "demo")]
-    assert reads == [(state, "focus/lane:eng/tasks", "p9")]
+    assert reads == [(state, "focus/lane:eng/tasks", "p9", "demo")]
     assert reply is not None and [row["id"] for row in reply["data"]] == ["t1"]

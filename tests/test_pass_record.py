@@ -144,7 +144,7 @@ def test_each_inputs_line_reuses_the_shared_files_and_never_records_the_plugins_
     monkeypatch.setattr(plugin, "kept", lambda opened: measured.append(set(opened)) or kept(opened))
     tests = ["t.py::a", "t.py::b", "t.py::c"]
     for number, test in enumerate(tests):
-        plugin.tests[test] = [{str(tmp_path / "own.txt")}, False]
+        plugin.tests[test] = [{str(tmp_path / "own.txt")}, set()]
         plugin.fixtures[test] = set()
         plugin.logs[test] = plugin.children / f"{os.getpid()}-{number}"
         plugin.logs[test].write_text(str(tmp_path / "child.txt") + "\n")
@@ -164,7 +164,7 @@ def test_a_shared_file_created_between_two_tests_is_in_the_later_tests_inputs_li
     plugin.children.mkdir(parents=True)
     plugin.shared[0].add(str(tmp_path / "late.txt"))
     for number, test in enumerate(["t.py::a", "t.py::b"]):
-        plugin.tests[test] = [set(), False]
+        plugin.tests[test] = [set(), set()]
         plugin.fixtures[test] = set()
         plugin.logs[test] = plugin.children / f"{os.getpid()}-{number}"
         plugin.finish(test)

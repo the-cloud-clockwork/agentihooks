@@ -24,6 +24,8 @@ LOADERS = (
     f"{os.sep}_pytest{os.sep}assertion{os.sep}",
     "linecache.py",
 )
+DIGEST = f"{os.sep}scripts{os.sep}swarm_ledger{os.sep}server_code.py"
+Reason = tuple[str, str, bool]
 
 
 def loading(frame: FrameType | None) -> bool:
@@ -34,17 +36,24 @@ def loading(frame: FrameType | None) -> bool:
     return frame is not None and any(loader in frame.f_code.co_filename for loader in LOADERS)
 
 
+def digesting(frame: FrameType | None) -> bool:
+    """Whether the code that opened a file, past pathlib and tokenize helpers, is the ledger server code digest."""
+    while frame is not None and frame.f_code.co_filename.endswith(HELPERS):
+        frame = frame.f_back
+    return frame is not None and frame.f_code.co_filename.endswith(DIGEST)
+
+
 class DepInputs:
     def __init__(self, folder: Path, root: Path) -> None:
         self.folder = folder
         self.root = str(root) + os.sep
-        self.shared = [set(), False]
+        self.shared = [set(), set()]
         self.current = self.shared
         self.tests = {}
         self.collections = {}
         self.fixtures = {}
         self.setting_up = []
-        self.escaping = set()
+        self.escaping = {}
         self.children = folder / "children"
         self.logs = {}
         self.finished = folder / "finished" / f"{os.getpid()}.jsonl"
@@ -98,6 +107,15 @@ class DepInputs:
             frame = frame.f_back
         return None
 
+    def origin(self, frame: FrameType | None) -> str:
+        """The repository file whose code runs innermost, or an empty name when no repository code is running."""
+        while frame is not None:
+            name = frame.f_code.co_filename
+            if name.startswith(self.root) and not name[len(self.root) :].startswith(SKIPPED):
+                return name[len(self.root) :]
+            frame = frame.f_back
+        return ""
+
     def audit(self, event: str, args: tuple) -> None:
         test = self.current
         if event == "open":
@@ -111,20 +129,29 @@ class DepInputs:
                     return
                 if opened.startswith(self.own):
                     return
+                if digesting(sys._getframe(1)):
+                    return
                 if opened.endswith(".py") and (test is self.shared or loading(sys._getframe(1))):
                     return
                 owner = None
                 if self.collecting and opened.startswith(self.root) and not opened.endswith((".py", ".pyc")):
                     owner = self.importing(sys._getframe(1))
                 if owner is not None:
-                    self.collections.setdefault(owner, [set(), False])[0].add(opened)
+                    self.collections.setdefault(owner, [set(), set()])[0].add(opened)
                     return
                 test[0].add(opened)
                 if self.collecting:
                     self.loose.add(opened)
         elif event in ESCAPES and test is not self.shared:
-            test[1] = True
-            self.escaping.update(self.setting_up)
+            self.escape(test[1], event, sys._getframe(1))
+
+    def escape(self, reasons: set[Reason], event: str, frame: FrameType | None) -> None:
+        """Add why a process start escapes the running test or module: its event, the repository code that started
+        it, and whether a shared fixture being set up carries it on to every test that uses that fixture."""
+        reason = (event, self.origin(frame), any(fixture.scope != "function" for fixture in self.setting_up))
+        reasons.add(reason)
+        for fixture in self.setting_up:
+            self.escaping.setdefault(fixture.argname, set()).add(reason)
 
     @pytest.hookimpl(hookwrapper=True)
     def pytest_make_collect_report(self, collector: pytest.Collector) -> Iterator[None]:
@@ -132,7 +159,7 @@ class DepInputs:
             yield
             return
         previous = self.current
-        collected = self.collections.setdefault(collector.nodeid, [set(), False])
+        collected = self.collections.setdefault(collector.nodeid, [set(), set()])
         imported = set(sys.modules)
         self.current = collected
         self.collecting, self.loose = str(collector.path), set()
@@ -149,63 +176,70 @@ class DepInputs:
             for name in set(sys.modules) - imported:
                 filename = getattr(sys.modules[name], "__file__", "") or ""
                 if filename.startswith(self.root) and filename.endswith(".py"):
-                    found = self.collections.setdefault(filename[len(self.root) :], [set(), False])
-                    found[1] = found[1] or collected[1]
+                    found = self.collections.setdefault(filename[len(self.root) :], [set(), set()])
+                    found[1].update(collected[1])
 
     def pytest_collection_finish(self, session: pytest.Session) -> None:
         imports = {}
         for path in self.collections:
             imports[path], dynamic = self.module_imports(path)
-            self.collections[path][1] = self.collections[path][1] or dynamic
+            self.collections[path][1].update(dynamic)
         for _ in self.collections:
-            before = sum(len(found[0]) + found[1] for found in self.collections.values())
+            before = sum(len(found[0]) + len(found[1]) for found in self.collections.values())
             for path, names in imports.items():
                 found = self.collections[path]
                 for name in names & self.collections.keys():
                     dependency = self.collections[name]
                     found[0].update(dependency[0])
-                    found[1] = found[1] or dependency[1]
-            if before == sum(len(found[0]) + found[1] for found in self.collections.values()):
+                    found[1].update(dependency[1])
+            if before == sum(len(found[0]) + len(found[1]) for found in self.collections.values()):
                 break
 
-    def module_imports(self, path: str) -> tuple[set[str], bool]:
-        """Repository files a module's imports and parent packages load now, and whether it imports by name."""
+    def module_imports(self, path: str) -> tuple[set[str], set[Reason]]:
+        """Repository files a module's imports and parent packages load now, and a reason for each way it imports by
+        name."""
         if path not in self.parsed:
             from scripts.ci_mutation.scope import imported_names
 
             text = (Path(self.root) / path).read_text()
             names = imported_names(text, Path(path).parent.parts)
-            dynamic = "__import__" in text or any(
-                name == "importlib" or name.startswith("importlib.") for name in names
-            )
+            kinds = {
+                "__import__": "__import__" in text,
+                "importlib": any(name == "importlib" or name.startswith("importlib.") for name in names),
+            }
             parts = [name.split(".") for name in names]
-            self.parsed[path] = {".".join(part[:end]) for part in parts for end in range(1, len(part) + 1)}, dynamic
+            self.parsed[path] = (
+                {".".join(part[:end]) for part in parts for end in range(1, len(part) + 1)},
+                {(kind, path, False) for kind, found in kinds.items() if found},
+            )
         names, dynamic = self.parsed[path]
         filenames = {getattr(sys.modules.get(name), "__file__", "") or "" for name in names}
         found = {name[len(self.root) :] for name in filenames if name.startswith(self.root)}
         return {name for name in found if not name.startswith(SKIPPED)}, dynamic
 
-    def closure(self, path: str) -> tuple[set[str], bool]:
+    def closure(self, path: str) -> tuple[set[str], set[Reason]]:
         """The collection reads of a module and of every repository module it reaches through the modules loaded now."""
         loaded = len(sys.modules), next(reversed(sys.modules), None)
         cached = self.closures.get(path)
         if cached and cached[0] == loaded:
             return cached[1]
-        reads, escapes, pending, seen = set(), False, [path], {path}
+        reads, escapes, pending, seen = set(), set(), [path], {path}
         while pending:
             current = pending.pop()
-            found = self.collections.get(current, [set(), False])
+            found = self.collections.get(current, [set(), set()])
             reads.update(found[0])
-            names, dynamic = self.module_imports(current) if (Path(self.root) / current).is_file() else (set(), False)
-            escapes = escapes or found[1] or dynamic
+            names, dynamic = self.module_imports(current) if (Path(self.root) / current).is_file() else (set(), set())
+            escapes.update(found[1], dynamic)
             pending.extend(names - seen)
             seen.update(names)
         self.closures[path] = loaded, (reads, escapes)
         return reads, escapes
 
     @pytest.hookimpl(hookwrapper=True)
-    def pytest_fixture_setup(self, fixturedef, request):
-        self.setting_up.append(fixturedef.argname)
+    def pytest_fixture_setup(
+        self, fixturedef: pytest.FixtureDef[object], request: pytest.FixtureRequest
+    ) -> Iterator[None]:
+        self.setting_up.append(fixturedef)
         try:
             yield
         finally:
@@ -213,10 +247,10 @@ class DepInputs:
 
     @pytest.hookimpl(hookwrapper=True)
     def pytest_runtest_protocol(self, item: pytest.Item, nextitem: pytest.Item | None) -> Iterator[None]:
-        collected = self.collections.get(item.nodeid.split("::", 1)[0], [set(), False])
-        self.current = self.tests.setdefault(item.nodeid, [set(), False])
+        collected = self.collections.get(item.nodeid.split("::", 1)[0], [set(), set()])
+        self.current = self.tests.setdefault(item.nodeid, [set(), set()])
         self.current[0].update(collected[0])
-        self.current[1] = self.current[1] or collected[1]
+        self.current[1].update(collected[1])
         self.fixtures[item.nodeid] = set(getattr(item, "fixturenames", ()))
         log = self.logs.setdefault(item.nodeid, self.children / f"{os.getpid()}-{len(self.logs)}")
         self.register(log)
@@ -227,7 +261,7 @@ class DepInputs:
             test, self.current = self.current, self.shared
             reads, escapes = self.closure(item.nodeid.split("::", 1)[0])
             test[0].update(reads)
-            test[1] = test[1] or escapes
+            test[1].update(escapes)
             self.finish(item.nodeid)
 
     def kept(self, opened: set[str]) -> dict[str, str]:
@@ -246,9 +280,10 @@ class DepInputs:
         return sorted({relative for full, relative in self.kept(opened).items() if os.path.isfile(full)})
 
     def line(self, test: str, shared: set[str]) -> str:
-        opened, escapes = self.tests[test]
-        escapes = escapes or bool(self.fixtures[test] & self.escaping)
-        return json.dumps({"test": test, "files": sorted(shared.union(self.relative(opened))), "escapes": escapes})
+        opened, reasons = self.tests[test]
+        reasons = reasons.union(*(self.escaping[fixture] for fixture in self.fixtures[test] & self.escaping.keys()))
+        found = {"test": test, "files": sorted(shared.union(self.relative(opened))), "escapes": bool(reasons)}
+        return json.dumps({**found, "reasons": sorted(reasons)} if reasons else found)
 
     def shared_relative(self) -> set[str]:
         log = self.children / f"{os.getpid()}-shared"

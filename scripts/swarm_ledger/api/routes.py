@@ -30,6 +30,7 @@ FOCUS_TOO_LARGE = (
 )
 TARGET_TOO_LARGE = "The tasks under {target} pass the reply limit: read them with " + PAGED_READ
 OPEN_ONLY = "State open pages the open rows of a paged section with offset and limit"
+EXPORT_PATHS = ("export", "swarm/export")
 
 
 def body(handler: object, services: Services) -> dict:
@@ -125,10 +126,6 @@ def ledger_read(services: Services, slug: str, path: str, query: dict[str, Any])
     if state == "done":
         rows = task_list.rows(services.repository, slug)[2] if path == "tasks" else collection(services, slug, path)
         return resources.closed_page({path: rows}, path, query)
-    if path == "architecture":
-        from . import architecture
-
-        return architecture.view(os.environ)
     if path == "tasks" and not query.keys() & {"state", "offset", "q"}:
         return task_list.read(services.repository, slug, query)
     keys = own_rows(path)
@@ -154,23 +151,42 @@ def freezes_covering(services: Services, slug: str, task: str) -> dict[str, Any]
 
 
 def open_read(services: Services, slug: str, path: str, query: dict[str, Any]) -> dict[str, Any]:
-    if path != "tasks":
+    if path not in ("plans", "phases", "slices", "tasks"):
         return resources.open_page(summary.view_rows(path, collection(services, slug, path), set()), query)
-    rows: list[Any] = task_list.rows(services.repository, slug)[2]
+    rows: list[Any] = (
+        task_list.rows(services.repository, slug)[2] if path == "tasks" else collection(services, slug, path)
+    )
     marks: dict[str, Any] = services.ledger.section(slug, "marks")
-    return resources.open_page(summary.view_rows(path, rows, set(marks.get("frozen") or [])), query)
+    frozen = set(marks.get("frozen") or [])
+    held = set(marks.get("held") or [])
+    ordered = summary.view_rows(path, rows, frozen)
+    start: int = query.get("offset", 0)
+    stop: int = start + query.get("limit", resources.OPEN_LIMIT)
+    window = [
+        (
+            at,
+            {
+                **row,
+                "marks": {"frozen": f"{path}/{row.get('id')}" in frozen, "held": f"{path}/{row.get('id')}" in held},
+            },
+        )
+        for at, row in ordered[start:stop]
+    ]
+    return resources.open_page([*ordered[:start], *window, *ordered[stop:]], query)
 
 
 def section_read(services: Services, slug: str, name: str, query: dict[str, Any]) -> dict[str, Any]:
     if name not in summary.PART_READS:
         raise APIError(404, "resource_missing", "No such ledger section")
-    allowed: set[str] = {"offset", "limit"} if name in summary.LIST_PARTS else set()
+    allowed: set[str] = {"offset", "limit"} if name in (*summary.LIST_PARTS, "marks") else set()
     if query.keys() - allowed:
         raise APIError(400, "schema_invalid", "Only list sections take offset and limit")
     try:
         data = services.ledger.section(slug, name)
     except Exception as exc:
         raise APIError(503, "section_unavailable", f"Section {name} could not be read") from exc
+    if name == "marks":
+        return resources.marks_page(data, query)
     if name in summary.LIST_PARTS:
         return resources.section_page(data, query)
     return {"data": data, "revision": resources.revision(data)}
@@ -196,7 +212,7 @@ def focus_read(services: Services, slug: str, path: str) -> dict[str, Any]:
     """Every focus record, or one target, with the claim gate verdict on each task under it."""
 
     def read(state: dict[str, Any], fix: str) -> Any:
-        return ports.swarm().focus_check.read(state, path, fix, int(time.time() * 1000))
+        return ports.swarm().focus_check.read(state, path, fix, int(time.time() * 1000), slug)
 
     listed = path == "focus"
     target = "<target>" if listed else path.removeprefix("focus/")
@@ -211,7 +227,7 @@ def focus_tasks(services: Services, slug: str, path: str, query: dict[str, Any])
     if not path.endswith(focus_check.TASKS):
         return None
     state: dict[str, Any] = services.repository.current(slug).state
-    rows: list[dict[str, Any]] | None = focus_check.task_rows(state, path, fix_phase(services, slug))
+    rows: list[dict[str, Any]] | None = focus_check.task_rows(state, path, fix_phase(services, slug), slug)
     if rows is None:
         return None
     revision = resources.revision(rows)
@@ -221,7 +237,11 @@ def focus_tasks(services: Services, slug: str, path: str, query: dict[str, Any])
 def orders_read(services: Services, slug: str) -> dict[str, Any]:
     """Every open operator order with the claim gate verdict on each unfinished task under it."""
     too_large = ORDERS_TOO_LARGE.format(slug=slug, target="<item>")
-    return judged_reply(services, slug, ports.swarm().order_check.read, True, too_large)
+
+    def read(state: dict[str, Any], fix: str) -> Any:
+        return ports.swarm().order_check.read(state, fix, slug)
+
+    return judged_reply(services, slug, read, True, too_large)
 
 
 def judged_reply(
@@ -256,6 +276,16 @@ def record_path(path: str) -> bool:
     """Whether path names one record of a record collection, such as `tasks/t1`, which reads its own rows alone."""
     parts = path.split("/")
     return len(parts) == 2 and parts[0] in models.RECORD_COLLECTIONS and bool(parts[1])
+
+
+def export_path(path: str) -> bool:
+    """Whether ``path``, a resource path relative to its ledger with or without a query, names an export."""
+    return urlsplit(path).path in EXPORT_PATHS
+
+
+def ledger_resource(url: str) -> str:
+    """The resource path of a ledger API URL relative to its ledger, without the query."""
+    return urlsplit(url).path.removeprefix("/api/v1/ledgers/").partition("/")[2]
 
 
 def own_rows(path: str) -> tuple[str, ...]:
@@ -374,15 +404,11 @@ def ledger_operation(handler: object, services: Services, slug: str, path: str, 
         return admin.lifecycle(services, principal, slug, payload)
     if path == "swarm/actions":
         return admin.control(services, slug, principal, payload)
-    if path in ("export", "swarm/export"):
+    if export_path(path):
         return export(handler, services, slug, path, payload)
     if path == "operations":
         request_metrics.detailed(operation_kinds(cast(dict[str, Any], payload)))
         return mutations.apply(services, slug, principal, payload, mutations.writer(handler.headers))
-    if path == "architecture/actions":
-        from . import architecture
-
-        return architecture.act(handler, services, slug, principal, payload, os.environ)
     raise APIError(404, "resource_missing", "No such operation resource")
 
 
@@ -587,7 +613,7 @@ def handle(handler: object, services: Services) -> None:
             return None
         if isinstance(result, task_list.Page):
             return handler.send(200, result.text(), "application/json")
-        if not urlsplit(handler.path).path.endswith("/export"):
+        if not export_path(ledger_resource(getattr(handler, "path"))):
             resources.bounded(result)
         status = 200
     except APIError as exc:

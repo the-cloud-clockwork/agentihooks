@@ -31,6 +31,9 @@
   "lab capacity": [
    "running"
   ],
+  "master loop": [
+   "running"
+  ],
   "master scale": [
    "running"
   ],
@@ -47,7 +50,8 @@
    "running"
   ],
   "reap": [
-   "hive-roll"
+   "hive-roll",
+   "running"
   ],
   "review pass": [
    "running"

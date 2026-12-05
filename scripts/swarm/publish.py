@@ -240,6 +240,18 @@ def continuation_task(repo: Path, task: dict, scoped: dict, branch: str) -> dict
     return {**scoped, "branch": recorded}
 
 
+def prerequisite_task(root: Path, task: dict[str, Any], branch: str) -> dict[str, Any]:
+    if branch == task.get("branch"):
+        return task
+    for url, scope in (task.get("pull_scopes") or {}).items():
+        if scope.get("kind") != "prerequisite" or not scope.get("scope", "").strip():
+            continue
+        remote = git(root, "remote", "get-url", "origin")
+        if publish_queue.open_head(remote, url) == branch:
+            return {**task, "branch": branch, "publish_prerequisite": True}
+    return task
+
+
 def publishing_root(
     repo: str, task: dict[str, Any], agent: AgentRecord, cwd: Path | None = None
 ) -> tuple[Path | None, Path, dict[str, Any]]:
@@ -261,6 +273,7 @@ def publishing_root(
         if root is None:
             return existing(primary, scoped, agent), primary, scoped
         branch = require_branch(git(root, "branch", "--show-current"))
+        scoped = prerequisite_task(root, scoped, branch)
         scoped = continuation_task(primary, task, scoped, branch)
         own = re.fullmatch(rf"{re.escape(naming.plain(agent.name))}(?:-\d+)?", branch)
         if not (own or branch == scoped.get("branch")):
@@ -515,9 +528,12 @@ def descends(root: Path, branch: str) -> bool:
     ).returncode
 
 
-def delivery_branch(root: Path, task: dict, branch: str) -> str:
+def delivery_branch(root: Path, task: dict[str, Any], branch: str, agent: AgentRecord) -> str:
     recorded = task.get("branch")
     if recorded and branch != recorded:
+        own = re.compile(rf"{re.escape(naming.plain(agent.name))}(?:-\d+)?")
+        if own.fullmatch(branch) and own.fullmatch(recorded):
+            return branch
         remote = git(root, "remote", "get-url", "origin")
         delivered = publish_queue.open_head(remote, task.get("pr_url", ""))
         if not delivered and cut_from(root, recorded):
@@ -645,10 +661,11 @@ def publish(
         retry = shlex.join(
             ["agentihooks", "swarm", slug, "publish", "--message", message, *route_flags(lab), "--", *files]
         )
-        fields["branch"] = delivery_branch(root, scoped, fields["branch"])
-        ledger.update_task(
-            slug, agent.task, branch_record(fields, primary, drop_repository(task, primary)), by=agent.name
-        )
+        fields["branch"] = delivery_branch(root, scoped, fields["branch"], agent)
+        if not scoped.get("publish_prerequisite"):
+            ledger.update_task(
+                slug, agent.task, branch_record(fields, primary, drop_repository(task, primary)), by=agent.name
+            )
         stage_files(root, selected)
         changed = bool(git(root, "diff", "--cached", "--name-only", "-z"))
         if changed:

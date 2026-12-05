@@ -410,9 +410,15 @@ def execute_native(
     execvpe: Callable[[str, list[str], Mapping[str, str]], object] = os.execvpe,
 ) -> None:
     from scripts.quick import member, paths
+    from scripts.routing import launch_override
 
-    found = None if WRAPPED_ENV in environ else member.find(environ)
+    override = launch_override.command(harness, environ)
     child = dict(environ)
+    if override:
+        command = launch_override.wrap(override, command, environ)
+        execvpe(command[0], command, child)
+        return
+    found = None if WRAPPED_ENV in environ else member.find(environ)
     if found is not None and found.seat.harness == harness and kind(found.seat) == "wrapper":
         command = [*found.seat.command, *command[1:]]
         child[PROMPT_ENV] = str(paths.opening(found.folder, found.seat.seat))

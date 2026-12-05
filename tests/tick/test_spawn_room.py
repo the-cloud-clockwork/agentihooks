@@ -1,8 +1,8 @@
 """A lane reserve: the steps a reserved step needs run against their lane less its reserve, so it still starts."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
-from threading import Event
+from threading import Barrier, Event, Thread
 
 import pytest
 
@@ -43,9 +43,9 @@ def _ctx() -> Context:
     return Context(View(), Deadline.after(10.0))
 
 
-def _stuck(release: Event) -> Callable[[Context], Result]:
+def _stuck(release: Event, wait_s: float = 3.0) -> Callable[[Context], Result]:
     def run(ctx: Context) -> Result:
-        release.wait(3.0)
+        release.wait(wait_s)
         return Result()
 
     return run
@@ -59,23 +59,54 @@ def _left(seen: list[float]) -> Callable[[Context], Result]:
     return run
 
 
+@pytest.fixture(autouse=True)
+def _own_run_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(engine, "_RUNNING", {})
+
+
+@pytest.fixture(scope="module")
+def _left_running() -> Iterator[Thread]:
+    release = Event()
+    engine.run_step(Step("left running", "agents", _stuck(release, 60.0), budget_s=0.1), _ctx())
+    left = engine._RUNNING[(None, "left running")]
+    yield left
+    release.set()
+    left.join(30.0)
+
+
 @pytest.mark.feature("swarm-tick-spawn-reserve")
 def test_spawn_still_runs_with_its_reserve_when_the_steps_it_needs_are_slow() -> None:
-    release, seen = Event(), []
+    release, seen, now = Event(), [], [0.0]
+    started = Barrier(2)
+
+    def clock() -> float:
+        return now[0]
+
+    def slow(ctx: Context) -> Result:
+        started.wait()
+        now[0] = ctx.deadline.expires_at
+        release.wait()
+        return Result()
+
     steps = (
-        Step("reap", "agents", _stuck(release)),
-        Step("quota notice", "agents", _stuck(release)),
+        Step("reap", "agents", slow),
+        Step("quota notice", "agents", slow),
         Step("spawn", "place", _left(seen), frozenset({"reap", "quota notice"})),
     )
     try:
-        with pool.running(workers=4, critical_s=1.0, reserves={"spawn": 0.6}):
-            records = {record.name: record for record in engine.run_graph(steps, _ctx())}
+        with pool.running(workers=4, critical_s=1.0, reserves={"spawn": 0.6}) as found:
+            now[0] = found.critical.expires_at - 1.0
+            found.critical.clock = clock
+            cutoff = found.critical.expires_at - found.reserves["spawn"]
+            reserve = found.critical.expires_at - cutoff
+            ctx = Context(View(), Deadline.after(10.0, clock=clock))
+            records = {record.name: record for record in engine.run_graph(steps, ctx)}
     finally:
         release.set()
     assert records["spawn"].outcome == engine.OK
     assert records["reap"].cut and not records["reap"].abandoned
     assert records["quota notice"].cut
-    assert len(seen) == 1 and 0.0 < seen[0] <= 0.6
+    assert seen == [reserve]
 
 
 @pytest.mark.feature("swarm-tick-spawn-reserve")
@@ -92,33 +123,66 @@ def test_without_a_reserve_slow_needs_spend_the_lane_and_spawn_is_skipped() -> N
 
 @pytest.mark.feature("swarm-tick-spawn-reserve")
 def test_a_step_spawn_does_not_need_keeps_the_whole_lane() -> None:
-    release, seen = Event(), []
+    release, observed, seen, now = Event(), Event(), [], [0.0]
+
+    def clock() -> float:
+        return now[0]
+
+    def slow(ctx: Context) -> Result:
+        observed.wait()
+        now[0] = ctx.deadline.expires_at
+        release.wait()
+        return Result()
+
+    def beside(ctx: Context) -> Result:
+        seen.append(ctx.deadline.remaining)
+        observed.set()
+        return Result()
+
     steps = (
-        Step("reap", "agents", _stuck(release)),
+        Step("reap", "agents", slow),
         Step("spawn", "place", needs=frozenset({"reap"})),
-        Step("beside", "agents", _left(seen)),
+        Step("beside", "agents", beside),
         Step("after", "close", _left(seen), frozenset({"spawn"})),
     )
     try:
-        with pool.running(workers=4, critical_s=1.0, reserves={"spawn": 0.6}):
-            records = {record.name: record for record in engine.run_graph(steps, _ctx())}
+        with pool.running(workers=4, critical_s=1.0, reserves={"spawn": 0.6}) as found:
+            now[0] = found.critical.expires_at - 1.0
+            found.critical.clock = clock
+            whole = found.critical.remaining
+            cutoff = found.critical.expires_at - found.reserves["spawn"]
+            reserve = found.critical.expires_at - cutoff
+            ctx = Context(View(), Deadline.after(10.0, clock=clock))
+            records = {record.name: record for record in engine.run_graph(steps, ctx)}
     finally:
         release.set()
     assert records["beside"].outcome == engine.OK and records["after"].outcome == engine.OK
-    assert seen[0] > 0.6
+    assert seen == [whole, reserve]
 
 
 @pytest.mark.feature("swarm-tick-spawn-reserve")
 def test_a_need_through_another_step_is_held_back_by_the_reserve_too() -> None:
-    release, seen = Event(), []
+    release, seen, now = Event(), [], [0.0]
+
+    def clock() -> float:
+        return now[0]
+
+    def collect(ctx: Context) -> Result:
+        now[0] = ctx.deadline.expires_at
+        release.wait()
+        return Result()
+
     steps = (
-        Step("collect", "agents", _stuck(release)),
+        Step("collect", "agents", collect),
         Step("reap", "agents", _left(seen), frozenset({"collect"})),
         Step("spawn", "place", needs=frozenset({"reap"})),
     )
     try:
-        with pool.running(workers=4, critical_s=1.0, reserves={"spawn": 0.6}):
-            records = {record.name: record for record in engine.run_graph(steps, _ctx())}
+        with pool.running(workers=4, critical_s=1.0, reserves={"spawn": 0.6}) as found:
+            now[0] = found.critical.expires_at - 1.0
+            found.critical.clock = clock
+            ctx = Context(View(), Deadline.after(10.0, clock=clock))
+            records = {record.name: record for record in engine.run_graph(steps, ctx)}
     finally:
         release.set()
     assert records["collect"].cut
@@ -146,37 +210,77 @@ def test_a_step_spawn_does_not_need_is_dropped_after_a_need_the_reserve_cut() ->
 
 @pytest.mark.feature("swarm-tick-spawn-reserve")
 def test_the_reserve_reaches_a_slow_step_of_an_earlier_site_through_its_site_edge() -> None:
-    release, seen = Event(), []
+    release, seen, now = Event(), [], [0.0]
+
+    def clock() -> float:
+        return now[0]
+
+    def collect(ctx: Context) -> Result:
+        now[0] = cutoff
+        release.wait()
+        return Result()
+
     rows = frozenset({Domain("pass:rows")})
-    steps = (Step("collect", "observe", _stuck(release), writes=rows), Step("spawn", "place", _left(seen), reads=rows))
+    steps = (Step("collect", "observe", collect, writes=rows), Step("spawn", "place", _left(seen), reads=rows))
     edged = registry.site_edges(steps, ("observe", "place"))
     try:
-        with pool.running(workers=2, critical_s=1.0, reserves={"spawn": 0.6}):
-            records = {record.name: record for record in engine.run_graph(edged, _ctx())}
+        with pool.running(workers=2, critical_s=1.0, reserves={"spawn": 0.6}) as found:
+            now[0] = found.critical.expires_at - 1.0
+            found.critical.clock = clock
+            cutoff = found.critical.expires_at - found.reserves["spawn"]
+            reserve = found.critical.expires_at - cutoff
+            ctx = Context(View(), Deadline.after(10.0, clock=clock))
+            records = {record.name: record for record in engine.run_graph(edged, ctx)}
     finally:
         release.set()
     assert records["collect"].cut
     assert records["spawn"].outcome == engine.OK
-    assert len(seen) == 1 and seen[0] <= 0.6
+    assert seen == [reserve]
 
 
 @pytest.mark.feature("swarm-tick-spawn-reserve")
 def test_spawn_starts_when_its_needs_are_cut_while_a_step_it_does_not_need_still_runs() -> None:
-    release, seen = Event(), []
+    release, seen, now = Event(), [], [0.0]
+    started = Barrier(2)
+
+    def clock() -> float:
+        return now[0]
+
+    def collect(ctx: Context) -> Result:
+        started.wait()
+        now[0] = ctx.deadline.expires_at
+        release.wait()
+        return Result()
+
+    def intent(ctx: Context) -> Result:
+        started.wait()
+        release.wait()
+        return Result()
+
+    def spawn(ctx: Context) -> Result:
+        seen.append(ctx.deadline.remaining)
+        release.set()
+        return Result()
+
     steps = (
-        Step("collect", "agents", _stuck(release)),
-        Step("intent check", "agents", _stuck(release)),
+        Step("collect", "agents", collect),
+        Step("intent check", "agents", intent),
         Step("reap", "agents", needs=frozenset({"collect"})),
-        Step("spawn", "place", _left(seen), frozenset({"reap"})),
+        Step("spawn", "place", spawn, frozenset({"reap"})),
     )
     try:
-        with pool.running(workers=4, critical_s=1.0, reserves={"spawn": 0.6}):
-            records = {record.name: record for record in engine.run_graph(steps, _ctx())}
+        with pool.running(workers=4, critical_s=1.0, reserves={"spawn": 0.6}) as found:
+            now[0] = found.critical.expires_at - 1.0
+            found.critical.clock = clock
+            cutoff = found.critical.expires_at - found.reserves["spawn"]
+            reserve = found.critical.expires_at - cutoff
+            ctx = Context(View(), Deadline.after(10.0, clock=clock))
+            records = {record.name: record for record in engine.run_graph(steps, ctx)}
     finally:
         release.set()
     assert records["reap"].skipped
     assert records["spawn"].outcome == engine.OK
-    assert len(seen) == 1 and 0.3 < seen[0] <= 0.6
+    assert seen == [reserve]
 
 
 @pytest.mark.feature("swarm-tick-spawn-reserve")
@@ -218,3 +322,14 @@ def test_a_need_shared_by_two_reserved_steps_holds_back_the_larger_reserve() -> 
     large = Step("large", "g", needs=frozenset({"a"}))
     held = engine._held_back((need, small, large), {"small": 2.0, "large": 5.0})
     assert held == {"a": 5.0}
+
+
+def test_a_step_left_running_before_a_test_never_holds_the_same_step_in_it(_left_running: Thread) -> None:
+    """The module fixture is built before the autouse registry fixture, so its thread runs in the shared registry."""
+    release = Event()
+    try:
+        record = engine.run_step(Step("left running", "agents", _stuck(release), budget_s=0.1), _ctx())
+    finally:
+        release.set()
+    assert _left_running.is_alive()
+    assert not record.held

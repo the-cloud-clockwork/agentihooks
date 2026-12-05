@@ -1,13 +1,12 @@
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from scripts.ci_lab import budget, queue, scheduler
+from scripts.ci_lab import queue, scheduler
 from scripts.ci_lab.checks import Output, PostRefused
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
@@ -19,7 +18,6 @@ from tests.ci_lab.test_scheduler import (
     DAY_MS,
     HEAD_A,
     HEAD_B,
-    LOW_BUDGET,
     REPO,
     Expander,
     Inbox,
@@ -114,7 +112,7 @@ def test_a_quiet_pass_reads_and_writes_no_live_grade_whatever_holds_it(
         HEAD_D: plan({"lint": (unit(5),)}),
         HEAD_E: plan({"lint": cached}),
     }
-    run = lab(plans, spend=LOW_BUDGET)
+    run = lab(plans)
     _spend(run)
     for item in cached:
         run.cache(item)
@@ -242,7 +240,7 @@ def test_a_grade_another_scheduler_saves_is_read_again_and_advanced_on_the_next_
     run.tick(1100)
     state = run.grade(HEAD_A)
     state.superseded = True
-    run.lab.build(0, Policy(), None).save(state)
+    run.lab.build(0, Policy()).save(state)
     assert f"posted lint completed on {HEAD_A}" in run.tick(1200)
     assert run.lab.poster.moves(HEAD_A, "lint")[-1] == ("completed", "cancelled")
 
@@ -251,18 +249,17 @@ def _pair(tmp_path: Path, plans: dict[str, scheduler.Plan]) -> tuple[Run, Run]:
     runs: list[Run] = []
     for name in ("warm", "rebuilt"):
         state = Lab(fake_redis(), LocalObjects(tmp_path / name), Inbox(), Expander(plans))
-        spending = budget.Budget(state.client, partial(getattr, state, "now"), LOW_BUDGET)
-        run = Run(state, state.build(0, RETRIES, spending))
+        run = Run(state, state.build(0, RETRIES))
         _spend(run)
-        run.engine.queue.offer("worker", 8, 1000)
+        run.engine.queue.offer("worker", 3, 1000)
         state.poster = Holding(refusals={(HEAD_A, "in_progress"): PostRefused("POST check-runs answered 422")})
         runs.append(run)
     return runs[0], runs[1]
 
 
 def _rebuild(run: Run) -> None:
-    engine = run.lab.build(0, RETRIES, run.engine.spending)
-    engine.held, engine.shed, engine.registry = run.engine.held, run.engine.shed, run.engine.registry
+    engine = run.lab.build(0, RETRIES)
+    engine.held, engine.registry = run.engine.held, run.engine.registry
     run.engine = engine
 
 
@@ -367,7 +364,7 @@ def test_a_restarted_scheduler_reads_each_quiet_live_grade_once_through_plain_pi
     run.tick(1000)
     run.tick(1100)
     documents = _documents(run)
-    run.engine = run.lab.build(0, Policy(), None)
+    run.engine = run.lab.build(0, Policy())
     sent = _record(run, monkeypatch)
     opened: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
     pipeline = run.lab.client.pipeline

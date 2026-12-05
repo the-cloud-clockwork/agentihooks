@@ -151,7 +151,7 @@ all arrive as inbox items. `agentihooks msg inbox` lists them,
 `agentihooks msg read <id>` shows one.
 
 - Answer and close: `agentihooks msg reply <id> "<text>"`. A reply to the
-  operator shows on the page chat.
+  operator shows under the comment or chat line it answers.
 - No work needed: `agentihooks msg reply <id> --fyi "<text>"`.
 - Work that went elsewhere: `agentihooks msg close <id> handoff <address>`,
   `agentihooks msg close <id> blocked "<what>"`, `agentihooks msg close <id> cancel "<why>"`.
@@ -291,9 +291,8 @@ saved mission on one seat, each handing off to the next, until the swarm accepts
 ## Scaling
 
 - Every new swarm starts with automatic scaling, and a master keeps automatic
-  scaling on: each tick the lane ceilings follow free quota seats, host room
-  and ready work, so spare quota becomes agents instead of waiting behind
-  fixed caps.
+  scaling on: each tick the lane ceilings follow host room and ready work, so
+  spare quota becomes agents instead of waiting behind fixed caps.
 - Read agentihooks balance and the autoscale preview,
   `agentihooks swarm <slug> autoscale`, before stating capacity to the
   operator, and quote their figures.

@@ -210,7 +210,7 @@ def rank_decision(slug: str, config: Any, store: Any, ledger: Any, doc: dict[str
     graph, fix = timing.timed(hierarchy.project, doc)[0], freeze.fix_phase(config)
     released, applied = release_wait.checker(config), apply_wait.checker(config, known)
     deferred = _deferred(doc)
-    claimable = timing.timed(_claimable, known, doc, graph, fix, deferred, (released, applied))
+    claimable = timing.timed(_claimable, known, doc, graph, fix, deferred, (released, applied), slug)
     scores, fixed = timing.timed(leverage, doc), _fixed(doc)
     if config.autonomy not in APPLIES:
         lined_order = timing.timed(ordered, doc, named, scores, lane_caps(config, doc), config.focus_weight)
@@ -252,7 +252,13 @@ def apply_ranking(slug: str, store: Any, ranking: Ranking) -> list[str]:
 
 
 def _claimable(
-    known: dict, doc: dict, graph: dict, fix: str, deferred: set[str], checks: tuple[Callable[[dict], bool], ...]
+    known: dict,
+    doc: dict,
+    graph: dict,
+    fix: str,
+    deferred: set[str],
+    checks: tuple[Callable[[dict], bool], ...],
+    slug: str,
 ) -> set[str]:
     from scripts.swarm import readiness
 
@@ -260,7 +266,10 @@ def _claimable(
     return {
         task_id
         for task_id, t in known.items()
-        if task_id not in deferred and readiness.ready(t, known, doc, graph, fix) and released(t) and applied(t)
+        if task_id not in deferred
+        and readiness.ready(t, known, doc, graph, fix, slug=slug)
+        and released(t)
+        and applied(t)
     }
 
 

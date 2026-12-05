@@ -34,13 +34,16 @@ agentihooks hive add ssh://worker@lab-vm:22 \
 agentihooks hive install          # user service that runs agentihooks hive run
 ```
 
-- `hive add <ssh target> --url <url> [--redis-url URL]` names the hive after its machine, the target's host: the
-  first add of a host gives it the lowest free name `swarm-hive-001`, `swarm-hive-002` and so on, kept in the Redis
-  hash `agentihooks-hive:machines`, and every later add of that host reuses the name. A typed label is refused. It
+- `hive add <ssh target> --url <url> [--redis-url URL]` names the hive after its machine, the target's host and SSH
+  port, where a missing port and port 22 are the same machine: the first add of a machine gives it the lowest free
+  name `swarm-hive-001`, `swarm-hive-002` and so on, kept in the Redis hash `agentihooks-hive:machines`, and every
+  later add of that machine reuses the name. A typed label is refused. It
   refuses unless the local hive record has `ui=yes`, with
   `hive add refused: hive <id> is headless; only a UI hive adds machines`. One machine runs one hive: a herdr machine
-  already saved on the same host under another label refuses the add with
-  `<host> already runs hive <label>; one machine runs one hive, so grow it with more max agents`. When a hive member
+  already saved on the same host and SSH port under another label refuses the add with
+  `<host> already runs hive <label>; one machine runs one hive, so grow it with more max agents`, where `<host>`
+  carries `:<port>` for a port other than 22, and a bracketed IPv6 host reads `[<host>]:<port>`. Hives that share one
+  node address on different SSH ports are separate machines. When a hive member
   already carries the label, the add keeps that member, saves the herdr entry again if it is gone, and mints and
   delivers nothing: `--url` and `--redis-url` are ignored, and its `added <target> to herdr as <label>` line means
   the herdr entry is saved, not that a credential was delivered. `hive remove` is the only way a machine's member is
@@ -159,7 +162,7 @@ reads that invite file and posts to `/hive/refresh`. Neither restores a join end
 | Symptom | Check | Fix |
 |---|---|---|
 | `hive add refused: hive <id> is headless; only a UI hive adds machines` | `agentihooks hive show <id>`, the `ui` field | Run `hive add` on the UI hive. |
-| `<host> already runs hive <label>; one machine runs one hive` | `herdr machine list --json` for another label on the same host | Raise that hive's max agents with `agentihooks hive set`, or `hive remove` it first. |
+| `<host> already runs hive <label>; one machine runs one hive` | `herdr machine list --json` for another label on the same host and SSH port | Raise that hive's max agents with `agentihooks hive set`, or `hive remove` it first. |
 | `herdr exited 1: <stderr>` while `ssh <target>` works | Whether `HOME` differs from the passwd home | Put the host in the passwd home's `~/.ssh/config`; herdr's health check calls ssh without `-F`. |
 | `ssh exited 255: <stderr>` | `ssh -o BatchMode=yes <target> true` | Fix the key or host key so ssh logs in with no prompt. The minted member was revoked; rerun `hive add`. |
 | `added ... to herdr` but the machine has no `hive.env` | Whether a member already carried the label | The add kept that member and delivered nothing; `hive remove <id>`, then `hive add`. |
@@ -5458,6 +5461,10 @@ helm template proof deploy/helm/agentihooks-swarm -f my-hives.yaml \
 
 No output means every worker hive in the release can schedule on any node. The chart's other components set their
 own affinity in their own values keys; a match the grep shows outside a `-worker-hive` Deployment is theirs.
+
+`workers.priorityClassName` sets the `priorityClassName` of every hive pod, and a `workers.hives` entry inherits it or
+names its own. It must name a PriorityClass that already exists in the cluster, or the API server refuses the pod.
+Empty, the default, the pod carries no `priorityClassName` and the chart renders as before. No other workload takes it.
 
 **Raising agents step by step.** Raise `maxAgents` on one hive at a time, so each step proves the new agents launch
 before the next one:

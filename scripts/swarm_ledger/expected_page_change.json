@@ -1,177 +1,20 @@
 {
   "reviewed_by": [
-    "standards-reader"
+    "standards-reader",
+    "spec-reader"
   ],
   "removed": [
     {
-      "request": "GET /api/v1/ledgers/replay/sections/artifact_trash",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
+      "selector": "#quota-table > thead",
+      "order": "Swarm task t-swarm-tab-quota-grid-breakpoint: quota headers that do not fit end in an ellipsis and show their full text on hover, so every quota header cell carries its text as a hover tip",
+      "matches": 1
+    }
+  ],
+  "added": [
     {
-      "request": "GET /api/v1/ledgers/replay/sections/artifacts",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/sections/chat",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/sections/marks",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/sections/meta",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/sections/notes",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/sections/phase_status",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/sections/plans",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/sections/priorities",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/sections/questions",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/sections/sources",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/swarm/admission",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/swarm/agents",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/swarm/commands",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/swarm/compact_limit",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/swarm/config",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/swarm/context",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/swarm/doctor",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/swarm/done_today",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/swarm/executions",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/swarm/findings",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/swarm/gate_modes",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/swarm/handoffs",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/swarm/last_tick",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/swarm/last_tick_activity",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/swarm/lifecycle",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/swarm/master_affinity",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/swarm/overlays_available",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/swarm/quota",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/swarm/quota_capacity",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/swarm/recovery",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/swarm/tasks",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/swarm/terminals",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
-    },
-    {
-      "request": "GET /api/v1/ledgers/replay/swarm/top_bottleneck",
-      "order": "Swarm task t-revert-page-section-load: revert the page section load merge so the ledger pods stop dying for memory",
-      "matches": 2
+      "selector": "#quota-table > thead",
+      "order": "Swarm task t-swarm-tab-quota-grid-breakpoint: quota headers that do not fit end in an ellipsis and show their full text on hover, so every quota header cell carries its text as a hover tip",
+      "matches": 1
     }
   ]
 }

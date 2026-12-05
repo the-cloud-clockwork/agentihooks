@@ -121,10 +121,14 @@ def post_outcome(thread: list[dict[str, Any]], op: dict[str, Any], ctx: OpContex
 
 
 def post_answer(thread: list[dict[str, Any]], op: dict[str, Any], ctx: OpContext, target: str) -> None:
-    """An answer to the operator or a swarm notice never amends a status comment and is never amended."""
+    """An answer to the operator or a swarm notice never amends a status comment and is never amended; an answer
+    naming one of his comments keeps that comment's id so the page shows it under it."""
     if not any(e["id"] == op["id"] for e in thread):
         key = "to" if "to" in op else "notice"
-        thread.append({"id": op["id"], "by": op["by"], "at": ctx.at, "text": op["text"], key: op[key]})
+        entry = {"id": op["id"], "by": op["by"], "at": ctx.at, "text": op["text"], key: op[key]}
+        if addressed(thread, op):
+            entry["reply_to"] = op["reply_to"]
+        thread.append(entry)
         ctx.record(op["by"], "comment added", target, id=op["id"], text=op["text"])
     seen(ctx, op["by"])
 

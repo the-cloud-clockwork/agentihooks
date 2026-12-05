@@ -1,0 +1,26 @@
+{
+  "id": "protected-grader-quick-lab-authority-job",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-grader-quick-authority-job",
+  "behaviour": "The protected grader admits a lab-authority job in the workflow that holds Gate — Required only when it is a lab verdict rendering the base accepts (reviewed, pinned install or merge group), cut after its authority read with only its authoritative output, and refuses any other lab-authority job; once the base job carries the pinned install the head keeps it. While that cut job is in the head, a gate that needs it and whose reviewed condition holds its own lab clause may read that clause from needs.lab-authority instead of needs.lab-verdict, and its not_gates wiring exemption counts. A gate whose base reads its clause from lab-authority may read it from lab-verdict again while it needs lab-verdict, so the wiring can be reverted. Every other read of lab-authority is refused, including any read while the head holds no cut job or by a gate that does not need it, and the lab verdict job keeps its reviewed renderings.",
+  "seam": "scripts.gate_protected.grade over the repository workflows and wiring config, through scripts.gate_protected._lab_problems and scripts.ci_wiring.check",
+  "tests": [
+    "tests/test_gate_protected_lab_authority.py::test_the_cut_job_and_its_exemption_grade_green_with_any_lab_gated_job_moved_onto_it",
+    "tests/test_gate_protected_lab_authority.py::test_the_cut_job_without_its_exemption_is_unwired",
+    "tests/test_gate_protected_lab_authority.py::test_an_authority_job_off_the_cut_is_red_and_gains_neither_its_exemption_nor_the_shards",
+    "tests/test_gate_protected_lab_authority.py::test_a_shard_reading_the_authority_job_is_red_while_the_head_has_no_cut_job",
+    "tests/test_gate_protected_lab_authority.py::test_every_other_read_of_the_authority_job_is_red",
+    "tests/test_gate_protected_lab_authority.py::test_a_job_cut_the_same_way_under_another_name_gains_no_exemption_and_no_shard",
+    "tests/test_gate_protected_lab_authority.py::test_a_base_wiring_the_cut_job_holds_the_head_to_the_cut",
+    "tests/test_gate_protected_lab_authority.py::test_the_merge_group_rendering_cut_grades_green_beside_a_pull_request_lab_verdict_job",
+    "tests/test_gate_protected_lab_authority.py::test_a_clause_moved_onto_the_authority_job_without_needing_it_is_red",
+    "tests/test_gate_protected_lab_authority.py::test_a_head_dropping_the_wired_cut_job_while_the_shards_read_it_is_red",
+    "tests/test_gate_protected_lab_authority.py::test_a_wired_shard_reading_the_authority_job_without_needing_it_is_red",
+    "tests/test_gate_protected_lab_authority.py::test_a_shard_moved_back_onto_the_lab_verdict_job_grades_green",
+    "tests/test_gate_protected_lab_authority.py::test_a_head_reverting_the_whole_wiring_grades_green",
+    "tests/test_gate_protected_lab_authority.py::test_a_clause_moved_back_without_needing_the_lab_verdict_job_is_red",
+    "tests/test_gate_protected_lab_authority.py::test_a_wired_pinned_cut_keeps_its_locks",
+    "tests/test_gate_protected_lab_authority.py::test_a_wired_cut_may_gain_the_locks",
+    "tests/test_gate_protected_lab_authority.py::test_the_lab_verdict_job_itself_stays_whole"
+  ]
+}

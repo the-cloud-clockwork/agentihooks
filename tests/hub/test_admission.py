@@ -14,9 +14,13 @@ from scripts.hive import account_slots
 from scripts.hub import admission, admission_seats, slots
 from scripts.swarm import admission_view, model_catalog
 from scripts.swarm.store import RedisStore, SwarmConfig
+from scripts.tick.steps import agents as agents_step
 from tests.helpers import store_seed
 from tests.helpers.narrow_ledger import DocLedger
 from tests.swarm.test_readiness import doc, snapshot, task
+from tests.swarm_ledger.test_stacked_branch_readiness import Branches, branches
+
+published_remote = branches
 
 SLUG = "sw"
 
@@ -182,6 +186,42 @@ def test_a_hub_admitted_codex_launch_adopts_the_admitted_execution(rig: Any, mon
         APP_SERVER_TRANSPORT,
         "hive-a",
     )
+
+
+@pytest.mark.feature("hub-pending-admission-preserves-codex-launch")
+def test_a_pending_hub_admission_still_launches_codex_after_an_unknown_runtime_observation(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.codex_session import supervisor
+    from scripts.swarm import commands
+    from scripts.swarm.pane import PaneObservation
+    from scripts.swarm.store import APP_SERVER_TRANSPORT, AgentRecord
+
+    rig.store.update(SLUG, codex_inbox_transport=APP_SERVER_TRANSPORT)
+    admitted = rig.admitter.admit(SLUG, ask())
+    pending = rig.store.execution(SLUG, admitted["task"]["execution_id"])
+    monkeypatch.setattr(commands, "hive_id", lambda: "hub")
+    runtime = SimpleNamespace(observe=lambda agent: PaneObservation("unknown"))
+    rows = {"t1": {**rig.rows["t1"], "state": "claimed", "claimed_by": pending.name}}
+    judging = agents_step._Reaping(SLUG, rig.store, rig.ledger, runtime, rows, set(), 8_000)
+
+    agents_step._reap_agent(judging, pending)
+
+    monkeypatch.setattr(commands, "hive_id", lambda: admitted["hive"])
+    launch = supervisor.Launch(
+        SLUG,
+        AgentRecord(pending.name, "eng", "t1", seat=pending.seat),
+        "/repo",
+        "",
+        {},
+        execution_id=pending.execution_id,
+    )
+    adopted = supervisor.admit(rig.store, launch, supervisor.Deps())
+
+    assert (adopted.execution_id, adopted.generation) == (pending.execution_id, pending.generation)
+    assert (adopted.state, adopted.harness, adopted.transport) == ("starting", "codex", APP_SERVER_TRANSPORT)
+    assert rig.store.claimant(SLUG, "t1") == pending.name
+    assert len(rig.store.executions(SLUG, pending.seat)) == 1
 
 
 LAUNCH = {"harness": "codex", "profile": "engineer", "account": "work", "model": "gpt-5", "effort": "high"}
@@ -510,18 +550,31 @@ def test_a_task_whose_dependencies_are_done_is_admitted_with_an_empty_stack_base
         ),
     ],
 )
-def test_a_task_on_an_open_dependency_stacks_on_its_branch_by_the_stored_origin(rig, branch_repo, stacked):
+def test_a_task_on_an_open_dependency_stacks_on_its_branch_by_the_stored_origin(
+    rig: SimpleNamespace, branch_repo: str, stacked: dict[str, str], published_remote: Branches
+) -> None:
+    from scripts.swarm import stack
+
+    published_remote.origin = stack.repo_key(branch_repo)
+    published_remote.ahead = {f"repos/{published_remote.origin.split('/', 1)[1]}/compare/dev...feat-two": 1}
     rig.store.update(SLUG, repo_origin="github.com/acme/app")
     rig.rows["t2"].update(state="pr", branch="feat-two", branch_repo=branch_repo)
     rig.rows["t1"]["depends_on"] = ["t2"]
+    rig.rows["t1"]["repositories"] = [published_remote.repository]
 
     assert rig.admitter.admit(SLUG, ask())["task"]["stack_base"] == [stacked]
 
 
-def test_a_swarm_without_a_stored_origin_compares_with_its_checkout_origin(rig, monkeypatch):
-    from scripts.swarm import stack
+def test_a_swarm_without_a_stored_origin_compares_with_its_checkout_origin(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, published_remote: Branches
+) -> None:
+    from scripts.hive import daemon
+    from scripts.swarm import dependency_branches, stack
 
+    published_remote.ahead = {"repos/acme/app/compare/dev...feat-two": 1}
     monkeypatch.setattr(stack, "origin_key", lambda repo: {"/repo": "github.com/acme/app"}.get(repo, ""))
+    monkeypatch.setattr(daemon, "origin", lambda repo: stack.origin_key(str(repo)))
+    monkeypatch.setattr(dependency_branches.store, "connect", lambda: rig.store)
     rig.rows["t2"].update(state="pr", branch="feat-two", branch_repo="git@github.com:acme/app.git")
     rig.rows["t1"]["depends_on"] = ["t2"]
 

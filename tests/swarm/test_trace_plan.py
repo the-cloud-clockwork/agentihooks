@@ -1,6 +1,7 @@
 import hashlib
 import json
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -269,14 +270,15 @@ def test_authorized_pieces_never_count_as_cut_toward_a_failed_plan(monkeypatch):
     assert trace_plan.trace([piece("a"), piece("b"), piece("c")], state, None)["verdict"] == "fail"
 
 
-def test_a_piece_appended_under_the_same_authorizations_is_traced_alone(monkeypatch):
+def test_a_piece_appended_under_the_same_authorizations_is_traced_alone(monkeypatch: pytest.MonkeyPatch) -> None:
     state = {**INTENT, "scope authorizations": [AUTHORIZED]}
     covered(monkeypatch, 0.9, 0.0, covers=[("covers_0_0", 0.0), ("covers_1_0", 0.9)])
     passed = trace_plan.trace([piece("a"), piece("b")], state, None)
-    fake = covered(monkeypatch, 0.9, score=None, start=2, covers=[("covers_2_0", 0.0)])
+    fake = covered(monkeypatch, 0.9, start=2, covers=[("covers_2_0", 0.0)])
     later = trace_plan.trace([piece("a"), piece("b"), piece("c")], state, passed)
     [(_, questions, _)] = fake.calls
-    assert list(questions) == ["piece_2", "covers_2_0"]
+    assert list(questions) == ["piece_2", "covers_2_0", "size"]
+    assert "Judge only pieces [3]" in questions["size"].instructions
     assert later["pieces"][:2] == passed["pieces"] and later["pieces"][1]["authorized"] == "c-41a905ae9d"
 
 
@@ -288,7 +290,7 @@ def test_a_trace_without_authorizations_records_none(ask):
 # trace
 
 
-def test_trace_asks_one_needed_question_per_piece_and_one_size_question(ask):
+def test_trace_asks_one_needed_question_per_piece_and_one_size_question(ask: Callable[..., Recorder]) -> None:
     fake = ask(0.9, 0.8, 0.1)
     pieces = trace_plan.parse(DOGHOUSE, "t1")
     record = trace_plan.trace(pieces, INTENT, None, now_ms=5)
@@ -316,9 +318,10 @@ def test_trace_asks_one_needed_question_per_piece_and_one_size_question(ask):
     assert questions["piece_2"].instructions.startswith("Is piece 3, a diesel generator, needed to deliver the task?")
     assert (questions["piece_2"].true, questions["piece_2"].false) == ("the task needs it", "it serves something else")
     assert questions["size"].instructions == (
-        "How much source work is the plan's slice in the task's own repository? Judge only that repository's "
-        "pieces with nonempty areas; a piece without a repo field belongs to the task's own repository. Test only "
-        "pieces and the shared mutation clearance file are supporting proof, not additional scope."
+        "How much source work is the plan's slice in the task's own repository? "
+        f"Judge only pieces {list(range(1, len(pieces) + 1))} in that repository with nonempty areas; "
+        "a piece without a repo field belongs to the task's own repository. Test only pieces and the shared "
+        "mutation clearance file are supporting proof, not additional scope."
     )
     assert questions["size"].levels == ["trivial", "one pull request", "several pull requests", "a whole phase"]
     assert record == {
@@ -393,16 +396,19 @@ def test_scope_questions_keep_required_runner_registration_without_allowing_unre
         ),
     ],
 )
-def test_scope_input_excludes_only_shared_proof_areas(ask, areas, expected):
+def test_scope_input_excludes_only_shared_proof_areas(
+    ask: Callable[..., Recorder], areas: tuple[str, ...], expected: list[str]
+) -> None:
     fake = ask(1.0)
     pieces = [trace_plan.Piece("proof backed source change", areas, "deliver the task")]
     record = trace_plan.trace(pieces, INTENT, None, now_ms=5)
     [(state, questions, _)] = fake.calls
     assert state["pieces"][0]["areas"] == expected
     assert questions["size"].instructions == (
-        "How much source work is the plan's slice in the task's own repository? Judge only that repository's "
-        "pieces with nonempty areas; a piece without a repo field belongs to the task's own repository. Test only "
-        "pieces and the shared mutation clearance file are supporting proof, not additional scope."
+        "How much source work is the plan's slice in the task's own repository? "
+        f"Judge only pieces {list(range(1, len(pieces) + 1))} in that repository with nonempty areas; "
+        "a piece without a repo field belongs to the task's own repository. Test only pieces and the shared "
+        "mutation clearance file are supporting proof, not additional scope."
     )
     assert record["pieces"][0]["areas"] == list(areas)
     assert record["pieces"][0]["kept"] is True
@@ -580,13 +586,14 @@ def test_a_piece_appended_after_the_recon_plan_changed_retraces_every_piece(ask)
 
 
 @pytest.mark.feature("trace-plan-recon-protection")
-def test_a_piece_appended_under_the_same_recon_plan_is_traced_alone(ask):
+def test_a_piece_appended_under_the_same_recon_plan_is_traced_alone(ask: Callable[..., Recorder]) -> None:
     ask(0.95, 0.0)
     passed = trace_plan.trace([piece("a"), piece("b", "tests/x.py")], INTENT, None, named="tests/x.py")
-    fake = ask(0.95, score=None, start=2)
+    fake = ask(0.95, start=2)
     later = trace_plan.trace([piece("a"), piece("b", "tests/x.py"), piece("c")], INTENT, passed, named="tests/x.py")
     [(_, questions, _)] = fake.calls
-    assert list(questions) == ["piece_2"]
+    assert list(questions) == ["piece_2", "size"]
+    assert "Judge only pieces [3]" in questions["size"].instructions
     assert later["pieces"][:2] == passed["pieces"] and later["recon"] == passed["recon"]
 
 
@@ -701,14 +708,15 @@ def test_a_plan_grown_into_a_new_repository_is_traced_and_sized_whole(monkeypatc
     assert record["verdict"] == "fail"
 
 
-def test_a_plan_grown_inside_its_repositories_traces_only_the_new_piece(monkeypatch):
+def test_a_plan_grown_inside_its_repositories_traces_only_the_new_piece(monkeypatch: pytest.MonkeyPatch) -> None:
     own, other = trace_plan.parse(TWO_REPOS, "t1")
     _, previous = _two_repo_trace(monkeypatch, (1.0, 0.9), (1.0, 0.9))
     more = trace_plan.Piece("a rule", ("agentihooks-bundle:rules/y",), "c", BUNDLE)
-    fake = Recorder({"piece_2": needed(0.9)})
+    fake = Recorder({"piece_2": needed(0.9), "size": size(1.0, 0.9)})
     monkeypatch.setattr(trace_plan, "decide", fake)
     record = trace_plan.trace([own, other, more], INTENT, previous)
-    assert sorted(fake.calls[0][1]) == ["piece_2"]
+    assert sorted(fake.calls[0][1]) == ["piece_2", "size"]
+    assert f"slice in {BUNDLE}? Judge only pieces [3]" in fake.calls[0][1]["size"].instructions
     assert (record["verdict"], record["sizes"]) == ("pass", previous["sizes"])
 
 
@@ -760,18 +768,19 @@ def test_an_uncalibrated_answer_records_its_source(monkeypatch):
     assert (record["source"], record["calibrated"]) == ("claude-haiku", False)
 
 
-def test_a_piece_appended_to_a_passing_plan_is_traced_alone(ask):
+def test_a_piece_appended_to_a_passing_plan_is_traced_alone(ask: Callable[..., Recorder]) -> None:
     first = [piece("walls"), piece("a light")]
     ask(0.9, 0.9)
     passed = trace_plan.trace(first, INTENT, None)
     passed["filed"], passed["accepted"] = ["k"], ["j"]
-    fake = ask(0.2, score=None, start=2)
+    fake = ask(0.2, start=2)
     fake.source, fake.calibrated = "claude-haiku", False
     later = trace_plan.trace([*first, piece("a generator")], INTENT, passed, now_ms=9)
     assert (later["source"], later["calibrated"], later["at"]) == ("claude-haiku", False, 9)
     [(state, questions, _)] = fake.calls
     assert state["pieces"] == [{"piece": 3, "what": "a generator", "areas": ["src"], "why": "the task needs it"}]
-    assert list(questions) == ["piece_2"]
+    assert list(questions) == ["piece_2", "size"]
+    assert "Judge only pieces [3]" in questions["size"].instructions
     assert later["pieces"][:2] == passed["pieces"]
     assert later["pieces"][2] == {
         "what": "a generator",
@@ -856,7 +865,7 @@ def run(folder, ledger, home, mode="observe", now_ms=11):
     return trace_plan.run(folder, INTENT, ledger, WHO, mode, home=home, now_ms=now_ms)
 
 
-def test_run_files_each_cut_piece_once_and_writes_the_verdict(ask, tmp_path):
+def test_run_files_each_cut_piece_once_and_writes_the_verdict(ask: Callable[..., Recorder], tmp_path: Path) -> None:
     folder, home, ledger = tmp_path / "t1", tmp_path / "home", Ledger()
     write_plan(folder)
     ask(0.9, 0.8, 0.1)
@@ -876,7 +885,7 @@ def test_run_files_each_cut_piece_once_and_writes_the_verdict(ask, tmp_path):
         "reason": "cut: a diesel generator",
     }
     write_plan(folder, DOGHOUSE + "- a dog bed | doghouse/bed | the dog sleeps on it\n")
-    fake = ask(0.9, score=None, start=3)
+    fake = ask(0.9, start=3)
     record, _ = run(folder, ledger, home)
     assert len(fake.calls) == 1
     assert ledger.followups == ["Cut from the plan: a diesel generator"]
@@ -951,6 +960,204 @@ def test_a_retrace_for_a_new_authorization_counts_no_new_failed_plan(monkeypatch
     state = {**INTENT, "scope authorizations": [AUTHORIZED]}
     record, block = trace_plan.run(folder, state, ledger, WHO, "enforce", home=home, now_ms=12)
     assert (record["verdict"], record["failures"], block) == ("fail", 1, False)
+
+
+@pytest.mark.feature("trace-plan-authorization-keeps-size")
+def test_a_new_authorization_on_a_passed_plan_asks_no_size_question_and_keeps_its_size(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pieces = [piece("a"), piece("b"), piece("c")]
+    covered(monkeypatch, 0.9, 0.9, 0.9, confidence=0.6)
+    passed = trace_plan.trace(pieces, INTENT, None)
+    covers = [(f"covers_{n}_0", 0.0) for n in range(3)]
+    fake = covered(monkeypatch, 0.9, 0.9, 0.9, score=2.0, confidence=0.7, covers=covers)
+    later = trace_plan.trace(pieces, {**INTENT, "scope authorizations": [AUTHORIZED]}, passed)
+    [(_, questions, _)] = fake.calls
+    assert list(questions) == ["piece_0", "piece_1", "piece_2", "covers_0_0", "covers_1_0", "covers_2_0"]
+    assert (later["verdict"], later["size"], later["reasons"], later["failures"]) == ("pass", passed["size"], [], 0)
+    assert later["authorizations"] == ["c-41a905ae9d"]
+
+
+@pytest.mark.feature("trace-plan-authorization-keeps-size")
+@pytest.mark.parametrize("authorized", [False, True])
+@pytest.mark.parametrize("changed", [False, True])
+@pytest.mark.parametrize("score", [0.0, 2.0])
+def test_new_or_changed_pieces_are_sized_without_finished_pieces(
+    monkeypatch: pytest.MonkeyPatch, authorized: bool, changed: bool, score: float
+) -> None:
+    covered(monkeypatch, 0.9, 0.9, confidence=0.6)
+    passed = trace_plan.trace([piece("a"), piece("b")], INTENT, None)
+    pieces = [piece("a"), piece("b", "src/other")] if changed else [piece("a"), piece("b"), piece("c")]
+    covers = [(f"covers_{n}_0", 0.0) for n in range(len(pieces))] if authorized else []
+    fake = covered(monkeypatch, *[0.9] * len(pieces), score=score, confidence=0.7, covers=covers)
+    state = {**INTENT, "scope authorizations": [AUTHORIZED]} if authorized else INTENT
+    later = trace_plan.trace(pieces, state, passed)
+    [(_, questions, _)] = fake.calls
+    assert f"Judge only pieces {[2] if changed else [3]}" in questions["size"].instructions
+    if score == 0.0:
+        assert (later["verdict"], later["size"], later["failures"], later["reasons"]) == ("pass", passed["size"], 0, [])
+    else:
+        assert (later["verdict"], later["size"]["level"], later["failures"]) == ("fail", 2, 1)
+        assert later["reasons"] == [
+            "the plan is sized several pull requests at confidence 0.70, above one pull request"
+        ]
+
+
+@pytest.mark.feature("trace-plan-authorization-keeps-size")
+def test_a_new_authorization_on_a_passed_plan_writes_no_trace_deny_and_never_blocks(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    folder, home, ledger = tmp_path / "t1", tmp_path / "home", Ledger()
+    write_plan(folder)
+    first = {**INTENT, "scope authorizations": [AUTHORIZED]}
+    covered(monkeypatch, 0.9, 0.9, 0.9, confidence=0.6, covers=[(f"covers_{n}_0", 0.0) for n in range(3)])
+    passed, _ = trace_plan.run(folder, first, ledger, WHO, "enforce", home=home, now_ms=11)
+    for n, authorizations in enumerate(([AUTHORIZED, SECOND], [SECOND]), start=12):
+        state = {**INTENT, "scope authorizations": authorizations}
+        covers = [(f"covers_{i}_{g}", 0.0) for i in range(3) for g in range(len(authorizations))]
+        fake = covered(monkeypatch, 0.9, 0.9, 0.9, score=2.0, confidence=0.7, covers=covers)
+        record, block = trace_plan.run(folder, state, ledger, WHO, "enforce", home=home, now_ms=n)
+        assert "size" not in fake.calls[0][1]
+        assert (record["verdict"], record["failures"], block, record["size"]) == ("pass", 0, False, passed["size"])
+    assert [row for row in rows(home) if row["gate"] == "trace-plan"] == []
+
+
+@pytest.mark.feature("trace-plan-authorization-keeps-size")
+def test_a_changed_piece_under_a_new_authorization_is_still_sized(monkeypatch: pytest.MonkeyPatch) -> None:
+    covered(monkeypatch, 0.9, 0.9, confidence=0.6)
+    passed = trace_plan.trace([piece("a"), piece("b")], INTENT, None)
+    covers = [("covers_0_0", 0.0), ("covers_1_0", 0.0)]
+    fake = covered(monkeypatch, 0.9, 0.9, score=2.0, confidence=0.7, covers=covers)
+    state = {**INTENT, "scope authorizations": [AUTHORIZED]}
+    later = trace_plan.trace([piece("a"), piece("b", "src/other")], state, passed)
+    [(_, questions, _)] = fake.calls
+    assert "size" in questions
+    assert (later["verdict"], later["size"]["confidence"], later["failures"]) == ("fail", 0.7, 1)
+
+
+@pytest.mark.feature("trace-plan-authorization-keeps-size")
+def test_a_new_authorization_still_fails_a_passed_plan_whose_pieces_are_now_mostly_cut(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pieces = [piece("a"), piece("b"), piece("c")]
+    covered(monkeypatch, 0.9, 0.9, 0.9, confidence=0.6)
+    passed = trace_plan.trace(pieces, INTENT, None)
+    covered(monkeypatch, 0.0, 0.0, 0.9, covers=[(f"covers_{n}_0", 0.0) for n in range(3)])
+    later = trace_plan.trace(pieces, {**INTENT, "scope authorizations": [AUTHORIZED]}, passed)
+    assert (later["verdict"], later["failures"]) == ("fail", 0)
+    assert later["reasons"] == ["2 of 3 pieces are off the task intent, more than half"]
+
+
+def test_an_unchanged_passed_plan_rechecks_intent_without_sizing_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    pieces = [piece("a"), piece("b"), piece("c")]
+    covered(monkeypatch, 0.9, 0.9, 0.9, confidence=0.6)
+    passed = trace_plan.trace(pieces, INTENT, None)
+    fake = covered(monkeypatch, 0.0, 0.0, 0.9)
+    later = trace_plan.trace(pieces, INTENT, passed)
+    [(_, questions, _)] = fake.calls
+    assert list(questions) == ["piece_0", "piece_1", "piece_2"]
+    assert [row["kept"] for row in later["pieces"]] == [False, False, True]
+    assert (later["verdict"], later["size"], later["failures"]) == ("fail", passed["size"], 0)
+    assert later["reasons"] == ["2 of 3 pieces are off the task intent, more than half"]
+
+
+@pytest.mark.feature("trace-plan-authorization-keeps-size")
+@pytest.mark.parametrize("unchecked", [False, True])
+def test_a_new_authorization_still_sizes_a_failed_or_unchecked_plan_with_a_matching_hash(
+    monkeypatch: pytest.MonkeyPatch, unchecked: bool
+) -> None:
+    pieces = [piece("a"), piece("b"), piece("c")]
+    if unchecked:
+        monkeypatch.setattr(trace_plan, "decide", Recorder(error=ClassifierUnavailable("down")))
+    else:
+        covered(monkeypatch, 0.9, 0.9, 0.9, score=2.0, confidence=0.9)
+    previous = trace_plan.trace(pieces, INTENT, None)
+    assert previous["verdict"] == ("unchecked" if unchecked else "fail")
+    fake = covered(
+        monkeypatch, 0.9, 0.9, 0.9, score=2.0, confidence=0.9, covers=[(f"covers_{n}_0", 0.0) for n in range(3)]
+    )
+    later = trace_plan.trace(pieces, {**INTENT, "scope authorizations": [AUTHORIZED]}, previous)
+    [(_, questions, _)] = fake.calls
+    assert "size" in questions
+    assert (later["verdict"], later["size"]["level"], later["size"]["confidence"]) == ("fail", 2, 0.9)
+    assert later["failures"] == previous["failures"]
+
+
+@pytest.mark.feature("trace-plan-authorization-keeps-size")
+@pytest.mark.parametrize("unchecked", [False, True])
+def test_a_piece_appended_to_a_failed_or_unchecked_plan_with_a_matching_hash_asks_every_piece(
+    monkeypatch: pytest.MonkeyPatch, unchecked: bool
+) -> None:
+    pieces = [piece("a"), piece("b")]
+    if unchecked:
+        monkeypatch.setattr(trace_plan, "decide", Recorder(error=ClassifierUnavailable("down")))
+    else:
+        covered(monkeypatch, 0.9, 0.9, score=2.0, confidence=0.9)
+    previous = trace_plan.trace(pieces, INTENT, None)
+    fake = covered(monkeypatch, 0.9, 0.9, 0.9)
+    later = trace_plan.trace([*pieces, piece("c")], INTENT, previous)
+    [(state, questions, _)] = fake.calls
+    assert [row["piece"] for row in state["pieces"]] == [1, 2, 3]
+    assert list(questions) == ["piece_0", "piece_1", "piece_2", "size"]
+    assert "Judge only pieces [1, 2, 3]" in questions["size"].instructions
+    assert later["verdict"] == "pass"
+
+
+@pytest.mark.feature("trace-plan-authorization-keeps-size")
+def test_a_new_authorization_under_the_same_recon_plan_keeps_the_size_and_sizes_only_new_pieces(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pieces = [piece("a"), piece("b")]
+    covered(monkeypatch, 0.9, 0.9, confidence=0.6)
+    passed = trace_plan.trace(pieces, INTENT, None, named="tests/x.py")
+    state = {**INTENT, "scope authorizations": [AUTHORIZED]}
+    covers = [("covers_0_0", 0.0), ("covers_1_0", 0.0)]
+    fake = covered(monkeypatch, 0.9, 0.9, score=2.0, confidence=0.9, covers=covers)
+    later = trace_plan.trace(pieces, state, passed, named="tests/x.py")
+    assert "size" not in fake.calls[0][1]
+    assert (later["verdict"], later["size"]) == ("pass", passed["size"])
+    fake = covered(monkeypatch, 0.9, start=2, score=0.0, confidence=0.9, covers=[("covers_2_0", 0.0)])
+    grown = trace_plan.trace([*pieces, piece("c")], state, later, named="tests/x.py")
+    [(_, questions, _)] = fake.calls
+    assert list(questions) == ["piece_2", "covers_2_0", "size"]
+    assert "Judge only pieces [3]" in questions["size"].instructions
+    assert (grown["verdict"], grown["size"], "sizes" in grown) == ("pass", passed["size"], False)
+
+
+@pytest.mark.feature("trace-plan-authorization-keeps-size")
+def test_a_plan_retraced_whole_after_its_recon_plan_changed_drops_the_earlier_larger_size(
+    ask: Callable[..., Recorder],
+) -> None:
+    ask(0.9, 0.9, confidence=0.6)
+    passed = trace_plan.trace([piece("a"), piece("b")], INTENT, None)
+    fake = ask(0.9, 0.9, 0.9, score=0.0)
+    later = trace_plan.trace([piece("a"), piece("b"), piece("c")], INTENT, passed, named="tests/x.py")
+    assert "Judge only pieces [1, 2, 3]" in fake.calls[0][1]["size"].instructions
+    assert later["size"] == {"level": 0, "name": "trivial", "confidence": 0.9}
+
+
+@pytest.mark.feature("trace-plan-authorization-keeps-size")
+def test_a_smaller_new_piece_keeps_each_repository_size_of_a_passed_two_repository_plan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    own, other = trace_plan.parse(TWO_REPOS, "t1")
+    _, previous = _two_repo_trace(monkeypatch, (1.0, 0.6), (1.0, 0.5))
+    more = trace_plan.Piece("a rule", ("agentihooks-bundle:rules/y",), "c", BUNDLE)
+    monkeypatch.setattr(trace_plan, "decide", Recorder({"piece_2": needed(0.9), "size": size(0.0, 0.9)}))
+    record = trace_plan.trace([own, other, more], INTENT, previous)
+    assert record["sizes"] == previous["sizes"]
+    assert record["size"] == {"level": 1, "name": "one pull request", "confidence": 0.6}
+
+
+@pytest.mark.feature("trace-plan-authorization-keeps-size")
+def test_no_classifier_answer_on_a_new_authorization_keeps_each_repository_size(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, passed = _two_repo_trace(monkeypatch, (1.0, 0.6), (1.0, 0.5))
+    monkeypatch.setattr(trace_plan, "decide", Recorder(error=ClassifierUnavailable("down")))
+    state = {**INTENT, "scope authorizations": [AUTHORIZED]}
+    later = trace_plan.trace(trace_plan.parse(TWO_REPOS, "t1"), state, passed)
+    assert (later["verdict"], later["size"], later["sizes"]) == ("unchecked", passed["size"], passed["sizes"])
 
 
 def test_run_saves_the_pass_and_accepts_a_cut_only_after_its_follow_up_lands(ask, tmp_path):
@@ -1056,13 +1263,13 @@ def test_a_cut_identity_is_stable_and_names_swarm_task_and_piece():
     assert trace_plan.cut_id(other, key) != trace_plan.cut_id(WHO, key)
 
 
-def test_a_later_cut_is_filed_beside_the_earlier_one(ask, tmp_path):
+def test_a_later_cut_is_filed_beside_the_earlier_one(ask: Callable[..., Recorder], tmp_path: Path) -> None:
     folder, home, ledger = tmp_path / "t1", tmp_path / "home", Ledger()
     write_plan(folder)
     ask(0.9, 0.8, 0.1)
     run(folder, ledger, home)
     write_plan(folder, DOGHOUSE + "- a dog bed | doghouse/bed | the dog sleeps on it\n")
-    ask(0.1, score=None, start=3)
+    ask(0.1, start=3)
     record, _ = run(folder, ledger, home)
     assert record["accepted"] == [
         "a diesel generator | power/generator | it powers the light",

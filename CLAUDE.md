@@ -135,18 +135,20 @@ File-based pub/sub at `~/.agentihooks/broadcast.json`. Sessions auto-register/de
 
 Each subscription is an `AH_CC_TOKEN_<slug>`; a routed session keeps exactly one,
 so the variable **name** identifies its account (never read the value out).
-`agenti` (`cmd_claude`) picks the fewest live sessions among accounts below their
-live session cap, computed from each account's five-hour window left (6 at
-60%+, 4 at 40-60%, 3 at 10-40%, 2 at 5-10%, none below 5%; no new session
-below 5% of the week either), counted from `/proc` by
-`hooks/context/account_sessions.py`. Swarm workers on hives instead take the band
-scaled toward `AGENTIHOOKS_HIVE_SESSION_CEILING` (`session_bands.worker_cap`), read
-alike by the hub admission and the hive spawn. `hooks/context/quota_policy.py` is pure code
+`agenti` (`cmd_claude`) picks the account with the fewest live sessions, counted
+from `/proc` by `hooks/context/account_sessions.py`, among those with quota left
+(none under 5% of its five-hour window or its week). A hive worker instead runs to
+`AGENTIHOOKS_HIVE_SESSION_CEILING` (`session_bands.worker_cap`), dropping to zero
+only once actually exhausted, read alike by the hub admission and the hive
+spawn. `hooks/context/quota_policy.py` is pure code
 deciding HANDOFF / WAIT / STOP / PUSH from the session's statusline quota and the
 router cache; STOP and WAIT are alerts injected at PreToolUse and never block a tool. `init-agent --handoff` runs
 the handoff and marks the old session `handed_off`. Register the real agent PID
 (`agent_pid()`), never `os.getppid()` — that is the hook's short-lived shell.
-Docs: `docs/pillars/load-balancing.md`.
+`AGENTIHOOKS_QUOTA_POOL=false` skips this whole router for the harness's bare login or API key.
+An empty pool falls back to that bare login automatically and remembers it in `launch-preference.json`.
+`AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CC`/`_CX` replaces the harness binary for every pool, bare and native-default launch, ahead of all of this.
+Docs: `docs/pillars/load-balancing.md` (see Launch toggles).
 
 ### Testing patterns
 

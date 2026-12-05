@@ -60,6 +60,10 @@ def failures(outcomes: Iterable[Outcome]) -> list[dict[str, str]]:
 
 def diagnostics(outcomes: Iterable[Outcome]) -> list[dict[str, str]]:
     return [
-        {"ref": outcome.instruction.ref, "text": outcome.instruction.text, "reason": safe_reason(outcome.reason)}
+        {
+            "ref": outcome.instruction.ref,
+            "text": outcome.instruction.text,
+            "reason": safe_reason(outcome.reason, outcome.failed_stages),
+        }
         for outcome in outcomes
     ]

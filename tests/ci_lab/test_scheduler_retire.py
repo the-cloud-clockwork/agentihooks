@@ -37,6 +37,7 @@ from tests.ci_lab.test_scheduler import (
 from tests.ci_lab.test_scheduler import origin as origin
 
 OTHER_REPO = f"{REPO}-bundle"
+DAY_MS = 24 * 60 * 60 * 1000
 
 
 @dataclass
@@ -64,8 +65,9 @@ class MergeGroups(Expander):
 @pytest.fixture
 def lab(tmp_path: Path) -> Callable[..., Run]:
     def make(plans: dict[str, scheduler.Plan]) -> Run:
-        state = Lab(fake_redis(), LocalObjects(tmp_path / "objects"), Inbox(), MergeGroups(plans))
-        return Run(state, state.build(0, Policy(), None))
+        client = fake_redis()
+        state = Lab(client, LocalObjects(tmp_path / "objects"), Inbox(), MergeGroups(plans))
+        return Run(state, state.build(0, Policy()))
 
     return make
 
@@ -93,6 +95,14 @@ def _elsewhere(run: Run, head: str, lane: str, event: str = "merge_group", actio
 
 def _retired(run: str, dropped: int, repo: str = REPO, head: str = HEAD_A) -> str:
     return f"retired {run}: no merge group ref of {repo} carries {head}, dropped {dropped} pending units"
+
+
+def _stranded(run: str, dropped: int, head: str = HEAD_A) -> str:
+    return f"retired {run}: {head} merged while the queue class is shed, dropped {dropped} pending units"
+
+
+def _shed(run: Run) -> None:
+    run.lab.client.set("agentihooks-ci:budget:1970-01-01", "1000000", ex=172800)
 
 
 def _mirror(tmp_path: Path) -> scheduler.MirrorExpander:
@@ -316,6 +326,272 @@ def test_a_head_whose_reachability_check_failed_is_retired_once_git_answers_that
     assert run.tick(1100) == [f"cannot list the merge groups of {REPO}: {error}"]
     del _listing(run).unreached[HEAD_A]
     assert run.tick(1200) == [_retired(live, 1)]
+
+
+@pytest.mark.feature("lab-retire-keeps-merged-groups")
+def test_a_merged_group_with_pending_units_keeps_grading_after_budget_exhaustion(
+    lab: Callable[..., Run],
+) -> None:
+    item = unit(1)
+    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (item,)})})
+    run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
+    run.tick(1000)
+    live = run.grade(HEAD_A).run
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, item)]
+    _listing(run).merged.add(HEAD_A)
+    _shed(run)
+    assert run.tick(1100) == []
+    assert run.tick(1200) == []
+    assert run.lab.client.smembers(scheduler.LIVE) == {live}
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, item)]
+    [grant] = run.lease()
+    run.finish(grant, "passed", {"seconds": 2.0})
+    run.tick(1300)
+    assert run.grade(HEAD_A).conclusion == "success"
+
+
+@pytest.mark.feature("lab-retire-keeps-merged-groups")
+def test_a_merged_group_enqueues_its_units_despite_a_legacy_queue_threshold(
+    lab: Callable[..., Run],
+) -> None:
+    item = unit(1)
+    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (item,)})})
+    _shed(run)
+    run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
+    run.tick(1000)
+    grade = run.grade(HEAD_A)
+    assert [slot.held for slot in grade.units.values()] == [False]
+    _listing(run).merged.add(HEAD_A)
+    assert run.tick(1100) == []
+    assert run.lab.client.smembers(scheduler.LIVE) == {grade.run}
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, item)]
+    [grant] = run.lease()
+    run.finish(grant, "passed", {"seconds": 2.0})
+    run.tick(1200)
+    assert run.grade(HEAD_A).conclusion == "success"
+
+
+@pytest.mark.feature("lab-retire-keeps-merged-groups")
+def test_a_restarted_scheduler_keeps_a_merged_group_with_exhausted_budget(
+    lab: Callable[..., Run],
+) -> None:
+    item = unit(1)
+    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (item,)})})
+    run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
+    run.tick(1000)
+    live = run.grade(HEAD_A).run
+    _listing(run).merged.add(HEAD_A)
+    _shed(run)
+    restarted = Run(run.lab, run.lab.build(0, Policy()))
+    assert restarted.tick(1100) == []
+    assert restarted.lab.client.smembers(scheduler.LIVE) == {live}
+    assert restarted.tick(1200) == []
+    assert restarted.engine.queue.pending() == [scheduler.job_id(HEAD_A, item)]
+    [grant] = restarted.lease()
+    restarted.finish(grant, "passed", {"seconds": 2.0})
+    restarted.tick(1300)
+    assert restarted.grade(HEAD_A).conclusion == "success"
+
+
+@pytest.mark.feature("lab-retire-keeps-merged-groups")
+def test_a_merged_merge_group_grade_whose_units_all_started_grades_to_its_verdict_after_budget_exhaustion(
+    lab: Callable[..., Run],
+) -> None:
+    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (unit(1),)})})
+    run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
+    run.tick(1000)
+    live = run.grade(HEAD_A).run
+    grant = run.lease()[0]
+    run.tick(1050)
+    _listing(run).merged.add(HEAD_A)
+    _shed(run)
+    run.tick(1100)
+    assert run.tick(1200) == []
+    assert run.lab.client.smembers(scheduler.LIVE) == {live}
+    run.finish(grant, "passed", {"seconds": 2.0})
+    run.tick(1300)
+    assert run.grade(HEAD_A).conclusion == "success"
+
+
+@pytest.mark.feature("lab-retire-keeps-merged-groups")
+def test_a_merged_group_keeps_a_requeued_started_unit_after_budget_exhaustion(
+    lab: Callable[..., Run],
+) -> None:
+    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (unit(1),)})})
+    run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
+    run.tick(1000)
+    live = run.grade(HEAD_A).run
+    [grant] = run.lease(ttl_ms=100)
+    run.tick(1050)
+    _listing(run).merged.add(HEAD_A)
+    _shed(run)
+    run.tick(1100)
+    assert run.engine.queue.pending() == [grant.job]
+    assert run.engine.queue.leased() == []
+    assert all(slot.started and not slot.outcome for slot in run.grade(HEAD_A).units.values())
+    assert run.tick(1200) == []
+    assert run.lab.client.smembers(scheduler.LIVE) == {live}
+    assert run.engine.queue.pending() == [grant.job]
+    [again] = run.lease()
+    run.finish(again, "passed", {"seconds": 2.0})
+    run.tick(1300)
+    assert run.grade(HEAD_A).conclusion == "success"
+
+
+@pytest.mark.feature("lab-retire-keeps-merged-groups")
+def test_a_live_merge_group_keeps_its_running_unit_after_budget_exhaustion(
+    lab: Callable[..., Run],
+) -> None:
+    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (unit(1),)})})
+    run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
+    run.tick(1000)
+    live = run.grade(HEAD_A).run
+    [grant] = run.lease()
+    run.tick(1050)
+    _shed(run)
+    run.tick(1100)
+    assert run.tick(1200) == []
+    assert run.lab.client.smembers(scheduler.LIVE) == {live}
+    assert run.engine.queue.pending() == []
+    assert run.engine.queue.leased() == [grant.job]
+    run.finish(grant, "passed", {"seconds": 2.0})
+    run.tick(1300)
+    assert run.grade(HEAD_A).conclusion == "success"
+
+
+@pytest.mark.feature("lab-retire-keeps-merged-groups")
+def test_a_merged_merge_group_grade_whose_waiting_job_a_worker_leased_since_its_summary_keeps_grading(
+    lab: Callable[..., Run],
+) -> None:
+    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (unit(1),)})})
+    run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
+    run.tick(1000)
+    live = run.grade(HEAD_A).run
+    _listing(run).merged.add(HEAD_A)
+    _shed(run)
+    run.tick(1100)
+    grant = run.lease()[0]
+    assert run.tick(1200) == [f"posted unit in_progress on {HEAD_A}", f"posted required in_progress on {HEAD_A}"]
+    assert run.lab.client.smembers(scheduler.LIVE) == {live}
+    run.finish(grant, "passed", {"seconds": 2.0})
+    run.tick(1300)
+    assert run.grade(HEAD_A).conclusion == "success"
+
+
+@pytest.mark.feature("lab-retire-keeps-merged-groups")
+def test_a_merged_group_keeps_started_and_pending_units_after_budget_exhaustion(
+    lab: Callable[..., Run],
+) -> None:
+    first, second = unit(1), unit(2)
+    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (first, second)})})
+    run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
+    run.tick(1000)
+    live = run.grade(HEAD_A).run
+    [grant] = run.lease()
+    run.tick(1050)
+    _listing(run).merged.add(HEAD_A)
+    _shed(run)
+    run.tick(1100)
+    assert run.tick(1200) == []
+    assert run.lab.client.smembers(scheduler.LIVE) == {live}
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, second)]
+    assert run.engine.queue.leased() == [grant.job]
+
+
+@pytest.mark.feature("lab-retire-keeps-merged-groups")
+def test_a_carried_group_enqueues_without_waiting_for_budget_reset(
+    lab: Callable[..., Run],
+) -> None:
+    item = unit(1)
+    run = lab({HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (item,)})})
+    _shed(run)
+    run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
+    run.tick(1000)
+    live = run.grade(HEAD_A).run
+    assert run.tick(1100) == []
+    assert run.lab.client.smembers(scheduler.LIVE) == {live}
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, item)]
+    assert [slot.held for slot in run.grade(HEAD_A).units.values()] == [False]
+    assert run.tick(DAY_MS + 1000) == []
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, item)]
+
+
+@pytest.mark.feature("lab-lease-live-groups-first")
+def test_a_merged_merge_group_grade_queued_first_leases_after_a_live_group_queued_later(
+    lab: Callable[..., Run],
+) -> None:
+    merged, live = unit(1), unit(2)
+    run = lab(
+        {
+            HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (merged,)}),
+            HEAD_B: scheduler.frame(Priority.QUEUE, OTHER_TREE, BASE, {"unit": (live,)}),
+        }
+    )
+    run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
+    run.tick(1000)
+    run.push(HEAD_B, lane=HEAD_B, event="merge_group", action="checks_requested")
+    run.tick(1050)
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, merged), scheduler.job_id(HEAD_B, live)]
+    _listing(run).merged.add(HEAD_A)
+    run.tick(1100)
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_B, live), scheduler.job_id(HEAD_A, merged)]
+    assert [grant.job for grant in run.lease()] == [scheduler.job_id(HEAD_B, live)]
+
+
+@pytest.mark.feature("lab-lease-live-groups-first")
+def test_units_admitted_for_a_merged_head_after_a_failed_admit_lease_after_a_live_group_queued_later(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    merged, live = unit(1), unit(2)
+    run = lab(
+        {
+            HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (merged,)}),
+            HEAD_B: scheduler.frame(Priority.QUEUE, OTHER_TREE, BASE, {"unit": (live,)}),
+        }
+    )
+    enqueue = run.engine.queue.enqueue
+
+    def failing(*args: object, **kwargs: object) -> list[str]:
+        raise ConnectionError("the lab Redis went away")
+
+    monkeypatch.setattr(run.engine.queue, "enqueue", failing)
+    run.push(HEAD_A, lane=HEAD_A, event="merge_group", action="checks_requested")
+    with pytest.raises(ConnectionError):
+        run.tick(1000)
+    assert [slot.held for slot in run.grade(HEAD_A).units.values()] == [True]
+    monkeypatch.setattr(run.engine.queue, "enqueue", enqueue)
+    _listing(run).merged.add(HEAD_A)
+    run.tick(1100)
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, merged)]
+    run.push(HEAD_B, lane=HEAD_B, event="merge_group", action="checks_requested")
+    run.tick(1200)
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_B, live), scheduler.job_id(HEAD_A, merged)]
+
+
+@pytest.mark.feature("lab-lease-live-groups-first")
+def test_a_merged_head_whose_demote_failed_is_asked_and_demoted_again_on_the_next_pass(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _queued(lab, unit(1))
+    demote = run.engine.queue.demote
+    calls: list[str] = []
+
+    def failing(head: str) -> list[str]:
+        calls.append(head)
+        if len(calls) == 1:
+            raise ConnectionError("the lab Redis went away")
+        return demote(head)
+
+    monkeypatch.setattr(run.engine.queue, "demote", failing)
+    listing = _listing(run)
+    listing.merged.add(HEAD_A)
+    listing.asked.clear()
+    with pytest.raises(ConnectionError):
+        run.tick(1100)
+    run.tick(1200)
+    run.tick(1300)
+    assert calls == [HEAD_A, HEAD_A]
+    assert listing.asked == [(REPO, HEAD_A), (REPO, HEAD_A)]
 
 
 @pytest.mark.feature("lab-retire-gone-merge-groups")

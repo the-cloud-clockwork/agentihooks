@@ -1,0 +1,6 @@
+{
+  "scripts/swarm_ledger/ledger.py:scripts.swarm_ledger.ledger.x__task_set_objects:8a25c3e4b4d9bc664350ca3d2e10422fb25926c929002d3fb82a877a59ffbf02": {
+    "reader": "master@323133-1217 (Standards)",
+    "reason": "Both None and empty text fail the same dictionary check, take the same refusal and exit, and the refusal reports the original value, so no output changes."
+  }
+}

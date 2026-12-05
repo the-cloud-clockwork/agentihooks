@@ -10,12 +10,14 @@ from scripts.ci_lab.delivery import CLASSES
 from scripts.ci_lab.outcomes import LOST, UNGRADED
 from scripts.ci_lab.units import Unit
 
-__all__ = ["BAND", "PAGE", "PREFIX", "RANKS", "RETENTION_MS", "UNRANKED", "Job", "Queue", "Requirement"]
+__all__ = ["BAND", "LAG", "PAGE", "PREFIX", "RANKS", "RETENTION_MS", "UNRANKED", "Job", "Queue", "Requirement"]
 
 PREFIX = "agentihooks-ci:queue:"
 RANKS = len(CLASSES)
 UNRANKED = RANKS
 BAND = 2**40
+LAG = BAND // 2
+QUEUE = CLASSES.index("queue")
 PAGE = 64
 BATCH = 500
 RETENTION_MS = 6 * 60 * 60 * 1000
@@ -49,6 +51,7 @@ class Job:
 
 SCORE = f"""
 local function rank_of(job) return tonumber(redis.call('HGET', job, 'rank') or {RANKS}) end
+local function lag_of(job) return tonumber(redis.call('HGET', job, 'lag') or 0) end
 local function score(counter, rank) return counter - ({RANKS} - rank) * {BAND} end
 """
 
@@ -65,7 +68,8 @@ if redis.call('HSETNX', KEYS[1], 'head', ARGV[2]) == 0 then
     local held = rank_of(KEYS[1])
     if placed and rank < held then
       redis.call('HSET', KEYS[1], 'rank', rank)
-      redis.call('ZADD', KEYS[2], score(tonumber(placed), rank) - score(0, held), ARGV[1])
+      redis.call('ZADD', KEYS[2], score(tonumber(placed) - lag_of(KEYS[1]), rank) - score(0, held), ARGV[1])
+      redis.call('HDEL', KEYS[1], 'lag')
     end
     return 0
   end
@@ -127,7 +131,7 @@ redis.call('ZREM', KEYS[2], ARGV[1])
 if attempts < tonumber(ARGV[3]) then
   redis.call('HINCRBY', KEYS[1], 'attempts', 1)
   redis.call('HSET', KEYS[1], 'state', 'pending', 'worker', '', 'token', '')
-  redis.call('ZADD', KEYS[3], score(redis.call('INCR', KEYS[4]), rank_of(KEYS[1])), ARGV[1])
+  redis.call('ZADD', KEYS[3], score(redis.call('INCR', KEYS[4]), rank_of(KEYS[1])) + lag_of(KEYS[1]), ARGV[1])
   redis.call('SMOVE', KEYS[5], KEYS[6], ARGV[1])
   redis.call('PERSIST', KEYS[1])
   return 'pending'
@@ -146,9 +150,20 @@ RETRY = (
 if redis.call('HGET', KEYS[1], 'state') ~= 'done' then return 0 end
 redis.call('HINCRBY', KEYS[1], 'attempts', 1)
 redis.call('HSET', KEYS[1], 'state', 'pending', 'worker', '', 'outcome', '')
-redis.call('ZADD', KEYS[2], score(redis.call('INCR', KEYS[3]), rank_of(KEYS[1])), ARGV[1])
+redis.call('ZADD', KEYS[2], score(redis.call('INCR', KEYS[3]), rank_of(KEYS[1])) + lag_of(KEYS[1]), ARGV[1])
 redis.call('SMOVE', KEYS[4], KEYS[5], ARGV[1])
 redis.call('PERSIST', KEYS[1])
+return 1
+"""
+)
+
+DEMOTE = (
+    SCORE
+    + f"""
+if rank_of(KEYS[1]) ~= {QUEUE} or redis.call('HEXISTS', KEYS[1], 'lag') == 1 then return 0 end
+redis.call('HSET', KEYS[1], 'lag', {LAG})
+local placed = redis.call('ZSCORE', KEYS[2], ARGV[1])
+if placed then redis.call('ZADD', KEYS[2], tonumber(placed) + {LAG}, ARGV[1]) end
 return 1
 """
 )
@@ -228,6 +243,7 @@ class Queue:
         self._prune = client.register_script(PRUNE)
         self._tally = client.register_script(TALLY)
         self._drain = client.register_script(DRAIN)
+        self._demote = client.register_script(DEMOTE)
 
     def enqueue(
         self,
@@ -245,7 +261,7 @@ class Queue:
         known job still pending under a less urgent rank moves to this one and keeps its place by enqueue order. A
         known job that ended without a verdict, lost, crashed or unable to run, is replaced in the same step by a
         fresh pending job that has used none of its attempts and holds no expiry, so a grade that needs the unit runs
-        it again."""
+        it again. A queue class job that Queue.demote marked sorts after every unmarked one of its class."""
         added: list[str] = []
         for unit in units:
             job = f"{head}:{unit.kind}:{unit.key}"
@@ -287,6 +303,22 @@ class Queue:
         for job in jobs:
             self._drop(keys=[_job(job), *keys], args=[job], client=pipe)
         return [job for job, dropped in zip(jobs, pipe.execute()) if dropped]
+
+    def demote(self, head: str) -> list[str]:
+        """Mark every job of the head ranked in the queue class with LAG, half a class band, and move its pending
+        ones that far back now, so they lease after every unmarked queue class job and still before the next class,
+        in enqueue order among themselves; a leased or finished job carries the mark into a requeue or a retry. A job
+        already marked or ranked in another class is left as it is, so a repeat moves nothing. The head's pending,
+        leased and done sets are read in one pipeline and the jobs marked in another, neither opening a transaction;
+        return the jobs marked now."""
+        pipe = self.client.pipeline(transaction=False)
+        for state in ("pending", "leased", "done"):
+            pipe.smembers(_head(head, state))
+        jobs = sorted(set[str]().union(*pipe.execute()))
+        pipe = self.client.pipeline(transaction=False)
+        for job in jobs:
+            self._demote(keys=[_job(job), _key("pending")], args=[job], client=pipe)
+        return [job for job, marked in zip(jobs, pipe.execute()) if marked]
 
     def pending(self) -> list[str]:
         return list(self.client.zrange(_key("pending"), 0, -1))

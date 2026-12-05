@@ -814,3 +814,196 @@ def test_hive_run_ensures_the_serena_router_before_the_lane_spokes_and_starts_ev
 
     assert cli._daemon("run") == 0
     assert order == [("env",), ("router",), ("lanes",), ("telemetry",)]
+
+
+class Host:
+    """One hive's CPU as its lane spokes read it: each launch's startup CPU shows in every reading after its spawn,
+    because a spawn blocks the lane loop for longer than a heartbeat."""
+
+    def __init__(self, used: float, startup: float) -> None:
+        self.used, self.startup = used, startup
+        self.launched: list[str] = []
+
+    def reading(self) -> dict[str, Any]:
+        return {"cpus": 16, "load5": 12.0, "used_cpus": self.used + self.startup * len(self.launched)}
+
+    def spawn(self, request: Any) -> Outcome:
+        self.launched.append(request.task["id"])
+        placed = SimpleNamespace(
+            pane_id=f"pane-{len(self.launched)}", harness="claude", account="slot-a", launched_at=1
+        )
+        return Outcome("spawn", Status.OK, "local", placed)
+
+
+def admitting(slug: str, request: dict[str, Any]) -> dict[str, Any]:
+    task = request["task"]
+    return {
+        "hive": request["hive"],
+        "name": f"{request['lane']}@rig-{task}",
+        "task": {
+            "id": task,
+            "seat": f"{request['lane']}-1@rig",
+            "execution_id": f"x-{task}",
+            "execution_generation": 1,
+            "claim_generation": 2,
+        },
+    }
+
+
+def late_hub(reopened: list[tuple[str, str]]) -> type[lanes.LaneTasks]:
+    """Lane tasks whose hub answers each first admit ask after the spoke's wait and the ask again at once, recording
+    each reopen with its refusal."""
+    from scripts.hive import admission
+    from scripts.swarm_v2.runtime.base import SpawnRequest
+
+    asked: set[str] = set()
+
+    class LateHub(lanes.LaneTasks):
+        def request(self, event: Envelope) -> SpawnRequest | None:
+            if event.key not in asked:
+                asked.add(event.key)
+                raise admission.Unanswered("no responders for 'slots.rig.hive-a'")
+            admitted = admitting(event.swarm, {"hive": self.hive, "task": event.key, "lane": event.data["lane"]})
+            return SpawnRequest(self.configs(event.swarm), event.data["lane"], admitted["name"], admitted["task"])
+
+        def reopen(self, event: Envelope, refused: str = "") -> None:
+            reopened.append((event.key, refused))
+
+        def launched(self, event: Envelope, placed: Any) -> None:
+            return None
+
+    return LateHub
+
+
+def late_passes(
+    monkeypatch: pytest.MonkeyPatch, host: Host, passes: int
+) -> tuple[list[list[str]], list[tuple[str, str]]]:
+    """Runs lane passes of eng, ci and review on one hive whose hub answers each first admit ask late, returning each
+    pass's outcomes and the reopens the hive asked for."""
+    reopened: list[tuple[str, str]] = []
+    monkeypatch.setattr(lanes, "LaneTasks", late_hub(reopened))
+    monkeypatch.setattr(spoke.Spoke, "_measure", lambda self: host.reading())
+    bus = open_bus(BusConfig(scoped=True))
+    for task, lane in (("t1", "eng"), ("t2", "ci"), ("t3", "review")):
+        bus.queue(f"swarm.rig.ready.{lane}", QueuePolicy()).offer(offer(task, lane))
+    runtime = Mock()
+    runtime.spawn.side_effect = host.spawn
+    store, taken, held = configs({"rig": "events"}), ("eng", "ci", "review"), {}
+    try:
+        outcomes = [lanes.run_once(store, bus, runtime, "hive-a", taken, 0, held) for _ in range(passes)]
+    finally:
+        bus.close()
+    return outcomes, reopened
+
+
+@pytest.mark.feature("hive-spoke-committed-launches")
+def test_three_lanes_polling_in_one_beat_with_room_for_one_admit_exactly_one(
+    hub: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host = Host(used=12.3, startup=1.5)
+    monkeypatch.setattr(spoke.Spoke, "_measure", lambda self: {"cpus": 16, "load5": 12.0, "used_cpus": host.used})
+    hub.hub.admit = lambda slug, request: (hub.hub.seen.append(("admit", slug, request)), admitting(slug, request))[1]
+    for task, lane in (("t1", "eng"), ("t2", "ci"), ("t3", "review")):
+        hub.bus.queue(f"swarm.rig.ready.{lane}", QueuePolicy()).offer(offer(task, lane))
+    runtime = Mock()
+    runtime.spawn.side_effect = host.spawn
+
+    outcomes = lanes.run_once(configs({"rig": "events"}), hub.bus, runtime, "hive-a", ("eng", "ci", "review"), 0, {})
+
+    assert outcomes == ["started", "held", "held"]
+    assert host.launched == ["t1"]
+    assert [request["task"] for name, _, request in hub.hub.seen if name == "admit"] == ["t1"]
+
+
+@pytest.mark.feature("hive-spoke-launch-time-room")
+def test_a_burst_of_late_admissions_launches_only_while_the_host_reading_has_room(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.hive import admission
+
+    host = Host(used=11.0, startup=1.5)
+
+    outcomes, reopened = late_passes(monkeypatch, host, 2)
+
+    assert outcomes[0] == ["asked"] * 3
+    assert host.launched == ["t1"]
+    assert host.reading()["used_cpus"] <= admission.HOST_PERCENT * 16 / 100
+    assert reopened == [("t2", ""), ("t3", "")]
+
+
+@pytest.mark.feature("hive-spoke-committed-launches")
+def test_offers_other_lanes_hold_never_refuse_the_first_late_admission_at_launch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host = Host(used=11.5, startup=0.0)
+
+    outcomes, reopened = late_passes(monkeypatch, host, 2)
+
+    assert outcomes == [["asked", "asked", "held"], ["started", "started", "held"]]
+    assert host.launched == ["t1", "t2"]
+    assert reopened == []
+
+
+@pytest.mark.feature("hive-spoke-committed-launches")
+def test_two_swarms_polling_in_one_beat_with_room_for_one_admit_exactly_one(
+    hub: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host = Host(used=12.3, startup=1.5)
+    monkeypatch.setattr(spoke.Spoke, "_measure", lambda self: {"cpus": 16, "load5": 12.0, "used_cpus": host.used})
+    hub.hub.admit = lambda slug, request: (hub.hub.seen.append(("admit", slug, request)), admitting(slug, request))[1]
+    for slug in ("a", "b"):
+        hub.bus.queue(f"swarm.{slug}.ready.eng", QueuePolicy()).offer(replace(offer(f"t-{slug}"), swarm=slug))
+    runtime = Mock()
+    runtime.spawn.side_effect = host.spawn
+
+    outcomes = lanes.run_once(configs({"a": "events", "b": "events"}), hub.bus, runtime, "hive-a", ("eng",), 0, {})
+
+    assert outcomes == ["started", "held"]
+    assert host.launched == ["t-a"]
+    assert [slug for name, slug, _ in hub.hub.seen if name == "admit"] == ["a"]
+
+
+@pytest.mark.feature("hive-spoke-committed-launches")
+def test_a_swarm_whose_pending_store_fails_never_stops_another_swarms_take(
+    hub: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host = Host(used=4.0, startup=1.5)
+    monkeypatch.setattr(spoke.Spoke, "_measure", lambda self: host.reading())
+    holding = spoke.Spoke.holding
+
+    def broken(self: spoke.Spoke) -> bool:
+        if self.config.swarm.slug == "b":
+            raise RuntimeError("scoped state migration is incomplete")
+        return holding(self)
+
+    monkeypatch.setattr(spoke.Spoke, "holding", broken)
+    hub.hub.admit = lambda slug, request: (hub.hub.seen.append(("admit", slug, request)), admitting(slug, request))[1]
+    hub.bus.queue("swarm.a.ready.eng", QueuePolicy()).offer(replace(offer("t-a"), swarm="a"))
+    runtime = Mock()
+    runtime.spawn.side_effect = host.spawn
+
+    outcomes = lanes.run_once(configs({"a": "events", "b": "events"}), hub.bus, runtime, "hive-a", ("eng",), 0, {})
+
+    assert outcomes[0] == "started"
+    assert host.launched == ["t-a"]
+
+
+@pytest.mark.feature("hive-spoke-committed-launches")
+def test_an_offer_held_by_a_swarm_the_hive_no_longer_serves_never_cuts_another_take(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host = Host(used=12.3, startup=0.0)
+    monkeypatch.setattr(lanes, "LaneTasks", late_hub([]))
+    monkeypatch.setattr(spoke.Spoke, "_measure", lambda self: host.reading())
+    bus = open_bus(BusConfig(scoped=True))
+    bus.queue("swarm.b.ready.eng", QueuePolicy()).offer(replace(offer("t-b"), swarm="b"))
+    runtime, held = Mock(), {}
+    try:
+        first = lanes.run_once(configs({"a": "events", "b": "events"}), bus, runtime, "hive-a", ("eng",), 0, held)
+        bus.queue("swarm.a.ready.eng", QueuePolicy()).offer(replace(offer("t-a"), swarm="a"))
+        second = lanes.run_once(configs({"a": "events"}), bus, runtime, "hive-a", ("eng",), 0, held)
+    finally:
+        bus.close()
+
+    assert first == ["empty", "asked"]
+    assert second == ["asked"]

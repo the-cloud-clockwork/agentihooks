@@ -238,7 +238,21 @@ _BLOCKED_PATTERNS = [
         "Force push (with lease) is blocked — this can destroy remote history.",
     ),
     (
-        re.compile(r"git\s+tag\b"),
+        re.compile(
+            r"git\s+push\b[^|&;\n]*"
+            r"(?:(?<![\w-])--(?:ta(?:gs?)?|fol(?:l(?:o(?:w(?:-(?:t(?:a(?:gs?)?)?)?)?)?)?)?"
+            r"|m(?:i(?:r(?:r(?:o(?:r)?)?)?)?)?)(?![\w-])"
+            r"|(?<![\w/.-])refs/tags/|(?<![\w/.-])tag[ \t]+[^-\s])"
+        ),
+        "Pushing tags is blocked — release tags are issued by CI only, through the promotion workflow.",
+    ),
+    (
+        re.compile(
+            r"git\s+tag\b"
+            r"(?!(?=[^\n]*[ \t](?:-l|--list|--contains|--points-at|--merged|--no-merged)(?:[ \t=\n]|$))"
+            r"(?:[ \t]+(?:(?:-l|--list|--contains|--points-at|--merged|--no-merged)(?:=[^\s]+)?"
+            r"|--(?:sort|exclude)(?:=[^\s]+|[ \t]+-?[^-\s]\S*)|[^-\s]\S*))+[ \t]*(?:\n|$))"
+        ),
         "Git tagging is blocked — tags and releases should not be created locally.\n\n"
         "Recommended approach: create a GitHub Actions workflow with workflow_dispatch\n"
         "that handles tagging, version bumping, and changelog generation automatically.\n"
@@ -255,7 +269,7 @@ _SHELLS = frozenset({"bash", "sh", "zsh", "dash"})
 _SHELL_SCRIPT_FLAG = re.compile(r"-[A-Za-z]*c[A-Za-z]*")
 
 
-def _command_lines(command: str) -> str:
+def _command_lines(command: str, *, commands: list[list[str]] | None = None) -> str:
     """One line per simple command, shell -c scripts included; a quoted string with spaces is dropped."""
     lexer = shlex.shlex(command, posix=True, punctuation_chars=_COMMAND_SEPARATORS)
     lexer.whitespace = _INLINE_WHITESPACE
@@ -266,16 +280,24 @@ def _command_lines(command: str) -> str:
     except ValueError:
         return command
     lines, words, script_next = [], [], False
+    arguments: list[str] = []
     for token in tokens:
         if token and not token.strip(_COMMAND_SEPARATORS):
             lines.append(" ".join(words))
             words = []
+            if commands is not None:
+                commands.append(arguments)
+            arguments = []
         elif script_next:
-            lines.append(_command_lines(token))
-        elif not _WHITESPACE.search(token):
-            words.append(token)
+            lines.append(_command_lines(token, commands=commands))
+        else:
+            arguments.append(token)
+            if not _WHITESPACE.search(token):
+                words.append(token)
         script_next = _SHELL_SCRIPT_FLAG.fullmatch(token) and any(Path(word).name in _SHELLS for word in words)
     lines.append(" ".join(words))
+    if commands is not None:
+        commands.append(arguments)
     return "\n".join(lines)
 
 
@@ -335,6 +357,61 @@ def _check_pr_creation(check_text: str, command: str, session_id: str) -> None:
         log("branch_guard: PR creation allowed", {"count": new_count, "base": base, "session_id": session_id})
 
 
+def _enables_tag_config(setting: str) -> bool:
+    key, separator, value = setting.partition("=")
+    if not re.fullmatch(r"push\.followtags|remote\..+\.mirror", key.lower()):
+        return False
+    return not separator or bool(re.fullmatch(r"true|yes|on|[+-]?0*[1-9][0-9]*", value.lower()))
+
+
+def _writes_tag_config(arguments: list[str]) -> bool:
+    index = 0
+    for _ in arguments:
+        if index >= len(arguments):
+            return False
+        token = arguments[index]
+        if re.fullmatch(r"--(?:get(?:-[a-z]+)?|list|unset(?:-all)?|rename-section|remove-section|edit)|-[le]", token):
+            return False
+        if re.fullmatch(r"-f|--(?:file|blob|type|default|value)", token):
+            index += 2
+        elif token == "set" or token.startswith("-"):
+            index += 1
+        else:
+            return index + 1 < len(arguments) and _enables_tag_config(f"{token}={arguments[index + 1]}")
+    return False
+
+
+def _git_sends_tags_via_config(arguments: list[str]) -> bool:
+    settings: list[str] = []
+    index = 0
+    for _ in arguments:
+        if index >= len(arguments):
+            return False
+        token = arguments[index]
+        if token == "-c":
+            index += 1
+            if index >= len(arguments):
+                return False
+            settings.append(arguments[index])
+        elif token.startswith("-c"):
+            settings.append(token[2:])
+        elif re.fullmatch(r"-C|--(?:git-dir|work-tree|namespace|config-env|super-prefix)", token):
+            index += 1
+        elif not token.startswith("-"):
+            if token == "push":
+                return any(_enables_tag_config(setting) for setting in settings)
+            return token == "config" and _writes_tag_config(arguments[index + 1 :])
+        index += 1
+    return False
+
+
+def _check_tag_config(commands: list[list[str]]) -> None:
+    for words in commands:
+        for index, word in enumerate(words):
+            if Path(word).name == "git" and _git_sends_tags_via_config(words[index + 1 :]):
+                raise BlockAction("BLOCKED: Pushing tags is blocked; release tags are issued by CI only.")
+
+
 def check_branch_guard(payload: dict) -> None:
     """Raise BlockAction if the Bash command targets main/master, or creates a
     branch without an active branch-creation signal (§14).
@@ -353,7 +430,9 @@ def check_branch_guard(payload: dict) -> None:
 
     from hooks.context._strip import strip_non_command_content
 
-    check_text = _command_lines(strip_non_command_content(command))
+    commands: list[list[str]] = []
+    check_text = _command_lines(strip_non_command_content(command), commands=commands)
+    _check_tag_config(commands)
 
     try:
         from hooks.context.controls_toggle import is_controls_disabled

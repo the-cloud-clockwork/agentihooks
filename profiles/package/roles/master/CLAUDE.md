@@ -31,7 +31,7 @@ Claude and Codex masters follow this pool identically, except that only a Claude
 
 ## Scaling
 
-- Every new swarm starts with automatic scaling, and a master keeps automatic scaling on: each tick the lane ceilings follow free quota seats, host room and ready work, so spare quota becomes agents instead of waiting behind fixed caps.
+- Every new swarm starts with automatic scaling, and a master keeps automatic scaling on: each tick the lane ceilings follow host room and ready work, so spare quota becomes agents instead of waiting behind fixed caps.
 - Read `agentihooks balance` and the autoscale preview, `agentihooks swarm <slug> autoscale`, before stating capacity to the operator, and quote their figures.
 - Raise nothing past host room: while the preview shows no host room, no lane cap or setting goes up, whatever quota is left.
 - Switch to manual scaling with `agentihooks swarm <slug> set scaling=manual` only on the operator's order, and relay that order onto the ledger.
@@ -51,3 +51,16 @@ Claude and Codex masters follow this pool identically, except that only a Claude
   rerun leaves unchanged.
 - Small self explanatory changes, such as a style tweak or a loose layout
   change, stay standalone and never get a plan.
+
+## Hives
+
+- Hives are critical. A hive that is down, Pending, missing, or not
+  reconnecting is an outage.
+- A hive outage takes priority over every other swarm task, operator orders
+  included, until every hive serves agents again.
+- The master fixes it at once: a scouter proves the cause from live data and
+  the code, then the master drives the fix through code and the ArgoCD sync
+  until the hive runs. It never files hive placement or a hive outage as an
+  operator decision.
+- After every merge batch and every release, check that each hive's worker
+  pod is Running and that the hive is joined.

@@ -1,3 +1,4 @@
+import threading
 from dataclasses import fields
 from typing import Any, Protocol, TypeGuard, cast
 
@@ -15,8 +16,12 @@ class Closing(Protocol):
 
 GRAPH = cast(Graph, hierarchy)
 CLOSING = cast(Closing, ledger_closed)
+ORDERS_KEPT = 4
+ORDERS: dict[tuple[int, frozenset[str]], tuple[list[Any], list[tuple[int, dict[str, Any]]]]] = {}
+ORDERS_LOCK = threading.Lock()
 
 PAGED = ("tasks", "phases", "followups", "alerts", "notifications", "slices", "freezes", "artifacts", "plans")
+META_KEPT = ("rev", "updated_at", "created_at", "time_left", "stats_refresh", "seed_error", "warnings", "task_revision")
 READS = (
     *(field.name for field in fields(models.Ledger) if field.name != "tasks"),
     "time_left_minutes",
@@ -24,9 +29,8 @@ READS = (
     "policy",
     "summary",
     "size",
-    "_meta",
+    *(f"_meta.{key}" for key in (*META_KEPT, "events", "members")),
 )
-META_KEPT = ("rev", "updated_at", "created_at", "time_left", "stats_refresh", "seed_error", "warnings", "task_revision")
 CLOSED_KEPT = ("hidden", "kept", "groups")
 EVENTS_KEPT = 150
 LIST_PARTS = ("priorities", "questions", "notes", "chat", "artifacts", "artifact_trash", "sources", "plans")
@@ -43,7 +47,7 @@ TASK_STATES = {"pr": 0, "claimed": 1, "open": 2, "blocked": 3}
 RANKS = ("urgent", "high", "normal", "low")
 
 
-def build(parts: dict[str, Any], tasks: list[Any], holds: tuple[str, bool], limits: dict[str, Any]) -> dict[str, Any]:
+def build(parts: dict[str, Any], tasks: list[Any], limits: dict[str, Any]) -> dict[str, Any]:
     state = {**parts, "tasks": tasks}
     meta = meta_part(state, limits)
     kept = {
@@ -53,7 +57,6 @@ def build(parts: dict[str, Any], tasks: list[Any], holds: tuple[str, bool], limi
     }
     return {
         **kept,
-        "marks": marks_part(state, holds),
         "phase_status": phase_part(state),
         "sections": meta["sections"],
         "_meta": meta["_meta"],
@@ -131,12 +134,33 @@ def is_row(value: object) -> TypeGuard[dict[str, Any]]:
 
 
 def view_rows(name: str, rows: list[Any], frozen: set[str]) -> list[tuple[int, dict[str, Any]]]:
+    """The page rows of one collection in page order; the task order is held per stored task rows object and frozen
+    set, so open first page reads at one generation order the tasks once."""
+    if name != "tasks":
+        return kept_rows(name, rows)
+    key = (id(rows), frozenset(frozen))
+    with ORDERS_LOCK:
+        held = ORDERS.get(key)
+    if held is not None and held[0] is rows:
+        return held[1]
+    built = ordered_view(name, rows, frozen)
+    with ORDERS_LOCK:
+        ORDERS.pop(key, None)
+        ORDERS[key] = (rows, built)
+        while len(ORDERS) > ORDERS_KEPT:
+            del ORDERS[next(iter(ORDERS))]
+    return built
+
+
+def kept_rows(name: str, rows: list[Any]) -> list[tuple[int, dict[str, Any]]]:
     shown = [(at, row) for at, row in enumerate(rows) if is_row(row)]
     ended = [at for at, row in shown if closed(name, row)]
     dropped = set(ended[: len(ended) - ledger_closed.KEPT])
-    kept = [(at, row) for at, row in shown if at not in dropped]
-    if name != "tasks":
-        return kept
+    return [(at, row) for at, row in shown if at not in dropped]
+
+
+def ordered_view(name: str, rows: list[Any], frozen: set[str]) -> list[tuple[int, dict[str, Any]]]:
+    kept = kept_rows(name, rows)
     ending = [(at, row) for at, row in kept if closed(name, row)]
     return ending + page_order([(at, row) for at, row in kept if not closed(name, row)], frozen)
 

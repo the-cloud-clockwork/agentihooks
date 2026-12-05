@@ -34,12 +34,14 @@ THIN = "it waits for its enhancement plan task {}"
 SETTLED = "its enhancement target {} is done"
 
 
-def hold(task: dict[str, Any], rows: dict[str, Any], doc: dict[str, Any], graph: dict[str, Any], fix: str) -> str:
+def hold(
+    task: dict[str, Any], rows: dict[str, Any], doc: dict[str, Any], graph: dict[str, Any], fix: str, slug: str = ""
+) -> str:
     return (
         verification(task)
         or phased(task, doc)
         or frozen(task, doc, graph, fix)
-        or waits(task, rows)
+        or waits(task, rows, slug)
         or thin(task)
         or settled(task, rows)
     )
@@ -52,12 +54,13 @@ def holds(
     graph: dict[str, Any],
     fix: str,
     admitted_queue: Any = freeze.UNCACHED,
+    slug: str = "",
 ) -> bool:
     """Whether ``hold`` names a reason, without building the freeze reason text."""
     return (
         bool(verification(task) or phased(task, doc))
         or freeze.claim_gate(task, doc, graph, fix, admitted_queue)  # pyright: ignore[reportUnknownMemberType]
-        or bool(waits(task, rows) or thin(task) or settled(task, rows))
+        or bool(waits(task, rows, slug) or thin(task) or settled(task, rows))
     )
 
 
@@ -152,12 +155,20 @@ def freezes(task: dict, doc: dict, graph: dict) -> str:
     return ""
 
 
-def urgent(task: dict[str, Any], rows: dict[str, Any], doc: dict[str, Any], graph: dict[str, Any], fix: str) -> str:
-    return phased(task, doc) or frozen(task, doc, graph, fix) or waits(task, rows) or thin(task) or settled(task, rows)
+def urgent(
+    task: dict[str, Any], rows: dict[str, Any], doc: dict[str, Any], graph: dict[str, Any], fix: str, slug: str = ""
+) -> str:
+    return (
+        phased(task, doc)
+        or frozen(task, doc, graph, fix)
+        or waits(task, rows, slug)
+        or thin(task)
+        or settled(task, rows)
+    )
 
 
-def waits(task: dict, rows: dict) -> str:
-    if task_dependencies.ready(task, rows):
+def waits(task: dict, rows: dict, slug: str = "") -> str:
+    if task_dependencies.ready(task, rows, slug):
         return ""
     named = dict.fromkeys((task.get("parked_on") or []) + (task.get("depends_on") or []))
     open_ = [dep for dep in named if rows.get(dep, {}).get("state") != "done"]

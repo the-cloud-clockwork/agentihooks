@@ -41,7 +41,6 @@ import yaml
 from hooks.secrets import redact
 from scripts import ci_select, dep_manifest
 from scripts.ci_lab import (
-    budget,
     caches,
     contract,
     control,
@@ -50,6 +49,7 @@ from scripts.ci_lab import (
     git_auth,
     interaction,
     lease_api,
+    memory_sink,
     merges,
     metrics,
     open_pulls,
@@ -82,6 +82,7 @@ from scripts.ci_mutation import scope
 from scripts.ci_runner_trust import ACTORS, validate_actors
 from scripts.events.bus import Consumer, Delivery
 from scripts.github_app import GitAuthRefused, GitHubAppAuth
+from scripts.scheduler.process_interval import Interval
 from scripts.swarm import metrics_outbox
 
 __all__ = [
@@ -860,17 +861,13 @@ class Scheduler:
 
     _swept = False
 
-    def __init__(
-        self, client: Any, objects: Objects, ports: Ports, settings: Settings, spending: budget.Budget | None = None
-    ) -> None:
+    def __init__(self, client: Any, objects: Objects, ports: Ports, settings: Settings) -> None:
         self.client = client
         self.objects = objects
         self.store = Store(client, objects)
         self.queue = Queue(client)
         self.ports = ports
         self.settings = settings
-        self.spending = spending
-        self.shed: tuple[str, ...] = ()
         self.registry = metrics.Registry()
         self.held: defaultdict[str, int] = defaultdict(int)
         self._demand_cache: dict[str, tuple[str, _Demand]] = {}
@@ -1431,9 +1428,9 @@ class Scheduler:
         branch of that repository does not reach, an ejected group, listing the refs of each such repository once: the
         run is forgotten and the pending jobs of its head are dropped unless another live grade of any repository
         grades that head, since a job names its head alone. Nothing is posted, recorded as evidence or counted as
-        graded. A head dev reaches merged with its group and keeps grading to its verdict. A grade pushed to a grade
-        ref is never retired, and a listing or dev reach check git cannot produce retires nothing of that repository
-        and is named in the actions."""
+        graded. A head dev reaches merged with its group and keeps grading to its verdict. A grade pushed to a grade ref is
+        never retired, and a listing or dev reach check
+        git cannot produce retires nothing of that repository and is named in the actions."""
         origins = self._origins()
         groups = {
             run: origin for run, origin in origins.items() if origin["tier"] == Priority.QUEUE and not origin["ref"]
@@ -1458,16 +1455,23 @@ class Scheduler:
         for run, (repo, head) in sorted(gone.items()):
             dropped = [] if head in kept else self.queue.drop(head)
             self._forget(run)
-            reason = f"no merge group ref of {repo} carries {head}"
+            reason = (
+                f"{head} merged while the {CLASSES[Priority.QUEUE]} class is shed"
+                if (repo, head) in self._reached
+                else f"no merge group ref of {repo} carries {head}"
+            )
             actions.append(f"retired {run}: {reason}, dropped {len(dropped)} pending units")
         return actions
 
     def _dev_reaches(self, repo: str, head: str) -> bool:
         """Return whether the dev branch of the repository reaches a merge group head, asking the expander only until
-        it answers yes, since dev never rewinds."""
+        it answers yes, since dev never rewinds. The first yes demotes the head's queue class jobs, so every live merge
+        group's units lease before them, and is remembered only once the demote returns, so a failed one runs again on
+        the next pass."""
         if (repo, head) not in self._reached:
             if not self.ports.expander.dev_reaches(repo, head):
                 return False
+            self.queue.demote(head)
             self._reached.add((repo, head))
         return True
 
@@ -1769,34 +1773,22 @@ class Scheduler:
         return [f"drained {len(batch)} jobs of the old done set, {settled} settled, {len(self._undrained)} left"]
 
     def _admit(self, now_ms: int) -> list[str]:
-        """Enqueue the held units the day's budget admits, the most urgent grade first: every unit of a class not shed,
-        and backfill only into the slots workers offered free after every unit already waiting in the queue, backfill
-        and those admitted in this pass included, since the queue leases the most urgent class first and in order
-        inside a class, which each unit is enqueued under by its grade's tier. The solo units of a grade, which a
-        worker runs one of at a time, are admitted and enqueued ahead of its other units, each group in plan order,
-        so a worker's first lease of the grade holds one. A class the budget newly sheds is named first. The held
-        grades and their classes come from the live grade summaries, and a held grade is read only when the budget
-        admits its class at its turn, so the pass holds one at a time and reads none it would admit nothing of."""
-        actions = self._shedding()
+        actions: list[str] = []
         held = sorted((quiet.tier, run) for run, quiet in self._quiets.items() if quiet.held)
         if not held:
             return actions
         load = self.load(now_ms)
-        waiting = sum(load.pending_slots.values())
-        admissible = (
-            run
-            for tier, run in held
-            if budget.admits(CLASSES[tier], DEFAULT.slots, load.slots_free, waiting, self.shed)
-        )
+        room = load.slots_free - sum(load.pending_slots.values())
+        admissible = (run for tier, run in held if CLASSES[tier] != "backfill" or room >= DEFAULT.slots)
         for state in filter(None, map(self.grade, admissible)):
             admitted: list[Unit] = []
             for slot in _solo_first(state.units.values()):
-                if slot.held and budget.admits(CLASSES[state.tier], DEFAULT.slots, load.slots_free, waiting, self.shed):
+                if slot.held and (CLASSES[state.tier] != "backfill" or room >= DEFAULT.slots):
                     slot.held = False
                     admitted.append(
                         Unit(slot.kind, slot.key, tuple(slot.members), manifest_digest=slot.manifest_digest)
                     )
-                    waiting += DEFAULT.slots
+                    room -= DEFAULT.slots
             if admitted:
                 self.queue.enqueue(
                     admitted,
@@ -1807,23 +1799,11 @@ class Scheduler:
                     state.tier,
                     state.graded_commit,
                 )
+                if (state.repo, state.head) in self._reached:
+                    self.queue.demote(state.head)
                 self._keep(state)
                 actions.append(f"enqueued {len(admitted)} units of {state.run}")
         return actions
-
-    def _shedding(self) -> list[str]:
-        """Read the classes the day's budget sheds and name each class shed since the last pass with the share of the
-        day's core minutes spent."""
-        if self.spending is None:
-            return []
-        spent = self.spending.spent()
-        shed = budget.assess(spent, self.spending.policy).shed
-        share = spent / self.spending.policy.core_minutes_per_day
-        newly = [
-            f"shed {name} with {share:.2f} of the day's core budget spent" for name in shed if name not in self.shed
-        ]
-        self.shed = shed
-        return newly
 
     def _advance(self, run: str, tiers: Mapping[str, int], now_ms: int) -> list[str]:
         """Collect a grade's finished jobs, each counted in its tier, post its check runs and close it once every unit
@@ -1879,13 +1859,10 @@ class Scheduler:
             slot.started = slot.started or job.state == "leased"
 
     def _finished(self, slot: Slot, job: Job, tier: int, state: State) -> None:
-        """Count the finished attempt once in the tier's class from its report and charge its core time to the day's
-        budget, then take its outcome into the slot, storing its verdict, unless the retry policy runs it again."""
+        """Count the finished attempt once, then retain its outcome unless the retry policy runs it again."""
         uploaded = self._uploaded(job)
         if uploaded is not None and self.queue.tally(job):
             metrics.observe_unit(self.registry, CLASSES[tier], job.unit.kind, job.requirement.slots, uploaded[0])
-            if self.spending is not None:
-                self.spending.charge(job.requirement.slots, float(uploaded[0].get("seconds") or 0.0))
         if not self._rerun(job):
             slot.outcome = job.outcome
             self._remember(job, uploaded, state)
@@ -2397,6 +2374,8 @@ class MirrorExpander:
         head, base = self._files(mirror, reading), self._files(mirror, request.base)
         if request.graded_commit:
             merge_base, diffed = self._graded_base(mirror, request.graded_commit)
+            if request.tier < Priority.QUEUE:
+                grader, base = merge_base, diffed
         else:
             merge_base, diffed = self._diffed(mirror, request, base)
         workflow = self._git(mirror, "show", f"{grader}:{WORKFLOW.as_posix()}")
@@ -2618,19 +2597,32 @@ class MirrorExpander:
 
 
 class _Unshipped(metrics.Sink):
-    """The table sink of the scheduler's shadow recorder: the scheduler runs no metrics outbox, so lab_shadow table rows
-    are dropped while each shadow row still lands in Redis and the object store."""
+    """The table sink of the scheduler's shadow recorder when the environment names no metrics writer: lab_shadow
+    table rows are dropped while each shadow row still lands in Redis and the object store."""
 
     def append(self, table: metrics_outbox.Table, rows: list[dict[str, object]]) -> None:
         """Drop the rows."""
 
 
+def _table_sink(environ: Mapping[str, str]) -> metrics.Sink:
+    """Return the table sink of the scheduler's shadow recorder: a memory sink posting to the ClickHouse metrics writer
+    the environment names, flushed every `memory_sink.FLUSH_S` seconds on its own interval thread, or one dropping the
+    rows when the environment names no writer."""
+    found = metrics_outbox.settings(environ)  # pyright: ignore[reportUnknownMemberType]
+    if found is None:
+        return _Unshipped()
+    sink = memory_sink.MemorySink(found)
+    Interval(sink.flush, every=memory_sink.FLUSH_S).start()
+    return sink
+
+
 def _shadow_observer(
-    scheduler: Scheduler, sources: shadow.Sources, repository: str
+    scheduler: Scheduler, sources: shadow.Sources, repository: str, sink: metrics.Sink
 ) -> Callable[[Mapping[str, Any]], None]:
     """Return the observer that folds each completed check of the repository into a shadow recorder on the
-    scheduler's Redis, objects and registry; a check of another repository is left unrecorded."""
-    recorder = shadow.Shadow(scheduler.client, scheduler.objects, _Unshipped(), scheduler.registry, sources)
+    scheduler's Redis, objects and registry, writing its lab_shadow rows to sink; a check of another repository is
+    left unrecorded."""
+    recorder = shadow.Shadow(scheduler.client, scheduler.objects, sink, scheduler.registry, sources)
     compared = _slug(repository).removesuffix(".git")
 
     def observe(check: Mapping[str, Any]) -> None:
@@ -2640,14 +2632,13 @@ def _shadow_observer(
     return observe
 
 
-def build(
-    environ: Mapping[str, str], client: Any, objects: Objects, consumer: Consumer, spending: budget.Budget
-) -> Scheduler:
-    """Return the service's scheduler over its clients and the day's budget, trusting the runner trust list of the
+def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: Consumer) -> Scheduler:
+    """Return the service's scheduler over its clients, trusting the runner trust list of the
     repository's dev, serving the repositories the environment lists or else that one repository, its mirrors
     falling back to the lab remote the environment names. Once `AGENTIHOOKS_LAB_APP` names the lab's GitHub App, its
-    bus inbox hands each completed check of the repository to a shadow recorder on the scheduler's registry; without
-    it completed checks are acknowledged unrecorded."""
+    bus inbox hands each completed check of the repository to a shadow recorder on the scheduler's registry, whose
+    lab_shadow rows reach the ClickHouse metrics writer the environment names; without it completed checks are
+    acknowledged unrecorded."""
     toolchain = Toolchain(sys.version.split()[0], {}, "", "", environ.get(IMAGE, ""), {})
     node, root = Path(environ[contract.GIT_MIRROR]), Path(environ[MIRROR_STORE])
     credentials: dict[str, GitHubAppAuth] = {}
@@ -2687,11 +2678,11 @@ def build(
     expander.serve(named(listing, repository))
     listed = served(listing, repository)
     settings = Settings(expander.trusted(repository), retries=expander.retries(repository), served=listed)
-    scheduler = Scheduler(client, objects, ports, settings, spending)
+    scheduler = Scheduler(client, objects, ports, settings)
     app = environ.get(shadow_report.LAB_APP)
     if app:
         sources = shadow.Sources(expander.static_jobs(repository), app)
-        inbox.observe = _shadow_observer(scheduler, sources, repository)
+        inbox.observe = _shadow_observer(scheduler, sources, repository, _table_sink(environ))
     return scheduler
 
 
@@ -2726,22 +2717,18 @@ def listen(
     scheduler: Scheduler,
     leases: Leases,
     routes: lease_api.ControlRoutes,
-    spending: budget.Budget,
     clock: Callable[[], int],
     ports: tuple[int, int, int],
     mirror: Path | None = None,
 ) -> tuple[ThreadingHTTPServer, ThreadingHTTPServer, ThreadingHTTPServer]:
     """Bind the lease, capacity, grades, control and metrics routes, then start the first load build.
-    Both capacity ports serve the same cached budgeted load, refreshed by the metrics
+    Both capacity ports serve the same cached load, refreshed by the metrics
     serve loop after REFRESH_MS; no read waits for a build, so before the first one
     finishes capacity answers 503 and a scrape the registry alone. Grade lookups remain
     per request. Each scrape observes load and mirror ages. The caller runs each serve_forever.
     """
 
-    def snapshot(now_ms: int) -> Load:
-        return budget.observe(scheduler.load(now_ms), spending.status())
-
-    latest = metrics.Latest(snapshot, clock, REFRESH_MS)
+    latest = metrics.Latest(scheduler.load, clock, REFRESH_MS)
 
     def scrape() -> Load | None:
         if mirror is not None:
@@ -2806,12 +2793,11 @@ def _run_service(environ: Mapping[str, str], interval_s: float, passes: int) -> 
     from scripts.events.config import BusConfig
     from scripts.events.factory import open_bus
 
-    runtime = load_runtime(Path(environ[contract.RUNTIME_CONFIG]))
+    _ = load_runtime(Path(environ[contract.RUNTIME_CONFIG]))
     client: Any = cast(Any, redis.Redis).from_url(environ[contract.REDIS_URL], decode_responses=True)
     objects = storage(environ)
     heads = open_bus(replace(BusConfig.from_environ(environ), provision=False)).lab_heads
-    spending = budget.Budget(client, _now_ms, budget.policy(runtime))
-    scheduler = build(environ, client, objects, heads.consumer(DURABLE, SUBJECT), spending)
+    scheduler = build(environ, client, objects, heads.consumer(DURABLE, SUBJECT))
     relaying = relay.build(environ, scheduler, heads.consumer(relay.DURABLE, relay.SUBJECT))
     if environ.get(REINDEX_ON_START) == "true":
         print(f"reindexed {scheduler.store.reindex()} verdicts", flush=True)
@@ -2827,11 +2813,10 @@ def _run_service(environ: Mapping[str, str], interval_s: float, passes: int) -> 
         environ.get(IMAGE, ""),
         pod_images(scheduler.ports.pods),
         scheduler.settings.retention_ms,
-        shed=lambda: spending.status().shed,
     )
     routes = lease_api.ControlRoutes(client, environ.get(contract.CONTROL_TOKEN, ""), _now_ms)
     ports = (contract.SCHEDULER_PORT, contract.CONTROL_PORT, contract.METRICS_PORT)
-    for server in listen(scheduler, leases, routes, spending, _now_ms, ports, Path(environ[contract.GIT_MIRROR])):
+    for server in listen(scheduler, leases, routes, _now_ms, ports, Path(environ[contract.GIT_MIRROR])):
         Thread(target=server.serve_forever, daemon=True).start()
     return serve(scheduler, relaying, interval_s, passes, time.time, time.sleep)
 

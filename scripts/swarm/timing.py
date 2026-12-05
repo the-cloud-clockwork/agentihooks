@@ -7,8 +7,9 @@ import sys
 import time
 import traceback
 from collections.abc import Callable, Generator, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
+from dataclasses import dataclass
 from functools import wraps
 from pathlib import Path
 from typing import Any
@@ -25,7 +26,7 @@ PASS: ContextVar[dict[str, Any] | None] = ContextVar("tick_pass", default=None)
 STORE: ContextVar[Any] = ContextVar("tick_store", default=None)
 SWARM: ContextVar[str | None] = ContextVar("tick_swarm", default=None)
 BEFORE_STEP = ContextVar("tick_before_step", default=None)
-ON_FAILURE = ContextVar("tick_failure", default=None)
+ON_FAILURE: ContextVar[Callable[[str, BaseException], None] | None] = ContextVar("tick_failure", default=None)
 AGENT = ContextVar("tick_agent", default=None)
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = ("scripts", "hooks", "tests")
@@ -64,6 +65,42 @@ def acting(name: str) -> Iterator[None]:
         yield
     finally:
         AGENT.reset(token)
+
+
+@dataclass
+class FailureScope:
+    """A failure callback that answers through the callback before it once its scope has closed."""
+
+    callback: Callable[[str, BaseException], None]
+    previous: Callable[[str, BaseException], None] | None
+    open: bool = True
+
+    def __call__(self, step: str, error: BaseException) -> None:
+        """Hand the failed ``step`` and its ``error`` to the callback while open, else to the one before it."""
+        if self.open:
+            self.callback(step, error)
+        elif self.previous is not None:
+            self.previous(step, error)
+
+
+@contextmanager
+def on_failure(callback: Callable[[str, BaseException], None]) -> Generator[None, None, None]:
+    """Route failed steps to ``callback`` until the block ends, in its context and every context copied from it.
+
+    The block may end on another context, which cannot reset this one's value: the callback then retires in every
+    context that saw it, each falling back to the callback it had before. A new scope skips the closed scopes its
+    context still holds, so a context that runs many blocks keeps one scope over its last open callback."""
+    previous = ON_FAILURE.get()
+    while isinstance(previous, FailureScope) and not previous.open:
+        previous = previous.previous
+    scope = FailureScope(callback, previous)
+    token = ON_FAILURE.set(scope)
+    try:
+        yield
+    finally:
+        scope.open = False
+        with suppress(ValueError):
+            ON_FAILURE.reset(token)
 
 
 def append_record(store: Any, slug: str, stream: str, record: dict[str, Any]) -> None:

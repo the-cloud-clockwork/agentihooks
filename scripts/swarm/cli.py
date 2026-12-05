@@ -62,6 +62,7 @@ from scripts.inbox.seats import CANON, SeatError, is_seat, seat_address
 from scripts.inbox.seats import DEFAULT_MATURITY as DEFAULT_MATURITY
 from scripts.inbox.seats import MATURITIES as MATURITIES
 from scripts.inbox.store import InboxError, InboxStore
+from scripts.review import gate as review_gate
 from scripts.swarm import (
     affinity,
     agent_up,
@@ -81,6 +82,7 @@ from scripts.swarm import (
     expert_commands,
     expert_launch,
     failed_panes,
+    focus_push,
     git_https,
     handoff_commands,
     hive_release,
@@ -130,9 +132,7 @@ from scripts.swarm import (
     waits,
 )
 from scripts.swarm import ledger_client as ledger_client
-from scripts.swarm import (
-    queue_exit as queue_exit,
-)
+from scripts.swarm import queue_exit as queue_exit
 from scripts.swarm import refresh_job as refresh_job
 from scripts.swarm import snapshot_job as snapshot_job
 from scripts.swarm.cli_parser import build_parser
@@ -181,6 +181,7 @@ from scripts.swarm_ledger import (
     ledger_route,
     ledger_workspace,
     plan_shape,
+    task_branches,
     workflow_task,
 )
 from scripts.swarm_v2 import front_door, master_scale, masters
@@ -220,6 +221,7 @@ SETTABLE = {
     "focus-weight": "focus_weight",
     "review-share": "review_share",
     "focus-push-minutes": "focus_push_minutes",
+    "merge-groups": "merge_groups",
 }
 LANE_KEYS = {f"{lane}-{key}": (lane, key) for lane in templates.LANES for key in templates.LANE_FIELDS}
 EFFORT_KEYS = {"effort-min": "effort_min", "effort-max": "effort_max"}
@@ -234,7 +236,6 @@ SCALING_KEYS = {
 LAB_URL = "lab-url"
 ADDRESS_KEYS = {LAB_URL: "lab_url"}
 TOP_LEVEL = ("list", "tick", "templates", "rename", "waker", "prober", "waits", "tick-watch", "spoke")
-NO_LAB_ADDRESS = "lab-url takes an http or https address with a host and no credentials"
 TRANSPORT_KEYS = {"codex-inbox-transport": "codex_inbox_transport"}
 HIVE_PLACEMENT = "hive-placement"
 ON_OFF = {"on": True, "off": False}
@@ -1356,7 +1357,7 @@ def config_value(key: str, value: str) -> str | bool | int | float:
             raise SwarmError("placement-nodes takes a whole number of hives, 0 for no limit")
         return int(value)
     if key == LAB_URL:
-        return api_address(value, NO_LAB_ADDRESS)
+        return api_address(value, "lab-url takes an http or https address with a host and no credentials")
     return scaling_value(key, value)
 
 
@@ -1453,7 +1454,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
         changes[SETTABLE[key]] = int(value)
     changes = _engine_origin(store.config(args.slug), changes)
     restored = plan_cap_floor.restored(store.config(args.slug), changes)
-    config = store.update(args.slug, **{**changes, **_pinned(changes), **restored})
+    config = focus_push.store_settings(store, args.slug, {**changes, **_pinned(changes), **restored})
     _store_master_counts(store, args.slug, counts, hives)
     _store_master_rules(store, args.slug, rules)
     asked = any(pair.startswith("master-agent=") for pair in args.pairs)
@@ -2084,12 +2085,12 @@ def cmd_publish(store, args):
     print(json.dumps(publication_command(store, args)))
 
 
-def cmd_branch(store, args):
+def cmd_branch(store: RedisStore, args: argparse.Namespace) -> None:
     agent = _worker(store, args)
     ledger = LedgerClient()
     row = ledger.task(args.slug, agent.task) or {}
     branch = worktree_branch(row.get("branch"))
-    fields = {"branch": branch, "branch_repo": origin_repo()}
+    fields = task_branches.branch_fields(row, branch, origin_repo(), lambda: store.config(args.slug).repo)
     ledger.update_task(args.slug, agent.task, fields, by=agent.name)
     carried = {"pr_url": row["pr_url"]} if row.get("pr_url") else {}
     print(json.dumps({"task": agent.task, **fields, **carried}))
@@ -2191,8 +2192,6 @@ def _require_target(store: object, args: argparse.Namespace, agent: AgentRecord)
 
 
 def cmd_merge(store: Any, args: argparse.Namespace) -> None:
-    from scripts.review import gate as review
-
     if args.action == "priority":
         sender = _master_or_operator(store, args, "only the master or the operator prioritizes the merge queue")
         tasks = LedgerClient().tasks(args.slug)
@@ -2204,23 +2203,24 @@ def cmd_merge(store: Any, args: argparse.Namespace) -> None:
         caller = _me(store, args) if args.action != "state" and not hotfix else None
         master = args.action == "queue" and caller is not None and caller.lane == MASTER
         stalled = master_queue.route(store, args.slug, args.url, LedgerClient()) if master else None
-        hotfix = hotfix or stalled is not None
-        tasked = caller is not None and not hotfix and caller.lane != expert_launch.LANE
+        tasked = caller is not None and not hotfix and stalled is None and caller.lane != expert_launch.LANE
         agent = _worker(store, args) if tasked else None
         if agent is not None:
             done_gate.require_local(store, args.slug, agent.task)
             _require_target(store, args, agent)
         if args.action == "queue":
-            result = merge_queue.operate(
-                args.action,
-                args.url,
-                admit=lambda head: review.queue_admit(
-                    store, args, agent, _me(store, args), head, _queue_intent, stalled
-                ),
-                journal=queue_record.Journal(args.url, context=stalled or (agent and {"task": agent.task})),
-                attempts=merge_queue.ATTEMPTS,
-                priority=lambda: queue_priority.automatic(store, args.slug, args.url, LedgerClient()),
-            )
+            with merge_queue.queue_admission.using(store.config(args.slug).merge_groups):
+                result = merge_queue.operate(
+                    args.action,
+                    args.url,
+                    admit=lambda head: review_gate.queue_admit(
+                        store, args, agent, _me(store, args), head, _queue_intent, stalled
+                    ),
+                    journal=queue_record.Journal(args.url, context=stalled or (agent and {"task": agent.task})),
+                    attempts=merge_queue.ATTEMPTS,
+                    priority=lambda: queue_priority.automatic(store, args.slug, args.url, LedgerClient()),
+                )
+            ready.queue_hold(store, args.slug, agent, args.url, result, LedgerClient, now_ms)
         else:
             result = merge_queue.operate(args.action, args.url, journal=queue_record.Journal(args.url))
     print(json.dumps(result))

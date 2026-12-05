@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import socket
+import threading
 import time
 import uuid
 from collections.abc import Callable
@@ -13,6 +14,9 @@ from scripts.swarm.store import RedisStore
 from scripts.swarm_v2.herdr import visibility
 
 TRANSFERS_PUBLISHED = 100
+PUBLISHED_KEPT = 4
+PUBLISHED: dict[str, tuple[Any, dict[str, Any]]] = {}
+PUBLISHED_LOCK = threading.Lock()
 
 
 def hive_id() -> str:
@@ -159,8 +163,7 @@ def view(store: RedisStore, slug: str) -> dict:
 def part(store: RedisStore, slug: str, name: str) -> dict[str, Any]:
     if name in ("last_tick_activity", "top_bottleneck", "commands", "terminals", "recovery", "context"):
         return {name: live_part(store, slug, name)}
-    source: Any = store
-    data: dict[str, Any] = json.loads(source.redis.get(store.key(slug, "published")) or "{}")
+    data = shared_published(store, slug)
     status = data.get("status", {"agents": [], "tasks": {}})
     if name == "config":
         config = store.config(slug)
@@ -172,6 +175,21 @@ def part(store: RedisStore, slug: str, name: str) -> dict[str, Any]:
     else:
         return {}
     return {name: value}
+
+
+def shared_published(store: RedisStore, slug: str) -> dict[str, Any]:
+    """The published swarm value, parsed once per stored value and shared read only by every part read of it."""
+    source: Any = store
+    key: str = store.key(slug, "published")
+    raw = source.redis.get(key) or "{}"
+    with PUBLISHED_LOCK:
+        held = PUBLISHED.pop(key, None)
+        if held is None or held[0] != raw:
+            held = (raw, json.loads(raw))
+        PUBLISHED[key] = held
+        while len(PUBLISHED) > PUBLISHED_KEPT:
+            del PUBLISHED[next(iter(PUBLISHED))]
+    return held[1]
 
 
 def live_part(store: RedisStore, slug: str, name: str) -> Any:

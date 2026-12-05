@@ -209,7 +209,7 @@ record in `~/development-ledger/ledgers.sqlite3` read and written only through
 - Only four things on the ledger page fold, each remembering its choice per
   viewer across reloads: the Ledger tab's own sections below Overview; the
   Swarm tab panels below Capacity (Quota, Hives, Overlays, Agents, Handoff
-  outcomes, Recovery, Brain context, Freezes, Architecture); the outline
+  outcomes, Brain context); the outline
   categories, with one toggle on top flipping between Expand all and
   Collapse all; and comment
   dropdowns,
@@ -296,8 +296,8 @@ ledger page chat line becomes an item from `operator` for its addressee (the mas
 when unaddressed) and stays on the page. Every other operator write on the page (comment,
 reply, answer, note, check) becomes an item too: for the agent that claimed its task, else
 for the master, whom a stopped swarm starts for it. Stable ids keep relay retries
-to one item; unconfirmed delivery can be shown again. An operator sync order reaches every live agent. A reply to `operator` is posted on the
-ledger page chat and closed done.
+to one item; unconfirmed delivery can be shown again. An operator sync order reaches every live agent. A reply to `operator` is posted under the
+comment or chat line it answers and closed done.
 
 | Trigger | Action |
 |---|---|
@@ -340,14 +340,11 @@ Every `AH_CC_TOKEN_<slug>` is one Claude subscription.
 - **Live sessions:** "claude-ai", "live session", "live login", "live agent"
   and "interactive agent" are synonyms for a standalone session on a claude.ai
   subscription login — `--agent claude -- --route claude-ai`.
-- **Launch:** `agenti` (and `agentihooks init-agent`) picks among accounts
-  below their live session cap: 6 live sessions at 60% or more of the five-hour
-  window left, 4 at 40-60%, 3 at 10-40%, 2 at 5-10%, none below 5% until that
-  window resets; no new session on an account below 5% of its week either.
-  The next session goes to the eligible account with the fewest live sessions.
+- **Launch:** `agenti` (and `agentihooks init-agent`) sends the next session
+  to the eligible account with the fewest live sessions.
   When no account is eligible, no session starts. `--route <slug>` forces one
-  account and skips the cap.
-- **Status:** `agentihooks balance` shows `SESSIONS n/cap` per account from a
+  account.
+- **Status:** `agentihooks balance` shows `SESSIONS` per account from a
   live process scan; `agentihooks balance --current` names this session's
   account.
 - **Codex:** `agentihooks codex` (and `init-agent --agent codex`) routes the
