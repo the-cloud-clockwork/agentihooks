@@ -176,6 +176,28 @@ A branch whose merge with current `dev` grows a unit, or whose own allowlist
 file no longer matches that merged tree, fails there. See
 [Delivery tiers](delivery-tiers.md) for which tier runs each check.
 
+## Stop hook run
+
+The swarm Stop hook starts the gate in a detached process that outlives the
+Stop call. Each later Stop reads that run instead of starting another, and
+keeps three files beside the stamp in the repository's git directory:
+
+| File | Holds |
+|---|---|
+| `ci_prepush.lock` | A lock the running gate holds. While it is held, Stop waits for the run until its budget ends, then reports the gate still running and starts nothing. A run of `python -m scripts.ci_prepush` by hand or by `swarm publish` takes the same lock, so it waits for a tracked run to end before it grades. |
+| `ci_prepush.run` | The commit the run grades. While the worker runs, `running:<pid>:<start epoch>` follows it. Once the run ends, the record holds its result and seconds instead. The result is the gate's exit code, or 1 when the gate exited 0 without keeping a stamp for that commit. A record without all three fields is unfinished, and the next Stop runs the gate again. A result of 0 whose stamp is gone also runs the gate again. |
+| `ci_prepush.log` | The run's output. The still running Stop text names this file. |
+
+The stamp in `ci_prepush` stays the only pass. A run that ends with tracked
+changes in the tree records no result and keeps no stamp, and the worker
+removes a stamp that names a commit other than the one it graded.
+
+The worker runs every git command with `GIT_OPTIONAL_LOCKS=0`, so its status
+checks never write `index.lock` while the agent adds or commits in the same
+worktree. It runs the gate in its own process group. When the gate runs past
+ten minutes (`DEADLINE_S`), the worker kills that group and records no result,
+so the next Stop runs the gate again.
+
 ## How the changelog fragment stage grades a branch
 
 The gate runs `scripts/ci_changelog_fragments.py` from the tip of its base,
@@ -237,6 +259,12 @@ where the branch was cut before `changelog.d` existed; and on a detached
 | `::error::changelog.d/<branch>.md: a pull request from the branch <branch> adds no fragment at this path` | The gate ran with `--require-fragment`, as `publish` runs it, and the branch adds no fragment of its own. | Add `changelog.d/<branch>.md` opening with a section heading, commit and publish again. |
 | `ci_prepush: commit or set aside the tracked changes first; the gates grade HEAD.` | Tracked files are modified but not committed. | Commit them, then run the gate. |
 | `ci_prepush: missing gate tool ruff; interpreter: <path>` | The interpreter running the gate has no ruff. | Install the project dependencies into that interpreter. |
+| `ci_prepush: HEAD changed before the tracked run started; run again on the current commit.` | A commit landed between the Stop that started the run and the run itself. | Let the next Stop run the gate on the new commit, or run it by hand. |
+| `ci_prepush: HEAD changed during the run; run again on the current commit.` | A commit landed while the gates graded. | Run the gate again on the new commit. |
+| `ci_prepush: tracked files changed during the run; commit or set them aside and run again.` | Files changed while the gates read them, so the result names no commit. | Commit or set the changes aside, then run the gate again. |
+| `The pre push gate is still running in <path>, so the stop hook did not push it. Its output is in <log>.` | A run started by an earlier Stop, or a run by hand, still held `ci_prepush.lock` when the Stop's budget ended. | Read the named log; a later Stop reads the result, or starts a run for a newer commit once this one ends. |
+| `ci_prepush: waiting for the tracked run; its output is in <log>` | A run started by a Stop holds `ci_prepush.lock` while you run the gate by hand or publish. | Let it wait: the gate grades once the tracked run ends, at most ten minutes later. |
+| `ci_prepush: the gate ran past 600 seconds and was stopped; the next Stop runs it again.` in `ci_prepush.log` | A gate stage or `git fetch` hung past the worker deadline. | Read the log above that line for the stage that stalled; the next Stop starts a fresh run. |
 
 ## Proof
 

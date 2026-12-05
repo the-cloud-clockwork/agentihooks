@@ -8,7 +8,9 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -215,36 +217,49 @@ def test_dirty_work_is_refused_and_a_clean_pushed_worktree_with_its_pull_request
     assert clean.returncode == 0, clean.stderr
 
 
-def overrun(rig, seconds):
+def overrun(rig: Any, seconds: float) -> tuple[subprocess.CompletedProcess[str], Path]:
+    from scripts.ci_prepush import stamp_path
+
     rig.cli("task", "set", rig.task, f"pr_url={URL}")
     gate = rig.tree / "scripts" / "ci_prepush"
     gate.mkdir(parents=True)
+    release = rig.tree.parent / "gate-release"
     (rig.tree / "scripts" / "__init__.py").write_text("")
     (gate / "__init__.py").write_text("")
-    (gate / "__main__.py").write_text("import time\ntime.sleep(60)\n")
+    (gate / "__main__.py").write_text(
+        f"from pathlib import Path\nimport time\nwhile not Path({str(release)!r}).exists():\n    time.sleep(0.01)\n"
+    )
     git(rig.tree, "add", "scripts")
     git(rig.tree, "commit", "-m", "gate")
     rig.env["CONDITIONS_TIMEOUT_SEC"] = str(seconds)
     clock = rig.tree.parent / "condition-clock"
     rig.env["CONDITION_CLOCK"] = str(clock)
-    return rig.stop(), clock
+    try:
+        return rig.stop(), clock
+    finally:
+        release.touch()
+        state = stamp_path(rig.tree).with_name("ci_prepush.run")
+        deadline = time.monotonic() + 10
+        while len(state.read_text().split()) < 3 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert len(state.read_text().split()) == 3
 
 
 @pytest.mark.wall_clock
-def test_a_pre_push_gate_that_overruns_is_stopped_by_the_gate_inside_the_stop_condition(rig):
+def test_a_pre_push_gate_outlives_the_bounded_stop_condition(rig: Any) -> None:
     seconds = 8
     done, clock = overrun(rig, seconds)
     assert done.returncode == 2, (done.stderr, rig.rows())
-    assert "The pre push gate did not finish in " in done.stderr
-    assert f" s in {rig.tree}, so the stop hook did not push it." in done.stderr
+    assert "The pre push gate is still running in " in done.stderr
+    assert f"{rig.tree}, so the stop hook did not push it." in done.stderr
     assert rig.remote_head() == ""
     started, finished = map(float, clock.read_text().split())
     assert finished - started < seconds, "the stop condition process ran past its timeout"
 
 
-def test_a_pre_push_gate_that_overruns_is_stopped_inside_the_stop_condition(rig):
+def test_a_running_pre_push_gate_refuses_publication_through_the_executor(rig: Any) -> None:
     done, _ = overrun(rig, 20)
     assert done.returncode == 2, (done.stderr, rig.rows())
-    assert "The pre push gate did not finish in " in done.stderr
-    assert f" s in {rig.tree}, so the stop hook did not push it." in done.stderr
+    assert "The pre push gate is still running in " in done.stderr
+    assert f"{rig.tree}, so the stop hook did not push it." in done.stderr
     assert rig.remote_head() == ""
