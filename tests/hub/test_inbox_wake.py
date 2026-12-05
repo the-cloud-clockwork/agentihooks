@@ -284,7 +284,7 @@ def test_production_reactors_drive_wakes_through_hub_delivery(rig):
     assert steps(rig, item) == ["woken", "woken"]
 
 
-@pytest.mark.feature("inbox-wake-outage-pause")
+@pytest.mark.feature("events-outage-hold-hub-agents")
 def test_outage_time_is_excluded_before_timer_retry(rig):
     from scripts.swarm import outage
 
@@ -634,7 +634,7 @@ def test_finished_panes_are_not_woken(rig):
     assert steps(rig, item) == []
 
 
-@pytest.mark.feature("inbox-wake-outage-pause")
+@pytest.mark.feature("events-outage-hold-hub-agents")
 def test_partial_outage_keeps_the_remaining_window_instead_of_restarting_it(rig):
     from scripts.swarm import outage
 

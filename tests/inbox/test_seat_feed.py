@@ -71,7 +71,7 @@ def test_seat_of_names_the_seat_a_receiver_still_holds(seated):
     assert bus.seat_of(seated, "sw-eng-1") == ""
 
 
-@pytest.mark.feature("seat-feed-reconnect")
+@pytest.mark.feature("seat-feed-follows-receiver-seat")
 def test_a_feed_without_a_seat_reader_follows_the_receivers_seat(seated):
     shared = memory.open_bus(BusConfig())
     feed = SeatFeed(lambda: shared, seated, "sw-eng-1", "session-1")
@@ -80,7 +80,7 @@ def test_a_feed_without_a_seat_reader_follows_the_receivers_seat(seated):
     assert set(feed.held) == {"first"}
 
 
-@pytest.mark.feature("seat-feed-reconnect")
+@pytest.mark.feature("seat-feed-follows-receiver-seat")
 def test_a_feed_binds_each_seat_once_and_rebinds_when_its_receiver_changes_seat(monkeypatch):
     shared = memory.open_bus(BusConfig())
     bound = []
