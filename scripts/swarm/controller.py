@@ -80,10 +80,10 @@ class FencedRuntime:
     def live_names(self) -> set[str]:
         """The live agent names, listed once per tick pass and again after a fenced runtime changes its agents."""
         shared = _pass_processes()
-        return self._listed() if shared is None else shared.live_names(self._listed)
+        return self.runtime.live_names() if shared is None else shared.live_names(self._listed)
 
     def _listed(self) -> set[str]:
-        """List the live agent names through the runtime, recorded as one live names listing step of the pass."""
+        """List the live agent names for the pass listing, recorded as one live names listing step of the pass."""
         with timing.step(LISTING, report=False):
             return self.runtime.live_names()
 

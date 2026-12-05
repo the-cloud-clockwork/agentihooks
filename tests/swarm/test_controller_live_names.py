@@ -1,8 +1,8 @@
 """FencedRuntime lists the live agent names once per tick pass and again after its own agent changes."""
 
 import json
-import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from types import SimpleNamespace
 from typing import Any
@@ -181,31 +181,33 @@ def recording_store() -> Any:
     return RedisStore(fakeredis.FakeRedis(decode_responses=True))
 
 
+def stream(store: Any, name: str) -> list[dict[str, Any]]:
+    return [json.loads(fields["record"]) for _, fields in store.redis.xrange(store.key("sw", name))]
+
+
 def listing_records(store: Any) -> list[dict[str, Any]]:
-    rows = [json.loads(fields["record"]) for _, fields in store.redis.xrange(store.key("sw", "tick:steps"))]
-    return [row for row in rows if row["step"] == controller.LISTING]
+    return [row for row in stream(store, "tick:steps") if row["step"] == controller.LISTING]
 
 
-def on_step_thread(read: Callable[[], Any]) -> None:
-    thread = threading.Thread(target=copy_context().run, args=(read,))
-    thread.start()
-    thread.join()
+def pass_ids(store: Any) -> list[str]:
+    return [row["pass_id"] for row in stream(store, "tick:passes")]
+
+
+def on_step_thread(read: Callable[[], Any]) -> Any:
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(copy_context().run, read).result()
 
 
 @pytest.mark.feature("fenced-live-names-listing")
 def test_step_threads_of_one_pass_record_one_listing(in_pass: Any) -> None:
     runtime, store = Listing(), recording_store()
     wrapped = fenced(runtime)
-    read: list[set[str]] = []
     with timing.tick("sw", store), timing.pass_record(store, "sw"):
-        opened = timing.PASS.get()
-        assert opened is not None
-        for _ in range(2):
-            on_step_thread(lambda: read.append(wrapped.live_names()))
+        read = [on_step_thread(wrapped.live_names) for _ in range(2)]
     assert read == [{"engineer@a1b2c3-0001"}] * 2
     assert runtime.listings == 1
     records = listing_records(store)
-    assert [(row["pass_id"], row["outcome"]) for row in records] == [(opened["pass_id"], "success")]
+    assert [(row["pass_id"], row["outcome"]) for row in records] == [(pass_ids(store)[0], "success")]
 
 
 @pytest.mark.feature("fenced-live-names-listing")
@@ -213,11 +215,20 @@ def test_a_listing_after_an_agent_change_records_again(in_pass: Any) -> None:
     runtime, store = Listing(), recording_store()
     wrapped = fenced(runtime)
     with timing.tick("sw", store), timing.pass_record(store, "sw"):
-        opened = timing.PASS.get()
-        assert opened is not None
         on_step_thread(wrapped.live_names)
         on_step_thread(lambda: wrapped.retire("engineer@a1b2c3-0001"))
         on_step_thread(wrapped.live_names)
         on_step_thread(wrapped.live_names)
     assert runtime.listings == 2
-    assert [row["pass_id"] for row in listing_records(store)] == [opened["pass_id"]] * 2
+    assert [row["pass_id"] for row in listing_records(store)] == pass_ids(store) * 2
+
+
+@pytest.mark.feature("fenced-live-names-listing")
+def test_a_listing_outside_a_pass_records_nothing() -> None:
+    runtime, store = Listing(), recording_store()
+    wrapped = fenced(runtime)
+    with timing.tick("sw", store):
+        wrapped.live_names()
+        wrapped.live_names()
+    assert runtime.listings == 2
+    assert listing_records(store) == []
