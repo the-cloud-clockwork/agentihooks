@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-stop-tracked-run",
   "behaviour": "Stop observes one prepush run for the current commit across calls. Only the current commit success stamp permits publication, and a new commit invalidates an earlier result.",
-  "seam": "scripts.gates.push_stop.PushStop.decide and scripts.ci_prepush.passed",
+  "seam": "scripts.gates.push_stop.PushStop.decide, scripts.ci_prepush.tracked.observe and work, scripts.ci_prepush.run, scripts.ci_prepush.main and scripts.ci_prepush.passed",
   "tests": [
     "tests/gates/test_prepush_tracked.py::test_a_current_stamp_authorizes_without_starting_the_gate",
     "tests/gates/test_prepush_tracked.py::test_a_new_commit_cannot_use_an_old_success_stamp",
