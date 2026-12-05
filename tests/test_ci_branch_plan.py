@@ -44,10 +44,12 @@ def _no_workflow_environment(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def clock(monkeypatch):
-    now, sleeps = [0], []
+def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    now: list[float] = [0]
+    sleeps: list[float] = []
 
-    def nap(seconds):
+    def nap(seconds: float) -> None:
+        assert 0 < seconds and now[0] + seconds <= rate_limit.MAX_WAIT
         sleeps.append(seconds)
         now[0] += seconds
 
