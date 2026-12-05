@@ -23,7 +23,6 @@
   "step orphans: no effects",
   "step orphans: no lane",
   "step recover outages: no effects",
-  "step recover outages: no feature",
   "step recover outages: no lane",
   "step recover outages: no writes",
   "step session models: no effects",

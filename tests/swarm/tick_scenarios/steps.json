@@ -53,6 +53,9 @@
    "hive-roll",
    "running"
   ],
+  "recover outages": [
+   "running"
+  ],
   "review pass": [
    "running"
   ],
@@ -147,7 +150,6 @@
   "quota notice",
   "reboot pass",
   "recover master",
-  "recover outages",
   "refresh job",
   "release alert",
   "retire idle master",

@@ -2,7 +2,7 @@
   "id": "swarm-tick-observe-track-outages",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-track-outages-claims-once",
-  "behaviour": "The track outages step records outage recovery for working owners: over a fixed Redis state it changes no key but the recovery hash, which ends with pending, done, unchanged and dropped records as each owner's heartbeat, pane, claim and task require, including an owner on a joined hive and an owner that beat through its old name; and a pass over owners with no changed outage episode makes the same fixed few Redis round trips at any owner count.",
+  "behaviour": "The track outages step records outage recovery for working owners: over a fixed Redis state it changes no key but the recovery hash, which ends with pending, done, unchanged and dropped records as each owner's heartbeat, pane, claim and task require, including an owner on a joined hive and an owner that beat through its old name; and a pass over owners with no changed outage episode, or over owners working through an open outage, makes the same fixed few Redis round trips at any owner count.",
   "seam": "scripts.swarm.resume.track_outages, run by the track outages observe tick step",
   "tests": [
     "tests/tick/steps/test_track_outages.py::test_track_outages",

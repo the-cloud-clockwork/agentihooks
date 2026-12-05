@@ -1,0 +1,12 @@
+{
+  "id": "swarm-tick-agents-recover-outages",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-track-outages-claims-once",
+  "behaviour": "The recover outages step resumes owners with pending outage recovery: over a fixed Redis state it changes no key but the recovery hash, which ends done for a working pane, attempted and done for a nudged idle pane holding its claim in the fencing claims section, blocked for a pane holding typed input, and unchanged for spent attempts, a deliberate exit, a displaced claim holder, a stale identity, an attempt made this pass and a finished task; and a pass over held pending owners makes the same fixed few Redis reads at any owner count with one recovery write per owner.",
+  "seam": "scripts.swarm.resume.recover_outages, run by the recover outages agents tick step",
+  "tests": [
+    "tests/tick/steps/test_recover_outages.py::test_recover_outages",
+    "tests/tick/steps/test_recover_outages.py::test_a_pass_recovers_only_the_owners_its_gates_admit",
+    "tests/tick/steps/test_recover_outages.py::test_pending_owners_take_the_same_reads_however_many_wait"
+  ]
+}

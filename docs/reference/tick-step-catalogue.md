@@ -15,7 +15,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 |---|---|---|---|---|---|---|---|
 | failed panes | agents | slow | 2 | 120 | none | none | none |
 | reap | agents | tick | 22 | 60 | automated cleanup, ledger state, stopped branch | inbox, ledger, runtime | swarm-tick-agents-reap |
-| recover outages | agents | tick | 2 | 60 | automated cleanup, ledger state, stopped branch | none | none |
+| recover outages | agents | tick | 2 | 60 | automated cleanup, ledger state, stopped branch | none | swarm-tick-agents-recover-outages |
 | strays | agents | slow | 2 | 120 | drained resume | none | none |
 | close space | close | tick | 2 | 60 | drained resume | none | none |
 | conversations | close | slow | 2 | 120 | none | none | none |

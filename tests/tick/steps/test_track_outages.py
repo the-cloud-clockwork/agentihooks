@@ -157,16 +157,19 @@ def _counted(redis: Any, monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     return issued
 
 
-def _unchanged_pass(count: int, monkeypatch: pytest.MonkeyPatch) -> list[Any]:
-    """The round trips of a pass over ``count`` hive placed owners whose recovery records the pass leaves as they are."""
+def _unchanged_pass(count: int, monkeypatch: pytest.MonkeyPatch, ended: bool) -> list[Any]:
+    """The round trips of a pass over ``count`` hive placed owners whose recovery records the pass leaves as they are:
+    idle owners recorded after a closed outage, or owners working through an open one that the pass never records."""
     store = _swarm()
     ledger, runtime, agents = _owners(store, count)
     _join(store, "m1", agents)
+    for agent in agents:
+        runtime.statuses[agent.name] = idle.IDLE if ended else idle.WORKING
     rows = rows_of(ledger)
     with scope.one_pass():
         resume.track_outages("sw", store, runtime, rows, NOW)
         recorded = store.redis.hgetall(store.key("sw", resume.RECOVERY))
-        assert sorted(recorded) == sorted(agent.name for agent in agents)
+        assert sorted(recorded) == (sorted(agent.name for agent in agents) if ended else [])
         with monkeypatch.context() as counting:
             issued = _counted(store.redis, counting)
             resume.track_outages("sw", store, runtime, rows, NOW)
@@ -236,12 +239,17 @@ def test_batched_heartbeats_read_what_single_reads_return(reader: str, monkeypat
 
 
 @pytest.mark.feature("swarm-tick-observe-track-outages")
-def test_unchanged_owners_take_the_same_round_trips_however_many_work(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A pass over owners with no changed outage episode makes a fixed few Redis round trips at any owner count."""
+@pytest.mark.parametrize("ended", [True, False], ids=["closed outage", "open outage"])
+def test_unchanged_owners_take_the_same_round_trips_however_many_work(
+    ended: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pass over owners with no changed outage episode, or working through an open outage, makes a fixed few Redis
+    round trips at any owner count."""
     outage.observe("sw", "provider", ["provider unavailable"], MINUTE)
-    outage.observe("sw", "provider", [], 9 * MINUTE)
-    few = _unchanged_pass(2, monkeypatch)
-    many = _unchanged_pass(8, monkeypatch)
+    if ended:
+        outage.observe("sw", "provider", [], 9 * MINUTE)
+    few = _unchanged_pass(2, monkeypatch, ended)
+    many = _unchanged_pass(8, monkeypatch, ended)
 
     assert len(few) == len(many), (few, many)
     assert len(many) <= ROUND_TRIPS, many
