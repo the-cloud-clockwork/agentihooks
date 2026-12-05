@@ -18,7 +18,7 @@ def _git(root: Path, *args: str) -> str:
 
 
 def _commit(root: Path, name: str) -> str:
-    (root / "changelog.d" / f"{name}.md").write_text(f"## Fixed\n\n- {name}.\n")
+    (root / "changelog.d" / f"{name}.md").write_text(f"### Fixed\n\n- {name}.\n")
     _git(root, "add", ".")
     _git(root, "commit", "-qm", name)
     return _git(root, "rev-parse", "HEAD")
