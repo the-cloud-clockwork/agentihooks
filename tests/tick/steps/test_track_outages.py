@@ -38,7 +38,7 @@ def _swarm() -> RedisStore:
     return store
 
 
-def _owners(store: RedisStore, count: int) -> tuple[Any, RecoveringRuntime, list[AgentRecord]]:
+def _owners(store: RedisStore, count: int) -> tuple[Any, Any, list[AgentRecord]]:
     """Seats ``count`` working owners on t1 onward, each idle in a live pane, ordered by task."""
     store.update("sw", max_eng=count)
     ledger = tasks(*((f"t{index}", "eng") for index in range(1, count + 1)))
@@ -89,7 +89,7 @@ def _keyspace(redis: Any) -> dict[str, Any]:
     return {key: readers[redis.type(key)](key) for key in sorted(redis.keys("*"))}
 
 
-def _fixed_state(store: RedisStore, ended: bool) -> tuple[RecoveringRuntime, dict[str, Any], dict[str, Any]]:
+def _fixed_state(store: RedisStore, ended: bool) -> tuple[Any, dict[str, Any], dict[str, Any]]:
     """Six owners covering every recovery outcome, the pass rows, and the recovery records the pass must leave.
 
     The first owner runs on a joined hive and beat working after the outage; the second beat idle late through its
