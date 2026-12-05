@@ -64,6 +64,16 @@ def dynamic_importer(text: str) -> bool:
     )
 
 
+def read_path(path: str | bytes) -> str | None:
+    decoded = os.fsdecode(path)
+    if os.path.basename(decoded).startswith("<frozen ") and decoded.endswith(">"):
+        return None
+    try:
+        return os.path.abspath(decoded)
+    except OSError:
+        return None
+
+
 class DepInputs:
     def __init__(self, folder: Path, root: Path) -> None:
         self.folder = folder
@@ -222,16 +232,8 @@ class DepInputs:
         if isinstance(path, os.PathLike):
             path = os.fspath(path)
         if isinstance(path, (str, bytes)) and (mode is None or not set(str(mode)) & set("wax")):
-            decoded = os.fsdecode(path)
-            if os.path.basename(decoded).startswith("<frozen ") and decoded.endswith(">"):
-                return
-            try:
-                opened = os.path.abspath(decoded)
-            except OSError:
-                return
-            if opened.startswith(self.own):
-                return
-            if digesting(frame):
+            opened = read_path(path)
+            if opened is None or opened.startswith(self.own) or digesting(frame):
                 return
             if (
                 opened.endswith((".py", ".pyc")) or os.path.basename(opened).startswith("<") and opened.endswith(">")
