@@ -2502,7 +2502,7 @@ key; the builders are pure and read no file, clock or network.
 |---|---|---|---|
 | static | `static_key` | 1 | one static gate over the files it grades |
 | test | `test_key` | 1 | one test batch |
-| stats | `stats_key` | 4, the stats cache schema | one test file's mutation stats |
+| stats | `stats_key` | 5, the stats cache schema | one test file's mutation stats |
 | mutant | `mutant_key` | 1 | the mutants of one changed function |
 | grade | `grade_key` | 1 | one grade of a head |
 
@@ -2531,6 +2531,7 @@ key; the builders are pure and read no file, clock or network.
 | `stats` | `scope` | Source to changed lines, for the sources the test file reaches |
 | `stats` | `measured` | Whether the inputs come from measured coverage |
 | `stats` | `discovery` | Digest of the discovery inputs |
+| `stats` | `reads` | Complete observed resource paths, or null for incomplete audit evidence |
 | `stats` | `sources` | Path to sha256 of each configuration file, `.github/test-requirements.lock` and `.github/test-excludes.txt` among them, and each `scripts/ci_mutation/` file |
 | `stats` | `options` | The pytest options, in order |
 | `stats` | `lockfile` | sha256 of the head's `.github/test-requirements.lock`, or null without one |
@@ -2552,7 +2553,7 @@ key; the builders are pure and read no file, clock or network.
 
 ### Rules the keys rely on
 
-- `stats_key` hashes exactly the stats cache identity of schema 4 with its own record form
+- `stats_key` hashes exactly the stats cache identity of schema 5 with its own record form
   (default JSON separators), so its digest equals `StoredStats.identity` for the same inputs and
   the lab reuses the stats the cache already holds. Its file inputs are sha256 digests of the file
   bytes, the one exception to blob ids, because the stats cache identity hashes them that way.
