@@ -60,6 +60,10 @@ def alarms(stalled):
     ]
 
 
+def loop_free(mail):
+    return [item for item in mail if not item.ref.startswith("sw:master-loop:")]
+
+
 def test_repeated_failed_tick_alarms_at_ten_minutes_and_names_the_step(stalled):
     store, _, _, clock, _ = stalled
     tick_failure(stalled)
@@ -76,7 +80,7 @@ def test_repeated_failed_tick_alarms_at_ten_minutes_and_names_the_step(stalled):
     assert finding["evidence"][0] == "A lane has a free seat, quota and claimable work"
     assert spawn_stall.findings(store, "sw")[0].measure == 1
     assert any("broken" in line and "forced phase failure" in line for line in finding["evidence"])
-    mail = InboxStore(store.redis).pending_mail("master@sw")
+    mail = loop_free(InboxStore(store.redis).pending_mail("master@sw"))
     assert len(mail) == 1
     assert mail[0].sender == "swarm"
     assert mail[0].text == (
@@ -85,7 +89,7 @@ def test_repeated_failed_tick_alarms_at_ten_minutes_and_names_the_step(stalled):
         "Last failed step tests.swarm.test_spawn_stall.stalled.<locals>.broken: RuntimeError: forced phase failure"
     )
     tick_failure(stalled)
-    assert len(InboxStore(store.redis).pending_mail("master@sw")) == 1
+    assert len(loop_free(InboxStore(store.redis).pending_mail("master@sw"))) == 1
 
 
 def test_failed_ticks_publish_the_spawn_stall_alarm_for_the_page(stalled):
@@ -136,7 +140,7 @@ def test_unanswered_alarm_notifies_the_operator_after_ten_further_minutes(stalle
     clock[0] += 600_000
     tick_failure(stalled)
     inbox = InboxStore(store.redis)
-    (item,) = inbox.pending_mail("master@sw")
+    (item,) = loop_free(inbox.pending_mail("master@sw"))
     inbox.read(item.id, "boss")
     clock[0] += 599_999
     tick_failure(stalled)
@@ -154,7 +158,7 @@ def test_an_alarm_whose_record_is_gone_is_treated_as_closed(stalled, capsys):
     tick_failure(stalled)
     clock[0] += 600_000
     tick_failure(stalled)
-    (item,) = InboxStore(store.redis).pending_mail("master@sw")
+    (item,) = loop_free(InboxStore(store.redis).pending_mail("master@sw"))
     store.redis.delete(InboxStore(store.redis).key("item", item.id))
     clock[0] += 600_000
     tick_failure(stalled)
@@ -171,7 +175,7 @@ def test_answered_alarm_never_notifies_the_operator(stalled):
     clock[0] += 600_000
     tick_failure(stalled)
     inbox = InboxStore(store.redis)
-    (item,) = inbox.pending_mail("master@sw")
+    (item,) = loop_free(inbox.pending_mail("master@sw"))
     inbox.close(item.id, "boss", "done", "handled")
     clock[0] += 600_000
     tick_failure(stalled)
@@ -186,7 +190,7 @@ def test_generic_wake_cannot_escalate_the_dedicated_alarm(stalled):
     clock[0] += 600_000
     tick_failure(stalled)
     inbox = InboxStore(store.redis)
-    (item,) = inbox.pending_mail("master@sw")
+    (item,) = loop_free(inbox.pending_mail("master@sw"))
     assert wake.decide(item, None, inbox.history(item.id), clock[0] + 300_000, 300_000, "sw") is None
 
 
@@ -207,7 +211,7 @@ def test_normal_findings_pass_sends_no_duplicate_alarm(stalled):
     }
     sent = ledger_events.findings_pass(inbox, store, "sw", alarms(stalled) + [other])
     assert sent == ["told master@sw: finding:idle/worker:0"]
-    assert len(inbox.pending_mail("master@sw")) == 2
+    assert len(loop_free(inbox.pending_mail("master@sw"))) == 2
 
 
 @pytest.mark.parametrize("unavailable", ["paused", "stopped", "seat", "quota", "harness", "task"])
@@ -230,7 +234,7 @@ def test_unavailable_launch_conditions_reset_the_alarm(stalled, monkeypatch, una
     else:
         tick_failure(stalled)
     assert alarms(stalled) == []
-    assert InboxStore(store.redis).pending_mail("master@sw") == []
+    assert loop_free(InboxStore(store.redis).pending_mail("master@sw")) == []
 
 
 def test_a_successful_launch_restarts_the_clock(stalled):
@@ -356,7 +360,7 @@ def test_task_specific_harness_restrictions_require_compatible_quota(stalled, mo
     clock[0] += 600_000
     tick_failure(stalled)
     assert alarms(stalled) == []
-    assert InboxStore(store.redis).pending_mail("master@sw") == []
+    assert loop_free(InboxStore(store.redis).pending_mail("master@sw")) == []
 
 
 def test_lost_lease_prevents_failure_and_alarm_writes(stalled):
@@ -401,7 +405,7 @@ def test_quota_handoff_requires_an_account_other_than_its_predecessor(stalled, m
     clock[0] += 600_000
     tick_failure(stalled)
     assert alarms(stalled) == []
-    assert InboxStore(store.redis).pending_mail("master@sw") == []
+    assert loop_free(InboxStore(store.redis).pending_mail("master@sw")) == []
 
 
 def test_lost_controller_lease_blocks_final_alarm_delivery(stalled, monkeypatch):
@@ -424,7 +428,7 @@ def test_lost_controller_lease_blocks_final_alarm_delivery(stalled, monkeypatch)
         cli.run_tick(store, "sw", ledger, stalled[2], FakeHerdr({}))
     assert store.redis.get(store.key("sw", "spawn-stall")) == before
     assert store.redis.get(store.key("sw", "tick-failure")) == failure
-    assert InboxStore(store.redis).pending_mail("master@sw") == []
+    assert loop_free(InboxStore(store.redis).pending_mail("master@sw")) == []
     assert ledger.notes == []
 
 
@@ -637,7 +641,7 @@ def test_current_placement_holds_explain_the_spawn_wait(stalled, reason):
         quiet_watch(stalled)
         clock[0] += 600_000
     assert spawn_stall.findings(store, "sw") == []
-    assert InboxStore(store.redis).pending_mail("master@sw") == []
+    assert loop_free(InboxStore(store.redis).pending_mail("master@sw")) == []
 
 
 def test_a_repeated_hold_uses_its_latest_observation(stalled):
@@ -714,7 +718,7 @@ def test_a_full_local_cap_holds_the_lane_without_a_spawn_stall(stalled, monkeypa
     clock[0] += 600_000
     capped_watch(stalled)
     assert bool(spawn_stall.findings(store, "sw")) is raised
-    assert bool(InboxStore(store.redis).pending_mail("master@sw")) is raised
+    assert bool(loop_free(InboxStore(store.redis).pending_mail("master@sw"))) is raised
 
 
 def test_a_local_cap_refusal_before_the_last_observation_does_not_hold_the_lane(stalled, monkeypatch):
@@ -765,7 +769,7 @@ def test_admission_refusals_without_a_failed_launch_are_named_in_the_alarm(stall
     quiet_watch(stalled)
     (finding,) = spawn_stall.findings(store, "sw")
     assert finding.evidence == ("A lane has a free seat, quota and claimable work", REFUSALS)
-    (mail,) = InboxStore(store.redis).pending_mail("master@sw")
+    (mail,) = loop_free(InboxStore(store.redis).pending_mail("master@sw"))
     assert mail.text == (
         "Spawn stall on sw: No agent has launched for ten minutes. "
         f"A lane has a free seat, quota and claimable work; {REFUSALS}"

@@ -311,6 +311,8 @@ def normalize(workflows: dict[str, dict[Any, Any]]) -> dict[str, dict[Any, Any]]
             if "Gate — Required" in job.get("name", "") and job.get("name") != "Gate — Required"
         ]
         if not dynamic:
+            if "queue-order" in jobs:
+                raise ValueError("Queue runner admission requires the reviewed queue context pair")
             continue
         summary, early = jobs.get("gate-required", {}), jobs.get("queue-fail-fast", {})
         if (
@@ -336,6 +338,7 @@ def normalize(workflows: dict[str, dict[Any, Any]]) -> dict[str, dict[Any, Any]]
         needs = set(summary.get("needs", [])) - LAB_VERDICT
         if needs not in inventories and needs - {"sonar-prepare"} not in inventories:
             raise ValueError("The early queue gate must preserve the reviewed graded inventory")
+        _ordered(jobs)
         summary["name"] = "Gate — Required"
         early["name"] = "queue-fail-fast"
     return normalized
