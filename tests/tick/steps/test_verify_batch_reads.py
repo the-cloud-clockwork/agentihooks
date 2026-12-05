@@ -171,15 +171,14 @@ def _transport_population(store: RedisStore) -> list[AgentRecord]:
 
 @pytest.mark.feature("swarm-tick-observe-verify")
 def test_batched_transport_reads_answer_what_the_single_reads_answer(store: RedisStore) -> None:
-    batched: Any = live_binding
     population = _transport_population(store)
     for agent in population:
-        assert batched.transports(store, [agent]) == {agent.name: live_binding.transport(store, agent)}
+        assert live_binding.transports(store, [agent]) == {agent.name: live_binding.transport(store, agent)}
     distinct = population[:5]
     single = {agent.name: live_binding.transport(store, agent) for agent in distinct}
-    assert batched.transports(store, distinct) == single
+    assert live_binding.transports(store, distinct) == single
     assert [name for name, record in single.items() if record is not None] == [distinct[0].name, distinct[1].name]
-    assert batched.transports(store, []) == {}
+    assert live_binding.transports(store, []) == {}
 
 
 def _matching(agent: AgentRecord) -> dict[str, Any]:

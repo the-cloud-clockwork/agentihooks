@@ -1256,10 +1256,9 @@ class HerdrRuntime:
 
         ordinary = {s.name for s in sessions() if s.name}
         managed = self._managed_agents()
+        records = live_binding.transports(connect(), list(managed.values())) if managed else {}
         names = (ordinary - managed.keys()) | {
-            name
-            for name, agent in managed.items()
-            if live_binding.server_alive(self._managed_record(agent)) is not False
+            name for name in managed if live_binding.server_alive(records.get(name)) is not False
         }
         return names | self.hive.names() if self.hive is not None else names
 
@@ -1280,6 +1279,17 @@ class HerdrRuntime:
 
     def _managed_record(self, agent):
         return live_binding.transport(connect(), agent)
+
+    def _local_managed(self, agents: list[AgentRecord]) -> tuple[Any, dict[str, Any]]:
+        """One store and the transport record of every managed agent this host binds itself, read in one batch;
+        no store when there is none."""
+        from scripts.hive import reports
+
+        local = [a for a in agents if live_binding.managed(a) and not self.remote(a) and not reports.admitted(a)]
+        if not local:
+            return None, {}
+        store = connect()
+        return store, live_binding.transports(store, local)
 
     def remote(self, agent: AgentRecord) -> str:
         from scripts.hive import reports
@@ -1327,6 +1337,7 @@ class HerdrRuntime:
 
         items, facts = sessions(), {}
         self._binding_pids = {}
+        store, records = self._local_managed(agents)
         for agent in agents:
             if agent.runtime_backend != "local":
                 continue
@@ -1337,7 +1348,7 @@ class HerdrRuntime:
                     facts[agent.name] = {field: value for field, value in found.items() if field != "rebound"}
                 continue
             if live_binding.managed(agent):
-                record = live_binding.settle(connect(), agent, self._managed_record(agent))
+                record = live_binding.settle(store, agent, records.get(agent.name))
                 alive = live_binding.server_alive(record)
                 facts[agent.name] = live_binding.read(agent, record.server_pid) if alive else {"process": alive}
                 continue

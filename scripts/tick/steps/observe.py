@@ -189,10 +189,24 @@ ROWS = pass_domains("rows")
 
 
 def _verify(slug: str, store: Any, ledger: Any, runtime: Any, rows: dict[str, Any], now_ms: int) -> list[str]:
+    """Judge every listed agent's binding inside one agent reads pass and store every judged report in one write,
+    the reports already judged included when a later agent fails."""
+    pending: dict[str, str] = {}
+    try:
+        with agent_reads.one_pass(store, slug):
+            return _verify_pass(slug, store, ledger, runtime, rows, now_ms, pending)
+    finally:
+        live_binding.write(store, slug, pending)
+
+
+def _verify_pass(
+    slug: str, store: Any, ledger: Any, runtime: Any, rows: dict[str, Any], now_ms: int, pending: dict[str, str]
+) -> list[str]:
     from scripts.hub.reconciler import admitted_agents, legacy_agents
 
     judged, legacy = launch_check.judged(store, slug), legacy_agents(store, slug)
     listed = legacy + admitted_agents(store, slug, legacy)
+    agent_reads.load(store, slug)
     agents, actions = [a for a in listed if a.name not in judged], list[str]()
     bound = [a for a in listed if a.name not in judged or live_binding.managed(a)]
     facts, live_names = runtime.bindings(bound), runtime.live_names()
@@ -223,7 +237,9 @@ def _verify(slug: str, store: Any, ledger: Any, runtime: Any, rows: dict[str, An
         if filled != agent:
             store.put_agent(slug, filled)
             agent = filled
-        differences = live_binding.record(store, slug, agent, facts.get(agent.name, {"process": False}), now_ms)
+        differences = live_binding.record(
+            store, slug, agent, facts.get(agent.name, {"process": False}), now_ms, pending
+        )
         if not differences:
             if agent.state == "retiring":
                 store.put_agent(slug, replace(agent, state="working"))
