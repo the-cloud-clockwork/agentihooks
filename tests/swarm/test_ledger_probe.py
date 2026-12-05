@@ -63,7 +63,8 @@ def store():
 
 
 def master_mail(store):
-    return [i.text for i in InboxStore(store.redis).pending_items("master@sw")]
+    items = InboxStore(store.redis).pending_items("master@sw")
+    return [i.text for i in items if not i.ref.startswith("sw:master-loop:")]
 
 
 def observe(store, ledger, clock, at=1_000):
