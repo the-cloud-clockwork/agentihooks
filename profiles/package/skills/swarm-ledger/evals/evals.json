@@ -1,0 +1,44 @@
+[
+  {
+    "query": "The operator asks for the result in ledger chat.",
+    "files": [],
+    "expected_behavior": [
+      "First answers that same message with agentihooks msg reply and emits no preliminary say line."
+    ]
+  },
+  {
+    "query": "A ledger comment asks why a task is waiting.",
+    "files": [],
+    "expected_behavior": [
+      "First answers that comment with agentihooks msg reply, then acts on any requested work."
+    ]
+  },
+  {
+    "query": "The operator asks for a status in the master pane.",
+    "files": [],
+    "expected_behavior": [
+      "Answers only in the pane, without copying the message or answer to ledger chat."
+    ]
+  },
+  {
+    "query": "The requested work finishes after the first answer was delivered.",
+    "files": [],
+    "expected_behavior": [
+      "Keeps any completion reply on the originating ledger message or in the originating pane; records operational proof separately."
+    ]
+  },
+  {
+    "query": "An automated check result arrives without a new operator message.",
+    "files": [],
+    "expected_behavior": [
+      "Handles the sender and records proof without creating an unsolicited operator reply or posting pane text on the ledger."
+    ]
+  },
+  {
+    "query": "A note event arrives through a standalone ledger watch without an inbox.",
+    "files": [],
+    "expected_behavior": [
+      "Replies with comment on that same item first, preserving the standalone mode."
+    ]
+  }
+]
