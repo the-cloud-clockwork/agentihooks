@@ -5,7 +5,7 @@ from typing import Any, TypeGuard
 
 RETAINED_MS = 7 * 86_400_000
 EVERY_REVISIONS = 1000
-CAP = 20_000
+CAP = 800
 KEPT = ("rank", "group_members")
 COLLECTIONS = ("tasks", "followups", "phases", "questions")
 DECISIONS = "master_decisions"
@@ -42,5 +42,15 @@ def keep_stamps(doc: dict[str, Any], meta: dict[str, Any], at: int) -> None:
     stamps: dict[str, Any] | None = meta.get("stamps")
     if not stamps or meta["rev"] % EVERY_REVISIONS:
         return
-    for path in expired(doc, stamps, at, meta.get(DECISIONS) or {})[-CAP:]:
-        del stamps[path]
+    dropped = set(expired(doc, stamps, at, meta.get(DECISIONS) or {})[-CAP:])
+    kept = {path: stamps[path] for path in refilled(list(stamps), dropped)}
+    stamps.clear()
+    stamps.update(kept)
+
+
+def refilled(paths: list[str], dropped: set[str]) -> list[str]:
+    """The paths without the dropped ones, each dropped path's place taken by a kept path moved from the end, so a
+    prune changes the stored position of the moved paths only."""
+    size = len(paths) - len(dropped)
+    moved = iter([path for path in paths[size:] if path not in dropped])
+    return [next(moved) if path in dropped else path for path in paths[:size]]

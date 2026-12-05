@@ -7,9 +7,12 @@ nav_order: 44
 # Pre push gate
 
 `python -m scripts.ci_prepush` runs the cheap CI gates on the committed `HEAD`
-before a push: `ruff check`, `ruff format --check` and the size and complexity
-grader. `agentihooks swarm <id> publish` runs it after its commit and pushes
-only when it passes. The size stage grades the branch against the allowlist
+before a push, in this order: `ruff check`, `ruff format --check`, the size
+and complexity grader, the Python comment gate, the changelog fragment check
+and the strict type gate. `agentihooks swarm <id> publish` runs it after its
+commit with `--branch` set to the branch it pushes and `--require-fragment`,
+and pushes only when it passes. The size stage
+grades the branch against the allowlist
 and grader at the merge base of the branch and its base, so a unit the branch
 never touched does not fail the push after `dev` shrinks or removes that
 unit's allowlist entry.
@@ -28,6 +31,11 @@ ci_prepush: ruff check
 ci_prepush: ruff format
 ci_prepush: size limits
 412 units over a limit, 412 on the base allowlist, 0 errors
+ci_prepush: Python comments
+ci_prepush: changelog fragments
+Changelog fragments: 1 added, 0 problems
+ci_prepush: strict types
+10 type errors in 2 files, 10 allowed, 0 errors
 ci_prepush: every cheap gate passed on 1a2b3c4d5e6f; push it.
 ```
 
@@ -41,9 +49,15 @@ ci_prepush: size limits failed; fix them, commit and run again before pushing.
 | Flag | Default | Effect |
 |---|---|---|
 | `--base REF` | `origin/dev` | The branch the push targets. With the default the gate first runs `git fetch --no-tags origin dev`; any other ref is used as it stands locally. |
+| `--branch NAME` | the tracked remote branch, else the checked out branch | The branch the push writes, which the changelog fragment stage names the fragment after. |
+| `--require-fragment` | off | The changelog fragment stage also refuses a branch that adds no `changelog.d/<branch>.md`, as the pull request run does. |
 
-Every environment variable whose name contains `REDIS` is removed from the
-gate commands' environment. Local tests run only when
+Every environment variable whose name contains `REDIS`, and
+`GITHUB_EVENT_NAME`, is removed from the gate commands' environment, so the
+gate grades the same way inside a GitHub Actions job. With
+`--require-fragment` the changelog fragment stage alone runs with
+`GITHUB_EVENT_NAME=pull_request`, which turns on the check's required rule.
+Local tests run only when
 `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; see
 [Local test guard](local-test-guard.md).
 
@@ -63,6 +77,43 @@ refspecs, dry runs and `diffcheck/` refspecs are not spaced, and a push to a
 URL or path rather than a configured remote is not spaced. A bare `--all`
 or `--tags` push spaces the current branch's `@{push}` branch; with a named
 remote it spaces the current branch on that remote.
+
+## Feature marker stage
+
+When the repository holds `feature-map.json` and `scripts/feature_map.py` and
+the branch added, changed, renamed or deleted at least one test file since its
+merge base with the base (a `.py` file under `tests/` named `test_*.py` or
+`*_test.py`), the gate adds a `feature markers` stage after the lint steps:
+
+```bash
+python -m scripts.feature_map --root <repo root> --files <changed test files>
+```
+
+It gives the full feature map validator's marker and test verdicts for those
+files, reading only them and the map: a `@pytest.mark.feature` id that is not a
+quoted, nonempty string, a marker on a class, a marked test no feature entry
+lists, an entry test gone from its file (renamed or deleted files included) or
+carrying another marker, and a mapped test that is skipped, xfailed or returns
+early. The validator's checks on the entries themselves (provenance, rules,
+live checks, retired records) stay with CI. A pass prints
+`Feature markers: <n> tests in <m> test files match the feature map`. With no
+changed test file the stage is left out of the plan, so it costs nothing.
+
+On the workstation on 3 December,
+`python -m scripts.feature_map --root . --files tests/test_feature_map.py`
+took 0.14 to 0.15 seconds over three runs, and the gate's stage took 0.12
+seconds on two changed test files, against 24 seconds for
+`python -m scripts.feature_map --root .`, the full validator CI's lint job
+still runs on every pull request.
+`test_the_files_option_checks_one_repository_test_file_in_under_a_second` in
+`tests/test_feature_map.py` holds the one file check under one second in CI.
+
+| Refusal | Action |
+|---|---|
+| `<test>: feature marker requires an id` | Write the feature id as a quoted string in the marker, not a constant. |
+| `unmapped feature test: [...]` | List the test in its feature entry under `feature-map.d`, or drop the marker. |
+| `<feature>: behaviour test requires matching feature marker` | Mark the listed test with that feature's id. |
+| `<feature>: missing behaviour test <test>` | Update the entry to the test's new name. |
 
 ## How the size stage picks its base
 
@@ -126,6 +177,53 @@ A branch whose merge with current `dev` grows a unit, or whose own allowlist
 file no longer matches that merged tree, fails there. See
 [Delivery tiers](delivery-tiers.md) for which tier runs each check.
 
+## How the changelog fragment stage grades a branch
+
+The gate runs `scripts/ci_changelog_fragments.py` from the tip of its base,
+as the strict type stage takes its gate: the pull request lint job grades the
+merge commit with the `dev` tip copy in its step `Refuse changelog fragments
+named off the branch or opening without a section heading`, so a check `dev`
+tightened after the branch was cut grades the push too. The fragments it grades
+against come from the merge base, checked out alone through a private index,
+so fragments `dev` gained or lost since the branch point count as neither
+added nor changed:
+
+```bash
+python -I <grade>/ci_changelog_fragments.py \
+  --base <grade>/fragments-base --head <repo root> --branch <branch>
+```
+
+A fragment the branch adds under any name but `changelog.d/<branch>.md`, with
+`/` replaced by `-`, fails, and so does a new or changed fragment whose first
+line is no level three section heading. With `--require-fragment` a branch
+that adds no `changelog.d/<branch>.md` fails too, as the pull request run
+refuses it; without the option such a branch passes.
+
+The branch is the one `--branch` names; `agentihooks swarm <id> publish`
+passes the branch it pushes, with `--require-fragment`, when the worktree's
+gate declares the options, and runs the gate of a branch cut before them
+without either. Without the option, as in a run by hand or from
+the stop hook, it is the remote branch the checked out branch tracks, which
+`agentihooks swarm <id> prepare` sets for a successor whose worktree branch
+differs from the pull request branch and `publish` sets with `push -u`, unless
+it tracks the base itself; otherwise the checked out branch.
+
+A branch stacked on open work counts that work's fragment as base. Every
+`origin` branch the base has not merged is an open dependency, other than the
+branch the push names and the remote branch the checkout tracks, which the
+branch continues rather than builds on. A fragment the branch adds under a
+dependency's name, `changelog.d/<dependency>.md`, joins the base fragments as
+the merge base of `HEAD` and that dependency holds it, so a branch cut with
+`wt.sh new <name> --from origin/<dependency>` is graded on its own fragment
+only, even after the dependency takes more commits.
+
+The stage is left out silently where the base holds no check, as in other
+fleet repositories; with
+`ci_prepush: changelog fragments skipped; the merge base <commit> holds no changelog.d to grade against.`
+where the branch was cut before `changelog.d` existed; and on a detached
+`HEAD` with
+`ci_prepush: changelog fragments skipped; HEAD is on no branch to name the fragment from.`
+
 ## Troubleshooting
 
 | Symptom | Cause | Action |
@@ -135,6 +233,9 @@ file no longer matches that merged tree, fails there. See
 | The same refusal for a unit the branch never touched | The gate predates pull request 4770, or `scripts/ci_prepush` in the worktree is older than that change. | Merge `dev` into the branch once to take the gate change. |
 | `tests/SIZE_ALLOWLIST.json differs from the head's measurement` | The branch shrank or split a listed unit and left its entry. | Run `python -m scripts.size_limits --write`, commit the allowlist and run the gate again. |
 | The pre push gate passes but the pull request's size step fails | The merged tree with current `dev` grows a unit or changes the measurement. | Merge `dev` into the branch, fix the named unit or rewrite the allowlist, and push. |
+| `::error::changelog.d/<name>.md: a pull request from the branch <branch> adds its fragment as changelog.d/<branch>.md` | The branch adds its fragment under another name, or carries a fragment another branch added. | Rename the fragment to the path the message names, or merge `dev` when the other fragment already merged there. |
+| `::error::changelog.d/<name>.md: its first line is no section heading, ...` | The fragment opens without a level three heading. | Open it with `### Added`, `### Changed`, `### Deprecated`, `### Removed`, `### Fixed` or `### Security`. |
+| `::error::changelog.d/<branch>.md: a pull request from the branch <branch> adds no fragment at this path` | The gate ran with `--require-fragment`, as `publish` runs it, and the branch adds no fragment of its own. | Add `changelog.d/<branch>.md` opening with a section heading, commit and publish again. |
 | `ci_prepush: commit or set aside the tracked changes first; the gates grade HEAD.` | Tracked files are modified but not committed. | Commit them, then run the gate. |
 | `ci_prepush: missing gate tool ruff; interpreter: <path>` | The interpreter running the gate has no ruff. | Install the project dependencies into that interpreter. |
 

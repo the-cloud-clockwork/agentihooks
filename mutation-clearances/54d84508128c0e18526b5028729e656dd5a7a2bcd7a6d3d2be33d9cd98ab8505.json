@@ -1,0 +1,6 @@
+{
+  "scripts/ci_runner_trust.py:scripts.ci_runner_trust.x__executor_problems:fb9b52422134afa301beb4b8b28b33b8e4f65f1d3c50f26c7d28ec1d2e5b704c": {
+    "reader": "standards_reader",
+    "reason": "_calls_executor tests uses.partition(\"@\")[0].lower().endswith(\"/.github/workflows/protected-execution.yml\"), and neither \"\" nor \"XXXX\" ends with that suffix, so the comprehension selects the same jobs either way."
+  }
+}
