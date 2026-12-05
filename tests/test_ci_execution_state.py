@@ -75,7 +75,7 @@ def _digest(value: object) -> str:
 
 
 def _stateless(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [{key: value for key, value in step.items() if key not in STATE_KEYS} for step in steps]
+    return [{key: value for key, value in step.items() if key != "id"} for step in steps]
 
 
 def _current(contract: dict[str, Any]) -> dict[str, Any]:
