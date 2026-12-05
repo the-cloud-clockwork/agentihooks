@@ -80,6 +80,19 @@ def test_suggestions_include_only_the_senders_swarm(inbox, capsys):
     assert "engineer@654321-0001" not in error
 
 
+@pytest.mark.feature("inbox-addresses")
+def test_the_valid_address_list_is_unchanged_for_a_fixed_store(
+    inbox: InboxStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("scripts.inbox.addresses.get_active_sessions", lambda **kwargs: {})
+    inbox.seats.occupy("eng-2@crew", "engineer@123456-0001", 2)
+    inbox.names.adopt("other", "654321", "other", "repo")
+    inbox.seats.occupy("eng-1@other", inbox.names.next("other", "eng"), 3)
+    assert cli.main(["send", "nobody", "hello"]) == 1
+    listed = "eng-1@crew, eng-2@crew, engineer@123456-0001, master@123456-0001, master@crew, operator"
+    assert capsys.readouterr().err.strip().endswith(f"unknown inbox address nobody; valid addresses: {listed}")
+
+
 def test_reply_to_a_registered_sender_still_closes_the_original(inbox, capsys):
     item = inbox.send("master@123456-0001", "engineer@123456-0001", "question")
     assert cli.main(["reply", item.id, "answer"]) == 0
