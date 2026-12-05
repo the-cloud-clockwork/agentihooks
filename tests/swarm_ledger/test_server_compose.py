@@ -176,6 +176,65 @@ def test_an_adopted_stack_update_never_fails_the_ledger_start_on_api_or_controll
     assert side not in calls
 
 
+HIVE_LISTING = ("ps", "--status", "running", "--services", "hive")
+
+
+@pytest.mark.feature("adopted-stack-update-recreates-a-running-hive-endpoint")
+def test_an_adopted_stack_update_recreates_the_hive_endpoint_when_compose_lists_it_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = shared(tmp_path, monkeypatch)
+    stack = adopt(tmp_path, folder)
+    listing = stack_init.compose(stack, *HIVE_LISTING)
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **kw: object) -> subprocess.CompletedProcess[str]:
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, stdout="hive\n" if argv == listing else "", stderr="")
+
+    assert server_compose.start(folder, {"HOME": str(tmp_path)}, run) == ""
+    assert [argv for argv in calls if argv != listing] == [
+        stack_init.compose(stack, "pull", "swarm", "api", "controller", "hive"),
+        stack_init.compose(stack, "up", "-d", "swarm"),
+        stack_init.compose(stack, "up", "-d", "api", "controller", "hive"),
+    ]
+
+
+@pytest.mark.feature("adopted-stack-update-recreates-a-running-hive-endpoint")
+@pytest.mark.parametrize(
+    ("code", "stdout", "raised"),
+    [
+        (0, "", None),
+        (1, "hive\n", None),
+        (0, "hive\n", OSError("docker: not found")),
+        (0, "hive\n", subprocess.TimeoutExpired("docker", 120)),
+    ],
+    ids=["not_listed", "listing_failed", "docker_missing", "listing_hung"],
+)
+def test_an_adopted_stack_update_leaves_the_hive_endpoint_out_unless_compose_lists_it_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int, stdout: str, raised: BaseException | None
+) -> None:
+    folder = shared(tmp_path, monkeypatch)
+    stack = adopt(tmp_path, folder)
+    listing = stack_init.compose(stack, *HIVE_LISTING)
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **kw: object) -> subprocess.CompletedProcess[str]:
+        if argv != listing:
+            calls.append(argv)
+            return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+        if raised:
+            raise raised
+        return subprocess.CompletedProcess(argv, code, stdout=stdout, stderr="")
+
+    assert server_compose.start(folder, {"HOME": str(tmp_path)}, run) == ""
+    assert calls == [
+        stack_init.compose(stack, "pull", "swarm", "api", "controller"),
+        stack_init.compose(stack, "up", "-d", "swarm"),
+        stack_init.compose(stack, "up", "-d", "api", "controller"),
+    ]
+
+
 def test_an_adopted_folder_matches_through_a_symlink(tmp_path, monkeypatch):
     folder = shared(tmp_path, monkeypatch)
     link = tmp_path / "linked-ledger"
