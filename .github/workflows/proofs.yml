@@ -51,7 +51,7 @@ jobs:
         - case: before
           engine: 9a90ecb410c94334801c7b820109ca108a8f328d
         - case: after
-          engine: b8c3fbd515bb97627fa2c9b7b7de6d0669e7caff
+          engine: 59bcc08f684b2a2f54378af985393c580da21702
     steps:
     - uses: actions/checkout@v4
     - uses: actions/checkout@v4
@@ -108,6 +108,14 @@ jobs:
         path: engine/.mutation-stats-cache
         run-id: 47078566340
         github-token: ${{ github.token }}
+    - name: Count closure parses on the retained parts
+      env:
+        PYTHONHASHSEED: '0'
+        PYTHONUNBUFFERED: '1'
+      run: |
+        for part in 0 1; do
+          python tests/mutation_stats_cost_probe.py count --engine engine --root inputs --part "probe-parts/group-0/part-$part.json" --output "parse-count/part-$part"
+        done
     - name: Collect every stats part as a parallel process
       env:
         PYTHONHASHSEED: '0'
@@ -136,7 +144,9 @@ jobs:
       uses: actions/upload-artifact@v4
       with:
         name: mutation-stats-cost-${{ matrix.case }}
-        path: 'benchmark/**/result.json
+        path: 'parse-count/**/parses.json
+
+          benchmark/**/result.json
 
           engine/.probe-inline.json
 

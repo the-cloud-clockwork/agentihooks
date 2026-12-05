@@ -58,6 +58,56 @@ def save(args: argparse.Namespace) -> None:
     print(json.dumps({"part": part["part"], "selected_nodes": len(files), "records": len(report["records"])}))
 
 
+def count_parses(args: argparse.Namespace) -> None:
+    import ast
+    from collections import Counter
+    from unittest.mock import patch
+
+    sys.path.insert(0, str(args.engine.resolve()))
+    from scripts.ci_mutation import scope, stats_cache
+
+    root = args.root.resolve()
+    known = set(git(root, "ls-files", "*.py").splitlines())
+    counts = Counter()
+    unknown = Counter()
+    original_parse = ast.parse
+    original_collect = stats_cache.collect_cached_stats
+
+    def counted(source: str | bytes, *pos: Any, **kw: Any) -> ast.AST:
+        frame = sys._getframe(1)
+        path = None
+        while frame is not None and path is None:
+            for name in ("current", "source"):
+                value = frame.f_locals.get(name)
+                if isinstance(value, str) and value in known:
+                    path = value
+                    break
+            frame = frame.f_back
+        if path is None:
+            unknown[kw.get("filename", "<unknown>")] += 1
+        else:
+            counts[path] += 1
+        return original_parse(source, *pos, **kw)
+
+    def collected(*pos: Any, **kw: Any) -> list[dict[str, Any]]:
+        scope.imported_names.cache_clear()
+        scope.module_facts.cache_clear()
+        with patch.object(ast, "parse", counted):
+            return original_collect(*pos, **kw)
+
+    with patch.object(stats_cache, "collect_cached_stats", collected):
+        save(args)
+    report = {
+        "parses": dict(sorted(counts.items())),
+        "files": len(counts),
+        "total": sum(counts.values()),
+        "distribution": dict(sorted(Counter(counts.values()).items())),
+        "unknown": dict(unknown),
+    }
+    (args.output / "parses.json").write_text(json.dumps(report, sort_keys=True))
+    print(json.dumps({key: value for key, value in report.items() if key != "parses"}))
+
+
 def inline(args: argparse.Namespace) -> None:
     root = args.root.resolve()
     state = root / ".probe-state.json"
@@ -186,7 +236,7 @@ def phases(args: argparse.Namespace) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["save", "inline", "phases"])
+    parser.add_argument("mode", choices=["save", "count", "inline", "phases"])
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--engine", type=Path)
     parser.add_argument("--consumer", type=Path)
@@ -195,7 +245,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path)
     parser.add_argument("--stage", choices=["prepare", "stats", "shard", "probe"])
     args = parser.parse_args()
-    {"save": save, "inline": inline, "phases": phases}[args.mode](args)
+    {"save": save, "count": count_parses, "inline": inline, "phases": phases}[args.mode](args)
 
 
 if __name__ == "__main__":
