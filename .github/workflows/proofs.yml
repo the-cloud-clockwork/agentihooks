@@ -57,12 +57,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ inputs.stats_pairs && fromJSON('[{"mode":"before","repeat":1},{"mode":"after","repeat":1},{"mode":"before","repeat":2},{"mode":"after","repeat":2},{"mode":"before","repeat":3},{"mode":"after","repeat":3}]') || fromJSON('[{"mode":"profile","repeat":1}]') }}
+        include: ${{ inputs.tests == 'tests/ci_mutation/read_audit_probe.py::test_cold_audit_baseline' && fromJSON('[{"mode":"baseline","repeat":1},{"mode":"timing","repeat":1},{"mode":"dispatch","repeat":1},{"mode":"noaudit","repeat":1},{"mode":"noopen","repeat":1}]') || inputs.stats_pairs && fromJSON('[{"mode":"before","repeat":1},{"mode":"after","repeat":1},{"mode":"before","repeat":2},{"mode":"after","repeat":2},{"mode":"before","repeat":3},{"mode":"after","repeat":3}]') || fromJSON('[{"mode":"profile","repeat":1}]') }}
     env:
       PROOF_REPORT_DIR: ${{ github.workspace }}/.mutation-stats-proof
       MUTATION_PROFILE_CPU: ${{ inputs.stats_pairs && '0' || '1' }}
       MUTATION_STATS_VARIANT: ${{ matrix.mode }}
       MUTATION_STATS_BASE: ${{ inputs.base }}
+      READ_AUDIT_VARIANT: ${{ matrix.mode }}
+      STATS_PROBE: ${{ inputs.tests == 'tests/ci_mutation/read_audit_probe.py::test_cold_audit_baseline' && inputs.tests || 'tests/mutation_stats_probe.py' }}
       PYTHONNOUSERSITE: '1'
       PYTHONUNBUFFERED: '1'
     steps:
@@ -96,6 +98,7 @@ jobs:
         timeout-minutes: 5
         uses: ./.github/actions/nats-server
       - name: Select the measured workflow setup implementation
+        if: inputs.tests != 'tests/ci_mutation/read_audit_probe.py::test_cold_audit_baseline'
         run: |
           setup=(scripts/ci_wiring.py tests/test_ci_gate_workflow.py scripts/ci_mutation/runner.py)
           revision=$(git rev-parse HEAD)
@@ -111,9 +114,14 @@ jobs:
           done
       - name: Collect one stats part for every mutation shard
         run: |
-          python -m pytest tests/mutation_stats_probe.py -n 0 -s --tb=short
-          test -s "$PROOF_REPORT_DIR/mutation-stats-profile/inputs.json"
-          test -s "$PROOF_REPORT_DIR/mutation-stats-profile/fixtures.json"
+          python -m pytest "$STATS_PROBE" -n 0 -s --tb=short
+          if [[ "$STATS_PROBE" == tests/mutation_stats_probe.py ]]; then
+            test -s "$PROOF_REPORT_DIR/mutation-stats-profile/inputs.json"
+            test -s "$PROOF_REPORT_DIR/mutation-stats-profile/fixtures.json"
+          else
+            test -s "$PROOF_REPORT_DIR/read-audit/$READ_AUDIT_VARIANT/measurement.json"
+            test -s "$PROOF_REPORT_DIR/read-audit/$READ_AUDIT_VARIANT/read-evidence.json"
+          fi
       - name: Upload statistics timing and semantic evidence
         if: always()
         uses: actions/upload-artifact@v4

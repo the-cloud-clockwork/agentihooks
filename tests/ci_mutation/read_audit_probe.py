@@ -73,7 +73,7 @@ def collect_cold(tmp_path: Path, mode: str) -> None:
 
     def profiled_command(command: list[str], *args: Any, **kwargs: Any) -> Any:
         if command[1:3] == ["-m", "scripts.ci_mutation.selection"]:
-            command = [command[0], "-m", "tests.mutation_stats_probe", *command[3:]]
+            command = [command[0], "-m", "tests.ci_mutation.read_audit_worker", *command[3:]]
         return original(command, *args, **kwargs)
 
     metadata = {
@@ -98,7 +98,8 @@ def collect_cold(tmp_path: Path, mode: str) -> None:
             os.environ,
             {
                 "MUTATION_STATS_PROFILE_DIR": str(folder),
-                "MUTATION_PROFILE_CPU": "1" if mode == "profile" else "0",
+                "MUTATION_PROFILE_CPU": "0",
+                "READ_AUDIT_VARIANT": mode,
                 "MUTATION_STATS_CACHE": str(tmp_path / "cold-cache"),
                 "MUTATION_STATS_ROOT": str(root),
                 "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
@@ -112,7 +113,7 @@ def collect_cold(tmp_path: Path, mode: str) -> None:
             root,
             {source: {function.body[0].lineno}},
             tmp_path / "gate",
-            700,
+            1080,
             stats=SharedStats(folder, str(metadata["head"]), (0, 1)),
         )
     logs = []
@@ -137,10 +138,14 @@ def collect_cold(tmp_path: Path, mode: str) -> None:
     assert phases.get("yaml.load", 0) > 0
     yaml_calls = sum(record["phase"] == "yaml.load" for record in records)
     assert yaml_calls == 12779, yaml_calls
-    assert sum(len(row["nodes"]) for row in evidence) == 599
+    selected = {node for nodes in selection.values() for node in nodes}
+    observed = {node for row in evidence for node in row["nodes"]}
+    assert selected <= observed, sorted(selected - observed)
+    assert len(observed) == 1431, len(observed)
     components = profile_components(folder)
-    if mode == "profile":
-        assert any(row["function"] == "audit" for row in components), components
+    audit = [json.loads(path.read_text()) for path in sorted(folder.glob("audit-*.json"))]
+    if mode == "timing":
+        assert any(row["metrics"].get("audit.open", [0])[0] > 0 for row in audit), audit
     summary = {
         "mode": mode,
         "head": metadata["head"],
@@ -154,6 +159,7 @@ def collect_cold(tmp_path: Path, mode: str) -> None:
         "yaml_load_calls": yaml_calls,
         "inclusive_phase_seconds": phases,
         "components": components,
+        "audit": audit,
         "lines": lines,
         "claims": {"individual_component_cost": "unproven until an unprofiled controlled variant confirms it"},
     }
@@ -163,9 +169,9 @@ def collect_cold(tmp_path: Path, mode: str) -> None:
 
 @pytest.mark.xdist_group("read-audit")
 def test_cold_audit_baseline(tmp_path: Path) -> None:
-    collect_cold(tmp_path, "baseline")
+    collect_cold(tmp_path, os.environ.get("READ_AUDIT_VARIANT", "baseline"))
 
 
 @pytest.mark.xdist_group("read-audit")
 def test_audit_component_profile(tmp_path: Path) -> None:
-    collect_cold(tmp_path, "profile")
+    collect_cold(tmp_path, "timing")
