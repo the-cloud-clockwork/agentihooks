@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -195,6 +196,30 @@ def test_cron_add_needs_an_expression(scheduler):
     with pytest.raises(SystemExit) as exit_:
         cli.cron(["add", "--fleet", "x"])
     assert exit_.value.code == 2
+
+
+@pytest.mark.feature("session-cron-block")
+def test_cron_add_refuses_a_session_and_saves_nothing(capsys: pytest.CaptureFixture[str], scheduler: Any) -> None:
+    argv = ["add", "--expr", "*/30 * * * *", "--session", "sid-1", "check", "in"]
+    assert run(capsys, cli.cron, argv) == (
+        1,
+        None,
+        "agentihooks cron: a cron cannot target a session, which ends with its agent: aim it at a seat with"
+        " --seat SEAT@SLUG or use a one shot timer\n",
+    )
+    assert run(capsys, cli.cron, ["list"]) == (0, [], "")
+
+
+@pytest.mark.feature("session-cron-block")
+def test_cron_add_on_a_seat_and_timer_add_on_a_session_still_arm(
+    capsys: pytest.CaptureFixture[str], scheduler: Any
+) -> None:
+    code, cron, _ = run(capsys, cli.cron, ["add", "--expr", "*/30 * * * *", "--seat", "master@sw", "check", "in"])
+    assert code == 0 and cron is not None
+    assert cron["targets"] == [{"kind": "inbox", "address": "master@sw"}]
+    code, timer, _ = run(capsys, cli.timer, ["add", "--in", "5m", "--session", "sid-1", "window", "reset"])
+    assert code == 0 and timer is not None
+    assert timer["targets"] == [{"kind": "inbox", "address": "sid-1"}]
 
 
 @pytest.mark.parametrize(("command", "prog"), [(cli.timer, "timer"), (cli.stopwatch, "stopwatch"), (cli.cron, "cron")])
