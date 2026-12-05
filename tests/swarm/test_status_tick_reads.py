@@ -6,6 +6,7 @@ from typing import Any, NoReturn
 
 import pytest
 
+from scripts.inbox.store import InboxStore
 from scripts.swarm import ledger_events, status
 from scripts.swarm.health import checks
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
@@ -14,6 +15,7 @@ from scripts.tick.ports.source_control import ChangeRef, CheckState
 from tests.swarm.test_cli import _findings, _idle_finding, env, run
 
 PULL = "https://github.com/o/r/pull/7"
+NOTICED = "https://github.com/o/r/pull/8"
 _fixture = env
 
 
@@ -292,3 +294,35 @@ def test_status_under_approval_counts_passed_checks_with_a_skipped_one_as_waitin
     assert checks.pending(PULL, read=lambda url: live, approval=True) is False
     assert checks.from_view(ledger.pulls.get, approval=True)[0](PULL) is True
     assert _findings(capsys) == []
+
+
+@pytest.mark.feature("swarm-status-pull-view-no-live-checks")
+def test_status_view_reads_an_open_red_notice_pull_request_in_the_same_batch(
+    env: tuple[RedisStore, Any, Any],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    store, ledger, _ = env
+    _idle_finding(env, monkeypatch, tmp_path)
+    ledger.rows["t1"].update(state="pr", pr_url=PULL)
+    notice = InboxStore(store.redis).send("swarm", "engineer@a1b2c3-0001", "checks went red")
+    store.redis.hset(store.key("sw", "red-notices"), notice.id, NOTICED)
+    reads = _batched(ledger, monkeypatch)
+
+    _findings(capsys)
+
+    assert reads == [[PULL, NOTICED]]
+
+
+def test_plain_status_prints_the_task_counts_line(
+    env: tuple[RedisStore, Any, Any],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    _idle_finding(env, monkeypatch, tmp_path)
+    capsys.readouterr()
+
+    assert run("sw", "status") == 0
+    assert "tasks  open 1  claimed 1  blocked 0  pr 0  done 0" in capsys.readouterr().out.splitlines()
