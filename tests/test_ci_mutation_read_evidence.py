@@ -145,3 +145,46 @@ def test_a_failed_read_recollects_when_the_absent_file_is_added(tmp_path: Path) 
     subprocess.run(["git", "-C", str(root), "add", "settings.json"], check=True)
     collect_cached_stats(root, cache, {}, [node], [], collect)
     assert calls == [[node], [node]]
+
+
+@pytest.mark.feature("mutation-stats-read-evidence")
+@pytest.mark.parametrize(
+    ("text", "complete"),
+    [
+        ('IMPORTERS = {"__import__", "importlib"}\n', True),
+        ("load = __import__\n", False),
+        ("import builtins\nload = builtins.__import__\n", False),
+        ("from builtins import __import__ as load\n", False),
+        ('import builtins\nload = getattr(builtins, "__import__")\n', False),
+    ],
+)
+def test_importer_names_used_as_data_do_not_discard_observed_reads(tmp_path: Path, text: str, complete: bool) -> None:
+    folder = tmp_path / "inputs"
+    folder.mkdir()
+    (tmp_path / "sample.py").write_text(text)
+    recorder = DepInputs(folder, tmp_path)
+    _, reasons = recorder.module_imports("sample.py")
+    node = "test_value"
+    (folder / "reads.jsonl").write_text(
+        json.dumps({"test": node, "files": [], "escapes": bool(reasons), "reasons": sorted(reasons)}) + "\n"
+    )
+    reads, _ = measured_resource_reads(folder, [node], set())
+    assert reads[node] == ([] if complete else None)
+
+
+@pytest.mark.feature("mutation-stats-read-evidence")
+@pytest.mark.parametrize("prefix", [".pytest_cache", ".git", ".venv", "node_modules"])
+def test_failed_shared_reads_of_ignored_runtime_paths_keep_nodes_complete(tmp_path: Path, prefix: str) -> None:
+    folder = tmp_path / "inputs"
+    folder.mkdir()
+    recorder = DepInputs(folder, tmp_path)
+    node = "test_value"
+    recorder.tests[node] = [set(), set()]
+    recorder.fixtures[node] = set()
+    resource = tmp_path / prefix / "v/cache/lastfailed"
+    recorder.audit("open", (str(resource), "r", 0))
+    with pytest.raises(FileNotFoundError):
+        resource.read_text()
+    (folder / "reads.jsonl").write_text(recorder.line(node, recorder.shared_relative()) + "\n")
+    reads, _ = measured_resource_reads(folder, [node], set())
+    assert reads[node] == []
