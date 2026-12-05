@@ -532,7 +532,7 @@ def _watch_idle(
         return nudged
     if (
         idle.idle_ticks >= tick.IDLE_KILL_TICKS
-        and tick.timing.timed(_idle_now, slug, store, idle, observed, now_ms)
+        and tick.timing.timed(_idle_live_or_cleared, slug, store, idle, observed, now_ms)
         and tick._retire_or_stop(slug, runtime, idle, "idle", store)
     ):
         why = (
@@ -556,9 +556,10 @@ def _idle_verdict(slug: str, store: Any, name: str, observed: Any, now_ms: int) 
     )
 
 
-def _idle_now(slug: str, store: Any, agent: AgentRecord, observed: Any, now_ms: int) -> bool:
-    """Whether ``agent`` is still idle on its heartbeat and wait read live from Redis; a beat or wait that landed after
-    the pass read its snapshot clears the idle count instead, as a read at judgment would have."""
+def _idle_live_or_cleared(slug: str, store: Any, agent: AgentRecord, observed: Any, now_ms: int) -> bool:
+    """True when ``agent`` is still idle on its heartbeat and wait read live from Redis; otherwise its idle count is
+    saved cleared and False returned, so a beat or wait that landed after the pass read its snapshot keeps the agent,
+    as a read at judgment would have."""
     with agent_reads.live():
         state = _idle_verdict(slug, store, agent.name, observed, now_ms)
     if state in {tick.idle_state.WAITING, tick.idle_state.WORKING}:
