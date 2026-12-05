@@ -11293,6 +11293,17 @@
       ]
     },
     {
+      "id": "hive-admission-pod-agents",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-admission-pod-agents",
+      "behaviour": "Hive pod CPU admission takes the smaller room of measured load and all admitted harness agents at the effective CPU per agent figure, subtracts pending launches once, retains the CPU line for first placement and names the admitted agent count when it binds.",
+      "seam": "scripts.hive.admission.room and refusal over a pod headroom reading",
+      "tests": [
+        "tests/hive/test_admission_pod_agents.py::test_admitted_agents_fill_the_pod_cpu_line_on_a_quiet_reading",
+        "tests/hive/test_admission_pod_agents.py::test_measured_pod_load_still_binds_before_the_agent_count"
+      ]
+    },
+    {
       "id": "hive-admission-measured-agent-cpu",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-hivecpu-measured-agent-cpu",
