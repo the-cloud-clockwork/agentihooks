@@ -112,6 +112,34 @@ def test_a_pass_recovers_only_the_owners_its_gates_admit() -> None:
 
 
 @pytest.mark.feature("swarm-tick-agents-recover-outages")
+def test_an_owner_whose_claim_moves_during_the_pass_is_held() -> None:
+    """An owner whose claim moves to another agent while the pass resumes an earlier owner is held, not resumed."""
+    store = _swarm()
+    ledger, runtime, agents = _owners(store, 2)
+    key = store.key("sw", resume.RECOVERY)
+    for agent in agents:
+        store.redis.hset(key, agent.name, json.dumps(_record(agent, 0, "pending")))
+    nudged: list[str] = []
+    nudge = runtime.nudge
+
+    def moving(agent: Any, text: str) -> Any:
+        nudged.append(agent.name)
+        for other in agents:
+            if other.name != agent.name:
+                store.redis.set(store.key("sw", "claim", other.task), "another-agent")
+        return nudge(agent, text)
+
+    runtime.nudge = moving
+
+    assert resume.recover_outages("sw", store, ledger, runtime, rows_of(ledger), NOW) == [
+        f"outage resume for {name}" for name in nudged
+    ]
+    held = [agent.name for agent in agents if agent.name not in nudged]
+    assert len(nudged) == len(held) == 1
+    assert json.loads(store.redis.hget(key, held[0]))["blocked"] == "its task ownership changed"
+
+
+@pytest.mark.feature("swarm-tick-agents-recover-outages")
 def test_pending_owners_take_the_same_reads_however_many_wait(monkeypatch: pytest.MonkeyPatch) -> None:
     """A pass over held pending owners makes a fixed few Redis reads at any owner count and one recovery write each."""
     few = _held_pass(2, monkeypatch)

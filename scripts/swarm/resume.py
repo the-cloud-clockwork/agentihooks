@@ -522,7 +522,11 @@ def recover_outages(
         observed = runtime.observe(agent)
         if record["last_at"] == now_ms:
             continue
-        owned = _recovery_owner(agent, current, now_ms, reads)
+        owned = (
+            _recovery_current(store, slug, agent, context)
+            if actions
+            else _recovery_owner(agent, current, now_ms, reads)
+        )
         if held := _hold_reason(owned, agent.name in live, observed):
             store.redis.hset(key, agent.name, json.dumps({**record, "blocked": held}))
             continue

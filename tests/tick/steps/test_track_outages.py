@@ -187,20 +187,25 @@ def test_track_outages() -> None:
 
 @pytest.mark.feature("swarm-tick-observe-track-outages")
 @pytest.mark.parametrize("ended", [True, False], ids=["closed outage", "open outage"])
-def test_a_pass_writes_only_the_recovery_records_its_owners_need(ended: bool) -> None:
-    """Over a fixed Redis state the pass changes no key but the recovery hash, which ends as the outcomes require."""
+def test_a_pass_writes_only_the_recovery_records_its_owners_need(ended: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Over a fixed Redis state the pass changes no key but the recovery hash, which ends as the outcomes require, and
+    writes only the recovery records it changes."""
     store = _swarm()
     runtime, rows, expected = _fixed_state(store, ended)
     key = store.key("sw", resume.RECOVERY)
     before = _keyspace(store.redis)
-    before.pop(key)
+    held = before.pop(key)
 
-    resume.track_outages("sw", store, runtime, rows, NOW)
+    with monkeypatch.context() as counting:
+        issued = _counted(store.redis, counting)
+        resume.track_outages("sw", store, runtime, rows, NOW)
 
     after = _keyspace(store.redis)
     recorded = after.pop(key, {})
     assert after == before
     assert {name: json.loads(raw) for name, raw in recorded.items()} == expected
+    assert issued.count("HSET") == sum(raw != held.get(name) for name, raw in recorded.items())
+    assert issued.count("HDEL") == len(set(held) - set(recorded))
 
 
 @pytest.mark.feature("swarm-tick-observe-track-outages")
