@@ -173,3 +173,17 @@ def test_an_idle_watch_times_each_read_inside_the_watch_step(
         timing.named(resume.recovery_holds),
     ]
     assert [part for part in parts if part not in inside] == []
+
+
+def test_a_reap_pass_times_the_batched_agent_reads_that_resolve_names_and_prefixes(
+    store: RedisStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm import agent_reads
+
+    ledger, runtime = tasks(("t1", "eng")), FakeRuntime()
+    seat_launched(store, ledger, "sw", "t1", hive_id(), Launched(1_000, runtime))
+    tick("sw", store, ledger, runtime, now_ms=1_000)
+    capsys.readouterr()
+    with timing.tick("sw"):
+        tick("sw", store, ledger, runtime, now_ms=2_000)
+    assert timing.named(agent_reads.load) in {row["step"] for row in finished(capsys)}
