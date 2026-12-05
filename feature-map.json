@@ -6635,7 +6635,10 @@
       "seam": "scripts.handoff.transfers binding records",
       "tests": [
         "tests/handoff/test_transfers.py::test_tick_binds_a_successor_without_claiming_continuity",
-        "tests/handoff/test_transfers.py::test_binding_is_stamped_when_the_successor_attaches_not_at_tick_start"
+        "tests/handoff/test_transfers.py::test_binding_is_stamped_when_the_successor_attaches_not_at_tick_start",
+        "tests/handoff/test_transfers_batch.py::test_one_pass_gives_each_kind_of_transfer_row_the_binding_it_gets_today",
+        "tests/handoff/test_transfers_batch.py::test_the_bulk_seat_read_gives_each_seat_what_its_single_read_gives",
+        "tests/handoff/test_transfers_batch.py::test_the_transfer_list_holds_every_row_in_time_then_id_order_past_one_scan_page"
       ]
     },
     {
@@ -6644,7 +6647,9 @@
       "behaviour": "A hive successor binds live only while its hive report lists its execution at its generation and its name among the hive's live names.",
       "seam": "scripts.handoff.transfers.observe",
       "tests": [
-        "tests/handoff/test_transfers.py::test_a_hive_successor_is_bound_by_its_hive_execution_report"
+        "tests/handoff/test_transfers.py::test_a_hive_successor_is_bound_by_its_hive_execution_report",
+        "tests/handoff/test_transfers_batch.py::test_rows_whose_binding_does_not_change_cost_the_same_round_trips_however_many_there_are",
+        "tests/tick/steps/test_handoff_transfers.py::test_handoff_transfers"
       ]
     },
     {

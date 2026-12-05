@@ -1,0 +1,44 @@
+"""The handoff transfers tick step runs in the close group and binds each attached successor its seat still holds:
+live when the runtime lists it, absent when it does not."""
+
+from dataclasses import replace
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from scripts.handoff import transfers
+from scripts.swarm import tick as tick_module
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from scripts.tick import engine
+from scripts.tick.steps import agents
+
+pytestmark = pytest.mark.unit
+DOC = "# Handoff v2\n## Next\nCheck the saved proof and verify it passed.\n## Read first\nNone\n"
+
+
+def _attached(store: RedisStore, number: int) -> dict[str, Any]:
+    old = AgentRecord(f"sw-eng-{number}", "eng", f"t{number}", seat=f"eng-{number}@sw", state="finished")
+    store.seats.occupy(old.seat, old.name, 1)
+    row = transfers.record(store, "sw", old, "recycle", DOC, 30)
+    new = replace(old, name=f"sw-eng-{number}0", state="working", launched_at=40)
+    store.put_agent("sw", new)
+    store.seats.occupy(new.seat, new.name, 2)
+    transfers.attach(store, "sw", new)
+    return row
+
+
+@pytest.mark.feature("swarm-handoff-hive-binding")
+def test_handoff_transfers() -> None:
+    import fakeredis
+
+    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store.create(SwarmConfig("sw", "/repo", 1, 0))
+    listed, missing = _attached(store, 1), _attached(store, 2)
+    state = {"store": store, "slug": "sw", "runtime": SimpleNamespace(live_names=lambda: {"sw-eng-10"})}
+
+    assert "handoff transfers" in [step.name for step in engine.group_steps("close")]
+    agents._transfers(tick_module, state.__getitem__)
+
+    assert transfers.get(store, "sw", listed["id"])["binding"]["state"] == "live"
+    assert transfers.get(store, "sw", missing["id"])["binding"]["state"] == "absent"
