@@ -24,19 +24,29 @@ def test_read_evidence_reports_every_incomplete_reason_once_per_node(
         {**child, "test": "child2"},
         {"test": "invalid", "files": None, "escapes": False},
         {"test": "unknown", "files": [], "escapes": True},
+        {"test": "bad_reason", "files": [], "escapes": True, "reasons": [["importlib"]]},
         {"test": "irrelevant", "files": [], "escapes": True},
     ]
     (tmp_path / "reads.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
-    nodes = ["complete", "dynamic", "child", "child2", "invalid", "unknown", "missing", "child"]
+    nodes = ["complete", "dynamic", "child", "child2", "invalid", "unknown", "missing", "child", "bad_reason"]
     reads, _ = measured_resource_reads(tmp_path, nodes, set())
-    assert reads == {"complete": [], "dynamic": [], "child": None, "child2": None, "invalid": None, "unknown": None}
+    assert reads == {
+        "complete": [],
+        "dynamic": [],
+        "child": None,
+        "child2": None,
+        "invalid": None,
+        "unknown": None,
+        "bad_reason": None,
+    }
     output = capsys.readouterr().out
     assert output.startswith("Mutation read evidence: ")
     assert json.loads(output.removeprefix("Mutation read evidence: ")) == {
         "complete": 2,
-        "total": 7,
+        "total": 8,
         "reasons": [
             {"event": "invalid-files", "source": "", "nodes": 1},
+            {"event": "invalid-reasons", "source": "", "nodes": 1},
             {"event": "missing-row", "source": "", "nodes": 1},
             {"event": "subprocess.Popen", "source": "helper.py", "nodes": 2},
             {"event": "unknown-escape", "source": "", "nodes": 1},

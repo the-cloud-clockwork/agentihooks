@@ -3,6 +3,7 @@
 Loaded with `-p tests.dep_inputs`; idle unless DEP_INPUTS_DIR names the folder for one JSON line per test.
 """
 
+import ast
 import hashlib
 import json
 import os
@@ -17,7 +18,7 @@ from types import FrameType
 import pytest
 
 ESCAPES = {"subprocess.Popen", "os.posix_spawn", "os.system", "os.exec", "os.spawn", "os.fork", "os.forkpty"}
-SKIPPED = (".git/", ".venv/", ".playwright/", "node_modules/")
+SKIPPED = (".git/", ".venv/", ".playwright/", ".pytest_cache/", "node_modules/")
 HELPERS = (f"{os.sep}pathlib.py", f"{os.sep}tokenize.py")
 LOADERS = (
     "<frozen importlib",
@@ -42,6 +43,23 @@ def digesting(frame: FrameType | None) -> bool:
     while frame is not None and frame.f_code.co_filename.endswith(HELPERS):
         frame = frame.f_back
     return frame is not None and frame.f_code.co_filename.endswith(DIGEST)
+
+
+def dynamic_importer(text: str) -> bool:
+    return any(
+        isinstance(node, ast.Name)
+        and node.id == "__import__"
+        or isinstance(node, ast.Attribute)
+        and node.attr == "__import__"
+        or isinstance(node, ast.alias)
+        and node.name == "__import__"
+        or isinstance(node, ast.Call)
+        and any(
+            isinstance(part, ast.Constant) and isinstance(part.value, str) and "__import__" in part.value
+            for part in ast.walk(node)
+        )
+        for node in ast.walk(ast.parse(text))
+    )
 
 
 class DepInputs:
@@ -212,8 +230,10 @@ class DepInputs:
                 return
             if opened.endswith((".py", ".pyc")) and loading(frame):
                 return
-            if opened.startswith(self.roots) and (
-                available is False or available is None and not os.path.exists(opened)
+            if (
+                opened.startswith(self.roots)
+                and (available is False or available is None and not os.path.exists(opened))
+                and self.kept({opened})
             ):
                 self.escape(test[1], "read.failed", frame)
             if opened.endswith(".py") and test is self.shared:
@@ -326,7 +346,7 @@ class DepInputs:
             text = (Path(self.root) / path).read_text()
             names = imported_names(text, Path(path).parent.parts)
             kinds = {
-                "__import__": "__import__" in text,
+                "__import__": dynamic_importer(text),
                 "importlib": any(name == "importlib" or name.startswith("importlib.") for name in names),
             }
             parts = [name.split(".") for name in names]
