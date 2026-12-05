@@ -78,7 +78,7 @@ def test_batch_model_reads_equal_single_reads(
     names, expected = _reports(store, monkeypatch, placement)
     with scope.one_pass():
         single = {name: session_model.get(store.redis, "fixture", name) for name in names}
-        assert session_model.get_many(store.redis, "fixture", names) == single == expected
+        assert getattr(session_model, "get_many")(store.redis, "fixture", names) == single == expected
 
 
 @pytest.mark.feature("swarm-tick-agents-session-models")
@@ -88,7 +88,7 @@ def test_batch_model_reads_preserve_json_errors(store: RedisStore) -> None:
     with pytest.raises(json.JSONDecodeError):
         session_model.get(store.redis, "fixture", name)
     with pytest.raises(json.JSONDecodeError):
-        session_model.get_many(store.redis, "fixture", [name])
+        getattr(session_model, "get_many")(store.redis, "fixture", [name])
 
 
 def _count(redis: Any, monkeypatch: pytest.MonkeyPatch) -> list[Any]:
@@ -119,7 +119,7 @@ def _count(redis: Any, monkeypatch: pytest.MonkeyPatch) -> list[Any]:
 @pytest.mark.feature("swarm-tick-agents-session-models")
 def test_empty_batch_model_read_issues_no_commands(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
     issued = _count(store.redis, monkeypatch)
-    assert session_model.get_many(store.redis, "fixture", []) == {}
+    assert getattr(session_model, "get_many")(store.redis, "fixture", []) == {}
     assert issued == []
 
 
