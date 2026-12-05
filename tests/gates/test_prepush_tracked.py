@@ -253,8 +253,8 @@ def test_a_gate_stamping_the_head_it_reads_last_cannot_stamp_a_commit_made_durin
         rig,
         1,
         before=(
-            "import time\n"
-            f"while not Path({str(release)!r}).exists():\n    time.sleep(0.01)\n"
+            "import time\ndeadline = time.monotonic() + 3\n"
+            f"while not Path({str(release)!r}).exists() and time.monotonic() < deadline:\n    time.sleep(0.01)\n"
             + stamp_code()
             + "raise SystemExit(0)\n"
         ),
