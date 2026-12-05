@@ -1,0 +1,6 @@
+{
+  "scripts/ci_runner_trust.py:scripts.ci_runner_trust.x_admit_command:ec0b8d9059c8609da618ba93476e497fc544f827fc55dcc30e0a0d89e805409a": {
+    "reader": "standards_reader",
+    "reason": "A missing GITHUB_REF defaults to None or the empty string, and both fail the PROTECTED membership test with the same refusal."
+  }
+}
