@@ -13,7 +13,7 @@ from scripts.hub.reconciler import Reconciler
 from scripts.hub.registry import Reactor, Registry
 from scripts.swarm import readiness
 from scripts.swarm.store import EVENTS_ENGINE, PREFIX, RedisStore
-from tests.chaos.hive import GENERATIONS
+from tests.chaos.hive import GENERATIONS, ready_offer
 from tests.chaos.journal import Journal, now_ms
 
 LANE = "eng"
@@ -37,17 +37,7 @@ def main(argv: list[str]) -> int:
     def reopen(event: Envelope) -> None:
         generation = event.data["task_generation"] + 1
         task = event.data["task"]
-        offer = Envelope(
-            id=readiness.offer_id(args.swarm, {"id": task, "claim_generation": generation}),
-            type="task.ready",
-            swarm=args.swarm,
-            entity="task",
-            key=task,
-            version=generation,
-            time=now_ms(),
-            author="chaos",
-            data={"lane": LANE, "generation": generation},
-        )
+        offer = ready_offer(args.swarm, task, generation, now_ms())
         runner.record(bus.state(GENERATIONS), task, generation)
         bus.queue(readiness.queue_name(args.swarm, LANE), QueuePolicy()).offer(offer)
         journal.write("reopened", task=task, generation=generation)

@@ -200,8 +200,9 @@ class _WriteIndex:
 
 
 def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words: str) -> bool:
-    target: str = op["target"]
     graph = project(doc)[0]
+    op = _planned(doc, op)
+    target: str = op["target"]
     index = _WriteIndex(doc, target, graph)
     if not selector(target) and target not in graph:
         ctx.refused.append(f"{op['op']} refused: target {target} does not exist")
@@ -235,6 +236,23 @@ def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words
     ctx.record(by, EVENTS[verb], target, id=op["id"], reason=row["reason"])
     ctx.stamp("freezes", by)
     return True
+
+
+def _planned(doc: dict[str, Any], op: dict[str, Any]) -> dict[str, Any]:
+    """The op with a focus sent on a plan lane task moved onto the work that task plans: the task it enhances, else its
+    phase. Focus coverage follows ancestry, where the tasks a planner adds hang under the phase and never under its plan
+    task, so the focus keeps covering them once the plan task is done. Only a plan lane task pays for the projection."""
+    if op["verb"] != "focus":
+        return op
+    task_id = op["target"].removeprefix("tasks/")
+    task: dict[str, Any] = next((row for row in doc.get("tasks", []) if row["id"] == task_id), {})
+    if task.get("lane") != "plan":
+        return op
+    graph = project(doc)[0]
+    nodes = [
+        f"{kind}/{name}" for kind, name in (("tasks", task.get("enhances")), ("phases", task.get("phase"))) if name
+    ]
+    return {**op, "target": next((node for node in nodes if node in graph), op["target"])}
 
 
 def _row(op: dict[str, Any], ctx: OpContext, by: str, words: str) -> dict[str, Any]:
@@ -334,10 +352,13 @@ def _exposure_refusal(doc: dict[str, Any], target: str, by: str, words: str) -> 
 
 
 def _clear(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words: str) -> bool:
+    """Unfreeze the target: every row on it, and for a plan task the focus stored for it on the work it plans, never a
+    freeze there. The rows are matched inline, so the writer calls no function per freeze row."""
     target: str = op["target"]
     rows: list[dict[str, Any]] = doc.get("freezes", [])
     index = _WriteIndex(doc)
-    gone = [row for row in rows if row["target"] == target]
+    focus: str = _planned(doc, {"verb": "focus", "target": target})["target"]
+    gone = [row for row in rows if row["target"] == target or row["verb"] == "focus" and row["target"] == focus]
     if not gone and not selector(target) and target not in project(doc)[0]:
         ctx.refused.append(f"{op['op']} refused: target {target} does not exist")
         return False
@@ -349,7 +370,8 @@ def _clear(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, wor
         ctx.refused.append(refusal)
         return False
     if gone:
-        doc["freezes"] = [row for row in rows if row["target"] != target]
+        dropped = {id(row) for row in gone}
+        doc["freezes"] = [row for row in rows if id(row) not in dropped]
         cleared = [row["target"] for row in gone]
         ctx.record(by, "unfrozen", target, id=op["id"], cleared=cleared, reason=op.get("reason", ""))
         ctx.stamp("freezes", by)

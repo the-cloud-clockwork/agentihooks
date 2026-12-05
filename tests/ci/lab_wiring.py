@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Any
 
 
@@ -9,3 +10,12 @@ def legacy_lab_wiring(workflows: dict[str, dict[str, Any]], config: dict[str, An
     for gate in ("unit", "unit-selected"):
         jobs[gate]["needs"] = ["lab-verdict" if need == "lab-authority" else need for need in jobs[gate]["needs"]]
         jobs[gate]["if"] = jobs[gate]["if"].replace("needs.lab-authority.", "needs.lab-verdict.")
+
+
+def edited_lab_condition(job: dict[str, Any], edit: Callable[[str], str]) -> str:
+    clause = "(github.event_name != 'merge_group' || needs.queue-order.result == 'success') && "
+    condition = edit(job["if"].replace(clause, "", 1))
+    if "queue-order" not in job["needs"]:
+        return condition
+    prefix = "${{ !cancelled() && "
+    return prefix + clause + condition.removeprefix(prefix).removeprefix("${{ ")

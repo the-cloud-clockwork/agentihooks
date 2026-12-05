@@ -4,11 +4,14 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import yaml
 
 from scripts.ci_changelog_fragments import SECTIONS, expected_name, grade, heading_problems, main, section
+from tests.contracts.ci_tiers.test_workflow import enabled, jobs_for
 
 ROOT = Path(__file__).resolve().parents[1]
 RED_FIXTURE = ROOT / "tests/fixtures/ci_changelog_fragments/red.md"
@@ -156,16 +159,56 @@ def test_the_sections_are_the_ones_the_release_notes_order() -> None:
     assert f"order = {json.dumps(list(SECTIONS))}" in notes
 
 
-def test_lint_grades_the_pull_request_branch_with_the_protected_grader() -> None:
-    workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
-    step = next(step for step in workflow["jobs"]["lint-actions"]["steps"] if step.get("name") == STEP)
-    assert step["if"] == "${{ !cancelled() }}"
+@pytest.mark.feature("pr-changelog-fragment-admission-first")
+def test_selection_grades_the_pull_request_branch_with_the_protected_grader() -> None:
+    steps = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]["select"]["steps"]
+    names = [step.get("name") for step in steps]
+    step = steps[names.index(STEP)]
+    assert names.index("Check out the admission base") < names.index(STEP) < names.index("Lint before shard admission")
+    assert step["if"] == "github.event_name == 'pull_request'"
     assert step["env"] == {"BRANCH": "${{ github.head_ref || github.ref_name }}"}
     assert step["run"] == (
         'cd "$RUNNER_TEMP/grader"\n'
         "python -m scripts.ci_changelog_fragments"
         ' --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE" --branch "$BRANCH"\n'
     )
+
+
+@pytest.mark.feature("pr-changelog-fragment-admission-first")
+def test_every_pull_request_run_grades_the_fragments_once_with_the_protected_grader() -> None:
+    jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    graded = [
+        (job_id, step)
+        for job_id, job in jobs.items()
+        for step in job.get("steps", [])
+        if "scripts.ci_changelog_fragments" in step.get("run", "")
+    ]
+    assert [step["name"] for _, step in graded] == [STEP]
+    job_id, step = graded[0]
+    later = jobs[job_id]["steps"][jobs[job_id]["steps"].index(step) + 1 :]
+    assert job_id in jobs_for("pull_request") & jobs_for("pull_request", scope="selected")
+    assert enabled(step["if"], "pull_request", {})
+    assert step["env"] == {"BRANCH": "${{ github.head_ref || github.ref_name }}"}
+    assert step["run"].startswith('cd "$RUNNER_TEMP/grader"\n')
+    assert f"Cancel remaining pull request jobs after {STEP}" in [other.get("name") for other in later]
+
+
+def _admitted(jobs: dict[str, Any], leg: str, host: str, result: str, scope: str) -> bool:
+    passed = SimpleNamespace(result="success", outputs=SimpleNamespace(scope=scope, sonar="run", authoritative=""))
+    failed = SimpleNamespace(result=result, outputs=SimpleNamespace(scope="", sonar="", authoritative=""))
+    needs = {name: failed if name == host and result != "success" else passed for name in jobs[leg]["needs"]}
+    return enabled(jobs[leg]["if"], "pull_request", needs)
+
+
+@pytest.mark.feature("pr-changelog-fragment-admission-first")
+@pytest.mark.parametrize(
+    ("scope", "legs"), [("full", ("split", "unit", "shard-check")), ("selected", ("unit-selected",))]
+)
+def test_a_failed_fragment_check_admits_no_test_leg(scope: str, legs: tuple[str, ...]) -> None:
+    jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    host = next(job_id for job_id, job in jobs.items() if STEP in [step.get("name") for step in job.get("steps", [])])
+    assert all(_admitted(jobs, leg, host, "success", scope) for leg in legs)
+    assert not any(_admitted(jobs, leg, host, result, scope) for leg in legs for result in ("failure", "cancelled"))
 
 
 @pytest.mark.feature("changelog-fragment-required-on-pull-request")
