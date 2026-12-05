@@ -1,0 +1,6 @@
+{
+  "scripts/ci_mutation/stats_dependencies.py:scripts.ci_mutation.stats_dependencies.x_measured_dependencies:16b0438a606f785fcecaa93ffa9c3783c98b270adaf9e75a25f9f3374395b3cd": {
+    "reader": "standards_reader",
+    "reason": "The bool converter maps None and an omitted argument to False, and with SQLITE_USE_URI compiled in SQLite still parses the file URI, so the connection opens read only as before. Verified: uri None, omitted and False all open with mode ro and refuse writes. The CI survival is itself evidence the runner build has USE_URI, because otherwise these mutants raise sqlite3.OperationalError and test_dependency_map_matches_the_previous_reader would fail."
+  }
+}
