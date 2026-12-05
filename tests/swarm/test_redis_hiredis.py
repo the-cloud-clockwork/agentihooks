@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 import redis
-import redis.connection
 import redis.utils
 from packaging.requirements import Requirement
+from redis._parsers.hiredis import _HiredisParser
 
 from scripts.swarm import store
 
@@ -39,7 +39,7 @@ def test_pooled_client_uses_hiredis_parser() -> None:
     client = store._pooled_client(redis.Redis.from_url, "redis://localhost:1/15", os.getpid())
     connection = client.connection_pool.make_connection()
 
-    assert isinstance(connection._parser, redis.connection._HiredisParser)
+    assert isinstance(connection._parser, _HiredisParser)
     assert connection.encoder.decode_responses is True
     assert connection.socket_connect_timeout == 3
     assert connection.socket_timeout == 10
