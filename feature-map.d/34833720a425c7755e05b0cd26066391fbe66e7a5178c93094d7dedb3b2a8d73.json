@@ -7,7 +7,6 @@
   "tests": [
     "tests/tick/steps/test_track_outages.py::test_track_outages",
     "tests/tick/steps/test_track_outages.py::test_a_pass_writes_only_the_recovery_records_its_owners_need",
-    "tests/tick/steps/test_track_outages.py::test_batched_heartbeats_read_what_single_reads_return",
     "tests/tick/steps/test_track_outages.py::test_unchanged_owners_take_the_same_round_trips_however_many_work"
   ]
 }

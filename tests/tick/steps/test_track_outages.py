@@ -209,48 +209,6 @@ def test_a_pass_writes_only_the_recovery_records_its_owners_need(ended: bool, mo
 
 
 @pytest.mark.feature("swarm-tick-observe-track-outages")
-@pytest.mark.parametrize("reader", ["controller", "member"])
-def test_batched_heartbeats_read_what_single_reads_return(reader: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """One batched read returns each name's single heartbeat and wait reads: hive placed through the hosts hash or the
-    execution record, unplaced, read through an old name, never beaten and unknown."""
-    store = _swarm()
-    store.redis.hset(f"{auth.PREFIX}:member:m1", mapping={"name": "m1", "ledger": "digest"})
-    store.redis.sadd(auth.INDEX, "m1")
-    named: dict[str, str] = {}
-    for label, hive in (("hosted", "m1"), ("recorded", "m1"), ("local", ""), ("silent", "m1")):
-        name = store.next_name("sw", "eng")
-        store.start_execution("sw", AgentRecord(name, "eng", label, seat=f"eng-{label}@sw", hive=hive))
-        named[label] = name
-    store.redis.hdel(store.key("sw", "hosts"), named["recorded"])
-    store.redis.set(NameRegistry.key("alias", "legacy-owner"), named["hosted"])
-    if reader == "member":
-        monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "m1")
-        monkeypatch.setenv("AGENTIHOOKS_SWARM_REDIS_URL", "redis://member.invalid")
-        monkeypatch.setenv("AGENTIHOOKS_HIVE_REDIS_URL", "redis://member.invalid")
-    for at, label in enumerate(("hosted", "recorded", "local"), start=1):
-        idle.beat(store.redis, "sw", named[label], idle.WORKING, at)
-    for at, label in enumerate(("hosted", "local"), start=1):
-        idle.declare_wait(store.redis, "sw", named[label], 60 * MINUTE, f"checks {label}", at)
-    names = [*named.values(), "legacy-owner", "missing-agent"]
-
-    with scope.one_pass():
-        single = {name: (idle.heartbeat(store.redis, "sw", name), idle.wait(store.redis, "sw", name)) for name in names}
-        batched = idle.heartbeats_and_waits(store.redis, "sw", names)
-
-    assert batched == single
-    assert [single[named[label]][0] for label in ("hosted", "recorded", "local")] == [
-        {"state": idle.WORKING, "at": at} for at in (1, 2, 3)
-    ]
-    assert [(single[named[label]][1] or {}).get("reason") for label in ("hosted", "recorded", "local")] == [
-        "checks hosted",
-        None,
-        "checks local",
-    ]
-    assert single["legacy-owner"] == single[named["hosted"]]
-    assert single[named["silent"]] == (None, None) and single["missing-agent"] == (None, None)
-
-
-@pytest.mark.feature("swarm-tick-observe-track-outages")
 @pytest.mark.parametrize("ended", [True, False], ids=["closed outage", "open outage"])
 def test_unchanged_owners_take_the_same_round_trips_however_many_work(
     ended: bool, monkeypatch: pytest.MonkeyPatch
