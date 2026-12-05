@@ -53,11 +53,11 @@ jobs:
     if: inputs.proof == 'mutation-stats'
     name: mutation-stats (${{ matrix.mode }}, ${{ matrix.repeat }})
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
-    timeout-minutes: 26
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ inputs.stats_pairs && fromJSON('[{"mode":"before","repeat":1},{"mode":"after","repeat":1},{"mode":"before","repeat":2},{"mode":"after","repeat":2},{"mode":"before","repeat":3},{"mode":"after","repeat":3}]') || fromJSON('[{"mode":"profile","repeat":1}]') }}
+        include: ${{ inputs.stats_pairs && fromJSON('[{"mode":"before","repeat":1},{"mode":"after","repeat":1},{"mode":"noaudit","repeat":1},{"mode":"nometadata","repeat":1},{"mode":"before","repeat":2},{"mode":"after","repeat":2},{"mode":"noaudit","repeat":2},{"mode":"nometadata","repeat":2}]') || fromJSON('[{"mode":"profile","repeat":1}]') }}
     env:
       PROOF_REPORT_DIR: ${{ github.workspace }}/.mutation-stats-proof
       MUTATION_PROFILE_CPU: ${{ inputs.stats_pairs && '0' || '1' }}
@@ -97,18 +97,26 @@ jobs:
         uses: ./.github/actions/nats-server
       - name: Select the measured workflow setup implementation
         run: |
-          setup=(scripts/ci_wiring.py tests/test_ci_gate_workflow.py scripts/ci_mutation/runner.py)
           revision=$(git rev-parse HEAD)
-          [[ "$MUTATION_STATS_VARIANT" != before ]] || revision=$(git merge-base "$MUTATION_STATS_BASE" HEAD)
-          if [[ "$MUTATION_STATS_VARIANT" == before ]] && git diff --quiet "$revision" HEAD -- "${setup[@]}"; then
-            echo "::error::Before leg setup files at $revision match HEAD; the pair would measure no change."
-            exit 1
+          if [[ "$MUTATION_STATS_VARIANT" == before ]]; then
+            revision=$(git merge-base "$MUTATION_STATS_BASE" HEAD)
+            measured=$(git rev-parse HEAD^)
+            if git diff --quiet "$revision" "$measured"; then
+              echo "::error::Before leg tree at $revision matches $measured; the pair would measure no change."
+              exit 1
+            fi
+            while IFS=$'\t' read -r status path; do
+              if [[ "$status" == A ]]; then rm -f -- "$path"; else git show "$revision:$path" > "$path"; fi
+            done < <(git diff --name-status --no-renames "$revision" "$measured")
+          elif [[ "$MUTATION_STATS_VARIANT" == noaudit ]]; then
+            perl -0pi -e 's/\n\s*"-p",\n\s*"tests\.dep_inputs",//' scripts/ci_mutation/selection.py
+            if grep -q '"tests.dep_inputs"' scripts/ci_mutation/selection.py; then echo "::error::The audit plugin is still loaded."; exit 1; fi
+          elif [[ "$MUTATION_STATS_VARIANT" == nometadata ]]; then
+            sed -i '/^    plugin\.observe_metadata()$/d' tests/dep_inputs.py
+            if grep -q 'plugin.observe_metadata()' tests/dep_inputs.py; then echo "::error::The metadata wrappers are still installed."; exit 1; fi
           fi
           echo "MUTATION_STATS_SETUP_REF=$revision" >> "$GITHUB_ENV"
-          for path in "${setup[@]}"; do
-            git cat-file -e "$revision:$path" || { echo "::error::The selected setup revision has no $path."; exit 1; }
-            git show "$revision:$path" > "$path"
-          done
+          git status --short
       - name: Collect one stats part for every mutation shard
         run: |
           python -m pytest tests/mutation_stats_probe.py -n 0 -s --tb=short
