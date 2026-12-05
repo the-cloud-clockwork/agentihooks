@@ -9,6 +9,7 @@ import pytest
 from scripts.swarm import cli, idle, run_wait, waits
 from scripts.swarm.ledger_events import head as pull_head
 from scripts.swarm.ledger_events import view as pull_view
+from scripts.tick.adapters.github import GitHubSourceControl
 from scripts.tick.deadline import Deadline
 from tests.helpers.seat import SLUG, seat_agent
 from tests.swarm.test_cli import env, run  # noqa: F401
@@ -268,6 +269,15 @@ def test_a_hold_ends_at_the_reset_of_the_bucket_that_refused(github, core, graph
 def test_a_hold_reads_the_reset_within_the_callers_deadline(github):
     github.graphql = {"remaining": 0, "reset": GRAPHQL_RESET}
     assert run_wait.hold("graphql", Deadline.after(0.5)) == GRAPHQL_RESET
+    assert github.asked == ["rate_limit"]
+    assert 0 < github.timeouts[0] <= 0.5
+
+
+def test_the_source_control_hold_reads_the_exhausted_graphql_reset_within_a_nearly_spent_step_deadline(github):
+    github.core = {"remaining": 4000, "reset": RESET}
+    github.graphql = {"remaining": 0, "reset": GRAPHQL_RESET}
+    GitHubSourceControl("org/repo", Path.cwd(), "dev").hold("graphql", deadline=Deadline.after(0.5))
+    assert run_wait._held_until() == GRAPHQL_RESET
     assert github.asked == ["rate_limit"]
     assert 0 < github.timeouts[0] <= 0.5
 

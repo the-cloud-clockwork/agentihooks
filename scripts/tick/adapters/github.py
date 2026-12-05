@@ -429,6 +429,6 @@ class GitHubSourceControl:
         return run_wait.backing_off()
 
     def hold(self, endpoint: str, *, deadline: Deadline) -> None:
-        """Hold the shared GitHub backoff after endpoint answered rate limited, reading its reset within the deadline."""
+        """Hold the GitHub backoff after endpoint answered rate limited, reading its reset within the deadline."""
         deadline.live()
         run_wait.hold(endpoint, deadline.child(run_wait.READ_SECONDS))

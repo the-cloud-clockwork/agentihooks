@@ -397,7 +397,7 @@ releases = [tag.name for tag in port.tags(deadline=deadline) if tag.name.startsw
 | `download(path)` | REST `<path>`, the body kept as bytes | `bytes` |
 | `graph(document, variables)` | GraphQL `document` with each variable passed as a string | The whole decoded answer, `errors` included |
 | `backing_off()` | None; reads `run_wait.backing_off`, the shared swarm GitHub backoff | `True` while the backoff holds |
-| `hold(endpoint)` | `run_wait.hold`, which reads `rate_limit` for the bucket that refused (`graphql` for the `graphql` endpoint, core otherwise) within the deadline and at most 20 s, then holds the shared backoff until that bucket resets, or one minute when it still has quota or the read fails | `None` |
+| `hold(endpoint)` | `run_wait.hold`, which reads `rate_limit` for the bucket that refused (`graphql` for the `graphql` endpoint, core otherwise) within the deadline and at most 20 s, then holds the shared backoff until that bucket resets, or one minute when it still has quota or the read fails; a deadline already spent refuses the hold before it reads or writes anything | `None` |
 
 `download` and `graph` are charged to the reader in force, `github_reads.CALLER`, instead of `tick.source_control`,
 so a caller wraps them in `github_reads.calling("<reader>")` to keep its own line in the audit. Both run `gh` through
