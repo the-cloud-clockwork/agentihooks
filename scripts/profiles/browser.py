@@ -76,6 +76,8 @@ def parameters(out: Path, executable: str) -> StdioServerParameters:
         args=[
             "--headless",
             "--isolated",
+            "--browser",
+            "chromium",
             "--executable-path",
             executable,
             "--viewport-size",

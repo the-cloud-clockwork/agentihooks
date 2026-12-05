@@ -1,4 +1,5 @@
 import os
+import sys
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -16,7 +17,8 @@ def types():
     return types
 
 
-def test_task_browser_uses_the_task_folder_without_a_display(monkeypatch):
+def test_task_browser_uses_the_task_folder_without_a_display(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "proof-swarm")
     monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "hp1")
     monkeypatch.setenv("DISPLAY", ":0")
@@ -32,6 +34,7 @@ def test_task_browser_uses_the_task_folder_without_a_display(monkeypatch):
     assert params.args == [
         "--headless",
         "--isolated",
+        "--no-sandbox",
         "--executable-path",
         "/browser/chromium",
         "--viewport-size",
@@ -40,6 +43,15 @@ def test_task_browser_uses_the_task_folder_without_a_display(monkeypatch):
         str(folder),
     ]
     assert not {"DISPLAY", "WAYLAND_DISPLAY", "PLAYWRIGHT_MCP_CDP_ENDPOINT"} & params.env.keys()
+
+
+@pytest.mark.feature("task-browser-starts-on-hive-workers")
+@pytest.mark.parametrize(("platform", "unsandboxed"), [("linux", True), ("darwin", False)])
+def test_the_task_browser_turns_the_chromium_sandbox_off_only_on_linux(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, platform: str, unsandboxed: bool
+) -> None:
+    monkeypatch.setattr(sys, "platform", platform)
+    assert ("--no-sandbox" in browser.parameters(tmp_path, "/browser/chromium").args) is unsandboxed
 
 
 @pytest.mark.asyncio

@@ -1,0 +1,10 @@
+{
+  "id": "task-browser-starts-on-hive-workers",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-browser-sandbox",
+  "behaviour": "On Linux the task browser proxy starts playwright-mcp with its documented no sandbox flag, so Chromium starts without its namespace sandbox and the first browser tool call opens a page on hive workers, whose seccomp profile refuses the chroot that sandbox needs. macOS and Windows keep the Chromium sandbox. Before this, the first browser tool call on a hive aborted with Check failed: sys_chroot before any page opened.",
+  "seam": "scripts.profiles.browser.parameters, the argv the playwright-cmd proxy gives playwright-mcp",
+  "tests": [
+    "tests/test_profile_browser.py::test_the_task_browser_turns_the_chromium_sandbox_off_only_on_linux"
+  ]
+}
