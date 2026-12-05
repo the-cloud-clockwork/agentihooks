@@ -1201,7 +1201,7 @@ def test_the_collect_planner_starts_its_shared_rate_limit_budget_before_its_firs
         for step in _workflow()["jobs"]["collect"]["steps"]
         if step.get("name") == "Plan the tests whose inputs did not change"
     )
-    assert plan.index('export CI_BUDGET_WAIT_SINCE="$(date +%s)"') < plan.index("-m scripts.ci_budget.rate_limit")
+    assert plan.index(f'export {rate_limit.SINCE}="$(date +%s)"') < plan.index("-m scripts.ci_budget.rate_limit")
 
 
 @pytest.mark.parametrize("ready", [0, 25, 400, None])

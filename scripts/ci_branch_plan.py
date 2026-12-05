@@ -208,8 +208,8 @@ def _warn(run: dict[str, Any], reason: object) -> None:
 def _settled(actions: str, args: argparse.Namespace) -> tuple[list[dict[str, Any]], int]:
     deadline = monotonic() + args.wait_seconds
     runs, polls = _runs(actions, args), 1
-    while any(run["status"] != "completed" for run in runs) and monotonic() < deadline:
-        sleep(POLL_SECONDS)
+    while any(run["status"] != "completed" for run in runs) and (left := deadline - monotonic()) > 0:
+        sleep(min(POLL_SECONDS, left))
         runs, polls = _runs(actions, args), polls + 1
     return runs, polls
 

@@ -195,8 +195,8 @@ def _limited_until(reset: float) -> Callable[..., subprocess.CompletedProcess[by
             return subprocess.CompletedProcess(
                 command, 0, json.dumps({"resources": {"core": {"reset": reset}}}).encode()
             )
-        if limited := next(answers):
-            raise subprocess.CalledProcessError(1, command, stderr=limited)
+        if stderr := next(answers):
+            raise subprocess.CalledProcessError(1, command, stderr=stderr)
         return subprocess.CompletedProcess(command, 0, b"{}")
 
     return run
@@ -757,25 +757,27 @@ def test_a_run_unfinished_when_the_wait_ends_hides_itself_and_every_older_run(
 
 
 @pytest.mark.feature("branch-planner-poll-stays-in-the-shared-wait-budget")
-@pytest.mark.parametrize(("limited", "sleeps"), [(0, 16), (875, 2), (1200, 0)])
+@pytest.mark.parametrize("case", [(0, 0, [15] * 16), (0, 884, [15, 1]), (0, 1200, []), (905, 0, [])])
 def test_an_api_rate_limit_wait_and_the_poll_for_unfinished_runs_end_under_the_collect_cap(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     repo: tuple[Path, dict[str, str]],
+    capsys: pytest.CaptureFixture[str],
     clock: list[int],
-    limited: int,
-    sleeps: int,
+    case: tuple[int, int, list[int]],
 ) -> None:
+    started, limited, sleeps = case
     root, commits = repo
     waited: list[float] = []
 
     def now() -> float:
         return 1_800_000_000 + sum(waited) + sum(clock)
 
+    since = int(now()) - started
     monkeypatch.setattr(rate_limit, "time", SimpleNamespace(time=now, sleep=waited.append))
     monkeypatch.setattr(rate_limit, "slept", 0.0)
     monkeypatch.setattr(rate_limit, "deadline", None)
-    monkeypatch.setenv(rate_limit.SINCE, str(int(now())))
+    monkeypatch.setenv(rate_limit.SINCE, str(since))
     if limited:
         with monkeypatch.context() as patch:
             patch.setattr(rate_limit.subprocess, "run", _limited_until(now() + limited - 1))
@@ -783,8 +785,9 @@ def test_an_api_rate_limit_wait_and_the_poll_for_unfinished_runs_end_under_the_c
     run = _run(101, status="in_progress")
     _github(monkeypatch, [run], {101: [_record(run, commits["record"], passed=["test_h"])]})
     assert _plan(tmp_path, root) == EMPTY
-    assert clock == [15] * sleeps
-    assert sum(waited) + sum(clock) <= rate_limit.MAX_WAIT + ci_branch_plan.POLL_SECONDS < _collect_cap()
+    assert clock == sleeps
+    assert f"it was still in_progress after waiting {sum(sleeps)} seconds;" in capsys.readouterr().out
+    assert sum(waited) + sum(clock) <= rate_limit.MAX_WAIT < _collect_cap()
 
 
 @pytest.mark.parametrize(("budget", "reused"), [(6, _ids("test_h")), (5, [])])
