@@ -896,15 +896,36 @@ def test_run_passes_a_branch_whose_open_pull_request_adds_its_own_fragment(
     _fragments(repo)
     _git(repo, "remote", "add", "origin", GITHUB)
     _commit(repo, {"changelog.d/eng-one.md": "### Fixed\n\n- Its own fragment.\n"}, "fragment")
-    _pull_requests(monkeypatch, [PULL])
+    reads = _pull_requests(monkeypatch, [PULL])
 
     assert ci_prepush.run(repo, "base", _check_fragments) == 0
 
+    assert reads == []
     assert ci_prepush.passed(repo)
     head = _git(repo, "rev-parse", "HEAD")
     assert capfd.readouterr().out.endswith(
         "ci_prepush: changelog fragments\nChangelog fragments: 1 added, 0 problems\n"
         f"ci_prepush: every cheap gate passed on {head[:12]}; push it.\n"
+    )
+
+
+@pytest.mark.feature("prepush-changelog-fragment-required-on-open-pull-request")
+def test_run_reads_the_open_pull_request_when_the_merge_base_already_holds_the_branch_fragment(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    _commit(repo, {"changelog.d/eng-one.md": "### Fixed\n\n- Merged before the branch point.\n"}, "fragment")
+    _fragments(repo)
+    _git(repo, "remote", "add", "origin", GITHUB)
+    _commit(repo, {"README.md": "Later change.\n"}, "change")
+    reads = _pull_requests(monkeypatch, [PULL])
+
+    assert ci_prepush.run(repo, "base", _check_fragments) == 1
+
+    assert len(reads) == 1
+    assert (
+        "ci_prepush: changelog fragments\nChangelog fragments: 0 added, 1 problems\n"
+        "::error::changelog.d/eng-one.md: a pull request from the branch eng/one adds no fragment at this path\n"
+        in capfd.readouterr().out
     )
 
 
