@@ -1,0 +1,6 @@
+{
+  "scripts/ci_runner_trust.py:scripts.ci_runner_trust.x_admit_command:7a0f96a0ded6e14b0db8544ca30b03f9fa404074f8ec7cc45be95825bfd1d03e": {
+    "reader": "standards_reader",
+    "reason": "environ.get(\"GITHUB_EVENT_NAME\", ) is the same call as environ.get(\"GITHUB_EVENT_NAME\", None), so it is the same as the None default mutant and every caller sees identical output."
+  }
+}

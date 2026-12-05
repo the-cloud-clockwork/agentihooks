@@ -22,6 +22,11 @@ on:
         type: boolean
         required: false
         default: false
+      full_history:
+        description: Fetch full history for focused tests that read older commits
+        type: boolean
+        required: false
+        default: false
       stats_pairs:
         description: Run three matched mutation statistics pairs instead of one diagnostic profile
         type: boolean
@@ -386,6 +391,7 @@ jobs:
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 15
     env: &focused-tests-env
+      PROOF_FETCH_DEPTH: ${{ inputs.full_history && '0' || '1' }}
       TEST_PATHS: ${{ matrix.paths || inputs.tests }}
       TEST_LEG: ${{ matrix.leg }}
       EXISTING_ONLY: ${{ inputs.existing_only }}
@@ -395,9 +401,26 @@ jobs:
     steps: &focused-tests-steps
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ env.PROOF_FETCH_DEPTH }}
 
       - *require-test-paths
+
+      - name: Fetch the history selected tests read
+        env:
+          FULL_HISTORY: ${{ inputs.full_history }}
+          HISTORY_READS: '"git",\s*"(show|merge-base|log|rev-list|cat-file|blame)"'
+        run: |
+          read -r -a paths <<< "$TEST_PATHS"
+          shallow=$(git rev-parse --is-shallow-repository)
+          echo "Checkout history: shallow=$shallow, full_history=$FULL_HISTORY"
+          [[ "$shallow" == true ]] || exit 0
+          readers=$(grep -rlIzE "$HISTORY_READS" "${paths[@]%%::*}") || [[ $? == 1 ]]
+          if [[ -z "$readers" ]]; then
+            echo '::notice title=Shallow checkout::No selected test reads git history; dispatch with -f full_history=true when one reads older commits or origin/dev.'
+            exit 0
+          fi
+          echo "::notice title=History fetched::Selected tests read git history: ${readers//$'\n'/ }"
+          git fetch --no-tags --unshallow origin '+refs/heads/*:refs/remotes/origin/*'
 
       - uses: actions/setup-python@v5
         with:
@@ -532,6 +555,7 @@ jobs:
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
     timeout-minutes: 15
     env:
+      PROOF_FETCH_DEPTH: '0'
       TEST_PATHS: tests/coverage_carry_replay.py
       EXISTING_ONLY: ${{ inputs.existing_only }}
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright
