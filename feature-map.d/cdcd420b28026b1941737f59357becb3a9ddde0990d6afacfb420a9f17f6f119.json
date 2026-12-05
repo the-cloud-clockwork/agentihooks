@@ -1,0 +1,15 @@
+{
+  "id": "pr-unit-workers-use-cpu-request",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-pr-unit-workers-from-request",
+  "behaviour": "Pull request selected legs round pod CPU requests down to workers; full unit legs use request ceiling sizing and their shard planner uses the same active count. Queue legs and their reruns retain their existing count, and runners without pod request metadata keep their default worker count.",
+  "seam": "Tests workflow unit step environments and pytest worker arguments",
+  "tests": [
+    "tests/test_pr_unit_cpu_request.py::test_unit_legs_keep_the_worker_helper",
+    "tests/test_pr_unit_cpu_request.py::test_pull_request_unit_legs_enable_the_request_limit",
+    "tests/test_pr_unit_cpu_request.py::test_pr_workers_round_the_pod_request_down",
+    "tests/test_pr_unit_cpu_request.py::test_full_pr_workers_use_the_pod_request_when_available",
+    "tests/test_pr_unit_cpu_request.py::test_full_pr_planner_uses_the_runtime_worker_count",
+    "tests/test_pr_unit_cpu_request.py::test_queue_rerun_keeps_the_full_unit_worker_step"
+  ]
+}
