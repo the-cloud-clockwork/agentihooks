@@ -801,6 +801,27 @@ def test_the_queue_planner_splits_with_the_workers_a_queue_shard_runs(
     assert {used for used, _ in priced} == {workers}
 
 
+@pytest.fixture
+def _production_queue_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests import queue_shards
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from tests.queue_shards import STEP_SECONDS, MAX_SHARDS; print(STEP_SECONDS, MAX_SHARDS)",
+        ],
+        cwd=_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    step_seconds, max_shards = map(int, result.stdout.split())
+    monkeypatch.setattr(queue_shards, "STEP_SECONDS", step_seconds)
+    monkeypatch.setattr(queue_shards, "MAX_SHARDS", max_shards)
+
+
+@pytest.mark.usefixtures("_production_queue_limits")
 @pytest.mark.feature("queue-shards-test-step-margin")
 @pytest.mark.parametrize("total_seconds", [15245.9, 15952.0, 18077.4])
 def test_recorded_queue_workloads_fit_the_existing_runner_pool(
@@ -822,6 +843,7 @@ def test_recorded_queue_workloads_fit_the_existing_runner_pool(
     assert {workers for workers, _ in priced} == {2}
 
 
+@pytest.mark.usefixtures("_production_queue_limits")
 @pytest.mark.feature("queue-shards-test-step-margin")
 @pytest.mark.parametrize(
     ("total_seconds", "expected_shards"), [(15245.9, 24), (15952.0, 24), (18077.4, 24), (100.0, 12)]
