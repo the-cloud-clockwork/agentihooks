@@ -18191,6 +18191,21 @@
         "tests/test_ci_mutation_fixture_candidates.py::test_shared_fixture_candidates_are_checked_once_without_losing_inputs",
         "tests/test_ci_mutation_fixture_candidates.py::test_a_shared_candidate_never_hides_later_new_fixture_inputs"
       ]
+    },
+    {
+      "id": "exits-sweep-batch-home",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-exits-sweep-batch-home",
+      "behaviour": "An exits sweep reuses one agent snapshot and batches occupants and inbox homes in fixed read rounds while preserving home fallbacks and same sweep successor mail settlement.",
+      "seam": "scripts.inbox.exits.sweep, InboxStore.homes and SeatRegistry.occupants",
+      "tests": [
+        "tests/inbox/test_exits_batch.py::test_scalar_home_fallbacks_preserve_the_current_routing",
+        "tests/inbox/test_exits_batch.py::test_batch_homes_and_occupants_match_scalar_reads",
+        "tests/inbox/test_exits_batch.py::test_batch_homes_without_joined_members_stay_on_the_controller",
+        "tests/inbox/test_exits_batch.py::test_quiet_sweep_round_trips_do_not_grow_with_live_agents",
+        "tests/inbox/test_exits_batch.py::test_sweep_reads_agents_once_across_worlds_and_task_settlement",
+        "tests/inbox/test_exits_batch.py::test_forwarded_mail_crosses_quiet_gone_successors_in_one_sweep"
+      ]
     }
   ],
   "unmapped_rules": [
