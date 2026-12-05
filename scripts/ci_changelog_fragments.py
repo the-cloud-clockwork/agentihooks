@@ -2,11 +2,13 @@
 
 import argparse
 import os
+import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
 FOLDER = "changelog.d"
 SECTIONS = ("Added", "Changed", "Deprecated", "Removed", "Fixed", "Security")
+ORIGIN = "refs/remotes/origin"
 
 
 def expected_name(branch: str) -> str:
@@ -48,18 +50,55 @@ def added(base: Path, head: Path) -> list[str]:
     return [name for name in files if not (base / name).is_file()]
 
 
+def git(tree: Path, *args: str) -> bytes:
+    """Return what one git command prints in the tree, or raise when git refuses it."""
+    result = subprocess.run(["git", "-C", str(tree), *args], capture_output=True)
+    if result.returncode:
+        raise ValueError(f"git {' '.join(args)} failed in {tree}: {result.stderr.decode(errors='replace').strip()}")
+    return result.stdout
+
+
+def tip(head: Path, ref: str, name: str) -> bytes | None:
+    """Return the file at this path on the ref's tip, or None when the tip carries no such file."""
+    listed = git(head, "ls-tree", "-z", ref, "--", name).split(b"\t")[0].split()
+    return git(head, "cat-file", "blob", listed[2].decode()) if listed[1:2] == [b"blob"] else None
+
+
+def inherited(base: Path, head: Path, names: Sequence[str]) -> set[str]:
+    """Return the named fragments the head carries unchanged from the tip of an unmerged origin branch it has merged.
+
+    Only the origin branch a fragment is named for vouches for it, so refs at the branch's own commits never vouch for
+    the branch's own fragments. Without git in both trees no fragment is inherited.
+    """
+    if not names or not (base / ".git").exists() or not (head / ".git").exists():
+        return set()
+    revision = git(base, "rev-parse", "HEAD").decode().strip()
+    merged = git(head, "for-each-ref", "--merged", "HEAD", "--no-merged", revision, "--format=%(refname)", ORIGIN)
+    tips: dict[str, list[str]] = {}
+    for ref in merged.decode().split():
+        tips.setdefault(expected_name(ref.removeprefix(f"{ORIGIN}/")), []).append(ref)
+    return {
+        name for name in names if any(tip(head, ref, name) == (head / name).read_bytes() for ref in tips.get(name, []))
+    }
+
+
 def grade(base: Path, head: Path, branch: str, required: bool) -> tuple[list[str], list[str]]:
-    """Return added fragments and problems for naming, new or changed headings, and missing requirements."""
+    """Return added fragments and problems for naming, new or changed headings, and missing requirements.
+
+    A fragment inherited unchanged from an unmerged dependency branch is neither added nor graded.
+    """
     if not branch:
         raise ValueError("no branch name was given, so the check cannot name the fragment a pull request adds")
     expected = expected_name(branch)
     fragments = added(base, head)
+    carried = inherited(base, head, [name for name in fragments if name != expected])
+    fragments = [name for name in fragments if name not in carried]
     problems: list[str] = []
     for path in sorted((head / FOLDER).rglob("*.md"), key=Path.as_posix):
         if not path.is_file() or path == head / FOLDER / "README.md":
             continue
         name = path.relative_to(head).as_posix()
-        if name not in fragments and path.read_bytes() == (base / name).read_bytes():
+        if name in carried or (name not in fragments and path.read_bytes() == (base / name).read_bytes()):
             continue
         if name in fragments and name != expected:
             problems.append(f"{name}: a pull request from the branch {branch} adds its fragment as {expected}")
