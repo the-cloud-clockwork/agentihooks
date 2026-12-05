@@ -718,26 +718,19 @@ class SQLiteLedgerRepository:
             return connection.execute(STORED, (slug,)).fetchone() is not None
 
     def get_document(self, slug: str) -> dict:
-        self._adopt(slug)
-        with self.connect() as connection, connection:
-            connection.execute(BEGIN)
-            return self._entry(connection, slug).mutable()
+        return self.current(slug).mutable()
 
     def current(self, slug: str) -> Entry:
         """The stored entry: its generation, text and a parsed copy that callers only read."""
         self._adopt(slug)
-        with self.connect() as connection, connection:
-            connection.execute(BEGIN)
-            return self._entry(connection, slug)
+        with self._prepared(slug) as (_, entry):
+            return entry
 
-    def encoded_view(self, slug: str, view) -> str | bytes:
+    def encoded_view(self, slug: str, view: Callable[[dict], str | bytes]) -> str | bytes:
         """view(state) of the stored ledger, built once per generation and keyed by view, so view is a module
         level function that never changes the state it reads. Builds run one at a time under VIEW_BUILD, since each
         holds a whole encoded copy of a ledger, so a view must not call encoded_view."""
-        self._adopt(slug)
-        with self.connect() as connection, connection:
-            connection.execute(BEGIN)
-            entry = self._entry(connection, slug)
+        entry = self.current(slug)
         if view not in entry.views:
             with VIEW_BUILD:
                 if view not in entry.views:
