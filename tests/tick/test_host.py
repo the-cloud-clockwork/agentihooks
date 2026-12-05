@@ -23,7 +23,7 @@ from scripts.swarm import (
     timing,
 )
 from scripts.swarm.health import focus_unclaimed, order_waiting, ordering_dependencies, prompt_backlog, urgent_hold
-from scripts.tick import engine, registry
+from scripts.tick import engine, registry, sites
 from scripts.tick.deadline import Deadline
 from scripts.tick.step import Context, Domain
 from scripts.tick.steps import PASS, CallStep, actions, budgets, host
@@ -281,7 +281,7 @@ def test_the_relay_migrates_the_outbox_then_relays_live_agents_to_the_page(monke
     box: dict[str, Any] = {}
     runtime = SimpleNamespace(live_names=lambda: {"a"})
     state = _pass(box, store=store, inbox="inbox", judging={}, runtime=runtime)
-    found = actions(engine.run_group("wrapper relay", Context(_State(state), Deadline.after(60.0))))
+    found = actions(engine.run_group("wrapper relay", Context(sites._GraphView(state, box), Deadline.after(60.0))))
     assert found == []
     assert calls == [
         ("call", delivery.migrate_outbox, store, "sw", "inbox"),
