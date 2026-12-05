@@ -160,6 +160,7 @@ FLOORS: dict[str, Timing] = {
     "thin task pass": Timing(LIGHT_S, WIDE_S),
     "hive drain notice": Timing(LIGHT_S, WIDE_S),
     "focus id push": Timing(LIGHT_S, CRITICAL_S),
+    "master loop": Timing(LIGHT_S, WIDE_S),
 }
 
 
