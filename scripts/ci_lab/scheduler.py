@@ -1292,7 +1292,7 @@ class Scheduler:
             return ended
         head = origins[run]["head"]
         kept = {origin["head"] for live, origin in origins.items() if live not in gone}
-        dropped = [] if head in kept else rerun_rows.dropped(self.queue, self.objects, head, self.queue.drop)
+        dropped = [] if head in kept else self._drop_pending(head, self.queue.drop)
         for each in gone:
             self._forget(each)
         if not stay:
@@ -1521,7 +1521,7 @@ class Scheduler:
             gone.update(ejected)
         kept = {origin["head"] for run, origin in origins.items() if run not in gone}
         for run, (repo, head) in sorted(gone.items()):
-            dropped = [] if head in kept else rerun_rows.dropped(self.queue, self.objects, head, self.queue.drop)
+            dropped = [] if head in kept else self._drop_pending(head, self.queue.drop)
             self._forget(run)
             reason = (
                 f"{head} merged while the {CLASSES[Priority.QUEUE]} class is shed"
@@ -1572,7 +1572,7 @@ class Scheduler:
         kept = {origin["head"] for run, origin in origins.items() if run not in gone}
         units: defaultdict[str, int] = defaultdict(int)
         for run, (repo, head) in sorted(gone.items()):
-            dropped = [] if head in kept else rerun_rows.dropped(self.queue, self.objects, head, self.queue.drop)
+            dropped = [] if head in kept else self._drop_pending(head, self.queue.drop)
             self._forget(run)
             units[repo] += len(dropped)
             reason = f"{head} is no open pull request head or plant head of {repo}"
@@ -1608,7 +1608,7 @@ class Scheduler:
         kept = {origin["head"] for run, origin in origins.items() if run not in gone}
         dropped = 0
         for run, head in sorted(gone.items()):
-            dropped += 0 if head in kept else len(rerun_rows.dropped(self.queue, self.objects, head, self.queue.drop))
+            dropped += 0 if head in kept else len(self._drop_pending(head, self.queue.drop))
             self._forget(run)
         return [stale_heads.unbranched(len(waiting), len(gone), dropped)] if waiting or gone else []
 
@@ -1772,7 +1772,7 @@ class Scheduler:
             if old.required != list(_frame_required(old.tier, _scope(old))):
                 return self._replace_frame(old)
             return {}
-        dropped = set(rerun_rows.dropped(self.queue, self.objects, old.head, self.queue.supersede))
+        dropped = set(self._drop_pending(old.head, self.queue.supersede))
         old.superseded = True
         for slot in old.units.values():
             if slot.held:
@@ -1965,6 +1965,11 @@ class Scheduler:
             self.objects.write_once(flakes_path(verdict.kind, verdict.key), rows.encode())
         if report.get("outside") and state.manifest:
             note_outside(self.objects, state.repo, state.manifest, job.unit.members, report["outside"])
+
+    def _drop_pending(self, head: str, drop: Callable[[str], list[str]]) -> list[str]:
+        """Drop the head's pending jobs through drop, a queue drop or supersede, removing the kept flake rows of each
+        dropped test job that ran again; return the dropped jobs."""
+        return rerun_rows.dropped(self.queue, self.objects, head, drop)
 
     def _uploaded(self, job: Job) -> tuple[dict[str, Any], bytes] | None:
         """Return the report and log a finished job's worker uploaded, the log empty when it uploaded none; None
