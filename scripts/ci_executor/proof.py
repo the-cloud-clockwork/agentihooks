@@ -1,6 +1,6 @@
 from typing import Any
 
-from scripts.ci_branch_lanes import LANE
+from scripts.ci_branch_lanes import GROUP
 
 from . import recipe
 from .steps import render_steps
@@ -59,10 +59,8 @@ def proof_contract() -> dict[str, Any]:
         },
         "permissions": {"contents": "read"},
         "concurrency": {
-            "group": "${{ github.workflow == 'Native executor recipe proof' && "
-            + LANE
-            + " || format('executor-recipes-{0}', github.run_id) }}",
-            "queue": "${{ github.workflow == 'Native executor recipe proof' && 'max' || 'single' }}",
+            "group": GROUP,
+            "queue": "max",
             "cancel-in-progress": False,
         },
         "jobs": {
