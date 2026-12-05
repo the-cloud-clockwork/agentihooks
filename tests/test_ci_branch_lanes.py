@@ -1600,6 +1600,56 @@ def test_target_with_head_events_keeps_lane_validation(triggers: dict[object, ob
     assert lanes.problems(workflow) == ["job replay has no shared hosted lane concurrency group"]
 
 
+TARGET_ONLY = [
+    "pull_request_target",
+    ["pull_request_target"],
+    {"pull_request_target": None},
+    {"pull_request_target": {"types": ["opened", "edited"]}},
+]
+OFF_LANE = ["job new_job has no shared hosted lane concurrency group"]
+
+
+def _target_head(key: object = "on", trigger: object = "pull_request_target") -> dict[object, object]:
+    return {
+        "name": "Replay",
+        key: trigger,
+        "concurrency": {"group": "changed", "cancel-in-progress": True},
+        "jobs": {"new_job": {"runs-on": "ubuntu-latest"}},
+    }
+
+
+@pytest.mark.feature("branch-lanes-trust-target-base")
+@pytest.mark.parametrize("key", ["on", True])
+@pytest.mark.parametrize("trigger", TARGET_ONLY)
+def test_a_new_target_only_workflow_with_an_off_lane_job_is_refused(key: object, trigger: object) -> None:
+    assert lanes.problems(_target_head(key, trigger), None) == OFF_LANE
+
+
+@pytest.mark.feature("branch-lanes-trust-target-base")
+@pytest.mark.parametrize("key", ["on", True])
+@pytest.mark.parametrize("trigger", TARGET_ONLY)
+def test_a_workflow_target_only_on_both_sides_is_trusted(key: object, trigger: object) -> None:
+    baseline = {**_target_head(key, trigger), "concurrency": {"group": "protected", "cancel-in-progress": True}}
+    assert lanes.problems(_target_head(), baseline) == []
+
+
+@pytest.mark.feature("branch-lanes-trust-target-base")
+@pytest.mark.parametrize(
+    "triggers",
+    [
+        {"on": "push"},
+        {"on": {"workflow_dispatch": None}},
+        {True: ["pull_request"]},
+        {"on": {"pull_request_target": None, "push": None}},
+        {"on": "pull_request_target", True: "pull_request_target"},
+    ],
+)
+def test_a_base_copy_on_other_events_with_a_target_only_head_is_graded(triggers: dict[object, object]) -> None:
+    head = _target_head()
+    baseline = {**triggers, "name": "Replay", "concurrency": head["concurrency"], "jobs": head["jobs"]}
+    assert lanes.problems(head, baseline) == OFF_LANE
+
+
 @pytest.mark.feature("branch-lanes-preserve-target-grades")
 @pytest.mark.parametrize(
     ("trigger", "expected"),
