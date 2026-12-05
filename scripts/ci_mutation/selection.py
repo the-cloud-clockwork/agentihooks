@@ -10,7 +10,7 @@ import tempfile
 import traceback
 from collections import Counter
 from pathlib import Path
-from time import process_time
+from time import monotonic, process_time
 from types import ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -24,12 +24,13 @@ from scripts.ci_mutation.mutant_shards import shard_names, shard_tests
 from scripts.ci_mutation.probe import SHARD_PLAN, read_probe_results, reuse_kills
 from scripts.ci_mutation.report import mutation_lines
 from scripts.ci_mutation.scope import selects, test_file
-from scripts.ci_mutation.stats import split_key, write_part
+from scripts.ci_mutation.stats import read_shared, split_key, write_part
+from scripts.ci_mutation.stats_cache import phase
 from scripts.ci_mutation.stats_dependencies import records_within
 from scripts.ci_mutation.timeouts import retry_timeouts
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
 
     from libcst import Module
     from libcst.metadata import MetadataWrapper
@@ -39,6 +40,7 @@ if TYPE_CHECKING:
 GROUP = re.compile(r"xdist_group\(\s*(?:name\s*=\s*)?[\"']([^\"']+)[\"']")
 # This group only loads fakeredis once per xdist worker; it guards no shared resource.
 IMPORT_GROUPS = {"fakeredis"}
+STARTED = monotonic()
 
 
 def changed_mutations(
@@ -491,15 +493,17 @@ def run_stats_buckets(runner, test_runner, shards: list[list[str]], work: Path) 
     return results
 
 
-def apply_stats(runner, results: list[dict]) -> None:
+def apply_stats(runner: Any, results: Iterable[dict]) -> None:
+    cpu = []
     for result in results:
         for function, tests in result["tests"].items():
             runner.mutmut.tests_by_mangled_function_name[function].update(tests)
         runner.mutmut.duration_by_test.update(result["durations"])
+        cpu.append(result["cpu"])
     if not any(runner.mutmut.tests_by_mangled_function_name.values()):
         print("failed to collect stats: no selected test reaches a mutated function", flush=True)
         raise SystemExit(1)
-    runner.mutmut.stats_time = sum(result["cpu"] for result in results)
+    runner.mutmut.stats_time = sum(cpu)
     runner.save_stats()
 
 
@@ -520,7 +524,7 @@ def shard_collector(collect, shard: tuple[int, int]):
     return collect_shard_mutants
 
 
-def collect_file_stats(runner, test_runner, files: list[str], workers: int, work: Path) -> list[dict]:
+def collect_file_stats(runner: Any, test_runner: Any, files: list[str], workers: int, work: Path) -> list[dict]:
     def collect(chosen):
         buckets = stats_shards(work, chosen, workers) if chosen else []
         return run_stats_buckets(runner, test_runner, buckets, work)
@@ -538,7 +542,10 @@ def collect_file_stats(runner, test_runner, files: list[str], workers: int, work
             test_runner._pytest_add_cli_args,
             collect,
         )
-    return collect(files)
+    started = monotonic()
+    results: list[dict[str, Any]] = collect(files)
+    phase("test run", started)
+    return results
 
 
 def collect_stats_with_flake_ledger(
@@ -570,7 +577,7 @@ def load_or_collect_stats(runner: Any, test_runner: Any, paths: list[str], mode:
             output.with_name(f"flakes-{int(stats[2])}.jsonl").write_text("")
         raise SystemExit(0)
     if mode == "reuse":
-        apply_stats(runner, json.loads(Path(stats[0]).read_text()))
+        apply_stats(runner, read_shared(Path(stats[0])))
         return
     # mutmut resolves source paths against the working directory on every hit; tests may change it.
     config = runner.Config.get()
@@ -579,6 +586,7 @@ def load_or_collect_stats(runner: Any, test_runner: Any, paths: list[str], mode:
     workers = worker_count(len(os.sched_getaffinity(0)))
     try:
         if mode == "collect":
+            phase("mutant generation", STARTED)
             output, key, index, total = Path(stats[0]), stats[1], int(stats[2]), int(stats[3])
             files = config.pytest_add_cli_args_test_selection
             if total > 1:

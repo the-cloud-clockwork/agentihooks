@@ -34,13 +34,16 @@ agentihooks hive add ssh://worker@lab-vm:22 \
 agentihooks hive install          # user service that runs agentihooks hive run
 ```
 
-- `hive add <ssh target> --url <url> [--redis-url URL]` names the hive after its machine, the target's host: the
-  first add of a host gives it the lowest free name `swarm-hive-001`, `swarm-hive-002` and so on, kept in the Redis
-  hash `agentihooks-hive:machines`, and every later add of that host reuses the name. A typed label is refused. It
+- `hive add <ssh target> --url <url> [--redis-url URL]` names the hive after its machine, the target's host and SSH
+  port, where a missing port and port 22 are the same machine: the first add of a machine gives it the lowest free
+  name `swarm-hive-001`, `swarm-hive-002` and so on, kept in the Redis hash `agentihooks-hive:machines`, and every
+  later add of that machine reuses the name. A typed label is refused. It
   refuses unless the local hive record has `ui=yes`, with
   `hive add refused: hive <id> is headless; only a UI hive adds machines`. One machine runs one hive: a herdr machine
-  already saved on the same host under another label refuses the add with
-  `<host> already runs hive <label>; one machine runs one hive, so grow it with more max agents`. When a hive member
+  already saved on the same host and SSH port under another label refuses the add with
+  `<host> already runs hive <label>; one machine runs one hive, so grow it with more max agents`, where `<host>`
+  carries `:<port>` for a port other than 22, and a bracketed IPv6 host reads `[<host>]:<port>`. Hives that share one
+  node address on different SSH ports are separate machines. When a hive member
   already carries the label, the add keeps that member, saves the herdr entry again if it is gone, and mints and
   delivers nothing: `--url` and `--redis-url` are ignored, and its `added <target> to herdr as <label>` line means
   the herdr entry is saved, not that a credential was delivered. `hive remove` is the only way a machine's member is
@@ -159,7 +162,7 @@ reads that invite file and posts to `/hive/refresh`. Neither restores a join end
 | Symptom | Check | Fix |
 |---|---|---|
 | `hive add refused: hive <id> is headless; only a UI hive adds machines` | `agentihooks hive show <id>`, the `ui` field | Run `hive add` on the UI hive. |
-| `<host> already runs hive <label>; one machine runs one hive` | `herdr machine list --json` for another label on the same host | Raise that hive's max agents with `agentihooks hive set`, or `hive remove` it first. |
+| `<host> already runs hive <label>; one machine runs one hive` | `herdr machine list --json` for another label on the same host and SSH port | Raise that hive's max agents with `agentihooks hive set`, or `hive remove` it first. |
 | `herdr exited 1: <stderr>` while `ssh <target>` works | Whether `HOME` differs from the passwd home | Put the host in the passwd home's `~/.ssh/config`; herdr's health check calls ssh without `-F`. |
 | `ssh exited 255: <stderr>` | `ssh -o BatchMode=yes <target> true` | Fix the key or host key so ssh logs in with no prompt. The minted member was revoked; rerun `hive add`. |
 | `added ... to herdr` but the machine has no `hive.env` | Whether a member already carried the label | The add kept that member and delivered nothing; `hive remove <id>`, then `hive add`. |
@@ -637,6 +640,7 @@ granting each key Redis refused until all five passed gave the list.
 | `agentihooks swarm <slug> wait --on ...` | The prerequisite wait record `swarm:<slug>:prerequisite-waits`, which it clears and writes. A wait without `--on` writes only below the member's own hive key. |
 | `agentihooks swarm <slug> block` | The same claim release, agent records and seat exit mark as `done`, plus `swarm:<slug>:dev-red` and, for a stacked prerequisite, `prerequisite-waits`. |
 | `agentihooks swarm <slug> learned` | The seat's learned notes `seat:<seat>:learned`. |
+| `agentihooks instructions register` | The register's namespace vectors `instruction-register:<namespace>` and their checkpoints `instruction-register:<namespace>:registrations`. |
 | `agentihooks swarm <slug> expert complete` | The expert lineage record `swarm:<slug>:expert-lineages`, the running set `expert-running`, the kept proof `expert-proofs` and the closing set `expert-closing`. The lineage sequence, the saved missions and the launch count stay refused. |
 | A refused execution record write | The identity conflict counter, kept in `swarm:state:counters:*`. |
 
@@ -1508,7 +1512,15 @@ the smaller of the five hour and week percentage left, at least the band in
 [Claude account load balancing](load-balancing.md) and at most the ceiling, which wins when set below the band. An
 account at 96% of both windows left reports 11; one with under 10% of its five hour window left keeps the band's 2;
 under 5% of either window it reports 0. Worker admission under a hive or cluster spawn backend reads every Claude
-row this way, interactive slots included. Launches routed by one machine's own processes keep the band.
+row this way, interactive slots included. The hive's own worker spawn reads the same cap: `session_bands.worker_cap`
+is the one computation, and the lane spokes and the order consumer spawn through `capacity.worker_accounts`, so the
+hub never admits a seat the hive spawn refuses. Launches routed by one machine's own processes keep the band.
+
+When a hive spawn is still refused as unavailable, the spoke gives the claim back with the refusal. The hub then holds
+that task off that hive until the hive's reported caps or session counts change or an agent of the swarm that had
+started ends, for at most a day. Another task's refused give back retires an agent that never started, so it lifts no
+hold and two refused tasks never wake each other. A held offer stays queued for the other hives; other tasks, such as
+a preempted task's successor taking its own freed seat, and a give back without a refusal are admitted at once.
 
 #### Closed and draining accounts get no hive agent
 
@@ -3320,6 +3332,53 @@ pass while the hive's report still shows the pane ended or the engineer gone. On
 on as in [Which exits are resumed](#which-exits-are-resumed): a hub resume when every resume check passes, else the
 engineer is dropped, its slot and claim return and its task reopens.
 
+#### The exit hold record
+
+The hub keeps each decision the `lifecycle` reactor takes on an exit in the Redis hash
+`agentihooks:swarm:<slug>:exit-holds`, one field per exit named `<execution>:<generation>`. The record names the
+agent, its task, its hive, the execution and its generation, and lists the hold spans, each with its check, when it
+began and when it released. It lives apart from the hive reports and the hub pods, so a held exit stays explained
+after a hive rewrites its report or a hub pod is replaced.
+
+| Check in the record | Where it comes from |
+|---|---|
+| `outage resume pending` | Check 2 in [Which exits the hub holds](#which-exits-the-hub-holds) |
+| `open <kinds> outage` | Check 7, naming every open shared record kind in alphabetical order, as in `open ledger, redis outage` |
+| `resume order unanswered` | [The resume order](#the-resume-order): ordered, no answer yet, less than 30 minutes after the exit that ordered it |
+| `resume order done` | The resume order: answer `done` |
+| `exit predates its resume` | The resume order: an exit observed before the resumed pane's launch time |
+
+- The same check on a later reading writes nothing, so a span keeps the time it began. A different check releases
+  the open span and opens its own. A reading that no longer holds the exit releases the open span once.
+- An exit no check ever held writes no record.
+- A span opens only for an agent the swarm still lists. A decision for an agent it no longer lists releases the open
+  span and opens none.
+- A release never ends before its span began: it takes the later of the release time and the span's begin. A hold
+  another hub pod notes during a reconciler pass can begin after the pass time, and its release then ends when it
+  began.
+- Each five minute hub reconciler pass also releases, at the pass time, every open span whose agent the swarm no
+  longer lists.
+  Two hub pods can decide the same exit at once, because the `lifecycle` and `reconciler` reactors hold separate
+  leases. A decision one pod took while an outage was open can land after the other pod released the hold and
+  dropped the agent, and no later reading of that exit reaches it.
+- A hub reconciler pass also releases the open span, at the pass time, once the hive's report shows the agent's
+  execution generation in a live pane, among the executions the hive hosts or, for a hub admitted agent, those it was
+  admitted to run. The report counts only when it was observed after the agent's launch and its start event and
+  within the last pass interval. This releases an `exit predates its resume` span once the resumed pane runs.
+- Each write keeps the hash at 100 exits (`ROWS`) by dropping the exits whose latest span released longest ago. An
+  exit with an open span is never dropped, so open spans can take the hash past 100.
+
+`agentihooks swarm <slug> status` prints one line per open span and per span released within the last day
+(`DAY_MS`), ordered by when it began:
+
+```text
+exit held  <agent>  task <task>  hive <hive>  <check>  since <HH:MM> UTC  <minutes> minutes
+exit hold released  <agent>  task <task>  hive <hive>  <check>  <HH:MM> to <HH:MM> UTC
+```
+
+The feature map entries `hub-exit-hold-record`, `hub-exit-hold-release-on-drop` and
+`hub-exit-hold-release-on-live-pane` list the regression tests.
+
 #### Inbox wakes during an outage
 
 The hub's `inbox-wake-expiry` reactor reads the same share each time a wake deadline expires:
@@ -3393,6 +3452,13 @@ redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" HGET 'agentihooks:swarm:<slug>:outag
 
 # Stale shares the hub read
 kubectl -n <namespace> logs deployment/agentihooks-swarm-hub | grep 'outage share of'
+
+# Held exits with the check that holds each, and holds released within the day
+agentihooks swarm <slug> status | grep -E '^exit (held|hold released)'
+
+# One exit's hold spans
+redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" HGET 'agentihooks:swarm:<slug>:exit-holds' '<execution>:<generation>'
+# {"agent": "engineer@<code>-<n>", "task": "<task>", "hive": "<hive>", "execution": "<execution>", "generation": 1, "holds": [{"check": "open provider outage", "began_at": 1795035000000, "released_at": null}]}
 ```
 
 The feature map entry `events-outage-hold-hub-agents` lists the regression tests for this path.
@@ -5395,6 +5461,17 @@ helm template proof deploy/helm/agentihooks-swarm -f my-hives.yaml \
 
 No output means every worker hive in the release can schedule on any node. The chart's other components set their
 own affinity in their own values keys; a match the grep shows outside a `-worker-hive` Deployment is theirs.
+
+`workers.priorityClassName` sets the `priorityClassName` of every hive pod, and a `workers.hives` entry inherits it or
+names its own. It must name a PriorityClass that already exists in the cluster, or the API server refuses the pod.
+Empty, the default, the pod carries no `priorityClassName` and the chart renders as before. No other workload takes it.
+
+The swarm control pods take their own values: `ledger.priorityClassName`, `controller.priorityClassName`,
+`hub.priorityClassName`, `api.priorityClassName`, `redis.priorityClassName`, `githubWebhook.priorityClassName` and
+`hive.join.priorityClassName`. Each sets the `priorityClassName` of its component's pod and of no other, so a cluster
+can rank the ledger, the controller and the services beside them above CI runners. The same rules hold: the class must
+already exist, and empty, the default, leaves the pod without one. The auth Deployment, off by default behind
+`auth.enabled`, has no such value and always renders without a class.
 
 **Raising agents step by step.** Raise `maxAgents` on one hive at a time, so each step proves the new agents launch
 before the next one:

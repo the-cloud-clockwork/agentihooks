@@ -9,6 +9,7 @@ from tests.swarm_ledger.ledger_page import page_source
 VOID = {"meta", "input", "br", "img", "hr", "link", "path"}
 SECTIONS = {
     "Original sources": False,
+    "Operator orders": True,
     "Priorities": False,
     "Plan phases": True,
     "Swarm tasks": False,
@@ -76,10 +77,7 @@ SWARM_PANELS = {
     "overlays-fold",
     "agents-fold",
     "handoff-fold",
-    "recovery-fold",
     "context-fold",
-    "freeze-fold",
-    "architecture-fold",
 }
 DESIGN = Path(__file__).resolve().parents[2] / "DESIGN.md"
 

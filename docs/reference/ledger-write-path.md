@@ -26,7 +26,7 @@ warm ledger writer that runs the same route code for every client on that host; 
 
 | Writer | Path | Judged as |
 |---|---|---|
-| `agentihooks ledger` commands, `LedgerClient`, the stop hook, proof ledgers, uploads, outbox replays | This host's warm writer socket first, else in process: `scripts.swarm_ledger.ledger.client(slug)`, which returns `scripts.tick.adapters.database_ledger.client` | The pinned agent, or the swarm's own service for service writes |
+| `agentihooks ledger` commands, `LedgerClient`, the stop hook, proof ledgers, uploads, outbox replays | This host's warm writer socket first, else in process: `scripts.swarm_ledger.ledger.client(slug)`, which returns `scripts.tick.adapters.writer_client.client` | The pinned agent, or the swarm's own service for service writes |
 | The tick pass and the tick ledger port | In process, inside `database_ledger.acting("")`, even when a writer listens | The swarm's own service |
 | The hub admission claim and its release | In process; the hub sets no swarm or agent name | The swarm's own service |
 | The controller's hosted ledger | In process, inside `database_ledger.acting("")` | The swarm's own service |
@@ -40,9 +40,10 @@ contacted. A refusal comes back as the HTTP error the service would have sent, s
 
 ### The warm writer socket
 
-`database_ledger.client(base, timeout)` builds a `ResourceClient` whose transport is `database_ledger.routed` bound to
-the client timeout. Each request tries this host's warm writer first, the `agentihooks ledger writer serve` process on
-`ledger-writer.sock` in the agentihooks home, which answers with the same route code as the caller it names:
+`writer_client.client(base, timeout)` builds a `ResourceClient` whose transport is `writer_client.routed` bound to
+the client timeout; `database_ledger` imports the client back under the same name. Each request tries this host's warm
+writer first, the `agentihooks ledger writer serve` process on `ledger-writer.sock` in the agentihooks home, which
+answers with the same route code as the caller it names:
 
 | Case | What the client does |
 |---|---|
@@ -54,12 +55,17 @@ the client timeout. Each request tries this host's warm writer first, the `agent
 `database_ledger.request` itself never opens the socket, so the controller's hosted ledger and the writer always
 answer in process.
 
+`scripts.tick.adapters.writer_client` imports neither the ledger API service, the ledger server nor
+`database_ledger` at load; `routed` imports `database_ledger` only to run a request in process. A command line write
+that the writer answers therefore loads none of them. jsonschema and jwt still load on that path, through
+`ResourceClient`'s request schemas and the ledger command's authority module.
+
 ### Parity with the in-process call
 
 `tests/swarm_ledger/test_warm_writer_parity.py` holds the warm writer to the in-process answer for each refusal and
 audit effect in the tables below. Each case creates two ledgers from the same content in one store and sends the
 same request twice: to the first ledger in process through `database_ledger.replied`, the route call the in-process
-transport makes, and to the second over the socket through `warm_writer.ask` to a `warm_writer.serve` thread. It then
+transport makes, and to the second over the socket through `writer_client.ask` to a `warm_writer.serve` thread. It then
 requires both to match on:
 
 - What the caller got: the status and decoded body, or the error class and message the request raised.
@@ -290,6 +296,7 @@ ledger server, every other method to the API service.
 |---|---|---|---|
 | Compose stack from `agentihooks swarm init` | nginx service `front` on `${SWARM_BIND:-127.0.0.1}:${SWARM_PORT:-8765}` | `${SWARM_LEDGER_SCHEME:-http}://swarm:8765` | `http://api:8766` |
 | Local ledger Compose file `deploy/compose/ledger.yaml` | nginx service `front` on `127.0.0.1:${LEDGER_PORT:-8765}`, host network | `127.0.0.1:${LEDGER_READ_PORT:-18765}` | `127.0.0.1:${LEDGER_API_PORT:-8766}` |
+| Workstation stack adopted with `agentihooks swarm init --adopt` (adopt overlay) | nginx service `front` on `127.0.0.1:8765`, host network | `127.0.0.1:18765` | `127.0.0.1:8766` |
 | `agentihooks-swarm` chart | Traefik `IngressRoute` `<fullname>-api` on `api.publicRoute.host` | The existing ledger ingress | `<fullname>-api` port `http` for `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS` |
 
 Clients never use the front for writes; only the browser does. A smoke check of the front must read and write
@@ -361,6 +368,18 @@ default address. For the shared ledger folder the ledger server's own address is
 so both services admit that value. Its upstreams are loopback addresses rather than names, so it needs no
 `resolver` line.
 
+### Adopted workstation stack
+
+`agentihooks swarm init --adopt` adds `deploy/compose/adopt.yaml` to the stack, and the overlay runs the same three
+services on the host network from the adopted checkout: `swarm` (the ledger server) on its read port 18765, `api` on
+8766 and `front` on 8765, the shared folder's fixed address, rendering `deploy/compose/ledger-local-front.conf.template`.
+
+The adopted ledger serves the shared ledger folder, whose address is pinned to 8765 whatever `LEDGER_PORT` says. The
+ledger server therefore binds `LEDGER_READ_PORT` when it is set and keeps 8765 as its own address for links, the
+shared server identity and the `Host` check. It also admits `127.0.0.1`, `localhost` and `LEDGER_HOST` on the read
+port, so the `swarm` health check, a `GET /healthz` sent to the read port, answers `200` instead of waiting on the
+front. Without `LEDGER_READ_PORT` the ledger server binds and admits only its own address, as before.
+
 ## Helm chart configuration
 
 The chart's `api` block deploys the API service. It renders only when `api.enabled` is true and `hiveOnly` is false.
@@ -378,6 +397,7 @@ The chart's `api` block deploys the API service. It renders only when `api.enabl
 | `api.publicRoute.serversTransportName` | `""` | A Traefik `ServersTransport`, for example one that trusts the ledger certificate |
 | `api.publicRoute.tls` | `{}` | The route's `tls` block |
 | `api.affinity`, `api.tolerations` | `{}`, `[]` | Pod scheduling |
+| `api.priorityClassName` | `""` | The pod's PriorityClass; empty renders none |
 | `api.resources` | requests cpu `50m`, memory `256Mi`, ephemeral storage `64Mi`; limits memory `1Gi`, ephemeral storage `256Mi` | Container resources |
 
 The API container runs `python -m scripts.swarm_ledger.api_service --serve` with `LEDGER_API_HOST=0.0.0.0`,
@@ -447,12 +467,13 @@ resolution](deployment-modes.md#client-mode-resolution)).
 | `tests/swarm_ledger/test_ledger_write_cutover.py` | The hub claim and release land in the store with no ledger server request; a stale hub claim is refused by the route; the ledger server answers `POST`, `PUT`, `PATCH` and `DELETE` with `501`; every write hook of the read only ledger server refuses with `405`; a hosted hub without the shared database refuses to start |
 | Feature map entry `swarm-ledger-api-writes` | The behaviour, its operator words and its tests; its Semgrep rule `feature-ledger-api-writes` holds `client` to the warm writer first transport, `partial(routed, timeout)`, and the hub's database check |
 | `tests/tick/test_database_ledger_writer_route.py` | A request goes to a listening writer; an absent or refusing socket runs it in process; a lost reply after send raises `TimeoutError` with the route code never called; a writer refusal raises the in-process HTTP error; a tick pass stays in process and journals while a writer listens |
+| Feature map entry `ledger-slim-write-client`, `tests/swarm_ledger/test_writer_client.py` | A write through `ledger.client(slug)` goes to a listening writer as the caller with the worktree header and never runs in process; a fresh interpreter that sends one such write leaves the ledger API service, the ledger server and `database_ledger` unloaded |
 | `tests/swarm_ledger/test_warm_writer_parity.py` | Each listed refusal and audit effect, and the revision conflict retry, answer and leave rows alike over the warm writer socket and in process, on SQLite and on shared Postgres in the `Writer lock` workflow; see [Parity with the in-process call](#parity-with-the-in-process-call) |
 | Feature map entry `ledger-warm-writer` | The warm writer's behaviour and its tests: the socket tests in `tests/swarm_ledger/test_warm_writer.py` and the refusal, retry and audit effect parity tests; the Postgres only writer floor parity test carries no feature marker |
 | Feature map entry `compose-api-health-and-front-proxy` | The API service answers a health probe sent to its own loopback port (`test_the_api_service_answers_a_health_probe_sent_to_its_own_loopback_port`); every front config forwards `Host $http_host` and never `$host` (`test_the_front_forwards_the_host_the_client_sent_with_its_port`); both Compose front configs resolve `swarm` and `api` through `127.0.0.11` (`test_the_front_resolves_the_swarm_and_api_names_through_the_compose_dns_at_request_time`) |
-| Feature rule `feature-tick-database-ledger` | The tick route acts as `database_ledger.acting("")`, the tick ledger port builds its client with `ledger.client`, and `ledger.client` returns the in-process client with no other path |
+| Feature rule `feature-tick-database-ledger` | The tick route acts as `database_ledger.acting("")`, the tick ledger port builds its client with `ledger.client`, and `ledger.client` returns `writer_client.client` with no other path |
 | Rule `ledger-server-reads-only` | No `do_POST`, `do_PUT`, `do_PATCH` or `do_DELETE` in the ledger server module, whether defined, assigned or set with `setattr`, and no `setattr` under a computed name there |
-| Rule `ledger-client-in-process` | No `ResourceClient` anywhere in the tree without a transport, by keyword or position, and none with `transport=None`; the warm writer first transport of `database_ledger.client` is the one transport beside the in-process one |
+| Rule `ledger-client-in-process` | No `ResourceClient` anywhere in the tree without a transport, by keyword or position, and none with `transport=None`; the warm writer first transport of `writer_client.client` is the one transport beside the in-process one |
 | Incident rule `ledger-write-switch` | No `database_ledger.serving()` or `database_ledger.scoped(...)` under `scripts/` or `hooks/`: no switch to the ledger server |
 
 `ledger-server-reads-only` and `ledger-client-in-process` run in the whole tree scan from

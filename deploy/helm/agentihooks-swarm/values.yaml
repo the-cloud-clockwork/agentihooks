@@ -27,6 +27,7 @@ hive:
       trustedOperator: ""
     affinity: {}
     tolerations: []
+    priorityClassName: ""
     ingressFrom: []
     resources:
       requests:
@@ -51,6 +52,7 @@ ledger:
               - key: anton.io/capacity-type
                 operator: DoesNotExist
   tolerations: []
+  priorityClassName: ""
   port: 8765
   publicUrl: ""
   # Extra host:port names the ledger answers, such as the internal address hives reach when publicUrl is the public route.
@@ -62,8 +64,11 @@ ledger:
   persistence:
     size: 1Gi
     storageClassName: ""
+  cache:
+    sizeLimit: 512Mi
   env: {}
-  # Secret env only the ledger container reads, such as the shared database URL workers must never hold.
+  # Secret env the ledger and API containers read. swarm.databaseEnv copies its shared database URL, and no other
+  # entry, into the controller, hub and worker containers, and into a worker hive unless workers.envFromSecrets is set.
   secretEnv: []
   resources:
     requests:
@@ -71,7 +76,7 @@ ledger:
       memory: 512Mi
       ephemeral-storage: 64Mi
     limits:
-      memory: 2Gi
+      memory: 2560Mi
       ephemeral-storage: 256Mi
 
 api:
@@ -79,6 +84,7 @@ api:
   replicas: 1
   affinity: {}
   tolerations: []
+  priorityClassName: ""
   port: 8766
   env: {}
   secretEnv: []
@@ -132,6 +138,7 @@ redis:
     limits:
       memory: 512Mi
       ephemeral-storage: 256Mi
+  priorityClassName: ""
 
 controller:
   # Above 1, one replica runs passes and the others stand by, rolling out with one ready and a disruption budget.
@@ -145,6 +152,7 @@ controller:
               - key: anton.io/capacity-type
                 operator: DoesNotExist
   tolerations: []
+  priorityClassName: ""
   # Scheduler lease and slot store: redis or bus, the controller's configured NATS bus; empty follows AGENTIHOOKS_STATE_BACKEND.
   schedulerState: ""
   # Required with workers: the Kubernetes runtime creates worker Pods with this account's token.
@@ -205,6 +213,8 @@ controller:
   terminationGracePeriodSeconds: 300
   env:
     LANGFUSE_MCP_URL: ""
+    # The controller home dies with its pod, so an automatic swarm snapshot there restores nothing; a swarm's snapshot-minutes setting still takes them.
+    AGENTIHOOKS_SWARM_SNAPSHOT_MINUTES: "0"
   # Secret env only the controller container reads, unlike secretEnv; optional: true lets it start before the Secret exists.
   secretEnv: []
   # The terminal user CA private key: only that key of the Secret, a read only file on the controller container.
@@ -232,13 +242,15 @@ controller:
       limits:
         memory: 128Mi
         ephemeral-storage: 64Mi
+  cache:
+    sizeLimit: 512Mi
   resources:
     requests:
       cpu: 250m
-      memory: 128Mi
+      memory: 384Mi
       ephemeral-storage: 64Mi
     limits:
-      memory: 512Mi
+      memory: 1Gi
       ephemeral-storage: 256Mi
 
 # Event hub: reactors on the swarm event bus. Two replicas share each reactor's durable consumer; a singleton
@@ -258,19 +270,22 @@ hub:
               - key: anton.io/capacity-type
                 operator: DoesNotExist
   tolerations: []
+  priorityClassName: ""
   terminationGracePeriodSeconds: 30
   servingFile: /tmp/hub.serving
   env: {}
   # Secret keys as hub env, such as AGENTIHOOKS_BUS_CREDENTIALS for a NATS that signs its users:
   # [{name, secretName, key, optional}].
   secretEnv: []
+  cache:
+    sizeLimit: 512Mi
   resources:
     requests:
       cpu: 50m
-      memory: 128Mi
+      memory: 384Mi
       ephemeral-storage: 64Mi
     limits:
-      memory: 512Mi
+      memory: 1Gi
       ephemeral-storage: 256Mi
 
 # Auth service: issues signed tokens other services verify with AGENTIHOOKS_AUTH_KEY, a secret of at least 32 bytes
@@ -307,6 +322,7 @@ githubWebhook:
               - key: anton.io/capacity-type
                 operator: DoesNotExist
   tolerations: []
+  priorityClassName: ""
   env: {}
   resources:
     requests:
@@ -329,6 +345,9 @@ nats:
 workers:
   replicas: 0
   maxAgents: 20
+  sandboxProfiles:
+    seccomp: ""
+    apparmor: ""
   # A stopping hive takes no new agents and waits this long for its agents to finish before it exits.
   drainSeconds: 3600
   rollout:
@@ -403,6 +422,7 @@ workers:
   nodeSelector: {}
   affinity: {}
   tolerations: []
+  priorityClassName: ""
   # More hives in this release, one pod each, so an entry never sets replicas. Every entry needs a name and its own credentialSecret; its other
   # top level keys replace the workers keys above whole, so a hive with a homeVolume sets the complete source.
   hives: []

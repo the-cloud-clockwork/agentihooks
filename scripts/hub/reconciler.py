@@ -1,15 +1,16 @@
 import json
+import os
 import sys
 from collections.abc import Callable
 from dataclasses import asdict, replace
 from typing import Any
 
 from scripts.events.bus import Bus
-from scripts.events.config import BusConfig
+from scripts.events.config import BIND_ENV, BusConfig
 from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
 from scripts.hive import execution_events, execution_stop, presence, reports
-from scripts.hub import lease
+from scripts.hub import exit_holds, lease
 from scripts.hub.lifecycle import Lifecycle
 from scripts.hub.registry import Reactor
 from scripts.swarm.store import AgentRecord, RedisStore, connect
@@ -62,19 +63,22 @@ def admitted_agents(store: Any, slug: str, legacy: list[AgentRecord]) -> list[Ag
     return [agent for agent in store.agents(slug) if agent.name not in kept]
 
 
-def stop_admitted(slug: str, agent: AgentRecord, reason: str) -> str:
-    """Sends the execution stop for ``agent`` to the hive that recorded its start, says on stderr what the stop
-    answered and answers it; unknown on the memory bus, where no hive records a start, and failed when the bus
-    refused the stop."""
+def stop_admitted(slug: str, agent: AgentRecord, reason: str, *, store: Any = None, bus: Bus | None = None) -> str:
+    """Parks a member tick's stop for the hub or sends it through the supplied bus, closing only a bus it opens."""
     config = BusConfig.from_environ()
-    if config.backend == "memory":
+    if bus is None and config.backend == "memory":
         return execution_stop.UNKNOWN
+    if bus is None and store is not None and os.environ.get(BIND_ENV) == "1" and agent.execution_id:
+        held = json.dumps({"agent": asdict(agent), "reason": reason, "forward": True})
+        store.redis.hset(store.key(slug, PENDING_STOPS), agent.execution_id, held)
+        return execution_stop.PENDING
     try:
-        bus = open_bus(config)
+        active = bus if bus is not None else open_bus(config)
         try:
-            outcome = execution_stop.stop(bus, slug, agent, reason)
+            outcome = execution_stop.stop(active, slug, agent, reason)
         finally:
-            bus.close()
+            if bus is None:
+                active.close()
     except Exception as exc:
         outcome = f"{execution_stop.FAILED} ({type(exc).__name__}: {exc})"
     print(f"hub execution stop for {agent.name} in swarm {slug} after {reason}: {outcome}", file=sys.stderr)
@@ -108,37 +112,41 @@ def stop_dropped(store: Any, slug: str, agent: AgentRecord, reason: str) -> str:
     """Sends the execution stop for ``agent``, which the swarm dropped, through ``stop_admitted`` and answers it; a
     stop the bus refused waits in the swarm's pending stops for ``retry_stops`` unless the agent has no execution for
     a stop to reach."""
-    outcome = stop_admitted(slug, agent, reason)
+    outcome = stop_admitted(slug, agent, reason, store=store)
     if outcome.startswith(execution_stop.FAILED) and agent.execution_id:
         held = json.dumps({"agent": asdict(agent), "reason": reason})
         store.redis.hset(store.key(slug, PENDING_STOPS), agent.execution_id, held)
     return outcome
 
 
-def retry_stops(store: Any, slug: str) -> list[str]:
-    """Sends again the stops the bus refused in ``slug`` through ``_resend`` and answers one action per stop sent
-    again; reads nothing on the memory bus, where no stop is ever refused."""
-    if BusConfig.from_environ().backend == "memory":
+def retry_stops(store: Any, slug: str, bus: Bus | None = None, guard: Callable[[], bool] = lambda: True) -> list[str]:
+    """Retries pending stops through the supplied hub bus; member ticks leave their requests parked."""
+    if bus is None and (BusConfig.from_environ().backend == "memory" or os.environ.get(BIND_ENV) == "1"):
         return []
     pending = store.key(slug, PENDING_STOPS)
     held = store.redis.hgetall(pending)
-    return _resend(store, slug, pending, held) if held else []
+    return _resend(store, slug, pending, held, bus, guard) if held else []
 
 
-def _resend(store: Any, slug: str, pending: str, held: dict[str, str]) -> list[str]:
-    """Sends again each stop in ``held``, the swarm's pending stops under ``pending`` by execution, whose execution
-    the swarm has since dropped; a refused stop for an execution the swarm still seats is discarded, since the next
-    judgement of that agent sends afresh. A stop the bus takes, or one for an execution that already ended, leaves the
-    pending stops; the first stop the bus refuses again ends the pass and leaves the rest for the next one."""
+def _resend(
+    store: Any, slug: str, pending: str, held: dict[str, str], bus: Bus | None, guard: Callable[[], bool]
+) -> list[str]:
+    """Sends pending stops, retaining deliberate member requests for seated executions and failed deliveries."""
     seated = {agent.execution_id for agent in store.agents(slug)}
     actions: list[str] = []
     for execution, raw in held.items():
-        if execution in seated:
+        if not guard():
+            break
+        stop = json.loads(raw)
+        if execution in seated and not stop.get("forward"):
             store.redis.hdel(pending, execution)
             continue
-        stop = json.loads(raw)
         agent = AgentRecord(**stop["agent"])
-        outcome = stop_dropped(store, slug, agent, stop["reason"])
+        outcome = (
+            stop_admitted(slug, agent, stop["reason"], bus=bus)
+            if bus is not None
+            else stop_dropped(store, slug, agent, stop["reason"])
+        )
         actions.append(f"sent the {stop['reason']} stop for {agent.name} again: {outcome}")
         if outcome.startswith(execution_stop.FAILED):
             break
@@ -150,25 +158,45 @@ def event_slugs(store: RedisStore) -> list[str]:
     return list(store.slugs())
 
 
-def _exited(report: dict | None, event: Envelope, agent: AgentRecord, now: int) -> bool:
-    if report is None:
+def _fresh(report: dict[str, Any], event: Envelope, agent: AgentRecord, now: int) -> bool:
+    """Whether ``report`` was observed after the agent's launch and its start event, within the last pass interval."""
+    return max(agent.started_at, agent.launched_at, event.time, now - INTERVAL_MS) <= report["observed_at"] <= now
+
+
+def _same(record: dict[str, Any], event: Envelope, agent: AgentRecord) -> bool:
+    """Whether a hive report entry names the agent's swarm, name and generation."""
+    return (record["slug"], record["name"], record["generation"]) == (event.swarm, agent.name, agent.generation)
+
+
+def _exited(report: dict[str, Any] | None, event: Envelope, agent: AgentRecord, now: int) -> bool:
+    if report is None or not _fresh(report, event, agent, now):
         return False
     observed = report["observed_at"]
-    if not max(agent.started_at, agent.launched_at, event.time, now - INTERVAL_MS) <= observed <= now:
-        return False
     record = report["executions"].get(agent.execution_id)
     if record is not None:
-        return (record["slug"], record["name"], record["generation"]) == (
-            event.swarm,
-            agent.name,
-            agent.generation,
-        ) and record["pane"]["state"] in execution_events.ENDED
+        return _same(record, event, agent) and record["pane"]["state"] in execution_events.ENDED
     panes = report.get("pane_ids")
     if isinstance(panes, list) and bool(agent.pane_id) and agent.pane_id not in panes:
         return True
     launched = max(agent.started_at, agent.launched_at, event.time)
     hub_admitted = not agent.runtime_target
     return hub_admitted and observed - launched >= reports.STARTUP_MS and reports.unlisted(report, agent, launched)
+
+
+def _live(report: dict[str, Any] | None, event: Envelope, agent: AgentRecord, now: int) -> bool:
+    """Whether a hive report observed within this pass shows the agent's execution generation in a live pane, in the
+    entries of the executions the hive hosts or, for a hub admitted agent, of those it was admitted to run."""
+    if report is None or not _fresh(report, event, agent, now):
+        return False
+    hosted = report["executions"].get(agent.execution_id)
+    if hosted is not None:
+        return _same(hosted, event, agent) and hosted["pane"]["state"] in execution_events.LIVE
+    admitted = report.get("admitted", {}).get(agent.execution_id)
+    return (
+        admitted is not None
+        and admitted["generation"] == agent.generation
+        and admitted["pane"]["state"] in execution_events.LIVE
+    )
 
 
 def _ending(
@@ -240,6 +268,7 @@ class Reconciler:
         self._lifecycle = self._lifecycle or Lifecycle(self._bus, self._store)
         snapshots = reports.Reports(self._store.redis).live()
         for slug in event_slugs(self._store):
+            retry_stops(self._store, slug, self._bus, guard)
             for agent in self._store.execution_registry.records(slug):
                 if not guard():
                     return
@@ -247,11 +276,9 @@ class Reconciler:
                 if event is None:
                     continue
                 hive = agent.hive or agent.runtime_target.get("host_id")
-                ending = (
-                    _ending(self._bus, snapshots, hive, event, agent, now) if hive == event.data.get("hive") else None
-                )
-                if ending is not None:
-                    self._lifecycle.handle(ending)
+                if hive == event.data.get("hive"):
+                    self._settle(self._lifecycle, snapshots, hive, event, agent, now)
+            exit_holds.release_dropped(self._store, slug, now)
         if not guard():
             return
         value = str(now).encode()
@@ -259,6 +286,23 @@ class Reconciler:
             self._state.create(COMPLETED, value)
         else:
             self._state.update(COMPLETED, value, entry.revision)
+
+    def _settle(
+        self,
+        lifecycle: Lifecycle,
+        snapshots: dict[str, dict[str, Any]],
+        hive: str,
+        event: Envelope,
+        agent: AgentRecord,
+        now: int,
+    ) -> None:
+        """Hand ``lifecycle`` the exit the hive shows for ``agent``, or release the agent's open exit hold while its
+        hive report shows its pane live."""
+        ending = _ending(self._bus, snapshots, hive, event, agent, now)
+        if ending is not None:
+            lifecycle.handle(ending)
+        elif _live(snapshots.get(hive), event, agent, now):
+            exit_holds.note(self._store, event.swarm, agent, "", now)
 
     def _restore(self, slug: str, agent: AgentRecord, now: int) -> Envelope | None:
         # Only spokes beat presence, so a hive without one launched by push and its executions stay with the tick.

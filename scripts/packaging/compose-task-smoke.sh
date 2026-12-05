@@ -37,11 +37,12 @@ import time
 from types import SimpleNamespace
 
 from scripts.events.config import BusConfig
+from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
 from scripts.hive import execution_events
 from scripts.hive.spoke import Spoke, SpokeConfig
 from scripts.hub import exits
-from scripts.swarm import freeze, readiness
+from scripts.swarm import capacity, freeze, readiness
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import AgentRecord, SwarmConfig, connect
 from scripts.swarm_ledger.new_ledger import create
@@ -50,7 +51,11 @@ from scripts.swarm_v2.runtime.base import Outcome, SpawnRequest, Status
 
 store, slug, hive = connect(), os.environ["SLUG"], "compose-task-hive"
 create(slug, {"title": "Compose task proof", "phases": [{"title": "Run one task to done"}],
-              "tasks": [{"title": "Report the stack is up", "phase": "p1", "lane": "eng"}]}, "swarm")
+              "tasks": [{"title": "Report the stack is up", "phase": "p1", "lane": "eng", "description": (
+                  "The stand in agent reports that the compose stack is up: it runs the swarm done command with the "
+                  "docker compose command it ran and the healthy redis, nats and swarm services it saw as its proof. "
+                  "Done when the hub settles this task to done, its claim released and its execution finished.")}]},
+       "swarm")
 store.create(SwarmConfig(slug, "/data", 1, 1))
 ledger = LedgerClient(service=True)
 ledger.update_task(slug, "t1", {"kind": "ops"})
@@ -70,6 +75,7 @@ offered = readiness.publish(bus, view, int(time.time() * 1000))
 assert offered == [f"ready:{slug}:t1:0"], offered
 print(f"offered on NATS: {offered}", flush=True, file=sys.stderr)
 admitted = {}
+reported = []
 
 
 class Tasks:
@@ -85,8 +91,11 @@ class Tasks:
                 "execution_generation": agent.generation, "claim_generation": event.version}
         return SpawnRequest(config, "eng", name, task)
 
-    def reopen(self, event):
+    def reopen(self, event, refused=""):
         return None
+
+    def launched(self, event: Envelope, placed: SimpleNamespace) -> None:
+        reported.append([event.key, placed.harness])
 
 
 class StandIn:
@@ -99,8 +108,12 @@ class StandIn:
         return Outcome("spawn", Status.OK, "compose-task", SimpleNamespace(pane_id="stand-in", harness="claude", account="", launched_at=0))
 
 
+def free_seat(environ: dict[str, str], now: float, refresh: bool = False, redis: object = None) -> list[capacity.Account]:
+    return [capacity.Account("claude", "claude-free", "OPEN", 0, None, 90, 6)]
+
+
 stand_in = {"cpus": 1, "load5": 0.0}
-spoke = Spoke(SpokeConfig(config, "eng", hive), bus, StandIn(), Tasks(), measure=lambda: stand_in)
+spoke = Spoke(SpokeConfig(config, "eng", hive, accounts=free_seat), bus, StandIn(), Tasks(), measure=lambda: stand_in)
 outcomes = []
 for _ in range(30):
     outcomes.append(spoke.poll(1_000))
@@ -109,6 +122,8 @@ for _ in range(30):
     time.sleep(1)
 assert outcomes[-1] == "started", f"the spoke never started the task: {outcomes}"
 print(f"spoke took the offer from NATS: {outcomes}", file=sys.stderr)
+assert reported == [["t1", "claude"]], f"the spoke reported {reported} for its one launch"
+print(f"spoke reported its launch: {reported}", file=sys.stderr)
 report = {
     "observed_at": int(time.time() * 1000),
     "executions": {admitted["execution"]: {"slug": slug, "name": admitted["name"],

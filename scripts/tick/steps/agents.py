@@ -346,7 +346,7 @@ def _stop_ended(judging: _Reaping, agent: AgentRecord) -> list[str]:
     from scripts.hub.reconciler import settled_admitted, stop_admitted
 
     slug = judging.slug
-    outcome = stop_admitted(slug, agent, ENDED)
+    outcome = stop_admitted(slug, agent, ENDED, store=judging.store)
     if outcome == execution_stop.SENT:
         return [f"sent the stop for {agent.name} to its hive: its work {ENDED}"]
     if outcome.startswith(execution_stop.FAILED):
@@ -364,7 +364,9 @@ def _stop_ended(judging: _Reaping, agent: AgentRecord) -> list[str]:
 
 def _lost(slug: Any, store: Any, ledger: Any, runtime: Any, rows: Any, agent: Any, now_ms: Any) -> list[str]:
     if tick.deliberate_exit.take(store, slug, agent.name):
-        runtime.retire(agent, homes=tick.reaper.scratch_homes(slug, agent.task))
+        if not runtime.retire(agent, homes=tick.reaper.scratch_homes(slug, agent.task)):
+            tick.retire_watch.failed(store, slug, agent.name, runtime.refusal(agent), now_ms)
+            return [f"could not retire {agent.name}, retrying next tick"]
         return [
             f"retired {agent.name} after a deliberate terminate"
             + tick._drop(slug, store, ledger, rows, agent, refund=True)
@@ -374,16 +376,21 @@ def _lost(slug: Any, store: Any, ledger: Any, runtime: Any, rows: Any, agent: An
         return [f"resumed {agent.name}"]
     if agent not in store.agents(slug):
         return []
-    runtime.retire(agent, homes=tick.reaper.scratch_homes(slug, agent.task))
+    if not runtime.retire(agent, homes=tick.reaper.scratch_homes(slug, agent.task)):
+        tick.retire_watch.failed(store, slug, agent.name, runtime.refusal(agent), now_ms)
+        return [f"could not retire {agent.name}, retrying next tick"]
     return [f"lost {agent.name}" + tick._drop(slug, store, ledger, rows, agent)]
 
 
 def _watch_remote(slug: Any, store: Any, ledger: Any, runtime: Any, rows: Any, agent: Any, now_ms: Any) -> list[str]:
-    """A remote agent is judged by its own runtime, never by this host's process table: no answer keeps it suspect,
-    holding its claim, neither retired nor dropped."""
     tick.timing.timed(store.refresh, slug, agent.task, agent.name, tick.LEASE_MS)
     if runtime.observe(agent).state == "unknown":
-        if agent.state == tick.SUSPECT:
+        pending_launch = (
+            (agent.state, agent.runtime_backend, agent.harness, agent.transport) == ("starting", "local", "", "")
+            and agent.hive
+            and not (agent.runtime_target or agent.launched_at)
+        )
+        if agent.state == tick.SUSPECT or pending_launch:
             return []
         tick.timing.timed(store.put_agent, slug, tick.replace(agent, state=tick.SUSPECT))
         return [f"suspect {agent.name}: its runtime did not answer"]
@@ -512,7 +519,7 @@ def _watch_idle(
     )
     if tick.timing.timed(tick.resume.recovery_holds, store, slug, agent, now_ms):
         return nudged
-    if idle.idle_ticks >= tick.IDLE_KILL_TICKS and tick._retire_or_stop(slug, runtime, idle, "idle"):
+    if idle.idle_ticks >= tick.IDLE_KILL_TICKS and tick._retire_or_stop(slug, runtime, idle, "idle", store):
         why = (
             f"; outage recovery could not proceed: {tick.timing.timed(tick.resume.recovery_blocker, store, slug, agent)}"
             if pending

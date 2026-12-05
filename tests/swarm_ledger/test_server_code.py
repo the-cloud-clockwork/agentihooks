@@ -26,16 +26,18 @@ def test_the_stamp_is_the_newest_code_file_and_ignores_other_files(tmp_path):
     assert server_code.code_stamp((tmp_path / "empty",)) == 0
 
 
-def test_the_server_and_the_swarm_share_one_list_of_code_folders():
+def test_the_server_and_the_swarm_share_one_list_of_code_folders() -> None:
     assert ledger_server.CODE_DIRS is server_code.CODE_DIRS
     assert ledger_server.code_stamp is server_code.code_stamp
     assert server_code.CODE_DIRS[0] == server_code.ROOT / "scripts" / "swarm_ledger"
     assert [d.name for d in server_code.CODE_DIRS[1:]] == [
         "inbox",
+        "instruction_register",
         "swarm",
         "swarm_v2",
         "handoff",
         "doctor",
+        "forge",
         "gates",
         "hive",
         "codex_session",

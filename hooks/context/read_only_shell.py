@@ -11,6 +11,7 @@ from typing import NamedTuple
 from hooks.context.credential_guard import HEREDOC, strip_heredocs
 
 SHELLS = frozenset({"bash", "sh", "zsh", "dash"})
+SOURCES = frozenset({"source", "."})
 WRAPPERS: dict[str, frozenset[str]] = {
     "sudo": frozenset({"-u", "-g"}),
     "env": frozenset({"-u"}),
@@ -31,7 +32,7 @@ ENV_OPTIONS = frozenset({"-C", "--chdir", "-S", "--split-string"})
 KEYWORDS = frozenset({"if", "then", "else", "elif", "do", "while", "until", "!", "{"})
 FOLDER_CHANGES = frozenset({"cd", "pushd", "popd"})
 COPIES = frozenset({"cp", "ln", "install", "rsync"})
-WRITERS = frozenset({"mv", "rm", "rmdir", "touch", "mkdir", "chmod", "chown", "truncate", "tee", "unlink"})
+WRITERS = frozenset({"mv", "rm", "rmdir", "touch", "chown", "tee", "unlink"})
 IN_PLACE = frozenset({"sed", "perl"})
 PACKERS = frozenset({"gzip", "gunzip", "bzip2", "bunzip2", "xz", "unxz", "zstd", "unzstd"})
 PACKER_STREAMS = frozenset({"--stdout", "--to-stdout", "--list", "--test"})
@@ -40,9 +41,189 @@ OUTPUT_OPTIONS = frozenset({"-o", "--output"})
 REMOTE_NAMES = frozenset({"-O", "--remote-name", "--remote-name-all"})
 WGET_OUTPUTS = frozenset({"-O", "--output-document"})
 FIND_WRITES = frozenset({"-fprint", "-fprint0", "-fls", "-fprintf"})
-TAR_MODES = frozenset({"--extract", "--get", "--create", "--append", "--update", "--delete", "--concatenate"})
-TAR_WRITES = frozenset("xcruA")
 UNZIP_READS = frozenset({"-l", "-t", "-p", "-v", "-Z", "-z"})
+EMPTY = ""
+NO_LETTERS = ""
+NO_LONG_VALUES: frozenset[str] = frozenset()
+OPERAND = frozenset({EMPTY})
+STREAM = "-"
+HERE = "."
+CHMOD_FLAGS = frozenset(
+    {
+        "-R",
+        "-c",
+        "-f",
+        "-v",
+        "-h",
+        "-H",
+        "-P",
+        "--recursive",
+        "--changes",
+        "--silent",
+        "--quiet",
+        "--verbose",
+        "--preserve-root",
+        "--no-preserve-root",
+        "--no-dereference",
+    }
+)
+CHMOD_FOLLOWS = frozenset({"-L", "--dereference"})
+CHMOD_VALUES = frozenset({"--reference"})
+CHMOD_LONG_OPTIONS = CHMOD_FLAGS | CHMOD_FOLLOWS | CHMOD_VALUES | frozenset({"--help", "--version"})
+TRUNCATE_LETTERS = "rs"
+TRUNCATE_VALUES = frozenset({"--reference", "--size"})
+MKDIR_LETTERS = "m"
+MKDIR_VALUES = frozenset({"--mode"})
+TAR_LETTERS = "bCfFgHIKLNTVX"
+TAR_VALUES = frozenset(
+    {
+        "--add-file",
+        "--after-date",
+        "--blocking-factor",
+        "--checkpoint-action",
+        "--directory",
+        "--exclude",
+        "--exclude-from",
+        "--exclude-ignore",
+        "--exclude-ignore-recursive",
+        "--exclude-tag",
+        "--exclude-tag-all",
+        "--exclude-tag-under",
+        "--file",
+        "--files-from",
+        "--format",
+        "--group",
+        "--group-map",
+        "--hole-detection",
+        "--index-file",
+        "--info-script",
+        "--label",
+        "--level",
+        "--listed-incremental",
+        "--mode",
+        "--mtime",
+        "--new-volume-script",
+        "--newer",
+        "--newer-mtime",
+        "--no-quote-chars",
+        "--owner",
+        "--owner-map",
+        "--pax-option",
+        "--quote-chars",
+        "--quoting-style",
+        "--record-size",
+        "--rmt-command",
+        "--rsh-command",
+        "--sort",
+        "--sparse-version",
+        "--starting-file",
+        "--strip-components",
+        "--suffix",
+        "--tape-length",
+        "--to-command",
+        "--transform",
+        "--use-compress-program",
+        "--volno-file",
+        "--warning",
+        "--xattrs-exclude",
+        "--xattrs-include",
+        "--xform",
+    }
+)
+TAR_ARCHIVES = frozenset(
+    {"-c", "-r", "-u", "-A", "--create", "--append", "--update", "--delete", "--concatenate", "--catenate"}
+)
+TAR_EXTRACTS = frozenset({"-x", "--extract", "--get"})
+TAR_STREAMS = frozenset({"-O", "--to-stdout"})
+TAR_FOLDERS = frozenset({"-C", "--directory"})
+TAR_FILES = frozenset({"-f", "--file"})
+TAR_RUNS = frozenset(
+    {
+        "-F",
+        "-g",
+        "-I",
+        "-P",
+        "--absolute-names",
+        "--checkpoint-action",
+        "--index-file",
+        "--info-script",
+        "--listed-incremental",
+        "--new-volume-script",
+        "--one-top-level",
+        "--remove-files",
+        "--rmt-command",
+        "--rsh-command",
+        "--to-command",
+        "--transform",
+        "--use-compress-program",
+        "--volno-file",
+        "--xform",
+    }
+)
+TAR_LONG_OPTIONS = frozenset(
+    (
+        "--absolute-names --acls --add-file --after-date --anchored --append --atime-preserve --auto-compress "
+        "--backup --block-number --blocking-factor --bzip2 --catenate --check-device --check-links --checkpoint "
+        "--checkpoint-action --clamp-mtime --compare --compress --concatenate --confirmation --create "
+        "--delay-directory-restore --delete --dereference --diff --directory --exclude --exclude-backups "
+        "--exclude-caches --exclude-caches-all --exclude-caches-under --exclude-from --exclude-ignore "
+        "--exclude-ignore-recursive --exclude-tag --exclude-tag-all --exclude-tag-under --exclude-vcs "
+        "--exclude-vcs-ignores --extract --file --files-from --force-local --format --full-time --get --group "
+        "--group-map --gunzip --gzip --hard-dereference --help --hole-detection --ignore-case "
+        "--ignore-command-error --ignore-failed-read --ignore-zeros --incremental --index-file --info-script "
+        "--interactive --keep-directory-symlink --keep-newer-files --keep-old-files --label --level --list "
+        "--listed-incremental --lzip --lzma --lzop --mode --mtime --multi-volume --new-volume-script --newer "
+        "--newer-mtime --no-acls --no-anchored --no-auto-compress --no-check-device --no-delay-directory-restore "
+        "--no-ignore-case --no-ignore-command-error --no-null --no-overwrite-dir --no-quote-chars --no-recursion "
+        "--no-same-owner --no-same-permissions --no-seek --no-selinux --no-unquote --no-verbatim-files-from "
+        "--no-wildcards --no-wildcards-match-slash --no-xattrs --null --numeric-owner --occurrence --old-archive "
+        "--one-file-system --one-top-level --overwrite --overwrite-dir --owner --owner-map --pax-option "
+        "--portability --posix --preserve-order --preserve-permissions --quote-chars --quoting-style "
+        "--read-full-records --record-size --recursion --recursive-unlink --remove-files --restrict --rmt-command "
+        "--rsh-command --same-order --same-owner --same-permissions --seek --selinux "
+        "--show-defaults --show-omitted-dirs --show-snapshot-field-ranges --show-stored-names "
+        "--show-transformed-names --skip-old-files --sort --sparse --sparse-version --starting-file "
+        "--strip-components --suffix --tape-length --test-label --to-command --to-stdout --totals --touch "
+        "--transform --uncompress --ungzip --unlink-first --unquote --update --usage --use-compress-program --utc "
+        "--verbatim-files-from --verbose --verify --version --volno-file --warning --wildcards "
+        "--wildcards-match-slash --xattrs --xattrs-exclude --xattrs-include --xform --xz --zstd"
+    ).split()
+)
+UNZIP_LETTERS = "dIOP"
+UNZIP_FOLDERS = frozenset({"-d"})
+UNZIP_PARENTS = "-:"
+PATCH_LETTERS = "BdDFgioprVxYz"
+PATCH_VALUES = frozenset(
+    {
+        "--basename-prefix",
+        "--debug",
+        "--directory",
+        "--fuzz",
+        "--get",
+        "--ifdef",
+        "--input",
+        "--output",
+        "--prefix",
+        "--quoting-style",
+        "--read-only",
+        "--reject-file",
+        "--reject-format",
+        "--strip",
+        "--suffix",
+        "--version-control",
+    }
+)
+PATCH_LONG_OPTIONS = PATCH_VALUES | frozenset(
+    (
+        "--backup --backup-if-mismatch --batch --binary --context --dry-run --ed --follow-symlinks --force "
+        "--forward --help --ignore-whitespace --merge --no-backup-if-mismatch --normal --posix --quiet "
+        "--remove-empty-files --reverse --set-time --set-utc --silent --unified --verbose --version"
+    ).split()
+)
+PATCH_FOLDERS = frozenset({"-d", "--directory"})
+PATCH_OUTPUTS = frozenset({"-o", "--output", "-r", "--reject-file"})
+PATCH_UNSAFE = frozenset({"-B", "-Y", "--prefix", "--basename-prefix", "--follow-symlinks"})
+DRY_RUN = "--dry-run"
 GIT_READS = frozenset(
     {
         "status",
@@ -73,7 +254,7 @@ GIT_READS = frozenset(
 )
 GIT_LISTINGS: dict[str, frozenset[str]] = {
     "branch": frozenset({"--show-current", "-a", "-r", "-v", "-vv", "-l", "--list", "--all", "--remotes"}),
-    "tag": frozenset({"-l", "--list"}),
+    "tag": frozenset({"-l", "--list", "--contains"}),
     "remote": frozenset({"-v", "get-url", "show"}),
     "config": frozenset({"--get", "--get-all", "--get-regexp", "--list", "-l"}),
     "stash": frozenset({"list", "show"}),
@@ -82,6 +263,7 @@ GIT_LISTINGS: dict[str, frozenset[str]] = {
     "submodule": frozenset({"status"}),
 }
 BARE_LISTINGS = frozenset({"branch", "tag", "remote", "reflog", "submodule"})
+EXPANSIONS = frozenset("$`{")
 GIT_VALUES = frozenset({"-C", "--git-dir", "--work-tree", "--namespace"})
 GH_WRITES = frozenset({("pr", "checkout"), ("pr", "co"), ("repo", "clone")})
 GH_VALUES = frozenset({"-R", "--repo", "--hostname"})
@@ -91,6 +273,8 @@ DEVICES = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"})
 SEPARATORS = frozenset(";|()\n")
 OPERATOR_CHARS = ";|()\n&<>"
 OPERATORS = frozenset(OPERATOR_CHARS)
+PROCESSES = ("<(", ">(")
+SUBSTITUTIONS = ("$(", *PROCESSES)
 QUOTES = "'\""
 TICKED = "'\"`"
 ESCAPES = "'\"\\"
@@ -138,14 +322,22 @@ def _word_end(command: str, start: int) -> int:
     for index in range(start, len(command)):
         if index < resume:
             continue
-        if command[index] in OPERATORS or command[index].isspace():
-            return index
-        if command.startswith("$(", index):
+        if command.startswith(SUBSTITUTIONS, index):
             resume = _paren_end(command, index + 1)
+        elif command[index] in OPERATORS or command[index].isspace():
+            return index
         elif command[index] in TICKED:
             resume = _quote_end(command, index)
         else:
             resume = index + (2 if command[index] == "\\" else 1)
+    return len(command)
+
+
+def _run_end(command: str, start: int) -> int:
+    """The index just past the operator run at *start*, which stops before a word or a process substitution."""
+    for end in range(start + 1, len(command)):
+        if command[end] not in OPERATORS or command.startswith(PROCESSES, end):
+            return end
     return len(command)
 
 
@@ -155,8 +347,8 @@ def _tokens(command: str) -> Iterator[tuple[bool, str]]:
     for index in range(len(command)):
         if index < resume:
             continue
-        if command[index] in OPERATORS:
-            resume = len(command) - len(command[index + 1 :].lstrip(OPERATOR_CHARS))
+        if command[index] in OPERATORS and not command.startswith(PROCESSES, index):
+            resume = _run_end(command, index)
             yield True, command[index:resume]
             continue
         if command[index].isspace():
@@ -177,8 +369,8 @@ def _operator(run: str) -> tuple[bool, str]:
     return ends, "into" if redirect else ""
 
 
-def _substitutions(word: str) -> list[str]:
-    """The commands *word* runs through $(...) or backticks, outside single quotes."""
+def _substitutions(word: str, processes: tuple[str, ...] = ()) -> list[str]:
+    """The commands *word* runs through $(...), backticks or an unquoted one of *processes*, outside single quotes."""
     found: list[str] = []
     quoted, resume = False, 0
     for index in range(len(word)):
@@ -188,7 +380,7 @@ def _substitutions(word: str) -> list[str]:
             quoted = not quoted
         elif word[index] == "'" and not quoted:
             resume = _quote_end(word, index)
-        elif word.startswith("$(", index):
+        elif word.startswith("$(", index) or (not quoted and word.startswith(processes, index)):
             resume = _paren_end(word, index + 1)
             found.append(word[index + 2 : resume - 1])
         elif word[index] == "`":
@@ -245,7 +437,7 @@ def _simple_commands(command: str) -> list[Simple]:
             if ends:
                 commands.append(Simple([], [], [], depth, _piped(text)))
             continue
-        commands[-1].scripts.extend(_substitutions(text))
+        commands[-1].scripts.extend(_substitutions(text, PROCESSES))
         word = _unquoted(text)
         if pending == "out" or (pending == "dup" and not _fd(word)):
             commands[-1].targets.append(word)
@@ -289,7 +481,7 @@ def _unwrapped(words: list[str]) -> list[str]:
 def _dynamic(value: str) -> bool:
     """Whether the shell expands *value* at run time: a variable, a substitution or a glob that can match a parent."""
     globbed = any(part[:1] == "." and any(char in part for char in "*?[") for part in value.split("/"))
-    return "$" in value or "`" in value or globbed
+    return "$" in value or "`" in value or any(mark in value for mark in PROCESSES) or globbed
 
 
 def _located(value: str, base: Path | None) -> Path | None:
@@ -305,8 +497,13 @@ def _located(value: str, base: Path | None) -> Path | None:
         return None
 
 
+def _process(value: str) -> bool:
+    """Whether *value* is one whole process substitution, a pipe the shell names under /dev/fd."""
+    return value.startswith(PROCESSES) and _paren_end(value, 1) == len(value)
+
+
 def _within(value: str, base: Path | None, roots: list[Path]) -> bool:
-    if value in DEVICES:
+    if value in DEVICES or _process(value):
         return True
     target = _located(value, base)
     return target is not None and any(target.is_relative_to(root) for root in roots)
@@ -333,6 +530,78 @@ def _option_values(words: list[str], names: frozenset[str]) -> list[str]:
         elif word in names:
             values.extend(islice(rest, 1))
     return values
+
+
+def _literal(value: str) -> str:
+    """*value* glued to its option, where the shell leaves a leading tilde as a folder name."""
+    return f"./{value}" if value[:1] == "~" else value
+
+
+def _long_option(word: str, valued: frozenset[str], rest: Iterator[str]) -> tuple[str, str]:
+    """The name and value of the long option *word*; a valued option without an equals sign takes the next word."""
+    name, equals, value = word.partition("=")
+    if equals or name not in valued:
+        return name, _literal(value)
+    return name, next(rest, UNKNOWN)
+
+
+def _short_options(word: str, letters: str, rest: Iterator[str]) -> list[tuple[str, str]]:
+    """Each option of the cluster *word*; the first of *letters* in it takes the rest of the word or the next word."""
+    found: list[tuple[str, str]] = []
+    for index, letter in enumerate(word[1:], 2):
+        if letter in letters:
+            glued = word[index:]
+            return [*found, (f"-{letter}", _literal(glued) if glued else next(rest, UNKNOWN))]
+        found.append((f"-{letter}", EMPTY))
+    return found
+
+
+def _options(words: list[str], letters: str, valued: frozenset[str]) -> list[tuple[str, str]]:
+    """Each option after the command name in *words* with its value, and each operand under an empty name, in order."""
+    found: list[tuple[str, str]] = []
+    rest = iter(words[1:])
+    for word in rest:
+        if word == "--":
+            found.extend((EMPTY, operand) for operand in rest)
+        elif word[:2] == "--":
+            found.append(_long_option(word, valued, rest))
+        elif word[:1] == "-" and word != STREAM:
+            found.extend(_short_options(word, letters, rest))
+        else:
+            found.append((EMPTY, word))
+    return found
+
+
+def _named(options: list[tuple[str, str]], names: frozenset[str]) -> list[str]:
+    return [value for name, value in options if name in names]
+
+
+def _unknown_long(options: list[tuple[str, str]], known: frozenset[str]) -> bool:
+    """Whether a long option in *options* is none of *known*: an abbreviation getopt expands, or an option the reader
+    does not follow."""
+    return any(name[:2] == "--" and name not in known for name, _ in options)
+
+
+def _joined(folder: str, value: str) -> str:
+    """*value* as a path from *folder*, kept whole when it is absolute or starts at the home folder, and unknown when
+    either is."""
+    if UNKNOWN in (folder, value):
+        return UNKNOWN
+    if not folder or value.startswith(("/", "~")):
+        return value
+    return f"{folder}/{value}"
+
+
+def _chain(options: list[tuple[str, str]], names: frozenset[str]) -> list[str]:
+    """Each folder the options *names* move to in turn, joined to the folder before it."""
+    folders: list[str] = []
+    for value in _named(options, names):
+        folders.append(_joined(folders[-1] if folders else EMPTY, value))
+    return folders
+
+
+def _folder(path: str) -> str:
+    return path if path == UNKNOWN or path.endswith("/") else f"{path}/"
 
 
 def _in_place(word: str) -> bool:
@@ -367,6 +636,25 @@ def _plain_targets(words: list[str], operands: list[str]) -> list[str]:
     return operands
 
 
+def _chmod_targets(words: list[str], operands: list[str]) -> list[str]:
+    """The files chmod changes: every operand but the first, which is the mode unless a mode option or --reference
+    gave it; unknown with -L or --dereference, which newer coreutils chmod uses to follow links and older chmod
+    rejects, or with a long option that is abbreviated or not chmod's own."""
+    options = _options(words, NO_LETTERS, CHMOD_VALUES)
+    if CHMOD_FOLLOWS & {name for name, _ in options} or _unknown_long(options, CHMOD_LONG_OPTIONS):
+        return [UNKNOWN]
+    files = _named(options, OPERAND)
+    return files[1:] if all(name in CHMOD_FLAGS for name, _ in options if name) else files
+
+
+def _truncate_targets(words: list[str], operands: list[str]) -> list[str]:
+    return _named(_options(words, TRUNCATE_LETTERS, TRUNCATE_VALUES), OPERAND)
+
+
+def _mkdir_targets(words: list[str], operands: list[str]) -> list[str]:
+    return _named(_options(words, MKDIR_LETTERS, MKDIR_VALUES), OPERAND)
+
+
 def _copy_targets(words: list[str], operands: list[str]) -> list[str]:
     return _option_values(words, TARGET_OPTIONS) or operands[-1:]
 
@@ -380,7 +668,18 @@ def _dd_targets(words: list[str], operands: list[str]) -> list[str]:
 
 
 def _patch_targets(words: list[str], operands: list[str]) -> list[str]:
-    return [] if "--dry-run" in words else [UNKNOWN]
+    """The folder patch writes the files its diff names into, its -d folder or the current one, and the output, reject
+    and patched files named under it."""
+    options = _options(words, PATCH_LETTERS, PATCH_VALUES)
+    names = {name for name, _ in options}
+    if DRY_RUN in names:
+        return []
+    if names & PATCH_UNSAFE or _unknown_long(options, PATCH_LONG_OPTIONS):
+        return [UNKNOWN]
+    folders = _chain(options, PATCH_FOLDERS)
+    folder = folders[-1] if folders else HERE
+    files = [*_named(options, PATCH_OUTPUTS), *_named(options, OPERAND)[:1]]
+    return [_folder(folder), *(_joined(folder, name) for name in files if name != STREAM)]
 
 
 def _sort_targets(words: list[str], operands: list[str]) -> list[str]:
@@ -412,15 +711,55 @@ def _packer_targets(words: list[str], operands: list[str]) -> list[str]:
     return [] if streams else operands
 
 
+def _tar_words(words: list[str]) -> list[str]:
+    """*words* with an old style first argument spelled out as short options, each followed by its value."""
+    if len(words) < 2 or words[1][:1] == "-":
+        return words
+    values = iter(words[2:])
+    spelled: list[str] = []
+    for letter in words[1]:
+        spelled.append(f"-{letter}")
+        spelled.extend(islice(values, 1 if letter in TAR_LETTERS else 0))
+    return [*words[:1], *spelled, *values]
+
+
+def _tar_archives(options: list[tuple[str, str]]) -> list[str]:
+    """The archives a tar create, append, update, delete or concatenate writes, each also judged from every -C
+    folder."""
+    named = _named(options, TAR_FILES)
+    archives = [value for value in named if value != STREAM]
+    if not named or any(":" in value.partition("/")[0] for value in archives):
+        return [UNKNOWN]
+    return [*archives, *(_joined(folder, value) for folder in _chain(options, TAR_FOLDERS) for value in archives)]
+
+
+def _tar_extracted(options: list[tuple[str, str]]) -> list[str]:
+    """The folders a tar extract writes into: each -C folder, and the current folder unless a -C precedes every
+    member."""
+    folders = _chain(options, TAR_FOLDERS)
+    leading = takewhile(lambda option: option[0] not in TAR_FOLDERS, options)
+    here = [HERE] if not folders or any(not name for name, _ in leading) else []
+    return [_folder(path) for path in here + folders]
+
+
 def _tar_targets(words: list[str], operands: list[str]) -> list[str]:
-    bare = words[1] if len(words) > 1 and words[1][:1] != "-" else ""
-    clusters = [_short_flags(word) for word in words[1:]] + [bare]
-    writes = any(set(cluster) & TAR_WRITES for cluster in clusters) or bool(TAR_MODES & set(words))
-    return [UNKNOWN] if writes else []
+    options = _options(_tar_words(words), TAR_LETTERS, TAR_VALUES)
+    names = {name for name, _ in options}
+    if names & TAR_RUNS or _unknown_long(options, TAR_LONG_OPTIONS):
+        return [UNKNOWN]
+    archives = _tar_archives(options) if names & TAR_ARCHIVES else []
+    extracted = [] if names & TAR_STREAMS or not names & TAR_EXTRACTS else _tar_extracted(options)
+    return archives + extracted
 
 
 def _unzip_targets(words: list[str], operands: list[str]) -> list[str]:
-    return [] if UNZIP_READS & set(words) else [UNKNOWN]
+    options = _options(words, UNZIP_LETTERS, NO_LONG_VALUES)
+    names = {name for name, _ in options}
+    if UNZIP_READS & names:
+        return []
+    if UNZIP_PARENTS in names or _unknown_long(options, NO_LONG_VALUES):
+        return [UNKNOWN]
+    return [_folder(path) for path in _named(options, UNZIP_FOLDERS) or [HERE]]
 
 
 TOOLS: dict[str, Callable[[list[str], list[str]], list[str]]] = {
@@ -428,6 +767,9 @@ TOOLS: dict[str, Callable[[list[str], list[str]], list[str]]] = {
     **dict.fromkeys(COPIES, _copy_targets),
     **dict.fromkeys(IN_PLACE, _edit_targets),
     **dict.fromkeys(PACKERS, _packer_targets),
+    "chmod": _chmod_targets,
+    "truncate": _truncate_targets,
+    "mkdir": _mkdir_targets,
     "dd": _dd_targets,
     "patch": _patch_targets,
     "sort": _sort_targets,
@@ -479,7 +821,16 @@ def _git_read(subcommand: str, args: list[str]) -> bool:
         return subcommand in BARE_LISTINGS
     if subcommand == "branch":
         return all(arg in listing for arg in args)
+    if subcommand == "tag":
+        return _tag_read(args, listing)
     return args[0] in listing
+
+
+def _tag_read(args: list[str], listing: frozenset[str]) -> bool:
+    """Whether git tag *args* only list tags: a listing option, every option listed, no expanded operand."""
+    options = [arg for arg in args if arg.startswith("-")]
+    literal = not any(mark in arg for arg in args for mark in EXPANSIONS)
+    return literal and bool(options) and all(arg in listing or arg.startswith("--contains=") for arg in options)
 
 
 def _git_reason(words: list[str]) -> str:
@@ -542,12 +893,31 @@ def _first(scripts: list[str], cwd: Path | None, roots: list[Path]) -> str:
     return ""
 
 
+def _operands(words: list[str]) -> list[str]:
+    """The words after the command name in *words* that are not options."""
+    return [word for word in words[1:] if not word.startswith("-")]
+
+
+def _script_input(words: list[str]) -> bool:
+    """Whether a shell reads its script from its input or from a process substitution given as its first operand."""
+    operands = _operands(words)
+    return not operands or operands[0].startswith(PROCESSES)
+
+
+def _sourced(words: list[str]) -> bool:
+    """Whether source or the dot command runs the output of a process substitution given as its first operand."""
+    operands = _operands(words)
+    return bool(operands) and words[0] in SOURCES and operands[0].startswith(PROCESSES)
+
+
 def _nested_reason(words: list[str], cwd: Path | None, roots: list[Path]) -> str:
     head = _name(words)
     if head == "find" and "-delete" in words:
         return "deletes files with find -delete"
-    if head in SHELLS and all(word.startswith("-") for word in words[1:]):
+    if head in SHELLS and _script_input(words):
         return f"feeds a script to {head} on its input"
+    if _sourced(words):
+        return "sources the output of a process substitution"
     return _first(_nested(words), cwd, roots)
 
 

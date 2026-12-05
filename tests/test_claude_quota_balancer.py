@@ -1,13 +1,18 @@
+import errno
+import fcntl
 import json
+import os
 import subprocess
 import sys
 import threading
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from scripts import claude_quota_balancer as balancer
-from scripts import claude_usage
+from scripts import claude_usage, session_bands
 from scripts.routing import place
 from scripts.routing.slots import API, API_UNBOUNDED, INTERACTIVE, SUBSCRIPTION
 
@@ -334,6 +339,123 @@ def test_corrupt_cache_is_replaced(monkeypatch, tmp_path):
     assert json.loads(cache.read_text())["version"] == 1
 
 
+def _probe_into(calls: list[list[str]]) -> Callable[..., list[balancer.ProbeResult]]:
+    def probe(credentials: list[balancer.Credential], *args: object, **kwargs: object) -> list[balancer.ProbeResult]:
+        calls.append([credential.account for credential in credentials])
+        return [balancer.parse_probe(credential.account, _stream(0.20, 0.30), 100) for credential in credentials]
+
+    return probe
+
+
+def _refuse_lock_open(monkeypatch: pytest.MonkeyPatch, code: int) -> None:
+    opened = Path.open
+
+    def refuse(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self.name.endswith(".lock"):
+            raise OSError(code, os.strerror(code), str(self))
+        return opened(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", refuse)
+
+
+@pytest.mark.feature("claude-router-cache-lock-read-only-home")
+def test_a_refresh_holds_the_router_cache_lock_while_it_probes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    cache = tmp_path / "state" / "home" / "claude-router-cache.json"
+    lock = cache.with_name("claude-router-cache.json.lock")
+    held: list[bool] = []
+
+    def probe(credentials: list[balancer.Credential], *args: object, **kwargs: object) -> list[balancer.ProbeResult]:
+        with lock.open("a+", encoding="utf-8") as other:
+            try:
+                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                held.append(True)
+            else:
+                held.append(False)
+        return [balancer.parse_probe(credential.account, _stream(0.20, 0.30), 100) for credential in credentials]
+
+    monkeypatch.setattr(balancer, "probe_credentials", probe)
+    credential = balancer.Credential("AH_CC_TOKEN_ALPHA", "secret")
+
+    results, source = balancer.collect_results([credential], cache_file=cache, environ={}, now=1000)
+
+    assert (source, [result.account for result in results]) == ("live", ["ALPHA"])
+    assert held == [True]
+    assert lock.is_file()
+    assert [(at, result.account) for at, result in balancer.cached_observations(cache_file=cache)] == [
+        (1000.0, "ALPHA")
+    ]
+    probe([])
+    assert held == [True, False]
+
+
+@pytest.mark.feature("claude-router-cache-lock-read-only-home")
+def test_a_router_cache_lock_error_other_than_a_read_only_home_still_raises(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cache = tmp_path / "claude-router-cache.json"
+    monkeypatch.setattr(balancer, "probe_credentials", _probe_into([]))
+    _refuse_lock_open(monkeypatch, errno.EACCES)
+
+    with pytest.raises(PermissionError):
+        balancer.cached_observations(cache_file=cache)
+    with pytest.raises(PermissionError):
+        balancer.collect_results([balancer.Credential("AH_CC_TOKEN_ALPHA", "secret")], cache_file=cache, environ={})
+    assert not cache.exists()
+
+
+@pytest.mark.feature("claude-router-cache-lock-read-only-home")
+def test_a_read_only_router_cache_lock_still_reads_the_cached_observations(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cache = tmp_path / "claude-router-cache.json"
+    monkeypatch.setattr(balancer, "probe_credentials", _probe_into([]))
+    balancer.collect_results(
+        [balancer.Credential("AH_CC_TOKEN_ALPHA", "secret")], cache_file=cache, environ={}, now=1000
+    )
+    _refuse_lock_open(monkeypatch, errno.EROFS)
+
+    observed = balancer.cached_observations(cache_file=cache)
+
+    assert [(at, result.account) for at, result in observed] == [(1000.0, "ALPHA")]
+
+
+@pytest.mark.feature("claude-router-cache-lock-read-only-home")
+def test_a_read_only_router_cache_lock_refreshes_without_writing_the_cache(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cache = tmp_path / "home" / "claude-router-cache.json"
+    calls: list[list[str]] = []
+    monkeypatch.setattr(balancer, "probe_credentials", _probe_into(calls))
+    alpha = balancer.Credential("AH_CC_TOKEN_ALPHA", "secret-a")
+    beta = balancer.Credential("AH_CC_TOKEN_BETA", "secret-b")
+    balancer.collect_results([alpha], cache_file=cache, environ={}, now=1000)
+    written = cache.read_bytes()
+    _refuse_lock_open(monkeypatch, errno.EROFS)
+
+    results, source = balancer.collect_results([alpha, beta], cache_file=cache, environ={}, now=1030)
+
+    assert (source, [result.account for result in results]) == ("live", ["ALPHA", "BETA"])
+    assert calls == [["ALPHA"], ["BETA"]]
+    assert cache.read_bytes() == written
+    assert sorted(path.name for path in cache.parent.iterdir()) == [
+        "claude-router-cache.json",
+        "claude-router-cache.json.lock",
+    ]
+
+
+@pytest.mark.feature("claude-router-cache-lock-read-only-home")
+def test_a_router_cache_in_a_missing_read_only_folder_reads_as_empty(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def refuse(self: Path, *args: Any, **kwargs: Any) -> None:
+        raise OSError(errno.EROFS, os.strerror(errno.EROFS), str(self))
+
+    monkeypatch.setattr(Path, "mkdir", refuse)
+
+    assert balancer.cached_observations(cache_file=tmp_path / "missing" / "claude-router-cache.json") == []
+
+
 def test_selection_fails_closed_when_every_week_is_under_five_percent(monkeypatch, tmp_path):
     result = balancer.parse_probe("ALPHA", _stream(0.10, 0.96), 100)
     monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([result], "live"))
@@ -355,7 +477,7 @@ def test_the_week_floor_is_five_percent_left(monkeypatch, tmp_path):
     )
 
     assert decision.credential.env_name == "AH_CC_TOKEN_FLOOR"
-    assert (decision.sessions, decision.max_sessions) == (0, 6)
+    assert (decision.sessions, decision.max_sessions) == (0, session_bands.OPEN)
     assert not balancer.is_routable(under, now=1000)
     assert balancer.is_routable(floor, now=1000)
 
@@ -376,7 +498,7 @@ def test_selection_reports_the_account_against_its_band_cap(monkeypatch, tmp_pat
     assert decision.source == "cached"
     assert "low-secret" not in repr(decision)
     assert balancer.format_selection(decision) == (
-        "[agenti] account=LOW routing_left=40% 5h_left=60% 7d_left=40% sessions=0/6 source=cached"
+        f"[agenti] account=LOW routing_left=40% 5h_left=60% 7d_left=40% sessions=0/{session_bands.OPEN} source=cached"
     )
 
 
@@ -617,7 +739,7 @@ def test_the_account_with_the_fewest_live_sessions_wins(monkeypatch, tmp_path):
 
     assert decision.result.account == "LOW"
     assert balancer.format_selection(decision) == (
-        "[agenti] account=LOW routing_left=30% 5h_left=50% 7d_left=30% sessions=0/4 source=cached"
+        f"[agenti] account=LOW routing_left=30% 5h_left=50% 7d_left=30% sessions=0/{session_bands.OPEN} source=cached"
     )
 
 
@@ -662,7 +784,7 @@ def test_every_account_at_its_band_cap_refuses_the_launch(monkeypatch, tmp_path)
     env = _three(monkeypatch)
 
     with pytest.raises(balancer.RoutingError, match="free session under its quota band"):
-        _pick(env, tmp_path, {"BEST": 6, "MID": 6, "LOW": 4})
+        _pick(env, tmp_path, dict.fromkeys(("BEST", "MID", "LOW"), session_bands.OPEN))
 
 
 def test_excluded_account_is_never_selected(monkeypatch, tmp_path):
@@ -682,7 +804,7 @@ def test_table_shows_live_sessions_against_each_band_cap():
     rows = {line.split()[1]: line for line in table.splitlines()[2:5]}
 
     assert "SESSIONS" in table.splitlines()[0]
-    assert " 1/6 " in rows["alpha"]
+    assert " 1/none " in rows["alpha"]
     assert " 0/0 " in rows["spent"]
     assert " 0/? " in rows["broken"]
     assert table.splitlines()[-1] == "unrouted: 2 session(s)"
@@ -738,8 +860,7 @@ def test_reserve_account_is_chosen_only_when_no_other_has_room(monkeypatch, tmp_
     assert _pick({**env, "AGENTIHOOKS_RESERVE_ACCOUNTS": "BEST"}, tmp_path).result.account == "LOW"
     assert _pick({**env, "AGENTIHOOKS_RESERVE_ACCOUNTS": "BEST,MID,LOW"}, tmp_path).result.account == "BEST"
     assert _pick({**env, "AGENTIHOOKS_RESERVE_ACCOUNTS": "BEST, LOW"}, tmp_path).result.account == "MID"
-    with pytest.raises(balancer.RoutingError, match=r"^no Claude account has a free session under its quota band$"):
-        _pick(env, tmp_path, {"BEST": 6, "MID": 6, "LOW": 6})
+    assert _pick(env, tmp_path, {"BEST": 6, "MID": 6, "LOW": 5}).account == "LOW"
     offered = []
     with monkeypatch.context() as patched:
         patched.setattr(balancer.session_bands, "pick", lambda seats: offered.extend(seats))
@@ -747,7 +868,7 @@ def test_reserve_account_is_chosen_only_when_no_other_has_room(monkeypatch, tmp_
             _pick(env, tmp_path)
     assert {seat.harness for seat in offered} == {"claude"}
     reserved = {**env, "AGENTIHOOKS_RESERVE_ACCOUNTS": "LOW"}
-    assert _pick(reserved, tmp_path, {"BEST": 6, "MID": 6}).result.account == "LOW"
+    assert _pick(reserved, tmp_path, {"BEST": 6, "MID": 7}).result.account == "BEST"
     assert _pick(reserved, tmp_path, {"BEST": 6, "MID": 2}).result.account == "MID"
 
 
@@ -771,11 +892,11 @@ TODAY = [
 
 def test_todays_accounts_get_band_caps_and_the_next_session_rotates(monkeypatch, tmp_path):
     assert {result.account: balancer.account_cap(result, NOW) for result in TODAY} == {
-        "ncgma": 6,
-        "nchotma": 6,
+        "ncgma": session_bands.OPEN,
+        "nchotma": session_bands.OPEN,
         "ncsmgma": 0,
-        "nctcc": 6,
-        "tccgma": 6,
+        "nctcc": session_bands.OPEN,
+        "tccgma": session_bands.OPEN,
     }
     monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: (TODAY, "live"))
     env = {f"AH_CC_TOKEN_{result.account}": f"tok-{result.account}" for result in TODAY}
@@ -791,7 +912,7 @@ def test_todays_accounts_get_band_caps_and_the_next_session_rotates(monkeypatch,
 def test_a_reset_window_counts_as_full_and_a_rejected_account_takes_no_session():
     spent = _today("spent", 2, 50, 100)
     assert balancer.account_cap(spent, NOW) == 0
-    assert balancer.account_cap(spent, NOW + 3 * 3600) == 6
+    assert balancer.account_cap(spent, NOW + 3 * 3600) == session_bands.OPEN
     rejected = balancer.ProbeResult("x", "rejected", "BLOCKED", 0.0, TODAY[0].five_hour, TODAY[0].seven_day)
     assert balancer.account_cap(rejected, NOW) == 0
     assert balancer.account_cap(balancer._error_result("x", "failed"), NOW) is None
@@ -805,7 +926,7 @@ def test_the_primary_login_is_capped_to_zero_at_its_reserve(monkeypatch):
         "main", "allowed", "NORMAL", 90.0, balancer.QuotaWindow(4.0), balancer.QuotaWindow(90.0)
     )
     at = balancer.ProbeResult("main", "allowed", "NORMAL", 2.0, balancer.QuotaWindow(4.0), balancer.QuotaWindow(98.0))
-    assert balancer.account_cap(above, 1000) == 6
+    assert balancer.account_cap(above, 1000) == session_bands.OPEN
     assert balancer.account_cap(at, 1000) == 0
 
 
@@ -816,29 +937,34 @@ def test_a_non_primary_login_at_the_same_usage_is_unaffected(monkeypatch):
     other = balancer.ProbeResult(
         "other", "allowed", "NORMAL", 20.0, balancer.QuotaWindow(4.0), balancer.QuotaWindow(80.0)
     )
-    assert balancer.account_cap(other, 1000) == 6
+    assert balancer.account_cap(other, 1000) == session_bands.OPEN
 
 
-def test_a_ceiling_scales_the_cap_with_the_tighter_window():
+@pytest.mark.feature("worker-cap-exhaustion")
+def test_a_worker_takes_the_host_ceiling_until_its_quota_is_exhausted() -> None:
     full = balancer.ProbeResult("a", "allowed", "NORMAL", 96.0, balancer.QuotaWindow(4.0), balancer.QuotaWindow(2.0))
-    assert balancer.account_cap(full, 1000) == 6
-    assert balancer.account_cap(full, 1000, ceiling=12) == 11
-    assert balancer.account_cap(full, 1000, ceiling=0) == 0
+    assert balancer.account_cap(full, 1000) == session_bands.OPEN
+    assert balancer.account_cap(full, 1000, environ={}) == 12
+    assert balancer.account_cap(full, 1000, environ={session_bands.HIVE_CEILING_ENV: "0"}) == 0
     spent = balancer.ProbeResult(
         "a", "allowed", "NORMAL", 0.0, balancer.QuotaWindow(4.0), balancer.QuotaWindow(100.0, 2000)
     )
-    assert balancer.account_cap(spent, 1000, ceiling=12) == 0
+    assert balancer.account_cap(spent, 1000, environ={}) == 0
+    exhausted_five = balancer.ProbeResult(
+        "a", "allowed", "NORMAL", 96.0, balancer.QuotaWindow(96.0), balancer.QuotaWindow(2.0)
+    )
+    assert balancer.account_cap(exhausted_five, 1000, environ={}) == 0
     fable = balancer.ProbeResult(
         "a", "allowed", "NORMAL", 96.0, balancer.QuotaWindow(4.0), balancer.QuotaWindow(2.0), balancer.QuotaWindow(50.0)
     )
-    assert balancer.account_cap(fable, 1000, include_fable=True, ceiling=12) == 6
+    assert balancer.account_cap(fable, 1000, include_fable=True, environ={}) == 12
     rejected = balancer.ProbeResult("x", "rejected", "BLOCKED", 0.0, full.five_hour, full.seven_day)
-    assert balancer.account_cap(rejected, 1000, ceiling=12) == 0
+    assert balancer.account_cap(rejected, 1000, environ={}) == 0
 
 
 def test_fable_routing_caps_on_the_tighter_weekly_window():
     result = balancer.parse_probe("FABLE", _stream(0.20, 0.30, 0.97), 100, include_fable=True)
-    assert balancer.account_cap(result, 1000) == 6
+    assert balancer.account_cap(result, 1000) == session_bands.OPEN
     assert balancer.account_cap(result, 1000, include_fable=True) == 0
     assert balancer.is_routable(result, 1000)
     assert not balancer.is_routable(result, 1000, include_fable=True)
@@ -853,10 +979,10 @@ def test_an_api_slot_renders_as_its_own_open_row_with_weight_and_cap():
     slot = Slot("claude", "api", 3, 1, kind=API, weight=25, provider="gateway")
     table = balancer.render_table([result], now=1000, sessions={"ALPHA": 2, "api": 1}, api=[slot])
     assert table.splitlines() == [
-        "#  ACCOUNT        KIND          STATE   SESSIONS  WEIGHT  CAP  ROUTING LEFT  5H LEFT  5H RESET  7D LEFT  7D RESET",
-        "-  -------------  ------------  ------  --------  ------  ---  ------------  -------  --------  -------  --------",
-        "1  ALPHA          subscription  NORMAL  2/6       -       6    70%           80%      ?         70%      ?       ",
-        "-  api (gateway)  api           OPEN    1/3       25%     3    n/a           n/a      n/a       n/a      n/a     ",
+        "#  ACCOUNT        KIND          STATE   SESSIONS  WEIGHT  CAP   ROUTING LEFT  5H LEFT  5H RESET  7D LEFT  7D RESET",
+        "-  -------------  ------------  ------  --------  ------  ----  ------------  -------  --------  -------  --------",
+        "1  ALPHA          subscription  NORMAL  2/none    -       none  70%           80%      ?         70%      ?       ",
+        "-  api (gateway)  api           OPEN    1/3       25%     3     n/a           n/a      n/a       n/a      n/a     ",
     ]
     wide = balancer.render_table([result], now=1000, include_fable=True, observed={"ALPHA": 990}, api=[slot])
     assert wide.splitlines()[3] == (
@@ -869,7 +995,7 @@ def test_a_week_that_reset_before_now_counts_as_full():
     spent = balancer.ProbeResult(
         "a", "allowed", "NORMAL", 1.0, balancer.QuotaWindow(10.0), balancer.QuotaWindow(99.0, 500)
     )
-    assert balancer.account_cap(spent, 1000) == 6
+    assert balancer.account_cap(spent, 1000) == session_bands.OPEN
     assert balancer.account_cap(spent, 400) == 0
 
 
@@ -899,9 +1025,9 @@ def test_an_unreadable_routing_setting_closes_only_the_api_side(monkeypatch, tmp
     assert _pick(env, tmp_path, {"BEST": 1, "MID": 1}).account == "LOW"
     assert capsys.readouterr().err == "[claude] api side closed: routing settings are unreadable: KeyError\n"
     with pytest.raises(balancer.RoutingError) as raised:
-        _pick(env, tmp_path, {"BEST": 9, "MID": 9, "LOW": 9})
+        _pick(env, tmp_path, {"BEST": 9, "MID": 9, "LOW": 9}, exclude=["BEST", "MID", "LOW"])
     assert str(raised.value) == (
-        "no Claude account has a free session under its quota band; "
+        "no Claude account has a free session under its quota band outside BEST, LOW, MID; "
         "api side closed: routing settings are unreadable: KeyError"
     )
     assert nows == [1000]
@@ -981,7 +1107,7 @@ def test_without_an_api_endpoint_no_routing_setting_is_read(monkeypatch, tmp_pat
 
 def test_routing_fails_only_when_the_pool_and_the_api_are_both_closed(monkeypatch, tmp_path):
     env = {**_three(monkeypatch), "ANTHROPIC_API_KEY": "key"}
-    full = {"BEST": 6, "MID": 6, "LOW": 4}
+    full = dict.fromkeys(("BEST", "MID", "LOW"), session_bands.OPEN)
     _weighted(monkeypatch, 0, cap=2)
     assert _pick(env, tmp_path, {**full, "api": 1}).kind == API
     with pytest.raises(balancer.RoutingError) as raised:
@@ -995,7 +1121,7 @@ def test_routing_fails_only_when_the_pool_and_the_api_are_both_closed(monkeypatc
 def test_a_reserved_account_is_used_before_the_api_at_weight_0(monkeypatch, tmp_path):
     env = {**_three(monkeypatch), "ANTHROPIC_API_KEY": "key", "AGENTIHOOKS_RESERVE_ACCOUNTS": "BEST,MID"}
     _weighted(monkeypatch, 0, cap=1)
-    assert _pick(env, tmp_path, {"LOW": 4}).account == "BEST"
+    assert _pick(env, tmp_path, {"LOW": 4}, exclude=["LOW"]).account == "BEST"
     assert _pick(env, tmp_path, {"LOW": 3}).account == "LOW"
 
 
@@ -1055,7 +1181,7 @@ def test_a_token_launch_carries_only_its_own_token_and_no_api_credential():
 
 def test_the_master_takes_the_open_account_with_most_room_when_lane_agents_fill_every_seat(monkeypatch, tmp_path):
     env = _three(monkeypatch)
-    full = {"BEST": 6, "MID": 6, "LOW": 4}
+    full = dict.fromkeys(("BEST", "MID", "LOW"), session_bands.OPEN)
     decision = balancer.select_master_credential(env, cache_file=tmp_path / "c.json", sessions=full, now=1000)
     assert (decision.account, decision.source, decision.sessions, decision.max_sessions) == (
         "BEST",
@@ -1081,7 +1207,7 @@ def test_the_master_overflow_skips_closed_and_excluded_accounts(monkeypatch, tmp
     mid = balancer.parse_probe("MID", _stream(0.30, 0.40), 100)
     monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([closed, best, mid], "cached"))
     env = {"AH_CC_TOKEN_CLOSED": "c", "AH_CC_TOKEN_BEST": "b", "AH_CC_TOKEN_MID": "m"}
-    full = {"CLOSED": 0, "BEST": 6, "MID": 6}
+    full = {"CLOSED": 0, "BEST": 6, "MID": session_bands.OPEN}
     decision = balancer.select_master_credential(
         env, cache_file=tmp_path / "c.json", sessions=full, exclude=["BEST"], now=1000
     )
@@ -1101,7 +1227,7 @@ def test_the_master_overflow_still_fails_when_every_account_is_closed(monkeypatc
 
 def test_the_master_overflow_keeps_off_a_reserved_account_while_another_is_open(monkeypatch, tmp_path):
     env = {**_three(monkeypatch), "AGENTIHOOKS_RESERVE_ACCOUNTS": "BEST, MID"}
-    full = {"BEST": 6, "MID": 6, "LOW": 4}
+    full = dict.fromkeys(("BEST", "MID", "LOW"), session_bands.OPEN)
     decision = balancer.select_master_credential(env, cache_file=tmp_path / "c.json", sessions=full, now=1000)
     assert (decision.account, decision.source) == ("LOW", "master overflow")
     reserved = {**env, "AGENTIHOOKS_RESERVE_ACCOUNTS": "BEST,MID,LOW"}
@@ -1147,7 +1273,7 @@ def test_a_forced_master_with_every_account_excluded_still_fails(
 def test_the_master_overflow_reads_the_clock_when_no_time_is_given(monkeypatch, tmp_path):
     env = _three(monkeypatch)
     monkeypatch.setattr(balancer.time, "time", lambda: 1000)
-    full = {"BEST": 6, "MID": 6, "LOW": 4}
+    full = dict.fromkeys(("BEST", "MID", "LOW"), session_bands.OPEN)
     decision = balancer.select_master_credential(env, cache_file=tmp_path / "c.json", sessions=full)
     assert (decision.account, decision.source) == ("BEST", "master overflow")
 
@@ -1158,12 +1284,16 @@ def test_the_master_overflow_honours_the_fable_week_when_asked(monkeypatch, tmp_
     monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([spent, open_], "cached"))
     env = {"AH_CC_TOKEN_SPENT": "s", "AH_CC_TOKEN_OPEN": "o"}
     decision = balancer.select_master_credential(
-        env, cache_file=tmp_path / "c.json", sessions={"SPENT": 6, "OPEN": 6}, include_fable=True, now=1000
+        env,
+        cache_file=tmp_path / "c.json",
+        sessions=dict.fromkeys(("SPENT", "OPEN"), session_bands.OPEN),
+        include_fable=True,
+        now=1000,
     )
     assert (decision.account, decision.source) == ("OPEN", "master overflow")
     assert (
         balancer.select_master_credential(
-            env, cache_file=tmp_path / "c.json", sessions={"SPENT": 6, "OPEN": 6}, now=1000
+            env, cache_file=tmp_path / "c.json", sessions=dict.fromkeys(("SPENT", "OPEN"), session_bands.OPEN), now=1000
         ).account
         == "SPENT"
     )
@@ -1174,7 +1304,7 @@ def test_the_master_overflow_ranks_by_the_fable_week_when_asked(monkeypatch, tmp
     second = balancer.parse_probe("B", _stream(0.10, 0.20, 0.10), 100)
     monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([first, second], "cached"))
     env = {"AH_CC_TOKEN_A": "a", "AH_CC_TOKEN_B": "b"}
-    full = {"A": 6, "B": 6}
+    full = dict.fromkeys(("A", "B"), session_bands.OPEN)
     ranked = balancer.select_master_credential(
         env, cache_file=tmp_path / "c.json", sessions=full, include_fable=True, now=1000
     )
@@ -1352,26 +1482,25 @@ def test_entry_is_fresh_rejects_a_non_dict_entry_even_when_it_looks_fresh() -> N
 
 
 @pytest.mark.feature("agenti-operator-launch-overflow")
-def test_an_operator_launch_takes_the_open_account_with_most_room_when_swarm_agents_fill_every_seat(
+def test_an_operator_launch_takes_the_account_with_the_fewest_sessions_however_busy(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     env = _three(monkeypatch)
-    full = {"BEST": 6, "MID": 6, "LOW": 4}
-    decision = balancer.select_launch_credential(env, cache_file=tmp_path / "c.json", sessions=full, now=1000)
-    assert (decision.account, decision.source) == ("BEST", "master overflow")
-    assert decision.credential == balancer.Credential("AH_CC_TOKEN_BEST", "b")
+    busy = {"BEST": 6, "MID": 6, "LOW": 4}
+    decision = balancer.select_launch_credential(env, cache_file=tmp_path / "c.json", sessions=busy, now=1000)
+    assert (decision.account, decision.source) == ("LOW", "cached")
+    assert decision.credential == balancer.Credential("AH_CC_TOKEN_LOW", "l")
 
 
 @pytest.mark.feature("agenti-operator-launch-overflow")
 @pytest.mark.parametrize("marker", ["AGENTIHOOKS_SWARM", "AGENTIHOOKS_SLOT_HIVE"])
-def test_a_swarm_or_hive_launch_keeps_the_session_cap_when_every_seat_is_full(
+def test_a_swarm_or_hive_launch_takes_a_busy_account_while_its_quota_lasts(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, marker: str
 ) -> None:
     env = {**_three(monkeypatch), marker: "x"}
-    full = {"BEST": 6, "MID": 6, "LOW": 4}
-    with pytest.raises(balancer.RoutingError) as raised:
-        balancer.select_launch_credential(env, cache_file=tmp_path / "c.json", sessions=full, now=1000)
-    assert str(raised.value) == "no Claude account has a free session under its quota band"
+    busy = {"BEST": 6, "MID": 6, "LOW": 4}
+    decision = balancer.select_launch_credential(env, cache_file=tmp_path / "c.json", sessions=busy, now=1000)
+    assert (decision.account, decision.sessions, decision.max_sessions) == ("LOW", 4, session_bands.OPEN)
 
 
 @pytest.mark.feature("agenti-operator-launch-overflow")
@@ -1384,11 +1513,10 @@ def test_an_operator_launch_takes_a_free_seat_the_normal_way(monkeypatch: pytest
 
 
 @pytest.mark.feature("agenti-operator-launch-overflow")
-def test_agenti_outside_a_swarm_launches_on_the_open_account_when_swarm_agents_fill_every_seat(
+def test_agenti_outside_a_swarm_launches_on_the_account_with_the_fewest_sessions_when_every_account_is_busy(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from scripts import install
-    from scripts.routing import reservation
 
     for name, value in _three(monkeypatch).items():
         monkeypatch.setenv(name, value)
@@ -1399,8 +1527,7 @@ def test_agenti_outside_a_swarm_launches_on_the_open_account_when_swarm_agents_f
     monkeypatch.setattr("scripts.deps_preflight.ensure", lambda: None)
     monkeypatch.setattr(install.shutil, "which", lambda name: "/opt/claude")
     monkeypatch.setattr(balancer, "route_requires_fable", lambda *args: False)
-    monkeypatch.setattr(reservation, "for_worker", lambda harness, environ: None)
-    monkeypatch.setattr("hooks.context.account_sessions.sessions_by_account", lambda: {"BEST": 6, "MID": 6, "LOW": 6})
+    monkeypatch.setattr("hooks.context.account_sessions.sessions_by_account", lambda: {"BEST": 6, "MID": 6, "LOW": 5})
     launched: dict[str, str] = {}
 
     def execvpe(binary: str, argv: list[str], env: dict[str, str]) -> None:
@@ -1410,9 +1537,9 @@ def test_agenti_outside_a_swarm_launches_on_the_open_account_when_swarm_agents_f
     monkeypatch.setattr(install.os, "execvpe", execvpe)
     with pytest.raises(RuntimeError, match="^exec reached$"):
         install.cmd_claude([])
-    assert launched == {"binary": "/opt/claude", "token": "b"}
+    assert launched == {"binary": "/opt/claude", "token": "l"}
     assert capsys.readouterr().out == (
-        "[agenti] account=BEST routing_left=80% 5h_left=90% 7d_left=80% source=master overflow\n"
+        f"[agenti] account=LOW routing_left=30% 5h_left=50% 7d_left=30% sessions=5/{session_bands.OPEN} source=cached\n"
     )
 
 
@@ -1425,9 +1552,9 @@ def test_an_operator_launch_skips_an_account_under_five_percent_of_its_five_hour
     low = balancer.parse_probe("LOW", _stream(0.50, 0.70), 100)
     monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([tired, mid, low], "cached"))
     env = {"AH_CC_TOKEN_TIRED": "t", "AH_CC_TOKEN_MID": "m", "AH_CC_TOKEN_LOW": "l"}
-    full = {"TIRED": 0, "MID": 6, "LOW": 4}
-    decision = balancer.select_launch_credential(env, cache_file=tmp_path / "c.json", sessions=full, now=1000)
-    assert (decision.account, decision.source) == ("MID", "master overflow")
+    busy = {"TIRED": 0, "MID": 6, "LOW": 4}
+    decision = balancer.select_launch_credential(env, cache_file=tmp_path / "c.json", sessions=busy, now=1000)
+    assert (decision.account, decision.source) == ("LOW", "cached")
 
 
 @pytest.mark.feature("agenti-operator-launch-overflow")

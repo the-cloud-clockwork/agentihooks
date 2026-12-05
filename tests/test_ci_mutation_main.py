@@ -229,6 +229,54 @@ def test_cli_accepts_the_first_stats_part_of_a_single_part_matrix(tmp_path, monk
     assert calls == [SharedStats(tmp_path / "s", "abc", (0, 1))]
 
 
+@pytest.mark.feature("mutation-stats-inline-one-pass")
+@pytest.mark.parametrize(
+    ("plan", "extra", "folder", "cached"),
+    [
+        ('{"shards": 1, "stats_parts": 1}', ["--stats-part", "0"], "cache", False),
+        ('{"shards": 2, "stats_parts": 1}', ["--stats-part", "0"], "cache", True),
+        ('{"shards": 1, "stats_parts": 2}', ["--stats-part", "0", "--stats-parts", "2"], "cache", True),
+        ('{"shards": 1, "stats_parts": 1}', [], "cache", True),
+        (None, ["--stats-part", "0"], "cache", True),
+        ('{"shards": 1, "stats_parts": 1}', ["--stats-part", "0"], None, False),
+    ],
+)
+def test_only_the_stats_part_feeding_the_only_shard_collects_without_the_stats_cache(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    plan: str | None,
+    extra: list[str],
+    folder: str | None,
+    cached: bool,
+) -> None:
+    import os
+
+    monkeypatch.chdir(tmp_path)
+    if plan is not None:
+        (tmp_path / ".mutation-plan.json").write_text(plan)
+    if folder is None:
+        monkeypatch.delenv("MUTATION_STATS_CACHE", raising=False)
+    else:
+        monkeypatch.setenv("MUTATION_STATS_CACHE", str(tmp_path / folder))
+    monkeypatch.setenv("MUTATION_STATS_ROOT", "previous")
+    monkeypatch.setattr("sys.argv", ["gate", "--stats", "s", *extra])
+    monkeypatch.setattr(
+        "scripts.ci_mutation.__main__.subprocess.run",
+        lambda command, **kwargs: subprocess.CompletedProcess(command, 0, "abc\n", ""),
+    )
+    monkeypatch.setattr("scripts.ci_mutation.__main__.discover_changes", lambda root, base, head: {})
+    seen: list[tuple[str | None, str]] = []
+    monkeypatch.setattr(
+        "scripts.ci_mutation.__main__.run_gate",
+        lambda *args: (
+            seen.append((os.environ.get("MUTATION_STATS_CACHE"), os.environ["MUTATION_STATS_ROOT"]))
+            or {"failed": False}
+        ),
+    )
+    assert main() == 0
+    assert seen == [(str(tmp_path / "cache"), str(tmp_path)) if cached else (None, "previous")]
+
+
 @pytest.mark.parametrize(("shard", "shards"), [("3", "3"), ("-1", "2"), ("0", "0")])
 def test_cli_refuses_a_shard_outside_its_matrix(tmp_path, monkeypatch, capsys, shard, shards):
     monkeypatch.chdir(tmp_path)

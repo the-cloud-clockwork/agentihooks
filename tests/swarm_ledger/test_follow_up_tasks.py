@@ -1,6 +1,7 @@
 import json
 import re
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -11,8 +12,8 @@ from scripts.swarm_ledger import ledger, ledger_tasks, plan_backfill, plan_packa
 OP = {"op": "task_add", "id": "a", "by": "master", "task": "f1", "title": "Follow up", "lane": "eng", "phase": "p1"}
 
 
-def ctx():
-    return SimpleNamespace(refused=[], record=lambda *a, **k: None)
+def ctx() -> Any:
+    return SimpleNamespace(refused=[], record=lambda *a, **k: None, stamp=lambda *a: None, at=123)
 
 
 @pytest.fixture
@@ -142,8 +143,10 @@ def sliced():
     }
 
 
-def update_ctx():
-    return SimpleNamespace(refused=[], record=lambda *a, **k: None, stamp=lambda *a: None, meta={}, dirty=False)
+def update_ctx() -> Any:
+    return SimpleNamespace(
+        refused=[], record=lambda *a, **k: None, stamp=lambda *a: None, meta={}, dirty=False, slug="proof"
+    )
 
 
 def task_set(fields):

@@ -14,6 +14,7 @@ PERSONAS = {"claude": "CLAUDE.md", "codex": "AGENTS.md"}
 FILE = ".profile-binding.json"
 HOMES = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
 REPORT = "AGENTIHOOKS_PROFILE_REPORT"
+CHILDREN = ".threads"
 SHOW = "agentihooks profile binding"
 PROMPT = "Validate your mounted profile using the binding canary command in its instructions before continuing. Stop if validation fails."
 
@@ -102,12 +103,98 @@ def process(proc: Path = Path("/proc"), start: int | None = None) -> tuple[int, 
     raise ValueError("profile canary has no supported live harness ancestor")
 
 
+def bind_sandbox(environ: dict[str, str], pid: int, start: int, thread: str) -> None:
+    if environ.get("AGENTIHOOKS_PROFILE") != "planner" or not environ.get(REPORT):
+        return
+    outer, target, live, account = process(start=pid)
+    report = Path(environ[REPORT])
+    if (
+        target != "codex"
+        or live.get("AGENTIHOOKS_PROFILE") != "planner"
+        or live.get(REPORT) != str(report)
+        or live.get("CODEX_HOME") != environ.get("CODEX_HOME")
+    ):
+        raise ValueError("Codex planner launch does not match its live process")
+    requested = json.loads(report.read_text())
+    requested["sandbox_launch"] = {
+        "pid": outer,
+        "start": start,
+        "thread": thread,
+        "profile": "planner",
+        "harness": target,
+        "home": live["CODEX_HOME"],
+        "report": str(report),
+        "account": account,
+        "model": live["AGENTIHOOKS_RUN_MODEL"],
+        "effort": live["AGENTIHOOKS_RUN_EFFORT"],
+    }
+    _report(report, requested)
+
+
+def bind_child(report: Path, thread: dict[str, Any]) -> None:
+    """Record a sub agent thread whose parent is the recorded planner thread."""
+    planner = json.loads(report.read_text()).get("sandbox_launch", {}).get("thread")
+    known = {planner, *_children(report)}
+    if not planner or not thread.get("id") or thread["id"] in known or thread.get("parentThreadId") != planner:
+        return
+    descriptor = os.open(_children_path(report), os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(descriptor, "a") as children:
+        children.write(f"{thread['id']}\n")
+
+
+def _children_path(report: Path) -> Path:
+    return report.with_name(report.name + CHILDREN)
+
+
+def _children(report: Path) -> set[str]:
+    try:
+        return set(_children_path(report).read_text().split())
+    except FileNotFoundError:
+        return set()
+
+
+def _sandbox_process() -> tuple[int, str, dict[str, str], str]:
+    report = os.environ.get(REPORT)
+    thread = os.environ.get("CODEX_THREAD_ID")
+    if os.environ.get("AGENTIHOOKS_PROFILE") != "planner" or not report or not thread:
+        raise ValueError("profile canary has no supported live harness ancestor")
+    launch = json.loads(Path(report).read_text()).get("sandbox_launch", {})
+    if (
+        not launch.get("pid")
+        or not launch.get("start")
+        or (launch.get("thread") != thread and thread not in _children(Path(report)))
+        or launch.get("profile") != "planner"
+        or launch.get("harness") != "codex"
+        or launch.get("home") != os.environ.get("CODEX_HOME")
+        or launch.get("report") != report
+    ):
+        raise ValueError("sandbox planner launch binding mismatch")
+    env = {
+        REPORT: report,
+        "AGENTIHOOKS_PROFILE": "planner",
+        "CODEX_HOME": launch["home"],
+        "AGENTIHOOKS_RUN_MODEL": launch["model"],
+        "AGENTIHOOKS_RUN_EFFORT": launch["effort"],
+    }
+    return launch["pid"], "codex", env, launch["account"]
+
+
+def _canary_process() -> tuple[int, str, dict[str, str], str]:
+    try:
+        return process()
+    except ValueError as exc:
+        if str(exc) != "profile canary has no supported live harness ancestor":
+            raise
+    return _sandbox_process()
+
+
 def validate(canary: str) -> dict[str, Any]:
-    pid, target, env, account = process()
+    pid, target, env, account = _canary_process()
     if not env.get(REPORT):
         raise ValueError("profile canary has no launch validation request")
     report = Path(env[REPORT])
     requested = json.loads(report.read_text())
+    child = os.environ.get("CODEX_THREAD_ID") in _children(report)
     try:
         if requested["harness"] != target or requested["profile"] != env.get("AGENTIHOOKS_PROFILE"):
             raise ValueError("live harness profile mismatch with requested choice")
@@ -140,10 +227,12 @@ def validate(canary: str) -> dict[str, Any]:
         }
         requested.update(state="validated", validation=result)
     except ValueError as exc:
-        requested.update(state="failed", reason=str(exc))
-        _report(report, requested)
+        if not child:
+            requested.update(state="failed", reason=str(exc))
+            _report(report, requested)
         raise
-    _report(report, requested)
+    if not child:
+        _report(report, requested)
     return result
 
 
@@ -276,7 +365,7 @@ def inspect(home: Path, profile: str, target: str) -> dict[str, Any]:
 def record(home: Path | None = None) -> dict[str, Any]:
     account, report = None, None
     if home is None:
-        _, target, env, account = process()
+        _, target, env, account = _canary_process()
         if not env.get(HOMES[target]):
             raise ValueError(f"missing profile home: {HOMES[target]} is unset")
         home, report = Path(env[HOMES[target]]), env.get(REPORT)

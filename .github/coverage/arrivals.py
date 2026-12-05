@@ -1,18 +1,18 @@
-"""Take each unit shard's coverage as its artifact lands, so the merge starts at the last shard's end.
+"""Collect unit coverage from the current run\'s artifact service.
 
-The sonar job starts beside the shards. This runs inside an actions/github-script step, which
-hands it the job's runtime token, and asks the results service download-artifact uses for this
-run's artifacts every few seconds. It holds no GitHub token for that listing, so it spends no
-REST quota there. Each shard's coverage is downloaded into .coverage-shards when it is listed. A
-shard ends when its coverage is taken, or when its flake report, uploaded after its coverage, is
-listed with no coverage of it; a rerun counts only a flake report that changed since its first
-listing. While shards still run it flattens the databases it holds as flat-<name> beside them,
-which combine.sh takes as they are. A shard job still queued for a runner does not spend the
-wait: this module takes no GitHub token and makes no API call of its own, so a sibling script,
-queue_watch.py, polls the run's job states separately with the App token the sonar job already
-mints, and leaves its answer in QUEUE_STATE on disk; only time with a fresh "started" answer
-counts against the wait, and a missing or stale answer counts it as before. It returns once
-every shard ended or the wait ran out, and leaves naming a shard without coverage to combine.sh.
+Sonar starts after its unit producer jobs finish. This helper runs inside an
+actions/github-script step with the job runtime token and lists artifacts through
+the results service, spending no GitHub REST quota. It downloads listed coverage
+into .coverage-shards and flattens each database beside it as flat-<name> for
+combine.sh. Downloads from one listing run side by side, up to WORKERS at once.
+
+A shard ends when its coverage or selected leg bundle downloads, or its later
+separate flake report appears without coverage. A rerun counts only separate flake
+reports changed since its first listing. A selected bundle without a database ends
+the wait and leaves combine.sh to reject its missing coverage. When queue_watch.py
+supplies a fresh queue state, only started producer time spends the wait budget;
+without that state, elapsed time counts normally. The helper returns after every
+shard ends or the deadline expires. combine.sh rejects missing coverage.
 """
 
 import base64
@@ -27,6 +27,8 @@ import time
 import urllib.parse
 import urllib.request
 import zipfile
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -34,6 +36,7 @@ from typing import Any, Protocol
 SERVICE = "twirp/github.actions.results.api.v1.ArtifactService/"
 INTERVAL = 3
 TIMEOUT = 30
+WORKERS = 8
 WAIT = 44 * 60
 JOB_POLL = 10 * INTERVAL
 QUEUE_STATE = Path(".sonar-shard-queue-state")
@@ -45,7 +48,7 @@ PART = ".part"
 SELECTED = "selected"
 MARKER = "flakes-3.12-{}"
 PLAIN = re.compile(r"coverage-3\.12-(\d+)")
-BRANCH = re.compile(r"branch-coverage-3\.12-(\d+)-\d+")
+BRANCH = re.compile(r"(?:branch-coverage|durations)-3\.12-(\d+)-\d+")
 CARRIED = "branch-*/*/.coverage*"
 DATABASES = (".coverage", "reused-coverage/.coverage")
 OWNER = ("workflow_run_backend_id", "workflow_job_run_backend_id")
@@ -59,7 +62,7 @@ class Service(Protocol):
         ...
 
     def fetch(self, name: str, folder: Path) -> bool:
-        """Unpack one artifact into the folder and say whether it did."""
+        """Unpack one artifact into the folder and say whether it did; fetches of other artifacts may run at once."""
         ...
 
 
@@ -211,6 +214,18 @@ def databases(folder: Path) -> list[Path]:
     return [path for path in found if path.is_file() and path.stat().st_size]
 
 
+def landed(service: Service, names: list[str], out: Path) -> Iterator[str]:
+    """Fetch the named artifacts on at most WORKERS threads and yield each one unpacked, as it lands.
+
+    A fetch that raises re-raises here once the other fetches of the pass have ended.
+    """
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        fetches = {pool.submit(service.fetch, name, out / name): name for name in names}
+        for fetch in as_completed(fetches):
+            if fetch.result():
+                yield fetches[fetch]
+
+
 class Flattening:
     """One flatten.py process writing a database's flat copy beside it."""
 
@@ -279,13 +294,12 @@ def arrive(
         listed = service.listed()
         if listed is not None:
             first = listed if first is None else first
-            for name in sorted(listed):
-                if (
-                    name in taken
-                    or shard_of(name, run.scope, run.shards) is None
-                    or not service.fetch(name, out / name)
-                ):
-                    continue
+            offered = [
+                name
+                for name in sorted(listed)
+                if name not in taken and shard_of(name, run.scope, run.shards) is not None
+            ]
+            for name in landed(service, offered, out):
                 taken.add(name)
                 queue.extend(databases(out / name))
                 print(f"{name} landed {timer.now() - budget_start:.0f} s into the wait", flush=True)

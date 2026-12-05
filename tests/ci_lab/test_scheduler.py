@@ -23,7 +23,6 @@ import yaml
 from scripts import ci_wiring, dep_manifest
 from scripts.ci_lab import __main__ as cli
 from scripts.ci_lab import (
-    budget,
     checks,
     control,
     delivery,
@@ -49,7 +48,7 @@ from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.leases import Grant, Leases
 from scripts.ci_lab.manifests import Actions, Fetcher, FetchRefused, FetchUnanswered
 from scripts.ci_lab.objects import LocalObjects, flakes_path, manifest_folder, unit_path, upload_path
-from scripts.ci_lab.outcomes import CRASH
+from scripts.ci_lab.outcomes import CANNOT_RUN, CRASH
 from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.static_gates import StaticGate
 from scripts.ci_lab.store import Store, Verdict
@@ -60,6 +59,7 @@ from scripts.dep_manifest import _git
 from scripts.events import bus
 from scripts.events.envelope import Envelope
 from tests.ci_lab.gate_required_cases import load, materialize
+from tests.ci_lab.scheduler_fixtures import Expander as Expander
 
 REPO = "/the-cloud-clockwork/agentihooks"
 SLUG = "the-cloud-clockwork/agentihooks"
@@ -115,7 +115,7 @@ def test_a_tier_frame_requires_the_jobs_its_rules_name_and_keeps_only_the_lab_ga
         scheduler.Flags(),
     )
     queued = scheduler.frame(Priority.QUEUE, TREE, BASE, {**gates, "unit": other})
-    required = ("select", "split", "shard-check", "test-count", "queue-fail-fast", "unit")
+    required = ("select", "split", "shard-check", "test-count", "collect", "queue-fail-fast", "unit")
     assert queued.gates == {job: other if job == "unit" else () for job in required}
     assert (queued.tree, queued.grader, queued.skipped, queued.outputs) == (
         TREE,
@@ -137,29 +137,13 @@ class Inbox:
 
 
 @dataclass
-class Expander:
-    plans: dict[str, scheduler.Plan]
-    seen: list[GradeRequest] = field(default_factory=list[GradeRequest])
-
-    def expand(self, request: GradeRequest) -> scheduler.Plan:
-        self.seen.append(request)
-        return self.plans[request.head]
-
-    def merge_base(self, repo: str, head: str) -> str:
-        return self.plans[head].grader
-
-    def reachable(self, repo: str, head: str) -> bool:
-        return True
-
-    def groups(self, repo: str) -> frozenset[str]:
-        return frozenset(self.plans)
-
-
-@dataclass
 class Poster:
     posts: list[Post] = field(default_factory=list[Post])
 
     def seed(self, head: str, gate: str, run: str, run_id: int, status: str, shadow: bool) -> None:
+        pass
+
+    def forget(self, head: str, gate: str, run: str, shadow: bool) -> None:
         pass
 
     def post(self, head: str, gate: str, status: str, conclusion: str | None, output: Output, shadow: bool) -> int:
@@ -200,10 +184,10 @@ class Lab:
         self.asked.append(self.now)
         return frozenset(self.fixes)
 
-    def build(self, quiet_ms: int, retries: Policy, spending: budget.Budget | None) -> scheduler.Scheduler:
+    def build(self, quiet_ms: int, retries: Policy) -> scheduler.Scheduler:
         ports = scheduler.Ports(self.inbox, self.expander, self.checks, self.hotfixes, self.kube)
         settings = scheduler.Settings(frozenset({ACTOR}), quiet_ms, retries)
-        return scheduler.Scheduler(self.client, self.objects, ports, settings, spending)
+        return scheduler.Scheduler(self.client, self.objects, ports, settings)
 
 
 @dataclass
@@ -261,12 +245,10 @@ def lab(tmp_path: Path) -> Callable[..., Run]:
         plans: dict[str, scheduler.Plan],
         quiet_ms: int = 0,
         retries: Policy = Policy(),
-        spend: budget.Policy | None = None,
     ) -> Run:
         client = fake_redis()
         state = Lab(client, LocalObjects(tmp_path / "objects"), Inbox(), Expander(plans))
-        spending = None if spend is None else budget.Budget(client, lambda: state.now, spend)
-        return Run(state, state.build(quiet_ms, retries, spending))
+        return Run(state, state.build(quiet_ms, retries))
 
     return make
 
@@ -416,7 +398,7 @@ def test_a_grade_with_a_lost_unit_is_recorded_and_show_names_its_missing_objects
     run.tick(1100)
     grade = run.grade(HEAD_A)
     text, missing = evidence.show(run.lab.objects, [grade.run])
-    assert grade.conclusion == "failure"
+    assert grade.conclusion == "neutral"
     assert missing == [unit_path(item.kind, item.key, "report"), unit_path(item.kind, item.key, "log")]
     assert f"\nunit static {item.key} run {grade.run}\n" in text
     assert run.lab.objects.keys(evidence.head_prefix(HEAD_A)) == [evidence.head_prefix(HEAD_A) + grade.run]
@@ -460,7 +442,7 @@ def test_a_newer_head_drops_pending_units_and_reuses_carried_verdicts(lab: Calla
 
 
 @pytest.mark.feature("lab-scheduler-grade")
-def test_a_lost_worker_requeues_once_then_its_unit_makes_the_grade_red(lab: Callable[..., Run]) -> None:
+def test_a_lost_worker_requeues_once_then_its_unit_leaves_the_grade_without_a_verdict(lab: Callable[..., Run]) -> None:
     item = unit(1)
     run = lab({HEAD_A: plan({"lint": (item,)})})
     run.push(HEAD_A)
@@ -473,8 +455,8 @@ def test_a_lost_worker_requeues_once_then_its_unit_makes_the_grade_red(lab: Call
     second = run.lease(ttl_ms=100)[0]
     assert second.job == first.job
     assert f"reaped {second.job} lost" in run.tick(1300)
-    assert run.grade(HEAD_A).conclusion == "failure"
-    assert run.lab.poster.moves(HEAD_A, "lint")[-1] == ("completed", "failure")
+    assert run.grade(HEAD_A).conclusion == "neutral"
+    assert run.lab.poster.moves(HEAD_A, "lint")[-1] == ("completed", "neutral")
     assert run.store.get(item.kind, item.key) is None
 
 
@@ -554,7 +536,7 @@ def test_the_lost_retries_come_from_the_settings(lab: Callable[..., Run]) -> Non
     run.tick(1000)
     grant = run.lease(ttl_ms=100)[0]
     assert f"reaped {grant.job} lost" in run.tick(1100)
-    assert run.grade(HEAD_A).conclusion == "failure"
+    assert run.grade(HEAD_A).conclusion == "neutral"
 
 
 @pytest.mark.feature("lab-worker-deletion-cost")
@@ -574,21 +556,21 @@ def test_the_reap_pass_clears_the_pod_cost_of_a_worker_only_once_its_last_lease_
 
 
 @pytest.mark.feature("lab-scheduler-grade")
-def test_a_unit_that_cannot_run_makes_the_grade_red_and_stores_no_verdict(lab: Callable[..., Run]) -> None:
+def test_a_unit_that_cannot_run_leaves_the_grade_without_a_verdict_and_stores_none(lab: Callable[..., Run]) -> None:
     item = unit(1)
     run = lab({HEAD_A: plan({"lint": (item,)})})
     run.push(HEAD_A)
     run.tick(1000)
-    run.finish(run.lease()[0], scheduler.CANNOT_RUN, {"error": "bwrap is not installed"})
+    run.finish(run.lease()[0], CANNOT_RUN, {"error": "bwrap is not installed"})
     run.tick(1100)
-    assert run.grade(HEAD_A).conclusion == "failure"
-    assert run.lab.poster.moves(HEAD_A, scheduler.REQUIRED)[-1] == ("completed", "failure")
+    assert run.grade(HEAD_A).conclusion == "neutral"
+    assert run.lab.poster.moves(HEAD_A, scheduler.REQUIRED)[-1] == ("completed", "neutral")
     assert run.store.get(item.kind, item.key) is None
 
 
 @pytest.mark.feature("lab-scheduler-test-units")
 @pytest.mark.parametrize(("retries", "runs"), [(Policy(), 2), (Policy(lost=0), 1), (Policy(lost=2), 3)])
-def test_a_crashed_unit_reruns_while_the_lost_retries_allow_then_makes_the_grade_red(
+def test_a_crashed_unit_reruns_while_the_lost_retries_allow_then_leaves_the_grade_without_a_verdict(
     lab: Callable[..., Run], retries: Policy, runs: int
 ) -> None:
     item = unit(1)
@@ -607,8 +589,8 @@ def test_a_crashed_unit_reruns_while_the_lost_retries_allow_then_makes_the_grade
         assert (record.state, record.attempts) == ("done" if final else "pending", attempt if final else attempt + 1)
         assert run.grade(HEAD_A).units[ref(item)].outcome == (CRASH if final else "")
     assert run.lease() == []
-    assert run.grade(HEAD_A).conclusion == "failure"
-    assert run.lab.poster.moves(HEAD_A, scheduler.REQUIRED)[-1] == ("completed", "failure")
+    assert run.grade(HEAD_A).conclusion == "neutral"
+    assert run.lab.poster.moves(HEAD_A, scheduler.REQUIRED)[-1] == ("completed", "neutral")
     assert run.store.get(item.kind, item.key) is None
 
 
@@ -913,7 +895,7 @@ def test_a_merge_group_grade_of_a_tree_serves_no_other_tier(lab: Callable[..., R
 
 def test_the_same_head_is_graded_once_unless_a_rerun_bypasses_negative_verdicts(lab: Callable[..., Run]) -> None:
     item = unit(1)
-    run = lab({HEAD_A: plan({"lint": (item,)})})
+    run = lab({HEAD_A: pull_plan({"lint": (item,)})})
     run.cache(item, passed=False)
     run.push(HEAD_A, event="pull_request", action="synchronize")
     run.tick(1000)
@@ -1180,15 +1162,13 @@ def _built(api: str) -> bytes:
 
 
 @pytest.mark.feature("lab-scheduler-service")
-def test_listen_serves_leases_capacity_grades_and_metrics_from_one_budgeted_load(
+def test_listen_serves_leases_capacity_grades_and_metrics_from_one_load(
     lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     item = unit(1)
     run = lab({HEAD_A: plan({"lint": (item,)})})
     run.push(HEAD_A)
     run.tick(1000)
-    spending = budget.Budget(run.lab.client, lambda: 0, budget.Policy(100.0, {"backfill": 0.5}))
-    spending.charge(1, 3600.0)
     routes = lease_api.ControlRoutes(run.lab.client, "tok", lambda: 1000)
     leased_first = threading.Event()
     load = run.engine.load
@@ -1198,7 +1178,7 @@ def test_listen_serves_leases_capacity_grades_and_metrics_from_one_budgeted_load
         return load(now_ms)
 
     monkeypatch.setattr(run.engine, "load", after_lease)
-    servers = scheduler.listen(run.engine, run.leases(), routes, spending, lambda: 1000, (0, 0, 0))
+    servers = scheduler.listen(run.engine, run.leases(), routes, lambda: 1000, (0, 0, 0))
     for server in servers:
         threading.Thread(target=server.serve_forever, daemon=True).start()
     api, control, exposition = (f"http://127.0.0.1:{server.server_address[1]}" for server in servers)
@@ -1209,8 +1189,6 @@ def test_listen_serves_leases_capacity_grades_and_metrics_from_one_budgeted_load
         leased_first.set()
         capacity = json.loads(_built(api))
         assert capacity["classes"]["promotion"]["running"] == 1
-        assert capacity["budget_fraction"] == pytest.approx(0.4)
-        assert capacity["shed"] == ["backfill"]
         grades = json.loads(_read(f"{api}/grades/{HEAD_A}"))
         assert [grade["run"] for grade in grades["grades"]] == [run.grade(HEAD_A).run]
         job, token = leased[0]["job"], leased[0]["token"]
@@ -1221,7 +1199,6 @@ def test_listen_serves_leases_capacity_grades_and_metrics_from_one_budgeted_load
             assert json.loads(reply.read()) == {"resumed": []}
         text = _read(f"{exposition}/metrics").decode()
         assert 'ci_lab_units_running{class="promotion"} 1.0' in text
-        assert 'ci_lab_class_shed{class="backfill"} 1.0' in text
         assert "ci_lab_slots_busy 1.0" in text
     finally:
         leased_first.set()
@@ -1242,9 +1219,8 @@ def _status(url: str, authorization: str | None) -> int:
 @pytest.mark.feature("lab-control-routes")
 def test_listen_serves_the_control_routes_only_on_the_control_port(lab: Callable[..., Run]) -> None:
     run = lab({HEAD_A: plan({"lint": (unit(1),)})})
-    spending = budget.Budget(run.lab.client, lambda: 0, budget.Policy(100.0, {}))
     routes = lease_api.ControlRoutes(run.lab.client, "tok", lambda: 1000)
-    servers = scheduler.listen(run.engine, run.leases(), routes, spending, lambda: 1000, (0, 0, 0))
+    servers = scheduler.listen(run.engine, run.leases(), routes, lambda: 1000, (0, 0, 0))
     for server in servers:
         threading.Thread(target=server.serve_forever, daemon=True).start()
     api, control, _ = (f"http://127.0.0.1:{server.server_address[1]}" for server in servers)
@@ -1261,9 +1237,8 @@ def test_listen_serves_the_control_routes_only_on_the_control_port(lab: Callable
 
 
 def scrape(run: Run, now: int, mirror: Path | None = None) -> str:
-    spending = budget.Budget(run.lab.client, lambda: now, budget.Policy(100.0, {}))
     routes = lease_api.ControlRoutes(run.lab.client, "tok", lambda: now)
-    servers = scheduler.listen(run.engine, run.leases(), routes, spending, lambda: now, (0, 0, 0), mirror)
+    servers = scheduler.listen(run.engine, run.leases(), routes, lambda: now, (0, 0, 0), mirror)
     for server in servers:
         threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
@@ -1287,48 +1262,15 @@ def test_the_exposition_asks_for_the_running_and_waiting_slots_after_a_pass(lab:
     assert "\nci_lab_slots_wanted 5.0\n" in scrape(run, 1100)
 
 
-LOW_BUDGET = budget.Policy(100.0, {"backfill": 0.5})
 DAY_MS = 24 * 60 * 60 * 1000
 
 
 def _spend(run: Run) -> None:
-    spending = run.engine.spending
-    assert spending is not None
-    spending.charge(1, 3600.0)
+    run.lab.client.set("agentihooks-ci:budget:1970-01-01", "1000000", ex=172800)
 
 
-@pytest.mark.feature("lab-scheduler-budget")
-def test_a_forced_low_budget_enqueues_no_backfill_unit_and_still_enqueues_every_pull_request_unit(
-    lab: Callable[..., Run],
-) -> None:
-    swept, checked, linted = unit(1), unit(2), unit(3)
-    run = lab({HEAD_A: plan({"lint": (swept,)}), HEAD_B: plan({"lint": (checked, linted)})}, spend=LOW_BUDGET)
-    _spend(run)
-    run.engine.queue.offer("worker", 8, 1000)
-    run.push(HEAD_A, lane="sweep", event="backfill")
-    run.push(HEAD_B, lane="pr-2", event="pull_request", action="synchronize")
-    actions = run.tick(1000)
-    held, pulled = run.grade(HEAD_A), run.grade(HEAD_B)
-    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_B, checked), scheduler.job_id(HEAD_B, linted)]
-    assert [(slot.job, slot.held) for slot in held.units.values()] == [(scheduler.job_id(HEAD_A, swept), True)]
-    assert [slot.held for slot in pulled.units.values()] == [False, False]
-    assert f"grading {held.run} with 1 of 1 units held" in actions
-    assert f"enqueued 2 units of {pulled.run}" in actions
-    assert f"enqueued 1 units of {held.run}" not in actions
-    assert held.run in run.lab.client.smembers(scheduler.LIVE)
-    assert run.lab.poster.moves(HEAD_A, scheduler.REQUIRED) == [("queued", None)]
-    assert run.tick(1100) == []
-    reset = DAY_MS + 1000
-    run.engine.queue.offer("worker", 8, reset)
-    assert f"enqueued 1 units of {held.run}" in run.tick(reset)
-    assert run.engine.queue.pending()[-1] == scheduler.job_id(HEAD_A, swept)
-    assert [slot.held for slot in run.grade(HEAD_A).units.values()] == [False]
-
-
-@pytest.mark.feature("lab-scheduler-budget")
-def test_backfill_takes_only_the_slots_left_free_after_the_units_waiting_in_other_classes(
-    lab: Callable[..., Run],
-) -> None:
+@pytest.mark.feature("lab-slot-admission")
+def test_backfill_leases_only_slots_left_after_more_urgent_units(lab: Callable[..., Run]) -> None:
     first, second, third, fourth, checked, linted = (unit(number) for number in range(1, 7))
     run = lab({HEAD_A: plan({"lint": (first, second, third, fourth)}), HEAD_B: plan({"lint": (checked, linted)})})
     run.engine.queue.offer("worker", 3, 1000)
@@ -1367,10 +1309,10 @@ def test_a_pull_request_grade_admitted_after_a_merge_group_grade_is_leased_first
     assert queued.rank == int(Priority.QUEUE)
 
 
-@pytest.mark.feature("lab-scheduler-budget")
-def test_a_newer_backfill_head_drops_the_held_units_of_the_older_one(lab: Callable[..., Run]) -> None:
+@pytest.mark.feature("lab-slot-admission")
+def test_a_newer_backfill_head_drops_the_pending_units_of_the_older_one(lab: Callable[..., Run]) -> None:
     older, newer = unit(1), unit(2)
-    run = lab({HEAD_A: plan({"lint": (older,)}), HEAD_B: plan({"lint": (newer,)})}, spend=LOW_BUDGET)
+    run = lab({HEAD_A: plan({"lint": (older,)}), HEAD_B: plan({"lint": (newer,)})})
     _spend(run)
     run.engine.queue.offer("worker", 4, 1000)
     run.push(HEAD_A, lane="sweep", event="backfill")
@@ -1382,20 +1324,15 @@ def test_a_newer_backfill_head_drops_the_held_units_of_the_older_one(lab: Callab
     assert [(slot.held, slot.outcome) for slot in old.units.values()] == [(False, "dropped")]
     assert run.lab.poster.moves(HEAD_A, scheduler.REQUIRED)[-1] == ("completed", "cancelled")
     assert old.run not in run.lab.client.smembers(scheduler.LIVE)
-    assert run.engine.queue.pending() == []
-    run.engine.queue.offer("worker", 4, DAY_MS)
-    run.tick(DAY_MS)
     assert run.engine.queue.pending() == [scheduler.job_id(HEAD_B, newer)]
 
 
-@pytest.mark.feature("lab-scheduler-budget-charge")
-def test_a_finished_unit_charges_its_slots_times_its_report_seconds_once_and_no_seconds_charges_nothing(
-    lab: Callable[..., Run],
-) -> None:
+@pytest.mark.feature("lab-scheduler-metrics")
+def test_a_finished_unit_counts_slot_seconds_once_and_untimed_reports_add_nothing(lab: Callable[..., Run]) -> None:
     timed, untimed, unreported = unit(1), unit(2), unit(3)
-    run = lab({HEAD_B: plan({"lint": (timed, untimed, unreported)})}, spend=LOW_BUDGET)
+    run = lab({HEAD_B: plan({"lint": (timed, untimed, unreported)})})
     run.engine.queue.enqueue([timed], HEAD_B, {timed.key: queue.Requirement(slots=2)})
-    run.push(HEAD_B, lane="pr-2", event="pull_request", action="synchronize")
+    run.push(HEAD_B, lane="promotion")
     run.tick(1000)
     first, second, third = run.lease(slots=4)
     assert (first.slots, second.slots, third.slots) == (2, 1, 1)
@@ -1403,31 +1340,9 @@ def test_a_finished_unit_charges_its_slots_times_its_report_seconds_once_and_no_
     run.finish(second, "passed", {})
     run.finish(third, "passed")
     run.tick(1100)
-    spending = run.engine.spending
-    assert spending is not None
-    assert spending.spent() == 50.0
+    assert 'ci_lab_core_seconds_total{class="promotion"} 3000.0' in run.engine.registry.render()
     run.tick(1200)
-    assert spending.spent() == 50.0
-
-
-@pytest.mark.feature("lab-scheduler-budget-charge")
-def test_the_first_pass_after_finished_units_shed_a_class_names_it_with_the_spent_share_once(
-    lab: Callable[..., Run],
-) -> None:
-    pulled, swept = unit(1), unit(2)
-    run = lab({HEAD_B: plan({"lint": (pulled,)}), HEAD_A: plan({"lint": (swept,)})}, spend=LOW_BUDGET)
-    run.engine.queue.offer("worker", 8, 1000)
-    run.push(HEAD_B, lane="pr-2", event="pull_request", action="synchronize")
-    run.tick(1000)
-    (grant,) = run.lease()
-    run.finish(grant, "passed", {"seconds": 3600.0})
-    assert not any(action.startswith("shed ") for action in run.tick(1100))
-    line = "shed backfill with 0.60 of the day's core budget spent"
-    assert line in run.tick(1200)
-    run.push(HEAD_A, lane="sweep", event="backfill")
-    assert line not in run.tick(1300)
-    assert [slot.held for slot in run.grade(HEAD_A).units.values()] == [True]
-    assert run.engine.queue.pending() == []
+    assert 'ci_lab_core_seconds_total{class="promotion"} 3000.0' in run.engine.registry.render()
 
 
 @pytest.mark.feature("lab-scheduler-metrics")
@@ -1467,7 +1382,7 @@ def test_the_exposition_counts_each_finished_attempts_core_seconds_once_in_its_m
     lab: Callable[..., Run],
 ) -> None:
     shared, solo = unit(1), unit(2)
-    run = lab({HEAD_A: plan({"lint": (shared, solo)})}, retries=Policy(failed=1), spend=LOW_BUDGET)
+    run = lab({HEAD_A: plan({"lint": (shared, solo)})}, retries=Policy(failed=1))
     run.push(HEAD_A)
     run.tick(1000)
     run.lab.expander.plans[HEAD_A] = plan({"lint": (shared,)})
@@ -1489,9 +1404,6 @@ def test_the_exposition_counts_each_finished_attempts_core_seconds_once_in_its_m
     assert 'ci_lab_core_seconds_total{class="queue"} 60.0' in text
     assert 'ci_lab_core_seconds_total{class="promotion"} 10.0' in text
     assert run.lab.client.smembers(scheduler.LIVE) == set()
-    spending = run.engine.spending
-    assert spending is not None
-    assert spending.spent() == pytest.approx(70.0 / 60)
 
 
 @pytest.mark.feature("lab-scheduler-metrics")
@@ -1729,6 +1641,7 @@ class Delivery:
 class Consumer:
     deliveries: list[bus.Delivery]
     asked: list[tuple[int, int]] = field(default_factory=list[tuple[int, int]])
+    created: int | None = None
 
     def fetch(self, batch: int, timeout_ms: int) -> list[bus.Delivery]:
         self.asked.append((batch, timeout_ms))
@@ -1978,10 +1891,7 @@ def test_the_mirror_expander_expands_the_real_tests_workflow_with_its_reusable_w
             expected.setdefault(gate.job, []).append(gate.name)
     assert {job: [name for item in units for name in item.members] for job, units in found.gates.items()} == expected
     assert {"semgrep/scan", "semgrep/feature-tests", "semgrep/charts"} <= set(found.gates)
-    assert ungraded == [
-        "lint/refuse-changelog-fragments-named-off-the-branch-or-opening-without-a-section-heading",
-        "lint/artifact-sanity-checks",
-    ]
+    assert ungraded == []
 
 
 ALPHA = "def first():\n    return 1\n\n\ndef second():\n    return 2\n"
@@ -2612,9 +2522,7 @@ def test_build_wires_the_service_ports_from_the_environment(tmp_path: Path, monk
     client = fake_redis()
     consumer = Consumer([])
     objects = LocalObjects(tmp_path / "objects")
-    spending = budget.Budget(client, lambda: 0, budget.Policy(100.0, {}))
-    built = scheduler.build(environ, client, objects, consumer, spending)
-    assert built.spending is spending
+    built = scheduler.build(environ, client, objects, consumer)
     assert built.ports.pods is kube and pods_of == [environ]
     assert built.objects is objects
     assert built.settings.trusted == frozenset({"repository"})
@@ -2634,7 +2542,7 @@ def test_build_wires_the_service_ports_from_the_environment(tmp_path: Path, monk
     Store(client, objects).put(stored, {}, b"")
     assert expander.verdicts("static", stored.key) == stored
     imageless = {name: value for name, value in environ.items() if name != scheduler.IMAGE}
-    bare = scheduler.build(imageless, client, objects, consumer, spending).ports.expander
+    bare = scheduler.build(imageless, client, objects, consumer).ports.expander
     assert isinstance(bare, scheduler.MirrorExpander) and bare.toolchain.image == ""
     first = built.ports.checks(SLUG)
     assert first == FakeChecks(SLUG, built.registry) and built.ports.checks(SLUG) is first
@@ -2659,9 +2567,8 @@ def test_build_gives_each_expander_mirror_the_lab_remote_the_environment_names(
         "AGENTIHOOKS_LAB_REMOTE_TOKEN": "lab-token",
     }
     client = fake_redis()
-    spending = budget.Budget(client, lambda: 0, budget.Policy(100.0, {}))
     objects = LocalObjects(tmp_path / "objects")
-    built = scheduler.build(environ, client, objects, Consumer([]), spending)
+    built = scheduler.build(environ, client, objects, Consumer([]))
     expander = built.ports.expander
     assert isinstance(expander, scheduler.MirrorExpander)
     verdicts = getattr(expander.verdicts, "__self__")
@@ -2672,13 +2579,15 @@ def test_build_gives_each_expander_mirror_the_lab_remote_the_environment_names(
 
 
 @pytest.mark.feature("lab-scheduler-service")
+@pytest.mark.parametrize("with_policy", [False, True])
 def test_main_reads_the_runtime_config_serves_both_ports_and_runs_the_passes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, with_policy: bool
 ) -> None:
     import boto3  # pyright: ignore[reportMissingTypeStubs]
     import redis
 
     from scripts.events import config, factory
+    from tests.ci_lab.test_scheduler_cache import capture_environment, startup_environments
 
     calls: dict[str, Any] = {"served": 0}
     client = fake_redis()
@@ -2699,10 +2608,10 @@ def test_main_reads_the_runtime_config_serves_both_ports_and_runs_the_passes(
     class Bus:
         lab_heads = Events()
 
-    def build(environ: Any, redis_client: Any, objects: Any, consumer: Any, spending: Any) -> scheduler.Scheduler:
-        calls["build"] = (environ, redis_client, objects, consumer, spending)
+    def build(environ: Any, redis_client: Any, objects: Any, consumer: Any) -> scheduler.Scheduler:
+        calls["build"] = (environ, redis_client, objects, consumer)
         ports = scheduler.Ports(Inbox(), Expander({}), lambda repo: Poster(), frozenset[str], FakeKube())
-        return scheduler.Scheduler(redis_client, objects, ports, scheduler.Settings(frozenset()), spending)
+        return scheduler.Scheduler(redis_client, objects, ports, scheduler.Settings(frozenset()))
 
     class Server:
         def serve_forever(self) -> None:
@@ -2712,12 +2621,11 @@ def test_main_reads_the_runtime_config_serves_both_ports_and_runs_the_passes(
         found: Any,
         leases: Leases,
         routes: lease_api.ControlRoutes,
-        spending: Any,
         clock: Any,
         ports: tuple[int, int, int],
         mirror: Path,
     ) -> list[Server]:
-        calls["listen"] = (found, leases, routes, spending, clock, ports, mirror)
+        calls["listen"] = (found, leases, routes, clock, ports, mirror)
         return [Server(), Server(), Server()]
 
     class Thread:
@@ -2765,12 +2673,16 @@ def test_main_reads_the_runtime_config_serves_both_ports_and_runs_the_passes(
         scheduler.contract.CONTROL_TOKEN: "tok",
         scheduler.contract.GIT_MIRROR: str(tmp_path / "node"),
     } | APP_SETTINGS
+    requested, environ = startup_environments(environ, tmp_path, monkeypatch, with_policy)
     monkeypatch.setattr(redis.Redis, "from_url", from_url)
     monkeypatch.setattr(boto3, "client", s3)
     provisioning = config.BusConfig(backend="nats", url="nats://lab")
     bound = config.BusConfig(backend="nats", url="nats://lab", provision=False)
+
     monkeypatch.setattr(
-        config.BusConfig, "from_environ", classmethod(lambda cls, found: provisioning if found is environ else None)
+        config.BusConfig,
+        "from_environ",
+        classmethod(lambda cls, found: provisioning if capture_environment(calls, found) == environ else None),
     )
     monkeypatch.setattr(factory, "open_bus", lambda found: Bus() if found == bound else None)
     monkeypatch.setattr(scheduler, "build", build)
@@ -2779,7 +2691,7 @@ def test_main_reads_the_runtime_config_serves_both_ports_and_runs_the_passes(
     monkeypatch.setattr(scheduler, "time", Clock)
     monkeypatch.setattr(scheduler, "serve", serve)
     monkeypatch.setattr(relay, "build", builds)
-    assert scheduler.main(["--interval", "0.5", "--passes", "3"], environ) == 7
+    assert scheduler.main(["--interval", "0.5", "--passes", "3"], requested) == 7
     assert calls["redis"] == ("redis://lab", {"decode_responses": True})
     name, options = calls["s3"]
     signing = options.pop("config")
@@ -2793,14 +2705,16 @@ def test_main_reads_the_runtime_config_serves_both_ports_and_runs_the_passes(
         },
     )
     assert (signing.signature_version, signing.s3) == ("s3v4", {"addressing_style": "path"})
-    built_from, redis_client, objects, consumer, built_spending = calls["build"]
+    built_from, redis_client, objects, consumer = calls["build"]
     assert (built_from, redis_client, consumer) == (environ, client, "ci-lab-scheduler consumer")
     assert (objects.client, objects.bucket, objects.prefix) == ("s3 client", "bucket", "")
     assert calls["consumers"] == [("ci-lab-scheduler", "ci.lab.head.>"), ("ci-lab-relay", "ci.lab.head.notice")]
     relayed_from, relayed, relay_consumer = builds.builds[0]
     assert (relayed_from, relayed.queue.client, relay_consumer) == (environ, client, "ci-lab-relay consumer")
-    found, leases, routes, spending, clock, ports, mirror = calls["listen"]
-    assert mirror == tmp_path / "node"
+    found, leases, routes, clock, ports, mirror = calls["listen"]
+    assert mirror == Path(environ[scheduler.contract.GIT_MIRROR])
+    assert built_from is relayed_from is calls["bus_environ"]
+    assert (built_from is requested) is (not with_policy)
     assert found.queue.client is client and leases.queue is found.queue
     assert leases.pods is found.ports.pods
     assert isinstance(leases.manifests, partial)
@@ -2810,17 +2724,15 @@ def test_main_reads_the_runtime_config_serves_both_ports_and_runs_the_passes(
     assert leases.clock() == 1_000_250 and clock() == 1_000_250
     leases.sleep(1500)
     assert Clock.slept == [1.5]
-    assert spending.client is client and spending.clock() == 1_000_250
-    assert spending.policy == budget.Policy(600, {"backfill": 0.5})
-    assert built_spending is spending and found.spending is spending
     assert ports == (8800, 8801, 9108)
     assert calls["thread"] is True and calls["served"] == 3
     found, relaying, interval, passes, clock, sleep = calls["serve"]
     assert found is relayed and relaying == "relay"
     assert (found.queue.client, interval, passes, clock, sleep) == (client, 0.5, 3, Clock.time, Clock.sleep)
-    assert scheduler.main([], environ) == 7
+    assert scheduler.main([], requested) == 7
     assert calls["serve"][2:4] == (scheduler.INTERVAL_S, 0)
-    del environ[scheduler.contract.CONTROL_TOKEN]
+    del requested[scheduler.contract.CONTROL_TOKEN]
+    environ.pop(scheduler.contract.CONTROL_TOKEN, None)
     assert scheduler.main([], environ) == 7
     assert calls["listen"][2].token == ""
     calls.clear()
@@ -2885,7 +2797,7 @@ def test_main_rebuilds_the_verdict_index_before_serving_only_when_reindex_on_sta
     def poster(_repo: str) -> Poster:
         return Poster()
 
-    def build(_environ: Any, redis_client: Any, _objects: Any, _consumer: Any, _spending: Any) -> scheduler.Scheduler:
+    def build(_environ: Any, redis_client: Any, _objects: Any, _consumer: Any) -> scheduler.Scheduler:
         ports = scheduler.Ports(Inbox(), Expander({}), poster, frozenset[str])
         return scheduler.Scheduler(redis_client, objects, ports, scheduler.Settings(frozenset()))
 

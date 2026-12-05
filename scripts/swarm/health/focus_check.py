@@ -1,8 +1,9 @@
 """The focus sanity check: the claim gate verdict on every task under a focus or unfreeze target.
 
 `swarm focus` and `swarm unfreeze` print it after their write, the ledger API serves it for every focus record at
-``focus`` and for one target at ``focus/<target>``, and the focus unclaimed finding counts the ticks a focused,
-claimable task waits for a seat.
+``focus``, for one target at ``focus/<target>`` and for the tasks of one target in pages at
+``focus/<target>/tasks``, and the focus unclaimed finding counts the ticks a focused, claimable task waits for a
+seat.
 """
 
 import sys
@@ -22,6 +23,7 @@ DONE = "it is already done"
 STATES = {"pr": "in a pull request"}
 BUSY = frozenset({"claimed", "pr"})
 MINUTE_MS = 60_000
+TASKS = "/tasks"
 
 
 @dataclass(frozen=True)
@@ -31,9 +33,10 @@ class View:
     rows: dict[str, dict[str, Any]]
     covered: dict[str, list[dict[str, Any]]]
     fix: str
+    slug: str = ""
 
 
-def view(doc: dict[str, Any], fix: str) -> View:
+def view(doc: dict[str, Any], fix: str, slug: str = "") -> View:
     """The ledger read once for every verdict: its plan graph, its tasks by id and by every node above them."""
     doc = {"tasks": [], **doc}
     graph: dict[str, Any] = hierarchy.project(doc)[0]  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
@@ -41,7 +44,7 @@ def view(doc: dict[str, Any], fix: str) -> View:
     for task in doc["tasks"]:
         for node in freeze.ancestry(task, graph):
             covered.setdefault(node, []).append(task)
-    return View(doc, graph, {task["id"]: task for task in doc["tasks"]}, covered, fix)
+    return View(doc, graph, {task["id"]: task for task in doc["tasks"]}, covered, fix, slug)
 
 
 def verdict(task: dict[str, Any], seen: View) -> str:
@@ -53,7 +56,7 @@ def verdict(task: dict[str, Any], seen: View) -> str:
         return f"it is claimed by {task.get('claimed_by') or 'an agent'}"
     if state != "open":
         return f"it is {STATES.get(state, state)}"
-    return claim_hold.hold(task, seen.rows, seen.doc, seen.graph, seen.fix) or CLAIMABLE  # pyright: ignore[reportUnknownMemberType]
+    return claim_hold.hold(task, seen.rows, seen.doc, seen.graph, seen.fix, seen.slug) or CLAIMABLE  # pyright: ignore[reportUnknownMemberType]
 
 
 def known(name: str, seen: View) -> bool:
@@ -117,13 +120,30 @@ def report(seen: View, now_ms: int) -> list[dict[str, Any]]:
     return found
 
 
-def read(doc: dict[str, Any], path: str, fix: str, now_ms: int) -> list[dict[str, Any]] | dict[str, Any] | None:
+def read(
+    doc: dict[str, Any], path: str, fix: str, now_ms: int, slug: str = ""
+) -> list[dict[str, Any]] | dict[str, Any] | None:
     """The ledger API's focus read: every focus record at ``focus``, one target's verdicts at ``focus/<target>``,
     and None for a target that does not exist."""
-    seen, name = view(doc, fix), path.removeprefix("focus").removeprefix("/")
+    seen, name = view(doc, fix, slug), path.removeprefix("focus").removeprefix("/")
     if not name:
         return report(seen, now_ms)
     return target(name, seen) if known(name, seen) else None
+
+
+def task_rows(doc: dict[str, Any], path: str, fix: str, slug: str = "") -> list[dict[str, Any]] | None:
+    """The ledger API's paged focus read: the tasks under the target of ``focus/<target>/tasks`` that are not done,
+    each with its verdict. None when the path does not end in ``/tasks``, or what stands before ``/tasks`` is no
+    target: a task whose id is ``tasks`` keeps its one reply read, because the bare word before it names no
+    target."""
+    name = path.removeprefix("focus").removeprefix("/")
+    if not name.endswith(TASKS):
+        return None
+    seen, above = view(doc, fix, slug), name.removesuffix(TASKS)
+    if not known(above, seen):
+        return None
+    rows: list[dict[str, Any]] = target(above, seen)["tasks"]
+    return rows
 
 
 def lines(verb: str, name: str, found: dict[str, Any] | None) -> list[str]:

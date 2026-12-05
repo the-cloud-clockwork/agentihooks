@@ -1,27 +1,77 @@
 import { RETRY_MS } from "./config.js";
-import { openEvents } from "./api.js";
+import { openEvents, readSwarm } from "./api.js";
+import { clearReads, resourceRead, retryReads } from "./read_state.js";
 import { applyPatch } from "./patch.js";
-import { disconnected, receiveLedger, resume } from "./sync.js";
+import { disconnected, resume } from "./sync.js";
+import { receiveChange, receiveOpen, receiveSnapshot } from "./seed.js";
 import { receiveSwarm, swarmLost } from "./swarm.js";
+import { loadOrders } from "./orders.js";
 
 let eventCursor = null;
 let snapshot = null;
-const latest = { ledger: null, swarm: null };
+const latest = { swarm: null };
+const SWARM_PARTS = ["config", "tasks", "agents", "quota", "quota_capacity", "doctor", "findings", "handoffs", "recovery",
+  "context", "commands", "terminals", "executions", "lifecycle", "last_tick", "last_tick_activity", "top_bottleneck",
+  "overlays_available", "gate_modes", "master_affinity", "done_today", "compact_limit", "admission"];
+
+function swarmFrame(status) {
+  if (!status) return receiveSwarm(null);
+  for (const name of Object.keys(status)) clearReads(`swarm/${name}`, false, true);
+  latest.swarm = { config: {}, tasks: {}, ...latest.swarm, ...status };
+  receiveSwarm(latest.swarm);
+}
 
 function onStreamEvent(name, data) {
-  if (name === "snapshot") {
-    Object.assign(latest, data);
-    receiveSwarm(latest.swarm);
-    if (latest.ledger) receiveLedger(latest.ledger);
+  let changed = name === "snapshot" || name === "ledger" || name === "swarm";
+  if (name === "open") {
+    if ("swarm" in data) {
+      swarmFrame(data.swarm);
+    }
+    changed = receiveOpen(data.rev) || "swarm" in data;
+  } else if (name === "snapshot") {
+    if ("swarm" in data) {
+      swarmFrame(data.swarm);
+    }
+    if (data.ledger) receiveSnapshot(data.ledger);
   } else if (name === "ledger") {
-    latest.ledger = applyPatch(latest.ledger, data.patch);
-    receiveLedger(latest.ledger);
+    receiveChange(data);
   } else if (name === "swarm") {
-    latest.swarm = applyPatch(latest.swarm, data.patch);
-    receiveSwarm(latest.swarm);
+    const patched = applyPatch(latest.swarm, data.patch);
+    if ("v" in data.patch) swarmFrame(patched);
+    else {
+      for (const name of Object.keys(data.patch?.o || {})) clearReads(`swarm/${name}`, false, true);
+      latest.swarm = patched;
+      receiveSwarm(latest.swarm);
+    }
+    retryReads("swarm/");
   } else if (name === "heartbeat") {
     resume();
   }
+  if (changed) loadOrders();
+}
+
+async function swarmAnswer(resp) {
+  if (!resp.ok) throw new Error(String(resp.status));
+  return resp.json();
+}
+
+async function swarmPart(name) {
+  const first = await readSwarm(name);
+  if (first.status === 404) return undefined;
+  let reply = await swarmAnswer(first);
+  if (!Array.isArray(reply.data)) return reply.data;
+  const rows = [...reply.data];
+  while (reply.next_cursor) {
+    reply = await swarmAnswer(await readSwarm(name, reply.next_cursor));
+    rows.push(...reply.data);
+  }
+  return rows;
+}
+
+export function loadSwarm() {
+  return Promise.allSettled(SWARM_PARTS.map((name) => resourceRead(`swarm/${name}`, () => swarmPart(name),
+    (data) => { if (data !== undefined) latest.swarm = { config: {}, tasks: {}, ...latest.swarm, [name]: data }; },
+    () => { if (latest.swarm) receiveSwarm(latest.swarm); })));
 }
 
 async function takeFrame(block) {
@@ -38,13 +88,10 @@ async function takeFrame(block) {
   if (!data.length) return;
   try {
     const raw = data.join("\n");
-    if (name === "snapshot" && raw === snapshot) resume();
+    if ((name === "snapshot" || name === "open") && raw === snapshot) resume();
     else {
-      await scheduler.postTask(() => {}, { priority: "background" });
-      const parsed = JSON.parse(raw);
-      await scheduler.postTask(() => {}, { priority: "background" });
-      onStreamEvent(name, parsed);
-      if (name === "snapshot") snapshot = raw;
+      onStreamEvent(name, JSON.parse(raw));
+      if (name === "snapshot" || name === "open") snapshot = raw;
       else if (name === "ledger" || name === "swarm") snapshot = null;
     }
   } catch (error) {

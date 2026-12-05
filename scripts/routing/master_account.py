@@ -19,6 +19,7 @@ class MasterAccount:
     slug: str
     tier: str = ""
     kind: str = SUBSCRIPTION
+    slot: int = 1
 
     @property
     def marker(self) -> str:
@@ -61,13 +62,19 @@ def clear(store: SettingsStore, harnesses: Iterable[str], actor: str, now: float
         store.set(f"master-tier-{harness}", None, actor, now)
 
 
+def _account(
+    values: Mapping[str, object], key: str, harness: str, slot: int, environ: Mapping[str, str]
+) -> MasterAccount | None:
+    slug = values.get(f"master-account-{key}")
+    if not isinstance(slug, str):
+        return None
+    tier = values.get(f"master-tier-{key}")
+    return MasterAccount(harness, slug, tier if isinstance(tier, str) else "", _kind(harness, slug, environ), slot)
+
+
 def declared(store: SettingsStore, environ: Mapping[str, str]) -> dict[str, MasterAccount]:
     values = store.all()
-    return {
-        harness: MasterAccount(harness, slug, values.get(f"master-tier-{harness}") or "", _kind(harness, slug, environ))
-        for harness in HARNESSES
-        if (slug := values.get(f"master-account-{harness}"))
-    }
+    return {harness: account for harness in HARNESSES if (account := _account(values, harness, harness, 1, environ))}
 
 
 def load(environ: Mapping[str, str]) -> dict[str, MasterAccount]:
@@ -79,7 +86,5 @@ def load(environ: Mapping[str, str]) -> dict[str, MasterAccount]:
 
 def row_marks(current: str = "", environ: Mapping[str, str] = os.environ) -> "RowMarks":
     from scripts.claude_quota_balancer import RowMarks
-    from scripts.routing import reservation
 
-    held = reservation.current("claude", environ)
-    return RowMarks(current, load(environ).get("claude"), held.reason if held else "")
+    return RowMarks(current, load(environ).get("claude"))

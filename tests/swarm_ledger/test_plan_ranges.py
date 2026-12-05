@@ -460,6 +460,89 @@ def test_slice_tasks_of_a_missing_phase_or_without_a_slice_are_invalid():
     assert plan_ranges.invalid_tasks({"phase": "gone"}, doc, ["a", "b"]) == ["a", "b"]
 
 
+SLICED = "## Build\n<!-- slice: one -->\nStep\n"
+SLICED_URL = "http://127.0.0.1:8765/artifacts/s/f1"
+
+
+def read_sliced(slug: str, file_id: str) -> bytes:
+    return {("s", "f1"): SLICED.encode()}[(slug, file_id)]
+
+
+@pytest.mark.feature("plan-slice-task-plan-url")
+def test_a_plan_task_without_a_phase_grades_a_slice_task_by_its_own_plan_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm_ledger import plan_ranges
+
+    monkeypatch.setattr(ledger_artifacts, "read", read_sliced)
+    task = {"id": "a", "plan_url": SLICED_URL, "plan_slice": "one", "plan_lines": "2-3"}
+    doc = {"phases": [], "artifacts": [{"plan": True, "file": {"id": "f1"}}], "tasks": [task]}
+    assert plan_ranges.invalid_tasks({"phase": ""}, doc, ["a"]) == []
+
+
+@pytest.mark.feature("plan-slice-task-plan-url")
+def test_a_phase_plan_url_grades_a_slice_task_without_its_own(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm_ledger import plan_ranges
+
+    monkeypatch.setattr(ledger_artifacts, "read", read_sliced)
+    tasks = [
+        {"id": "a", "plan_slice": "one", "plan_lines": "2-3"},
+        {"id": "b", "plan_url": None, "plan_slice": "one", "plan_lines": "2-3"},
+    ]
+    phase = {"id": "p1", "plan_url": SLICED_URL}
+    doc = {"phases": [phase], "artifacts": [{"plan": True, "file": {"id": "f1"}}], "tasks": tasks}
+    assert plan_ranges.invalid_tasks({"phase": "p1"}, doc, ["a", "b"]) == []
+
+
+PHASE_PLAN = "## Build\n<!-- slice: one -->\nStep\n## Ship\n<!-- slice: one -->\nStep\n"
+OWN = "## Own\n<!-- slice: own -->\nStep\n"
+OWN_URL = "http://127.0.0.1:8765/artifacts/s/f2"
+PHASE_ISSUE = "https://github.com/acme/app/issues/1"
+OWN_ISSUE = "https://github.com/acme/app/issues/2"
+
+
+def read_two_plans(slug: str, file_id: str) -> bytes:
+    return {("s", "f1"): PHASE_PLAN.encode(), ("s", "f2"): OWN.encode()}[(slug, file_id)]
+
+
+def two_plans(tasks: list[dict[str, str]]) -> dict[str, object]:
+    phase = {"id": "p1", "plan_url": PHASE_ISSUE, "plan_ref": {"artifact": SLICED_URL, "lines": "1-3"}}
+    plans = [
+        {"id": "plan-a", "artifact": SLICED_URL, "url": PHASE_ISSUE},
+        {"id": "plan-b", "artifact": OWN_URL, "url": OWN_ISSUE},
+        {"id": "plan-c", "artifact": OWN_URL, "url": ""},
+    ]
+    artifacts = [{"plan": True, "file": {"id": "f1"}}, {"plan": True, "file": {"id": "f2"}}]
+    return {"phases": [phase], "plans": plans, "artifacts": artifacts, "tasks": tasks}
+
+
+@pytest.mark.feature("plan-slice-own-plan-before-phase-plan")
+def test_a_phase_plan_reference_grades_a_slice_task_by_its_own_linked_plan(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm_ledger import plan_ranges
+
+    monkeypatch.setattr(ledger_artifacts, "read", read_two_plans)
+    tasks = [
+        {"id": "b", "plan_url": OWN_ISSUE, "plan_slice": "own", "plan_lines": "2-3"},
+        {"id": "c", "plan_url": OWN_URL, "plan_slice": "own", "plan_lines": "2-3"},
+        {"id": "d", "plan_url": OWN_ISSUE, "plan_slice": "one", "plan_lines": "2-3"},
+    ]
+    assert plan_ranges.invalid_tasks({"phase": "p1"}, two_plans(tasks), ["b", "c", "d"]) == ["d"]
+
+
+@pytest.mark.feature("plan-slice-own-plan-before-phase-plan")
+def test_a_slice_task_on_the_phase_plan_or_an_unknown_link_keeps_the_phase_plan_reference(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.swarm_ledger import plan_ranges
+
+    monkeypatch.setattr(ledger_artifacts, "read", read_two_plans)
+    tasks = [
+        {"id": "a", "plan_slice": "one", "plan_lines": "2-3"},
+        {"id": "b", "plan_url": PHASE_ISSUE, "plan_slice": "one", "plan_lines": "2-3"},
+        {"id": "c", "plan_url": SLICED_URL, "plan_slice": "one", "plan_lines": "2-3"},
+        {"id": "d", "plan_url": "https://github.com/acme/app/issues/9", "plan_slice": "one", "plan_lines": "2-3"},
+    ]
+    assert plan_ranges.invalid_tasks({"phase": "p1"}, two_plans(tasks), ["a", "b", "c", "d"]) == []
+
+
 MARKED = "## Build\n<!-- slice: one -->\n### A\n<!-- slice: two -->\n### B\n## Ship\n<!-- slice: three -->\n### C\n"
 
 

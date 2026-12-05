@@ -17,6 +17,9 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | reap | agents | tick | 22 | 60 | automated cleanup, ledger state, stopped branch | inbox, ledger, runtime | swarm-tick-agents-reap |
 | recover outages | agents | tick | 2 | 60 | automated cleanup, ledger state, stopped branch | none | none |
 | strays | agents | slow | 2 | 120 | drained resume | none | none |
+| ledger health | before | tick | 2 | 60 | none | none | none |
+| ledger probe | before | tick | 7 | 120 | ledger watchdog | none | none |
+| ledger watchdog | before | tick | 2 | 120 | ledger health | none | none |
 | close space | close | tick | 2 | 60 | drained resume | none | none |
 | conversations | close | slow | 2 | 120 | none | none | none |
 | handoff transfers | close | tick | 2 | 60 | none | none | none |
@@ -31,8 +34,8 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | drained resume | drained resume | tick | 2 | 60 | automated cleanup, ledger state, master move fail over, master start watch, master wake, recover master, sleeping, stopped branch | none | none |
 | sleeping | drained resume | tick | 2 | 60 | automated cleanup, ledger state, stopped branch | none | none |
 | master down | master seats | tick | 2 | 60 | drained resume | none | none |
-| master scale | master seats | tick | 2 | 60 | drained resume | none | none |
-| seat alarm | master seats | tick | 2 | 60 | ledger state | none | none |
+| master scale | master seats | tick | 2 | 60 | drained resume | none | kept-placing-steps-first-on-the-placement-worker |
+| seat alarm | master seats | tick | 2 | 60 | ledger state | none | kept-placing-steps-first-on-the-placement-worker |
 | tick master | master seats | tick | 2 | 60 | drained resume | none | master-launch-lock |
 | master alarm | master watch | slow | 2 | 60 | none | none | none |
 | night watch | master watch | slow | 22 | 120 | ledger state, sleeping | none | none |
@@ -55,8 +58,8 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | pass budget | pass setup | tick | 2 | 60 | none | none | none |
 | spawn hold clear | pass setup | tick | 2 | 60 | none | none | none |
 | bottleneck remedy | placement | tick | 2 | 60 | ledger state | none | none |
-| rank pass | placement | tick | 7 | 60 | drained resume | none | none |
-| codex hook order | placement acks | tick | 2 | 60 | sleeping | none | none |
+| rank pass | placement | tick | 7 | 60 | drained resume | none | kept-placing-steps-first-on-the-placement-worker |
+| codex hook order | placement acks | tick | 2 | 60 | sleeping | none | kept-placing-steps-first-on-the-placement-worker |
 | lost runner | placement notices | slow | 2 | 60 | drained resume | none | none |
 | quota notice | placement notices | tick | 2 | 60 | drained resume | none | none |
 | time left | placement notices | slow | 2 | 60 | drained resume | none | none |
@@ -81,6 +84,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | findings pass | wrapper events | slow | 2 | 60 | health findings | none | none |
 | health findings | wrapper events | slow | 8 | 60 | tick view | none | none |
 | ledger event pass | wrapper events | slow | 2 | 60 | tick view | none | none |
+| master loop | wrapper events | tick | 2 | 120 | stall watch | coordination, inbox | master-loop-seat-inbox |
 | merge pass | wrapper events | tick | 2 | 60 | tick view | none | none |
 | overrun pass | wrapper events | tick | 2 | 60 | stall watch | none | none |
 | priorities sweep | wrapper events | slow | 2 | 60 | tick view | none | none |
@@ -89,10 +93,9 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | quiet pass | wrapper events | tick | 2 | 60 | none | none | none |
 | stall watch | wrapper events | tick | 18 | 60 | page relay, tick view | none | none |
 | waits end | wrapper events | tick | 3 | 60 | tick view | none | none |
+| hive drain notice | wrapper health | slow | 2 | 120 | none | coordination | hive-stop-drain-notice |
 | hive sweep | wrapper health | slow | 2 | 600 | none | coordination | hive-quiet-sweep |
 | host pressure | wrapper health | slow | 2 | 120 | none | none | none |
-| ledger probe | wrapper health | slow | 7 | 120 | none | none | none |
-| ledger watchdog | wrapper health | slow | 2 | 120 | none | none | none |
 | prompt backlog | wrapper health | slow | 2 | 120 | none | none | none |
 | intent check | wrapper intent | tick | 8 | 60 | none | none | none |
 | bottleneck status | wrapper metrics | slow | 2 | 120 | none | none | none |
@@ -101,18 +104,18 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | metrics record | wrapper metrics | slow | 29 | 600 | health findings | none | none |
 | snapshot job | wrapper metrics | tick | 2 | 60 | none | none | none |
 | dependency audit | wrapper phases | tick | 2 | 60 | none | none | swarm-ordering-dependency-audit |
+| focus id push | wrapper phases | slow | 2 | 60 | none | coordination, inbox | swarm-focus-id-push |
 | focus unclaimed | wrapper phases | tick | 2 | 60 | none | coordination | swarm-focus-unclaimed-finding |
 | order waiting | wrapper phases | slow | 2 | 600 | none | coordination | swarm-order-waiting-finding |
 | planning after phase | wrapper phases | tick | 12 | 60 | planning and phase pass | none | none |
 | planning and phase pass | wrapper phases | tick | 12 | 60 | none | none | none |
-| review pass | wrapper phases | tick | 2 | 60 | none | ledger | swarm-review-trigger |
+| review pass | wrapper phases | tick | 2 | 60 | none | coordination, ledger | swarm-review-trigger |
 | thin task pass | wrapper phases | tick | 2 | 120 | none | inbox, ledger | tick-thin-task-pass |
 | urgent hold | wrapper phases | tick | 2 | 60 | none | none | none |
 | workflow runner | wrapper phases | slow | 2 | 60 | drained resume, ledger state, planning and phase pass | host | swarm-workflow-runner |
 | hive ledger | wrapper probes | slow | 2 | 120 | none | none | none |
 | inbox relay | wrapper probes | tick | 2 | 60 | none | none | none |
 | launch slots | wrapper probes | tick | 2 | 60 | none | none | none |
-| ledger health | wrapper probes | tick | 2 | 60 | none | none | none |
 | outage probes | wrapper probes | tick | 2 | 60 | none | none | none |
 | reboot pass | wrapper reboot | tick | 2 | 60 | none | none | none |
 | refresh job | wrapper refresh | tick | 2 | 600 | none | none | none |

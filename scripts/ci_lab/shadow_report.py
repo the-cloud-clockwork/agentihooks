@@ -6,7 +6,8 @@ the gate with the head's lab-shadow/<gate> check run from the lab App, named by 
 whose jobs of the gate were cancelled, still run or never graded leaves the window; a unit job the workflow reran after
 a lost runner counts by its rerun. It prints one row per head and the counts, and exits 0 only when the window holds N
 heads with no mismatch, a lab verdict on 48 and a lab verdict completed first on 45 of every 50, rounded up, and 1
-otherwise.
+otherwise. For the pull request event it also asks for a lab verdict on 48 of every 50 inside the wait of the head's
+lab-verdict job, counted from the start of that job, and a row that holds both ends with the seconds between them.
 """
 
 import argparse
@@ -15,13 +16,16 @@ import math
 import subprocess
 import sys
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
 import scripts.ci_budget.rate_limit
+from scripts.ci_gate_shards import JOB_PAGE
 from scripts.ci_lab import shadow
+from scripts.ci_lab.webhooks import CHECK_PREFIX
+from scripts.ci_lab_verdict import WAIT_S
 
 __all__ = [
     "Head",
@@ -29,11 +33,14 @@ __all__ = [
     "Tally",
     "Verdict",
     "actions",
+    "check_runs",
     "claims",
     "collect",
     "first",
     "head",
+    "heads_of",
     "holds",
+    "inside",
     "lab",
     "main",
     "mismatch",
@@ -49,18 +56,22 @@ gh_api = cast("Callable[..., subprocess.CompletedProcess[str]]", scripts.ci_budg
 ROOT = Path(__file__).resolve().parents[2]
 REPOSITORY = "the-cloud-clockwork/agentihooks"
 LAB_APP = "AGENTIHOOKS_LAB_APP"
+LISTED_NAME = f"{CHECK_PREFIX}/"
 WORKFLOW = "test.yml"
 PULL_REQUEST = "pull_request"
 MERGE_GROUP = "merge_group"
 CANCELLED = "cancelled"
 MISSING = "missing"
+JOB = "lab-verdict"
 COLUMNS = "{:<12}  {:<7}  {:<7}  {:<5}  {}"
+SECONDS = "{:<48}  {}"
 PER_PAGE = 100
 PAGES = 10
 TIMEOUT_S = 30.0
 HEADS = 50
 PRESENT = 48
 FIRST = 45
+INSIDE = 48
 
 Fetch = Callable[[str], Mapping[str, Any]]
 
@@ -75,35 +86,46 @@ class Verdict:
 
 @dataclass(frozen=True)
 class Head:
-    """One head's Actions verdict on a gate and its lab verdict, None when the lab posted no completed verdict."""
+    """One head comparison and, for queue reports, the selected Actions and lab attempts."""
 
     sha: str
     actions: Verdict
     lab: Verdict | None
+    started: datetime | None = None
+    run_id: int | None = None
+    run_attempt: int | None = None
+    lab_check_id: int | None = None
+    lab_grade: str = ""
 
 
 @dataclass(frozen=True)
 class Rule:
-    """The acceptance rule over a window of heads: how many heads, lab verdicts present and lab verdicts first."""
+    """The acceptance rule over a window of heads: how many heads, lab verdicts present, lab verdicts first and, for
+    an event whose job waits for the lab, lab verdicts inside that wait; None where no job waits."""
 
     heads: int
     present: int
     first: int
+    inside: int | None = None
 
 
 @dataclass(frozen=True)
 class Tally:
-    """The counts the rule judges: heads, lab verdicts present, mismatches and lab verdicts first."""
+    """The counts the rule judges: heads, lab verdicts present, mismatches, lab verdicts first and lab verdicts inside
+    the wait of the lab-verdict job."""
 
     heads: int
     present: int
     mismatches: int
     first: int
+    inside: int = 0
 
 
-def rule(heads: int) -> Rule:
-    """Return the rule for a window of heads: lab verdicts present on 48 and first on 45 of every 50, rounded up."""
-    return Rule(heads, math.ceil(heads * PRESENT / HEADS), math.ceil(heads * FIRST / HEADS))
+def rule(heads: int, event: str) -> Rule:
+    """Return the rule for a window of heads: lab verdicts present on 48 and first on 45 of every 50, rounded up, and
+    for the pull request event, whose lab-verdict job waits for the lab, also inside that wait on 48."""
+    inside = math.ceil(heads * INSIDE / HEADS) if event == PULL_REQUEST else None
+    return Rule(heads, math.ceil(heads * PRESENT / HEADS), math.ceil(heads * FIRST / HEADS), inside)
 
 
 def completed(run: Mapping[str, Any]) -> datetime:
@@ -138,21 +160,40 @@ def actions(runs: Sequence[Mapping[str, Any]], gate: str, static: Collection[str
     return Verdict(shadow.FAIL if shadow.FAIL in outcomes else shadow.PASS, max(map(completed, graded)))
 
 
-def lab(runs: Sequence[Mapping[str, Any]], gate: str, app: str) -> Verdict | None:
-    """Return the lab App's newest lab-shadow verdict on the gate, or None when it posted no completed pass or fail."""
-    name = f"{shadow.LAB_NAME}{gate}"
-    posted = [run for run in runs if run["name"] == name and run["app"]["slug"] == app]
-    if not posted:
+def lab_check(runs: Sequence[Mapping[str, Any]], gate: str, app: str, listed: bool = False) -> Mapping[str, Any] | None:
+    prefixes = (shadow.LAB_NAME, LISTED_NAME) if listed else (shadow.LAB_NAME,)
+    jobs = (gate, shadow.UNIT) if gate == shadow.TESTS else (gate,)
+    names = {f"{prefix}{job}" for prefix in prefixes for job in jobs}
+    posted = [run for run in runs if run["name"] in names and run["app"]["slug"] == app]
+    return max(posted, key=lambda run: int(run["id"])) if posted else None
+
+
+def lab(runs: Sequence[Mapping[str, Any]], gate: str, app: str, listed: bool = False) -> Verdict | None:
+    newest = lab_check(runs, gate, app, listed)
+    if newest is None:
         return None
-    newest = max(posted, key=lambda run: int(run["id"]))
     outcome = shadow.VERDICTS.get(str(newest["conclusion"]))
     return None if outcome is None else Verdict(outcome, completed(newest))
 
 
-def head(sha: str, runs: Sequence[Mapping[str, Any]], gate: str, sources: shadow.Sources) -> Head | None:
-    """Return the head's verdicts on the gate, or None when it holds no Actions verdict."""
+def started(runs: Sequence[Mapping[str, Any]]) -> datetime | None:
+    """Return when the newest lab-verdict job of GitHub Actions on a head started, or None when none has started."""
+    jobs = [run for run in runs if run["name"] == JOB and run["app"]["slug"] == shadow.ACTIONS]
+    if not jobs:
+        return None
+    start = max(jobs, key=lambda run: int(run["id"])).get("started_at")
+    return None if start is None else datetime.fromisoformat(str(start))
+
+
+def head(
+    sha: str, runs: Sequence[Mapping[str, Any]], gate: str, sources: shadow.Sources, listed: bool = False
+) -> Head | None:
+    """Return the head's verdicts on the gate and the start of its lab-verdict job, or None when it holds no Actions
+    verdict."""
     found = actions(runs, gate, sources.static)
-    return None if found is None else Head(sha, found, lab(runs, gate, sources.lab_app))
+    if found is None:
+        return None
+    return Head(sha, found, lab(runs, gate, sources.lab_app, listed), started(runs))
 
 
 def mismatch(found: Head) -> bool:
@@ -165,16 +206,32 @@ def first(found: Head) -> bool:
     return found.lab is not None and found.lab.completed_at < found.actions.completed_at
 
 
+def waited(found: Head) -> timedelta | None:
+    """Return the time from the start of the head's lab-verdict job to its lab verdict, or None without either."""
+    if found.lab is None or found.started is None:
+        return None
+    return found.lab.completed_at - found.started
+
+
+def inside(found: Head) -> bool:
+    """Whether the lab verdict completed inside the wait of the head's lab-verdict job, counted from the job's start,
+    which is earlier than the start of the wait by the job's setup steps."""
+    taken = waited(found)
+    return taken is not None and taken <= timedelta(seconds=WAIT_S)
+
+
 def tally(heads: Sequence[Head]) -> Tally:
     """Return the counts the rule judges."""
     present = sum(found.lab is not None for found in heads)
-    return Tally(len(heads), present, sum(map(mismatch, heads)), sum(map(first, heads)))
+    return Tally(len(heads), present, sum(map(mismatch, heads)), sum(map(first, heads)), sum(map(inside, heads)))
 
 
 def holds(counted: Tally, window: Rule) -> bool:
-    """Whether the counts meet the rule: the window full, no mismatch and enough lab verdicts present and first."""
+    """Whether the counts meet the rule: the window full, no mismatch, enough lab verdicts present and first and, where
+    the rule asks for it, enough inside the wait."""
     full = counted.heads >= window.heads and counted.mismatches == 0
-    return full and counted.present >= window.present and counted.first >= window.first
+    timely = window.inside is None or counted.inside >= window.inside
+    return full and timely and counted.present >= window.present and counted.first >= window.first
 
 
 def line(found: Head) -> str:
@@ -186,48 +243,103 @@ def line(found: Head) -> str:
     return COLUMNS.format(found.sha[:12], found.actions.outcome, found.lab.outcome, order, agreement)
 
 
+def timed(found: Head) -> str:
+    """Return one head's row ending with the seconds from the start of its lab-verdict job to its lab verdict, rounded
+    up so a row reads the wait or less only when its verdict is inside it, or its plain row when the head lacks
+    either."""
+    taken = waited(found)
+    return line(found) if taken is None else SECONDS.format(line(found), math.ceil(taken / timedelta(seconds=1)))
+
+
 def render(gate: str, event: str, heads: Sequence[Head], window: Rule) -> str:
-    """Return the report: the gate and event, one row per head, the counts against the rule and its verdict."""
+    """Return the report: the gate and event, one row per head, the counts against the rule and its verdict; a rule
+    that asks for lab verdicts inside the wait adds the seconds column and that count."""
     counted = tally(heads)
+    names = COLUMNS.format("head", "actions", "lab", "order", "agreement")
+    waits = window.inside is not None
     lines = [
         f"gate {gate} event {event}",
-        COLUMNS.format("head", "actions", "lab", "order", "agreement"),
-        *map(line, heads),
+        SECONDS.format(names, "seconds") if waits else names,
+        *map(timed if waits else line, heads),
+        *(
+            f"source {item.sha} actions run {item.run_id} attempt {item.run_attempt} "
+            f"lab check {item.lab_check_id if item.lab_check_id is not None else MISSING} "
+            f"grade {item.lab_grade or MISSING}"
+            for item in heads
+            if item.run_id is not None
+        ),
         f"heads {counted.heads} of {window.heads}",
         f"lab verdict present {counted.present} of at least {window.present}",
         f"mismatches {counted.mismatches} of at most 0",
         f"lab verdict first {counted.first} of at least {window.first}",
+        *([f"lab verdict inside the wait {counted.inside} of at least {window.inside}"] if waits else []),
         "rule holds" if holds(counted, window) else "rule fails",
     ]
     return "".join(f"{text}\n" for text in lines)
 
 
-def pages(fetch: Fetch, path: str, field: str) -> Iterator[Mapping[str, Any]]:
-    """Yield every item of a paged GitHub list, stopping at the first short page or after PAGES pages."""
-    for page in range(1, PAGES + 1):
-        items = fetch(f"{path}&per_page={PER_PAGE}&page={page}")[field]
+def pages(fetch: Fetch, path: str, field: str, per_page: int = PER_PAGE) -> Iterator[Mapping[str, Any]]:
+    separator = "&" if "?" in path else "?"
+    for page in range(1, PAGES * PER_PAGE // per_page + 1):
+        items = fetch(f"{path}{separator}per_page={per_page}&page={page}")[field]
         yield from items
-        if len(items) < PER_PAGE:
+        if len(items) < per_page:
             return
 
 
-def heads_of(fetch: Fetch, repository: str, event: str) -> Iterator[str]:
-    """Yield the distinct head of each completed Tests run of the event, newest first."""
+def runs_of(fetch: Fetch, repository: str, event: str) -> Iterator[Mapping[str, Any]]:
     seen: set[str] = set()
     runs = f"repos/{repository}/actions/workflows/{WORKFLOW}/runs?event={event}&status=completed"
     for run in pages(fetch, runs, "workflow_runs"):
         sha = str(run["head_sha"])
         if sha not in seen:
             seen.add(sha)
-            yield sha
+            yield run
+
+
+def heads_of(fetch: Fetch, repository: str, event: str) -> Iterator[str]:
+    return (str(run["head_sha"]) for run in runs_of(fetch, repository, event))
+
+
+def check_runs(fetch: Fetch, repository: str, sha: str, all_attempts: bool = False) -> list[Mapping[str, Any]]:
+    attempts = "all" if all_attempts else "latest"
+    return list(pages(fetch, f"repos/{repository}/commits/{sha}/check-runs?filter={attempts}", "check_runs"))
+
+
+def queue_head(
+    fetch: Fetch, repository: str, run: Mapping[str, Any], gate: str, sources: shadow.Sources
+) -> Head | None:
+    sha = str(run["head_sha"])
+    run_id, attempt = int(run["id"]), int(run["run_attempt"])
+    path = f"repos/{repository}/actions/runs/{run_id}/attempts/{attempt}/jobs"
+    jobs = [{**job, "app": {"slug": shadow.ACTIONS}} for job in pages(fetch, path, "jobs", per_page=JOB_PAGE)]
+    checks = [
+        check
+        for check in check_runs(fetch, repository, sha, all_attempts=True)
+        if str(check.get("output", {}).get("title")).startswith("queue grade ")
+    ]
+    graded = head(sha, [*jobs, *checks], gate, sources)
+    if graded is None:
+        return None
+    newest = lab_check(checks, gate, sources.lab_app)
+    return replace(
+        graded,
+        run_id=run_id,
+        run_attempt=attempt,
+        lab_check_id=int(newest["id"]) if newest is not None else None,
+        lab_grade=str(newest.get("external_id", "")) if newest is not None else "",
+    )
 
 
 def collect(fetch: Fetch, repository: str, event: str, gate: str, sources: shadow.Sources, count: int) -> list[Head]:
-    """Return the newest count heads of the event that hold an Actions verdict on the gate."""
     found: list[Head] = []
-    for sha in heads_of(fetch, repository, event):
-        runs = list(pages(fetch, f"repos/{repository}/commits/{sha}/check-runs?filter=latest", "check_runs"))
-        graded = head(sha, runs, gate, sources)
+    for run in runs_of(fetch, repository, event):
+        sha = str(run["head_sha"])
+        graded = (
+            queue_head(fetch, repository, run, gate, sources)
+            if event == MERGE_GROUP
+            else head(sha, check_runs(fetch, repository, sha), gate, sources)
+        )
         if graded is not None:
             found.append(graded)
         if len(found) == count:
@@ -258,7 +370,7 @@ def main(argv: Sequence[str], environ: Mapping[str, str], fetch: Fetch = api) ->
     if not arguments.app:
         parser.error(f"--app or {LAB_APP} names the lab App")
     repository = environ.get("GITHUB_REPOSITORY") or REPOSITORY
-    window = rule(arguments.heads)
+    window = rule(arguments.heads, arguments.event)
     sources = shadow.Sources(shadow.static_jobs(ROOT), arguments.app)
     found = collect(fetch, repository, arguments.event, arguments.gate, sources, arguments.heads)
     sys.stdout.write(render(arguments.gate, arguments.event, found, window))

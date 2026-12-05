@@ -1,21 +1,22 @@
+import { readFailed, readPending } from "./read_state.js";
+import { swarmNotices } from "./swarm_notices.js";
 import { SLUG } from "./config.js";
-import { $, age, clock, h, newId, span } from "./dom.js";
+import { $, age, h, setText, span } from "./dom.js";
 import { readRouting, writeRouting, writeSwarm } from "./api.js";
 import { renderStats } from "./stats.js";
 import { renderChatTo } from "./chat.js";
 import { appliedCaps, renderControls, renderGates, settleCaps, showNote } from "./controls.js";
-import { firstPage, moreButton } from "./pages.js";
-import { doc, queue } from "./sync.js";
+import { firstPage, limit, moreButton } from "./pages.js";
 import { tips } from "./state.js";
 import { renderFindingRows } from "./finding_rows.js";
-import { snowflake, targetText } from "./freezes.js";
-import { agentActions, reconcile, settle, titlePause } from "./lifecycle.js";
+import { agentActions, reconcile, settle, titlePause, unresolved } from "./lifecycle.js";
 import { renderHives } from "./hives.js";
 import { agentCellTips, joinCell } from "./agent_cells.js";
 import { capacityShown, liveAgents, renderRoles } from "./roles.js";
-import { renderHandoffs, renderRecovery } from "./recovery.js";
+import { renderHandoffs } from "./recovery.js";
 import { renderContext } from "./context.js";
 import { holdNote, releaseNote } from "./status_note.js";
+import { unchanged } from "./render_cycle.js";
 
 const LIVE_LANES = [["eng", "max_eng"], ["ci", "max_ci"], ["plan", "max_plan"]];
 const ROLES = ["master", "engineer", "planner", "qa", "cicd", "documentation"];
@@ -201,9 +202,10 @@ function overlayRow(sw, role) {
 
 function renderOverlays(sw) {
   const offered = (sw && sw.overlays_available) || [];
+  if (unchanged($("swarm-overlays"), [!!sw, sw && sw.overlays_available, sw && sw.config && sw.config.overlays, overlayDraft, pending, tips.overlays])) return;
   $("overlays-count").textContent = `${offered.length} offered` + (tips.overlays ? ` · ${tips.overlays} max` : "");
-  $("swarm-overlays").replaceChildren(...(sw ? ROLES.map((role) => overlayRow(sw, role)) : []));
   $("overlays-apply").disabled = !sw || !!pending || !Object.keys(overlayChanges(sw)).length;
+  $("swarm-overlays").replaceChildren(...(sw ? ROLES.map((role) => overlayRow(sw, role)) : []));
 }
 
 export function inboxPending(sw) {
@@ -257,15 +259,16 @@ function routingInput(q, field) {
 
 function quotaRow(q) {
   const api = q.kind === "api";
-  return cells(idCell(q.account), q.harness, label(q.kind), q.state === "—" ? q.state : label(q.state), q.five, q.fiveReset, q.seven, q.sevenReset, q.routing, sessionCell(q),
+  return agentCellTips(cells(idCell(q.account), q.harness, label(q.kind), q.state === "—" ? q.state : label(q.state), q.five, q.fiveReset, q.seven, q.sevenReset, q.routing, sessionCell(q),
     api ? routingInput(q, "weight") : q.weight == null ? "—" : `${q.weight}%`, api ? routingInput(q, "cap") : q.cap,
-    q.master ? label("master", "master") : h("span"));
+    q.master ? label("master", "master") : h("span")));
 }
 
 export function renderQuota(sw, now, force) {
   if (!sw || (!force && $("swarm-quota").contains(document.activeElement))) return;
   loadRouting();
   const quota = quotaRows(sw, now);
+  if (unchanged($("swarm-quota"), [quota, routing, readFailed("swarm/quota")], force)) return;
   $("swarm-quota").replaceChildren(...(quota.length ? quota.map(quotaRow) : [emptyRow(13, "No quota observed yet.")]));
 }
 
@@ -291,6 +294,7 @@ function sessionCell(q) {
 
 function renderDoctor(sw, now) {
   const doctor = sw.doctor || {}, on = doctorOn(sw);
+  if (unchanged($("doctor-state"), [on, doctor.slug, doctor.state, doctor.findings, doctor.last_check && span(now - doctor.last_check)])) return;
   $("doctor-dot").replaceChildren(label(on ? "on" : "off", on ? "on" : "off"));
   $("doctor-state").replaceChildren(on ? h("a", { href: "/" + doctor.slug, text: doctor.state }) : "not running");
   $("doctor-check").textContent = `last check ${on && doctor.last_check ? `${span(now - doctor.last_check)} ago` : "—"}`;
@@ -311,34 +315,51 @@ function tickText(sw, now) {
   return completed ? `tick ${age(now - completed)} ago` : "tick not recorded";
 }
 
+let alertsSignature = null;
+
+function headerValues(sw) {
+  const state = sw ? sw.config.state : "unavailable", name = (sw && (sw.config.name || sw.config.slug)) || SLUG;
+  const tick = tickText(sw, Date.now()), attention = !!(sw && (openFindings(sw).length || sw.tasks.blocked));
+  return { state, name, tick, attention };
+}
+
 export function renderSwarm(sw) {
   swarm = sw;
-  const state = sw ? sw.config.state : "unavailable";
-  $("swarm-state").className = `sw-state ${state}`;
-  $("swarm-state").textContent = state;
-  $("swarm-name").textContent = (sw && (sw.config.name || sw.config.slug)) || SLUG;
-  $("swarm-tick").textContent = tickText(sw, Date.now());
-  $("tab-swarm").replaceChildren(...["Swarm ", h("span", { class: $("swarm-state").className, text: state }),
-    sw && (openFindings(sw).length || sw.tasks.blocked) ? h("span", { class: "attention-dot", "aria-label": "Needs attention" }) : null].filter(Boolean));
+  const { state, name, tick, attention } = headerValues(sw);
+  if (!unchanged($("tab-swarm"), [state, attention])) {
+    $("swarm-state").className = `sw-state ${state}`;
+    setText($("swarm-state"), state);
+    $("tab-swarm").replaceChildren(...["Swarm ", h("span", { class: $("swarm-state").className, text: state }),
+      attention ? h("span", { class: "attention-dot", "aria-label": "Needs attention" }) : null].filter(Boolean));
+  }
+  setText($("swarm-name"), name);
+  setText($("swarm-tick"), tick);
   renderGates(sw);
   renderControls();
-  capacityShown(sw, swarmReadError);
-  renderRoles(sw);
+  const known = sw && !readPending("swarm/config") && !readFailed("swarm/config") ? sw : null;
+  capacityShown(known, swarmReadError);
+  renderRoles(known);
   titlePause(sw);
-  if ($("swarm").hidden) return renderStats();
-  renderFreezes();
+  if ($("swarm").hidden) { swarmNotices(); return renderStats(); }
   if (!sw) {
-    terminalHead(false);
-    $("swarm-agents").replaceChildren(emptyRow(10, "No agents running. Start the swarm to work the open tasks."));
+    if (agentsSignature !== "unavailable") {
+      agentsSignature = "unavailable";
+      terminalHead(false);
+      $("swarm-agents").replaceChildren(emptyRow(10, "No agents running. Start the swarm to work the open tasks."));
+    }
     renderOverlays(sw);
     return;
   }
   const now = Date.now(), open = openFindings(sw);
-  $("swarm-alert").hidden = !open.length;
-  $("alert-count").textContent = `${open.length} ${open.length === 1 ? "finding" : "findings"} open`;
-  $("alert-kinds").textContent = [...new Set(open.map((f) => f.kind))].join(" · ");
-  $("alert-stale").replaceChildren(...staleClaims(sw).map((text) => h("span", { text })));
-  $("alert-live").replaceChildren(...liveCaps(sw).map((text) => h("span", { text })));
+  const alerts = JSON.stringify([open.length, open.map((f) => f.kind), staleClaims(sw), liveCaps(sw), readFailed("swarm/findings")]);
+  if (alertsSignature !== alerts) {
+    alertsSignature = alerts;
+    $("swarm-alert").hidden = !open.length;
+    $("alert-count").textContent = `${open.length} ${open.length === 1 ? "finding" : "findings"} open`;
+    $("alert-kinds").textContent = [...new Set(open.map((f) => f.kind))].join(" · ");
+    $("alert-stale").replaceChildren(...staleClaims(sw).map((text) => h("span", { text })));
+    $("alert-live").replaceChildren(...liveCaps(sw).map((text) => h("span", { text })));
+  }
   renderFindingRows(open);
   renderAgents(sw, now);
   renderOverlays(sw);
@@ -346,8 +367,8 @@ export function renderSwarm(sw) {
   renderHives();
   renderDoctor(sw, now);
   renderHandoffs(sw.handoffs || [], sw);
-  renderRecovery(sw);
   renderContext(sw);
+  swarmNotices();
   renderStats();
 }
 
@@ -358,27 +379,17 @@ function terminalHead(remote) {
   if (remote !== !!found) document.dispatchEvent(new Event("columns"));
 }
 
+let agentsSignature = null;
+
 function renderAgents(sw, now = Date.now()) {
   const agents = agentRows(sw, now), live = agents.filter((a) => !a.finished), finished = agents.filter((a) => a.finished).sort((x, y) => y.since - x.since);
-  $("agents-count").textContent = finished.length ? `${live.length} live · ${finished.length} finished` : `${live.length} live`;
+  const shown = firstPage("agents", finished, (a) => `agent-${a.name}`);
   const remote = remoteSwarm(sw), columns = remote ? 12 : 10, row = (a) => agentRow(a, remote);
+  const signature = JSON.stringify([agents, remote, pending, swarmReadError, limit("agents"), unresolved(), readFailed("swarm/agents")]);
+  if (agentsSignature === signature) return;
+  agentsSignature = signature;
+  $("agents-count").textContent = finished.length ? `${live.length} live · ${finished.length} finished` : `${live.length} live`;
   terminalHead(remote);
   $("swarm-agents").replaceChildren(...(live.length ? live.map(row) : [emptyRow(columns, "No agents running. Start the swarm to work the open tasks.")]),
-    ...firstPage("agents", finished, (a) => `agent-${a.name}`).map(row), moreRow("agents", finished.length, "more finished agents", columns, () => renderAgents(swarm)) || "");
-}
-
-function freezeRow(r) {
-  const end = r.verb === "focus" ? "end focus" : "unfreeze", target = targetText(doc, r.target);
-  const row = cells(snowflake(r.verb === "focus" ? "Focus" : "Frozen"), r.verb, target, r.by, r.at ? clock(r.at) : "—",
-    h("button", { class: "sw-btn", type: "button", "aria-label": `${end} ${target}`, text: end,
-      on: { click: () => queue({ op: "freeze_clear", id: newId("freeze"), target: r.target }) } }));
-  row.cells[2].title = target;
-  return row;
-}
-
-function renderFreezes() {
-  const rows = doc.freezes, count = (verb) => rows.filter((r) => r.verb === verb).length;
-  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-  $("freeze-count").textContent = `${plural(count("freeze"), "freeze", "freezes")} · ${plural(count("focus"), "focus", "focuses")}`;
-  $("swarm-freezes").replaceChildren(...(rows.length ? rows.map(freezeRow) : [emptyRow(6, "Nothing is frozen.")]));
+    ...shown.map(row), moreRow("agents", finished.length, "more finished agents", columns, () => renderAgents(swarm)) || "");
 }

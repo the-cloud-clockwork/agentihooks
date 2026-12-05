@@ -1,0 +1,6 @@
+{
+  "scripts/seat_brief/sources.py:scripts.seat_brief.sources.x_recap_held:743442ab7a9d8ecf5a4d950d6883c6a2c6baf65725b33862888891723bfebcb2": {
+    "reader": "standards_reader",
+    "reason": "sections is built from RECAP_SECTIONS, so both zip inputs always have the same length and strict False has no effect."
+  }
+}

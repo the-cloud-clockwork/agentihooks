@@ -22,6 +22,7 @@ for _redis_name in list(os.environ):
     if "REDIS" in _redis_name.upper():
         os.environ.pop(_redis_name)
 
+from scripts.ci_cpu_quota import request_workers, requested_cpus
 from scripts.shard_sizing import FIRST_SHARD_FILES, SECONDS_PER_SOURCE_BYTE, source_sizes
 from tests import installer_isolation, ledger_guard, mutation_trace, redis_key_guard, swarm_v2_isolation
 from tests.flake_ledger import WORKER_FILES
@@ -94,12 +95,23 @@ def _reused(config) -> tuple[frozenset[str], frozenset[str]]:
 
 
 @pytest.hookimpl(optionalhook=True)
-def pytest_configure_node(node):
+def pytest_configure_node(node: Any) -> None:
     node.workerinput["ci_reused"] = node.config.stash[REUSED_SOURCE]
     # A replacement worker gets a new id and no share, so it collects the whole shard and can run any test.
     shares = node.config.stash.get(WORKER_FILES, None)
     if shares and node.gateway.id in shares:
         node.workerinput["owned_files"] = shares[node.gateway.id]
+    if SHARD_FILES in node.config.stash:
+        files = node.config.stash[SHARD_FILES]
+        node.workerinput["shard_plan"] = {
+            "files": sorted(files),
+            "nodes": {
+                nodeid: shard
+                for nodeid, shard in node.config.stash[NODE_SHARDS].items()
+                if nodeid.split("::", 1)[0] in files
+            },
+            "owners": {path: owners for path, owners in node.config.stash[FILE_SHARDS].items() if path in files},
+        }
 
 
 def pytest_collection_modifyitems(config, items):
@@ -133,7 +145,11 @@ def pytest_addoption(parser):
     parser.addoption("--shard", default=None, metavar="N/M", help="collect only the test files of shard N of M")
 
 
-def _shard_files(config) -> frozenset[str]:
+def _shard_files(config: Any) -> frozenset[str]:
+    if SHARD_FILES not in config.stash and (plan := getattr(config, "workerinput", {}).get("shard_plan")) is not None:
+        config.stash[SHARD_FILES] = frozenset(plan["files"])
+        config.stash[NODE_SHARDS] = plan["nodes"]
+        config.stash[FILE_SHARDS] = plan["owners"]
     if SHARD_FILES not in config.stash:
         index, shards = (int(part) for part in config.getoption("shard").split("/"))
         durations = json.loads((config.rootpath / ".test_durations").read_text())
@@ -147,7 +163,8 @@ def _shard_files(config) -> frozenset[str]:
             if node.split("::", 1)[0] in files and re.sub(r"@[^\[\]]*$", "", node) not in reused
         }
         sizes = source_sizes(config.rootpath, files)
-        parts = assign_nodes(measured, shards, grouped_files(config.rootpath, files), 4, sizes=sizes)
+        workers = request_workers(requested_cpus()) if os.environ.pop("QUEUE_SHARDS", "") else 4
+        parts = assign_nodes(measured, shards, grouped_files(config.rootpath, files), workers, sizes=sizes)
         config.stash[NODE_SHARDS] = {node: shard for shard, part in enumerate(parts) for node in part}
         owners = {}
         for node, shard in config.stash[NODE_SHARDS].items():
@@ -631,6 +648,23 @@ def _workstation_headroom_is_roomy(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _event_offers_read_free_account_seats(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Event offer seat checks read one free Claude and one free Codex seat instead of the runner's empty quota; the
+    offer quota tests import the real reader at collection, before this stub applies, and set their own rows."""
+    from scripts.swarm import capacity, offer_quota
+
+    rows = (
+        capacity.Account("claude", "claude-free", "OPEN", 0, None, 90, 6),
+        capacity.Account("codex", "codex-free", "OPEN", 0, None, 90, 6),
+    )
+
+    def free(environ: dict[str, str], now: float, refresh: bool = False, redis: Any = None) -> list[capacity.Account]:
+        return list(rows)
+
+    monkeypatch.setattr(offer_quota, "accounts", free)
+
+
+@pytest.fixture(autouse=True)
 def _codex_resumes_find_their_rollout(request, monkeypatch):
     """A fake Codex resume finds its rollout unless the test is marked codex_rollouts."""
     if request.node.get_closest_marker("codex_rollouts"):
@@ -772,6 +806,14 @@ def sample_tool_use_event():
         "tool_name": "Write",
         "tool_input": {"file_path": "/tmp/test.txt", "content": "hello"},
     }
+
+
+@pytest.fixture(autouse=True)
+def _first_read_gate_offline(
+    _isolate_real_user_paths: None, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if request.path.parent == Path(__file__).parent / "gates":
+        monkeypatch.setenv("AGENTIHOOKS_GATE_FIRST_READ", "off")
 
 
 @pytest.fixture(autouse=True)

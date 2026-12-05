@@ -16,6 +16,9 @@ from scripts import locked_tests
 
 ORIGINS = ("operator", "regression", "inventory")
 LEDGER_ITEM = r"ledger:[\w-]+/(tasks|phases|comments|chat)/[\w-]+"
+_DECODER = json.JSONDecoder()
+_TOKEN = re.compile(r"[^ \t\n\r]")
+_LEAD = re.compile(r"[ \t]*")
 
 
 def entry_path(map_path: Path, feature: str) -> Path:
@@ -37,20 +40,77 @@ def load(map_path: Path) -> dict[str, Any]:
     return data
 
 
+def _token(text: str, index: int) -> int:
+    """The index of the first character of ``text`` at or after ``index`` that is not JSON whitespace."""
+    return next(_TOKEN.finditer(text, index)).start()
+
+
+def _spans(text: str, start: int, count: int) -> list[tuple[int, int]]:
+    """The first and end index of each of the ``count`` values of the JSON object or array opening at ``start``."""
+    spans: list[tuple[int, int]] = []
+    index = start
+    for _ in range(count):
+        index = _token(text, index + 1)
+        if text[start] == "{":
+            index = _token(text, _token(text, _DECODER.raw_decode(text, index)[1]) + 1)
+        end = _DECODER.raw_decode(text, index)[1]
+        spans.append((index, end))
+        index = _token(text, end)
+    return spans
+
+
+def _encoded(text: str, index: int, value: object) -> str:
+    """``value`` as JSON on one line when ``index`` is on the first line of ``text``, else indented by two under the
+    leading whitespace of the line holding ``index`` and ended like that line."""
+    line = text[:index].rfind("\n") + 1
+    if not line:
+        return json.dumps(value)
+    ending = "\r\n" if text[line - 2 : line] == "\r\n" else "\n"
+    return json.dumps(value, indent=2).replace("\n", ending + next(_LEAD.finditer(text, line)).group())
+
+
+def with_entry(text: str, entry: dict[str, Any]) -> str:
+    """``text`` of a feature map with ``entry`` in place of the feature of its id, or first in the features array when
+    no feature has it, and every byte outside that entry unchanged."""
+    first = _token(text, 0)
+    root = _DECODER.raw_decode(text, first)[0]
+    start, end = dict(zip(root, _spans(text, first, len(root))))["features"]
+    spans = _spans(text, start, len(root["features"]))
+    for feature, (begin, finish) in zip(root["features"], spans):
+        if feature["id"] == entry["id"]:
+            return text[:begin] + _encoded(text, begin, entry) + text[finish:]
+    if not spans:
+        return text[:start] + _encoded(text, start, [entry]) + text[end:]
+    begin = spans[0][0]
+    return text[:begin] + _encoded(text, begin, entry) + "," + text[start + 1 : begin] + text[begin:]
+
+
+def is_test_file(name: str) -> bool:
+    """Whether the validator reads ``name``, a path relative to the root, as a test module."""
+    path = Path(name)
+    named = path.name.startswith("test_") or path.name.endswith("_test.py")
+    return path.parts[:1] == ("tests",) and path.suffix == ".py" and named
+
+
+def _marked(root: Path, name: str) -> dict[str, str | None]:
+    marked: dict[str, str | None] = {}
+    for test_id, node in _suite_nodes(ast.parse((root / name).read_text()).body, name).items():
+        marked[test_id] = None
+        for decorator in filter(_is_feature, node.decorator_list):
+            literal = decorator.args and isinstance(decorator.args[0], ast.Constant)
+            value = decorator.args[0].value if literal else None
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{test_id}: feature marker requires an id")
+            marked[test_id] = value
+    return marked
+
+
 def _tests(root: Path) -> dict[str, str | None]:
     marked = {}
     for path in sorted((root / "tests").rglob("*.py")):
-        if not (path.name.startswith("test_") or path.name.endswith("_test.py")):
-            continue
-        nodes = _suite_nodes(ast.parse(path.read_text()).body, path.relative_to(root).as_posix())
-        for test_id, node in nodes.items():
-            marked[test_id] = None
-            for decorator in filter(_is_feature, node.decorator_list):
-                literal = decorator.args and isinstance(decorator.args[0], ast.Constant)
-                value = decorator.args[0].value if literal else None
-                if not isinstance(value, str) or not value.strip():
-                    raise ValueError(f"{test_id}: feature marker requires an id")
-                marked[test_id] = value
+        name = path.relative_to(root).as_posix()
+        if is_test_file(name):
+            marked.update(_marked(root, name))
     return marked
 
 
@@ -255,11 +315,42 @@ def validate(root: Path, map_path: Path, base: Path | None = None) -> int:
     return len(entries)
 
 
+def check_files(root: Path, map_path: Path, names: list[str]) -> int:
+    """Give the verdicts ``validate`` gives on the tests of the named test files, reading only those files and the map.
+
+    A named file that no longer exists holds no tests. Return the number of tests the files hold.
+    """
+    tests: dict[str, str | None] = {}
+    for name in names:
+        if (root / name).is_file():
+            tests.update(_marked(root, name))
+    owned: set[str] = set()
+    for entry in load(map_path)["features"]:
+        feature = _require(entry, "id")
+        for node_id in _nodes(entry, feature):
+            owned.add(node_id)
+            if node_id.partition("::")[0] in names:
+                _behaviour_test(node_id, feature, tests)
+    if missing := sorted(node_id for node_id, marker in tests.items() if marker is not None and node_id not in owned):
+        raise ValueError(f"unmapped feature test: {missing}")
+    _disabled(root, owned & tests.keys())
+    return len(tests)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--base", type=Path)
+    parser.add_argument("--record")
+    parser.add_argument("--files", nargs="+")
     args = parser.parse_args()
+    if args.record:
+        print(entry_path(Path("feature-map.json"), args.record).as_posix())
+        return
+    if args.files:
+        count = check_files(args.root, args.root / "feature-map.json", args.files)
+        print(f"Feature markers: {count} tests in {len(args.files)} test files match the feature map")
+        return
     base = args.base / "feature-map.json" if args.base else None
     count = validate(args.root, args.root / "feature-map.json", base)
     print(f"Feature map: {count} features, all rule, test and live check links exist")

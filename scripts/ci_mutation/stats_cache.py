@@ -4,6 +4,7 @@ import functools
 import hashlib
 import json
 import subprocess
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,8 +21,13 @@ CONFIGURATION = {"pyproject.toml", "pytest.ini", "setup.cfg", "tox.ini", LOCKFIL
 # CI rewrites the durations from dev each run; they only order and split tests, and records keep their own durations.
 UNKEYED = {".test_durations"}
 TRACKED = ("git", "ls-files", "-z")
+PHASE = "Mutation stats phase:"
 report = functools.partial(print, flush=True)
 encode = functools.partial(json.dumps, sort_keys=True)
+
+
+def phase(name: str, started: float) -> None:
+    report(f"{PHASE} {name} {time.monotonic() - started:.2f} s")
 
 
 def loader_name(node: ast.AST) -> str | None:
@@ -41,6 +47,11 @@ def plugin_names(nodes: list[ast.AST]) -> set[str]:
         for part in ast.walk(node.value)
         if isinstance(part, ast.Constant) and isinstance(part.value, str)
     }
+
+
+@functools.cache
+def file_name(path: str) -> str:
+    return Path(path).name
 
 
 def discovery_inputs(nodes: list[ast.AST], names: set[str], resources: dict[str, set[str]]) -> set[str]:
@@ -91,10 +102,15 @@ def discovery_inputs(nodes: list[ast.AST], names: set[str], resources: dict[str,
             candidates = {
                 path
                 for path in candidates
-                if fnmatch.fnmatchcase(path, pattern) or fnmatch.fnmatchcase(Path(path).name, pattern)
+                if fnmatch.fnmatchcase(path, pattern) or fnmatch.fnmatchcase(file_name(path), pattern)
             }
         inputs.update(candidates)
     return inputs
+
+
+@functools.cache
+def conftest_candidates(start: str) -> tuple[str, ...]:
+    return tuple(str(parent / "conftest.py") for parent in Path(start).parents)
 
 
 def test_inputs(
@@ -110,10 +126,7 @@ def test_inputs(
     starts = [path] if isinstance(path, str) else path
     known = set(modules.values())
     pending = set(starts) | {
-        str(parent / "conftest.py")
-        for start in starts
-        for parent in Path(start).parents
-        if str(parent / "conftest.py") in known
+        conftest for start in starts for conftest in conftest_candidates(start) if conftest in known
     }
     inputs = {}
     while pending:
@@ -339,6 +352,7 @@ def collect_cached_stats(
 ) -> list[dict]:
     from scripts.ci_mutation.stats_dependencies import StoredStats, cap
 
+    started = time.monotonic()
     tracked = subprocess.check_output(TRACKED, cwd=root, text=True).split("\0")
     sources = {
         path: hashlib.sha256((root / path).read_bytes()).hexdigest()
@@ -360,17 +374,22 @@ def collect_cached_stats(
     inputs = StatsInputs(root, modules, resources, changes)
     stored = StoredStats(root, folder, context, changes)
     stored.prune()
+    digests: dict[str, str | None] = {}
     compatible = {
         path: record
         for path in files
-        if (record := stored.load(path, functools.partial(inputs.matches, path))) is not None
+        if (record := stored.load(path, functools.partial(inputs.matches, path), digests)) is not None
     }
     reused = list(compatible.values())
     missing = [path for path in files if path not in compatible]
     report(f"Mutation stats cache: reused {len(reused)} test files; collect {len(missing)}")
     if stored.misses:
         report(f"Mutation stats cache: misses {encode(stored.misses)}; changed inputs {stored.changed.most_common(5)}")
+    phase("cache graph", started)
+    started = time.monotonic()
     fresh = collect(missing) if missing else []
+    phase("test run", started)
+    started = time.monotonic()
     if any(result["status"] != 0 for result in fresh):
         raise SystemExit(1)
     functions = {function for result in fresh for function in result["tests"]}
@@ -381,6 +400,7 @@ def collect_cached_stats(
             dependencies = inputs.for_test(path, covered, fresh)
             stored.save(path, result, dependencies, covered is not None, inputs.discovery(dependencies))
     cap(folder)
+    phase("cache save", started)
     return reused + [
         {name: value for name, value in result.items() if name not in ("files", "modules")} for result in fresh
     ]

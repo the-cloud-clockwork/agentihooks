@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pytest
 
 from hooks.context import quota_policy as qp
-from scripts.routing.reservation import Reservation
+from scripts import session_bands
 
 
 def _c(account, five, week, sessions=0, cap=2):
@@ -66,7 +66,7 @@ def test_other_accounts_read_a_week_only_account_and_refuse_a_rejected_or_weekle
     observed = time.time()
     monkeypatch.setattr(balancer, "cached_observations", lambda: [(observed, result) for result in results])
     found = {candidate.account: (candidate.five_used, candidate.cap) for candidate in qp._other_accounts({})}
-    assert found == {"open": (0.0, 6), "spent": (0.0, 6)}
+    assert found == {"open": (0.0, session_bands.OPEN), "spent": (0.0, session_bands.OPEN)}
 
 
 def test_below_both_triggers_nothing_happens():
@@ -144,10 +144,10 @@ def test_other_accounts_carry_their_band_cap(monkeypatch):
     ]
     monkeypatch.setattr(balancer, "cached_observations", lambda: [(time.time(), found) for found in seen])
     assert [(c.account, c.cap) for c in qp._other_accounts({"beta": 3})] == [
-        ("beta", 6),
-        ("gamma", 4),
+        ("beta", session_bands.OPEN),
+        ("gamma", session_bands.OPEN),
         ("delta", 0),
-        ("eps", 3),
+        ("eps", session_bands.OPEN),
     ]
 
 
@@ -363,6 +363,51 @@ def test_stop_directive_asks_for_another_account():
     assert '"keep pushing"' in text
 
 
+@pytest.mark.feature("master-quota-login-guidance")
+@pytest.mark.parametrize("harness", ["claude", "codex"])
+@pytest.mark.parametrize("name", ["master@123456-0001", "engineer@123456-0002", ""])
+@pytest.mark.parametrize("action", ["stop", "wait"])
+def test_quota_exhaustion_text_uses_the_master_login_only_for_masters(
+    monkeypatch: pytest.MonkeyPatch, harness: str, name: str, action: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", harness)
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "quota-swarm")
+    monkeypatch.setattr(qp.time, "time", lambda: 1_800_000_000.0)
+    expected_reset = 1_800_003_600.0 if action == "wait" else 1_800_086_400.0
+    monkeypatch.setattr(qp, "reset_when", lambda reset: "later" if reset == expected_reset else "wrong reset")
+    decision = qp.Decision(action, "week", "alpha", 99.2, 98.5, 1_800_003_600.0, 1_800_086_400.0, None, ())
+    head = "7-day quota 98.5% used (limit 98%) on alpha."
+    others = "no other account is configured; handoffs need at least 2 accounts"
+    master = name.startswith("master@")
+    if action == "wait":
+        at = datetime.fromtimestamp(1_800_003_720.0).astimezone().isoformat()
+        advice = (
+            "Ask through the inbox for a master login slot added with agentihooks claude login --master; "
+            "this session waits until the reset at later, then stop. "
+            if master
+            else "Tell the operator this session waits until the reset at later, then stop. "
+        )
+        expected = (
+            f"QUOTA WAIT — {head} The 7-day window still has 2% left and no other account qualifies ({others}).\n"
+            f'1. Run: agentihooks swarm quota-swarm wait 60 --reason "quota reset at {at}"\n'
+            "If this wait ends before the reset time in its reason, declare another bounded wait "
+            "until that time, even if QUOTA WAIT no longer appears.\n"
+            f"2. {advice}Tools are not blocked."
+        )
+    else:
+        prefix = "AH_CX_TOKEN_" if harness == "codex" else "AH_CC_TOKEN_"
+        advice = (
+            "Stop working and ask through the inbox for a master login slot added with "
+            "agentihooks claude login --master. Tools are not blocked."
+            if master
+            else f"Stop working and tell the operator to add another {prefix}<slug> account, or to say "
+            '"keep pushing" to continue on this account until 100%. Tools are not blocked.'
+        )
+        expected = f"QUOTA STOP — {head} Resets later. No other account has room: {others}.\n{advice}"
+    assert qp.render(decision, "sess-1", "/repo") == expected
+
+
 @pytest.mark.parametrize(
     ("five", "week", "tool", "head"),
     [
@@ -444,7 +489,7 @@ def test_evaluate_reads_the_session_snapshot_and_the_router_cache(tmp_path, monk
     monkeypatch.setattr("hooks.context.account_sessions.sessions_by_account", lambda: {"alpha": 1, "beta": 1})
 
     d = qp.evaluate("sess-1")
-    assert d.target.cap == 6
+    assert d.target.cap == session_bands.OPEN
 
     assert d.action == "handoff"
     assert d.trigger == "week"
@@ -766,79 +811,8 @@ def test_api_slot_uses_its_harness_settings_namespace(tmp_path, monkeypatch, har
     assert (candidate.five_used, candidate.week_used) == (None, None)
 
 
-MASTER_HELD = Reservation("claude", "main", 1)
-
-
-def _decide_reserved(week_used, ceiling, others=()):
-    return qp.decide_reserved(
-        ceiling,
-        account="main",
-        five_used=10.0,
-        week_used=week_used,
-        five_reset=None,
-        week_reset=None,
-        others=list(others),
-        push=False,
-    )
-
-
-def test_worker_on_the_master_account_hands_off_at_the_ceiling():
-    other = qp.Candidate("spare", 10.0, 10.0, 0, 0.0, 6)
-    assert _decide_reserved(69.9, 70.0, [other]) is None
-    decision = _decide_reserved(70.0, 70.0, [other])
-    assert (decision.action, decision.trigger, decision.target.account) == ("handoff", "week", "spare")
-    assert decision.week_used == 70.0
-    assert _decide_reserved(70.0, None, [other]) is None
-    assert _decide_reserved(98.5, None, [other]).week_used == 98.5
-
-
-def test_reserved_candidates_take_no_handoff():
-    held = qp.reserved([qp.Candidate("main", 10.0, 70.0, 0, 0.0, 6)], MASTER_HELD)
-    assert held[0].reserved
-    assert not qp.reserved([qp.Candidate("main", 10.0, 69.9, 0, 0.0, 6)], MASTER_HELD)[0].reserved
-    assert qp.reserved(held, None) == held
-    decision = qp.decide(
-        account="tired",
-        five_used=10.0,
-        week_used=99.0,
-        five_reset=None,
-        week_reset=None,
-        others=held,
-        push=False,
-    )
-    assert decision.action == "stop"
-
-
-def test_a_master_session_ignores_the_ceiling():
-    assert qp._own_ceiling(MASTER_HELD, "main", master=True) is None
-    assert qp._own_ceiling(MASTER_HELD, "main", master=False) == 70.0
-    assert qp._own_ceiling(MASTER_HELD, "other", master=False) is None
-    assert qp._own_ceiling(None, "main", master=False) is None
-
-
-def test_a_ceiling_handoff_names_the_ceiling_as_its_limit():
-    spare = qp.Candidate("spare", 10.0, 10.0, 0, 0.0, 6)
-    assert qp._trigger_text(_decide_reserved(70.0, 70.0, [spare])) == "7-day quota 70.0% used (limit 70%)"
-    assert _decide_reserved(98.5, None, [spare]).week_limit == qp.QUOTA_HANDOFF_WEEK_PCT
-
-
-def test_a_spent_five_hour_window_at_the_ceiling_stops_on_the_week():
-    decision = qp.decide_reserved(
-        70.0,
-        account="main",
-        five_used=99.5,
-        week_used=75.0,
-        five_reset=1.0,
-        week_reset=None,
-        others=[],
-        push=False,
-    )
-    assert (decision.action, decision.trigger, decision.week_used) == ("stop", "week", 75.0)
-
-
-def _evaluate(monkeypatch, five_used, week_used, held=None, agent=""):
+def _evaluate(monkeypatch, five_used, week_used, agent=""):
     from hooks.context import account_sessions
-    from scripts.routing import reservation
     from scripts.swarm_v2 import quota
 
     for name in ("AH_ROUTE_API", "AGENTIHOOKS_TARGET", "AGENTIHOOKS_AGENT_NAME"):
@@ -854,38 +828,24 @@ def _evaluate(monkeypatch, five_used, week_used, held=None, agent=""):
     monkeypatch.setattr(qp, "_other_accounts", lambda sessions, observed: [main])
     monkeypatch.setattr(qp, "_api_accounts", lambda sessions: [])
     monkeypatch.setattr(qp, "push_active", lambda session_id: False)
-    reads, decided = [], []
-    monkeypatch.setattr(reservation, "current", lambda harness, environ: reads.append(harness) or held)
+    decided = []
     monkeypatch.setattr(qp, "decide_reserved", lambda ceiling, **inputs: decided.append((ceiling, inputs)))
     assert qp.evaluate("s") is None
-    return reads, decided
-
-
-def test_evaluate_reads_no_reservation_below_the_lowest_ceiling(monkeypatch):
-    assert _evaluate(monkeypatch, 10.0, 49.9) == ([], [])
-
-
-def test_evaluate_reads_the_reservation_from_the_lowest_ceiling(monkeypatch):
-    assert _evaluate(monkeypatch, 10.0, 50.0) == (["claude"], [])
+    return decided
 
 
 def test_evaluate_decides_at_the_five_hour_limit(monkeypatch):
-    reads, decided = _evaluate(monkeypatch, qp.QUOTA_HANDOFF_5H_PCT, 10.0)
-    assert reads == ["claude"]
+    decided = _evaluate(monkeypatch, qp.QUOTA_HANDOFF_5H_PCT, 10.0)
     assert [ceiling for ceiling, _ in decided] == [None]
 
 
-def test_evaluate_hands_a_worker_off_at_the_ceiling(monkeypatch):
-    reads, decided = _evaluate(monkeypatch, 10.0, 70.0, MASTER_HELD)
-    assert reads == ["claude"]
-    [(ceiling, inputs)] = decided
-    assert (ceiling, inputs["account"], inputs["week_used"]) == (70.0, "main", 70.0)
-    assert [c.reserved for c in inputs["others"]] == [True]
-    assert _evaluate(monkeypatch, 10.0, 69.9, MASTER_HELD)[1] == []
-
-
 def test_evaluate_leaves_a_master_on_its_account_at_the_ceiling(monkeypatch):
-    assert _evaluate(monkeypatch, 10.0, 70.0, MASTER_HELD, agent="master@1")[1] == []
+    assert _evaluate(monkeypatch, 10.0, 70.0, agent="master@1") == []
+
+
+@pytest.mark.feature("worker-routes-past-master-reservation")
+def test_evaluate_gives_a_worker_no_handoff_past_the_old_three_tier_ceiling(monkeypatch):
+    assert _evaluate(monkeypatch, 10.0, 72.0) == []
 
 
 def _master_at(
@@ -893,11 +853,10 @@ def _master_at(
     week_used: float,
     five_used: float = 10.0,
     logins: list[tuple[str, float]] | tuple[()] = (),
-    held: Reservation | None = MASTER_HELD,
     push: bool = False,
+    others: list["qp.Candidate"] | None = None,
 ) -> qp.Decision | None:
     from hooks.context import account_sessions
-    from scripts.routing import reservation
     from scripts.swarm_v2 import quota
 
     for name in ("AH_ROUTE_API", "AGENTIHOOKS_TARGET"):
@@ -910,15 +869,15 @@ def _master_at(
     monkeypatch.setattr(account_sessions, "session_account", lambda pid: "main")
     monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **_: {})
     monkeypatch.setattr(quota, "fleet_observations", lambda environ: {})
-    others = [
-        qp.Candidate("main", five_used, week_used, 1, 0.0, 6, login=True),
-        qp.Candidate("token", 10.0, 5.0, 0, 0.0, 6),
-        *(qp.Candidate(name, 10.0, week, 0, 0.0, 6, login=True) for name, week in logins),
-    ]
+    if others is None:
+        others = [
+            qp.Candidate("main", five_used, week_used, 1, 0.0, 6, login=True),
+            qp.Candidate("token", 10.0, 5.0, 0, 0.0, 6),
+            *(qp.Candidate(name, 10.0, week, 0, 0.0, 6, login=True) for name, week in logins),
+        ]
     monkeypatch.setattr(qp, "_other_accounts", lambda sessions, observed: others)
     monkeypatch.setattr(qp, "_api_accounts", lambda sessions: [qp.Candidate("api", None, None, 0, 0.0, 4)])
     monkeypatch.setattr(qp, "push_active", lambda session_id: push and session_id == "s")
-    monkeypatch.setattr(reservation, "current", lambda harness, environ: held)
     return qp.evaluate("s")
 
 
@@ -932,13 +891,22 @@ def test_a_master_hands_off_at_98_percent_of_the_week_to_the_claude_ai_login_wit
         "third",
     )
     assert "agentihooks swarm sw handoff DOC --reason quota" in qp.render(decision, "s", "/repo")
-    assert _master_at(monkeypatch, 97.9, logins=[("third", 20.0)], held=None) is None
+    assert _master_at(monkeypatch, 97.9, logins=[("third", 20.0)]) is None
 
 
-def test_a_master_off_the_reserved_account_is_never_handed_to_a_token_or_the_api(monkeypatch):
-    decision = _master_at(monkeypatch, 98.0, held=None)
-    assert (decision.action, decision.target) == ("stop", None)
-    assert [c.account for c in decision.others] == ["main"]
+@pytest.mark.feature("master-floor-agrees-with-handoff-week-line")
+@pytest.mark.parametrize("threshold", [99.0, 100.0])
+def test_a_nonprimary_master_keeps_its_handoff_floor_above_the_configured_threshold(
+    monkeypatch: pytest.MonkeyPatch, threshold: float
+) -> None:
+    from scripts.routing import reservation
+
+    monkeypatch.setattr(qp, "QUOTA_HANDOFF_WEEK_PCT", threshold)
+    monkeypatch.setattr(reservation, "primary_login_ceiling", lambda account, environ: None)
+    decision = _master_at(monkeypatch, 98.0, logins=[("second", 20.0)])
+    assert decision is not None
+    assert (decision.action, decision.trigger, decision.target.account) == ("handoff", "week", "second")
+    assert _master_at(monkeypatch, 97.9, logins=[("second", 20.0)]) is None
 
 
 def test_a_master_on_the_reserved_account_at_2_percent_hands_off_to_an_open_account(monkeypatch):
@@ -963,16 +931,12 @@ def test_a_master_on_the_primary_login_at_90_percent_used_gets_no_handoff(monkey
     assert _master_at(monkeypatch, 90.0) is None
 
 
-def test_a_master_on_the_spent_reserved_account_is_never_handed_to_the_api(monkeypatch):
-    monkeypatch.setattr(qp, "reserved", lambda candidates, held: [c for c in candidates if c.account != "token"])
-    decision = _master_at(monkeypatch, 98.0)
+@pytest.mark.feature("master-primary-login-reserve-2pct")
+def test_a_master_on_the_spent_reserved_account_is_never_handed_to_the_api(monkeypatch: pytest.MonkeyPatch) -> None:
+    only_main = [qp.Candidate("main", 10.0, 98.0, 1, 0.0, 6, login=True)]
+    decision = _master_at(monkeypatch, 98.0, others=only_main)
     assert (decision.action, decision.target) == ("stop", None)
-    assert _master_at(monkeypatch, 98.0, push=True).action == "push"
-
-
-def test_an_interactive_session_on_the_reserved_account_ignores_the_ceiling(monkeypatch):
-    monkeypatch.setenv("AH_ROUTE_INTERACTIVE_main", "1")
-    assert _evaluate(monkeypatch, 10.0, 70.0, MASTER_HELD)[1] == []
+    assert _master_at(monkeypatch, 98.0, others=only_main, push=True).action == "push"
 
 
 def test_a_master_hands_off_at_99_percent_of_the_five_hour_window_while_another_login_is_free(monkeypatch):
@@ -992,7 +956,7 @@ def test_only_masters_are_limited_to_claude_ai_logins():
 
 def test_a_master_on_the_primary_login_hands_off_at_its_reserve(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENTIHOOKS_MASTER_LOGIN_ORDER", "main")
-    decision = _master_at(monkeypatch, 98.0, held=None)
+    decision = _master_at(monkeypatch, 98.0)
     assert decision is not None and decision.target is not None
     assert (decision.action, decision.trigger, decision.account, decision.target.account) == (
         "handoff",
@@ -1002,14 +966,14 @@ def test_a_master_on_the_primary_login_hands_off_at_its_reserve(monkeypatch: pyt
     )
     assert (decision.week_used, decision.week_limit) == (98.0, 98.0)
     assert "agentihooks swarm sw handoff DOC --reason quota" in qp.render(decision, "s", "/repo")
-    assert _master_at(monkeypatch, 97.9, held=None) is None
+    assert _master_at(monkeypatch, 97.9) is None
 
 
 def test_the_primary_login_reserve_setting_changes_the_handoff_threshold(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENTIHOOKS_MASTER_LOGIN_ORDER", "main")
     monkeypatch.setenv("AGENTIHOOKS_PRIMARY_LOGIN_RESERVE_PCT", "35")
-    assert _master_at(monkeypatch, 64.9, held=None) is None
-    decision = _master_at(monkeypatch, 65.0, held=None)
+    assert _master_at(monkeypatch, 64.9) is None
+    decision = _master_at(monkeypatch, 65.0)
     assert decision is not None
     assert (decision.action, decision.week_limit) == ("handoff", 65.0)
 
@@ -1022,7 +986,7 @@ def test_primary_reserve_handoff_applies_only_to_claude_masters(
 
     monkeypatch.setenv("AGENTIHOOKS_MASTER_LOGIN_ORDER", "main")
     monkeypatch.setenv(reservation.PRIMARY_RESERVE_ENV, "5")
-    assert _master_at(monkeypatch, 95.0, held=None) is not None
+    assert _master_at(monkeypatch, 95.0) is not None
     monkeypatch.setenv("AGENTIHOOKS_TARGET", target)
     with (
         patch.object(qp, "_master", return_value=master),
@@ -1048,7 +1012,6 @@ def test_codex_handoff_policy_uses_only_current_and_target_weeks(monkeypatch, fi
     from hooks.context import account_sessions
     from scripts import codex_quota, codex_router
     from scripts.claude_quota_balancer import QuotaWindow
-    from scripts.routing import reservation
 
     current = codex_quota.CodexQuota(100, "pro", QuotaWindow(five_used, 500), QuotaWindow(week_used, 600))
     target = codex_quota.CodexQuota(100, "pro", QuotaWindow(100.0, 500), QuotaWindow(27.0, 600))
@@ -1062,7 +1025,6 @@ def test_codex_handoff_policy_uses_only_current_and_target_weeks(monkeypatch, fi
     monkeypatch.setattr(account_sessions, "session_account", lambda pid: "self")
     monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **_: {})
     monkeypatch.setattr(account_sessions, "codex_sessions_by_account", lambda: {"target": 0})
-    monkeypatch.setattr(reservation, "current", lambda harness, environ: None)
     monkeypatch.setattr(qp, "_api_accounts", lambda sessions: [])
     monkeypatch.setattr(qp, "push_active", lambda session: False)
     observed = qp.evaluate("s")

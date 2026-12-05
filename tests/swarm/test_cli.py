@@ -2042,16 +2042,16 @@ def _pull_port(head_repository: str, seen: list[str] | None = None) -> tuple[Pul
     return ports, provider, reference
 
 
+@pytest.mark.usefixtures("frozen_deadlines")
 def test_the_pull_request_head_branch_and_repository_are_read_through_the_port() -> None:
     seen: list[str] = []
     ports, provider, reference = _pull_port("fork-owner/bundle", seen)
-
     head = cli.pull_branch("https://github.com/o/r/pull/3", ports)
     assert head == ("engineer-a1b2c3-0001", "https://github.com/fork-owner/bundle", 3, "h", "")
     assert seen == ["https://github.com/o/r/pull/3"]
     [call] = provider.calls
     assert (call.operation, call.args) == ("change", (reference,))
-    assert 19 < call.deadline.remaining <= cli.PULL_SECONDS == 20
+    assert call.deadline.remaining == cli.PULL_SECONDS == 20
 
 
 def test_a_pull_request_without_a_head_repository_gives_the_branch_alone() -> None:
@@ -2188,7 +2188,7 @@ def test_a_master_handoff_stores_the_doc_for_its_successor(env, tmp_path):
     assert [a.state for a in store.agents("sw")] == ["finished"]
 
 
-def test_master_prompt_runs_the_swarm_and_never_codes():
+def test_master_prompt_runs_the_swarm_and_never_codes() -> None:
     from scripts.swarm import prompt
 
     text = prompt.build("sw", "/repo", "master", "master@a1b2c3-0002", {"id": "master", "handoff": "caps go to four"})
@@ -2207,7 +2207,7 @@ def test_master_prompt_runs_the_swarm_and_never_codes():
         "agentihooks swarm sw --as master@a1b2c3-0002 stop",
         "agentihooks swarm sw --as master@a1b2c3-0002 handoff",
         "browser_close",
-        "caps go to four",
+        prompt.SEAT_BRIEF,
     ):
         assert needle in text, needle
     assert (
@@ -2216,6 +2216,7 @@ def test_master_prompt_runs_the_swarm_and_never_codes():
         "or config files in a repository, commit, merge or claim a task: engineers do that.\n"
     ) in text
     assert "wt.sh new" not in text and "done --pr" not in text and "say --to operator" not in text
+    assert "caps go to four" not in text
 
 
 def test_the_tick_wakes_an_idle_pane_holding_a_pending_inbox_item(env):
@@ -2249,7 +2250,7 @@ def test_the_tick_turns_an_engineer_follow_up_into_a_master_inbox_item(env):
     }
     ledger.log = [added]
     actions = cli.run_tick(store, "sw", ledger, rt, FakeHerdr({"m1": "working"}))
-    [item] = InboxStore(store.redis).inbox("master@sw")
+    [item] = [i for i in InboxStore(store.redis).inbox("master@sw") if not i.ref.startswith("sw:master-loop:")]
     assert (item.sender, item.state) == ("swarm", "pending") and "cap retries" in item.text
     assert any("followups/f1" in action for action in actions)
 
@@ -2322,7 +2323,7 @@ def test_a_page_line_to_the_master_becomes_an_item_and_the_reply_closes_the_loop
     }
     operator_mail.relay(box, store, "sw", {}, [said], line)
     cli.run_tick(store, "sw", ledger, rt, FakeHerdr({"m1": "working"}))
-    [item] = box.inbox("master@sw")
+    [item] = [i for i in box.inbox("master@sw") if not i.ref.startswith("sw:master-loop:")]
     assert (item.sender, item.state) == ("operator", "pending") and "how far" in item.text
     answer = box.reply(item.id, "master@a1b2c3-0001", "two tasks left")
     cli.run_tick(store, "sw", ledger, rt, FakeHerdr({"m1": "working"}))

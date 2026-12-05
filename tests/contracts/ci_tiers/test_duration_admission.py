@@ -1,6 +1,7 @@
 import copy
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -10,7 +11,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def legacy(workflows: dict[str, dict]) -> dict[str, dict]:
+def legacy(workflows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     base = ci_gate_queue.normalize(workflows)
     jobs = base["test.yml"]["jobs"]
     jobs.pop("type-gate", None)
@@ -36,13 +37,17 @@ def legacy(workflows: dict[str, dict]) -> dict[str, dict]:
             job.update(json.loads(encoded))
             job["needs"] = list(dict.fromkeys(job["needs"] + ["durations"]))
     jobs["gate-required"]["needs"].append("durations")
-    jobs["gate-required"]["steps"] = ci_reuse.gate_steps(
-        queue_tier=True, promotion=True, docs="docs" in jobs["gate-required"]["needs"]
+    jobs["gate-required"]["steps"] = ci_reuse.split_required(
+        ci_reuse.gate_steps(queue_tier=True, promotion=True, docs="docs" in jobs["gate-required"]["needs"])
     )
+    if "sonar-prepare" in jobs["gate-required"]["needs"]:
+        prepared = ci_reuse.sonar_preparation(jobs["gate-required"]["steps"])
+        assert prepared is not None
+        jobs["gate-required"]["steps"] = prepared
     return base
 
 
-def combined(base, promotion=True):
+def combined(base: dict[str, dict[str, Any]], promotion: bool = True) -> dict[str, dict[str, Any]]:
     head = copy.deepcopy(base)
     jobs = head["test.yml"]["jobs"]
     durations = jobs.pop("durations")
@@ -54,15 +59,19 @@ def combined(base, promotion=True):
         if isinstance(job.get("needs"), list):
             job["needs"] = list(dict.fromkeys("select" if name == "durations" else name for name in job["needs"]))
     head["test.yml"]["jobs"] = json.loads(json.dumps(jobs).replace("needs.durations.outputs.", "needs.select.outputs."))
-    head["test.yml"]["jobs"]["gate-required"]["steps"] = ci_reuse.gate_steps(
-        queue_tier=True, promotion=promotion, docs="docs" in jobs["gate-required"]["needs"]
-    )
+    steps = ci_reuse.gate_steps(queue_tier=True, promotion=promotion, docs="docs" in jobs["gate-required"]["needs"])
+    head["test.yml"]["jobs"]["gate-required"]["steps"] = ci_reuse.split_required(steps) if promotion else steps
     step = head["test.yml"]["jobs"]["gate-required"]["steps"][0]
     step["run"] = (
         step["run"]
         .replace('["durations", "split",', '["select", "split",')
         .replace('["durations", "select",', '["select",')
     )
+    gate = head["test.yml"]["jobs"]["gate-required"]
+    if "sonar-prepare" in gate["needs"]:
+        prepared = ci_reuse.sonar_preparation(gate["steps"])
+        assert prepared is not None
+        gate["steps"] = prepared
     return head
 
 
@@ -77,14 +86,23 @@ def test_protected_grading_accepts_separate_duration_admission():
     assert grade(base, copy.deepcopy(base)) == []
 
 
-@pytest.mark.parametrize("already_combined", [False, True])
-@pytest.mark.parametrize("promotion", [False, True])
-def test_protected_grading_accepts_combined_duration_admission(already_combined, promotion):
+@pytest.mark.parametrize("already_combined", [False, True], ids=["separate base", "combined base"])
+def test_protected_grading_accepts_combined_duration_admission(already_combined: bool) -> None:
     base = legacy(ci_wiring.load(ROOT))
-    head = combined(base, promotion)
+    head = combined(base)
     if already_combined:
         base = copy.deepcopy(head)
     assert grade(base, head) == []
+
+
+def test_protected_grading_refuses_combined_duration_admission_without_the_dev_push_job_list() -> None:
+    base = legacy(ci_wiring.load(ROOT))
+    gate = base["test.yml"]["jobs"]["gate-required"]
+    with pytest.raises(ValueError, match="each of its three job lists once"):
+        ci_reuse.split_required(ci_reuse.gate_steps(queue_tier=True, promotion=False, docs="docs" in gate["needs"]))
+    assert list(map(str, grade(base, combined(base, promotion=False)))) == [
+        "The head's Gate — Required changes its steps; the protected branch grades with its own."
+    ]
 
 
 @pytest.mark.parametrize(

@@ -3,7 +3,7 @@
 
 Usage: watch_ledger.py <slug> [--as NAME] [--since-rev N] [--interval 3] [--all]
 
-Follows the ledger server's event stream, one snapshot then only changes, and prints each event logged after
+Follows the ledger server's event stream, reading the ledger in process when it opens or names a newer revision, and prints each event logged after
 rev N (default: the rev at start; --as NAME: only those the owner rule gives NAME; --all: every event, agents'
 too). A dropped stream reconnects after --interval seconds and replays from its cursor. On a remote host, such
 as a hive worker, it reads the ledger in process every --interval seconds instead:
@@ -16,21 +16,23 @@ as a hive worker, it reads the ledger in process every --interval seconds instea
   OPERATOR rev=17 checked phases/p2
   OPERATOR rev=18 message added on chat [m-3c4d]: "text" | REPLY RULES: <chat_instructions>
 
-plus `SEED_ERROR <message>` when the HTML seed stops parsing and `WARNING <message>`
-when a word limit is broken. Restart with --since-rev <last rev printed> to replay.
-"""
+plus `SEED_ERROR <message>` when the HTML seed stops parsing, `WARNING <message>` when a word limit is broken or a
+read fails, and `STOPPED ledger watch: <reason>` before exit 1, or before exit 0 once the session that started it
+is gone. Restart with --since-rev <last rev printed> to replay."""
 
 import argparse
 import atexit
 import json
 import os
 import signal
+import sqlite3
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Generator, Iterator
+from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -40,13 +42,16 @@ import ledger_gate as gate  # noqa: E402
 import ledger_link  # noqa: E402
 
 from scripts.inbox import seen  # noqa: E402
-from scripts.swarm_ledger import ledger_closed  # noqa: E402
+from scripts.swarm_ledger import ledger_closed, ports  # noqa: E402
 from scripts.swarm_ledger.events import Expired, patch  # noqa: E402
 from scripts.swarm_ledger.events import stream as events_stream  # noqa: E402
 
 STREAM_TIMEOUT_S = 3 * events_stream.HEARTBEAT_S
 IN_PROCESS = "in-process"
 EXPORTS: dict[Any, Any] = {}
+BACKOFF_CAP_S = 30.0
+REFUSALS = {401: None, 403: "forbidden", 404: "ledger_missing"}
+PROC = Path("/proc")
 
 
 def credentials(slug: str) -> dict[str, str]:
@@ -111,7 +116,16 @@ class Watch:
         self.state, self.since = None, args.since_rev
         self.seed_error, self.warned = None, []
 
-    def show(self, state):
+    def live(self, meta: dict[str, Any]) -> frozenset[str] | None:
+        """The live swarm agents, read only when a new operator write sits on a task this named watcher may own."""
+        if self.args.all or not self.args.name:
+            return None
+        fresh = (e for e in meta.get("events", []) if e.get("rev", 0) > (self.since or 0) and e.get("by") == "operator")
+        if not any(str(e.get("target")).startswith("tasks/") for e in fresh):
+            return None
+        return ports.swarm().operator_mail.live_names(self.args.slug)
+
+    def show(self, state: dict[str, Any]) -> None:
         if self.state is None:
             say(f"WATCHING {self.source} rev {state['_meta']['rev']}")
             if self.since is None:
@@ -119,6 +133,7 @@ class Watch:
         self.state = state
         meta, args = state["_meta"], self.args
         members, tasks = meta.get("members", {}), state.get("tasks", []) + ledger_closed.hidden_claims(state)
+        live = self.live(meta)
         if meta.get("events_trimmed", self.since) > self.since:
             say(
                 f"WARNING ledger history trimmed events after revision {self.since}"
@@ -128,7 +143,10 @@ class Watch:
             e
             for e in meta.get("events", [])
             if e.get("rev", 0) > self.since
-            and (args.all or (e.get("by") == "operator" and (not args.name or gate.owes(e, members, args.name, tasks))))
+            and (
+                args.all
+                or (e.get("by") == "operator" and (not args.name or gate.owes(e, members, args.name, tasks, live)))
+            )
         ]
         for event in seen.first_showing(self.marks, args.name, args.slug, fresh):
             say(line(event, state.get("chat_instructions") or core.DEFAULT_CHAT_INSTRUCTIONS))
@@ -140,11 +158,17 @@ class Watch:
             say(f"WARNING {message}")
         self.warned = meta.get("warnings") or []
 
-    def take(self, name, data):
+    def take(self, name: str, data: dict[str, Any]) -> None:
         if name == "snapshot":
             self.show(data["ledger"])
-        elif name == "ledger":
+        elif name == "ledger" and "from" not in data:
             self.show(patch.apply(self.state, data["patch"]))
+        elif name in ("open", "ledger") and self.behind(data.get("rev")):
+            for _, read, _ in polled(self.args.slug):
+                self.show(read["ledger"])
+
+    def behind(self, rev: int | None) -> bool:
+        return self.state is None or rev is None or rev > self.state["_meta"]["rev"]
 
 
 def line(event, rules=""):
@@ -179,6 +203,89 @@ def alive(beat):
         beat.touch()
 
 
+def backoff(delay: float, interval: float) -> float:
+    """The wait after one more failed read of the ledger database: twice the last, at most BACKOFF_CAP_S, or
+    --interval itself when that is longer than the cap."""
+    return min(delay * 2, max(BACKOFF_CAP_S, interval))
+
+
+def warned(exc: Exception, failure: str | None) -> str:
+    """Print the stream warning for exc unless it repeats the last failure; the failure now on record."""
+    if str(exc) != failure:
+        say(f"WARNING ledger stream: {exc}")
+    return str(exc)
+
+
+def refusal(exc: Exception) -> str | None:
+    """Why exc is a refusal that no reconnect clears, or None: an HTTP 401, or a 403 or 404 whose ledger error code
+    names a refused credential or a missing ledger, never a proxy page or another resource's error."""
+    if not isinstance(exc, urllib.error.HTTPError) or exc.code not in REFUSALS:
+        return None
+    try:
+        error = json.loads(exc.read())["error"]
+        code, message = error.get("code"), error.get("message")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        code, message = None, None
+    if REFUSALS[exc.code] not in (None, code):
+        return None
+    return f"HTTP {exc.code} {message or exc.reason}"
+
+
+def refused(exc: Exception, again: bool) -> bool:
+    """Whether exc is a refusal; one that follows a refusal, on a credential read again, prints STOPPED and exits 1,
+    since another reconnect cannot clear it."""
+    cause = refusal(exc)
+    if cause and again:
+        say(f"STOPPED ledger watch: {cause}")
+        sys.exit(1)
+    return cause is not None
+
+
+def found(repository: Any, slug: str, interval: float) -> bool:
+    """Whether the ledger exists, asked again after a growing wait while its database is unreachable."""
+    delay, failure = interval, None
+    while True:
+        try:
+            return repository.exists(slug)
+        except sqlite3.DatabaseError as exc:
+            failure = warned(exc, failure)
+            time.sleep(delay)
+            delay = backoff(delay, interval)
+
+
+def session() -> int:
+    """The process of the session running this watch: its nearest ancestor that is not a shell, or its parent once the
+    session is gone and init or a subreaper adopted the shell or the watch."""
+    from scripts.swarm_ledger import ports
+
+    return ports.hooks().account_sessions.agent_pid()
+
+
+def born(pid: int) -> str | None:
+    """The start time of process pid, field 22 of its stat: empty once pid is gone, None when its stat cannot be
+    read."""
+    try:
+        return (PROC / str(pid) / "stat").read_bytes().rsplit(b")", 1)[1].split()[19].decode()
+    except FileNotFoundError:
+        return ""
+    except OSError:
+        return None
+
+
+def orphaned(parent: int, starter: int, start: str | None) -> None:
+    """Exit 0 once the session that started the watch is gone: the watch's parent changed, or the session ended or a
+    later process took its pid. A session whose stat cannot be read counts as running. A STOPPED line nobody reads any
+    more is dropped, and stdout then points at the null device so the exit flush cannot fail."""
+    now = born(starter)
+    if os.getppid() == parent and (None in (start, now) or now == start):
+        return
+    try:
+        say(f"STOPPED ledger watch: the session {starter} that started it is gone")
+    except OSError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+    sys.exit(0)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("slug")
@@ -187,11 +294,13 @@ def main() -> None:
     parser.add_argument("--as", dest="name")
     parser.add_argument("--since-rev", type=int)
     args = parser.parse_args()
+    starter = session()
+    origin = os.getppid(), starter, born(starter)
     from scripts.swarm_ledger import storage
 
     repository = storage.default()
 
-    if not repository.exists(args.slug):
+    if not found(repository, args.slug, args.interval):
         sys.exit(f"no ledger {args.slug} in {core.LEDGER_DIR}")
     beat = core.watch_path(args.slug, args.name) if args.name else None
     watch = Watch(args, f"ledger {args.slug}", seen.marks_for(args.slug) if args.name else None)
@@ -205,28 +314,31 @@ def main() -> None:
     if beat:
         atexit.register(beat.unlink, missing_ok=True)
         signal.signal(signal.SIGTERM, stop)
-    headers, cursor, failure = None, None, None
+    headers, cursor, failure, delay, refused_once = None, None, None, args.interval, False
     while not stopping:
+        orphaned(*origin)
         alive(beat)
+        pause = args.interval
         try:
             headers = headers or credentials(args.slug)
             if stopping:
                 continue
             for name, data, event_id in stream(args.slug, cursor, headers):
+                orphaned(*origin)
                 alive(beat)
                 watch.take(name, data)
-                cursor, failure = event_id or cursor, None
+                cursor, failure, delay, refused_once = event_id or cursor, None, args.interval, False
         except Expired:
             cursor = None
             continue
         except (KeyError, TypeError):
             cursor = None
+        except sqlite3.DatabaseError as exc:
+            failure, pause, delay = warned(exc, failure), delay, backoff(delay, args.interval)
         except (OSError, ValueError) as exc:
-            headers = None
-            if str(exc) != failure:
-                failure = str(exc)
-                say(f"WARNING ledger stream: {failure}")
-        time.sleep(args.interval)
+            headers, refused_once = None, refused(exc, refused_once)
+            failure = warned(exc, failure)
+        time.sleep(pause)
 
 
 if __name__ == "__main__":

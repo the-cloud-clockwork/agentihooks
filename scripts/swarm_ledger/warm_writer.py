@@ -1,67 +1,28 @@
 """The host's warm ledger writer."""
 
 import argparse
-import functools
-import importlib
 import json
 import os
+import select
 import signal
 import socket
 import socketserver
 import sys
 import threading
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
 
 from scripts.scheduler.service import ROOT, revision
-from scripts.swarm_ledger import ledger_server, ports
+from scripts.swarm_ledger import ledger_server
+from scripts.swarm_ledger.api import routes
+from scripts.swarm_ledger.repository import postgres
 from scripts.tick.adapters import database_ledger
+from scripts.tick.adapters.writer_client import RAISED, connected, socket_path
 
-NAME = "ledger-writer.sock"
-RAISED = b"raised"
 CHECK_S = 5.0
 PROBE_S = 1.0
 READ_S = 10.0
-
-
-def socket_path() -> Path:
-    """This host's writer socket, in the agentihooks home."""
-    config: Any = ports.hooks().config
-    return Path(config.AGENTIHOOKS_HOME) / NAME
-
-
-def connected(timeout: float, where: Path | None = None) -> socket.socket:
-    """A connection to the host's ledger writer."""
-    sock = socket.socket(socket.AF_UNIX)
-    sock.settimeout(timeout)
-    try:
-        sock.connect(str(where or socket_path()))
-    except OSError:
-        sock.close()
-        raise
-    return sock
-
-
-def ask(sock: socket.socket, slug: str, path: str, payload: dict[str, Any] | None) -> tuple[int, bytes]:
-    """The writer's status and body for one ledger API request sent on ``sock`` as this process's caller; an error
-    the writer's in process call raised is raised again here."""
-    with sock:
-        asked = {
-            "slug": slug,
-            "path": path,
-            "payload": payload,
-            "principal": database_ledger.principal(),
-            "headers": database_ledger.written(path),
-        }
-        sock.sendall(json.dumps(asked).encode())
-        sock.shutdown(socket.SHUT_WR)
-        with sock.makefile("rb") as reply:
-            head, body = reply.readline(), reply.read()
-    if not head.endswith(b"\n"):
-        raise EOFError("the ledger writer closed with no answer")
-    if head == RAISED + b"\n":
-        raise reraised(body)
-    return int(head), body
 
 
 def raised(exc: Exception) -> bytes:
@@ -71,22 +32,34 @@ def raised(exc: Exception) -> bytes:
     return RAISED + b"\n" + json.dumps(carried, default=str).encode()
 
 
-def reraised(body: bytes) -> Exception:
-    """The error a ``raised`` reply carries, rebuilt as the error class the writer raised, else a runtime error naming
-    it; only a loaded module or one of agentihooks' own is imported, and only an error class is called."""
-    carried = json.loads(body)
-    module, name = carried["module"], carried["name"]
-    fallback = RuntimeError(f"the ledger writer raised {module}.{name}: {carried['args']}")
-    if module not in sys.modules and not module.startswith("scripts."):
-        return fallback
+def abandon_on_hang_up(sock: socket.socket, answered: int, export: postgres.Export) -> None:
+    """Abandon ``export`` once the caller on ``sock`` hangs up, unless its answer ends first and closes the write end
+    of the pipe whose read end is ``answered``."""
+    poller = select.poll()
+    poller.register(sock, select.POLLHUP)
+    poller.register(answered)
+    if any(fd == sock.fileno() for fd, _ in poller.poll()):
+        export.abandon()
+
+
+@contextmanager
+def watched(sock: socket.socket, path: str) -> Generator[None]:
+    """Run an export answer so its database work stops once the caller on ``sock`` hangs up; run any other request
+    as it is."""
+    if not routes.export_path(path):
+        yield
+        return
+    export = postgres.Export()
+    answered, answering = os.pipe()
+    watcher = threading.Thread(target=abandon_on_hang_up, args=(sock, answered, export))
+    watcher.start()
     try:
-        kind: Any = functools.reduce(getattr, name.split("."), importlib.import_module(module))
-        if not (isinstance(kind, type) and issubclass(kind, Exception)):
-            return fallback
-        return kind(*carried["args"])
-    except Exception as exc:
-        fallback.__cause__ = exc
-        return fallback
+        with postgres.exporting(export):
+            yield
+    finally:
+        os.close(answering)
+        watcher.join()
+        os.close(answered)
 
 
 class Answering(socketserver.StreamRequestHandler):
@@ -100,7 +73,7 @@ class Answering(socketserver.StreamRequestHandler):
         if not sent:
             return
         asked = json.loads(sent)
-        with database_ledger.acting(asked["principal"]):
+        with database_ledger.acting(asked["principal"]), watched(self.connection, asked["path"]):
             try:
                 _, status, body = database_ledger.replied(
                     asked["slug"], asked["path"], asked["payload"], asked["headers"]
@@ -164,6 +137,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run this host's warm ledger writer.")
     parser.add_argument("action", choices=["serve"])
     parser.parse_args()
+    postgres.serve_as("warm-writer")
     stopped = threading.Event()
     signal.signal(signal.SIGTERM, lambda signum, frame: stopped.set())
     return serve(socket_path(), stopped)

@@ -4,6 +4,7 @@ import re
 import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
@@ -11,16 +12,19 @@ MODULES = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger" / "st
 SHELL = MODULES.parents[1] / "shell.html"
 PAGE_URL = "http://127.0.0.1:9/ledger"
 NAVIGATION_MS = 15000
+SWARM_CALLS = ("controls", "models")
 ORDER = (
     "config",
     "dom",
     "pages",
     "api",
+    "read_state",
     "patch",
     "freezes",
     "frozen_view",
     "state",
     "sync",
+    "seed",
     "phase_review",
     "markdown",
     "media",
@@ -43,22 +47,22 @@ ORDER += (
     "roles",
     "agent_cells",
     "finding_rows",
+    "swarm_notices",
     "swarm",
     "recovery",
     "context",
     "hives",
-    "architecture",
     "status_note",
     "controls",
+    "orders",
     "events",
     "main",
 )
 
 
-def serve_modules(target, ledger=None, swarm=None):
+def serve_modules(target: Any, ledger: dict | None = None, swarm: dict | None = None) -> None:
     """Answer every /static/<version>/ asset the shells load, and with a ledger the event stream that carries it."""
     if ledger is not None:
-        snapshot_body(ledger, swarm)
         target.route(lambda url: is_events(url), lambda route: fulfill_events(route, ledger, swarm))
     from scripts.swarm_ledger import ledger_core
 
@@ -88,9 +92,33 @@ def ledger_state(doc, rev=1):
     return {**doc, "_meta": {"rev": rev, **doc.get("_meta", {})}}
 
 
-def snapshot_body(ledger=None, swarm=None):
-    data = {"ledger": served_ledger(ledger), "swarm": swarm}
-    return f"id: c0\nevent: snapshot\ndata: {json.dumps(data)}\n\n"
+def open_body(ledger: dict | None = None, swarm: dict | None = None) -> str:
+    view = served_ledger(ledger)
+    rev = view.get("_meta", {}).get("rev") if isinstance(view, dict) else None
+    return f"id: c0\nevent: open\ndata: {json.dumps({'rev': rev, 'swarm': swarm})}\n\n"
+
+
+def summary_of(view: dict) -> dict:
+    """The summary read of a served page view: every part but the paged sections and the freeze marks, with the
+    open counts of the paged sections."""
+    from scripts.swarm_ledger.api import summary
+
+    data = {key: value for key, value in view.items() if key not in (*summary.PAGED, "marks")}
+    data["sections"] = {name: summary.section(name, view.get(name) or []) for name in summary.PAGED}
+    return data
+
+
+def view_page(view: dict[str, Any], name: str) -> dict[str, Any]:
+    marks = {key: set((view.get("marks") or {}).get(key) or []) for key in ("frozen", "held")}
+    rows = []
+    for at, row in enumerate(view.get(name) or []):
+        if not isinstance(row, dict):
+            continue
+        item = {**row, "position": at}
+        if name in ("plans", "phases", "slices", "tasks"):
+            item["marks"] = row.get("marks", {key: f"{name}/{row['id']}" in nodes for key, nodes in marks.items()})
+        rows.append(item)
+    return {"data": rows, "revision": "r", "total": len(rows), "next_offset": None}
 
 
 def served_ledger(ledger):
@@ -108,14 +136,60 @@ def served_ledger(ledger):
     return {"marks": {"frozen": [], "held": []}, "phase_status": status, **ledger, "_meta": meta}
 
 
-def is_events(url):
-    path = urlsplit(url).path
-    return path.startswith("/api/v1/ledgers/") and path.endswith("/events")
+def is_events(url: str) -> bool:
+    """Whether url is a ledger or swarm part read of the page; swarm controls, models and context evidence are not."""
+    parts = urlsplit(url)
+    if not parts.path.startswith("/api/v1/ledgers/"):
+        return False
+    swarm_part = parts.path.partition("/swarm/")[2]
+    return (
+        parts.path.endswith(("/events", "/summary", "/swarm"))
+        or "/sections/" in parts.path
+        or (swarm_part not in ("", *SWARM_CALLS) and "/" not in swarm_part)
+        or "state=open" in parts.query
+    )
 
 
-def fulfill_events(route, ledger=None, swarm=None):
-    """Answer the page's event stream with one snapshot; the page reconnects after the body ends."""
-    route.fulfill(body=snapshot_body(ledger, swarm), content_type="text/event-stream")
+def section_reply(view: dict[str, Any], name: str) -> dict[str, Any]:
+    lists = ("priorities", "questions", "notes", "chat", "artifacts", "artifact_trash", "sources", "plans")
+    if name == "meta":
+        data = {key: value for key, value in summary_of(view).items() if key not in (*lists, "marks", "phase_status")}
+    else:
+        data = view.get(name, [] if name in lists else {})
+    reply = {"data": data, "revision": "r"}
+    if isinstance(data, list):
+        reply.update(total=len(data), next_offset=None)
+    return reply
+
+
+def swarm_reply(swarm: dict[str, Any], name: str) -> dict[str, Any]:
+    if name:
+        data = swarm.get(name, [])
+        return {"data": data, "revision": "r", "next_cursor": None}
+    collections = [key for key, value in swarm.items() if isinstance(value, list)]
+    data = {key: value for key, value in swarm.items() if key not in collections}
+    return {"data": data, "revision": "r", "parts": list(data), "collections": collections}
+
+
+def fulfill_events(route: Any, ledger: dict | None = None, swarm: dict | None = None) -> None:
+    parts = urlsplit(route.request.url)
+    if parts.path.endswith("/events"):
+        return route.fulfill(body=open_body(ledger, swarm), content_type="text/event-stream")
+    if ledger is None:
+        return route.fulfill(status=404, body="no ledger")
+    view = served_ledger(ledger)
+    if parts.path.endswith("/summary"):
+        return route.fulfill(json={"data": summary_of(view), "revision": "r"})
+    if "/sections/" in parts.path:
+        return route.fulfill(json=section_reply(view, parts.path.rsplit("/", 1)[1]))
+    if parts.path.endswith("/swarm") or "/swarm/" in parts.path:
+        if swarm is None:
+            return route.fulfill(status=404, body="no swarm")
+        name = parts.path.split("/swarm/", 1)[1] if "/swarm/" in parts.path else ""
+        if name and name not in swarm:
+            return route.fulfill(status=404, body="no such swarm resource")
+        return route.fulfill(json=swarm_reply(swarm, name))
+    return route.fulfill(json=view_page(view, parts.path.rsplit("/", 1)[1]))
 
 
 def show(tab, html, url=PAGE_URL, ledger=None, swarm=None):

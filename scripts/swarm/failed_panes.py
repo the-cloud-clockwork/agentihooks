@@ -1,10 +1,16 @@
 """Only a pane id held here is ever read or closed, and only while herdr still shows the terminal its launch opened,
 so operator panes and pairing sessions outside the swarm are never touched."""
 
+from __future__ import annotations
+
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from scripts.swarm import hash_pages
+
+if TYPE_CHECKING:
+    from scripts.swarm.runtime import HerdrRuntime
+    from scripts.swarm.store import RedisStore
 
 CLOSE_AFTER_MS = 2 * 60 * 1000
 TAIL_LINES = 20
@@ -36,7 +42,7 @@ def _tail(runtime, pane):
         return [f"its lines could not be read: {exc}"]
 
 
-def _close(slug, store, runtime, pane, entry):
+def _close(slug: str, store: RedisStore, runtime: HerdrRuntime, pane: str, entry: dict[str, Any]) -> str:
     key, agent = store.key(slug, HELD), entry["agent"]
     if holders := [a.name for a in store.agents(slug) if a.pane_id == pane]:
         store.redis.hdel(key, pane)
@@ -46,7 +52,11 @@ def _close(slug, store, runtime, pane, entry):
     try:
         launched = runtime.launched_pane(pane, agent)
     except Exception as exc:
-        return f"could not read pane {pane} of the failed launch of {agent}, retrying next tick: {exc}"
+        from scripts.swarm.runtime import NO_HERDR_SERVER
+
+        if NO_HERDR_SERVER not in str(exc):
+            return f"could not read pane {pane} of the failed launch of {agent}, retrying next tick: {exc}"
+        launched = False
     if not launched:
         store.redis.hdel(key, pane)
         return f"dropped pane {pane}: herdr no longer shows the failed launch of {agent} there"

@@ -1,0 +1,23 @@
+{
+  "id": "recorded-function-units",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-select-unit-by-function",
+  "behaviour": "Recorded execution selects callers of a changed function without selecting import only tests. Module and class statement changes preserve every recorded executor, and cached verdict keys retain those inputs while unrelated function bodies remain separate.",
+  "seam": "scripts.dep_manifest.build, invalidated, scripts.ci_select.main, scripts.ci_lab.expand_tests.fingerprints and scripts.ci_mutation.plan.record_drift",
+  "tests": [
+    "tests/ci/test_function_units.py::test_recorded_function_calls_do_not_acquire_a_module_unit",
+    "tests/ci/test_function_units.py::test_a_function_body_change_selects_every_caller_and_drops_import_only_tests",
+    "tests/ci/test_function_units.py::test_a_module_level_change_keeps_every_recorded_executor",
+    "tests/ci/test_function_units.py::test_a_module_level_change_invalidates_function_only_records",
+    "tests/ci/test_function_units.py::test_class_bodies_and_methods_record_their_own_execution_units",
+    "tests/ci/test_function_units.py::test_unit_selection_preserves_class_and_definition_dependencies",
+    "tests/ci/test_function_units.py::test_a_class_that_appears_or_disappears_keeps_every_recorded_executor",
+    "tests/ci/test_function_units.py::test_a_one_line_method_body_change_stays_inside_the_method",
+    "tests/ci/test_function_units.py::test_a_function_change_listed_after_a_non_python_change_still_selects_its_callers",
+    "tests/ci/test_function_units.py::test_class_statement_drift_keeps_every_recorded_executor_in_the_mutation_plan",
+    "tests/ci/test_function_units.py::test_a_class_attribute_change_keeps_functions_outside_the_class",
+    "tests/ci/test_function_units.py::test_function_only_fingerprints_keep_module_and_class_inputs",
+    "tests/ci/test_function_units.py::test_a_recorded_body_change_uses_the_pull_request_merge_base",
+    "tests/ci/test_function_units.py::test_a_returned_closure_keeps_its_enclosing_function_inputs"
+  ]
+}

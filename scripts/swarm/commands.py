@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import socket
+import threading
 import time
 import uuid
 from collections.abc import Callable
@@ -11,6 +12,11 @@ from scripts.hive import registry
 from scripts.swarm import bottleneck_status, execution_card, lease
 from scripts.swarm.store import RedisStore
 from scripts.swarm_v2.herdr import visibility
+
+TRANSFERS_PUBLISHED = 100
+PUBLISHED_KEPT = 4
+PUBLISHED: dict[str, tuple[Any, dict[str, Any]]] = {}
+PUBLISHED_LOCK = threading.Lock()
 
 
 def hive_id() -> str:
@@ -55,7 +61,7 @@ def submit(store: RedisStore, slug: str, command: str, argv: list[str], *, epoch
     return row
 
 
-def rows(store: RedisStore, slug: str) -> list[dict]:
+def rows(store: RedisStore, slug: str) -> list[dict[str, Any]]:
     found = store.redis.hgetall(store.key(slug, "commands"))
     order = store.redis.lrange(store.key(slug, "command-order"), 0, -1)
     return [
@@ -116,8 +122,9 @@ def consume(store: RedisStore, slug: str, owner: str, execute: Callable[[dict], 
     return actions
 
 
-def publish(store: RedisStore, slug: str, status: dict, tails: dict) -> None:
-    store.redis.set(store.key(slug, "published"), json.dumps({"status": status, "workspaces": tails}))
+def publish(store: RedisStore, slug: str, status: dict[str, Any], tails: dict[str, Any]) -> None:
+    shown = {**status, "transfers": status["transfers"][-TRANSFERS_PUBLISHED:]} if "transfers" in status else status
+    store.redis.set(store.key(slug, "published"), json.dumps({"status": shown, "workspaces": tails}))
 
 
 def published_findings(store: RedisStore, slug: str) -> list[dict[str, Any]] | None:
@@ -147,10 +154,85 @@ def view(store: RedisStore, slug: str) -> dict:
         "terminals": terminals,
         "executions": executions,
         "ledger_state_projection_errors": errors,
-        "lifecycle": lifecycle.view(store, slug),
+        "lifecycle": lifecycle.view(store, slug, task_revisions=status.get("task_revisions") or {}),
         "recovery": recovery_view.view(store, slug, now),
         "context": context_view.view(store, slug, now) if context_view.enabled(os.environ) else None,
     }
+
+
+def part(store: RedisStore, slug: str, name: str) -> dict[str, Any]:
+    if name in ("last_tick_activity", "top_bottleneck", "commands", "terminals", "recovery", "context"):
+        return {name: live_part(store, slug, name)}
+    data = shared_published(store, slug)
+    status = data.get("status", {"agents": [], "tasks": {}})
+    if name == "config":
+        config = store.config(slug)
+        value = {**status.get("config", config.__dict__), "state": config.state, "autonomy": config.autonomy}
+    elif name in ("quota", "executions", "ledger_state_projection_errors", "lifecycle"):
+        value = stored_part(store, slug, name, status)
+    elif name in status:
+        value = status[name]
+    else:
+        return {}
+    return {name: value}
+
+
+def shared_published(store: RedisStore, slug: str) -> dict[str, Any]:
+    """The published swarm value, parsed once per stored value and shared read only by every part read of it."""
+    source: Any = store
+    key: str = store.key(slug, "published")
+    raw = source.redis.get(key) or "{}"
+    with PUBLISHED_LOCK:
+        held = PUBLISHED.pop(key, None)
+        if held is None or held[0] != raw:
+            held = (raw, json.loads(raw))
+        PUBLISHED[key] = held
+        while len(PUBLISHED) > PUBLISHED_KEPT:
+            del PUBLISHED[next(iter(PUBLISHED))]
+    return held[1]
+
+
+def live_part(store: RedisStore, slug: str, name: str) -> Any:
+    from scripts.swarm import context_view, recovery_view, tick_activity
+
+    if name == "last_tick_activity":
+        return tick_activity.read(store, slug)
+    if name == "top_bottleneck":
+        source: Any = bottleneck_status
+        return source.report(store, slug, time.time_ns() // 1_000_000)
+    if name == "commands":
+        return rows(store, slug)
+    if name == "recovery":
+        recovery_source: Any = recovery_view
+        return recovery_source.view(store, slug, time.time_ns() // 1_000_000)
+    if name == "context":
+        context_source: Any = context_view
+        return (
+            context_source.view(store, slug, time.time_ns() // 1_000_000) if context_view.enabled(os.environ) else None
+        )
+    terminal_source: Any = visibility
+    return terminal_source.read(store, slug, time.time_ns() // 1_000_000)
+
+
+def stored_part(store: RedisStore, slug: str, name: str, status: dict[str, Any]) -> Any:
+    from scripts.swarm import lifecycle, quota_refresh
+
+    if name == "quota":
+        quota_source: Any = quota_refresh
+        quota = quota_source.latest(store, slug, status.get("quota"))
+        return status.get("quota") if quota is None else quota
+    if name == "lifecycle":
+        lifecycle_source: Any = lifecycle
+        return lifecycle_source.view(store, slug, task_revisions=status.get("task_revisions") or {})
+    return execution_part(store, slug, name, status)
+
+
+def execution_part(store: RedisStore, slug: str, name: str, status: dict[str, Any]) -> Any:
+    terminal_source: Any = visibility
+    card_source: Any = execution_card
+    terminals = terminal_source.read(store, slug, time.time_ns() // 1_000_000)
+    executions, errors = card_source.cards(status.get("agents", []), terminals)
+    return executions if name == "executions" else errors
 
 
 def workspaces(store: RedisStore, slug: str) -> dict:

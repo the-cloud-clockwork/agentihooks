@@ -14,6 +14,8 @@ LEDGER = {
     "bin_ledger": "ledger_bin.delete",
     "workspace_tails": "workspace_tails",
     "stream_resources": "stream_resources",
+    "summary": "ledger_summary",
+    "section": "ledger_section",
     "layout": "ledger_layout.read",
     "write_layout": "ledger_layout.write",
     "write_gate": "write_gate",
@@ -24,6 +26,7 @@ SWARM = {
     "doctor": "DOCTOR",
     "store": "swarm_store",
     "status": "swarm_status",
+    "part": "swarm_part",
     "models": "swarm_models",
     "control": "swarm_control",
     "lifecycle": "lifecycle_control",
@@ -78,10 +81,14 @@ def task_rows(entry_of) -> object:
 
 
 def serve_document(monkeypatch, repository: object, document: dict) -> None:
-    from scripts.swarm_ledger.api import task_list
+    from scripts.swarm_ledger import ledger_server
+    from scripts.swarm_ledger.api import summary, task_list
 
     entry = SimpleNamespace(generation=1, state=document, views={})
     monkeypatch.setattr(repository, "current", lambda slug: entry)
     monkeypatch.setattr(repository, "read", lambda slug, *keys: document)
     monkeypatch.setattr(repository, "task_rows", task_rows(lambda: entry))
+    monkeypatch.setattr(repository, "generation", lambda slug: entry.generation)
     monkeypatch.setattr(task_list, "HELD", {})
+    monkeypatch.setattr(summary, "ORDERS", {})
+    monkeypatch.setattr(ledger_server, "SECTIONS", {})

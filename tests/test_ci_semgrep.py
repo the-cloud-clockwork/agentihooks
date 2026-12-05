@@ -352,7 +352,7 @@ def test_source_control_allowlist_is_graded_against_the_caller_base() -> None:
     step = next(step for step in steps if step.get("name") == "Rule exceptions only shrink")
     assert step["env"]["BASE"] == "${{ inputs.base }}"
     assert "for list in .semgrep/*-allowlist.json; do" in step["run"]
-    assert 'git show "$BASE:$list"' in step["run"]
+    assert 'git show "$baseline:$list"' in step["run"]
     assert "current <= previous" in step["run"]
     lists = sorted(path.name for path in (_ROOT / ".semgrep").glob("*-allowlist.json"))
     assert lists == ["source-control-allowlist.json", "tick-unbounded-read-allowlist.json"]
@@ -521,6 +521,20 @@ def test_the_exceptions_step_counts_each_own_rule_pattern_not_entry_and_path_exc
     assert ".semgrep/planted-allowlist.json exceptions: 1 of 1" in done.stdout
 
 
+@pytest.mark.feature("graders-follow-the-merge-base-of-the-graded-tree")
+def test_the_exceptions_step_compares_each_allowlist_with_the_merge_base_not_a_newer_dev(tmp_path: Path) -> None:
+    done = _run_exceptions_step(tmp_path, {".semgrep/planted-allowlist.json": "[]\n"}, {})
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert ".semgrep/planted-allowlist.json exceptions: 1 of 1" in done.stdout
+
+
+@pytest.mark.feature("graders-follow-the-merge-base-of-the-graded-tree")
+def test_the_exceptions_step_refuses_a_head_that_grows_an_allowlist(tmp_path: Path) -> None:
+    done = _run_exceptions_step(tmp_path, {}, {".semgrep/planted-allowlist.json": '["/kept.py", "/new.py"]\n'})
+    assert done.returncode == 1
+    assert ".semgrep/planted-allowlist.json exceptions grew: ['/new.py']" in done.stdout + done.stderr
+
+
 def test_scan_excludes_only_the_mutable_action_tag_rule():
     assert _jobs()["scan"]["steps"][-1]["env"]["EXCLUDE_RULES"].split() == [
         "yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag"
@@ -579,13 +593,13 @@ def test_charts_grade_the_guard_rules_against_the_base_floors():
     assert install["env"] == {"SEMGREP_VERSION": "1.177.0"}
     assert guard["env"] == {"BASE": "${{ inputs.base }}"}
     assert guard["run"].splitlines() == [
-        'git fetch --no-tags --depth=1 origin "${BASE#origin/}"',
+        'base="$(git merge-base "$BASE" HEAD)"',
         "grader=scripts/ci_semgrep_floors.py",
-        "if git cat-file -e FETCH_HEAD:scripts/ci_semgrep_floors.py; then",
+        'if git cat-file -e "$base:scripts/ci_semgrep_floors.py"; then',
         '  grader="$RUNNER_TEMP/ci_semgrep_floors.py"',
-        '  git show FETCH_HEAD:scripts/ci_semgrep_floors.py > "$grader"',
+        '  git show "$base:scripts/ci_semgrep_floors.py" > "$grader"',
         "fi",
-        'python "$grader" check --base FETCH_HEAD',
+        'python "$grader" check --base "$base"',
     ]
     assert steps.index(install) < steps.index(guard) < len(steps) - 1
 
@@ -681,6 +695,22 @@ def test_wrapper_holds_only_read_permission():
     assert _semgrep()["permissions"] == {"contents": "read"}
 
 
+@pytest.mark.feature("semgrep-engine-posix-backend")
+def test_every_semgrep_job_inherits_the_posix_backend_without_override() -> None:
+    workflow = _semgrep()
+    assert workflow.get("env", {}).get("EIO_BACKEND") == "posix"
+    blocks = [(f"job {job_name}", job) for job_name, job in workflow["jobs"].items()] + [
+        (f"job {job_name} step {step.get('name')}", step)
+        for job_name, job in workflow["jobs"].items()
+        for step in job.get("steps", [])
+    ]
+    assert [
+        where
+        for where, block in blocks
+        if "EIO_BACKEND" in (block.get("env") or {}) or "EIO_BACKEND" in str(block.get("run", ""))
+    ] == []
+
+
 def test_feature_tests_and_charts_have_runner_classes():
     classes = json.loads((_ROOT / ".github/runner-classes.json").read_text())
     assert {key for key in classes if key.startswith("semgrep.yml/")} == {
@@ -695,7 +725,7 @@ def test_exactly_one_step_per_ratchet_grades_against_the_base():
         (job, step)
         for job, body in _jobs().items()
         for step in body.get("steps", [])
-        if "check --base FETCH_HEAD" in step.get("run", "") or "--baseline-commit" in step.get("run", "")
+        if 'check --base "$base"' in step.get("run", "") or "--baseline-commit" in step.get("run", "")
     ]
     assert [(job, step["name"]) for job, step in ratchets] == [
         ("scan", "New test waits keep a bound of ten seconds or more"),
@@ -734,7 +764,10 @@ def test_scan_holds_the_status_the_dev_rulesets_require():
     assert gate["name"] == "${{ github.event_name == 'merge_group' && 'Queue gate summary' || 'Gate — Required' }}"
     assert "semgrep" in gate["needs"]
     grader = next(step for step in gate["steps"] if step.get("name") == "Require every gate to succeed")
-    assert '["select", "test-count", "lint", "type-gate", "docs", "semgrep", "sonar", "writer-lock"]' in grader["run"]
+    assert (
+        '["select", "collect", "test-count", "lint", "lint-actions", "type-gate", "docs", "semgrep", "sonar", "writer-lock"]'
+        in grader["run"]
+    )
     for ruleset in ("dev-history.json", "dev-no-delete.json"):
         rules = json.loads((_ROOT / ".github/rulesets" / ruleset).read_text())["rules"]
         checks = next(rule for rule in rules if rule["type"] == "required_status_checks")

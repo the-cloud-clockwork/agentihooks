@@ -4,6 +4,14 @@ let renderVersion = 0;
 let rendered = Promise.resolve();
 let epoch = 0;
 const scopes = new Map();
+const panels = new WeakMap();
+
+export function unchanged(parent, inputs, force = false) {
+  const signature = JSON.stringify(inputs);
+  if (!force && panels.get(parent) === signature) return true;
+  panels.set(parent, signature);
+  return false;
+}
 
 export function rebuildAll() {
   epoch++;

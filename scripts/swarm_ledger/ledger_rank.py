@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from scripts.swarm_ledger import ports
+from scripts.swarm_ledger.op_context import OpContext
 
 RANKS = ("urgent", "high", "normal", "low")
 ALIASES = {"next": "urgent"}
@@ -50,7 +51,7 @@ def _named(by) -> bool:
     return isinstance(by, str) and bool(by)
 
 
-def apply(doc, op, ctx):
+def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     from scripts.swarm_ledger.ledger_tasks import rank_refusal
 
     task_id = op["item"].split("/")[1]
@@ -65,7 +66,8 @@ def apply(doc, op, ctx):
     if by != OPERATOR and (refusal := pinned(task_id, author(ctx, path) if "rank" in task else None)):
         ctx.refused.append(refusal)
         return False
-    if refusal := urgent_refusal({**task, "rank": rank}, doc):
+    ranked = {**task, "rank": rank}
+    if refusal := urgent_promotion_refusal(ranked, by == OPERATOR, rank_route(task_id)) or urgent_refusal(ranked, doc):
         ctx.refused.append(refusal)
         return False
     if task.get("rank") != rank or author(ctx, path) != by:
@@ -76,7 +78,7 @@ def apply(doc, op, ctx):
     return True
 
 
-def author(ctx, path):
+def author(ctx: OpContext, path: str) -> str | None:
     return ctx.stamps.get(path, {}).get("by")
 
 
@@ -90,6 +92,24 @@ def quoted(rank, words) -> bool:
     said = set(re.findall(r"[a-z]+", words.lower()))
     names = {rank} | {word for word, target in (ALIASES | SPOKEN).items() if target == rank}
     return len(words.split()) >= QUOTE_WORDS and bool(names & said)
+
+
+def promotion_refusal(task: dict[str, Any], permitted: bool, route: str = "") -> str:
+    """Why promoting a follow up is refused without the operator's verified words; the route names the command that
+    carries his quote when the refused write cannot."""
+    if task.get("follow_up") and not permitted:
+        relay = f"; relay them with {route} --quote" if route else ""
+        return f"task {task['id']} is a follow up: urgent rank or focus requires the operator's verified words{relay}"
+    return ""
+
+
+def urgent_promotion_refusal(task: dict[str, Any], permitted: bool, route: str = "") -> str:
+    return promotion_refusal(task, permitted, route) if task.get("rank") == "urgent" else ""
+
+
+def rank_route(task_id: str) -> str:
+    """The command that relays the operator's words with an urgent rank on the task."""
+    return f"task set {task_id} rank=urgent"
 
 
 def urgent_refusal(task: dict, doc: dict) -> str:

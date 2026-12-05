@@ -18,7 +18,18 @@ NOW = 1794614400.0
 CID = "crew-261114-000000"
 ME = ["agentihooks", "ledger", "--slug", "demo", "--as", "master@demo"]
 QUOTE = troubleshooting_crew.LAUNCH_QUOTE
+HIS = "launch the crew on the stalled launches"
 ENTRY = '"${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/skills/launch-troubleshooting-crew/scripts/crew.py'
+ROW_LOCKED = {
+    "verb": "focus",
+    "target": "phases/p1",
+    "by": "operator",
+    "at": 100,
+    "reason": "",
+    "quote": "freeze the hierarchy first",
+    "locked": True,
+}
+ROW_OPEN = {"verb": "focus", "target": "tasks/t2", "by": "master@other", "at": 200, "reason": ""}
 
 
 @pytest.fixture
@@ -45,8 +56,8 @@ class Ledger:
     def __call__(self, command: list[str]) -> str:
         self.calls.append(command)
         if command[-2:] == ["get", "freezes"]:
-            rows = [{"verb": "focus", "target": "phases/p1"}, {"verb": "freeze", "target": "tasks/t9"}]
-            rows.append({"verb": "focus", "target": "tasks/t2"})
+            rows = [ROW_LOCKED, {"verb": "freeze", "target": "tasks/t9", "by": "operator", "at": 50, "reason": ""}]
+            rows.append(ROW_OPEN)
             return json.dumps(rows)
         if command[-2:] == ["status", "--json"]:
             lanes = {"eng": {"agent": "claude", "model": "sonnet", "effort": "high"}}
@@ -75,7 +86,7 @@ def run(crew: ModuleType, ledger: Ledger, *argv: str, capsys: pytest.CaptureFixt
 
 
 def scouted(crew: ModuleType, capsys: pytest.CaptureFixture[str], *flags: str) -> None:
-    run(crew, Ledger(), "scout", "demo", "--problem", "p", *flags, capsys=capsys)
+    run(crew, Ledger(), "scout", "demo", "--problem", "p", "--quote", HIS, *flags, capsys=capsys)
 
 
 def fixed(crew: ModuleType, capsys: pytest.CaptureFixture[str], *flags: str) -> Ledger:
@@ -186,15 +197,15 @@ def test_scout_stops_other_work_sets_the_lane_and_records_the_order(
     crew: ModuleType, capsys: pytest.CaptureFixture
 ) -> None:
     ledger = Ledger()
-    result = run(crew, ledger, "scout", "demo", "--problem", "p", "--hypothesis", "h1", capsys=capsys)
+    result = run(crew, ledger, "scout", "demo", "--problem", "p", "--hypothesis", "h1", "--quote", HIS, capsys=capsys)
     spare = crew.SPARE
     canon = crew.CANON_TEXT.format(order=crew.ORDER, layout=crew.layout(crew.Crew()))
     assert ledger.writes() == [
         ["agentihooks", "swarm", "demo", "set", "eng-model=opus", "eng-effort=max", "effort-max=max"],
         scout_add(1, "h1"),
         *[scout_add(n, spare) for n in range(2, 6)],
-        focus(f"tasks/{CID}-scout-1", "--only"),
-        *[focus(f"tasks/{CID}-scout-{n}", "--bottom") for n in range(2, 6)],
+        focus(f"tasks/{CID}-scout-1", "--only", quote=HIS),
+        *[focus(f"tasks/{CID}-scout-{n}", "--bottom", quote=HIS) for n in range(2, 6)],
         ["agentihooks", "swarm", "demo", "learned", canon, "--maturity", "canon"],
     ]
     assert crew.ORDER in canon and " because " in canon
@@ -210,6 +221,7 @@ def test_scout_stops_other_work_sets_the_lane_and_records_the_order(
         "restore": f"python3 {ENTRY} restore demo",
     }
     saved = json.loads(crew.state_path("demo").read_text())
+    assert saved["earlier_focus"] == [ROW_LOCKED, ROW_OPEN]
     assert saved["earlier_lane"] == {"agent": "claude", "model": "sonnet", "effort": "high", "effort_max": "xhigh"}
     assert (saved["launched"], saved["crew_id"], saved["problem"]) == (True, CID, "p")
     assert crew.state_path("demo").read_text().startswith('{\n  "crew_id": ')
@@ -217,7 +229,7 @@ def test_scout_stops_other_work_sets_the_lane_and_records_the_order(
 
 def test_scout_at_an_effort_below_max_keeps_the_effort_ceiling(crew: ModuleType, capsys: pytest.CaptureFixture) -> None:
     ledger = Ledger()
-    run(crew, ledger, "scout", "demo", "--problem", "p", "--scouts-effort", "xhigh", capsys=capsys)
+    run(crew, ledger, "scout", "demo", "--problem", "p", "--scouts-effort", "xhigh", "--quote", HIS, capsys=capsys)
     assert ledger.writes()[0] == ["agentihooks", "swarm", "demo", "set", "eng-model=opus", "eng-effort=xhigh"]
 
 
@@ -254,7 +266,7 @@ def test_a_second_scout_adds_scouts_and_keeps_the_earlier_focus_and_lane(
     assert not any(c[3] == "learned" for c in ledger.writes())
     saved = json.loads(crew.state_path("demo").read_text())
     assert saved["scout_tasks"] == [f"{CID}-scout-{n}" for n in range(1, 8)]
-    assert saved["earlier_focus"] == ["phases/p1", "tasks/t2"]
+    assert saved["earlier_focus"] == [ROW_LOCKED, ROW_OPEN]
 
 
 @pytest.mark.feature("launch-troubleshooting-crew")
@@ -269,20 +281,20 @@ def test_a_rerun_after_a_failed_launch_adds_only_the_missing_scouts(
         return broken(command)
 
     with pytest.raises(SystemExit, match="^agentihooks ledger --slug demo failed: server refused$"):
-        crew.main(["scout", "demo", "--problem", "p"], runner=refuse_third, now=NOW)
+        crew.main(["scout", "demo", "--problem", "p", "--quote", HIS], runner=refuse_third, now=NOW)
     capsys.readouterr()
     saved = json.loads(crew.state_path("demo").read_text())
     assert (saved["scout_tasks"], saved["launched"]) == ([f"{CID}-scout-1", f"{CID}-scout-2"], False)
     ledger = Ledger()
-    run(crew, ledger, "scout", "demo", "--problem", "p", capsys=capsys)
+    run(crew, ledger, "scout", "demo", "--problem", "p", "--quote", HIS, capsys=capsys)
     writes = ledger.writes()
     assert [c[8] for c in writes if c[6:8] == ["task", "add"]] == [f"{CID}-scout-{n}" for n in (3, 4, 5)]
     focused = [c for c in writes if c[3] == "focus"]
-    assert focused[0] == focus(f"tasks/{CID}-scout-1", "--only") and len(focused) == 5
+    assert focused[0] == focus(f"tasks/{CID}-scout-1", "--only", quote=HIS) and len(focused) == 5
     assert writes[-1][3] == "learned"
     saved = json.loads(crew.state_path("demo").read_text())
     assert saved["scout_tasks"] == [f"{CID}-scout-{n}" for n in range(1, 6)] and saved["launched"] is True
-    assert saved["earlier_focus"] == ["phases/p1", "tasks/t2"]
+    assert saved["earlier_focus"] == [ROW_LOCKED, ROW_OPEN]
 
 
 @pytest.mark.feature("launch-troubleshooting-crew")
@@ -294,7 +306,7 @@ def test_launch_asks_agents_on_other_tasks_to_hand_off(crew: ModuleType, capsys:
         {"name": "engineer@4", "lane": "eng", "task": ""},
     ]
     ledger = Ledger(agents=agents)
-    run(crew, ledger, "scout", "demo", "--problem", "p", capsys=capsys)
+    run(crew, ledger, "scout", "demo", "--problem", "p", "--quote", HIS, capsys=capsys)
     text = (
         f"The operator's troubleshooting crew {CID} stopped all other work on demo. At your next stop write your "
         "Handoff v2 and run agentihooks swarm demo handoff with it, then stop."
@@ -304,6 +316,26 @@ def test_launch_asks_agents_on_other_tasks_to_hand_off(crew: ModuleType, capsys:
     stopped = [{"name": "engineer@1", "task": "t5"}, {"name": "cicd@2", "task": "t6"}]
     assert json.loads(crew.state_path("demo").read_text())["stopped_agents"] == stopped
     assert run(crew, Ledger(), "restore", "demo", capsys=capsys)["stopped_agents"] == stopped
+
+
+@pytest.mark.feature("launch-troubleshooting-crew")
+def test_a_launch_over_an_operator_ordered_focus_asks_for_his_words_before_any_write(crew: ModuleType) -> None:
+    ledger = Ledger()
+
+    def both_held(command: list[str]) -> str:
+        if command[-2:] == ["get", "freezes"]:
+            ledger.calls.append(command)
+            return json.dumps([ROW_LOCKED, {**ROW_OPEN, "locked": True}])
+        return ledger(command)
+
+    stopped = (
+        "^the earlier focus phases/p1, tasks/t2 is operator ordered: pass his words for this crew with --quote; "
+        "nothing was written$"
+    )
+    with pytest.raises(SystemExit, match=stopped):
+        crew.main(["scout", "demo", "--problem", "p"], runner=both_held, now=NOW)
+    assert ledger.writes() == []
+    assert not crew.state_path("demo").exists()
 
 
 @pytest.mark.feature("launch-troubleshooting-crew")
@@ -441,8 +473,8 @@ def test_restore_brings_back_the_earlier_focus_and_lane(crew: ModuleType, capsys
             "effort-max=xhigh",
         ],
         *[["agentihooks", "swarm", "demo", "unfreeze", f"tasks/{t}", *words] for t in crew_tasks],
-        focus("phases/p1", "--bottom", *ended),
-        focus("tasks/t2", "--bottom", *ended),
+        [*focus("phases/p1", "--bottom", *ended), "--lock", "on"],
+        [*focus("tasks/t2", "--bottom", *ended), "--lock", "off"],
     ]
     assert (result["restored_focus"], result["skipped_focus"]) == (["phases/p1", "tasks/t2"], [])
     assert result["restored_lane"] == {"agent": "claude", "model": "sonnet", "effort": "high", "effort_max": "xhigh"}
@@ -466,10 +498,40 @@ def test_a_scout_after_a_restore_starts_a_new_crew(crew: ModuleType, capsys: pyt
     assert not crew.state_path("demo").exists()
     assert crew.state_path("demo").with_name(f"troubleshooting-crew-{CID}.json").exists()
     ledger = Ledger()
-    result = run(crew, ledger, "scout", "demo", "--problem", "q", capsys=capsys)
+    result = run(crew, ledger, "scout", "demo", "--problem", "q", "--quote", HIS, capsys=capsys)
     assert any(c[-2:] == ["get", "freezes"] for c in ledger.calls)
     assert result["scouts"][0] == f"{CID}-scout-1"
-    assert [c for c in ledger.writes() if c[3] == "focus"][0] == focus(f"tasks/{CID}-scout-1", "--only")
+    assert [c for c in ledger.writes() if c[3] == "focus"][0] == focus(f"tasks/{CID}-scout-1", "--only", quote=HIS)
+
+
+@pytest.mark.feature("launch-troubleshooting-crew")
+def test_restore_normalises_an_old_style_state_with_string_focus_rows(
+    crew: ModuleType, capsys: pytest.CaptureFixture
+) -> None:
+    scouted(crew, capsys)
+    path = crew.state_path("demo")
+    data = json.loads(path.read_text())
+    data["earlier_focus"] = ["phases/p1", "tasks/t2"]
+    path.write_text(json.dumps(data))
+    ledger = Ledger()
+    result = run(crew, ledger, "restore", "demo", capsys=capsys)
+    assert (result["restored_focus"], result["skipped_focus"]) == (["phases/p1", "tasks/t2"], [])
+    assert [*focus("phases/p1", "--bottom", "troubleshooting crew ended"), "--lock", "off"] in ledger.writes()
+    assert [*focus("tasks/t2", "--bottom", "troubleshooting crew ended"), "--lock", "off"] in ledger.writes()
+
+
+@pytest.mark.feature("launch-troubleshooting-crew")
+def test_restore_tolerates_a_state_file_with_no_earlier_focus_key(
+    crew: ModuleType, capsys: pytest.CaptureFixture
+) -> None:
+    scouted(crew, capsys)
+    path = crew.state_path("demo")
+    data = json.loads(path.read_text())
+    del data["earlier_focus"]
+    path.write_text(json.dumps(data))
+    ledger = Ledger()
+    result = run(crew, ledger, "restore", "demo", capsys=capsys)
+    assert (result["restored_focus"], result["skipped_focus"]) == ([], [])
 
 
 def test_state_lives_under_the_agentihooks_home(
@@ -526,7 +588,7 @@ def test_a_scout_dry_run_then_a_real_run_adds_every_scout_task(
     printed = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("[")]
     assert dry.calls == [] and not crew.state_path("demo").exists()
     ledger = Ledger()
-    run(crew, ledger, "scout", "demo", "--problem", "p", capsys=capsys)
+    run(crew, ledger, "scout", "demo", "--problem", "p", "--quote", HIS, capsys=capsys)
     adds = [command for command in ledger.writes() if command[6:8] == ["task", "add"]]
     assert adds == [command for command in printed if command[6:8] == ["task", "add"]]
     assert [command[8] for command in adds] == [f"{CID}-scout-{n}" for n in range(1, 6)]

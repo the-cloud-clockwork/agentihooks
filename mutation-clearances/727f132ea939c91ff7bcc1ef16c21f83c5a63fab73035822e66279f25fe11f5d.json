@@ -1,0 +1,6 @@
+{
+  "scripts/release_changelog.py:scripts.release_changelog.x_refusal_reason:88c90116714419460943d6f884cdeb10861a329a971ec5e67fdd345df86e7002": {
+    "reader": "Standards",
+    "reason": "email.message.Message header lookup compares names case-insensitively, so get('CF-RAY') returns the same value as get('cf-ray') for every header set."
+  }
+}

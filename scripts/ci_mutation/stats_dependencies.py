@@ -1,9 +1,11 @@
 import hashlib
 import json
 import re
+import sqlite3
 import sys
 from collections import Counter
 from collections.abc import Callable
+from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -33,7 +35,7 @@ def cap(folder: Path) -> int:
 
 def source_path(filename: str, work: Path, root: Path, tracked: set[str] | None = None) -> str | None:
     path = Path(filename).resolve()
-    for prefix in (work.resolve(), root.resolve()):
+    for prefix in (work, root):
         if path.is_relative_to(prefix):
             relative = path.relative_to(prefix).as_posix()
             if (tracked is None or relative in tracked) and (root / relative).is_file():
@@ -48,24 +50,45 @@ def measured_dependencies(
 
     data = CoverageData(basename=str(coverage_file))
     data.read()
+    if not data.measured_files():
+        return {}
+    prefixes = {prefix: prefix.resolve() for prefix in dict.fromkeys((work, root))}
+    resolved: dict[str, str | None] = {}
+
+    def path_for(filename: str) -> str | None:
+        if filename not in resolved:
+            resolved[filename] = source_path(filename, prefixes[work], prefixes[root], tracked)
+        return resolved[filename]
+
     shared: set[str] = set()
     found: dict[str, set[str]] = {}
     for module in list(sys.modules.values()):
         filename = getattr(module, "__file__", None)
-        if isinstance(filename, str) and (path := source_path(filename, work, root, tracked)):
+        if isinstance(filename, str) and (path := path_for(filename)):
             shared.add(path)
-    for filename in sorted(data.measured_files()):
-        if not (path := source_path(filename, work, root, tracked)):
-            continue
-        contexts = {context for values in data.contexts_by_lineno(filename).values() for context in values}
-        if "" in contexts:
-            shared.add(path)
-        for context in filter(None, contexts):
-            found.setdefault(context.rpartition("|")[0], set()).add(path)
-    if not all(node in found for node in nodeids):
+    if data.has_arcs():
+        query = (
+            "SELECT DISTINCT f.path, c.context, X'01' FROM arc a "
+            "JOIN file f ON f.id = a.file_id JOIN context c ON c.id = a.context_id "
+            "WHERE a.fromno > 0 OR a.tono > 0"
+        )
+    else:
+        query = (
+            "SELECT f.path, c.context, b.numbits FROM line_bits b "
+            "JOIN file f ON f.id = b.file_id JOIN context c ON c.id = b.context_id"
+        )
+    with closing(sqlite3.connect(Path(data.data_filename()).as_uri() + "?mode=ro", uri=True)) as connection:
+        for filename, context, numbits in connection.execute(query):
+            if not any(numbits) or not (path := path_for(filename)):
+                continue
+            if context:
+                found.setdefault(context.rpartition("|")[0], set()).add(path)
+            else:
+                shared.add(path)
+    if not any(node in found for node in nodeids):
         return {}
     test_modules = {path for path in shared if path.startswith("tests/") and is_test_file(path)}
-    return {node: sorted(found[node] | (shared - test_modules)) for node in nodeids}
+    return {node: sorted(found.get(node, set()) | (shared - test_modules)) for node in nodeids}
 
 
 def digest(value: dict | list) -> str:
@@ -131,7 +154,18 @@ class StoredStats:
         for record_file in self.folder.glob("*.json"):
             self.read(record_file)
 
-    def load(self, path: str, check: Callable[[dict, bool, str], bool] | None = None) -> dict | None:
+    def current_digest(self, name: str, digests: dict[str, str | None]) -> str | None:
+        if name not in digests:
+            file = self.root / name
+            digests[name] = hashlib.sha256(file.read_bytes()).hexdigest() if file.is_file() else None
+        return digests[name]
+
+    def load(
+        self,
+        path: str,
+        check: Callable[[dict, bool, str], bool] | None = None,
+        digests: dict[str, str | None] | None = None,
+    ) -> dict | None:
         pointer = self.pointer(path)
         if not pointer.is_file():
             self.misses["no pointer"] += 1
@@ -158,11 +192,11 @@ class StoredStats:
         if not inputs.keys() <= set(self.context["inventory"]) or self.scope(inputs) not in ({}, scope):
             self.misses["scope"] += 1
             return None
+        digests = {} if digests is None else digests
         changed = [
             name
             for name, fingerprint in inputs.items()
-            if not (self.root / name).is_file()
-            or hashlib.sha256((self.root / name).read_bytes()).hexdigest() != fingerprint
+            if (current := self.current_digest(name, digests)) is None or current != fingerprint
         ]
         if changed:
             self.misses["inputs"] += 1

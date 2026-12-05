@@ -382,6 +382,36 @@ agentihooks knowledge refresh                                # embed what change
 
 ---
 
+## `agentihooks instructions`
+
+Register new instructions, search their vectors or reindex one namespace through
+the [instructions register engine](instruction-register-engine.md). Supply the
+process's source factory and persist new authoritative text before registration.
+
+```bash
+agentihooks instructions register \
+  --namespace rules \
+  --source my_app.instructions:source \
+  --ref rule-42 \
+  --text "New procedure"
+
+agentihooks instructions search \
+  --namespace rules \
+  --source my_app.instructions:source \
+  --text "procedure" \
+  --limit 10
+
+agentihooks instructions reindex \
+  --namespace rules \
+  --source my_app.instructions:source
+```
+
+Each command prints JSON. Registration reports removed and pending references,
+storage status and any failure reason. Gateway models and credentials come from
+the instruction register environment settings; `REDIS_URL` selects the vector store.
+
+---
+
 ## `agentihooks claude` / `agenti`
 
 Launch Claude Code on one of the `AH_CC_TOKEN_<slug>` accounts, with
@@ -399,7 +429,7 @@ agenti --route claude-ai        # a stored claude ai login; only a front door ma
 `--route claude-ai` picks a stored claude ai login by
 `AGENTIHOOKS_MASTER_LOGIN_ORDER` and prints
 `[agenti] account=<name> route=claude-ai slot=<n>`; see
-[Standalone sessions on a claude ai login](account-login.md#standalone-sessions-on-a-claude-ai-login).
+[Live sessions on a claude ai login](account-login.md#live-sessions-on-a-claude-ai-login).
 
 The launch line reports `account`, `routing_left` and `sessions=n/cap`, or
 `account=api kind=api` for the api side. The api weight decides which side a
@@ -474,7 +504,7 @@ so a herdr pane's own environment cannot point Claude at another file.
 still goes ahead and stderr says the session waits for someone to answer.
 Marking takes the Claude config lock; see [Claude config lock](#claude-config-lock).
 
-Hosts: herdr when installed and not disabled (`state.json` `herdr.enabled`), else
+Hosts: herdr when its binary is installed (on `PATH` or in `~/.local/bin`), else
 the native terminal. `--host herdr|native` or `AGENTIHOOKS_TERMINAL_HOST` overrides.
 In herdr the session opens as a tab in the caller's workspace, in `--workspace
 <label>` (crew), or in the repository's workspace; `--placement split|workspace`
@@ -828,22 +858,50 @@ run interrupts only a last turn the app-server reports in progress, and
 ## `agentihooks herdr`
 
 Install and configure herdr, the terminal host `init-agent` opens agents in.
-The first `agentihooks init` on a terminal asks once whether to use herdr and
-records the answer in `state.json` (`herdr.enabled`); agents pass
-`agentihooks init --herdr yes|no`. Later inits with herdr enabled install the
-binary when missing and (re)install the herdr integrations for Claude and Codex.
+herdr is enabled whenever its binary is installed, on `PATH` or in
+`~/.local/bin`: every `agentihooks init` then (re)installs the herdr
+integrations for Claude and Codex, and `init-agent` opens agents in herdr,
+whatever `state.json` (`herdr.enabled`) says. When herdr is missing, the first
+`agentihooks init` on a terminal asks once whether to install it and records the
+answer; agents pass `agentihooks init --herdr yes|no`.
 
-Configure also writes `[session] resume_agents_on_restore = false` into the
-herdr config, overwriting `true`. A herdr server restart then brings agent panes
-back as plain shells; agents return only through the agentihooks boot recovery
-and launcher, which give each one its routed account. herdr's own resume runs
-`codex resume <id>` or `claude --resume <id>` without that account.
+herdr's own agent resume stays on. After a herdr server restart every agent pane
+reopens its conversation in the same pane.
+
+- A pane started through the agentihooks router (`agentihooks claude`,
+  `agentihooks codex`, `init-agent`) tells herdr at SessionStart to resume through
+  the router: `agentihooks claude --agentihooks-fallback-bare --resume <id>` or
+  `agentihooks codex resume <id>`, keeping the pane's `CLAUDE_CONFIG_DIR` or
+  `CODEX_HOME`. The router picks an account with quota left; when none can be
+  picked, Claude starts bare, as herdr's own resume would.
+- A pane whose launcher exported `AGENTIHOOKS_RESUME_LAUNCHER` (for example
+  `smith claude ultra`, which sets up the gateway in the shell) reports that
+  launcher with the resume arguments: `smith claude ultra --resume <id>` or
+  `<launcher> resume <id>` for Codex. herdr types it into the restored shell, so
+  the conversation comes back with the same login and model.
+- A pane on an API key, Bedrock or a single default login with no launcher
+  reports nothing, and herdr runs its own `claude --resume <id>` or
+  `codex resume <id>`.
+- A swarm agent (`AGENTIHOOKS_SWARM`) reports a placeholder,
+  `echo agentihooks swarm <slug> reopens <agent>`, so herdr brings its pane back
+  as a shell and never resumes it on the default login. The swarm's reboot
+  recovery then reopens the agent once, on an account with quota left, in that
+  same pane when herdr shows it waiting at a bare shell with the agent's
+  conversation, else in a new pane.
+
+`AGENTIHOOKS_HERDR_RESUME=off` turns herdr's agent resume off entirely: configure
+then writes `[session] resume_agents_on_restore = false`, and no pane reports a
+resume command. Agents come back only through the swarm's reboot recovery.
+
+Releases before this one forced `resume_agents_on_restore = false`. The first
+configure after upgrading removes that key when it is the only one in
+`[session]`, and records `herdr.resume_released` in `state.json` so it never
+touches the key again. A `false` written by hand after that stays.
 
 ```bash
 agentihooks herdr              # status; offers to install when herdr is missing
 agentihooks herdr install      # official installer, then configure
-agentihooks herdr configure    # herdr integration install claude|codex; agent resume off
-agentihooks herdr disable      # init-agent stops choosing herdr
+agentihooks herdr configure    # herdr integration install claude|codex; agent resume kept on
 ```
 
 ## `agentihooks quota`
@@ -862,7 +920,7 @@ agentihooks quota --json
 Start and run a [quick swarm](../pillars/swarm.md#quick-swarm) in the current herdr tab.
 
 ```bash
-agentihooks quick up [--agents 4] [--harness claude|codex,claude,...] [--dir PATH]   # this session is master
+agentihooks quick up [--agents 4] [--harness claude|codex|program|list] [--auth routed|default|named:reference|list] [--command JSON] [--engineer-command N=JSON] [--dir PATH]
 agentihooks quick status                  # one JSON line per seat
 agentihooks quick send <seat> "<text>"    # post to another seat through the room
 agentihooks quick room                    # the room lines sent to this seat since it last read
@@ -872,6 +930,99 @@ agentihooks quick relaunch <seat> --folder <quick folder> --force   # end a live
 agentihooks quick relaunch <seat> --folder <quick folder> --adopt   # seat this live session and its pane as the seat's occupant
 agentihooks quick tick                    # one quick tick round, as the hourly safety nudge round runs it
 agentihooks quick stop                    # remove the room and the registry; seat folders stay
+```
+
+Authentication applies to native engineers; the calling session remains master
+with its current login. Omitted `--auth` keeps automatic routed selection.
+`--auth default` uses each harness's ordinary local login, and
+`--auth named:reference` selects an existing account suffix or token environment
+variable name. Default and named modes bypass automatic quota tiers and account
+switching. A missing or incompatible reference is refused before panes are
+created. Pass names, never credential values.
+
+One choice applies to every engineer. A comma separated list must contain one
+choice per engineer, in pane order. For example:
+
+```bash
+agentihooks quick up \
+  --agents 3 \
+  --harness claude,codex \
+  --auth default
+agentihooks quick up \
+  --agents 3 \
+  --harness claude,codex \
+  --auth named:claude_account,named:codex_account
+```
+
+Status exposes the saved `auth` mode and safe `account` reference. Handoff,
+forced relaunch and automatic retry retain that selection. Native sign in and
+session binding checks still apply; an unavailable login leaves the seat pending.
+
+Use `--command` for a common literal JSON argv and repeat `--engineer-command`
+for overrides. Engineer numbers start at one; they exclude the master. The
+executable is resolved from `--dir` and the caller's `PATH` before any pane is
+created. Arguments containing spaces, `$HOME` or shell operators stay literal.
+No shell is added. Put credentials in the program's environment or use an
+existing named native authentication reference.
+
+```bash
+agentihooks quick up \
+  --agents 4 \
+  --harness claude,codex,program \
+  --auth default \
+  --command '["/opt/local/native-wrapper"]' \
+  --engineer-command '2=["/opt/local/codex-wrapper","--preset","two words"]' \
+  --engineer-command '3=["/usr/bin/tail","-f","/opt/local/events.log"]'
+```
+
+Claude and Codex wrappers receive their saved argv prefix followed by the native
+CLI arguments generated by the launcher, including the opening prompt. They
+also receive `AGENTIHOOKS_QUICK_PROMPT_FILE`, the three quick identity variables,
+the selected native authentication and the native profile environment. A wrapper
+must forward those arguments and that environment to its declared native CLI;
+its native session must bind before the seat is ready.
+
+A `program` engineer requires a command. It receives its argv, directory and
+quick identity, and becomes ready on its recorded process identity. Native
+agent hooks, automatic conversational handoff and prompt typing are unavailable.
+Room messages remain stored. Status and master context expose the executable
+name and lifecycle capabilities without argument values. Initial launch,
+manual or forced relaunch and automatic retry reuse the saved recipe.
+
+## `agentihooks seat brief`, `seat notes`, `seat handoff`, `seat recap`
+
+`seat brief` prints the seat this session holds, read only, in this order: the
+swarm culture, its handoff, the latest recap, canon notes and its own newest notes,
+then a footer. A swarm seat reads the swarm Redis seat store (shared canon and the
+seat's own notes, data figures and corrected notes withheld); a quick seat reads its
+seat folder and the quick swarm's culture file, with the recap taken from the
+handoff's Done, Stopped at and Next sections.
+
+The whole brief fits `AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES` (default 16000 bytes,
+counting the final newline). Each part reserves a share of the room the header,
+labels and footer leave: culture three tenths, handoff two, latest recap one, canon
+two and own notes two. Handoff and latest recap together never take more than their
+three tenths; room they leave goes to culture, canon and own notes, and room any of
+those three leave goes to the next in that order. A latest recap whose sections the
+handoff carries prints `Held whole in the handoff above.` while the handoff prints
+whole. Notes print whole, newest first. A clipped part ends on one line such as
+`Culture clipped: 14985 bytes dropped; read it whole with agentihooks swarm <slug>
+culture show.`; the handoff and recap lines name `agentihooks seat handoff` and
+`agentihooks seat recap`, and a quick seat names its file. The footer reads `<n>
+notes omitted; read them with agentihooks seat notes.`
+
+`seat notes [--page N]` prints exactly the canon, own and data notes the brief left
+out, a page at a time within the same budget; each page ends with `Page N of M` and
+the command for the next one. A note larger than a page prints alone on its page;
+only that page passes the budget. `seat handoff` and `seat recap` print those parts
+whole. A session with no seat prints one line saying so and exits 0; a store
+failure, a page that does not exist or a budget too small for the header, labels,
+footer and clip lines prints the error and exits 1.
+
+```bash
+agentihooks seat brief
+agentihooks seat notes --page 2
+agentihooks seat handoff
 ```
 
 ## `agentihooks classify`, `classifier stats`, `classifier eval`

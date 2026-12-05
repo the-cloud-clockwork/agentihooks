@@ -17,6 +17,7 @@ LAB_FIELDS = (*FIELDS, "replaces")
 LAB_PREFIX = "lab/"
 LAB_GATE_EVENTS = ("merge_group",)
 DELIVERY = "delivery.yaml"
+LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 Declarations = dict[str, dict[str, Any]]
 Wiring = TypedDict(
     "Wiring", {"not_gates": Declarations, "outside_gate": Declarations, "lab_gates": Declarations}, total=False
@@ -62,7 +63,7 @@ def on_pull_requests(job: dict[str, Any]) -> bool:
 def load(root: Path) -> dict[str, dict[Any, Any]]:
     folder = root / ".github/workflows"
     paths = sorted([*folder.glob("*.yml"), *folder.glob("*.yaml")])
-    return {path.name: yaml.safe_load(path.read_text()) or cast(dict[Any, Any], {}) for path in paths}
+    return {path.name: yaml.load(path.read_text(), Loader=LOADER) or {} for path in paths}
 
 
 def _gate_problems(file: str, workflow: dict[Any, Any], events: tuple[str, ...]) -> list[str]:
@@ -98,7 +99,12 @@ def _outside_problems(
     jobs = [
         f"{file}/{job_id}"
         for file, workflow in workflows.items()
-        if file != gate_file and any(event in triggers(workflow) for event in PULL_REQUEST_EVENTS)
+        if file != gate_file
+        and any(
+            event != "pull_request_target" or config.get("types") != ["dequeued"]
+            for event, config in triggers(workflow).items()
+            if event in PULL_REQUEST_EVENTS
+        )
         for job_id, job in (workflow.get("jobs") or cast(dict[str, Any], {})).items()
         if on_pull_requests(job)
     ]

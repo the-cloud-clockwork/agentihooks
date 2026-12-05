@@ -10,6 +10,7 @@ import ledger_comments
 import ledger_tasks
 
 from scripts.swarm_ledger import ports
+from scripts.swarm_ledger.op_context import OpContext
 
 AUTHOR_RE = re.compile(r"^[A-Za-z][\w.@-]{0,63}$")
 ROLES = ("orchestrator", "member")
@@ -24,7 +25,7 @@ ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 MAX_TEXT = 20000
 
 
-def _check_state(op, kind):
+def _check_state(op: dict[str, Any], kind: str) -> None:
     if kind == "join" and op.get("role", "member") not in ROLES:
         raise ValueError(f"role must be one of {ROLES}")
     if kind == "ack" and not isinstance(op.get("rev"), int):
@@ -37,23 +38,29 @@ def _check_state(op, kind):
                 raise ValueError("time left needs nonnegative whole minutes")
         elif not STATE_PATH_RE.match(str(op.get("path"))) or not isinstance(op.get("value"), bool):
             raise ValueError("set needs path <list>/<id>/done or <list>/<id>/out_of_scope and a boolean value")
+    if kind == "set" and ("if_state" in op or "if_match" in op):
+        if not op["path"].startswith("tasks/"):
+            raise ValueError("set guards require a task path")
+        ledger_tasks.check_guards(op)
     if kind == "gate_bypass" and not isinstance(op.get("unhandled"), int):
         raise ValueError("gate_bypass needs an integer unhandled")
     if kind == "gate_lift" and not GATE_RE.match(str(op.get("gate"))):
         raise ValueError("gate_lift needs the gate's name")
 
 
-def _check_text(op, kind, task_ids):
+def _check_followup_flags(op: dict[str, Any]) -> None:
+    for flag in ("needs_operator", "critical"):
+        if flag in op and (op.get("list") != "followups" or not isinstance(op[flag], bool)):
+            raise ValueError(f"{flag} is a boolean flag on a follow-up")
+
+
+def _check_text(op: dict[str, Any], kind: str, task_ids: Any) -> None:
     if kind == "add_item" and (
         op.get("list") not in ("followups", "questions") or not _text(op.get("text")) or "/" in op["id"]
     ):
         raise ValueError("add_item needs list followups|questions, text and an id without '/'")
-    if (
-        kind == "add_item"
-        and "needs_operator" in op
-        and (op["list"] != "followups" or not isinstance(op["needs_operator"], bool))
-    ):
-        raise ValueError("needs_operator is a boolean flag on a follow-up")
+    if kind == "add_item":
+        _check_followup_flags(op)
     if (
         kind == "add_item"
         and "not_duplicate" in op
@@ -120,7 +127,7 @@ def touch(meta, by, at):
         member["last_seen"] = at
 
 
-def _join(doc, op, ctx):
+def _join(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     members = ctx.meta["members"]
     known = members.get(op["by"])
     role = op.get("role", known["role"] if known else "member")
@@ -142,7 +149,7 @@ def _join(doc, op, ctx):
     return True
 
 
-def _leave(doc, op, ctx):
+def _leave(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     if ctx.meta["members"].pop(op["by"], None) is None:
         ctx.refused.append(f"leave refused: {op['by']} has not joined this ledger")
         return False
@@ -150,7 +157,7 @@ def _leave(doc, op, ctx):
     return True
 
 
-def _ack(doc, op, ctx):
+def _ack(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     member = ctx.meta["members"].get(op["by"])
     if member is None:
         return False
@@ -161,7 +168,7 @@ def _ack(doc, op, ctx):
     return True
 
 
-def _answer_stats(ctx, by, rev):
+def _answer_stats(ctx: OpContext, by: str, rev: int) -> None:
     events = ctx.meta["events"]
     sent = next((e for e in reversed(events) if e.get("kind") == "stats sync requested"), None)
     if sent is None or sent["rev"] > rev:
@@ -175,7 +182,7 @@ def _item(doc, path):
     return next((i for i in doc.get(name, []) if i["id"] == item_id), None)
 
 
-def _claim(doc, op, ctx):
+def _claim(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     member = ctx.meta["members"].get(op["by"])
     if member is None or _item(doc, op["item"]) is None:
         return False
@@ -185,7 +192,7 @@ def _claim(doc, op, ctx):
     return True
 
 
-def _set(doc, op, ctx):
+def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     if op["path"] == "time_left_minutes":
         if doc.get("time_left_minutes") != op["value"]:
             doc["time_left_minutes"] = op["value"]
@@ -196,6 +203,8 @@ def _set(doc, op, ctx):
 
     item = _item(doc, op["path"])
     if item is None:
+        return False
+    if ledger_tasks._guarded(item, op):
         return False
     target, field = "/".join(op["path"].split("/")[:2]), op["path"].rsplit("/", 1)[1]
     if item.get(field, False) != op["value"]:
@@ -212,7 +221,7 @@ def _set(doc, op, ctx):
     return True
 
 
-def _add_item(doc: dict[str, Any], op: dict[str, Any], ctx: Any) -> bool:
+def _add_item(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     if op["list"] == "followups" and (refused := ledger_tasks.expert_refusal(op["by"], "files no follow up")):
         ctx.refused.append(refused)
         return False
@@ -221,17 +230,18 @@ def _add_item(doc: dict[str, Any], op: dict[str, Any], ctx: Any) -> bool:
         return True
     item = {"id": op["id"], "text": op["text"], "comments": []}
     item.update({"done": False} if op["list"] == "followups" else {"answers": []})
-    for field in ("hive", "task", "not_duplicate"):
+    for field in ("hive", "task", "not_duplicate", "critical"):
         if field in op:
             item[field] = op[field]
     if op.get("needs_operator"):
         item["needs_operator"] = True
     items.append(item)
-    ctx.record(op["by"], "added", f"{op['list']}/{op['id']}", text=op["text"])
+    marks = {"critical": op["critical"]} if "critical" in op else {}
+    ctx.record(op["by"], "added", f"{op['list']}/{op['id']}", text=op["text"], **marks)
     return True
 
 
-def _retext(doc, op, ctx):
+def _retext(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     import ledger_core as core
 
     item = _item(doc, op["item"])
@@ -244,12 +254,12 @@ def _retext(doc, op, ctx):
     return True
 
 
-def _gate_bypass(doc, op, ctx):
+def _gate_bypass(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     ctx.record(op["by"], "gate bypassed", "", text=f"stopped with {op['unhandled']} unhandled operator events")
     return True
 
 
-def _gate_lift(doc, op, ctx):
+def _gate_lift(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     ctx.record(
         op["by"], "gate lifted", "", text=f"the operator lifted the {op['gate']} gate for one hour", gate=op["gate"]
     )
@@ -269,7 +279,7 @@ HANDLERS = {
 }
 
 
-def apply(doc, op, ctx):
+def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     done = HANDLERS[op["op"]](doc, op, ctx)
     if done and op["op"] != "leave":
         touch(ctx.meta, op["by"], ctx.at)

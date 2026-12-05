@@ -6,16 +6,24 @@ Each swarm keeps one culture text that every occupant of every seat reads.
 """
 
 import json
+import os
 import re
 from dataclasses import dataclass
 from typing import Any
+from uuid import uuid4
 
+from scripts.instruction_register.model import Outcome
+from scripts.instruction_register.ports import Embedder
 from scripts.swarm import naming
 from scripts.swarm.keyspace import ROOT
 
 PREFIX = f"{ROOT}:seat"
 OCCUPY_ATTEMPTS = 5
+LEARNED_WRITE_ATTEMPTS = 5
+DEFAULT_LEARNED_CAP = 200
 SCAN_PAGE = 1000
+LEARNED_RESCAN_S = 3600  # pragma: no mutate
+LEARNED_CLAIM_S = 60  # pragma: no mutate
 MEMORY_KINDS = ("history", "recaps", "learned")
 MATURITIES = ("data", "note", "insight", "canon")
 DEFAULT_MATURITY = "note"
@@ -182,11 +190,21 @@ class SeatRegistry:
         return sorted(keys) + agents + [f"{key}:exit" for key in agents if self.redis.exists(f"{key}:exit")]
 
 
+def _learned_cap() -> int:
+    try:
+        cap = int(os.environ.get("AGENTIHOOKS_SEAT_LEARNED_CAP", str(DEFAULT_LEARNED_CAP)))
+    except ValueError:
+        raise SeatError("AGENTIHOOKS_SEAT_LEARNED_CAP must be a non negative integer") from None
+    if cap < 0:
+        raise SeatError("AGENTIHOOKS_SEAT_LEARNED_CAP must be a non negative integer")
+    return cap
+
+
 class SeatMemory:
-    def __init__(self, redis):
+    def __init__(self, redis: Any) -> None:
         self.redis = redis
 
-    def key(self, address, kind):
+    def key(self, address: str, kind: str) -> str:
         return f"{PREFIX}:{address}:{kind}"
 
     def add_recap(self, address, occupant, task, text, at):
@@ -196,25 +214,121 @@ class SeatMemory:
     def recaps(self, address):
         return [json.loads(entry) for entry in reversed(self.redis.lrange(self.key(address, "recaps"), 0, -1))]
 
-    def learn(self, address, occupant, text, at, maturity=DEFAULT_MATURITY):
+    def learn(
+        self,
+        address: str,
+        occupant: str,
+        text: str,
+        at: int,
+        maturity: str = DEFAULT_MATURITY,
+        failed: list[Outcome] | None = None,
+    ) -> tuple[int, tuple[int, ...]]:
+        from scripts.instruction_register.swarm import register_note
+
         _known(maturity)
         entry = {"occupant": occupant, "text": text, "at": at, "maturity": maturity}
-        self.redis.rpush(self.key(address, "learned"), json.dumps(entry))
+        number = self._write_learned(address, at, _learned_cap(), entry)
+        return number, register_note(self, address, number, failed)
+
+    def prune(self, slug: str, at: int) -> dict[str, int]:
+        cap = _learned_cap()
+        redis = self.redis
+        claim = f"{self.learned_index(slug)}:prune"
+        token = uuid4().hex
+
+        def release(pipe: Any) -> None:
+            if pipe.get(claim) == token:
+                pipe.multi()
+                pipe.delete(claim)
+
+        if redis.set(claim, token, nx=True, ex=LEARNED_CLAIM_S):
+            try:
+                learned = re.compile(rf"{re.escape(PREFIX)}:([^:@]+@{re.escape(slug)}):learned")
+                keys = redis.scan_iter(match=f"{PREFIX}:*@{slug}:learned", count=SCAN_PAGE)
+                addresses = {match.group(1) for key in keys if (match := learned.fullmatch(key))}
+                return {address: self._write_learned(address, at, cap) for address in sorted(addresses)}
+            finally:
+                redis.transaction(release, claim)
+        raise SeatError("learned note pruning is already running for this swarm")
+
+    def _write_learned(self, address: str, at: int, cap: int, entry: dict[str, Any] | None = None) -> int:
+        from redis.exceptions import WatchError
+
+        key = self.key(address, "learned")
+        for _ in range(LEARNED_WRITE_ATTEMPTS):
+            with self.redis.pipeline() as pipe:
+                try:
+                    pipe.watch(key)
+                    notes = [_entry(raw) for raw in pipe.lrange(key, 0, -1)]
+                    if entry is not None:
+                        notes.append(entry)
+                    active = [
+                        (number, note)
+                        for number, note in enumerate(notes)
+                        if "retired" not in note and note["maturity"] != CANON
+                    ]
+                    retiring = active[: max(0, len(active) - cap)]
+                    pipe.multi()
+                    if entry is not None:
+                        pipe.rpush(key, json.dumps(entry))
+                        pipe.sadd(self.learned_index(address.rpartition("@")[2]), address)
+                    for number, note in retiring:
+                        retired = {"by": "cap", "reason": f"AGENTIHOOKS_SEAT_LEARNED_CAP={cap}", "at": at}
+                        pipe.lset(key, number, json.dumps({**note, "retired": retired}))
+                    pipe.execute()
+                    return len(notes) if entry is not None else len(retiring)
+                except WatchError:
+                    continue
+        raise SeatError(f"seat {address} kept changing; learned notes could not be written")
+
+    def learned_index(self, slug: str) -> str:
+        """The set of the swarm's seat addresses that hold a learned list."""
+        return f"{PREFIX}-learned:{slug}"
+
+    def learned_listed(self, slug: str) -> str:
+        """The key marking that a keyspace scan added the swarm's learned seats to its index; without it the next
+        scoped read claims that scan again."""
+        return f"{self.learned_index(slug)}:listed"
 
     def learned(self, address: str) -> list[dict[str, Any]]:
         return [_entry(raw) for raw in self.redis.lrange(self.key(address, "learned"), 0, -1)]
 
+    def reindex(self, slug: str, embedder: Embedder | None = None) -> dict[str, tuple[Outcome, ...]]:
+        from scripts.instruction_register.swarm import reindex_notes
+
+        return {address: reindex_notes(self, address, embedder) for address in sorted(self._learned_seats(slug))}
+
     def scoped(self, slug: str, address: str, *, all_seats: bool = False) -> list[dict[str, Any]]:
         selected: list[dict[str, Any]] = []
         learned = re.compile(rf"{re.escape(PREFIX)}:([^:@]+@{re.escape(slug)}):learned")
-        pattern = f"{PREFIX}:*@{slug}:learned"
-        found: list[str] = list(self.redis.scan_iter(match=pattern, count=SCAN_PAGE))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-        seats = {match.group(1) for key in found if (match := learned.fullmatch(key))}
+        keys = [self.key(seat, "learned") for seat in self._learned_seats(slug)]
+        seats = {match.group(1) for key in keys if (match := learned.fullmatch(key))}
         for seat in sorted(seats):
             for number, note in enumerate(self.learned(seat), 1):
                 if "retired" not in note and (all_seats or seat == address or note["maturity"] in (CANON, "insight")):
                     selected.append({**note, "seat": seat, "number": number})
         return selected
+
+    def _learned_seats(self, slug: str) -> set[str]:
+        """The addresses learn recorded for the swarm, with the seats a keyspace scan finds; one caller per rescan
+        window claims that scan, marks the index listed and releases the claim only once its seats are added, so a
+        failed scan is retried after the claim lapses and notes a writer of an older release adds without the index
+        still load."""
+        index = self.learned_index(slug)
+        listed = self.learned_listed(slug)
+        claim = f"{index}:claim"
+        if not self.redis.exists(listed) and self.redis.set(claim, 1, nx=True, ex=LEARNED_CLAIM_S):
+            pattern = f"{PREFIX}:*@{slug}:learned"
+            found: list[str] = list(self.redis.scan_iter(match=pattern, count=SCAN_PAGE))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+            seats = [key[len(PREFIX) + 1 : -len(":learned")] for key in found]
+            if seats:
+                self.redis.sadd(index, *seats)
+            with self.redis.pipeline() as pipe:
+                pipe.set(listed, 1, ex=LEARNED_RESCAN_S)
+                pipe.delete(claim)
+                pipe.execute()
+        members: set[str] = self.redis.smembers(index)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+        return members
 
     def promote(self, address, number, maturity, by, reason, at):
         """Raise learned note `number` (1 based) on the seat to a higher maturity, keeping who and why."""
@@ -252,17 +366,48 @@ class SeatMemory:
 class SwarmCulture:
     """One shared text per swarm, kept apart from the swarm's own keys so it outlives a swarm remove."""
 
-    def __init__(self, redis):
+    def __init__(self, redis: Any) -> None:
         self.redis = redis
 
-    def key(self, slug):
+    def key(self, slug: str) -> str:
         return f"{CULTURE_PREFIX}:{slug}"
 
-    def set(self, slug, text):
-        self.redis.set(self.key(slug), text)
+    def set(self, slug: str, text: str) -> tuple[Outcome, ...]:
+        from scripts.instruction_register.swarm import reindex_culture
 
-    def get(self, slug):
+        self.redis.set(self.key(slug), text)
+        return reindex_culture(self, slug)
+
+    def get(self, slug: str) -> str:
         return self.redis.get(self.key(slug)) or ""
+
+    def add(self, slug: str, text: str, failed: list[Outcome] | None = None) -> str:
+        from redis.exceptions import WatchError
+
+        from scripts.instruction_register.swarm import register_culture
+
+        if not text.strip() or text.splitlines() != [text] or text.lstrip().startswith("#"):
+            raise SeatError("culture add needs one instruction line")
+        line = text if text.lstrip().startswith("- ") else f"- {text}"
+        key = self.key(slug)
+        for _ in range(LEARNED_WRITE_ATTEMPTS):
+            with self.redis.pipeline() as pipe:
+                try:
+                    pipe.watch(key)
+                    previous: str = pipe.get(key) or ""
+                    kept = "".join(item for item in previous.splitlines(keepends=True) if item.splitlines()[0] != line)
+                    separator = "\n" if kept and not kept.endswith(("\n", "\r")) else ""
+                    current = f"{kept}{separator}{line}\n"
+                    pipe.multi()
+                    pipe.set(key, current)
+                    pipe.execute()
+                    break
+                except WatchError:
+                    continue
+        else:
+            raise SeatError(f"swarm {slug} culture kept changing; instruction could not be added")
+        register_culture(self, slug, line, failed)
+        return self.get(slug)
 
 
 def _known(maturity):

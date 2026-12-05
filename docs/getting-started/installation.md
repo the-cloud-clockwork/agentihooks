@@ -221,8 +221,11 @@ Two paths run `ensure` without you typing it:
 
 | Path | When | Limit |
 |------|------|-------|
-| `agenti` launcher (`cmd_claude`) | Before every Claude launch, before the route lock | Runs to completion; a broken manifest prints `deps: preflight skipped` and the launch continues |
+| `agentihooks init` (`cmd_init_unified`) | Once, after it installs settings | Runs to completion, printing each install result |
 | SessionStart hook | At every session start on every target, Claude and Codex included | One second, then the check's process group is killed |
+
+The `agenti` launcher (`cmd_claude`) no longer runs `ensure` — a launch never
+blocks on, or silently retries, a dependency install.
 
 The SessionStart hook reads `ok_at` from `deps.stamp` in `AGENTIHOOKS_HOME`
 (default `~/.agentihooks`). It does nothing when that time is under six hours

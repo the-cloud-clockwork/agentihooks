@@ -1,7 +1,9 @@
+import { readBlank, readNotice } from "./read_state.js";
 import { $, closedText, excerpt, h, headCount, newId } from "./dom.js";
 import { forget, kept, place, rebuildAll, renderCycle } from "./render_cycle.js";
 import { hiddenDone, itemState, pendingOf, sourceOf, taskBlockers, taskRank, taskRanks, workOrder } from "./state.js";
 import { checks, closedLeft, closedLeftIn, doc, ops, queue, renderSync, toggle } from "./sync.js";
+import { openStates } from "./seed.js";
 import { renderArtifacts } from "./artifacts.js";
 import { commentsView, taskLink, threadView } from "./threads.js";
 import { renderAlerts, renderNotifications, renderPriorities } from "./notices.js";
@@ -11,7 +13,7 @@ import { renderChat, renderChatBadge } from "./chat.js";
 import { renderSwarm, swarm } from "./swarm.js";
 import { renderStats } from "./stats.js";
 import { readWorkspace } from "./api.js";
-import { closedMore, firstPage, moreButton } from "./pages.js";
+import { closedMore, firstPage, moreButton, openMore } from "./pages.js";
 import { frozen, held, ownFreeze, snowflake } from "./freezes.js";
 import { prepareFrozenView, viewCount, viewItems, viewVisible } from "./frozen_view.js";
 import { phaseReview, phaseStatus } from "./phase_review.js";
@@ -272,6 +274,7 @@ function taskCounts(tasks) {
   const order = ["open", "claimed", "pr", "blocked", "done"];
   const n = {};
   for (const t of tasks) n[t.state || "open"] = (n[t.state || "open"] || 0) + 1;
+  for (const [st, left] of Object.entries(openStates("tasks"))) if (left) n[st] = (n[st] || 0) + left;
   if (closedLeft("tasks")) n.done = (n.done || 0) + closedLeft("tasks");
   const states = [...order, ...Object.keys(n).filter((st) => !order.includes(st))];
   return headCount(states.map((st) => [n[st], st]));
@@ -283,6 +286,7 @@ function stateCounts(list, labels) {
     const st = itemState(list, i);
     n[st] = (n[st] || 0) + 1;
   }
+  for (const [st, left] of Object.entries(openStates(list))) if (left) n[st] = (n[st] || 0) + left;
   if (closedLeft(list)) n.done = (n.done || 0) + closedLeft(list);
   return headCount(Object.entries(labels).map(([st, label]) => [n[st], label]));
 }
@@ -300,6 +304,13 @@ function listInto(id, items, make, idOf = (i) => `item-${id}-${i.id}`, tail = nu
   if (!sectionOpen(id)) return;
   place(el, [...firstPage(id, items, idOf).map(make), steady(`more ${id}`, moreButton(id, items.length, `more ${id}`, render)), steady(`tail ${id}`, tail),
     steady(`empty ${id}`, items.length ? null : h("li", { class: "empty", text: doc[id].some((i) => !i.deleted) ? "All items are hidden." : "None." }))]);
+}
+
+function sectionNotices(name, direct) {
+  if (direct) readNotice(name, name, false);
+  if (name === "phases") for (const part of ["plans", "slices", "phase_status"]) readNotice(part, "phases", false);
+  if (name === "outline") readNotice("freezes", "outline", false);
+  if (name === "stats") readNotice("meta", "overview", false);
 }
 
 export function render(focusKey, cooperative = false, live = false, first = "") {
@@ -337,13 +348,18 @@ export function render(focusKey, cooperative = false, live = false, first = "") 
       }],
       ["followups", () => {
         setText($("followups-count"), stateCounts("followups", { open: "open", done: "done" }) + viewCount("followups", doc.followups));
-        groupedWork("followups", viewItems("followups", doc.followups), kept("followups", (f) => rowInputs(`followups/${f.id}`, f), (f) => checkRow("followups", f, 0, f.text, "")));
+        groupedWork("followups", viewItems("followups", doc.followups), kept("followups", (f) => rowInputs(`followups/${f.id}`, f), (f) => checkRow("followups", f, 0, f.critical ? `Critical: ${f.text}` : f.text, "")));
       }],
       ["sync", () => { renderSync(); }], ["priorities", () => { renderPriorities(); }], ["notifications", () => { renderNotifications(); }], ["alerts", () => { renderAlerts(); }],
       ["artifacts", () => { renderArtifacts(); }], ["chat", () => { renderChat(); }], ["chat badge", () => { renderChatBadge(); }], ["stats", () => { renderStats(); }],
       ["swarm", () => { renderSwarm(swarm); }], ["outline", () => { renderOutline(); }], ["toggles", () => { markToggles(); }],
     ];
-    return [...sections.filter(([name]) => name === first), ...sections.filter(([name]) => name !== first)].map(([, section]) => section);
+    return [...sections.filter(([name]) => name === first), ...sections.filter(([name]) => name !== first)].map(([name, section]) => () => {
+      const direct = ["sources", "phases", "tasks", "questions", "notes", "followups", "priorities"].includes(name);
+      const drawing = direct && readBlank(name, name, doc[name]) ? null : section();
+      if (drawing?.then) return drawing.then(() => sectionNotices(name, direct));
+      sectionNotices(name, direct);
+    });
   });
 }
 
@@ -360,7 +376,7 @@ function groupedWork(name, items, row) {
   if (!sectionOpen(name)) return;
   const idOf = (i) => `item-${name}-${i.id}`;
   const { live, done } = workOrder(items);
-  const nodes = [...firstPage(name, live, idOf).map(row), steady(`more ${name}`, moreButton(name, live.length, `more ${NOUNS[name]}`, render))];
+  const nodes = [...firstPage(name, live, idOf).map(row), steady(`more ${name}`, moreButton(name, live.length, `more ${NOUNS[name]}`, render) || openMore(name, `open ${NOUNS[name]}`, render))];
   nodes.push(steady(`empty ${name}`, !items.length && doc[name].some((i) => !i.deleted) ? h("li", { class: "empty", text: "All items are hidden." }) : null));
   if (done.length || closedLeft(name)) {
     const key = `${name}-done`;

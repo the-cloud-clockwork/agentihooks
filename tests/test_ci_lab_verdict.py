@@ -146,6 +146,50 @@ def test_named_app_is_the_only_trusted_one() -> None:
     assert verdict.conclusion(runs, "") is None
 
 
+@pytest.mark.feature("lab-lost-unit-leaves-gate-neutral")
+def test_a_check_whose_newest_trusted_run_completed_neutral_is_named_as_lost() -> None:
+    listings = {
+        "lab/lint": [run(1, "completed", "failure"), run(2, "completed", "neutral")],
+        "lab/type-gate": [run(3, "completed", "success")],
+        "lab/test-count": [run(4, "completed", "neutral"), run(5, "in_progress")],
+        "lab/docs": [run(6, "completed", "neutral", app="another-app")],
+        "lab/semgrep": [],
+    }
+    assert verdict.lost(listings, LAB) == ["lab/lint"]
+
+
+@pytest.mark.feature("lab-lost-unit-leaves-gate-neutral")
+def test_main_verdict_fails_a_gate_the_lab_lost_a_unit_of_and_names_the_rerequest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    grader = tree(tmp_path / "grader", ["lint", "type-gate"])
+    output = tmp_path / "output"
+    listings = {
+        "lab/lint": [run(1, "completed", "neutral")],
+        "lab/test-count": [run(3, "completed", "neutral")],
+        "lab/type-gate": [run(2, "completed", "success")],
+    }
+
+    def fetcher(repo: str, sha: str) -> Callable[[str], list[dict[str, Any]]]:
+        return lambda check: listings[check]
+
+    monkeypatch.setattr(verdict, "fetcher", fetcher)
+    monkeypatch.setattr(verdict, "WAIT_S", 0.0)
+    authoritative = '{"lint": true, "test-count": true, "type-gate": true}'
+    args = ["verdict", str(grader), authoritative, "org/repo", "abc", LAB]
+
+    assert verdict.main(args, {"GITHUB_OUTPUT": str(output)}) == 0
+
+    published = "lab_lint=failure\nlab_test-count=failure\nlab_type-gate=success\n"
+    assert output.read_text() == published
+    assert capsys.readouterr().out == published + (
+        "::error::The lab lost a unit of lab/lint and posted no verdict: "
+        "run agentihooks ci lab rerequest on the lab/lint check run url to grade it again.\n"
+        "::error::The lab lost a unit of lab/test-count and posted no verdict: "
+        "run agentihooks ci lab rerequest on the lab/test-count check run url to grade it again.\n"
+    )
+
+
 def test_pending_then_success_polls_until_complete() -> None:
     clock = Clock()
     fetch, asked = scripted(
@@ -330,19 +374,22 @@ def jobs() -> dict[str, Any]:
 
 def test_the_job_reads_authority_only_from_the_protected_base() -> None:
     job = jobs()["lab-verdict"]
-    assert job["if"] == "github.event_name == 'pull_request'"
+    assert job["if"] == "github.event_name == 'pull_request' || github.event_name == 'merge_group'"
     assert "needs" not in job
     assert job["permissions"] == {"contents": "read"}
     [checkout, *_] = job["steps"]
-    assert checkout["with"]["ref"] == "${{ github.event.pull_request.base.sha }}"
+    assert checkout["with"]["ref"] == "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}"
     assert checkout["with"]["persist-credentials"] is False
     graded = [step for step in job["steps"] if step.get("id") in ("authority", "verdict")]
     assert [step["id"] for step in graded] == ["authority", "verdict"]
     assert all(step["working-directory"] == "${{ github.workspace }}/" + checkout["with"]["path"] for step in graded)
-    assert graded[0]["env"] == {"AGENTIHOOKS_LAB_OFF": "${{ vars.AGENTIHOOKS_LAB_OFF }}"}
-    assert "ci_lab_verdict authority . pull_request\n" in graded[0]["run"]
+    assert graded[0]["env"] == {
+        "AGENTIHOOKS_LAB_OFF": "${{ vars.AGENTIHOOKS_LAB_OFF }}",
+        "EVENT": "${{ github.event_name }}",
+    }
+    assert 'ci_lab_verdict authority . "$EVENT"\n' in graded[0]["run"]
     assert graded[1]["run"].endswith('verdict . "$AUTHORITATIVE" "$GITHUB_REPOSITORY" "$HEAD" "$LAB_APP"')
-    assert graded[1]["env"]["HEAD"] == "${{ github.event.pull_request.head.sha }}"
+    assert graded[1]["env"]["HEAD"] == "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}"
     token = next(step for step in job["steps"] if step.get("id") == "app-token")
     assert {key for key in token["with"] if key.startswith("permission-")} == {"permission-checks"}
     assert token["with"]["permission-checks"] == "read"
@@ -361,4 +408,4 @@ def test_the_job_publishes_a_result_for_every_declared_lab_gate() -> None:
 def test_gate_required_grades_the_lab_verdict() -> None:
     gate = jobs()["gate-required"]
     assert "lab-verdict" in gate["needs"]
-    assert ci_reuse.LAB_VERDICT in gate["steps"][0]["run"]
+    assert ci_reuse.QUEUE_LAB_VERDICT in gate["steps"][0]["run"]

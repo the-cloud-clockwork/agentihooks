@@ -7,7 +7,6 @@ exit
 
 import argparse
 import contextlib
-import fcntl
 import json
 import os
 import re
@@ -26,13 +25,14 @@ from urllib.request import url2pathname
 
 import yaml
 
-from scripts import balance_cli, runtime_env
+from scripts import balance_cli, platform_compat, runtime_env
 from scripts.claude_config import claude_home
 from scripts.claude_config import claude_json as claude_json_path
 from scripts.cli_delegates import delegated_cli
 from scripts.cli_help import USAGE as _USAGE_TEXT
 from scripts.cli_parser import ArgumentParser
 from scripts.profiles import bundles
+from scripts.routing.envs import claude_command as _claude_command
 from scripts.targets import DEFAULT_TARGET, SUPPORTED_TARGETS, get_adapter, resolve_target
 from scripts.targets._common import LEGACY_MCP_SERVER_NAMES, MCP_SERVER_NAME
 
@@ -92,10 +92,10 @@ def _resolve_claude_home() -> Path:
 CLAUDE_HOME = _resolve_claude_home()
 ROUTE_LAUNCHERS = {
     "interactive": "scripts.routing.interactive",
+    "native-default": "scripts.routing.native_default",
     "master-login": "scripts.master_claude_login",
     "claude-ai": "scripts.routing.claude_ai",
 }
-
 # Persistent state directory for user-level agentihooks configuration.
 # Overridable via AGENTIHOOKS_HOME for per-pod isolation on shared filesystems.
 AGENTIHOOKS_STATE_DIR = Path(os.environ.get("AGENTIHOOKS_HOME", str(Path.home() / ".agentihooks")))
@@ -748,15 +748,8 @@ def _sync_lock(*, blocking: bool = True):
 
     Default ``blocking=True`` waits for any concurrent install to finish.
     """
-    _SYNC_LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
-    fd = open(_SYNC_LOCK_FILE, "w")  # noqa: SIM115
-    try:
-        flags = fcntl.LOCK_EX if blocking else (fcntl.LOCK_EX | fcntl.LOCK_NB)
-        fcntl.flock(fd, flags)
+    with platform_compat.file_lock(_SYNC_LOCK_FILE, blocking=blocking):
         yield
-    finally:
-        fcntl.flock(fd, fcntl.LOCK_UN)
-        fd.close()
 
 
 # ---------------------------------------------------------------------------
@@ -817,11 +810,25 @@ def _bundle_roots(layer: bool = False) -> list[tuple[str, Path]]:
     return bundle_roots({key: {"path": str(path)} for key, path in found if path}, layer)
 
 
-def _bundle_feature_layers(subdir: str, label: str) -> list[tuple[str, Path]]:
+def _codex_native_skill_layers(
+    subdir: str, install_target: str, content_dirs: list[tuple[str, Path]], chain_len: int
+) -> list[tuple[str, Path]]:
+    if subdir != "skills" or install_target != "codex":
+        return []
+    native = _TARGET_SUBDIR["codex"]
+    extra = _bundle_feature_layers(subdir, "skill", native)
+    for pname, pdir in content_dirs:
+        root = pdir / native / subdir
+        if root.is_dir():
+            extra.append((f"profile({pname}) codex skill" if chain_len > 1 else "profile codex skill", root))
+    return extra
+
+
+def _bundle_feature_layers(subdir: str, label: str, subdir_root: str = _CLAUDE_SUBDIR) -> list[tuple[str, Path]]:
     return [
-        (f"{_BUNDLE_LABELS[kind]} {label}", root / _CLAUDE_SUBDIR / subdir)
+        (f"{_BUNDLE_LABELS[kind]} {label}", root / subdir_root / subdir)
         for kind, root in _bundle_roots(True)
-        if (root / _CLAUDE_SUBDIR / subdir).is_dir()
+        if (root / subdir_root / subdir).is_dir()
     ]
 
 
@@ -2090,6 +2097,10 @@ def cmd_init_unified(args: argparse.Namespace) -> None:
     install_global(global_args)
     _rerender_profile_homes(install_target)
 
+    from scripts import deps_preflight
+
+    deps_preflight.ensure()
+
     # --- Update bashrc block (agentienv + agenti alias + PATH) ---
     # Always write — the block is self-guarding (agentienv checks for the
     # env file at runtime) and the alias/PATH lines must land regardless.
@@ -2097,9 +2108,9 @@ def cmd_init_unified(args: argparse.Namespace) -> None:
 
 
 def _rerender_profile_homes(target: str) -> None:
-    from scripts.profiles import render
+    from scripts import master_claude_login
 
-    render.rerender(target)
+    master_claude_login.rerender(target)
 
 
 def _remove_bashrc_block() -> bool:
@@ -2831,7 +2842,7 @@ def _install_global_inner(args: argparse.Namespace) -> None:
     bundle_dir = _get_bundle_path()
     user_dir = _get_user_bundle_path()
     shared_dir = _get_shared_bundle_path()
-    from hooks.context.profile_chain import unlayered
+    from hooks.context.profile_chain import package_layer, unlayered
 
     content_dirs = unlayered(profile_dirs, (bundle_dir, shared_dir, user_dir))
     for subdir, label, filter_fn in [
@@ -2840,19 +2851,13 @@ def _install_global_inner(args: argparse.Namespace) -> None:
         ("commands", "command", lambda p: p.suffix == ".md" and p.name != "README.md"),
         ("rules", "rule", lambda p: p.suffix == ".md" and p.name != "README.md"),
     ]:
-        # Layer resolution is target-agnostic; what happens to each layer
-        # (symlink, translate, compile into persona, skip) is the adapter's call.
-        layers: list[tuple[str, Path]] = []
-        # Layer 1: agentihooks built-in (packaged under profiles/package/, the
-        # emulated .claude tree — shipped in the wheel, unlike the old repo-root .claude/)
-        layers.append((label, PACKAGE_FEATURES_DIR / subdir))
-        # Layer 2: bundle top-level .claude/ (inherits to all profiles)
+        layers = package_layer(profile_dirs, (label, PACKAGE_FEATURES_DIR / subdir))
         layers.extend(_bundle_feature_layers(subdir, label))
-        # Layer 3+: each profile in chain (later profiles override earlier for same-name files)
         for pname, pdir in content_dirs:
             if (pdir / _CLAUDE_SUBDIR / subdir).is_dir():
                 chain_label = f"profile({pname}) {label}" if len(profile_chain) > 1 else f"profile {label}"
                 layers.append((chain_label, pdir / _CLAUDE_SUBDIR / subdir))
+        layers.extend(_codex_native_skill_layers(subdir, install_target, content_dirs, len(profile_chain)))
         adapter.install_features(subdir, layers, filter_fn)
 
     # --- 5 + 5a + 5b. Persona install (target-specific writer) ---
@@ -3885,7 +3890,7 @@ def _link_cli_tool() -> None:
         return
     link.parent.mkdir(parents=True, exist_ok=True)
     link.unlink(missing_ok=True)
-    link.symlink_to(target)
+    platform_compat.make_link(target, link)
     _cprint(f"  [OK] CLI linked: {link} -> {target}")
 
 
@@ -4026,13 +4031,13 @@ def _link_item(item: Path, link: Path, label: str) -> tuple[Path, Path, str] | N
             _cprint(f"  [--] {label} '{item.name}' already linked → {item}")
         else:
             link.unlink()
-            link.symlink_to(item)
+            platform_compat.make_link(item, link)
             _cprint(f"  [OK] Re-linked {label} '{item.name}' → {item}")
         return (link, item, kind)
     if link.exists():
         _cprint(f"  [!!] {label} '{item.name}' exists at {link} and is not a symlink – skipping (remove manually)")
         return None
-    link.symlink_to(item)
+    platform_compat.make_link(item, link)
     _cprint(f"  [OK] Linked {label} '{item.name}' → {item}")
     return (link, item, kind)
 
@@ -5309,13 +5314,6 @@ def _write_route_report(path: str, **fields: str) -> None:
     os.replace(temporary, target)
 
 
-def _claude_command(claude_bin: str, extra_args: list[str]) -> list[str]:
-    # --dangerously-skip-permissions overrides a named --permission-mode; the allow form keeps bypass reachable.
-    named = any(arg == "--permission-mode" or arg.startswith("--permission-mode=") for arg in extra_args)
-    skip = "--allow-dangerously-skip-permissions" if named else "--dangerously-skip-permissions"
-    return [claude_bin, skip, *extra_args]
-
-
 def cmd_claude(extra_args: list[str]) -> None:
     from hooks.context.account_sessions import sessions_by_account
     from scripts.claude_quota_balancer import (
@@ -5329,10 +5327,10 @@ def cmd_claude(extra_args: list[str]) -> None:
     )
     from scripts.hive.account_slots import execute
     from scripts.master_claude_login import _token_lock
+    from scripts.quick.recipe import execute_native as _exec
+    from scripts.routing import launch_preference
 
-    fallback_flag = "--agentihooks-fallback-bare"
-    fallback_bare = fallback_flag in extra_args
-    extra_args = [argument for argument in extra_args if argument != fallback_flag]
+    extra_args = [argument for argument in extra_args if argument != "--agentihooks-fallback-bare"]
     excluded, extra_args = _extract_internal_values(extra_args, "--agentihooks-exclude")
     reports, extra_args = _extract_internal_values(extra_args, "--agentihooks-report")
     report = reports[-1] if reports else ""
@@ -5344,14 +5342,9 @@ def cmd_claude(extra_args: list[str]) -> None:
     _load_claude_runtime_env()
     claude_bin = shutil.which("claude") or "claude"
     include_fable = route_requires_fable(extra_args, CLAUDE_HOME / "settings.json")
-    # Before the route lock: an install must not hold every other launch waiting.
-    try:
-        from scripts.deps_preflight import ensure as deps_ensure
-
-        deps_ensure()
-    except Exception as exc:  # noqa: BLE001 - a broken manifest must not stop a launch
-        print(f"[agentihooks] deps: preflight skipped: {exc}", file=sys.stderr)
     route_lock = _token_lock(os.environ)
+    automatic = not route
+    route = (automatic and launch_preference.resolve("claude", os.environ)) or route
     try:
         if route in ROUTE_LAUNCHERS:
             if route != "interactive":
@@ -5369,28 +5362,29 @@ def cmd_claude(extra_args: list[str]) -> None:
             )
         )
     except RoutingError as exc:
-        if fallback_bare and not route:
+        launch_preference.remember_if(automatic, "claude", "bare", os.environ)
+        if automatic:
             print(f"[agenti] router unavailable ({exc}); launching bare Claude", file=sys.stderr, flush=True)
             _write_route_report(report, status="bare", error=str(exc))
             os.environ.pop("AGENTIHOOKS_ROUTE_ACCOUNT", None)
             cmd = _claude_command(claude_bin, extra_args)
-            execute("claude", "unrouted", os.environ, lambda env: os.execvpe(claude_bin, cmd, env))
+            execute("claude", "unrouted", os.environ, lambda env: _exec("claude", cmd, env, execvpe=os.execvpe))
         print(f"agentihooks: {exc}", file=sys.stderr)
         if exc.results:
             print(render_table(exc.results, include_fable=include_fable), file=sys.stderr)
         _write_route_report(report, status="failed", error=str(exc))
         raise SystemExit(3) from exc
+    launch_preference.remember_if(automatic, "claude", "pool", os.environ)
     _write_route_report(report, status="routed", account=decision.account, placement="forced" if route else "open")
     print(
         f"[agenti] account={decision.account} route=forced" if route else format_selection(decision, include_fable),
         flush=True,
     )
-    # nosemgrep: python.lang.security.audit.dangerous-os-exec-tainted-env-args.dangerous-os-exec-tainted-env-args
     execute(
         "claude",
         decision.account,
         launch_environment(decision, os.environ),
-        lambda env: os.execvpe(claude_bin, _claude_command(claude_bin, extra_args), env),
+        lambda env: _exec("claude", _claude_command(claude_bin, extra_args), env, execvpe=os.execvpe),
     )
 
 

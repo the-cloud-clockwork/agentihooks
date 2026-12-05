@@ -17,19 +17,21 @@ DURATION_JOB = (
     if "durations" in yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     else "select"
 )
-UNIT = {DURATION_JOB, "split", "unit", "shard-check", "test-count", "gate-required"} | (
+UNIT = {DURATION_JOB, "split", "unit", "shard-check", "test-count", "collect", "gate-required"} | (
     {"test-summary"}
     if "test-summary" in yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     else set()
 )
-QUEUE = UNIT | {"queue-fail-fast"}
+QUEUE = UNIT | {"queue-fail-fast", "lab-verdict", "lab-authority", "queue-order"}
 PULL_REQUEST = (
     UNIT
     | {
         "select",
         "lint",
+        "lint-actions",
         "semgrep",
         "sonar",
+        "sonar-prepare",
         "mutation-plan",
         "mutation-stats",
         "mutation-refine",
@@ -39,6 +41,7 @@ PULL_REQUEST = (
         "mutation",
         "writer-lock",
         "lab-verdict",
+        "lab-authority",
     }
     | ({"docs"} if "docs" in yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"] else set())
 )
@@ -54,9 +57,13 @@ PROMOTION = (
         "mutation-shard",
         "mutation",
         "lint",
+        "lint-actions",
         "semgrep",
         "test-count",
+        "collect",
         "lab-verdict",
+        "sonar-prepare",
+        "lab-authority",
     }
 ) | {
     "queue-fail-fast",
@@ -64,6 +71,7 @@ PROMOTION = (
     "coverage-ratchet",
     "coverage-baseline",
     "dep-manifest",
+    "sonar-after-unit",
     "promote",
     "promotion-ready",
     "refresh-durations",
@@ -78,6 +86,7 @@ PROMOTION = (
     "hierarchy-cpu",
     "tick-scale",
     "tick-pattern-tree",
+    "type-gate-tree",
     "launch-hotfix",
     "kind-due",
     "helm-kind",
@@ -85,7 +94,13 @@ PROMOTION = (
 }
 
 
-def enabled(condition: str | bool, event: str, needs: dict[str, SimpleNamespace], base_ref: str = "dev") -> bool:
+def enabled(
+    condition: str | bool,
+    event: str,
+    needs: dict[str, SimpleNamespace],
+    base_ref: str = "dev",
+    ref: str = "refs/heads/dev",
+) -> bool:
     if isinstance(condition, bool):
         return condition
     expression = condition.removeprefix("${{").removesuffix("}}").strip()
@@ -98,7 +113,17 @@ def enabled(condition: str | bool, event: str, needs: dict[str, SimpleNamespace]
             expression,
             {"__builtins__": {}},
             {
-                "github": SimpleNamespace(event_name=event, base_ref=base_ref, ref="refs/heads/dev"),
+                "github": SimpleNamespace(
+                    event_name=event,
+                    base_ref=base_ref,
+                    ref=ref,
+                    repository="the-cloud-clockwork/agentihooks",
+                    event=SimpleNamespace(
+                        pull_request=SimpleNamespace(
+                            head=SimpleNamespace(repo=SimpleNamespace(full_name="the-cloud-clockwork/agentihooks"))
+                        )
+                    ),
+                ),
                 "contains": lambda values, value: value in values,
                 "results": [need.result for need in needs.values()],
                 "needs": needs,
@@ -225,22 +250,24 @@ LAB_GATES = (
 
 
 @pytest.mark.parametrize("gate", LAB_GATES)
-def test_an_authoritative_gate_skips_only_on_pull_requests(gate: str) -> None:
+def test_an_authoritative_gate_skips_on_pull_requests_and_merge_groups(gate: str) -> None:
     held = json.dumps({gate: True})
     scope = "selected" if gate == "unit-selected" else "full"
-    assert jobs_for("pull_request", scope=scope, authoritative=held) == jobs_for("pull_request", scope=scope) - {gate}
+    skipped = {gate} | ({"sonar-prepare"} if gate == "sonar" else set())
+    assert jobs_for("pull_request", scope=scope, authoritative=held) == jobs_for("pull_request", scope=scope) - skipped
     assert gate in jobs_for("pull_request", scope=scope, authoritative=json.dumps({gate: False}))
-    for event in ("merge_group", "push"):
-        assert jobs_for(event, authoritative=held) == jobs_for(event)
+    assert jobs_for("merge_group", authoritative=held) == jobs_for("merge_group") - {gate}
+    assert jobs_for("push", authoritative=held) == jobs_for("push")
 
 
 def test_every_lab_gate_needs_the_lab_verdict_and_reads_its_authority() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     assert "lab-verdict" in jobs["gate-required"]["needs"]
     for gate in LAB_GATES:
-        assert "lab-verdict" in jobs[gate]["needs"]
+        authority = "lab-authority" if gate in {"unit", "unit-selected"} else "lab-verdict"
+        assert authority in jobs[gate]["needs"]
         assert jobs[gate]["if"].endswith(
-            f" && fromJSON(needs.lab-verdict.outputs.authoritative || '{{}}')['{gate}'] != true }}}}"
+            f" && fromJSON(needs.{authority}.outputs.authoritative || '{{}}')['{gate}'] != true }}}}"
         )
 
 
@@ -265,24 +292,29 @@ def test_the_retired_queue_baseline_leaves_the_workflow_and_the_gate_takes_the_p
     assert not any("queue-baseline" in job.get("needs", []) for job in jobs.values())
     options = {"consolidated": True} if DURATION_JOB == "select" else {}
     steps = jobs["gate-required"]["steps"]
+    if "sonar-prepare" in jobs["gate-required"]["needs"]:
+        steps = ci_reuse.sonar_preparation(steps, reverse=True)
+        assert steps is not None
     assert "type-gate" in jobs["gate-required"]["needs"]
     steps[0]["run"] = steps[0]["run"].replace('"docs", "semgrep"', '"semgrep"')
     assert steps in [
-        ci_reuse.typing_required(
-            ci_reuse.test_only_sonar(
-                ci_reuse.selection_diagnostic(
-                    forward(
-                        finish(
-                            rerun(
-                                ci_reuse.inline_mutation(
-                                    ci_reuse.postgres_required(
-                                        lab(
-                                            ci_reuse.gate_steps(
-                                                queue_tier=True,
-                                                promotion=True,
-                                                **options,
-                                                summary=summary,
-                                                watcher_loss=True,
+        ci_reuse.split_required(
+            ci_reuse.typing_required(
+                ci_reuse.test_only_sonar(
+                    ci_reuse.selection_diagnostic(
+                        forward(
+                            finish(
+                                rerun(
+                                    ci_reuse.inline_mutation(
+                                        ci_reuse.postgres_required(
+                                            lab(
+                                                ci_reuse.gate_steps(
+                                                    queue_tier=True,
+                                                    promotion=True,
+                                                    **options,
+                                                    summary=summary,
+                                                    watcher_loss=True,
+                                                )
                                             )
                                         )
                                     )
@@ -297,7 +329,7 @@ def test_the_retired_queue_baseline_leaves_the_workflow_and_the_gate_takes_the_p
         for summary in (False, True)
         for rerun in (list, ci_reuse.lost_rerun)
         for finish in (list, ci_reuse.pipefail_summary)
-        for lab in (list, ci_reuse.lab_verdict)
+        for lab in (list, ci_reuse.lab_verdict, ci_reuse.queue_lab_verdict)
     ]
 
 

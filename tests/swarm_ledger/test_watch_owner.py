@@ -36,7 +36,15 @@ def ledger(monkeypatch):
             {"op": "join", "id": "j-1", "by": MASTER, "role": "orchestrator"},
             {"op": "join", "id": "j-2", "by": ENG},
             {"op": "join", "id": "j-3", "by": CI},
-            {"op": "task_add", "id": "t-1", "by": MASTER, "task": "t1", "title": "Do it", "lane": "eng"},
+            {
+                "op": "task_add",
+                "id": "t-1",
+                "by": MASTER,
+                "task": "t1",
+                "title": "Do it",
+                "lane": "eng",
+                "description": "word " * 40 + "\nProof: the stored outcome passes.",
+            },
             {"op": "task_update", "id": "t-2", "by": MASTER, "item": "tasks/t1", "fields": {"claimed_by": ENG}},
         ],
     )
@@ -89,3 +97,23 @@ def test_the_stop_gate_owes_a_claimed_task_comment_to_its_claimer_not_the_master
         return {e.get("id") for e in gate.unhandled_for(state["_meta"], name, state["tasks"])}
 
     assert "c-task" in owed(ENG) and "c-task" not in owed(MASTER)
+
+
+@pytest.mark.feature("watch-owner-falls-back-from-a-gone-claimant")
+def test_a_task_comment_whose_claimant_left_the_swarm_shows_in_the_master_watch(
+    ledger: int, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm import operator_mail
+
+    monkeypatch.setattr(operator_mail, "live_names", lambda slug: frozenset({MASTER, CI}))
+    assert watch(monkeypatch, capsys, ledger, "--as", MASTER) == {"m-plain", "c-task"}
+    assert watch(monkeypatch, capsys, ledger, "--as", ENG) == {"m-eng"}
+
+
+@pytest.mark.feature("watch-owner-falls-back-from-a-gone-claimant")
+def test_the_owner_keeps_a_live_claimant_and_every_claimant_without_a_live_set() -> None:
+    members = {MASTER: {"role": "orchestrator"}, ENG: {}}
+    event, tasks = {"target": "tasks/t1"}, [{"id": "t1", "claimed_by": ENG}]
+    assert gate.owner(event, members, tasks, frozenset({MASTER, ENG})) == ENG
+    assert gate.owner(event, members, tasks) == ENG
+    assert gate.owner(event, members, tasks, frozenset({MASTER})) == MASTER
