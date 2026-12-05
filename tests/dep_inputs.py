@@ -106,14 +106,18 @@ class DepInputs:
         self.metadata_patches.setattr(subprocess.Popen, "__init__", start)
 
     def metadata(self, operation: Callable[..., object], path: object, *args: object, **options: object) -> object:
-        if isinstance(path, (str, bytes, os.PathLike)) and os.fsdecode(path).endswith((".py", ".pyc")):
-            return operation(path, *args, **options)
+        source = isinstance(path, (str, bytes, os.PathLike)) and os.fsdecode(path).endswith((".py", ".pyc"))
         result = None
         try:
             result = operation(path, *args, **options)
         finally:
             if not (
-                isinstance(result, os.stat_result) and stat.S_ISDIR(result.st_mode) and options.get("dir_fd") is None
+                source
+                and result is not None
+                and result is not False
+                or isinstance(result, os.stat_result)
+                and stat.S_ISDIR(result.st_mode)
+                and options.get("dir_fd") is None
             ):
                 frame = sys._getframe(1)
                 while frame is not None and frame.f_code.co_filename.endswith(
@@ -128,7 +132,7 @@ class DepInputs:
                     if options.get("dir_fd") is not None:
                         self.escape(self.current[1], "metadata.dir_fd", frame)
                     else:
-                        self.read(path, None, frame)
+                        self.read(path, None, frame, result is not None and result is not False)
         return result
 
     def site_file(self) -> Path:
@@ -193,7 +197,7 @@ class DepInputs:
         elif event in ESCAPES and (self.current is not self.shared or self.collecting):
             self.escape(self.current[1], event, sys._getframe(1), args)
 
-    def read(self, path: object, mode: object, frame: FrameType | None) -> None:
+    def read(self, path: object, mode: object, frame: FrameType | None, available: bool | None = None) -> None:
         test = self.current
         if isinstance(path, os.PathLike):
             path = os.fspath(path)
@@ -206,7 +210,13 @@ class DepInputs:
                 return
             if digesting(frame):
                 return
-            if opened.endswith(".py") and (test is self.shared or loading(frame)):
+            if opened.endswith((".py", ".pyc")) and loading(frame):
+                return
+            if opened.startswith(self.roots) and (
+                available is False or available is None and not os.path.exists(opened)
+            ):
+                self.escape(test[1], "read.failed", frame)
+            if opened.endswith(".py") and test is self.shared:
                 return
             owner = None
             if self.collecting and opened.startswith(self.roots) and not opened.endswith((".py", ".pyc")):
