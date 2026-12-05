@@ -85,8 +85,8 @@ def _legacy(action: list[str], folder: Path, environ: dict) -> tuple[list[str], 
 
 def start(folder: Path, environ: dict = os.environ, run: Run = subprocess.run) -> str:
     """Pull the service image, then bring the service up; a failed pull still starts the local image. An adopted stack
-    pulls every service on the shared swarm image, then brings api and controller up after swarm, so none keeps the
-    image it was created from; their failure is reported on standard error and never fails the ledger start."""
+    pulls every service on the shared swarm image, then brings api and controller up after swarm; their failure is
+    reported on standard error and never fails the ledger start."""
     _compose(["pull"], folder, environ, run, IMAGE_SERVICES)
     if error := _compose(["up", "-d"], folder, environ, run):
         return error
