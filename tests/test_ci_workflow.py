@@ -1011,11 +1011,11 @@ def test_shards_wait_only_on_the_durations_lookup() -> None:
     jobs = _workflow()["jobs"]
     assert "already-tested" not in jobs
     assert jobs["split"]["needs"] in (
-        ["durations", "select", "reuse", "admission"],
-        ["select", "reuse", "admission"],
-        ["test-count", "select", "reuse", "admission"],
+        ["durations", "select", "reuse", "admission", "queue-order"],
+        ["select", "reuse", "admission", "queue-order"],
+        ["test-count", "select", "reuse", "admission", "queue-order"],
     )
-    assert jobs["unit"]["needs"] == ["split", "select", "reuse", "admission", "lab-authority"]
+    assert jobs["unit"]["needs"] == ["split", "select", "reuse", "admission", "lab-authority", "queue-order"]
     assert jobs["lint"]["needs"] in (["reuse"], ["reuse", "admission"], ["reuse", "admission", "lab-verdict"])
 
 
@@ -1954,12 +1954,12 @@ def test_the_nats_wait_stops_at_once_when_the_background_download_died_without_a
     assert not (tmp_path / "path").exists()
 
 
-def test_every_shard_records_the_hash_of_the_durations_it_splits_on():
+def test_every_shard_records_the_hash_of_the_durations_it_splits_on() -> None:
     jobs = _workflow()["jobs"]
     adopt = next(s for s in jobs["split"]["steps"] if s.get("name") == "Adopt latest dev durations")
     upload = next(s for s in jobs["split"]["steps"] if s.get("name") == "Upload the chosen durations")
     assert " --hash durations.sha256 " in adopt["run"]
-    assert upload["with"]["path"].split() == [".test_durations", "durations.sha256"]
+    assert upload["with"]["path"].split() == [".test_durations", "durations.sha256", "queue-plan.txt"]
     assert upload["with"]["include-hidden-files"] is True
     _, download = _unit_step_index(lambda s: s.get("name") == "Download the durations this run splits on")
     assert download["with"] == {

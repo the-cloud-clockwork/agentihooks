@@ -1,0 +1,12 @@
+{
+  "id": "proofs-shallow-checkout-without-base",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-proof-checkout-shallow",
+  "behaviour": "Focused tests and tests docker proofs fetch one commit unless full history is requested. After the path check they print the shallow state and the full history input, and fetch every head with full history when a selected test file calls git show, merge-base, log, rev-list, cat-file or blame; otherwise they name the opt in. Coverage carry checks out full history. Operations receipts keeps full head history, the operations CPU head fetches one commit, and both keep their independent base trees.",
+  "seam": "Proofs workflow dispatch input, job environments and checkout steps",
+  "tests": [
+    "tests/test_ci_proofs.py::test_focused_proofs_check_out_shallow_unless_they_compare_history",
+    "tests/test_ci_proofs.py::test_history_proofs_keep_their_pinned_coverage_and_operations_base_trees",
+    "tests/test_ci_proofs.py::test_focused_proofs_fetch_full_history_only_for_selected_tests_that_read_it"
+  ]
+}

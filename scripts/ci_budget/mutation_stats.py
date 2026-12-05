@@ -4,6 +4,7 @@ import re
 import statistics
 import zipfile
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,8 @@ COLLECTION = {
     "Collect every stats part as a parallel process": "inline",
 }
 COUNTS = re.compile(r"Mutation stats cache: reused (\d+) test files; collect (\d+)")
+PHASES = re.compile(r"Mutation stats phase: ([a-z ]+) (\d+\.\d+) s")
+PARTS = re.compile(r"Mutation stats part: (\d+) of (\d+)")
 CATEGORIES = {
     "checkout": ("checkout", "Check out", "workflow revision", "protected grader"),
     "python": ("setup-python", "setup-uv"),
@@ -36,6 +39,21 @@ def step_category(name: str) -> str:
     return next((category for category, names in CATEGORIES.items() if any(value in name for value in names)), "other")
 
 
+def phase_seconds(log: str, route: str) -> dict[str, float]:
+    parts: list[dict[str, Decimal]] = [{}]
+    for line in log.splitlines():
+        if PARTS.search(line):
+            parts.append({})
+        for name, seconds in PHASES.findall(line):
+            parts[-1][name] = parts[-1].get(name, Decimal()) + Decimal(seconds)
+    phases: dict[str, list[Decimal]] = {}
+    for totals in parts:
+        for name, total in totals.items():
+            phases.setdefault(name, []).append(total)
+    parallel = route == "inline" and len(parts) > 2
+    return {name: float(max(values) if parallel else sum(values)) for name, values in phases.items()}
+
+
 def timing_row(job: dict[str, Any], log: str | None) -> tuple[dict[str, Any], str]:
     if job["status"] != "completed" or job["conclusion"] != "success":
         return {}, job.get("conclusion") or "incomplete"
@@ -47,9 +65,11 @@ def timing_row(job: dict[str, Any], log: str | None) -> tuple[dict[str, Any], st
     if log is None:
         return {}, "missing logs"
     counts = [(int(reused), int(collected)) for reused, collected in COUNTS.findall(log)]
-    if not counts:
+    route = COLLECTION[active[0]["name"]]
+    phases = phase_seconds(log, route)
+    if not counts and not (route == "inline" and PARTS.findall(log) == [("1", "1")] and "test run" in phases):
         return {}, "missing selection counts"
-    if not any(reused + collected for reused, collected in counts):
+    if counts and not any(reused + collected for reused, collected in counts):
         return {}, "empty"
     start, end = job["started_at"], job["completed_at"]
     wall = elapsed(start, end)
@@ -74,14 +94,18 @@ def timing_row(job: dict[str, Any], log: str | None) -> tuple[dict[str, Any], st
         "job_id": job["id"],
         "run_id": job["run_id"],
         "attempt": job["run_attempt"],
-        "route": COLLECTION[active[0]["name"]],
+        "route": route,
         "labels": job["labels"],
         "wall_seconds": wall,
         "queue_seconds": elapsed(job["created_at"], start) if job.get("created_at") else None,
         "steps_seconds": durations,
         "residual_seconds": wall - sum(durations.values()),
-        "internal_collection_seconds": None,
-        "selectors": {"reused": sum(value[0] for value in counts), "collected": sum(value[1] for value in counts)},
+        "internal_collection_seconds": phases or None,
+        "selectors": (
+            {"reused": sum(value[0] for value in counts), "collected": sum(value[1] for value in counts)}
+            if counts
+            else None
+        ),
     }, ""
 
 

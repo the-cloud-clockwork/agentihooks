@@ -2032,6 +2032,8 @@ gh workflow run proofs.yml \
   -f tests='tests/test_ci_proofs.py'
 ```
 
+The `tests` and `tests-docker` proofs fetch one commit by default. After the path check they print the shallow state and the `full_history` input; when a selected test file calls `git show`, `merge-base`, `log`, `rev-list`, `cat-file` or `blame`, they fetch every branch with full history before installing dependencies. Add `-f full_history=true` to fetch full history at checkout, for tests that read history through a helper module. The `coverage-carry` proof checks out full history, and its replay fetches its pinned baseline by revision because that commit is on no branch.
+
 For browser tests, add `-f browser=true` to install Chromium before pytest. Missing requested files fail by default; `-f existing_only=true` explicitly skips missing files with warnings, but still fails if none exist. Give paths on one line without `..`. The job uses Python 3.12 and has a fifteen minute timeout. Keep the selection focused; the CPU cap does not extend that deadline.
 
 ### Automatic worker selection
@@ -2571,9 +2573,10 @@ these are independent medians and must not be added to reproduce the job median.
 
 Installation ranges from 6 to 11 seconds and cache restore from 12 to 19 seconds.
 The cache logs count selectors, despite calling them test files: these runs
-collect 2474, 2806 and 795 selectors and reuse none. Buffered output cannot split
-internal collection phases. The earlier 185 second collection lead for the third
-run is refuted by its complete step timestamps: the maximum is 165 seconds.
+collect 2474, 2806 and 795 selectors and reuse none. These runs predate the
+phase lines, so their buffered output cannot split internal collection phases.
+The earlier 185 second collection lead for the third run is refuted by its
+complete step timestamps: the maximum is 165 seconds.
 
 ### Measured source changes
 
@@ -2603,6 +2606,8 @@ python -m pytest tests/mutation_stats_probe.py -n 0 -s --tb=short
 
 The before leg selects the runner and two YAML setup files from merge base
 `a6de7227f`; the after leg selects them from the graded head through the same step.
+The step fails the before leg when its merge base holds the same three files as
+HEAD, so a dispatch on a branch that already carries the change reports no pair.
 Every other collector module retains its hash. The source under mutation is the
 unchanged `ci_gate_queue.normalize`, with SHA256
 `a92fbb9c7824247217add47dc241578f870af74b426341905f3824acb601e4ca`.
@@ -2680,9 +2685,19 @@ python -m scripts.ci_budget.mutation_stats --jobs jobs.json --logs logs.zip
 ```
 
 The report requires complete unique job metadata, a single archived run attempt,
-valid timestamps and collection logs. It normalizes Actions nested job names,
-keeps variants and routes separate, records exclusions and leaves residual time
-unattributed. Raw pages, logs, manifests, complete part records and the exact
-semantic comparison command and output remain in the task proof folder. No pool
+valid timestamps and collection logs. A collection log counts when it prints the
+stats cache count line or, on the single part inline route that runs without the
+stats cache, the `Mutation stats part: 1 of 1` line and the `test run` phase
+line; that row leaves `selectors` null. `internal_collection_seconds` holds
+seconds per phase, null when the log prints no `Mutation stats phase:` line.
+Each `Mutation stats part:` line starts a part, and a part sums its own phase
+lines. An inline job with more than one part runs them in parallel inside the
+collection step, so each phase reports the longest time one part spent in it
+and stays within that step; the maxima of different phases can come from
+different parts. Every other job, a matrix job or an inline job with one part,
+reports the plain sum. It normalizes Actions nested job names, keeps variants
+and routes separate, records exclusions and leaves residual time unattributed.
+Raw pages, logs, manifests, complete part records and the exact semantic
+comparison command and output remain in the task proof folder. No pool
 expansion, test narrowing, statistics schema change or weakened verdict supplies
 the measured reduction.

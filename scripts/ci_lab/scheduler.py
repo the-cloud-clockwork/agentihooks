@@ -4,7 +4,8 @@ One pass reads new head events, admits trusted actors, holds each lane through i
 none), expands a head into units per gate from the git mirror, answers units from the verdict store, enqueues the
 misses, reaps expired leases (one requeue, then lost), collects finished jobs into the store, folds each gate's units
 and then the gates by the tier's `Gate — Required` rules, and moves the check runs: queued on receipt, in_progress on
-the first unit, completed on the last. A grade's state is the JSON document at `agentihooks-ci:grade:<run>`.
+the first unit, completed on the last. A grade's state is the hash at `agentihooks-ci:grade:<run>`, a field per key and
+per unit, so a save writes only the fields that changed.
 
 A newer head of a lane drops the older head's pending units, carries its leased and finished jobs and cancels its
 checks; a push grade of a tree a merge group grade passed carries that grade's gates. A head or lane the control
@@ -49,6 +50,7 @@ from scripts.ci_lab import (
     git_auth,
     interaction,
     lease_api,
+    memory_sink,
     merges,
     metrics,
     open_pulls,
@@ -81,6 +83,7 @@ from scripts.ci_mutation import scope
 from scripts.ci_runner_trust import ACTORS, validate_actors
 from scripts.events.bus import Consumer, Delivery
 from scripts.github_app import GitAuthRefused, GitHubAppAuth
+from scripts.scheduler.process_interval import Interval
 from scripts.swarm import metrics_outbox
 
 __all__ = [
@@ -543,10 +546,59 @@ class State:
     unmerged: int = 0
 
 
-def _parse(raw: str | bytes) -> State:
-    """Read a grade state document, without the batch manifest a slot stored before manifests moved to the object
-    store."""
-    data = json.loads(raw)
+UNIT_FIELD = "unit:"
+StoredGrade = str | bytes | Mapping[str, str]
+
+
+def grade_fields(document: Mapping[str, Any]) -> dict[str, str]:
+    """Return the hash fields that store a grade state document: each top level key's JSON value, the unit refs in
+    order under `units`, and each unit slot's JSON under `unit:<ref>`."""
+    units = document["units"]
+    fields = {key: json.dumps(value) for key, value in {**document, "units": list(units)}.items()}
+    fields.update({UNIT_FIELD + ref: json.dumps(slot) for ref, slot in units.items()})
+    return fields
+
+
+def grade_document(stored: StoredGrade) -> dict[str, Any]:
+    """Return the state document a stored grade holds: a JSON string written whole, or the hash fields of grade_fields
+    with the units in the order the `units` field names, whatever order the hash returns its fields in."""
+    if isinstance(stored, str | bytes):
+        return json.loads(stored)
+    document = {key: json.loads(value) for key, value in stored.items() if not key.startswith(UNIT_FIELD)}
+    document["units"] = {ref: json.loads(stored[UNIT_FIELD + ref]) for ref in document["units"]}
+    return document
+
+
+def stored_grade(client: Any, key: str) -> StoredGrade | None:
+    """Return the grade stored at key as Redis holds it: its hash fields, a JSON string written whole, which answers
+    HGETALL with a wrong type error and is read with GET, or None for no grade; any other error is raised."""
+    from redis.exceptions import ResponseError
+
+    try:
+        return client.hgetall(key) or None
+    except ResponseError as error:
+        if not str(error).startswith("WRONGTYPE"):
+            raise
+        return client.get(key)
+
+
+def stage_fields(pipe: Any, key: str, stored: StoredGrade | None, fields: Mapping[str, str]) -> None:
+    """Queue the writes that leave key holding exactly fields: the fields whose value differs from the stored one and
+    the removal of stored fields no longer held, or, for a grade stored as one JSON string, its deletion and every
+    field."""
+    held = stored if isinstance(stored, Mapping) else dict[str, str]()
+    if isinstance(stored, str | bytes):
+        pipe.delete(key)
+    if changed := {name: value for name, value in fields.items() if held.get(name) != value}:
+        pipe.hset(key, mapping=changed)
+    if gone := [name for name in held if name not in fields]:
+        pipe.hdel(key, *gone)
+
+
+def _parse(raw: StoredGrade) -> State:
+    """Read a stored grade state, its hash fields or a JSON string written whole, without the batch manifest a slot
+    stored before manifests moved to the object store."""
+    data = grade_document(raw)
     data["flags"] = Flags(**data["flags"])
     if "required" not in data:
         data["required"] = (
@@ -570,7 +622,7 @@ class _Demand:
     jobs: tuple[str, ...]
 
 
-def _grade_demand(raw: str | bytes) -> _Demand:
+def _grade_demand(raw: StoredGrade) -> _Demand:
     state = _parse(raw)
     jobs = tuple(slot.job for slot in state.units.values() if slot.job)
     return _Demand(state.tier, len(state.units) - len(jobs), jobs)
@@ -592,19 +644,21 @@ def _records(client: Any, runs: Sequence[str]) -> list[str | None]:
     return [record for (record,) in pipe.execute()]
 
 
-def _document(client: Any, run: str) -> str | None:
-    """Return a grade's stored state document, or None for a run with none."""
-    return client.get(GRADES + run)
+def _document(client: Any, run: str) -> StoredGrade | None:
+    """Return a grade's stored state, its hash fields or a JSON string written whole, or None for a run with none."""
+    return stored_grade(client, GRADES + run)
 
 
 def stage_grade(pipe: Any, document: dict[str, Any]) -> int | None:
-    """Queue, on a pipeline watching the grade's key, one transaction storing the grade document and, while the grade
-    is live, its next revision and the demand record of that revision, or for a closed grade the removal of both, and
-    return the revision it stores, None for a closed grade."""
+    """Queue, on a pipeline watching the grade's key, one transaction storing the grade document as the fields of
+    grade_fields, writing only those that differ from the fields the key holds, and, while the grade is live, its next
+    revision and the demand record of that revision, or for a closed grade the removal of both, and return the
+    revision it stores, None for a closed grade."""
     run = document["run"]
+    stored = stored_grade(pipe, GRADES + run)
     revision = None if document.get("conclusion") else int(pipe.hget(REVISIONS, run) or 0) + 1
     pipe.multi()
-    pipe.set(GRADES + run, json.dumps(document))
+    stage_fields(pipe, GRADES + run, stored, grade_fields(document))
     if revision is None:
         pipe.hdel(REVISIONS, run)
         pipe.hdel(RECORDS, run)
@@ -897,7 +951,7 @@ class Scheduler:
 
     def grade(self, run: str) -> State | None:
         """Return a grade's state, or None for an unknown run."""
-        raw = self.client.get(GRADES + run)
+        raw = stored_grade(self.client, GRADES + run)
         return None if raw is None else _parse(raw)
 
     def load(self, now_ms: int) -> Load:
@@ -1404,10 +1458,10 @@ class Scheduler:
             self.client.hdel(ORIGINS, run)
         origins = {run: origin for run, origin in recorded.items() if run in live}
         for run in sorted(live - recorded.keys()):
-            raw = self.client.get(GRADES + run)
+            raw = stored_grade(self.client, GRADES + run)
             if raw is None:
                 continue
-            grade = json.loads(raw)
+            grade = grade_document(raw)
             origin = _origin(grade["tier"], grade["repo"], grade["head"], grade.get("ref", ""))
             self.client.hset(ORIGINS, run, origin)
             origins[run] = json.loads(origin)
@@ -1811,7 +1865,7 @@ class Scheduler:
         quiet = self._quiets.get(run)
         if quiet is not None and quiet.revision and self._settled(quiet, now_ms):
             return []
-        raw = self.client.get(GRADES + run)
+        raw = stored_grade(self.client, GRADES + run)
         if raw is None:
             self._drop(run)
             return [f"forgot {run}"]
@@ -1843,7 +1897,7 @@ class Scheduler:
             graded = {"class": CLASSES[state.tier], "conclusion": state.conclusion}
             self.registry.inc(contract.HEADS_GRADED_TOTAL, 1.0, graded)
             actions.append(f"completed {run} {state.conclusion}")
-        if quiet is None or not quiet.revision or json.dumps(asdict(state)) != raw:
+        if quiet is None or not quiet.revision or grade_fields(asdict(state)) != raw:
             self._keep(state)
         return actions
 
@@ -2595,19 +2649,32 @@ class MirrorExpander:
 
 
 class _Unshipped(metrics.Sink):
-    """The table sink of the scheduler's shadow recorder: the scheduler runs no metrics outbox, so lab_shadow table rows
-    are dropped while each shadow row still lands in Redis and the object store."""
+    """The table sink of the scheduler's shadow recorder when the environment names no metrics writer: lab_shadow
+    table rows are dropped while each shadow row still lands in Redis and the object store."""
 
     def append(self, table: metrics_outbox.Table, rows: list[dict[str, object]]) -> None:
         """Drop the rows."""
 
 
+def _table_sink(environ: Mapping[str, str]) -> metrics.Sink:
+    """Return the table sink of the scheduler's shadow recorder: a memory sink posting to the ClickHouse metrics writer
+    the environment names, flushed every `memory_sink.FLUSH_S` seconds on its own interval thread, or one dropping the
+    rows when the environment names no writer."""
+    found = metrics_outbox.settings(environ)  # pyright: ignore[reportUnknownMemberType]
+    if found is None:
+        return _Unshipped()
+    sink = memory_sink.MemorySink(found)
+    Interval(sink.flush, every=memory_sink.FLUSH_S).start()
+    return sink
+
+
 def _shadow_observer(
-    scheduler: Scheduler, sources: shadow.Sources, repository: str
+    scheduler: Scheduler, sources: shadow.Sources, repository: str, sink: metrics.Sink
 ) -> Callable[[Mapping[str, Any]], None]:
     """Return the observer that folds each completed check of the repository into a shadow recorder on the
-    scheduler's Redis, objects and registry; a check of another repository is left unrecorded."""
-    recorder = shadow.Shadow(scheduler.client, scheduler.objects, _Unshipped(), scheduler.registry, sources)
+    scheduler's Redis, objects and registry, writing its lab_shadow rows to sink; a check of another repository is
+    left unrecorded."""
+    recorder = shadow.Shadow(scheduler.client, scheduler.objects, sink, scheduler.registry, sources)
     compared = _slug(repository).removesuffix(".git")
 
     def observe(check: Mapping[str, Any]) -> None:
@@ -2621,8 +2688,9 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
     """Return the service's scheduler over its clients, trusting the runner trust list of the
     repository's dev, serving the repositories the environment lists or else that one repository, its mirrors
     falling back to the lab remote the environment names. Once `AGENTIHOOKS_LAB_APP` names the lab's GitHub App, its
-    bus inbox hands each completed check of the repository to a shadow recorder on the scheduler's registry; without
-    it completed checks are acknowledged unrecorded."""
+    bus inbox hands each completed check of the repository to a shadow recorder on the scheduler's registry, whose
+    lab_shadow rows reach the ClickHouse metrics writer the environment names; without it completed checks are
+    acknowledged unrecorded."""
     toolchain = Toolchain(sys.version.split()[0], {}, "", "", environ.get(IMAGE, ""), {})
     node, root = Path(environ[contract.GIT_MIRROR]), Path(environ[MIRROR_STORE])
     credentials: dict[str, GitHubAppAuth] = {}
@@ -2666,7 +2734,7 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
     app = environ.get(shadow_report.LAB_APP)
     if app:
         sources = shadow.Sources(expander.static_jobs(repository), app)
-        inbox.observe = _shadow_observer(scheduler, sources, repository)
+        inbox.observe = _shadow_observer(scheduler, sources, repository, _table_sink(environ))
     return scheduler
 
 

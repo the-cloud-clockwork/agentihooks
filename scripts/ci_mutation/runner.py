@@ -19,7 +19,7 @@ from scripts.ci_mutation.mutant_shards import holds, split_names, unit_cost
 from scripts.ci_mutation.probe import mark_probe_results, probe_results
 from scripts.ci_mutation.report import evaluate, survivor_text
 from scripts.ci_mutation.scope import select_tests
-from scripts.ci_mutation.stats import SharedStats, load_parts, stats_key
+from scripts.ci_mutation.stats import SharedStats, stats_key, write_shared
 from scripts.ci_mutation.stats_cache import PHASE, phase
 
 IDENTITY = "scripts/ci_mutation/identity.py"
@@ -372,13 +372,13 @@ def mutate_files(
             phase("workspace preparation", started)
             stats_args = ["collect", str(stats.folder / f"part-{stats.part[0]}.json"), key, *map(str, stats.part)]
         else:
-            results, reason = load_parts(stats.folder, key)
-            if reason:
+            shared = work / "shared-stats.json"
+            if reason := write_shared(stats.folder, key, shared):
                 return {}, reason
             if reason := seed_measured_shard(stats, key, work):
+                shared.unlink()
                 return {}, reason
-            (work / "shared-stats.json").write_text(json.dumps(results))
-            stats_args = ["reuse", str(work / "shared-stats.json")]
+            stats_args = ["reuse", str(shared)]
     status = run_process(
         [sys.executable, "-m", "scripts.ci_mutation.selection", str(selection), *shard_args, *stats_args],
         work,
