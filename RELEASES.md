@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1388 · 2026-12-05
+
+### 2026-12-04 · 9b3d8d8e2dbe · #15020 · @nestorcolt
+
+**Apply merge groups admission to every enqueue path**
+
+This change moves merge-group admission into a single shared guard that every enqueue path now passes through, instead of each caller mutating queue state directly. Previously, some callers bypassed the ready-pass hold, letting parallel groups split runners and stall the head group; now all paths, including adapter and hive callers, go through the same check-and-wait-or-queue logic, with a dedicated exception preserving priority restoration behavior. This closes a direct-mutation gap that risked false capacity, lost transport semantics, or discarded recovery entries, while leaving ruleset build counts, target ordering, and running-group preservation untouched.
+
 ## v2.17.1386 · 2026-12-04
 
 ### 2026-12-04 · f5ea44a7307f · #14984 · @nestorcolt
