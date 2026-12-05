@@ -12,6 +12,21 @@
     "tests/test_ci_execution_transfer.py::test_pattern_download_keeps_its_bounded_fetch",
     "tests/test_ci_execution_transfer.py::test_retry_cache_restores_one_exact_key_three_times",
     "tests/test_ci_execution_transfer.py::test_browser_cache_saves_only_after_a_dev_push_miss",
-    "tests/test_ci_execution_transfer.py::test_input_key_lookup_and_test_env_key_read_the_workspace_root"
+    "tests/test_ci_execution_transfer.py::test_input_key_lookup_and_test_env_key_read_the_workspace_root",
+    "tests/test_ci_execution_transfer.py::test_native_transfers_render_with_their_inputs",
+    "tests/test_ci_execution_transfer.py::test_reused_composites_render_from_the_protected_checkout",
+    "tests/test_ci_execution_transfer.py::test_downloads_read_only_this_run",
+    "tests/test_ci_execution_transfer.py::test_artifact_names_are_protected_literals",
+    "tests/test_ci_execution_transfer.py::test_uploads_keep_a_declared_bounded_retention",
+    "tests/test_ci_execution_transfer.py::test_transfer_inputs_are_closed",
+    "tests/test_ci_execution_transfer.py::test_transfers_land_inside_the_execution_root",
+    "tests/test_ci_execution_transfer.py::test_transfers_read_and_restore_inside_the_execution_root",
+    "tests/test_ci_execution_transfer.py::test_retry_budgets_stay_inside_the_composite_bounds",
+    "tests/test_ci_execution_transfer.py::test_composites_bound_to_the_workspace_root_are_refused",
+    "tests/test_ci_execution_transfer.py::test_cache_keys_read_protected_values_only",
+    "tests/test_ci_execution_transfer.py::test_restore_keys_stay_prefixes_of_their_key",
+    "tests/test_ci_execution_transfer.py::test_transfer_composites_run_only_from_the_protected_checkout",
+    "tests/test_ci_execution_transfer.py::test_transfers_recipe_round_trips_bytes_through_native_actions",
+    "tests/test_ci_execution_transfer.py::test_transfers_recipe_plants_are_red"
   ]
 }

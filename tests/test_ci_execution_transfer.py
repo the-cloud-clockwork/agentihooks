@@ -5,6 +5,11 @@ from typing import Any
 import pytest
 import yaml
 
+from scripts import ci_branch_lanes, ci_runner_classes, ci_runner_trust
+from scripts.ci_executor import ActionStep, CheckoutStep, Recipe, Revision, RunStep, candidate_contract, is_candidate
+from scripts.ci_executor.steps import render_steps
+from scripts.ci_executor.transfer import ROOTED, check
+
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,6 +51,12 @@ COMPOSITES: dict[str, tuple[dict[str, tuple[bool, object]], list[str]]] = {
     "input-key/save": ({"key": (True, None)}, [SAVE]),
     "test-env-key": ({"python-version": (True, None)}, []),
 }
+PROTECTED = CheckoutStep(
+    Revision.PROTECTED, "protected", {"sparse-checkout": ".github/actions", "sparse-checkout-cone-mode": False}
+)
+KEY = "executor-${{ runner.os }}-${{ github.run_id }}"
+REPORT: dict[str, Any] = {"name": "report", "path": "source/report", "retention-days": 7}
+TRANSFER = "executor-transfer-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}"
 
 
 def _action(name: str) -> dict[str, Any]:
@@ -54,6 +65,18 @@ def _action(name: str) -> dict[str, Any]:
 
 def _steps(name: str) -> list[dict[str, Any]]:
     return _action(name)["runs"]["steps"]
+
+
+def _composite(name: str, inputs: dict[str, Any]) -> ActionStep:
+    return ActionStep(f"./.github/actions/{name}", inputs, Revision.PROTECTED, "protected")
+
+
+def _render(*steps: ActionStep | CheckoutStep | RunStep) -> list[dict[str, Any]]:
+    return render_steps(Recipe("reviewed", (PROTECTED, *steps)))
+
+
+def _transfers(contract: dict[str, Any], uses: str) -> dict[str, Any]:
+    return next(step for step in contract["jobs"]["execute_transfers"]["steps"] if step.get("uses") == uses)
 
 
 @pytest.mark.feature("protected-execution-artifact-cache")
@@ -143,3 +166,308 @@ def test_input_key_lookup_and_test_env_key_read_the_workspace_root() -> None:
         ".github/test-requirements.lock",
     ]
     assert not any(path.startswith("source/") for path in paths)
+
+
+@pytest.mark.feature("protected-execution-artifact-cache")
+@pytest.mark.parametrize(
+    ("uses", "inputs"),
+    [
+        (
+            UPLOAD,
+            REPORT
+            | {
+                "path": "source/report\n!source/report/skip",
+                "include-hidden-files": True,
+                "if-no-files-found": "error",
+                "overwrite": True,
+            },
+        ),
+        (UPLOAD, REPORT | {"retention-days": 1}),
+        (UPLOAD, REPORT | {"retention-days": 90}),
+        (DOWNLOAD, {"name": "report", "path": "source/received"}),
+        (DOWNLOAD, {"pattern": "report-*", "path": "source/received", "merge-multiple": True}),
+        (
+            RESTORE,
+            {
+                "key": KEY,
+                "path": "source/.venv",
+                "restore-keys": "executor-${{ runner.os }}-",
+                "lookup-only": True,
+                "fail-on-cache-miss": False,
+            },
+        ),
+        (SAVE, {"key": KEY + "-${{ hashFiles('source/uv.lock', 'source/pyproject.toml') }}", "path": "source/.venv"}),
+    ],
+)
+def test_native_transfers_render_with_their_inputs(uses: str, inputs: dict[str, Any]) -> None:
+    assert _render(ActionStep(uses, inputs))[-1] == {"uses": uses, "with": inputs}
+
+
+@pytest.mark.feature("protected-execution-artifact-cache")
+@pytest.mark.parametrize(
+    ("name", "inputs"),
+    [
+        (
+            "retry-upload",
+            REPORT
+            | {
+                "retention-days": 14,
+                "include-hidden-files": True,
+                "if-no-files-found": "ignore",
+                "attempt-seconds": 120,
+                "settle-seconds": 60,
+                "after-cancel": True,
+            },
+        ),
+        ("retry-download", {"name": "report", "path": "source/received", "verify": "test -s received/report.json"}),
+        ("pattern-download", {"pattern": "leaks-*\nreport", "path": "source/received", "separate": True}),
+        ("retry-cache", {"key": KEY, "path": "source/baseline", "fail-on-cache-miss": True}),
+        ("browser-cache", {}),
+        ("input-key/save", {"key": KEY}),
+    ],
+)
+def test_reused_composites_render_from_the_protected_checkout(name: str, inputs: dict[str, Any]) -> None:
+    assert _render(_composite(name, inputs))[-1] == {"uses": f"./protected/.github/actions/{name}", "with": inputs}
+
+
+@pytest.mark.feature("protected-execution-artifact-cache")
+@pytest.mark.parametrize(
+    "selection",
+    [
+        {"run-id": "4711"},
+        {"run-id": "${{ inputs.run }}"},
+        {"repository": "the-cloud-clockwork/agentibrain-kernel"},
+        {"github-token": "${{ github.token }}"},
+        {"artifact-ids": "1"},
+    ],
+)
+def test_downloads_read_only_this_run(selection: dict[str, Any]) -> None:
+    with pytest.raises(ValueError):
+        _render(ActionStep(DOWNLOAD, {"name": "report", "path": "source/received"} | selection))
+
+
+@pytest.mark.feature("protected-execution-artifact-cache")
+@pytest.mark.parametrize("name", ["", "${{ inputs.name }}", "report/../x", "-report", "r" * 101, 7])
+def test_artifact_names_are_protected_literals(name: object) -> None:
+    for step in (
+        ActionStep(UPLOAD, REPORT | {"name": name}),
+        _composite("retry-download", {"name": name, "path": "source/received"}),
+        _composite("pattern-download", {"pattern": name, "path": "source/received"}),
+    ):
+        with pytest.raises(ValueError):
+            _render(step)
+
+
+@pytest.mark.feature("protected-execution-artifact-cache")
+@pytest.mark.parametrize("retention", [None, 0, 91, "7", True, 7.0])
+def test_uploads_keep_a_declared_bounded_retention(retention: object) -> None:
+    inputs = {key: value for key, value in REPORT.items() if key != "retention-days"}
+    if retention is not None:
+        inputs["retention-days"] = retention
+    for step in (ActionStep(UPLOAD, inputs), _composite("retry-upload", inputs)):
+        with pytest.raises(ValueError):
+            _render(step)
+
+
+@pytest.mark.feature("protected-execution-artifact-cache")
+@pytest.mark.parametrize(
+    ("name", "inputs"),
+    [
+        (
+            "retry-download",
+            {
+                "name": "report",
+                "path": "source/received",
+                "client-id": "${{ secrets.TCC_CI_CLIENT_ID }}",
+                "private-key": "${{ secrets.TCC_CI_APP_PRIVATE_KEY }}",
+            },
+        ),
+        ("retry-download", {"name": "report"}),
+        ("retry-download", {"name": "report", "path": "source/received", "verify": "test -s ${{ inputs.file }}"}),
+        ("browser-cache", {"path": "source"}),
+        ("retry-cache", {"key": KEY, "path": "source/baseline"}),
+        ("pattern-download", {"pattern": "report", "path": "source/received", "layout": "flat"}),
+        ("retry-upload", REPORT | {"if-no-files-found": "fail"}),
+        ("retry-upload", REPORT | {"include-hidden-files": "true"}),
+    ],
+)
+def test_transfer_inputs_are_closed(name: str, inputs: dict[str, Any]) -> None:
+    with pytest.raises(ValueError):
+        _render(_composite(name, inputs))
+
+
+@pytest.mark.feature("protected-execution-artifact-cache")
+@pytest.mark.parametrize(
+    "path",
+    [
+        "",
+        ".",
+        "source/",
+        "protected",
+        "protected/.github/actions",
+        "policy",
+        "source/../protected",
+        "/tmp/received",
+        "~/received",
+        "${{ runner.temp }}/received",
+        "${{ github.workspace }}",
+        "source/*",
+    ],
+)
+def test_transfers_land_inside_the_execution_root(path: str) -> None:
+    for step in (
+        ActionStep(DOWNLOAD, {"name": "report", "path": path}),
+        _composite("retry-download", {"name": "report", "path": path}),
+        _composite("pattern-download", {"pattern": "report", "path": path}),
+    ):
+        with pytest.raises(ValueError):
+            _render(step)
+
+
+@pytest.mark.feature("protected-execution-artifact-cache")
+@pytest.mark.parametrize(
+    "path",
+    ["protected/.github/actions", "!protected", "policy", "source/../protected", "~/.cache/uv", "source/a\n/tmp/b"],
+)
+def test_transfers_read_and_restore_inside_the_execution_root(path: str) -> None:
+    for step in (
+        ActionStep(UPLOAD, REPORT | {"path": path}),
+        ActionStep(RESTORE, {"key": KEY, "path": path}),
+        ActionStep(SAVE, {"key": KEY, "path": path}),
+        _composite("retry-cache", {"key": KEY, "path": path, "fail-on-cache-miss": False}),
+    ):
+        with pytest.raises(ValueError):
+            _render(step)
+
+
+@pytest.mark.feature("protected-execution-artifact-cache")
+@pytest.mark.parametrize(
+    ("budget", "value"),
+    [("attempt-seconds", 121), ("attempt-seconds", 0), ("settle-seconds", 121), ("settle-seconds", "60")],
+)
+def test_retry_budgets_stay_inside_the_composite_bounds(budget: str, value: object) -> None:
+    with pytest.raises(ValueError):
+        _render(_composite("retry-upload", REPORT | {budget: value}))
+
+
+@pytest.mark.feature("protected-execution-artifact-cache")
+@pytest.mark.parametrize(
+    ("name", "inputs"),
+    [
+        ("await-download", {"name": "report"}),
+        ("input-key", {"job": "unit"}),
+        ("test-env-key", {"python-version": "3.12"}),
+    ],
+)
+def test_composites_bound_to_the_workspace_root_are_refused(name: str, inputs: dict[str, Any]) -> None:
+    assert f".github/actions/{name}" in ROOTED
+    with pytest.raises(ValueError):
+        _render(_composite(name, inputs))
+
+
+@pytest.mark.feature("protected-execution-artifact-cache")
+@pytest.mark.parametrize(
+    "key",
+    [
+        "",
+        "${{ runner.os }}-executor",
+        "executor-${{ inputs.key }}",
+        "executor-${{ github.ref }}",
+        "executor-${{ hashFiles('pyproject.toml') }}",
+        "executor-${{ hashFiles('source/../policy') }}",
+        "executor key",
+        "e" * 513,
+    ],
+)
+def test_cache_keys_read_protected_values_only(key: str) -> None:
+    for step in (
+        ActionStep(RESTORE, {"key": key, "path": "source/cache"}),
+        ActionStep(SAVE, {"key": key, "path": "source/cache"}),
+        _composite("retry-cache", {"key": key, "path": "source/cache", "fail-on-cache-miss": True}),
+        _composite("input-key/save", {"key": key}),
+    ):
+        with pytest.raises(ValueError):
+            _render(step)
+
+
+@pytest.mark.feature("protected-execution-artifact-cache")
+@pytest.mark.parametrize("restore", ["other-", "executor-${{ inputs.family }}-", "executor-${{ runner.os }}-\nother-"])
+def test_restore_keys_stay_prefixes_of_their_key(restore: str) -> None:
+    with pytest.raises(ValueError):
+        _render(ActionStep(RESTORE, {"key": KEY, "path": "source/cache", "restore-keys": restore}))
+
+
+@pytest.mark.feature("protected-execution-artifact-cache")
+def test_transfer_composites_run_only_from_the_protected_checkout() -> None:
+    with pytest.raises(ValueError):
+        render_steps(
+            Recipe("reviewed", (ActionStep("./.github/actions/retry-upload", REPORT, Revision.HEAD, "source"),))
+        )
+    with pytest.raises(ValueError):
+        check(".github/actions/retry-cache", {"key": KEY, "path": "source/cache", "fail-on-cache-miss": True}, False)
+    check(".github/actions/zsh", {"version": "any"}, False)
+
+
+@pytest.mark.feature("protected-execution-artifact-cache")
+def test_transfers_recipe_round_trips_bytes_through_native_actions() -> None:
+    steps = candidate_contract()["jobs"]["execute_transfers"]["steps"]
+    assert [step["uses"] for step in steps if "uses" in step] == [
+        "actions/checkout@v4",
+        "actions/checkout@v4",
+        "./protected/.github/actions/retry-upload",
+        "./protected/.github/actions/retry-download",
+        "./protected/.github/actions/pattern-download",
+        DOWNLOAD,
+        "./protected/.github/actions/retry-cache",
+        SAVE,
+        RESTORE,
+        UPLOAD,
+    ]
+    transfers = [step["with"] for step in steps if "uses" in step][2:]
+    assert transfers[0] == {
+        "name": "executor-transfer",
+        "path": "source/transfer",
+        "retention-days": 1,
+        "if-no-files-found": "error",
+    }
+    assert [inputs["path"] for inputs in transfers[1:4]] == ["source/received", "source/patterned", "source/native"]
+    assert transfers[2] == {"pattern": "executor-transfer", "path": "source/patterned", "separate": True}
+    assert {inputs["key"] for inputs in transfers[4:7]} == {TRANSFER}
+    assert {inputs["path"] for inputs in transfers[4:7]} == {"source/cache"}
+    assert [transfers[4]["fail-on-cache-miss"], transfers[6]["fail-on-cache-miss"]] == [False, True]
+    runs = [step["run"] for step in steps if "run" in step]
+    assert "tee transfer/payload > cache/payload" in runs[2]
+    assert runs[3] == "rm -rf cache"
+    assert "cmp transfer/payload" in runs[4]
+    assert steps[-2]["env"] == {"COMMAND": "${{ inputs.command }}"}
+    assert steps[-1] == {
+        "uses": UPLOAD,
+        "with": {
+            "name": "executor-transfer-command",
+            "path": "source/transfer",
+            "retention-days": 1,
+            "if-no-files-found": "warn",
+        },
+    }
+
+
+@pytest.mark.feature("protected-execution-artifact-cache")
+@pytest.mark.parametrize("plant", ["wrong_run", "dropped_retention", "broadened_save", "protected_destination"])
+def test_transfers_recipe_plants_are_red(plant: str) -> None:
+    contract = candidate_contract()
+    if plant == "wrong_run":
+        _transfers(contract, DOWNLOAD)["with"]["run-id"] = "${{ github.event.workflow_run.id }}"
+    elif plant == "dropped_retention":
+        del _transfers(contract, "./protected/.github/actions/retry-upload")["with"]["retention-days"]
+    elif plant == "broadened_save":
+        _transfers(contract, SAVE)["if"] = "${{ always() }}"
+    else:
+        _transfers(contract, "./protected/.github/actions/retry-download")["with"]["path"] = "protected/.github/actions"
+    table = {
+        f"{ci_runner_trust.EXECUTOR_FILE}/{name}": "hosted" if name == "admission" else "admitted"
+        for name in contract["jobs"]
+    }
+    assert not is_candidate(contract)
+    assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: contract})
+    assert ci_runner_classes.check({ci_runner_trust.EXECUTOR_FILE: contract}, table, {})
+    assert not ci_branch_lanes.protected_executor(contract)
