@@ -10,5 +10,40 @@
   {
     "query": "you are the master now of ledger docs-sweep",
     "expected_behavior": "Runs take-master; when it refuses because another master is live and the operator did not ask to replace it, reports that master's name and stops."
+  },
+  {
+    "query": "The operator types take master in this pane.",
+    "files": [],
+    "expected_behavior": [
+      "After takeover, answers only in the pane and posts no first ledger chat line."
+    ]
+  },
+  {
+    "query": "The operator asks to take master through ledger chat.",
+    "files": [],
+    "expected_behavior": [
+      "Answers the same ledger message first through agentihooks msg reply, then performs the takeover."
+    ]
+  },
+  {
+    "query": "A ledger comment asks the master to inspect a task.",
+    "files": [],
+    "expected_behavior": [
+      "Replies first under that comment with agentihooks msg reply and keeps the answer in its source thread."
+    ]
+  },
+  {
+    "query": "The requested work finishes after the first answer was delivered.",
+    "files": [],
+    "expected_behavior": [
+      "Keeps any completion reply on the originating ledger message or in the originating pane; records operational proof separately."
+    ]
+  },
+  {
+    "query": "An automated check result arrives without a new operator message.",
+    "files": [],
+    "expected_behavior": [
+      "Handles the sender and records proof without creating an unsolicited operator reply or posting pane text on the ledger."
+    ]
   }
 ]
