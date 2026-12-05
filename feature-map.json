@@ -18196,7 +18196,8 @@
       "seam": "scripts.hive.daemon.execution_report through HerdrRuntime.live_names and hub Reconciler.poll",
       "tests": [
         "tests/hive/test_managed_report.py::test_only_a_validated_departed_member_of_this_hive_loses_its_live_name",
-        "tests/hive/test_managed_report.py::test_a_departed_managed_member_releases_its_record_task_and_slot_within_two_passes"
+        "tests/hive/test_managed_report.py::test_a_departed_managed_member_releases_its_record_task_and_slot_within_two_passes",
+        "tests/hive/test_managed_report.py::test_a_transport_cannot_remove_a_host_targeted_or_unmanaged_execution"
       ]
     }
   ],

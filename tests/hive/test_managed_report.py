@@ -17,7 +17,7 @@ pytestmark = pytest.mark.feature("hive-departed-managed-name-recovery")
 
 
 @pytest.fixture
-def member(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+def member(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> SimpleNamespace:
     import fakeredis
 
     from scripts import terminate_agent
@@ -34,6 +34,7 @@ def member(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(registry, "show", lambda *args: {"members": members})
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     store.create(SwarmConfig(SLUG, "agentihooks", 1, 0))
+    options = getattr(request, "param", {})
     agent = store.start_execution(
         SLUG,
         AgentRecord(
@@ -43,7 +44,8 @@ def member(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             hive="owning-hive",
             harness="codex",
             seat=f"eng-1@{SLUG}",
-            transport=APP_SERVER_TRANSPORT,
+            transport=options.get("transport", APP_SERVER_TRANSPORT),
+            runtime_target=options.get("target", {}),
             started_at=900_000,
             launched_at=900_000,
         ),
@@ -114,6 +116,25 @@ def test_only_a_validated_departed_member_of_this_hive_loses_its_live_name(
 
     assert (member.agent.name in report["names"]) is kept
     assert live_binding.server_alive(member.bindings.get(SLUG, member.agent.execution_id)) is not False
+
+
+@pytest.mark.parametrize("member", [{"transport": ""}, {"target": {"host_id": "owning-hive"}}], indirect=True)
+def test_a_transport_cannot_remove_a_host_targeted_or_unmanaged_execution(
+    member: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts import terminate_agent
+    from scripts.swarm.pane import PaneObservation
+
+    monkeypatch.setattr(terminate_agent, "sessions", lambda: [SimpleNamespace(name=member.agent.name)])
+    monkeypatch.setattr(member.runner, "bindings", Mock(return_value={}))
+    monkeypatch.setattr(member.runner, "observe", Mock(return_value=PaneObservation("unknown")))
+    monkeypatch.setattr(member.runner, "reported", Mock(return_value={}))
+    monkeypatch.setattr(member.runner, "conversations", Mock(return_value={}))
+    monkeypatch.setattr(daemon, "_pane_ids", lambda herdr: [])
+
+    report = daemon.execution_report(member.store.redis, member.agent.hive, member.runner)
+
+    assert member.agent.name in report["names"]
 
 
 def test_a_departed_managed_member_releases_its_record_task_and_slot_within_two_passes(
