@@ -3,6 +3,7 @@ pass, the single reads answer from that snapshot what they answer from Redis, an
 as the agent count grows."""
 
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -13,7 +14,7 @@ import pytest
 from scripts.events.config import BusConfig
 from scripts.hive import auth, scope
 from scripts.hub import owned_leases, reconciler
-from scripts.swarm import agent_reads, fencing, idle, naming, resume, tick
+from scripts.swarm import agent_reads, automated_gc, fencing, idle, naming, resume, tick
 from scripts.swarm.naming import NameRegistry
 from scripts.swarm.pane import PaneObservation
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
@@ -152,6 +153,50 @@ def _count(redis: Any, monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     return issued
 
 
+class _Idle(_Absent):
+    """A runtime that sees the named agents live at an idle prompt and retires none."""
+
+    def __init__(self, names: list[str]) -> None:
+        """Keep the names of the live agents."""
+        self.names = set(names)
+
+    def live_names(self) -> set[str]:
+        """Answer the live agents."""
+        return set(self.names)
+
+    def observe(self, agent: AgentRecord) -> PaneObservation:
+        """Answer an idle prompt."""
+        return PaneObservation("idle")
+
+
+def _gets(redis: Any, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    read: list[str] = []
+    direct = redis.execute_command
+
+    def command(*args: Any, **kwargs: Any) -> Any:
+        if args[0] == "GET":
+            read.append(args[1])
+        return direct(*args, **kwargs)
+
+    monkeypatch.setattr(redis, "execute_command", command)
+    return read
+
+
+def _idle_kill_seams(monkeypatch: pytest.MonkeyPatch, retired: list[str]) -> None:
+    """Put every idle agent at the kill threshold and stand in for the retire, drop and hive stop it triggers."""
+    monkeypatch.setattr(tick, "IDLE_KILL_TICKS", 0)
+    monkeypatch.setattr(tick, "ledger_probe", SimpleNamespace(holding=lambda *a: False))
+    monkeypatch.setattr(automated_gc, "owned", lambda *a: False)
+    monkeypatch.setattr(
+        tick, "gate_log", SimpleNamespace(append=lambda *a: None, Row=SimpleNamespace(of=lambda *a, **k: a))
+    )
+    monkeypatch.setattr(
+        tick, "_retire_or_stop", lambda slug, runtime, agent, why, store: not retired.append(agent.name)
+    )
+    monkeypatch.setattr(tick, "_drop", lambda *a, **k: ", task reopened")
+    monkeypatch.setattr(tick, "_stop_hive", lambda slug, store, agent, why, dropped: dropped)
+
+
 @pytest.mark.feature("swarm-tick-agents-reap")
 @pytest.mark.parametrize("placement", ["unjoined", "projected", "missing", "disabled", "member"])
 def test_the_pass_snapshot_answers_what_the_single_reads_answer(
@@ -228,3 +273,45 @@ def test_a_pass_lists_the_agents_once_for_lease_renewal_and_admission(monkeypatc
         assert reconciler.admitted_agents(fake, SLUG, listed[:1]) == listed[1:]
     fake.agents.assert_called_once_with(SLUG)
     fake.refresh.assert_called_once_with(SLUG, "t2", "owned", 5)
+
+
+@pytest.mark.feature("swarm-tick-agents-reap")
+@pytest.mark.parametrize("population", [1, 64])
+def test_live_agents_are_judged_from_the_snapshot_heartbeat_and_wait(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, population: int
+) -> None:
+    listed = [_agent(store) for _ in range(population)]
+    rows = {agent.task: {"id": agent.task, "state": "claimed", "claimed_by": agent.name} for agent in listed}
+    with scope.one_pass():
+        scope.joined(store.redis)
+        for agent in listed:
+            idle.beat(store.redis, SLUG, agent.name, idle.WORKING, NOW)
+        with monkeypatch.context() as counted:
+            read = _gets(store.redis, counted)
+            agents._reap(SLUG, store, _Ledger(), _Idle([a.name for a in listed]), rows, NOW + 1_000)
+    assert [key for key in read if ":heartbeat:" in key or ":wait:" in key] == []
+    assert {store.redis.get(store.key(SLUG, "pane-state", agent.name)) for agent in listed} == {"idle"}
+
+
+@pytest.mark.feature("swarm-tick-agents-reap")
+@pytest.mark.parametrize("late", ["", "wait", "beat"])
+def test_a_wait_or_beat_landed_after_the_load_keeps_an_agent_at_the_idle_kill_threshold(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, late: str
+) -> None:
+    agent = replace(_agent(store), idle_ticks=3)
+    retired: list[str] = []
+    _idle_kill_seams(monkeypatch, retired)
+    with scope.one_pass(), agent_reads.one_pass(store, SLUG):
+        scope.joined(store.redis)
+        agent_reads.listed(store, SLUG)
+        agent_reads.load(store, SLUG)
+        if late == "wait":
+            checks = {"kind": "checks", "target": "https://github.com/o/r/pull/7"}
+            idle.declare_wait(store.redis, SLUG, agent.name, NOW + 3_600_000, "checks", NOW, on=checks)
+        if late == "beat":
+            idle.beat(store.redis, SLUG, agent.name, idle.WORKING, NOW)
+        said = agents._watch_idle(SLUG, store, _Ledger(), _Idle([agent.name]), {}, agent, NOW + 1_000)
+    assert retired == ([] if late else [agent.name])
+    assert said == ([] if late else [f"stalled {agent.name}, task reopened"])
+    if late:
+        assert [kept.idle_ticks for kept in store.agents(SLUG)] == [0]
