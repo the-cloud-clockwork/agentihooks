@@ -450,7 +450,7 @@ def _advance(
     if outcome == f"pull request {url}, now merged":
         return _finish(run, rows, row, found, closed)
     if outcome.startswith(f"pull request {url}, now green"):
-        return _requeue(run, row, found)
+        return _requeue(run, row, found, pull.head)
     red = outcome.startswith(f"pull request {url}, now red")
     return _reopen(run, row, found, HEAD_RED if red else "left the merge queue without merging")
 
@@ -475,16 +475,23 @@ def _green_hold(run: Pass, row: dict[str, Any], found: dict[str, Any], pull: Any
     return _reopen(run, row, found, STALLED.format(minutes=held // 60_000))
 
 
-def _requeue(run, row, found):
+def _requeue(run: Pass, row: dict[str, Any], found: dict[str, Any], head: str) -> list[str]:
+    """Queue a pull request dropped green from the merge queue again, or reopen its task when a merge group run of
+    its own failed. Its merge group runs are read once per dropped head and queue entry and the verdict is kept in the
+    ready record, so later passes, a full queue's holds among them, reuse it without reading them again."""
     task_id, url = row["id"], found["url"]
-    try:
-        failures = run.exits(url, found["queued_at"])
-    except SwarmError as exc:
+    verdict = found.get("dropped") or {}
+    if verdict.get("head") != head or verdict.get("since") != found["queued_at"]:
+        try:
+            failures = run.exits(url, found["queued_at"])
+        except SwarmError as exc:
+            save(run.store, run.slug, task_id, found)
+            return [f"could not read the merge group runs of {url} for task {task_id}: {exc}"]
+        verdict = found["dropped"] = {"head": head, "since": found["queued_at"], "failures": failures}
         save(run.store, run.slug, task_id, found)
-        return [f"could not read the merge group runs of {url} for task {task_id}: {exc}"]
-    if failures is None:
+    if verdict["failures"] is None:
         return _reopen(run, row, found, UNREAD_EXIT)
-    if failures:
+    if verdict["failures"]:
         return _reopen(run, row, found, OWN_RED)
     if found.get("requeues", 0) >= QUEUE_TRIES:
         return _reopen(run, row, found, DROPPED_GREEN.format(tries=QUEUE_TRIES))
@@ -497,8 +504,12 @@ def _requeue(run, row, found):
 
 
 def _checks(run: Pass, row: dict[str, Any], found: dict[str, Any], pull: Any) -> list[str]:
+    """Resolve a checks wait: reopen on a conflict or red checks, queue on green. A wait whose cached read is green
+    asks the merge queue's room first, so a full queue holds it without its fresh and required checks reads."""
     if pull.mergeable == "CONFLICTING":
         return _reopen(run, row, found, CONFLICT)
+    if pull.resolved and not pull.red and _roomless(run, row, found):
+        return []
     before = found["on"].get("head")
     seen: list[Any] = []
 
