@@ -11,6 +11,6 @@
     "tests/tick/steps/test_session_models.py::test_batch_model_reads_preserve_json_errors",
     "tests/tick/steps/test_session_models.py::test_empty_batch_model_read_issues_no_commands",
     "tests/tick/steps/test_session_models.py::test_unchanged_session_models_use_fixed_round_trips",
-    "tests/tick/steps/test_session_models.py::test_session_models_reads_one_batch_and_preserves_predecessors"
+    "tests/tick/steps/test_session_models.py::test_session_models"
   ]
 }

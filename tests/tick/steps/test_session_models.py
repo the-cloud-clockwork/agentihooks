@@ -60,7 +60,7 @@ def _reports(store: RedisStore, monkeypatch: pytest.MonkeyPatch, placement: str)
         monkeypatch.setenv("SWARM_HOST_PROJECTION_ENABLED", "false")
     if placement == "member":
         monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "m1")
-        monkeypatch.setenv("REDIS_URL", "redis://member.invalid")
+        monkeypatch.setenv("AGENTIHOOKS_SWARM_REDIS_URL", "redis://member.invalid")
         monkeypatch.setenv("AGENTIHOOKS_HIVE_REDIS_URL", "redis://member.invalid")
     reports = {
         remote: {"model": "claude-opus-5-5", "effort": "xhigh", "at": 3},
@@ -181,7 +181,7 @@ def test_unchanged_session_models_use_fixed_round_trips(
 
 
 @pytest.mark.feature("swarm-tick-agents-session-models")
-def test_session_models_reads_one_batch_and_preserves_predecessors(store: RedisStore) -> None:
+def test_session_models(store: RedisStore) -> None:
     predecessor = AgentRecord("old", "eng", "task", state="finished", seat="eng-1", generation=1, model="opus")
     successor = AgentRecord("new", "eng", "task", seat="eng-1", generation=2, model="opus")
     report = {"model": "sonnet", "effort": "high", "at": 3}
