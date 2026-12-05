@@ -61,7 +61,7 @@ jobs:
 
   execute:
     needs: admission
-    runs-on: ${{ needs.admission.outputs.runner }}
+    runs-on: anton-oss-light
     timeout-minutes: 60
     steps:
       - name: Check out the admitted commit
