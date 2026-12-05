@@ -25,7 +25,7 @@ def test_a_write_waits_for_the_reload_before_opening_its_transaction(
     loading, release, writing = threading.Event(), threading.Event(), threading.Event()
     original = sqlite.load
 
-    def blocked(connection: Any, slug: str) -> dict:
+    def blocked(connection: Any, slug: str) -> dict[str, Any]:
         loading.set()
         assert release.wait(5)
         return original(connection, slug)
@@ -74,7 +74,7 @@ def test_a_generation_race_reloads_outside_the_write_transaction(
         opening(connection, slug, statement)
         writes.append(connection)
 
-    def refreshed(connection: Any, slug: str, cached: Any, generation: int) -> tuple:
+    def refreshed(connection: Any, slug: str, cached: Any, generation: int) -> tuple[Any, Any]:
         reloads.append(connection in writes)
         return refreshing(connection, slug, cached, generation)
 
@@ -114,7 +114,7 @@ def test_an_abandoned_export_keeps_its_completed_reload_for_the_next_caller(
     def adopted(slug: str | None = None) -> None:
         pass
 
-    def blocked(connection: Any, slug: str) -> dict:
+    def blocked(connection: Any, slug: str) -> dict[str, Any]:
         owner = postgres.EXPORT.get()
         loads.append(slug)
         owners.append(owner)
@@ -124,7 +124,7 @@ def test_an_abandoned_export_keeps_its_completed_reload_for_the_next_caller(
             owner.check()
         return original(connection, slug)
 
-    def answer() -> dict:
+    def answer() -> dict[str, Any]:
         with postgres.exporting(export):
             return repository.export_document("ledger")
 
