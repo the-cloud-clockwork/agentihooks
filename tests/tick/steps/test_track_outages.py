@@ -265,3 +265,108 @@ def test_unchanged_owners_take_the_same_round_trips_however_many_work(
 
     assert len(few) == len(many), (few, many)
     assert len(many) <= ROUND_TRIPS, many
+
+
+@pytest.mark.feature("swarm-tick-observe-track-outages")
+@pytest.mark.parametrize(
+    ("agent_fields", "row_fields", "expected"),
+    [
+        ({}, {}, True),
+        ({}, {"state": "pr"}, True),
+        ({}, {"state": None}, False),
+        ({}, {"done": True}, False),
+        ({}, {"state": "open"}, False),
+        ({}, {"claimed_by": "successor"}, False),
+        ({"lane": "master"}, {}, False),
+        ({"state": "idle"}, {}, False),
+    ],
+)
+def test_outage_owner_admission_keeps_row_and_agent_guards(
+    agent_fields: dict[str, Any], row_fields: dict[str, Any], expected: bool
+) -> None:
+    agent = replace(AgentRecord("owner", "eng", "t1", state="working"), **agent_fields)
+    rows = {agent.task: {"state": "claimed", "claimed_by": agent.name, "done": False, **row_fields}}
+    reads = resume.PassReads({}, {agent.task: agent.name}, {}, {})
+    assert resume._recovery_owner(agent, rows, NOW, reads) is expected
+
+
+@pytest.mark.feature("swarm-tick-observe-track-outages")
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        ({}, True),
+        ({"state": "released"}, False),
+        ({"holder": "successor"}, False),
+        ({"execution_id": "successor-execution"}, False),
+        ({"execution_generation": 3}, False),
+        ({"lease_deadline_ms": NOW}, False),
+    ],
+)
+def test_outage_owner_requires_live_matching_authority(fields: dict[str, Any], expected: bool) -> None:
+    agent = AgentRecord(
+        "owner", "eng", "t1", state="working", execution_id="execution", generation=2, runtime_backend="remote"
+    )
+    rows = {agent.task: {"state": "claimed", "claimed_by": agent.name}}
+    claim = {**_authority(agent), **fields}
+    reads = resume.PassReads({agent.task: claim}, {agent.task: agent.name}, {}, {})
+    assert resume._recovery_owner(agent, rows, NOW, reads) is expected
+
+
+@pytest.mark.feature("swarm-tick-observe-track-outages")
+@pytest.mark.parametrize(
+    ("holder", "occupant", "expected"),
+    [
+        ("owner", "owner", True),
+        ("successor", "owner", False),
+        (None, "owner", False),
+        ("owner", "successor", False),
+        ("owner", None, False),
+    ],
+)
+def test_outage_owner_requires_its_projected_claim_and_seat(
+    holder: str | None, occupant: str | None, expected: bool
+) -> None:
+    agent = AgentRecord("owner", "eng", "t1", state="working", seat="eng-1@sw")
+    rows = {agent.task: {"state": "claimed", "claimed_by": agent.name}}
+    reads = resume.PassReads({}, {agent.task: holder}, {agent.seat: occupant} if occupant else {}, {})
+    assert resume._recovery_owner(agent, rows, NOW, reads) is expected
+
+
+@pytest.mark.feature("swarm-tick-observe-track-outages")
+@pytest.mark.parametrize(
+    ("backend", "execution", "expected"),
+    [("local", "execution", True), ("remote", "execution", False), ("remote", "", True)],
+)
+def test_unfenced_recovery_is_limited_to_legacy_or_local_owners(backend: str, execution: str, expected: bool) -> None:
+    agent = AgentRecord("owner", "eng", "t1", state="working", execution_id=execution, runtime_backend=backend)
+    rows = {agent.task: {"state": "claimed", "claimed_by": agent.name}}
+    reads = resume.PassReads({}, {agent.task: agent.name}, {}, {})
+    assert resume._recovery_owner(agent, rows, NOW, reads) is expected
+
+
+@pytest.mark.feature("swarm-tick-observe-track-outages")
+def test_empty_heartbeat_and_owner_batches_need_no_redis_read() -> None:
+    store = _swarm()
+    assert idle.heartbeats_and_waits(None, "sw", []) == {}
+    assert scope.host_many(None, "sw", []) == {}
+    assert scope.host_many(store.redis, "sw", ["unplaced"]) == {"unplaced": ""}
+    reads = resume._pass_reads(store, "sw", [], {}, [])
+    assert reads == resume.PassReads({}, {}, {}, {})
+
+
+@pytest.mark.feature("swarm-tick-observe-track-outages")
+@pytest.mark.parametrize("projection", ["true", "false"])
+def test_batched_hosts_keep_only_joined_execution_placements(projection: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = _swarm()
+    monkeypatch.setenv("SWARM_HOST_PROJECTION_ENABLED", projection)
+    _join(store, "m1", [])
+    joined = AgentRecord("joined", "eng", "t1", hive="m1")
+    unjoined = AgentRecord("unjoined", "eng", "t2", hive="missing-hive")
+    for agent in (joined, unjoined):
+        store.start_execution("sw", agent)
+    with scope.one_pass():
+        assert scope.host_many(store.redis, "sw", ["joined", "unjoined", "unknown"]) == {
+            "joined": "m1",
+            "unjoined": "",
+            "unknown": "",
+        }

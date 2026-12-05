@@ -151,3 +151,47 @@ def test_pending_owners_take_the_same_reads_however_many_wait(monkeypatch: pytes
     assert len(reads[0]) == len(reads[1]), reads
     assert len(reads[1]) <= ROUND_TRIPS, reads[1]
     assert (few.count("HSET"), many.count("HSET")) == (2, 8)
+
+
+@pytest.mark.feature("swarm-tick-agents-recover-outages")
+@pytest.mark.parametrize(
+    ("state", "changed"),
+    [
+        ("absent", -1),
+        ("pending", -1),
+        ("done", -1),
+        ("exhausted", -1),
+        ("exhausted", 0),
+        ("exhausted", 1),
+        ("exhausted", 2),
+        ("exhausted", 3),
+        ("exhausted", 4),
+    ],
+)
+def test_exhausted_recovery_matches_the_current_claim_identity(state: str, changed: int) -> None:
+    from scripts.swarm.store import AgentRecord
+
+    store = _swarm()
+    agent = AgentRecord("owner", "eng", "t1", seat="eng-1@sw", execution_id="execution", generation=2)
+    fencing.write(store, "sw", lambda doc: doc["claims"].update({agent.task: _authority(agent)}))
+    if state != "absent":
+        record = _record(agent, 1, state)
+        if changed >= 0:
+            record["identity"][changed] = "other"
+        store.redis.hset(store.key("sw", resume.RECOVERY), agent.name, json.dumps(record))
+    assert resume.recovery_exhausted(store, "sw", agent) is (state == "exhausted" and changed == -1)
+
+
+@pytest.mark.feature("swarm-tick-agents-recover-outages")
+@pytest.mark.parametrize("state", ["absent", "done", "exhausted", "spent", "stale"])
+def test_unrecoverable_records_produce_no_owner_or_write(state: str) -> None:
+    store = _swarm()
+    ledger, runtime, agents = _owners(store, 1)
+    agent = agents[0]
+    if state != "absent":
+        record = _record(agent, 1 if state == "stale" else 0, "pending" if state in {"spent", "stale"} else state)
+        record["attempts"] = resume.RECOVERY_ATTEMPTS if state == "spent" else 0
+        store.redis.hset(store.key("sw", resume.RECOVERY), agent.name, json.dumps(record))
+    before = _keyspace(store.redis)
+    assert resume.recover_outages("sw", store, ledger, runtime, rows_of(ledger), NOW) == []
+    assert _keyspace(store.redis) == before
