@@ -233,11 +233,16 @@ def moved(paths: str) -> int:
     return sum(1 for part in stamp_rows(paths) if len(part) == 3 and not part[2].startswith("tasks/t1/"))
 
 
-@pytest.mark.feature("ledger-stamp-retention")
+def whole_reload(*_: object) -> Any:
+    raise AssertionError("a host reloaded the whole ledger")
+
+
 def test_a_prune_of_over_five_thousand_stamps_writes_several_path_changes_and_never_a_whole_change(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo, kept, expired = seeded(tmp_path, monkeypatch, 6000, 1000)
+    host = SQLiteLedgerRepository(repo.path)
+    host.get_document("ledger")
     writes = 9
     for n in range(writes):
         repo.apply_ops("ledger", ops=[{**CHAT, "id": f"m{n}"}])
@@ -256,6 +261,9 @@ def test_a_prune_of_over_five_thousand_stamps_writes_several_path_changes_and_ne
     assert sum(counts) == expired
     assert len([count for count in counts if count]) >= 2
     assert all(moved(paths) <= pruned(paths) + 1 for paths in recorded)
+    cold = SQLiteLedgerRepository(repo.path).get_document("ledger")["_meta"]["stamps"]
+    monkeypatch.setattr(sqlite, "load", whole_reload)
+    assert list(host.get_document("ledger")["_meta"]["stamps"].items()) == list(cold.items())
     left = stamps(repo)
     assert [path for path in left if path.startswith("tasks/t1/")] == []
     assert {path: left[path] for path in kept} == kept
