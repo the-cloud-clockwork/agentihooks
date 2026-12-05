@@ -8,7 +8,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from hooks.context import account_sessions, broadcast, profile_chain
 from scripts import claude_quota_balancer as balancer
@@ -841,7 +841,8 @@ def recorded_panes(redis: Any) -> frozenset[str]:
 
     store = RedisStore(redis)
     held: set[str] = set()
-    for slug in cast(list[str], store.slugs()):
+    slugs: list[str] = store.slugs()
+    for slug in slugs:
         agents = store.execution_registry.agents(slug)
         held.update(agent.pane_id for agent in agents if agent.pane_id and agent.state not in TERMINAL_STATES)
     return frozenset(held)
