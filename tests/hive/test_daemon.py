@@ -2540,7 +2540,12 @@ def test_the_sweep_holds_the_panes_recorded_on_unfinished_agents(redis: Any, mon
 
     store = RedisStore(redis)
     store.create(SwarmConfig("swarm", "repo", 8, 0))
-    held = [("master", "w1:p1", "working"), ("eng-1", "w1:p2", "finished"), ("eng-2", "", "working")]
+    held = [
+        ("master", "w1:p1", "working"),
+        ("eng-1", "w1:p2", "finished"),
+        ("eng-2", "", "working"),
+        ("eng-3", "w1:p3", "ended"),
+    ]
     for seat, pane, state in held:
         lane = seat.split("-")[0]
         agent = AgentRecord(store.next_name("swarm", lane), lane, "", pane_id=pane, state=state, seat=f"{seat}@swarm")

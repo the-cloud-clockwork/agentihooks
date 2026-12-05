@@ -836,11 +836,12 @@ def close_dead_tabs(live: set[str], redis: Any) -> list[str]:
 
 def recorded_panes(redis: Any) -> frozenset[str]:
     """The herdr pane ids recorded on every unfinished swarm agent, the panes a reboot resume reopens its agent in."""
+    from scripts.swarm.execution import TERMINAL_STATES
     from scripts.swarm.store import RedisStore
 
     store = RedisStore(redis)
     held: set[str] = set()
     for slug in cast(list[str], store.slugs()):
         agents = store.execution_registry.agents(slug)
-        held.update(agent.pane_id for agent in agents if agent.pane_id and agent.state != "finished")
+        held.update(agent.pane_id for agent in agents if agent.pane_id and agent.state not in TERMINAL_STATES)
     return frozenset(held)
