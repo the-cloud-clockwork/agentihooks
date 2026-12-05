@@ -141,7 +141,7 @@ gh workflow run proofs.yml --ref <branch> -f proof=tests -f tests='<test paths>'
 ```
 
 Give focused tests explicit paths under `tests/`; add `-f browser=true` for
-tests that drive Chromium.
+tests that drive Chromium and `-f full_history=true` for tests that read repository history.
 
 Full Tests dispatch is for gate plant proofs. Declare that intent explicitly:
 
