@@ -18193,6 +18193,19 @@
         "tests/test_ci_mutation_fixture_candidates.py::test_shared_fixture_candidates_are_checked_once_without_losing_inputs",
         "tests/test_ci_mutation_fixture_candidates.py::test_a_shared_candidate_never_hides_later_new_fixture_inputs"
       ]
+    },
+    {
+      "id": "hive-departed-managed-name-recovery",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-dead-pane-records",
+      "behaviour": "The owning hive omits a managed Codex execution from its live names when its validated transport belongs to a departed member, so lifecycle reconciliation finishes the record and reopens its task without counting its lane slot. Current members, foreign hives, missing membership evidence and mismatched transport identities remain protected.",
+      "seam": "scripts.hive.daemon.execution_report, scripts.hive.daemon.publish_headroom and hub Reconciler.poll",
+      "tests": [
+        "tests/hive/test_managed_report.py::test_only_a_validated_departed_member_of_this_hive_loses_its_live_name",
+        "tests/hive/test_managed_report.py::test_a_departed_managed_member_releases_its_record_task_and_slot_within_two_passes",
+        "tests/hive/test_managed_report.py::test_a_transport_cannot_remove_a_host_targeted_or_unmanaged_execution",
+        "tests/hive/test_managed_report.py::test_headroom_keeps_member_visible_while_beat_is_blocked"
+      ]
     }
   ],
   "unmapped_rules": [
