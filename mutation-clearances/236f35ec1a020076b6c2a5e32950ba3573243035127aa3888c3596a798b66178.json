@@ -1,0 +1,6 @@
+{
+  "scripts/ci_runner_trust.py:scripts.ci_runner_trust.x_admit_command:3bde5acfe82601099feba44d123f05fed36089da48fa4431fd88d1aeba8456c5": {
+    "reader": "standards_reader",
+    "reason": "_github raises PermissionError(\"the admission holds no App token\") for any falsy token before building a request, so None and \"\" give the same refusal."
+  }
+}
