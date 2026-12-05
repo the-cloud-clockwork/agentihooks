@@ -90,7 +90,7 @@ services:
       LEDGER_TLS_KEY: ${LEDGER_TLS_KEY:-}
       NGINX_ENVSUBST_FILTER: ^LEDGER_(PORT|READ_PORT|API_PORT|SCHEME|TLS_LISTEN|TLS_CONFIG)$$
     volumes:
-      - ${SWARM_ADOPT_CODE}/deploy/compose/ledger-local-front.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./deploy/compose/ledger-local-front.conf.template:/etc/nginx/templates/default.conf.template:ro
       - ${LEDGER_TLS_CERT:-/dev/null}:/etc/nginx/tls/cert.pem:ro
       - ${LEDGER_TLS_KEY:-/dev/null}:/etc/nginx/tls/key.pem:ro
     healthcheck:
