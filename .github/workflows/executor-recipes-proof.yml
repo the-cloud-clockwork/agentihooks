@@ -1,12 +1,6 @@
 name: Native executor recipe proof
 'on':
-  pull_request:
-    paths:
-    - scripts/ci_executor/**
-    - tests/test_ci_execution_recipes.py
-    - tests/fixtures/ci_executor/**
-    - .github/workflows/executor-recipes-proof.yml
-  workflow_dispatch:
+  workflow_call:
     inputs:
       commit:
         type: string
@@ -17,8 +11,10 @@ name: Native executor recipe proof
 permissions:
   contents: read
 concurrency:
-  group: ${{ format('executor-recipes-{0}', github.run_id) }}
-  queue: max
+  group: ${{ github.workflow == 'Native executor recipe proof' && format('hosted-lane-{0}', ((endsWith(github.run_id, '0')
+    || endsWith(github.run_id, '1') || endsWith(github.run_id, '2')) && 'a') || ((endsWith(github.run_id, '3') || endsWith(github.run_id,
+    '4') || endsWith(github.run_id, '5')) && 'b') || 'c') || format('executor-recipes-{0}', github.run_id) }}
+  queue: ${{ github.workflow == 'Native executor recipe proof' && 'max' || 'single' }}
   cancel-in-progress: false
 jobs:
   admission:
@@ -31,8 +27,8 @@ jobs:
     steps:
     - id: revisions
       env:
-        COMMIT: ${{ github.event.pull_request.head.sha || inputs.commit }}
-        BASE: ${{ github.event.pull_request.base.sha || inputs.base }}
+        COMMIT: ${{ inputs.commit }}
+        BASE: ${{ inputs.base }}
       run: "python3 - <<'PY'\nimport os\nimport re\nfrom pathlib import Path\n\nwith Path(os.environ[\"GITHUB_OUTPUT\"]).open(\"\
         a\") as output:\n    for key in (\"commit\", \"base\"):\n        value = os.environ[key.upper()]\n        assert re.fullmatch(\"\
         [0-9a-f]{40}\", value)\n        output.write(f\"{key}={value}\\n\")\nPY\n"

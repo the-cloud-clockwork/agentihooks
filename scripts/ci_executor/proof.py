@@ -1,5 +1,7 @@
 from typing import Any
 
+from scripts.ci_branch_lanes import LANE
+
 from . import recipe
 from .steps import render_steps
 
@@ -53,22 +55,14 @@ def proof_contract() -> dict[str, Any]:
     return {
         "name": "Native executor recipe proof",
         "on": {
-            "pull_request": {
-                "paths": [
-                    "scripts/ci_executor/**",
-                    "tests/test_ci_execution_recipes.py",
-                    "tests/fixtures/ci_executor/**",
-                    ".github/workflows/executor-recipes-proof.yml",
-                ]
-            },
-            "workflow_dispatch": {
-                "inputs": {name: {"type": "string", "required": True} for name in ("commit", "base")}
-            },
+            "workflow_call": {"inputs": {name: {"type": "string", "required": True} for name in ("commit", "base")}}
         },
         "permissions": {"contents": "read"},
         "concurrency": {
-            "group": "${{ format('executor-recipes-{0}', github.run_id) }}",
-            "queue": "max",
+            "group": "${{ github.workflow == 'Native executor recipe proof' && "
+            + LANE
+            + " || format('executor-recipes-{0}', github.run_id) }}",
+            "queue": "${{ github.workflow == 'Native executor recipe proof' && 'max' || 'single' }}",
             "cancel-in-progress": False,
         },
         "jobs": {
@@ -84,8 +78,8 @@ def proof_contract() -> dict[str, Any]:
                     {
                         "id": "revisions",
                         "env": {
-                            "COMMIT": "${{ github.event.pull_request.head.sha || inputs.commit }}",
-                            "BASE": "${{ github.event.pull_request.base.sha || inputs.base }}",
+                            "COMMIT": "${{ inputs.commit }}",
+                            "BASE": "${{ inputs.base }}",
                         },
                         "run": REVISIONS,
                     }
