@@ -170,12 +170,13 @@ def notice_address(inbox: "InboxStore", item) -> str:
 def sweep(inbox: "InboxStore", slug: str, store: "RedisStore", live_rows: "Callable[[], dict]") -> list[str]:
     """live_rows reads the ledger's tasks at sweep time: a task closed after the tick's own read settles as closed.
     Returns a line for each world skipped this pass because its Redis timed out or dropped."""
-    seats = store.seats.agent_seats(slug)
+    worlds = _WorldPass(inbox.worlds())
+    settled = _settled_everywhere(worlds)
+    seats = store.seats.agent_seats(slug, settled)
+    held = store.seats.held_seats(slug)
     live = [agent for agent in store.agents(slug) if agent.state != "finished"]
     active = {agent.name for agent in live}
     tasks = {row.get("claimed_by"): row for row in live_rows().values()}
-    worlds = _WorldPass(inbox.worlds())
-    settled = _settled_everywhere(worlds)
     gone = [(name, seat) for name, seat in seats if name not in active and name not in settled]
     outcomes = store.seats.exits([name for name, _ in gone])
     pending = gone
@@ -193,7 +194,7 @@ def sweep(inbox: "InboxStore", slug: str, store: "RedisStore", live_rows: "Calla
     _mark_settled(worlds, [name for name, _ in pending])
     _move_seat_mail(inbox, worlds, live)
     for world in list(worlds.up):
-        worlds.run(world, lambda w: _settle_world_seats(w, slug, store, seats, live, active))
+        worlds.run(world, lambda w: _settle_world_seats(w, slug, store, held, live, active))
     return worlds.skipped
 
 
@@ -267,12 +268,12 @@ class _WorldPass:
 
 
 def _settle_world_seats(
-    inbox: "InboxStore", slug: str, store: "RedisStore", seats: list, live: list, active: set
+    inbox: "InboxStore", slug: str, store: "RedisStore", held: set[str], live: list, active: set
 ) -> None:
-    _settle_seat_notices(inbox, {seat for _, seat in seats if seat}, active)
+    _settle_seat_notices(inbox, held, active)
     _settle_peer_mail(inbox, slug, store, active)
     if slug in store.slugs():
-        empty = {seat for _, seat in seats} - {agent.seat for agent in live}
+        empty = held - {agent.seat for agent in live}
         _settle_unfillable(inbox, store.config(slug), empty)
 
 
