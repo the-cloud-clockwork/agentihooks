@@ -7,6 +7,8 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from scripts.swarm import ledger_client, master_critical, master_fallback
 from tests.swarm.client_class import client_class
@@ -403,6 +405,37 @@ def test_run_logs_a_timed_out_pass_and_goes_on(monkeypatch, capsys):
         master_fallback.run({})
 
     assert capsys.readouterr().out == '{"error": "pass timed out after 50s"}\n'
+
+
+@pytest.mark.feature("master-fallback-tick")
+def test_a_redis_error_in_the_wait_is_logged_and_the_loop_makes_its_next_pass(monkeypatch):
+    from scripts.scheduler import process_timer
+
+    passes, sleeps, printed = [], [], []
+    errors = [RedisTimeoutError("Timeout reading from socket"), RedisConnectionError("Connection refused")]
+
+    def run(command, check, timeout):
+        passes.append(command)
+
+    def wait(delay, timeout):
+        if errors:
+            raise errors.pop(0)
+        raise Done
+
+    monkeypatch.setattr(master_fallback.subprocess, "run", run)
+    monkeypatch.setattr(process_timer, "wait", wait)
+    monkeypatch.setattr(master_fallback.time, "sleep", sleeps.append)
+    monkeypatch.setattr(master_fallback, "print", lambda *args, **kwargs: printed.append((args, kwargs)), raising=False)
+
+    with pytest.raises(Done):
+        master_fallback.run({})
+
+    assert len(passes) == 3
+    assert sleeps == [60, 60]
+    assert printed == [
+        (('{"error": "wait failed: TimeoutError: Timeout reading from socket"}',), {"flush": True}),
+        (('{"error": "wait failed: ConnectionError: Connection refused"}',), {"flush": True}),
+    ]
 
 
 def test_a_pass_starts_a_master_and_saves_its_state(

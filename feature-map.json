@@ -9541,6 +9541,7 @@
         "tests/swarm/test_master_fallback.py::test_a_stopped_swarm_does_not_end_the_pass_for_the_swarms_after_it",
         "tests/swarm/test_master_fallback.py::test_run_makes_each_pass_in_its_own_bounded_process_and_waits_a_minute",
         "tests/swarm/test_master_fallback.py::test_run_logs_a_timed_out_pass_and_goes_on",
+        "tests/swarm/test_master_fallback.py::test_a_redis_error_in_the_wait_is_logged_and_the_loop_makes_its_next_pass",
         "tests/swarm/test_master_fallback.py::test_the_service_runs_the_loop_with_the_watched_swarms_and_minutes",
         "tests/swarm/test_master_fallback.py::test_install_writes_and_restarts_the_service_and_retires_the_timer",
         "tests/swarm/test_master_fallback.py::test_start_launches_master_up_new_in_its_own_session",
