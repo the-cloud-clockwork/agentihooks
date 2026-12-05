@@ -1,9 +1,14 @@
 import json
+import os
+import subprocess
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
+from scripts.ci_mutation.stats_cache import collect_cached_stats
 from scripts.ci_mutation.stats_dependencies import measured_resource_reads
+from tests.dep_inputs import DepInputs
 
 
 @pytest.mark.feature("mutation-stats-read-evidence")
@@ -37,3 +42,106 @@ def test_read_evidence_reports_every_incomplete_reason_once_per_node(
             {"event": "unknown-escape", "source": "", "nodes": 1},
         ],
     }
+
+
+@pytest.mark.feature("mutation-stats-read-evidence")
+@pytest.mark.parametrize("operation", ["stat", "lstat", "open"])
+@pytest.mark.parametrize("scope", ["node", "shared", "fixture"])
+@pytest.mark.parametrize("appears", [False, True])
+def test_failed_repository_reads_emit_incomplete_evidence(
+    tmp_path: Path, operation: str, scope: str, appears: bool
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    folder = tmp_path / "inputs"
+    folder.mkdir()
+    resource = root / "missing.json"
+    node = "tests/test_sample.py::test_value"
+    recorder = DepInputs(folder, root)
+    recorder.tests[node] = [set(), set()]
+    recorder.fixtures[node] = set()
+    fixture = Mock(scope="session", argname="settings")
+    if scope == "node":
+        recorder.current = recorder.tests[node]
+    elif scope == "fixture":
+        recorder.fixture_reads[fixture] = (set(), set(), set())
+        recorder.setting_up.append(fixture)
+        recorder.fixture_inputs[node] = [recorder.fixture_reads[fixture]]
+    with pytest.raises(FileNotFoundError):
+        if operation == "open":
+            recorder.audit("open", (str(resource), "r", 0))
+            resource.read_text()
+        else:
+            recorder.metadata(getattr(os, operation), resource)
+    recorder.setting_up.clear()
+    if appears:
+        resource.write_text("{}")
+    (folder / "reads.jsonl").write_text(recorder.line(node, recorder.shared_relative()) + "\n")
+    reads, _ = measured_resource_reads(folder, [node], {"missing.json"})
+    assert reads[node] is None
+
+
+@pytest.mark.feature("mutation-stats-read-evidence")
+def test_a_failed_python_metadata_probe_stays_incomplete_after_the_file_appears(tmp_path: Path) -> None:
+    folder = tmp_path / "inputs"
+    folder.mkdir()
+    resource = tmp_path / "missing.py"
+    node = "test_value"
+    recorder = DepInputs(folder, tmp_path)
+    recorder.tests[node] = [set(), set()]
+    recorder.fixtures[node] = set()
+    recorder.current = recorder.tests[node]
+    with pytest.raises(FileNotFoundError):
+        recorder.metadata(os.stat, resource)
+    resource.write_text("value = 1\n")
+    (folder / "reads.jsonl").write_text(recorder.line(node, set()) + "\n")
+    reads, _ = measured_resource_reads(folder, [node], {"missing.py"})
+    assert reads[node] is None
+
+
+@pytest.mark.feature("mutation-stats-read-evidence")
+def test_a_failed_read_recollects_when_the_absent_file_is_added(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    for name, text in {
+        "scripts/__init__.py": "",
+        "scripts/sample.py": 'def value():\n    return open("settings.json").read()\n',
+        "tests/test_sample.py": "from scripts.sample import value\n",
+    }.items():
+        path = root / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text)
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    subprocess.run(["git", "-C", str(root), "add", "scripts", "tests"], check=True)
+    node = "tests/test_sample.py::test_value"
+    folder = tmp_path / "inputs"
+    folder.mkdir()
+    recorder = DepInputs(folder, root)
+    recorder.tests[node] = [set(), set()]
+    recorder.fixtures[node] = set()
+    recorder.current = recorder.tests[node]
+    with pytest.raises(FileNotFoundError):
+        recorder.metadata(os.stat, root / "settings.json")
+    (folder / "reads.jsonl").write_text(recorder.line(node, set()) + "\n")
+    reads, _ = measured_resource_reads(folder, [node], set())
+    calls = []
+
+    def collect(chosen: list[str]) -> list[dict[str, object]]:
+        calls.append(chosen)
+        return [
+            {
+                "status": 0,
+                "tests": {"scripts.sample.x_value": chosen},
+                "durations": {item: 1 for item in chosen},
+                "cpu": len(chosen),
+                "dependencies": {item: ["scripts/sample.py"] for item in chosen},
+                "reads": {item: reads[node] for item in chosen},
+            }
+        ]
+
+    cache = tmp_path / "cache"
+    collect_cached_stats(root, cache, {}, [node], [], collect)
+    (root / "settings.json").write_text("{}")
+    subprocess.run(["git", "-C", str(root), "add", "settings.json"], check=True)
+    collect_cached_stats(root, cache, {}, [node], [], collect)
+    assert calls == [[node], [node]]
