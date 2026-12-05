@@ -16,6 +16,7 @@ def test_statistics_cache_collects_with_the_whole_tree_size_test(
     root = Path(__file__).resolve().parents[1]
     source = "scripts/ci_mutation/stats_cache.py"
     tests = ["tests/test_ci_mutation_stats_cache.py", "tests/test_size_limits.py"]
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
     monkeypatch.setenv("MUTATION_STATS_CACHE", str(tmp_path / "cold-cache"))
     monkeypatch.setenv("MUTATION_STATS_ROOT", str(root))
     (root / ".mutation-selection.json").write_text(json.dumps({source: tests}))
