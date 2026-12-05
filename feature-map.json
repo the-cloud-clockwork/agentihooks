@@ -16528,7 +16528,13 @@
         "tests/hive/test_daemon.py::test_carry_lab_skips_a_checkout_whose_git_fails_and_says_so",
         "tests/gates/test_one_push.py::test_a_lab_push_writes_the_branch_its_push_option_hands_the_relay",
         "tests/gates/test_one_push.py::test_a_lab_push_relaying_the_task_branch_is_held_while_checks_run",
-        "tests/swarm/test_panic.py::test_panic_spares_a_lab_push_only_when_it_grades_or_relays_a_registered_fix"
+        "tests/swarm/test_panic.py::test_panic_spares_a_lab_push_only_when_it_grades_or_relays_a_registered_fix",
+        "tests/swarm/test_publish_default.py::test_default_publish_pushes_the_lab_grade_then_origin_without_polling",
+        "tests/swarm/test_publish_default.py::test_default_publish_without_a_matching_lab_pushes_only_origin",
+        "tests/swarm/test_publish_default.py::test_default_lab_refusal_is_recorded_and_origin_still_receives_the_head",
+        "tests/swarm/test_publish_default.py::test_explicit_lab_refusal_still_leaves_origin_untouched",
+        "tests/swarm/test_publish_default.py::test_default_publish_retry_does_not_add_route_flags",
+        "tests/swarm/test_publish_default.py::test_engineer_instructions_record_a_draft_the_lab_relay_opened"
       ]
     },
     {
