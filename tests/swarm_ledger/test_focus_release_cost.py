@@ -8,7 +8,7 @@ import time
 from collections.abc import Iterator
 from copy import deepcopy
 from pathlib import Path
-from types import ModuleType
+from types import FrameType, ModuleType
 from typing import Any
 
 import pytest
@@ -170,6 +170,43 @@ def test_large_ledger_clears_one_named_locked_focus_within_budget() -> None:
     assert ctx.refused == []
     assert doc["freezes"] == before[1:]
     assert elapsed < 1.0, f"one locked focus clear used {elapsed:.3f} CPU seconds"
+
+
+@pytest.mark.feature("swarm-plan-task-focus-stored-on-planned-work")
+def test_a_clear_outside_the_plan_lane_projects_the_ledger_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    projected: list[int] = []
+    real = ledger_freezes.project
+
+    def counted(doc: dict[str, Any]) -> tuple[dict[str, Any], set[Any]]:
+        projected.append(len(doc["tasks"]))
+        return real(doc)
+
+    monkeypatch.setattr(ledger_freezes, "project", counted)
+    ctx = write(ledger(8), "tasks/t0", "Clear Work item 0 now")
+    assert ctx.refused == []
+    assert projected == [8]
+
+
+@pytest.mark.feature("swarm-plan-task-focus-stored-on-planned-work")
+def test_a_clear_calls_the_same_writer_functions_whatever_the_freeze_row_count() -> None:
+    assert writer_calls(8) == writer_calls(200)
+
+
+def writer_calls(size: int) -> list[str]:
+    calls: list[str] = []
+
+    def profile(frame: FrameType, event: str, arg: object) -> None:
+        if event == "call" and frame.f_code.co_filename == ledger_freezes.__file__:
+            calls.append(frame.f_code.co_name)
+
+    doc = ledger(size, locked=0)
+    sys.setprofile(profile)
+    try:
+        ctx = write(doc, "tasks/t0", "Clear Work item 0 now")
+    finally:
+        sys.setprofile(None)
+    assert ctx.refused == []
+    return sorted(name for name in calls if not name.startswith("<"))
 
 
 @pytest.mark.feature("ledger-focus-release-write-cost")
