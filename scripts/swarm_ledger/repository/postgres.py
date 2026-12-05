@@ -575,7 +575,7 @@ class PostgresLedgerRepository(SQLiteLedgerRepository):
         if owner is None:
             return super()._prepare(slug)
         owner.check()
-        with exporting(Export()):
+        with exporting(owner):
             return super()._prepare(slug)
 
     def token(self, slug: str) -> str | None:

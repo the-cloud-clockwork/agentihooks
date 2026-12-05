@@ -12189,7 +12189,7 @@
       "id": "launch-hotfix-promotion",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-stall-hotfix-route",
-      "behaviour": "A dev push of a pull request labelled launch hotfix when it entered the merge queue, whose own Gate — Required passed on its head promotes once the unit suite passes, even when unrelated promotion checks are red, and the red run still files its fixer tasks; an unlabelled pull request, a pull request whose own grade did not pass or a red unit suite never takes the route.",
+      "behaviour": "A dev push of a pull request labelled launch hotfix when it entered the merge queue, whose own Gate \u2014 Required passed on its head promotes once the unit suite passes, even when unrelated promotion checks are red, and the red run still files its fixer tasks; an unlabelled pull request, a pull request whose own grade did not pass or a red unit suite never takes the route.",
       "seam": "the Tests workflow launch-hotfix job through scripts.ci_launch_hotfix, the promote job condition, and promotion_watch.refresh",
       "tests": [
         "tests/contracts/promotion/test_workflow.py::test_a_launch_hotfix_promotes_past_a_red_promotion_dependency_in_hotfix_mode",
@@ -18190,6 +18190,16 @@
       "tests": [
         "tests/test_ci_mutation_fixture_candidates.py::test_shared_fixture_candidates_are_checked_once_without_losing_inputs",
         "tests/test_ci_mutation_fixture_candidates.py::test_a_shared_candidate_never_hides_later_new_fixture_inputs"
+      ]
+    },
+    {
+      "id": "ledger-reload-postgres-pool",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-reload-proof-postgres-pool",
+      "behaviour": "An abandoned export leaves its reload running under a separate owner in the bounded Postgres pool, releases export admission and ownership when it completes, and returns the open connection for reuse by the next caller.",
+      "seam": "PostgresLedgerRepository.export_document/current with postgres.Connection, Pool and Export",
+      "tests": [
+        "tests/swarm_ledger/test_postgres_reload_pool.py::test_abandoned_reload_releases_postgres_pool_ownership"
       ]
     }
   ],
