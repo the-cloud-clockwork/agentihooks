@@ -122,7 +122,7 @@ def history(store: Any, slug: str, stream: str, limit: int) -> list[dict[str, An
 
 def round_trips(steps: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     """Return the upper median and most Redis round trips of each step name over the ``steps`` rows that carry a
-    count, sorted by name; the upper median keeps the median a count of round trips one step really made."""
+    count, sorted by name."""
     counted: dict[str, list[int]] = defaultdict(list)
     for row in steps:
         if "redis_trips" in row:
