@@ -1,7 +1,10 @@
 import fcntl
 import os
+import shlex
+import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,7 +15,7 @@ import pytest
 from scripts import ci_prepush
 from scripts.ci_prepush import tracked
 from scripts.gates import push_stop
-from tests.gates.test_push_stop import FLOOR_S, RESERVE_S, git, install_gate
+from tests.gates.test_push_stop import FLOOR_S, RESERVE_S, git, gone, install_gate
 from tests.gates.test_push_stop import rig as rig
 
 
@@ -459,3 +462,160 @@ def test_run_leaves_no_stamp_when_tracked_files_change_during_the_gates(
         "ci_prepush: controlled\n"
         "ci_prepush: tracked files changed during the run; commit or set them aside and run again.\n"
     )
+
+
+def wrap_git(rig: Any, monkeypatch: pytest.MonkeyPatch) -> Path:
+    calls, folder = rig.root / "git.calls", rig.root / "bin"
+    folder.mkdir()
+    wrapper = folder / "git"
+    wrapper.write_text(
+        "#!/bin/sh\n"
+        f'printf \'%s %s\\n\' "${{GIT_OPTIONAL_LOCKS:-unset}}" "$*" >> {shlex.quote(str(calls))}\n'
+        f'exec {shlex.quote(str(shutil.which("git")))} "$@"\n'
+    )
+    wrapper.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
+    return calls
+
+
+@pytest.mark.feature("prepush-stop-tracked-run")
+def test_every_git_status_of_the_tracked_worker_takes_no_optional_lock(
+    monkeypatch: pytest.MonkeyPatch, rig: Any
+) -> None:
+    monkeypatch.delenv("AGENTIHOOKS_PREPUSH_HEAD", raising=False)
+    monkeypatch.delenv("GIT_OPTIONAL_LOCKS", raising=False)
+    release, _, _ = controlled_gate(rig)
+    release.touch()
+    head = git(rig.tree, "rev-parse", "HEAD")
+    state = ci_prepush.stamp_path(rig.tree).with_name("ci_prepush.run")
+    calls = wrap_git(rig, monkeypatch)
+    descriptor = os.open(rig.root / "lock", os.O_WRONLY | os.O_CREAT)
+    try:
+        assert tracked.work(rig.tree, head, state, descriptor) == 0
+    finally:
+        os.close(descriptor)
+
+    statuses = [line.split() for line in calls.read_text().splitlines() if " status " in line]
+    assert len(statuses) == 3
+    assert all(words[0] == "0" or "--no-optional-locks" in words for words in statuses)
+
+
+@pytest.mark.feature("prepush-stop-tracked-run")
+def test_observe_runs_the_gate_again_when_a_passing_record_lost_its_stamp(rig: Any) -> None:
+    log = install_gate(rig, 0)
+    head = git(rig.tree, "rev-parse", "HEAD")
+    ci_prepush.stamp_path(rig.tree).with_name("ci_prepush.run").write_text(f"{head} 0 1.000000")
+
+    assert tracked.observe(rig.tree, 10) == "passed"
+    assert log.is_file() and len(log.read_text().splitlines()) == 1
+
+
+@pytest.mark.feature("prepush-stop-tracked-run")
+def test_the_running_record_names_the_worker_and_its_start(rig: Any) -> None:
+    release = rig.root / "release"
+    install_gate(
+        rig,
+        1,
+        before=(
+            "import time\ndeadline = time.monotonic() + 3\n"
+            f"while not Path({str(release)!r}).exists() and time.monotonic() < deadline:\n    time.sleep(0.01)\n"
+        ),
+    )
+    head = git(rig.tree, "rev-parse", "HEAD")
+    state = ci_prepush.stamp_path(rig.tree).with_name("ci_prepush.run")
+    try:
+        assert tracked.observe(rig.tree, 0.05) == "running"
+        deadline = time.monotonic() + 10
+        while len(state.read_text().split()) not in (3, 4) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        record = state.read_text().split()
+        command = Path(f"/proc/{record[2]}/cmdline").read_bytes() if len(record) == 4 else b""
+    finally:
+        release.touch()
+        until_finished(rig.tree)
+
+    assert record[:2] == [head, "running"]
+    assert b"tracked.py" in command
+    assert abs(int(record[3]) - time.time()) < 60
+
+
+@pytest.mark.feature("prepush-stop-tracked-run")
+def test_a_gate_past_the_deadline_is_stopped_with_its_group_and_leaves_no_result(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, rig: Any
+) -> None:
+    monkeypatch.delenv("AGENTIHOOKS_PREPUSH_HEAD", raising=False)
+    monkeypatch.setattr(tracked, "DEADLINE_S", 0.5, raising=False)
+    pids = rig.root / "pids"
+    install_gate(
+        rig,
+        0,
+        before=(
+            "import sys, time\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(5)'])\n"
+            f"Path({str(pids)!r}).write_text(f'{{os.getpid()}} {{child.pid}}')\n"
+            "time.sleep(3)\n"
+        ),
+    )
+    head = git(rig.tree, "rev-parse", "HEAD")
+    state = ci_prepush.stamp_path(rig.tree).with_name("ci_prepush.run")
+    descriptor = os.open(rig.root / "lock", os.O_WRONLY | os.O_CREAT)
+    started = time.monotonic()
+    try:
+        tracked.work(rig.tree, head, state, descriptor)
+    finally:
+        os.close(descriptor)
+    took = time.monotonic() - started
+
+    assert took < 2.5
+    assert all(gone(int(pid)) for pid in pids.read_text().split())
+    assert state.read_text().split()[:2] == [head, "running"]
+    assert not ci_prepush.passed(rig.tree)
+    assert "ran past" in capsys.readouterr().out
+
+
+@pytest.mark.feature("prepush-stop-tracked-run")
+def test_observe_waits_within_its_budget_for_a_run_that_ends_in_it(rig: Any) -> None:
+    release = rig.root / "release"
+    log = install_gate(
+        rig,
+        0,
+        before=(
+            "import time\ndeadline = time.monotonic() + 5\n"
+            f"while not Path({str(release)!r}).exists() and time.monotonic() < deadline:\n    time.sleep(0.01)\n"
+        ),
+    )
+    timer = threading.Timer(0.5, release.touch)
+    try:
+        assert tracked.observe(rig.tree, 0.05) == "running"
+        timer.start()
+        assert tracked.observe(rig.tree, 4) == "passed"
+        assert len(log.read_text().splitlines()) == 1
+    finally:
+        timer.cancel()
+        release.touch()
+        until_finished(rig.tree)
+
+
+@pytest.mark.feature("prepush-stop-tracked-run")
+def test_a_hand_run_waits_for_the_tracked_run_holding_the_lock_before_it_grades(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, rig: Any
+) -> None:
+    graded = rig.root / "graded"
+    monkeypatch.setattr(
+        ci_prepush, "plan", lambda *args: [("controlled", [sys.executable, "-c", f"open({str(graded)!r}, 'w')"])]
+    )
+    monkeypatch.delenv("AGENTIHOOKS_PREPUSH_HEAD", raising=False)
+    monkeypatch.chdir(rig.tree)
+    results: list[int] = []
+    hand = threading.Thread(target=lambda: results.append(ci_prepush.main(["--base", "base"])))
+    with ci_prepush.stamp_path(rig.tree).with_name("ci_prepush.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        hand.start()
+        time.sleep(0.5)
+        held = (hand.is_alive(), graded.exists())
+    hand.join(10)
+
+    assert held == (True, False)
+    assert results == [0]
+    assert ci_prepush.passed(rig.tree)
+    assert capsys.readouterr().out.startswith("ci_prepush: waiting for the tracked run")
