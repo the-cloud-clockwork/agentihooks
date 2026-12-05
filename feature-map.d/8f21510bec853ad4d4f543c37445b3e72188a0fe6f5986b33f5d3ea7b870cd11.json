@@ -1,0 +1,17 @@
+{
+  "id": "swarm-tick-agents-session-models",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-session-models-batch-reads",
+  "behaviour": "The session models step reads all reports in one batch, preserves per name alias and hive scope semantics and predecessor suppression, and bounds unchanged projected agents to seven Redis round trips including legacy aliases and agent listing. Missing projection falls back through one execution snapshot within ten trips; disabled projection stays within nine and no joined hives within six, independently of agent count with cached tick membership. Document and per record fencing layouts share hive decoding, including listed agents with no execution.",
+  "seam": "scripts.swarm.session_model.get_many and scripts.tick.steps.agents._session_models",
+  "tests": [
+    "tests/tick/steps/test_session_models.py::test_single_model_reads_preserve_aliases_and_host_scope",
+    "tests/tick/steps/test_session_models.py::test_batch_model_reads_equal_single_reads",
+    "tests/tick/steps/test_session_models.py::test_batch_model_reads_honor_disabled_projection_spellings",
+    "tests/tick/steps/test_session_models.py::test_batch_model_reads_preserve_json_errors",
+    "tests/tick/steps/test_session_models.py::test_a_listed_agent_without_an_execution_reads_shared_models",
+    "tests/tick/steps/test_session_models.py::test_empty_batch_model_read_issues_no_commands",
+    "tests/tick/steps/test_session_models.py::test_unchanged_session_models_use_fixed_round_trips",
+    "tests/tick/steps/test_session_models.py::test_session_models"
+  ]
+}
