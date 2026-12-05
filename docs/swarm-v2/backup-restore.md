@@ -127,9 +127,10 @@ journalled in that order, the restore raised no error and verified, work was off
 work was lost, still running when the drill ended, claimed by two hives at once, launched again after it completed,
 or left with an exit no hub handled. Work a hive was launching at the capture can be reaped by that hive after the
 restore and launched once more under the same claim; it exits and settles once, so the audit counts it as neither
-lost nor duplicated, and `launches` exceeds `offered` by one for each such task. `report.json` records the verify status, the restored stream count, any restore error, the restore
-duration from the wipe until the streams were restored (verify excluded), the capture age at that point and how long
-after the request a reconciler pass was observed.
+lost nor duplicated, and `launches` exceeds `offered` by one for each such task. `report.json` records the verify
+status, the restored stream count, any restore error, the restore duration from the wipe until the streams were
+restored (verify excluded), the capture age at that point and how long after the request a reconciler pass was
+observed.
 
 The chaos hubs keep a per process fakeredis store with no execution registry, so the drill's reconcile pass proves
 the request and the pass run on the restored bus, not a repair of executions; the live restore drill reconciles a
