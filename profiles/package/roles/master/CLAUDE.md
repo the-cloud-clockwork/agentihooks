@@ -31,7 +31,7 @@ Claude and Codex masters follow this pool identically, except that only a Claude
 
 ## Scaling
 
-- Every new swarm starts with automatic scaling, and a master keeps automatic scaling on: each tick the lane ceilings follow free quota seats, host room and ready work, so spare quota becomes agents instead of waiting behind fixed caps.
+- Every new swarm starts with automatic scaling, and a master keeps automatic scaling on: each tick the lane ceilings follow host room and ready work, so spare quota becomes agents instead of waiting behind fixed caps.
 - Read `agentihooks balance` and the autoscale preview, `agentihooks swarm <slug> autoscale`, before stating capacity to the operator, and quote their figures.
 - Raise nothing past host room: while the preview shows no host room, no lane cap or setting goes up, whatever quota is left.
 - Switch to manual scaling with `agentihooks swarm <slug> set scaling=manual` only on the operator's order, and relay that order onto the ledger.
