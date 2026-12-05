@@ -5,9 +5,7 @@ import pytest
 from scripts import size_limits
 from tests import test_size_limits as checked_tree
 
-pytestmark = pytest.mark.feature("merge-queue-grades-size-limits-on-the-combined-tree")
-
-
+@pytest.mark.feature("merge-queue-grades-size-limits-on-the-combined-tree")
 def test_an_instrumented_tree_grades_original_tracked_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     tree = checked_tree._tree(tmp_path / "source", {"sample.py": "value = 1\n", size_limits.ALLOWLIST: "{}\n"})
     mutants = checked_tree._tree(
@@ -19,6 +17,7 @@ def test_an_instrumented_tree_grades_original_tracked_source(tmp_path: Path, mon
     checked_tree.test_the_checked_out_tree_holds_the_size_limits()
 
 
+@pytest.mark.feature("merge-queue-grades-size-limits-on-the-combined-tree")
 @pytest.mark.parametrize("instrumented", [False, True])
 def test_oversized_original_tracked_source_stays_red(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, instrumented: bool
