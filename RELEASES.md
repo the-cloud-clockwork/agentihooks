@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1395 · 2026-12-05
+
+### 2026-12-05 · cb0cc21cc88c · #14976 · @nestorcolt
+
+**Pre push gate checks feature map markers on changed test files**
+
+The pre push gate now adds a fast "feature markers" stage that checks only the test files changed since the merge base, using the same per file verdicts the full validator produces, instead of waiting for CI to run the 24 second full scan. It catches cheap errors like a marker naming a constant locally, before pushing, matching the earlier CI failure that cancelled a whole pull request run. It only activates where both feature-map.json and scripts/feature_map.py exist, leaves the full validator as CI's authority, and introduces no new dependencies while handling deleted and renamed test files correctly.
+
 ## v2.17.1394 · 2026-12-05
 
 ### 2026-12-05 · c55322978124 · #14189 · @agenticore-app
