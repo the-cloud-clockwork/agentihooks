@@ -2,10 +2,10 @@
 reads who holds the master seats and keeps it through the launch, so two starters in the same minute never both start
 a master; a starter that dies mid launch frees it when the lease ends."""
 
-import threading
 import uuid
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
+from functools import partial
 from typing import Any
 
 KEY = "master-launch-lock"
@@ -32,36 +32,32 @@ def launch_bound_s() -> float:
 
 @contextmanager
 def held(store: Any, slug: str, starter: str) -> Generator[str]:
-    """Hold swarm ``slug``'s master launch lock for ``starter`` while the block runs, renewing its lease while the
-    launch runs so a slow launch keeps it to its end. Yields an empty string when it took the lock, else the refusal
-    naming the starter that holds it; releases only the lock this call took."""
+    """Hold swarm ``slug``'s master launch lock for ``starter`` while the block runs, renewing its lease on the
+    scheduler's interval while the launch runs so a slow launch keeps it to its end. Yields an empty string when it
+    took the lock, else the refusal naming the starter that holds it; releases only the lock this call took."""
+    from scripts.scheduler.process_interval import Interval
+
     token = f"{starter} {uuid.uuid4().hex}"
     if not store.redis.set(key(store, slug), token, nx=True, px=LEASE_MS):
         found = store.redis.get(key(store, slug))
         yield HELD.format(slug=slug, holder=found.rpartition(" ")[0] if found else EXPIRED)
         return
-    stop = threading.Event()
-    renewer = threading.Thread(target=_renewing, args=(store, key(store, slug), token, stop), daemon=True)
+    renewer = Interval(partial(_renewing, store, key(store, slug), token), every=RENEW_S)
     renewer.start()
     try:
         yield ""
     finally:
-        stop.set()
-        renewer.join()
         _release(store, key(store, slug), token)
+        renewer.close()
 
 
-def _renewing(store: Any, name: str, token: str, stop: threading.Event) -> None:
-    """Reset the lease at ``name`` every RENEW_S seconds until ``stop`` is set or the lock no longer holds ``token``;
-    a Redis error skips that one renewal, so a slow Redis never ends the renewing."""
+def _renewing(store: Any, name: str, token: str) -> None:
+    """One renewal of the lease at ``name`` while the lock still holds ``token``; a Redis error skips that one
+    renewal, so a slow Redis never ends the renewing."""
     from redis.exceptions import RedisError
 
-    while not stop.wait(RENEW_S):
-        try:
-            if not _renew(store, name, token):
-                return
-        except RedisError:
-            continue
+    with suppress(RedisError):
+        _renew(store, name, token)
 
 
 def _renew(store: Any, name: str, token: str) -> bool:

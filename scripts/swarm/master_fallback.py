@@ -173,7 +173,8 @@ def run(environ: Mapping[str, str]) -> None:
             print(json.dumps({"error": f"pass timed out after {PASS_TIMEOUT_S}s"}), flush=True)
         try:
             process_timer.wait(INTERVAL_S, timeout=2 * INTERVAL_S)
-        except RedisError as error:
+        except RedisError:
+            error = sys.exception()
             failed = f"the wait between passes failed, waiting on the local clock: {type(error).__name__}: {error}"
             print(json.dumps({"error": failed}), flush=True)
             time.sleep(INTERVAL_S)

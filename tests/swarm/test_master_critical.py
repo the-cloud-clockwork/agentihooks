@@ -879,7 +879,7 @@ def test_a_forced_start_ending_records_its_outcome(
 @pytest.mark.feature("swarm-master-critical")
 def test_a_late_runner_never_overwrites_a_recorded_outcome(store: RedisStore, alerts: Alerts) -> None:  # noqa: F811
     at = critical(store, Forced())
-    retry = at + master_critical.RETRY_MS
+    retry = at + held_off()
     watch(store, retry, Forced())
 
     line = master_critical.ended(store, "sw", at, 0, "", retry + MINUTE)
