@@ -709,7 +709,7 @@ STEPS = (
     ),
     CallStep("conversations", "close", _conversations_step, lane=SLOW),
     CallStep("session models", "close", _session_models_step, lane=SLOW, feature="swarm-tick-agents-session-models"),
-    CallStep("handoff transfers", "close", _transfers),
+    CallStep("handoff transfers", "close", _transfers, feature="swarm-handoff-binding"),
 )
 
 for _step in STEPS:
