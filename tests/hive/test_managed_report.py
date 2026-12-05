@@ -16,6 +16,9 @@ SLUG = "fixture"
 pytestmark = pytest.mark.feature("hive-departed-managed-name-recovery")
 
 
+PUBLISH_HEADROOM = daemon.publish_headroom
+
+
 @pytest.fixture
 def member(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> SimpleNamespace:
     import fakeredis
@@ -92,6 +95,7 @@ def member(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> S
     [
         ("departed-pod", "owning-hive", ["current-pod"], True, False),
         ("current-pod", "owning-hive", ["current-pod"], True, True),
+        ("current-pod", "owning-hive", ["sibling-pod"], True, True),
         ("other-pod", "owning-hive", ["current-pod", "other-pod"], True, True),
         ("other-pod", "other-hive", ["current-pod"], True, True),
         ("departed-pod", "owning-hive", [], True, True),
@@ -198,3 +202,42 @@ def test_a_departed_managed_member_releases_its_record_task_and_slot_within_two_
         returned.assert_called_once()
     finally:
         bus.close()
+
+
+def test_headroom_keeps_member_visible_while_beat_is_blocked(monkeypatch: pytest.MonkeyPatch) -> None:
+    import threading
+
+    import fakeredis
+
+    from scripts.hive import headroom, orders, registry
+
+    client = fakeredis.FakeRedis(decode_responses=True)
+    hive = "owning-hive"
+    stop = threading.Event()
+    now_ms = 0
+    registry.register(client, hive, "hive", [])
+    for name in ("current-pod", "sibling-pod"):
+        registry.join(client, hive, name, now_ms)
+
+    def advance(*_args: object, **_kwargs: object) -> None:
+        nonlocal now_ms
+        now_ms += 30_000
+        registry.join(client, hive, "sibling-pod", now_ms)
+        if now_ms > 120_000:
+            stop.set()
+
+    monkeypatch.setattr(daemon.time, "time", lambda: now_ms / 1000)
+    monkeypatch.setattr(registry, "member_name", lambda: "current-pod")
+    monkeypatch.setattr(headroom, "publish", Mock())
+    monkeypatch.setattr(orders, "alive", Mock())
+    monkeypatch.setattr(daemon, "refresh_ready", Mock())
+    monkeypatch.setattr(daemon, "emit_presence", Mock())
+    monkeypatch.setattr(daemon, "timer_state", lambda _: None)
+    monkeypatch.setattr(daemon, "scheduled_wait", advance)
+
+    PUBLISH_HEADROOM(client, client, hive, stop)
+
+    row = registry.show(client, hive)
+    assert row is not None
+    assert set(row["members"]) == {"current-pod", "sibling-pod"}
+    assert row["members"]["current-pod"]["heartbeat_at"] == 120_000
