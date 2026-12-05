@@ -377,7 +377,7 @@ waits until 15 seconds have passed since the failed one started.
 
 | Field | Built from |
 |---|---|
-| `pending` | Each pending queue job, in the most urgent class of the live grades holding it, estimated at `UNIT_ESTIMATE_S` (60 seconds) per slot it takes |
+| `pending` | Each pending queue job, in the most urgent class of the live grades holding it, estimated at `UNIT_ESTIMATE_S` (60 seconds) per slot it takes; a `stats` or `mutant` job whose most urgent such class is hotfix or pull request counts in backfill (`scheduler._load_class`), so pull request mutation units raise neither the pull request wait the claim hold reads nor `ci_lab_slots_wanted` |
 | `running` | Each leased queue job, counted in the same class |
 | `slots_busy` | The slots every leased job takes, whether or not a live grade holds it |
 | `slots_total` | `slots_busy` plus the free slots each worker offered on its latest lease poll, when that poll is at most `READY_MS` (60 seconds, twice the longest lease wait) old |
@@ -1988,11 +1988,14 @@ GitHub's check run text limit, counted as the characters it takes in the JSON bo
 and its failed unit log tails at most half of that, because GitHub refuses a dispatch body of 64 KB
 or more and a full limit listing of a large grade, or log tails full of escaped characters, passes
 it. The `Lab check` workflow
-(`.github/workflows/lab-check.yml`) runs on that dispatch with `checks: write` and `contents: read`
-and runs `python -m scripts.ci_lab.checks`. That entry reads the dispatch from the event file,
-refuses a head that is not a full sha, a name outside `lab/` and `lab-shadow/` and a bad status or
-conclusion, and posts with the workflow token. `Checks` takes `GITHUB_TOKEN` whenever
-`GITHUB_ACTIONS` is `true` and keeps the App token everywhere else. The post is an upsert: it lists
+(`.github/workflows/lab-check.yml`) runs on that dispatch with `contents: read`, mints an installation
+token of the tcc-main-ci App, the lab App whose slug `AGENTIHOOKS_LAB_APP` names for the lab verdict,
+for its own repository with checks write only, and runs `python -m scripts.ci_lab.checks` with that
+token as `LAB_APP_TOKEN`. That entry reads the dispatch from the event file, refuses a head that is
+not a full sha, a name outside `lab/` and `lab-shadow/` and a bad status or conclusion, and posts as
+the lab App, so the lab verdict counts the relayed run; the workflow token never reaches it.
+`Checks` takes `LAB_APP_TOKEN` whenever it is set, else `GITHUB_TOKEN` whenever `GITHUB_ACTIONS` is
+`true`, and keeps the App token everywhere else. The post is an upsert: it lists
 the head's check runs of that name and advances the one whose external id is `lab:<sha>`, else
 creates it, stamping a completed run with its completed time. Every dispatch and every rerun for one
 head and name therefore leaves one check run, and the workflow's concurrency group per head sha
@@ -2499,7 +2502,7 @@ key; the builders are pure and read no file, clock or network.
 |---|---|---|---|
 | static | `static_key` | 1 | one static gate over the files it grades |
 | test | `test_key` | 1 | one test batch |
-| stats | `stats_key` | 4, the stats cache schema | one test file's mutation stats |
+| stats | `stats_key` | 5, the stats cache schema | one test file's mutation stats |
 | mutant | `mutant_key` | 1 | the mutants of one changed function |
 | grade | `grade_key` | 1 | one grade of a head |
 
@@ -2528,6 +2531,7 @@ key; the builders are pure and read no file, clock or network.
 | `stats` | `scope` | Source to changed lines, for the sources the test file reaches |
 | `stats` | `measured` | Whether the inputs come from measured coverage |
 | `stats` | `discovery` | Digest of the discovery inputs |
+| `stats` | `reads` | Complete observed resource paths, or null for incomplete audit evidence |
 | `stats` | `sources` | Path to sha256 of each configuration file, `.github/test-requirements.lock` and `.github/test-excludes.txt` among them, and each `scripts/ci_mutation/` file |
 | `stats` | `options` | The pytest options, in order |
 | `stats` | `lockfile` | sha256 of the head's `.github/test-requirements.lock`, or null without one |
@@ -2549,7 +2553,7 @@ key; the builders are pure and read no file, clock or network.
 
 ### Rules the keys rely on
 
-- `stats_key` hashes exactly the stats cache identity of schema 4 with its own record form
+- `stats_key` hashes exactly the stats cache identity of schema 5 with its own record form
   (default JSON separators), so its digest equals `StoredStats.identity` for the same inputs and
   the lab reuses the stats the cache already holds. Its file inputs are sha256 digests of the file
   bytes, the one exception to blob ids, because the stats cache identity hashes them that way.
@@ -2613,7 +2617,7 @@ key; the builders are pure and read no file, clock or network.
    from the git mirror with `git ls-tree` and `git show`, never a checkout, and keys one static
    unit per gate step, described in [Static units](#static-units). A merge group, promotion or
    backfill head also gets the `unit` job's test units, described in [Test units](#test-units),
-   and a promotion or backfill head its mutation units, described in
+   and a hotfix, ordinary pull request, promotion or backfill head its mutation units, described in
    [Mutation units](#mutation-units).
 4. The verdict store answers what it can. A newer head of the lane drops the older head's pending
    units, carries its leased and finished jobs and cancels its check runs. A push grade of a tree a
@@ -2632,9 +2636,13 @@ key; the builders are pure and read no file, clock or network.
    already reaches lease after every other queue class job, first in first out among themselves:
    `Queue.demote` marks them with `queue.LAG`, half a class band, and moves the pending ones that
    far back, which keeps them ahead of promotion work while the sequence number stays below
-   `queue.LAG`. A unit that a more urgent grade enqueues
+   `queue.LAG`. The mutation units of a hotfix or pull request grade enter the pull request class
+   with that same mark in the atomic enqueue (`Queue.enqueue`), so they lease after every
+   unmarked hotfix and pull request job and ahead of every queue class job; a reap or retry keeps
+   the mark. A unit that a more urgent grade enqueues
    again while it is still pending moves to that class and keeps its place there by its sequence
-   number, dropping any demote mark; a leased job is left alone,
+   number, dropping any demote mark unless it is a mutation job entering the pull request class;
+   that job takes the mutation lag atomically. A leased job is left alone,
    and so is a finished one that ended with a verdict, while a finished job that ended without a
    verdict, lost, crashed or unable to run, is replaced by a fresh pending job with its attempts
    reset, so a grade that needs the unit, a rerequest included, runs it again. A job enqueued with
@@ -2698,7 +2706,9 @@ key; the builders are pure and read no file, clock or network.
 
 Expansion frames a head by its class (`scripts.ci_lab.scheduler.frame`): a pull request or hotfix grade
 keeps the lab gates the pull request rules require and names every other required job as a gate without
-units, with no test scope and no mutation; a merge group grade does the same for the queue suite; a
+units, with no test scope; it requires `mutation-plan`, `mutation-stats` and `mutation` after them under
+the mutation flag, as the pull request rules do on a normal plan, so its mutation units grade under
+those jobs; a merge group grade does the same for the queue suite; a
 promotion or backfill grade keeps every lab gate. A gate without units passes, so a grade turns red only
 through what the lab grades.
 
@@ -2749,16 +2759,23 @@ tick, and the first tick after the hold relays the held heads again. The hold li
 memory, as the scheduler's repository post hold does, so a restarted service tries the held heads
 on its first tick.
 
-A grade's state is one JSON document at `agentihooks-ci:grade:<run>`, where `<run>` is the grade
-key of the repository, head, base, class and grader revision. Live grades sit in
+A grade's state is the hash at `agentihooks-ci:grade:<run>`, where `<run>` is the grade
+key of the repository, head, base, class and grader revision. Each top level key of the state
+document is a field holding that key's JSON value, the `units` field holds the unit refs in order
+and each unit slot is the field `unit:<ref>`, so readers rebuild the units in that order whatever
+order the hash returns its fields in. A save reads the fields inside its transaction and writes
+only the fields whose value changed, removing those the state no longer holds: a pass that finishes
+one unit writes that unit's field alone, and a save that changes nothing writes no field. A grade
+stored as one JSON string, by a release before fields or by an audit's result, reads the same, and
+its next save replaces the string with the fields. Live grades sit in
 `agentihooks-ci:grades`, held heads in `agentihooks-ci:waiting`, a lane's latest run at
 `agentihooks-ci:lane:<repository>|<lane>|<class>`, a passing merge group grade at
 `agentihooks-ci:tree:<repository>|<tree>` and each head a [reconciliation](#reconciliation) took in
 at `agentihooks-ci:reconciled:<repository>|<head>` for a day. Every save of a live grade, and every compaction of one,
 increments its revision in the `agentihooks-ci:revisions` hash and writes the demand record of that
 revision, a JSON object of its revision, tier, hits and job ids, to the `agentihooks-ci:records`
-hash, both under `<run>` and in one transaction with the document. A grade leaving the live set
-leaves both hashes with it, and a save of a closed grade removes both with its document write. A
+hash, both under `<run>` and in one transaction with its field writes. A grade leaving the live set
+leaves both hashes with it, and a save of a closed grade removes both with its field writes. A
 rerequested check run grades the head again under `<run>-<now_ms>`, bypassing negative verdicts in
 the store.
 
@@ -3323,7 +3340,7 @@ batch. A test that `.test_durations` does not list counts 0 seconds, and a head 
 
 | Head | Unit job |
 |---|---|
-| Pull request, hotfix | No test units; the manifest is not read |
+| Pull request, hotfix | No test units; the manifest is read for the [mutation units](#mutation-units) only, and one that needs a wait leaves them out |
 | Plant pull request | The listed batches whose test module the plant changed and each test module it added or changed that the manifest does not list; none when it touches no test module |
 | Merge group | The batches that hold a test the group's entries invalidate, or every batch when `interaction.decide` returns `FULL` |
 | Promotion, backfill | Every batch; the verdict store is not consulted for the choice |
@@ -3548,8 +3565,10 @@ of `feature-map.json`.
 
 ### Mutation units
 
-A promotion or backfill head gets two more jobs, built by `scripts.ci_lab.expand_mutation` in a
-temporary worktree of the head. `MirrorExpander._mutation` cuts it with `tempfile.mkdtemp` under
+A hotfix, ordinary pull request, promotion or backfill head gets two more jobs, built by
+`scripts.ci_lab.expand_mutation` in a temporary worktree of the commit the lab grades: the resolved
+test merge when the grade has one, diffed against that merge's first parent, else the head against
+its base, the commit and base the worker's mutation executor runs them on. `MirrorExpander._mutation` cuts it with `tempfile.mkdtemp` under
 `CI_LAB_MIRROR_STORE` and `git worktree add` from the repository's store, and removes it with
 `shutil.rmtree` and `git worktree prune` when expansion ends, also when it raises; the rest of
 expansion still reads the mirror with `git ls-tree` and `git show`:
@@ -3593,11 +3612,12 @@ fixture it reads rekeys the mutant units as well.
 
 | Head | Mutation jobs |
 |---|---|
-| Pull request, hotfix, merge group | None: these heads get no mutation units. The merge group `Gate — Required` rules require no mutation job and the test workflow runs none on `merge_group`; a pull request's mutation jobs run on Actions, as [Pull request mutation gate](mutation-gate.md) describes |
+| Pull request, hotfix | Both, unless the head changes no Python line under `hooks/` or `scripts/`, its dependency manifest cannot be read without waiting (none stored on the base's first parent chain, a fetch still running, GitHub unanswered), or building them raises an error that would leave any other head unexpanded; the head's other gates expand either way. They post as `lab-shadow/mutation` and `lab-shadow/mutation-stats` until `lab.authoritative` lists `mutation`; the pull request's mutation jobs keep running on Actions, as [Pull request mutation gate](mutation-gate.md) describes. They lease after every other hotfix and pull request unit and load as backfill |
+| Plant pull request, merge group | None. A plant grades its test units only; the merge group `Gate — Required` rules require no mutation job and the test workflow runs none on `merge_group` |
 | Promotion, backfill | Both, unless the head changes no Python line under `hooks/` or `scripts/` |
 
 A mutant unit passes only when every mutant is killed, so a surviving mutant fails the `mutation`
-gate and the promotion grade folds red. A changed function no recorded test ran still gets its unit;
+gate and the grade folds red. A changed function no recorded test ran still gets its unit;
 the runner finds no test reaching it, grades its mutants `no tests` and fails the unit.
 
 #### Measured lines
@@ -3839,7 +3859,7 @@ completes when every part is final and fails when any part fails.
 | Symptom | Cause | Check |
 |---|---|---|
 | A promotion grade has no `mutation` check | The head changes no kept line: only tests, docs, files outside `hooks/` and `scripts/`, docstrings, annotations or moved code | `git diff <base>...<head> -- hooks/ scripts/` |
-| A pull request or hotfix grade has no `mutation` check | Those classes never expand mutation units | The Actions mutation jobs grade a pull request into `dev`, as [Pull request mutation gate](mutation-gate.md) describes |
+| A pull request or hotfix grade has no `mutation` check | The head changes no kept line, its dependency manifest could not be read without waiting, or building its mutation units failed; the lab then expands its other gates without them | `git diff <base>...<head> -- hooks/ scripts/`, and the manifest paragraph of [Test units](#test-units) |
 | A merge group grade has no `mutation` check | Merge group grades hold no mutation gate, and the test workflow runs no mutation on `merge_group` | Nothing to fix |
 | `cannot expand <head>: <checkout>/pyproject.toml pins no mutmut version` | The head's `pyproject.toml` holds no quoted `mutmut==<version>` | Pin mutmut in the head's `pyproject.toml` |
 | `cannot expand <head>: no dependency manifest at or before <base>` | No manifest is stored or fetchable on the base's first parent chain | Read [Test units](#test-units) for how the lab fetches manifests |

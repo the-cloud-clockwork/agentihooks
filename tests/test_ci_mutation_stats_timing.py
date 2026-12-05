@@ -403,7 +403,7 @@ def test_a_single_part_inline_run_without_the_stats_cache_counts_as_collected() 
 
 
 @pytest.mark.feature("mutation-stats-timing-report")
-def test_internal_phase_seconds_sum_every_part_of_the_job() -> None:
+def test_inline_phase_seconds_take_the_longest_part_within_the_collection_step() -> None:
     log = "\n".join(
         (
             "Mutation stats part: 1 of 2",
@@ -424,14 +424,80 @@ def test_internal_phase_seconds_sum_every_part_of_the_job() -> None:
             "Mutation stats phase: cache save 18.44 s",
         )
     )
-    report = summarize([job(0, route="inline")], {"0": log})
-    assert report["jobs"][0]["internal_collection_seconds"] == {
-        "workspace preparation": 1.73,
-        "mutant generation": 4.73,
-        "cache graph": 0.92,
-        "test run": 156.14,
-        "cache save": 36.93,
+    row = summarize([job(0, route="inline")], {"0": log})["jobs"][0]
+    assert row["internal_collection_seconds"] == {
+        "workspace preparation": 0.88,
+        "mutant generation": 2.37,
+        "cache graph": 0.46,
+        "test run": 80.22,
+        "cache save": 18.49,
     }
+    assert all(seconds <= row["steps_seconds"]["collection"] for seconds in row["internal_collection_seconds"].values())
+
+
+@pytest.mark.feature("mutation-stats-timing-report")
+def test_inline_phase_seconds_sum_within_a_part_before_the_longest_part() -> None:
+    log = "\n".join(
+        f"2026-12-04T01:35:41.9766869Z {line}"
+        for line in (
+            "Mutation stats part: 1 of 2",
+            "Mutation stats cache: reused 0 test files; collect 2",
+            "Mutation stats phase: test run 50.50 s",
+            "Mutation stats phase: test run 30.25 s",
+            "Mutation stats part: 2 of 2",
+            "Mutation stats cache: reused 0 test files; collect 2",
+            "Mutation stats phase: test run 60.50 s",
+            "Mutation stats phase: cache save 5.00 s",
+        )
+    )
+    report = summarize([job(0, route="inline")], {"0": log})
+    assert report["jobs"][0]["internal_collection_seconds"] == {"test run": 80.75, "cache save": 5.0}
+
+
+@pytest.mark.feature("mutation-stats-timing-report")
+@pytest.mark.parametrize(
+    ("route", "lines"),
+    [
+        (
+            "matrix",
+            (
+                "Mutation stats part: 1 of 1",
+                "Mutation stats phase: test run 40.50 s",
+                "Mutation stats phase: test run 20.25 s",
+            ),
+        ),
+        (
+            "inline",
+            (
+                "Mutation stats part: 1 of 1",
+                "Mutation stats phase: test run 40.50 s",
+                "Mutation stats phase: test run 20.25 s",
+            ),
+        ),
+        ("inline", ("Mutation stats phase: test run 40.50 s", "Mutation stats phase: test run 20.25 s")),
+        (
+            "inline",
+            (
+                "Mutation stats phase: test run 40.50 s",
+                "Mutation stats part: 1 of 1",
+                "Mutation stats phase: test run 20.25 s",
+            ),
+        ),
+        (
+            "matrix",
+            (
+                "Mutation stats part: 1 of 2",
+                "Mutation stats phase: test run 40.50 s",
+                "Mutation stats part: 2 of 2",
+                "Mutation stats phase: test run 20.25 s",
+            ),
+        ),
+    ],
+)
+def test_single_part_and_matrix_phase_seconds_keep_the_plain_sum(route: str, lines: tuple[str, ...]) -> None:
+    log = "\n".join(("Mutation stats cache: reused 0 test files; collect 3", *lines))
+    report = summarize([job(0, route=route)], {"0": log})
+    assert report["jobs"][0]["internal_collection_seconds"] == {"test run": 60.75}
 
 
 @pytest.mark.feature("mutation-stats-timing-report")

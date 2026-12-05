@@ -1,0 +1,31 @@
+{
+  "id": "jetstream-backup-restore",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/drill-jetstream-backup",
+  "behaviour": "The JetStream part of the swarm backup captures every agentihooks stream and KV bucket with headers, sequences, durable consumers and a manifest of counts, restores them into an empty server with the same sequences and revisions, refuses a server already holding an agentihooks stream unless forced, and verifies the restore against the manifest as verified, partial or failed.",
+  "seam": "scripts.swarm_v2.backup_jetstream capture, restore, verify and drill against real nats servers, read through the archived manifest and the restored server",
+  "tests": [
+    "tests/swarm_v2/test_backup_jetstream.py::test_owned_names_cover_agentihooks_streams_and_kv_buckets_only",
+    "tests/swarm_v2/test_backup_jetstream.py::test_canonical_headers_drop_publish_expectations_and_keep_the_message_id",
+    "tests/swarm_v2/test_backup_jetstream.py::test_capture_records_every_owned_stream_and_bucket_with_counts",
+    "tests/swarm_v2/test_backup_jetstream.py::test_capture_splits_a_stream_into_bounded_chunks",
+    "tests/swarm_v2/test_backup_jetstream.py::test_restore_into_an_empty_server_keeps_sequences_headers_and_revisions",
+    "tests/swarm_v2/test_backup_jetstream.py::test_restore_fills_gaps_in_bounded_batches",
+    "tests/swarm_v2/test_backup_jetstream.py::test_restore_refuses_a_server_holding_an_agentihooks_stream",
+    "tests/swarm_v2/test_backup_jetstream.py::test_restore_ignores_streams_it_does_not_own",
+    "tests/swarm_v2/test_backup_jetstream.py::test_forced_restore_replaces_a_stale_owned_stream",
+    "tests/swarm_v2/test_backup_jetstream.py::test_verify_reports_a_planted_missing_message",
+    "tests/swarm_v2/test_backup_jetstream.py::test_verify_reports_a_planted_missing_consumer",
+    "tests/swarm_v2/test_backup_jetstream.py::test_verify_fails_when_no_stream_matches",
+    "tests/swarm_v2/test_backup_jetstream.py::test_drill_fails_when_a_captured_chunk_is_missing",
+    "tests/swarm_v2/test_backup_jetstream.py::test_a_session_connects_once_to_its_server_with_its_credentials",
+    "tests/swarm_v2/test_backup_jetstream.py::test_capture_reads_listings_longer_than_one_server_page",
+    "tests/swarm_v2/test_backup_jetstream.py::test_drill_fails_when_a_record_would_land_on_another_sequence",
+    "tests/swarm_v2/test_backup_jetstream.py::test_drill_reports_a_chunk_missing_the_first_message_as_partial",
+    "tests/swarm_v2/test_backup_jetstream.py::test_restore_creates_every_stream_at_the_bus_replica_count",
+    "tests/swarm_v2/test_backup_jetstream.py::test_the_bus_provisions_a_restored_stream_again_as_it_does_on_the_source",
+    "tests/swarm_v2/test_backup_jetstream.py::test_restore_keeps_a_sparse_stream_held_at_its_message_and_byte_limits",
+    "tests/swarm_v2/test_backup_jetstream.py::test_restore_keeps_the_unacknowledged_messages_of_an_interest_stream",
+    "tests/swarm_v2/test_backup_jetstream.py::test_verify_reports_a_planted_consumer_under_another_name"
+  ]
+}

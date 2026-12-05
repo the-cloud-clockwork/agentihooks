@@ -9,10 +9,11 @@ from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
 from scripts.events.subjects import subject
 from scripts.hub import hive_loss, runner
+from scripts.hub.reconciler import Reconciler
 from scripts.hub.registry import Reactor, Registry
 from scripts.swarm import readiness
 from scripts.swarm.store import EVENTS_ENGINE, PREFIX, RedisStore
-from tests.chaos.hive import GENERATIONS
+from tests.chaos.hive import GENERATIONS, ready_offer
 from tests.chaos.journal import Journal, now_ms
 
 LANE = "eng"
@@ -24,6 +25,7 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="chaos hub")
     for flag in ("--url", "--swarm", "--name", "--journal"):
         parser.add_argument(flag, required=True)
+    parser.add_argument("--reconcile", action="store_true")
     args = parser.parse_args(argv)
     journal = Journal(Path(args.journal), args.name)
 
@@ -35,17 +37,7 @@ def main(argv: list[str]) -> int:
     def reopen(event: Envelope) -> None:
         generation = event.data["task_generation"] + 1
         task = event.data["task"]
-        offer = Envelope(
-            id=readiness.offer_id(args.swarm, {"id": task, "claim_generation": generation}),
-            type="task.ready",
-            swarm=args.swarm,
-            entity="task",
-            key=task,
-            version=generation,
-            time=now_ms(),
-            author="chaos",
-            data={"lane": LANE, "generation": generation},
-        )
+        offer = ready_offer(args.swarm, task, generation, now_ms())
         runner.record(bus.state(GENERATIONS), task, generation)
         bus.queue(readiness.queue_name(args.swarm, LANE), QueuePolicy()).offer(offer)
         journal.write("reopened", task=task, generation=generation)
@@ -56,7 +48,10 @@ def main(argv: list[str]) -> int:
     store.redis.sadd(f"{PREFIX}:index", args.swarm)
     store.redis.hset(store.key(args.swarm, "config"), "engine", EVENTS_ENGINE)
     loss = hive_loss.HiveLoss(bus, store=store)
-    hub = runner.HubRunner(bus, Registry([loss.reactor(), reactor]), args.name)
+    reactors = [loss.reactor(), reactor]
+    if args.reconcile:
+        reactors.append(Reconciler(bus, store=store).reactor())
+    hub = runner.HubRunner(bus, Registry(reactors), args.name)
     journal.write("connected")
     try:
         return runner._run(hub, False)

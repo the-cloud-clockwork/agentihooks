@@ -31,11 +31,11 @@ def test_pull_request_selection_waits_for_each_cheap_check(jobs, command):
     assert "if" not in steps[selection]
 
 
-def test_both_unit_routes_wait_for_the_checked_selection(jobs):
+def test_both_unit_routes_wait_for_the_checked_selection(jobs: dict[str, Any]) -> None:
     for name in ("split", "unit", "unit-selected"):
         assert "select" in jobs[name]["needs"]
         assert "needs.select.outputs.scope" in jobs[name]["if"]
-    assert jobs["select"]["needs"] == ["reuse", "admission"]
+    assert jobs["select"]["needs"] == ["reuse", "admission", "queue-order"]
 
 
 def test_size_admission_uses_the_protected_grader_and_actual_base(jobs):

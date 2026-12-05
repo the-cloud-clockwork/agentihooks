@@ -1,0 +1,6 @@
+{
+  "scripts/ci_runner_trust.py:scripts.ci_runner_trust.x_admit_command:700ff3e8e2c7af979c4e30e64b67e1d4e87ffc2e02f757efa04b828a98c5c27a": {
+    "reader": "standards_reader",
+    "reason": "environ.get(\"JOB_WORKFLOW_REF\", ) is the same call as environ.get(\"JOB_WORKFLOW_REF\", None), the same behaviour as the None default mutant, since _refusal renders source.workflow_ref or 'an unnamed workflow' for both."
+  }
+}

@@ -397,6 +397,7 @@ The chart's `api` block deploys the API service. It renders only when `api.enabl
 | `api.publicRoute.serversTransportName` | `""` | A Traefik `ServersTransport`, for example one that trusts the ledger certificate |
 | `api.publicRoute.tls` | `{}` | The route's `tls` block |
 | `api.affinity`, `api.tolerations` | `{}`, `[]` | Pod scheduling |
+| `api.priorityClassName` | `""` | The pod's PriorityClass; empty renders none |
 | `api.resources` | requests cpu `50m`, memory `256Mi`, ephemeral storage `64Mi`; limits memory `1Gi`, ephemeral storage `256Mi` | Container resources |
 
 The API container runs `python -m scripts.swarm_ledger.api_service --serve` with `LEDGER_API_HOST=0.0.0.0`,
