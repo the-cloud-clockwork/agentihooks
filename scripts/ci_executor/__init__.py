@@ -9,12 +9,14 @@ from .steps import Recipe as Recipe
 from .steps import Revision as Revision
 from .steps import RunStep as RunStep
 from .steps import render_steps as render_steps
+from .transfer import DOWNLOAD, RESTORE, SAVE, UPLOAD
 
-RECIPE_NAMES = ("command", "toolchain", "comparison", "composites")
+RECIPE_NAMES = ("command", "toolchain", "comparison", "composites", "transfers")
 
 
 def recipe(name: str) -> Recipe:
     command = RunStep('bash --noprofile --norc -eo pipefail -c "$COMMAND"', {"COMMAND": "${{ inputs.command }}"})
+    key = "executor-transfer-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}"
     recipes = {
         "command": Recipe("command", (command,)),
         "toolchain": Recipe(
@@ -52,6 +54,66 @@ def recipe(name: str) -> Recipe:
                     "./tests/fixtures/ci_executor/local", {"message": "protected"}, Revision.PROTECTED, "protected"
                 ),
                 command,
+            ),
+        ),
+        "transfers": Recipe(
+            "transfers",
+            (
+                CheckoutStep(
+                    Revision.PROTECTED,
+                    "protected",
+                    {"sparse-checkout": ".github/actions", "sparse-checkout-cone-mode": False},
+                ),
+                RunStep(
+                    'mkdir -p transfer cache && echo "executor transfer $GITHUB_RUN_ID" | tee transfer/payload > cache/payload'
+                ),
+                ActionStep(
+                    "./.github/actions/retry-upload",
+                    {
+                        "name": "executor-transfer",
+                        "path": "source/transfer",
+                        "retention-days": 1,
+                        "if-no-files-found": "error",
+                    },
+                    Revision.PROTECTED,
+                    "protected",
+                ),
+                ActionStep(
+                    "./.github/actions/retry-download",
+                    {"name": "executor-transfer", "path": "source/received"},
+                    Revision.PROTECTED,
+                    "protected",
+                ),
+                ActionStep(
+                    "./.github/actions/pattern-download",
+                    {"pattern": "executor-transfer", "path": "source/patterned", "separate": True},
+                    Revision.PROTECTED,
+                    "protected",
+                ),
+                ActionStep(DOWNLOAD, {"name": "executor-transfer", "path": "source/native"}),
+                ActionStep(
+                    "./.github/actions/retry-cache",
+                    {"key": key, "path": "source/cache", "fail-on-cache-miss": False},
+                    Revision.PROTECTED,
+                    "protected",
+                ),
+                ActionStep(SAVE, {"key": key, "path": "source/cache"}),
+                RunStep("rm -rf cache"),
+                ActionStep(RESTORE, {"key": key, "path": "source/cache", "fail-on-cache-miss": True}),
+                RunStep(
+                    "for copy in received/payload patterned/executor-transfer/payload native/payload cache/payload;"
+                    ' do cmp transfer/payload "$copy"; done'
+                ),
+                command,
+                ActionStep(
+                    UPLOAD,
+                    {
+                        "name": "executor-transfer-command",
+                        "path": "source/transfer",
+                        "retention-days": 1,
+                        "if-no-files-found": "warn",
+                    },
+                ),
             ),
         ),
     }

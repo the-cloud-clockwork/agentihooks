@@ -5,9 +5,20 @@ from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import Any
 
+from .transfer import NATIVE as TRANSFERS
+from .transfer import check as check_transfer
+
 Scalar = str | bool | int | float
-NATIVE_ACTIONS = frozenset(
-    {"actions/setup-python@v5", "astral-sh/setup-uv@v10.2.0", "azure/setup-helm@v4", "docker/setup-buildx-action@v3"}
+NATIVE_ACTIONS = (
+    frozenset(
+        {
+            "actions/setup-python@v5",
+            "astral-sh/setup-uv@v10.2.0",
+            "azure/setup-helm@v4",
+            "docker/setup-buildx-action@v3",
+        }
+    )
+    | TRANSFERS
 )
 CHECKOUT_OPTIONS = frozenset(
     {
@@ -120,6 +131,7 @@ def _action(step: ActionStep, checkouts: Mapping[str, Revision]) -> dict[str, An
         if step.uses not in NATIVE_ACTIONS or step.revision is not None or step.checkout:
             raise ValueError("Unknown native action identity or source override")
         uses = step.uses
+    check_transfer(step.uses.removeprefix("./"), step.inputs, step.revision in (None, Revision.PROTECTED))
     return {"uses": uses, "with": dict(step.inputs)}
 
 
