@@ -2201,7 +2201,7 @@ def test_master_prompt_runs_the_swarm_and_never_codes() -> None:
         f"{led} followup add",
         "agentihooks msg reply",
         "--fyi",
-        "agentihooks swarm sw --as master@a1b2c3-0002 send-message",
+        "agentihooks msg send <agent name>",
         "agentihooks swarm sw --as master@a1b2c3-0002 set max-eng-agents=",
         "agentihooks swarm sw --as master@a1b2c3-0002 pause",
         "agentihooks swarm sw --as master@a1b2c3-0002 stop",
