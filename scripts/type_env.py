@@ -15,7 +15,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from scripts.type_gate import DIRECT_IMPORTERS
+from scripts import ci_cpu_quota
+from scripts.type_gate import DIRECT_IMPORTERS, worker_count
 
 PYTHON = "3.12"
 LOCK = ".github/test-requirements.lock"
@@ -113,6 +114,11 @@ def _prune(home: Path, keep: Path) -> None:
                 continue
             shutil.rmtree(stale)
             lock_path.unlink()
+
+
+def workers() -> int:
+    """Return one checker: an interface stub for the red proof of the worker floor."""
+    return min(worker_count(), ci_cpu_quota.worker_count(1, None))
 
 
 def main(argv: list[str] | None = None) -> int:
