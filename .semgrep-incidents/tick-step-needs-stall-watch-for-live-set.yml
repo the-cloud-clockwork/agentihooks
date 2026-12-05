@@ -3,13 +3,13 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      A tick step that needs the stall watch is skipped in every pass whose tick lane end cuts the stall watch, which
-      starts late and runs long. A step that reads the live agent set needs the live agents step, which stores that set
-      right after page relay.
+      A tick step that reads the live agent set and needs the stall watch is skipped in every pass whose tick lane end
+      cuts the stall watch, which starts late and runs long. Need the live agents step, which stores the live set right
+      after page relay.
     paths:
       include:
         - /scripts/tick/steps/
         - tick-step-needs-stall-watch-for-live-set.py
     pattern-either:
-      - pattern: CallStep($NAME, $GROUP, $CALL, <... "stall watch" ...>, ...)
-      - pattern: $STEP(..., needs=<... "stall watch" ...>, ...)
+      - pattern: CallStep($NAME, $GROUP, $CALL, <... "stall watch" ...>, <... pass_domains(..., "live", ...) ...>, ...)
+      - pattern: $STEP(..., needs=<... "stall watch" ...>, reads=<... pass_domains(..., "live", ...) ...>, ...)
