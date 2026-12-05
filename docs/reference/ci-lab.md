@@ -333,8 +333,10 @@ the served load's age and the GitHub calls left, on one `scripts.ci_lab.metrics.
 A worker unit's report carries `caches` from `scripts.ci_lab.caches.report`: per revision it
 leased, a git hit when the pod store already held the commit and a miss when `Mirror.fetch`
 fetched it; per venv, a uv hit when it reused one and a miss when `venvs.venv_for` built it.
-`ci_lab_verdict_mismatch_total` answers from no queue, lease or worker state and stays without
-samples. The counters live in the
+`ci_lab_verdict_mismatch_total` answers from no queue, lease or worker state: `shadow.Shadow.record`
+counts each turn of a gate and head into a mismatch on the scheduler's registry, and `scheduler.build`
+feeds that recorder only while `AGENTIHOOKS_LAB_APP` names the lab App, so a scheduler started
+without that setting holds no sample of it. The counters live in the
 scheduler process and start from zero when it restarts, so KEDA triggers and alerts read them
 through `rate()` or `increase()`.
 
