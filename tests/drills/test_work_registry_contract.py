@@ -56,7 +56,7 @@ def test_archive_cycles_and_missing_references_fail_closed(parent: str) -> None:
         "head": {"rows": {}, "removed": [], "parent": parent},
         "other": {"rows": {}, "removed": [], "parent": "head"},
     }
-    reader = AsyncMock(side_effect=lambda key: chunks[key])
+    reader = AsyncMock(side_effect=[chunks["head"]] if parent == "head" else [chunks["head"], chunks["other"]])
     with pytest.raises(ValueError, match="^cyclic execution archive reference$"):
         asyncio.run(archived_registry({"archive_ref": "head"}, reader))
     assert reader.await_count == (1 if parent == "head" else 2)
