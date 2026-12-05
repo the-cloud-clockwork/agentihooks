@@ -284,7 +284,9 @@ def test_plan_grades_types_with_the_head_gate_when_the_base_has_none(repo: Path,
     assert steps["strict types"] == _type_command(repo, repo / "scripts/type_gate.py", grade / "types-base")
 
 
-def test_run_stamps_head_when_every_step_passes(repo, monkeypatch, capsys):
+def test_run_stamps_head_when_every_step_passes(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     _commit(repo, {"scripts/alpha.py": "A = 3\n"}, "change")
     (repo / "notes.txt").write_text("untracked\n")
     monkeypatch.setenv("AGENTIHOOKS_SWARM_REDIS_URL", "redis://x")
