@@ -279,11 +279,42 @@ def run(
     return 0
 
 
+def refresh_types(
+    root: Path, base: str, execute: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
+) -> int:
+    """Refresh the type baseline entries the pull request type gate grades against the merge base.
+
+    The head's own type gate measures them in the CI matched environment against a snapshot of the merge base.
+    """
+    if base == BASE:
+        _git(root, "fetch", "--no-tags", "origin", "dev")
+    with tempfile.TemporaryDirectory() as grade:
+        snapshot = _snapshot(root, _git(root, "merge-base", base, "HEAD"), Path(grade) / "types-base")
+        command = [
+            sys.executable,
+            "-m",
+            "scripts.type_env",
+            "--grader",
+            str(root / TYPE_GRADER),
+            "--root",
+            str(root),
+            "--write",
+            "--base",
+            str(snapshot),
+            "--head",
+            str(root),
+        ]
+        return execute(command, cwd=root).returncode
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", default=BASE)
+    parser.add_argument("--refresh-types", action="store_true")
     parser.add_argument("--branch", default="")
     parser.add_argument("--require-fragment", action="store_true")
     args = parser.parse_args(argv)
     root = Path(_git(Path.cwd(), "rev-parse", "--show-toplevel"))
+    if args.refresh_types:
+        return refresh_types(root, args.base)
     return run(root, args.base, branch=args.branch, required=args.require_fragment)

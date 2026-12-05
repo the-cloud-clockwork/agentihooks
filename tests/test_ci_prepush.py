@@ -444,6 +444,89 @@ def test_main_runs_in_the_repository_top_level(
     assert seen == [(repo.resolve(), base, options)]
 
 
+@pytest.mark.feature("type-baseline-scoped-refresh")
+def test_refresh_types_writes_the_scoped_baseline_against_a_merge_base_snapshot(repo: Path) -> None:
+    _git(repo, "checkout", "-q", "-b", "work")
+    _commit(repo, {"scripts/beta.py": "B = 2\n"}, "change")
+    _git(repo, "checkout", "-q", "base")
+    _commit(repo, {"scripts/alpha.py": "A = 3\n"}, "base moves")
+    _git(repo, "checkout", "-q", "work")
+    seen: list[tuple[list[str], dict[str, str], Path]] = []
+
+    def execute(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+        snapshot = Path(command[command.index("--base") + 1])
+        files = {name: (snapshot / name).read_text() for name in ("scripts/alpha.py", "scripts/beta.py")}
+        seen.append((command, files, cwd))
+        return subprocess.CompletedProcess(command, 3)
+
+    assert ci_prepush.refresh_types(repo, "base", execute) == 3
+
+    [(command, files, cwd)] = seen
+    snapshot = command[command.index("--base") + 1]
+    assert command == [
+        sys.executable,
+        "-m",
+        "scripts.type_env",
+        "--grader",
+        str(repo / "scripts/type_gate.py"),
+        "--root",
+        str(repo),
+        "--write",
+        "--base",
+        snapshot,
+        "--head",
+        str(repo),
+    ]
+    assert files == {"scripts/alpha.py": "A = 1\n", "scripts/beta.py": "B = 1\n"}
+    assert cwd == repo
+    assert Path(snapshot).name == "types-base"
+    assert not Path(snapshot).exists()
+
+
+@pytest.mark.feature("type-baseline-scoped-refresh")
+def test_refresh_types_fetches_origin_dev_for_the_default_base(repo: Path, tmp_path: Path) -> None:
+    origin = tmp_path / "origin.git"
+    _git(tmp_path, "init", "-q", "--bare", str(origin))
+    _git(repo, "remote", "add", "origin", str(origin))
+    _git(repo, "config", "remote.origin.tagOpt", "--tags")
+    _git(repo, "push", "-q", "origin", "dev")
+    _git(repo, "fetch", "-q", "origin")
+    _git(repo, "checkout", "-q", "-b", "work")
+    other = tmp_path / "other"
+    _git(tmp_path, "clone", "-q", "-b", "dev", str(origin), str(other))
+    _git(other, "config", "user.email", "t@example.com")
+    _git(other, "config", "user.name", "t")
+    _commit(other, {"README.md": "moved\n"}, "dev moves")
+    _git(other, "tag", "v9")
+    _git(other, "push", "-q", "origin", "dev", "HEAD:refs/heads/side", "v9")
+
+    assert (
+        ci_prepush.refresh_types(repo, ci_prepush.BASE, lambda command, cwd: subprocess.CompletedProcess(command, 0))
+        == 0
+    )
+
+    assert _git(repo, "rev-parse", "origin/dev") == _git(other, "rev-parse", "HEAD")
+    assert _git(repo, "branch", "-r") == "origin/dev"
+    assert _git(repo, "tag") == ""
+
+
+@pytest.mark.feature("type-baseline-scoped-refresh")
+@pytest.mark.parametrize(
+    ("argv", "base"), [(["--refresh-types"], "origin/dev"), (["--refresh-types", "--base", "base"], "base")]
+)
+def test_main_refreshes_types_in_the_repository_top_level(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, argv: list[str], base: str
+) -> None:
+    seen: list[tuple[Path, str]] = []
+    monkeypatch.chdir(repo / "tests")
+    monkeypatch.setattr(ci_prepush, "refresh_types", lambda root, base, *_: seen.append((root, base)) or 7)
+    monkeypatch.setattr(ci_prepush, "run", lambda *_: pytest.fail("the cheap gates ran"))
+
+    assert ci_prepush.main(argv) == 7
+
+    assert seen == [(repo.resolve(), base)]
+
+
 @pytest.mark.parametrize("missing", ["ruff", "pytest"])
 def test_missing_gate_tool_names_the_module_and_interpreter(repo, monkeypatch, capsys, missing):
     import importlib.util
