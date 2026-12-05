@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_order.py:scripts.ci_queue_order.x_main:6fc7fac258855c15c9e9060b8d2c964ffd5c5664acf4f491292a0a15dfe658ae": {
+    "reader": "standards-reader",
+    "reason": "The entrypoint still rejects every non-merge-group event with ValueError before reading its group. Only the rejection-message capitalization or decoration changes."
+  }
+}
