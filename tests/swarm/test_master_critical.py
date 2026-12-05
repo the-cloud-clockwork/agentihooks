@@ -408,6 +408,25 @@ def test_a_forced_start_with_no_bound_master_by_the_retry_counts_as_failed(
     assert alerts.cleared == ["alert-1"]
 
 
+@pytest.mark.feature("master-fallback-reboot-hardening")
+def test_a_forced_start_with_no_outcome_is_not_replaced_before_its_runners_bound_and_a_minute(
+    store: RedisStore,  # noqa: F811
+    alerts: Alerts,
+) -> None:
+    forced = Forced()
+    at = critical(store, forced)
+    due = at + 13 * MINUTE
+
+    watch(store, due - 1, forced)
+    assert forced.calls == [("sw", at)]
+    assert watch(store, due, forced) == [
+        f"forced master up of swarm sw at 1970-01-01 00:30Z failed: {master_critical.NO_OUTCOME}",
+        "forced master up of swarm sw: runner 3",
+        RAISED,
+    ]
+    assert forced.calls == [("sw", at), ("sw", due)]
+
+
 @pytest.mark.feature("swarm-master-critical")
 def test_each_failed_forced_start_raises_the_ledger_seat_alert_again(
     store: RedisStore,  # noqa: F811

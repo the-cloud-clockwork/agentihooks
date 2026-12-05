@@ -43,6 +43,19 @@ def test_the_lock_is_the_swarm_key_set_if_absent_with_its_lease_and_holder(swarm
     assert held_by(store) is None
 
 
+@pytest.mark.parametrize("ceiling, lease", [(300, 780_000), (900, 1_020_000)])
+@pytest.mark.feature("master-fallback-reboot-hardening")
+def test_the_lock_lease_outlasts_the_longest_master_launch_by_a_minute(
+    swarm: tuple[Any, ResumingRuntime], monkeypatch: pytest.MonkeyPatch, ceiling: int, lease: int
+) -> None:
+    from scripts.swarm import runtime
+
+    store, _ = swarm
+    monkeypatch.setattr(runtime, "SPAWN_TIMEOUT_S", ceiling)
+    with master_lock.held(store, "sw", "master up"):
+        assert lease - 1000 < store.redis.pttl(master_lock.key(store, "sw")) <= lease
+
+
 @pytest.mark.feature("master-launch-lock")
 def test_the_lock_is_released_when_its_launch_raises(swarm: tuple[Any, ResumingRuntime]) -> None:
     store, _ = swarm
