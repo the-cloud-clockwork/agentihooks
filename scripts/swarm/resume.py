@@ -9,7 +9,17 @@ from typing import TYPE_CHECKING, Any
 
 from scripts import agent_choice
 from scripts.handoff import transfers
-from scripts.swarm import deliberate_exit, expert_launch, fencing, idle, outage, profile_choice, prompt, spawn_counts
+from scripts.swarm import (
+    agent_reads,
+    deliberate_exit,
+    expert_launch,
+    fencing,
+    idle,
+    outage,
+    profile_choice,
+    prompt,
+    spawn_counts,
+)
 from scripts.swarm.ledger_client import pass_state
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_workspace
@@ -297,8 +307,8 @@ Read the task folder {folder} (steering.md, progress.md, proof.md) and the ledge
 """
 
 
-def _recovery_record(store, slug, agent):
-    raw = store.redis.hget(store.key(slug, RECOVERY), agent.name)
+def _recovery_record(store: RedisStore, slug: str, agent: AgentRecord) -> dict[str, Any]:
+    raw = agent_reads.hget(store.redis, store.key(slug, RECOVERY), agent.name)
     return json.loads(raw) if raw else {}
 
 

@@ -4956,7 +4956,7 @@
       "id": "swarm-tick-agents-reap",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/tc-h10",
-      "behaviour": "The reap cluster lives in the agents step module, the swarm tick module re-exports each moved name, a moved helper reaches its siblings through the tick module so a patched tick seam still applies, and the reap step declares the ledger, runtime and inbox ports, its feature and its lane.",
+      "behaviour": "The reap cluster lives in the agents step module, the swarm tick module re-exports each moved name, a moved helper reaches its siblings through the tick module so a patched tick seam still applies, and the reap step declares the ledger, runtime and inbox ports, its feature and its lane. Each reap pass lists the agents once and reads every listed agent's launch, recovery, heartbeat and wait values in one batched snapshot that the single reads answer from, so the step's round trips stay fixed as the agent count grows and its decisions match the single reads.",
       "seam": "scripts.tick.steps.agents, re-exported by scripts.swarm.tick",
       "tests": [
         "tests/tick/test_agents.py::test_the_reap_cluster_lives_in_the_agents_step_module_and_tick_reexports_it",
@@ -4993,7 +4993,13 @@
         "tests/tick/steps/test_reap_watch.py::test_a_freeing_retire_asks_the_hive_report_with_its_store_agent_homes_and_time",
         "tests/tick/steps/test_reap.py::test_reap",
         "tests/tick/steps/test_reap.py::test_reap_refuses_a_guarded_ownership_write_without_watching_the_agent",
-        "tests/tick/steps/test_reap.py::test_reap_skips_one_agents_identity_conflict_and_finishes_the_rest"
+        "tests/tick/steps/test_reap.py::test_reap_skips_one_agents_identity_conflict_and_finishes_the_rest",
+        "tests/tick/steps/test_reap_batch_reads.py::test_the_pass_snapshot_answers_what_the_single_reads_answer",
+        "tests/tick/steps/test_reap_batch_reads.py::test_reap_round_trips_stay_fixed_as_agents_grow",
+        "tests/tick/steps/test_reap_batch_reads.py::test_reap_judges_the_same_with_and_without_the_snapshot",
+        "tests/tick/steps/test_reap_batch_reads.py::test_a_pass_lists_the_agents_once_for_lease_renewal_and_admission",
+        "tests/tick/steps/test_reap_batch_reads.py::test_live_agents_are_judged_from_the_snapshot_heartbeat_and_wait",
+        "tests/tick/steps/test_reap_batch_reads.py::test_a_wait_or_beat_landed_after_the_load_keeps_an_agent_at_the_idle_kill_threshold"
       ]
     },
     {
