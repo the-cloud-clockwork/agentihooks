@@ -51,7 +51,9 @@ def test_stats_and_shards_report_startup_before_their_first_selection_output(
 
 
 @pytest.mark.feature("mutation-stats-startup-accounting")
-def test_collector_startup_is_separate_from_mutant_generation() -> None:
+@pytest.mark.parametrize("mutants", [False, True])
+def test_collector_startup_is_separate_from_mutant_generation(mutants: bool) -> None:
+    codes = "{'mutant': 1}" if mutants else "{}"
     script = "\n".join(
         [
             "import time",
@@ -63,7 +65,7 @@ def test_collector_startup_is_separate_from_mutant_generation() -> None:
             "from scripts.ci_mutation import selection",
             "time.monotonic = lambda: 30.0",
             "config = SimpleNamespace(source_paths=[], pytest_add_cli_args_test_selection=[])",
-            "data = SimpleNamespace(load=Mock(), exit_code_by_key={'mutant': 1})",
+            f"data = SimpleNamespace(load=Mock(), exit_code_by_key={codes})",
             "runner = SimpleNamespace(SourceFileMutationData=Mock(return_value=data), Config=SimpleNamespace(get=lambda: config))",
             "with patch.object(selection, 'worker_count', return_value=1), "
             "patch.object(selection, 'split_files', return_value=[[]]), "
@@ -84,6 +86,7 @@ def test_collector_startup_is_separate_from_mutant_generation() -> None:
         timeout=30,
         check=True,
     )
-    assert result.stdout == (
-        "Mutation stats phase: collector startup 10.00 s\nMutation stats phase: mutant generation 10.00 s\n"
-    )
+    expected = "Mutation stats phase: collector startup 10.00 s\n"
+    if mutants:
+        expected += "Mutation stats phase: mutant generation 10.00 s\n"
+    assert result.stdout == expected

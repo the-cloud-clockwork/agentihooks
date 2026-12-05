@@ -11,7 +11,7 @@ import pytest
 from scripts.ci_mutation.stats import SharedStats, load_parts, split_key, stats_key, write_part
 from scripts.ci_mutation.stats_cache import PHASE, phase
 
-PHASES = ("workspace preparation", "mutant generation", "cache graph", "test run", "cache save")
+PHASES = ("workspace preparation", "collector startup", "mutant generation", "cache graph", "test run", "cache save")
 LINE = re.compile(rf"{PHASE} ([a-z ]+) \d+\.\d\d s")
 
 
