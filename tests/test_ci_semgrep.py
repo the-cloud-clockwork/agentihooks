@@ -134,6 +134,7 @@ def _run_outage_rules(
 ) -> tuple[int, str, list[str]]:
     step = next(step for step in _jobs()["feature-tests"]["steps"] if step.get("name") == OUTAGE_RULES)
     incidents = tmp_path / "repo" / ".semgrep-incidents"
+    incidents.mkdir(parents=True)
     for name, text in (OUTAGE_FILES if files is None else files).items():
         (incidents / name).parent.mkdir(parents=True, exist_ok=True)
         (incidents / name).write_text(text)
@@ -200,6 +201,26 @@ def test_the_outage_step_names_a_rule_file_it_cannot_read(tmp_path: Path) -> Non
     code, output, _ = _run_outage_rules(tmp_path, _outage_report(), files=files)
     assert code != 0, output
     assert "rules/gamma.yml: declares no readable rule ids" in output
+
+
+@pytest.mark.feature("semgrep-outage-rule-tests-guarded")
+def test_the_outage_step_fails_when_the_rule_folder_declares_no_rule(tmp_path: Path) -> None:
+    code, output, _ = _run_outage_rules(tmp_path, _outage_report(passed=()), files={})
+    assert code != 0, output
+    assert "rules: no outage rule ids to grade" in output
+
+
+@pytest.mark.feature("semgrep-outage-rule-tests-guarded")
+def test_the_outage_step_fails_on_a_dotted_rule_name_semgrep_cannot_pair(tmp_path: Path) -> None:
+    files = {
+        **OUTAGE_FILES,
+        "gamma.v2.yml": OUTAGE_FILES["alpha.yml"].replace("alpha", "gamma"),
+        "gamma.v2.py": "# ruleid: gamma\ngamma()\n",
+    }
+    code, output, _ = _run_outage_rules(tmp_path, _outage_report(missing=("gamma.v2",)), files=files)
+    assert code != 0, output
+    assert "rules/gamma.v2.yml: gamma has no test result" in output
+    assert "rules/gamma.v2.py: pairs with no rule file" in output
 
 
 @pytest.mark.feature("semgrep-outage-rule-tests-guarded")

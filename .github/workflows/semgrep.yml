@@ -262,6 +262,8 @@ jobs:
                   declared += [(path, rule["id"]) for rule in yaml.safe_load(path.read_text())["rules"]]
               except (yaml.YAMLError, KeyError, TypeError) as error:
                   problems.append(f"{path}: declares no readable rule ids: {error!r}")
+          if not declared:
+              problems.append("rules: no outage rule ids to grade")
           for path, rule in declared:
               check = checks.get((path.resolve(), rule))
               if check is None:
