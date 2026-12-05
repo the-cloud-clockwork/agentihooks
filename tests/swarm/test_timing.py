@@ -60,6 +60,7 @@ def test_stage_records_separate_cpu_and_flushes_before_work(monkeypatch):
             "wall_s": 9.0,
             "own_cpu_s": 6.0,
             "reaped_child_cpu_s": 7.0,
+            "redis_trips": 0,
         },
     ]
     assert who == [timing.resource.RUSAGE_THREAD, timing.resource.RUSAGE_CHILDREN] * 2
@@ -98,6 +99,7 @@ def test_failure_records_cost_and_reraises_the_same_exception(monkeypatch, capsy
         "wall_s": 2.0,
         "own_cpu_s": 0.0,
         "reaped_child_cpu_s": 0.0,
+        "redis_trips": 0,
     }
     assert timing.SWARM.get() is None
 
