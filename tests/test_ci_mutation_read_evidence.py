@@ -166,6 +166,9 @@ def test_a_failed_read_recollects_when_the_absent_file_is_added(tmp_path: Path) 
         ("import builtins\nload = builtins.__import__\n", False),
         ("from builtins import __import__ as load\n", False),
         ('import builtins\nload = getattr(builtins, "__import__")\n', False),
+        ('import builtins\nload = builtins.__dict__["__import__"]\nload("sample")\n', False),
+        ('import builtins\nload = vars(builtins)["__import__"]\nload("sample")\n', False),
+        ('import builtins\nname = "__import__"\nload = getattr(builtins, name)\nload("sample")\n', False),
     ],
 )
 def test_importer_names_used_as_data_do_not_discard_observed_reads(tmp_path: Path, text: str, complete: bool) -> None:
