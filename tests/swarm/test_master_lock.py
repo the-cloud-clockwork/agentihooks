@@ -1,6 +1,7 @@
 """The master launch lock of a swarm: one Redis set if absent key with a lease, taken by every master starter before
 it launches, released when its launch ends and never released by a holder that lost it."""
 
+import time
 from typing import Any
 
 import pytest
@@ -43,17 +44,37 @@ def test_the_lock_is_the_swarm_key_set_if_absent_with_its_lease_and_holder(swarm
     assert held_by(store) is None
 
 
-@pytest.mark.parametrize("ceiling, lease", [(300, 780_000), (900, 1_020_000)])
 @pytest.mark.feature("master-fallback-reboot-hardening")
-def test_the_lock_lease_outlasts_the_longest_master_launch_by_a_minute(
-    swarm: tuple[Any, ResumingRuntime], monkeypatch: pytest.MonkeyPatch, ceiling: int, lease: int
+def test_a_held_lock_renews_its_lease_while_its_launch_runs(
+    swarm: tuple[Any, ResumingRuntime], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from scripts.swarm import runtime
-
     store, _ = swarm
-    monkeypatch.setattr(runtime, "SPAWN_TIMEOUT_S", ceiling)
+    monkeypatch.setattr(master_lock, "RENEW_S", 0.01, raising=False)
     with master_lock.held(store, "sw", "master up"):
-        assert lease - 1000 < store.redis.pttl(master_lock.key(store, "sw")) <= lease
+        store.redis.pexpire(master_lock.key(store, "sw"), 1000)
+        assert renewed(store, LEASE_MS - 1000, 2.0)
+
+
+@pytest.mark.feature("master-fallback-reboot-hardening")
+def test_a_lock_that_changed_hands_is_never_renewed_by_its_old_holder(
+    swarm: tuple[Any, ResumingRuntime], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, _ = swarm
+    monkeypatch.setattr(master_lock, "RENEW_S", 0.01, raising=False)
+    with master_lock.held(store, "sw", "tick master"):
+        store.redis.set(master_lock.key(store, "sw"), "master up 1", px=1000)
+        assert not renewed(store, 1000, 0.2)
+    assert held_by(store) == "master up 1"
+
+
+def renewed(store: Any, above: int, within: float) -> bool:
+    """Whether swarm sw's master launch lock lease climbs above ``above`` milliseconds within ``within`` seconds."""
+    deadline = time.monotonic() + within
+    while time.monotonic() < deadline:
+        if store.redis.pttl(master_lock.key(store, "sw")) > above:
+            return True
+        time.sleep(0.01)
+    return False
 
 
 @pytest.mark.feature("master-launch-lock")
