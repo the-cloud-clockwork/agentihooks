@@ -1,0 +1,10 @@
+{
+  "id": "protected-execution-admitted-runner",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2940",
+  "behaviour": "The protected execution workflow runs its admission job on a GitHub hosted runner and its execute job only after admission, on the runner admission chose, so a home lab runner is reached only through hosted admission of organization code. The anton runner tests skip the execute job in static runner resolution because its runner is decided at run time.",
+  "seam": "tests.test_ci_anton_runners ADMITTED hand set over .github/workflows/protected-execution.yml",
+  "tests": [
+    "tests/test_ci_anton_runners.py::test_the_admitted_job_runs_only_where_its_admission_job_decided"
+  ]
+}

@@ -52,6 +52,8 @@
   "proofs.yml/tests-docker": "standard",
   "proofs.yml/tests-leg": "light",
   "proofs.yml/tests-plan": "light",
+  "protected-execution.yml/admission": "hosted",
+  "protected-execution.yml/execute": "admitted",
   "publish-pypi.yml/publish": "hosted",
   "publish-pypi.yml/verify": "hosted",
   "queue-retry.yml/retry": "hosted",

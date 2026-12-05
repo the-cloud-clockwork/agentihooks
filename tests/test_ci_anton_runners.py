@@ -1,6 +1,7 @@
 import json
 import re
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -150,6 +151,10 @@ OIDC = {("pages.yml", "deploy"), ("publish-pypi.yml", "publish")}
 
 # The runner trust loader contract fixes this job's runner.
 PROTECTED = {("runner-trust.yml", "actors")}
+ADMITTED: set[tuple[str, str]] = set()
+if (WORKFLOWS / "protected-execution.yml").exists():
+    PROTECTED.add(("protected-execution.yml", "admission"))
+    ADMITTED.add(("protected-execution.yml", "execute"))
 
 # Runner trust never admits a pull_request_target run to a private runner.
 TARGET = {("gate-protected.yml", "grade")}
@@ -190,12 +195,12 @@ if "install-smoke" in workflows()["test.yml"]["jobs"]:
     MOVED[("test.yml", "install-smoke")] = LIGHT
 
 
-def runner_jobs():
+def runner_jobs() -> dict[tuple[str, str], Any]:
     return {
         (name, job): spec
         for name, workflow in workflows().items()
         for job, spec in workflow["jobs"].items()
-        if "uses" not in spec
+        if "uses" not in spec and (name, job) not in ADMITTED
     }
 
 
@@ -333,6 +338,14 @@ def test_every_hosted_job_stays_on_a_hosted_runner():
     for name, job in PROTECTED | TARGET | CLASSED:
         assert jobs[(name, job)]["runs-on"] == "ubuntu-latest", f"{name}:{job}"
     assert set(jobs) | CONSOLIDATED == set(MOVED) | HOSTED | CONSOLIDATED
+
+
+@pytest.mark.feature("protected-execution-admitted-runner")
+def test_the_admitted_job_runs_only_where_its_admission_job_decided() -> None:
+    for name, job in ADMITTED:
+        jobs = workflows()[name]["jobs"]
+        assert (jobs[job]["needs"], jobs[job]["runs-on"]) == ("admission", "${{ needs.admission.outputs.runner }}")
+        assert jobs["admission"]["runs-on"] == "ubuntu-latest"
 
 
 @pytest.mark.feature("release-changelog-model-call-hosted")
