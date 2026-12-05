@@ -1188,6 +1188,13 @@ def test_the_collection_wait_outlasts_the_count_job_timeout(tmp_path):
     assert jobs["collect"]["timeout-minutes"] * 60 <= slept <= (jobs["split"]["timeout-minutes"] - 5) * 60
 
 
+@pytest.mark.feature("collect-outlasts-a-full-rate-limit-wait")
+def test_the_collect_job_keeps_three_minutes_after_a_full_rate_limit_wait() -> None:
+    from scripts.ci_budget import rate_limit
+
+    assert _workflow()["jobs"]["collect"]["timeout-minutes"] * 60 - rate_limit.MAX_WAIT >= 180
+
+
 @pytest.mark.parametrize("ready", [0, 25, 400, None])
 def test_the_collection_wait_downloads_once_the_artifact_lands_and_stays_red_when_it_never_does(tmp_path, ready):
     outcomes, clock, tried = {}, 0, []
