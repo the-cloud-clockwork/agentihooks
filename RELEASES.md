@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1394 · 2026-12-05
+
+### 2026-12-05 · c55322978124 · #14189 · @agenticore-app
+
+**Run the ledger probe alone before the tick pass graph**
+
+The ledger probe now runs by itself, right after the ledger health check and watchdog, before the tick pass graph starts any step, so its read and write timings reflect only its own cost instead of being inflated by CPU contention from other steps sharing the single-core interpreter. Live data showed probe writes taking 0.5-1.8s of real work but wall times of 2-8s purely from scheduling contention, which made the probe an unreliable signal; isolating it restores accurate ledger latency monitoring. The watchdog and probe are skipped when ledger health already halted the pass, matching the graph's existing shutdown behavior.
+
 ## v2.17.1392 · 2026-12-05
 
 ### 2026-12-05 · ac7e5adc9434 · #14977 · @agenticore-app
