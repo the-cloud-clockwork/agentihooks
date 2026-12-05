@@ -254,6 +254,21 @@ def test_a_changed_grader_reparses_every_source_once(
 
 
 @pytest.mark.feature("prepush-import-parse-cache")
+def test_another_python_version_reparses_every_source_once(
+    tree: Path, parsed: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = type_gate.sources(tree)
+    type_gate.importers(tree, files, {"hooks.lib"})
+    monkeypatch.setattr(type_gate.sys, "version", f"{sys.version} other")
+    parsed.clear()
+    type_gate.importers(tree, files, {"hooks.lib"})
+    assert parsed == files
+    parsed.clear()
+    type_gate.importers(tree, files, {"hooks.lib"})
+    assert parsed == []
+
+
+@pytest.mark.feature("prepush-import-parse-cache")
 @pytest.mark.parametrize("shape", ["null", "number", "list", "stale"])
 def test_malformed_cached_entry_reparses_only_its_source(tree: Path, parsed: list[str], shape: str) -> None:
     files = type_gate.sources(tree)
