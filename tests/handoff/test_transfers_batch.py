@@ -11,7 +11,7 @@ import pytest
 
 from scripts.handoff import transfers
 from scripts.inbox.seats import Occupancy
-from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, SwarmError
 
 pytestmark = pytest.mark.unit
 DOC = "# Handoff v2\n## Next\nCheck the saved proof and verify it passed.\n## Read first\nNone\n"
@@ -161,6 +161,25 @@ def test_a_seat_taken_after_the_pass_read_it_leaves_its_transfer_unbound(
 
     monkeypatch.setattr(store.seats, "occupants", then_taken)
     transfers.observe(store, "sw", {"sw-new-taken"})
+
+    assert transfers.get(store, "sw", row["id"])["binding"] == {"state": "pending"}
+
+
+@pytest.mark.feature("swarm-handoff-binding")
+def test_a_seat_taken_while_its_binding_is_written_refuses_the_write(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row = _handed(store, "racing")
+    watch = store.seats.watch
+
+    def then_taken(pipe: Any, address: str) -> Occupancy:
+        held = watch(pipe, address)
+        store.seats.occupy(address, "sw-other", 3)
+        return held
+
+    monkeypatch.setattr(store.seats, "watch", then_taken)
+    with pytest.raises(SwarmError, match="The transfer changed"):
+        transfers.observe(store, "sw", {"sw-new-racing"})
 
     assert transfers.get(store, "sw", row["id"])["binding"] == {"state": "pending"}
 

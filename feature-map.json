@@ -6639,7 +6639,8 @@
         "tests/handoff/test_transfers_batch.py::test_one_pass_gives_each_kind_of_transfer_row_the_binding_it_gets_today",
         "tests/handoff/test_transfers_batch.py::test_the_bulk_seat_read_gives_each_seat_what_its_single_read_gives",
         "tests/handoff/test_transfers_batch.py::test_the_transfer_list_holds_every_row_in_time_then_id_order_past_one_scan_page",
-        "tests/handoff/test_transfers_batch.py::test_a_seat_taken_after_the_pass_read_it_leaves_its_transfer_unbound"
+        "tests/handoff/test_transfers_batch.py::test_a_seat_taken_after_the_pass_read_it_leaves_its_transfer_unbound",
+        "tests/handoff/test_transfers_batch.py::test_a_seat_taken_while_its_binding_is_written_refuses_the_write"
       ]
     },
     {
