@@ -77,7 +77,7 @@ def _unbranched(run: Run, head: str, lane: str) -> None:
     for grade in run.grades():
         if grade.head == head and grade.tier == PROMOTION:
             key = scheduler.GRADES + grade.run
-            client.set(key, json.dumps({**json.loads(client.get(key)), "lane": head}))
+            client.set(key, json.dumps({**scheduler.grade_document(client.hgetall(key)), "lane": head}))
 
 
 def _swept(waiting: int, live: int, units: int) -> str:
