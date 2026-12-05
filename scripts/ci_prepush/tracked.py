@@ -18,7 +18,8 @@ def observe(root: Path, seconds: float) -> Literal["running", "failed", "passed"
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return "running"
-        if state.is_file() and state.read_text().split()[0] == head:
+        record = state.read_text().split() if state.is_file() else []
+        if len(record) == 3 and record[0] == head:
             return "passed" if passed(root) else "failed"
         state.write_text(head)
         with stamp.with_name("ci_prepush.log").open("wb") as log:
@@ -44,7 +45,12 @@ def work(root: Path, head: str, state: Path, descriptor: int) -> int:
     code = subprocess.run(
         [sys.executable, "-m", "scripts.ci_prepush"], cwd=root, env=env, pass_fds=(descriptor,)
     ).returncode
-    state.write_text(f"{head} {code} {time.monotonic() - started:.6f}")
+    stamp = state.with_suffix("")
+    dirty = subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], cwd=root, text=True)
+    if stamp.is_file() and (dirty or stamp.read_text() != head):
+        stamp.unlink()
+    if not dirty:
+        state.write_text(f"{head} {code} {time.monotonic() - started:.6f}")
     return code
 
 

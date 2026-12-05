@@ -708,7 +708,7 @@ def test_the_failure_text_is_exact() -> None:
     )
     assert GATE_SLOW.format(path="/w") == (
         "The pre push gate is still running in /w, so the stop hook did not push it. "
-        "A later stop observes the same run."
+        "A later stop reads its result, or starts a run for a newer commit once it ends."
     )
 
 

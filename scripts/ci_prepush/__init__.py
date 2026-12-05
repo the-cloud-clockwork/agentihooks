@@ -185,6 +185,9 @@ def run(root: Path, base: str, execute: Callable[..., subprocess.CompletedProces
                 failed.append(name)
             elif execute(command, cwd=root, env=env).returncode != 0:
                 failed.append(name)
+    if _git(root, "status", "--porcelain", "--untracked-files=no"):
+        print("ci_prepush: tracked files changed during the run; commit or set them aside and run again.")
+        return 1
     if failed:
         print(f"ci_prepush: {', '.join(failed)} failed; fix them, commit and run again before pushing.")
         return 1

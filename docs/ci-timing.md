@@ -1763,9 +1763,9 @@ The audit collects garbage before capturing warnings, then collects again after 
 
 ### Pre push overrun timing
 
-`test_a_pre_push_gate_that_overruns_is_stopped_by_the_gate_inside_the_stop_condition` sets `CONDITIONS_TIMEOUT_SEC=8` in its isolated fixture. The stop gate keeps a 3.5 second reserve, leaving 4.5 seconds for the pre push gate instead of the former 2.5 seconds at a six second timeout.
+`test_a_pre_push_gate_outlives_the_bounded_stop_condition` sets `CONDITIONS_TIMEOUT_SEC=8` in its isolated fixture. The stop gate keeps a 3.5 second reserve and spends the rest watching the pre push gate, which runs in a detached process that outlives the Stop call.
 
-The fixture's condition shim records monotonic start and finish times to the file named by `CONDITION_CLOCK`. The assertion requires that condition process to finish within eight seconds. Interpreter startup and exit for the enclosing `python -m hooks` invocation are outside this measured interval. The test still requires exit code 2, the pre push timeout diagnostic and an empty remote head: the stop hook must not push unfinished work. If the outer runner kills the condition before it can report the gate timeout, that is a test failure.
+The fixture's condition shim records monotonic start and finish times to the file named by `CONDITION_CLOCK`. The assertion requires that condition process to finish within eight seconds. Interpreter startup and exit for the enclosing `python -m hooks` invocation are outside this measured interval. The test still requires exit code 2, the still running diagnostic and an empty remote head: the stop hook must not push unfinished work. If the outer runner kills the condition before it can report the running gate, that is a test failure.
 
 | Setting | Scope | Meaning |
 |---|---|---|

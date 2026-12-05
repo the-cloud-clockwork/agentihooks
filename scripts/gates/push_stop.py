@@ -48,7 +48,7 @@ GATE_FAILED = (
 )
 GATE_SLOW = (
     "The pre push gate is still running in {path}, so the stop hook did not push it. "
-    "A later stop observes the same run."
+    "A later stop reads its result, or starts a run for a newer commit once it ends."
 )
 GATE_LATE = (
     "The stop hook had too little time left to run the pre push gate in {path}, so it did not push it. "
