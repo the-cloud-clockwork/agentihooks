@@ -112,7 +112,9 @@ class DepInputs:
             result = operation(path, *args, **options)
         finally:
             if not (
-                source and result is not None and result is not False
+                source
+                and result is not None
+                and result is not False
                 or isinstance(result, os.stat_result)
                 and stat.S_ISDIR(result.st_mode)
                 and options.get("dir_fd") is None
@@ -210,7 +212,9 @@ class DepInputs:
                 return
             if opened.endswith((".py", ".pyc")) and loading(frame):
                 return
-            if opened.startswith(self.roots) and (available is False or available is None and not os.path.exists(opened)):
+            if opened.startswith(self.roots) and (
+                available is False or available is None and not os.path.exists(opened)
+            ):
                 self.escape(test[1], "read.failed", frame)
             if opened.endswith(".py") and test is self.shared:
                 return
