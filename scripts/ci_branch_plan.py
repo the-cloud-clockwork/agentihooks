@@ -208,8 +208,8 @@ def _warn(run: dict[str, Any], reason: object) -> None:
 def _settled(actions: str, args: argparse.Namespace) -> tuple[list[dict[str, Any]], int]:
     deadline = monotonic() + args.wait_seconds
     runs, polls = _runs(actions, args), 1
-    while any(run["status"] != "completed" for run in runs) and monotonic() < deadline:
-        sleep(POLL_SECONDS)
+    while any(run["status"] != "completed" for run in runs) and (left := deadline - monotonic()) > 0:
+        sleep(min(POLL_SECONDS, left))
         runs, polls = _runs(actions, args), polls + 1
     return runs, polls
 
@@ -308,6 +308,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
+    if (left := rate_limit.shared_left()) is not None:
+        args.wait_seconds = max(0, min(args.wait_seconds, int(left)))
     try:
         chosen = branch_plan(args)
     except UNUSABLE as error:
