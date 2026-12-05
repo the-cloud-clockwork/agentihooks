@@ -603,7 +603,8 @@ def code_steps(me: str, led: str, name: str, phase: str) -> list[str]:
         "pushes and records the branch; fix failures and repeat the same command. Tests run only in CI. "
         "Then review per the "
         "dev-cycle skill: at most two critic sub agents, Standards and Spec, launched with the exact names "
-        "standards-reader and spec-reader, the only names the Claude Code gate that opens your pull request "
+        "standards-reader and spec-reader (standards_reader and spec_reader in Codex), the only names the Claude "
+        "Code gate that opens your pull request "
         "counts; they never edit and send every finding back to you; fix each finding, the same reader "
         "re-reviews, and review closes after three rounds. "
         f"Start every review round with {me} review; the third round closes review and a fourth is refused.",

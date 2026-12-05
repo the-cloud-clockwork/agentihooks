@@ -2666,7 +2666,9 @@ swarm pass every call.
 - **Both reviewers ran for the task.** The `standards-reader` and `spec-reader`
   sub-agents were each launched for the current task. The `subagents` gate
   counts a launch through the Agent or Task tool when its `name` or
-  `subagent_type` is one of those two. This part applies to Claude sessions
+  `subagent_type` is one of those two; Codex agents launch them as
+  `standards_reader` and `spec_reader`, which count as the same readers, and a
+  continuation reads the name through the same rule. This part applies to Claude sessions
   only (`AGENTIHOOKS_TARGET` unset or `claude`); Codex and Copilot sessions skip
   it.
 - **The checkout is saved on origin.** `git status` in the checkout shows no
@@ -2822,7 +2824,7 @@ A gate that raises lets the call through and records a `fail-open` row.
 
 | Symptom | Cause and action |
 |---|---|
-| `gh pr create` refused although both readers reviewed | The readers were launched under another name. Launch them with `name` or `subagent_type` set to `standards-reader` and `spec-reader`. A launch is counted only while the `subagents` gate runs: with `subagents-gate=skip` no reader is counted and every non draft open is refused, so set `one-push-gate` to `log only` or `skip` too. |
+| `gh pr create` refused although both readers reviewed | The readers were launched under another name. Launch them with `name` or `subagent_type` set to `standards-reader` and `spec-reader`, or `standards_reader` and `spec_reader` in Codex. A launch is counted only while the `subagents` gate runs: with `subagents-gate=skip` no reader is counted and every non draft open is refused, so set `one-push-gate` to `log only` or `skip` too. |
 | Refused for `uncommitted changes` with nothing to commit | A tracked file changed in the checkout the command runs in. Check `git status` in the folder named by `workdir`, `cd` or `git -C`, not the session's starting folder. |
 | Refused for `commits not on origin` | `HEAD` holds a commit no `origin` branch has. Publish it with `swarm publish`, then open the pull request. |
 | A Codex agent is refused for `commits not on origin` or `uncommitted changes` while its worktree is clean and on origin | The refusal ends with `Checked worktree: <folder>`. When that is the session's starting folder while the command was meant for a worktree, the hook may have found no `workdir` for the command in the rollout's newest `exec` program. Print that program as shown in [Shell working folder](../reference/CODEX-COMPAT.md#shell-working-folder): the decoded `cmd` must equal the shell command exactly, every matching call must name the same `workdir`, and every string in the program must decode. Otherwise put `cd <worktree> &&` at the start of the command. |
