@@ -1,0 +1,10 @@
+{
+  "id": "swarm-status-pull-view-no-live-checks",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-status-stored-pr-view",
+  "behaviour": "The swarm status command, in plain and json output, builds its health findings from the pull request view the tick builds over the ledger it read, so whether a held pull request still waits on checks comes from that view and status reads no pull request's checks live from GitHub one by one.",
+  "seam": "scripts.swarm.cli.cmd_status passing scripts.swarm.ledger_events.tick_view to scripts.swarm.status.findings and scripts.swarm.status.status_report, whose check probes come from scripts.swarm.health.checks.from_view instead of scripts.swarm.health.checks.read",
+  "tests": [
+    "tests/swarm/test_status_tick_reads.py::test_status_command_builds_findings_from_the_pull_request_view_without_reading_checks"
+  ]
+}

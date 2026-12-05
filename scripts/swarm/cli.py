@@ -1596,18 +1596,18 @@ def hive_admission(store: Any, slug: str) -> dict[str, Any]:
 
 
 def cmd_status(store: Any, args: Any) -> None:
-    if args.json:
-        store.config(args.slug)
-        print(json.dumps(status_report(store, args.slug, LedgerClient().state(args.slug), HerdrRuntime())))
-        return
-    outage.show(args.slug, False)
+    if not args.json:
+        outage.show(args.slug, False)
     config = store.config(args.slug)
-    agents = live_agents(store.agents(args.slug), HerdrRuntime())
     ledger = LedgerClient()
     doc = ledger.state(args.slug)
+    view = ledger_events.tick_view(InboxStore(store.redis), store, args.slug, doc)
+    if args.json:
+        print(json.dumps(status_report(store, args.slug, doc, HerdrRuntime(), view)))
+        return
+    agents = live_agents(store.agents(args.slug), HerdrRuntime())
     tasks = doc["tasks"]
-    counts = task_counts(tasks)
-    found = findings(store, args.slug, config, tasks, ledger.events(args.slug))
+    found = findings(store, args.slug, config, tasks, ledger.events(args.slug), view)
     print(
         f"{naming.swarm_name(config.code) or '-'}  {config.slug}  {config.state}  eng {config.max_eng}  ci {config.max_ci}  plan {config.max_plan}  review {config.max_review}  masters step {config.masters_step}  scaling {config.scaling}  focus weight {config.focus_weight}  effort {config.effort_min} to {config.effort_max}  repo {config.repo}"
     )
@@ -1615,7 +1615,7 @@ def cmd_status(store: Any, args: Any) -> None:
         "gate modes  "
         + "  ".join(f"{name}={modes.label(mode)}" for name, mode in catalog.current(config.gates).items())
     )
-    print("tasks  " + "  ".join(f"{k} {v}" for k, v in counts.items()))
+    print("tasks  " + "  ".join(f"{k} {v}" for k, v in task_counts(tasks).items()))
     spawned = store.spawns(args.slug)
     print(
         "spawns last hour  " + ("  ".join(f"{harness} {count}" for harness, count in sorted(spawned.items())) or "none")
