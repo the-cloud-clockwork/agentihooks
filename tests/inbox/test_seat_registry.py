@@ -72,6 +72,21 @@ def test_a_seat_that_keeps_changing_refuses_after_bounded_attempts(seats):
     assert len(calls) == OCCUPY_ATTEMPTS and seats.history("eng-1@rig") == []
 
 
+@pytest.mark.feature("inbox-addresses")
+def test_occupy_indexes_each_seat_under_its_own_swarm(seats: SeatRegistry) -> None:
+    from scripts.inbox.seats import PREFIX
+
+    seats.occupy("master@rig", "rig-master-1", at=1)
+    seats.occupy("eng-1@rig", "rig-eng-1", at=2)
+    seats.occupy("eng-1@rig", "rig-eng-4", at=3)
+    seats.occupy("eng-1@other", "other-eng-1", at=4)
+    assert seats.swarm_seats("rig") == ["eng-1@rig", "master@rig"]
+    assert seats.swarm_seats("other") == ["eng-1@other"]
+    assert seats.swarm_seats("empty") == []
+    assert seats.seat_index("rig") == f"{PREFIX}-index:rig"
+    assert seats.redis.smembers(f"{PREFIX}-index:rig") == {"eng-1@rig", "master@rig"}
+
+
 def test_agent_seats_read_every_seat_at_once_and_page_the_legacy_scan(
     seats: SeatRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
