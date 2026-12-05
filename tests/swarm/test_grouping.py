@@ -104,7 +104,7 @@ def test_filter_groups_overlapping_small_tasks_and_leaves_the_rest():
     assert ids(found) == [["a", "b"], ["c", "d"]]
 
 
-def test_filter_groups_tasks_on_the_same_page_area():
+def test_filter_groups_tasks_on_the_same_page_area() -> None:
     other_page = "scripts/swarm_ledger/static/css/tasks.css"
     found = grouping.candidates(doc(task("a", territory=[PAGE]), task("b", territory=[other_page])))
     assert ids(found) == [["a", "b"]]
@@ -129,11 +129,11 @@ def test_filter_groups_tasks_on_the_same_page_area():
         task("b", territory=[]),
     ],
 )
-def test_filter_never_pairs_tasks_that_differ_depend_or_are_taken(other):
+def test_filter_never_pairs_tasks_that_differ_depend_or_are_taken(other: dict[str, Any]) -> None:
     assert list(grouping.candidates(doc(task("a"), other))) == []
 
 
-def test_filter_never_pairs_a_task_that_reaches_the_lead_through_a_done_task():
+def test_filter_never_pairs_a_task_that_reaches_the_lead_through_a_done_task() -> None:
     found = grouping.candidates(doc(task("a"), task("b", depends_on=["x"]), task("x", state="done", depends_on=["a"])))
     assert list(found) == []
 
@@ -154,7 +154,9 @@ def test_filter_groups_tasks_without_a_territory_in_the_same_phase_and_profile()
         (task("a", phase="p1"), task("b", territory=["docs"], phase="p1")),
     ],
 )
-def test_filter_never_pairs_tasks_without_a_territory_outside_a_shared_phase_and_profile(first, second):
+def test_filter_never_pairs_tasks_without_a_territory_outside_a_shared_phase_and_profile(
+    first: dict[str, Any], second: dict[str, Any]
+) -> None:
     assert list(grouping.candidates(doc(first, second))) == []
 
 
@@ -275,7 +277,7 @@ def test_candidates_normalise_each_territory_entry_once(monkeypatch: pytest.Monk
     seen: list[str] = []
     area = tick_module._area
     monkeypatch.setattr(tick_module, "_area", lambda entry: seen.append(entry) or area(entry))
-    tasks = [task(f"t{n}", territory=[f"area{n}/one", f"area{n}/two"], difficulty="M") for n in range(60)]
+    tasks = [task(f"t{n}", territory=[f"area{n}/one", f"area{n}/two"]) for n in range(60)]
     assert ids(grouping.candidates(doc(*tasks))) == []
     assert sorted(seen) == sorted(entry for t in tasks for entry in t["territory"])
 
@@ -334,6 +336,40 @@ def test_group_pass_reads_no_group_past_the_third_fresh_one(
     monkeypatch.setattr(store.redis, "hexists", lambda name, field: checked.append(field) or hexists(name, field))
     grouping.group_pass("sw", store.config("sw"), store, GroupLedger([]), doc(*tasks))
     assert checked == ["p0,p1", "q0,q1", "r0,r1", "s0,s1"]
+
+
+@pytest.mark.feature("dispatcher-group-bounded")
+def test_group_pass_reads_the_groupings_hash_once_when_every_group_is_seen(
+    asked: Any, store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = asked()
+    seen = store.key("sw", grouping.SEEN)
+    tasks = [task(f"{area}{n}", territory=[area]) for area in "pqrst" for n in range(2)]
+    for area in "pqrst":
+        store.redis.hset(seen, f"{area}0,{area}1", "declined")
+    reads: list[tuple[str, str]] = []
+    for name in ("hexists", "hget", "hgetall", "hkeys", "hmget"):
+        command = getattr(store.redis, name)
+        monkeypatch.setattr(
+            store.redis,
+            name,
+            lambda key, *rest, name=name, command=command: reads.append((name, key)) or command(key, *rest),
+        )
+    assert grouping.group_pass("sw", store.config("sw"), store, GroupLedger([]), doc(*tasks)) == []
+    assert reads == [("hkeys", seen)]
+    assert calls == []
+
+
+@pytest.mark.feature("dispatcher-group-bounded")
+def test_a_dense_cluster_of_medium_tasks_pairs_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    sizes: list[int] = []
+    refusal = ledger_groups.refusal
+    monkeypatch.setattr(
+        ledger_groups, "refusal", lambda tasks, *rest: sizes.append(len(tasks)) or refusal(tasks, *rest)
+    )
+    medium = [task(f"m{n}", territory=["scripts/swarm"], difficulty="M") for n in range(100)]
+    assert ids(grouping.candidates(doc(*medium, task("s0"), task("s1")))) == [["s0", "s1"]]
+    assert [size for size in sizes if size > 1] == [2]
 
 
 def test_the_classifier_names_every_task_in_each_set(asked, store):
