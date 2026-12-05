@@ -2534,7 +2534,8 @@ def test_a_herdr_read_error_leaves_the_beat_running(redis, monkeypatch):
 
 
 @pytest.mark.feature("herdr-dead-master-tab-sweep")
-def test_the_sweep_holds_the_panes_recorded_on_unfinished_agents(redis: Any) -> None:
+def test_the_sweep_holds_the_panes_recorded_on_unfinished_agents(redis: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts import herdr_gc, herdr_host
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
     store = RedisStore(redis)
@@ -2544,7 +2545,14 @@ def test_the_sweep_holds_the_panes_recorded_on_unfinished_agents(redis: Any) -> 
         lane = seat.split("-")[0]
         agent = AgentRecord(store.next_name("swarm", lane), lane, "", pane_id=pane, state=state, seat=f"{seat}@swarm")
         store.put_agent("swarm", agent)
-    assert daemon.recorded_panes(redis) == frozenset({"w1:p1"})
+    passed: list[frozenset[str]] = []
+    monkeypatch.setattr(herdr_host, "binary", lambda: "/bin/herdr")
+    monkeypatch.setattr(herdr_host, "server_running", lambda environ: True)
+    monkeypatch.setattr(
+        herdr_gc, "close_dead_tabs", lambda environ, now_ms, herdr, live, recorded: passed.append(recorded) or []
+    )
+    assert daemon.close_dead_tabs(set(), redis) == []
+    assert passed == [frozenset({"w1:p1"})]
 
 
 @pytest.mark.feature("hive-release-report")
