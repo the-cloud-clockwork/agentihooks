@@ -137,7 +137,7 @@ def test_a_stats_part_without_the_stats_cache_writes_the_same_part_and_no_record
         "split": split_key(split_files(root, ["test_sample.py"], 1)),
     }
     assert not (tmp_path / "cache").exists()
-    assert _phases(capsys.readouterr().out) == ["mutant generation", "test run"]
+    assert _phases(capsys.readouterr().out) == ["collector startup", "mutant generation", "test run"]
 
 
 @pytest.mark.feature("mutation-stats-inline-one-pass")
