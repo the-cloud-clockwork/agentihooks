@@ -83,7 +83,7 @@ def test_admission_excludes_fragments_landed_after_the_event_base(tmp_path: Path
 
 @pytest.mark.feature("pr-admission-base-first-parent")
 def test_admission_still_rejects_another_branch_fragment(tmp_path: Path) -> None:
-    base, head, parent = _checkout(tmp_path, advanced=False, wrong=True)
+    base, head, parent = _checkout(tmp_path, advanced=True, wrong=True)
     fragments, problems = grade(base, head, "topic", True)
     assert sorted(fragments) == ["changelog.d/topic.md", "changelog.d/wrong.md"]
     assert problems == [

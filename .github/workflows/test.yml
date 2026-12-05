@@ -842,7 +842,7 @@ jobs:
       - name: Check out the admission base
         if: github.event_name == 'pull_request'
         run: |
-          BASE=$(git rev-parse HEAD^1)
+          BASE=$(git rev-parse "$GITHUB_SHA^1")
           git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
 
       - name: Refuse changelog fragments named off the branch or opening without a section heading
