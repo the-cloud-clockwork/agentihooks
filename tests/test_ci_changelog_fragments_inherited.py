@@ -8,6 +8,8 @@ from scripts.ci_changelog_fragments import grade, main
 pytestmark = pytest.mark.unit
 
 REFUSED = "a pull request from the branch carrier adds its fragment as changelog.d/carrier.md"
+UNHEADED = "its first line is no section heading, so the release notes file its entries under Changed"
+STACKED = ["changelog.d/carrier.md", "changelog.d/dependency.md"]
 
 
 def _git(root: Path, *args: str) -> str:
@@ -64,10 +66,10 @@ def test_carrier_that_merged_its_dependency_passes_with_the_dependency_fragment_
     _fragment(root, "carrier")
     _publish(root, "dev", "dependency", "carrier")
     base, head = _select(tmp_path, root, "carrier")
-    assert grade(base, head, "carrier", True) == (["changelog.d/carrier.md"], [])
+    assert grade(base, head, "carrier", True) == (STACKED, [])
     monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
     assert main(["--base", str(base), "--head", str(head), "--branch", "carrier"]) == 0
-    assert capsys.readouterr().out == "Changelog fragments: 1 added, 0 problems\n"
+    assert capsys.readouterr().out == "Changelog fragments: 2 added, 0 problems\n"
 
 
 @pytest.mark.feature("changelog-fragment-inherited-from-unmerged-dependency")
@@ -78,7 +80,19 @@ def test_carrier_cut_from_its_dependency_passes_with_the_dependency_fragment_unc
     _fragment(root, "carrier")
     _publish(root, "dev", "dependency", "carrier")
     base, head = _select(tmp_path, root, "carrier")
-    assert grade(base, head, "carrier", True) == (["changelog.d/carrier.md"], [])
+    assert grade(base, head, "carrier", True) == (STACKED, [])
+
+
+@pytest.mark.feature("changelog-fragment-inherited-from-unmerged-dependency")
+def test_inherited_dependency_fragment_without_a_section_heading_is_refused(tmp_path: Path) -> None:
+    root = _repository(tmp_path)
+    _branch(root, "dependency")
+    _fragment(root, "dependency", "- Unheaded entry.\n")
+    _branch(root, "carrier", "dependency")
+    _fragment(root, "carrier")
+    _publish(root, "dev", "dependency", "carrier")
+    base, head = _select(tmp_path, root, "carrier")
+    assert grade(base, head, "carrier", True) == (STACKED, [f"changelog.d/dependency.md: {UNHEADED}"])
 
 
 @pytest.mark.feature("changelog-fragment-inherited-from-unmerged-dependency")
@@ -113,10 +127,11 @@ def test_fragment_copied_from_a_branch_the_head_never_merged_is_refused(tmp_path
     _branch(root, "other")
     _fragment(root, "other")
     _branch(root, "carrier")
-    _fragment(root, "other")
+    (root / "changelog.d" / "other.md").write_text("### Fixed\n\n- other.\n")
     _fragment(root, "carrier")
     _publish(root, "dev", "other", "carrier")
     base, head = _select(tmp_path, root, "carrier")
+    assert subprocess.run(["git", "merge-base", "--is-ancestor", "other", "HEAD"], cwd=root).returncode == 1
     assert grade(base, head, "carrier", True) == (
         ["changelog.d/carrier.md", "changelog.d/other.md"],
         [f"changelog.d/other.md: {REFUSED}"],

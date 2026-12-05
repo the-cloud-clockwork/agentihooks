@@ -85,22 +85,21 @@ def inherited(base: Path, head: Path, names: Sequence[str]) -> set[str]:
 def grade(base: Path, head: Path, branch: str, required: bool) -> tuple[list[str], list[str]]:
     """Return added fragments and problems for naming, new or changed headings, and missing requirements.
 
-    A fragment inherited unchanged from an unmerged dependency branch is neither added nor graded.
+    A fragment inherited unchanged from an unmerged dependency branch the head merged is exempt from the naming rule.
     """
     if not branch:
         raise ValueError("no branch name was given, so the check cannot name the fragment a pull request adds")
     expected = expected_name(branch)
     fragments = added(base, head)
     carried = inherited(base, head, [name for name in fragments if name != expected])
-    fragments = [name for name in fragments if name not in carried]
     problems: list[str] = []
     for path in sorted((head / FOLDER).rglob("*.md"), key=Path.as_posix):
         if not path.is_file() or path == head / FOLDER / "README.md":
             continue
         name = path.relative_to(head).as_posix()
-        if name in carried or (name not in fragments and path.read_bytes() == (base / name).read_bytes()):
+        if name not in fragments and path.read_bytes() == (base / name).read_bytes():
             continue
-        if name in fragments and name != expected:
+        if name in fragments and name != expected and name not in carried:
             problems.append(f"{name}: a pull request from the branch {branch} adds its fragment as {expected}")
         problems += [f"{name}: {problem}" for problem in heading_problems((head / name).read_text())]
     if required and expected not in fragments:
