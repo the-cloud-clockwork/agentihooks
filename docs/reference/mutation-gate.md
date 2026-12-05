@@ -12,7 +12,7 @@ Open the draft pull request into `dev` at the first push; for a stacked branch, 
 
 When the base branch's `delivery.yaml` names `mutation` under `lab.authoritative`, the Tests `mutation` job is skipped on pull request runs and the `lab-verdict` job waits for the lab's mutation check run instead ([Lab authority and back pressure](delivery-tiers.md#lab-authority-and-back-pressure)).
 
-The lab builds mutation units for pull request, hotfix, plant pull request, promotion and backfill heads: one unit per function the head changes on the lines this gate grades, and one stats unit per test file that runs such a function ([CI lab mutation units](ci-lab.md#mutation-units)). A plant pull request, a push under `diffcheck/lab-plant-`, grades its mutation units beside its test units, so the plants below can be graded on the lab as well as by a Tests dispatch.
+The lab builds mutation units for pull request, hotfix, plant pull request, promotion and backfill heads: one unit per function the head changes on the lines this gate grades, and one stats unit per test file that runs such a function ([CI lab mutation units](ci-lab.md#mutation-units)). A plant pull request, a push under `diffcheck/lab-plant-`, grades its mutation units beside its test units.
 
 ## Required gate proof
 
@@ -33,6 +33,18 @@ plant branches `diffcheck/ci-323133-2650-t9-green` and
 |---|---|---|---|
 | [Green 40460927967](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/40460927967), head `461504b` | `colors.bright("31") == "91"` | 4 killed | success |
 | [Red 40460931731](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/40460931731), head `a4a1bb2` | `colors.bright("31")` (truthiness only) | 3 survived, 1 killed on the changed line | failure, `mutation-stats` the only red need |
+
+On the lab the same proof is two plant pushes on one dev commit, one carrying
+the green plant's commits and one the red plant's, each to its own branch under
+`diffcheck/lab-plant-`. The lab grades each push as a plant pull request on its
+merge base with dev and builds the mutation units of `bright()` beside the
+plant's test units ([CI lab mutation units](ci-lab.md#mutation-units)). The
+green plant's `mutation` check must succeed with every mutant killed, and the
+red plant's must fail on its surviving mutants, which also fails its required
+check. Their mutation checks post under `lab-shadow/` until
+`lab.authoritative` lists `mutation`. The lab grades only a push from a login on
+`.github/workflows/trusted-actors.json`; it records any other push without
+grading it.
 
 ## Red rate in pull request runs
 

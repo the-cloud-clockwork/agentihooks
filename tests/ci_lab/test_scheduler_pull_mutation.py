@@ -90,6 +90,22 @@ def test_a_plant_pull_request_head_whose_mutation_units_fail_to_build_keeps_its_
 @pytest.mark.feature("lab-scheduler-mutation-units")
 @pytest.mark.usefixtures("staticless")
 @pytest.mark.parametrize(
+    "error", [FetchPending("still fetching"), FetchUnanswered("no answer")], ids=["pending", "unanswered"]
+)
+def test_a_plant_pull_request_head_whose_manifest_needs_a_wait_raises_it_for_its_test_units(
+    tmp_path: Path, error: Exception
+) -> None:
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    port = Waiting(error=error)
+    with pytest.raises(type(error)) as raised:
+        port.expander(tmp_path).expand(replace(suite.request(Priority.PULL_REQUEST), plant=True))
+    assert raised.value is error
+    assert port.asked == [(suite.remote, [suite.base, suite.seed])]
+
+
+@pytest.mark.feature("lab-scheduler-mutation-units")
+@pytest.mark.usefixtures("staticless")
+@pytest.mark.parametrize(
     "error",
     [SyntaxError("cannot parse"), subprocess.CalledProcessError(128, ["git", "worktree", "add"]), KeyError("units")],
     ids=["syntax", "checkout", "manifest"],
