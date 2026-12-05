@@ -1036,6 +1036,78 @@ def test_the_forced_runner_records_a_launch_that_could_not_run(
     assert capsys.readouterr().out == f"forced master up of swarm sw at 1970-01-01 00:30Z failed: {reason}\n"
 
 
+def timed_out_run(stdout: bytes | None, stderr: bytes | None) -> Callable[..., subprocess.CompletedProcess[str]]:
+    """A subprocess.run that times out after capturing `stdout` and `stderr`, as the standard library raises it."""
+
+    def run(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        raise subprocess.TimeoutExpired(command, options["timeout"], output=stdout, stderr=stderr)
+
+    return run
+
+
+@pytest.mark.feature("master-fallback-forced-output")
+def test_a_timed_out_forced_run_with_captured_output_records_the_timeout_as_its_reason(
+    store: RedisStore,  # noqa: F811
+    alerts: Alerts,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    at = critical(store, Forced())
+    monkeypatch.setattr(store_module, "connect", lambda: store)
+    monkeypatch.setattr(
+        master_fallback,
+        "subprocess",
+        SimpleNamespace(
+            run=timed_out_run(b"placing seat\n", b"slow pane\n"), SubprocessError=subprocess.SubprocessError
+        ),
+    )
+    monkeypatch.setattr(master_fallback.time, "time", lambda: (at + MINUTE) / 1000)
+
+    master_fallback.forced("sw", at, {})
+
+    [attempt] = master_critical.read(store, "sw")["attempts"]
+    timeout = subprocess.TimeoutExpired(master_fallback.master_up("sw", "--replace"), 240)
+    assert (attempt["outcome"], attempt["code"], attempt["reason"]) == ("failed", -1, f"TimeoutExpired: {timeout}")
+
+
+@pytest.mark.parametrize(
+    "stdout, stderr, logged",
+    [
+        (
+            b"placing seat\nwaiting on herdr \xff",
+            b"slow pane\n",
+            {"stdout": "placing seat\nwaiting on herdr �", "stderr": "slow pane\n"},
+        ),
+        (None, b"slow pane\n", {"stdout": "", "stderr": "slow pane\n"}),
+    ],
+)
+@pytest.mark.feature("master-fallback-forced-output")
+def test_a_timed_out_forced_run_keeps_its_captured_stdout_and_stderr_in_the_fallback_log(
+    store: RedisStore,  # noqa: F811
+    alerts: Alerts,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    stdout: bytes | None,
+    stderr: bytes,
+    logged: dict[str, str],
+) -> None:
+    at = critical(store, Forced())
+    monkeypatch.setattr(store_module, "connect", lambda: store)
+    monkeypatch.setattr(
+        master_fallback,
+        "subprocess",
+        SimpleNamespace(run=timed_out_run(stdout, stderr), SubprocessError=subprocess.SubprocessError),
+    )
+    monkeypatch.setattr(master_fallback.time, "time", lambda: (at + MINUTE) / 1000)
+
+    master_fallback.forced("sw", at, {})
+
+    timeout = subprocess.TimeoutExpired(master_fallback.master_up("sw", "--replace"), 240)
+    assert capsys.readouterr().out.splitlines() == [
+        json.dumps({"swarm": "sw", "forced_at": at, **logged}),
+        f"forced master up of swarm sw at 1970-01-01 00:30Z failed: TimeoutExpired: {timeout}",
+    ]
+
+
 @pytest.mark.feature("swarm-master-critical")
 def test_a_forced_runner_refused_the_record_lock_prints_the_refusal_and_leaves_the_start_to_the_retry(
     store: RedisStore,  # noqa: F811

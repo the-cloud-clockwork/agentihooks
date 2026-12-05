@@ -1,0 +1,11 @@
+{
+  "id": "master-fallback-forced-output",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-reboot-forced-runner-output",
+  "behaviour": "A forced master up that the master fallback's runner stops at its timeout keeps the stdout and stderr it wrote before the kill in the fallback log: the runner prints one JSON line with the swarm, the forced start time and the decoded stdout and stderr before its outcome line, and the forced start's recorded reason stays the timeout message.",
+  "seam": "python -m scripts.swarm.master_fallback force SLUG AT, read in the agentihooks-master-fallback service journal and agentihooks swarm SLUG status",
+  "tests": [
+    "tests/swarm/test_master_critical.py::test_a_timed_out_forced_run_with_captured_output_records_the_timeout_as_its_reason",
+    "tests/swarm/test_master_critical.py::test_a_timed_out_forced_run_keeps_its_captured_stdout_and_stderr_in_the_fallback_log"
+  ]
+}
