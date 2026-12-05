@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1390 · 2026-12-05
+
+### 2026-12-05 · 2baf47444ef6 · #15034 · @agenticore-app
+
+**Assert seven port deadlines on an injected clock and flag real clock port bounds**
+
+This change converts seven swarm port tests that previously bound deadlines against the real wall clock—making them flaky under load, with one failing by 0.05 seconds on a busy runner—so they now build deadlines on the injected frozen_deadlines clock and assert exact expected seconds. It also extends the CI wall-clock checker to flag any real-clock deadline remaining-time bound outside pool lanes, unless it explicitly uses an injected clock, preventing future flaky tests of this kind from merging unnoticed.
+
 ## v2.17.1388 · 2026-12-05
 
 ### 2026-12-04 · 9b3d8d8e2dbe · #15020 · @nestorcolt
