@@ -17,6 +17,8 @@ pytestmark = pytest.mark.unit
 
 @pytest.mark.feature("protected-execution-native-recipes")
 def test_hosted_native_fixture_is_generated_from_reviewed_recipes() -> None:
+    import subprocess
+    import sys
     from pathlib import Path
 
     import yaml
@@ -27,6 +29,10 @@ def test_hosted_native_fixture_is_generated_from_reviewed_recipes() -> None:
     fixture = Path(__file__).resolve().parents[1] / ".github/workflows/executor-recipes-proof.yml"
     workflow = yaml.safe_load(fixture.read_text())
     assert workflow == proof_contract()
+    rendered = subprocess.check_output(
+        [sys.executable, "-m", "scripts.ci_executor.proof"], cwd=fixture.parents[2], text=True
+    )
+    assert yaml.safe_load(rendered) == workflow
     assert ci_branch_lanes.problems({**workflow, "name": "Proofs"}) == []
     proofs = yaml.load((fixture.parent / "proofs.yml").read_text(), Loader=yaml.BaseLoader)
     assert "executor-recipes" in proofs["on"]["workflow_dispatch"]["inputs"]["proof"]["options"]

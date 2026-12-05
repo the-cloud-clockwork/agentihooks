@@ -122,8 +122,11 @@ def _compiled(value):
 
 
 @cache
-def _workflow(name):
-    return yaml.safe_load((_WORKFLOWS / name).read_text())
+def _workflow(name: str) -> dict[Any, Any]:
+    workflow = yaml.safe_load((_WORKFLOWS / name).read_text())
+    if "on" in workflow:
+        workflow[True] = workflow.pop("on")
+    return workflow
 
 
 @cache

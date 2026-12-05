@@ -86,3 +86,9 @@ def proof_contract() -> dict[str, Any]:
             **{name: _proof_job(name) for name in COMMANDS},
         },
     }
+
+
+if __name__ == "__main__":
+    import yaml
+
+    print(yaml.safe_dump(proof_contract(), sort_keys=False), end="")
