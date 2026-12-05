@@ -31,6 +31,7 @@ GUARD = (
 )
 EXECUTOR_FILE = "protected-execution.yml"
 EXECUTOR = f"the-cloud-clockwork/agentihooks/.github/workflows/{EXECUTOR_FILE}@refs/heads/main"
+EXECUTOR_CALL = f"the-cloud-clockwork/agentihooks/.github/workflows/{EXECUTOR_FILE}@main"
 EXECUTOR_INPUTS = frozenset({"pool", "command"})
 EXECUTOR_SECRETS = ("TCC_CI_CLIENT_ID", "TCC_CI_APP_PRIVATE_KEY")
 ADMITTED_RUNNER = "${{ needs.admission.outputs.runner }}"
@@ -324,7 +325,7 @@ def _calls_executor(uses: str) -> bool:
 
 def _executor_call(job: dict[Any, Any]) -> bool:
     called = job.get("with")
-    if job.get("uses") != EXECUTOR or not isinstance(called, dict):
+    if job.get("uses") != EXECUTOR_CALL or not isinstance(called, dict):
         return False
     inputs = cast(dict[Any, Any], called)
     secrets = {name: "${{ secrets." + name + " }}" for name in EXECUTOR_SECRETS}
@@ -351,7 +352,7 @@ def _executor_problems(workflows: dict[str, dict[Any, Any]]) -> list[str]:
                 f"{EXECUTOR_FILE}: protected execution may only run the admitted runner on the admitted commit"
             )
     return problems + [
-        f"{file}/{name}: protected execution is called only at {EXECUTOR} with a class pool and the App secrets"
+        f"{file}/{name}: protected execution is called only at {EXECUTOR_CALL} with a class pool and the App secrets"
         for file, workflow in workflows.items()
         for name, job in workflow.get("jobs", {}).items()
         if _calls_executor(job.get("uses", "")) and not _executor_call(job)
