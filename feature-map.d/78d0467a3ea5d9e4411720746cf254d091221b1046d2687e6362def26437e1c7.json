@@ -8,6 +8,8 @@
     "tests/test_ci_mutation_read_evidence.py::test_read_evidence_reports_every_incomplete_reason_once_per_node",
     "tests/test_ci_mutation_read_evidence.py::test_failed_repository_reads_emit_incomplete_evidence",
     "tests/test_ci_mutation_read_evidence.py::test_a_failed_python_metadata_probe_stays_incomplete_after_the_file_appears",
-    "tests/test_ci_mutation_read_evidence.py::test_a_failed_read_recollects_when_the_absent_file_is_added"
+    "tests/test_ci_mutation_read_evidence.py::test_a_failed_read_recollects_when_the_absent_file_is_added",
+    "tests/test_ci_mutation_read_evidence.py::test_importer_names_used_as_data_do_not_discard_observed_reads",
+    "tests/test_ci_mutation_read_evidence.py::test_failed_shared_reads_of_ignored_runtime_paths_keep_nodes_complete"
   ]
 }
