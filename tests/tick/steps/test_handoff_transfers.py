@@ -1,5 +1,5 @@
-"""The handoff transfers tick step runs in the close group and binds each attached successor its seat still holds:
-live when the runtime lists it, absent when it does not."""
+"""The handoff transfers tick step runs in the close group under its handoff binding feature and binds each attached
+successor its seat still holds: live when the runtime lists it, absent when it does not."""
 
 import json
 from dataclasses import replace
@@ -31,7 +31,7 @@ def _attached(store: RedisStore, number: int) -> dict[str, Any]:
     return row
 
 
-@pytest.mark.feature("swarm-handoff-hive-binding")
+@pytest.mark.feature("swarm-handoff-binding")
 def test_handoff_transfers() -> None:
     import fakeredis
 
@@ -40,7 +40,8 @@ def test_handoff_transfers() -> None:
     listed, missing = _attached(store, 1), _attached(store, 2)
     state = {"store": store, "slug": "sw", "runtime": SimpleNamespace(live_names=lambda: {"sw-eng-10"})}
 
-    assert "handoff transfers" in [step.name for step in engine.group_steps("close")]
+    found = {step.name: step for step in engine.group_steps("close")}["handoff transfers"]
+    assert found.feature == "swarm-handoff-binding"
     agents._transfers(tick_module, state.__getitem__)
 
     assert transfers.get(store, "sw", listed["id"])["binding"]["state"] == "live"
