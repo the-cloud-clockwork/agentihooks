@@ -39,6 +39,7 @@ LAB_SCHEMA = {
             },
         },
         "check_prefix": {"type": "string", "minLength": 1},
+        "gate_required": {"type": "boolean"},
         "retry": {
             "type": "object",
             "additionalProperties": False,

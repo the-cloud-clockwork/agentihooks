@@ -13,6 +13,11 @@
     "tests/ci_lab/test_checks_gate_required.py::test_a_dispatched_gate_required_move_becomes_the_check_run_of_its_head",
     "tests/ci_lab/test_checks_gate_required.py::test_a_dispatch_naming_any_other_check_outside_the_lab_is_still_refused",
     "tests/ci_lab/test_authoritative_gate_required.py::test_a_pull_request_grade_whose_base_sets_the_flag_posts_its_required_check_as_gate_required",
-    "tests/ci_lab/test_authoritative_gate_required.py::test_a_head_setting_the_flag_itself_and_a_dev_push_grade_keep_the_shadow_required_name"
+    "tests/ci_lab/test_authoritative_gate_required.py::test_a_head_setting_the_flag_itself_and_a_dev_push_grade_keep_the_shadow_required_name",
+    "tests/ci_lab/test_authoritative_gate_required.py::test_only_a_hotfix_or_pull_request_grade_that_is_no_plant_posts_the_gate_and_only_when_asked",
+    "tests/ci_lab/test_authoritative_gate_required.py::test_the_plan_of_a_pull_request_or_hotfix_grade_carries_the_flag_and_a_merge_group_plan_never_does",
+    "tests/ci_lab/test_authoritative_gate_required.py::test_a_base_without_the_flag_plans_no_gate",
+    "tests/ci_lab/test_authoritative_gate_required.py::test_a_restarted_scheduler_advances_the_gate_required_check_run_it_opened",
+    "tests/ci_lab/test_authoritative_gate_required.py::test_a_grade_state_stored_before_the_flag_was_kept_loads_without_it"
   ]
 }

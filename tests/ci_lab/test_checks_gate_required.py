@@ -17,6 +17,7 @@ def test_the_lab_required_check_keeps_its_lab_names(shadow: bool, posted: str) -
 @pytest.mark.feature("lab-posts-gate-required")
 @pytest.mark.parametrize("shadow", [True, False])
 def test_the_gate_required_name_is_kept_whatever_the_shadow_choice(shadow: bool) -> None:
+    assert checks.GATE_REQUIRED == GATE
     assert checks.name(GATE, shadow) == GATE
 
 
