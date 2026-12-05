@@ -31,20 +31,6 @@ class Restore(Chaos):
         super().__init__(args, folder)
         self.archive = archive.ObjectStore(folder / "archive")
         self.target = backup_jetstream.Server(self.server.url)
-        self.failure = ""
-
-    def _failed(self, error: Exception) -> None:
-        text = f"{type(error).__name__}: {error}"[:300]
-        if text != self.failure:
-            self.failure = text
-            self.journal.write("bus-error", error=text)
-
-    def _offer(self) -> None:
-        try:
-            super()._offer()
-        except Exception as error:
-            self._failed(error)
-            raise
 
     def _signal(self, sent: signal.Signals) -> None:
         for proc in self.fleet.procs.values():
@@ -81,8 +67,7 @@ class Restore(Chaos):
     def _reconciled(self, requested: int) -> bool:
         try:
             entry = self._bus().state(reconciler.BUCKET).get(reconciler.COMPLETED)
-        except Exception as error:
-            self._failed(error)
+        except Exception:
             self._drop_bus()
             return False
         return entry is not None and int(entry.value) >= requested

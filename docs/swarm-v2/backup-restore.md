@@ -114,7 +114,7 @@ is the `restore` job of the Chaos workflow, dispatched by hand beside the `chaos
    and the restore and the capture is the recovery point.
 3. Capture the set into an archive under the run folder, kill NATS, wipe its storage, start an empty server on the
    same port, restore the set and verify it against its manifest, then resume the fleet. A restore that raises is
-   journalled with its error and still verified, so the audit reports it.
+   journalled with its error and still verified, so the audit reports it, and the drill fails.
 4. Publish a `reconcile.requested` event for the swarm and wait until the hub reconciler's `completed` stamp in the
    `hub-reconciler` bucket passes the request time. The request's handler does nothing itself: the reconciler's pass
    runs on the hub loop at most once per `INTERVAL_MS` (five minutes), and the restore brings back the stamp from
@@ -122,9 +122,12 @@ is the `restore` job of the Chaos workflow, dispatched by hand beside the `chaos
 5. Keep offering for `--window-s`, stop offering, drain, and audit the merged journals with
    `tests.chaos.audit.restore_report`.
 
-The drill exits 0 only when the restore verified, a reconciler pass was observed, work was offered and launched,
-and no offered work was lost, claimed by two hives at once, launched again after it completed, or left with an exit
-no hub handled. `report.json` records the verify status, the restored stream count, any restore error, the restore
+The drill exits 0 only when every stage (capture, wipe, restore, verify, reconcile request, reconciler pass) was
+journalled in that order, the restore raised no error and verified, work was offered and launched, and no offered
+work was lost, still running when the drill ended, claimed by two hives at once, launched again after it completed,
+or left with an exit no hub handled. Work a hive was launching at the capture can be reaped by that hive after the
+restore and launched once more under the same claim; it exits and settles once, so the audit counts it as neither
+lost nor duplicated, and `launches` exceeds `offered` by one for each such task. `report.json` records the verify status, the restored stream count, any restore error, the restore
 duration from the wipe until the streams were restored (verify excluded), the capture age at that point and how long
 after the request a reconciler pass was observed.
 

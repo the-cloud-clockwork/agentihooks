@@ -222,7 +222,7 @@ def test_a_restore_error_fails_even_when_the_set_verified() -> None:
 
 @pytest.mark.feature("chaos-restore-drill-verdict")
 def test_an_offered_task_still_running_when_the_drill_ends_is_lost() -> None:
-    stalled = [_offer(30_000, "t4"), *_run(31_000, "hive-1", "t4", 0)[:2]]
+    stalled = [_offer(30_000, "t4"), *_run(31_000, "hive-1", "t4", 40_000)[:2]]
     found = _restore_report(_restored() + stalled)
     assert found["final"]["orphaned"] == {"t4": "running"}
     assert not found["contract_met"]
