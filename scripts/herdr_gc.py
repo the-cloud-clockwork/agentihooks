@@ -294,7 +294,7 @@ def close_dead_tabs(
         if not SWEPT_TAB.fullmatch(label) or label in alive or tab_id in fresh:
             continue
         held = [pane_id for pane_id, pane in panes.items() if pane["tab_id"] == tab_id]
-        if held and all(bare_shell(herdr.process_info(pane_id)) for pane_id in held):
+        if held and recorded.isdisjoint(held) and all(bare_shell(herdr.process_info(pane_id)) for pane_id in held):
             herdr.close_tab(tab_id)
             closed.append(tab_id)
     return closed
