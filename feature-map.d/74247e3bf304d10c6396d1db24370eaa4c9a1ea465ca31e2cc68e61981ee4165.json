@@ -1,0 +1,15 @@
+{
+  "id": "changelog-fragment-inherited-from-unmerged-dependency",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-fragments-stacked-dependency",
+  "behaviour": "A stacked pull request passes the changelog fragment check when it carries, unchanged, the fragment of an unmerged dependency branch it has merged or was cut from, named for that branch and equal to the copy on its tip. A fragment the branch edited, copied from a branch it never merged, or that only refs at its own commits carry is refused as before, and a plain branch off dev is graded as today.",
+  "seam": "scripts.ci_changelog_fragments.grade and scripts.ci_changelog_fragments.main on base and head worktrees of a git repository with origin remote tracking refs, laid out as the Tests select job checks them out",
+  "tests": [
+    "tests/test_ci_changelog_fragments_inherited.py::test_carrier_that_merged_its_dependency_passes_with_the_dependency_fragment_unchanged",
+    "tests/test_ci_changelog_fragments_inherited.py::test_carrier_cut_from_its_dependency_passes_with_the_dependency_fragment_unchanged",
+    "tests/test_ci_changelog_fragments_inherited.py::test_carrier_that_edits_its_dependency_fragment_is_refused",
+    "tests/test_ci_changelog_fragments_inherited.py::test_plain_branch_off_dev_passes_with_its_own_fragment",
+    "tests/test_ci_changelog_fragments_inherited.py::test_fragment_copied_from_a_branch_the_head_never_merged_is_refused",
+    "tests/test_ci_changelog_fragments_inherited.py::test_mirror_and_plant_refs_of_the_branch_never_vouch_for_its_misnamed_fragment"
+  ]
+}
