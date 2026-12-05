@@ -1,8 +1,11 @@
 import asyncio
 import threading
 import time
+from collections.abc import Coroutine
+from concurrent.futures import ThreadPoolExecutor
 from itertools import islice
 from types import SimpleNamespace
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -124,6 +127,109 @@ def test_a_consumer_carries_the_queue_policy(bus):
     work = _consumer_config(bus, nats.queue_stream("work"), "work")
     assert (log.max_deliver, log.ack_wait, log.backoff) == (-1, 1.0, None)
     assert (work.max_deliver, work.backoff) == (-1, [0.2, 0.4])
+
+
+@pytest.mark.feature("swarm-review-trigger")
+def test_an_event_log_consumer_reports_its_durable_creation_time(bus: nats.NatsBus, url: str) -> None:
+    first = bus.events.consumer("watcher", "swarm.>")
+    info = bus._loop.run(bus._js.consumer_info(nats.EVENT_STREAM, "watcher"))
+    assert first.created == int(info.created.timestamp() * 1000)
+    rebound = nats.open_bus(BusConfig(backend="nats", url=url, queue=LOG_POLICY))
+    try:
+        assert rebound.events.consumer("watcher", "swarm.>").created == first.created
+    finally:
+        rebound.close()
+
+
+@pytest.mark.feature("events-consumer-one-pull-subscription")
+def test_a_repeat_event_log_consumer_reuses_its_one_pull_subscription(bus: nats.NatsBus) -> None:
+    first = bus.events.consumer("watcher", "swarm.>")
+    bound = len(bus._nc._subs)
+    again = [bus.events.consumer("watcher", "swarm.>") for _ in range(3)]
+    assert len(bus._nc._subs) == bound
+    assert all(consumer is first for consumer in again)
+
+
+@pytest.mark.feature("events-consumer-one-pull-subscription")
+def test_an_event_log_rebinds_after_its_durable_is_deleted(bus: nats.NatsBus) -> None:
+    durable, subject = "review.consumer", "swarm.>"
+    first = bus.events.consumer(durable, subject)
+    bus.events.publish("swarm.s.task.claimed", event("before"))
+    [delivery] = first.fetch(1, 500)
+    delivery.ack()
+    bound = len(bus._nc._subs)
+    assert isinstance(first, nats.NatsConsumer)
+    subscription = first._subscription
+    bus._loop.run(bus._js.delete_consumer(nats.EVENT_STREAM, nats.consumer_name(durable)))
+    with pytest.raises(APIError):
+        first.fetch(1, 100)
+    rebound = bus.events.consumer(durable, subject)
+    assert rebound is first
+    assert first._subscription is subscription
+    bus.events.publish("swarm.s.task.claimed", event("after"))
+    deliveries = rebound.fetch(10, 500)
+    assert "after" in [delivery.event.id for delivery in deliveries]
+    assert len(bus._nc._subs) == bound
+
+
+@pytest.mark.feature("events-consumer-one-pull-subscription")
+def test_an_empty_event_log_fetch_keeps_its_cached_binding(bus: nats.NatsBus) -> None:
+    first = bus.events.consumer("review.consumer", "swarm.>")
+    bound = len(bus._nc._subs)
+    assert first.fetch(1, 50) == []
+    assert bus.events.consumer("review.consumer", "swarm.>") is first
+    assert len(bus._nc._subs) == bound
+
+
+@pytest.mark.feature("events-consumer-expiry-reuse")
+def test_an_expired_cached_event_consumer_recovers_with_one_pull_subscription(bus: nats.NatsBus) -> None:
+    policy = QueuePolicy(max_deliver=3, ack_wait_ms=1_000, inactive_ms=500)
+    first = bus.events.consumer("idle", "swarm.>", policy)
+    original_created = first.created
+    bound = len(bus._nc._subs)
+    deadline = time.monotonic() + 15
+    while "idle" in nats_server.durables(bus) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert "idle" not in nats_server.durables(bus)
+
+    recovered = bus.events.consumer("idle", "swarm.>", policy)
+    info = bus._loop.run(bus._js.consumer_info(nats.EVENT_STREAM, "idle"))
+    assert recovered.created == int(info.created.timestamp() * 1000)
+    assert recovered.created != original_created
+    bus.events.publish("swarm.s.task", event("after-expiry"))
+    assert [delivery.event.id for delivery in recovered.fetch(1, 1_000)] == ["after-expiry"]
+    assert recovered is first
+    assert len(bus._nc._subs) == bound
+
+
+@pytest.mark.feature("events-consumer-expiry-reuse")
+def test_concurrent_first_event_consumer_calls_bind_one_pull_subscription(
+    bus: nats.NatsBus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bound = len(bus._nc._subs)
+    barrier = threading.Barrier(2)
+    original = bus._loop.run
+
+    def run(coroutine: Coroutine[Any, Any, Any]) -> Any:
+        try:
+            barrier.wait(timeout=10)
+        except threading.BrokenBarrierError:
+            pass
+        return original(coroutine)
+
+    monkeypatch.setattr(bus._loop, "run", run)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first_call = executor.submit(bus.events.consumer, "racing", "swarm.>")
+        second_call = executor.submit(bus.events.consumer, "racing", "swarm.>")
+        first, second = first_call.result(timeout=30), second_call.result(timeout=30)
+    assert first is second
+    assert len(bus._nc._subs) == bound + 1
+
+
+@pytest.mark.feature("swarm-review-trigger")
+def test_a_consumer_reports_no_created_time_until_its_durable_creation_is_set() -> None:
+    consumer = nats.NatsConsumer(mock.Mock(), mock.Mock(), mock.Mock(), LOG_POLICY, "queue.work")
+    assert consumer.created is None
 
 
 def test_a_durable_without_an_inactive_threshold_stays_and_one_with_it_is_reaped_once_idle(bus):

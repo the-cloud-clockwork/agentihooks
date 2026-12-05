@@ -49,6 +49,7 @@ from scripts.swarm.health import (
     early_ends,
     focus_unclaimed,
     harness_pin,
+    hive_writes,
     merge_stall,
     night_watch,
     order_waiting,
@@ -189,6 +190,7 @@ def findings(
         + placement_waits.findings(store, slug, now_ms())
         + standing.findings(store.redis, slug, now_ms())
         + early_ends.findings(store, slug)  # pyright: ignore[reportUnknownArgumentType]
+        + hive_writes.findings(store.redis)
         + quiet_hives.findings(store.redis, now_ms())
         + restore_wait.findings(store, slug, now_ms())
     )
@@ -405,7 +407,7 @@ def status_report(
         "last_tick_activity": tick_activity.read(store, slug),
         "history": [json.loads(row) for row in store.redis.lrange(store.key(slug, "history"), -HISTORY_SHOWN, -1)],
         "tasks": task_counts(tasks),
-        "task_revisions": lifecycle.revisions(state.get("_meta", {}).get("stamps", {})),
+        "task_revisions": lifecycle.live_revisions(state.get("_meta", {}).get("stamps", {}), tasks),
         "spawns": store.spawns(slug),
         "findings": found if found is not None else findings(store, slug, config, tasks, events, view),
         "launch_checks": launch_check.reports(store, slug),

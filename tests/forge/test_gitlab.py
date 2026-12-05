@@ -1,6 +1,7 @@
 import json
 import re
 from collections.abc import Mapping
+from dataclasses import asdict
 from email.message import Message
 from typing import Any
 from urllib.error import HTTPError
@@ -86,6 +87,14 @@ def test_gitlab_posts_a_review_comment_as_a_merge_request_note() -> None:
     url = forge(sent).post(12, "Finding one")
     assert url == "https://gitlab.example.com/group/sub/repo/-/merge_requests/12#note_3301"
     assert sent.calls == [("POST", f"{API}/12/notes", HEADERS, b'{"body": "Finding one"}')]
+
+
+@pytest.mark.feature("forge-change-request-seam")
+def test_gitlab_refuses_a_release_lookup_without_a_promotion_flow() -> None:
+    sent = Sent()
+    with pytest.raises(ForgeError, match="^GitLab has no promotion pull request for tag v1.2.3$"):
+        forge(sent).release_pull("v1.2.3")
+    assert sent.calls == []
 
 
 class Opened:
@@ -269,3 +278,22 @@ def test_the_state_read_sends_through_urlopen_by_default(monkeypatch: pytest.Mon
     monkeypatch.setattr(gitlab, "urlopen", answered)
     assert gitlab.merge_request_state(LINK, "fake-token").state == "open"
     assert (answered.request.get_method(), answered.request.full_url) == ("GET", f"{API}/12")
+
+
+@pytest.mark.feature("swarm-gitlab-change-close")
+def test_the_state_read_carries_the_draft_flag_description_and_merge_time() -> None:
+    merge = {**answer("merged", "success"), "draft": True, "merged_at": "2026-11-20T10:00:00.000Z"}
+    read = asdict(gitlab.merge_request_state(LINK, "fake-token", Sent(merge)))
+    assert (read["draft"], read["description"], read["merged_at"]) == (
+        True,
+        "Reviewer seats read the change through the forge.",
+        "2026-11-20T10:00:00.000Z",
+    )
+
+
+@pytest.mark.feature("swarm-gitlab-change-close")
+def test_an_answer_without_draft_merge_time_or_description_reads_ready_unmerged_and_empty() -> None:
+    merge = {**answer(), "description": None}
+    read = asdict(gitlab.merge_request_state(LINK, "fake-token", Sent(merge)))
+    assert (read["draft"], read["description"], read["merged_at"]) == (False, "", None)
+    assert asdict(gitlab.MergeRequestState(LINK, "open", HEAD, False, HEAD, {}))["description"] == ""

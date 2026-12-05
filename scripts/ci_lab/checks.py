@@ -1,4 +1,5 @@
-"""Lab check runs posted with the workflow token inside GitHub Actions, else through the GitHub App with checks write.
+"""Lab check runs posted with the lab App token the Lab check workflow mints, else the workflow token inside GitHub
+Actions, else through the GitHub App with checks write.
 
 `Checks.post` creates the check run `lab/<gate>`, or `lab-shadow/<gate>` for a shadow grade, of one head and
 grade run on its first transition and advances it in place after, forward only through queued, in_progress and
@@ -6,9 +7,10 @@ completed. `Checks.batch` folds one scheduler pass to the last transition of eac
 answer backs off with the limits of the CI budget's GitHub API wrapper.
 
 `Dispatches` stands in for `Checks` where the App lacks checks write: it sends each check run move once as a
-`lab-check` repository dispatch with a token holding contents write. The Lab check workflow runs `main` on it,
-which posts the move with `Checks.upsert`: the head's check run of that name and the head's external id is
-advanced, else created, so every dispatch and rerun of one head and name keeps one check run.
+`lab-check` repository dispatch with a token holding contents write. The Lab check workflow mints a checks write
+token of the lab App the lab verdict trusts and runs `main` on it, which posts the move as that App with
+`Checks.upsert`: the head's check run of that name and the head's external id is advanced, else created, so every
+dispatch and rerun of one head and name keeps one check run.
 """
 
 import json
@@ -47,6 +49,7 @@ __all__ = [
     "Budget",
     "Checks",
     "Dispatches",
+    "MoveRefused",
     "Output",
     "PostRefused",
     "Token",
@@ -67,6 +70,7 @@ EVENT = "lab-check"
 DISPATCHED = 0
 ACTIONS = "GITHUB_ACTIONS"
 WORKFLOW_TOKEN = "GITHUB_TOKEN"
+APP_TOKEN = "LAB_APP_TOKEN"
 SHA = re.compile("[0-9a-f]{40}")
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 LISTED = 100
@@ -87,6 +91,10 @@ Key = tuple[str, str, str]
 
 class PostRefused(RuntimeError):
     """GitHub refused a check run request with no rate limit wait left to retry it."""
+
+
+class MoveRefused(ValueError):
+    """A check run was asked to move to a status that is not ahead of the one it holds."""
 
 
 class Token(Protocol):
@@ -154,7 +162,10 @@ DISPATCH_BUDGET = Budget(DISPATCH_TEXT, DISPATCH_TEXT // 2, _encoded)
 
 
 def token(repo: str, environ: Mapping[str, str]) -> Token:
-    """Return the workflow token inside GitHub Actions, else the App token of the repository with checks write."""
+    """Return the lab App token the Lab check workflow minted, else the workflow token inside GitHub Actions, else
+    the App token of the repository with checks write."""
+    if environ.get(APP_TOKEN):
+        return Bearer(environ[APP_TOKEN])
     if environ.get(ACTIONS) == "true" and environ.get(WORKFLOW_TOKEN):
         return Bearer(environ[WORKFLOW_TOKEN])
     return GitHubAppAuth(f"github.com/{repo}", permissions=PERMISSIONS)
@@ -219,7 +230,7 @@ def _advance(before: str | None, status: str, conclusion: str | None) -> None:
     if status not in STATUSES:
         raise ValueError(f"Unknown check run status: {status}")
     if before is not None and STATUSES.index(status) <= STATUSES.index(before):
-        raise ValueError(f"A check run moves forward only, not from {before} to {status}")
+        raise MoveRefused(f"A check run moves forward only, not from {before} to {status}")
     if (status == "completed") != (conclusion is not None):
         raise ValueError("A check run carries a conclusion exactly when it is completed")
     if conclusion is not None and conclusion not in CONCLUSIONS:
@@ -310,6 +321,10 @@ class Checks:
     def seed(self, head: str, gate: str, run: str, run_id: int, status: str, shadow: bool) -> None:
         """Remember a check run posted before this poster existed, so its next post advances it in place."""
         self.runs[(head, name(gate, shadow), run)] = (run_id, status)
+
+    def forget(self, head: str, gate: str, run: str, shadow: bool) -> None:
+        """Drop what is remembered of one check run, so its next post creates it again from any status."""
+        self.runs.pop((head, name(gate, shadow), run), None)
 
     def post(self, head: str, gate: str, status: str, conclusion: str | None, output: Output, shadow: bool) -> int:
         """Create the check run on its first transition, else advance it in place; return its id."""

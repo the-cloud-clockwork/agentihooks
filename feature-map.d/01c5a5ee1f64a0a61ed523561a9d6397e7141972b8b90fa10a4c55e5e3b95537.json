@@ -1,0 +1,10 @@
+{
+  "id": "quick-wrapper-no-reentry",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quick-program-review-fixes",
+  "behaviour": "A Claude or Codex launch from inside a wrapped quick seat runs the native command instead of executing the seat wrapper again, because the wrapped child carries a wrapped mark; the quick launch environment drops that mark, so every seat launch still starts through its wrapper.",
+  "seam": "scripts.quick.recipe.execute_native with scripts.quick.launch.environ",
+  "tests": [
+    "tests/quick/test_recipe.py::test_a_launch_from_inside_a_wrapped_seat_never_runs_the_wrapper_again"
+  ]
+}

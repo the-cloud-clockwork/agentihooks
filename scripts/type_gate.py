@@ -2,6 +2,7 @@
 
 import argparse
 import ast
+import hashlib
 import json
 import math
 import os
@@ -13,7 +14,8 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from itertools import accumulate
 from pathlib import Path, PurePosixPath
-from typing import Any
+from tempfile import TemporaryDirectory
+from typing import Any, TypeGuard
 
 BASEDPYRIGHT_VERSION = "1.40.2"
 BASELINE = Path("tests/TYPE_BASELINE.json")
@@ -182,6 +184,11 @@ def load(tree: Path) -> dict[str, int] | None:
     return counts
 
 
+def _validate_baseline(head: Path, baseline: dict[str, int]) -> None:
+    if missing := sorted(path for path in baseline if not (head / path).is_file()):
+        raise GradeError(f"{BASELINE} names missing source files: {', '.join(missing)}")
+
+
 def changed(base: Path, head: Path, paths: set[str]) -> set[str]:
     """Return the paths whose contents differ between the base and head trees."""
     return {path for path in paths if _contents(base / path) != _contents(head / path)}
@@ -217,14 +224,62 @@ def imported(path: str, source: bytes) -> set[str]:
     return {prefix for name in names for prefix in accumulate(name.split("."), lambda left, right: f"{left}.{right}")}
 
 
-def importers(head: Path, files: list[str], modules: set[str], transitive: bool = True) -> set[str]:
-    """Return every source that imports one of the modules, directly or, when transitive, through another source."""
+def _mapping(value: object) -> TypeGuard[dict[str, object]]:
+    return isinstance(value, dict)
+
+
+def _import_records(cache: Path, parser: str) -> dict[str, object]:
+    try:
+        record: object = json.loads(cache.read_text())
+    except (OSError, ValueError):
+        return {}
+    if not (_mapping(record) and record.get("parser") == parser):
+        return {}
+    sources = record.get("sources")
+    return sources if _mapping(sources) else {}
+
+
+def _save_imports(cache: Path, record: dict[str, Any]) -> None:
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=cache.parent) as directory:
+            temporary = Path(directory) / cache.name
+            temporary.write_text(json.dumps(record))
+            temporary.replace(cache)
+    except OSError:
+        pass
+
+
+def _parsed_imports(head: Path, files: list[str]) -> dict[str, set[str]]:
+    folder = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    cache = folder / "agentihooks" / "type-imports" / "imports.json"
+    parser = hashlib.sha256(Path(__file__).read_bytes() + sys.version.encode()).hexdigest()
+    records = _import_records(cache, parser)
+    current: dict[str, str] = {}
     imports: dict[str, set[str]] = {}
     for path in files:
-        try:
-            imports[path] = imported(path, (head / path).read_bytes())
-        except SyntaxError:
-            imports[path] = set()
+        source = (head / path).read_bytes()
+        digest = hashlib.sha256(source).hexdigest()
+        entry = records.get(path)
+        fields: list[str] = entry.split("\0") if isinstance(entry, str) else []
+        names: set[str]
+        if fields[:1] == [digest]:
+            names = set(fields[1:])
+        else:
+            try:
+                names = imported(path, source)
+            except SyntaxError:
+                names = set()
+        imports[path] = names
+        current[path] = "\0".join([digest, *sorted(names)])
+    if current != records:
+        _save_imports(cache, {"parser": parser, "sources": current})
+    return imports
+
+
+def importers(head: Path, files: list[str], modules: set[str], transitive: bool = True) -> set[str]:
+    """Return every source that imports one of the modules, directly or, when transitive, through another source."""
+    imports = _parsed_imports(head, files)
     found: set[str] = set()
     frontier = modules
     for _ in files:
@@ -278,6 +333,15 @@ def write(head: Path) -> None:
             record.write_text(text)
 
 
+def _growth(base: dict[str, int], head: dict[str, int], touched: set[str] | None) -> list[str]:
+    """Return every file whose errors grew against the base, on every file when touched is None."""
+    return [
+        f"{path} has {count} type errors, more than the {base.get(path, 0)} the base allows"
+        for path, count in head.items()
+        if count > base.get(path, 0) and (touched is None or path in touched)
+    ]
+
+
 def grade(
     base: dict[str, int], head: dict[str, int], recorded: dict[str, int] | None, touched: set[str] | None = None
 ) -> list[str]:
@@ -290,11 +354,7 @@ def grade(
     baseline entry it edits; with ``touched`` None, on every file. An untouched file keeps the
     count the base recorded until a change to it, or a baseline refresh from the gate's own measurement, rewrites it, so one merge order cannot turn every later head red.
     """
-    errors = [
-        f"{path} has {count} type errors, more than the {base.get(path, 0)} the base allows"
-        for path, count in head.items()
-        if count > base.get(path, 0) and (touched is None or path in touched)
-    ]
+    errors = _growth(base, head, touched)
     recorded = recorded or {}
     errors += [
         f"{BASELINE} records {recorded.get(path, 0)} type errors in {path}, the head has {head.get(path, 0)}; "
@@ -317,14 +377,35 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--head", type=Path, default=Path.cwd())
     parser.add_argument("--measured", type=Path)
     parser.add_argument("--write", action="store_true")
+    parser.add_argument("--tree", action="store_true")
     return parser
 
 
+def _report(head: dict[str, int], base: dict[str, int], errors: list[str]) -> int:
+    """Print the gate's summary line and every error, then return its exit code."""
+    print(f"{sum(head.values())} type errors in {len(head)} files, {sum(base.values())} allowed, {len(errors)} errors")
+    for error in errors:
+        print(f"::error::{error}")
+    return 1 if errors else 0
+
+
+def _grade_tree(head: Path) -> int:
+    """Measure every graded source of the whole tree and grade it against its own committed baseline.
+
+    A tree with no committed baseline allows no error in any file: every path defaults to zero allowed, so any
+    measured error is growth.
+    """
+    base = load(head) or {}
+    _validate_baseline(head, base)
+    counts = measure(head)
+    return _report(counts, base, _growth(base, counts, None))
+
+
 def main(argv: list[str] | None = None) -> int:
-    """Grade the head against the base, or record the head's baseline with --write."""
+    """Grade the head against the base, the whole tree with --tree, or record the head's baseline with --write."""
     parser = build_parser()
     args = parser.parse_args(argv)
-    if not (args.write or args.base):
+    if not (args.write or args.tree or args.base):
         parser.error("grading needs --base")
     if (version := _basedpyright_version()) != BASEDPYRIGHT_VERSION:
         print(f"::error::The type gate needs basedpyright {BASEDPYRIGHT_VERSION}, found {version or 'none'}.")
@@ -336,7 +417,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.write:
             write(args.head)
             return 0
+        if args.tree:
+            return _grade_tree(args.head)
         recorded = load(args.head)
+        _validate_baseline(args.head, recorded or {})
         base = load(args.base)
         touched = checked = None
         if base is not None:
@@ -354,10 +438,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::notice::The base carries no {BASELINE}; this head introduces it.")
         base = recorded or {}
     errors = grade(base, head, recorded, touched)
-    print(f"{sum(head.values())} type errors in {len(head)} files, {sum(base.values())} allowed, {len(errors)} errors")
-    for error in errors:
-        print(f"::error::{error}")
-    return 1 if errors else 0
+    return _report(head, base, errors)
 
 
 if __name__ == "__main__":

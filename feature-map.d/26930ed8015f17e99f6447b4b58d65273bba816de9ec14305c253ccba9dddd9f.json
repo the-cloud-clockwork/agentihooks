@@ -1,0 +1,16 @@
+{
+  "id": "task-set-refuses-add-only-flags",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-task-set-flags",
+  "behaviour": "Ledger task set refuses, before it sends anything, each of the fifteen task add flags description, territory, depends on, kind, must, check, judge, gain, workflow, case, push, artifact, workstation, profile and requires harness when it carries a value other than its default, exits non zero and names the FIELD=VALUE pair to use, or task add for gain, workflow and case that no pair can set. Task set with only FIELD=VALUE pairs sends the same task_update as before, and task add with the same flags files the same task_add.",
+  "seam": "scripts.swarm_ledger.ledger.cmd_task on a parsed task set or task add command line, with the ledger call replaced by a recorder",
+  "tests": [
+    "tests/swarm_ledger/test_task_set_refuses_add_flags.py::test_task_set_with_a_territory_flag_is_refused_naming_the_territory_pair",
+    "tests/swarm_ledger/test_task_set_refuses_add_flags.py::test_task_set_refuses_each_add_only_flag_naming_its_pair",
+    "tests/swarm_ledger/test_task_set_refuses_add_flags.py::test_task_set_names_task_add_for_a_flag_no_pair_can_set",
+    "tests/swarm_ledger/test_task_set_refuses_add_flags.py::test_task_set_names_every_add_only_flag_it_refuses",
+    "tests/swarm_ledger/test_task_set_refuses_add_flags.py::test_task_set_with_only_pairs_sends_what_it_sends_today",
+    "tests/swarm_ledger/test_task_set_refuses_add_flags.py::test_task_set_from_a_namespace_without_the_add_flags_sends_its_pairs",
+    "tests/swarm_ledger/test_task_set_refuses_add_flags.py::test_task_add_with_the_same_flags_is_unchanged"
+  ]
+}

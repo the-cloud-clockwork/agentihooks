@@ -12,7 +12,14 @@
   "expert seats": [
    "running"
   ],
+  "focus id push": [
+   "running",
+   "interval-slow"
+  ],
   "focus unclaimed": [
+   "running"
+  ],
+  "hive drain notice": [
    "running"
   ],
   "hive sweep": [
@@ -24,6 +31,9 @@
   "lab capacity": [
    "running"
   ],
+  "master loop": [
+   "running"
+  ],
   "master scale": [
    "running"
   ],
@@ -33,6 +43,9 @@
   "orphans": [
    "orphan"
   ],
+  "page relay": [
+   "running"
+  ],
   "progress heads": [
    "running"
   ],
@@ -40,7 +53,8 @@
    "running"
   ],
   "reap": [
-   "hive-roll"
+   "hive-roll",
+   "running"
   ],
   "review pass": [
    "running"
@@ -118,7 +132,6 @@
   "outage probes",
   "outbox migration",
   "overrun pass",
-  "page relay",
   "pane evidence",
   "pass budget",
   "planning after phase",

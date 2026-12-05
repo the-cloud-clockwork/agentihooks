@@ -11,7 +11,12 @@ from collections.abc import Collection
 from contextlib import ExitStack
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from typing import Any, cast
 from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from tests.swarm_ledger.ledger_page import view_page
 
 INPUTS = json.loads(Path(__file__).with_name("page_replay.json").read_text())
 SLUG = "replay"
@@ -78,16 +83,56 @@ CAPTURE = """() => {
   }
   const fields = [...document.querySelectorAll("input, textarea, select")].filter(kept).map((el) =>
     [el.id || el.dataset.focus || el.getAttribute("aria-label") || el.tagName, el.value, !!el.checked, !!el.disabled]);
+  const main = document.getElementById("main-content");
   const boxes = [...document.querySelectorAll("[id]")].filter((el) => el.tagName !== "SCRIPT" && kept(el)).map((el) => {
     const r = el.getBoundingClientRect();
-    return [el.id, Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)];
+    const scroll = el !== main && main.contains(el) && el.getClientRects().length ? main.scrollTop : 0;
+    return [el.id, Math.round(r.x), Math.round(r.y + scroll), Math.round(r.width), Math.round(r.height)];
   });
   const active = document.activeElement;
   return { title: document.title, hash: location.hash, html: body.outerHTML, fields, boxes,
     storage: Object.fromEntries(Object.entries(storage).sort()),
-    focus: active ? active.id || (active.dataset && active.dataset.focus) || active.tagName : "",
-    scroll: document.getElementById("main-content").scrollTop };
+    focus: active ? active.id || (active.dataset && active.dataset.focus) || active.tagName : "" };
 }"""
+
+
+FEED = {
+    f"/api/v1/ledgers/{SLUG}",
+    f"/api/v1/ledgers/{SLUG}/summary",
+    f"/api/v1/ledgers/{SLUG}/sections/marks",
+    f"/api/v1/ledgers/{SLUG}/swarm",
+}
+PAGED = ("tasks", "phases", "followups", "alerts", "notifications", "slices", "freezes")
+
+
+def open_state(name: str, row: dict) -> str | None:
+    if row.get("deleted") or closed_row(name, row):
+        return None
+    if row.get("out_of_scope"):
+        return "out"
+    return (row.get("state") or "open") if name == "tasks" else "open"
+
+
+def closed_row(name: str, row: dict) -> bool:
+    if name not in ("phases", "tasks", "questions", "followups", "alerts") or row.get("out_of_scope"):
+        return False
+    if name == "questions":
+        return any(not answer.get("deleted") for answer in row.get("answers") or [])
+    if name == "alerts":
+        return row.get("state") == "done"
+    return bool(row.get("done")) or row.get("state") == "done"
+
+
+def summary_of(state: dict) -> dict:
+    data = {key: value for key, value in state.items() if key not in (*PAGED, "marks")}
+    data["sections"] = {}
+    for name in PAGED:
+        states: dict[str, int] = {}
+        for row in state.get(name) or []:
+            if (found := open_state(name, row)) is not None:
+                states[found] = states.get(found, 0) + 1
+        data["sections"][name] = {"open": sum(states.values()), "states": states}
+    return data
 
 
 class FakeApi:
@@ -105,7 +150,10 @@ class FakeApi:
         return doc
 
     def note(self, request):
-        path = urllib.parse.urlsplit(request.url).path
+        parts = urllib.parse.urlsplit(request.url)
+        path = parts.path
+        if request.method == "GET" and (path in FEED or "state=open" in parts.query):
+            return path
         raw = request.post_data_buffer
         body = None if raw is None else f"{len(raw)} bytes"
         if raw and request.headers.get("content-type", "").startswith("application/json"):
@@ -121,7 +169,7 @@ class FakeApi:
         )
         return path
 
-    def handle(self, route):
+    def handle(self, route: Any) -> None:
         request = route.request
         path = self.note(request)
         if path.startswith(f"/api/v1/ledgers/{SLUG}/files/"):
@@ -134,10 +182,19 @@ class FakeApi:
         if path == f"/api/v1/ledgers/{SLUG}/swarm/controls":
             return route.fulfill(json=INPUTS["swarm"])
         if path == f"/api/v1/ledgers/{SLUG}/events":
+            state = self.state()
             body = (
-                f"id: c0\nevent: snapshot\ndata: {json.dumps({'ledger': self.state(), 'swarm': INPUTS['swarm']})}\n\n"
+                f"id: c0\nevent: snapshot\ndata: {json.dumps({'ledger': state, 'swarm': INPUTS['swarm']})}\n\n"
+                f"id: c0\nevent: open\ndata: {json.dumps({'rev': self.rev, 'swarm': INPUTS['swarm']})}\n\n"
             )
             return route.fulfill(body=body, content_type="text/event-stream")
+        if path == f"/api/v1/ledgers/{SLUG}/summary":
+            return route.fulfill(json={"data": summary_of(self.state()), "revision": "r"})
+        if path == f"/api/v1/ledgers/{SLUG}/sections/marks":
+            marks = self.state().get("marks") or {"frozen": [], "held": []}
+            return route.fulfill(json={"data": marks, "revision": "r"})
+        if "state=open" in urllib.parse.urlsplit(request.url).query:
+            return route.fulfill(json=view_page(cast(dict[str, Any], self.state()), path.rsplit("/", 1)[1]))
         if path == "/api/v1/layout":
             return route.fulfill(json={"data": {}})
         if path == f"/api/v1/ledgers/{SLUG}/uploads/media":

@@ -1,0 +1,6 @@
+{
+  "scripts/seat_brief/__init__.py:scripts.seat_brief.x_sized:5f5812da1549b4ed4c76805c36d4c94d1371a379a7ba7edf666472eb958c1448": {
+    "reader": "standards_reader",
+    "reason": "held is read only by the truth test in continuity_first, and None and False are both false."
+  }
+}

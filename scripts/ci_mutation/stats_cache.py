@@ -4,13 +4,15 @@ import functools
 import hashlib
 import json
 import subprocess
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from scripts.ci_mutation.scope import imported_names, module_name, selected_name, selects, test_file
 
-SCHEMA = 4
+SCHEMA = 5
 CONTEXT_FIELDS = ("schema", "sources", "options", "runtime")
 KEY_FIELDS = ("path", "tests")
 DYNAMIC_IMPORTS = ("import_module", "__import__", "spec_from_file_location", "module_from_spec")
@@ -20,8 +22,13 @@ CONFIGURATION = {"pyproject.toml", "pytest.ini", "setup.cfg", "tox.ini", LOCKFIL
 # CI rewrites the durations from dev each run; they only order and split tests, and records keep their own durations.
 UNKEYED = {".test_durations"}
 TRACKED = ("git", "ls-files", "-z")
+PHASE = "Mutation stats phase:"
 report = functools.partial(print, flush=True)
 encode = functools.partial(json.dumps, sort_keys=True)
+
+
+def phase(name: str, started: float) -> None:
+    report(f"{PHASE} {name} {time.monotonic() - started:.2f} s")
 
 
 def loader_name(node: ast.AST) -> str | None:
@@ -216,16 +223,24 @@ def loaded_inputs(
 class StatsInputs:
     root: Path
     modules: dict
-    resources: dict
+    resources: dict[str, set[str]]
     changes: dict
     records: dict = field(default_factory=lambda: {True: {}, False: {}})
-    traced: dict = field(default_factory=dict)
+    traced: dict[tuple[str, bool], dict[str, str]] = field(default_factory=dict)
     discovered: dict[str, set[str]] = field(default_factory=dict)
     closures: dict[frozenset[str], dict[str, str]] = field(default_factory=dict)
     digests: dict[frozenset[str], str] = field(default_factory=dict)
 
-    def for_test(self, path: str, covered: list[str] | None, fresh: list[dict] | None = None) -> dict:
+    def for_test(
+        self,
+        path: str,
+        covered: list[str] | None,
+        fresh: list[dict[str, Any]] | None = None,
+        reads: list[str] | None = None,
+    ) -> dict[str, str]:
         measured = covered is not None
+        if covered is not None and reads is not None:
+            covered = sorted(set(covered) | {source for source in reads if Path(source).suffix == ".py"})
         name = test_file(path)
         group = (name, measured)
         if group not in self.traced:
@@ -252,10 +267,21 @@ class StatsInputs:
             inputs.update(
                 test_inputs(self.root, changed, self.modules, self.records[measured], self.resources, not measured)
             )
+        if measured and reads is not None:
+            observed = {source for source in reads if source in self.resources.get(source, ())}
+            inputs = {
+                source: value for source, value in inputs.items() if Path(source).suffix == ".py" or source in observed
+            }
+            if extra := sorted(observed - inputs.keys()):
+                found = test_inputs(self.root, extra, self.modules, self.records[measured], self.resources, False)
+                inputs.update({source: value for source, value in found.items() if source in observed})
         return inputs
 
-    def matches(self, path: str, inputs: dict, measured: bool, discovery: str) -> bool:
-        return self.for_test(path, list(inputs) if measured else None) == inputs and self.discovery(inputs) == discovery
+    def matches(self, path: str, inputs: dict, measured: bool, discovery: str, reads: list[str] | None = None) -> bool:
+        return (
+            self.for_test(path, list(inputs) if measured else None, reads=reads) == inputs
+            and self.discovery(inputs) == discovery
+        )
 
     def discovery(self, inputs: dict) -> str:
         key = frozenset(inputs)
@@ -276,8 +302,8 @@ class StatsInputs:
 
 
 def per_test_stats(
-    path: str, fresh: list[dict], count: int, functions: set[str]
-) -> tuple[dict | None, list[str] | None]:
+    path: str, fresh: list[dict[str, Any]], count: int, functions: set[str]
+) -> tuple[dict[str, Any] | None, list[str] | None]:
     durations = {
         test: seconds for result in fresh for test, seconds in result["durations"].items() if selects(path, test)
     }
@@ -299,6 +325,10 @@ def per_test_stats(
     }
     if measured:
         result["dependencies"] = dependencies
+    if any("reads" in item for item in fresh):
+        result["reads"] = {
+            test: paths for item in fresh for test, paths in item.get("reads", {}).items() if test in durations
+        }
     covered = sorted({source for paths in dependencies.values() for source in paths}) if measured else None
     if not measured and any("modules" in result for result in fresh):
         covered = []
@@ -323,7 +353,7 @@ def selecting_entries(entries: set[str], test: str) -> list[str]:
 
 def result_by_path(result: dict, paths: list[str], owners: dict[str, list[str]]) -> dict[str, dict]:
     kept = {key: result[key] for key in ("cpu", "modules") if key in result}
-    names = [name for name in ("durations", "dependencies") if name in result]
+    names = [name for name in ("durations", "dependencies", "reads") if name in result]
     parts = {path: {**kept, "tests": {}, **{name: {} for name in names}} for path in paths}
     for name in names:
         for test, value in result[name].items():
@@ -344,8 +374,9 @@ def collect_cached_stats(
     options: list[str],
     collect: Callable[[list[str]], list[dict]],
 ) -> list[dict]:
-    from scripts.ci_mutation.stats_dependencies import StoredStats, cap
+    from scripts.ci_mutation.stats_dependencies import StoredStats, cap, resource_reads
 
+    started = time.monotonic()
     tracked = subprocess.check_output(TRACKED, cwd=root, text=True).split("\0")
     sources = {
         path: hashlib.sha256((root / path).read_bytes()).hexdigest()
@@ -378,7 +409,11 @@ def collect_cached_stats(
     report(f"Mutation stats cache: reused {len(reused)} test files; collect {len(missing)}")
     if stored.misses:
         report(f"Mutation stats cache: misses {encode(stored.misses)}; changed inputs {stored.changed.most_common(5)}")
+    phase("cache graph", started)
+    started = time.monotonic()
     fresh = collect(missing) if missing else []
+    phase("test run", started)
+    started = time.monotonic()
     if any(result["status"] != 0 for result in fresh):
         raise SystemExit(1)
     functions = {function for result in fresh for function in result["tests"]}
@@ -386,9 +421,10 @@ def collect_cached_stats(
     for path in missing:
         result, covered = per_test_stats(path, sliced[path], len(missing), functions)
         if result is not None:
-            dependencies = inputs.for_test(path, covered, fresh)
+            dependencies = inputs.for_test(path, covered, fresh, resource_reads(result))
             stored.save(path, result, dependencies, covered is not None, inputs.discovery(dependencies))
     cap(folder)
+    phase("cache save", started)
     return reused + [
         {name: value for name, value in result.items() if name not in ("files", "modules")} for result in fresh
     ]

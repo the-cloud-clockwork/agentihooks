@@ -225,7 +225,16 @@ class Processes(Protocol):
 class Inbox(Protocol):
     def read(self, address: str, *, deadline: Deadline) -> object: ...
 
-    def send(self, address: str, body: str, *, deadline: Deadline) -> object: ...
+    def send(
+        self,
+        address: str,
+        body: str,
+        *,
+        deadline: Deadline,
+        ref: str = "",
+        fyi: bool = False,
+        item_id: str = "",
+    ) -> object: ...
 
     def close(self, item_id: str, outcome: str, detail: str, *, deadline: Deadline) -> object: ...
 

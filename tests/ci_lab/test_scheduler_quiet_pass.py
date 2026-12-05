@@ -1,13 +1,11 @@
-import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from scripts.ci_lab import budget, queue, scheduler
+from scripts.ci_lab import queue, scheduler
 from scripts.ci_lab.checks import Output, PostRefused
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
@@ -19,7 +17,6 @@ from tests.ci_lab.test_scheduler import (
     DAY_MS,
     HEAD_A,
     HEAD_B,
-    LOW_BUDGET,
     REPO,
     Expander,
     Inbox,
@@ -37,6 +34,8 @@ from tests.ci_lab.test_scheduler_posts import HOLD_MS, OTHER_REPO
 lab = _lab
 HEAD_C, HEAD_D, HEAD_E = "1" * 40, "2" * 40, "3" * 40
 RETRIES = Policy(failed=1)
+WRITES = frozenset({"SET", "HSET", "HDEL"})
+MOVES = frozenset({"GET", "HGETALL", *WRITES})
 Sent = list[tuple[str, str, bool]]
 
 
@@ -90,12 +89,14 @@ def _record(run: Run, monkeypatch: pytest.MonkeyPatch) -> Sent:
 
 
 def _moved(sent: Sent) -> list[tuple[str, str]]:
-    return [(name, grade) for name, grade, building in sent if name in {"GET", "SET"} and not building]
+    return [(name, grade) for name, grade, building in sent if name in MOVES and not building]
 
 
 def _documents(run: Run) -> dict[str, Any]:
     client = run.lab.client
-    return {name: json.loads(client.get(name)) for name in sorted(client.keys(scheduler.GRADES + "*"))}
+    return {
+        name: scheduler.grade_document(client.hgetall(name)) for name in sorted(client.keys(scheduler.GRADES + "*"))
+    }
 
 
 def _started(run: Run, *heads: str) -> int:
@@ -114,7 +115,7 @@ def test_a_quiet_pass_reads_and_writes_no_live_grade_whatever_holds_it(
         HEAD_D: plan({"lint": (unit(5),)}),
         HEAD_E: plan({"lint": cached}),
     }
-    run = lab(plans, spend=LOW_BUDGET)
+    run = lab(plans)
     _spend(run)
     for item in cached:
         run.cache(item)
@@ -167,7 +168,7 @@ def test_a_pass_after_one_job_finishes_reads_and_writes_only_the_grade_holding_i
     graded = run.grade(head)
     assert actions == [f"posted lint in_progress on {head}", f"posted {scheduler.REQUIRED} in_progress on {head}"]
     assert [slot.outcome for slot in graded.units.values()] == ["passed", ""]
-    assert sorted(set(moved)) == [("GET", graded.run), ("SET", graded.run)]
+    assert sorted(set(moved)) == [("HGETALL", graded.run), ("HSET", graded.run)]
 
 
 @pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
@@ -194,12 +195,17 @@ def test_a_finished_job_its_retry_policy_reruns_goes_back_to_pending_and_leaves_
     grant = run.lease()[0]
     run.finish(grant, "failed", {"seconds": 1.0})
     documents = _documents(run)
+    grade = run.grade(HEAD_A).run
+    client = run.lab.client
+    revised = (client.hget(scheduler.REVISIONS, grade), client.hget(scheduler.RECORDS, grade))
     sent = _record(run, monkeypatch)
     assert run.tick(1100) == []
-    writes = [entry for entry in sent if entry[0] == "SET"]
+    writes = [entry for entry in sent if entry[0] in WRITES]
     assert grant.job in run.engine.queue.pending()
     assert writes == []
     assert _documents(run) == documents
+    assert revised[0] is not None
+    assert (client.hget(scheduler.REVISIONS, grade), client.hget(scheduler.RECORDS, grade)) == revised
 
 
 @pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
@@ -242,7 +248,7 @@ def test_a_grade_another_scheduler_saves_is_read_again_and_advanced_on_the_next_
     run.tick(1100)
     state = run.grade(HEAD_A)
     state.superseded = True
-    run.lab.build(0, Policy(), None).save(state)
+    run.lab.build(0, Policy()).save(state)
     assert f"posted lint completed on {HEAD_A}" in run.tick(1200)
     assert run.lab.poster.moves(HEAD_A, "lint")[-1] == ("completed", "cancelled")
 
@@ -251,18 +257,17 @@ def _pair(tmp_path: Path, plans: dict[str, scheduler.Plan]) -> tuple[Run, Run]:
     runs: list[Run] = []
     for name in ("warm", "rebuilt"):
         state = Lab(fake_redis(), LocalObjects(tmp_path / name), Inbox(), Expander(plans))
-        spending = budget.Budget(state.client, partial(getattr, state, "now"), LOW_BUDGET)
-        run = Run(state, state.build(0, RETRIES, spending))
+        run = Run(state, state.build(0, RETRIES))
         _spend(run)
-        run.engine.queue.offer("worker", 8, 1000)
+        run.engine.queue.offer("worker", 3, 1000)
         state.poster = Holding(refusals={(HEAD_A, "in_progress"): PostRefused("POST check-runs answered 422")})
         runs.append(run)
     return runs[0], runs[1]
 
 
 def _rebuild(run: Run) -> None:
-    engine = run.lab.build(0, RETRIES, run.engine.spending)
-    engine.held, engine.shed, engine.registry = run.engine.held, run.engine.shed, run.engine.registry
+    engine = run.lab.build(0, RETRIES)
+    engine.held, engine.registry = run.engine.held, run.engine.registry
     run.engine = engine
 
 
@@ -367,7 +372,7 @@ def test_a_restarted_scheduler_reads_each_quiet_live_grade_once_through_plain_pi
     run.tick(1000)
     run.tick(1100)
     documents = _documents(run)
-    run.engine = run.lab.build(0, Policy(), None)
+    run.engine = run.lab.build(0, Policy())
     sent = _record(run, monkeypatch)
     opened: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
     pipeline = run.lab.client.pipeline
@@ -379,13 +384,13 @@ def test_a_restarted_scheduler_reads_each_quiet_live_grade_once_through_plain_pi
     monkeypatch.setattr(run.lab.client, "pipeline", piped)
     assert run.tick(1200) == []
     live = sorted(run.lab.client.smembers(scheduler.LIVE))
-    assert _moved(sent) == [("GET", grade) for grade in live]
+    assert _moved(sent) == [("HGETALL", grade) for grade in live]
     assert opened and all(entry == ((), {"transaction": False}) for entry in opened)
     assert _documents(run) == documents
 
 
 @pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
-def test_a_live_grade_stored_without_a_revision_is_written_once_to_take_one_and_then_left_unwritten(
+def test_a_live_grade_stored_without_a_revision_takes_one_with_no_field_write_and_is_then_left_unwritten(
     lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run = lab({HEAD_A: plan({"lint": (unit(1), unit(2))})})
@@ -396,7 +401,7 @@ def test_a_live_grade_stored_without_a_revision_is_written_once_to_take_one_and_
     run.lab.client.delete(scheduler.REVISIONS, scheduler.RECORDS)
     sent = _record(run, monkeypatch)
     assert run.tick(1200) == []
-    assert [(name, written) for name, written, _ in sent if name == "SET"] == [("SET", grade)]
+    assert [(name, written) for name, written, _ in sent if name in WRITES] == []
     assert run.lab.client.hget(scheduler.REVISIONS, grade) == "1"
     sent.clear()
     assert run.tick(1300) == []

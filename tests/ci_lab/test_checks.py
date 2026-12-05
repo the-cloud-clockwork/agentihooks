@@ -13,7 +13,7 @@ import requests
 
 from scripts import github_app
 from scripts.ci_lab import checks, contract, metrics
-from scripts.ci_lab.checks import Checks, Dispatches, Output, PostRefused, Transition
+from scripts.ci_lab.checks import Checks, Dispatches, MoveRefused, Output, PostRefused, Transition
 from scripts.ci_lab.units import Unit
 
 HEAD = "a" * 40
@@ -164,6 +164,27 @@ def test_a_check_run_never_moves_back_and_a_conclusion_comes_only_with_completed
     assert request.call_count == len(steps)
 
 
+@pytest.mark.feature("lab-scheduler-fail-skips-a-second-completed-post")
+def test_a_move_that_is_not_forward_raises_its_own_type_and_the_other_refusals_do_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    poster, request, _ = lab(monkeypatch, answer(201, {"id": 1}))
+    poster.post(HEAD, "lint", "completed", "failure", OUTPUT, False)
+    with pytest.raises(MoveRefused, match=FORWARD) as forward:
+        poster.post(HEAD, "lint", "completed", "failure", OUTPUT, False)
+    assert isinstance(forward.value, ValueError)
+    with pytest.raises(ValueError, match="Unknown check run status") as unknown:
+        poster.post(HEAD, "x", "waiting", None, OUTPUT, False)
+    assert not isinstance(unknown.value, MoveRefused)
+    with pytest.raises(ValueError, match=CONCLUDED) as concluded:
+        poster.post(HEAD, "shadow/lint", "completed", None, OUTPUT, False)
+    assert not isinstance(concluded.value, MoveRefused)
+    with pytest.raises(ValueError, match="Unknown check run conclusion") as conclusion:
+        poster.post(HEAD, "-shadow/lint", "completed", "stale", OUTPUT, False)
+    assert not isinstance(conclusion.value, MoveRefused)
+    assert request.call_count == 1
+
+
 def test_a_new_grade_run_or_head_opens_a_fresh_check_run(monkeypatch: pytest.MonkeyPatch) -> None:
     poster, request, _ = lab(monkeypatch, answer(201, {"id": 7}), answer(201, {"id": 8}), answer(201, {"id": 9}))
     poster.post(HEAD, "lint", "completed", "failure", OUTPUT, False)
@@ -182,6 +203,24 @@ def test_a_seeded_check_run_is_advanced_in_place_from_its_seeded_status(monkeypa
         poster.post(HEAD, "lint", "in_progress", None, OUTPUT, True)
     assert poster.post(HEAD, "lint", "completed", "success", OUTPUT, True) == 41
     assert [call.args for call in request.call_args_list] == [("PATCH", f"{URL}/41")]
+
+
+@pytest.mark.feature("lab-scheduler-regrade-opens-new-check-runs")
+def test_a_forgotten_check_run_is_created_again_and_every_other_keeps_its_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    poster, request, _ = lab(monkeypatch, answer(201, {"id": 7}), answer(201, {"id": 8}), answer(201, {"id": 9}))
+    other = replace(OUTPUT, run="run-8")
+    poster.post(HEAD, "lint", "completed", "success", OUTPUT, True)
+    poster.post(HEAD, "lint", "completed", "success", other, True)
+    poster.forget(HEAD, "lint", OUTPUT.run, True)
+    poster.forget(HEAD, "docs", OUTPUT.run, True)
+    poster.forget(HEAD, "lint", other.run, False)
+    assert poster.status((HEAD, "lab-shadow/lint", OUTPUT.run)) is None
+    assert poster.post(HEAD, "lint", "queued", None, OUTPUT, True) == 9
+    with pytest.raises(ValueError, match=FORWARD):
+        poster.post(HEAD, "lint", "completed", "success", other, True)
+    assert [call.args for call in request.call_args_list] == [("POST", URL)] * 3
 
 
 def test_the_output_lists_every_unit_key_the_run_id_the_grader_revision_and_the_details_link() -> None:
@@ -521,6 +560,25 @@ def test_outside_actions_or_without_a_workflow_token_the_poster_keeps_the_app_to
     assert source.scope() == {"repositories": ["repo"], "permissions": {"checks": "write"}}
 
 
+@pytest.mark.feature("lab-check-app-token")
+@pytest.mark.parametrize(
+    "environ",
+    [
+        {"LAB_APP_TOKEN": "lab-app-token", "GITHUB_ACTIONS": "true", "GITHUB_TOKEN": "workflow-token"},
+        {"LAB_APP_TOKEN": "lab-app-token", "GITHUB_ACTIONS": "true"},
+        {"LAB_APP_TOKEN": "lab-app-token", "GITHUB_ACTIONS": "false", "GITHUB_TOKEN": "workflow-token"},
+        {"LAB_APP_TOKEN": "lab-app-token"},
+    ],
+)
+def test_the_poster_takes_the_minted_lab_app_token_ahead_of_the_workflow_token_and_mints_none(
+    monkeypatch: pytest.MonkeyPatch, environ: Mapping[str, str]
+) -> None:
+    minted = Mock()
+    monkeypatch.setattr(checks, "GitHubAppAuth", minted)
+    assert checks.token("example/repo", environ) == checks.Bearer("lab-app-token")
+    minted.assert_not_called()
+
+
 @pytest.mark.feature("lab-check-upsert")
 def test_an_upsert_advances_the_head_s_check_run_of_that_name_and_external_id(monkeypatch: pytest.MonkeyPatch) -> None:
     listed = {"check_runs": [{"id": 3, "external_id": "run-7"}, {"id": 9, "external_id": EXTERNAL}, {"id": 12}]}
@@ -791,3 +849,22 @@ def test_the_entry_outside_actions_posts_with_the_app_token_of_its_repository(
     assert capsys.readouterr().out == f"created lab/lint on {HEAD} as check run 1\n"
     assert minted == [("github.com/example/repo", {"checks": "write"})]
     assert runs == [{"id": 1, "name": "lab/lint", "head_sha": HEAD, **BODY}]
+
+
+@pytest.mark.feature("lab-check-app-token")
+def test_the_entry_posts_the_dispatched_check_run_with_the_minted_lab_app_token(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runs: list[dict[str, Any]] = []
+    seen: list[str] = []
+    answering = recorded(runs)
+
+    def request(method: str, url: str, **kwargs: Any) -> Mock:
+        seen.append(kwargs["headers"]["Authorization"])
+        return answering(method, url, **kwargs)
+
+    monkeypatch.setattr(requests, "request", request)
+    environ = {**event(tmp_path, PAYLOAD), "LAB_APP_TOKEN": "lab-app-token"}
+    assert checks.main(environ, lambda: 1795161600.0) == 0
+    assert capsys.readouterr().out == f"created lab/lint on {HEAD} as check run 1\n"
+    assert seen == ["Bearer lab-app-token", "Bearer lab-app-token"]

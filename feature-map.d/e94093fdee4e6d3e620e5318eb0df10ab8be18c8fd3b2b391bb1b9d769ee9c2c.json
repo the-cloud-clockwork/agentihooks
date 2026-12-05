@@ -1,0 +1,10 @@
+{
+  "id": "adopted-front-template-ships-with-the-stack",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2966",
+  "behaviour": "The adopted workstation front renders the nginx template that swarm init writes into the stack folder beside the adopt overlay, never the template in the live checkout, and every variable that template uses is set by the front and allowed by its envsubst filter, so a dev pull cannot leave the front rendering a template its own command does not fill.",
+  "seam": "stack_init.materialize writing the bundled stack folder, the adopt overlay front service volumes, environment, command and NGINX_ENVSUBST_FILTER",
+  "tests": [
+    "tests/swarm/test_stack_init.py::test_the_adopted_front_renders_every_template_variable_from_the_stack_copy"
+  ]
+}

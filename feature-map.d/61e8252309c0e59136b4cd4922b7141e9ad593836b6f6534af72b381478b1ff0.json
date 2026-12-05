@@ -1,0 +1,12 @@
+{
+  "id": "plan-slice-own-plan-before-phase-plan",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-plan-range-task-link",
+  "behaviour": "In a phase whose plan reference names one plan, a slice task that links its own published plan is sliced from that plan when it is added and when its plan task closes, so the plan task closes on a valid anchor in the task's own plan and is refused when the anchor exists only in the phase plan. A slice task with no link, the phase's own link, the plan reference artifact or a link no plans row names keeps the phase plan reference.",
+  "seam": "scripts.swarm_ledger.plan_ranges task_slice and invalid_tasks, called by the ledger task add and the slice refusal when a plan task moves to done",
+  "tests": [
+    "tests/swarm_ledger/test_plan_kind.py::test_a_plan_task_closes_on_a_slice_task_linking_its_own_plan_in_a_phase_with_another",
+    "tests/swarm_ledger/test_plan_ranges.py::test_a_phase_plan_reference_grades_a_slice_task_by_its_own_linked_plan",
+    "tests/swarm_ledger/test_plan_ranges.py::test_a_slice_task_on_the_phase_plan_or_an_unknown_link_keeps_the_phase_plan_reference"
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "scripts/hive/create_github.py:scripts.hive.create_github.x_enqueue:e81c615d8a4c1f2c7b9ac4930efd546a56d96c84d5e10663daa378aa9d139fd6": {
+    "reader": "standards-reader",
+    "reason": "Only the query flag changes from raw to typed. The fixed GraphQL text is neither a typed scalar, placeholder nor file reference, so gh sends the identical string. Variable flags remain unchanged."
+  }
+}

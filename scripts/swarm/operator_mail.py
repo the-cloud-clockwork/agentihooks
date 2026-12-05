@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from scripts.inbox import outbox
 from scripts.inbox.seen import write_ref
-from scripts.swarm.store import MASTER, RedisStore, SwarmError
+from scripts.swarm.store import MASTER, RedisStore, SwarmError, connect, store_errors
 from scripts.swarm_ledger.ledger_gate import IGNORED_KINDS, MENTION_RE
 from scripts.swarm_v2 import masters
 
@@ -22,7 +22,10 @@ EVERYONE = "swarm"
 SENT_TTL_S = 30 * 24 * 3600
 ENTRY_LISTS = ("tasks", "phases", "questions", "followups", "notes")
 PLAN_EVENT_TARGETS = ("plans/", "slices/")
-MASTER_RULE = "Answer the operator in your next turn: reply to this message saying what you will do."
+MASTER_RULE = (
+    "Answer the operator's ledger chat or comment first on this same message with agentihooks msg reply <id>; "
+    "the answer shows under his line."
+)
 ANSWER_RULE = (
     "Answer the operator in your next turn: reply to this message saying what you will do. If the work is not "
     "yours, send it to {master} with agentihooks msg send naming why, and say so in your reply. "
@@ -33,6 +36,16 @@ INFO_RULE = "For your awareness only: {master} answers this line for the swarm. 
 
 def _live(agents):
     return [a for a in agents if a.state != "finished"]
+
+
+def live_names(slug: str) -> frozenset[str] | None:
+    """The live agents of swarm slug, the only claimants an operator write reaches; None without a readable swarm."""
+    try:
+        store = connect()
+        store.config(slug)
+        return frozenset(a.name for a in _live(store.agents(slug)))
+    except (SwarmError, *store_errors()):
+        return None
 
 
 def addresses(slug, event, doc, agents, held):

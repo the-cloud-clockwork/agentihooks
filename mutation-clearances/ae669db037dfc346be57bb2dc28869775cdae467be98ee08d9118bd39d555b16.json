@@ -1,0 +1,6 @@
+{
+  "scripts/instruction_register/gateway.py:scripts.instruction_register.gateway.x__post:1c23b68fb9146d47f24408b56a3f3f6ebab327bd0085301b9265a084020c5951": {
+    "reader": "standards-reader",
+    "reason": "urllib.request.Request normalizes USER-AGENT and User-Agent to User-agent, preserving the identical header key, value and emitted request."
+  }
+}

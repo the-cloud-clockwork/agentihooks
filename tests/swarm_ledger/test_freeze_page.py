@@ -54,6 +54,7 @@ def page(browser, request):
     sent = {"ops": [], "changes": []}
     freezes = list(setup["freezes"])
     doc = copy.deepcopy({**DOC, **setup.get("doc", {})})
+    rev = {"value": 1}
 
     def answer(route):
         if route.request.url == URL:
@@ -70,15 +71,19 @@ def page(browser, request):
                     freezes.append(freeze(op["target"], op["verb"]))
                 elif op["op"] == "freeze_clear":
                     freezes[:] = [row for row in freezes if row["target"] != op["target"]]
+            if body.get("ops") or body.get("changes"):
+                rev["value"] += 1
             applied = [op["id"] for op in body.get("ops", [])]
-            return route.fulfill(json={"applied": applied, "rejected": [], "_meta": {"rev": 1, "warnings": []}})
+            return route.fulfill(
+                json={"applied": applied, "rejected": [], "_meta": {"rev": rev["value"], "warnings": []}}
+            )
         return route.abort()
 
     context.route("**/*", answer)
     serve_modules(context)
 
     def view():
-        return ledger_server.page_view(ledger_state({**doc, "freezes": freezes}), "", False)
+        return ledger_server.page_view(ledger_state({**doc, "freezes": freezes}, rev=rev["value"]), "", False)
 
     context.route(is_events, lambda route: fulfill_events(route, view(), SWARM))
     # The first server import inside the route handler can outlast the page load timeout on a loaded runner.
@@ -238,55 +243,6 @@ def test_a_frozen_slice_holds_its_tasks_and_reads_unfreeze(page):
     assert freeze_text(tab, "#item-slices-hier\\.hy-page") == "unfreeze"
     assert row_state(tab, "#item-tasks-t1")["frozen"] is True
     assert row_state(tab, "#item-tasks-t3")["frozen"] is False
-
-
-FREEZES = [freeze("plans/v2"), freeze("lane:ci", by="master@a-1"), freeze("plans/hier", verb="focus")]
-
-
-def open_swarm(tab):
-    tab.get_by_role("tab", name="Swarm", exact=False).click()
-    tab.locator("#swarm-freezes tr").first.wait_for()
-
-
-@pytest.mark.parametrize("page", [FREEZES], indirect=True)
-def test_the_swarm_panel_lists_every_freeze_and_focus_with_its_button(page):
-    tab, _ = page
-    open_swarm(tab)
-    rows = tab.evaluate(
-        """() => [...document.querySelectorAll('#swarm-freezes tr')].map((tr) =>
-          [...tr.querySelectorAll('td')].slice(1, 4).map((td) => td.textContent).concat(tr.querySelector('button').textContent))"""
-    )
-    assert rows == [
-        ["freeze", "plan Swarm v2", "operator", "unfreeze"],
-        ["freeze", "lane ci", "master@a-1", "unfreeze"],
-        ["focus", "plan Plan hierarchy", "operator", "end focus"],
-    ]
-    assert tab.locator("#freeze-count").text_content() == "2 freezes · 1 focus"
-    assert tab.locator("#swarm-freezes tr .snowflake").count() == 3
-
-
-@pytest.mark.parametrize("page", [FREEZES], indirect=True)
-def test_end_focus_in_the_swarm_panel_sends_the_clear(page):
-    tab, sent = page
-    open_swarm(tab)
-    tab.locator("#swarm-freezes tr", has_text="focus").get_by_role("button", name="end focus").click()
-    assert sent_ops(tab, sent, "freeze_clear") == [{"op": "freeze_clear", "target": "plans/hier"}]
-    tab.wait_for_function("() => document.querySelectorAll('#swarm-freezes tr').length === 2")
-
-
-def test_the_freezes_block_folds_on_its_header_and_remembers_it(page):
-    tab, _ = page
-    open_swarm(tab)
-    assert tab.locator("#freeze-table").is_visible()
-    tab.locator("#freeze-fold > summary h3").click()
-    assert tab.eval_on_selector("#freeze-fold", "d => d.open") is False
-    tab.wait_for_function("() => Object.values(localStorage).some((v) => v.includes('\"freeze-fold\":false'))")
-
-
-def test_the_swarm_panel_says_when_nothing_is_frozen(page):
-    tab, _ = page
-    open_swarm(tab)
-    assert tab.locator("#swarm-freezes tr").all_text_contents() == ["Nothing is frozen."]
 
 
 def test_marking_a_plan_out_of_scope_sends_its_change(page):

@@ -1,0 +1,12 @@
+{
+  "id": "changelog-explain-handoff",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-changelog-explain-hardening",
+  "behaviour": "The hosted explain job alone holds Access secrets and hands a named section artifact to a retrying changelog download that rejects missing or empty content.",
+  "seam": "Changelog workflow explained section artifact handoff",
+  "tests": [
+    "tests/test_release_changelog.py::test_hosted_explain_section_keeps_its_artifact_paths_and_access_secrets",
+    "tests/test_release_changelog.py::test_explained_section_download_uses_retry_with_the_artifact_read_app",
+    "tests/test_release_changelog.py::test_explained_section_download_verifies_nonempty_content"
+  ]
+}

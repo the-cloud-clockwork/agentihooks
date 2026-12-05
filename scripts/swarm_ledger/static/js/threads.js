@@ -1,11 +1,12 @@
 import { COMMENTS_KEY, NOUN } from "./config.js";
 import { grow, h, newId, store, stored, when } from "./dom.js";
 import { queue } from "./sync.js";
+import { loadThread, remoteComments } from "./seed.js";
 import { attachable, attaching, attachmentsView, withAttachments } from "./media.js";
 import { render } from "./render.js";
 import { jumpTo } from "./outline.js";
 import { toggles } from "./folds.js";
-import { COMMENT_PAGE, lazy, threadPage } from "./pages.js";
+import { COMMENT_PAGE, lastPage, lazy, threadPage } from "./pages.js";
 
 export const composing = {};
 export const editing = {};
@@ -72,8 +73,41 @@ function entryView(path, entry, noun) {
     } } }));
   const head = h("div", { class: "entry-head" }, h("span", { class: "who", text: mine ? "You" : entry.by === "earlier" ? "earlier notes" : entry.by }),
     relayMark(entry), h("span", { text: when(entry.at) }), entry.edited_at ? h("span", { text: "edited" }) : null, entry.sending ? h("span", { text: "sending" }) : null, actions);
-  return h("div", { class: "entry" + (mine ? " mine" : "") + (entry.sending ? " sending" : ""), id: path === "notes" ? `item-notes-${entry.id}` : false }, head, entryBody(entry.text), hisWords(entry), attachmentsView(entry.attachments),
+  return h("div", { class: "entry" + (mine ? " mine" : "") + (entry.sending ? " sending" : "") + (isAnswer(entry) ? " reply" : ""), id: path === "notes" ? `item-notes-${entry.id}` : false }, head, entryBody(entry.text), hisWords(entry), attachmentsView(entry.attachments),
     path === "notes" ? commentsView(`notes/${entry.id}`, entry.comments || []) : null);
+}
+
+const answers = new WeakSet();
+
+function threads(list) {
+  const tops = new Set(list.filter((e) => !e.reply_to).map((e) => e.id));
+  const units = [];
+  const byId = new Map();
+  for (const e of list) {
+    if (tops.has(e.reply_to)) continue;
+    units.push([e]);
+    if (!e.reply_to) byId.set(e.id, units[units.length - 1]);
+  }
+  for (const e of list) if (tops.has(e.reply_to)) byId.get(e.reply_to).push(e);
+  return units;
+}
+
+export function threaded(list) {
+  const units = threads(list);
+  for (const unit of units) for (const answer of unit.slice(1)) answers.add(answer);
+  return units.flat();
+}
+
+export function recentPage(key, list, idOf, page) {
+  const index = new Map(list.map((e, i) => [e, i]));
+  const ranked = threads(list).map((unit) => [Math.max(...unit.map((e) => index.get(e))), unit]);
+  const byActivity = ranked.sort((a, b) => a[0] - b[0]).flatMap(([, [top, ...rest]]) => [...rest, top]);
+  const shown = new Set(lastPage(key, byActivity, idOf, page));
+  return threaded(list).filter((e) => shown.has(e));
+}
+
+export function isAnswer(entry) {
+  return answers.has(entry);
 }
 
 export function threadView(path, list, cls, page) {
@@ -81,7 +115,7 @@ export function threadView(path, list, cls, page) {
   const box = h("div", { class: cls });
   const live = list.filter((e) => !e.deleted);
   box.append(...threadPage(path, live, { idOf: (e) => `item-notes-${e.id}`, label: `older ${noun}s`, again: render,
-    make: (entry) => entryView(path, entry, noun) }, page));
+    make: (entry) => entryView(path, entry, noun), pick: recentPage }, page));
   if (path in composing) {
     const close = () => { delete composing[path]; render(); };
     const line = lineBox(`compose:${path}`, composing[path], `Write a ${noun}…`, (text) => {
@@ -97,11 +131,16 @@ export function threadView(path, list, cls, page) {
 }
 
 export function commentsView(key, list) {
-  const count = list.filter((e) => !e.deleted).length;
+  const unread = list.length ? 0 : remoteComments(key);
+  const count = unread || list.filter((e) => !e.deleted).length;
   const box = h("details", { "data-key": key }, h("summary", {}, `Comments`, h("span", { class: "count", text: count ? `· ${count}` : "" })));
   const shown = toggles[`sec-${key.split("/")[0]}`];
   box.open = openComments.has(key) || (!closedComments.has(key) && shown === true);
   box.addEventListener("toggle", () => rememberComment(key, box.open));
+  if (unread) {
+    if (box.open) loadThread(key).catch(() => null);
+    else box.addEventListener("toggle", () => loadThread(key).catch(() => null), { once: true });
+  }
   return lazy(box, () => threadView(`${key}/comments`, list, "thread flat", COMMENT_PAGE));
 }
 

@@ -2,7 +2,9 @@ import base64
 import json
 import subprocess
 import time
+from collections.abc import Callable, Mapping
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -11,6 +13,7 @@ from scripts.claude_quota_balancer import QuotaWindow
 from scripts.codex_quota import CodexQuota
 from scripts.routing import codex_api, place
 from scripts.routing.slots import API_UNBOUNDED
+from scripts.session_bands import OPEN
 
 ENV = {
     "HOME": "/home/u",
@@ -96,7 +99,7 @@ def test_the_account_with_the_fewest_sessions_under_its_week_band_wins():
     assert router.select(_accounts(), quotas, {}, NOW)[:2] == (_accounts()[1], "open")
     account, placement, seat = router.select(_accounts(), quotas, {"alpha": 1, "beta": 1}, NOW)
     assert (account, placement) == (_accounts()[0], "open")
-    assert (seat.cap, seat.sessions) == (6, 0)
+    assert (seat.cap, seat.sessions) == (OPEN, 0)
 
 
 def test_equal_sessions_go_to_the_codex_account_whose_week_resets_soonest():
@@ -119,11 +122,23 @@ def test_equal_sessions_go_to_the_codex_account_whose_week_resets_soonest():
     ]
 
 
-def test_a_week_under_five_percent_or_a_full_band_takes_no_session():
+@pytest.mark.feature("no-account-session-cap")
+def test_a_week_under_five_percent_takes_no_session() -> None:
     quotas = {"default": _quota(96.0), "alpha": _quota(20.0), "beta": _quota(30.0)}
     assert router.select(_accounts(), quotas, {"alpha": 6}, NOW)[0] == _accounts()[2]
+    spent = {**quotas, "alpha": _quota(96.0), "beta": _quota(99.0)}
     with pytest.raises(router.RoutingError, match="free session under its quota band"):
-        router.select(_accounts(), quotas, {"alpha": 6, "beta": 6}, NOW)
+        router.select(_accounts(), spent, {}, NOW)
+
+
+@pytest.mark.feature("no-account-session-cap")
+def test_a_codex_account_with_eight_sessions_and_quota_left_takes_one_more() -> None:
+    quotas = {"default": _quota(96.0), "alpha": _quota(20.0), "beta": None}
+    account, placement, seat = router.select(_accounts(), quotas, {"alpha": 8}, NOW)
+    assert (account, placement) == (_accounts()[1], "open")
+    assert seat is not None
+    assert (seat.cap, seat.sessions) == (OPEN, 8)
+    assert seat.free > 0
 
 
 def test_a_signed_out_missing_or_stale_reading_is_never_picked():
@@ -137,8 +152,8 @@ def test_a_signed_out_missing_or_stale_reading_is_never_picked():
 def test_the_cap_comes_from_the_week_alone_and_a_passed_reset_reads_full():
     spent = CodexQuota(NOW, "team", QuotaWindow(used=99), QuotaWindow(used=97, resets_at=NOW + 600))
     assert router.account_cap(spent, NOW) == 0
-    assert router.account_cap(spent, NOW + 600) == 6
-    assert router.account_cap(_quota(95.0), NOW) == 6
+    assert router.account_cap(spent, NOW + 600) == OPEN
+    assert router.account_cap(_quota(95.0), NOW) == OPEN
     assert router.account_cap(None, NOW) is None
 
 
@@ -148,21 +163,21 @@ def _aged(seconds, resets_at=NOW + 86_400):
 
 def test_a_reading_keeps_its_cap_until_the_max_age_and_a_passed_week_reads_full(monkeypatch):
     monkeypatch.delenv("AGENTIHOOKS_CODEX_READING_MAX_AGE_H", raising=False)
-    assert router.account_cap(_aged(3600), NOW) == 6
-    assert router.account_cap(_aged(6 * 3600), NOW) == 6
+    assert router.account_cap(_aged(3600), NOW) == OPEN
+    assert router.account_cap(_aged(6 * 3600), NOW) == OPEN
     assert router.account_cap(_aged(6 * 3600 + 1), NOW) is None
     spent = CodexQuota(NOW - 3600, "team", seven_day=QuotaWindow(used=99.0, resets_at=NOW + 600))
     assert router.account_cap(spent, NOW) == 0
-    assert router.account_cap(replace(spent, seven_day=QuotaWindow(used=99.0, resets_at=NOW)), NOW) == 6
-    assert router.account_cap(_aged(3600, resets_at=None), NOW) == 6
+    assert router.account_cap(replace(spent, seven_day=QuotaWindow(used=99.0, resets_at=NOW)), NOW) == OPEN
+    assert router.account_cap(_aged(3600, resets_at=None), NOW) == OPEN
     monkeypatch.setenv("AGENTIHOOKS_CODEX_READING_MAX_AGE_H", "0.5")
     assert router.account_cap(_aged(3600), NOW) is None
-    assert router.account_cap(_aged(1800), NOW) == 6
-    assert router.account_cap(_aged(600), NOW, {"AGENTIHOOKS_CODEX_READING_MAX_AGE_H": "0.1"}) == 6
-    assert router.account_cap(_aged(1800), NOW, {}) == 6
+    assert router.account_cap(_aged(1800), NOW) == OPEN
+    assert router.account_cap(_aged(600), NOW, {"AGENTIHOOKS_CODEX_READING_MAX_AGE_H": "0.1"}) == OPEN
+    assert router.account_cap(_aged(1800), NOW, {}) == OPEN
     assert router.account_cap(_aged(1800), NOW, {"AGENTIHOOKS_CODEX_READING_MAX_AGE_H": "0.25"}) is None
     monkeypatch.setenv("AGENTIHOOKS_CODEX_READING_MAX_AGE_H", "soon")
-    assert router.account_cap(_aged(6 * 3600), NOW) == 6
+    assert router.account_cap(_aged(6 * 3600), NOW) == OPEN
     assert router.account_cap(_aged(6 * 3600 + 1), NOW) is None
 
 
@@ -214,7 +229,7 @@ def test_route_reads_quotas_for_a_forced_account_and_refreshes_them_otherwise(mo
         lambda p, environ, now, run: calls.append(("fresh", p, environ, run)) or {"default": _quota(1.0, time.time())},
     )
     assert router._route(ENV, "alpha", runner, "") == (pool[1], "forced", 0, "?")
-    assert router._route(ENV, "", runner, "") == (pool[0], "open", 0, "6")
+    assert router._route(ENV, "", runner, "") == (pool[0], "open", 0, str(OPEN))
     assert calls == [("quotas", pool, ENV), ("fresh", pool, ENV, runner)]
 
 
@@ -400,7 +415,7 @@ def test_a_routed_launch_reports_the_account_and_never_prints_a_token(monkeypatc
     assert seen["env"]["CODEX_ACCESS_TOKEN"] == "cx-value-a"
     assert report.read_text() == "status=routed\naccount=alpha\nplacement=open\n"
     out = capsys.readouterr()
-    assert "account=alpha sessions=0/6 placement=open" in out.out
+    assert f"account=alpha sessions=0/{OPEN} placement=open" in out.out
     assert "cx-value" not in out.out + out.err
 
 
@@ -442,11 +457,13 @@ def test_without_token_variables_the_default_login_is_judged_by_its_week(monkeyp
     assert "CODEX_ACCESS_TOKEN" not in seen["env"]
     assert report.read_text() == "status=routed\naccount=default\nplacement=open\n"
     rc, seen, report = _launch(monkeypatch, tmp_path, environ, [], {"default": _quota(50.0)}, {"default": 6})
-    assert rc == 3 and not seen
+    assert rc == 0 and seen
     monkeypatch.setattr(router, "codex_sessions_by_account", lambda: {"default": 5})
-    assert router._route(environ, "", _status(0), "") == (router.CodexAccount("default"), "open", 5, "6")
+    assert router._route(environ, "", _status(0), "") == (router.CodexAccount("default"), "open", 5, str(OPEN))
     with pytest.raises(router.RoutingError, match="no signed in Codex account"):
         router._route(environ, "", _status(1), "")
+    rc, seen, report = _launch(monkeypatch, tmp_path, environ, [], {"default": _quota(96.0)}, {"default": 6})
+    assert rc == 3 and not seen
 
 
 def test_the_api_route_is_forced_with_its_own_live_count_and_no_cap(monkeypatch):
@@ -927,6 +944,196 @@ def test_an_open_route_with_no_seat_names_each_refused_credential(monkeypatch, t
     assert report.read_text() == (
         "status=failed\nerror=no signed in Codex account has a fresh reading and a free session under its quota band\n"
     )
+
+
+@pytest.mark.feature("bare-login-fallback-preference")
+def test_a_launch_whose_bare_login_is_also_unavailable_keeps_the_pool_first(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.routing import launch_preference
+
+    quotas = {"default": _quota(97.0), "alpha": _quota(97.0), "beta": _quota(97.0)}
+    rc, seen, report = _launch(monkeypatch, tmp_path, ENV, [], quotas)
+    assert (rc, seen) == (3, {})
+    assert "native default" not in report.read_text()
+    assert launch_preference.preferred("codex", {}) == "pool"
+
+
+def _bare_login(available: bool) -> Callable[[Mapping[str, str], object], tuple[dict[str, str], router.CodexAccount]]:
+    def prepare(active: Mapping[str, str], run: object) -> tuple[dict[str, str], router.CodexAccount]:
+        if not available:
+            raise router.RoutingError("native default login is unavailable")
+        return dict(active), router.CodexAccount(router.CODEX_DEFAULT)
+
+    return prepare
+
+
+def _refuse_pool(*args: object) -> None:
+    raise AssertionError("the quota pool was probed")
+
+
+@pytest.mark.feature("bare-login-fallback-preference")
+def test_a_full_pool_falls_back_to_the_bare_login_and_remembers_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.routing import launch_preference
+
+    monkeypatch.setattr(router, "_native_default_account", _bare_login(True))
+    quotas = {"default": _quota(97.0), "alpha": _quota(97.0), "beta": _quota(97.0)}
+    rc, seen, report = _launch(monkeypatch, tmp_path, ENV, [], quotas)
+    assert (rc, report.read_text()) == (0, "status=routed\naccount=default\nplacement=forced\n")
+    assert seen["cmd"][0] == "/usr/bin/codex"
+    assert launch_preference.preferred("codex", {}) == "bare"
+
+
+@pytest.mark.feature("bare-login-fallback-preference")
+def test_a_fresh_bare_preference_launches_bare_without_probing_the_pool(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.routing import launch_preference
+
+    launch_preference.remember("codex", "bare", {}, now=NOW)
+    monkeypatch.setattr(router, "_native_default_account", _bare_login(True))
+    monkeypatch.setattr(router, "_route", _refuse_pool)
+    rc, _, report = _launch(monkeypatch, tmp_path, ENV, [], {"alpha": _quota(10.0)})
+    assert (rc, report.read_text()) == (0, "status=routed\naccount=default\nplacement=forced\n")
+
+
+@pytest.mark.feature("bare-login-fallback-preference")
+def test_a_fresh_bare_preference_whose_login_is_gone_routes_through_the_pool(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.routing import launch_preference
+
+    launch_preference.remember("codex", "bare", {}, now=NOW)
+    monkeypatch.setattr(router, "_native_default_account", _bare_login(False))
+    rc, _, report = _launch(monkeypatch, tmp_path, ENV, [], {"alpha": _quota(10.0), "beta": _quota(50.0)})
+    assert (rc, report.read_text()) == (0, "status=routed\naccount=alpha\nplacement=open\n")
+    assert launch_preference.preferred("codex", {}) == "pool"
+
+
+@pytest.mark.feature("bare-login-fallback-preference")
+def test_a_fresh_bare_preference_with_no_login_and_a_full_pool_reports_the_pool(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.routing import launch_preference
+
+    launch_preference.remember("codex", "bare", {}, now=NOW)
+    monkeypatch.setattr(router, "_native_default_account", _bare_login(False))
+    quotas = {"default": _quota(97.0), "alpha": _quota(97.0), "beta": _quota(97.0)}
+    rc, seen, report = _launch(monkeypatch, tmp_path, ENV, [], quotas)
+    assert (rc, seen) == (3, {})
+    assert report.read_text() == (
+        "status=failed\nerror=no signed in Codex account has a fresh reading and a free session under its quota band\n"
+    )
+
+
+@pytest.mark.feature("bare-login-fallback-preference")
+def test_automatic_with_a_fresh_bare_preference_returns_the_forced_native_tuple(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    account = router.CodexAccount("default")
+    native_calls: list[tuple[Mapping[str, str], object]] = []
+
+    def fake_native_default_account(
+        active: Mapping[str, str], run: object
+    ) -> tuple[dict[str, str], router.CodexAccount]:
+        native_calls.append((active, run))
+        return {"A": "1"}, account
+
+    monkeypatch.setattr(router, "_native_default_account", fake_native_default_account)
+
+    def sentinel_run(*args: object) -> None:
+        return None
+
+    result = router._automatic({"A": "0"}, True, sentinel_run, "")
+    assert native_calls == [({"A": "0"}, sentinel_run)]
+    assert result == ({"A": "1"}, account, "forced", 0, "?", "native-default")
+
+
+@pytest.mark.feature("bare-login-fallback-preference")
+def test_automatic_pool_success_remembers_the_pool_and_returns_the_route_tuple(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.routing import launch_preference
+
+    account = router.CodexAccount("alpha")
+    active = {"A": "0"}
+
+    def fake_route(
+        route_active: Mapping[str, str], route: str, run: object, exclude: str
+    ) -> tuple[router.CodexAccount, str, int, str]:
+        assert (route_active, route, exclude) == (active, "", "ex")
+        return account, "open", 3, "6"
+
+    remembered: list[tuple[object, ...]] = []
+    monkeypatch.setattr(router, "_route", fake_route)
+    monkeypatch.setattr(router, "credential", lambda chosen, environ: chosen)
+    monkeypatch.setattr(launch_preference, "remember", lambda *args: remembered.append(args))
+
+    def sentinel_run(*args: object) -> None:
+        return None
+
+    result = router._automatic(active, False, sentinel_run, "ex")
+
+    assert remembered == [("codex", "pool", active)]
+    assert result == (active, account, "open", 3, "6", "")
+
+
+@pytest.mark.feature("bare-login-fallback-preference")
+def test_automatic_pool_refusal_falls_back_to_bare_and_remembers_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.routing import launch_preference
+
+    refused = router.RoutingError("no capacity")
+
+    def fake_route(*args: object) -> tuple[router.CodexAccount, str, int, str]:
+        raise refused
+
+    account = router.CodexAccount("default")
+    native_calls: list[tuple[Mapping[str, str], object]] = []
+
+    def fake_native_default_account(
+        active: Mapping[str, str], run: object
+    ) -> tuple[dict[str, str], router.CodexAccount]:
+        native_calls.append((active, run))
+        return {"B": "1"}, account
+
+    remembered: list[tuple[object, ...]] = []
+    monkeypatch.setattr(router, "_route", fake_route)
+    monkeypatch.setattr(router, "_native_default_account", fake_native_default_account)
+    monkeypatch.setattr(launch_preference, "remember", lambda *args: remembered.append(args))
+
+    def sentinel_run(*args: object) -> None:
+        return None
+
+    result = router._automatic({"A": "0"}, False, sentinel_run, "ex")
+
+    assert native_calls == [({"A": "0"}, sentinel_run)]
+    assert remembered == [("codex", "bare", {"B": "1"})]
+    assert result == ({"B": "1"}, account, "forced", 0, "?", "native-default")
+
+
+@pytest.mark.feature("quota-pool-toggle")
+def test_a_codex_launch_with_the_pool_off_uses_the_bare_login_without_probing_the_pool(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.routing import launch_preference
+
+    monkeypatch.setattr(router, "_native_default_account", _bare_login(True))
+    monkeypatch.setattr(router, "_route", _refuse_pool)
+    environ = {**ENV, "AGENTIHOOKS_QUOTA_POOL": "false"}
+    rc, _, report = _launch(monkeypatch, tmp_path, environ, [], {"alpha": _quota(10.0)})
+    assert (rc, report.read_text()) == (0, "status=routed\naccount=default\nplacement=forced\n")
+    assert not launch_preference.path({}).exists()
+
+
+@pytest.mark.feature("quota-pool-toggle")
+def test_an_explicit_codex_route_wins_over_the_pool_off_toggle(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(router, "_native_default_account", _refuse_pool)
+    environ = {**ENV, "AGENTIHOOKS_QUOTA_POOL": "false"}
+    rc, seen, report = _launch(monkeypatch, tmp_path, environ, ["--route", "beta"], {"alpha": _quota(10.0)})
+    assert rc == 0 and seen["env"]["CODEX_ACCESS_TOKEN"] == ENV["AH_CX_TOKEN_beta"]
+    assert report.read_text() == "status=routed\naccount=beta\nplacement=forced\n"
 
 
 def test_a_forced_route_to_an_unknown_account_never_lists_refused_credentials(monkeypatch, tmp_path):

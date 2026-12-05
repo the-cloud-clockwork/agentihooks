@@ -46,6 +46,7 @@ def test_merge_pass(env: tuple[RedisStore, Any, FakeRuntime], monkeypatch: pytes
         "doc": {"tasks": list(ledger.rows.values())},
         "rows": ledger.rows,
         "view": None,
+        "config": store.config("sw"),
     }
     selected = [
         copy(step) for step in (*host.STEPS, *report.STEPS) if step.name in {"tick view", "waits end", "merge pass"}

@@ -1122,10 +1122,8 @@ def test_each_intentional_install_smoke_is_a_measured_install_with_a_reason() ->
 PINNED_TOOL_STEPS = {
     (".github/workflows/semgrep.yml", "charts", "Install PyYAML and Semgrep"): ("pyyaml", "semgrep"),
     (".github/workflows/semgrep.yml", "feature-tests", "Install Semgrep"): ("semgrep",),
-    (".github/workflows/semgrep.yml", "own-rules", "Install PyYAML"): ("pyyaml",),
-    (".github/workflows/semgrep.yml", "own-rules", "Install Semgrep"): ("semgrep",),
+    (".github/workflows/semgrep.yml", "scan", "Install PyYAML"): ("pyyaml",),
     (".github/workflows/semgrep.yml", "scan", "Install Semgrep"): ("semgrep",),
-    (".github/workflows/semgrep.yml", "test-rules", "Install Semgrep"): ("semgrep",),
     (".github/workflows/test.yml", "coverage-baseline", "Install coverage"): ("coverage",),
     (".github/workflows/test.yml", "coverage-ratchet", "Install coverage"): ("coverage",),
     (".github/workflows/test.yml", "dep-manifest", "Install coverage"): ("coverage", "pyyaml"),
@@ -1135,14 +1133,21 @@ PINNED_TOOL_STEPS = {
         "tree-sitter-css",
         "tree-sitter-javascript",
     ),
-    (".github/workflows/test.yml", "lint", "Hold the hive member NATS grants equal to the antoncore hive user"): (
-        "cryptography",
+    (
+        ".github/workflows/test.yml",
+        "lint-actions",
+        "Hold the hive member NATS grants equal to the antoncore hive user",
+    ): ("cryptography",),
+    (".github/workflows/test.yml", "lint-actions", "Install Playwright for artifact checks"): (
+        "jsonschema",
+        "orjson",
+        "playwright",
     ),
-    (".github/workflows/test.yml", "lint", "Install Playwright for artifact checks"): ("orjson", "playwright"),
     (".github/workflows/test.yml", "lint", "Install PyYAML"): ("pyyaml",),
+    (".github/workflows/test.yml", "lint-actions", "Install PyYAML"): ("pyyaml",),
     (".github/workflows/test.yml", "lint", "Install ruff"): ("ruff",),
     (".github/workflows/test.yml", "lint", "Install vulture"): ("vulture",),
-    (".github/workflows/test.yml", "lint", "Prepare the dashboard query checker in the background"): (
+    (".github/workflows/test.yml", "lint-actions", "Prepare the dashboard query checker in the background"): (
         "jsonschema",
         "orjson",
         "packaging",

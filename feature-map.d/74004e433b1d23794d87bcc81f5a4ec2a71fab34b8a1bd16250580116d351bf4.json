@@ -1,0 +1,14 @@
+{
+  "id": "dep-escape-reasons",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-dep-escape-attribution",
+  "behaviour": "The test dependency recorder stores, for each escaped test, every reason it escaped: the process event or dynamic import kind, the repository module it came from (empty when no repository code was on the stack), and whether a shared fixture, one scoped wider than a single test, was being set up when the process started and so carried it to the test. The manifest build unions the reasons of each test across reports, and the packed manifest stores each reason list once with its tests while every test entry keeps the layout older readers unpack.",
+  "seam": "A nested pytest session under the dependency input recorder, tests.dep_inputs.DepInputs.audit through its runtest protocol, and scripts.dep_manifest.build, pack and unpack",
+  "tests": [
+    "tests/test_dep_manifest.py::test_each_process_kind_names_the_repository_module_that_started_it_and_whether_a_shared_fixture_carried_it",
+    "tests/test_dep_manifest.py::test_every_process_event_the_recorder_escapes_on_is_recorded_with_its_kind_and_the_calling_module",
+    "tests/test_dep_manifest.py::test_dynamic_imports_and_collection_spawns_reach_each_importer_named_by_the_module_they_come_from",
+    "tests/test_dep_manifest.py::test_the_build_unions_each_tests_escape_reasons_across_reports_and_keeps_a_line_without_them_unknown",
+    "tests/test_dep_manifest.py::test_a_packed_manifest_stores_each_reason_list_once_with_its_tests_beside_entries_older_readers_unpack"
+  ]
+}

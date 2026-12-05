@@ -2,6 +2,7 @@
 
 import argparse
 import contextlib
+import errno
 import fcntl
 import json
 import os
@@ -15,7 +16,7 @@ from dataclasses import KW_ONLY, dataclass, field
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, TextIO, cast
 
 from hooks.context.account_sessions import API_ACCOUNT
 from scripts import operator_env, session_bands
@@ -26,7 +27,6 @@ from scripts.routing.slots import API, API_UNBOUNDED, INTERACTIVE, SUBSCRIPTION,
 
 if TYPE_CHECKING:
     from scripts.routing.master_account import MasterAccount
-    from scripts.routing.reservation import Reservation
 
 TOKEN_PREFIX = "AH_CC_TOKEN_"
 HARNESS = "claude"
@@ -109,7 +109,6 @@ class RouteDecision:
 class RowMarks:
     current: str = ""
     master: "MasterAccount | None" = None
-    reserved: str = ""
 
 
 class RoutingError(RuntimeError):
@@ -282,14 +281,26 @@ def _write_cache(path: Path, data: dict[str, Any]) -> None:
         raise
 
 
+def _open_cache_lock(path: Path) -> TextIO | None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path.with_suffix(path.suffix + ".lock").open("a+", encoding="utf-8")
+    except OSError as error:
+        if error.errno != errno.EROFS:
+            raise
+        return None
+
+
 @contextlib.contextmanager
-def _cache_lock(path: Path) -> Generator[None]:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    lock_path = path.with_suffix(path.suffix + ".lock")
-    with lock_path.open("a+", encoding="utf-8") as handle:
+def _cache_lock(path: Path) -> Generator[bool]:
+    handle = _open_cache_lock(path)
+    if handle is None:
+        yield False
+        return
+    with handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         try:
-            yield
+            yield True
         finally:
             fcntl.flock(handle, fcntl.LOCK_UN)
 
@@ -628,7 +639,7 @@ def collect_results(
     mode = "fable" if include_fable else "normal"
     probe_model = "fable" if include_fable else "haiku"
 
-    with _cache_lock(path):
+    with _cache_lock(path) as locked:
         cache = _read_cache(path)
         modes = cache.setdefault("modes", {})
         mode_data = cast("dict[str, Any]", modes.get(mode)) if isinstance(modes.get(mode), dict) else {}
@@ -670,8 +681,9 @@ def collect_results(
                 new_entries[credential.env_name] = {"observed_at": observed_at, "result": _result_data(result)}
         modes[mode] = {"accounts": new_entries}
         _drop_tokenless(modes, probed, _current_tokens(active_env))
-        with contextlib.suppress(OSError):
-            _write_cache(path, cache)
+        if locked:
+            with contextlib.suppress(OSError):
+                _write_cache(path, cache)
 
     ordered = [live_by_name.get(credential.env_name) or cached.get(credential.env_name) for credential in credentials]
     return [result for result in ordered if result is not None], "live" if missing else "cached"
@@ -726,9 +738,13 @@ def refused(result: ProbeResult) -> bool:
 
 
 def account_cap(
-    result: ProbeResult, now: float | None = None, include_fable: bool = False, ceiling: int | None = None
+    result: ProbeResult,
+    now: float | None = None,
+    include_fable: bool = False,
+    environ: Mapping[str, str] | None = None,
 ) -> int | None:
-    """Live sessions the account may hold under the session bands; None without a full reading."""
+    """Live sessions the account may hold under the session bands, or the swarm worker cap under ``environ``; None
+    without a full reading."""
     if refused(result):
         return 0
     timestamp = time.time() if now is None else now
@@ -740,7 +756,7 @@ def account_cap(
 
     if reservation.primary_reserved(result.account, week, os.environ):
         return 0
-    return session_bands.cap(five, week) if ceiling is None else session_bands.scaled_cap(five, week, ceiling)
+    return session_bands.cap(five, week) if environ is None else session_bands.worker_cap(five, week, environ)
 
 
 def is_routable(result: ProbeResult, now: float | None = None, include_fable: bool = False) -> bool:
@@ -771,7 +787,6 @@ class ClaudeTokenSource:
     options: Mapping[str, Any] = field(default_factory=cast("Callable[[], dict[str, Any]]", dict))
     sessions: Mapping[str, int] = field(default_factory=cast("Callable[[], dict[str, int]]", dict))
     exclude: frozenset[str] = frozenset()
-    held: "Reservation | None" = None
 
     def results(self, environ: Mapping[str, str], now: float | None = None) -> tuple[list[ProbeResult], str]:
         credentials = discover_credentials(environ)
@@ -782,10 +797,8 @@ class ClaudeTokenSource:
             credentials, **cast("dict[str, Any]", self.options), environ=environ, **cast("dict[str, Any]", timing)
         )
 
-    def cap(self, result: ProbeResult, now: float) -> int | None:
-        if self.held is not None and self.held.closes(result.account, result.seven_day.used):
-            return 0
-        return account_cap(result, now, bool(self.options.get("include_fable")))
+    def cap(self, result: ProbeResult, now: float, environ: Mapping[str, str] | None = None) -> int | None:
+        return account_cap(result, now, bool(self.options.get("include_fable")), environ)
 
     def offer(self, results: list[ProbeResult], now: float) -> list[Slot]:
         return [
@@ -832,9 +845,7 @@ def select_credential(
         "cache_file": cache_file,
         "claude_bin": claude_bin,
     }
-    from scripts.routing import reservation
-
-    tokens = ClaudeTokenSource(options, live, frozenset(excluded), reservation.for_worker(HARNESS, active_env))
+    tokens = ClaudeTokenSource(options, live, frozenset(excluded))
     results, source = tokens.results(active_env)
     seats = tokens.offer(results, timestamp)
     reserve = {
@@ -963,6 +974,13 @@ def _closed(environ: Mapping[str, str], sessions: Mapping[str, int], now: float)
 
 
 def forced(environ: Mapping[str, str], route: str) -> RouteDecision:
+    if route.startswith("named:"):
+        reference = route.removeprefix("named:").removeprefix(TOKEN_PREFIX)
+        name = f"{TOKEN_PREFIX}{reference}"
+        credential = credential_for_slug(
+            discover_credentials({key: value for key, value in environ.items() if key == name}), reference
+        )
+        return RouteDecision(credential, None, "forced")
     if route != API_ACCOUNT:
         return RouteDecision(credential_for_slug(discover_credentials(environ), route), None, "forced")
     if not claude_api.provider(environ):
@@ -1148,8 +1166,6 @@ def render_table(
     errors = [f"{result.account}: {result.error}" for result in rank_results(results, include_fable) if result.error]
     if errors:
         lines.extend(["", *errors])
-    if master and marks.reserved:
-        lines.extend(["", f"{master.slug}: {marks.reserved}"])
     known = {result.account for result in results} | {slot.account for slot in api}
     known |= {interactive.slug} if interactive else set()
     unlisted = {account: count for account, count in (sessions or {}).items() if account not in known}

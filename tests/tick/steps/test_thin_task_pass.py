@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 from email.message import Message
 from importlib import import_module
 from typing import Any, cast
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -46,6 +46,24 @@ THIN: dict[str, Any] = {
     "kind": "code",
     "phase": "p1",
     "description": "Fix the claim.",
+}
+PHASELESS = {key: value for key, value in THIN.items() if key != "phase"}
+OWN_PHASE = {
+    "op": "phase_add",
+    "id": "thin-phase-t1",
+    "by": "swarm",
+    "phase": "enhance-t1",
+    "title": "Plan the thin task Fix the claim",
+    "description": "Holds task t1 and its enhancement plan, so the planner publishes that plan into this phase.",
+    "planning": "manual",
+    "not_duplicate": "Each thin task with no phase gets a phase of its own for its enhancement plan.",
+}
+MOVE = {
+    "op": "task_update",
+    "id": "thin-move-t1",
+    "by": "swarm",
+    "item": "tasks/t1",
+    "fields": {"phase": "enhance-t1"},
 }
 FULL = (
     "Add the step body seam scripts.tick.steps.thin so every open engineer task with a thin text gets one planner "
@@ -141,14 +159,16 @@ def _added(found: Pass) -> list[dict[str, Any]]:
 
 
 def _applied(tasks: list[dict[str, Any]], operations: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The ledger rows after a pass's writes: each task add as a new open row in its lane and phase, and each
-    enhancement operation set on its target."""
+    """The ledger rows after a pass's writes: each task add as a new open row in its lane and phase, each task update
+    merged into its target and each enhancement operation set on its target; a phase add leaves the rows as they are."""
     rows = {task["id"]: dict(task) for task in tasks}
     for operation in operations:
         if operation["op"] == "task_add":
             added = {"id": operation["task"], "state": "open", "lane": operation["lane"], "phase": operation["phase"]}
             rows[operation["task"]] = added
-        else:
+        elif operation["op"] == "task_update":
+            rows[operation["item"].removeprefix("tasks/")].update(operation["fields"])
+        elif operation["op"] == "task_enhancement":
             rows[operation["item"].removeprefix("tasks/")]["enhancement"] = operation["enhancement"]
     return list(rows.values())
 
@@ -322,12 +342,33 @@ def test_two_thin_tasks_are_both_queued_and_named_in_one_master_notice() -> None
 
 
 @pytest.mark.feature("tick-thin-task-pass")
-def test_a_thin_task_with_no_phase_or_description_gets_an_enhancement_task_with_neither() -> None:
-    """A thin task with no phase gets an enhancement task with no phase, whose description says it had none."""
-    task = {key: value for key, value in THIN.items() if key != "phase"} | {"description": ""}
-    [added] = _added(_run([task]))
-    assert "phase" not in added
+def test_a_thin_task_with_no_phase_gets_a_manual_phase_of_its_own_holding_it_and_its_enhancement() -> None:
+    """A thin task with no phase gets, in its one ledger write, a manual planning phase named like its enhancement
+    task, a move into that phase, its enhancement task added in it and its mark, in that order; the description of a
+    task with none says so, and the next pass over the rows that write produced changes nothing."""
+    task = PHASELESS | {"description": ""}
+    first = _run([task])
+    [phase, moved, added, marked] = _operations(first)
+    assert (phase, moved, marked) == (OWN_PHASE, MOVE, MARK)
+    assert {key: added[key] for key in ("op", "id", "task", "lane", "kind", "phase", "enhances")} == {
+        "op": "task_add",
+        "id": "thin-add-t1",
+        "task": "enhance-t1",
+        "lane": "plan",
+        "kind": "plan",
+        "phase": "enhance-t1",
+        "enhances": "t1",
+    }
     assert added["description"].endswith("Its current description: none.")
+    assert [name for name, _ in first.calls()] == ["mutate"]
+    assert first.lines == ["queued enhance-t1 for thin task t1"]
+    after = _applied([task], _operations(first))
+    assert after == [
+        {**task, "phase": "enhance-t1", **NEEDED},
+        {"id": "enhance-t1", "state": "open", "lane": "plan", "phase": "enhance-t1"},
+    ]
+    second = _run(after)
+    assert (second.lines, second.calls(), second.inbox.sent) == ([], [], [])
 
 
 @pytest.mark.feature("tick-thin-task-pass")
@@ -370,13 +411,22 @@ def test_an_unfrozen_thin_task_beside_a_frozen_phase_still_gets_its_enhancement(
 
 
 @pytest.mark.feature("tick-thin-task-pass")
-def test_every_write_of_a_pass_is_one_the_ledger_api_accepts() -> None:
+@pytest.mark.parametrize(
+    ("task", "batch"),
+    [
+        (THIN, ["task_add", "task_enhancement"]),
+        (PHASELESS, ["phase_add", "task_update", "task_add", "task_enhancement"]),
+    ],
+    ids=["phase", "no phase"],
+)
+def test_every_write_of_a_pass_is_one_the_ledger_api_accepts(task: dict[str, Any], batch: list[str]) -> None:
     """Through the real ledger adapter the first pass over a thin task sends one batch, the enhancement task add and
-    the enhancement mark, and the ledger API's own operation check accepts every operation in it."""
+    the enhancement mark, led for a task with no phase by its own phase add and its move into it, and the ledger API's
+    own operation check accepts every operation in it."""
     client = Accepting()
-    found = _run([THIN], cast(FakeLedger, ClientLedger(SLUG, lambda remaining: cast(Any, client))))
+    found = _run([task], cast(FakeLedger, ClientLedger(SLUG, lambda remaining: cast(Any, client))))
     assert client.refused == []
-    assert [[operation["op"] for operation in batch] for batch in client.sent] == [["task_add", "task_enhancement"]]
+    assert [[operation["op"] for operation in sent] for sent in client.sent] == [batch]
     assert found.lines == ["queued enhance-t1 for thin task t1"]
 
 
@@ -433,3 +483,228 @@ def test_a_revision_retry_preserves_the_thin_snapshot_and_refuses_a_concurrent_d
     assert found.inbox.sent == []
     ctx.stamp.assert_not_called()
     ctx.record.assert_not_called()
+
+
+def _generated_task(tid: str = "enhance-t1", **fields: Any) -> dict[str, Any]:
+    return {"id": tid, "state": "open", "lane": "plan", "kind": "plan", "enhances": "t1", "phase": "p1", **fields}
+
+
+def _documentation_task(tid: str = "doc-t1", **fields: Any) -> dict[str, Any]:
+    return _generated_task(
+        tid,
+        enhances="",
+        lane="eng",
+        kind="code",
+        profile="documentation",
+        follow_up=True,
+        depends_on=["t1"],
+        enhancement="planned",
+        **fields,
+    )
+
+
+def _scope_generated(tid: str, reason: str) -> dict[str, object]:
+    return {
+        "op": "set",
+        "id": f"thin-close-{tid}",
+        "by": "swarm",
+        "path": f"tasks/{tid}/out_of_scope",
+        "value": True,
+        "status": reason,
+    }
+
+
+@pytest.mark.feature("tick-generated-task-cleanup")
+@pytest.mark.parametrize(
+    ("target", "reason"),
+    [
+        ({"state": "done"}, "the target task is done"),
+        ({"state": "blocked", "out_of_scope": True}, "the target task is out of scope"),
+    ],
+    ids=["done target", "out of scope target"],
+)
+def test_a_finished_target_scopes_out_its_open_enhancement(target: dict[str, Any], reason: str) -> None:
+    source = {**THIN, "enhancement": "planned", **target}
+    found = _run([source, _generated_task()])
+    assert found.calls() == [("mutate", ([_scope_generated("enhance-t1", reason)],))]
+    assert found.lines == [f"scoped out enhance-t1: {reason}"]
+    assert found.inbox.sent == []
+
+
+@pytest.mark.feature("tick-generated-task-cleanup")
+@pytest.mark.parametrize("state", ["open", "blocked", "claimed", "missing"])
+def test_an_unfinished_or_missing_target_keeps_its_enhancement(state: str) -> None:
+    source = {**THIN, "enhancement": "planned", "state": state}
+    found = _run([_generated_task()] if state == "missing" else [source, _generated_task()])
+    assert (found.lines, found.calls(), found.inbox.sent) == ([], [], [])
+
+
+@pytest.mark.feature("tick-generated-task-cleanup")
+@pytest.mark.parametrize("enhancement", ["planned", ""], ids=["marked", "unmarked"])
+def test_an_abandoned_source_scopes_out_its_documentation(enhancement: str) -> None:
+    source = {**THIN, "state": "blocked", "out_of_scope": True}
+    child = {**_documentation_task(), "enhancement": enhancement}
+    found = _run([source, child])
+    reason = "the source task is out of scope"
+    assert found.calls() == [("mutate", ([_scope_generated("doc-t1", reason)],))]
+    assert found.lines == [f"scoped out doc-t1: {reason}"]
+    assert found.inbox.sent == []
+
+
+@pytest.mark.feature("tick-generated-task-cleanup")
+@pytest.mark.parametrize("state", ["done", "open", "blocked", "claimed", "missing"])
+def test_documentation_for_an_in_scope_or_missing_source_stays_open(state: str) -> None:
+    source = {**THIN, "enhancement": "planned", "state": state}
+    found = _run([_documentation_task()] if state == "missing" else [source, _documentation_task()])
+    assert (found.lines, found.calls(), found.inbox.sent) == ([], [], [])
+
+
+@pytest.mark.feature("tick-generated-task-cleanup")
+@pytest.mark.parametrize("documentation", [False, True], ids=["enhancement", "documentation"])
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"state": "claimed"},
+        {"claimed_by": "planner"},
+        {"state": "done"},
+        {"state": "blocked"},
+        {"out_of_scope": True},
+        {"state": None},
+    ],
+    ids=["claimed state", "claimed owner", "done", "blocked", "already scoped", "missing state"],
+)
+def test_cleanup_preserves_generated_tasks_that_are_not_open_and_unclaimed(
+    documentation: bool, fields: dict[str, Any]
+) -> None:
+    source = {**THIN, "state": "done", "out_of_scope": True}
+    child = _documentation_task(**fields) if documentation else _generated_task(**fields)
+    found = _run([source, child])
+    assert (found.lines, found.calls(), found.inbox.sent) == ([], [], [])
+
+
+@pytest.mark.feature("tick-generated-task-cleanup")
+@pytest.mark.parametrize(
+    "fields",
+    [{"profile": "engineer"}, {"follow_up": False}, {"depends_on": []}, {"depends_on": ["t1", "t2"]}],
+    ids=["other profile", "requested documentation", "no source", "multiple sources"],
+)
+def test_cleanup_requires_generated_documentation_with_one_source(fields: dict[str, Any]) -> None:
+    source = {**THIN, "state": "blocked", "out_of_scope": True}
+    child = {**_documentation_task(), **fields}
+    found = _run([source, child])
+    assert (found.lines, found.calls(), found.inbox.sent) == ([], [], [])
+
+
+@pytest.mark.feature("tick-generated-task-cleanup")
+def test_documentation_without_a_dependency_field_stays_open() -> None:
+    source = {**THIN, "state": "blocked", "out_of_scope": True}
+    child = _documentation_task()
+    del child["depends_on"]
+    found = _run([source, child])
+    assert (found.lines, found.calls(), found.inbox.sent) == ([], [], [])
+
+
+@pytest.mark.feature("tick-generated-task-cleanup")
+def test_cleanup_caps_enhancements_and_documentation_together_in_ledger_order() -> None:
+    source = {**THIN, "state": "done", "out_of_scope": True}
+    children = [
+        _documentation_task(f"doc-{index}") if index % 2 else _generated_task(f"enhance-{index}") for index in range(51)
+    ]
+    found = _run([source, *children])
+    expected = [
+        _scope_generated(
+            child["id"],
+            "the source task is out of scope" if index % 2 else "the target task is out of scope",
+        )
+        for index, child in enumerate(children[:50])
+    ]
+    assert found.calls() == [("mutate", ([operation],)) for operation in expected]
+    assert len(found.lines) == 50
+    assert found.inbox.sent == []
+
+
+@pytest.mark.feature("tick-generated-task-cleanup")
+def test_cleanup_runs_for_generated_tasks_in_a_frozen_phase() -> None:
+    source = {**THIN, "state": "done"}
+    found = _run([source, _generated_task()], doc=_frozen("phases/p1"))
+    assert found.calls() == [("mutate", ([_scope_generated("enhance-t1", "the target task is done")],))]
+    assert found.inbox.sent == []
+
+
+@pytest.mark.feature("tick-generated-task-cleanup")
+def test_cleanup_stops_when_its_shared_deadline_expires(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = [0.0]
+    deadline = Deadline(1.0, lambda: now[0])
+    ledger = FakeLedger({})
+    mutate = ledger.mutate
+
+    def expire_after_write(operations: Sequence[Mapping[str, object]], *, deadline: Deadline) -> object:
+        result = mutate(operations, deadline=deadline)
+        now[0] = 1.0
+        return result
+
+    monkeypatch.setattr(ledger, "mutate", expire_after_write)
+    found = _run(
+        [{**THIN, "state": "done", "out_of_scope": True}, _generated_task(), _documentation_task()],
+        ledger,
+        deadline,
+    )
+    assert found.calls() == [("mutate", ([_scope_generated("enhance-t1", "the target task is out of scope")],))]
+    assert found.inbox.sent == []
+
+
+@pytest.mark.feature("tick-generated-task-cleanup")
+def test_cleanup_with_a_spent_deadline_writes_nothing() -> None:
+    found = _run([{**THIN, "state": "done"}, _generated_task()], deadline=Deadline.after(0))
+    assert (found.lines, found.calls(), found.inbox.sent) == ([], [], [])
+
+
+@pytest.mark.feature("tick-generated-task-cleanup")
+def test_a_refused_cleanup_write_leaves_the_next_candidate_attempted(monkeypatch: pytest.MonkeyPatch) -> None:
+    ledger = FakeLedger({})
+    writer = Mock(side_effect=[LedgerRefused("cleanup refused"), {}])
+    monkeypatch.setattr(ledger, "mutate", writer)
+    deadline = Deadline.after(5)
+    found = _run(
+        [{**THIN, "state": "done", "out_of_scope": True}, _generated_task(), _documentation_task()],
+        ledger,
+        deadline,
+    )
+    assert writer.call_args_list == [
+        call([_scope_generated("enhance-t1", "the target task is out of scope")], deadline=deadline),
+        call([_scope_generated("doc-t1", "the source task is out of scope")], deadline=deadline),
+    ]
+    assert found.lines == [
+        "refused cleanup of enhance-t1: cleanup refused",
+        "scoped out doc-t1: the source task is out of scope",
+    ]
+    assert found.inbox.sent == []
+
+
+@pytest.mark.feature("tick-generated-task-cleanup")
+def test_cleanup_scope_operations_are_accepted_by_the_ledger_api() -> None:
+    client = Accepting()
+    ledger = cast(FakeLedger, ClientLedger(SLUG, lambda remaining: cast(Any, client)))
+    _run([{**THIN, "state": "done", "out_of_scope": True}, _generated_task(), _documentation_task()], ledger)
+    assert client.refused == []
+    assert client.sent == [
+        [_scope_generated("enhance-t1", "the target task is out of scope")],
+        [_scope_generated("doc-t1", "the source task is out of scope")],
+    ]
+
+
+@pytest.mark.feature("tick-generated-task-cleanup")
+def test_cleanup_preserves_ordinary_thin_task_generation_in_the_same_pass() -> None:
+    source = {**THIN, "id": "finished", "state": "done"}
+    child = _generated_task("enhance-finished", enhances="finished")
+    ordinary = _run([THIN])
+    found = _run([source, child, THIN])
+    assert found.calls() == [
+        ("mutate", ([_scope_generated("enhance-finished", "the target task is done")],)),
+        *ordinary.calls(),
+    ]
+    assert found.lines == [
+        "scoped out enhance-finished: the target task is done",
+        "queued enhance-t1 for thin task t1",
+    ]
+    assert found.inbox.sent == ordinary.inbox.sent

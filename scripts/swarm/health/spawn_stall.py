@@ -52,7 +52,7 @@ def eligible(store: RedisStore, slug: str, ledger: Any, at: int, runtime: Any, s
     if reader := getattr(runtime, "quota_capacity", None):
         runtime.quota_previous(capacity.read(store, slug))
         capacity.feed_spent(runtime, store, at)
-        decision = reader(config, agents, at / 1000, demand, requirements, refresh=False)
+        decision = reader(config, agents, at / 1000, demand, requirements, refresh=False, store=store)
     else:
         inputs = capacity.live_inputs(slug, store, ledger, dict(os.environ), at)
         host = capacity.granted(capacity.host_room(config, inputs), inputs.previous, inputs.now_ms)
@@ -197,11 +197,10 @@ def watch(store: RedisStore, slug: str, ledger: Any, clock: Callable[[], int], r
         blockers.record(store, slug, type(error).__name__, f"{step}: {error}", clock())
         panic.count_error(store, slug, type(error).__name__, clock())
 
-    token = timing.ON_FAILURE.set(failed)
     try:
-        yield
+        with timing.on_failure(failed):
+            yield
     finally:
-        timing.ON_FAILURE.reset(token)
         report = partial(_panic_action, slug)
         for line in panic.tick_pass(store, slug, previous is None, clock(), report):
             report(line)

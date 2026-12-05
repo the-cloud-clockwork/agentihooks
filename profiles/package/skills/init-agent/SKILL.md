@@ -21,7 +21,7 @@ policy has the handoff due.
 account routing, and the start check. Never build a `herdr`, `wt.exe`,
 `osascript`, or terminal command by hand.
 
-The session opens in herdr when herdr is installed and enabled, otherwise in a
+The session opens in herdr when herdr is installed, otherwise in a
 native terminal tab (Windows Terminal, macOS Terminal, a Linux emulator).
 `AGENTIHOOKS_TERMINAL_HOST=herdr|native` or `--host` overrides that. When herdr
 was chosen automatically and fails, the launch falls back to a native tab and
@@ -44,11 +44,12 @@ reports `herdr_error`.
 | "in Windows Terminal", "not in herdr" | `--host native` |
 | "open codex", "a codex agent" | `--agent codex` — agent flags after `--` go to `codex` |
 | "open claude", "a claude agent" | `--agent claude` |
+| "claude-ai", "live session", "live login", "live agent", "interactive agent" (synonyms), "launch it in claude-ai" | `--agent claude -- --route claude-ai` |
 
 Rules:
 
-- Without `--agent`, the launcher takes the harness of the account with a free
-  session under its quota band and the fewest live sessions, and prints `agent=`
+- Without `--agent`, the launcher takes the harness of the account with the
+  fewest live sessions, and prints `agent=`
   and `agent_reason=` (`rotation`). `--handoff` always opens Claude on another account.
 - Default herdr placement: a new tab in the caller's herdr workspace; outside
   herdr, a tab in the workspace named after the repository of `--dir`, created
@@ -79,11 +80,8 @@ agentihooks init-agent \
 Omit any option the request does not supply. Add `--dry-run` before `--` to
 print the resolved launch without opening a terminal.
 
-The command picks an `AH_CC_TOKEN_*` account inside the new terminal: each
-account's live session cap comes from its five hour window (6 at 60% or more
-left, 4 at 40 to 60, 3 at 10 to 40, 2 at 5 to 10, none below 5), an account under
-5% of its week gets none, and the account with room and the fewest live sessions
-takes it. `-- --route <slug>` forces one account and ignores the cap. Fable models include the separate Fable quota. With no configured or
+The command picks the `AH_CC_TOKEN_*` account with the fewest live sessions
+inside the new terminal. `-- --route <slug>` forces one account. Fable models include the separate Fable quota. With no configured or
 eligible account, the terminal launches bare Claude with its existing direct,
 keychain, or provider authentication.
 

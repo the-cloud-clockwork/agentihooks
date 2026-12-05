@@ -4,7 +4,6 @@ import json
 from typing import Any
 
 from scripts.doctor import priming
-from scripts.handoff.check import section
 from scripts.inbox.seats import MATURITIES
 from scripts.swarm import expert_launch, naming, plan_review
 from scripts.swarm.health.verdicts import VERDICTS
@@ -65,6 +64,11 @@ RECON_FIRST = (
 )
 CONTRACT_LABELS = (("must", "Must be true"), ("check", "Checked by"), ("judge", "Judged by"))
 OLDER_RECAPS = 3
+RECAPS_TOTAL = "recaps_total"
+SEAT_BRIEF = (
+    "Run agentihooks seat brief before your first command: it prints your seat's culture, handoff, latest recap, canon "
+    "and newest own notes within a byte budget, and names the command that reads what it clipped or left out."
+)
 ORDERS_OPEN = "Operator orders open at the handoff. Build each before other work; only the operator's words clear one:"
 ORDERS_NONE = "Operator orders: none were open at the handoff."
 ORDERS_UNKNOWN = (
@@ -103,7 +107,7 @@ def ledger_read(slug: str) -> str:
     return f"agentihooks ledger --slug {slug} show"
 
 
-def build_master(slug, repo, name, task, autonomy=DELEGATE):
+def build_master(slug: str, repo: str, name: str, task: dict[str, Any], autonomy: str = DELEGATE) -> str:
     from scripts.profiles import codex_master
     from scripts.swarm import capabilities
 
@@ -147,14 +151,17 @@ def build_master(slug, repo, name, task, autonomy=DELEGATE):
             if codex
             else []
         ),
-        "- Answer every operator chat message. Messages from the page reach this session as inbox messages from "
-        'operator: answer each with agentihooks msg reply <id> "<text>", which shows the answer on the page and '
-        "closes the message. Answer what the operator types in this pane here.",
+        "- For a message from ledger chat or a ledger comment, answer first on that same message with "
+        'agentihooks msg reply <id> "<text>", so the answer shows under his line.'
+        " A reply appears under the source comment or chat line.",
+        "- Answer a message typed in the master pane in the pane only; never post it or its answer to the ledger.",
         "- A message that needs no work, such as a thanks, a confirmation or a reply that asks for nothing, carries "
-        '--fyi: agentihooks msg send <address> --fyi "<text>", agentihooks msg reply <id> --fyi "<text>" or '
-        f'{me} say "<text>" --to <agent name> --fyi. Information closes on read or confirmed receipt. '
-        "After handling a confirmed work item, explicitly reply or close it with where the work went; "
-        "keep unresolved work and proof checks open.",
+        '--fyi: agentihooks msg send <address> --fyi "<text>", agentihooks msg reply <id> --fyi "<text>". '
+        "Information closes on read or confirmed receipt. "
+        "After handling a confirmed agent work item, explicitly reply or close it with where the work went; "
+        "keep unresolved agent work and proof checks open.",
+        "- Keep acknowledgements and completion replies on the originating message or pane.",
+        "- An automated delivery alone never authorizes an operator reply; answer its sender and record operational proof.",
         f'- Record progress through the api: {led} phase <phase id> done|open, {led} comment phases/<phase id> "<status>", '
         f'{led} followup add "<text>", and {led} time-left "<duration>" whenever progress or blockers change it.',
         f"- {artifact_line(led)} When the operator asks for a file to review, add or set its task with --artifact "
@@ -192,17 +199,18 @@ def build_master(slug, repo, name, task, autonomy=DELEGATE):
         f"- Give every new health finding a verdict once you have checked its evidence: {me} verdict <finding id> "
         f'{"|".join(VERDICTS)} --note "<why>". {me} status lists each finding with its id. A verdicted finding '
         "stays hidden for its cooldown, an hour by default, and comes back once only if its evidence grew.",
-        f'- Talk to agents with {me} say "<text>" --to <agent name>, eng or ci, and relay operator words with '
-        f'{me} send-message "<text>".',
+        '- Talk to agents with agentihooks msg send <agent name> "<text>".',
         "- When an engineer merges work that changes a page, check it in a real browser on localhost "
         f"(the ledger page link {me} url prints) with the playwright-cmd tools, tell the operator what you "
-        "saw, then close the shared browser with browser_close.",
+        "saw only when answering an outstanding operator request; otherwise record the proof on the task. "
+        "Then close the shared browser with browser_close.",
         f'- Record a lesson the next master should know with {me} learned "<lesson because reason>".',
         f"- Raise a learned note that has held up: {me} learned --all lists every seat's notes with their numbers, and "
         f'{me} promote <seat> <number> insight|canon --reason "<why>" raises one. Only you and the operator make '
         "a note canon.",
-        f"- Keep the swarm culture current: {me} culture show prints it, {me} culture set <file> replaces it. Every "
-        "new occupant of every seat reads it.",
+        f"- Keep the swarm culture current: {me} culture add TEXT registers one new line and retires superseded guidance. "
+        f"{me} culture show prints it; {me} culture set FILE replaces and reindexes the whole text. "
+        f"Use {me} reindex for existing notes and culture. Every new occupant of every seat reads it.",
         "",
         "If your context nears its limit a hook tells you to write a handoff document: use the handoff skill "
         "to write what the operator asked for, what is pending and what you promised under the Handoff v2 headings, "
@@ -406,7 +414,7 @@ def build(
         "successor continues the task from it and the seat recap is derived from the same document.",
         (
             f'If you cannot finish: {me} block "<plain words naming the blocker>" and stop.'
-            if ledger_kinds.kind(task) == "plan"
+            if ledger_kinds.kind(task) in ("plan", "review")
             else "If you cannot finish (missing secret, a decision only the operator can make, another task first): push your "
             f'branch, open a draft pull request, then {me} block "<plain words naming the blocker>" and stop.'
         ),
@@ -433,58 +441,44 @@ def artifact_line(led):
     )
 
 
-def priming_lines(task):
+def priming_lines(task: dict[str, Any]) -> list[str]:
     seat = f"Your seat {task['seat']}" if task.get("seat") else "Your seat"
-    handoff, recaps, learned = task.get("handoff", ""), task.get("recaps") or [], task.get("learned") or []
-    culture = task.get("culture", "")
-    if not (handoff or culture or recaps or learned):
-        return [f"{seat} has no history yet: no handoff document, no recap and no learned notes."]
-    lines = [f"{seat} carries what earlier occupants left. Read it in this order:"]
-    if task.get("transfer"):
+    transfer = task.get("transfer") if (task.get("transfer") or {}).get("handoff") else None
+    history = transfer or any(task.get(key) for key in ("handoff", "culture", "recaps", "learned"))
+    lines = [
+        f"{seat} carries what earlier occupants left."
+        if history
+        else f"{seat} has no history yet: no handoff document, no recap and no learned notes."
+    ]
+    if transfer and task.get("seat"):
         from scripts.handoff import transfers
 
         lines.append(transfers.priming(task["seat"].rsplit("@", 1)[1], task["transfer"]))
-    if handoff:
+    if task.get("handoff") or task.get("handoff_envelope") or transfer:
         lines += handoff_lines(task)
-    else:
-        lines.append("1. Handoff document: none was left for this task.")
-    if culture:
-        lines += ["2. Swarm culture, shared by every seat of this swarm:", culture]
-    else:
-        lines.append("2. Swarm culture: none written for this swarm yet.")
-    if recaps:
-        lines += [f"3. Latest recap, {_by(recaps[0])}:", recaps[0]["text"]]
-    else:
-        lines.append("3. Latest recap: missing, no occupant of this seat left one.")
-    lines += learned_lines(learned)
-    older = recaps[1:]
-    if not older:
-        return [*lines, "5. Older recaps: none."]
-    lines.append("5. Older recaps, newest first:")
-    for recap in older[:OLDER_RECAPS]:
-        lines += [f"{_by(recap)}:".capitalize(), recap["text"]]
-    if len(older) > OLDER_RECAPS:
-        lines.append(f"{len(older) - OLDER_RECAPS} older recaps are kept on the seat and not shown.")
-    return lines
+    return [*lines, SEAT_BRIEF]
+
+
+def carried(task: dict[str, Any]) -> dict[str, Any]:
+    """The task with only the recaps its prompt shows, the seat's whole recap count, and its learned notes less the
+    withheld ones, so an admission carries what the hive renders and counts instead of every recap the seat holds."""
+    recaps = task.get("recaps") or []
+    return {
+        **task,
+        "recaps": recaps[: 1 + OLDER_RECAPS],
+        RECAPS_TOTAL: task.get(RECAPS_TOTAL, len(recaps)),
+        "learned": [note for note in task.get("learned") or [] if not note.get("withheld")],
+    }
 
 
 def handoff_lines(task: dict[str, Any]) -> list[str]:
     envelope: dict[str, Any] | None = task.get("handoff_envelope")
-    lines = [
-        "1. Handoff runtime envelope:",
-        json.dumps(envelope, indent=2) if envelope else "Missing runtime envelope.",
+    metadata = {key: value for key, value in (envelope or {}).items() if key != "orders"}
+    return [
+        "Handoff runtime envelope:",
+        json.dumps(metadata, indent=2) if envelope else "Missing runtime envelope.",
         *order_lines(envelope or {}),
     ]
-    lines += ["Handoff document: continue from it:", task["handoff"]]
-    reading = section(task["handoff"], "Read first")
-    if reading:
-        lines += [
-            "Read first: Open each address in rank order and answer its question before reading older recaps.",
-            reading,
-        ]
-    else:
-        lines.append("Read first: missing from the handoff document.")
-    return lines
 
 
 def order_lines(envelope: dict[str, Any]) -> list[str]:
@@ -548,10 +542,6 @@ def learned_lines(learned):
     return ["4. Learned notes: none recorded on this seat yet."]
 
 
-def _by(recap):
-    return f"by {recap['occupant']} on task {recap['task']}"
-
-
 def contract_lines(contract):
     parts = [f"{label}: {contract[key]}." for key, label in CONTRACT_LABELS if contract.get(key)]
     if contract.get("after") == "yes":
@@ -602,7 +592,7 @@ def issue_step(me, what):
     )
 
 
-def code_steps(me, led, name, phase):
+def code_steps(me: str, led: str, name: str, phase: str) -> list[str]:
     return [
         "Work it end to end with the dev-cycle skill, then stop:",
         issue_step(me, "the seams"),
@@ -612,8 +602,10 @@ def code_steps(me, led, name, phase):
         "It resolves your task worktree, commits only those files, runs the committed HEAD prepush gate, then "
         "pushes and records the branch; fix failures and repeat the same command. Tests run only in CI. "
         "Then review per the "
-        "dev-cycle skill: at most two critic sub agents, Standards and Spec, that never edit and send every finding "
-        "back to you; fix each finding, the same reader re-reviews, and review closes after three rounds. "
+        "dev-cycle skill: at most two critic sub agents, Standards and Spec, launched with the exact names "
+        "standards-reader and spec-reader, the only names the Claude Code gate that opens your pull request "
+        "counts; they never edit and send every finding back to you; fix each finding, the same reader "
+        "re-reviews, and review closes after three rounds. "
         f"Start every review round with {me} review; the third round closes review and a fourth is refused.",
         f"5. Push, open the pull request into dev (with Closes #<n> when there is an issue), record it: {me} pr <pr url>",
         "6. Once both reviews closed and the pull request is out of draft, write a short Handoff v2 document with "
@@ -781,6 +773,23 @@ def research_steps(me, led, name, phase):
     ]
 
 
+def review_steps(me: str, led: str, name: str, phase: str) -> list[str]:
+    """A reviewer's launch steps: read the change request, post strict findings through review post, which records
+    the finding done requires, then leave and close with the change request link; a reviewer edits nothing."""
+    slug = me.rpartition(" ")[2]
+    return [
+        "Work it end to end with the swarm-reviewer skill, then stop. You edit, commit and push nothing:",
+        "1. Read the change request your task names with agentihooks forge read <number> --remote <repository url>: "
+        "its body, the whole diff, the feature map entries it touches and the code it reaches.",
+        "2. Write strict findings whatever the checks say, at least one, each naming the file and line, what breaks, "
+        "its evidence and the smallest fix.",
+        f"3. Post them on the change request with agentihooks review post <change request url> --slug {slug} "
+        '--finding "<finding>", one --finding per finding; a forge post records nothing for done.',
+        f"4. Leave the crew with {led} leave, then close the task: {me} done --finding <change request url>. The ledger "
+        f"refuses done until review post has recorded a finding. {CLOSES}",
+    ]
+
+
 def plan_steps(me: str, led: str, name: str, phase: str) -> list[str]:
     return [
         "Work it end to end, then stop:",
@@ -832,6 +841,7 @@ STEPS = {
     "tune": tune_steps,
     "troubleshoot": troubleshoot_steps,
     "research": research_steps,
+    "review": review_steps,
 }
 
 

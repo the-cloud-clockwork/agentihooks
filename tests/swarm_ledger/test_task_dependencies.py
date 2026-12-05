@@ -7,9 +7,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_
 
 from scripts.swarm_ledger import ledger_kinds, ledger_tasks, task_dependencies  # noqa: E402
 from scripts.swarm_ledger.ledger_core import Context  # noqa: E402
+from tests.swarm_ledger.test_stacked_branch_readiness import Branches, branches
+
+published_remote = branches
 
 
-def claim(doc, state="claimed", by="swarm"):
+def claim(doc: dict, state: str = "claimed", by: str = "swarm") -> tuple[dict, Context]:
+    doc["tasks"][0].setdefault("description", "word " * 40 + "\nProof: the stored outcome passes.")
     op = {
         "op": "task_update",
         "id": "claim",
@@ -40,8 +44,18 @@ def claim(doc, state="claimed", by="swarm"):
         ("done", "", True),
     ],
 )
-def test_claim_checks_dependencies_added_after_selection(field, target, state, branch, eligible):
-    work = {"id": "work", "title": "repair", "lane": "eng", "state": "open", "claimed_by": ""}
+def test_claim_checks_dependencies_added_after_selection(
+    field: str, target: str, state: str, branch: str, eligible: bool, published_remote: Branches
+) -> None:
+    work = {
+        "id": "work",
+        "title": "repair",
+        "repositories": [published_remote.repository],
+        "description": "word " * 40 + "\nProof: the stored outcome passes.",
+        "lane": "eng",
+        "state": "open",
+        "claimed_by": "",
+    }
     doc = {"tasks": [work, {"id": "dep", "state": state, "branch": branch}]}
     selected = dict(work)
     work[field] = ["dep"]
@@ -55,7 +69,14 @@ def test_claim_checks_dependencies_added_after_selection(field, target, state, b
 
 
 def test_claim_without_dependencies_still_applies():
-    work = {"id": "work", "title": "repair", "lane": "eng", "state": "open", "claimed_by": ""}
+    work = {
+        "id": "work",
+        "title": "repair",
+        "description": "word " * 40 + "\nProof: the stored outcome passes.",
+        "lane": "eng",
+        "state": "open",
+        "claimed_by": "",
+    }
     live, ctx = claim({"tasks": [work]})
     assert (live["state"], live["claimed_by"], ctx.dirty) == ("claimed", "engineer-next", True)
 
@@ -76,8 +97,18 @@ def test_a_tune_task_waits_for_its_code_dependency_to_be_done(kind, state, eligi
 @pytest.mark.parametrize(
     ("work_kind", "dep_kind"), [("tune", "tune"), ("tune", "research"), ("tune", "ops"), ("code", "code")]
 )
-def test_other_kind_pairs_still_stack_on_a_claimed_dependency_branch(work_kind, dep_kind):
-    work = {"id": "work", "title": "x", "lane": "eng", "kind": work_kind, "state": "open", "claimed_by": ""}
+def test_other_kind_pairs_still_stack_on_a_claimed_dependency_branch(
+    work_kind: str, dep_kind: str, published_remote: Branches
+) -> None:
+    work = {
+        "id": "work",
+        "title": "x",
+        "lane": "eng",
+        "kind": work_kind,
+        "state": "open",
+        "claimed_by": "",
+        "repositories": [published_remote.repository],
+    }
     dep = {"id": "dep", "state": "claimed", "branch": "feature", "kind": dep_kind}
     work["depends_on"] = ["dep"]
 
@@ -91,6 +122,7 @@ def test_retained_pull_claim_waits_for_all_dependencies_to_finish(state):
     work = {
         "id": "work",
         "title": "repair",
+        "description": "word " * 40 + "\nProof: the stored outcome passes.",
         "lane": "eng",
         "state": "open",
         "claimed_by": "",
@@ -114,6 +146,7 @@ def test_claim_waits_when_a_current_dependency_is_missing(field):
     work = {
         "id": "work",
         "title": "repair",
+        "description": "word " * 40 + "\nProof: the stored outcome passes.",
         "lane": "eng",
         "state": "open",
         "claimed_by": "",
@@ -124,7 +157,14 @@ def test_claim_waits_when_a_current_dependency_is_missing(field):
 
 
 def test_claim_treats_an_unspecified_state_as_open():
-    work = {"id": "work", "title": "repair", "lane": "eng", "claimed_by": "", "depends_on": ["dep"]}
+    work = {
+        "id": "work",
+        "title": "repair",
+        "description": "word " * 40 + "\nProof: the stored outcome passes.",
+        "lane": "eng",
+        "claimed_by": "",
+        "depends_on": ["dep"],
+    }
     live, ctx = claim({"tasks": [work, {"id": "dep", "state": "open"}]})
     assert "state" not in live
     assert (live["claimed_by"], ctx.dirty) == ("", False)
@@ -155,6 +195,7 @@ def test_dependency_guard_preserves_nonclaim_updates(state, by, fields):
     work = {
         "id": "work",
         "title": "repair",
+        "description": "word " * 40 + "\nProof: the stored outcome passes.",
         "lane": "eng",
         "state": state,
         "claimed_by": "previous",

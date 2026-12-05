@@ -8,7 +8,7 @@ docs/reference/ci-lab.md holds the digest specification.
 import hashlib
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from scripts.ci_mutation import stats_cache
 from scripts.profiles.sources import blob as blob_id
@@ -49,13 +49,15 @@ class Toolchain:
 
 @dataclass(frozen=True)
 class StaticInputs:
-    """The inputs of one static gate: the files it grades at head and base and the grader tree."""
+    """The inputs of one static gate: the files it grades at head and base, the grader tree, and the commit id
+    context values it reads, empty for a gate that reads none."""
 
     gate: str
     head: Mapping[str, str]
     base: Mapping[str, str]
     grader: str
     toolchain: Toolchain
+    commit_ids: Mapping[str, str] = field(default_factory=dict[str, str])
 
 
 @dataclass(frozen=True)
@@ -80,6 +82,7 @@ class StatsInputs:
     sources: Mapping[str, str]
     options: tuple[str, ...]
     lockfile: str | None
+    reads: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -99,13 +102,14 @@ class MutantInputs:
 
 @dataclass(frozen=True)
 class GradeInputs:
-    """The identity of one grade."""
+    """The identity of one grade, keyed on the test merge GitHub built for a pull request once one is resolved."""
 
     repository: str
     head: str
     base: str
     tier: str
     grader: str
+    graded_commit: str = ""
 
 
 def digest(record: dict[str, object]) -> str:
@@ -130,17 +134,18 @@ def _toolchain(toolchain: Toolchain) -> dict[str, object]:
 
 
 def static_key(inputs: StaticInputs) -> str:
-    """Return the key of one static gate's verdict."""
-    return _key(
-        "static",
-        {
-            "gate": inputs.gate,
-            "head": dict(inputs.head),
-            "base": dict(inputs.base),
-            "grader": inputs.grader,
-            "toolchain": _toolchain(inputs.toolchain),
-        },
-    )
+    """Return the key of one static gate's verdict; a gate that reads no commit id hashes exactly as one with no
+    commit_ids field would, since an empty mapping is left out of the record."""
+    record: dict[str, object] = {
+        "gate": inputs.gate,
+        "head": dict(inputs.head),
+        "base": dict(inputs.base),
+        "grader": inputs.grader,
+        "toolchain": _toolchain(inputs.toolchain),
+    }
+    if inputs.commit_ids:
+        record["commit_ids"] = dict(inputs.commit_ids)
+    return _key("static", record)
 
 
 def test_key(inputs: TestInputs) -> str:
@@ -176,6 +181,7 @@ def stats_key(inputs: StatsInputs) -> str:
         "scope": {source: list(lines) for source, lines in inputs.scope.items()},
         "measured": inputs.measured,
         "discovery": inputs.discovery,
+        "reads": list(inputs.reads) if inputs.reads is not None else None,
     }
     return f"stats-v{schema}-{hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()}"
 
@@ -199,14 +205,15 @@ def mutant_key(inputs: MutantInputs) -> str:
 
 
 def grade_key(inputs: GradeInputs) -> str:
-    """Return the key of one grade."""
-    return _key(
-        "grade",
-        {
-            "repository": inputs.repository,
-            "head": inputs.head,
-            "base": inputs.base,
-            "tier": inputs.tier,
-            "grader": inputs.grader,
-        },
-    )
+    """Return the key of one grade, the test merge GitHub built for a pull request included once resolved, so a
+    rerequest after dev moved and a newer merge resolved grades under a new key."""
+    data: dict[str, object] = {
+        "repository": inputs.repository,
+        "head": inputs.head,
+        "base": inputs.base,
+        "tier": inputs.tier,
+        "grader": inputs.grader,
+    }
+    if inputs.graded_commit:
+        data["graded_commit"] = inputs.graded_commit
+    return _key("grade", data)

@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/timing.py:scripts.swarm.timing.x_on_failure:f0d811054d562c8d7a971f206a7db6e9fca16cc41276011f60a6a2deb57eeb5e": {
+    "reader": "standards-reader",
+    "reason": "The open flag is read only for truthiness: if self.open in FailureScope.__call__ and not previous.open in the on_failure while loop. None and False are both falsy, so both branches behave identically. No code reads .open with is False or ==, and nothing reprs, compares, serializes or logs a FailureScope; step only calls the scope it gets from ON_FAILURE.get(). The sole difference is the dataclass __repr__, which no code path calls."
+  }
+}

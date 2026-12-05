@@ -1,5 +1,6 @@
 import json
 import uuid
+from pathlib import Path
 from typing import Any
 
 from scripts.swarm_ledger import api_service
@@ -244,7 +245,10 @@ def test_all_collection_readers_and_swarm_control_reader(live):
         "health": [],
         "config": {"autonomy": "delegate"},
     }
-    with patch.object(server, "swarm_status", return_value=swarm):
+    with (
+        patch.object(server, "swarm_status", return_value=swarm),
+        patch.object(server, "swarm_part", return_value=swarm),
+    ):
         status, reader = request(live, "GET", "swarm")
         assert status == 200
         assert "agents" not in reader["data"]
@@ -505,6 +509,7 @@ def test_guarded_task_update_returns_only_the_requested_row(live):
                 "by": "boss",
                 "task": "t1",
                 "title": "Resource proof",
+                "description": "word " * 40 + "\nProof: the stored outcome passes.",
                 "lane": "eng",
                 "phase": "p1",
             }
@@ -558,6 +563,7 @@ def test_an_owned_task_changes_kind_over_http_and_an_invalid_kind_changes_nothin
             "op": "task_add",
             "task": "t1",
             "title": "Owned repair",
+            "description": "word " * 40 + "\nProof: the stored outcome passes.",
             "lane": "eng",
             "phase": "p1",
             "workspace": str(tmp_path / "elsewhere" / "t1"),
@@ -1635,6 +1641,7 @@ def test_global_summary_items_and_missing_resources(live):
 def test_named_swarm_export_and_missing_operations(live, monkeypatch):
     state = {"slug": SLUG, "agents": [{"name": "engineer", "detail": "x" * 300000}], "mode": "running"}
     monkeypatch.setattr(server, "swarm_status", lambda slug: state)
+    monkeypatch.setattr(server, "swarm_part", lambda slug, name: {name: state[name]} if name in state else {})
     assert request(live, "POST", "swarm/export", {}) == (200, {"data": state})
     assert request(live, "GET", "swarm/agents")[0] == 413
     assert request(live, "GET", "swarm/missing") == (
@@ -1898,12 +1905,14 @@ def test_swarm_shapes_revisions_and_stale_cursor(live, monkeypatch):
 
     state = {"slug": SLUG, "running": True, "agents": [{"name": "one"}, {"name": "two"}]}
     monkeypatch.setattr(server, "swarm_status", lambda slug: state)
+    monkeypatch.setattr(server, "swarm_part", lambda slug, name: {name: state[name]} if name in state else {})
     assert request(live, "GET", "swarm") == (
         200,
         {
             "data": {"slug": SLUG, "running": True},
             "revision": revision({"slug": SLUG, "running": True}),
             "collections": ["agents"],
+            "parts": ["slug", "running"],
         },
     )
     status, first = request(live, "GET", "swarm/agents?limit=1")
@@ -1996,7 +2005,8 @@ def test_layout_body_must_be_an_object(live, payload):
     assert send(live, "GET", "/api/v1/layout")[1] == before
 
 
-def test_sdk_collections_and_tick_readers_cross_page_boundaries(live):
+@pytest.mark.feature("ledger-summary-read")
+def test_sdk_collections_and_tick_readers_cross_page_boundaries(live: dict[str, Any]) -> None:
     from scripts.swarm.ledger_client import LedgerClient
     from scripts.swarm_ledger.api.client import ResourceClient
     from tests.swarm_ledger.test_ledger_authority import core, ledger
@@ -2006,6 +2016,7 @@ def test_sdk_collections_and_tick_readers_cross_page_boundaries(live):
         ops=[{"op": "add", "id": f"page-{index}", "thread": "chat", "text": f"Page {index}"} for index in range(105)],
     )
     client = ResourceClient(ledger.BASE, ledger.credentials(SLUG, service=True))
+    assert len(client.request(SLUG, "chat?limit=100")["data"]) == 100
     rows = client.collection(SLUG, "chat")
     assert len(rows) == 107
     assert [row["text"] for row in rows][-105:] == [f"Page {index}" for index in range(105)]
@@ -2454,7 +2465,10 @@ def test_stored_checkbox_receipt_keeps_the_canonical_digest(live):
     assert request(live, "GET", "phases/p1")[1] == before
 
 
-def test_cli_collection_consumers_read_all_pages(live, tmp_path, capsys, monkeypatch):
+@pytest.mark.feature("ledger-summary-read")
+def test_cli_collection_consumers_read_all_pages(
+    live: dict[str, Any], tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     from types import SimpleNamespace
     from unittest.mock import Mock
 
@@ -2493,6 +2507,7 @@ def test_cli_collection_consumers_read_all_pages(live, tmp_path, capsys, monkeyp
             {"op": "add", "id": f"cli-chat-{index}", "thread": "chat", "text": f"Entry {index}"} for index in range(105)
         ],
     )
+    assert len(request(live, "GET", "tasks?limit=100")[1]["data"]) == 100
     ledger.cmd_artifact_purge(SimpleNamespace(slug=SLUG, name="api-reader"))
     assert json.loads(capsys.readouterr().out) == {"purged": 0, "artifacts": 0}
     send_operation = Mock(return_value={})
@@ -2514,6 +2529,7 @@ def test_cli_collection_consumers_read_all_pages(live, tmp_path, capsys, monkeyp
         kind="",
         artifact=False,
         follow_up=False,
+        critical=False,
         workstation=False,
         needs="",
         profile="",

@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x_review_pass:a21917c734ca590c592e86c973368de6a82372bad4f85c031003dfcfaf2ac6c8": {
+    "reader": "Standards mutation reader /root/mutation_reader",
+    "reason": "This mutation changes only the store argument passed to _close_pull, not review_pass's outer store or its group_of closure. _close_pull only passes that argument to _pull_of, whose store fallback is unreachable because the unchanged callback is always supplied. The callback still reads the original store and slug, so all cleanup actions are identical."
+  }
+}

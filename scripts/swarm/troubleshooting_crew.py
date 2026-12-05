@@ -97,6 +97,9 @@ NO_AGENTS = "every crew stage needs at least one agent"
 NO_PROBLEM = "state the problem with --problem"
 NO_NAME = "name this session with --as or AGENTIHOOKS_AGENT_NAME"
 REFUSED_TITLE = "the ledger would refuse the title of crew task {task}: {reasons}; nothing was written"
+HIS_FOCUS = (
+    "the earlier focus {targets} is operator ordered: pass his words for this crew with --quote; nothing was written"
+)
 
 Runner = Callable[[list[str]], str]
 
@@ -131,7 +134,7 @@ class State:
     crew_id: str
     problem: str
     crew: dict[str, Any]
-    earlier_focus: list[str] = field(default_factory=list)
+    earlier_focus: list[dict[str, Any]] = field(default_factory=list)
     earlier_lane: dict[str, str] = field(default_factory=dict)
     scout_tasks: list[str] = field(default_factory=list)
     fixer_tasks: list[str] = field(default_factory=list)
@@ -249,13 +252,19 @@ def stop_commands(slug: str, state: State) -> list[list[str]]:
 
 
 def restore_commands(slug: str, state: State, quote: str) -> list[list[str]]:
-    """Put the eng lane back, unfocus the crew and focus the earlier targets in their order."""
+    """Put the eng lane back, unfocus the crew and focus the earlier targets in their order with their earlier lock."""
     settings = [f"{LANE_KEYS[key]}={value}" for key, value in state.earlier_lane.items() if key in LANE_KEYS]
     commands = [swarm(slug, "set", *settings)] if settings else []
     crew_tasks = [*state.scout_tasks, *state.fixer_tasks, *[t for t in [state.harden_task] if t]]
     words = ("--reason", RESTORE_REASON, "--quote", quote)
     commands += [swarm(slug, "unfreeze", f"tasks/{task}", *words) for task in crew_tasks]
-    return commands + [swarm(slug, "focus", target, "--bottom", *words) for target in state.earlier_focus]
+    return commands + [restore_focus(slug, row, quote) for row in state.earlier_focus]
+
+
+def restore_focus(slug: str, row: dict[str, Any], quote: str) -> list[str]:
+    """Restore one earlier focus row with the fresh restore words, locked only when it was locked before."""
+    lock = "on" if row.get("locked") else "off"
+    return swarm(slug, "focus", row["target"], "--bottom", "--reason", RESTORE_REASON, "--quote", quote, "--lock", lock)
 
 
 def plan(slug: str, crew: Crew, problem: str, hypotheses: Sequence[str], now: float) -> dict[str, Any]:
@@ -282,7 +291,9 @@ def load_state(slug: str) -> State:
     path = state_path(slug)
     if not path.exists():
         sys.exit(NO_CREW.format(slug=slug))
-    return State(**json.loads(path.read_text()))
+    data = json.loads(path.read_text())
+    data["earlier_focus"] = [row if isinstance(row, dict) else {"target": row} for row in data.get("earlier_focus", [])]
+    return State(**data)
 
 
 def save_state(slug: str, state: State) -> None:
@@ -309,8 +320,8 @@ def alive(slug: str, target: str, runner: Runner) -> bool:
     return not row.get("done") and row.get("state") != "done"
 
 
-def earlier(slug: str, runner: Runner) -> tuple[list[str], dict[str, str], list[dict[str, str]]]:
-    """The focus targets in their order, the eng lane settings and the working agents before the crew."""
+def earlier(slug: str, runner: Runner) -> tuple[list[dict[str, Any]], dict[str, str], list[dict[str, str]]]:
+    """The focus rows in their order, the eng lane settings and the working agents before the crew."""
     rows: list[dict[str, Any]] = json.loads(runner(ledger_get(slug, "freezes")))
     status: dict[str, Any] = json.loads(runner(swarm(slug, "status", "--json")))
     config: dict[str, Any] = status["config"]
@@ -318,7 +329,7 @@ def earlier(slug: str, runner: Runner) -> tuple[list[str], dict[str, str], list[
     lane = {key: eng[key] for key in ("agent", "model", "effort") if key in eng}
     agents: list[dict[str, str]] = status["agents"]
     working = [{"name": a["name"], "task": a["task"]} for a in agents if a.get("task") and a.get("lane") != "master"]
-    focus = [row["target"] for row in rows if row["verb"] == "focus"]
+    focus = [row for row in rows if row["verb"] == "focus"]
     return focus, {**lane, "effort_max": config["effort_max"]}, working
 
 
@@ -369,6 +380,9 @@ def stage_scout(args: argparse.Namespace, crew: Crew, runner: Runner) -> dict[st
     """
     state = launched(args, crew, runner)
     first = not state.launched
+    held = [row["target"] for row in state.earlier_focus if row.get("locked")]
+    if first and held and args.quote == LAUNCH_QUOTE:
+        sys.exit(HIS_FOCUS.format(targets=", ".join(held)))
     scouts = numbered(state.crew_id, "scout", crew.scouts.count, 0 if first else len(state.scout_tasks))
     hypotheses = zip(scouts, hypotheses_for(len(scouts), args.hypothesis))
     commands = lane_commands(args.slug, crew.scouts)
@@ -384,7 +398,7 @@ def stage_scout(args: argparse.Namespace, crew: Crew, runner: Runner) -> dict[st
         state.launched = True
         save_state(args.slug, state)
     restore = f"python3 {ENTRY} restore {args.slug}"
-    focus = state.earlier_focus
+    focus = [row["target"] for row in state.earlier_focus]
     return {
         "crew": state.crew_id,
         "scouts": scouts,
@@ -441,13 +455,17 @@ def stage_harden(args: argparse.Namespace, crew: Crew, runner: Runner) -> dict[s
 def stage_restore(args: argparse.Namespace, crew: Crew, runner: Runner) -> dict[str, Any]:
     """Put the eng lane and the earlier focus back, skipping targets done or gone since, then set the state aside."""
     state = load_state(args.slug)
-    gone = [target for target in state.earlier_focus if not alive(args.slug, target, runner)]
-    state.earlier_focus = [target for target in state.earlier_focus if target not in gone]
+    gone = [row for row in state.earlier_focus if not alive(args.slug, row["target"], runner)]
+    state.earlier_focus = [row for row in state.earlier_focus if row not in gone]
     execute(restore_commands(args.slug, state, args.quote), runner, args.dry_run)
     if not args.dry_run:
         path = state_path(args.slug)
         path.rename(path.with_name(ARCHIVE_NAME.format(crew=state.crew_id)))
-    restored = {"restored_focus": state.earlier_focus, "skipped_focus": gone, "restored_lane": state.earlier_lane}
+    restored = {
+        "restored_focus": [row["target"] for row in state.earlier_focus],
+        "skipped_focus": [row["target"] for row in gone],
+        "restored_lane": state.earlier_lane,
+    }
     return {"crew": state.crew_id, **restored, "stopped_agents": state.stopped_agents}
 
 

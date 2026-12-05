@@ -1,0 +1,13 @@
+{
+  "id": "mutation-first-tests-keeps-new-importers",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-first-tests-union",
+  "behaviour": "The mutation plan's early head for a changed file keeps every recorded direct test id and adds the test modules that import the file now but the recorded dev manifest never named, so a pull request's own new test module reaches the early head instead of being hidden behind a non-empty recorded list. A test module the manifest already lists, even as a broad caller of another path, is never added again or promoted.",
+  "seam": "scripts.ci_mutation.plan.first_tests and scripts.ci_mutation.plan.planned",
+  "tests": [
+    "tests/test_ci_mutation_planned_selection.py::test_a_new_test_module_importing_a_file_with_a_recorded_direct_entry_is_added",
+    "tests/test_ci_mutation_planned_selection.py::test_a_test_module_the_manifest_already_names_is_not_added_or_promoted",
+    "tests/test_ci_mutation_planned_selection.py::test_first_tests_excludes_a_module_reaching_the_changed_file_only_through_a_helper",
+    "tests/test_ci_mutation_planned_selection.py::test_planned_excludes_from_added_a_test_module_the_manifest_tests_index_already_names"
+  ]
+}

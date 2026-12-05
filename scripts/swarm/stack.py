@@ -3,7 +3,7 @@
 import json
 import subprocess
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from scripts.handoff import check as handoff_check
 from scripts.handoff.resolve import Resolver
@@ -19,7 +19,6 @@ if TYPE_CHECKING:
 PORT_SECONDS = 60.0
 PORT_ERRORS = (OSError, subprocess.SubprocessError, TimeoutError, ValueError, KeyError)
 GITHUB = "https://github.com/"
-WORK_KINDS = ("ops", "tune", "troubleshoot", "research")
 READ_ONLY_NOTE = "Released its seat while it waits on {names}. The next engineer continues it from the recorded window."
 SSH_UNVERIFIED = ("Host key verification failed", "Permission denied (publickey")
 WT_SCRIPT = Path(__file__).resolve().parents[2] / "profiles" / "package" / "skills" / "worktree" / "scripts" / "wt.sh"
@@ -52,6 +51,15 @@ def _pushed(branch):
         raise SwarmError(f"the worktree holds uncommitted changes; commit them and push {branch} first")
 
 
+class Unpushed(SwarmError):
+    """A worktree holds commits origin lacks: branch is the one a push would write and base the commit they follow."""
+
+    def __init__(self, message: str, branch: str, base: str) -> None:
+        super().__init__(message)
+        self.branch = branch
+        self.base = base
+
+
 def pushed(root: Path, recorded: str = "") -> bool:
     git = ["git", "-C", str(root)]
     local = _out([*git, "branch", "--show-current"], "cannot read the worktree branch")
@@ -68,9 +76,11 @@ def pushed(root: Path, recorded: str = "") -> bool:
         return True
     if remote or _out([*git, "rev-list", "--count", "origin/dev..HEAD"], "cannot count the worktree commits") != "0":
         target = branch if branch == local else f"HEAD:{branch}"
-        raise SwarmError(
+        raise Unpushed(
             f"the worktree {root} holds commits origin lacks; "
-            f"push them with git -C {root} push -u {remote_name} {target} before blocking"
+            f"push them with git -C {root} push -u {remote_name} {target} before blocking",
+            branch,
+            remote[0] if remote else "origin/dev",
         )
     return False
 
@@ -99,13 +109,11 @@ def _issue_ready(row: dict[str, object]) -> None:
         raise SwarmError("the repo has issues; open one and run swarm issue before parking")
 
 
-def _open_dependencies(row, rows):
+def _open_dependencies(row: dict[str, Any], rows: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     blockers = [rows.get(d, {"id": d}) for d in row.get("depends_on") or []]
     open_ = [b for b in blockers if not b.get("done") and b.get("state") != "done"]
     if not open_:
         raise SwarmError("the task has no open dependency to park on; finish it instead")
-    if not any(b.get("branch") for b in open_) and not all(ledger_kinds.kind(b) in WORK_KINDS for b in open_):
-        raise SwarmError("no open dependency records a branch, so there is nothing to stack on")
     return open_
 
 
@@ -260,9 +268,7 @@ def _origin_url(git: list[str]) -> str:
 
 
 def _abandoned(dep: dict[str, object], branch: str) -> bool:
-    """Tell whether an unclaimed dependency records a branch that origin answers it does not hold."""
-    if dep.get("state") != "open" or dep.get("claimed_by"):
-        return False
+    """Tell whether origin answers that it does not hold the branch a dependency records."""
     listed = shell(["git", "ls-remote", "--heads", "origin", branch])
     return listed.returncode == 0 and not any(
         line.endswith(f"\trefs/heads/{branch}") for line in listed.stdout.splitlines()

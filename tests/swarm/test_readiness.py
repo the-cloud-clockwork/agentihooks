@@ -1,6 +1,7 @@
 import itertools
 import json
 import threading
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -122,7 +123,7 @@ def test_each_lane_has_its_own_work_queue():
     assert readiness.queue_name("other", "ci") == "swarm.other.ready.ci"
 
 
-def test_an_offer_carries_the_task_lane_and_generation():
+def test_an_offer_carries_the_task_lane_and_generation() -> None:
     view = snapshot(doc([task("a", lane="ci", claim_generation=2)]))
     event = readiness.offer(view.rows["a"], view, NOW)
     assert event.to_dict() == {
@@ -134,10 +135,54 @@ def test_an_offer_carries_the_task_lane_and_generation():
         "version": 2,
         "time": NOW,
         "author": "readiness",
-        "data": {"lane": "ci", "generation": 2},
+        "data": {"lane": "ci", "generation": 2, "quota": {}},
         "cause": None,
         "schema_version": 1,
     }
+
+
+@pytest.mark.feature("event-offer-account-seats")
+def test_an_offer_carries_only_the_quota_restrictions_needed_before_claim() -> None:
+    row = task(
+        "a",
+        lane="plan",
+        claim_generation=2,
+        requires_harness="claude",
+        profile="planner",
+        launch_assignment={"harness": "claude", "profile": "planner", "account": "claude-a", "command": "omit"},
+    )
+    view = snapshot(doc([row]))
+    event = readiness.offer(row, view, NOW)
+    assert event.data.get("quota") == {
+        "requires_harness": "claude",
+        "profile": "planner",
+        "launch_assignment": {"harness": "claude", "profile": "planner", "account": "claude-a"},
+    }
+    assert (event.id, event.version, event.key) == ("ready:sw:a:2", 2, "a")
+
+
+@pytest.mark.feature("event-offer-account-seats")
+@pytest.mark.parametrize("legacy", [True, False], ids=["legacy", "changed-requirement"])
+def test_publish_refreshes_quota_metadata_without_a_new_claim_generation(bus: Bus, clock: Clock, legacy: bool) -> None:
+    row = task("a", lane="plan", claim_generation=2, requires_harness="claude", profile="planner")
+    view = snapshot(doc([row]))
+    event = readiness.offer(row, view, NOW)
+    data: dict[str, Any] = {"lane": "plan", "generation": 2}
+    if not legacy:
+        data["quota"] = {"requires_harness": "codex", "profile": "planner"}
+    old = replace(event, data=data)
+    queue = bus.queue(readiness.queue_name(SLUG, "plan"), QueuePolicy())
+    assert queue.offer(old)
+    clock.now += 1
+    assert readiness.publish(bus, view, clock.now) == []
+    assert queue.take(0) is None
+    clock.now += WINDOW
+    assert readiness.publish(bus, view, clock.now) == [event.id]
+    delivery = queue.take(0)
+    assert delivery is not None
+    assert (delivery.event.id, delivery.event.version, delivery.attempt) == ("ready:sw:a:2", 2, 1)
+    assert delivery.event.data["quota"] == {"requires_harness": "claude", "profile": "planner"}
+    delivery.ack()
 
 
 def test_offers_cover_every_ready_task_in_its_own_lane_and_skip_frozen_claimed_and_laneless():
@@ -301,8 +346,8 @@ def test_behind_names_the_old_waiting_offers_ahead_of_an_urgent_or_focused_offer
     }
     assert readiness.behind([n1, u, n2], [], view, LATER) == {n1.id}
     assert readiness.behind([n1, n2], [offer_aged(view, "f", 0)], view, LATER) == {n1.id, n2.id}
-    assert readiness.behind([u, n1], [offer_aged(view, "f", 0)], view, LATER) == {n1.id}
-    assert readiness.behind([u, f, n1, n2], [], view, LATER) == set()
+    assert readiness.behind([u, n1], [offer_aged(view, "f", 0)], view, LATER) == {u.id, n1.id}
+    assert readiness.behind([u, f, n1, n2], [], view, LATER) == {u.id}
     assert readiness.behind([n1, n2], [], view, LATER) == set()
     assert readiness.behind([], [offer_aged(view, "u", 0)], view, LATER) == set()
 
@@ -355,15 +400,52 @@ def test_behind_moves_a_waiting_ordered_offer_behind_a_later_one_ordered_before_
 
 
 @pytest.mark.feature("ready-ordered-offer-first")
-def test_behind_moves_nothing_inside_the_urgent_or_focused_class() -> None:
+def test_behind_moves_an_urgent_or_focused_offer_only_behind_a_later_one_focused_or_ranked_above_it() -> None:
     focus = [{"verb": "focus", "target": "tasks/f"}, {"verb": "focus", "target": "tasks/fh"}]
     tasks = [task("u", rank="urgent"), task("f"), task("fh", rank="high"), task("fl", rank="low")]
     view = snapshot(doc(tasks, freezes=[*focus, {"verb": "focus", "target": "tasks/fl"}]))
     u, f, fh, fl = (offer_aged(view, name) for name in ("u", "f", "fh", "fl"))
     assert readiness.behind([f, u], [], view, LATER) == set()
-    assert readiness.behind([u, f], [], view, LATER) == set()
-    assert readiness.behind([fl, f, fh, u], [], view, LATER) == set()
-    assert readiness.behind([fl], [offer_aged(view, "u", 0), offer_aged(view, "fh", 0)], view, LATER) == set()
+    assert readiness.behind([u, f], [], view, LATER) == {u.id}
+    assert readiness.behind([fl, f, fh, u], [], view, LATER) == {fl.id, f.id}
+    assert readiness.behind([fl], [offer_aged(view, "u", 0), offer_aged(view, "fh", 0)], view, LATER) == {fl.id}
+
+
+@pytest.mark.feature("ready-focused-urgent-offer-precedes-focused-normal-offers")
+def test_behind_never_moves_a_focused_offer_by_focus_record_order_alone() -> None:
+    focus = [{"verb": "focus", "target": "tasks/a"}, {"verb": "focus", "target": "tasks/b"}]
+    view = snapshot(doc([task("a"), task("b")], freezes=focus))
+    a, b = (offer_aged(view, name) for name in ("a", "b"))
+    assert readiness.behind([b, a], [], view, LATER) == set()
+    assert readiness.behind([b], [offer_aged(view, "a", 0)], view, LATER) == set()
+
+
+@pytest.mark.feature("ready-focused-urgent-offer-precedes-focused-normal-offers")
+def test_behind_leaves_a_waiting_focused_offer_ahead_of_a_later_unfocused_urgent_one() -> None:
+    view = snapshot(doc([task("f"), task("u", rank="urgent")], freezes=[{"verb": "focus", "target": "tasks/f"}]))
+    assert readiness.behind([offer_aged(view, "f")], [offer_aged(view, "u", 0)], view, LATER) == set()
+
+
+@pytest.mark.feature("ready-focused-urgent-offer-precedes-focused-normal-offers")
+def test_behind_moves_a_waiting_focused_offer_behind_a_later_focused_one_of_a_higher_rank() -> None:
+    tasks = [task("f"), task("fh", rank="high"), task("fu", rank="urgent")]
+    view = snapshot(doc(tasks, freezes=[{"verb": "focus", "target": "phases/p1"}]))
+    f, fh, fu = (offer_aged(view, name) for name in ("f", "fh", "fu"))
+    assert readiness.behind([f], [offer_aged(view, "fu", 0)], view, LATER) == {f.id}
+    assert readiness.behind([f, fh, fu], [], view, LATER) == {f.id, fh.id}
+    assert readiness.behind([fu, fh, f], [], view, LATER) == set()
+
+
+@pytest.mark.feature("ready-focused-urgent-offer-precedes-focused-normal-offers")
+def test_a_queued_focused_task_raised_to_urgent_is_taken_before_the_older_focused_offers_ahead_of_it(
+    bus: Bus, clock: Clock
+) -> None:
+    focus = [{"verb": "focus", "target": "phases/p1"}]
+    readiness.publish(bus, snapshot(doc([task("f1"), task("f2"), task("u")], freezes=focus)), NOW)
+    clock.now += WINDOW
+    view = snapshot(doc([task("f1"), task("f2"), task("u", rank="urgent")], freezes=focus))
+    assert readiness.publish(bus, view, clock.now) == ["ready:sw:f1:0", "ready:sw:f2:0"]
+    assert queued(bus, "eng", view) == ["u", "f1", "f2"]
 
 
 @pytest.mark.feature("ready-ordered-offer-first")
@@ -667,17 +749,17 @@ def test_an_offer_is_withdrawn_once_its_task_is_frozen_claimed_moved_or_gone():
     assert readiness.withdrawal(event, held) == "a release or apply wait holds it"
 
 
-def test_withdrawal_judges_readiness_holds_and_admission_on_the_snapshot(monkeypatch):
+def test_withdrawal_judges_readiness_holds_and_admission_on_the_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
     seen = []
     view = snapshot(doc([task("a")]), fix="f", admits=lambda t: seen.append(("admits", t)) or True)
     event = readiness.offer(view.rows["a"], view, NOW)
-    monkeypatch.setattr(readiness, "ready", lambda *args: seen.append(("ready", args)) or False)
+    monkeypatch.setattr(readiness, "ready", lambda *args, slug: seen.append(("ready", (*args, slug))) or False)
     monkeypatch.setattr(readiness.claim_hold, "hold", lambda *args: seen.append(("hold", args)) or "held")
     assert readiness.withdrawal(event, view) == "held"
-    expected = (view.rows["a"], view.rows, view.doc, view.graph, "f")
+    expected = (view.rows["a"], view.rows, view.doc, view.graph, "f", view.slug)
     assert seen == [("ready", expected), ("hold", expected)]
     seen.clear()
-    monkeypatch.setattr(readiness, "ready", lambda *args: True)
+    monkeypatch.setattr(readiness, "ready", lambda *args, **kwargs: True)
     assert readiness.withdrawal(event, view) == ""
     assert seen == [("admits", view.rows["a"])]
 

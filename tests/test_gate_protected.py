@@ -13,6 +13,7 @@ import yaml
 
 from scripts import ci_frozen, ci_wiring, gate_protected
 from scripts.ci_lab import expressions
+from tests.ci.lab_wiring import edited_lab_condition
 
 _ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.unit
@@ -1112,7 +1113,7 @@ def test_the_repository_aggregator_rendered_for_the_lab_grades_green() -> None:
     config = json.loads((_ROOT / ci_wiring.CONFIG).read_text())
     actors = json.loads((_ROOT / ci_runner_trust.ACTORS).read_text())
     step = workflows["test.yml"]["jobs"]["gate-required"]["steps"][0]
-    assert step["run"].count(ci_reuse.LAB_VERDICT + _QUEUE_TIER_OPENING) == 1
+    assert step["run"].count(ci_reuse.QUEUE_LAB_VERDICT + _QUEUE_TIER_OPENING) == 1
     assert gate_protected.grade(workflows, config, workflows, config, actors) == []
 
 
@@ -1207,7 +1208,7 @@ def test_a_head_dropping_the_lab_verdict_job_is_red() -> None:
 def test_a_gate_condition_off_its_base_plus_its_exact_lab_clause_is_red(gate: str, edit: Callable[[str], str]) -> None:
     workflows, head, config, actors = _repository_lab_form()
     job = head["test.yml"]["jobs"][gate]
-    job["if"] = edit(job["if"])
+    job["if"] = edited_lab_condition(job, edit)
     assert gate_protected.grade(workflows, config, head, config, actors) == [
         f"The head's {gate} condition differs from its base condition plus its exact lab clause; "
         "the protected branch grades with its own."
@@ -1499,18 +1500,28 @@ def test_the_tests_gate_may_start_requiring_the_postgres_scenario_on_pull_reques
 
 
 @pytest.mark.parametrize("weakened", [False, True])
-def test_the_tests_gate_may_skip_sonar_when_selection_marks_the_pull_request_test_only(weakened):
+def test_the_tests_gate_may_skip_sonar_when_selection_marks_the_pull_request_test_only(weakened: bool) -> None:
     from scripts import ci_reuse
 
     head = {path.name: yaml.safe_load(path.read_text()) for path in (_ROOT / ".github/workflows").glob("*.yml")}
+    gate = head["test.yml"]["jobs"]["gate-required"]
+    steps = gate["steps"]
+    if "sonar-prepare" in gate["needs"]:
+        steps = ci_reuse.sonar_preparation(steps, reverse=True)
+        assert steps is not None
     base = copy.deepcopy(head)
     del base["test.yml"]["jobs"]["select"]["outputs"]["sonar"]
-    step = base["test.yml"]["jobs"]["gate-required"]["steps"][0]
+    base_gate = base["test.yml"]["jobs"]["gate-required"]
+    base_gate["steps"] = copy.deepcopy(steps)
+    step = base_gate["steps"][0]
     for old, new in reversed(ci_reuse.TEST_ONLY_SONAR):
         step["run"] = step["run"].replace(new, old)
-    gate = head["test.yml"]["jobs"]["gate-required"]
-    assert ci_reuse.test_only_sonar(base["test.yml"]["jobs"]["gate-required"]["steps"]) == gate["steps"]
+    assert ci_reuse.test_only_sonar(base_gate["steps"]) == steps
     assert '- (if .select.outputs.sonar == "skip" then ["sonar"] else [] end)' in gate["steps"][0]["run"]
+    if "sonar-prepare" in gate["needs"]:
+        prepared = ci_reuse.sonar_preparation(base_gate["steps"])
+        assert prepared is not None
+        base_gate["steps"] = prepared
     if weakened:
         gate["steps"][0]["run"] = gate["steps"][0]["run"].replace('"skip"', '"skip" or true')
     config = json.loads((_ROOT / ".github/gate-wiring.json").read_text())
@@ -1537,12 +1548,16 @@ def test_the_tests_gate_may_require_ledger_load_when_selection_marks_a_ledger_se
     assert bool(problems) == weakened, problems
 
 
-def test_a_base_skipping_sonar_on_test_only_changes_still_refuses_a_head_that_drops_the_writer_lock():
+def test_a_base_skipping_sonar_on_test_only_changes_still_refuses_a_head_that_drops_the_writer_lock() -> None:
     from scripts import ci_reuse
 
     base = {path.name: yaml.safe_load(path.read_text()) for path in (_ROOT / ".github/workflows").glob("*.yml")}
     gate = base["test.yml"]["jobs"]["gate-required"]
-    assert ci_reuse.TEST_ONLY_SONAR[0][1] in gate["steps"][0]["run"]
+    steps = gate["steps"]
+    if "sonar-prepare" in gate["needs"]:
+        steps = ci_reuse.sonar_preparation(steps, reverse=True)
+        assert steps is not None
+    assert ci_reuse.TEST_ONLY_SONAR[0][1] in steps[0]["run"]
     assert ci_reuse.POSTGRES_REQUIRED[1] in gate["steps"][0]["run"]
     head = copy.deepcopy(base)
     step = head["test.yml"]["jobs"]["gate-required"]["steps"][0]

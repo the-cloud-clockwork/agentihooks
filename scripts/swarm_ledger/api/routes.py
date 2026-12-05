@@ -12,17 +12,25 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from scripts.swarm_ledger import ledger_closed, models, ports, request_metrics
 
-from ..repository import live_rows
+from ..repository import hierarchy, live_rows
 from ..repository.fragments import Fragment, exported, members
 from ..repository.rows import children, encode
-from . import resources, schemas, task_list
+from . import resources, schemas, summary, task_list
 from .errors import APIError
 from .services import Services
 
 WORKSPACE_RE = re.compile(r"tasks/[\w.-]+/workspace")
 FILE_RE = re.compile(r"files/(media|artifacts)/[\w.-]+")
 CONTEXT_RE = re.compile(r"swarm/context/[\w.-]+/[\w.:-]+")
-ORDERS_TOO_LARGE = "The open orders pass the reply limit: read the tasks of one order with focus/<item>"
+PAGED_READ = "agentihooks api --slug {slug} get focus/{target}/tasks"
+ORDERS_TOO_LARGE = "The open orders pass the reply limit: read the tasks of one order with " + PAGED_READ
+FOCUS_TOO_LARGE = (
+    "The focus records pass the reply limit: list them with agentihooks api --slug {slug} get freezes "
+    "and read the tasks of one with " + PAGED_READ
+)
+TARGET_TOO_LARGE = "The tasks under {target} pass the reply limit: read them with " + PAGED_READ
+OPEN_ONLY = "State open pages the open rows of a paged section with offset and limit"
+EXPORT_PATHS = ("export", "swarm/export")
 
 
 def body(handler: object, services: Services) -> dict:
@@ -65,9 +73,21 @@ def dispatch(handler: object, services: Services) -> dict | str | None:
     return ledger_operation(handler, services, slug, path, principal)
 
 
+def task_scoped(path: str, query: dict[str, Any]) -> dict[str, Any]:
+    """The query, refused when it names a task on any read but a plain freezes read."""
+    if "task" in query and (path != "freezes" or query.keys() - {"task"}):
+        raise APIError(400, "schema_invalid", "Only a plain freezes read takes task")
+    return query
+
+
 def ledger_get(handler: object, services: Services, slug: str, path: str) -> dict | None:
-    query = pagination(handler.path)
-    if ("state" in query or "offset" in query or "q" in query) and path not in ledger_closed.COLLECTIONS:
+    query: dict[str, Any] = task_scoped(path, pagination(handler.path))
+    if path.startswith("sections/"):
+        return section_read(services, slug, path.removeprefix("sections/"), query)
+    if query.get("state") == "open":
+        if path not in summary.PAGED or query.keys() & {"q", "cursor"}:
+            raise APIError(400, "schema_invalid", OPEN_ONLY)
+    elif ("state" in query or "offset" in query or "q" in query) and path not in ledger_closed.COLLECTIONS:
         raise APIError(400, "schema_invalid", resources.DONE_ONLY)
     if "targets" in query and (path != "tasks" or query.keys() & {"state", "offset", "q", "cursor", "limit"}):
         raise APIError(400, "schema_invalid", "Only a plain tasks read takes targets")
@@ -81,52 +101,155 @@ def ledger_get(handler: object, services: Services, slug: str, path: str) -> dic
     if CONTEXT_RE.fullmatch(unquote(path)):
         return context_evidence(services, slug, *unquote(path).split("/")[2:])
     if path == "swarm" or path.startswith("swarm/"):
-        return resources.swarm_read(services.swarm.status(slug), path, query)
+        return swarm_read(services, slug, path, query)
     if WORKSPACE_RE.fullmatch(path):
         return workspace(services, slug, path.split("/")[1])
     return ledger_read(services, slug, path, query)
 
 
-def ledger_read(services: Services, slug: str, path: str, query: dict) -> dict:
+def ledger_read(services: Services, slug: str, path: str, query: dict[str, Any]) -> dict[str, Any]:
     if path.split("/")[0] == "hierarchy":
         return resources.hierarchy_read(services.repository, slug, path, query)
+    if path == "freezes" and "task" in query:
+        return freezes_covering(services, slug, query["task"])
     if path.split("/")[0] == "focus":
-        return focus_read(services, slug, path)
+        paged = focus_tasks(services, slug, path, query)
+        return focus_read(services, slug, path) if paged is None else paged
     if path == "orders":
         return orders_read(services, slug)
-    if path == "architecture":
-        from . import architecture
-
-        return architecture.view(os.environ)
+    if path == "summary":
+        data = services.ledger.summary(slug)
+        return {"data": data, "revision": resources.revision(data)}
+    state: object = query.get("state")
+    if state == "open":
+        return open_read(services, slug, path, query)
+    if state == "done":
+        rows = task_list.rows(services.repository, slug)[2] if path == "tasks" else collection(services, slug, path)
+        return resources.closed_page({path: rows}, path, query)
     if path == "tasks" and not query.keys() & {"state", "offset", "q"}:
         return task_list.read(services.repository, slug, query)
     keys = own_rows(path)
-    if keys and not query:
-        return resources.read(services.repository.read(slug, *keys), path)
+    if keys and query.keys() <= {"limit", "cursor"}:
+        return resources.read(services.repository.read(slug, *keys), path, query)
     entry = services.repository.current(slug)
     return resources.read(entry.state, path, query, entry.views)
+
+
+def freezes_covering(services: Services, slug: str, task: str) -> dict[str, Any]:
+    """The freeze and focus records whose target covers one task: a node on its chain or a lane or kind selector
+    matching it, in one reply instead of the whole freezes collection."""
+    state: dict[str, Any] = services.repository.current(slug).state
+    tasks: list[dict[str, Any]] = state.get("tasks") or []
+    found = next((row for row in tasks if row.get("id") == task), None)
+    if found is None:
+        raise APIError(404, "resource_missing", "No such task")
+    graph: dict[str, Any] = hierarchy.project(state)[0]  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    chain = live_rows.ancestry(found, graph)
+    records: list[dict[str, Any]] = state.get("freezes") or []
+    data = [row for row in records if live_rows.covers(row["target"], found, chain)]
+    return {"data": data, "revision": resources.revision(data)}
+
+
+def open_read(services: Services, slug: str, path: str, query: dict[str, Any]) -> dict[str, Any]:
+    if path not in ("plans", "phases", "slices", "tasks"):
+        return resources.open_page(summary.view_rows(path, collection(services, slug, path), set()), query)
+    rows: list[Any] = (
+        task_list.rows(services.repository, slug)[2] if path == "tasks" else collection(services, slug, path)
+    )
+    marks: dict[str, Any] = services.ledger.section(slug, "marks")
+    frozen = set(marks.get("frozen") or [])
+    held = set(marks.get("held") or [])
+    ordered = summary.view_rows(path, rows, frozen)
+    start: int = query.get("offset", 0)
+    stop: int = start + query.get("limit", resources.OPEN_LIMIT)
+    window = [
+        (
+            at,
+            {
+                **row,
+                "marks": {"frozen": f"{path}/{row.get('id')}" in frozen, "held": f"{path}/{row.get('id')}" in held},
+            },
+        )
+        for at, row in ordered[start:stop]
+    ]
+    return resources.open_page([*ordered[:start], *window, *ordered[stop:]], query)
+
+
+def section_read(services: Services, slug: str, name: str, query: dict[str, Any]) -> dict[str, Any]:
+    if name not in summary.PART_READS:
+        raise APIError(404, "resource_missing", "No such ledger section")
+    allowed: set[str] = {"offset", "limit"} if name in (*summary.LIST_PARTS, "marks") else set()
+    if query.keys() - allowed:
+        raise APIError(400, "schema_invalid", "Only list sections take offset and limit")
+    try:
+        data = services.ledger.section(slug, name)
+    except Exception as exc:
+        raise APIError(503, "section_unavailable", f"Section {name} could not be read") from exc
+    if name == "marks":
+        return resources.marks_page(data, query)
+    if name in summary.LIST_PARTS:
+        return resources.section_page(data, query)
+    return {"data": data, "revision": resources.revision(data)}
+
+
+def swarm_read(services: Services, slug: str, path: str, query: dict[str, Any]) -> dict[str, Any]:
+    if path == "swarm":
+        return resources.swarm_read(services.swarm.status(slug), path, query)
+    name = path.removeprefix("swarm/")
+    try:
+        status = services.swarm.part(slug, name)
+    except Exception as exc:
+        raise APIError(503, "section_unavailable", f"Section {name} could not be read") from exc
+    return resources.swarm_read(status, path, query)
+
+
+def collection(services: Services, slug: str, path: str) -> list[Any]:
+    found: dict[str, Any] = services.repository.read(slug, path)
+    return found.get(path) or []
 
 
 def focus_read(services: Services, slug: str, path: str) -> dict[str, Any]:
     """Every focus record, or one target, with the claim gate verdict on each task under it."""
 
     def read(state: dict[str, Any], fix: str) -> Any:
-        return ports.swarm().focus_check.read(state, path, fix, int(time.time() * 1000))
+        return ports.swarm().focus_check.read(state, path, fix, int(time.time() * 1000), slug)
 
-    return judged_reply(services, slug, read, path == "focus")
+    listed = path == "focus"
+    target = "<target>" if listed else path.removeprefix("focus/")
+    too_large = (FOCUS_TOO_LARGE if listed else TARGET_TOO_LARGE).format(slug=slug, target=target)
+    return judged_reply(services, slug, read, listed, too_large)
+
+
+def focus_tasks(services: Services, slug: str, path: str, query: dict[str, Any]) -> dict[str, Any] | None:
+    """The tasks under one focus target that are not done, in pages, at ``focus/<target>/tasks``: the rows, their
+    revision and the cursor every collection pages by. None for a path that names no such list."""
+    focus_check = ports.swarm().focus_check
+    if not path.endswith(focus_check.TASKS):
+        return None
+    state: dict[str, Any] = services.repository.current(slug).state
+    rows: list[dict[str, Any]] | None = focus_check.task_rows(state, path, fix_phase(services, slug), slug)
+    if rows is None:
+        return None
+    revision = resources.revision(rows)
+    return resources.page(rows, revision, query)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
 
 
 def orders_read(services: Services, slug: str) -> dict[str, Any]:
     """Every open operator order with the claim gate verdict on each unfinished task under it."""
-    return judged_reply(services, slug, ports.swarm().order_check.read, True, ORDERS_TOO_LARGE)
+    too_large = ORDERS_TOO_LARGE.format(slug=slug, target="<item>")
+
+    def read(state: dict[str, Any], fix: str) -> Any:
+        return ports.swarm().order_check.read(state, fix, slug)
+
+    return judged_reply(services, slug, read, True, too_large)
 
 
 def judged_reply(
-    services: Services, slug: str, read: Callable[[dict[str, Any], str], Any], listed: bool, too_large: str = ""
+    services: Services, slug: str, read: Callable[[dict[str, Any], str], Any], listed: bool, too_large: str
 ) -> dict[str, Any]:
     """The reply of a read that judges the ledger state under the swarm's fix phase: its data and their revision,
-    an empty cursor when it lists, held to the reply limit under the read's own message when it has one. A read
-    that finds no target answers 404."""
+    an empty cursor when it lists, held to the reply limit under the read's own message, which names the read that
+    fits. A read that finds no target answers 404."""
     state: dict[str, Any] = services.repository.current(slug).state
     found = read(state, fix_phase(services, slug))
     if found is None:
@@ -134,7 +257,7 @@ def judged_reply(
     reply: dict[str, Any] = {"data": found, "revision": resources.revision(found)}
     if listed:
         reply["next_cursor"] = None
-    return resources.bounded(reply, too_large) if too_large else resources.bounded(reply)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    return resources.bounded(reply, too_large)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
 
 
 def fix_phase(services: Services, slug: str) -> str:
@@ -153,6 +276,16 @@ def record_path(path: str) -> bool:
     """Whether path names one record of a record collection, such as `tasks/t1`, which reads its own rows alone."""
     parts = path.split("/")
     return len(parts) == 2 and parts[0] in models.RECORD_COLLECTIONS and bool(parts[1])
+
+
+def export_path(path: str) -> bool:
+    """Whether ``path``, a resource path relative to its ledger with or without a query, names an export."""
+    return urlsplit(path).path in EXPORT_PATHS
+
+
+def ledger_resource(url: str) -> str:
+    """The resource path of a ledger API URL relative to its ledger, without the query."""
+    return urlsplit(url).path.removeprefix("/api/v1/ledgers/").partition("/")[2]
 
 
 def own_rows(path: str) -> tuple[str, ...]:
@@ -271,15 +404,11 @@ def ledger_operation(handler: object, services: Services, slug: str, path: str, 
         return admin.lifecycle(services, principal, slug, payload)
     if path == "swarm/actions":
         return admin.control(services, slug, principal, payload)
-    if path in ("export", "swarm/export"):
+    if export_path(path):
         return export(handler, services, slug, path, payload)
     if path == "operations":
         request_metrics.detailed(operation_kinds(cast(dict[str, Any], payload)))
         return mutations.apply(services, slug, principal, payload, mutations.writer(handler.headers))
-    if path == "architecture/actions":
-        from . import architecture
-
-        return architecture.act(handler, services, slug, principal, payload, os.environ)
     raise APIError(404, "resource_missing", "No such operation resource")
 
 
@@ -484,7 +613,7 @@ def handle(handler: object, services: Services) -> None:
             return None
         if isinstance(result, task_list.Page):
             return handler.send(200, result.text(), "application/json")
-        if not urlsplit(handler.path).path.endswith("/export"):
+        if not export_path(ledger_resource(getattr(handler, "path"))):
             resources.bounded(result)
         status = 200
     except APIError as exc:

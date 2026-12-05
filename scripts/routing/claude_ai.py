@@ -10,7 +10,7 @@ from scripts import aicode_tokens, front_door_route, master_logins, openbao_kv, 
 from scripts import master_claude_login as login
 from scripts.claude_config import claude_home, claude_json
 from scripts.profiles import binding
-from scripts.routing import native_login, reservation
+from scripts.routing import launch_override, native_login, reservation
 
 ROUTE = "claude-ai"
 STORE = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
@@ -112,5 +112,5 @@ def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], repo
         "claude",
         found,
         child,
-        lambda env: os.execvpe(binary, _claude_command(binary, [*login.SETTINGS, *args]), env),
+        lambda env: launch_override.execvpe("claude", _claude_command(binary, [*login.SETTINGS, *args]), env),
     )

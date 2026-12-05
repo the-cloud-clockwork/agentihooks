@@ -1,8 +1,10 @@
 import sys
 import threading
 import time
+from collections.abc import Callable
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -29,7 +31,6 @@ HEIGHT_ROWS = (
     "overlays-box",
     "agents-box",
     "handoff-box",
-    "recovery-box",
     "context-box",
 )
 HANDOFFS = [
@@ -44,6 +45,15 @@ HANDOFFS = [
     }
     for n in range(12)
 ]
+SWARM_ANSWERED = """() => {
+  if (!window.__swarmReads) {
+    window.__swarmReads = {};
+    const main = document.querySelector("script[type=module][src$='/js/main.js']").src;
+    import(new URL("read_state.js", main)).then((reads) => { window.__swarmReads.module = reads; });
+  }
+  const reads = window.__swarmReads.module;
+  return !!reads && reads.readNames("swarm/").every((name) => reads.readFailed(name) || !reads.readPending(name));
+}"""
 
 
 @pytest.fixture(scope="module")
@@ -76,17 +86,19 @@ class Tab:
         self.tab.on("pageerror", lambda error: self.errors.append(str(error)))
         self.open(slug)
 
-    def open(self, slug):
+    def open(self, slug: str) -> None:
         self.tab.goto(f"{self.base}/{slug}#swarm")
         loaded(self.tab)
         self.tab.locator("#swarm-overlays .sw-ovl-row").first.wait_for(timeout=5000)
         self.tab.wait_for_function("() => document.documentElement.dataset.layout === 'ready'", timeout=5000)
+        self.tab.wait_for_function(SWARM_ANSWERED, timeout=15000)
 
-    def reload(self):
+    def reload(self) -> None:
         self.tab.reload()
         loaded(self.tab)
         self.tab.locator("#swarm-overlays .sw-ovl-row").first.wait_for(timeout=5000)
         self.tab.wait_for_function("() => document.documentElement.dataset.layout === 'ready'", timeout=5000)
+        self.tab.wait_for_function(SWARM_ANSWERED, timeout=15000)
 
     def box(self, element_id):
         return self.tab.locator(f"#{element_id}").bounding_box()
@@ -299,6 +311,26 @@ def test_reset_layout_restores_the_defaults_everywhere(visit):
     assert page.tab.locator("#layout-reset").is_disabled()
     page.reload()
     assert page.heights() == pytest.approx(defaults, abs=1)
+
+
+def test_a_tab_measures_only_after_every_slow_swarm_part_read_answered(
+    visit: Callable[..., Tab], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    part = packaged_server.swarm_part
+
+    def slow(slug: str, name: str) -> dict[str, Any]:
+        time.sleep(0.25)
+        return part(slug, name)
+
+    monkeypatch.setattr(packaged_server, "swarm_part", slow)
+    page = visit()
+    opened = page.heights()
+    page.tab.wait_for_function(SWARM_ANSWERED, timeout=15000)
+    assert page.heights() == opened
+    page.reload()
+    reloaded = page.heights()
+    page.tab.wait_for_function(SWARM_ANSWERED, timeout=15000)
+    assert page.heights() == reloaded
 
 
 def test_phone_width_stacks_the_panels_hides_the_handles_and_ignores_saved_sizes(visit):

@@ -1,0 +1,24 @@
+rules:
+  - id: instruction-judge-request-failure
+    languages: [python]
+    severity: ERROR
+    message: Propagate gateway request failures before treating invalid judge answers as empty.
+    paths:
+      include:
+        - /scripts/instruction_register/gateway.py
+        - instruction-judge-request-failure.py
+    patterns:
+      - pattern: |
+          try:
+              ...
+              $ANSWER = _chat(...)
+              ...
+          except ValueError:
+              return ()
+      - pattern-not: |
+          try:
+              ...
+          except RequestError:
+              raise
+          except ValueError:
+              return ()

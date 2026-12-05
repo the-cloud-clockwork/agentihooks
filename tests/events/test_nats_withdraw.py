@@ -4,7 +4,7 @@ from typing import cast
 from unittest.mock import AsyncMock
 
 import pytest
-from nats.js.errors import ServerError
+from nats.js.errors import BadRequestError, ServerError
 
 from scripts.events import nats
 from scripts.events.config import BusConfig, QueuePolicy
@@ -94,5 +94,51 @@ def test_withdraw_tolerates_only_a_missing_message_delete(error_code: int) -> No
                 queue._withdrawn(7, lambda event: True)
             assert raised.value is error
         queue._js.delete_msg.assert_awaited_once_with("queue", 7)
+    finally:
+        queue._loop.close()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("error_code", [10043, 10070])
+def test_withdraw_tolerates_only_a_sequence_already_gone(error_code: int) -> None:
+    error = BadRequestError(code=400, err_code=error_code, description="sequence 7 not found")
+    queue = object.__new__(nats.NatsWorkQueue)
+    queue._stream = "queue"
+    queue._js = AsyncMock()
+    queue._js.get_msg.return_value = nats.api.RawStreamMsg(data=offer("old").encode())
+    queue._js.delete_msg.side_effect = error
+    queue._loop = nats._Loop()
+    try:
+        if error_code == 10043:
+            assert queue._withdrawn(7, lambda event: True) is False
+        else:
+            with pytest.raises(BadRequestError) as raised:
+                queue._withdrawn(7, lambda event: True)
+            assert raised.value is error
+        queue._js.delete_msg.assert_awaited_once_with("queue", 7)
+    finally:
+        queue._loop.close()
+
+
+@pytest.mark.feature("nats-withdraw-gone-sequence")
+def test_withdraw_sweeps_past_a_sequence_already_gone() -> None:
+    gone = BadRequestError(code=400, err_code=10043, description="sequence 6 not found")
+    queue = object.__new__(nats.NatsWorkQueue)
+    queue._stream = "queue"
+    queue._js = AsyncMock()
+    state = nats.api.StreamState(messages=3, bytes=0, first_seq=5, last_seq=7, consumer_count=0)
+    queue._js.stream_info.return_value = nats.api.StreamInfo(config=nats.api.StreamConfig(), state=state)
+    queue._js.get_msg.return_value = nats.api.RawStreamMsg(data=offer("old").encode())
+
+    async def delete_msg(stream: str, sequence: int) -> bool:
+        if sequence == 6:
+            raise gone
+        return True
+
+    queue._js.delete_msg.side_effect = delete_msg
+    queue._loop = nats._Loop()
+    try:
+        assert queue.withdraw(lambda event: True) == 2
+        assert queue._js.delete_msg.await_count == 3
     finally:
         queue._loop.close()

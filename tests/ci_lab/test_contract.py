@@ -21,10 +21,9 @@ EXPECTED_METRICS = {
     "ci_lab_cache_hits_total": ("cache",),
     "ci_lab_cache_misses_total": ("cache",),
     "ci_lab_mirror_age_seconds": (),
+    "ci_lab_node_mirror_age_seconds": ("node",),
     "ci_lab_core_seconds_total": ("class",),
     "ci_lab_heads_graded_total": ("class", "conclusion"),
-    "ci_lab_budget_fraction": (),
-    "ci_lab_class_shed": ("class",),
     "ci_lab_units_redelivered_total": (),
     "ci_lab_units_lost_total": (),
     "ci_lab_units_overdue": (),
@@ -45,10 +44,9 @@ NAMED_CONSTANTS = {
     "CACHE_HITS_TOTAL": "ci_lab_cache_hits_total",
     "CACHE_MISSES_TOTAL": "ci_lab_cache_misses_total",
     "MIRROR_AGE_SECONDS": "ci_lab_mirror_age_seconds",
+    "NODE_MIRROR_AGE_SECONDS": "ci_lab_node_mirror_age_seconds",
     "CORE_SECONDS_TOTAL": "ci_lab_core_seconds_total",
     "HEADS_GRADED_TOTAL": "ci_lab_heads_graded_total",
-    "BUDGET_FRACTION": "ci_lab_budget_fraction",
-    "CLASS_SHED": "ci_lab_class_shed",
     "UNITS_REDELIVERED_TOTAL": "ci_lab_units_redelivered_total",
     "UNITS_LOST_TOTAL": "ci_lab_units_lost_total",
     "UNITS_OVERDUE": "ci_lab_units_overdue",
@@ -77,6 +75,7 @@ WORKER_DESCRIPTION = {
             "CI_LAB_SCHEDULER_URL",
             "CI_LAB_SLOTS",
             "CI_LAB_GIT_MIRROR",
+            "CI_LAB_NODE_NAME",
             "UV_CACHE_DIR",
             "CI_LAB_WORK_ROOT",
             "CI_LAB_MANIFEST",
@@ -105,6 +104,7 @@ ENVIRONMENT_NAMES = (
     "CI_LAB_SCHEDULER_URL",
     "CI_LAB_SLOTS",
     "CI_LAB_GIT_MIRROR",
+    "CI_LAB_NODE_NAME",
     "UV_CACHE_DIR",
     "CI_LAB_WORK_ROOT",
     "CI_LAB_MANIFEST",
@@ -114,6 +114,7 @@ ENVIRONMENT_NAMES = (
     "CI_LAB_MUTATION_BUDGET",
     "CI_LAB_MUTATION_CAP",
     "CI_LAB_REPOSITORY",
+    "CI_LAB_SERVED_REPOSITORIES",
     "AGENTIHOOKS_LAB_REMOTE",
     "AGENTIHOOKS_LAB_REMOTE_TOKEN",
 )
@@ -145,6 +146,7 @@ def test_environment_names() -> None:
     assert contract.SECRET_PREFIX == "CI_LAB_SECRET_"
     assert contract.GITHUB_APP_PREFIX == "GITHUB_APP_"
     assert contract.REDIS_URL == "CI_LAB_REDIS_URL"
+    assert contract.SERVED_REPOSITORIES == "CI_LAB_SERVED_REPOSITORIES"
     assert contract.SCHEDULER_URL == "CI_LAB_SCHEDULER_URL"
     assert contract.SLOTS == "CI_LAB_SLOTS"
     assert contract.GIT_MIRROR == "CI_LAB_GIT_MIRROR"

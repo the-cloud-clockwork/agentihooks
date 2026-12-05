@@ -1,5 +1,6 @@
 import json
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -34,7 +35,13 @@ def make_ledger(claims=()):
         task = {"op": "task_add", "id": f"seed-{n}", "by": "swarm", "task": f"c{n}", "title": "c", "phase": "p1"}
         fields = {"state": state, "claimed_by": by}
         claim = {"op": "task_update", "id": f"claim-{n}", "by": "swarm", "item": f"tasks/c{n}", "fields": fields}
-        core.sync(SLUG, ops=[{**task, "lane": lane, **kind}, claim])
+        core.sync(
+            SLUG,
+            ops=[
+                {"description": "word " * 40 + "\nProof: the stored outcome passes.", **task, "lane": lane, **kind},
+                claim,
+            ],
+        )
 
 
 def add(by, phase="p1"):
@@ -230,7 +237,7 @@ def test_task_add_with_a_dash_mints_the_next_id_and_prints_it(monkeypatch, capsy
 
 
 def test_the_refusal_names_a_task_without_a_state_as_open():
-    ctx = SimpleNamespace(refused=[])
+    ctx: Any = SimpleNamespace(refused=[])
     assert ledger_tasks._add({"tasks": [{"id": "t1", "title": "old"}]}, {"task": "t1", "by": "swarm"}, ctx) is False
     assert ctx.refused == ['task t1 already exists as "old" (open): pick another id, or pass - as the id to mint one']
 

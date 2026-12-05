@@ -13,7 +13,7 @@ from scripts import serena_router_daemon
 from scripts.events.config import BACKEND_ENV, DEFAULT_BACKEND, URL_ENV
 from scripts.events.envelope import Envelope
 from scripts.hive import account_slots, admission, execution_stop, presence, registry, workstation
-from scripts.hive.spoke import Spoke, SpokeConfig
+from scripts.hive.spoke import Committed, Spoke, SpokeConfig
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.swarm import readiness
 from scripts.swarm_v2.runtime.base import SpawnRequest
@@ -60,8 +60,8 @@ class LaneTasks:
             raise RuntimeError("spawn unavailable: serena")
         return SpawnRequest(config, event.data["lane"], admitted["name"], task)
 
-    def reopen(self, event: Envelope) -> None:
-        self._ask("reopen", event)
+    def reopen(self, event: Envelope, refused: str = "") -> None:
+        self._ask("reopen", event, **({"refused": refused} if refused else {}))
 
     def dead_lettered(self, event: Envelope) -> None:
         self._ask("reopen", event, dead=True)
@@ -98,18 +98,20 @@ def fit(store: Any, hive: str) -> Callable[[Envelope], bool]:
     return lambda event: readiness.fits(event, hive, capabilities)
 
 
-def spokes(store, bus, runtime, hive: str, taken: Iterable[str], held: dict) -> list[Spoke]:
+def spokes(store: Any, bus: Any, runtime: Any, hive: str, taken: Iterable[str], held: dict) -> list[Spoke]:
     current = []
+    committed = next((built.committed for built in held.values() if built.committed), None) or Committed()
     for slug in readiness.Source(store).slugs():
         config = store.config(slug)
         for lane in taken:
             if (slug, lane) not in held:
                 tasks = LaneTasks(bus, hive, store.config)
-                spoke_config = SpokeConfig(config, lane, hive, fit=fit(store, hive))
+                spoke_config = SpokeConfig(config, lane, hive, fit=fit(store, hive), committed=committed)
                 held[slug, lane] = Spoke(spoke_config, bus, runtime, tasks, view=lambda: None)
                 queue = readiness.queue_name(slug, lane)
                 print(f"hive spoke for swarm {slug} lane {lane} takes {queue}", file=sys.stderr)
             current.append(held[slug, lane])
+    committed.spokes = current
     return current
 
 
@@ -169,13 +171,13 @@ def _loop(environ: Mapping[str, str]) -> None:
     from scripts.events import factory
     from scripts.events.config import BusConfig
     from scripts.swarm import commands
-    from scripts.swarm.runtime import HerdrRuntime
+    from scripts.swarm.runtime import worker_runtime
     from scripts.swarm.store import connect
     from scripts.swarm_v2.runtime.local import LocalHerdrRuntime
 
     bus = factory.open_bus(replace(BusConfig.from_environ(environ), provision=False))
     try:
-        runtime = LocalHerdrRuntime(HerdrRuntime())
+        runtime = LocalHerdrRuntime(worker_runtime())
         run(connect(), bus, runtime, commands.hive_id(), lanes(environ.get(EXCLUDED_ENV)))
     finally:
         bus.close()

@@ -107,6 +107,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -125,7 +126,15 @@ import watch_ledger  # noqa: E402
 
 from scripts.gates.base import Who
 from scripts.inbox import outbox
-from scripts.swarm_ledger import ledger_phases, ledger_plans, ledger_task_duplicates, ports, storage, workflow_task
+from scripts.swarm_ledger import (
+    ledger_phases,
+    ledger_plans,
+    ledger_task_duplicates,
+    ports,
+    storage,
+    task_branches,
+    workflow_task,
+)
 from scripts.swarm_ledger.repository import postgres
 
 repository = storage.default()
@@ -142,7 +151,16 @@ NOT_HIS = "refused: the quote is not in an operator prompt or answer any master 
 ORDER_USAGE = "order takes ITEM with --quote WORDS or --request ENTRY, and --clear only with --quote WORDS"
 AUTH_FAILURES = collections.Counter()
 SHOW_JSON = functools.partial(json.dumps, indent=1, ensure_ascii=False)
-LEDGER_ITEM = re.compile(r"tasks|freezes|focus|orders|(?:tasks|phases|followups|priorities)/[A-Za-z0-9][A-Za-z0-9._-]*")
+ITEM_ID = "[A-Za-z0-9][A-Za-z0-9._-]*"
+FOCUS_TARGET = f"(?:(?:plans|phases|slices|tasks)/{ITEM_ID}|(?:lane|kind):{ITEM_ID})"
+FOCUS_TASKS = re.compile(f"focus/{FOCUS_TARGET}/tasks")
+LEDGER_ITEM = re.compile(
+    f"tasks|freezes|focus|orders|(?:tasks|phases|followups|priorities)/{ITEM_ID}|focus/{FOCUS_TARGET}(?:/tasks)?"
+)
+ITEM_FORMS = (
+    "tasks/<id>, phases/<id>, followups/<id>, priorities/<id>, focus/<target>, focus/<target>/tasks, "
+    "tasks, freezes, focus or orders"
+)
 OBJECT_FORMS = {
     "proof": (ledger_kinds.PROOF_KEYS, "proof.evidence=E proof.output=O"),
     "contract": (
@@ -150,6 +168,24 @@ OBJECT_FORMS = {
         "contract.must=M contract.check=C",
     ),
 }
+ADD_ONLY_FLAGS: tuple[tuple[str, object, str], ...] = (
+    ("description", "", "use description=TEXT"),
+    ("territory", "", "use territory=AREA,AREA"),
+    ("depends_on", "", "use depends_on=ID,ID"),
+    ("kind", None, "use kind=KIND"),
+    ("must", "", "use contract.must=TEXT"),
+    ("check", "", "use contract.check=TEXT"),
+    ("judge", "", "use contract.judge=TEXT"),
+    ("gain", None, "only task add sets it"),
+    ("workflow", "", "only task add sets it"),
+    ("case", None, "only task add sets it"),
+    ("push", "", "use contract.push=yes"),
+    ("artifact", False, "use artifact=yes"),
+    ("critical", False, "only task add sets it"),
+    ("workstation", False, "use workstation=yes"),
+    ("profile", None, "use profile=NAME"),
+    ("requires_harness", None, "use requires_harness=claude or requires_harness=codex"),
+)
 
 
 def base(slug=""):
@@ -418,7 +454,8 @@ def cmd_tree(args):
 
 
 def cmd_get(args: argparse.Namespace) -> None:
-    print(SHOW_JSON(resource(args.slug, args.item, collection="/" not in args.item)))
+    listed = "/" not in args.item or bool(FOCUS_TASKS.fullmatch(args.item))
+    print(SHOW_JSON(resource(args.slug, args.item, collection=listed)))
 
 
 def cmd_tasks(args):
@@ -514,9 +551,11 @@ def cmd_artifact(args):
     refused(state, fallback="rejected: join the ledger first and name a task it holds")
 
 
-def cmd_publish_plan(args):
+def cmd_publish_plan(args: argparse.Namespace) -> None:
     from scripts.swarm_ledger import plan_ranges
 
+    if args.task:
+        return publish_task_plan(args)
     phases = comma_list(args.phase)
     if not phases:
         sys.exit("publish-plan needs --phase with the ids of the phases the plan fills")
@@ -531,19 +570,12 @@ def cmd_publish_plan(args):
     except ValueError as exc:
         sys.exit(str(exc))
     title = args.title or ledger_publish.title_of(text, phases)
-    stored = {}
-
-    def artifact(path, title):
-        task = os.environ.get("AGENTIHOOKS_SWARM_TASK", "")
-        file = upload_artifact(args.slug, args.name, path, {"task": task, "title": title, "plan": True})
-        stored["add"] = op("artifact_add", args, task=task, title=title, file=file, plan=True)
-        stored["url"] = f"{base()}/artifacts/{args.slug}/{file['id']}"
-        stored["plan"] = ledger_plans.plan_id(file["id"])
-        return stored["url"]
-
+    stored: dict[str, Any] = {}
     try:
         issue_title = ", ".join(phase["title"] for phase in selected)
-        url, where = ledger_publish.publish(args.path, title, args.repo, artifact, issue_title=issue_title)
+        url, where = ledger_publish.publish(
+            args.path, title, args.repo, plan_artifact(args, stored), issue_title=issue_title
+        )
     except ledger_publish.PublishError as exc:
         sys.exit(str(exc))
     ops = [stored["add"], op("plan_add", args, plan=stored["plan"], title=title, artifact=stored["url"], url=url)]
@@ -573,14 +605,82 @@ def cmd_publish_plan(args):
     state = call(args.slug, ops)
     linked = {row.get("url") for row in doc.get("plans", [])} | {phase.get("plan_url") for phase in doc["phases"]}
     if state.get("rejected") and where == "issue" and url not in linked:
-        try:
-            ledger_publish.close_issue(url)
-        except ledger_publish.PublishError as exc:
-            print(exc, file=sys.stderr)
+        withdraw_issue(url)
     refused(state, ops)
     tasks = ledger_plans.resliced(doc["tasks"], call(args.slug)["tasks"])
     reslice = {"tasks": tasks} if any(tasks.values()) else {}
     print(json.dumps({"plan_url": url, "published_to": where, "phases": phases, **reslice}))
+
+
+def plan_artifact(args: argparse.Namespace, stored: dict[str, Any]) -> Callable[[str, str], str]:
+    def artifact(path: str, title: str) -> str:
+        task = os.environ.get("AGENTIHOOKS_SWARM_TASK", "")
+        file = upload_artifact(args.slug, args.name, path, {"task": task, "title": title, "plan": True})
+        stored["add"] = op("artifact_add", args, task=task, title=title, file=file, plan=True)
+        stored["url"] = f"{base()}/artifacts/{args.slug}/{file['id']}"
+        stored["plan"] = ledger_plans.plan_id(file["id"])
+        return stored["url"]
+
+    return artifact
+
+
+def withdraw_issue(url: str) -> None:
+    try:
+        ledger_publish.close_issue(url)
+    except ledger_publish.PublishError as exc:
+        print(exc, file=sys.stderr)
+
+
+def plan_target(slug: str, task_id: str) -> dict[str, Any]:
+    try:
+        task: dict[str, Any] = resource(slug, f"tasks/{task_id}")  # pyright: ignore[reportAssignmentType]
+    except urllib.error.HTTPError as exc:
+        if exc.code != 404:
+            raise
+        sys.exit("publish-plan names an unknown task")
+    if phase := task.get("phase"):
+        sys.exit(
+            f"publish-plan --task takes a task with no phase: task {task_id} is in phase {phase}, use --phase {phase}"
+        )
+    return task
+
+
+def plan_links(slug: str) -> set[str]:
+    rows: list[dict[str, Any]] = resource(slug, "plans", collection=True)  # pyright: ignore[reportAssignmentType]
+    return {str(row.get("url")) for row in rows}
+
+
+def publish_task_plan(args: argparse.Namespace) -> None:
+    from scripts.swarm_ledger import plan_ranges
+
+    target = plan_target(args.slug, args.task)
+    text = Path(args.path).read_text(encoding="utf-8")
+    anchors = [found[1] for _, _, line in plan_ranges.sections(text) if (found := plan_ranges.ANCHOR.fullmatch(line))]
+    if len(anchors) != 1:
+        sys.exit(
+            "publish-plan --task needs exactly one slice marker, <!-- slice: name --> on its own line above the "
+            "task's section"
+        )
+    heading = ledger_publish.HEADING_RE.search(text)
+    title = args.title or (heading[1].strip() if heading else str(target["title"]))
+    stored: dict[str, Any] = {}
+    try:
+        url, where = ledger_publish.publish(
+            args.path, title, args.repo, plan_artifact(args, stored), issue_title=str(target["title"])
+        )
+    except ledger_publish.PublishError as exc:
+        sys.exit(str(exc))
+    fields = {"plan_url": stored["url"], "plan_slice": anchors[0]}
+    ops = [
+        stored["add"],
+        op("plan_add", args, plan=stored["plan"], title=title, artifact=stored["url"], url=url),
+        op("task_update", args, item=f"tasks/{args.task}", fields=fields),
+    ]
+    state = call(args.slug, ops)
+    if state.get("rejected") and where == "issue" and url not in plan_links(args.slug):
+        withdraw_issue(url)
+    refused(state, ops)
+    print(json.dumps({"plan_url": url, "published_to": where, "task": args.task, "plan_slice": anchors[0]}))
 
 
 def cmd_plan(args):
@@ -630,7 +730,7 @@ def with_status(args, **fields):
     return {**fields, "status": args.status} if args.status else fields
 
 
-def cmd_followup(args):
+def cmd_followup(args: argparse.Namespace) -> None:
     if args.action == "add":
         send(
             args,
@@ -638,6 +738,7 @@ def cmd_followup(args):
             list="followups",
             text=args.value,
             **({"needs_operator": True} if args.needs_operator else {}),
+            **({"critical": True} if args.critical else {}),
             **({"not_duplicate": args.not_duplicate} if args.not_duplicate else {}),
             **hive_fields(args),
             **({"task": task} if (task := os.environ.get("AGENTIHOOKS_SWARM_TASK")) else {}),
@@ -709,7 +810,8 @@ def filing(args: argparse.Namespace, kind: str, item: str, fields: dict[str, Any
         return {}
     his_words(args, "order")
     order = op("order_set", args, item=item, quote=args.quote, filing=True)
-    reason = order_refusal(post(args, [op(kind, args, **fields), order]), order)
+    quoted = {"quote": args.quote} if kind == "task_add" else {}
+    reason = order_refusal(post(args, [op(kind, args, **fields, **quoted), order]), order)
     if not reason:
         return {}
     print(f"not ordered: {reason}", file=sys.stderr)
@@ -801,9 +903,7 @@ def _duration(value):
 
 def _ledger_item(value: str) -> str:
     if not LEDGER_ITEM.fullmatch(value):
-        raise argparse.ArgumentTypeError(
-            "name tasks/<id>, phases/<id>, followups/<id>, priorities/<id>, tasks, freezes, focus or orders"
-        )
+        raise argparse.ArgumentTypeError(f"name {ITEM_FORMS}")
     return value
 
 
@@ -840,6 +940,20 @@ def refuse_unset_quote(args: argparse.Namespace) -> None:
         sys.exit(f"task {args.action} takes no --quote: run task set <id> rank=<rank> --quote <his words> after it")
 
 
+def refuse_set_add_flags(args: argparse.Namespace) -> None:
+    """Exit before anything is sent when task set carries a flag only task add reads, naming what to use instead."""
+    refused = [
+        f"--{dest.replace('_', '-')}: {advice}"
+        for dest, default, advice in ADD_ONLY_FLAGS
+        if vars(args).get(dest, default) != default
+    ]
+    if refused:
+        sys.exit(
+            f"task {args.id} was not changed: task set takes FIELD=VALUE pairs, not task add flags; "
+            + "; ".join(refused)
+        )
+
+
 def _add_task(args: argparse.Namespace, title: str, fields: dict[str, Any]) -> dict[str, str]:
     if args.scaffold:
         task = {"id": args.id, "title": title, "description": args.description, "phase": args.phase, **fields}
@@ -873,7 +987,7 @@ def _task_add_fields(args: argparse.Namespace) -> dict[str, Any]:
     contract = {k: getattr(args, k) for k in ("must", "check", "judge", "push") if getattr(args, k)}
     if contract:
         lists["contract"] = contract
-    lists.update((key, True) for key in ("artifact", "follow_up", "workstation") if getattr(args, key))
+    lists.update((key, True) for key in ("artifact", "follow_up", "critical", "workstation") if getattr(args, key))
     options = (
         ("kind", args.kind),
         ("profile", args.profile),
@@ -894,8 +1008,8 @@ def _task_add_fields(args: argparse.Namespace) -> dict[str, Any]:
     return lists
 
 
-def _task_set_fields(values):
-    fields = dict(value.split("=", 1) for value in values if "=" in value)
+def _task_set_fields(values: list[str]) -> dict[str, Any]:
+    fields: dict[str, Any] = dict(value.split("=", 1) for value in values if "=" in value)
     if len(fields) != len(values):
         sys.exit("task set takes FIELD=VALUE pairs")
     for key in (
@@ -924,10 +1038,10 @@ def _task_set_fields(values):
         if not isinstance(fields.get(name, {}), dict):
             sys.exit(f"task set takes {name}=VALUE or {name}.KEY=VALUE pairs, not both")
         fields.setdefault(name, {})[sub] = fields.pop(dotted)
-    return fields
+    return _task_set_objects(fields)
 
 
-def task_branch_fields(args: argparse.Namespace, fields: dict) -> dict:
+def task_branch_fields(args: argparse.Namespace, fields: dict[str, Any]) -> dict[str, Any]:
     if "branch" not in fields:
         return fields
     swarm = ports.swarm()
@@ -936,15 +1050,15 @@ def task_branch_fields(args: argparse.Namespace, fields: dict) -> dict:
     except swarm.store.SwarmError:
         return fields
     task = resource(args.slug, f"tasks/{args.id}")
-    branches = {**task.get("repository_branches", {}), **fields.get("repository_branches", {})}
+    branches = task_branches.set_branch(
+        {**task.get("repository_branches", {}), **fields.get("repository_branches", {})}, repo, fields["branch"]
+    )
     if fields["branch"]:
         branches[repo] = fields["branch"]
-    else:
-        branches.pop(repo, None)
     return {**fields, "repository_branches": branches}
 
 
-def cmd_task(args):
+def cmd_task(args: Any) -> None:
     refuse_unset_quote(args)
     if args.action == "add":
         if args.id == "-":
@@ -958,6 +1072,7 @@ def cmd_task(args):
         send(args, kind, item=f"tasks/{args.id}", **{field: args.values})
         print(json.dumps({"task": args.id, shown: args.values}))
         return
+    refuse_set_add_flags(args)
     fields = _task_set_fields(args.values)
     refuse_plain_objects(fields)
     fields = task_branch_fields(args, fields)
@@ -982,6 +1097,22 @@ def refuse_plain_objects(fields):
             sys.exit(
                 f"task set takes one {name}.KEY=VALUE pair per key among {allowed}, e.g. {example}, not {name}=VALUE"
             )
+
+
+def _task_set_objects(fields: dict[str, Any]) -> dict[str, Any]:
+    for name in set(ledger_tasks.OBJECT_FIELDS).intersection(fields):
+        value = fields[name]
+        if isinstance(value, dict):
+            continue
+        try:
+            decoded = json.loads(value)
+        except json.JSONDecodeError:
+            decoded = None
+        if not isinstance(decoded, dict):
+            refuse_plain_objects({name: value})
+            sys.exit(f"task set takes {name} as a JSON object")
+        fields[name] = decoded
+    return fields
 
 
 def cmd_prompt(args):
@@ -1057,6 +1188,7 @@ def build_parser() -> argparse.ArgumentParser:
     followup.add_argument("value")
     followup.add_argument("--status")
     followup.add_argument("--needs-operator", action="store_true")
+    followup.add_argument("--critical", action="store_true", help="mark the follow up critical")
     followup.add_argument("--hive", help="hive whose master owns the new follow up")
     followup.add_argument(
         "--not-duplicate",
@@ -1084,12 +1216,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub.add_parser(
         "get",
-        help="print one task, phase, follow up or priority, or every task, freeze or focus, through the ledger API",
-    ).add_argument(
-        "item",
-        type=_ledger_item,
-        help="tasks/<id>, phases/<id>, followups/<id>, priorities/<id>, tasks, freezes, focus or orders",
-    )
+        help=(
+            "print one task, phase, follow up, priority or focus target, the tasks of a focus target, "
+            "or every task, freeze or focus, through the ledger API"
+        ),
+    ).add_argument("item", type=_ledger_item, help=ITEM_FORMS)
     tasks = sub.add_parser("tasks", help="list open tasks, one line each, filtered by state, lane or title text")
     for flag in ("--state", "--lane", "--text"):
         tasks.add_argument(flag)
@@ -1144,6 +1275,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--scaffold", action="store_true", help="create the task's work folder now and store it as its workspace"
     )
     task.add_argument("--artifact", action="store_true", help="the operator asked this task for a file to review")
+    task.add_argument("--critical", action="store_true", help="file a critical follow up task without a freeze")
     task.add_argument(
         "--workstation",
         action="store_true",
@@ -1184,7 +1316,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     publish = sub.add_parser("publish-plan")
     publish.add_argument("path")
-    publish.add_argument("--phase", required=True, help="comma separated ids of the phases the plan fills")
+    target = publish.add_mutually_exclusive_group(required=True)
+    target.add_argument("--phase", help="comma separated ids of the phases the plan fills")
+    target.add_argument("--task", help="id of one task with no phase the plan fills; the plan carries one slice marker")
     publish.add_argument("--title", default="", help="default the plan's first heading")
     publish.add_argument("--repo", default="", help="OWNER/NAME for the issue; default the current repo")
     plan = sub.add_parser("plan")

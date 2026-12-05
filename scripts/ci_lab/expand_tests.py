@@ -45,6 +45,13 @@ def _blob(tree: Mapping[str, bytes], path: str) -> str | None:
     return hashlib.sha256(content).hexdigest() if content is not None else None
 
 
+def _cached_blob(tree: Mapping[str, bytes], path: str, cache: dict[str, str | None]) -> str | None:
+    """Return _blob(tree, path), hashing a given path at most once per cache."""
+    if path not in cache:
+        cache[path] = _blob(tree, path)
+    return cache[path]
+
+
 def _text(content: bytes) -> str:
     """Return a source file's text the way the manifest's change reader decodes it."""
     return content.decode(errors="replace")
@@ -82,9 +89,21 @@ def _reached(tree: Mapping[str, bytes], path: str, reached: set[str]) -> set[str
 def _unit_keys(units: Sequence[str], tree: Mapping[str, bytes]) -> list[str | None]:
     """Return the hash of every manifest unit in the tree, None for a unit the tree no longer holds."""
     pairs = [name.split("::") for name in units]
-    sources = {pair[0] for pair in pairs}
-    hashes = {path: dep_manifest.unit_hashes(_text(tree[path])) for path in sources if path in tree}
-    return [hashes.get(path, {}).get(unit) for path, unit in pairs]
+    sources = {path: _text(tree[path]) for path in {pair[0] for pair in pairs} if path in tree}
+    hashes = {path: dep_manifest.unit_hashes(source) for path, source in sources.items()}
+    ambient = {
+        path: {name: hashes[path][name] for name in dep_manifest.ambient_units(source) if name in hashes[path]}
+        for path, source in sources.items()
+    }
+    keys: list[str | None] = []
+    for path, unit in pairs:
+        if unit not in hashes.get(path, {}):
+            keys.append(None)
+            continue
+        parents = dep_manifest.unit_dependencies(unit) - {unit}
+        scoped = {**ambient[path], **{name: hashes[path][name] for name in parents if name in hashes[path]}}
+        keys.append(_digest({"unit": hashes[path][unit], "ambient": scoped}))
+    return keys
 
 
 def broad(record: Mapping[str, Any]) -> bool:
@@ -100,17 +119,20 @@ def fingerprints(
 ) -> dict[str, str]:
     """Return a content key per manifest test over the repository tree it runs against.
 
-    The tree maps every tracked path to its blob content. The invocation is the interpreter and pytest arguments the
-    executor runs, without its slot count. Inputs the manifest does not record, such as the clock, the network and
-    environment variables, are not keyed.
+    The tree maps every tracked path to its blob content, hashed at most once per call. The invocation is the
+    interpreter and pytest arguments the executor runs, without its slot count. Inputs the manifest does not record,
+    such as the clock, the network and environment variables, are not keyed.
     """
+    cache: dict[str, str | None] = {}
     shared = _digest(
         {
             "invocation": list(invocation),
-            "files": {path: _blob(tree, path) for path in dep_manifest.GLOBAL_FILES.union(filter(_shared, tree))},
+            "files": {
+                path: _cached_blob(tree, path, cache) for path in dep_manifest.GLOBAL_FILES.union(filter(_shared, tree))
+            },
         }
     )
-    measured = _digest({path: _blob(tree, path) for path in tree if path.startswith(BROAD_TREES)})
+    measured = _digest({path: _cached_blob(tree, path, cache) for path in tree if path.startswith(BROAD_TREES)})
     names: list[str] = manifest["units"]
     units = _unit_keys(names, tree)
     owns = {dep_manifest.node(test).partition("::")[0] for test in manifest["tests"]}
@@ -122,7 +144,7 @@ def fingerprints(
         found: dict[str, object] = {
             "test": test,
             "shared": shared,
-            "files": {path: _blob(tree, path) for path in {*opened, own, *reached[own]}},
+            "files": {path: _cached_blob(tree, path, cache) for path in {*opened, own, *reached[own]}},
         }
         if broad(record):
             found["tree"] = measured
@@ -162,12 +184,14 @@ def unlisted_units(
     noted: Mapping[str, Sequence[str]] = manifest.get(UNLISTED, {})
     files = sorted(set(paths).intersection(unlisted_modules(manifest, tree)))
     keys = fingerprints({"units": [], "tests": {path: {"files": list(noted.get(path, ()))} for path in files}}, tree)
+    payload = json.dumps({"tests": {}})
     return tuple(
         Unit(
             KIND,
             test_key(TestInputs({path: keys[path]}, {}, PYTEST_INVOCATION, toolchain)),
             (path,),
-            json.dumps({"tests": {}}),
+            payload,
+            hashlib.sha256(payload.encode()).hexdigest(),
         )
         for path in files
     )
@@ -221,9 +245,6 @@ def units(
         outside = {path for test in batch for path in manifest["tests"][test].get("outside", ())}
         opened = {path: blobs[path] for path in outside if path in blobs}
         inputs = TestInputs({test: keys[test] for test in batch}, opened, PYTEST_INVOCATION, toolchain)
-        found.append(
-            Unit(
-                KIND, test_key(inputs), batch, json.dumps({"tests": {test: manifest["tests"][test] for test in batch}})
-            )
-        )
+        payload = json.dumps({"tests": {test: manifest["tests"][test] for test in batch}})
+        found.append(Unit(KIND, test_key(inputs), batch, payload, hashlib.sha256(payload.encode()).hexdigest()))
     return tuple(found)

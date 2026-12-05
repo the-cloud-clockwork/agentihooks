@@ -12,10 +12,24 @@ from scripts.events.config import QueuePolicy
 from scripts.events.dead import dead_letter
 from scripts.events.envelope import Envelope
 from scripts.hive import account_slots, admission, execution_events, headroom, presence
-from scripts.swarm import launch_check, readiness
+from scripts.swarm import capacity, launch_check, offer_quota, readiness
 from scripts.swarm_v2.runtime.base import NamedRuntime, SpawnRequest, Status
 
 ASKED = "asked"
+TRAILING_MS = 60_000
+
+
+class SpawnUnavailable(RuntimeError):
+    """A spawn the runtime refused for want of room or a seat; ``reason`` is the runtime's refusal."""
+
+    def __init__(self, message: str, reason: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+def refusal(error: Exception) -> str:
+    """The runtime refusal a failed spawn carries, empty for any other failure."""
+    return error.reason if isinstance(error, SpawnUnavailable) else ""
 
 
 class Tasks(Protocol):
@@ -23,7 +37,10 @@ class Tasks(Protocol):
         """The task carries admitted execution_id, execution_generation and claim_generation."""
         ...
 
-    def reopen(self, event: Envelope) -> None: ...
+    def reopen(self, event: Envelope, refused: str = "") -> None:
+        """Asks the hub to reopen a task whose launch failed; ``refused`` is the runtime's refusal, which holds the
+        task off this hive until its capacity changes."""
+        ...
 
     def dead_lettered(self, event: Envelope) -> None:
         """Asks the hub to reopen a dead lettered offer, which advances its task's claim generation when no
@@ -42,10 +59,84 @@ class SpokeConfig:
     hive: str
     policy: QueuePolicy = QueuePolicy()
     fit: Callable[[Envelope], bool] = readiness.anywhere
+    accounts: Callable[..., list[capacity.Account]] | None = None
+    room_at_launch: bool = True
+    committed: "Committed | None" = None
 
 
 def claim_key(event: Envelope) -> str:
     return hashlib.sha256(json.dumps([event.swarm, event.key, event.version]).encode()).hexdigest()
+
+
+def _holds(spoke: "Spoke") -> bool:
+    """Whether a sibling spoke holds an offer, true when its pending read fails, after logging the failure."""
+    try:
+        return spoke.holding()
+    except Exception as exc:
+        print(
+            f"hive spoke pending read failed ({type(exc).__name__}: {exc}); counted as one held offer", file=sys.stderr
+        )
+        return True
+
+
+def _pod_shown(measured: dict[str, Any] | None) -> str:
+    """The pod load a launch reading judged and, when the hive's trailing window gave one, that figure and its span."""
+    if measured is None or "pod_load" not in measured:
+        return "no pod load"
+    shown = f"pod load {measured['pod_load']:.2f}"
+    if "pod_load_since" not in measured:
+        return shown
+    seconds = (measured["measured_at"] - measured["pod_load_since"]) / 1000
+    return f"{shown}, trailing {measured['trailing_pod_load']:.2f} over {seconds:.0f} s"
+
+
+class Committed:
+    """What the spokes of one hive have committed that their readings may not show yet: the offers each spoke the hive
+    polls holds between its take and its launch, the clock times of the launches the hive started, and the pod CPU
+    samples every spoke's readings left, which give the pod load over the trailing minute."""
+
+    def __init__(self) -> None:
+        self.spokes: list[Spoke] = []
+        self.launches: list[int] = []
+        self.samples: list[tuple[int, int]] = []
+
+    def held(self, spoke: "Spoke") -> int:
+        """The offers the hive's other spokes hold, taken and not yet launched or given back; a spoke whose pending
+        read fails, such as another swarm's state stream mid migration, counts as holding one."""
+        return sum(1 for other in self.spokes if other is not spoke and _holds(other))
+
+    def since(self, checked: int) -> int:
+        """The launches the hive started at or after a spoke's previous reading."""
+        return sum(1 for launched in self.launches if launched >= checked)
+
+    def pending(self, spoke: "Spoke", take: bool, start: int | None = None) -> int:
+        """What a spoke's reading may not show yet: the launches still starting, those since the start of the trailing
+        window the reading carries or else since the spoke's previous reading, and before a take also the offers the
+        hive's other spokes hold."""
+        return self.since(spoke.checked if start is None else start) + (self.held(spoke) if take else 0)
+
+    def launched(self, at: int) -> None:
+        """Records a launch and drops those every spoke has read since and the trailing minute no longer holds."""
+        oldest = min(min((spoke.checked for spoke in self.spokes), default=at), at - TRAILING_MS)
+        self.launches = [launched for launched in self.launches if launched >= oldest] + [at]
+
+    def trailing(self, measured: dict[str, Any] | None) -> dict[str, Any] | None:
+        """The reading with its pod load raised to the pod load since the newest of the hive's pod CPU samples at least
+        a minute old, or else the oldest one, and the start of that window, which spans more than a minute only when no
+        reading fell inside the last minute; a reading with no pod CPU counter, or with no older sample left once a
+        backward clock or a restarted counter has dropped the samples ahead of it, keeps its own pod load."""
+        if measured is None or "pod_cpu_usec" not in measured:
+            return measured
+        at, usec = measured["measured_at"], measured["pod_cpu_usec"]
+        kept = [sample for sample in self.samples if sample[0] < at and sample[1] <= usec]
+        aged = [sample for sample in kept if at - sample[0] >= TRAILING_MS]
+        self.samples = aged[-1:] + [sample for sample in kept if at - sample[0] < TRAILING_MS] + [(at, usec)]
+        since, base = self.samples[0]
+        if since == at:
+            return measured
+        load = (usec - base) / (1000 * (at - since))
+        own = measured.get("pod_load", load)
+        return {**measured, "pod_load": max(own, load), "trailing_pod_load": load, "pod_load_since": since}
 
 
 class Spoke:
@@ -60,6 +151,8 @@ class Spoke:
         view: Callable[[], readiness.Snapshot] | None = None,
     ) -> None:
         self.config, self.bus, self.runtime, self.tasks = config, bus.for_swarm(config.swarm.slug), runtime, tasks
+        self.committed = config.committed
+        self.checked = 0
         self._previous = None
         self._claimed_seen: tuple[int, int] | None = None
         self.measure = measure or self._measure
@@ -75,6 +168,31 @@ class Spoke:
         if sample is not None:
             self._previous = sample
         return sample
+
+    def holding(self) -> bool:
+        """True while this spoke holds a taken offer it has not launched or given back."""
+        entry = self.bus.state("spoke-pending").get(self._pending_key)
+        return entry is not None and bool(json.loads(entry.value))
+
+    def _room(self, take: bool) -> admission.Room:
+        """The room this spoke's reading allows less, for a spoke sharing its hive's count, the launches still starting
+        and before a take also the offers the hive's other spokes hold, with the pod load judged over the hive's
+        trailing minute; that spoke's reading right before a spawn is logged."""
+        measured: dict[str, Any] | None = self.measure()
+        pending = 0
+        if self.committed:
+            measured = self.committed.trailing(measured)
+            pending = self.committed.pending(self, take, measured.get("pod_load_since") if measured else None)
+        self.checked = self.clock()
+        found = admission.room(measured, pending=pending)
+        if self.committed and not take:
+            swarm, lane = self.config.swarm.slug, self.config.lane
+            print(
+                f"hive spoke for swarm {swarm} lane {lane} launch reading {_pod_shown(measured)}, {pending} launches "
+                f"still starting, room {found.room} ({found.reason}: {found.detail})",
+                file=sys.stderr,
+            )
+        return found
 
     def poll(self, timeout_ms: int = 0) -> str:
         try:
@@ -94,15 +212,18 @@ class Spoke:
         if recovered in ("busy", "uncertain", ASKED):
             return recovered
         heartbeat.check()
-        if admission.room(self.measure()).room < 1:
+        if self._room(take=True).room < 1:
+            return recovered or "held"
+        fit = offer_quota.Fit(self.config.swarm, self.config.lane, self.config.fit, self.config.accounts)
+        if not fit.free():
             return recovered or "held"
         try:
             queue = self.bus.queue(readiness.queue_name(self.config.swarm.slug, self.config.lane), self.config.policy)
-            delivery = readiness.take(queue, self.view, timeout_ms, self.config.fit)
+            delivery = readiness.take(queue, self.view, timeout_ms, fit)
         except Exception:
             return self._failed()
         if delivery is None:
-            return recovered or "empty"
+            return recovered or ("held" if fit.held else "empty")
         try:
             heartbeat.check()
             return self._apply(delivery, heartbeat)
@@ -230,8 +351,8 @@ class Spoke:
         except (admission.Unanswered, admission.Held) as unsettled:
             delivery.nak(self.config.policy.ack_wait_ms)
             return self._unsettled(unsettled, pending_revision)
-        except Exception:
-            self._give_back(event, key, pending_revision, delivery.attempt)
+        except Exception as error:
+            self._give_back(event, key, pending_revision, delivery.attempt, refusal(error))
             raise
         if spawned is None:
             self._clear_pending(pending_revision)
@@ -263,8 +384,8 @@ class Spoke:
             spawned = self._spawn(event, key, revision, heartbeat)
         except (admission.Unanswered, admission.Held) as unsettled:
             return self._unsettled(unsettled, pending_revision)
-        except Exception:
-            self._give_back(event, key, pending_revision, attempt)
+        except Exception as error:
+            self._give_back(event, key, pending_revision, attempt, refusal(error))
             raise
         if spawned is None:
             self._clear_pending(pending_revision)
@@ -284,13 +405,16 @@ class Spoke:
         self._failed()
         return ASKED
 
-    def _give_back(self, event: Envelope, key: str, pending_revision: int, attempt: int) -> None:
+    def _give_back(self, event: Envelope, key: str, pending_revision: int, attempt: int, refused: str) -> None:
         """Asks the hub to reopen an offer whose launch failed and left its claim ready while the offer has deliveries
-        left; the final delivery is dead lettered instead."""
+        left, carrying the runtime's refusal when there is one; the final delivery is dead lettered instead."""
         current = json.loads(self.bus.state("spoke-work").get(key).value)
         if current["state"] == "ready" and attempt < self.config.policy.max_deliver:
             self._clear_pending(pending_revision)
-            self.tasks.reopen(event)
+            if refused:
+                self.tasks.reopen(event, refused)
+            else:
+                self.tasks.reopen(event)
 
     def _report_launch(self, event: Envelope, launch: dict[str, Any] | None) -> None:
         """Reports the stored launch decision to the hub once the started event is out; a refused or slow report is
@@ -325,6 +449,9 @@ class Spoke:
         if request is None:
             claims.update(key, json.dumps({"state": "withdrawn"}).encode(), revision)
             return None
+        if self.config.room_at_launch and (refused := admission.refusal(self._room(take=False))):
+            claims.update(key, json.dumps({"state": "ready"}).encode(), revision)
+            raise SpawnUnavailable(f"spawn refused: {refused}", "")
         intent = json.dumps({"state": "launching", "owner": self.config.hive, "name": request.name}).encode()
         revision = claims.update(key, intent, revision)
         request = replace(
@@ -339,10 +466,13 @@ class Spoke:
         outcome = self.runtime.spawn(request)
         if not outcome.ok:
             claims.update(key, json.dumps({"state": "ready"}).encode(), revision)
-            if outcome.status is not Status.UNAVAILABLE:
-                harness = outcome.value.get("harness", "") if isinstance(outcome.value, dict) else ""
-                self.tasks.failed(event, harness, outcome.detail)
+            if outcome.status is Status.UNAVAILABLE:
+                raise SpawnUnavailable(f"spawn {outcome.status}: {outcome.detail}", outcome.detail)
+            harness = outcome.value.get("harness", "") if isinstance(outcome.value, dict) else ""
+            self.tasks.failed(event, harness, outcome.detail)
             raise RuntimeError(f"spawn {outcome.status}: {outcome.detail}")
+        if self.committed:
+            self.committed.launched(self.clock())
         placed = outcome.value
         started = Envelope(
             id=f"started:{key}",

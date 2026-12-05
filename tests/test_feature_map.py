@@ -3,6 +3,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -747,6 +748,119 @@ def test_a_disabled_mapped_test_fails(mapped_repo: tuple[Path, Path, dict], sour
     assert feature_map.validate(root, path) == 1
 
 
+@pytest.mark.feature("prepush-feature-markers")
+@pytest.mark.parametrize(
+    "source",
+    [
+        'LOGIN = "login"\n@pytest.mark.feature(LOGIN)\ndef test_shared():\n    assert True\n',
+        '@pytest.mark.feature("")\ndef test_shared():\n    assert True\n',
+        '@pytest.mark.feature("login")\nclass TestLogin:\n    def test_shared(self):\n        assert True\n',
+        '@pytest.mark.feature("other")\ndef test_shared():\n    assert True\n',
+        '@pytest.mark.feature("login")\ndef test_moved():\n    assert True\n',
+        '@pytest.mark.feature("login")\ndef test_shared():\n    assert True\n'
+        '@pytest.mark.feature("login")\ndef test_extra():\n    assert True\n',
+        '@pytest.mark.feature("login")\n@pytest.mark.skip\ndef test_shared():\n    assert True\n',
+    ],
+)
+def test_the_file_check_refuses_a_test_file_with_the_verdict_of_the_full_validator(
+    mapped_repo: tuple[Path, Path, dict], monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    root, path, _ = mapped_repo
+    (root / "tests/test_login.py").write_text("import pytest\n" + source)
+    with pytest.raises(ValueError) as full:
+        feature_map.validate(root, path)
+    monkeypatch.setattr(sys, "argv", ["feature_map", "--root", str(root), "--files", "tests/test_login.py"])
+
+    with pytest.raises(ValueError) as files:
+        feature_map.main()
+
+    assert str(files.value) == str(full.value)
+
+
+@pytest.mark.feature("prepush-feature-markers")
+def test_the_file_check_passes_a_quoted_known_id_and_reads_only_the_named_files(
+    mapped_repo: tuple[Path, Path, dict], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root, path, _ = mapped_repo
+    login = root / "tests/test_login.py"
+    login.write_text(login.read_text() + "@pytest.mark.skip\ndef test_later():\n    assert True\n")
+    (root / "tests/test_other.py").write_text(
+        'import pytest\nOTHER = "x"\n@pytest.mark.feature(OTHER)\ndef test_other():\n    assert True\n'
+    )
+    monkeypatch.setattr(sys, "argv", ["feature_map", "--root", str(root), "--files", "tests/test_login.py"])
+
+    feature_map.main()
+
+    assert capsys.readouterr().out == "Feature markers: 2 tests in 1 test files match the feature map\n"
+    with pytest.raises(ValueError, match="^tests/test_other.py::test_other: feature marker requires an id$"):
+        feature_map.validate(root, path)
+
+
+@pytest.mark.feature("prepush-feature-markers")
+def test_the_file_check_refuses_a_deleted_test_file_an_entry_lists_as_the_full_validator_does(
+    mapped_repo: tuple[Path, Path, dict], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, path, _ = mapped_repo
+    (root / "tests/test_login.py").unlink()
+    with pytest.raises(ValueError) as full:
+        feature_map.validate(root, path)
+    monkeypatch.setattr(sys, "argv", ["feature_map", "--root", str(root), "--files", "tests/test_login.py"])
+
+    with pytest.raises(ValueError) as files:
+        feature_map.main()
+
+    assert str(files.value) == str(full.value) == "login: missing behaviour test tests/test_login.py::test_shared"
+
+
+@pytest.mark.feature("prepush-feature-markers")
+@pytest.mark.parametrize(
+    ("behaviour_test", "source", "verdict"),
+    [
+        (None, '@pytest.mark.feature("login")\ndef test_shared():\n    assert True\n', "login: requires tests"),
+        (
+            "tests/test_login.py::TestLogin::test_shared",
+            'class TestLogin:\n    @pytest.mark.feature("other")\n    def test_shared(self):\n        assert True\n',
+            "login: behaviour test requires matching feature marker",
+        ),
+    ],
+)
+def test_the_file_check_reads_the_entry_tests_of_the_file_as_the_full_validator_does(
+    mapped_repo: tuple[Path, Path, dict],
+    monkeypatch: pytest.MonkeyPatch,
+    behaviour_test: str | None,
+    source: str,
+    verdict: str,
+) -> None:
+    root, path, entry = mapped_repo
+    fields = {**entry, "behaviour_test": behaviour_test}
+    _rewrite(path, {key: value for key, value in fields.items() if value is not None})
+    (root / "tests/test_login.py").write_text("import pytest\n" + source)
+    with pytest.raises(ValueError) as full:
+        feature_map.validate(root, path)
+    monkeypatch.setattr(sys, "argv", ["feature_map", "--root", str(root), "--files", "tests/test_login.py"])
+
+    with pytest.raises(ValueError) as files:
+        feature_map.main()
+
+    assert str(files.value) == str(full.value) == verdict
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("prepush-feature-markers")
+def test_the_files_option_checks_one_repository_test_file_in_under_a_second() -> None:
+    root = Path(__file__).resolve().parents[1]
+    env = {key: value for key, value in os.environ.items() if not key.startswith(("COV_CORE_", "COVERAGE_"))}
+    command = [sys.executable, "-m", "scripts.feature_map", "--root", str(root), "--files", "tests/test_feature_map.py"]
+    started = time.perf_counter()
+
+    result = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True, timeout=60, check=False)
+
+    elapsed = time.perf_counter() - started
+    assert result.returncode == 0, result.stderr
+    assert re.fullmatch(r"Feature markers: [1-9]\d* tests in 1 test files match the feature map\n", result.stdout)
+    assert elapsed < 1.0
+
+
 def _base(tmp_path: Path, features: list[dict], retired: list[dict] | tuple[()] = ()) -> Path:
     base = tmp_path / "base-map.json"
     base.write_text(json.dumps({"features": features, "retired": list(retired)}))
@@ -898,6 +1012,73 @@ def test_feature_fragment_filename_must_match_its_id(mapped_repo: tuple[Path, Pa
     (directory / "wrong.json").write_text(json.dumps(entry))
     with pytest.raises(ValueError, match="filename does not match id"):
         feature_map.load(path)
+
+
+@pytest.mark.feature("feature-map-records")
+def test_two_branches_adding_one_record_each_merge_clean_and_both_load(
+    mapped_repo: tuple[Path, Path, dict],
+) -> None:
+    root, path, entry = mapped_repo
+    path.write_text(json.dumps({"features": [entry], "fragments": True}, indent=2) + "\n")
+
+    def git(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["git", *args], cwd=root, text=True, capture_output=True, check=False)
+
+    git("init", "-b", "base")
+    git("config", "user.name", "Feature record proof")
+    git("config", "user.email", "feature-record-proof@example.invalid")
+    git("add", ".")
+    git("commit", "-m", "base")
+    for feature in ("left", "right"):
+        git("checkout", "-b", feature, "base")
+        (root / f"tests/test_{feature}.py").write_text(
+            f'import pytest\n@pytest.mark.feature("{feature}")\ndef test_{feature}():\n    assert True\n'
+        )
+        record = feature_map.entry_path(path, feature)
+        record.parent.mkdir(exist_ok=True)
+        record.write_text(
+            json.dumps(
+                {
+                    "id": feature,
+                    "origin": "inventory",
+                    "behaviour": f"The {feature} branch behaviour.",
+                    "seam": f"The {feature} seam",
+                    "tests": [f"tests/test_{feature}.py::test_{feature}"],
+                }
+            )
+        )
+        git("add", ".")
+        assert git("commit", "-m", feature).returncode == 0
+    git("checkout", "left")
+    merged = git("merge", "--no-edit", "right")
+    assert merged.returncode == 0, merged.stdout + merged.stderr
+    assert "CONFLICT" not in merged.stdout
+    assert [item["id"] for item in feature_map.load(path)["features"]] == ["login", "right", "left"]
+    assert json.loads(path.read_text())["features"] == [entry]
+    assert feature_map.validate(root, path) == 3
+
+
+@pytest.mark.feature("feature-map-records")
+def test_the_repository_feature_map_keeps_new_entries_as_records() -> None:
+    path = Path(__file__).resolve().parents[1] / "feature-map.json"
+    root_entries = json.loads(path.read_text())
+    assert root_entries["fragments"] is True
+    assert "feature-map-records" not in {item["id"] for item in root_entries["features"]}
+    assert feature_map.entry_path(path, "feature-map-records").is_file()
+    loaded = [item["id"] for item in feature_map.load(path)["features"]]
+    assert loaded.count("feature-map-records") == 1
+    assert loaded[: len(root_entries["features"])] == [item["id"] for item in root_entries["features"]]
+
+
+@pytest.mark.feature("feature-map-records")
+def test_record_option_prints_the_record_path_for_a_feature_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["feature_map", "--root", str(tmp_path), "--record", "feature-map-records"])
+    feature_map.main()
+    assert capsys.readouterr().out == (
+        "feature-map.d/fb5a20f7b10513784a7505dda396071a0852753a6f252e6483d1f4c0a02dc59d.json\n"
+    )
 
 
 def _canonical(features: list[dict[str, object]], ending: str) -> str:

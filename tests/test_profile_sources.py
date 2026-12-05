@@ -26,6 +26,7 @@ def _by_source(rows):
     return {row["source"]: row for row in rows}
 
 
+@pytest.mark.feature("instruction-register-gateway-cli")
 def test_claude_render_writes_a_row_per_rule_and_doctrine_file(bundle: Path) -> None:
     from scripts.profiles import render
 
@@ -37,6 +38,7 @@ def test_claude_render_writes_a_row_per_rule_and_doctrine_file(bundle: Path) -> 
         ("rule", "agentihooks-toolbelt.md"),
         ("rule", "code-intelligence.md"),
         ("rule", "delivery-tiers.md"),
+        ("rule", "instructions-register-engine.md"),
         ("rule", "planners-first.md"),
         ("rule", "read-docs.md"),
         ("rule", "recon-before-edit.md"),
@@ -62,6 +64,7 @@ def test_claude_render_writes_a_row_per_rule_and_doctrine_file(bundle: Path) -> 
     assert found["bundle/manifestos/CI.md"]["text"] == "# CI Manifesto"
 
 
+@pytest.mark.feature("instruction-register-gateway-cli")
 def test_codex_render_writes_the_same_rows(bundle: Path) -> None:
     from scripts.profiles import render
 
@@ -70,7 +73,7 @@ def test_codex_render_writes_the_same_rows(bundle: Path) -> None:
     root = render.rendered_root()
     claude = json.loads(sources.path("rb-role", "claude", root).read_text())
     codex = json.loads(sources.path("rb-role", "codex", root).read_text())
-    assert codex == claude and len(codex) == 15
+    assert codex == claude and len(codex) == 16
 
 
 @pytest.mark.parametrize("target", ["claude", "codex"])

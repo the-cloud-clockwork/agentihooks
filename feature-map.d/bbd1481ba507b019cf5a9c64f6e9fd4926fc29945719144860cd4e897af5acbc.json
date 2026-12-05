@@ -1,0 +1,10 @@
+{
+  "id": "sonar-stage-budget-awaits-dev-analysis",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-sonar-after-unit-review-fixes",
+  "behaviour": "The stage budget report waits for the real dev Sonar analysis and the regular Sonar job before reading this attempt\u2019s jobs, preserving its always condition and both analysis budgets.",
+  "seam": "The Tests workflow stage-budget producer dependencies",
+  "tests": [
+    "tests/test_ci_sonar_workflow.py::test_stage_budget_waits_for_the_actual_dev_sonar_analysis"
+  ]
+}

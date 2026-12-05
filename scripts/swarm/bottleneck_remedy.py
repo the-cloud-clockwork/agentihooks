@@ -19,7 +19,8 @@ KEY = "bottleneck-remedies"
 RULE = "bottleneck-remedy"
 URGENT = "urgent"
 HARNESS = ("launch_failure", "quota_hold")
-PINNABLE = ("eng", "ci")
+FIRST_PINNABLE = ("eng", "ci")
+PINNABLE = (*FIRST_PINNABLE, "review")
 HIVE_HARNESS = "claude"
 FIX = "Bottleneck fix for the {label} stage"
 MOVED = "Moved the {lane} lane from {source} to {target} after {targeted}."
@@ -161,13 +162,16 @@ def _move(slug, config, store, stage):
     return dispatcher.Action(RULE, "apply", text, {})
 
 
-def _stuck(stage, lanes):
+def _stuck(stage: Stage, lanes: dict[str, dict[str, Any]]) -> str | None:
     if len(stage.harnesses) == 1:
         return stage.harnesses[0]
     if stage.name != "quota_hold":
         return None
-    pinned = {lanes.get(key, {}).get("agent") for key in PINNABLE} & set(stage.harnesses)
-    return pinned.pop() if len(pinned) == 1 else None
+    for keys in (FIRST_PINNABLE, PINNABLE):
+        pinned = {lanes.get(key, {}).get("agent") for key in keys} & set(stage.harnesses)
+        if pinned:
+            return pinned.pop() if len(pinned) == 1 else None
+    return None
 
 
 def _placeable(store, config, lane, harness):

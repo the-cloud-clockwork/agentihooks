@@ -1,0 +1,6 @@
+{
+  "scripts/seat_brief/__init__.py:scripts.seat_brief.x_fit:66c19118d4a79a2fd527119f4e496b750b9d811016daf7718453e97334abbac0": {
+    "reader": "standards_reader",
+    "reason": "bytes.decode defaults to utf-8, the same codec as the original call."
+  }
+}

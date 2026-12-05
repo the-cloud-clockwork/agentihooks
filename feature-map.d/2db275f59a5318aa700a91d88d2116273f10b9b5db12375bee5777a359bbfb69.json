@@ -1,0 +1,29 @@
+{
+  "id": "swarm-learned-cap",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-learned-cap",
+  "behaviour": "Learning caps active non canon notes per seat and authorized pruning retires excess notes across the swarm while preserving canon and note numbers.",
+  "seam": "SeatMemory.learn and agentihooks swarm learned --prune",
+  "tests": [
+    "tests/swarm/test_learned_cap.py::test_below_cap_preserves_history_and_source_numbers",
+    "tests/swarm/test_learned_cap.py::test_default_cap_retires_the_first_of_201_notes",
+    "tests/swarm/test_learned_cap.py::test_cap_counts_only_active_non_canon_and_keeps_ordinals",
+    "tests/swarm/test_learned_cap.py::test_zero_cap_retires_the_incoming_note_but_keeps_canon",
+    "tests/swarm/test_learned_cap.py::test_prune_covers_historical_seats_once_without_touching_other_swarms",
+    "tests/swarm/test_learned_cap.py::test_prune_refuses_workers_and_unknown_callers_before_writes",
+    "tests/swarm/test_learned_cap.py::test_learning_retries_concurrent_promotion_and_append",
+    "tests/swarm/test_learned_cap.py::test_prune_rejects_note_text_without_writing",
+    "tests/swarm/test_learned_cap.py::test_prune_discovers_unindexed_seats_despite_cached_or_claimed_scans",
+    "tests/swarm/test_learned_cap.py::test_prune_claim_refuses_concurrent_maintenance_without_changes",
+    "tests/swarm/test_learned_cap.py::test_prune_claim_is_held_for_scan_and_released_after_failure",
+    "tests/swarm/test_learned_cap.py::test_direct_prune_retires_oldest_with_timestamp_and_releases_claim",
+    "tests/swarm/test_learned_cap.py::test_expired_prune_owner_keeps_a_replacement_claim",
+    "tests/swarm/test_learned_cap.py::test_prune_command_helper_preserves_counts_and_refusals",
+    "tests/swarm/test_learned_cap.py::test_invalid_cap_is_refused_before_writes",
+    "tests/swarm/test_learned_cap.py::test_learning_refuses_after_bounded_watch_conflicts",
+    "tests/swarm/test_learned_cap.py::test_prune_refuses_listing_and_nondefault_maturity",
+    "tests/swarm/test_learned_cap.py::test_learned_command_reports_invalid_cap",
+    "tests/swarm/test_learned_cap.py::test_learned_command_helper_preserves_note_fields_and_output",
+    "tests/swarm/test_learned_cap.py::test_learned_command_preserves_occupant_timestamp_and_output"
+  ]
+}

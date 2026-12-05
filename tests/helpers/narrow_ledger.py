@@ -41,7 +41,7 @@ class NarrowReads:
         return found
 
     def focus_verdicts(self, slug: str, target: str) -> dict[str, Any] | None:
-        found = focus_check.read(self.document(slug), f"focus/{target}", self.fix, int(time.time() * 1000))
+        found = focus_check.read(self.document(slug), f"focus/{target}", self.fix, int(time.time() * 1000), slug)
         return found if isinstance(found, dict) else None
 
 

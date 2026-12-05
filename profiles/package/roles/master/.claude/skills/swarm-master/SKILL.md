@@ -86,7 +86,17 @@ passes the focus queue.
 
 Focus is the hold for "only this runs": while a focus has open work, every
 seat that cannot work it idles. To keep the operator's batch first while
-other work continues, mark it as his order.
+other work continues, mark it as his order. An operator ordered focus — set
+by him directly or relayed with his verified words — is cleared, displaced
+or re-authored only by his words; the ledger refuses any other write that
+tries. His words count only when he said them after that row was written, in
+a message that carries no row's order. A freeze on anything beneath his
+focus, or on a task his lane or kind focus selects or anything above one,
+needs them too. The queue place is not guarded: `--top` or
+`--bottom` without his words moves his focus and leaves the row his. A
+relayed write whose words verify lands as his order; add `--lock on` and the
+ledger refuses the write when they do not, instead of writing it unlocked;
+`--lock off` writes the row unlocked.
 
 - "Focus only this plan": `agentihooks swarm <slug> focus plans/<id> --only
   --quote "<his words>"` drops every other focus.
@@ -98,20 +108,32 @@ other work continues, mark it as his order.
   runs after the focus queue empties.
 - Focus and unfreeze print the claim gate verdict on every task under the
   target. `NOTHING CLAIMABLE` means no agent starts work from it: fix what the
-  verdicts name or clear the focus before you report it as done.
+  verdicts name, and clear the focus before you report it as done only when
+  it carries no operator order, or his words say to.
 - Every loop, read every focus: `agentihooks api --slug <slug> get focus`. A
-  focus with `claimable` 0 or with `unclaimed_minutes` holds work; clear it or
-  fix what holds its tasks. A `focus unclaimed` finding names a focused,
-  claimable task no agent took for more than three ticks.
+  focus with `claimable` 0 or with `unclaimed_minutes` holds work; fix what
+  holds its tasks. Clear it only when it carries no operator order, or his
+  words say to — an operator ordered focus is never cleared without them. A
+  `focus unclaimed` finding names a focused, claimable task no agent took for
+  more than three ticks. A task whose lane is at or over its ceiling in the
+  tick's quota capacity decision, the live autoscaled ceiling under `auto`
+  scaling, is not counted, so a focused task waiting in a full lane raises no
+  finding.
 
 ## Join
 
+- `agentihooks seat brief` before your first command: it prints your seat's
+  culture, handoff, latest recap, canon notes and newest own notes, in that
+  order, inside a byte budget. A clipped part ends on a line naming the
+  command that prints it whole; the footer counts the notes left out and
+  names `agentihooks seat notes`, which pages them. Done when you have read
+  all five parts and the footer.
 - `agentihooks api --slug <slug> --as <name> join --role orchestrator`, once.
 - Keep `agentihooks ledger watch <slug> --as <name>` running in the
   background for the whole session (a Monitor in Claude Code) and re-arm it
   when it expires. Act on every OPERATOR line, then
   `agentihooks api --slug <slug> --as <name> ack`.
-- Give the operator the page link: `agentihooks swarm <slug> url`.
+- When the operator asks for the page link, answer where he asked with the output of `agentihooks swarm <slug> url`.
 
 ## Recall
 
@@ -128,13 +150,15 @@ The operator's page chat, agent follow ups, questions, blocked and done tasks
 all arrive as inbox items. `agentihooks msg inbox` lists them,
 `agentihooks msg read <id>` shows one.
 
-- Answer and close: `agentihooks msg reply <id> "<text>"`. A reply to the
-  operator shows on the page chat.
+- For a message from ledger chat or a ledger comment, answer first on that same message with `agentihooks msg reply <id> "<text>"`, so the answer shows under his line. It stays under the source comment or chat line.
+- Answer a message typed in the master pane in the pane only; never post it or its answer to the ledger.
+- Keep acknowledgements and completion replies on the originating message or pane.
+- An automated delivery alone never authorizes an operator reply; answer its sender and record operational proof.
+- Close a completed agent item with `agentihooks msg reply <id> "<text>"`.
 - No work needed: `agentihooks msg reply <id> --fyi "<text>"`.
 - Work that went elsewhere: `agentihooks msg close <id> handoff <address>`,
   `agentihooks msg close <id> blocked "<what>"`, `agentihooks msg close <id> cancel "<why>"`.
-- Talk to agents: `agentihooks swarm <slug> say "<text>" --to <agent>`, or
-  `--to eng` and `--to ci` for a whole lane.
+- Talk to agents: `agentihooks msg send <agent> "<text>"`.
 
 ## Master pool
 
@@ -193,8 +217,9 @@ takes the claude ai login and Remote Control.
 - Decide every follow up: turn it into a task, or close it with
   `agentihooks api --slug <slug> --as <name> followup done <id>`; one only
   the operator can decide: `agentihooks api --slug <slug> --as <name> followup flag <id>`.
-- The operator's words typed in your pane go on the ledger as his:
-  `agentihooks api --slug <slug> --as <name> relay <item> "<text>" --quote "<his words>"`.
+- Record an operator decision on its task with
+  `agentihooks api --slug <slug> --as <name> relay <item> "<decision>" --quote "<his words>"`;
+  this records the decision, not a pane message or its answer.
 
 ## Plans you publish
 
@@ -269,9 +294,8 @@ saved mission on one seat, each handing off to the next, until the swarm accepts
 ## Scaling
 
 - Every new swarm starts with automatic scaling, and a master keeps automatic
-  scaling on: each tick the lane ceilings follow free quota seats, host room
-  and ready work, so spare quota becomes agents instead of waiting behind
-  fixed caps.
+  scaling on: each tick the lane ceilings follow host room and ready work, so
+  spare quota becomes agents instead of waiting behind fixed caps.
 - Read agentihooks balance and the autoscale preview,
   `agentihooks swarm <slug> autoscale`, before stating capacity to the
   operator, and quote their figures.

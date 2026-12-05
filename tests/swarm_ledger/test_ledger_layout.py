@@ -123,7 +123,20 @@ def test_an_unreadable_file_reads_as_the_defaults():
 
 def test_the_layout_rows_carry_no_health_row():
     assert "health-box" not in layout.ROWS
-    assert {"quota-box", "hives-box", "agents-box", "handoff-box", "recovery-box", "context-box"} <= set(layout.ROWS)
+    assert {"quota-box", "hives-box", "agents-box", "handoff-box", "context-box"} <= set(layout.ROWS)
+
+
+@pytest.mark.parametrize("row", ["recovery-box", "freeze-box", "architecture-box"])
+def test_a_saved_height_for_a_removed_panel_is_dropped_on_read(row: str) -> None:
+    layout.path().write_text(json.dumps({row: {"height": 240}, "agents-box": {"height": 200}}), encoding="utf-8")
+    assert layout.read() == {"agents-box": {"height": 200}}
+
+
+@pytest.mark.parametrize("row", ["recovery-box", "freeze-box", "architecture-box"])
+def test_a_layout_write_naming_a_removed_panel_is_refused(row: str) -> None:
+    with pytest.raises(ValueError, match=f"unknown row {row}"):
+        layout.write({row: {"height": 240}})
+    assert not layout.path().exists()
 
 
 @pytest.mark.parametrize(

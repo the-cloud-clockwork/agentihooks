@@ -18,6 +18,7 @@ from scripts.ci_lab import expressions, grader
 
 __all__ = [
     "CI_ONLY",
+    "COMMIT_ID_FIELDS",
     "LEASE_FIELDS",
     "RUN_FOLDER",
     "STATIC_JOBS",
@@ -26,10 +27,17 @@ __all__ = [
     "Producer",
     "StaticGate",
     "ci_only",
+    "commit_ids",
     "discover",
+    "gate_commit_ids",
     "main",
 ]
 
+COMMIT_ID_FIELDS: tuple[str, ...] = (
+    "github.sha",
+    "github.event.pull_request.head.sha",
+    "github.event.pull_request.base.sha",
+)
 LEASE_FIELDS: frozenset[str] = frozenset(
     {
         "inputs.base",
@@ -151,12 +159,19 @@ def _scripts(text: str, target: str) -> set[str]:
 
 
 def _commands(run: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Return the gate tools and the Python modules a step's run text names, each sorted.
+
+    A Python command makes its step a gate through its target: a module after -m, a script file, or a script on
+    standard input. A command whose flags hold c, alone or combined as in -Ic, passes inline code and makes no gate,
+    whatever that code imports; a step the lab must grade runs a module, a script file or standard input. Setup
+    commands and the ungated modules make no gate either.
+    """
     parts = [part for part in COMMAND.split(run.replace("\\\n", " ")) if not SETUP_COMMAND.search(part)]
     tools = {tool for tool, pattern in TOOLS.items() if any(pattern.search(part) for part in parts)}
     modules: set[str] = set()
     for match in filter(None, map(PYTHON.match, parts)):
         flags, target = match.group(1).split(), match.group(2)
-        if target not in UNGATED_MODULES:
+        if target not in UNGATED_MODULES and not any("c" in flag for flag in flags):
             modules |= {target} if "-m" in flags else _scripts(run, target)
             tools.add("python")
     return tuple(sorted(tools)), tuple(sorted(modules))
@@ -279,6 +294,20 @@ def discover(
                     raise ValueError(f"{gate.name} names two gate steps")
                 gates[gate.name] = gate
     return tuple(gates.values())
+
+
+def commit_ids(graded_commit: str, head: str, base: str) -> dict[str, str]:
+    """Return the value of each name of COMMIT_ID_FIELDS for a grade: the graded commit when one is named, else
+    head, for github.sha; head for the pull request head sha; base for the pull request base sha."""
+    sha, head_sha, base_sha = COMMIT_ID_FIELDS
+    return {sha: graded_commit or head, head_sha: head, base_sha: base}
+
+
+def gate_commit_ids(gate: StaticGate, graded_commit: str, head: str, base: str) -> dict[str, str]:
+    """Return the commit id values the gate reads, as an ordered mapping restricted to the names of
+    COMMIT_ID_FIELDS it reads; empty for a gate that reads none."""
+    resolved = commit_ids(graded_commit, head, base)
+    return {name: resolved[name] for name in COMMIT_ID_FIELDS if name in gate.reads}
 
 
 def ci_only(workflow_text: str, reusable: Mapping[str, Any] | None = None) -> tuple[CiOnly, ...]:

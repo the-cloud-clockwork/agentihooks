@@ -1,0 +1,6 @@
+{
+  "scripts/seat_brief/__init__.py:scripts.seat_brief.x_build_parser:66becf3d6836cf5a98ad96d305a7ae5d53d05909f80e8ecb05e511430df3cc02": {
+    "reader": "standards_reader",
+    "reason": "The notes subparser page default of 1 always overrides the parent default, and brief, handoff and recap ignore page."
+  }
+}

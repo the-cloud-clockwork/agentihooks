@@ -1,0 +1,22 @@
+{
+  "id": "ledger-stamp-retention",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-meta-stamp-rows-growth",
+  "behaviour": "A full ledger write that changes the ledger and whose revision is a multiple of 1000 drops the meta stamp records of tasks, followups, phases and questions closed (done, state done or out of scope) whose newest stamp is older than seven days, so the stamps map stops growing with every item ever closed. A multiple that the claim shaped narrow task write takes skips that period. A run drops at most 800 stamps, the last expired stamps in map order first, and moves kept stamps from the end of the map into the freed places, and never moves an expired stamp, so only moved stamps change stored position; a run moves at most one kept stamp per dropped stamp, so each write records at most 5000 changed paths and is never recorded as a whole document change, and a host's warm copy takes the moves from those path changes without a whole reload; a backlog drains over later periods. Open items, items closed within the week, items holding a master decision record, top level stamps and the rank and group stamps of closed items are kept, a write that changes nothing drops nothing, and no new meta key is stored.",
+  "seam": "scripts.swarm_ledger.repository.mutation.apply through SQLiteLedgerRepository.apply_ops, and scripts.swarm_ledger.repository.stamp_retention.keep_stamps and expired",
+  "tests": [
+    "tests/swarm_ledger/test_stamp_retention.py::test_a_write_drops_the_stamps_of_items_closed_over_a_week_ago",
+    "tests/swarm_ledger/test_stamp_retention.py::test_only_the_stamps_of_items_closed_over_a_week_ago_are_dropped_and_their_rank_and_group_stay",
+    "tests/swarm_ledger/test_stamp_retention.py::test_an_item_closed_exactly_a_week_ago_keeps_its_stamps_until_a_moment_later",
+    "tests/swarm_ledger/test_stamp_retention.py::test_a_stamp_without_a_time_counts_as_time_zero",
+    "tests/swarm_ledger/test_stamp_retention.py::test_the_prune_runs_only_on_a_revision_that_is_a_multiple_of_its_period",
+    "tests/swarm_ledger/test_stamp_retention.py::test_a_backlog_over_the_cap_drains_from_the_last_stamps_over_later_periods",
+    "tests/swarm_ledger/test_stamp_retention.py::test_a_ledger_without_stamps_records_no_prune",
+    "tests/swarm_ledger/test_stamp_retention.py::test_a_write_that_changes_nothing_drops_no_stamp",
+    "tests/swarm_ledger/test_stamp_retention.py::test_the_narrow_claim_write_drops_no_stamp_and_the_next_full_write_does",
+    "tests/swarm_ledger/test_stamp_retention.py::test_a_closed_item_a_master_decided_keeps_its_owner_for_a_reopen_after_expiry_and_prune",
+    "tests/swarm_ledger/test_stamp_retention.py::test_a_prune_of_over_five_thousand_stamps_writes_several_path_changes_and_never_a_whole_change",
+    "tests/swarm_ledger/test_stamp_retention.py::test_a_second_pass_after_the_move_prunes_only_expired_stamps_and_keeps_every_kept_stamp",
+    "tests/swarm_ledger/test_stamp_retention.py::test_a_prune_that_reaches_the_end_of_the_map_moves_only_kept_stamps"
+  ]
+}
