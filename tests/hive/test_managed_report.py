@@ -190,7 +190,7 @@ def test_a_departed_managed_member_releases_its_record_task_and_slot_within_two_
         repair.poll()
         repair.poll()
 
-        assert member.store.execution_registry.get(SLUG, agent.execution_id).state == "finished"
+        assert member.store.execution_registry.get(SLUG, agent.execution_id).state == "ended"
         assert member.store.claimant(SLUG, agent.task) is None
         assert row["state"] == "open"
         assert row["claimed_by"] == ""
