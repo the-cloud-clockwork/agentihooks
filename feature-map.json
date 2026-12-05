@@ -18111,7 +18111,7 @@
       "id": "ci-deadline-clock-bounds",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-spawn-room-lane-clock",
-      "behaviour": "The wall clock check detects direct and helper collected deadline remaining bounds in real pool lanes, while explicit lane clocks, marked bounds and functional remaining values stay accepted.",
+      "behaviour": "The wall clock check detects direct and helper collected deadline remaining bounds in real pool lanes and in port reads outside pool lanes, while explicit lane clocks, deadlines on an injected clock outside a pool lane, exact values, marked bounds and functional remaining values stay accepted.",
       "seam": "scripts.ci_wall_clock.Timing",
       "tests": [
         "tests/test_ci_wall_clock.py::test_deadline_bounds_follow_the_pool_lane_clock",
@@ -18123,7 +18123,7 @@
       "id": "mutation-stats-timing-report",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-startup-measure",
-      "behaviour": "Mutation statistics timing reports retain complete job boundaries and every part, separate inline and matrix routes and attempts, count a single part inline run without the stats cache as collected from its one of one part line and test run phase line, sum logged internal phase seconds per phase across parts, and expose exclusions and unknown intervals.",
+      "behaviour": "Mutation statistics timing reports retain complete job boundaries and every part, separate inline and matrix routes and attempts, count a single part inline run without the stats cache as collected from its one of one part line and test run phase line, report logged internal phase seconds per phase as the longest part on an inline job with more than one part, whose parts run in parallel inside the collection step so each phase stays within that step, and as the plain sum on every other job, and expose exclusions and unknown intervals.",
       "seam": "scripts.ci_budget.mutation_stats.summarize",
       "tests": [
         "tests/test_ci_mutation_stats_timing.py::test_three_complete_records_keep_every_part_and_group_wall_metrics",
@@ -18152,7 +18152,9 @@
         "tests/test_ci_mutation_stats_timing.py::test_an_unfinished_job_without_a_conclusion_is_explicitly_incomplete",
         "tests/test_ci_mutation_stats_timing.py::test_archive_uses_only_the_matching_root_job_log",
         "tests/test_ci_mutation_stats_timing.py::test_a_single_part_inline_run_without_the_stats_cache_counts_as_collected",
-        "tests/test_ci_mutation_stats_timing.py::test_internal_phase_seconds_sum_every_part_of_the_job",
+        "tests/test_ci_mutation_stats_timing.py::test_inline_phase_seconds_take_the_longest_part_within_the_collection_step",
+        "tests/test_ci_mutation_stats_timing.py::test_inline_phase_seconds_sum_within_a_part_before_the_longest_part",
+        "tests/test_ci_mutation_stats_timing.py::test_single_part_and_matrix_phase_seconds_keep_the_plain_sum",
         "tests/test_ci_mutation_stats_timing.py::test_phase_lines_without_a_test_run_are_not_collection_evidence",
         "tests/test_ci_mutation_stats_timing.py::test_cache_counts_win_over_phase_lines_in_a_cached_run",
         "tests/test_ci_mutation_stats_timing.py::test_phase_lines_count_only_for_a_single_part_inline_run"

@@ -1,0 +1,10 @@
+{
+  "id": "chaos-harness-spoke-seat",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/drill-chaos-local",
+  "behaviour": "The local chaos harness gives its stand in hive spokes an account reader with one free Claude seat and sends every ready offer, first offers and hive loss reopens alike, with the empty quota descriptor of an unrestricted task, so the event offer seat hold admits its offers on a runner with no accounts while an offer without a quota descriptor and a spoke reading the empty runner quota stay held.",
+  "seam": "tests.chaos.hive.spoke_config, tests.chaos.hive.seats and tests.chaos.hive.ready_offer, read through offer_quota.Fit as Spoke.poll builds it",
+  "tests": [
+    "tests/chaos/test_hive.py::test_the_harness_offer_and_seat_reader_pass_the_event_offer_seat_hold"
+  ]
+}
