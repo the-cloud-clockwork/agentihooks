@@ -96,7 +96,7 @@ def test_outage_rules_reach_the_base_graded_scan_and_the_fixture_step() -> None:
     assert 'cp -r .semgrep-incidents "$copy/rules"' in fixture_run
     assert ': > "$copy/.semgrepignore"' in fixture_run
     assert 'cd "$copy"' in fixture_run
-    assert "semgrep test --json rules > report.json || code=$?" in fixture_run
+    assert "semgrep test --json --strict rules > report.json || code=$?" in fixture_run
     assert ".semgrep-incidents/" in (_ROOT / ".semgrepignore").read_text().splitlines()
 
 
@@ -151,7 +151,7 @@ def _run_outage_rules(
         "SEMGREP_EXIT": str(semgrep_exit),
     }
     done = subprocess.run(
-        ["bash", "-euo", "pipefail", "-c", step["run"]], cwd=tmp_path / "repo", env=env, capture_output=True, text=True
+        ["bash", "-e", "-c", step["run"]], cwd=tmp_path / "repo", env=env, capture_output=True, text=True
     )
     calls = tmp_path / "calls"
     return done.returncode, done.stdout + done.stderr, calls.read_text().splitlines() if calls.exists() else []
@@ -173,9 +173,9 @@ def test_the_outage_step_fails_when_a_rule_test_fails_under_a_zero_exit(tmp_path
 
 @pytest.mark.feature("semgrep-outage-rule-tests-guarded")
 def test_the_outage_step_fails_when_a_rule_file_errors(tmp_path: Path) -> None:
-    code, output, _ = _run_outage_rules(tmp_path, _outage_report(passed=("alpha",), errors=("beta",)))
+    code, output, _ = _run_outage_rules(tmp_path, _outage_report(errors=("beta",)))
     assert code != 0, output
-    assert "rules/beta.yml" in output
+    assert 'config_with_errors: {"path": "rules/beta.yml"}' in output
 
 
 @pytest.mark.feature("semgrep-outage-rule-tests-guarded")
@@ -189,8 +189,17 @@ def test_the_outage_step_fails_on_a_fixture_that_pairs_with_no_rule(tmp_path: Pa
 
 @pytest.mark.feature("semgrep-outage-rule-tests-guarded")
 def test_the_outage_step_fails_when_semgrep_fails(tmp_path: Path) -> None:
-    code, output, _ = _run_outage_rules(tmp_path, _outage_report(passed=("alpha",), failed=("beta",)), semgrep_exit=1)
+    code, output, _ = _run_outage_rules(tmp_path, _outage_report(), semgrep_exit=1)
     assert code != 0, output
+    assert "semgrep exited 1" in output
+
+
+@pytest.mark.feature("semgrep-outage-rule-tests-guarded")
+def test_the_outage_step_names_a_rule_file_it_cannot_read(tmp_path: Path) -> None:
+    files = {**OUTAGE_FILES, "gamma.yml": "rules: [\n", "gamma.py": "gamma()\n"}
+    code, output, _ = _run_outage_rules(tmp_path, _outage_report(), files=files)
+    assert code != 0, output
+    assert "rules/gamma.yml: declares no readable rule ids" in output
 
 
 @pytest.mark.feature("semgrep-outage-rule-tests-guarded")
@@ -401,11 +410,12 @@ def test_every_semgrep_test_mode_command_runs_strict() -> None:
         for job_name, job in yaml.safe_load(workflow.read_text())["jobs"].items()
         for step in job.get("steps", [])
         for arguments in SEMGREP_CALL.findall(step.get("run", "").replace("\\\n", " "))
-        if "--test" in arguments.split()
+        if "--test" in arguments.split() or arguments.split()[:1] == ["test"]
     ]
     assert {
         ("semgrep.yml", "scan", "Own rules hold on their fixtures and the code"),
         ("semgrep.yml", "feature-tests", "Operator feature regressions and passing fixtures"),
+        ("semgrep.yml", "feature-tests", "Outage rules fire on their planted faults and pass their clean cases"),
     } <= {call[:3] for call in calls}
     assert [call[:3] for call in calls if "--strict" not in call[3]] == []
 

@@ -234,7 +234,7 @@ jobs:
           : > "$copy/.semgrepignore"
           cd "$copy"
           code=0
-          semgrep test --json rules > report.json || code=$?
+          semgrep test --json --strict rules > report.json || code=$?
           python - "$code" <<'PY'
           import json
           import sys
@@ -253,10 +253,15 @@ jobs:
           checks = {
               (Path(name).resolve(), rule): check
               for name, result in report.get("results", {}).items()
-              for rule, check in result["checks"].items()
+              for rule, check in result.get("checks", {}).items()
           }
-          declared = [(path, rule["id"]) for path in configs for rule in yaml.safe_load(path.read_text())["rules"]]
-          problems = [] if sys.argv[1] == "0" else [f"semgrep test exited {sys.argv[1]}"]
+          problems = [] if sys.argv[1] == "0" else [f"semgrep exited {sys.argv[1]}"]
+          declared = []
+          for path in configs:
+              try:
+                  declared += [(path, rule["id"]) for rule in yaml.safe_load(path.read_text())["rules"]]
+              except (yaml.YAMLError, KeyError, TypeError) as error:
+                  problems.append(f"{path}: declares no readable rule ids: {error!r}")
           for path, rule in declared:
               check = checks.get((path.resolve(), rule))
               if check is None:

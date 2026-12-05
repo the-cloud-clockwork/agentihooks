@@ -10,6 +10,7 @@
     "tests/test_ci_semgrep.py::test_the_outage_step_fails_when_a_rule_file_errors",
     "tests/test_ci_semgrep.py::test_the_outage_step_fails_on_a_fixture_that_pairs_with_no_rule",
     "tests/test_ci_semgrep.py::test_the_outage_step_fails_when_semgrep_fails",
+    "tests/test_ci_semgrep.py::test_the_outage_step_names_a_rule_file_it_cannot_read",
     "tests/test_ci_semgrep.py::test_the_outage_step_passes_and_counts_when_every_rule_test_passes",
     "tests/ci_lab/test_static_gates.py::test_discovery_over_the_real_workflow_keeps_the_outage_rules_step_a_semgrep_gate"
   ]
