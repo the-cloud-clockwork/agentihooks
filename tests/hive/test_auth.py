@@ -16,6 +16,7 @@ import pytest
 from scripts.hive import auth, cli, server
 from scripts.swarm import expert_lineage, store
 from scripts.swarm.keyspace import ROOT
+from tests.swarm.test_merge_queue_priority import unlimited_admission as unlimited_admission
 
 PUBLIC = "redis://hive.example:6380/2"
 COMPLETION_KEYS = (expert_lineage.LINEAGES, expert_lineage.ACTIVE, expert_lineage.PROOFS, expert_lineage.CLOSING)
