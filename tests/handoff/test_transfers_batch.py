@@ -180,7 +180,7 @@ def test_a_seat_taken_while_its_binding_is_written_refuses_the_write(
         return held
 
     monkeypatch.setattr(store.seats, "watch", then_taken)
-    with pytest.raises(SwarmError, match="The transfer changed"):
+    with pytest.raises(SwarmError, match=r"^The transfer changed; retry the command$"):
         transfers.observe(store, "sw", {"sw-new-racing"})
 
     assert transfers.get(store, "sw", row["id"])["binding"] == {"state": "pending"}
