@@ -675,8 +675,11 @@ def _session_models_step(tick: Any, get: Get) -> Any:
     return tick.skip_refused(_session_models, get("slug"), get("store"))
 
 
-def _transfers(tick: Any, get: Get) -> Any:
-    return tick.skip_refused(tick.transfers.observe, get("store"), get("slug"), get("runtime").live_names())
+def _transfers(tick: Any, get: Get) -> list[str]:
+    store, slug = get("store"), get("slug")
+    observed = tick.skip_refused(tick.transfers.observe, store, slug, get("runtime").live_names())
+    pruned = tick.skip_refused(tick.transfers.prune, store, slug, tick.transfers.now_ms())
+    return [*(observed or []), *(pruned or [])]
 
 
 LISTED = budgets.OBSERVED
@@ -708,7 +711,7 @@ STEPS = (
     ),
     CallStep("conversations", "close", _conversations_step, lane=SLOW),
     CallStep("session models", "close", _session_models_step, lane=SLOW),
-    CallStep("handoff transfers", "close", _transfers),
+    CallStep("handoff transfers", "close", _transfers, feature="swarm-handoff-binding"),
 )
 
 for _step in STEPS:
