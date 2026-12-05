@@ -21,11 +21,11 @@ def test_a_write_waits_for_the_reload_before_opening_its_transaction(
 ) -> None:
     repository = store(tmp_path)
     repository.create("ledger", CONTENT)
-    repository.forget("ledger")
+    repository.forget()
     loading, release, writing = threading.Event(), threading.Event(), threading.Event()
     original = sqlite.load
 
-    def blocked(connection: Any, slug: str) -> dict[str, Any]:
+    def blocked(connection: Any, slug: str) -> object:
         loading.set()
         assert release.wait(5)
         return original(connection, slug)
@@ -35,7 +35,7 @@ def test_a_write_waits_for_the_reload_before_opening_its_transaction(
             writing.set()
 
     monkeypatch.setattr(sqlite, "load", blocked)
-    repository.trace = trace
+    monkeypatch.setattr(repository, "trace", trace)
     with ThreadPoolExecutor(max_workers=2) as pool:
         reader = pool.submit(repository.get_document, "ledger")
         assert loading.wait(5)
@@ -114,7 +114,7 @@ def test_an_abandoned_export_keeps_its_completed_reload_for_the_next_caller(
     def adopted(slug: str | None = None) -> None:
         pass
 
-    def blocked(connection: Any, slug: str) -> dict[str, Any]:
+    def blocked(connection: Any, slug: str) -> object:
         owner = postgres.EXPORT.get()
         loads.append(slug)
         owners.append(owner)
