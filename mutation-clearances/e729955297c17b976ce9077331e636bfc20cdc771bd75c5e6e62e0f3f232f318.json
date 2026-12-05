@@ -1,0 +1,6 @@
+{
+  "scripts/ci_mutation/stats_dependencies.py:scripts.ci_mutation.stats_dependencies.x\u01c1StoredStats\u01c1save:ce1a85e6209de7f86f8b1b0a353fc9327b563bd7641567e61cb13341d84d6b05": {
+    "reader": "standards-reader",
+    "reason": "Every repository production caller supplies discovery explicitly. This default string mutation cannot change production identities; ruling scoped to the verified call graph."
+  }
+}

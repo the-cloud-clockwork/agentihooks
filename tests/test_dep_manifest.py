@@ -551,16 +551,324 @@ def test_a_workflow_only_plant_reuses_unrelated_tests_and_a_graded_plant_runs_it
     ]
 
 
-def _recorded_inputs(root: Path, modules: list[str]) -> list[dict]:
+@pytest.mark.feature("mutation-stats-resource-reads")
+@pytest.mark.parametrize("operation", ["stat", "lstat"])
+def test_directory_metadata_avoids_fixture_attribution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    from unittest.mock import Mock
+
+    from tests.dep_inputs import DepInputs
+
+    directory = tmp_path / "nested"
+    directory.mkdir()
+    recorder = DepInputs(tmp_path / "inputs", tmp_path)
+    owners = Mock(wraps=recorder.fixture_owners)
+    monkeypatch.setattr(recorder, "fixture_owners", owners)
+    perform = Mock(wraps=getattr(os, operation))
+    for _ in range(40):
+        assert isinstance(recorder.metadata(perform, directory), os.stat_result)
+    if report := os.environ.get("PROOF_REPORT_DIR"):
+        Path(report).mkdir(parents=True, exist_ok=True)
+        (Path(report) / f"directory-metadata-{operation}.json").write_text(
+            json.dumps({"operations": perform.call_count, "attributions": owners.call_count})
+        )
+    assert perform.call_count == 40
+    assert owners.call_count == 0
+    assert recorder.current[0] == set()
+
+
+@pytest.mark.feature("mutation-stats-resource-reads")
+@pytest.mark.parametrize("operation", ["stat", "lstat", "access"])
+def test_file_metadata_preserves_its_result_and_attribution(tmp_path: Path, operation: str) -> None:
+    from unittest.mock import Mock
+
+    from tests.dep_inputs import DepInputs
+
+    resource = tmp_path / "resource.json"
+    resource.write_text("{}")
+    recorder = DepInputs(tmp_path / "inputs", tmp_path)
+    arguments = (os.R_OK,) if operation == "access" else ()
+    expected = getattr(os, operation)(resource, *arguments)
+    perform = Mock(return_value=expected)
+    assert recorder.metadata(perform, resource, *arguments) is expected
+    perform.assert_called_once_with(resource, *arguments)
+    assert recorder.current[0] == {str(resource)}
+
+
+@pytest.mark.feature("mutation-stats-resource-reads")
+@pytest.mark.parametrize("operation", ["stat", "lstat"])
+def test_failed_metadata_keeps_attribution_and_the_original_exception(tmp_path: Path, operation: str) -> None:
+    from unittest.mock import Mock
+
+    from tests.dep_inputs import DepInputs
+
+    resource = tmp_path / "missing.json"
+    recorder = DepInputs(tmp_path / "inputs", tmp_path)
+    error = FileNotFoundError(operation)
+    perform = Mock(side_effect=error)
+    with pytest.raises(FileNotFoundError) as caught:
+        recorder.metadata(perform, resource)
+    assert caught.value is error
+    perform.assert_called_once_with(resource)
+    assert recorder.current[0] == {str(resource)}
+
+
+@pytest.mark.feature("mutation-stats-resource-reads")
+@pytest.mark.parametrize("operation", ["stat", "lstat"])
+@pytest.mark.parametrize("fails", [False, True])
+def test_directory_descriptor_metadata_keeps_its_escape(tmp_path: Path, operation: str, fails: bool) -> None:
+    from unittest.mock import Mock
+
+    from tests.dep_inputs import DepInputs
+
+    recorder = DepInputs(tmp_path / "inputs", tmp_path)
+    expected = getattr(os, operation)(tmp_path)
+    error = FileNotFoundError(operation)
+    perform = Mock(side_effect=error) if fails else Mock(return_value=expected)
+    if fails:
+        with pytest.raises(FileNotFoundError) as caught:
+            recorder.metadata(perform, "nested", dir_fd=123)
+        assert caught.value is error
+    else:
+        assert recorder.metadata(perform, "nested", dir_fd=123) is expected
+    perform.assert_called_once_with("nested", dir_fd=123)
+    assert {reason[0] for reason in recorder.current[1]} == {"metadata.dir_fd"}
+
+
+@pytest.mark.feature("mutation-stats-resource-reads")
+@pytest.mark.parametrize("operation", ["stat", "lstat", "access"])
+def test_directory_symlink_metadata_preserves_operation_semantics(tmp_path: Path, operation: str) -> None:
+    from unittest.mock import Mock
+
+    from tests.dep_inputs import DepInputs
+
+    directory = tmp_path / "nested"
+    directory.mkdir()
+    link = tmp_path / "linked"
+    link.symlink_to(directory, target_is_directory=True)
+    recorder = DepInputs(tmp_path / "inputs", tmp_path)
+    arguments = (os.R_OK,) if operation == "access" else ()
+    expected = getattr(os, operation)(link, *arguments)
+    perform = Mock(return_value=expected)
+    assert recorder.metadata(perform, link, *arguments) is expected
+    perform.assert_called_once_with(link, *arguments)
+    assert recorder.current[0] == (set() if operation == "stat" else {str(link)})
+
+
+def _recorded_inputs(root: Path, modules: list[str], plugin: str = "tests.dep_inputs") -> list[dict]:
     out = root / "inputs"
-    subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "-p", "tests.dep_inputs", "-p", "no:cacheprovider", *modules],
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", plugin, "-p", "no:cacheprovider", *modules],
         cwd=root,
         env={**os.environ, "PYTHONPATH": str(ROOT), "DEP_INPUTS_DIR": str(out), "PYTEST_ADDOPTS": ""},
-        check=True,
+        check=False,
         capture_output=True,
+        text=True,
     )
+    assert done.returncode == 0, done.stdout + done.stderr
     return [json.loads(line) for report in out.glob("*.jsonl") for line in report.read_text().splitlines()]
+
+
+@pytest.mark.feature("mutation-stats-resource-reads")
+def test_child_audit_registration_does_not_repeat_writes_inside_the_test(tmp_path: Path) -> None:
+    (tmp_path / "feature-map.json").write_text("map")
+    (tmp_path / "test_sample.py").write_text(
+        "from pathlib import Path\nimport subprocess, sys\n"
+        "def test_child(monkeypatch):\n"
+        "    def denied(*args, **kwargs):\n        raise AssertionError('write outside the test')\n"
+        "    monkeypatch.setattr(Path, 'write_text', denied)\n"
+        "    subprocess.run([sys.executable, '-c', \"from pathlib import Path; Path('feature-map.json').read_text()\"], check=True)\n"
+    )
+    rows = _recorded_inputs(tmp_path, ["test_sample.py"])
+    assert rows[0]["files"] == ["feature-map.json"]
+    assert rows[0]["escapes"] is True
+
+
+@pytest.mark.feature("mutation-stats-resource-reads")
+@pytest.mark.parametrize("scope", ["function", "module", "session"])
+def test_fixture_child_registration_runs_outside_application_setup_and_finalizers(tmp_path: Path, scope: str) -> None:
+    (tmp_path / "setup.json").write_text("setup")
+    (tmp_path / "teardown.json").write_text("teardown")
+    (tmp_path / "test_sample.py").write_text(
+        "from pathlib import Path\nimport subprocess, sys, pytest\n"
+        "def guard(event, args):\n"
+        "    if event == 'open' and args[1] and set(str(args[1])) & set('wax'):\n"
+        "        frame = sys._getframe(1)\n"
+        "        while frame is not None:\n"
+        "            if frame.f_code.co_name == 'child':\n"
+        "                raise AssertionError('audit callback wrote inside application code')\n"
+        "            frame = frame.f_back\n"
+        "sys.addaudithook(guard)\n"
+        "def child(resource):\n"
+        "    subprocess.run([sys.executable, '-c', f'from pathlib import Path; Path({resource!r}).read_text()'], check=True)\n"
+        f"@pytest.fixture(scope={scope!r})\n"
+        "def resource():\n    child('setup.json')\n    yield\n    child('teardown.json')\n"
+        "def test_first(resource):\n    pass\n"
+        "def test_second(resource):\n    pass\n"
+        "def test_unrelated():\n    pass\n"
+    )
+    rows = {row["test"]: row for row in _recorded_inputs(tmp_path, ["test_sample.py"])}
+    for name in ("test_first", "test_second"):
+        assert rows[f"test_sample.py::{name}"]["files"] == ["setup.json", "teardown.json"]
+        assert rows[f"test_sample.py::{name}"]["escapes"] is True
+    assert rows["test_sample.py::test_unrelated"]["files"] == []
+    assert rows["test_sample.py::test_unrelated"]["escapes"] is False
+
+
+@pytest.mark.feature("mutation-stats-resource-reads")
+@pytest.mark.parametrize("scope", ["function", "module", "session"])
+def test_fixture_method_patch_does_not_replace_the_recorder_writer(tmp_path: Path, scope: str) -> None:
+    (tmp_path / "feature-map.json").write_text("map")
+    (tmp_path / "test_sample.py").write_text(
+        "from pathlib import Path\nimport subprocess, sys, pytest\n"
+        f"@pytest.fixture(scope={scope!r})\n"
+        "def guarded():\n"
+        "    with pytest.MonkeyPatch.context() as patch:\n"
+        "        def denied(*args, **kwargs):\n            raise AssertionError('application writer called')\n"
+        "        patch.setattr(Path, 'write_text', denied)\n"
+        "        yield\n"
+        "def test_child(guarded):\n"
+        "    subprocess.run([sys.executable, '-c', \"from pathlib import Path; Path('feature-map.json').read_text()\"], check=True)\n"
+        "def test_no_child(guarded):\n    pass\n"
+    )
+    rows = {row["test"]: row for row in _recorded_inputs(tmp_path, ["test_sample.py"])}
+    assert rows["test_sample.py::test_child"]["files"] == ["feature-map.json"]
+    assert rows["test_sample.py::test_no_child"]["files"] == []
+
+
+@pytest.mark.feature("mutation-stats-resource-reads")
+def test_fixture_child_routing_does_not_rewrite_registration_per_fixture(tmp_path: Path) -> None:
+    (tmp_path / "conftest.py").write_text(
+        "import json, sys\nfrom pathlib import Path\n"
+        "writes = []\n"
+        "def audit(event, args):\n"
+        "    if event == 'open' and str(args[0]).endswith('.new') and Path(str(args[0])).parent.name == 'children':\n"
+        "        writes.append(str(args[0]))\n"
+        "sys.addaudithook(audit)\n"
+        "def pytest_sessionfinish():\n    Path('registration-count.json').write_text(json.dumps(len(writes)))\n"
+    )
+    fixtures = "".join(f"@pytest.fixture\ndef resource_{index}():\n    return {index}\n" for index in range(20))
+    arguments = ", ".join(f"resource_{index}" for index in range(20))
+    (tmp_path / "test_sample.py").write_text(
+        "import pytest\n"
+        + fixtures
+        + f"def test_first({arguments}):\n    pass\ndef test_second({arguments}):\n    pass\n"
+    )
+    _recorded_inputs(tmp_path, ["test_sample.py"])
+    writes = json.loads((tmp_path / "registration-count.json").read_text())
+    if report := os.environ.get("PROOF_REPORT_DIR"):
+        Path(report).mkdir(parents=True, exist_ok=True)
+        (Path(report) / "fixture-registration-writes.json").write_text(
+            json.dumps({"nodes": 2, "fixtures": 40, "writes": writes})
+        )
+    assert writes == 4
+
+
+@pytest.mark.feature("mutation-stats-resource-reads")
+@pytest.mark.parametrize("environment", ["inherit", "clean", "bytes"])
+@pytest.mark.parametrize("second_recorder", [False, True])
+def test_cached_fixture_nested_children_keep_their_resource_reads(
+    tmp_path: Path, environment: str, second_recorder: bool
+) -> None:
+    for name in ("setup.json", "teardown.json"):
+        (tmp_path / name).write_text(name)
+    (tmp_path / "child.py").write_text(
+        "import os, subprocess, sys\n"
+        "code = f'from pathlib import Path; Path({sys.argv[1]!r}).read_text()'\n"
+        "subprocess.run([sys.executable, '-c', code], env={'PATH': os.environ['PATH']}, check=True)\n"
+    )
+    if second_recorder:
+        (tmp_path / "conftest.py").write_text(
+            "from pathlib import Path\nfrom tests.dep_inputs import DepInputs\n"
+            "other = DepInputs(Path('other-inputs').resolve(), Path.cwd())\n"
+            "other.follow_children()\n"
+            "other.observe_children()\n"
+            "def pytest_sessionfinish():\n"
+            "    try:\n"
+            "        assert str(Path('setup.json').absolute()) in other.child_reads(other.child_log)\n"
+            "        assert str(Path('teardown.json').absolute()) in other.child_reads(other.child_log)\n"
+            "    finally:\n        other.pytest_unconfigure(None)\n"
+        )
+    child_environment = {
+        "inherit": "None",
+        "clean": "{'PATH': os.environ['PATH']}",
+        "bytes": "{b'PATH': os.fsencode(os.environ['PATH'])}",
+    }[environment]
+    invocation = (
+        "    with subprocess.Popen(command, -1, None, None, None, None, None, True, False, None, environment) as process:\n"
+        "        assert process.wait() == 0\n"
+        if environment == "bytes"
+        else "    subprocess.run(command, env=environment, check=True)\n"
+    )
+    (tmp_path / "test_sample.py").write_text(
+        "import inspect, os, subprocess, sys, pytest\n"
+        "assert 'env' in inspect.signature(subprocess.Popen.__init__).parameters\n"
+        f"def child(name):\n    environment = {child_environment}\n"
+        "    before = None if environment is None else environment.copy()\n"
+        "    command = [sys.executable, 'child.py', name]\n" + invocation + "    assert environment == before\n"
+        "@pytest.fixture(scope='session')\n"
+        "def cached():\n    child('setup.json')\n    yield\n    child('teardown.json')\n"
+        "def test_first(cached):\n    pass\n"
+        "def test_second(cached):\n    pass\n"
+        "def test_unrelated():\n    pass\n"
+    )
+    rows = {row["test"]: row for row in _recorded_inputs(tmp_path, ["test_sample.py"])}
+    resources = {"setup.json", "teardown.json"}
+    for name in ("test_first", "test_second"):
+        assert resources <= set(rows[f"test_sample.py::{name}"]["files"])
+    assert not resources.intersection(rows["test_sample.py::test_unrelated"]["files"])
+
+
+@pytest.mark.feature("mutation-stats-resource-reads")
+def test_cached_fixture_system_children_keep_computed_resource_reads(tmp_path: Path) -> None:
+    (tmp_path / "computed-input.json").write_text("resource")
+    (tmp_path / "test_sample.py").write_text(
+        "import os, shlex, sys, pytest\n"
+        "@pytest.fixture(scope='session')\n"
+        "def cached():\n"
+        "    code = \"from pathlib import Path; Path('computed-' + 'input.json').read_text()\"\n"
+        "    assert os.system(shlex.quote(sys.executable) + ' -c ' + shlex.quote(code)) == 0\n"
+        "def test_first(cached):\n    pass\n"
+        "def test_second(cached):\n    pass\n"
+        "def test_unrelated():\n    pass\n"
+    )
+    rows = {row["test"]: row for row in _recorded_inputs(tmp_path, ["test_sample.py"])}
+    for name in ("test_first", "test_second"):
+        assert "computed-input.json" in rows[f"test_sample.py::{name}"]["files"]
+        assert rows[f"test_sample.py::{name}"]["escapes"] is True
+    assert "computed-input.json" not in rows["test_sample.py::test_unrelated"]["files"]
+
+
+@pytest.mark.feature("mutation-stats-resource-reads")
+@pytest.mark.parametrize("scope", ["function", "module", "session"])
+def test_resource_reads_reach_initial_conftests_and_every_cached_fixture_consumer(tmp_path: Path, scope: str) -> None:
+    from tests.dep_inputs import DepInputs
+
+    (tmp_path / "initial.json").write_text("initial")
+    (tmp_path / "fixture.json").write_text("fixture")
+    (tmp_path / "teardown.json").write_text("teardown")
+    (tmp_path / "feature-map.json").write_text("map")
+    (tmp_path / "conftest.py").write_text(
+        "from pathlib import Path\nimport pytest\n"
+        "INITIAL = Path('initial.json').read_text()\n"
+        f"@pytest.fixture(scope={scope!r})\n"
+        "def shared_resource():\n    yield Path('fixture.json').read_text()\n    assert Path('teardown.json').read_text() == 'teardown'\n"
+    )
+    (tmp_path / "test_sample.py").write_text(
+        "from pathlib import Path\n"
+        "def unused_reader():\n    return Path('feature-map.json').read_text()\n"
+        "def test_first(shared_resource):\n    assert shared_resource == 'fixture'\n"
+        "def test_second(shared_resource):\n    assert shared_resource == 'fixture'\n"
+        "def test_nonreader():\n    assert 1 == 1\n"
+        "def test_reader():\n    assert unused_reader() == 'map'\n"
+    )
+    rows = {row["test"]: row for row in _recorded_inputs(tmp_path, ["test_sample.py"], DepInputs.__module__)}
+    for name in ("test_first", "test_second"):
+        assert rows[f"test_sample.py::{name}"]["files"] == ["fixture.json", "initial.json", "teardown.json"]
+    assert rows["test_sample.py::test_nonreader"]["files"] == ["initial.json"]
+    assert rows["test_sample.py::test_reader"]["files"] == ["feature-map.json", "initial.json"]
+    assert all(not row["escapes"] for row in rows.values())
 
 
 @pytest.mark.parametrize("shared_import", [None, "helper", "test_reader", "dynamic"])
