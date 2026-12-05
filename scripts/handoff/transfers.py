@@ -8,6 +8,9 @@ from scripts.swarm import hash_pages
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 
 LAUNCH_FAILED = "Launch failed"
+PRUNE_AFTER_MS = 7 * 24 * 60 * 60 * 1000
+PRUNE_BATCH = 500
+ENDED = ("live", "absent")
 
 
 def now_ms() -> int:
@@ -268,3 +271,40 @@ def priming(slug: str, transfer: dict[str, Any] | None, *, seated: bool = True) 
     if not seated:
         text += f"\n{transfer['handoff']}"
     return text
+
+
+def _client(store: RedisStore) -> Any:
+    return store.redis  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+
+
+def _expired(row: dict[str, Any], now: int, agents: set[str], named: set[str]) -> bool:
+    binding: dict[str, Any] = row["binding"]
+    return (
+        binding["state"] in ENDED
+        and now - binding["at"] > PRUNE_AFTER_MS
+        and row["id"] not in named
+        and not {row["predecessor"], row["successor"]} & agents
+    )
+
+
+def prune(store: RedisStore, slug: str, now: int) -> list[str]:
+    """Removes from the next scan page of the transfers hash every row whose binding ended over ``PRUNE_AFTER_MS``
+    before ``now``, keeping rows a current agent handed or took over and rows a restore decision names; the scan
+    position carries over to the next call, so successive calls sweep the whole hash one page at a time."""
+    client = _client(store)
+    key, mark = store.key(slug, "transfers"), store.key(slug, "transfers", "prune")
+    cursor, page = client.hscan(key, int(client.get(mark) or 0), count=PRUNE_BATCH)
+    found: list[AgentRecord] = store.agents(slug)  # pyright: ignore[reportUnknownMemberType]
+    restored: list[dict[str, Any]] = store.restored(slug)  # pyright: ignore[reportUnknownMemberType]
+    agents = {agent.name for agent in found}
+    named = {str(entry.get("transfer", "")) for entry in restored}
+    ended = [field for field, raw in page.items() if _expired(json.loads(raw), now, agents, named)][:PRUNE_BATCH]
+    with client.pipeline(transaction=False) as pipe:
+        if ended:
+            pipe.hdel(key, *ended)
+        if cursor:
+            pipe.set(mark, cursor)
+        else:
+            pipe.delete(mark)
+        pipe.execute()
+    return [f"removed {len(ended)} ended handoff transfers"] if ended else []

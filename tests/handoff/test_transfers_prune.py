@@ -13,7 +13,6 @@ pytestmark = pytest.mark.unit
 DOC = "# Handoff v2\n## Next\nCheck the saved proof and verify it passed.\n## Read first\nNone\n"
 DAY = 24 * 60 * 60 * 1000
 NOW = 30 * DAY
-pruning: Any = transfers
 
 
 @pytest.fixture
@@ -81,7 +80,7 @@ def test_prune_removes_rows_whose_binding_ended_past_the_window_and_keeps_every_
     store.put_agent("sw", AgentRecord("sw-held-a", "eng", "t8"))
     store.put_agent("sw", AgentRecord("sw-held-b", "eng", "t8"))
     store.put_restored("sw", [{"name": "sw-gone-b", "transfer": "named"}])
-    edge = NOW - pruning.PRUNE_AFTER_MS
+    edge = NOW - transfers.PRUNE_AFTER_MS
     _put(store, "live", "live", edge - 1)
     _put(store, "absent", "absent", edge - 1)
     kept = {
@@ -94,9 +93,10 @@ def test_prune_removes_rows_whose_binding_ended_past_the_window_and_keeps_every_
         _put(store, "named", "live", 1),
     }
 
-    assert pruning.prune(store, "sw", NOW) == ["removed 2 ended handoff transfers"]
+    assert transfers.prune(store, "sw", NOW) == ["removed 2 ended handoff transfers"]
     assert _ids(store) == kept
-    assert pruning.prune(store, "sw", NOW) == []
+    assert transfers.prune(store, "sw", NOW) == []
+    assert not store.redis.exists(store.key("sw", "transfers", "prune"))
 
 
 @pytest.mark.feature("swarm-handoff-transfer-prune")
@@ -110,7 +110,7 @@ def test_prune_removes_at_most_one_batch_a_call_and_sweeps_the_whole_hash_across
     sizes = [len(_ids(store))]
 
     for _ in range(60):
-        pruning.prune(store, "sw", NOW)
+        transfers.prune(store, "sw", NOW)
         sizes.append(len(_ids(store)))
 
     assert all(before - after <= 4 for before, after in zip(sizes, sizes[1:]))
@@ -125,13 +125,13 @@ def test_prune_makes_the_same_round_trips_however_many_rows_the_hash_holds(
     for number in range(3):
         _put(store, f"small{number}", "live", 1)
     trips = _counted(store, monkeypatch)
-    pruning.prune(store, "sw", NOW)
+    transfers.prune(store, "sw", NOW)
     small = list(trips)
     for number in range(200):
         _put(store, f"large{number:03d}", "live", 1)
     start = len(trips)
 
-    pruning.prune(store, "sw", NOW)
+    transfers.prune(store, "sw", NOW)
 
     assert len(trips) - start == len(small)
     assert ("HGETALL", store.key("sw", "transfers")) not in small + trips[start:]
