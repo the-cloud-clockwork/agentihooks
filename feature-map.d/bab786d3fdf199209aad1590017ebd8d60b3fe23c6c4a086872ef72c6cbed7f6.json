@@ -1,0 +1,13 @@
+{
+  "id": "dispatcher-group-bounded",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-dispatcher-group-bounded",
+  "behaviour": "The dispatcher group step pairs each lead only with the pool tasks near it, found through one index built per pass, yields the same groups in the same rank order as the full pairing, normalises each territory entry once per pass, and stops reading candidates once the per tick limit of groups absent from the groupings hash is reached.",
+  "seam": "scripts.swarm.grouping.candidates and scripts.swarm.grouping.group_pass",
+  "tests": [
+    "tests/swarm/test_grouping.py::test_candidates_match_the_full_pairing_on_a_synthetic_ledger",
+    "tests/swarm/test_grouping.py::test_candidates_normalise_each_territory_entry_once",
+    "tests/swarm/test_grouping.py::test_the_first_group_pairs_only_its_lead_with_its_neighbours",
+    "tests/swarm/test_grouping.py::test_group_pass_reads_no_group_past_the_third_fresh_one"
+  ]
+}
