@@ -51,7 +51,7 @@ jobs:
         - case: before
           engine: 9a90ecb410c94334801c7b820109ca108a8f328d
         - case: after
-          engine: ee2ad298116e8b90e53b9181281f7ba5736a5a05
+          engine: b8c3fbd515bb97627fa2c9b7b7de6d0669e7caff
     steps:
     - uses: actions/checkout@v4
     - uses: actions/checkout@v4
