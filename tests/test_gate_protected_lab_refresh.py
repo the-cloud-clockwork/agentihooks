@@ -15,6 +15,10 @@ CURRENT_NEEDS = "${{ steps.current-lab-verdict.outputs.needs || toJSON(needs) }}
 
 def _forms() -> tuple[dict[str, Any], dict[str, Any], ci_wiring.Wiring, dict[str, Any]]:
     base = ci_wiring.load(ROOT)
+    job = base["test.yml"]["jobs"]["gate-required"]
+    aggregate = next(step for step in job["steps"] if step.get("name") == "Require every gate to succeed")
+    aggregate["env"]["NEEDS"] = "${{ toJSON(needs) }}"
+    job["steps"] = [aggregate]
     head = copy.deepcopy(base)
     config = json.loads((ROOT / ci_wiring.CONFIG).read_text())
     actors = json.loads((ROOT / ci_runner_trust.ACTORS).read_text())
