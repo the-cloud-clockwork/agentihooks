@@ -121,13 +121,16 @@ def history(store: Any, slug: str, stream: str, limit: int) -> list[dict[str, An
 
 
 def round_trips(steps: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Return the median and most Redis round trips of each step name over the ``steps`` rows that carry a count,
-    sorted by name."""
+    """Return the upper median and most Redis round trips of each step name over the ``steps`` rows that carry a
+    count, sorted by name; the upper median keeps the median a count of round trips one step really made."""
     counted: dict[str, list[int]] = defaultdict(list)
     for row in steps:
         if "redis_trips" in row:
             counted[row["step"]].append(row["redis_trips"])
-    return [{"step": name, "median": median_high(trips), "most": max(trips)} for name, trips in sorted(counted.items())]
+    return [
+        {"step": name, "upper_median": median_high(trips), "most": max(trips)}
+        for name, trips in sorted(counted.items())
+    ]
 
 
 def read(store: Any, slug: str, passes: int) -> dict[str, Any]:
@@ -175,9 +178,9 @@ def command(store: Any, args: argparse.Namespace) -> None:
         print(f"{row['step']}  {seconds(row['median_s'])}  {seconds(row['max_s'])}")
     trips = report.get("round_trips", [])
     if trips:
-        print("Step  Round trips median  Round trips most")
+        print("Step  Round trips upper median  Round trips most")
     for row in trips:
-        print(f"{row['step']}  {row['median']}  {row['most']}")
+        print(f"{row['step']}  {row['upper_median']}  {row['most']}")
     print("CPU share uses summed own and reaped child CPU of retained steps, excluding the whole pass.")
     errors = report.get("pass_errors", [])
     print(f"Pass errors, newest first: {len(errors)}")
