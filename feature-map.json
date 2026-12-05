@@ -4684,6 +4684,7 @@
         "tests/swarm/test_controller_live_names.py::test_step_threads_of_one_pass_record_one_listing",
         "tests/swarm/test_controller_live_names.py::test_a_listing_after_an_agent_change_records_again",
         "tests/swarm/test_controller_live_names.py::test_a_listing_outside_a_pass_records_nothing",
+        "tests/swarm/test_controller_live_names.py::test_a_failed_listing_records_its_error_and_the_next_read_lists_again",
         "tests/swarm/tick_scenarios/test_characterisation.py::test_running_pass_lists_live_names_once_plus_once_per_launch"
       ]
     },

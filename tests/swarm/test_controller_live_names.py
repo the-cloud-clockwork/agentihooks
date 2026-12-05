@@ -232,3 +232,39 @@ def test_a_listing_outside_a_pass_records_nothing() -> None:
         wrapped.live_names()
     assert runtime.listings == 2
     assert listing_records(store) == []
+
+
+class FailingOnce(Listing):
+    def __init__(self) -> None:
+        super().__init__()
+        self.failing = True
+
+    def live_names(self) -> set[str]:
+        if self.failing:
+            self.failing = False
+            self.listings += 1
+            raise RuntimeError("listing failed")
+        return super().live_names()
+
+
+@pytest.mark.feature("fenced-live-names-listing")
+def test_a_failed_listing_records_its_error_and_the_next_read_lists_again(in_pass: Any) -> None:
+    runtime, store = FailingOnce(), recording_store()
+    wrapped = fenced(runtime)
+    reported: list[str] = []
+    with (
+        timing.tick("sw", store),
+        timing.on_failure(lambda step, error: reported.append(step)),
+        timing.pass_record(store, "sw"),
+    ):
+        with pytest.raises(RuntimeError, match="^listing failed$"):
+            on_step_thread(wrapped.live_names)
+        assert on_step_thread(wrapped.live_names) == {"engineer@a1b2c3-0001"}
+    assert runtime.listings == 2
+    [opened] = pass_ids(store)
+    assert [(row["pass_id"], row["outcome"]) for row in listing_records(store)] == [
+        (opened, "error"),
+        (opened, "success"),
+    ]
+    assert stream(store, "tick:passes")[0]["failed_steps"] == [controller.LISTING]
+    assert reported == []
