@@ -18,6 +18,8 @@ LINTED = ("hooks/", "scripts/", "tests/")
 ALLOWLIST = "tests/SIZE_ALLOWLIST.json"
 GRADER = "scripts/size_limits.py"
 TYPE_GRADER = "scripts/type_gate.py"
+FEATURE_MAP = "feature-map.json"
+FEATURE_GRADER = "scripts/feature_map.py"
 FRAGMENTS = "changelog.d"
 FRAGMENT_GRADER = "scripts/ci_changelog_fragments.py"
 FRAGMENT_STEP = "changelog fragments"
@@ -229,10 +231,24 @@ def _lint_steps(root: Path) -> list[tuple[str, list[str]]]:
     ]
 
 
+def _feature_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
+    """Return the feature marker step over the test files added, changed, renamed or deleted since the merge base, or
+    none when no test file changed or the repository holds no feature map and validator to check them against."""
+    if not (root / FEATURE_MAP).is_file() or not (root / FEATURE_GRADER).is_file():
+        return []
+    from scripts.feature_map import is_test_file
+
+    touched = _git(root, "diff", "--name-only", "--no-renames", f"{base}...HEAD").splitlines()
+    if not (names := [name for name in touched if is_test_file(name)]):
+        return []
+    return [("feature markers", [sys.executable, "-m", "scripts.feature_map", "--root", str(root), "--files", *names])]
+
+
 def plan(root: Path, base: str, grade: Path, branch: str = "") -> list[tuple[str, list[str]]]:
     merge_base = _git(root, "merge-base", base, "HEAD")
     python = sys.executable
     steps = _lint_steps(root)
+    steps.extend(_feature_step(root, base))
     steps.extend(_size_step(root, merge_base, grade))
     steps.extend(_comment_step(root, merge_base, grade))
     steps.extend(_fragment_step(root, base, merge_base, grade, branch))
