@@ -20,7 +20,7 @@ from tests.swarm.test_tick import tasks
 MINUTE = 60_000
 NOW = 10 * MINUTE
 OUTAGE = [["provider", MINUTE]]
-ROUND_TRIPS = 10
+ROUND_TRIPS = 12
 
 
 @pytest.fixture(autouse=True)
