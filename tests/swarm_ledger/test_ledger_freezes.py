@@ -9,10 +9,12 @@ import pytest
 
 from hooks.context import operator_words
 from scripts.swarm import troubleshooting_crew
+from scripts.swarm.freeze import held
 from scripts.swarm_ledger import ledger_core as core
 from scripts.swarm_ledger import ledger_enhancement, ledger_freezes, ledger_relay, ledger_tasks, new_ledger
 from scripts.swarm_ledger.api import resources, schemas
 from scripts.swarm_ledger.repository import rows
+from scripts.swarm_ledger.repository.hierarchy import project
 from tests.swarm_ledger import legacy_page
 
 SLUG = "freeze-records"
@@ -1219,3 +1221,73 @@ def test_his_fresh_words_let_a_master_rewrite_his_locked_focus_when_it_moves() -
     assert rejected == []
     (row,) = state["freezes"]
     assert (row["by"], row["reason"], row["locked"], row["quote"]) == (MASTER, "release", True, "Move plan a up")
+
+
+def add_plan_task(task: str, **fields: Any) -> None:
+    _, rejected = write("task_add", by="swarm", task=task, title="Plan the work", lane="plan", kind="plan", **fields)
+    assert rejected == []
+
+
+@pytest.mark.feature("swarm-plan-task-focus-stored-on-planned-work")
+def test_a_focus_on_a_phase_plan_task_is_stored_on_its_phase_and_holds_the_tasks_its_planner_adds() -> None:
+    add_plan_task("plan-p2", phase="p2")
+    freeze("tasks/t1", verb="focus", by=MASTER)
+    state, rejected = freeze("tasks/plan-p2", verb="focus", by=MASTER)
+    assert rejected == []
+    assert targets(state) == [("focus", "tasks/t1"), ("focus", "phases/p2")]
+    assert event_of(state)["target"] == "phases/p2"
+    state, rejected = write("task_add", by="planner", task="t3", title="Sliced work", lane="eng", phase="p2")
+    assert rejected == []
+    done = {**state, "tasks": [{**t, "state": "done"} if t["id"] == "plan-p2" else t for t in state["tasks"]]}
+    graph = project(done)[0]
+    assert [t["id"] for t in done["tasks"] if t["id"] in ("t1", "t2", "t3") and held(t, done, graph, "")] == []
+
+
+@pytest.mark.feature("swarm-plan-task-focus-stored-on-planned-work")
+@pytest.mark.parametrize("enhances", [None, "gone"])
+def test_a_plan_task_that_enhances_no_task_on_the_ledger_is_focused_on_its_phase(enhances: str | None) -> None:
+    _, rejected = write("task_add", by="planner", task="None", title="Sibling", lane="eng", phase="p2")
+    assert rejected == []
+    add_plan_task("plan-p2", phase="p2", **({"enhances": enhances} if enhances else {}))
+    state, rejected = freeze("tasks/plan-p2", verb="focus", by=MASTER)
+    assert rejected == []
+    assert targets(state) == [("focus", "phases/p2")]
+
+
+@pytest.mark.feature("swarm-plan-task-focus-stored-on-planned-work")
+def test_unfreezing_a_plan_task_clears_the_focus_stored_for_it_and_no_freeze_on_its_phase() -> None:
+    add_plan_task("plan-p2", phase="p2")
+    freeze("tasks/plan-p2", verb="focus", by=MASTER)
+    state, rejected = write("freeze_clear", target="tasks/plan-p2")
+    assert rejected == []
+    assert targets(state) == []
+    assert event_of(state)["cleared"] == ["phases/p2"]
+    freeze("phases/p2", by=MASTER)
+    state, rejected = write("freeze_clear", target="tasks/plan-p2")
+    assert rejected == []
+    assert targets(state) == [("freeze", "phases/p2")]
+
+
+@pytest.mark.feature("swarm-plan-task-focus-stored-on-planned-work")
+def test_a_focus_on_an_enhancement_plan_task_is_stored_on_the_task_it_enhances() -> None:
+    add_plan_task("enhance-t2", phase="p2", enhances="t2")
+    state, rejected = freeze("tasks/enhance-t2", verb="focus", by=MASTER)
+    assert rejected == []
+    assert targets(state) == [("focus", "tasks/t2")]
+
+
+@pytest.mark.feature("swarm-plan-task-focus-stored-on-planned-work")
+@pytest.mark.parametrize(
+    ("task", "verb", "fields"),
+    [
+        ("t1", "focus", {}),
+        ("plan-p2", "freeze", {"phase": "p2"}),
+        ("plan-loose", "focus", {}),
+    ],
+)
+def test_other_focus_and_freeze_writes_keep_the_target_as_sent(task: str, verb: str, fields: dict[str, Any]) -> None:
+    if task != "t1":
+        add_plan_task(task, **fields)
+    state, rejected = freeze(f"tasks/{task}", verb=verb, by=MASTER)
+    assert rejected == []
+    assert targets(state) == [(verb, f"tasks/{task}")]

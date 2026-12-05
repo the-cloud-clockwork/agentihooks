@@ -3,12 +3,13 @@ import json
 from pathlib import Path
 from typing import Any, cast
 
-from scripts.ci_runner_trust import ACTORS, _compact, selectors
+from scripts.ci_runner_trust import ACTORS, ADMITTED_RUNNER, CLASS_POOLS, EXECUTOR_FILE, _compact, selectors
 
 TABLE = ".github/runner-classes.json"
-LABELS = {"light": "anton-oss-light", "standard": "anton-oss", "batch": "anton-oss-batch"}
+LABELS = CLASS_POOLS
 UNROUTED = ("hosted", "dind")
-CLASSES = (*UNROUTED, *LABELS)
+ADMITTED = "admitted"
+CLASSES = (*UNROUTED, *LABELS, ADMITTED)
 PINNED_HOSTED = frozenset(
     {
         "gate-protected.yml/grade",
@@ -16,6 +17,7 @@ PINNED_HOSTED = frozenset(
         "pages.yml/deploy",
         "publish-pypi.yml/publish",
         "publish-pypi.yml/verify",
+        f"{EXECUTOR_FILE}/admission",
         "release.yml/release",
         "runner-trust.yml/actors",
     }
@@ -23,6 +25,10 @@ PINNED_HOSTED = frozenset(
 
 
 def _runner_problem(key: str, cls: str, runner: object, policy: dict[str, Any]) -> str | None:
+    if cls == ADMITTED:
+        if key == f"{EXECUTOR_FILE}/execute" and runner == ADMITTED_RUNNER:
+            return None
+        return f"{key}: only the protected executor job takes its runner from admission"
     if runner == "ubuntu-latest":
         return None
     if cls in UNROUTED:

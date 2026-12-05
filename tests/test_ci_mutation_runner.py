@@ -1220,6 +1220,120 @@ def test_shards_reuse_exact_measured_plan_and_refuse_independently_stale_inputs(
         assert kept == {"head": ["a"], "slices": [["b"], ["c"]]}
 
 
+RECORDED_STATS = Path(__file__).parent / "fixtures/mutation_stats_recorded"
+
+
+def _recorded_stats(tmp_path):
+    import shutil
+
+    from scripts.ci_mutation.stats import SharedStats
+
+    folder = tmp_path / "stats/group-0"
+    shutil.copytree(RECORDED_STATS / "parts", folder)
+    selected = {"scripts/ci_mutation/selection.py": ({44}, ["tests/test_ci_mutation_selection.py"])}
+    return SharedStats(folder, "f214d319342380121929d48ffbd458e20ab32d93"), selected
+
+
+@pytest.mark.feature("mutation-stats-bounded-handoff")
+def test_a_shard_writes_the_recorded_parts_as_the_recorded_shared_stats_bytes(tmp_path, monkeypatch):
+    from scripts.ci_mutation.runner import mutate_files
+
+    commands = _stats_run(tmp_path, monkeypatch, [0, 0])
+    stats, selected = _recorded_stats(tmp_path)
+    rows, error = mutate_files(tmp_path, tmp_path / "work", selected, 20, (0, 2), stats)
+    assert (rows, error) == ({"hooks/sample.py": [{"status": "killed"}]}, "")
+    assert commands[0][-2:] == ["reuse", str(tmp_path / "work/shared-stats.json")]
+    shared = (tmp_path / "work/shared-stats.json").read_bytes()
+    assert shared == (RECORDED_STATS / "expected/shared-stats.json").read_bytes()
+
+
+@pytest.mark.feature("mutation-stats-bounded-handoff")
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ("empty", "mutation stats missing: no stats part in {folder}"),
+        ("stale", "mutation stats stale: parts [1] were collected for another commit or selection"),
+        ("missing", "mutation stats missing: found parts [0, 2] of [3]"),
+        ("split", "mutation stats split differs: the parts divided the tests on different timings"),
+    ],
+)
+def test_a_refused_stats_input_writes_no_shared_stats(tmp_path, monkeypatch, change, reason):
+    import json
+
+    from scripts.ci_mutation.runner import mutate_files
+
+    commands = _stats_run(tmp_path, monkeypatch, [0, 0])
+    stats, selected = _recorded_stats(tmp_path)
+    part = stats.folder / "part-1.json"
+    if change == "empty":
+        for path in stats.folder.glob("part-*.json"):
+            path.unlink()
+    elif change == "missing":
+        part.unlink()
+    else:
+        document = json.loads(part.read_text())
+        document["key" if change == "stale" else "split"] = "other"
+        part.write_text(json.dumps(document))
+    rows, error = mutate_files(tmp_path, tmp_path / "work", selected, 20, (0, 2), stats)
+    assert (rows, error, commands) == ({}, reason.format(folder=stats.folder), [])
+    assert not (tmp_path / "work/shared-stats.json").exists()
+
+
+@pytest.mark.feature("mutation-stats-bounded-handoff")
+def test_a_stale_measured_plan_writes_no_shared_stats(tmp_path, monkeypatch):
+    import json
+
+    from scripts.ci_mutation.runner import mutate_files
+
+    commands = _stats_run(tmp_path, monkeypatch, [0, 0])
+    stats, selected = _recorded_stats(tmp_path)
+    (stats.folder.parent / "plan.json").write_text(json.dumps({"head": "other", "keys": []}))
+    rows, error = mutate_files(tmp_path, tmp_path / "work", selected, 20, (0, 2), stats)
+    assert (rows, error, commands) == ({}, "measured mutation plan stale for this commit or selection", [])
+    assert not (tmp_path / "work/shared-stats.json").exists()
+
+
+def _wide_results(index, count):
+    paths = [f"hooks/module_{number:03}.py" for number in range(300)]
+    tests = [f"tests/test_{index:02}.py::test_{number:02}" for number in range(count)]
+    durations = dict.fromkeys(tests, 0.25)
+    return [
+        {
+            "dependencies": dict.fromkeys(tests, paths),
+            "status": 0,
+            "cpu": 0.5,
+            "tests": {"f": tests},
+            "durations": durations,
+        }
+    ]
+
+
+@pytest.mark.feature("mutation-stats-bounded-handoff")
+def test_a_shard_streams_its_stats_parts_into_shared_stats_without_holding_them_all(tmp_path, monkeypatch):
+    import tracemalloc
+
+    from scripts.ci_mutation.runner import mutate_files
+    from scripts.ci_mutation.stats import SharedStats, stats_key, write_part
+
+    _stats_run(tmp_path, monkeypatch, [0, 0])
+    selected = {"hooks/sample.py": ({2}, ["tests/test_sample.py"])}
+    key = stats_key("abc", selected)
+    for index in range(20):
+        write_part(tmp_path / f"stats/part-{index}.json", key, (index, 20), _wide_results(index, 40))
+    total = sum(path.stat().st_size for path in (tmp_path / "stats").glob("part-*.json"))
+    tracemalloc.start()
+    try:
+        _, error = mutate_files(
+            tmp_path, tmp_path / "work", selected, 20, (0, 2), SharedStats(tmp_path / "stats", "abc")
+        )
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert error == ""
+    assert (tmp_path / "work/shared-stats.json").stat().st_size > total * 0.9
+    assert peak < total / 2
+
+
 @pytest.mark.parametrize("kept", [True, False])
 def test_shards_start_from_the_killing_tests_kept_beside_the_shared_stats(tmp_path, monkeypatch, kept):
     from scripts.ci_mutation.runner import mutate_files

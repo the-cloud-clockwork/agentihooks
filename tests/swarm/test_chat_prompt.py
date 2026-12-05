@@ -11,9 +11,11 @@ def test_engineer_and_ci_prompts_leave_unaddressed_page_chat_to_the_master(lane)
     assert RULE in prompt.build("sw", "/repo", lane, f"sw-{lane}-1", {**TASK, "lane": lane})
 
 
-def test_the_master_prompt_keeps_answering_every_chat_line():
+def test_the_master_prompt_keeps_answering_every_chat_line() -> None:
     master = prompt.build_master("sw", "/repo", "sw-master-1", {})
-    assert RULE not in master and "Answer every operator chat message" in master
+    assert RULE not in master
+    assert "For a message from ledger chat or a ledger comment, answer first on that same message with " in master
+    assert 'agentihooks msg reply <id> "<text>", so the answer shows under his line.' in master
 
 
 def test_the_master_hands_the_operator_the_ledger_link_only_on_request():
