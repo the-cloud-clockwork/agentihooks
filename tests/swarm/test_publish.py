@@ -1055,7 +1055,9 @@ def test_a_missing_claim_has_a_named_refusal(publication):
 
 
 @pytest.mark.parametrize("command", ["prepare", "publish"])
-def test_publication_reads_its_own_task_by_id_and_never_the_tasks_collection(publication, monkeypatch, command):
+def test_publication_reads_its_own_task_by_id_and_never_the_tasks_collection(
+    publication: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
     from scripts.swarm import cli
 
     reads, by_id = [], publication.ledger.task
@@ -1072,7 +1074,7 @@ def test_publication_reads_its_own_task_by_id_and_never_the_tasks_collection(pub
     args = SimpleNamespace(
         slug="swarm", command=command, message="Change chosen", files=["chosen.txt"], via="", direct=False
     )
-    getattr(cli, f"cmd_{command}")(None, args)
+    getattr(cli, f"cmd_{command}")(SimpleNamespace(redis=object()), args)
     assert reads and set(reads) == {("swarm", "t1")}
 
 
@@ -1625,8 +1627,8 @@ def test_cli_prepares_and_publishes_from_the_primary_checkout(publication, monke
     ],
 )
 def test_cli_journals_each_publication_refusal_with_task_branch_and_reason(
-    publication, monkeypatch, command, recording, branch
-):
+    publication: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, command: str, recording: str, branch: str
+) -> None:
     import syslog
 
     from scripts.swarm import cli, publish
@@ -1659,7 +1661,7 @@ def test_cli_journals_each_publication_refusal_with_task_branch_and_reason(
         slug="swarm", command=command, message="Continue", files=["chosen.txt"], via="", direct=False
     )
     with pytest.raises(publish.SwarmError, match=reason):
-        getattr(cli, f"cmd_{command}")(None, args)
+        getattr(cli, f"cmd_{command}")(SimpleNamespace(redis=object()), args)
     assert opened == ["agentihooks-swarm"]
     assert logged == [
         (
@@ -2590,9 +2592,9 @@ def test_publish_via_lab_direct_pushes_origin_after_the_lab_without_waiting(
 
 
 @pytest.mark.feature("swarm-push-wait")
-@pytest.mark.parametrize("direct", [False, True])
+@pytest.mark.parametrize("direct", [None, False, True])
 def test_lab_publication_records_its_head_and_wait_before_polling(
-    publication: SimpleNamespace, lab: Path, monkeypatch: pytest.MonkeyPatch, direct: bool
+    publication: SimpleNamespace, lab: Path, monkeypatch: pytest.MonkeyPatch, direct: bool | None
 ) -> None:
     from typing import Any
 
@@ -2633,10 +2635,8 @@ def test_lab_publication_records_its_head_and_wait_before_polling(
         return {"grades": [{"conclusion": "success"}]}
 
     monkeypatch.setattr(publish, "read_grade", grade)
-    flags = ["--direct"] if direct else []
-    args = cli.build_parser().parse_args(
-        ["swarm", "publish", "--via", "lab", *flags, "-m", "Change chosen", "chosen.txt"]
-    )
+    flags = ["--via", "lab", *(["--direct"] if direct else [])] if direct is not None else []
+    args = cli.build_parser().parse_args(["swarm", "publish", *flags, "-m", "Change chosen", "chosen.txt"])
     result = cli.publication_command(store, args)
     recorded()
     env = {
@@ -2646,7 +2646,7 @@ def test_lab_publication_records_its_head_and_wait_before_polling(
     }
     payload = {
         "tool_name": "Bash",
-        "tool_input": {"command": "agentihooks swarm swarm publish --via lab -m change -- chosen.txt"},
+        "tool_input": {"command": f"agentihooks swarm swarm publish {' '.join(flags)} -m change -- chosen.txt"},
         "cwd": str(publication.repo),
     }
     assert swarm_heartbeat.push_mark(payload, env, redis) is True
@@ -2811,10 +2811,14 @@ def test_read_grade_reads_the_lab_answer_with_its_timeout(monkeypatch: pytest.Mo
 @pytest.mark.feature("lab-remote-in-workspaces")
 @pytest.mark.parametrize(
     ("flags", "route"),
-    [([], None), (["--via", "lab"], ("t1", False)), (["--via", "lab", "--direct"], ("t1", True))],
+    [
+        ([], ("t1", True, True)),
+        (["--via", "lab"], ("t1", False, False)),
+        (["--via", "lab", "--direct"], ("t1", True, False)),
+    ],
 )
 def test_publish_command_hands_the_lab_route_to_publish(
-    monkeypatch: pytest.MonkeyPatch, flags: list[str], route: tuple[str, bool] | None
+    monkeypatch: pytest.MonkeyPatch, flags: list[str], route: tuple[str, bool, bool]
 ) -> None:
     from typing import Any
 
@@ -2829,7 +2833,7 @@ def test_publish_command_hands_the_lab_route_to_publish(
     args = cli.build_parser().parse_args(["swarm", "publish", *flags, "-m", "Change", "chosen.txt"])
     cli.publication_command(store, args)
     assert called[0][5] == ["chosen.txt"]
-    assert called[0][6] == (publish.LabRoute(*route) if route else None)
+    assert called[0][6] == publish.LabRoute(route[0], route[1], automatic=route[2])
 
 
 @pytest.mark.feature("lab-remote-in-workspaces")

@@ -605,6 +605,7 @@ def code_steps(me: str, led: str, name: str, phase: str) -> list[str]:
         "re-reviews, and review closes after three rounds. "
         f"Start every review round with {me} review; the third round closes review and a fourth is refused.",
         f"5. Push, open the pull request into dev (with Closes #<n> when there is an issue), record it: {me} pr <pr url>",
+        "If the lab relay already opened a draft pull request for this branch, record its URL instead of creating another.",
         "6. Once both reviews closed and the pull request is out of draft, write a short Handoff v2 document with "
         "the handoff skill: what the pull request delivers, how review closed and what a successor fixes if its "
         f"checks go red. Leave the crew with {led} leave, then release your seat: {me} ready <handoff doc>. The "
@@ -852,9 +853,10 @@ def manual_ship(me, led, task_id):
     ]
 
 
-def assist_ship(me, led, task_id):
+def assist_ship(me: str, led: str, task_id: str) -> list[str]:
     return [
         f"5. Push, open the pull request into dev (with Closes #<n> when there is an issue), record it: {me} pr <pr url>",
+        "If the lab relay already opened a draft pull request for this branch, record its URL instead of creating another.",
         "6. This swarm runs at assist autonomy. Once checks are green, ask the operator to approve the merge: "
         f'{led} comment tasks/{task_id} "<plain words: what the pull request does, checks green, waiting for your '
         f'approval to merge>", then {me} wait 60 --reason "operator merge approval"; his answer reaches you as an '
