@@ -3,11 +3,9 @@ reading only the pending items however many closed items the operator's inbox ho
 
 from typing import Any
 
-import fakeredis
 import pytest
-from redis.client import Pipeline
 
-from scripts.inbox.store import InboxStore, Item
+from scripts.inbox.store import InboxStore, Item, close_reason
 from scripts.swarm import delivery
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
@@ -33,6 +31,8 @@ class Page:
 
 def swarm() -> RedisStore:
     """A swarm sw with two engineers, a ci agent and a seated master, on its own fake Redis."""
+    import fakeredis
+
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     store.create(SwarmConfig(SLUG, "/repo", 2, 1))
     for name, lane, pane in (("sw-eng-1", "eng", "p1"), ("sw-eng-2", "eng", "p2"), ("sw-ci-1", "ci", "p3")):
@@ -90,13 +90,16 @@ def test_page_relay_matches_the_every_item_rule_over_a_mixed_inbox() -> None:
     assert page.posts[-1] == ("phases/p1", items["answer"].id, "sw-master-1", "the phase is done")
     after = {item.id: box.get(item.id).state for item in items.values()}
     assert after == before | dict.fromkeys(expected, "done")
-    assert all(box.get(item_id).reason == "shown on the ledger page" for item_id in expected)
+    shown = close_reason("done", "shown on the ledger page")[1]
+    assert all(box.get(item_id).reason == shown for item_id in expected)
     assert delivery.relay_to_page(box, SLUG, agents, page) == 0
 
 
 def relay_trips(closed: int) -> tuple[int, int, list[str]]:
     """Relay two pending swarm items next to ``closed`` closed items, answering the count shown, the Redis round
     trips of the relay and the texts posted."""
+    from redis.client import Pipeline
+
     store = swarm()
     box = InboxStore(store.redis)
     for number in range(closed):
@@ -114,7 +117,7 @@ def relay_trips(closed: int) -> tuple[int, int, list[str]]:
         trips.append(str(args[0]))
         return direct(*args, **kwargs)
 
-    def pipeline(pipe: Pipeline, *args: Any, **kwargs: Any) -> Any:
+    def pipeline(pipe: Any, *args: Any, **kwargs: Any) -> Any:
         trips.append("pipeline")
         return batched(pipe, *args, **kwargs)
 
