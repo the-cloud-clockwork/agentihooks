@@ -212,7 +212,7 @@ def _near_at(index: _Index, pool: list[dict[str, Any]], at: int) -> list[int]:
     task = pool[at]
     if task.get("territory"):
         outer = [index.exact.get(line, set()) for line in index.ancestors[at]]
-        inner = [index.under.get(area, set()) for area in index.areas[at]]
+        inner = [index.under[area] for area in index.areas[at]]
         found = set(chain.from_iterable([*outer, *inner, index.page if at in index.page else set()]))
     else:
         found = set(index.phases.get(task.get("phase"), set()))

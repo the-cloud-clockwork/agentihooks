@@ -281,6 +281,11 @@ def test_candidates_normalise_each_territory_entry_once(monkeypatch: pytest.Monk
 
 
 @pytest.mark.feature("dispatcher-group-bounded")
+def test_ancestors_list_each_folder_above_an_area_once() -> None:
+    assert grouping._ancestors("scripts/swarm/grouping.py") == ["scripts", "scripts/swarm", "scripts/swarm/grouping.py"]
+
+
+@pytest.mark.feature("dispatcher-group-bounded")
 def test_the_first_group_pairs_only_its_lead_with_its_neighbours(monkeypatch: pytest.MonkeyPatch) -> None:
     sizes: list[int] = []
     refusal = ledger_groups.refusal

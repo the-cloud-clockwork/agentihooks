@@ -7,6 +7,7 @@
   "tests": [
     "tests/swarm/test_grouping.py::test_candidates_match_the_full_pairing_on_a_synthetic_ledger",
     "tests/swarm/test_grouping.py::test_candidates_normalise_each_territory_entry_once",
+    "tests/swarm/test_grouping.py::test_ancestors_list_each_folder_above_an_area_once",
     "tests/swarm/test_grouping.py::test_the_first_group_pairs_only_its_lead_with_its_neighbours",
     "tests/swarm/test_grouping.py::test_pairing_reads_each_task_a_bounded_number_of_times_when_nothing_is_near",
     "tests/swarm/test_grouping.py::test_group_pass_reads_no_group_past_the_third_fresh_one"
