@@ -559,6 +559,19 @@ def _protected_workflow() -> dict[Any, Any]:
     return yaml.safe_load((_ROOT / ".github/workflows/gate-protected.yml").read_text(encoding="utf-8"))
 
 
+@pytest.mark.feature("gate-protected-grades-an-edited-body")
+def test_the_protected_grader_runs_only_from_the_base_on_pull_requests_into_dev() -> None:
+    workflow = _protected_workflow()
+    assert workflow[True] == {
+        "pull_request_target": {"branches": ["dev"], "types": ["opened", "synchronize", "reopened", "edited"]}
+    }
+    assert workflow["permissions"] in (
+        {"contents": "read", "statuses": "write"},
+        {"actions": "read", "contents": "read", "statuses": "write"},
+        {"actions": "read", "checks": "read", "contents": "read", "statuses": "write"},
+    )
+
+
 def _event(action: str, body_changed: bool) -> dict[str, str]:
     """Return a pull request event context; the lab's expression subset reads an empty ``changes.body`` as null."""
     return {
