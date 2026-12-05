@@ -27,6 +27,8 @@ HOME = Path.home() / ".cache" / "agentihooks" / "type-env"
 READY = "ready"
 STALE_SECONDS = 7 * 24 * 3600
 MAX_ENVIRONMENTS = 3
+TYPE_WORKERS = "AGENTIHOOKS_TYPE_WORKERS"
+WORKERS = "4"
 
 
 def key(root: Path) -> str:
@@ -118,14 +120,18 @@ def _prune(home: Path, keep: Path) -> None:
 def main(argv: list[str] | None = None) -> int:
     """Run a type gate copy with the CI matched interpreter, forwarding every argument it does not own.
 
-    The run holds a shared lock on its environment, so a concurrent prune leaves it in place.
+    The run holds a shared lock on its environment, so a concurrent prune leaves it in place. The gate checks up to
+    WORKERS runs at once unless the caller's environment names its own TYPE_WORKERS count, because the gate's own
+    sizing from CPUs minus load picks one checker on a loaded workstation and runs the checks one after another.
     """
     parser = argparse.ArgumentParser()
     parser.add_argument("--grader", type=Path, default=Path("scripts/type_gate.py"))
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--direct-importers", action="store_true")
     args, forwarded = parser.parse_known_args(argv)
-    env = {**os.environ, DIRECT_IMPORTERS: "1"} if args.direct_importers else None
+    env = {TYPE_WORKERS: WORKERS, **os.environ}
+    if args.direct_importers:
+        env[DIRECT_IMPORTERS] = "1"
     try:
         python = environment(args.root)
         target = python.parents[1]
