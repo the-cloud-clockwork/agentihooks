@@ -46,7 +46,7 @@ def work(root: Path, head: str, state: Path, descriptor: int) -> int:
         [sys.executable, "-m", "scripts.ci_prepush"], cwd=root, env=env, pass_fds=(descriptor,)
     ).returncode
     stamp = state.with_suffix("")
-    dirty = subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], cwd=root, text=True)
+    dirty = subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], cwd=root)
     if stamp.is_file() and (dirty or stamp.read_text() != head):
         stamp.unlink()
     if not dirty:
