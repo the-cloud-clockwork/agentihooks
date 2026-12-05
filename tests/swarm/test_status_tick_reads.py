@@ -1,11 +1,20 @@
 import json
 import subprocess
+from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, NoReturn
 
 import pytest
 
 from scripts.swarm import ledger_events, status
+from scripts.swarm.health import checks
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from scripts.tick.adapters.fakes import FakeSourceControl
+from scripts.tick.ports.source_control import ChangeRef, CheckState
+from tests.swarm.test_cli import _findings, _idle_finding, env, run
+
+PULL = "https://github.com/o/r/pull/7"
+_fixtures = (env,)
 
 
 @pytest.mark.parametrize(
@@ -161,3 +170,81 @@ def test_slow_merge_observation_is_bounded_and_keeps_the_existing_finding(monkey
     assert elapsed[0] < 30, f"Merge observation held findings for {elapsed[0]} seconds"
     assert len(found) == 1 and found[0].kind == "merge stall"
     assert "Previous check (2 runs)" in " ".join(found[0].evidence)
+
+
+def _no_live_read(pr_url: str) -> NoReturn:
+    raise AssertionError(f"swarm status read the checks of {pr_url} live from GitHub")
+
+
+def _kinds(output: str, capsys: pytest.CaptureFixture[str]) -> list[str]:
+    if output == "json":
+        return [row["kind"] for row in _findings(capsys)]
+    assert run("sw", "status") == 0
+    lines = capsys.readouterr().out.splitlines()
+    return [line.split("  ")[1] for line in lines if line.startswith("finding  ")]
+
+
+@pytest.mark.feature("swarm-status-pull-view-no-live-checks")
+@pytest.mark.parametrize("output", ["plain", "json"])
+@pytest.mark.parametrize("pending", [True, False])
+def test_status_command_builds_findings_from_the_pull_request_view_without_reading_checks(
+    env: tuple[RedisStore, Any, Any],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    output: str,
+    pending: bool,
+) -> None:
+    _, ledger, _ = env
+    _idle_finding(env, monkeypatch, tmp_path)
+    ledger.rows["t1"].update(state="pr", pr_url=PULL)
+    ledger.pulls[PULL] = ledger_events.PullRequest("OPEN", None, None, False, checks_pending=pending)
+    monkeypatch.setattr(checks.stack, "source_control", _no_live_read)
+
+    assert ("idle with claim" in _kinds(output, capsys)) is not pending
+
+
+def _check_state(index: int, result: str | None) -> CheckState:
+    return CheckState(f"check_{index}", "in_progress" if result is None else "completed", result and result.lower(), "")
+
+
+@pytest.mark.feature("swarm-status-pull-view-matches-live")
+@pytest.mark.parametrize(
+    ("results", "autonomy"),
+    [
+        (["SUCCESS"], "full"),
+        (["SUCCESS"], "assist"),
+        (["SUCCESS", None], "full"),
+        (["SUCCESS", None], "assist"),
+        (["FAILURE"], "full"),
+        (["FAILURE"], "assist"),
+        ([], "full"),
+        ([], "assist"),
+        (["SUCCESS", "SKIPPED"], "full"),
+    ],
+)
+def test_status_findings_from_the_pull_request_view_match_the_live_reads(
+    env: tuple[RedisStore, Any, Any],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    results: list[str | None],
+    autonomy: str,
+) -> None:
+    store, ledger, _ = env
+    _idle_finding(env, monkeypatch, tmp_path)
+    run("sw", "set", f"autonomy={autonomy}")
+    capsys.readouterr()
+    ledger.rows["t1"].update(state="pr", pr_url=PULL)
+    port = FakeSourceControl({"checks": tuple(_check_state(i, result) for i, result in enumerate(results))})
+    monkeypatch.setattr(checks.stack, "source_control", lambda pr_url: (port, ChangeRef("o/r", 7)))
+    doc = ledger.state("sw")
+    live = status.findings(store, "sw", store.config("sw"), doc["tasks"], ledger.events("sw"))
+    assert port.calls
+    for key in store.redis.scan_iter(f"{store.key('sw', 'checks')}:*"):
+        store.redis.delete(key)
+    rollup = [{"name": f"check_{i}", "conclusion": result} for i, result in enumerate(results)]
+    ledger.pulls[PULL] = ledger_events.pull_request({"state": "OPEN", "commits": [], "statusCheckRollup": rollup})
+    monkeypatch.setattr(checks.stack, "source_control", _no_live_read)
+
+    assert [row["id"] for row in _findings(capsys)] == [row["id"] for row in live]
