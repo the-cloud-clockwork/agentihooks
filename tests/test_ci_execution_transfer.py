@@ -8,7 +8,7 @@ import yaml
 from scripts import ci_branch_lanes, ci_runner_classes, ci_runner_trust
 from scripts.ci_executor import ActionStep, CheckoutStep, Recipe, Revision, RunStep, candidate_contract, is_candidate
 from scripts.ci_executor.steps import render_steps
-from scripts.ci_executor.transfer import ROOTED, check
+from scripts.ci_executor.transfer import check
 
 pytestmark = pytest.mark.unit
 
@@ -43,13 +43,16 @@ COMPOSITES: dict[str, tuple[dict[str, tuple[bool, object]], list[str]]] = {
         },
         [DOWNLOAD, "actions/create-github-app-token@v3.2.0"],
     ),
-    "await-download": ({"name": (True, None)}, [DOWNLOAD] * 14),
+    "await-download": ({"name": (True, None), "path": (False, "")}, [DOWNLOAD] * 14),
     "pattern-download": ({"pattern": (True, None), "path": (True, None), "separate": (False, "false")}, [SCRIPT]),
     "retry-cache": ({"key": (True, None), "path": (True, None), "fail-on-cache-miss": (True, None)}, [RESTORE] * 3),
     "browser-cache": ({}, [RESTORE, SAVE]),
-    "input-key": ({"job": (True, None), "base": (False, ""), "environment": (False, "")}, [RESTORE]),
+    "input-key": (
+        {"job": (True, None), "base": (False, ""), "environment": (False, ""), "root": (False, "")},
+        [RESTORE],
+    ),
     "input-key/save": ({"key": (True, None)}, [SAVE]),
-    "test-env-key": ({"python-version": (True, None)}, []),
+    "test-env-key": ({"python-version": (True, None), "root": (False, "")}, []),
 }
 PROTECTED = CheckoutStep(
     Revision.PROTECTED, "protected", {"sparse-checkout": ".github/actions", "sparse-checkout-cone-mode": False}
@@ -119,10 +122,11 @@ def test_retry_download_reads_this_run_with_three_bounded_attempts() -> None:
 
 
 @pytest.mark.feature("protected-execution-artifact-cache")
-def test_await_download_polls_this_run_into_the_workspace_root_for_eighteen_minutes() -> None:
+def test_await_download_polls_this_run_into_its_path_for_eighteen_minutes() -> None:
     steps = _steps("await-download")
     downloads = [step for step in steps if step.get("uses") == DOWNLOAD]
-    assert all(step["with"] == {"name": "${{ inputs.name }}", "path": "${{ github.workspace }}"} for step in downloads)
+    expected = {"name": "${{ inputs.name }}", "path": "${{ inputs.path || github.workspace }}"}
+    assert all(step["with"] == expected for step in downloads)
     assert all(step.get("continue-on-error") for step in downloads)
     assert sum(int(found) for step in steps for found in re.findall(r"sleep (\d+)", step.get("run", ""))) == 1080
     assert "exit 1" in steps[-1]["run"]
@@ -159,17 +163,18 @@ def test_browser_cache_saves_only_after_a_dev_push_miss() -> None:
 
 
 @pytest.mark.feature("protected-execution-artifact-cache")
-def test_input_key_lookup_and_test_env_key_read_the_workspace_root() -> None:
-    assert _steps("input-key")[0]["run"].startswith("python3 -I scripts/ci_input_key.py ")
+def test_input_key_and_test_env_key_read_their_root_prefix() -> None:
+    key = _steps("input-key")[0]
+    assert key["working-directory"] == "${{ inputs.root || '.' }}"
+    assert key["run"].startswith("python3 -I scripts/ci_input_key.py ")
     inputs = _steps("test-env-key")[0]["env"]["KEY_INPUTS"]
-    paths = re.findall(r"'([^']+)'", inputs)
-    assert paths == [
-        "pyproject.toml",
-        ".github/test-excludes.txt",
-        ".github/test-constraints.txt",
-        ".github/test-requirements.lock",
+    assert re.findall(r"'([^']+)'", inputs) == [
+        "{0}pyproject.toml",
+        "{0}.github/test-excludes.txt",
+        "{0}.github/test-constraints.txt",
+        "{0}.github/test-requirements.lock",
     ]
-    assert not any(path.startswith("source/") for path in paths)
+    assert inputs.count(", inputs.root)") == 4
 
 
 @pytest.mark.feature("protected-execution-artifact-cache")
@@ -294,6 +299,9 @@ def test_uploads_keep_a_declared_bounded_retention(retention: object) -> None:
         ("pattern-download", {"pattern": "report", "path": "source/received", "layout": "flat"}),
         ("retry-upload", REPORT | {"if-no-files-found": "fail"}),
         ("retry-upload", REPORT | {"include-hidden-files": "true"}),
+        ("input-key", {"job": "unit", "root": "source/", "base": "${{ github.event.pull_request.base.sha }}"}),
+        ("input-key", {"job": "unit", "root": "source/", "environment": "${{ inputs.image }}"}),
+        ("test-env-key", {"python-version": "${{ inputs.python }}", "root": "source/"}),
     ],
 )
 def test_transfer_inputs_are_closed(name: str, inputs: dict[str, Any]) -> None:
@@ -357,17 +365,23 @@ def test_retry_budgets_stay_inside_the_composite_bounds(budget: str, value: obje
 
 @pytest.mark.feature("protected-execution-artifact-cache")
 @pytest.mark.parametrize(
-    ("name", "inputs"),
+    ("name", "inputs", "rooted"),
     [
-        ("await-download", {"name": "report"}),
-        ("input-key", {"job": "unit"}),
-        ("test-env-key", {"python-version": "3.12"}),
+        ("await-download", {"name": "report"}, {"path": "source/received"}),
+        ("input-key", {"job": "unit", "base": "${{ needs.admission.outputs.base }}"}, {"root": "source/"}),
+        ("test-env-key", {"python-version": "3.12"}, {"root": "source/"}),
     ],
 )
-def test_composites_bound_to_the_workspace_root_are_refused(name: str, inputs: dict[str, Any]) -> None:
-    assert f".github/actions/{name}" in ROOTED
-    with pytest.raises(ValueError):
-        _render(_composite(name, inputs))
+def test_workspace_root_composites_read_and_land_in_the_execution_root(
+    name: str, inputs: dict[str, Any], rooted: dict[str, str]
+) -> None:
+    for wrong in ({}, dict.fromkeys(rooted, "protected/"), dict.fromkeys(rooted, "")):
+        with pytest.raises(ValueError):
+            _render(_composite(name, inputs | wrong))
+    assert _render(_composite(name, inputs | rooted))[-1] == {
+        "uses": f"./protected/.github/actions/{name}",
+        "with": inputs | rooted,
+    }
 
 
 @pytest.mark.feature("protected-execution-artifact-cache")
@@ -416,6 +430,7 @@ def test_transfer_composites_run_only_from_the_protected_checkout() -> None:
     check(".github/actions/zsh", {"version": "any"}, False)
 
 
+@pytest.mark.feature("protected-execution-artifact-cache")
 def test_transfers_recipe_round_trips_bytes_through_native_actions() -> None:
     contract = candidate_contract()
     assert is_candidate(contract)
@@ -480,6 +495,8 @@ def test_transfers_recipe_round_trips_bytes_through_native_actions() -> None:
     }
 
 
+@pytest.mark.feature("protected-execution-artifact-cache")
+@pytest.mark.parametrize("plant", ["wrong_run", "dropped_retention", "broadened_save", "protected_destination"])
 def test_transfers_recipe_plants_are_red(plant: str) -> None:
     contract = candidate_contract()
     identities = {

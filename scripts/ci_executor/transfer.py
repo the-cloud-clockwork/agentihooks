@@ -2,9 +2,8 @@
 
 A transfer step names a native artifact or cache action, or a reviewed composite run from the protected checkout.
 Each identity takes a closed set of inputs: names, keys and paths are protected literals, transfers stay inside the
-execution root, downloads read the current run only, retention and retry budgets stay bounded, and composites that
-extract into the workspace root or key on files there are refused because the execution layout keeps its checkouts
-there and the admitted source in its execution root.
+execution root, downloads read the current run only, and retention and retry budgets stay bounded. Composites that
+default to the workspace root, where the execution layout keeps its checkouts, must name the execution root instead.
 """
 
 import re
@@ -16,7 +15,8 @@ DOWNLOAD = "actions/download-artifact@v8.0.2"
 RESTORE = "actions/cache/restore@v4"
 SAVE = "actions/cache/save@v4"
 NATIVE = frozenset({UPLOAD, DOWNLOAD, RESTORE, SAVE})
-ROOTED = frozenset({".github/actions/await-download", ".github/actions/input-key", ".github/actions/test-env-key"})
+BASE = "${{ needs.admission.outputs.base }}"
+VERSION = re.compile(r"3\.\d{1,2}")
 EXPRESSIONS = frozenset(
     {
         "${{ runner.os }}",
@@ -64,6 +64,26 @@ def _name(value: object) -> None:
 def _patterns(value: object) -> None:
     if not isinstance(value, str) or not all(PATTERN.fullmatch(line) for line in value.split("\n")):
         raise ValueError(f"Artifact patterns are protected literals: {value}")
+
+
+def _root(value: object) -> None:
+    if value != f"{ROOT}/":
+        raise ValueError(f"Workspace root composites read the execution root {ROOT}/ only")
+
+
+def _base(value: object) -> None:
+    if value not in ("", BASE):
+        raise ValueError(f"An input key base is the admitted base commit {BASE}")
+
+
+def _version(value: object) -> None:
+    if not isinstance(value, str) or not VERSION.fullmatch(value):
+        raise ValueError("A test environment key names a literal Python version")
+
+
+def _literal(value: object) -> None:
+    if not isinstance(value, str) or len(value) > 200 or "${{" in value:
+        raise ValueError("An input key environment is protected literal text")
 
 
 def _command(value: object) -> None:
@@ -154,6 +174,15 @@ SHAPES: dict[str, tuple[frozenset[str], dict[str, Check]]] = {
         frozenset({"key", "path", "fail-on-cache-miss"}),
         {"key": _key, "path": _sources, "fail-on-cache-miss": _flag},
     ),
+    ".github/actions/await-download": (frozenset({"name", "path"}), {"name": _name, "path": _destination}),
+    ".github/actions/input-key": (
+        frozenset({"job", "root"}),
+        {"job": _name, "base": _base, "environment": _literal, "root": _root},
+    ),
+    ".github/actions/test-env-key": (
+        frozenset({"python-version", "root"}),
+        {"python-version": _version, "root": _root},
+    ),
     ".github/actions/browser-cache": (frozenset(), {}),
     ".github/actions/input-key/save": (frozenset({"key"}), {"key": _key}),
 }
@@ -165,8 +194,6 @@ def check(identity: str, inputs: Mapping[str, object], reviewed: bool) -> None:
     identity is a native action or a repository relative composite path; reviewed is true for native actions and
     for composites resolved from the protected checkout. Steps outside the transfer catalogue pass unchanged.
     """
-    if identity in ROOTED:
-        raise ValueError(f"{identity} is bound to the workspace root the execution layout reserves for its checkouts")
     shape = SHAPES.get(identity)
     if shape is None:
         return

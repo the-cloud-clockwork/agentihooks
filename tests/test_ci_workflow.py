@@ -410,8 +410,11 @@ def test_unit_restores_one_venv_per_interpreter_and_dependency_files() -> None:
     key = step["env"]["KEY_PREFIX"] + step["env"]["KEY_INPUTS"]
     assert "${{ runner.os }}" in key
     assert "${{ inputs.python-version }}" in key
-    assert "${{ hashFiles('pyproject.toml', '.github/test-excludes.txt') }}" in key
-    assert "${{ hashFiles('.github/test-requirements.lock') }}" in key
+    assert (
+        "${{ hashFiles(format('{0}pyproject.toml', inputs.root), format('{0}.github/test-excludes.txt', inputs.root)) }}"
+        in key
+    )
+    assert "${{ hashFiles(format('{0}.github/test-requirements.lock', inputs.root)) }}" in key
     assert step["run"].splitlines() == [
         "date=$(date -u +%F)",
         'echo "key=$KEY_PREFIX-$date-$KEY_INPUTS" >> "$GITHUB_OUTPUT"',
@@ -525,7 +528,10 @@ def test_queue_environment_matches_the_baked_browser_and_invalidates_old_venvs()
         "pytest<9.2",
         "--constraint test-requirements.lock",
     ]
-    assert "${{ hashFiles('.github/test-constraints.txt') }}" in _test_env_key_step()["env"]["KEY_INPUTS"]
+    assert (
+        "${{ hashFiles(format('{0}.github/test-constraints.txt', inputs.root)) }}"
+        in _test_env_key_step()["env"]["KEY_INPUTS"]
+    )
     for job in ("collect", "test-count", "split", "unit"):
         assert workflow["jobs"][job]["env"]["UV_CONSTRAINT"] == "${{ github.workspace }}/.github/test-constraints.txt"
         cache = next(step for step in workflow["jobs"][job]["steps"] if step.get("id") == "venv")
@@ -1172,7 +1178,10 @@ def test_the_collection_wait_outlasts_the_count_job_timeout(tmp_path):
     assert len(waits) == len(attempts) - 1
     assert all(step["uses"] == "actions/download-artifact@v8.0.2" for step in attempts)
     assert all(step["continue-on-error"] is True for step in attempts)
-    assert all(step["with"] == {"name": "${{ inputs.name }}", "path": "${{ github.workspace }}"} for step in attempts)
+    assert all(
+        step["with"] == {"name": "${{ inputs.name }}", "path": "${{ inputs.path || github.workspace }}"}
+        for step in attempts
+    )
     binary = tmp_path / "bin"
     binary.mkdir()
     (binary / "sleep").write_text('#!/usr/bin/env bash\necho "$1" >> "$SLEPT"\n')
