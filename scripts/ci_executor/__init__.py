@@ -9,7 +9,7 @@ from .steps import Recipe as Recipe
 from .steps import Revision as Revision
 from .steps import RunStep as RunStep
 from .steps import render_steps as render_steps
-from .transfer import DOWNLOAD, RESTORE, SAVE, UPLOAD
+from .transfer import DOWNLOAD, SAVE, UPLOAD
 
 RECIPE_NAMES = ("command", "toolchain", "comparison", "composites", "transfers")
 
@@ -65,7 +65,8 @@ def recipe(name: str) -> Recipe:
                     {"sparse-checkout": ".github/actions", "sparse-checkout-cone-mode": False},
                 ),
                 RunStep(
-                    'mkdir -p transfer cache && echo "executor transfer $GITHUB_RUN_ID" | tee transfer/payload > cache/payload'
+                    'mkdir -p transfer cache && echo "executor transfer $GITHUB_RUN_ID"'
+                    " | tee transfer/payload transfer/.hidden > cache/payload"
                 ),
                 ActionStep(
                     "./.github/actions/retry-upload",
@@ -73,6 +74,7 @@ def recipe(name: str) -> Recipe:
                         "name": "executor-transfer",
                         "path": "source/transfer",
                         "retention-days": 1,
+                        "include-hidden-files": True,
                         "if-no-files-found": "error",
                     },
                     Revision.PROTECTED,
@@ -90,7 +92,7 @@ def recipe(name: str) -> Recipe:
                     Revision.PROTECTED,
                     "protected",
                 ),
-                ActionStep(DOWNLOAD, {"name": "executor-transfer", "path": "source/native"}),
+                ActionStep(DOWNLOAD, {"pattern": "executor-transfer", "path": "source/native", "merge-multiple": True}),
                 ActionStep(
                     "./.github/actions/retry-cache",
                     {"key": key, "path": "source/cache", "fail-on-cache-miss": False},
@@ -99,10 +101,15 @@ def recipe(name: str) -> Recipe:
                 ),
                 ActionStep(SAVE, {"key": key, "path": "source/cache"}),
                 RunStep("rm -rf cache"),
-                ActionStep(RESTORE, {"key": key, "path": "source/cache", "fail-on-cache-miss": True}),
+                ActionStep(
+                    "./.github/actions/retry-cache",
+                    {"key": key, "path": "source/cache", "fail-on-cache-miss": True},
+                    Revision.PROTECTED,
+                    "protected",
+                ),
                 RunStep(
-                    "for copy in received/payload patterned/executor-transfer/payload native/payload cache/payload;"
-                    ' do cmp transfer/payload "$copy"; done'
+                    "cmp transfer/.hidden received/.hidden && for copy in received/payload"
+                    ' patterned/executor-transfer/payload native/payload cache/payload; do cmp transfer/payload "$copy"; done'
                 ),
                 command,
                 ActionStep(
@@ -112,6 +119,7 @@ def recipe(name: str) -> Recipe:
                         "path": "source/transfer",
                         "retention-days": 1,
                         "if-no-files-found": "warn",
+                        "overwrite": True,
                     },
                 ),
             ),

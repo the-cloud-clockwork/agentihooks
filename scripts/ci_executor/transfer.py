@@ -2,8 +2,9 @@
 
 A transfer step names a native artifact or cache action, or a reviewed composite run from the protected checkout.
 Each identity takes a closed set of inputs: names, keys and paths are protected literals, transfers stay inside the
-execution root, downloads read the current run only, retention and retry budgets stay bounded, and composites bound
-to the workspace root are refused because the execution layout reserves that root for its checkouts.
+execution root, downloads read the current run only, retention and retry budgets stay bounded, and composites that
+extract into the workspace root or key on files there are refused because the execution layout keeps its checkouts
+there and the admitted source in its execution root.
 """
 
 import re
@@ -29,6 +30,7 @@ NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 PATTERN = re.compile(r"[A-Za-z0-9*?\[][A-Za-z0-9*?\[\]._-]{0,99}")
 SEGMENT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
 GLOB = re.compile(r"[A-Za-z0-9_.*?\[\]-]+")
+FILE = re.compile(r"[A-Za-z0-9_.-]+")
 EXPRESSION = re.compile(r"\$\{\{.*?\}\}")
 KEY_TEXT = re.compile(r"[A-Za-z0-9._-]*")
 HASHED = re.compile(r"\$\{\{ hashFiles\((.+)\) \}\}")
@@ -88,7 +90,7 @@ def _hashed(expression: str) -> bool:
     found = HASHED.fullmatch(expression)
     paths = found[1].split(", ") if found else []
     return bool(paths) and all(
-        len(path) > 2 and path[0] == path[-1] == "'" and _inside(path[1:-1], GLOB) for path in paths
+        len(path) > 2 and path[0] == path[-1] == "'" and _inside(path[1:-1], FILE) for path in paths
     )
 
 
@@ -178,5 +180,7 @@ def check(identity: str, inputs: Mapping[str, object], reviewed: bool) -> None:
     if identity == DOWNLOAD and ("name" in inputs) == ("pattern" in inputs):
         raise ValueError("A download names one artifact or one pattern")
     restores = str(inputs.get("restore-keys", "")).split("\n") if "restore-keys" in inputs else []
-    if not all(str(inputs["key"]).startswith(restore) for restore in restores):
-        raise ValueError("Restore keys are prefixes of their cache key")
+    key = str(inputs.get("key", ""))
+    family = EXPRESSION.split(key)[0]
+    if not all(key.startswith(restore) and restore.startswith(family) for restore in restores):
+        raise ValueError("Restore keys are prefixes of their cache key that keep its literal family")
