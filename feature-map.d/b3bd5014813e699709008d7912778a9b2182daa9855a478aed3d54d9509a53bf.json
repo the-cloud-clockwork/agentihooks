@@ -1,0 +1,13 @@
+{
+  "id": "redis-hiredis-parser",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-redis-hiredis-parser",
+  "behaviour": "The mandatory Redis dependency installs hiredis, every independent installation lock includes it, and the pooled client uses the C reply parser while preserving decoded responses and connection timeouts.",
+  "seam": "scripts.swarm.store._pooled_client and package dependency installation",
+  "tests": [
+    "tests/swarm/test_redis_hiredis.py::test_redis_dependency_installs_hiredis",
+    "tests/swarm/test_redis_hiredis.py::test_every_installation_lock_contains_hiredis",
+    "tests/swarm/test_redis_hiredis.py::test_pooled_client_uses_hiredis_parser"
+  ],
+  "rules": []
+}
