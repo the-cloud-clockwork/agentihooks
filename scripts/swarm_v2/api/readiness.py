@@ -1,6 +1,7 @@
 """Open readiness checks Redis using a separate connection with bounded waits and no retries."""
 
 import threading
+from time import monotonic
 from typing import Any, cast
 
 
@@ -31,19 +32,27 @@ class Probe:
     def __init__(self, client: Any) -> None:
         self.client = client
         self.running = threading.Lock()
+        self.worker: threading.Thread | None = None
+        self.outcome: list[bool]
 
     def check(self) -> bool:
-        if not self.running.acquire(blocking=False):
+        deadline = monotonic() + 4
+        if not self.running.acquire(timeout=max(0, deadline - monotonic())):
             return False
-        done = threading.Event()
-        outcome: list[bool] = []
+        try:
+            if self.worker is None or not self.worker.is_alive():
+                outcome = [False]
 
-        def ping() -> None:
-            try:
-                outcome.append(available(self.client))
-            finally:
-                done.set()
-                self.running.release()
+                def ping() -> None:
+                    outcome[0] = available(self.client)
 
-        threading.Thread(target=ping, daemon=True).start()
-        return done.wait(4) and outcome[0]
+                self.worker = threading.Thread(target=ping, daemon=True)
+                self.outcome = outcome
+                self.worker.start()
+            worker = self.worker
+            outcome = self.outcome
+        finally:
+            self.running.release()
+
+        worker.join(timeout=max(0, deadline - monotonic()))
+        return not worker.is_alive() and outcome[0]
