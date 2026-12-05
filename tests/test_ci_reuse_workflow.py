@@ -17,8 +17,8 @@ def test_queue_suites_use_a_precise_reuse_condition() -> None:
         " && fromJSON(needs.lab-authority.outputs.authoritative || '{}')['unit'] != true }}"
     )
     assert jobs["unit"]["if"] == (
-        "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success')"
-        + selected
+        "${{ !cancelled() && (github.event_name != 'merge_group' || needs.queue-order.result == 'success')"
+        " && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success')" + selected
     )
     assert "reuse" in jobs["unit"]["needs"]
     assert jobs["reuse"]["outputs"]["reused"] == "${{ steps.decision.outputs.reused || 'false' }}"

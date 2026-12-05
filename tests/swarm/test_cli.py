@@ -2042,16 +2042,16 @@ def _pull_port(head_repository: str, seen: list[str] | None = None) -> tuple[Pul
     return ports, provider, reference
 
 
+@pytest.mark.usefixtures("frozen_deadlines")
 def test_the_pull_request_head_branch_and_repository_are_read_through_the_port() -> None:
     seen: list[str] = []
     ports, provider, reference = _pull_port("fork-owner/bundle", seen)
-
     head = cli.pull_branch("https://github.com/o/r/pull/3", ports)
     assert head == ("engineer-a1b2c3-0001", "https://github.com/fork-owner/bundle", 3, "h", "")
     assert seen == ["https://github.com/o/r/pull/3"]
     [call] = provider.calls
     assert (call.operation, call.args) == ("change", (reference,))
-    assert 19 < call.deadline.remaining <= cli.PULL_SECONDS == 20
+    assert call.deadline.remaining == cli.PULL_SECONDS == 20
 
 
 def test_a_pull_request_without_a_head_repository_gives_the_branch_alone() -> None:

@@ -1,8 +1,10 @@
+import pytest
+
 from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
 from scripts.events.memory import open_bus
 from scripts.hub import runner
-from scripts.swarm import readiness
+from scripts.swarm import capacity, offer_quota, readiness
 from tests.chaos import hive
 
 SWARM = "chaos"
@@ -75,3 +77,18 @@ def test_the_rows_readiness_offers_from_carry_the_recorded_generation():
     generations = {row["id"]: row["claim_generation"] for row in view.rows.values()}
     assert generations["t0011"] == 2
     assert generations["t0012"] == 1
+
+
+@pytest.mark.feature("chaos-harness-spoke-seat")
+def test_the_harness_offer_and_seat_reader_pass_the_event_offer_seat_hold(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(offer_quota, "accounts", lambda *_args, **_kwargs: list[capacity.Account]())
+    config = hive.spoke_config(SWARM, "hive-1")
+    fit = offer_quota.Fit(config.swarm, config.lane, config.fit, config.accounts)
+    runner_quota = offer_quota.Fit(config.swarm, config.lane, config.fit)
+
+    assert fit.free()
+    assert fit(hive.ready_offer(SWARM, "t0011", 2, 0))
+    assert not fit.held
+    assert not fit(_offer("t0011", 2))
+    assert fit.held
+    assert not runner_quota.free()
