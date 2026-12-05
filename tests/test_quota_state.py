@@ -1,4 +1,4 @@
-from scripts import agents_quota, quota_state
+from scripts import agents_quota, quota_state, session_bands
 from scripts import claude_quota_balancer as balancer
 from scripts.claude_quota_balancer import ProbeResult, QuotaWindow
 from scripts.swarm import capacity, drain_watch, quota_view
@@ -13,7 +13,7 @@ def test_a_claude_account_with_no_five_hour_window_routes_on_its_week():
     assert balancer._state("allowed", QuotaWindow(), QuotaWindow()) == ("UNKNOWN", None)
     assert balancer._state("rejected", QuotaWindow(), QuotaWindow(38.0, None)) == ("BLOCKED", 0.0)
     result = ProbeResult("a", "allowed", "NORMAL", 62.0, QuotaWindow(), QuotaWindow(38.0, None))
-    assert balancer.account_cap(result) == 6
+    assert balancer.account_cap(result) == session_bands.OPEN
 
 
 def test_the_vocabulary_names_four_states_and_drains_at_ten_percent_routing_left():

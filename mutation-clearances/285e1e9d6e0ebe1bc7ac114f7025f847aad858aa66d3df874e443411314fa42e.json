@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_order.py:scripts.ci_queue_order.x_main:6825449a0f937f76f0f12ed9db59646ce1cd9b3652b33910941e8b7e00d5d350": {
+    "reader": "standards-reader",
+    "reason": "Replacing the optional waiting-progress line with None or an empty line does not alter admission, polling, API reads or the exact predecessor allocation witness. The waiting text is not parsed as proof or consumed by another command."
+  }
+}

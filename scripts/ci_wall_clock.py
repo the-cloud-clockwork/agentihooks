@@ -85,7 +85,26 @@ class Timing:
 
     def bindings_for(self, function: ast.AST) -> dict[str, list[ast.expr]]:
         if function not in self.bindings:
-            self.bindings[function] = bindings_for(function)
+            bindings = bindings_for(function)
+            contexts = [
+                call.args[1]
+                for call in ast.walk(function)
+                if isinstance(call, ast.Call) and qualified(call.func).endswith("run_graph") and len(call.args) > 1
+            ]
+            for call in ast.walk(function):
+                if isinstance(call, ast.Call) and (helper := self.functions.get(qualified(call.func))):
+                    arguments = dict(zip((arg.arg for arg in helper.args.args), call.args))
+                    arguments.update((keyword.arg, keyword.value) for keyword in call.keywords if keyword.arg)
+                    for name, argument in arguments.items():
+                        for value in bindings_for(helper).get(name, []):
+                            if qualified(value).endswith(".deadline.remaining") and contexts:
+                                bindings.setdefault(qualified(argument), []).extend(
+                                    ast.Attribute(value=ast.Attribute(value=ctx, attr="deadline"), attr="remaining")
+                                    for ctx in contexts
+                                )
+                            else:
+                                bindings.setdefault(qualified(argument), []).append(value)
+            self.bindings[function] = bindings
         return self.bindings[function]
 
     def arguments(
@@ -95,6 +114,59 @@ class Timing:
         arguments = {parameter.arg: value for parameter, value in zip(positional, call.args)}
         arguments.update((keyword.arg, keyword.value) for keyword in call.keywords if keyword.arg)
         return frozenset((helper, name, self.value(value, caller, seen)) for name, value in arguments.items())
+
+    def uses_pool(self, function: ast.AST) -> bool:
+        aliases = self.helper_aliases.get(function, self.aliases)
+        for node in ast.walk(function):
+            if isinstance(node, ast.Call):
+                first, _, rest = qualified(node.func).partition(".")
+                name = aliases.get(first, first) + (f".{rest}" if rest else "")
+                if name.endswith("pool.running"):
+                    return True
+        return False
+
+    def context_clock(
+        self, node: ast.AST, function: ast.AST, seen: frozenset[ast.AST] = frozenset()
+    ) -> ast.expr | None:
+        if node in seen:
+            return None
+        seen = seen | {node}
+        if isinstance(node, ast.Name):
+            values = self.bindings_for(function).get(node.id, [])
+            clocks = [self.context_clock(value, function, seen) for value in values]
+            first = clocks[0] if clocks else None
+            return (
+                first
+                if first is not None
+                and all(clock is not None and ast.dump(clock) == ast.dump(first) for clock in clocks)
+                else None
+            )
+        if isinstance(node, ast.Call):
+            name = qualified(node.func)
+            if name.endswith("Context"):
+                deadline = next((kw.value for kw in node.keywords if kw.arg == "deadline"), None)
+                if deadline is None and len(node.args) > 1:
+                    deadline = node.args[1]
+                return self.context_clock(deadline, function, seen) if deadline is not None else None
+            if name.endswith(("Deadline", "Deadline.after")):
+                clock = next((kw.value for kw in node.keywords if kw.arg == "clock"), None)
+                return node.args[1] if clock is None and name.endswith("Deadline") and len(node.args) > 1 else clock
+        return None
+
+    def injected(self, context: ast.AST, function: ast.AST) -> bool:
+        clock = self.context_clock(context, function)
+        if (
+            clock is None
+            or self.value(clock, function)
+            or self.value(ast.Call(func=clock, args=[], keywords=[]), function)
+        ):
+            return False
+        return not self.uses_pool(function) or any(
+            ast.dump(node.value) == ast.dump(clock)
+            for node in ast.walk(function)
+            if isinstance(node, ast.Assign)
+            and any(qualified(target).endswith(".critical.clock") for target in node.targets)
+        )
 
     def value(self, node: ast.AST, function: ast.AST, seen: frozenset[tuple[Any, ...]] = frozenset()) -> int:
         key = (node, function)
@@ -112,6 +184,12 @@ class Timing:
             return max(
                 (self.value(value, function, seen) for value in self.bindings_for(function).get(node.id, [])), default=0
             )
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Attribute)
+            and qualified(node).endswith(".deadline.remaining")
+        ):
+            return 0 if self.injected(node.value.value, function) else 2
         if isinstance(node, ast.BinOp):
             left, right = self.value(node.left, function, seen), self.value(node.right, function, seen)
             return 2 if isinstance(node.op, ast.Sub) and left == right == 1 else max(left, right)

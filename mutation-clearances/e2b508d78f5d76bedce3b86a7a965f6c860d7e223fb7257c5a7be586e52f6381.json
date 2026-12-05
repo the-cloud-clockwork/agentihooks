@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_order.py:scripts.ci_queue_order.x_assigned:388dd388b743d995ad2a47b4a75b8fce2ba1e8d7c1d45938c4d5ba090bef30a6": {
+    "reader": "standards-reader",
+    "reason": "Current rendered support names have at most one matrix delimiter, so left and right splitting identify exactly the same support jobs. No current non-support name becomes a support name. This is conditional on the current reviewed workflow naming contract."
+  }
+}

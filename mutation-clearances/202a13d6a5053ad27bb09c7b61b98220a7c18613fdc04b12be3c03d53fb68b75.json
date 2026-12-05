@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_order.py:scripts.ci_queue_order.x_main:dcffac2f9fb8704cb06729953f76598cc9c6aa17286749e425c516dbc64914fe": {
+    "reader": "standards-reader",
+    "reason": "Changing or omitting flush may delay optional waiting-progress output, but does not change the poll loop, its sleep cadence, any admission decision or the tested predecessor allocation witness. No contract or parser consumes that progress line. This is diagnostic-only clearance, not a claim of byte-identical output timing."
+  }
+}
