@@ -17008,12 +17008,11 @@
       "id": "mutation-stats-per-node-dependencies",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-bucket-no-deps",
-      "behaviour": "A mutation stats bucket records each test's dependencies from its own setup, run and teardown coverage contexts plus the modules the bucket loads and covers outside any test, keeps test modules only for the tests that run them, and records no dependencies when none of its tests has a coverage context. Explicit resource opens and metadata reads, including dynamically requested cached fixtures and their Python child reads, remain cache inputs.",
+      "behaviour": "A mutation stats bucket records each test's dependencies from its own setup, run and teardown coverage contexts plus the modules the bucket loads and covers outside any test, keeps test modules only for the tests that run them, and records no dependencies when none of its tests has a coverage context.",
       "seam": "scripts.ci_mutation.stats_dependencies.measured_dependencies and scripts.ci_mutation.selection.collect_shard_stats",
       "tests": [
         "tests/test_ci_mutation_stats.py::test_measured_dependencies_include_collection_phases_and_preloaded_modules",
         "tests/test_ci_mutation_stats.py::test_measured_dependencies_keep_only_the_test_modules_a_node_runs",
-        "tests/test_ci_mutation_stats.py::test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled",
         "tests/test_ci_mutation_stats.py::test_measured_dependencies_give_a_node_without_a_context_the_shared_modules",
         "tests/test_ci_mutation_stats.py::test_a_stats_bucket_with_a_test_skipped_by_a_mark_records_dependencies_for_every_test"
       ]
@@ -18153,7 +18152,7 @@
       "id": "mutation-stats-resource-reads",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-stats-lookup-feature-map-key",
-      "behaviour": "Mutation statistics use complete observed resource reads for each node, so a feature map edit reuses a nonreader and recollects a reader while source, collection and cached fixture dependencies remain protected. Missing or escaping audit evidence keeps conservative inputs.",
+      "behaviour": "Mutation statistics use complete observed resource reads for each node, so a feature map edit reuses a nonreader and recollects a reader while source, collection and cached fixture dependencies remain protected. Explicit resource opens and metadata reads, including dynamically requested cached fixtures and their Python child reads, remain cache inputs. Missing or escaping audit evidence keeps conservative inputs. The statistics bucket passes its coverage data file through a part config, never the environment, so an inherited COVERAGE_FILE neither redirects its contexts nor reaches test subprocesses.",
       "seam": "scripts.ci_mutation.stats_cache.collect_cached_stats and scripts.ci_mutation.selection.collect_shard_stats with tests.dep_inputs.DepInputs",
       "tests": [
         "tests/test_ci_mutation_stats_cache.py::test_a_feature_map_edit_reuses_only_an_audited_nonreader",
@@ -18173,7 +18172,8 @@
         "tests/test_dep_manifest.py::test_file_metadata_preserves_its_result_and_attribution",
         "tests/test_dep_manifest.py::test_failed_metadata_keeps_attribution_and_the_original_exception",
         "tests/test_dep_manifest.py::test_directory_descriptor_metadata_keeps_its_escape",
-        "tests/test_dep_manifest.py::test_directory_symlink_metadata_preserves_operation_semantics"
+        "tests/test_dep_manifest.py::test_directory_symlink_metadata_preserves_operation_semantics",
+        "tests/test_ci_mutation_stats.py::test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled"
       ]
     },
     {
