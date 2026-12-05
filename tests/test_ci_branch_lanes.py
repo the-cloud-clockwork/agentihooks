@@ -1641,7 +1641,7 @@ def test_a_workflow_target_only_on_both_sides_is_trusted(key: object, trigger: o
         {"on": {"workflow_dispatch": None}},
         {True: ["pull_request"]},
         {"on": {"pull_request_target": None, "push": None}},
-        {"on": "pull_request_target", True: "pull_request_target"},
+        {"on": ["pull_request_target", "pull_request"]},
     ],
 )
 def test_a_base_copy_on_other_events_with_a_target_only_head_is_graded(triggers: dict[object, object]) -> None:
