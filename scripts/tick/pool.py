@@ -1,16 +1,18 @@
 """Per pass tick executor: tick mode, two lane deadlines, the critical heartbeat, per agent fan out and call caps."""
 
 import fcntl
+from collections import deque
 from collections.abc import Callable, Generator, Iterable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from contextvars import ContextVar, copy_context
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from threading import BoundedSemaphore, Event, Lock, Thread, Timer, local
 from time import monotonic
 from types import MappingProxyType
-from typing import IO, TypeVar
+from typing import IO, ParamSpec, TypeVar
 
 from scripts.tick.deadline import Deadline
 
@@ -28,6 +30,7 @@ __all__ = [
     "WORKERS",
     "HostLock",
     "Pass",
+    "Placer",
     "active",
     "fan_out",
     "limit",
@@ -57,9 +60,82 @@ def _handoff(workers: int) -> ThreadPoolExecutor:
     return ThreadPoolExecutor(max_workers=workers, thread_name_prefix="tick-handed")
 
 
-def _placer() -> ThreadPoolExecutor:
+Done = TypeVar("Done")
+Call = ParamSpec("Call")
+Queued = tuple[Callable[[], bool], Callable[[], None]]
+
+
+def _settle(future: Future[Done], call: Callable[[], Done]) -> None:
+    """Run ``call`` into ``future`` unless ``future`` was cancelled before it started."""
+    if not future.set_running_or_notify_cancel():
+        return
+    try:
+        result = call()
+    except BaseException as error:
+        future.set_exception(error)
+    else:
+        future.set_result(result)
+
+
+class Placer(ThreadPoolExecutor):
+    """The one worker of a pass's steps that take the host placement lock: a call queued with ``first`` starts before
+    every call queued with ``submit``, each kind in the order it was queued."""
+
+    def __init__(self) -> None:
+        """Start one worker named for placing steps, with no call queued."""
+        super().__init__(max_workers=1, thread_name_prefix="tick-placing")
+        self._queued = Lock()
+        self._ahead: deque[Queued] = deque()
+        self._behind: deque[Queued] = deque()
+
+    def submit(self, fn: Callable[Call, Done], /, *args: Call.args, **kwargs: Call.kwargs) -> Future[Done]:
+        """Queue ``fn`` behind every call already queued and return its future."""
+        return self._queue(self._behind, partial(fn, *args, **kwargs))
+
+    def first(self, fn: Callable[Call, Done], /, *args: Call.args, **kwargs: Call.kwargs) -> Future[Done]:
+        """Queue ``fn`` ahead of every call queued with ``submit``, behind those already queued with ``first``, and
+        return its future."""
+        return self._queue(self._ahead, partial(fn, *args, **kwargs))
+
+    def _queue(self, line: deque[Queued], call: Callable[[], Done]) -> Future[Done]:
+        """Queue ``call`` on ``line`` with one turn of the worker, refused once the worker shut down."""
+        future: Future[Done] = Future()
+        with self._queued:
+            super().submit(self._next)
+            line.append((future.cancel, partial(_settle, future, call)))
+        return future
+
+    def _next(self) -> None:
+        """Run the call queued first ahead, else the one queued first behind, when one is left."""
+        with self._queued:
+            line = self._ahead or self._behind
+            if not line:
+                return
+            _, run = line.popleft()
+        run()
+
+    def _drop(self) -> list[Callable[[], bool]]:
+        """Remove every queued call and return the cancels of their futures."""
+        cancels = [cancel for cancel, _ in (*self._ahead, *self._behind)]
+        self._ahead.clear()
+        self._behind.clear()
+        return cancels
+
+    def shutdown(self, wait: bool = True, *, cancel_futures: bool = False) -> None:
+        """Take no more calls, cancel every queued call when ``cancel_futures`` and wait for the running one when
+        ``wait``."""
+        with self._queued:
+            super().shutdown(wait=False, cancel_futures=cancel_futures)
+            cancels = self._drop() if cancel_futures else []
+        for cancel in cancels:
+            cancel()
+        if wait:
+            super().shutdown(wait=True)
+
+
+def _placer() -> Placer:
     """Return the one worker of a pass's steps that take the host placement lock."""
-    return ThreadPoolExecutor(max_workers=1, thread_name_prefix="tick-placing")
+    return Placer()
 
 
 Item = TypeVar("Item")
@@ -87,7 +163,7 @@ class Pass:
     guard: Lock = field(default_factory=Lock, compare=False)
     tracked: set[str] = field(default_factory=set[str], compare=False)
     handoff: ThreadPoolExecutor | None = field(default=None, compare=False)
-    placer: ThreadPoolExecutor = field(default_factory=_placer, compare=False)
+    placer: Placer = field(default_factory=_placer, compare=False)
     slow_origin: float = 0.0
     slow_budgets: dict[str, float] | None = field(default=None, compare=False)
     later_done: list[Event] = field(default_factory=list[Event], compare=False)

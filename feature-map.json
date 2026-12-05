@@ -11452,12 +11452,14 @@
       "rules": [
         "kept-step-queues-behind-ready-sibling"
       ],
-      "behaviour": "A sweep of the pass scheduler submits its ready kept steps before its other ready steps, so every placing step of the placement site but quota notice and dispatch seat (master down, tick master, master scale, seat alarm, codex hook order and rank pass) is kept and, ready in the same sweep as quota notice, runs first on the pass's one placement worker instead of queueing behind quota notice's whole body and being skipped when the critical lane ends; dispatch seat stays unkept, because its routing check reads the capacity decision quota notice writes each pass, so it starts after quota notice in site order.",
-      "seam": "engine._eager submission order through engine._kept_first, pool.Pass.placer; the kept declaration of CallStep and WriteStep",
+      "behaviour": "Every placing step of the placement site but quota notice, dispatch seat and expert seats (master down, tick master, master scale, seat alarm, codex hook order and rank pass) is kept: it runs under its own budget and the pass deadline even after the critical lane ends. The pass's one placement worker starts every queued placing step that is not kept before every queued kept one, each kind in the order it was queued, so quota notice, dispatch seat and expert seats start inside the critical lane instead of queueing behind kept steps that run for tens of seconds and being skipped when the lane ends; dispatch seat starts after quota notice, because its routing check reads the capacity decision quota notice writes each pass. A pass end cancels every call still queued on the placement worker without waiting for the running one.",
+      "seam": "pool.Placer (first and submit) as pool.Pass.placer; engine._submit from engine._eager; the kept declaration of CallStep and WriteStep",
       "tests": [
-        "tests/tick/test_placement_worker.py::test_a_kept_lock_taking_step_ready_beside_a_slower_one_ahead_of_it_runs_first_on_the_placement_worker",
-        "tests/tick/test_placement_worker.py::test_the_kept_placing_steps_of_the_placement_site_reach_the_placement_worker_ahead_of_quota_notice",
+        "tests/tick/test_placement_worker.py::test_a_lock_taking_step_bound_to_its_lane_runs_on_the_placement_worker_before_a_kept_one_ready_beside_it",
+        "tests/tick/test_placement_worker.py::test_quota_notice_and_dispatch_seat_reach_the_placement_worker_ahead_of_the_kept_placing_steps_of_their_site",
         "tests/tick/test_placement_worker.py::test_a_pass_whose_quota_notice_holds_the_placement_worker_still_completes_dispatch_seat_inside_the_critical_lane",
+        "tests/tick/test_placement_worker.py::test_the_placement_worker_starts_the_calls_queued_first_before_those_queued_behind_each_in_queue_order",
+        "tests/tick/test_placement_worker.py::test_a_pass_end_cancels_a_call_queued_first_on_its_placement_worker_without_waiting_for_the_running_one",
         "tests/tick/test_placement_worker.py::test_a_write_step_is_kept_only_when_it_declares_kept",
         "tests/tick/test_master_steps_kept.py::test_the_placing_steps_of_the_place_and_masters_modules_but_quota_notice_and_dispatch_seat_are_kept"
       ]
