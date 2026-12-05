@@ -383,3 +383,153 @@ def test_archive_uses_only_the_matching_root_job_log(tmp_path: Path) -> None:
     report = saved_report(metadata, archive)
     assert report["complete"] is True
     assert report["jobs"][0]["selectors"] == {"reused": 2, "collected": 2}
+
+
+@pytest.mark.feature("mutation-stats-timing-report")
+def test_a_single_part_inline_run_without_the_stats_cache_counts_as_collected() -> None:
+    log = "\n".join(
+        (
+            "2026-12-03T16:32:10.3001852Z Mutation stats part: 1 of 1",
+            "2026-12-03T16:32:10.3002218Z Mutation shard: 1 of 1",
+            "2026-12-03T16:32:10.3002594Z Mutation stats phase: workspace preparation 0.42 s",
+            "2026-12-03T16:32:10.3003029Z Mutation stats phase: mutant generation 1.61 s",
+            "2026-12-03T16:32:10.3003416Z Mutation stats phase: test run 14.88 s",
+        )
+    )
+    report = summarize([job(0, route="inline")], {"0": log})
+    assert report["complete"] is True
+    assert report["excluded"] == []
+    assert [(row["route"], row["selectors"]) for row in report["jobs"]] == [("inline", None)]
+
+
+@pytest.mark.feature("mutation-stats-timing-report")
+def test_inline_phase_seconds_take_the_longest_part_within_the_collection_step() -> None:
+    log = "\n".join(
+        (
+            "Mutation stats part: 1 of 2",
+            "Mutation stats phase: workspace preparation 0.85 s",
+            "Mutation stats phase: mutant generation 2.36 s",
+            "Mutation stats cache: reused 0 test files; collect 487",
+            'Mutation stats cache: misses {"no pointer": 487}; changed inputs []',
+            "Mutation stats phase: cache graph 0.46 s",
+            "Mutation stats phase: test run 80.22 s",
+            "Mutation stats phase: cache save 18.49 s",
+            "Mutation stats part: 2 of 2",
+            "Mutation stats phase: workspace preparation 0.88 s",
+            "Mutation stats phase: mutant generation 2.37 s",
+            "Mutation stats cache: reused 0 test files; collect 487",
+            'Mutation stats cache: misses {"no pointer": 487}; changed inputs []',
+            "Mutation stats phase: cache graph 0.46 s",
+            "Mutation stats phase: test run 75.92 s",
+            "Mutation stats phase: cache save 18.44 s",
+        )
+    )
+    row = summarize([job(0, route="inline")], {"0": log})["jobs"][0]
+    assert row["internal_collection_seconds"] == {
+        "workspace preparation": 0.88,
+        "mutant generation": 2.37,
+        "cache graph": 0.46,
+        "test run": 80.22,
+        "cache save": 18.49,
+    }
+    assert all(seconds <= row["steps_seconds"]["collection"] for seconds in row["internal_collection_seconds"].values())
+
+
+@pytest.mark.feature("mutation-stats-timing-report")
+def test_inline_phase_seconds_sum_within_a_part_before_the_longest_part() -> None:
+    log = "\n".join(
+        f"2026-12-04T01:35:41.9766869Z {line}"
+        for line in (
+            "Mutation stats part: 1 of 2",
+            "Mutation stats cache: reused 0 test files; collect 2",
+            "Mutation stats phase: test run 50.50 s",
+            "Mutation stats phase: test run 30.25 s",
+            "Mutation stats part: 2 of 2",
+            "Mutation stats cache: reused 0 test files; collect 2",
+            "Mutation stats phase: test run 60.50 s",
+            "Mutation stats phase: cache save 5.00 s",
+        )
+    )
+    report = summarize([job(0, route="inline")], {"0": log})
+    assert report["jobs"][0]["internal_collection_seconds"] == {"test run": 80.75, "cache save": 5.0}
+
+
+@pytest.mark.feature("mutation-stats-timing-report")
+@pytest.mark.parametrize(
+    ("route", "lines"),
+    [
+        (
+            "matrix",
+            (
+                "Mutation stats part: 1 of 1",
+                "Mutation stats phase: test run 40.50 s",
+                "Mutation stats phase: test run 20.25 s",
+            ),
+        ),
+        (
+            "inline",
+            (
+                "Mutation stats part: 1 of 1",
+                "Mutation stats phase: test run 40.50 s",
+                "Mutation stats phase: test run 20.25 s",
+            ),
+        ),
+        ("inline", ("Mutation stats phase: test run 40.50 s", "Mutation stats phase: test run 20.25 s")),
+        (
+            "inline",
+            (
+                "Mutation stats phase: test run 40.50 s",
+                "Mutation stats part: 1 of 1",
+                "Mutation stats phase: test run 20.25 s",
+            ),
+        ),
+        (
+            "matrix",
+            (
+                "Mutation stats part: 1 of 2",
+                "Mutation stats phase: test run 40.50 s",
+                "Mutation stats part: 2 of 2",
+                "Mutation stats phase: test run 20.25 s",
+            ),
+        ),
+    ],
+)
+def test_single_part_and_matrix_phase_seconds_keep_the_plain_sum(route: str, lines: tuple[str, ...]) -> None:
+    log = "\n".join(("Mutation stats cache: reused 0 test files; collect 3", *lines))
+    report = summarize([job(0, route=route)], {"0": log})
+    assert report["jobs"][0]["internal_collection_seconds"] == {"test run": 60.75}
+
+
+@pytest.mark.feature("mutation-stats-timing-report")
+def test_phase_lines_without_a_test_run_are_not_collection_evidence() -> None:
+    log = "Mutation stats phase: workspace preparation 0.42 s\nMutation stats phase: mutant generation 1.61 s"
+    report = summarize([job(0, route="inline")], {"0": log})
+    assert report["complete"] is False
+    assert report["excluded"] == [{"job_id": 0, "reason": "missing selection counts"}]
+
+
+@pytest.mark.feature("mutation-stats-timing-report")
+@pytest.mark.parametrize(
+    ("route", "parts"),
+    [("matrix", ["1 of 1"]), ("inline", ["1 of 2", "2 of 2"]), ("inline", []), ("inline", ["1 of 1", "1 of 1"])],
+)
+def test_phase_lines_count_only_for_a_single_part_inline_run(route: str, parts: list[str]) -> None:
+    log = "".join(f"Mutation stats part: {part}\n" for part in parts) + "Mutation stats phase: test run 14.88 s"
+    report = summarize([job(0, route=route)], {"0": log})
+    assert report["complete"] is False
+    assert report["excluded"] == [{"job_id": 0, "reason": "missing selection counts"}]
+
+
+@pytest.mark.feature("mutation-stats-timing-report")
+def test_cache_counts_win_over_phase_lines_in_a_cached_run() -> None:
+    phase = "\nMutation stats phase: test run 3.50 s"
+    report = summarize(
+        [job(0), job(1)],
+        {
+            "0": "Mutation stats cache: reused 2 test files; collect 1" + phase,
+            "1": "Mutation stats cache: reused 0 test files; collect 0" + phase,
+        },
+    )
+    assert report["complete"] is True
+    assert [row["selectors"] for row in report["jobs"]] == [{"reused": 2, "collected": 1}]
+    assert report["excluded"] == [{"job_id": 1, "reason": "empty"}]

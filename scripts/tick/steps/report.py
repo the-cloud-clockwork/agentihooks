@@ -89,9 +89,10 @@ def _waits_end(cli: Any, get: Get) -> Any:
 
 
 def _merge_pass(cli: Any, get: Get) -> Any:
+    room = ready.Room(get("config").merge_groups)  # pyright: ignore[reportUnknownMemberType]
     return cli.skip_refused(
         ready.merge_pass,  # pyright: ignore[reportUnknownMemberType]
-        ready.Pass(get("store"), get("slug"), get("ledger"), get("view"), _reread(get), cli.now_ms()),  # pyright: ignore[reportUnknownMemberType]
+        ready.Pass(get("store"), get("slug"), get("ledger"), get("view"), _reread(get), cli.now_ms(), room=room),  # pyright: ignore[reportUnknownMemberType]
         get("rows"),
     )
 
@@ -290,7 +291,7 @@ STEPS = (
         "wrapper events",
         held(viewed("merge pass", _merge_pass)),
         VIEWED,
-        VIEW | ROWS,
+        VIEW | ROWS | hook_domains("config"),
         lane=CallStep.lane,
         kept=True,
     ),

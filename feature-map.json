@@ -2,6 +2,19 @@
   "fragments": true,
   "features": [
     {
+      "id": "master-reply-in-place",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-reply-in-place",
+      "behaviour": "Masters answer ledger chat and comments first under the same message and answer pane messages only in the pane.",
+      "seam": "Installed master profile and instruction files, master spawn prompt, and bundle master overlay",
+      "tests": [
+        "tests/swarm/test_master_reply_in_place.py::test_each_master_instruction_source_has_the_same_reply_routes",
+        "tests/swarm/test_master_reply_in_place.py::test_every_installed_master_instruction_has_the_same_reply_routes",
+        "tests/swarm/test_master_reply_in_place.py::test_master_spawn_prompt_replies_at_the_message_source",
+        "tests/swarm/test_master_reply_in_place.py::test_runtime_reply_guidance_answers_first_on_the_originating_item"
+      ]
+    },
+    {
       "id": "swarm-stacked-claim-real-branch",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-stacked-claim-real-branch",
@@ -1361,8 +1374,8 @@
       "id": "lab-scheduler-grade-demand-records",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-labload-demand-records",
-      "behaviour": "Every save of a live lab grade writes its document, increments its revision in the revisions hash and writes the demand record of that revision (revision, tier, hits, job ids, equal to the demand of the stored document) in one watched transaction that retries when another writer changes the grade; a failed transaction changes none of the three. A grade that completes or is forgotten leaves the live set with neither revision nor record, a save of a closed grade removes both in the transaction that writes its document, and compaction bumps the revision and rewrites the record of each grade it strips.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.save, Scheduler.tick and scripts.ci_lab.compact.compact over the scheduler lab fixture on fakeredis, reading the grade document, the REVISIONS and RECORDS hash fields and comparing the record with the tier, hits and job ids of the parsed stored document",
+      "behaviour": "Every save of a live lab grade writes the grade fields that changed, increments its revision in the revisions hash and writes the demand record of that revision (revision, tier, hits, job ids, equal to the demand of the stored grade) in one watched transaction that retries when another writer changes the grade; a failed transaction changes none of the three. A grade that completes or is forgotten leaves the live set with neither revision nor record, a save of a closed grade removes both in the transaction that writes its fields, and compaction bumps the revision and rewrites the record of each grade it strips.",
+      "seam": "scripts.ci_lab.scheduler.Scheduler.save, Scheduler.tick and scripts.ci_lab.compact.compact over the scheduler lab fixture on fakeredis, reading the stored grade, the REVISIONS and RECORDS hash fields and comparing the record with the tier, hits and job ids of the parsed stored grade",
       "tests": [
         "tests/ci_lab/test_scheduler_demand_records.py::test_a_save_stores_the_document_with_its_next_revision_and_the_demand_record_of_that_revision",
         "tests/ci_lab/test_scheduler_demand_records.py::test_the_first_save_of_a_grade_without_a_revision_records_revision_one",
@@ -1378,8 +1391,8 @@
       "id": "lab-scheduler-pass-moves-changed-grades",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-scheduler-grade-state-load",
-      "behaviour": "A lab scheduler pass reads and writes a live grade document only when the grade can change. A quiet pass leaves unread and unwritten every grade waiting on a pending or leased job, the budget, its own post hold, its repository's post hold or a held final post; a finished job moves only the grade holding it; a vanished job still drops its unit; a restarted scheduler reads each quiet live grade once and writes none; a live grade with no revision is written once to take one; a summarised grade's open job states come from one plain pipeline that builds no job; and a scheduler keeping its per grade summaries grades every pass, reaps, supersedes and relays exactly like one rebuilt from Redis.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the scheduler lab fixture, recording grade document GET and SET commands outside the demand build and comparing a warm scheduler with one rebuilt every pass, and scripts.ci_lab.queue.Queue.states over fakeredis",
+      "behaviour": "A lab scheduler pass reads and writes a live grade document only when the grade can change. A quiet pass leaves unread and unwritten every grade waiting on a pending or leased job, the budget, its own post hold, its repository's post hold or a held final post; a finished job moves only the grade holding it; a vanished job still drops its unit; a restarted scheduler reads each quiet live grade once and writes none; a live grade with no revision takes one in a save that writes none of its unchanged fields; a summarised grade's open job states come from one plain pipeline that builds no job; and a scheduler keeping its per grade summaries grades every pass, reaps, supersedes and relays exactly like one rebuilt from Redis.",
+      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the scheduler lab fixture, recording the grade GET, SET, HGETALL, HSET and HDEL commands outside the demand build and comparing a warm scheduler with one rebuilt every pass, and scripts.ci_lab.queue.Queue.states over fakeredis",
       "tests": [
         "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_quiet_pass_reads_and_writes_no_live_grade_whatever_holds_it",
         "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_pass_after_one_job_finishes_reads_and_writes_only_the_grade_holding_it",
@@ -1391,7 +1404,7 @@
         "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_grade_another_scheduler_saves_is_read_again_and_advanced_on_the_next_pass",
         "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_warm_scheduler_reaps_supersedes_and_relays_like_one_rebuilt_from_redis",
         "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_restarted_scheduler_reads_each_quiet_live_grade_once_through_plain_pipelines_and_writes_none",
-        "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_live_grade_stored_without_a_revision_is_written_once_to_take_one_and_then_left_unwritten",
+        "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_live_grade_stored_without_a_revision_takes_one_with_no_field_write_and_is_then_left_unwritten",
         "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_quiet_pass_after_a_grade_s_first_unit_was_collected_leaves_it_unread_while_its_other_unit_waits",
         "tests/ci_lab/test_queue.py::test_states_reads_each_job_state_in_order_through_plain_pipelines_and_a_missing_job_reads_none"
       ]
@@ -4154,6 +4167,28 @@
         "tests/swarm/test_seat_crons.py::test_ensure_holds_the_seat_crons_lock",
         "tests/swarm/test_seat_crons.py::test_an_unreachable_scheduler_warns_and_start_and_stop_go_on",
         "tests/swarm/test_seat_crons.py::test_an_unreachable_swarm_store_warns_and_the_join_goes_on"
+      ]
+    },
+    {
+      "id": "session-cron-block",
+      "origin": "regression",
+      "ordered_at": "2026-12-04",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2936",
+      "behaviour": "No agent creates a recurring schedule owned by its own session. The pre tool hook refuses, on every harness, a native CronCreate call that is recurring or leaves recurring unset (wrapped names included), the agentihooks scheduler tool cron_add aimed at a session, and a shell agentihooks cron add given a session target in any spelling, naming the durable seat cron instead; the scheduler refuses a cron aimed at a session inbox before saving anything, so the command line, the tool server and workflow scheduling all hold the same boundary. Seat crons, one shot CronCreate and ScheduleWakeup calls, session timers such as the quota wait timer, swarm waits and text that only mentions cron keep working.",
+      "seam": "hooks.hook_manager.on_pre_tool_use on each harness, observed as BlockAction or a pass; scripts.scheduler.commands.add_cron through agentihooks cron add and the cron_add tool, observed as the refusal and an empty scheduler",
+      "tests": [
+        "tests/context/test_session_cron_guard.py::test_a_recurring_schedule_aimed_at_the_session_is_refused",
+        "tests/context/test_session_cron_guard.py::test_seat_crons_one_shot_wakes_and_plain_mentions_pass",
+        "tests/context/test_session_cron_guard.py::test_each_harness_gets_its_refusal_envelope_and_exit_code",
+        "tests/context/test_session_cron_guard.py::test_the_session_option_is_refused_wherever_it_sits",
+        "tests/context/test_session_cron_guard.py::test_a_call_the_guard_cannot_read_passes_to_the_other_guards",
+        "tests/context/test_session_cron_guard.py::test_a_session_outside_any_swarm_keeps_its_session_crons",
+        "tests/scheduler/test_commands.py::test_a_cron_aimed_at_a_session_is_refused_before_it_is_saved",
+        "tests/scheduler/test_commands.py::test_a_cron_aimed_at_a_seat_and_a_timer_aimed_at_a_session_still_arm",
+        "tests/scheduler/test_commands.py::test_a_session_outside_any_swarm_keeps_its_own_cron",
+        "tests/scheduler/test_cli.py::test_cron_add_refuses_a_session_and_saves_nothing",
+        "tests/scheduler/test_cli.py::test_cron_add_on_a_seat_and_timer_add_on_a_session_still_arm",
+        "tests/scheduler/test_mcp_tools.py::test_cron_add_refuses_a_named_session_and_saves_nothing"
       ]
     },
     {
@@ -6973,13 +7008,13 @@
       "id": "agenti-operator-launch-overflow",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-agenti-work-launch",
-      "behaviour": "An agentihooks claude launch outside a swarm and outside a hive slot takes the open account with the most room when swarm agents on other hives fill every account's session cap, instead of refusing while the accounts still have quota. It still skips an account under 5% of its five hour window or week, and when every account is closed it names each account's real refusal. Swarm and hive slot launches keep the cap.",
+      "behaviour": "An agentihooks claude launch outside a swarm and outside a hive slot takes the open account with the most room when swarm agents on other hives fill every account's session cap, instead of refusing while the accounts still have quota. It still skips an account under 5% of its five hour window or week, and when every account is closed it names each account's real refusal. With no per account session cap, every launch, swarm and hive slot launches included, takes the open account with the fewest live sessions however busy it is, so the overflow applies only when every open account is excluded.",
       "seam": "scripts.claude_quota_balancer.select_launch_credential",
       "tests": [
-        "tests/test_claude_quota_balancer.py::test_an_operator_launch_takes_the_open_account_with_most_room_when_swarm_agents_fill_every_seat",
-        "tests/test_claude_quota_balancer.py::test_a_swarm_or_hive_launch_keeps_the_session_cap_when_every_seat_is_full",
+        "tests/test_claude_quota_balancer.py::test_an_operator_launch_takes_the_account_with_the_fewest_sessions_however_busy",
+        "tests/test_claude_quota_balancer.py::test_a_swarm_or_hive_launch_takes_a_busy_account_while_its_quota_lasts",
         "tests/test_claude_quota_balancer.py::test_an_operator_launch_takes_a_free_seat_the_normal_way",
-        "tests/test_claude_quota_balancer.py::test_agenti_outside_a_swarm_launches_on_the_open_account_when_swarm_agents_fill_every_seat",
+        "tests/test_claude_quota_balancer.py::test_agenti_outside_a_swarm_launches_on_the_account_with_the_fewest_sessions_when_every_account_is_busy",
         "tests/test_claude_quota_balancer.py::test_an_operator_launch_skips_an_account_under_five_percent_of_its_five_hour_window",
         "tests/test_claude_quota_balancer.py::test_an_operator_launch_names_each_account_s_real_refusal_when_every_account_is_closed",
         "tests/test_claude_quota_balancer.py::test_the_launch_selector_forwards_every_option_to_the_selector_it_picks",
@@ -8750,7 +8785,7 @@
       "id": "swarm-autoscaler-scale-up-alert",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2789",
-      "behaviour": "Each slow lane tick pass reads the cluster autoscaler status ConfigMap that AGENTIHOOKS_AUTOSCALER_STATUS names and keeps a count of failed scale ups in a row per node group in the swarm Redis: a Backoff scale up record whose transition time and error message were not counted before adds one, and a rise in the group's ready nodes resets it. A newly counted second failure, a timed out scale up or a rise in launched instances past the join budget raises one autoscaler ledger alert to the masters, naming the node group, its size, the count, the last failure and the ready nodes against the target, while no autoscaler alert is open; evidence an open autoscaler alert holds back stays on its group and raises on the first pass with no open alert unless the group recovered first; the alert closes once every group is out of backoff, has no instance past the join budget and had its count reset by a ready rise. An unset setting reads nothing and a failed read changes nothing.",
+      "behaviour": "Each slow lane tick pass reads the cluster autoscaler status ConfigMap that AGENTIHOOKS_AUTOSCALER_STATUS names and keeps a count of failed scale ups in a row per node group in the swarm Redis: a Backoff scale up record whose transition time and error message were not counted before adds one, and a rise in the group's ready nodes resets it. A newly counted second failure, a timed out scale up or a rise in launched instances past the join budget raises one autoscaler ledger alert to the masters, naming the node group, its size, the count, the last failure and the ready nodes against the target, while no autoscaler alert is open; evidence an open autoscaler alert holds back stays on its group and raises on the first pass with no open alert unless the group recovered first; the alert closes once every group is out of backoff, has no instance past the join budget and had its count reset by a ready rise. A node group whose status omits its node counts or their registered block, or leaves either empty, reads as zero ready nodes and zero instances past the join budget beside the groups that carry them, and a backoff without its error code or message counts with each read as empty. An unset setting reads nothing and a failed read changes nothing.",
       "seam": "scripts.swarm.autoscaler_watch.alert_pass run by the autoscaler alert tick step of scripts.tick.steps.tasks, and the autoscaler source of scripts.swarm_ledger.ledger_alerts",
       "tests": [
         "tests/swarm/test_autoscaler_watch.py::test_two_failed_scale_ups_in_a_row_raise_one_alert_naming_the_group_reason_and_count",
@@ -8768,6 +8803,10 @@
         "tests/swarm/test_autoscaler_watch.py::test_an_unset_setting_reads_no_status_and_keeps_no_count",
         "tests/swarm/test_autoscaler_watch.py::test_a_failed_status_read_names_why_and_keeps_the_count",
         "tests/swarm/test_autoscaler_watch.py::test_the_count_survives_a_failed_read_and_raises_on_the_next_failure",
+        "tests/swarm/test_autoscaler_watch.py::test_node_groups_without_node_counts_read_as_zero_nodes_and_the_group_with_counts_keeps_them",
+        "tests/swarm/test_autoscaler_watch.py::test_a_node_group_scaling_up_from_zero_reads_no_ready_nodes_and_raises_on_its_late_launch",
+        "tests/swarm/test_autoscaler_watch.py::test_a_null_node_count_or_registered_block_reads_as_zero_nodes",
+        "tests/swarm/test_autoscaler_watch.py::test_a_backoff_without_its_error_code_and_message_still_counts_and_raises",
         "tests/swarm/test_autoscaler_watch.py::test_each_node_group_record_lives_under_the_swarm_autoscaler_watch_key",
         "tests/swarm/test_autoscaler_watch.py::test_the_status_is_read_from_the_named_config_map_with_the_pod_environment",
         "tests/swarm/test_autoscaler_watch.py::test_a_raise_text_is_cut_to_the_length_the_ledger_takes",
@@ -9110,6 +9149,7 @@
       "tests": [
         "tests/swarm/test_parser_equivalence.py::test_recorded_arguments_cover_every_parser_leaf",
         "tests/swarm/test_parser_equivalence.py::test_namespaces_help_and_refusals_equal_recorded_base",
+        "tests/swarm/test_parser_equivalence.py::test_equivalence_reporting_accepts_current_and_rejects_stale_records",
         "tests/swarm/test_parser_equivalence.py::test_recorded_invalid_arguments_are_refused",
         "tests/swarm/test_parser_equivalence.py::test_builder_resolves_current_cli_handlers",
         "tests/swarm/test_parser_equivalence.py::test_parser_is_separate_and_cli_has_size_headroom",
@@ -10917,8 +10957,8 @@
       "id": "controller-busy-node-probes",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2429",
-      "behaviour": "The controller uses shallow kubelet HTTP startup and liveness probes, Redis bounded readiness, a loopback Host header and a schedulable 250m CPU reservation.",
-      "seam": "Controller Helm probes and the open health readiness route",
+      "behaviour": "The controller uses shallow kubelet HTTP startup and liveness probes, Redis readiness shared by overlapping requests within each caller deadline, a loopback Host header and a schedulable 250m CPU reservation.",
+      "seam": "Controller Helm probes, Probe.check and the open health readiness route",
       "tests": [
         "tests/test_swarm_chart_controller_probes.py::test_controller_api_probes_use_kubelet_http",
         "tests/test_swarm_chart_controller_probes.py::test_controller_reserves_its_measured_cpu",
@@ -10926,7 +10966,17 @@
         "tests/test_swarm_chart_controller_probes.py::test_kind_checks_the_rendered_http_probes",
         "tests/test_swarm_v2_readiness.py::test_readiness_is_open_and_reports_redis_without_deep_diagnostics",
         "tests/test_swarm_v2_readiness.py::test_readiness_redis_uses_bounded_sockets_without_retries",
-        "tests/test_swarm_v2_readiness.py::test_readiness_deadline_covers_stalled_setup_without_spawning_more_checks"
+        "tests/test_swarm_v2_readiness.py::test_readiness_deadline_covers_stalled_setup_without_spawning_more_checks",
+        "tests/test_swarm_v2_readiness.py::test_overlapping_readiness_calls_share_one_ping",
+        "tests/test_swarm_v2_readiness.py::test_readiness_checks_start_a_fresh_generation",
+        "tests/test_swarm_v2_readiness.py::test_independent_readiness_probes_do_not_share_workers",
+        "tests/test_swarm_v2_readiness.py::test_overlapping_readiness_deadlines_keep_the_worker_until_exit",
+        "tests/test_swarm_v2_readiness.py::test_readiness_coordination_wait_uses_the_request_deadline",
+        "tests/test_swarm_v2_readiness.py::test_readiness_waiter_keeps_its_generation_outcome",
+        "tests/test_swarm_v2_readiness.py::test_readiness_worker_setup_failure_is_unavailable"
+      ],
+      "rules": [
+        "swarm-readiness-overlap"
       ]
     },
     {
@@ -12175,7 +12225,7 @@
       "id": "launch-hotfix-promotion",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-stall-hotfix-route",
-      "behaviour": "A dev push of a pull request labelled launch hotfix when it entered the merge queue, whose own Gate — Required passed on its head promotes once the unit suite passes, even when unrelated promotion checks are red, and the red run still files its fixer tasks; an unlabelled pull request, a pull request whose own grade did not pass or a red unit suite never takes the route.",
+      "behaviour": "A dev push of a pull request labelled launch hotfix when it entered the merge queue, whose own Gate \u2014 Required passed on its head promotes once the unit suite passes, even when unrelated promotion checks are red, and the red run still files its fixer tasks; an unlabelled pull request, a pull request whose own grade did not pass or a red unit suite never takes the route.",
       "seam": "the Tests workflow launch-hotfix job through scripts.ci_launch_hotfix, the promote job condition, and promotion_watch.refresh",
       "tests": [
         "tests/contracts/promotion/test_workflow.py::test_a_launch_hotfix_promotes_past_a_red_promotion_dependency_in_hotfix_mode",
@@ -14312,7 +14362,7 @@
       "id": "lab-check-actions-token",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2678",
-      "behaviour": "The CI lab check run poster sends the workflow token GitHub Actions hands a run as its bearer when GITHUB_ACTIONS is true and GITHUB_TOKEN is set, and mints no App token there; in any other environment, outside Actions or without a workflow token, it keeps the App token scoped to the repository with checks write.",
+      "behaviour": "Without a minted lab App token in LAB_APP_TOKEN, the CI lab check run poster sends the workflow token GitHub Actions hands a run as its bearer when GITHUB_ACTIONS is true and GITHUB_TOKEN is set, and mints no App token there; in any other environment, outside Actions or without a workflow token, it keeps the App token scoped to the repository with checks write.",
       "seam": "scripts.ci_lab.checks.token and scripts.ci_lab.checks.Checks built without an auth on mocked requests",
       "tests": [
         "tests/ci_lab/test_checks.py::test_inside_actions_the_poster_sends_the_workflow_token_and_mints_no_app_token",
@@ -14365,14 +14415,13 @@
       "id": "lab-check-workflow",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2678",
-      "behaviour": "The Lab check workflow runs only on the lab-check repository dispatch, grants checks write and contents read to its one post job, queues every run of one head sha behind the last without cancelling any, holds its post job on the shared hosted lane so the branch lane gate passes it, and runs the check poster entry with the workflow token.",
+      "behaviour": "The Lab check workflow runs only on the lab-check repository dispatch, grants its one post job contents read alone, queues every run of one head sha behind the last without cancelling any, and holds its post job on the shared hosted lane so the branch lane gate passes it.",
       "seam": ".github/workflows/lab-check.yml parsed as YAML and graded by scripts.ci_branch_lanes.grade",
       "tests": [
         "tests/test_ci_lab_check.py::test_the_lab_check_workflow_runs_only_on_the_lab_check_dispatch",
-        "tests/test_ci_lab_check.py::test_the_post_job_alone_holds_checks_write_beside_contents_read",
+        "tests/test_ci_lab_check.py::test_the_post_job_holds_contents_read_alone",
         "tests/test_ci_lab_check.py::test_runs_for_one_head_queue_behind_each_other_and_none_is_cancelled",
-        "tests/test_ci_lab_check.py::test_the_post_job_waits_on_the_shared_hosted_lane_and_the_branch_lane_gate_passes_it",
-        "tests/test_ci_lab_check.py::test_the_post_step_runs_the_poster_entry_with_the_workflow_token"
+        "tests/test_ci_lab_check.py::test_the_post_job_waits_on_the_shared_hosted_lane_and_the_branch_lane_gate_passes_it"
       ]
     },
     {
@@ -16952,7 +17001,7 @@
       "id": "mutation-stats-per-node-dependencies",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-bucket-no-deps",
-      "behaviour": "A mutation stats bucket records each test's dependencies from its own setup, run and teardown coverage contexts plus the modules the bucket loads and covers outside any test, keeps test modules only for the tests that run them, and records no dependencies when none of its tests has a coverage context.",
+      "behaviour": "A mutation stats bucket records each test's dependencies from its own setup, run and teardown coverage contexts plus the modules the bucket loads and covers outside any test, keeps test modules only for the tests that run them, and records no dependencies when none of its tests has a coverage context. Explicit resource opens and metadata reads, including dynamically requested cached fixtures and their Python child reads, remain cache inputs.",
       "seam": "scripts.ci_mutation.stats_dependencies.measured_dependencies and scripts.ci_mutation.selection.collect_shard_stats",
       "tests": [
         "tests/test_ci_mutation_stats.py::test_measured_dependencies_include_collection_phases_and_preloaded_modules",
@@ -18094,10 +18143,49 @@
       ]
     },
     {
+      "id": "mutation-stats-resource-reads",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-stats-lookup-feature-map-key",
+      "behaviour": "Mutation statistics use complete observed resource reads for each node, so a feature map edit reuses a nonreader and recollects a reader while source, collection and cached fixture dependencies remain protected. Missing or escaping audit evidence keeps conservative inputs.",
+      "seam": "scripts.ci_mutation.stats_cache.collect_cached_stats and scripts.ci_mutation.selection.collect_shard_stats with tests.dep_inputs.DepInputs",
+      "tests": [
+        "tests/test_ci_mutation_stats_cache.py::test_a_feature_map_edit_reuses_only_an_audited_nonreader",
+        "tests/test_dep_manifest.py::test_resource_reads_reach_initial_conftests_and_every_cached_fixture_consumer",
+        "tests/test_ci_mutation_stats_cache.py::test_audited_resource_evidence_unions_reports_and_keeps_unknown_escapes_conservative",
+        "tests/test_dep_manifest.py::test_child_audit_registration_does_not_repeat_writes_inside_the_test",
+        "tests/test_dep_manifest.py::test_fixture_child_registration_runs_outside_application_setup_and_finalizers",
+        "tests/test_dep_manifest.py::test_fixture_method_patch_does_not_replace_the_recorder_writer",
+        "tests/test_dep_manifest.py::test_fixture_child_routing_does_not_rewrite_registration_per_fixture",
+        "tests/test_dep_manifest.py::test_cached_fixture_nested_children_keep_their_resource_reads",
+        "tests/test_dep_manifest.py::test_cached_fixture_system_children_keep_computed_resource_reads",
+        "tests/test_ci_mutation_stats.py::test_a_measured_node_without_an_audit_row_keeps_its_python_dependencies",
+        "tests/test_ci_mutation_stats_cache.py::test_mixed_audited_and_legacy_statistics_keep_incomplete_resource_evidence",
+        "tests/test_ci_mutation_stats_cache.py::test_observed_inputs_outside_static_imports_keep_their_own_invalidation",
+        "tests/ci_lab/test_digests.py::test_stats_key_is_the_stats_cache_identity",
+        "tests/test_dep_manifest.py::test_directory_metadata_avoids_fixture_attribution",
+        "tests/test_dep_manifest.py::test_file_metadata_preserves_its_result_and_attribution",
+        "tests/test_dep_manifest.py::test_failed_metadata_keeps_attribution_and_the_original_exception",
+        "tests/test_dep_manifest.py::test_directory_descriptor_metadata_keeps_its_escape",
+        "tests/test_dep_manifest.py::test_directory_symlink_metadata_preserves_operation_semantics"
+      ]
+    },
+    {
+      "id": "ci-deadline-clock-bounds",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-spawn-room-lane-clock",
+      "behaviour": "The wall clock check detects direct and helper collected deadline remaining bounds in real pool lanes and in port reads outside pool lanes, while explicit lane clocks, deadlines on an injected clock outside a pool lane, exact values, marked bounds and functional remaining values stay accepted.",
+      "seam": "scripts.ci_wall_clock.Timing",
+      "tests": [
+        "tests/test_ci_wall_clock.py::test_deadline_bounds_follow_the_pool_lane_clock",
+        "tests/test_ci_wall_clock.py::test_deadline_clock_provenance_across_context_forms",
+        "tests/test_ci_wall_clock.py::test_deadline_bounds_follow_module_aliases_in_test_helpers"
+      ]
+    },
+    {
       "id": "mutation-stats-timing-report",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-startup-measure",
-      "behaviour": "Mutation statistics timing reports retain complete job boundaries and every part, separate inline and matrix routes and attempts, and expose exclusions and unknown internal intervals.",
+      "behaviour": "Mutation statistics timing reports retain complete job boundaries and every part, separate inline and matrix routes and attempts, count a single part inline run without the stats cache as collected from its one of one part line and test run phase line, report logged internal phase seconds per phase as the longest part on an inline job with more than one part, whose parts run in parallel inside the collection step so each phase stays within that step, and as the plain sum on every other job, and expose exclusions and unknown intervals.",
       "seam": "scripts.ci_budget.mutation_stats.summarize",
       "tests": [
         "tests/test_ci_mutation_stats_timing.py::test_three_complete_records_keep_every_part_and_group_wall_metrics",
@@ -18124,18 +18212,37 @@
         "tests/test_ci_mutation_stats_timing.py::test_empty_and_skipped_routes_do_not_hide_later_complete_jobs",
         "tests/test_ci_mutation_stats_timing.py::test_rejected_step_boundaries_keep_the_exact_exclusion_reason",
         "tests/test_ci_mutation_stats_timing.py::test_an_unfinished_job_without_a_conclusion_is_explicitly_incomplete",
-        "tests/test_ci_mutation_stats_timing.py::test_archive_uses_only_the_matching_root_job_log"
+        "tests/test_ci_mutation_stats_timing.py::test_archive_uses_only_the_matching_root_job_log",
+        "tests/test_ci_mutation_stats_timing.py::test_a_single_part_inline_run_without_the_stats_cache_counts_as_collected",
+        "tests/test_ci_mutation_stats_timing.py::test_inline_phase_seconds_take_the_longest_part_within_the_collection_step",
+        "tests/test_ci_mutation_stats_timing.py::test_inline_phase_seconds_sum_within_a_part_before_the_longest_part",
+        "tests/test_ci_mutation_stats_timing.py::test_single_part_and_matrix_phase_seconds_keep_the_plain_sum",
+        "tests/test_ci_mutation_stats_timing.py::test_phase_lines_without_a_test_run_are_not_collection_evidence",
+        "tests/test_ci_mutation_stats_timing.py::test_cache_counts_win_over_phase_lines_in_a_cached_run",
+        "tests/test_ci_mutation_stats_timing.py::test_phase_lines_count_only_for_a_single_part_inline_run"
       ]
     },
     {
       "id": "mutation-stats-yaml-setup",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-startup-measure",
-      "behaviour": "Workflow discovery and selected mutation test setup use the safe native YAML parser while preserving boolean keys, anchors, fresh mutable values and parser failures.",
-      "seam": "scripts.ci_wiring.load and tests.test_ci_gate_workflow._workflow",
+      "behaviour": "Workflow discovery parses with the native safe YAML loader when libyaml is present and the pure safe loader otherwise, preserving boolean keys, anchors, fresh mutable values and parser failures.",
+      "seam": "scripts.ci_wiring.load",
       "tests": [
-        "tests/test_ci_mutation_yaml_setup.py::test_workflow_setup_avoids_python_yaml_parsing_and_keeps_fresh_values",
-        "tests/test_ci_mutation_yaml_setup.py::test_safe_workflow_setup_still_rejects_invalid_yaml"
+        "tests/test_ci_mutation_yaml_setup.py::test_workflow_setup_uses_the_module_loader_and_keeps_fresh_values",
+        "tests/test_ci_mutation_yaml_setup.py::test_safe_workflow_setup_still_rejects_invalid_yaml",
+        "tests/test_ci_mutation_yaml_setup.py::test_workflow_setup_falls_back_to_the_pure_loader_without_libyaml"
+      ]
+    },
+    {
+      "id": "mutation-stats-proof-before-leg",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-single-part-evidence",
+      "behaviour": "The mutation statistics proof selects its setup files from the merge base for the before leg and from HEAD for every other leg, and refuses a before leg whose setup files match HEAD.",
+      "seam": "the run text of the step Select the measured workflow setup implementation of the mutation-stats job in proofs.yml, run in bash over a temporary git repository",
+      "tests": [
+        "tests/test_ci_proofs.py::test_the_before_leg_refuses_setup_files_equal_to_head",
+        "tests/test_ci_proofs.py::test_the_before_leg_selects_merge_base_setup_files_that_differ"
       ]
     },
     {

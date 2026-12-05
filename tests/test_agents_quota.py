@@ -9,6 +9,7 @@ from scripts import agents_quota, codex_quota
 from scripts.claude_quota_balancer import ProbeResult, QuotaWindow
 from scripts.codex_router import CodexAccount
 from scripts.routing.slots import API, API_UNBOUNDED, INTERACTIVE, SUBSCRIPTION, Slot
+from scripts.session_bands import OPEN
 
 if TYPE_CHECKING:
     from scripts.routing.master_account import MasterAccount
@@ -104,9 +105,9 @@ def test_rows_list_every_claude_account_and_codex():
         "ncgma",
         "subscription",
         "OPEN",
-        "2/6",
+        "2/none",
         "-",
-        "6",
+        "none",
         "60%",
         "95%",
         "16m",
@@ -116,7 +117,7 @@ def test_rows_list_every_claude_account_and_codex():
     ]
     assert table[3].split() == ["2", "codex", "alpha", "subscription", "UNKNOWN", "0/-", *["-"] * 8]
     default = table[4].split()
-    assert default[:8] == ["-", "codex", "default", "interactive", "OPEN", "1/6", "-", "6"]
+    assert default[:8] == ["-", "codex", "default", "interactive", "OPEN", "1/none", "-", "none"]
     assert default[9:11] == ["-", "-"] and default[8] == default[11]
     assert "?" not in "\n".join(table) and "SOURCE" not in table[0]
 
@@ -161,7 +162,7 @@ def test_a_claude_row_with_no_or_a_stale_reading_time_shows_no_cap():
     claude = ProbeResult("ncgma", "allowed", "NORMAL", 60.0, QuotaWindow(5.0, 2000), QuotaWindow(40.0, 9000))
     assert agents_quota.claude_rows([claude], {}, "cached", now=1000)[0].cap is None
     assert agents_quota.claude_rows([claude], {}, "cached", {"ncgma": 99.0}, now=1000)[0].cap is None
-    assert agents_quota.claude_rows([claude], {}, "cached", {"ncgma": 100.0}, now=1000)[0].cap == 6
+    assert agents_quota.claude_rows([claude], {}, "cached", {"ncgma": 100.0}, now=1000)[0].cap == OPEN
 
 
 def test_rows_carry_both_reset_times_and_when_each_was_observed():
@@ -376,7 +377,7 @@ def test_page_quota_reads_the_balance_cache_and_codex_logs_without_probing(monke
     monkeypatch.setattr(codex_router, "quotas", lambda pool, environ: {"default": None})
     quota = agents_quota.page_quota(now=100.0)
     assert [(r["agent"], r["account"], r["sessions"], r["cap"]) for r in quota["rows"]] == [
-        ("claude", "tccgma", 2, 6),
+        ("claude", "tccgma", 2, OPEN),
         ("codex", "default", 1, None),
     ]
     assert quota["rows"][0]["five_hour_left"] == 92.0
@@ -729,9 +730,11 @@ def test_page_quota_is_reused_for_a_minute(monkeypatch):
 
 
 def test_a_claude_cap_reads_the_five_hour_window_at_the_given_time():
-    claude = ProbeResult("ncgma", "allowed", "NORMAL", 5.0, QuotaWindow(95.0, 2000), QuotaWindow(10.0, 9000))
+    claude = ProbeResult("ncgma", "allowed", "NORMAL", 4.0, QuotaWindow(96.0, 2000), QuotaWindow(10.0, 9000))
     [row] = agents_quota.claude_rows([claude], {}, "cached", {"ncgma": 1000.0}, now=1000)
-    assert row.cap == 2
+    assert row.cap == 0
+    [later] = agents_quota.claude_rows([claude], {}, "cached", {"ncgma": 2000.0}, now=2000)
+    assert later.cap == OPEN
 
 
 def test_the_cached_claude_table_carries_sessions_source_and_reading_time(monkeypatch):
@@ -747,7 +750,7 @@ def test_the_cached_claude_table_carries_sessions_source_and_reading_time(monkey
     monkeypatch.setattr(claude_quota_balancer, "cached_observations", lambda: [(at, claude)])
     monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **_: {"ncgma": 2})
     [row] = agents_quota._claude(False, 1.0)
-    assert (row.account, row.sessions, row.source, row.observed_at, row.cap) == ("ncgma", 2, "cached", at, 6)
+    assert (row.account, row.sessions, row.source, row.observed_at, row.cap) == ("ncgma", 2, "cached", at, OPEN)
 
 
 def test_quota_lists_no_cached_account_whose_token_is_gone(monkeypatch):
@@ -809,9 +812,9 @@ def test_one_table_sorts_each_harness_by_routing_left_and_shows_dashes_for_missi
         "pro",
         "subscription",
         "OPEN",
-        "0/6",
+        "0/none",
         "-",
-        "6",
+        "none",
         "93%",
         "-",
         "-",
@@ -852,9 +855,9 @@ def test_current_lists_discovered_accounts_only_and_a_stale_reading_as_stale(mon
         "(current)",
         "subscription",
         "OPEN",
-        "0/6",
+        "0/none",
         "-",
-        "6",
+        "none",
         "60%",
         "80%",
     ]
@@ -1064,7 +1067,7 @@ def test_codex_quota_rows_list_every_account_a_live_session_runs_on(monkeypatch)
     monkeypatch.setattr(agents_quota, "next_account", lambda *args: "")
     rows = agents_quota._codex(4600.0)
     assert [(row.account, row.sessions, row.cap, row.routing_left, row.seven_day_left) for row in rows] == [
-        ("alpha", 0, 6, 90.0, 90.0),
+        ("alpha", 0, OPEN, 90.0, 90.0),
         ("beta", 4, None, None, 90.0),
     ]
     assert read == ["alpha", "beta"]
@@ -1134,7 +1137,7 @@ def test_page_quota_lists_every_codex_account_a_live_session_runs_on(monkeypatch
     monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **_: {})
     rows = agents_quota._page_quota(4600.0)["rows"]
     assert [(row["account"], row["sessions"], row["cap"]) for row in rows if row["agent"] == "codex"] == [
-        ("alpha", 0, 6),
+        ("alpha", 0, OPEN),
         ("beta", 4, None),
     ]
 
@@ -1143,7 +1146,7 @@ def test_an_hour_old_codex_reading_shows_its_state_and_cap_until_the_max_age(mon
     monkeypatch.delenv("AGENTIHOOKS_CODEX_READING_MAX_AGE_H", raising=False)
     quota = codex_quota.CodexQuota(1000, "pro", seven_day=QuotaWindow(used=10.0, resets_at=10**10))
     [row] = agents_quota.codex_rows([CodexAccount("default")], {"default": quota}, {}, now=1000 + 3600)
-    assert (row.state, row.cap) == ("OPEN", 6)
+    assert (row.state, row.cap) == ("OPEN", OPEN)
     [old] = agents_quota.codex_rows([CodexAccount("default")], {"default": quota}, {}, now=1000 + 6 * 3600 + 1)
     assert (old.state, old.cap) == ("STALE", None)
 

@@ -726,7 +726,7 @@ lines of a metric with no sample, so Prometheus stores no series for it until th
 | `ci_lab_cache_hits_total`, `ci_lab_cache_misses_total` | `CILabCacheMissRatioHigh`, Cache hit ratio | `Scheduler._place` counts the `verdict` cache and `metrics.observe_unit` counts the `git` and `uv` lookups a unit report carries |
 | `ci_lab_unit_duration_seconds` | No alert or panel | `metrics.observe_unit`, from the report's `seconds` |
 | `ci_lab_units_redelivered_total`, `ci_lab_units_lost_total` | No alert or panel; the [Worker loss drill](#worker-loss-drill) reads them | `Scheduler._reap`, one for each expired lease it requeues or marks lost |
-| `ci_lab_verdict_mismatch_total` | `CILabVerdictMismatch`, Shadow mismatches per gate | No service. `shadow.Shadow` counts it on the registry its caller passes, and no service builds a `Shadow`, so the alert cannot fire and the panel stays empty |
+| `ci_lab_verdict_mismatch_total` | `CILabVerdictMismatch`, Shadow mismatches per gate | `shadow.Shadow.record`, on the scheduler's registry once `AGENTIHOOKS_LAB_APP` names the lab App, each time a gate and head turn into a mismatch |
 | `ci_lab_mirror_age_seconds` | No alert or panel | `metrics.observe_mirror`, on every scheduler scrape, from its local mirror's `fetched-at` stamp. A missing or invalid stamp removes the sample |
 | `ci_lab_node_mirror_age_seconds` | No alert or panel | `metrics.observe_mirror` with the worker's `CI_LAB_NODE_NAME`, on every worker scrape, from the node mirror's `fetched-at` stamp. A missing or invalid stamp removes the sample; a worker without a node name sets none |
 | `ci_lab_load_age_seconds` | No alert or panel | `metrics.observe_age`, on every scheduler scrape, from the start of the build of the load snapshot the port serves |
@@ -1988,11 +1988,14 @@ GitHub's check run text limit, counted as the characters it takes in the JSON bo
 and its failed unit log tails at most half of that, because GitHub refuses a dispatch body of 64 KB
 or more and a full limit listing of a large grade, or log tails full of escaped characters, passes
 it. The `Lab check` workflow
-(`.github/workflows/lab-check.yml`) runs on that dispatch with `checks: write` and `contents: read`
-and runs `python -m scripts.ci_lab.checks`. That entry reads the dispatch from the event file,
-refuses a head that is not a full sha, a name outside `lab/` and `lab-shadow/` and a bad status or
-conclusion, and posts with the workflow token. `Checks` takes `GITHUB_TOKEN` whenever
-`GITHUB_ACTIONS` is `true` and keeps the App token everywhere else. The post is an upsert: it lists
+(`.github/workflows/lab-check.yml`) runs on that dispatch with `contents: read`, mints an installation
+token of the tcc-main-ci App, the lab App whose slug `AGENTIHOOKS_LAB_APP` names for the lab verdict,
+for its own repository with checks write only, and runs `python -m scripts.ci_lab.checks` with that
+token as `LAB_APP_TOKEN`. That entry reads the dispatch from the event file, refuses a head that is
+not a full sha, a name outside `lab/` and `lab-shadow/` and a bad status or conclusion, and posts as
+the lab App, so the lab verdict counts the relayed run; the workflow token never reaches it.
+`Checks` takes `LAB_APP_TOKEN` whenever it is set, else `GITHUB_TOKEN` whenever `GITHUB_ACTIONS` is
+`true`, and keeps the App token everywhere else. The post is an upsert: it lists
 the head's check runs of that name and advances the one whose external id is `lab:<sha>`, else
 creates it, stamping a completed run with its completed time. Every dispatch and every rerun for one
 head and name therefore leaves one check run, and the workflow's concurrency group per head sha
@@ -2499,7 +2502,7 @@ key; the builders are pure and read no file, clock or network.
 |---|---|---|---|
 | static | `static_key` | 1 | one static gate over the files it grades |
 | test | `test_key` | 1 | one test batch |
-| stats | `stats_key` | 4, the stats cache schema | one test file's mutation stats |
+| stats | `stats_key` | 5, the stats cache schema | one test file's mutation stats |
 | mutant | `mutant_key` | 1 | the mutants of one changed function |
 | grade | `grade_key` | 1 | one grade of a head |
 
@@ -2528,6 +2531,7 @@ key; the builders are pure and read no file, clock or network.
 | `stats` | `scope` | Source to changed lines, for the sources the test file reaches |
 | `stats` | `measured` | Whether the inputs come from measured coverage |
 | `stats` | `discovery` | Digest of the discovery inputs |
+| `stats` | `reads` | Complete observed resource paths, or null for incomplete audit evidence |
 | `stats` | `sources` | Path to sha256 of each configuration file, `.github/test-requirements.lock` and `.github/test-excludes.txt` among them, and each `scripts/ci_mutation/` file |
 | `stats` | `options` | The pytest options, in order |
 | `stats` | `lockfile` | sha256 of the head's `.github/test-requirements.lock`, or null without one |
@@ -2549,7 +2553,7 @@ key; the builders are pure and read no file, clock or network.
 
 ### Rules the keys rely on
 
-- `stats_key` hashes exactly the stats cache identity of schema 4 with its own record form
+- `stats_key` hashes exactly the stats cache identity of schema 5 with its own record form
   (default JSON separators), so its digest equals `StoredStats.identity` for the same inputs and
   the lab reuses the stats the cache already holds. Its file inputs are sha256 digests of the file
   bytes, the one exception to blob ids, because the stats cache identity hashes them that way.
@@ -2749,16 +2753,23 @@ tick, and the first tick after the hold relays the held heads again. The hold li
 memory, as the scheduler's repository post hold does, so a restarted service tries the held heads
 on its first tick.
 
-A grade's state is one JSON document at `agentihooks-ci:grade:<run>`, where `<run>` is the grade
-key of the repository, head, base, class and grader revision. Live grades sit in
+A grade's state is the hash at `agentihooks-ci:grade:<run>`, where `<run>` is the grade
+key of the repository, head, base, class and grader revision. Each top level key of the state
+document is a field holding that key's JSON value, the `units` field holds the unit refs in order
+and each unit slot is the field `unit:<ref>`, so readers rebuild the units in that order whatever
+order the hash returns its fields in. A save reads the fields inside its transaction and writes
+only the fields whose value changed, removing those the state no longer holds: a pass that finishes
+one unit writes that unit's field alone, and a save that changes nothing writes no field. A grade
+stored as one JSON string, by a release before fields or by an audit's result, reads the same, and
+its next save replaces the string with the fields. Live grades sit in
 `agentihooks-ci:grades`, held heads in `agentihooks-ci:waiting`, a lane's latest run at
 `agentihooks-ci:lane:<repository>|<lane>|<class>`, a passing merge group grade at
 `agentihooks-ci:tree:<repository>|<tree>` and each head a [reconciliation](#reconciliation) took in
 at `agentihooks-ci:reconciled:<repository>|<head>` for a day. Every save of a live grade, and every compaction of one,
 increments its revision in the `agentihooks-ci:revisions` hash and writes the demand record of that
 revision, a JSON object of its revision, tier, hits and job ids, to the `agentihooks-ci:records`
-hash, both under `<run>` and in one transaction with the document. A grade leaving the live set
-leaves both hashes with it, and a save of a closed grade removes both with its document write. A
+hash, both under `<run>` and in one transaction with its field writes. A grade leaving the live set
+leaves both hashes with it, and a save of a closed grade removes both with its field writes. A
 rerequested check run grades the head again under `<run>-<now_ms>`, bypassing negative verdicts in
 the store.
 
@@ -5275,9 +5286,8 @@ and head. `Shadow.observe(payload)` takes each `check_run.completed` delivery: a
 `github-actions` app gives the Actions verdict of the gate its job name maps to, and a
 `lab-shadow/<gate>` check run from the lab's own GitHub App gives the lab verdict and the grader
 revision its summary names. `Sources(static, lab_app)` names that App's slug; a `lab-shadow/` run
-from any other app, a workflow token included, is ignored. Its caller observes deliveries one at a
-time, from one scheduler once a scheduler feeds it. Until then the recorder is a library with no
-live caller.
+from any other app, a workflow token included, is ignored. The scheduler feeds it the completed
+checks of its repository one at a time once `AGENTIHOOKS_LAB_APP` names the lab App.
 
 ### Gates
 
@@ -5307,7 +5317,7 @@ grader)` writes:
 |---|---|
 | Redis `agentihooks-ci:shadow:<gate>:<head>` | A hash with one `lab:<check run>` or `github-actions:<check run>` field per check run, and `head`, `gate`, `grader`, `lab_verdict`, `actions_verdict`, `mismatch` (`0` or `1`) |
 | `lab/shadow/<gate>/<head>/<lab>-<actions>.json` | The row, written once per verdict pair |
-| ClickHouse `swarm.lab_shadow` | One row per gate, head and verdict pair through the metrics outbox |
+| ClickHouse `swarm.lab_shadow` | One row per gate, head and verdict pair. The scheduler's root filesystem is read only, so `scripts.ci_lab.memory_sink` keeps the rows in memory under their event ids, at most ten thousand, and posts them every second in inserts of at most a thousand rows when `AGENTIHOOKS_METRICS_URL` and `AGENTIHOOKS_METRICS_USER` name the writer; a refused post keeps its rows for the next flush. An error a flush raises is logged with its traceback and stops the flushes until the scheduler restarts. Rows still waiting when the scheduler restarts are lost from ClickHouse only. Without the writer settings the rows are dropped |
 | `ci_lab_verdict_mismatch_total{gate}` | Plus one each time a gate and head turn into a mismatch |
 
 ### Report

@@ -22,7 +22,10 @@ EVERYONE = "swarm"
 SENT_TTL_S = 30 * 24 * 3600
 ENTRY_LISTS = ("tasks", "phases", "questions", "followups", "notes")
 PLAN_EVENT_TARGETS = ("plans/", "slices/")
-MASTER_RULE = "Answer the operator in your next turn: reply to this message saying what you will do."
+MASTER_RULE = (
+    "Answer the operator's ledger chat or comment first on this same message with agentihooks msg reply <id>; "
+    "the answer shows under his line."
+)
 ANSWER_RULE = (
     "Answer the operator in your next turn: reply to this message saying what you will do. If the work is not "
     "yours, send it to {master} with agentihooks msg send naming why, and say so in your reply. "

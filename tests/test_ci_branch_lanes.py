@@ -1,6 +1,9 @@
 import ast
+import datetime
 import functools
+import hashlib
 import inspect
+import json
 import subprocess
 from collections import Counter
 from pathlib import Path
@@ -10,6 +13,7 @@ import pytest
 import yaml
 
 from scripts import ci_branch_lanes as lanes
+from scripts import ci_runner_trust
 
 pytestmark = pytest.mark.unit
 
@@ -129,6 +133,66 @@ def test_every_job_without_a_lane_is_named():
         "job a has no shared hosted lane concurrency group",
         "job c queues on the lane without queue: max",
     ]
+
+
+ADMITTED = "${{ needs.admission.outputs.runner }}"
+UNLANED = "has no shared hosted lane concurrency group"
+
+
+def _executor() -> dict[Any, Any]:
+    return {"name": "Protected execution", **ci_runner_trust.executor_contract()}
+
+
+@pytest.mark.feature("branch-lanes-protected-executor")
+def test_the_protected_executor_needs_no_lane_and_asks_only_for_public_runners() -> None:
+    parsed = {True if key == "on" else key: value for key, value in _executor().items()}
+    for workflow in (_executor(), parsed):
+        assert lanes.problems(workflow) == []
+        assert lanes.runner_problems(workflow) == []
+    assert lanes.grade(yaml.safe_dump(_executor())) == []
+
+
+@pytest.mark.feature("branch-lanes-protected-executor")
+def test_the_lanes_exemption_digest_is_the_executor_contract_digest() -> None:
+    canonical = json.dumps(ci_runner_trust.executor_contract(), sort_keys=True, separators=(",", ":"))
+    assert lanes.EXECUTOR_DIGEST == hashlib.sha256(canonical.encode()).hexdigest()
+
+
+@pytest.mark.feature("branch-lanes-protected-executor")
+@pytest.mark.parametrize(
+    ("change", "unlaned", "private"),
+    [
+        ("workflow lane", [], ADMITTED),
+        ("job lane", ["admission"], ADMITTED),
+        ("third job", ["admission", "execute", "extra"], ADMITTED),
+        ("other runner", ["admission", "execute"], "${{ needs.admission.outputs.label }}"),
+        ("other event", ["admission", "execute"], ADMITTED),
+        ("second trigger", ["admission", "execute"], ADMITTED),
+        ("self hosted admission", ["admission", "execute"], ADMITTED),
+        ("unserializable value", ["admission", "execute"], ADMITTED),
+    ],
+)
+def test_executor_lookalikes_are_still_graded(change: str, unlaned: list[str], private: str) -> None:
+    workflow = _executor()
+    jobs = workflow["jobs"]
+    if change == "workflow lane":
+        workflow["concurrency"] = LANED
+    elif change == "job lane":
+        jobs["execute"]["concurrency"] = LANED
+    elif change == "third job":
+        jobs["extra"] = {"runs-on": "ubuntu-latest"}
+    elif change == "other runner":
+        jobs["execute"]["runs-on"] = private
+    elif change == "other event":
+        workflow["on"] = {"workflow_call": {}, "push": {}}
+    elif change == "second trigger":
+        workflow[True] = {"workflow_dispatch": None}
+    elif change == "unserializable value":
+        jobs["execute"]["timeout-minutes"] = datetime.date(2026, 12, 4)
+    else:
+        jobs["admission"]["runs-on"] = "anton-oss-light"
+    assert lanes.problems(workflow) == [f"job {name} {UNLANED}" for name in unlaned]
+    assert lanes.runner_problems(workflow) == [f"job execute asks for private runner label {private}"]
 
 
 def test_a_workflow_without_jobs_has_no_problem_and_a_non_mapping_is_refused():
@@ -499,8 +563,10 @@ def test_a_refused_workflow_the_push_cannot_trigger_is_red_without_waiting_for_i
     )
 
 
-@pytest.mark.parametrize("on", ["push", ["release", "pull_request"], {"pull_request_target": None}])
-def test_only_refused_workflows_the_push_can_trigger_are_waited_for(tmp_path, monkeypatch, on):
+@pytest.mark.parametrize("on", ["push", ["release", "pull_request"]])
+def test_only_refused_workflows_the_push_can_trigger_are_waited_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, on: object
+) -> None:
     files = {"fired.yml": {**_workflow(), "on": on}, "release.yml": {**_workflow(), "on": "release"}}
     base, head, sha = _repo(tmp_path, files)
     monkeypatch.chdir(base)
@@ -782,16 +848,16 @@ def test_deleting_the_only_pull_request_filter_keeps_the_base_trusted(tmp_path, 
         (FILTERED, {"pull_request": {"branches": ["main"]}}),
         (FILTERED, {"pull_request": {"branches": ["dev"], "types": ["opened"]}}),
         (FILTERED, {"pull_request": {"branches": ["dev"]}, "workflow_dispatch": None}),
-        (FILTERED, {"pull_request_target": {"branches": ["dev"]}}),
         ({"push": {"branches": ["dev"], "paths": ["scripts/**"]}}, {"push": {"branches": ["dev"]}}),
-        ({"pull_request_target": {"paths": ["scripts/**"]}}, {"pull_request_target": None}),
         ({"pull_request": {"branches": ["dev"]}}, FILTERED),
         ({"pull_request": None}, {"pull_request": {"paths": ["scripts/**"]}}),
         ({"pull_request": {"paths": ["scripts/**"]}}, {"pull_request": {"paths": ["hooks/**"]}}),
         ({"pull_request": {"paths": ["scripts/**"]}}, {"pull_request": {"paths-ignore": ["docs/**"]}}),
     ],
 )
-def test_any_other_event_change_still_loses_the_base_trust(tmp_path, monkeypatch, base_on, head_on):
+def test_any_other_event_change_still_loses_the_base_trust(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, base_on: object, head_on: object
+) -> None:
     baseline = _workflow()
     baseline["on"] = base_on
     updated = _workflow()
@@ -1411,7 +1477,8 @@ def test_a_proofs_head_that_runs_off_a_dispatch_or_leaves_the_proofs_workflow_ke
     "path", sorted(file.name for file in (ROOT / lanes.WORKFLOWS).iterdir() if file.suffix in (".yml", ".yaml"))
 )
 def test_no_lane_rule_skip_lets_a_job_edited_outside_its_block_onto_a_group_of_its_own(path: str) -> None:
-    trusted = _workflow_file(path)
+    trusted = {key: value for key, value in _workflow_file(path).items() if key not in ("on", True)}
+    trusted["on"] = {"push": None}
     blocks = [
         {"group": group, "queue": "max", "cancel-in-progress": False}
         for group in ["lane-probe", *(entry[2] for entry in DEDICATED_GROUPS.values())]
@@ -1552,3 +1619,102 @@ def test_a_job_after_an_accepted_dev_push_job_is_still_graded() -> None:
         },
     }
     assert lanes.problems(workflow) == ["job push has no shared hosted lane concurrency group"]
+
+
+@pytest.mark.feature("branch-lanes-trust-target-base")
+@pytest.mark.parametrize("key", ["on", True])
+@pytest.mark.parametrize(
+    "trigger",
+    [
+        "pull_request_target",
+        ["pull_request_target"],
+        {"pull_request_target": None},
+        {"pull_request_target": {"types": ["opened", "edited"]}},
+    ],
+)
+def test_a_target_only_workflow_trusts_the_base_execution_context(key: object, trigger: object) -> None:
+    baseline = _workflow({"group": "protected", "cancel-in-progress": True})
+    baseline["on"] = {"pull_request_target": {"types": ["opened"]}}
+    workflow = {
+        "name": "Replay",
+        key: trigger,
+        "concurrency": {"group": "changed", "cancel-in-progress": True},
+        "jobs": {"new_job": {"runs-on": "ubuntu-latest"}},
+    }
+    assert lanes.problems(workflow, baseline) == []
+
+
+@pytest.mark.feature("branch-lanes-trust-target-base")
+@pytest.mark.parametrize(
+    "triggers",
+    [
+        {"on": {"pull_request_target": None, "push": None}},
+        {"on": ["pull_request_target", "pull_request"]},
+        {"on": {"pull_request_target": None, "workflow_dispatch": None}},
+        {"on": "pull_request_target", True: "pull_request_target"},
+        {"on": "pull_request_target", True: "push"},
+        {"on": "push", True: "pull_request_target"},
+        {"on": []},
+        {"on": {}},
+        {},
+    ],
+)
+def test_target_with_head_events_keeps_lane_validation(triggers: dict[object, object]) -> None:
+    workflow = {**triggers, "name": "Replay", "jobs": {"replay": {"runs-on": "ubuntu-latest"}}}
+    assert lanes.problems(workflow) == ["job replay has no shared hosted lane concurrency group"]
+
+
+@pytest.mark.feature("branch-lanes-preserve-target-grades")
+@pytest.mark.parametrize(
+    ("trigger", "expected"),
+    [
+        ("pull_request_target", False),
+        (["pull_request_target"], False),
+        ({"pull_request_target": {"types": ["edited"]}}, False),
+        ("push", True),
+        (["pull_request"], True),
+        ({"pull_request_target": None, "push": None}, True),
+    ],
+)
+@pytest.mark.parametrize("key", ["on", True])
+def test_only_head_triggers_fire_on_the_head(
+    monkeypatch: pytest.MonkeyPatch, key: object, trigger: object, expected: bool
+) -> None:
+    monkeypatch.setattr(lanes, "git", lambda *args: yaml.safe_dump({key: trigger}))
+    assert lanes.fires_on_head("abc", "protected.yml") is expected
+
+
+@pytest.mark.feature("branch-lanes-preserve-target-grades")
+@pytest.mark.parametrize("status", ["in_progress", "queued", "completed"])
+@pytest.mark.parametrize("event", ["push", "pull_request"])
+def test_cancel_never_stops_a_target_run_on_a_refused_head_workflow(
+    monkeypatch: pytest.MonkeyPatch, status: str, event: str
+) -> None:
+    runs = [
+        {**_run(1, "shared.yml", status), "event": "pull_request_target"},
+        {**_run(2, "shared.yml"), "event": event},
+    ]
+    stopped: list[int] = []
+    monkeypatch.setattr(lanes, "api", lambda endpoint: {"workflow_runs": runs})
+    monkeypatch.setattr(lanes, "stop", lambda repo, run: stopped.append(run) or True)
+    assert lanes.cancel("o/r", "abc", {"shared.yml"}, 0) == {2}
+    assert stopped == [2]
+
+
+@pytest.mark.feature("branch-lanes-preserve-target-grades")
+def test_target_run_does_not_finish_waiting_for_a_head_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    pages = [
+        [{**_run(1, "shared.yml", "completed"), "event": "pull_request_target"}],
+        [{**_run(2, "shared.yml"), "event": "push"}],
+    ]
+    calls: list[str] = []
+    stopped: list[int] = []
+    sleeps: list[float] = []
+    monkeypatch.setattr(lanes.time, "monotonic", lambda: 0.0)
+    monkeypatch.setattr(lanes.time, "sleep", sleeps.append)
+    monkeypatch.setattr(lanes, "api", lambda endpoint: calls.append(endpoint) or {"workflow_runs": pages.pop(0)})
+    monkeypatch.setattr(lanes, "stop", lambda repo, run: stopped.append(run) or True)
+    assert lanes.cancel("o/r", "abc", {"shared.yml"}, 60) == {2}
+    assert stopped == [2]
+    assert calls == ["repos/o/r/actions/runs?head_sha=abc&per_page=100"] * 2
+    assert sleeps == [5.0]
