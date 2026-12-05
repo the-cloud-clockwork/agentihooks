@@ -1084,3 +1084,12 @@ def test_a_master_seat_tab_whose_session_runs_is_kept(env: dict[str, str], info:
     restored(herdr, "w1:p1", "master-1-rig-grade-swarm", info)
     assert herdr_gc.close_dead_tabs(env, NOW, cast(herdr_gc.Herdr, herdr), {"master@323133-1316"}) == []
     assert herdr.closed == []
+
+
+@pytest.mark.feature("herdr-dead-master-tab-sweep")
+def test_a_relaunched_master_keeps_its_tab_while_its_restored_twin_closes(env: dict[str, str]) -> None:
+    herdr = FakeHerdr()
+    restored(herdr, "w1:p1", "master-1-rig-grade-swarm", CLAUDE)
+    twin = restored(herdr, "w1:p2", "master-1-rig-grade-swarm")
+    assert herdr_gc.close_dead_tabs(env, NOW, cast(herdr_gc.Herdr, herdr), {"master@323133-1316"}) == [twin]
+    assert herdr.closed == [("tab", twin)]
