@@ -11292,6 +11292,17 @@
       ]
     },
     {
+      "id": "hive-admission-pod-agents",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-admission-pod-agents",
+      "behaviour": "Pod CPU admission takes the smaller room of measured pod load and the effective CPU promised to every admitted hive agent plus pending launches, and its refusal names the binding agent count even when measured load is low, including first agent placement.",
+      "seam": "admission.room and admission.refusal over pod telemetry with agents from every harness and pending reservations",
+      "tests": [
+        "tests/hive/test_pod_agent_admission.py::test_pod_cpu_counts_admitted_agents_even_when_load_is_low",
+        "tests/hive/test_pod_agent_admission.py::test_measured_pod_load_still_binds_when_it_leaves_less_room"
+      ]
+    },
+    {
       "id": "hive-admission-measured-agent-cpu",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-hivecpu-measured-agent-cpu",
