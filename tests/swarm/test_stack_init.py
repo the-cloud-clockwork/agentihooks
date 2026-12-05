@@ -364,7 +364,7 @@ def test_the_adopted_front_renders_every_template_variable_from_the_stack_copy()
     template = (stack_init.BUNDLED / source).read_text()
     allowed = re.compile(front["environment"]["NGINX_ENVSUBST_FILTER"].replace("$$", "$"))
     command = "\n".join(front["command"])
-    names = sorted(set(re.findall(r"\$\{(\w+)\}", template)))
+    names = sorted(set(re.findall(r"\$\{?([A-Z][A-Z0-9_]*)", template)))
     assert names
     for name in names:
         assert allowed.match(name), name
