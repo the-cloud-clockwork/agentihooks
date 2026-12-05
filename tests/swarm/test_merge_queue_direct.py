@@ -5,6 +5,7 @@ import pytest
 
 from scripts.swarm import ledger_events, merge_queue
 from scripts.swarm.store import SwarmError
+from tests.swarm.test_merge_queue_priority import unlimited_admission as unlimited_admission
 
 URL = "https://github.com/o/r/pull/7"
 FORBIDDEN = {
