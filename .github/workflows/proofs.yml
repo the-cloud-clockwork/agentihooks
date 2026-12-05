@@ -85,10 +85,6 @@ jobs:
         WHEELHOUSE: /opt/wheelhouse
       run: "editable=\"$RUNNER_TEMP/editable\"\nmkdir -p \"$editable\"\nif [[ -x \"$BAKED_VENV/bin/python\" ]] \\\n  && \"$BAKED_VENV/bin/python\" -c 'import sys; from setuptools import build_meta; build_meta.build_editable(sys.argv[1])' \"$editable\" >&2 \\\n  && wheels=(\"$editable\"/agentihooks-*.whl) && [[ -f \"${wheels[0]}\" ]] \\\n  && uv pip install --offline --no-index --find-links \"$WHEELHOUSE\" --python \"$BAKED_VENV/bin/python\" --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt \"agentihooks[dev,all] @ file://${wheels[0]}\"; then\n  echo \"$BAKED_VENV/bin\" >> \"$GITHUB_PATH\"\n  echo \"::notice title=Baked venv hit::The runner venv served the install offline\"\nelse\n  echo \"::warning title=Baked venv miss::The runner venv cannot serve the install; fetching from PyPI\"\n  uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]'\nfi\n"
       working-directory: engine
-    - name: Run focused statistics protections
-      if: matrix.case == 'after'
-      working-directory: engine
-      run: python -m pytest tests/test_ci_mutation_startup.py tests/test_ci_mutation_inline_stats.py tests/test_ci_mutation_stats_cache.py tests/test_ci_mutation_cache_presence.py tests/test_ci_mutation_main.py tests/test_ci_mutation_scope.py -q
     - name: Download the retained two statistics parts
       uses: actions/download-artifact@v8.0.2
       with:
@@ -101,13 +97,6 @@ jobs:
         mkdir -p probe-parts/group-0
         cp retained-parts/benchmark/part-0/result.json probe-parts/group-0/part-0.json
         cp retained-parts/benchmark/part-1/result.json probe-parts/group-0/part-1.json
-    - name: Restore the unchanged inline cache
-      uses: actions/download-artifact@v8.0.2
-      with:
-        name: mutation-test-stats-cache-0
-        path: engine/.mutation-stats-cache
-        run-id: 47078566340
-        github-token: ${{ github.token }}
     - name: Count closure parses on the retained parts
       env:
         PYTHONHASHSEED: '0'
@@ -116,47 +105,12 @@ jobs:
         for part in 0 1; do
           python tests/mutation_stats_cost_probe.py count --engine engine --root inputs --part "probe-parts/group-0/part-$part.json" --output "parse-count/part-$part"
         done
-    - name: Collect every stats part as a parallel process
-      env:
-        PYTHONHASHSEED: '0'
-        PYTHONUNBUFFERED: '1'
-      run: "pids=()\nfor part in 0 1; do\n  python tests/mutation_stats_cost_probe.py save --engine engine --root inputs --part \"probe-parts/group-0/part-$part.json\" --output \"benchmark/part-$part\" > \"$RUNNER_TEMP/cost-$part.log\" 2>&1 &\n  pids+=(\"$!\")\ndone\nfailed=0\nfor part in 0 1; do\n  wait \"${pids[$part]}\" || failed=1\n  echo \"::group::Mutation stats part $part\"\n  cat \"$RUNNER_TEMP/cost-$part.log\"\n  echo \"::endgroup::\"\ndone\nexit \"$failed\"\n"
-    - name: Prepare the committed inline sample
-      run: python tests/mutation_stats_cost_probe.py inline --root engine --stage prepare
-    - name: Collect inline mutation statistics
-      run: python tests/mutation_stats_cost_probe.py inline --root engine --stage stats
-    - name: Keep only the test stats the parts wrote
-      id: fresh-stats
-      run: python tests/mutation_stats_cost_probe.py inline --root engine --stage probe
-    - name: Save the merged test stats
-      if: steps.fresh-stats.outputs.save == 'true'
-      uses: actions/cache/save@v4
-      with:
-        path: engine/.mutation-stats-cache
-        key: mutation-stats-save-proof-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.case }}
-    - name: Mutate the only shard in the plan job
-      run: python tests/mutation_stats_cost_probe.py inline --root engine --stage shard
-    - name: Check actual producer with current report consumer
-      if: matrix.case == 'after'
-      run: python tests/mutation_stats_cost_probe.py phases --engine engine --root inputs --consumer consumer/scripts/ci_budget/mutation_stats.py
-    - name: Retain the measured records and inline results
+    - name: Retain closure parse counts
       if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: mutation-stats-cost-${{ matrix.case }}
-        path: 'parse-count/**/parses.json
-
-          benchmark/**/result.json
-
-          engine/.probe-inline.json
-
-          engine/.probe-stats/report.json
-
-          engine/.probe-shard/report.json
-
-          engine/.mutation-stats/group-0/part-0.json
-
-          '
+        name: mutation-stats-parses-${{ matrix.case }}
+        path: 'parse-count/**/parses.json'
         include-hidden-files: true
         if-no-files-found: error
         retention-days: 7

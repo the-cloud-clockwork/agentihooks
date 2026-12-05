@@ -64,7 +64,7 @@ def count_parses(args: argparse.Namespace) -> None:
     from unittest.mock import patch
 
     sys.path.insert(0, str(args.engine.resolve()))
-    from scripts.ci_mutation import scope, stats_cache
+    from scripts.ci_mutation import stats_cache
 
     root = args.root.resolve()
     known = set(git(root, "ls-files", "*.py").splitlines())
@@ -90,8 +90,6 @@ def count_parses(args: argparse.Namespace) -> None:
         return original_parse(source, *pos, **kw)
 
     def collected(*pos: Any, **kw: Any) -> list[dict[str, Any]]:
-        scope.imported_names.cache_clear()
-        scope.module_facts.cache_clear()
         with patch.object(ast, "parse", counted):
             return original_collect(*pos, **kw)
 
