@@ -379,14 +379,14 @@ def track_outages(slug: str, store: RedisStore, runtime: "Runtime", rows: dict, 
     claims = fencing.read_claims(store, slug)
     reads = _pass_reads(store, slug, [agent for agent in agents if _candidate(agent, rows)], claims, agents)
     owners = {agent.name for agent in agents if _recovery_owner(agent, rows, now_ms, reads)}
-    heartbeats = idle.heartbeats(store.redis, slug, sorted(owners))
+    seen = idle.heartbeats_and_waits(store.redis, slug, sorted(owners))
     for agent in agents:
         previous = reads.records[agent.name]
         if agent.name not in owners:
             if previous:
                 store.redis.hdel(key, agent.name)
             continue
-        heartbeat = heartbeats[agent.name]
+        heartbeat, waiting = seen[agent.name]
         started = max(agent.started_at, agent.launched_at)
         last_work = max(started, (heartbeat or {}).get("at", 0))
         if previous.get("state") == "pending":
@@ -405,12 +405,7 @@ def track_outages(slug: str, store: RedisStore, runtime: "Runtime", rows: dict, 
         if previous.get("episodes") == episodes and previous.get("identity") == identity:
             continue
         observed = runtime.observe(agent)
-        state = idle.verdict(
-            observed.state,
-            heartbeat,
-            idle.wait(store.redis, slug, agent.name),
-            now_ms,
-        )
+        state = idle.verdict(observed.state, heartbeat, waiting, now_ms)
         stalled = agent.name not in live or bool(observed.provider_error) or state == idle.IDLE
         if not stalled and any(record["ended_at"] is None for record in records.values()):
             continue
@@ -461,7 +456,7 @@ def recovery_blocker(store: RedisStore, slug: str, agent: AgentRecord) -> str:
 def _recovery_current(store: RedisStore, slug: str, agent: AgentRecord, context: "RestoreContext") -> bool:
     rows = {task["id"]: task for task in pass_state(context.ledger, slug)["tasks"]}
     record = _recovery_record(store, slug, agent)
-    if record.get("state") != "pending":
+    if record.get("state") != "pending" or not _candidate(agent, rows):
         return False
     claims = fencing.read_claims(store, slug)
     return record["identity"] == _recovery_identity(agent, claims) and _recovery_owner(
@@ -478,8 +473,8 @@ def _recovery_text(slug, agent, task):
     )
 
 
-def _hold_reason(store, slug, agent, context, live, observed):
-    if not _recovery_current(store, slug, agent, context):
+def _hold_reason(owned: bool, live: bool, observed: Any) -> str:
+    if not owned:
         return "its task ownership changed"
     if not live or (not observed.provider_error and observed.state == idle.WORKING):
         return ""
@@ -490,6 +485,28 @@ def _hold_reason(store, slug, agent, context, live, observed):
     return ""
 
 
+def _pending_owners(
+    store: RedisStore, slug: str, rows: dict[str, Any], now_ms: int
+) -> tuple[PassReads, list[AgentRecord]]:
+    """The pass reads and the listed agents whose pending recovery still matches their claim, ownership and exit."""
+    agents = store.agents(slug)
+    records = _pass_reads(store, slug, [], {}, agents).records
+    retryable = [
+        agent
+        for agent in agents
+        if records[agent.name].get("state") == "pending" and records[agent.name]["attempts"] < RECOVERY_ATTEMPTS
+    ]
+    if not retryable:
+        return PassReads({}, {}, {}, records), []
+    claims = fencing.read_claims(store, slug)
+    due = [agent for agent in retryable if records[agent.name]["identity"] == _recovery_identity(agent, claims)]
+    found = _pass_reads(store, slug, [agent for agent in due if _candidate(agent, rows)], claims, [])
+    reads = replace(found, records=records)
+    owners = [agent for agent in due if _recovery_owner(agent, rows, now_ms, reads)]
+    exited = deliberate_exit.recorded_many(store, slug, [agent.name for agent in owners])
+    return reads, [agent for agent in owners if agent.name not in exited]
+
+
 def recover_outages(
     slug: str, store: RedisStore, ledger: "Ledger", runtime: "Runtime", rows: dict, now_ms: int
 ) -> list[str]:
@@ -498,16 +515,15 @@ def recover_outages(
     actions, live = [], runtime.live_names()
     context = RestoreContext(runtime, now_ms, ledger)
     key = store.key(slug, RECOVERY)
-    for agent in store.agents(slug):
-        if not recovery_pending(store, slug, agent) or not _recovery_owner(
-            agent, rows, now_ms, _pass_reads(store, slug, [agent], fencing.read_claims(store, slug), [])
-        ):
-            continue
-        record = _recovery_record(store, slug, agent)
+    reads, owners = _pending_owners(store, slug, rows, now_ms)
+    current = {task["id"]: task for task in pass_state(ledger, slug)["tasks"]} if owners else {}
+    for agent in owners:
+        record = reads.records[agent.name]
         observed = runtime.observe(agent)
         if record["last_at"] == now_ms:
             continue
-        if held := _hold_reason(store, slug, agent, context, agent.name in live, observed):
+        owned = _recovery_owner(agent, current, now_ms, reads)
+        if held := _hold_reason(owned, agent.name in live, observed):
             store.redis.hset(key, agent.name, json.dumps({**record, "blocked": held}))
             continue
         record.pop("blocked", None)

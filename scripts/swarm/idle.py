@@ -39,8 +39,10 @@ def heartbeat(redis, slug, name):
     return json.loads(raw) if raw else None
 
 
-def heartbeats(redis: Any, slug: str, names: list[str]) -> dict[str, dict[str, Any] | None]:
-    """Each name's heartbeat as ``heartbeat`` reads it, from one alias read, one placement read and one key read."""
+def heartbeats_and_waits(
+    redis: Any, slug: str, names: list[str]
+) -> dict[str, tuple[dict[str, Any] | None, dict[str, Any] | None]]:
+    """Each name's heartbeat and wait as ``heartbeat`` and ``wait`` read them, for many names at once."""
     from scripts.hive import scope
     from scripts.swarm.naming import NameRegistry
 
@@ -50,8 +52,13 @@ def heartbeats(redis: Any, slug: str, names: list[str]) -> dict[str, dict[str, A
     current = list(dict.fromkeys(resolved.values()))
     own = scope.member()
     placed = dict.fromkeys(current, own) if own else scope.host_many(redis, slug, current)
-    keys = [key(slug, "heartbeat", resolved[name], f"{scope.root(placed[resolved[name]])}:swarm") for name in names]
-    return {name: json.loads(raw) if raw else None for name, raw in zip(names, redis.mget(keys))}
+    keys = [
+        key(slug, kind, resolved[name], f"{scope.root(placed[resolved[name]])}:swarm")
+        for name in names
+        for kind in ("heartbeat", "wait")
+    ]
+    found = [json.loads(raw) if raw else None for raw in redis.mget(keys)]
+    return {name: (found[2 * index], found[2 * index + 1]) for index, name in enumerate(names)}
 
 
 def prompted(redis, slug, name, at):
