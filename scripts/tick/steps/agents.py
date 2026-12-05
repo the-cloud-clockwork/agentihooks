@@ -623,8 +623,9 @@ def _conversations(slug: str, store: Any, runtime: Any) -> None:
 
 def _session_models(slug: Any, store: Any) -> Any:
     listed = store.agents(slug)
+    reports = tick.session_model.get_many(store.redis, slug, [agent.name for agent in listed])
     for agent in listed:
-        reported = tick.session_model.apply(agent, tick.session_model.get(store.redis, slug, agent.name))
+        reported = tick.session_model.apply(agent, reports[agent.name])
         if reported != agent and not seat_heads.superseded(agent, listed):
             store.put_agent(slug, reported)
 
@@ -707,7 +708,7 @@ STEPS = (
         feature="swarm-tick-events-orphans",
     ),
     CallStep("conversations", "close", _conversations_step, lane=SLOW),
-    CallStep("session models", "close", _session_models_step, lane=SLOW),
+    CallStep("session models", "close", _session_models_step, lane=SLOW, feature="swarm-tick-agents-session-models"),
     CallStep("handoff transfers", "close", _transfers),
 )
 
