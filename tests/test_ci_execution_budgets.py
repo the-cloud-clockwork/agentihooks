@@ -1,5 +1,4 @@
 import copy
-import importlib
 import json
 from pathlib import Path
 from typing import Any, cast
@@ -7,6 +6,8 @@ from typing import Any, cast
 import pytest
 import yaml
 
+import scripts.ci_executor as api
+import scripts.ci_executor.budgets as policy
 from scripts import ci_branch_lanes, ci_runner_trust
 
 pytestmark = pytest.mark.unit
@@ -55,7 +56,6 @@ def test_installed_deadlines_and_parallel_callers_are_preserved() -> None:
 @pytest.mark.feature("protected-execution-budget-carrier")
 @pytest.mark.parametrize("minutes", [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 16, 20, 22, 25, 26, 30, 40, 45, 60, 120])
 def test_fixed_recipe_budgets_keep_their_actual_bound(minutes: int) -> None:
-    policy = importlib.import_module("scripts.ci_executor.budgets")
 
     bound = policy.parse_budget(minutes)
     assert bound == policy.Budget(minutes)
@@ -65,7 +65,6 @@ def test_fixed_recipe_budgets_keep_their_actual_bound(minutes: int) -> None:
 
 @pytest.mark.feature("protected-execution-budget-carrier")
 def test_missing_recipe_budget_has_a_bounded_default() -> None:
-    policy = importlib.import_module("scripts.ci_executor.budgets")
 
     assert policy.parse_budget(None) == policy.Budget(60)
     assert policy.parse_budget(None).expression() == 60
@@ -76,7 +75,6 @@ def test_missing_recipe_budget_has_a_bounded_default() -> None:
     "event,ref", [("pull_request", DEV), ("push", DEV), ("push", "refs/heads/main"), ("merge_group", DEV)]
 )
 def test_protected_event_budgets_resolve_before_runner_allocation(event: str, ref: str) -> None:
-    policy = importlib.import_module("scripts.ci_executor.budgets")
 
     merge = policy.parse_budget(MERGE_BUDGET)
     job = policy.parse_budget(DEV_BUDGET)
@@ -98,7 +96,6 @@ def test_protected_event_budgets_resolve_before_runner_allocation(event: str, re
     "value", [True, False, 0, -1, 121, 360, 1.5, 60.0, float("inf"), float("nan"), "60", "", [], {}]
 )
 def test_invalid_or_unbounded_budgets_are_refused(value: object) -> None:
-    policy = importlib.import_module("scripts.ci_executor.budgets")
 
     with pytest.raises(ValueError):
         policy.parse_budget(value)
@@ -110,7 +107,6 @@ def test_invalid_or_unbounded_budgets_are_refused(value: object) -> None:
 @pytest.mark.parametrize("field", ["merge_group", "dev_push"])
 @pytest.mark.parametrize("value", [True, 0, -1, 121, "120", 60.0, float("inf"), float("nan")])
 def test_event_overrides_have_the_same_strict_bound(field: str, value: Any) -> None:
-    policy = importlib.import_module("scripts.ci_executor.budgets")
 
     with pytest.raises(ValueError):
         policy.Budget(60, **{field: value})
@@ -129,7 +125,6 @@ def test_event_overrides_have_the_same_strict_bound(field: str, value: Any) -> N
     ],
 )
 def test_unknown_timeout_computations_are_refused(expression: str) -> None:
-    policy = importlib.import_module("scripts.ci_executor.budgets")
 
     with pytest.raises(ValueError):
         policy.parse_budget(expression)
@@ -137,7 +132,6 @@ def test_unknown_timeout_computations_are_refused(expression: str) -> None:
 
 @pytest.mark.feature("protected-execution-budget-carrier")
 def test_step_bounds_hold_for_each_job_event() -> None:
-    policy = importlib.import_module("scripts.ci_executor.budgets")
 
     policy.validate_step_budget(policy.parse_budget(STEP_BUDGET), policy.parse_budget(DEV_BUDGET))
     policy.validate_step_budget(policy.Budget(1), policy.Budget(120))
@@ -170,8 +164,6 @@ def test_all_four_pools_retain_merge_group_provenance(pool: str) -> None:
 
 @pytest.mark.feature("protected-execution-budget-carrier")
 def test_candidate_recipe_budgets_do_not_add_internal_scheduling() -> None:
-    api = importlib.import_module("scripts.ci_executor")
-    policy = importlib.import_module("scripts.ci_executor.budgets")
     contract = api.candidate_contract()
     assert "concurrency" not in contract
     for name in api.RECIPE_NAMES:
@@ -205,7 +197,6 @@ def test_independent_protected_calls_need_no_shared_lane() -> None:
 @pytest.mark.feature("protected-execution-budget-carrier")
 @pytest.mark.parametrize("plant", ["unbounded", "shared_concurrency"])
 def test_budget_and_scheduling_plants_are_refused(plant: str) -> None:
-    api = importlib.import_module("scripts.ci_executor")
     contract = api.candidate_contract()
     if plant == "unbounded":
         contract["jobs"]["execute_long"]["timeout-minutes"] = 0
@@ -221,7 +212,6 @@ def test_queue_allocation_stays_in_the_admitted_class() -> None:
     from scripts import ci_runner_classes
     from tests import test_ci_runner_trust as provenance
 
-    api = importlib.import_module("scripts.ci_executor")
     contract = api.candidate_contract()
     table = {
         ci_runner_trust.EXECUTOR_FILE + "/" + name: ("hosted" if name == "admission" else "admitted")
@@ -236,7 +226,6 @@ def test_queue_allocation_stays_in_the_admitted_class() -> None:
 def test_both_event_alternatives_and_frozen_recipe_bounds_hold() -> None:
     from dataclasses import FrozenInstanceError
 
-    policy = importlib.import_module("scripts.ci_executor.budgets")
     bound = policy.Budget(15, merge_group=42, dev_push=90)
     assert bound.resolve("merge_group", DEV) == 42
     assert bound.resolve("push", DEV) == 90
@@ -246,12 +235,11 @@ def test_both_event_alternatives_and_frozen_recipe_bounds_hold() -> None:
         == "${{ github.event_name == 'merge_group' && 42 || github.event_name == 'push' && github.ref == 'refs/heads/dev' && 90 || 15 }}"
     )
     with pytest.raises(FrozenInstanceError):
-        bound.minutes = 360
+        setattr(bound, "minutes", 360)
 
 
 @pytest.mark.feature("protected-execution-budget-carrier")
 def test_every_public_workflow_timeout_has_a_bounded_representation() -> None:
-    policy = importlib.import_module("scripts.ci_executor.budgets")
 
     observed: set[int | str] = set()
     public = []

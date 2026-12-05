@@ -327,7 +327,7 @@ def _calls_executor(uses: str) -> bool:
     return uses.partition("@")[0].lower().endswith(f"/.github/workflows/{EXECUTOR_FILE}")
 
 
-def _executor_call(job: dict[Any, Any]) -> bool:
+def executor_call(job: dict[Any, Any]) -> bool:
     from scripts.ci_executor import RECIPE_NAMES
 
     called = job.get("with")
@@ -366,7 +366,7 @@ def _executor_problems(workflows: dict[str, dict[Any, Any]]) -> list[str]:
         f"{file}/{name}: protected execution is called only at {EXECUTOR} with a class pool and the App secrets"
         for file, workflow in workflows.items()
         for name, job in workflow.get("jobs", {}).items()
-        if _calls_executor(job.get("uses", "")) and not _executor_call(job)
+        if _calls_executor(job.get("uses", "")) and not executor_call(job)
     ]
 
 
