@@ -360,7 +360,7 @@ def _grader_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: list[str
     root = _root(tmp_path)
     python = tmp_path / "home" / "env" / "bin" / "python"
     python.parent.mkdir(parents=True)
-    seen: list[dict[str, str] | None] = []
+    seen: list[dict[str, str]] = []
     monkeypatch.setattr(type_env, "environment", lambda given: python)
     monkeypatch.setattr(
         type_env.subprocess,
@@ -371,7 +371,7 @@ def _grader_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: list[str
     assert type_env.main(["--grader", "g.py", "--root", str(root), *flags]) == 0
 
     [env] = seen
-    return dict(os.environ if env is None else env)
+    return env
 
 
 @pytest.mark.feature("type-env-worker-floor")
