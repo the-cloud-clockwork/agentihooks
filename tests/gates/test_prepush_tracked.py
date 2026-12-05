@@ -510,7 +510,6 @@ def test_observe_runs_the_gate_again_when_a_passing_record_lost_its_stamp(rig: A
     assert log.is_file() and len(log.read_text().splitlines()) == 1
 
 
-@pytest.mark.feature("prepush-stop-tracked-run")
 def test_the_running_record_names_the_worker_and_its_start(rig: Any) -> None:
     release = rig.root / "release"
     install_gate(
@@ -526,17 +525,19 @@ def test_the_running_record_names_the_worker_and_its_start(rig: Any) -> None:
     try:
         assert tracked.observe(rig.tree, 0.05) == "running"
         deadline = time.monotonic() + 10
-        while len(state.read_text().split()) not in (3, 4) and time.monotonic() < deadline:
+        while len(state.read_text().split()) < 2 and time.monotonic() < deadline:
             time.sleep(0.01)
-        record = state.read_text().split()
-        command = Path(f"/proc/{record[2]}/cmdline").read_bytes() if len(record) == 4 else b""
+        fields = state.read_text().split()
+        running = fields[1].split(":") if len(fields) == 2 else []
+        command = Path(f"/proc/{running[1]}/cmdline").read_bytes() if len(running) == 3 else b""
     finally:
         release.touch()
         until_finished(rig.tree)
 
-    assert record[:2] == [head, "running"]
+    assert fields[0] == head
+    assert running[:1] == ["running"]
     assert b"tracked.py" in command
-    assert abs(int(record[3]) - time.time()) < 60
+    assert abs(int(running[2]) - time.time()) < 60
 
 
 @pytest.mark.feature("prepush-stop-tracked-run")
@@ -568,7 +569,8 @@ def test_a_gate_past_the_deadline_is_stopped_with_its_group_and_leaves_no_result
 
     assert took < 2.5
     assert all(gone(int(pid)) for pid in pids.read_text().split())
-    assert state.read_text().split()[:2] == [head, "running"]
+    fields = state.read_text().split()
+    assert fields[0] == head and fields[1].startswith("running:")
     assert not ci_prepush.passed(rig.tree)
     assert "ran past" in capsys.readouterr().out
 
