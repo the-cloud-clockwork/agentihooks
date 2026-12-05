@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -11,6 +12,7 @@ import yaml
 from tests.mutation_sandbox_input_proof import REPORT_ARTIFACT, SPLIT_ALGORITHM, nested_report
 
 _ROOT = Path(__file__).resolve().parents[1]
+_STATS_SETUP = ("scripts/ci_wiring.py", "tests/test_ci_gate_workflow.py", "scripts/ci_mutation/runner.py")
 
 
 def _workflow():
@@ -84,6 +86,95 @@ def test_the_docker_and_coverage_carry_proofs_stay_single_jobs(proof: str) -> No
     job = _workflow()["jobs"][proof]
     assert job["if"] == f"inputs.proof == '{proof}'"
     assert {"strategy", "needs", "continue-on-error"}.isdisjoint(job)
+
+
+@pytest.mark.feature("proofs-shallow-checkout-without-base")
+def test_focused_proofs_check_out_shallow_unless_they_compare_history() -> None:
+    workflow = _workflow()
+    full_history = workflow[True]["workflow_dispatch"]["inputs"]["full_history"]
+    assert full_history["type"] == "boolean"
+    assert full_history["required"] is False
+    assert full_history["default"] is False
+    jobs = workflow["jobs"]
+    for proof in ("tests-leg", "tests-docker"):
+        job = jobs[proof]
+        assert job["env"]["PROOF_FETCH_DEPTH"] == "${{ inputs.full_history && '0' || '1' }}"
+        assert job["steps"][0]["with"]["fetch-depth"] == "${{ env.PROOF_FETCH_DEPTH }}"
+        names = [step.get("name") for step in job["steps"]]
+        history = job["steps"][names.index("Require explicit test paths") + 1]
+        assert history["name"] == "Fetch the history selected tests read"
+        assert history["env"]["FULL_HISTORY"] == "${{ inputs.full_history }}"
+    carry = jobs["coverage-carry"]
+    assert carry["env"]["PROOF_FETCH_DEPTH"] == "0"
+    assert carry["steps"] == jobs["tests-leg"]["steps"]
+    assert jobs["operations-receipts"]["steps"][0]["with"]["fetch-depth"] == 0
+    assert jobs["operations-cpu"]["steps"][0]["with"] == {"path": "head"}
+
+
+@pytest.mark.feature("proofs-shallow-checkout-without-base")
+def test_history_proofs_keep_their_pinned_coverage_and_operations_base_trees() -> None:
+    jobs = _workflow()["jobs"]
+    assert jobs["coverage-carry"]["env"]["TEST_PATHS"] == "tests/coverage_carry_replay.py"
+    for proof in ("operations-receipts", "operations-cpu"):
+        checkouts = [step for step in jobs[proof]["steps"] if step.get("uses") == "actions/checkout@v4"]
+        assert len(checkouts) == 2
+        assert checkouts[0]["with"]["path"] == "head"
+        assert checkouts[1]["with"] == {
+            "ref": "${{ inputs.base == 'origin/dev' && 'dev' || inputs.base }}",
+            "path": "base",
+        }
+
+
+@pytest.mark.feature("proofs-shallow-checkout-without-base")
+@pytest.mark.parametrize(
+    ("selected", "shallow", "fetched"),
+    [
+        ("tests/test_focus.py", "true", True),
+        ("tests/history/test_parser.py::test_namespaces_help_and_refusals_equal_recorded_base", "true", True),
+        ("tests/test_plain.py tests/history", "true", True),
+        ("tests/test_plain.py", "true", False),
+        ("tests/test_focus.py tests/history", "false", False),
+    ],
+)
+def test_focused_proofs_fetch_full_history_only_for_selected_tests_that_read_it(
+    selected: str, shallow: str, fetched: bool, tmp_path: Path
+) -> None:
+    step = next(
+        s for s in _workflow()["jobs"]["tests-leg"]["steps"] if s.get("name") == "Fetch the history selected tests read"
+    )
+    (tmp_path / "tests/history").mkdir(parents=True)
+    shutil.copy(_ROOT / "tests/swarm_ledger/test_focus_release_cost.py", tmp_path / "tests/test_focus.py")
+    shutil.copy(_ROOT / "tests/swarm/test_parser_equivalence.py", tmp_path / "tests/history/test_parser.py")
+    shutil.copy(Path(__file__), tmp_path / "tests/test_plain.py")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    calls = tmp_path / "git-calls"
+    calls.touch()
+    git = bin_dir / "git"
+    git.write_text(
+        "#!/usr/bin/env bash\n"
+        f'echo "$*" >> "{calls}"\n'
+        f'[[ "$*" != "rev-parse --is-shallow-repository" ]] || echo {shallow}\n'
+    )
+    git.chmod(0o755)
+    result = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        env={
+            **os.environ,
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "TEST_PATHS": selected,
+            "FULL_HISTORY": "false",
+            "HISTORY_READS": step["env"]["HISTORY_READS"],
+        },
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"Checkout history: shallow={shallow}, full_history=false" in result.stdout
+    fetch = "fetch --no-tags --unshallow origin +refs/heads/*:refs/remotes/origin/*"
+    assert (fetch in calls.read_text().splitlines()) is fetched
+    assert ("-f full_history=true" in result.stdout) is (shallow == "true" and not fetched)
 
 
 @pytest.mark.parametrize(
@@ -555,3 +646,56 @@ def test_the_sandbox_proof_loads_the_file_mean_fallback():
         if isinstance(first, ast.Constant) and isinstance(second, ast.Constant)
     }
     assert ("-p", "tests.split_fallback") in pairs
+
+
+def _setup_history(workspace: Path, *versions: str) -> list[str]:
+    git = ["git", "-C", str(workspace), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    revisions: list[str] = []
+    for version in versions:
+        for path in _STATS_SETUP:
+            (workspace / path).parent.mkdir(parents=True, exist_ok=True)
+            (workspace / path).write_text(version)
+        subprocess.run([*git, "add", "."], check=True)
+        subprocess.run([*git, "commit", "-qm", version], check=True)
+        head = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True)
+        revisions.append(head.stdout.strip())
+    return revisions
+
+
+def _select_setup(workspace: Path, variant: str, base: str) -> subprocess.CompletedProcess[str]:
+    step = next(
+        step
+        for step in _workflow()["jobs"]["mutation-stats"]["steps"]
+        if step.get("name") == "Select the measured workflow setup implementation"
+    )
+    assert f"setup=({' '.join(_STATS_SETUP)})" in step["run"]
+    env = {
+        **os.environ,
+        "MUTATION_STATS_VARIANT": variant,
+        "MUTATION_STATS_BASE": base,
+        "GITHUB_ENV": str(workspace.parent / "github.env"),
+    }
+    return subprocess.run(["bash", "-e", "-c", step["run"]], cwd=workspace, env=env, capture_output=True, text=True)
+
+
+@pytest.mark.feature("mutation-stats-proof-before-leg")
+@pytest.mark.parametrize(("variant", "code"), [("before", 1), ("after", 0)])
+def test_the_before_leg_refuses_setup_files_equal_to_head(tmp_path: Path, variant: str, code: int) -> None:
+    workspace = tmp_path / "repository"
+    workspace.mkdir()
+    (head,) = _setup_history(workspace, "merged")
+    result = _select_setup(workspace, variant, head)
+    assert result.returncode == code, result.stdout + result.stderr
+    assert ("match HEAD" in result.stdout) is (variant == "before")
+
+
+@pytest.mark.feature("mutation-stats-proof-before-leg")
+def test_the_before_leg_selects_merge_base_setup_files_that_differ(tmp_path: Path) -> None:
+    workspace = tmp_path / "repository"
+    workspace.mkdir()
+    base, _ = _setup_history(workspace, "before", "after")
+    result = _select_setup(workspace, "before", base)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [(workspace / path).read_text() for path in _STATS_SETUP] == ["before"] * len(_STATS_SETUP)
+    assert (tmp_path / "github.env").read_text() == f"MUTATION_STATS_SETUP_REF={base}\n"

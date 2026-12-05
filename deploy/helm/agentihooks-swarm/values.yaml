@@ -27,6 +27,7 @@ hive:
       trustedOperator: ""
     affinity: {}
     tolerations: []
+    priorityClassName: ""
     ingressFrom: []
     resources:
       requests:
@@ -51,6 +52,7 @@ ledger:
               - key: anton.io/capacity-type
                 operator: DoesNotExist
   tolerations: []
+  priorityClassName: ""
   port: 8765
   publicUrl: ""
   # Extra host:port names the ledger answers, such as the internal address hives reach when publicUrl is the public route.
@@ -82,6 +84,7 @@ api:
   replicas: 1
   affinity: {}
   tolerations: []
+  priorityClassName: ""
   port: 8766
   env: {}
   secretEnv: []
@@ -135,6 +138,7 @@ redis:
     limits:
       memory: 512Mi
       ephemeral-storage: 256Mi
+  priorityClassName: ""
 
 controller:
   # Above 1, one replica runs passes and the others stand by, rolling out with one ready and a disruption budget.
@@ -148,6 +152,7 @@ controller:
               - key: anton.io/capacity-type
                 operator: DoesNotExist
   tolerations: []
+  priorityClassName: ""
   # Scheduler lease and slot store: redis or bus, the controller's configured NATS bus; empty follows AGENTIHOOKS_STATE_BACKEND.
   schedulerState: ""
   # Required with workers: the Kubernetes runtime creates worker Pods with this account's token.
@@ -265,6 +270,7 @@ hub:
               - key: anton.io/capacity-type
                 operator: DoesNotExist
   tolerations: []
+  priorityClassName: ""
   terminationGracePeriodSeconds: 30
   servingFile: /tmp/hub.serving
   env: {}
@@ -316,6 +322,7 @@ githubWebhook:
               - key: anton.io/capacity-type
                 operator: DoesNotExist
   tolerations: []
+  priorityClassName: ""
   env: {}
   resources:
     requests:
@@ -415,6 +422,7 @@ workers:
   nodeSelector: {}
   affinity: {}
   tolerations: []
+  priorityClassName: ""
   # More hives in this release, one pod each, so an entry never sets replicas. Every entry needs a name and its own credentialSecret; its other
   # top level keys replace the workers keys above whole, so a hive with a homeVolume sets the complete source.
   hives: []

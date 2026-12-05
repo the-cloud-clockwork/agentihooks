@@ -6,7 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from scripts.swarm import github_reads, ledger_events, run_wait, staged_compatibility
+from scripts.swarm import github_reads, ledger_events, queue_admission, run_wait, staged_compatibility
 from scripts.swarm.store import SwarmError
 from scripts.tick.adapters.github import GitHubSourceControl
 from scripts.tick.deadline import Deadline
@@ -227,8 +227,12 @@ def operate(
         else:
             require_green(url, raw["headRefOid"], run)
             variables = {"id": raw["id"], "head": raw["headRefOid"]}
-            journaled(journal, "queue", url, raw["headRefOid"], lambda: graphql(QUEUE, variables, run))
-            if priority is not None:
+            queued = queue_admission.enqueue(
+                lambda: building(url, run),
+                lambda: journaled(journal, "queue", url, raw["headRefOid"], lambda: graphql(QUEUE, variables, run)),
+            )
+            merged = queued if queued.get("waiting") else {}
+            if priority is not None and not merged:
                 merged = _prioritized(priority)
         raw = graphql(STATE, {"url": url}, run)["resource"]
     if action == "dequeue":
@@ -266,6 +270,20 @@ def waiting_around(url: str, target: str, run: Callable[..., Any], lift: bool) -
         variables["after"] = page["pageInfo"]["endCursor"]
 
 
+ENTRIES = queue_admission.ENTRIES
+BUILDING = queue_admission.BUILDING
+
+
+def building(url: str, run: Callable[..., Any] = subprocess.run) -> int | None:
+    """The dev merge queue entries that build or wait to build, read through the repository of ``url``; None when
+    GitHub does not answer the read."""
+    try:
+        queue = graphql(ENTRIES, {"url": url}, run)["resource"]["repository"]["mergeQueue"]
+        return 0 if queue is None else sum(entry["state"] in BUILDING for entry in queue["entries"]["nodes"])
+    except (SwarmError, KeyError, TypeError):
+        return None
+
+
 class Untracked:
     def add(self, pull: dict) -> None:
         pass
@@ -294,7 +312,7 @@ def displace(
             displaced.discard(pull["url"])
 
 
-def restore(removed: list[dict], run, displaced, steps: list, errors: list) -> list[str]:
+def restore(removed: list[dict], run: Callable[..., Any], displaced: Any, steps: list, errors: list) -> list[str]:
     restored = []
     for pull in reversed(removed):
         try:
@@ -302,7 +320,11 @@ def restore(removed: list[dict], run, displaced, steps: list, errors: list) -> l
             if current["mergeQueueEntry"] is None:
                 staged_compatibility.require(pull["url"], pull["headRefOid"], current.get("body") or "", run)
                 steps.append(["restore", pull["url"]])
-                graphql(QUEUE, {"id": pull["id"], "head": pull["headRefOid"]}, run)
+                queue_admission.enqueue(
+                    lambda: building(pull["url"], run),
+                    lambda: graphql(QUEUE, {"id": pull["id"], "head": pull["headRefOid"]}, run),
+                    restoring=True,
+                )
                 restored.append(pull["url"])
             displaced.discard(pull["url"])
         except SwarmError as exc:
@@ -333,6 +355,8 @@ def prioritize(
         raise SwarmError("queue priority requires a dev merge queue")
     staged_compatibility.require(url, raw["headRefOid"], raw.get("body") or "", run)
     require_green(url, raw["headRefOid"], run)
+    if raw["mergeQueueEntry"] is None and (waiting := queue_admission.held(lambda: building(url, run))):
+        return {"url": url, "displaced": [], "errors": [], **waiting}
     displacing, behind = waiting_around(url, raw["id"], run, lift=lift)
     waiting = [pull for pull in [*displacing, *behind] if pull["url"] not in ahead]
     before = journal.groups() if journal is not None else None
@@ -351,7 +375,12 @@ def prioritize(
                 current = graphql(STATE, {"url": url}, run)["resource"]
                 if current["mergeQueueEntry"] is None:
                     steps.append(["queue", url])
-                    graphql(QUEUE, {"id": raw["id"], "head": raw["headRefOid"]}, run)
+                    queued = queue_admission.enqueue(
+                        lambda: building(url, run),
+                        lambda: graphql(QUEUE, {"id": raw["id"], "head": raw["headRefOid"]}, run),
+                    )
+                    if queued.get("waiting"):
+                        errors.append(queued["waiting"])
             except SwarmError as exc:
                 errors.append(str(exc))
         restored = restore(removed, run, displaced, steps, errors)

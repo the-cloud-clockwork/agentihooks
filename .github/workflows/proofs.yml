@@ -8,7 +8,7 @@ on:
         type: choice
         required: true
         default: tests
-        options: [tests, tests-docker, coverage-carry, mutation, mutation-deadlines, mutation-replay, semgrep, worker-image, swarm-image, brain-smoke, helm-kind, github-access, row-memory, operations-cpu, operations-receipts]
+        options: [tests, tests-docker, coverage-carry, mutation, mutation-deadlines, mutation-replay, semgrep, worker-image, swarm-image, brain-smoke, helm-kind, github-access, row-memory, operations-cpu, operations-receipts, mutation-stats]
       base:
         description: Base revision for mutation or Semgrep scope
         required: true
@@ -19,6 +19,16 @@ on:
         default: ''
       browser:
         description: Install Chromium for focused browser tests
+        type: boolean
+        required: false
+        default: false
+      full_history:
+        description: Fetch full history for focused tests that read older commits
+        type: boolean
+        required: false
+        default: false
+      stats_pairs:
+        description: Run three matched mutation statistics pairs instead of one diagnostic profile
         type: boolean
         required: false
         default: false
@@ -39,6 +49,81 @@ permissions:
   actions: read
 
 jobs:
+  mutation-stats:
+    if: inputs.proof == 'mutation-stats'
+    name: mutation-stats (${{ matrix.mode }}, ${{ matrix.repeat }})
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
+    timeout-minutes: 26
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ inputs.stats_pairs && fromJSON('[{"mode":"before","repeat":1},{"mode":"after","repeat":1},{"mode":"before","repeat":2},{"mode":"after","repeat":2},{"mode":"before","repeat":3},{"mode":"after","repeat":3}]') || fromJSON('[{"mode":"profile","repeat":1}]') }}
+    env:
+      PROOF_REPORT_DIR: ${{ github.workspace }}/.mutation-stats-proof
+      MUTATION_PROFILE_CPU: ${{ inputs.stats_pairs && '0' || '1' }}
+      MUTATION_STATS_VARIANT: ${{ matrix.mode }}
+      MUTATION_STATS_BASE: ${{ inputs.base }}
+      PYTHONNOUSERSITE: '1'
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          version: '0.12.23'
+          enable-cache: false
+      - name: Install dependencies
+        env:
+          SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
+          BAKED_VENV: /opt/agentihooks-venv
+          WHEELHOUSE: /opt/wheelhouse
+        run: |
+          editable="$RUNNER_TEMP/editable"
+          mkdir -p "$editable"
+          if [[ -x "$BAKED_VENV/bin/python" ]] \
+            && "$BAKED_VENV/bin/python" -c 'import sys; from setuptools import build_meta; build_meta.build_editable(sys.argv[1])' "$editable" >&2 \
+            && wheels=("$editable"/agentihooks-*.whl) && [[ -f "${wheels[0]}" ]] \
+            && uv pip install --offline --no-index --find-links "$WHEELHOUSE" --python "$BAKED_VENV/bin/python" --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt "agentihooks[dev,all] @ file://${wheels[0]}"; then
+            echo "$BAKED_VENV/bin" >> "$GITHUB_PATH"
+          else
+            uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]'
+          fi
+      - name: Install the pinned nats server for the bus backend tests
+        timeout-minutes: 5
+        uses: ./.github/actions/nats-server
+      - name: Select the measured workflow setup implementation
+        run: |
+          setup=(scripts/ci_wiring.py tests/test_ci_gate_workflow.py scripts/ci_mutation/runner.py)
+          revision=$(git rev-parse HEAD)
+          [[ "$MUTATION_STATS_VARIANT" != before ]] || revision=$(git merge-base "$MUTATION_STATS_BASE" HEAD)
+          if [[ "$MUTATION_STATS_VARIANT" == before ]] && git diff --quiet "$revision" HEAD -- "${setup[@]}"; then
+            echo "::error::Before leg setup files at $revision match HEAD; the pair would measure no change."
+            exit 1
+          fi
+          echo "MUTATION_STATS_SETUP_REF=$revision" >> "$GITHUB_ENV"
+          for path in "${setup[@]}"; do
+            git cat-file -e "$revision:$path" || { echo "::error::The selected setup revision has no $path."; exit 1; }
+            git show "$revision:$path" > "$path"
+          done
+      - name: Collect one stats part for every mutation shard
+        run: |
+          python -m pytest tests/mutation_stats_probe.py -n 0 -s --tb=short
+          test -s "$PROOF_REPORT_DIR/mutation-stats-profile/inputs.json"
+          test -s "$PROOF_REPORT_DIR/mutation-stats-profile/fixtures.json"
+      - name: Upload statistics timing and semantic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-stats-${{ matrix.repeat }}-${{ matrix.mode }}
+          path: ${{ env.PROOF_REPORT_DIR }}
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
   mutation-deadlines:
     if: inputs.proof == 'mutation-deadlines'
     uses: ./.github/workflows/mutation-deadline-proof.yml
@@ -306,6 +391,7 @@ jobs:
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 15
     env: &focused-tests-env
+      PROOF_FETCH_DEPTH: ${{ inputs.full_history && '0' || '1' }}
       TEST_PATHS: ${{ matrix.paths || inputs.tests }}
       TEST_LEG: ${{ matrix.leg }}
       EXISTING_ONLY: ${{ inputs.existing_only }}
@@ -315,9 +401,26 @@ jobs:
     steps: &focused-tests-steps
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ env.PROOF_FETCH_DEPTH }}
 
       - *require-test-paths
+
+      - name: Fetch the history selected tests read
+        env:
+          FULL_HISTORY: ${{ inputs.full_history }}
+          HISTORY_READS: '"git",\s*"(show|merge-base|log|rev-list|cat-file|blame)"'
+        run: |
+          read -r -a paths <<< "$TEST_PATHS"
+          shallow=$(git rev-parse --is-shallow-repository)
+          echo "Checkout history: shallow=$shallow, full_history=$FULL_HISTORY"
+          [[ "$shallow" == true ]] || exit 0
+          readers=$(grep -rlIzE "$HISTORY_READS" "${paths[@]%%::*}") || [[ $? == 1 ]]
+          if [[ -z "$readers" ]]; then
+            echo '::notice title=Shallow checkout::No selected test reads git history; dispatch with -f full_history=true when one reads older commits or origin/dev.'
+            exit 0
+          fi
+          echo "::notice title=History fetched::Selected tests read git history: ${readers//$'\n'/ }"
+          git fetch --no-tags --unshallow origin '+refs/heads/*:refs/remotes/origin/*'
 
       - uses: actions/setup-python@v5
         with:
@@ -452,6 +555,7 @@ jobs:
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
     timeout-minutes: 15
     env:
+      PROOF_FETCH_DEPTH: '0'
       TEST_PATHS: tests/coverage_carry_replay.py
       EXISTING_ONLY: ${{ inputs.existing_only }}
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright

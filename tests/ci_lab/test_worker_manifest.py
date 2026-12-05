@@ -92,7 +92,7 @@ def test_a_leased_batch_carries_its_manifest_to_an_empty_worker_volume(
 def store_old_schema(run: Run, manifests: dict[str, dict[str, Any]], carried: bool) -> None:
     for state in run.grades():
         key = scheduler.GRADES + state.run
-        raw = json.loads(run.lab.client.get(key))
+        raw = scheduler.grade_document(run.lab.client.hgetall(key))
         for slot in raw["units"].values():
             slot["manifest"] = ""
             if slot["kind"] == expand_tests.KIND:

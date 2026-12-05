@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from scripts import ci_gate_queue, ci_reuse, ci_runner_trust, ci_wiring, gate_protected
+from tests.ci.lab_wiring import legacy_lab_wiring
 
 pytestmark = pytest.mark.unit
 
@@ -53,6 +54,7 @@ def _forms() -> tuple[Workflows, Workflows, ci_wiring.Wiring, dict[str, Any]]:
     summary = _summary(workflows)
     summary["run"] = summary["run"].replace(ci_reuse.QUEUE_LAB_VERDICT, ci_reuse.LAB_VERDICT)
     config = json.loads((_ROOT / ci_wiring.CONFIG).read_text())
+    legacy_lab_wiring(workflows, config)
     actors = json.loads((_ROOT / ci_runner_trust.ACTORS).read_text())
     return workflows, copy.deepcopy(workflows), config, actors
 
@@ -352,6 +354,13 @@ def test_only_the_exact_lab_watcher_dependency_and_environment_are_admitted(defe
     expected = copy.deepcopy(head)
     expected["test.yml"]["jobs"]["gate-required"]["name"] = gate_protected.GATE
     expected["test.yml"]["jobs"]["queue-fail-fast"]["name"] = "queue-fail-fast"
+    expected_jobs = expected["test.yml"]["jobs"]
+    expected_jobs.pop("queue-order")
+    for name in ("select", "collect", "test-count", "split", "unit"):
+        expected_jobs[name]["needs"].remove("queue-order")
+        expected_jobs[name]["if"] = expected_jobs[name]["if"].replace(
+            "(github.event_name != 'merge_group' || needs.queue-order.result == 'success') && ", "", 1
+        )
     assert ci_gate_queue.normalize(head) == expected
     assert gate_protected.grade(workflows, config, head, config, actors) == []
     assert head == before
