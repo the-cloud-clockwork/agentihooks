@@ -14,6 +14,7 @@ from scripts.hive.bundle_origin import SETTINGS_PATH
 from tests.codex_fakes import http_error
 from tests.hive.test_create import NAME, NOW, PR, RECORD, REPO, RESYNC, SIGNER, SWARM_REPO, TARGET, TEMPLATE, Run, Store
 from tests.hive.test_invite import LIKE, SWARM, URL, Bao, _bao
+from tests.swarm.test_merge_queue_priority import unlimited_admission as unlimited_admission
 
 pytestmark = pytest.mark.unit
 

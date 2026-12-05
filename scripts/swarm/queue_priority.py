@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts.inbox.store import InboxError, InboxStore
-from scripts.swarm import freeze, lab_control, merge_queue, queue_record, ready, staged_compatibility
+from scripts.swarm import freeze, lab_control, merge_queue, queue_admission, queue_record, ready, staged_compatibility
 from scripts.swarm.ledger_client import LedgerOffline
 from scripts.swarm.store import RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_alerts
@@ -161,7 +161,16 @@ def requeue(store: RedisStore, slug: str, tasks: list[dict], ledger: Any = None)
                 displaced.discard(url)
             else:
                 staged_compatibility.require(url, head, raw.get("body") or "", subprocess.run)
-                merge_queue.graphql(merge_queue.QUEUE, {"id": pull["id"], "head": head}, subprocess.run)
+                with queue_admission.using(store.config(slug).merge_groups):
+                    result = queue_admission.enqueue(
+                        lambda: merge_queue.building(url),
+                        lambda: merge_queue.graphql(
+                            merge_queue.QUEUE, {"id": pull["id"], "head": head}, subprocess.run
+                        ),
+                    )
+                if result.get("waiting"):
+                    actions.append(f"waiting to requeue {url}: {result['waiting']}")
+                    continue
                 displaced.discard(url)
                 queue_record.Journal(url).write("priority-requeue", url, head, None, None)
                 actions.append(f"requeued {url} left out of the merge queue by an interrupted priority")
@@ -182,7 +191,7 @@ def apply(
     journal: queue_record.Journal,
     lift: bool = False,
 ) -> dict:
-    with exclusive(store, slug):
+    with exclusive(store, slug), queue_admission.using(store.config(slug).merge_groups):
         return reorder(store, slug, url, sender, tasks, journal, lift=lift)
 
 

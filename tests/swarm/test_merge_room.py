@@ -172,6 +172,56 @@ def test_a_full_merge_queue_holds_a_green_released_pull_request_and_tells_its_ta
     assert (merging.rows["t1"]["state"], merging.rows["t1"]["awaiting"]) == ("pr", "merge")
 
 
+@pytest.mark.feature("enqueue-paths-respect-merge-groups")
+def test_a_shared_enqueue_hold_does_not_consume_room_or_claim_success(merging: SimpleNamespace) -> None:
+    merging.pulls[URL] = GREEN
+    merging.queue = lambda *args, **kwargs: {"waiting": "queue filled after the pass read"}
+    available = ready.Room(2, read=lambda url: 0)
+    assert passing(merging, available) == []
+    assert available.entries == {URL.rpartition("/pull/")[0]: 0}
+    assert (merging.rows["t1"]["state"], merging.rows["t1"]["awaiting"]) == ("pr", "merge")
+
+
+@pytest.mark.feature("enqueue-paths-respect-merge-groups")
+def test_a_held_worker_cli_request_is_queued_by_the_merge_pass(
+    merging: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import argparse
+
+    from scripts.review import gate as review
+    from scripts.swarm import cli
+
+    row = merging.rows["t1"]
+    row.pop("awaiting", None)
+    ready.forget(merging.store, "sw", "t1")
+    agent = SimpleNamespace(name=row["claimed_by"], task="t1", lane="eng")
+    monkeypatch.setattr(merging.store, "config", lambda slug: SimpleNamespace(merge_groups=2))
+    monkeypatch.setattr(cli, "_hotfix_master", lambda *args: False)
+    monkeypatch.setattr(cli, "_me", lambda *args: agent)
+    monkeypatch.setattr(cli, "_worker", lambda *args: agent)
+    monkeypatch.setattr(cli, "_require_target", lambda *args: None)
+    monkeypatch.setattr(cli.done_gate, "require_local", lambda *args: None)
+    monkeypatch.setattr(review, "queue_admit", lambda *args: None)
+    monkeypatch.setattr(cli, "now_ms", lambda: NOW)
+    monkeypatch.setattr(cli, "LedgerClient", lambda: merging.ledger)
+
+    def update_task(slug: str, task_id: str, fields: dict[str, Any], by: str) -> None:
+        assert slug == "sw" and task_id == "t1" and by == agent.name
+        row.update(fields)
+
+    monkeypatch.setattr(merging.ledger, "update_task", update_task)
+    monkeypatch.setattr(ready, "_checkout", lambda *args: TOP)
+    monkeypatch.setattr(merge_queue, "operate", lambda *args, **kwargs: {"waiting": "full", "head": HEAD})
+    cli.cmd_merge(merging.store, argparse.Namespace(action="queue", slug="sw", url=URL))
+    found = ready.record(merging.store, "sw", "t1")
+    assert found is not None and found["on"]["kind"] == "checks"
+    assert row["awaiting"] == "merge"
+    merging.pulls[URL] = GREEN
+    assert passing(merging, ready.Room(2, read=lambda url: 2)) == []
+    assert passing(merging, ready.Room(2, read=lambda url: 1)) == [f"queued {URL} for task t1"]
+    assert merging.queued == [("queue", URL)]
+
+
 @pytest.mark.feature("merge-pass-queue-group-limit")
 def test_a_pull_request_queued_after_a_full_queue_hold_is_told_again_at_its_next_hold(
     merging: SimpleNamespace,
