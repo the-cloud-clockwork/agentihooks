@@ -5,12 +5,13 @@ import pytest
 from scripts import size_limits
 from tests import test_size_limits as checked_tree
 
+
 @pytest.mark.feature("merge-queue-grades-size-limits-on-the-combined-tree")
 def test_an_instrumented_tree_grades_original_tracked_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    tree = checked_tree._tree(tmp_path / "source", {"sample.py": "value = 1\n", size_limits.ALLOWLIST: "{}\n"})
+    tree = checked_tree._tree(tmp_path / "source", {"sample.py": "value = 1\n", str(size_limits.ALLOWLIST): "{}\n"})
     mutants = checked_tree._tree(
         tree / "mutants",
-        {"sample.py": "value = 1\n" * 3001, size_limits.ALLOWLIST: "{}\n"},
+        {"sample.py": "value = 1\n" * 3001, str(size_limits.ALLOWLIST): "{}\n"},
     )
     monkeypatch.setattr(checked_tree, "_ROOT", mutants)
 
@@ -24,9 +25,9 @@ def test_oversized_original_tracked_source_stays_red(
 ) -> None:
     tree = checked_tree._tree(
         tmp_path / "source",
-        {"sample.py": "value = 1\n" * 3001, size_limits.ALLOWLIST: "{}\n"},
+        {"sample.py": "value = 1\n" * 3001, str(size_limits.ALLOWLIST): "{}\n"},
     )
-    mutants = checked_tree._tree(tree / "mutants", {"sample.py": "value = 1\n", size_limits.ALLOWLIST: "{}\n"})
+    mutants = checked_tree._tree(tree / "mutants", {"sample.py": "value = 1\n", str(size_limits.ALLOWLIST): "{}\n"})
     monkeypatch.setattr(checked_tree, "_ROOT", mutants if instrumented else tree)
 
     with pytest.raises(AssertionError, match="sample.py breaks file-lines at 3001"):
