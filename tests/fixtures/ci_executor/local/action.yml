@@ -10,4 +10,6 @@ runs:
     - shell: bash
       env:
         MESSAGE: ${{ inputs.message }}
-      run: printf '%s\n' "$MESSAGE"
+      run: |
+        revision="$(git -C "$GITHUB_ACTION_PATH" rev-parse HEAD)"
+        printf '%s\n%s\n' "$MESSAGE" "$revision" > "$RUNNER_TEMP/executor-$MESSAGE.txt"
