@@ -15,6 +15,7 @@ from scripts.ci_budget import rate_limit
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 READER = "Read this attempt's jobs"
+RUN = {"run_started_at": "2026-10-13T00:00:00Z"}
 FAKE = r"""
 import json
 import os
@@ -56,14 +57,20 @@ print(json.dumps({"total_count": 23, "jobs": [{"id": i} for i in range(start, mi
 """
 
 
+def _job() -> dict[str, Any]:
+    return yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]["stage-budget"]
+
+
+def _reader(job: dict[str, Any]) -> dict[str, Any]:
+    return next(step for step in job["steps"] if step.get("name") == READER)
+
+
 def _read(tmp_path: Path, fault: str) -> tuple[subprocess.CompletedProcess[str], list[Any], list[Any]]:
     gh = tmp_path / "gh"
     gh.write_text(f"#!{sys.executable}\n{FAKE}")
     gh.chmod(0o755)
-    workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
-    step = next(step for step in workflow["jobs"]["stage-budget"]["steps"] if step.get("name") == READER)
     result = subprocess.run(
-        ["bash", "-euo", "pipefail", "-c", step["run"]],
+        ["bash", "-euo", "pipefail", "-c", _reader(_job())["run"]],
         cwd=ROOT,
         env={
             "PATH": f"{tmp_path}:{Path(sys.executable).parent}:{os.defpath}",
@@ -114,10 +121,9 @@ def test_workflow_reader_stops_after_bounded_retries(tmp_path, fault):
 
 @pytest.mark.feature("stage-budget-waits-out-the-app-rate-limit")
 def test_workflow_reader_writes_the_run_document(tmp_path: Path) -> None:
-    result, _, jobs = _read(tmp_path, "healthy")
+    result, _, _ = _read(tmp_path, "healthy")
     assert result.returncode == 0, result.stderr
-    assert (tmp_path / "run.json").read_text() == '{"run_started_at": "2026-10-13T00:00:00Z"}\n'
-    assert jobs == [{"id": i} for i in range(23)]
+    assert (tmp_path / "run.json").read_text() == json.dumps(RUN) + "\n"
 
 
 @pytest.mark.feature("stage-budget-waits-out-the-app-rate-limit")
@@ -127,14 +133,16 @@ def test_a_rate_limited_read_waits_for_the_reset_and_succeeds(tmp_path: Path, re
     assert result.returncode == 0, result.stderr
     assert (tmp_path / "limited").exists()
     assert "GitHub API rate limit reached; waiting 1 seconds for the reset" in result.stderr
-    assert json.loads((tmp_path / "run.json").read_text()) == {"run_started_at": "2026-10-13T00:00:00Z"}
+    assert json.loads((tmp_path / "run.json").read_text()) == RUN
     assert jobs == [{"id": i} for i in range(23)]
 
 
 @pytest.mark.feature("stage-budget-waits-out-the-app-rate-limit")
-def test_the_stage_budget_cap_holds_a_full_rate_limit_wait() -> None:
-    workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
-    assert workflow["jobs"]["stage-budget"]["timeout-minutes"] * 60 - rate_limit.MAX_WAIT >= 180
+def test_the_stage_budget_cap_holds_the_wait_budget_of_every_read() -> None:
+    job = _job()
+    reads = _reader(job)["run"].splitlines()
+    assert all(read.startswith("python3 -m scripts.ci_budget.") for read in reads)
+    assert job["timeout-minutes"] * 60 - len(reads) * rate_limit.MAX_WAIT >= 180
 
 
 @pytest.mark.parametrize(
