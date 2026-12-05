@@ -1,0 +1,14 @@
+{
+  "id": "queue-timeout-exit-recovery",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-exit-recovery-fix",
+  "behaviour": "An eligible unchanged head returns to the merge queue once after a timeout while current admission controls remain enforced.",
+  "seam": "Queue retry classification and trusted enqueue entry point",
+  "tests": [
+    "tests/test_ci_queue_timeout.py::test_incident_completion_recovers_the_same_head_once",
+    "tests/test_ci_queue_timeout.py::test_timeout_refusals_do_not_issue_an_enqueue",
+    "tests/test_ci_queue_timeout.py::test_timeout_keeps_real_group_failures_refused",
+    "tests/test_ci_queue_timeout.py::test_privileged_timeout_rechecks_eligibility_and_common_admission",
+    "tests/test_ci_queue_timeout.py::test_timeout_identity_reaches_only_the_privileged_recheck"
+  ]
+}
