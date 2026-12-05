@@ -201,6 +201,7 @@ def test_a_failed_gh_listing_names_its_stderr(capsys: pytest.CaptureFixture[str]
     )
 
 
+@pytest.mark.usefixtures("frozen_deadlines")
 def test_read_lists_open_pull_requests_through_the_repository_port() -> None:
     answer = (OpenChange("u", ()),)
     provider, ports = FakeSourceControl({"open_changes": answer}), []
@@ -213,7 +214,7 @@ def test_read_lists_open_pull_requests_through_the_repository_port() -> None:
     assert ports == ["o/r"]
     [call] = provider.calls
     assert (call.operation, call.args) == ("open_changes", ())
-    assert 59 < call.deadline.remaining <= fleet_red.SECONDS == 60
+    assert call.deadline.remaining == fleet_red.SECONDS == 60
 
 
 def test_read_reaches_each_repository_through_the_panic_repository_port() -> None:
