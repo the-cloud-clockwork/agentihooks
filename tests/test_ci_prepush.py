@@ -1043,7 +1043,7 @@ def test_run_passes_a_branch_whose_open_pull_request_adds_its_own_fragment(
 
     assert ci_prepush.passed(repo)
     head = _git(repo, "rev-parse", "HEAD")
-    assert capfd.readouterr().out.endswith(
+    assert _untimed(capfd.readouterr().out).endswith(
         "ci_prepush: changelog fragments\nChangelog fragments: 1 added, 0 problems\n"
         f"ci_prepush: every cheap gate passed on {head[:12]}; push it.\n"
     )
