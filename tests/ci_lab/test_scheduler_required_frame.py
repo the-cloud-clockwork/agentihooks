@@ -9,6 +9,8 @@ from tests.ci_lab.test_scheduler import BASE, HEAD_A, HEAD_B, REPO, TREE, Run, p
 from tests.ci_lab.test_scheduler import lab as lab
 from tests.ci_lab.test_scheduler_posts import refusing
 
+MUTATION = ("mutation-plan", "mutation-stats", "mutation")
+
 
 def _release(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
     scope = run.lab.expander.plans[HEAD_A].outputs.get("select", {}).get("scope", "none")
@@ -40,7 +42,7 @@ def test_the_plan_keeps_only_the_jobs_its_tier_requires(tier: scheduler.Priority
     if tier == scheduler.Priority.QUEUE:
         expected = scheduler.QUEUE_REQUIRED
     elif tier < scheduler.Priority.PROMOTION:
-        expected = (*scheduler.PULL_REQUIRED, *scheduler.SCOPED.get(scope, ()))
+        expected = (*scheduler.PULL_REQUIRED, *scheduler.SCOPED.get(scope, ()), *MUTATION)
     assert getattr(plan, "required", None) == expected
 
 
@@ -51,7 +53,7 @@ def test_a_started_grade_stores_its_planned_required_list(lab: Callable[..., Run
     run.push(HEAD_A, event="pull_request", action="synchronize")
     run.tick(1000)
     grade = run.grade(HEAD_A)
-    expected = list(scheduler.PULL_REQUIRED)
+    expected = [*scheduler.PULL_REQUIRED, *MUTATION]
     assert getattr(grade, "required", None) == expected
     assert scheduler.grade_document(run.lab.client.hgetall(scheduler.GRADES + grade.run))["required"] == expected
 
@@ -82,6 +84,7 @@ def test_a_release_regrades_a_live_frame_without_posting_failed_required(
     assert getattr(replacement, "required", None) == [
         *scheduler.PULL_REQUIRED,
         *scheduler.SCOPED.get("full" if plant else "none", ()),
+        *MUTATION,
     ]
     assert replacement.run == f"{old.run}-2000"
     assert replacement.lane == old.lane
@@ -246,7 +249,7 @@ def test_a_matching_scoped_grade_stays_quiet_without_parsing_its_document(
     run.tick(1000)
     state = run.grade(HEAD_A)
     state.outputs = {} if scope == "none" else {"select": {"scope": scope}}
-    state.required = [*scheduler.PULL_REQUIRED, *scheduler.SCOPED.get(scope, ())]
+    state.required = [*scheduler.PULL_REQUIRED, *scheduler.SCOPED.get(scope, ()), *MUTATION]
     run.engine.save(state)
     run.lease(ttl_ms=10000)
     run.tick(1100)
@@ -298,7 +301,7 @@ def test_stale_intake_does_not_reuse_another_heads_lane_grade(
     assert action.startswith("grading ")
     replacement = run.engine.grade(f"{old.run}-2000")
     assert replacement is not None and replacement.head == HEAD_A
-    assert replacement.required == list(scheduler.PULL_REQUIRED)
+    assert replacement.required == [*scheduler.PULL_REQUIRED, *MUTATION]
 
 
 @pytest.mark.feature("lab-grade-required-list-regrade")
