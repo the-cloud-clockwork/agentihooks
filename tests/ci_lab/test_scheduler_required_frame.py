@@ -53,7 +53,7 @@ def test_a_started_grade_stores_its_planned_required_list(lab: Callable[..., Run
     grade = run.grade(HEAD_A)
     expected = list(scheduler.PULL_REQUIRED)
     assert getattr(grade, "required", None) == expected
-    assert json.loads(run.lab.client.get(scheduler.GRADES + grade.run))["required"] == expected
+    assert scheduler.grade_document(run.lab.client.hgetall(scheduler.GRADES + grade.run))["required"] == expected
 
 
 @pytest.mark.feature("lab-grade-required-list-regrade")
@@ -175,7 +175,7 @@ def test_a_legacy_grade_derives_required_from_its_stored_gates(
     request = scheduler.GradeRequest(REPO, HEAD_A, BASE, tier, "trusted", False)
     run.engine._start(request, "feature", "", 1000, name="", tries=0)
     old = run.grade(HEAD_A)
-    document = json.loads(run.lab.client.get(scheduler.GRADES + old.run))
+    document = scheduler.grade_document(run.lab.client.hgetall(scheduler.GRADES + old.run))
     document.pop("required", None)
     expected = (
         [gate for gate in document["gates"] if gate not in (scheduler.FAIL_FAST, *scheduler.UNIT_JOBS)]
@@ -208,14 +208,14 @@ def test_compaction_round_trips_the_stored_required_frame(lab: Callable[..., Run
     run.tick(1000)
     grade = run.grade(HEAD_A)
     key = scheduler.GRADES + grade.run
-    document = json.loads(run.lab.client.get(key))
+    document = scheduler.grade_document(run.lab.client.hgetall(key))
     document["required"] = list(scheduler.PULL_REQUIRED)
     next(iter(document["units"].values()))["manifest"] = json.dumps({"example": "kept"})
     run.lab.client.set(key, json.dumps(document))
     counts: Counter[str] = Counter()
     compact._grade(run.lab.client, run.lab.objects, key, set(), defaultdict(dict), counts)
     assert counts["grades stripped"] == 1
-    compacted = json.loads(run.lab.client.get(key))
+    compacted = scheduler.grade_document(run.lab.client.hgetall(key))
     assert compacted["required"] == document["required"]
     assert all("manifest" not in slot for slot in compacted["units"].values())
     assert getattr(scheduler._parse(json.dumps(compacted)), "required", None) == document["required"]
@@ -227,7 +227,7 @@ def test_relay_parses_the_frame_and_ignores_a_superseded_grade(lab: Callable[...
     run.push(HEAD_A, event="pull_request", action="synchronize")
     run.tick(1000)
     grade = run.grade(HEAD_A)
-    document = json.loads(run.lab.client.get(scheduler.GRADES + grade.run))
+    document = scheduler.grade_document(run.lab.client.hgetall(scheduler.GRADES + grade.run))
     document["required"] = list(scheduler.PULL_REQUIRED)
     document["superseded"] = True
     parsed = scheduler._parse(json.dumps(document))

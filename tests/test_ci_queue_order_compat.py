@@ -16,6 +16,12 @@ CLAUSE = "(github.event_name != 'merge_group' || needs.queue-order.result == 'su
 def reviewed() -> tuple[Workflows, Workflows, ci_wiring.Wiring, dict[str, Any]]:
     root = Path(__file__).resolve().parents[1]
     base = ci_wiring.load(root)
+    base_jobs = base["test.yml"]["jobs"]
+    if "queue-order" in base_jobs:
+        base_jobs.pop("queue-order")
+        for name in CONSUMERS:
+            base_jobs[name]["needs"].remove("queue-order")
+            base_jobs[name]["if"] = base_jobs[name]["if"].replace(CLAUSE, "", 1)
     candidate = copy.deepcopy(base)
     jobs = candidate["test.yml"]["jobs"]
     jobs["queue-order"] = {

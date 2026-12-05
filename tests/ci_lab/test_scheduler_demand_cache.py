@@ -52,7 +52,7 @@ def _fetched(client: Any, monkeypatch: pytest.MonkeyPatch) -> tuple[list[str], l
         name, key = str(args[0]).upper(), str(args[1])
         if name == "HMGET" and key == scheduler.RECORDS:
             records.extend(str(run) for run in args[2:])
-        if name == "GET" and key.startswith(scheduler.GRADES):
+        if name in {"GET", "HGETALL"} and key.startswith(scheduler.GRADES):
             documents.append(key.removeprefix(scheduler.GRADES))
 
     def direct(*args: Any, **options: Any) -> Any:
@@ -227,9 +227,9 @@ def test_a_moved_revision_reads_only_that_run_s_record_and_no_grade_document(
 ) -> None:
     changed = grades.grade(HEAD_A)
     grades.engine.load(1000)
-    records, documents = _fetched(grades.lab.client, monkeypatch)
     changed.tier = 1
     grades.engine.save(changed)
+    records, documents = _fetched(grades.lab.client, monkeypatch)
 
     updated = grades.engine.load(1000)
     assert (records, documents) == ([changed.run], [])

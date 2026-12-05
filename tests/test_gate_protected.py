@@ -13,6 +13,7 @@ import yaml
 
 from scripts import ci_frozen, ci_wiring, gate_protected
 from scripts.ci_lab import expressions
+from tests.ci.lab_wiring import edited_lab_condition
 
 _ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.unit
@@ -1207,7 +1208,7 @@ def test_a_head_dropping_the_lab_verdict_job_is_red() -> None:
 def test_a_gate_condition_off_its_base_plus_its_exact_lab_clause_is_red(gate: str, edit: Callable[[str], str]) -> None:
     workflows, head, config, actors = _repository_lab_form()
     job = head["test.yml"]["jobs"][gate]
-    job["if"] = edit(job["if"])
+    job["if"] = edited_lab_condition(job, edit)
     assert gate_protected.grade(workflows, config, head, config, actors) == [
         f"The head's {gate} condition differs from its base condition plus its exact lab clause; "
         "the protected branch grades with its own."
