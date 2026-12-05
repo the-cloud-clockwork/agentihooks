@@ -8,9 +8,10 @@ from pathlib import Path
 from typing import Any, cast
 
 import scripts.ci_budget.jobs
-from scripts.ci_gate_shards import POLL_SECONDS, api
+from scripts.ci_gate_shards import api
 
 read_jobs = cast("Callable[[str, int], list[dict[str, Any]]]", scripts.ci_budget.jobs.read_jobs)
+POLL_SECONDS = 60
 
 
 def record(endpoint: str) -> dict[str, Any]:
