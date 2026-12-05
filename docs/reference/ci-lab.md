@@ -3021,25 +3021,28 @@ committed baseline at promotion; it runs on a push to `dev`, and on a `workflow_
 `admission` job succeeded (a plant proof), outside `STATIC_JOBS`, so the lab never discovers or
 runs it, and its verdict stays with Actions.
 
-Dev's `delivery.yaml` lists `lint`, `type-gate` and `test-count` under `lab.authoritative`, so on a pull
-request those three Actions jobs are skipped and `Gate — Required` reads `lab/lint`, `lab/type-gate` and
-`lab/test-count` in their place. `docs` and `writer-lock` stay on Actions because lab units have no Docker
+Dev's `delivery.yaml` lists `lint`, `type-gate`, `test-count` and `mutation` under `lab.authoritative`, so on
+a pull request those four Actions jobs are skipped and `Gate — Required` reads `lab/lint`, `lab/type-gate`,
+`lab/test-count` and `lab/mutation` in their place. `mutation-plan` and `mutation-stats` keep running on
+Actions and stay needs of `Gate — Required`. `docs` and `writer-lock` stay on Actions because lab units have no Docker
 daemon. The `semgrep` job stays too: the lab grades only its `scan`, `feature-tests` and `charts` parts, and
 an authoritative gate with no unit posts skipped, which `Gate — Required` reads as red. The Semgrep incident
 rule `lab-authoritative-gate-the-lab-cannot-grade` refuses those three names in the list, and
 `python -m scripts.feature_checks.lab_authority` prints whether a checkout still holds the list, each
 gate's authority, its lab check and the skip clause of its job, and refuses a static gate step of the
-three listed jobs that reads a commit id context name outside `static_gates.COMMIT_ID_FIELDS` (one equal to
+`lint`, `type-gate` and `test-count` jobs that reads a commit id context name outside `static_gates.COMMIT_ID_FIELDS` (one equal to
 `github.sha` or ending in `sha`, excluding an earlier step's `steps.<id>.outputs.*`, `.outcome` or
 `.conclusion`), or whose own run text or that of an earlier step whose output it reads names `GITHUB_SHA`
 or runs `git rev-parse` in the shell, invisible to `reads` and so to the static key either way, with
 `FAIL: the checkout lacks every gate of lint, type-gate and test-count reading only commit ids that its static key carries`.
 Hazard: while the lab posts no `lab/lint`,
-`lab/type-gate` or `lab/test-count` check on pull request heads, `lab-verdict` reads each missing verdict as a
+`lab/type-gate`, `lab/test-count` or `lab/mutation` check on pull request heads, `lab-verdict` reads each missing verdict as a
 failure once its 1200 second wait ends and `Gate — Required` fails every pull request. A unit the lab
-lost leaves its check neutral, which fails the gate until the check is requested again. A gate is
+lost leaves its check neutral, which fails the gate until the check is requested again. A pull request head
+whose mutation units the lab does not build posts `lab/mutation` skipped, which `Gate — Required` reads as red
+whenever the Actions `mutation-plan` plans shards outside `mutation-stats`. A gate is
 listed only once its shadow report holds the acceptance rule over fifty heads. `AGENTIHOOKS_LAB_OFF=true` as a repository
-variable hands the three gates back to Actions without a merge.
+variable hands the four gates back to Actions without a merge.
 
 The eight lint steps that read `github.head_ref`, `github.ref_name`, `github.base_ref`,
 `github.event.before`, `github.event.merge_group.base_sha`, a network, Docker or an earlier
@@ -3612,8 +3615,8 @@ fixture it reads rekeys the mutant units as well.
 
 | Head | Mutation jobs |
 |---|---|
-| Pull request, hotfix | Both, unless the head changes no Python line under `hooks/` or `scripts/`, its dependency manifest cannot be read without waiting (none stored on the base's first parent chain, a fetch still running, GitHub unanswered), or building them raises an error that would leave any other head unexpanded; the head's other gates expand either way. They post as `lab-shadow/mutation` and `lab-shadow/mutation-stats` until `lab.authoritative` lists `mutation`; the pull request's mutation jobs keep running on Actions, as [Pull request mutation gate](mutation-gate.md) describes. They lease after every other hotfix and pull request unit and load as backfill |
-| Plant pull request | Both, beside its test units, unless the head changes no Python line under `hooks/` or `scripts/` or building them raises an error that would leave any other head unexpanded. They diff against the dev merge base the plant is graded on and reuse the manifest and files its test units read, so a plant waits for its manifest as its test units already do and has no mutation skip of its own for it. They post as `lab-shadow/mutation` and `lab-shadow/mutation-stats` until `lab.authoritative` lists `mutation`. The [mutation gate's both ways plants](mutation-gate.md#required-gate-proof), pushed under `diffcheck/lab-plant-`, grade on the lab this way |
+| Pull request, hotfix | Both, unless the head changes no Python line under `hooks/` or `scripts/`, its dependency manifest cannot be read without waiting (none stored on the base's first parent chain, a fetch still running, GitHub unanswered), or building them raises an error that would leave any other head unexpanded; the head's other gates expand either way. Dev's `lab.authoritative` lists `mutation`, so they post as `lab/mutation` and `lab-shadow/mutation-stats`; the pull request's Actions `mutation` job is skipped and its `mutation-plan` and `mutation-stats` jobs keep running, as [Pull request mutation gate](mutation-gate.md) describes. They lease after every other hotfix and pull request unit and load as backfill |
+| Plant pull request | Both, beside its test units, unless the head changes no Python line under `hooks/` or `scripts/` or building them raises an error that would leave any other head unexpanded. They diff against the dev merge base the plant is graded on and reuse the manifest and files its test units read, so a plant waits for its manifest as its test units already do and has no mutation skip of its own for it. They post as `lab/mutation` and `lab-shadow/mutation-stats`, since dev's `lab.authoritative` lists `mutation`. The [mutation gate's both ways plants](mutation-gate.md#required-gate-proof), pushed under `diffcheck/lab-plant-`, grade on the lab this way |
 | Merge group | None. The merge group `Gate — Required` rules require no mutation job and the test workflow runs none on `merge_group` |
 | Promotion, backfill | Both, unless the head changes no Python line under `hooks/` or `scripts/` |
 
@@ -5892,7 +5895,7 @@ pull request cannot enter the merge queue. The check shows on the pull request a
 
 The Tests workflow skips its `writer-lock` job when `lab.authoritative` in `delivery.yaml` names
 `writer-lock`, and `Gate — Required` then reads the `lab/writer-lock` check run in its place
-(`.github/gate-wiring.json`). The list on `dev` names `lint`, `type-gate` and `test-count` and never
+(`.github/gate-wiring.json`). The list on `dev` names `lint`, `type-gate`, `test-count` and `mutation` and never
 `writer-lock`, so Actions runs the job.
 
 #### Runner class

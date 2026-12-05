@@ -10,7 +10,7 @@ The Mutation workflow runs beside Tests for pull requests into dev. It discovers
 
 Open the draft pull request into `dev` at the first push; for a stacked branch, open it into its dependency branch. A branch push runs no mutation: the pull request Tests run grades mutation on the pull request head, and the Proofs workflow runs focused mutation proofs. Tests and mutation runs execute in CI only.
 
-When the base branch's `delivery.yaml` names `mutation` under `lab.authoritative`, the Tests `mutation` job is skipped on pull request runs and the `lab-verdict` job waits for the lab's mutation check run instead ([Lab authority and back pressure](delivery-tiers.md#lab-authority-and-back-pressure)).
+Dev's `delivery.yaml` names `mutation` under `lab.authoritative`, so the Tests `mutation` job is skipped on pull request runs into dev and the `lab-verdict` job waits for the lab's `lab/mutation` check run instead ([Lab authority and back pressure](delivery-tiers.md#lab-authority-and-back-pressure)). `mutation-plan` and `mutation-stats` still run on Actions.
 
 The lab builds mutation units for pull request, hotfix, plant pull request, promotion and backfill heads: one unit per function the head changes on the lines this gate grades, and one stats unit per test file that runs such a function ([CI lab mutation units](ci-lab.md#mutation-units)). A plant pull request, a push under `diffcheck/lab-plant-`, grades its mutation units beside its test units.
 
@@ -21,7 +21,9 @@ in Tests, and `Gate — Required` is the required status check of both dev
 rulesets (`.github/rulesets/dev-history.json`, `dev-no-delete.json`). On a pull
 request into dev `mutation-plan` must succeed; `mutation-stats` must succeed
 unless the plan forwards its result; `mutation` must succeed unless the
-plan grades inline in `mutation-stats`.
+plan grades inline in `mutation-stats`. With `mutation` lab authoritative,
+`Gate — Required` reads the lab's `lab/mutation` result in place of the
+skipped `mutation` job.
 
 The both-ways proof is two full Tests dispatches with `gate_plant=true` on the
 plant branches `diffcheck/ci-323133-2650-t9-green` and
@@ -41,8 +43,8 @@ merge base with dev and builds the mutation units of `bright()` beside the
 plant's test units ([CI lab mutation units](ci-lab.md#mutation-units)). The
 green plant's `mutation` check must succeed with every mutant killed, and the
 red plant's must fail on its surviving mutants, which also fails its required
-check. Their mutation checks post under `lab-shadow/` until
-`lab.authoritative` lists `mutation`. The lab grades only a push from a login on
+check. Their mutation checks posted under `lab-shadow/` before
+`lab.authoritative` listed `mutation`, and post as `lab/mutation` since. The lab grades only a push from a login on
 `.github/workflows/trusted-actors.json`; it records any other push without
 grading it.
 

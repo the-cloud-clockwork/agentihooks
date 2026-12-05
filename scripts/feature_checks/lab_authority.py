@@ -1,8 +1,9 @@
-"""Live check of the lab authoritative static gates: this checkout lists lint, type-gate and test-count as lab
+"""Live check of the lab authoritative gates: this checkout lists lint, type-gate, test-count and mutation as lab
 authoritative, keeps their authority through the exclusion catalog, declares the lab check that replaces each job
 and skips each job behind the lab verdict, with the skip clause as one of the terms its condition joins with and,
-and reads only commit id context names its static key carries. It prints one line per part and reads only files in
-the checkout; a delivery file its reader refuses fails with one line."""
+and the static gates of lint, type-gate and test-count read only commit id context names their static key carries.
+It prints one line per part and reads only files in the checkout; a delivery file its reader refuses fails with one
+line."""
 
 import json
 import re
@@ -15,7 +16,8 @@ from scripts import ci_wiring
 from scripts.ci_lab import delivery, static_gates
 
 ROOT = Path(__file__).resolve().parents[2]
-GATES = ("lint", "type-gate", "test-count")
+STATIC = ("lint", "type-gate", "test-count")
+GATES = (*STATIC, "mutation")
 WIRING = ".github/gate-wiring.json"
 WORKFLOW = ".github/workflows/test.yml"
 CLAUSE = "fromJSON(needs.lab-verdict.outputs.authoritative || '{{}}')['{gate}'] != true"
@@ -71,7 +73,7 @@ def parts(root: Path, workflow_text: str) -> list[tuple[str, bool]]:
     kept = delivery.authoritative(root)
     checks = json.loads((root / WIRING).read_text())["lab_gates"]
     jobs = yaml.safe_load(workflow_text)["jobs"]
-    found = [("exactly lint, type-gate and test-count in the lab authoritative list", listed == list(GATES))]
+    found = [("exactly lint, type-gate, test-count and mutation in the lab authoritative list", listed == list(GATES))]
     for gate in GATES:
         job = jobs.get(gate, {})
         skipped = CLAUSE.format(gate=gate) in _terms(job.get("if")) and "lab-verdict" in job.get("needs", [])
@@ -82,7 +84,7 @@ def parts(root: Path, workflow_text: str) -> list[tuple[str, bool]]:
             (f"the lab skip clause of the {gate} job", skipped),
         ]
     gates = static_gates.discover(workflow_text, reusable=ci_wiring.load(root))
-    scoped = [gate for gate in gates if gate.job.partition("/")[0] in GATES]
+    scoped = [gate for gate in gates if gate.job.partition("/")[0] in STATIC]
     unlisted = [name for gate in scoped for name in _unlisted(gate)]
     shelled = [gate.name for gate in scoped if _shell_reads(gate)]
     found.append((COMMIT_ID_PART, not unlisted and not shelled))
