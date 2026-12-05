@@ -3,12 +3,13 @@ import json
 from pathlib import Path
 from typing import Any, cast
 
-from scripts.ci_runner_trust import ACTORS, _compact, selectors
+from scripts.ci_runner_trust import ACTORS, ADMITTED_RUNNER, CLASS_POOLS, EXECUTOR_FILE, _compact, selectors
 
 TABLE = ".github/runner-classes.json"
-LABELS = {"light": "anton-oss-light", "standard": "anton-oss", "batch": "anton-oss-batch"}
+LABELS = CLASS_POOLS
 UNROUTED = ("hosted", "dind")
-CLASSES = (*UNROUTED, *LABELS)
+ADMITTED = "admitted"
+CLASSES = (*UNROUTED, *LABELS, ADMITTED)
 PINNED_HOSTED = frozenset(
     {
         "gate-protected.yml/grade",
@@ -16,6 +17,7 @@ PINNED_HOSTED = frozenset(
         "pages.yml/deploy",
         "publish-pypi.yml/publish",
         "publish-pypi.yml/verify",
+        f"{EXECUTOR_FILE}/admission",
         "release.yml/release",
         "runner-trust.yml/actors",
     }
@@ -23,6 +25,10 @@ PINNED_HOSTED = frozenset(
 
 
 def _runner_problem(key: str, cls: str, runner: object, policy: dict[str, Any]) -> str | None:
+    if cls == ADMITTED:
+        if key == f"{EXECUTOR_FILE}/execute" and runner == ADMITTED_RUNNER:
+            return None
+        return f"{key}: only the protected executor job takes its runner from admission"
     if runner == "ubuntu-latest":
         return None
     if cls in UNROUTED:
@@ -33,6 +39,15 @@ def _runner_problem(key: str, cls: str, runner: object, policy: dict[str, Any]) 
 
 
 def check(workflows: dict[str, dict[str, Any]], table: dict[str, str], policy: dict[str, Any]) -> list[str]:
+    from scripts.ci_executor import is_candidate
+
+    candidate_jobs = {
+        f"{file}/{name}"
+        for file, workflow in workflows.items()
+        if file == EXECUTOR_FILE and is_candidate(workflow)
+        for name, job in workflow["jobs"].items()
+        if job.get("runs-on") == ADMITTED_RUNNER
+    }
     problems = [
         f"{file}/{name}: runner classes cannot resolve local workflow {job['uses']}"
         for file, workflow in workflows.items()
@@ -53,6 +68,8 @@ def check(workflows: dict[str, dict[str, Any]], table: dict[str, str], policy: d
             problems.append(f"{key}: runner class {cls} is not one of {', '.join(CLASSES)}")
         elif key in PINNED_HOSTED and cls != "hosted":
             problems.append(f"{key}: runner class must be hosted")
+        elif cls == ADMITTED and key in candidate_jobs:
+            continue
         elif problem := _runner_problem(key, cls, job.get("runs-on"), policy):
             problems.append(problem)
     problems += [f"{key}: runner class names no job" for key in table if key not in jobs]

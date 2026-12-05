@@ -1,0 +1,6 @@
+{
+  "scripts/ci_runner_trust.py:scripts.ci_runner_trust.x_admit_command:3cffe5b2be778170bd01fd9ec8f8ca875f167e2cc70256aee3947e08fc77176c": {
+    "reader": "standards_reader",
+    "reason": "source.ref is read only in _queue_push_authors (source.ref not in PROTECTED), and both \"\" and \"XXXX\" are outside PROTECTED and produce the same refusal, so the Admission is identical."
+  }
+}
