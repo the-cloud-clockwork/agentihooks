@@ -12185,7 +12185,7 @@
       "id": "launch-hotfix-promotion",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-stall-hotfix-route",
-      "behaviour": "A dev push of a pull request labelled launch hotfix when it entered the merge queue, whose own Gate — Required passed on its head promotes once the unit suite passes, even when unrelated promotion checks are red, and the red run still files its fixer tasks; an unlabelled pull request, a pull request whose own grade did not pass or a red unit suite never takes the route.",
+      "behaviour": "A dev push of a pull request labelled launch hotfix when it entered the merge queue, whose own Gate \u2014 Required passed on its head promotes once the unit suite passes, even when unrelated promotion checks are red, and the red run still files its fixer tasks; an unlabelled pull request, a pull request whose own grade did not pass or a red unit suite never takes the route.",
       "seam": "the Tests workflow launch-hotfix job through scripts.ci_launch_hotfix, the promote job condition, and promotion_watch.refresh",
       "tests": [
         "tests/contracts/promotion/test_workflow.py::test_a_launch_hotfix_promotes_past_a_red_promotion_dependency_in_hotfix_mode",
@@ -18186,6 +18186,17 @@
       "tests": [
         "tests/test_ci_mutation_fixture_candidates.py::test_shared_fixture_candidates_are_checked_once_without_losing_inputs",
         "tests/test_ci_mutation_fixture_candidates.py::test_a_shared_candidate_never_hides_later_new_fixture_inputs"
+      ]
+    },
+    {
+      "id": "hive-departed-managed-name-recovery",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-dead-pane-records",
+      "behaviour": "The owning hive omits a managed Codex execution from its live names when its validated transport belongs to a departed member, so lifecycle reconciliation finishes the record and reopens its task without counting its lane slot. Current members, foreign hives, missing membership evidence and mismatched transport identities remain protected.",
+      "seam": "scripts.hive.daemon.execution_report through HerdrRuntime.live_names and hub Reconciler.poll",
+      "tests": [
+        "tests/hive/test_managed_report.py::test_only_a_validated_departed_member_of_this_hive_loses_its_live_name",
+        "tests/hive/test_managed_report.py::test_a_departed_managed_member_releases_its_record_task_and_slot_within_two_passes"
       ]
     }
   ],
