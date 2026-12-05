@@ -3,7 +3,7 @@ a step waiting for the lock never holds one of the pass's shared step workers.""
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from threading import Event, Lock, current_thread
+from threading import Event, Lock, Timer, current_thread
 from time import sleep
 from typing import Any
 
@@ -216,6 +216,41 @@ def test_the_kept_placing_steps_of_the_placement_site_reach_the_placement_worker
     }
     assert started[6:] == ["quota notice", "dispatch seat"]
     assert {record.name: record.outcome for record in rows} == dict.fromkeys(site, engine.OK)
+
+
+@pytest.mark.feature("kept-placing-steps-first-on-the-placement-worker")
+def test_a_pass_whose_quota_notice_holds_the_placement_worker_still_completes_dispatch_seat_inside_the_critical_lane(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    kept = ("codex hook order", "master down", "tick master", "master scale", "seat alarm", "rank pass")
+    site = ("quota notice", *kept, "dispatch seat", "reap", "expert seats")
+    seconds = {"quota notice": 0.5, "reap": 0.05, "dispatch seat": 0.0, "expert seats": 0.0} | dict.fromkeys(kept, 0.6)
+    registered = {step.name: step for wave in registry.waves() for step in wave}
+    ended: list[str] = []
+    released = Event()
+
+    def runs(name: str) -> Callable[[Context], Result]:
+        def run(ctx: Context) -> Result:
+            sleep(seconds[name])
+            ended.append(name)
+            return Result()
+
+        return run
+
+    for name in site:
+        monkeypatch.setitem(registered[name].__dict__, "run", runs(name))
+    timer = Timer(0.3, released.set)
+    timer.daemon = True
+    with pool.running(workers=2, critical_s=3.0, slow_s=3.0) as found:
+        found.placer.submit(released.wait, 5.0)
+        timer.start()
+        rows = engine.run_graph((registered[name] for name in site), Context(View(), Deadline.after(20.0)))
+        assert found.critical.expired
+
+    assert {record.name: record.outcome for record in rows} == dict.fromkeys(site, engine.OK)
+    placed = [name for name in ended if name != "reap"]
+    assert placed[:3] == ["quota notice", "dispatch seat", "expert seats"]
+    assert set(placed[3:]) == set(kept)
 
 
 @pytest.mark.feature("placement-lock-steps-on-one-placement-worker")
