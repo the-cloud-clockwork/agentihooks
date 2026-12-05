@@ -8,6 +8,7 @@ Each swarm keeps one culture text that every occupant of every seat reads.
 import json
 import os
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
@@ -100,6 +101,17 @@ class SeatRegistry:
 
     def occupant(self, address):
         return _occupancy(self.redis.hgetall(self.key(address)))
+
+    def occupants(self, addresses: Iterable[str]) -> dict[str, Occupancy]:
+        """The occupancy of each seat address, all read in one pipelined round trip."""
+        wanted = list(dict.fromkeys(addresses))
+        if not wanted:
+            return {}
+        with self.redis.pipeline(transaction=False) as pipe:
+            for address in wanted:
+                pipe.hgetall(self.key(address))
+            found = pipe.execute()
+        return {address: _occupancy(raw) for address, raw in zip(wanted, found, strict=True)}
 
     def seat_of(self, name: str, reader: Any = None) -> str:
         reader = reader if reader is not None else self.redis

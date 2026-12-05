@@ -1,10 +1,16 @@
 import json
 import shlex
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
+from scripts.swarm import hash_pages
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
+
+if TYPE_CHECKING:
+    from redis import Redis
+
+    from scripts.hive.reports import Reports
 
 LAUNCH_FAILED = "Launch failed"
 
@@ -39,8 +45,8 @@ def record(store, slug: str, agent, reason: str, text: str, at: int, avoid_harne
     return row
 
 
-def list_transfers(store, slug: str) -> list[dict]:
-    rows = [json.loads(v) for v in store.redis.hgetall(store.key(slug, "transfers")).values()]
+def list_transfers(store: RedisStore, slug: str) -> list[dict[str, Any]]:
+    rows = [json.loads(v) for v in hash_pages.fields(store.redis, store.key(slug, "transfers")).values()]
     return sorted(rows, key=lambda row: (row["at"], row["id"]))
 
 
@@ -142,25 +148,66 @@ def observe(store: RedisStore, slug: str, live: set[str]) -> None:
     from scripts.hive import reports
 
     agents = {agent.name: agent for agent in store.agents(slug)}
-    unlaunched = {name for name, agent in agents.items() if agent.state in ("starting", "launching")}
-    hives = reports.Reports(store.redis)
-    for row in list_transfers(store, slug):
-        if not row["successor"] or row["binding"]["state"] == "live" or row["successor"] in unlaunched:
+    held = _held(store, slug, agents)
+    successors = [agent for row in held if (agent := agents.get(row["successor"])) is not None]
+    fetched = _Prefetched(store, {reports.key(reports.host(agent)) for agent in successors})
+    hives = reports.Reports(cast("Redis", fetched))
+    for row in held:
+        state = "live" if row["successor"] in live or _hosted(hives, agents.get(row["successor"])) else "absent"
+        if _bound(row, state):
             continue
-        occupancy = store.seats.occupant(row["seat"])
-        if occupancy.occupant != row["successor"] or occupancy.generation != row["generation"]:
-            continue
-        agent = agents.get(row["successor"])
-        report = hives.read(reports.host(agent)) if agent is not None else None
-        hosted = (
-            agent is not None and report is not None and bool(hives.execution(agent)) and agent.name in report["names"]
-        )
-        state = "live" if row["successor"] in live or hosted else "absent"
 
-        def change(current, state=state):
+        def change(current: dict[str, Any], state: str = state) -> None:
             current["binding"] = {"state": state, "at": now_ms(), "session": current["successor"]}
 
         _change(store, slug, row["id"], change)
+
+
+def _held(store: RedisStore, slug: str, agents: dict[str, AgentRecord]) -> list[dict[str, Any]]:
+    """The transfer rows a pass judges: a launched successor with no live binding that still holds its seat at the
+    generation it attached at; every candidate seat is read in one pipelined round trip."""
+    unlaunched = {name for name, agent in agents.items() if agent.state in ("starting", "launching")}
+    rows = [
+        row
+        for row in list_transfers(store, slug)
+        if row["successor"] and row["binding"]["state"] != "live" and row["successor"] not in unlaunched
+    ]
+    seats = store.seats.occupants(row["seat"] for row in rows)
+    return [
+        row
+        for row in rows
+        if seats[row["seat"]].occupant == row["successor"] and seats[row["seat"]].generation == row["generation"]
+    ]
+
+
+def _hosted(hives: "Reports", agent: AgentRecord | None) -> bool:
+    """True when the successor's hive report lists its execution at its generation and its name as live there."""
+    from scripts.hive import reports
+
+    report = hives.read(reports.host(agent)) if agent is not None else None
+    return agent is not None and report is not None and bool(hives.execution(agent)) and agent.name in report["names"]
+
+
+def _bound(row: dict[str, Any], state: str) -> bool:
+    """True when the row's binding already records ``state`` for its successor, whenever it was stamped."""
+    kept = {key: value for key, value in row["binding"].items() if key != "at"}
+    return kept == {"state": state, "session": row["successor"]}
+
+
+class _Prefetched:
+    """Values of Redis string keys read in one pipelined round trip, answered to a reader that calls GET on them."""
+
+    def __init__(self, store: RedisStore, keys: set[str]) -> None:
+        wanted = sorted(keys)
+        self.values: dict[str, Any] = {}
+        if wanted:
+            with store.redis.pipeline(transaction=False) as pipe:
+                for key in wanted:
+                    pipe.get(key)
+                self.values = dict(zip(wanted, pipe.execute(), strict=True))
+
+    def get(self, key: str) -> Any:
+        return self.values[key]
 
 
 def normalized_next(slug: str, agent: AgentRecord, action: str) -> str:

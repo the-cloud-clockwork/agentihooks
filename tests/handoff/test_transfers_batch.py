@@ -130,10 +130,9 @@ def test_the_bulk_seat_read_gives_each_seat_what_its_single_read_gives(store: Re
     store.seats.occupy("eng-1@sw", "sw-b", 2)
     store.seats.occupy("eng-2@sw", "sw-c", 1)
     seats = ["eng-1@sw", "eng-2@sw", "eng-9@sw", "eng-1@sw"]
-    registry: Any = store.seats
 
-    assert registry.occupants(seats) == {seat: store.seats.occupant(seat) for seat in seats}
-    assert registry.occupants([]) == {}
+    assert store.seats.occupants(seats) == {seat: store.seats.occupant(seat) for seat in seats}
+    assert store.seats.occupants([]) == {}
 
 
 @pytest.mark.feature("swarm-handoff-binding")
