@@ -3,7 +3,7 @@ a step waiting for the lock never holds one of the pass's shared step workers.""
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from threading import Event, Lock, Timer, current_thread
+from threading import Event, Lock, current_thread
 from time import sleep
 from typing import Any
 
@@ -80,6 +80,24 @@ def _quick(ctx: Context) -> Result:
     return Result()
 
 
+def _hold_until_queued(placer: pool.Placer, calls: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    released, queued = Event(), list[object]()
+    placer.submit(released.wait, 10.0)
+
+    def counted(queue: Callable[..., object]) -> Callable[..., object]:
+        def run(*args: Any, **kwargs: Any) -> object:
+            future = queue(*args, **kwargs)
+            queued.append(future)
+            if len(queued) == calls:
+                released.set()
+            return future
+
+        return run
+
+    monkeypatch.setattr(placer, "first", counted(placer.first))
+    monkeypatch.setattr(placer, "submit", counted(placer.submit))
+
+
 @pytest.mark.feature("placement-lock-steps-on-one-placement-worker")
 def test_a_step_ready_beside_more_lock_takers_than_workers_starts_while_they_wait_for_the_lock() -> None:
     gate, taken = Event(), Lock()
@@ -152,9 +170,10 @@ def test_lock_taking_steps_of_a_pass_run_one_at_a_time_on_its_one_placement_work
 
 
 @pytest.mark.feature("kept-placing-steps-first-on-the-placement-worker")
-def test_a_lock_taking_step_bound_to_its_lane_runs_on_the_placement_worker_before_a_kept_one_ready_beside_it() -> None:
+def test_a_lock_taking_step_bound_to_its_lane_runs_on_the_placement_worker_before_a_kept_one_ready_beside_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     order: list[str] = []
-    released = Event()
 
     def runs(name: str) -> Callable[[Context], Result]:
         def run(ctx: Context) -> Result:
@@ -167,11 +186,8 @@ def test_a_lock_taking_step_bound_to_its_lane_runs_on_the_placement_worker_befor
         Step("placing seat", runs("seat"), GROUP, placing=True, kept=True),
         Step("placing notice", runs("notice"), GROUP, placing=True),
     )
-    timer = Timer(0.3, released.set)
-    timer.daemon = True
     with pool.running(workers=2, critical_s=20.0, slow_s=20.0) as found:
-        found.placer.submit(released.wait, 5.0)
-        timer.start()
+        _hold_until_queued(found.placer, len(steps), monkeypatch)
         rows = engine.run_group(GROUP, Context(View(), Deadline.after(20.0)), steps)
 
     assert order == ["notice", "seat"]
@@ -194,7 +210,6 @@ def test_quota_notice_and_dispatch_seat_reach_the_placement_worker_ahead_of_the_
     )
     registered = {step.name: step for wave in registry.waves() for step in wave}
     started: list[str] = []
-    released = Event()
 
     def starts(name: str) -> Callable[[Context], Result]:
         def run(ctx: Context) -> Result:
@@ -205,11 +220,8 @@ def test_quota_notice_and_dispatch_seat_reach_the_placement_worker_ahead_of_the_
 
     for name in site:
         monkeypatch.setitem(registered[name].__dict__, "run", starts(name))
-    timer = Timer(0.3, released.set)
-    timer.daemon = True
     with pool.running(workers=2, critical_s=20.0, slow_s=20.0) as found:
-        found.placer.submit(released.wait, 5.0)
-        timer.start()
+        _hold_until_queued(found.placer, len(site), monkeypatch)
         rows = engine.run_graph((registered[name] for name in site), Context(View(), Deadline.after(20.0)))
 
     assert started[:2] == ["quota notice", "dispatch seat"]
@@ -233,7 +245,6 @@ def test_a_pass_whose_quota_notice_holds_the_placement_worker_still_completes_di
     seconds = {"quota notice": 0.5, "reap": 0.05, "dispatch seat": 0.0, "expert seats": 0.0} | dict.fromkeys(kept, 0.6)
     registered = {step.name: step for wave in registry.waves() for step in wave}
     ended: list[str] = []
-    released = Event()
 
     def runs(name: str) -> Callable[[Context], Result]:
         def run(ctx: Context) -> Result:
@@ -245,11 +256,8 @@ def test_a_pass_whose_quota_notice_holds_the_placement_worker_still_completes_di
 
     for name in site:
         monkeypatch.setitem(registered[name].__dict__, "run", runs(name))
-    timer = Timer(0.3, released.set)
-    timer.daemon = True
     with pool.running(workers=2, critical_s=3.0, slow_s=3.0) as found:
-        found.placer.submit(released.wait, 5.0)
-        timer.start()
+        _hold_until_queued(found.placer, len(site) - 1, monkeypatch)
         rows = engine.run_graph((registered[name] for name in site), Context(View(), Deadline.after(20.0)))
         assert found.critical.expired
 
