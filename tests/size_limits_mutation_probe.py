@@ -39,7 +39,9 @@ def test_statistics_cache_collects_with_the_whole_tree_size_test(
             {
                 "statistics_source": source,
                 "whole_tree_size_seconds": [
-                    result["durations"].get("tests/test_size_limits.py::test_the_checked_out_tree_holds_the_size_limits")
+                    result["durations"].get(
+                        "tests/test_size_limits.py::test_the_checked_out_tree_holds_the_size_limits"
+                    )
                     for result in part["results"]
                 ],
             }
