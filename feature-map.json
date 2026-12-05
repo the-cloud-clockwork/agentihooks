@@ -11453,7 +11453,7 @@
         "kept-step-queues-behind-ready-sibling"
       ],
       "behaviour": "Every placing step of the placement site but quota notice, dispatch seat and expert seats (master down, tick master, master scale, seat alarm, codex hook order and rank pass) is kept: it runs under its own budget and the pass deadline even after the critical lane ends. The pass's one placement worker starts every queued placing step that is not kept before every queued kept one, each kind in the order it was queued, so quota notice, dispatch seat and expert seats start inside the critical lane instead of queueing behind kept steps that run for tens of seconds and being skipped when the lane ends; dispatch seat starts after quota notice, because its routing check reads the capacity decision quota notice writes each pass: both become ready in the sweep where drained resume ends (sleeping, dispatch seat's other need, is a need of drained resume) and quota notice comes first in site order. A pass end cancels every call still queued on the placement worker without waiting for the running one.",
-      "seam": "pool.Placer (first and submit) as pool.Pass.placer; engine._submit from engine._eager; the kept declaration of CallStep and WriteStep",
+      "seam": "pool.Placer (first and behind) as pool.Pass.placer; engine._submit from engine._eager; the kept declaration of CallStep and WriteStep",
       "tests": [
         "tests/tick/test_placement_worker.py::test_a_lock_taking_step_bound_to_its_lane_runs_on_the_placement_worker_before_a_kept_one_ready_beside_it",
         "tests/tick/test_placement_worker.py::test_quota_notice_and_dispatch_seat_reach_the_placement_worker_ahead_of_the_kept_placing_steps_of_their_site",

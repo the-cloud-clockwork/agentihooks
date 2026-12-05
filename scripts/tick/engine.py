@@ -687,9 +687,11 @@ def _submit(
     """Submit ``run`` of ``step`` under this thread's copied context to the workers the step runs on; a placing step
     that is not kept starts on the pass's one placement worker before every kept step queued there, so it starts
     inside its lane."""
-    if _placing(step) and not _kept(step):
-        return found.placer.first(copy_context().run, run, earlier, step, ctx, found, start)
-    return found.executor(step.name, _placing(step)).submit(copy_context().run, run, earlier, step, ctx, found, start)
+    if not _placing(step):
+        return found.executor(step.name, False).submit(copy_context().run, run, earlier, step, ctx, found, start)
+    context = copy_context()
+    queue = found.placer.behind if _kept(step) else found.placer.first
+    return queue(lambda: context.run(run, earlier, step, ctx, found, start))
 
 
 def _eager(

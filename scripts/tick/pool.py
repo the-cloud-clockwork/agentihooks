@@ -12,7 +12,7 @@ from pathlib import Path
 from threading import BoundedSemaphore, Event, Lock, Thread, Timer, local
 from time import monotonic
 from types import MappingProxyType
-from typing import IO, ParamSpec, TypeVar
+from typing import IO, TypeVar
 
 from scripts.tick.deadline import Deadline
 
@@ -61,7 +61,6 @@ def _handoff(workers: int) -> ThreadPoolExecutor:
 
 
 Done = TypeVar("Done")
-Call = ParamSpec("Call")
 Queued = tuple[Callable[[], bool], Callable[[], None]]
 
 
@@ -79,7 +78,7 @@ def _settle(future: Future[Done], call: Callable[[], Done]) -> None:
 
 class Placer(ThreadPoolExecutor):
     """The one worker of a pass's steps that take the host placement lock: a call queued with ``first`` starts before
-    every call queued with ``submit``, each kind in the order it was queued."""
+    every call queued with ``behind``, each kind in the order it was queued."""
 
     def __init__(self) -> None:
         """Start one worker named for placing steps, with no call queued."""
@@ -88,14 +87,14 @@ class Placer(ThreadPoolExecutor):
         self._ahead: deque[Queued] = deque()
         self._behind: deque[Queued] = deque()
 
-    def submit(self, fn: Callable[Call, Done], /, *args: Call.args, **kwargs: Call.kwargs) -> Future[Done]:
-        """Queue ``fn`` behind every call already queued and return its future."""
-        return self._queue(self._behind, partial(fn, *args, **kwargs))
+    def behind(self, call: Callable[[], Done]) -> Future[Done]:
+        """Queue ``call`` behind every call already queued and return its future."""
+        return self._queue(self._behind, call)
 
-    def first(self, fn: Callable[Call, Done], /, *args: Call.args, **kwargs: Call.kwargs) -> Future[Done]:
-        """Queue ``fn`` ahead of every call queued with ``submit``, behind those already queued with ``first``, and
+    def first(self, call: Callable[[], Done]) -> Future[Done]:
+        """Queue ``call`` ahead of every call queued with ``behind``, behind those already queued with ``first``, and
         return its future."""
-        return self._queue(self._ahead, partial(fn, *args, **kwargs))
+        return self._queue(self._ahead, call)
 
     def _queue(self, line: deque[Queued], call: Callable[[], Done]) -> Future[Done]:
         """Queue ``call`` on ``line`` with one turn of the worker, refused once the worker shut down."""

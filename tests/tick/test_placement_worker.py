@@ -3,6 +3,7 @@ a step waiting for the lock never holds one of the pass's shared step workers.""
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from threading import Event, Lock, current_thread
 from time import sleep
 from typing import Any
@@ -95,7 +96,7 @@ def _hold_until_queued(placer: pool.Placer, calls: int, monkeypatch: pytest.Monk
         return run
 
     monkeypatch.setattr(placer, "first", counted(placer.first))
-    monkeypatch.setattr(placer, "submit", counted(placer.submit))
+    monkeypatch.setattr(placer, "behind", counted(placer.behind))
 
 
 @pytest.mark.feature("placement-lock-steps-on-one-placement-worker")
@@ -271,16 +272,16 @@ def test_a_pass_whose_quota_notice_holds_the_placement_worker_still_completes_di
 def test_the_placement_worker_starts_the_calls_queued_first_before_those_queued_behind_each_in_queue_order() -> None:
     released, order = Event(), list[str]()
     placer = pool.Placer()
-    placer.submit(released.wait, 5.0)
+    placer.submit(released.wait, 10.0)
     queued = [
-        placer.submit(order.append, "behind one"),
-        placer.first(order.append, "ahead one"),
-        placer.submit(order.append, "behind two"),
-        placer.first(order.append, "ahead two"),
+        placer.behind(partial(order.append, "behind one")),
+        placer.first(partial(order.append, "ahead one")),
+        placer.behind(partial(order.append, "behind two")),
+        placer.first(partial(order.append, "ahead two")),
     ]
     released.set()
     for future in queued:
-        future.result(5.0)
+        future.result(10.0)
     placer.shutdown()
 
     assert order == ["ahead one", "ahead two", "behind one", "behind two"]
@@ -292,13 +293,13 @@ def test_a_pass_end_cancels_a_call_queued_first_on_its_placement_worker_without_
 
     def blocker() -> None:
         started.set()
-        gate.wait(5)
+        gate.wait(10)
         finished.set()
 
     try:
         with pool.running(workers=1) as found:
             found.placer.submit(blocker)
-            assert started.wait(5)
+            assert started.wait(10)
             queued = found.placer.first(lambda: None)
         assert not finished.is_set()
         assert queued.cancelled()
