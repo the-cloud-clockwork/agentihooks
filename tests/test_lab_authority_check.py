@@ -16,7 +16,7 @@ pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
 HELD = [
-    "the checkout holds exactly lint, type-gate and test-count in the lab authoritative list",
+    "the checkout holds exactly lint, type-gate, test-count and mutation in the lab authoritative list",
     *(
         line
         for gate in check.GATES
@@ -66,11 +66,14 @@ DAMAGE: list[tuple[str, Callable[[Any], object], set[int]]] = [
         lambda document: (
             _trust_step(document).setdefault("env", {}).update({"OTHER": "${{ github.event.workflow_run.head_sha }}"})
         ),
-        {10},
+        {13},
     ),
     (check.WIRING, lambda document: document["lab_gates"].pop("lab/lint"), {2}),
     (check.WIRING, lambda document: document["lab_gates"].pop("lab/test-count"), {8}),
     (check.WORKFLOW, lambda document: document["jobs"]["type-gate"].update({"if": "${{ !cancelled() }}"}), {6}),
+    (delivery.DELIVERY, lambda document: document["lab"]["authoritative"].remove("mutation"), {0, 10}),
+    (check.WIRING, lambda document: document["lab_gates"].pop("lab/mutation"), {11}),
+    (check.WORKFLOW, lambda document: document["jobs"]["mutation"].update({"if": "${{ !cancelled() }}"}), {12}),
 ]
 
 
@@ -111,7 +114,7 @@ def test_the_checkout_holds_every_part_of_the_lab_authority_and_each_is_listed(
     DAMAGE,
     ids=[
         "a listed gate removed",
-        "a fourth gate listed",
+        "a fifth gate listed",
         "a lint step excluded",
         "a lab check undeclared",
         "a skip clause dropped",
@@ -124,6 +127,9 @@ def test_the_checkout_holds_every_part_of_the_lab_authority_and_each_is_listed(
         "the lab check of lint undeclared",
         "the lab check of test count undeclared",
         "the skip clause of the type gate dropped",
+        "mutation delisted",
+        "the lab check of mutation undeclared",
+        "the skip clause of mutation dropped",
     ],
 )
 def test_a_part_the_checkout_lost_fails_by_name(
@@ -230,7 +236,7 @@ def test_a_job_of_a_workflow_a_listed_gate_calls_reading_a_commit_id_outside_the
 
     _edit(copy / check.WORKFLOW, call)
     assert check.main(copy) == 1
-    assert capsys.readouterr().out.splitlines() == _lacking({10})
+    assert capsys.readouterr().out.splitlines() == _lacking({13})
 
 
 @pytest.mark.feature("lab-authoritative-static-gates")
@@ -243,7 +249,7 @@ def test_a_step_whose_run_text_reads_github_sha_in_the_shell_fails_the_part(
 
     _edit(copy / check.WORKFLOW, plant)
     assert check.main(copy) == 1
-    assert capsys.readouterr().out.splitlines() == _lacking({10})
+    assert capsys.readouterr().out.splitlines() == _lacking({13})
 
 
 @pytest.mark.feature("lab-authoritative-static-gates")
@@ -265,4 +271,4 @@ def test_an_earlier_steps_run_text_that_writes_git_rev_parse_to_its_output_fails
 
     _edit(copy / check.WORKFLOW, plant)
     assert check.main(copy) == 1
-    assert capsys.readouterr().out.splitlines() == _lacking({10})
+    assert capsys.readouterr().out.splitlines() == _lacking({13})

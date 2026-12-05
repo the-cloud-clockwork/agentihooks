@@ -234,8 +234,8 @@ def test_mounted_runtime_keeps_rejecting_unknown_configuration(tmp_path: Path) -
 
 
 @pytest.mark.feature("lab-authoritative-static-gates")
-def test_the_repository_file_lists_lint_type_gate_and_test_count_as_lab_authoritative() -> None:
-    listed = ["lint", "type-gate", "test-count"]
+def test_the_repository_file_lists_lint_type_gate_test_count_and_mutation_as_lab_authoritative() -> None:
+    listed = ["lint", "type-gate", "test-count", "mutation"]
     assert delivery.lab(ROOT)["authoritative"] == listed
     assert delivery.authoritative(ROOT) == tuple(listed)
     assert delivery.cutover(ROOT, {}) == listed
