@@ -1,0 +1,204 @@
+name: Native executor recipe proof
+'on':
+  workflow_call:
+    inputs:
+      commit:
+        type: string
+        required: true
+      base:
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: ${{ format('hosted-lane-{0}', ((endsWith(github.run_id, '0') || endsWith(github.run_id, '1') || endsWith(github.run_id,
+    '2')) && 'a') || ((endsWith(github.run_id, '3') || endsWith(github.run_id, '4') || endsWith(github.run_id, '5')) && 'b')
+    || 'c') }}
+  queue: max
+  cancel-in-progress: false
+jobs:
+  admission:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      repository: ${{ github.repository }}
+      commit: ${{ steps.revisions.outputs.commit }}
+      base: ${{ steps.revisions.outputs.base }}
+    steps:
+    - id: revisions
+      env:
+        COMMIT: ${{ inputs.commit }}
+        BASE: ${{ inputs.base }}
+      run: "python3 - <<'PY'\nimport os\nimport re\nfrom pathlib import Path\n\nwith Path(os.environ[\"GITHUB_OUTPUT\"]).open(\"\
+        a\") as output:\n    for key in (\"commit\", \"base\"):\n        value = os.environ[key.upper()]\n        assert re.fullmatch(\"\
+        [0-9a-f]{40}\", value)\n        output.write(f\"{key}={value}\\n\")\nPY\n"
+  toolchain:
+    needs: admission
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        repository: ${{ needs.admission.outputs.repository }}
+        ref: ${{ needs.admission.outputs.commit }}
+        path: source
+        persist-credentials: false
+    - run: test "$(git rev-parse HEAD)" = "$ADMITTED"
+      env:
+        ADMITTED: ${{ needs.admission.outputs.commit }}
+      working-directory: source
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - uses: astral-sh/setup-uv@v10.2.0
+      with:
+        version: 0.12.23
+        enable-cache: false
+    - uses: azure/setup-helm@v4
+      with:
+        version: v3.18.6
+    - uses: docker/setup-buildx-action@v3
+      with:
+        driver: docker-container
+        driver-opts: 'network=host
+
+          image=moby/buildkit:buildx-stable-1'
+    - run: bash --noprofile --norc -eo pipefail -c "$COMMAND"
+      env:
+        COMMAND: 'python --version
+
+          python -c ''import sys; assert sys.version_info[:2] == (3, 12)''
+
+          uv --version | grep -E ''^uv 0\.12\.23([[:space:]]|$)''
+
+          helm version --short | grep ''^v3.18.6''
+
+          docker buildx inspect --bootstrap
+
+          '
+        ADMITTED: ${{ needs.admission.outputs.commit }}
+        BASE: ${{ needs.admission.outputs.base }}
+        PROTECTED: ${{ job.workflow_sha }}
+      shell: bash
+      working-directory: source
+  comparison:
+    needs: admission
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        repository: ${{ needs.admission.outputs.repository }}
+        ref: ${{ needs.admission.outputs.commit }}
+        path: source
+        persist-credentials: false
+    - run: test "$(git rev-parse HEAD)" = "$ADMITTED"
+      env:
+        ADMITTED: ${{ needs.admission.outputs.commit }}
+      working-directory: source
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+        filter: blob:none
+        repository: ${{ needs.admission.outputs.repository }}
+        ref: ${{ needs.admission.outputs.commit }}
+        path: head
+        persist-credentials: false
+    - run: test "$(git rev-parse HEAD)" = "$ADMITTED"
+      env:
+        ADMITTED: ${{ needs.admission.outputs.commit }}
+      working-directory: head
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 2
+        repository: ${{ needs.admission.outputs.repository }}
+        ref: ${{ needs.admission.outputs.base }}
+        path: base
+        persist-credentials: false
+    - run: test "$(git rev-parse HEAD)" = "$ADMITTED"
+      env:
+        ADMITTED: ${{ needs.admission.outputs.base }}
+      working-directory: base
+    - uses: actions/checkout@v4
+      with:
+        sparse-checkout: 'scripts
+
+          tests/fixtures/ci_executor'
+        sparse-checkout-cone-mode: false
+        repository: the-cloud-clockwork/agentihooks
+        ref: ${{ job.workflow_sha }}
+        path: protected
+        persist-credentials: false
+    - run: test "$(git rev-parse HEAD)" = "$ADMITTED"
+      env:
+        ADMITTED: ${{ job.workflow_sha }}
+      working-directory: protected
+    - run: bash --noprofile --norc -eo pipefail -c "$COMMAND"
+      env:
+        COMMAND: 'test "$(git -C ../head rev-parse HEAD)" = "$ADMITTED"
+
+          test "$(git -C ../base rev-parse HEAD)" = "$BASE"
+
+          test "$(git -C ../protected rev-parse HEAD)" = "$PROTECTED"
+
+          test "$(git -C ../head config --get remote.origin.partialclonefilter)" = "blob:none"
+
+          test "$(git -C ../base rev-list --count HEAD)" -le 2
+
+          test "$(git -C ../protected config --get core.sparseCheckout)" = "true"
+
+          if git -C ../head config --name-only --get-regexp ''http.*extraheader''; then exit 1; fi
+
+          printf ''admitted=%s base=%s protected=%s\n'' "$ADMITTED" "$BASE" "$PROTECTED"
+
+          '
+        ADMITTED: ${{ needs.admission.outputs.commit }}
+        BASE: ${{ needs.admission.outputs.base }}
+        PROTECTED: ${{ job.workflow_sha }}
+      shell: bash
+      working-directory: source
+  composites:
+    needs: admission
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        repository: ${{ needs.admission.outputs.repository }}
+        ref: ${{ needs.admission.outputs.commit }}
+        path: source
+        persist-credentials: false
+    - run: test "$(git rev-parse HEAD)" = "$ADMITTED"
+      env:
+        ADMITTED: ${{ needs.admission.outputs.commit }}
+      working-directory: source
+    - uses: actions/checkout@v4
+      with:
+        repository: the-cloud-clockwork/agentihooks
+        ref: ${{ job.workflow_sha }}
+        path: protected
+        persist-credentials: false
+    - run: test "$(git rev-parse HEAD)" = "$ADMITTED"
+      env:
+        ADMITTED: ${{ job.workflow_sha }}
+      working-directory: protected
+    - uses: ./source/tests/fixtures/ci_executor/local
+      with:
+        message: admitted
+    - uses: ./protected/tests/fixtures/ci_executor/local
+      with:
+        message: protected
+    - run: bash --noprofile --norc -eo pipefail -c "$COMMAND"
+      env:
+        COMMAND: 'test "$(cat "$RUNNER_TEMP/executor-admitted.txt")" = "$(printf ''admitted\n%s'' "$ADMITTED")"
+
+          test "$(cat "$RUNNER_TEMP/executor-protected.txt")" = "$(printf ''protected\n%s'' "$PROTECTED")"
+
+          cat "$RUNNER_TEMP/executor-admitted.txt" "$RUNNER_TEMP/executor-protected.txt"
+
+          '
+        ADMITTED: ${{ needs.admission.outputs.commit }}
+        BASE: ${{ needs.admission.outputs.base }}
+        PROTECTED: ${{ job.workflow_sha }}
+      shell: bash
+      working-directory: source
