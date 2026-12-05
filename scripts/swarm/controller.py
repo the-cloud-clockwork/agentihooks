@@ -45,6 +45,7 @@ WORKSTATION = "the workstation hive spawns {lane} work"
 DISABLED = "the {backend} runtime is disabled on this controller"
 OVERFLOW = "the local machine takes {lane} work"
 AGENT_CHANGES = frozenset(["retire", "reap_name", "close_space", "close_pane", "resume"])
+LISTING = "live names listing"
 
 
 def deployment_for(config: SwarmConfig, environ: Mapping[str, str]) -> str:
@@ -79,7 +80,12 @@ class FencedRuntime:
     def live_names(self) -> set[str]:
         """The live agent names, listed once per tick pass and again after a fenced runtime changes its agents."""
         shared = _pass_processes()
-        return self.runtime.live_names() if shared is None else shared.live_names(self.runtime.live_names)
+        return self.runtime.live_names() if shared is None else shared.live_names(self._listed)
+
+    def _listed(self) -> set[str]:
+        """List the live agent names for the pass listing, recorded as one live names listing step of the pass."""
+        with timing.step(LISTING, report=False):
+            return self.runtime.live_names()
 
     def _changing(self, operation: Any, *args: Any, **kwargs: Any) -> Any:
         try:
