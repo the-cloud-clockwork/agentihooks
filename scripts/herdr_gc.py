@@ -277,7 +277,9 @@ def sweep(
     return found + (_close_emptied(closed, herdr) if act and closed else [])
 
 
-def close_dead_tabs(environ: dict[str, str], now_ms: int, herdr: Herdr, live: set[str]) -> list[str]:
+def close_dead_tabs(
+    environ: dict[str, str], now_ms: int, herdr: Herdr, live: set[str], recorded: frozenset[str] = frozenset()
+) -> list[str]:
     alive = {herdr_host.agent_name(name) for name in live}
     panes = herdr.list_panes()
     fresh = {
