@@ -27,6 +27,7 @@ LOCAL_ONLY = {
     ROOT / "tests/refresh_durations.py": {"_gh", "ci_run_ids", "ci_download"},
     ROOT / "scripts/swarm/prompt.py": {"issue_step", "manual_ship"},
     ROOT / ".github/coverage/queue_watch.py": {"main"},
+    ROOT / "scripts/ci_runner_trust.py": {"_github"},
 }
 METADATA_ONLY = {
     ROOT / "scripts/ci_reuse.py": {"paged_reuse_job"},
@@ -253,6 +254,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/ci_lab_smoke.py",
         "scripts/ci_lab_verdict.py",
         "scripts/ci_launch_hotfix.py",
+        "scripts/ci_queue_order.py",
         "scripts/ci_marker_vectors.py",
         "scripts/ci_mutation/__main__.py",
         "scripts/ci_mutation/arrival.py",
