@@ -112,13 +112,15 @@ def test_a_pass_recovers_only_the_owners_its_gates_admit() -> None:
 
 
 @pytest.mark.feature("swarm-tick-agents-recover-outages")
-def test_an_owner_whose_claim_moves_during_the_pass_is_held() -> None:
-    """An owner whose claim moves to another agent while the pass resumes an earlier owner is held, not resumed."""
+def test_an_owner_whose_claim_moves_during_the_pass_is_left_as_it_was() -> None:
+    """An owner whose claim moves to another agent while the pass resumes an earlier owner keeps its recovery record
+    and is not resumed."""
     store = _swarm()
     ledger, runtime, agents = _owners(store, 2)
     key = store.key("sw", resume.RECOVERY)
-    for agent in agents:
-        store.redis.hset(key, agent.name, json.dumps(_record(agent, 0, "pending")))
+    records = {agent.name: _record(agent, 0, "pending") for agent in agents}
+    for name, record in records.items():
+        store.redis.hset(key, name, json.dumps(record))
     nudged: list[str] = []
     nudge = runtime.nudge
 
@@ -134,9 +136,9 @@ def test_an_owner_whose_claim_moves_during_the_pass_is_held() -> None:
     assert resume.recover_outages("sw", store, ledger, runtime, rows_of(ledger), NOW) == [
         f"outage resume for {name}" for name in nudged
     ]
-    held = [agent.name for agent in agents if agent.name not in nudged]
-    assert len(nudged) == len(held) == 1
-    assert json.loads(store.redis.hget(key, held[0]))["blocked"] == "its task ownership changed"
+    moved = [agent.name for agent in agents if agent.name not in nudged]
+    assert len(nudged) == len(moved) == 1
+    assert json.loads(store.redis.hget(key, moved[0])) == records[moved[0]]
 
 
 @pytest.mark.feature("swarm-tick-agents-recover-outages")

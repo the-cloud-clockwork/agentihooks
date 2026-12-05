@@ -507,6 +507,13 @@ def _pending_owners(
     return reads, [agent for agent in owners if agent.name not in exited]
 
 
+def _pending_owner(store: RedisStore, slug: str, agent: AgentRecord, rows: dict[str, Any], now_ms: int) -> bool:
+    """Whether ``agent`` still owns a pending recovery, read fresh for that agent alone."""
+    if not recovery_pending(store, slug, agent) or not _candidate(agent, rows):
+        return False
+    return _recovery_owner(agent, rows, now_ms, _pass_reads(store, slug, [agent], fencing.read_claims(store, slug), []))
+
+
 def recover_outages(
     slug: str, store: RedisStore, ledger: "Ledger", runtime: "Runtime", rows: dict, now_ms: int
 ) -> list[str]:
@@ -518,15 +525,13 @@ def recover_outages(
     reads, owners = _pending_owners(store, slug, rows, now_ms)
     current = {task["id"]: task for task in pass_state(ledger, slug)["tasks"]} if owners else {}
     for agent in owners:
+        if actions and not _pending_owner(store, slug, agent, rows, now_ms):
+            continue
         record = reads.records[agent.name]
         observed = runtime.observe(agent)
         if record["last_at"] == now_ms:
             continue
-        owned = (
-            _recovery_current(store, slug, agent, context)
-            if actions
-            else _recovery_owner(agent, current, now_ms, reads)
-        )
+        owned = _recovery_owner(agent, current, now_ms, reads)
         if held := _hold_reason(owned, agent.name in live, observed):
             store.redis.hset(key, agent.name, json.dumps({**record, "blocked": held}))
             continue
