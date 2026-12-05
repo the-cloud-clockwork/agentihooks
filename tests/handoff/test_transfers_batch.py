@@ -176,7 +176,7 @@ def test_a_seat_taken_while_its_binding_is_written_refuses_the_write(
 
     def then_taken(pipe: Any, address: str) -> Occupancy:
         held = watch(pipe, address)
-        store.seats.occupy(address, "sw-other", 3)
+        store.redis.hset(store.seats.key(address), mapping={"occupant": "sw-other", "generation": 3})
         return held
 
     monkeypatch.setattr(store.seats, "watch", then_taken)
