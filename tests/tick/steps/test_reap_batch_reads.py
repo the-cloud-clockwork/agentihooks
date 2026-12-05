@@ -8,7 +8,6 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 
-import fakeredis
 import pytest
 
 from scripts.events.config import BusConfig
@@ -29,6 +28,8 @@ NOW = 1_800_000_000_000
 @pytest.fixture(params=[False, True], ids=["document", "records"])
 def store(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> RedisStore:
     """Return a fakeredis swarm store in either fencing layout, judged from no hive."""
+    import fakeredis
+
     monkeypatch.delenv("AGENTIHOOKS_HIVE_ID", raising=False)
     monkeypatch.delenv("AGENTIHOOKS_BUS", raising=False)
     monkeypatch.setenv("SWARM_HOST_PROJECTION_ENABLED", "true")
@@ -246,6 +247,8 @@ def test_reap_round_trips_stay_fixed_as_agents_grow(
 
 @pytest.mark.feature("swarm-tick-agents-reap")
 def test_reap_judges_the_same_with_and_without_the_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    import fakeredis
+
     monkeypatch.setattr(naming, "_mint", lambda: "a1b2c3")
     judged: list[Any] = []
     for batched in (True, False):
