@@ -14,7 +14,7 @@ from scripts.tick.ports.source_control import ChangeRef, CheckState
 from tests.swarm.test_cli import _findings, _idle_finding, env, run
 
 PULL = "https://github.com/o/r/pull/7"
-_fixtures = (env,)
+_fixture = env
 
 
 @pytest.mark.parametrize(
@@ -176,6 +176,29 @@ def _no_live_read(pr_url: str) -> NoReturn:
     raise AssertionError(f"swarm status read the checks of {pr_url} live from GitHub")
 
 
+def _batched(ledger: Any, monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    reads: list[list[str]] = []
+
+    def views(urls: list[str], source: object = None, cache: object = None, ttl: float = 0) -> dict[str, Any]:
+        reads.append(list(urls))
+        return {url: ledger.pulls.get(url) for url in urls}
+
+    monkeypatch.setattr(ledger_events, "views", views)
+    monkeypatch.setattr(ledger_events, "view", _no_live_read)
+    monkeypatch.setattr(checks.stack, "source_control", _no_live_read)
+    return reads
+
+
+def _snapshot(results: list[str | None]) -> ledger_events.PullRequest:
+    rollup = [{"name": f"check_{i}", "conclusion": result} for i, result in enumerate(results)]
+    return ledger_events.pull_request({"state": "OPEN", "commits": [], "statusCheckRollup": rollup})
+
+
+def _shown(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    keys = ("id", "kind", "subject", "summary", "evidence", "threshold")
+    return [{key: row.get(key) for key in keys} for row in json.loads(json.dumps(rows))]
+
+
 def _kinds(output: str, capsys: pytest.CaptureFixture[str]) -> list[str]:
     if output == "json":
         return [row["kind"] for row in _findings(capsys)]
@@ -199,9 +222,10 @@ def test_status_command_builds_findings_from_the_pull_request_view_without_readi
     _idle_finding(env, monkeypatch, tmp_path)
     ledger.rows["t1"].update(state="pr", pr_url=PULL)
     ledger.pulls[PULL] = ledger_events.PullRequest("OPEN", None, None, False, checks_pending=pending)
-    monkeypatch.setattr(checks.stack, "source_control", _no_live_read)
+    reads = _batched(ledger, monkeypatch)
 
     assert ("idle with claim" in _kinds(output, capsys)) is not pending
+    assert reads == [[PULL]]
 
 
 def _check_state(index: int, result: str | None) -> CheckState:
@@ -243,8 +267,28 @@ def test_status_findings_from_the_pull_request_view_match_the_live_reads(
     assert port.calls
     for key in store.redis.scan_iter(f"{store.key('sw', 'checks')}:*"):
         store.redis.delete(key)
-    rollup = [{"name": f"check_{i}", "conclusion": result} for i, result in enumerate(results)]
-    ledger.pulls[PULL] = ledger_events.pull_request({"state": "OPEN", "commits": [], "statusCheckRollup": rollup})
-    monkeypatch.setattr(checks.stack, "source_control", _no_live_read)
+    ledger.pulls[PULL] = _snapshot(results)
+    _batched(ledger, monkeypatch)
 
-    assert [row["id"] for row in _findings(capsys)] == [row["id"] for row in live]
+    assert _shown(_findings(capsys)) == _shown(live)
+
+
+@pytest.mark.feature("swarm-status-pull-view-matches-live")
+def test_status_under_approval_counts_passed_checks_with_a_skipped_one_as_waiting_like_the_tick(
+    env: tuple[RedisStore, Any, Any],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    _, ledger, _ = env
+    _idle_finding(env, monkeypatch, tmp_path)
+    run("sw", "set", "autonomy=assist")
+    ledger.rows["t1"].update(state="pr", pr_url=PULL)
+    results: list[str | None] = ["SUCCESS", "SKIPPED"]
+    ledger.pulls[PULL] = _snapshot(results)
+    live = tuple(_check_state(i, result) for i, result in enumerate(results))
+    _batched(ledger, monkeypatch)
+
+    assert checks.pending(PULL, read=lambda url: live, approval=True) is False
+    assert checks.from_view(ledger.pulls.get, approval=True)[0](PULL) is True
+    assert _findings(capsys) == []

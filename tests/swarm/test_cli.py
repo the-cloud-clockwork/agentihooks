@@ -2436,7 +2436,9 @@ def test_only_a_registered_master_or_the_operator_session_gives_a_verdict(
     assert (json.loads(kept.redis.hget(kept.key, finding)).get("verdict") or {}).get("by") == by
 
 
-def test_status_skips_idle_with_claim_while_the_pull_request_waits_on_checks(env, capsys, monkeypatch, tmp_path):
+def test_status_skips_idle_with_claim_while_the_pull_request_waits_on_checks(
+    env: tuple, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     store, ledger, _ = env
     _idle_finding(env, monkeypatch, tmp_path)
     ledger.rows["t1"].update(state="pr", pr_url="https://github.com/o/r/pull/7")
@@ -2444,7 +2446,9 @@ def test_status_skips_idle_with_claim_while_the_pull_request_waits_on_checks(env
     assert _findings(capsys) == []
 
 
-def test_status_skips_idle_only_when_green_checks_wait_for_operator_approval(env, capsys, monkeypatch, tmp_path):
+def test_status_skips_idle_only_when_green_checks_wait_for_operator_approval(
+    env: tuple, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     _, ledger, _ = env
     _idle_finding(env, monkeypatch, tmp_path)
     ledger.rows["t1"].update(state="pr", pr_url="https://github.com/o/r/pull/7")

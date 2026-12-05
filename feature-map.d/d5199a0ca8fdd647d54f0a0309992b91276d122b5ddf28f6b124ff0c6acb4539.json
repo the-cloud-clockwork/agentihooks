@@ -2,9 +2,10 @@
   "id": "swarm-status-pull-view-matches-live",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-status-stored-pr-view",
-  "behaviour": "For the same check results on a held pull request (all passed, one still running, failed, none, passed with a skipped check) and with or without operator approval, the findings the swarm status command builds from the pull request view equal the findings built from the live checks reads.",
-  "seam": "scripts.swarm.cli.cmd_status json output against scripts.swarm.status.findings with no view, the view built by scripts.swarm.ledger_events.pull_request from the check rollup and the live reads through scripts.swarm.health.checks.read",
+  "behaviour": "For the same check results on a held pull request (all passed, one still running, failed, none, passed with a skipped check) and with or without operator approval, the findings the swarm status command builds from the pull request view equal the findings built from the live checks reads; the one difference kept on purpose is that under operator approval a pull request whose checks passed with a skipped check counts as waiting on approval, as the tick counts it, where the live reader required every check to pass.",
+  "seam": "scripts.swarm.cli.cmd_status json output against scripts.swarm.status.findings with no view, the view built by scripts.swarm.ledger_events.pull_request from the check rollup and served by scripts.swarm.ledger_events.views, and the live reads through scripts.swarm.health.checks.read",
   "tests": [
-    "tests/swarm/test_status_tick_reads.py::test_status_findings_from_the_pull_request_view_match_the_live_reads"
+    "tests/swarm/test_status_tick_reads.py::test_status_findings_from_the_pull_request_view_match_the_live_reads",
+    "tests/swarm/test_status_tick_reads.py::test_status_under_approval_counts_passed_checks_with_a_skipped_one_as_waiting_like_the_tick"
   ]
 }
