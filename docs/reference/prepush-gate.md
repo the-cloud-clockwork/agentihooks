@@ -164,9 +164,10 @@ allowlist, where the entry still reads 340, and the push passes.
 ## Where real growth is still refused
 
 The pre push gate never sees units `dev` changed after the branch was cut. The
-pull request tier of the Tests workflow grades them: it checks out
-`pull_request.base.sha` as the base and the pull request's merged tree as the
-head, and runs the grader from the protected base copy:
+pull request tier of the Tests workflow grades them: it checks out the first
+parent of the test merge commit GitHub built for the pull request as the base
+and the pull request's merged tree as the head, and runs the grader from the
+protected base copy:
 
 ```bash
 python -m scripts.size_limits --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE"
