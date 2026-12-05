@@ -74,15 +74,15 @@ def _compose(
 
 
 def _running_hive(environ: dict[str, str], run: Run) -> tuple[str, ...]:
-    """Name the joined hive endpoint only when compose lists it running; naming it keeps its join profile from hiding
-    it, and a listing that fails, cannot run or hangs leaves it out."""
+    """Name the joined hive endpoint only when compose lists it running; a listing that fails, cannot run or hangs
+    leaves it out."""
     stack_init = ports.swarm().stack_init
     argv = stack_init.compose(stack_init.stack_home(environ), "ps", "--status", "running", "--services", HIVE_SERVICE)
     try:
         done = run(argv, env=environ, capture_output=True, text=True, check=False, timeout=TIMEOUT_S)
     except (subprocess.TimeoutExpired, OSError):
         return ()
-    return (HIVE_SERVICE,) if done.returncode == 0 and HIVE_SERVICE in str(done.stdout).split() else ()
+    return (HIVE_SERVICE,) if done.returncode == 0 and HIVE_SERVICE in done.stdout.split() else ()
 
 
 def _legacy(action: list[str], folder: Path, environ: dict) -> tuple[list[str], dict]:

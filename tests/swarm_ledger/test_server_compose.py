@@ -21,6 +21,7 @@ from scripts.swarm_ledger import api_service, server_compose
 from scripts.swarm_ledger import ledger_server as server
 
 ROOT = Path(__file__).resolve().parents[2]
+HIVE_LISTING = ("ps", "--status", "running", "--services", "hive")
 
 
 def test_the_compose_file_is_the_one_beside_the_code():
@@ -176,9 +177,6 @@ def test_an_adopted_stack_update_never_fails_the_ledger_start_on_api_or_controll
     failing[:] = [stack_init.compose(stack, "up", "-d", "swarm")]
     assert server_compose.start(folder, environ, run) == "dependency failed to start"
     assert side not in calls
-
-
-HIVE_LISTING = ("ps", "--status", "running", "--services", "hive")
 
 
 @pytest.mark.feature("adopted-stack-update-recreates-a-running-hive-endpoint")
