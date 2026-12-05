@@ -101,18 +101,19 @@ def pull_plan(gates: dict[str, tuple[Unit, ...]]) -> scheduler.Plan:
     return scheduler.frame(Priority.PULL_REQUEST, TREE, BASE, gates)
 
 
+@pytest.mark.feature("lab-pull-mutation-frame")
 def test_a_tier_frame_requires_the_jobs_its_rules_name_and_keeps_only_the_lab_gates_they_grade() -> None:
     lint, docs, other = (unit(1),), (unit(2),), (unit(3),)
     gates = {"lint": lint, "docs": docs, "other": other}
     pulled = scheduler.frame(Priority.PULL_REQUEST, TREE, BASE, gates)
     assert pulled == scheduler.frame(Priority.HOTFIX, TREE, BASE, gates)
-    assert pulled.gates == {job: {"lint": lint, "docs": docs}.get(job, ()) for job in scheduler.PULL_REQUIRED}
+    assert pulled.gates == {job: {"lint": lint, "docs": docs}.get(job, ()) for job in pulled.required}
     assert (pulled.tree, pulled.grader, pulled.skipped, pulled.outputs, pulled.flags) == (
         TREE,
         BASE,
         frozenset(),
         {"select": {"scope": "none"}},
-        scheduler.Flags(),
+        scheduler.Flags(mutation="true"),
     )
     queued = scheduler.frame(Priority.QUEUE, TREE, BASE, {**gates, "unit": other})
     required = ("select", "split", "shard-check", "test-count", "collect", "queue-fail-fast", "unit")
@@ -2036,7 +2037,7 @@ def test_a_pull_request_or_hotfix_head_expands_no_test_units(tmp_path: Path, tie
     port = Port()
     found = port.expander(tmp_path).expand(suite.request(tier))
     assert found == scheduler.frame(tier, _tree(suite, suite.head), suite.base, {})
-    assert (port.asked, port.looked) == ([], [])
+    assert port.looked == []
 
 
 @pytest.mark.feature("lab-scheduler-test-units")
@@ -2142,10 +2143,9 @@ def _store(tmp_path: Path, suite: Suite) -> Path:
 
 @pytest.mark.feature("lab-scheduler-mutation-units")
 @pytest.mark.usefixtures("staticless")
-@pytest.mark.parametrize("tier", [Priority.HOTFIX, Priority.PULL_REQUEST, Priority.QUEUE])
-def test_a_hotfix_pull_request_or_merge_group_head_expands_no_mutation_units(tmp_path: Path, tier: Priority) -> None:
+def test_a_merge_group_head_expands_no_mutation_units(tmp_path: Path) -> None:
     suite = _suite(tmp_path, DELIVERY["lab"])
-    found = Port(SUITE_MANIFEST).expander(tmp_path).expand(suite.request(tier))
+    found = Port(SUITE_MANIFEST).expander(tmp_path).expand(suite.request(Priority.QUEUE))
     assert {"mutation-stats", "mutation"}.isdisjoint(found.gates)
     assert list((tmp_path / "stores").iterdir()) == [_store(tmp_path, suite)]
 

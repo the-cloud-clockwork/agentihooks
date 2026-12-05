@@ -1,0 +1,6 @@
+{
+  "scripts/ci_mutation/selection.py:scripts.ci_mutation.selection.x_collect_shard_stats:dec4eff516cd50bf6443d29c1b9eaa3609eb88b8eaddf43e4817a96b3f8089ce": {
+    "reader": "standards-reader",
+    "reason": "Private temporary directory prefix affects only its generated name; recording, attribution and cleanup use the returned path."
+  }
+}
