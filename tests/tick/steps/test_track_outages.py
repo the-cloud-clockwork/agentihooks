@@ -360,14 +360,14 @@ def test_batched_hosts_keep_only_joined_execution_placements(projection: str, mo
     store = _swarm()
     monkeypatch.setenv("SWARM_HOST_PROJECTION_ENABLED", projection)
     _join(store, "m1", [])
-    joined = AgentRecord("joined", "eng", "t1", hive="m1")
-    unjoined = AgentRecord("unjoined", "eng", "t2", hive="missing-hive")
+    joined = AgentRecord(store.next_name("sw", "eng"), "eng", "t1", hive="m1")
+    unjoined = AgentRecord(store.next_name("sw", "eng"), "eng", "t2", hive="missing-hive")
     for agent in (joined, unjoined):
         store.start_execution("sw", agent)
     with scope.one_pass():
-        assert scope.host_many(store.redis, "sw", ["joined", "unjoined", "unknown"]) == {
-            "joined": "m1",
-            "unjoined": "",
+        assert scope.host_many(store.redis, "sw", [joined.name, unjoined.name, "unknown"]) == {
+            joined.name: "m1",
+            unjoined.name: "",
             "unknown": "",
         }
 
