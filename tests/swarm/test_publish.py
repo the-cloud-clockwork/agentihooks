@@ -1051,7 +1051,9 @@ def test_a_missing_claim_has_a_named_refusal(publication):
 
 
 @pytest.mark.parametrize("command", ["prepare", "publish"])
-def test_publication_reads_its_own_task_by_id_and_never_the_tasks_collection(publication, monkeypatch, command):
+def test_publication_reads_its_own_task_by_id_and_never_the_tasks_collection(
+    publication: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
     from scripts.swarm import cli
 
     reads, by_id = [], publication.ledger.task
@@ -1068,7 +1070,7 @@ def test_publication_reads_its_own_task_by_id_and_never_the_tasks_collection(pub
     args = SimpleNamespace(
         slug="swarm", command=command, message="Change chosen", files=["chosen.txt"], via="", direct=False
     )
-    getattr(cli, f"cmd_{command}")(None, args)
+    getattr(cli, f"cmd_{command}")(SimpleNamespace(redis=object()), args)
     assert reads and set(reads) == {("swarm", "t1")}
 
 
@@ -1596,8 +1598,8 @@ def test_cli_prepares_and_publishes_from_the_primary_checkout(publication, monke
     ],
 )
 def test_cli_journals_each_publication_refusal_with_task_branch_and_reason(
-    publication, monkeypatch, command, recording, branch
-):
+    publication: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, command: str, recording: str, branch: str
+) -> None:
     import syslog
 
     from scripts.swarm import cli, publish
@@ -1630,7 +1632,7 @@ def test_cli_journals_each_publication_refusal_with_task_branch_and_reason(
         slug="swarm", command=command, message="Continue", files=["chosen.txt"], via="", direct=False
     )
     with pytest.raises(publish.SwarmError, match=reason):
-        getattr(cli, f"cmd_{command}")(None, args)
+        getattr(cli, f"cmd_{command}")(SimpleNamespace(redis=object()), args)
     assert opened == ["agentihooks-swarm"]
     assert logged == [
         (
