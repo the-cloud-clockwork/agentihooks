@@ -29,6 +29,7 @@ class _Pass:
 
 
 PASS: ContextVar[_Pass | None] = ContextVar("agent_reads_pass", default=None)
+LIVE: ContextVar[bool] = ContextVar("agent_reads_live", default=False)
 
 
 @contextmanager
@@ -39,6 +40,16 @@ def one_pass(store: Any, slug: str) -> Generator[None]:
         yield
     finally:
         PASS.reset(token)
+
+
+@contextmanager
+def live() -> Generator[None]:
+    """Read heartbeat and wait values from Redis inside, keeping the pass's listing, records and name resolutions."""
+    token = LIVE.set(True)
+    try:
+        yield
+    finally:
+        LIVE.reset(token)
 
 
 def listed(store: Any, slug: str) -> list[Any]:
@@ -104,8 +115,8 @@ def hget(redis: Any, key: str, name: str) -> Any:
 
 
 def get(redis: Any, key: str) -> Any:
-    """String ``key``: from this pass's batch when it read that key on ``redis``, else Redis."""
-    found = _loaded(redis)
+    """String ``key``: from this pass's batch when it read that key on ``redis`` outside ``live``, else Redis."""
+    found = None if LIVE.get() else _loaded(redis)
     value = found.values.get(key, MISSING) if found else MISSING
     return redis.get(key) if value is MISSING else value
 

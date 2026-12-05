@@ -505,12 +505,7 @@ def _watch_idle(
         tick.timing.timed(tick.elapsed.hold, store, slug, tick.elapsed.IDLE_SINCE, agent.name, agent.idle_ticks)
         tick.timing.timed(store.put_agent, slug, agent)
         return nudged
-    state = tick.idle_state.verdict(
-        observed.state,
-        tick.timing.timed(tick.idle_state.heartbeat, store.redis, slug, agent.name),
-        _holding_wait(store, slug, tick.timing.timed(tick.idle_state.wait, store.redis, slug, agent.name), now_ms),
-        now_ms,
-    )
+    state = _idle_verdict(slug, store, agent.name, observed, now_ms)
     if state in {tick.idle_state.WAITING, tick.idle_state.WORKING}:
         tick.timing.timed(store.put_agent, slug, tick.replace(agent, idle_ticks=0))
         return nudged
@@ -535,7 +530,11 @@ def _watch_idle(
     )
     if tick.timing.timed(tick.resume.recovery_holds, store, slug, agent, now_ms):
         return nudged
-    if idle.idle_ticks >= tick.IDLE_KILL_TICKS and tick._retire_or_stop(slug, runtime, idle, "idle", store):
+    if (
+        idle.idle_ticks >= tick.IDLE_KILL_TICKS
+        and tick.timing.timed(_idle_now, slug, store, idle, observed, now_ms)
+        and tick._retire_or_stop(slug, runtime, idle, "idle", store)
+    ):
         why = (
             f"; outage recovery could not proceed: {tick.timing.timed(tick.resume.recovery_blocker, store, slug, agent)}"
             if pending
@@ -545,6 +544,27 @@ def _watch_idle(
         tick.timing.timed(tick._stop_hive, slug, store, idle, "idle", dropped)
         return nudged + [f"stalled {agent.name}" + dropped + why]
     return nudged
+
+
+def _idle_verdict(slug: str, store: Any, name: str, observed: Any, now_ms: int) -> str:
+    """The idle verdict of the pane ``observed`` with the heartbeat and the holding declared wait of ``name``."""
+    return tick.idle_state.verdict(
+        observed.state,
+        tick.timing.timed(tick.idle_state.heartbeat, store.redis, slug, name),
+        _holding_wait(store, slug, tick.timing.timed(tick.idle_state.wait, store.redis, slug, name), now_ms),
+        now_ms,
+    )
+
+
+def _idle_now(slug: str, store: Any, agent: AgentRecord, observed: Any, now_ms: int) -> bool:
+    """Whether ``agent`` is still idle on its heartbeat and wait read live from Redis; a beat or wait that landed after
+    the pass read its snapshot clears the idle count instead, as a read at judgment would have."""
+    with agent_reads.live():
+        state = _idle_verdict(slug, store, agent.name, observed, now_ms)
+    if state in {tick.idle_state.WAITING, tick.idle_state.WORKING}:
+        tick.timing.timed(store.put_agent, slug, tick.replace(agent, idle_ticks=0))
+        return False
+    return True
 
 
 def _holding_wait(store: Any, slug: str, found: Any, now_ms: int) -> Any:
