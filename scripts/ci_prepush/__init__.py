@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -283,6 +284,10 @@ def plan(root: Path, base: str, grade: Path, branch: str = "") -> list[tuple[str
     return steps
 
 
+def _took(label: str, since: float) -> None:
+    print(f"ci_prepush: {label} took {time.monotonic() - since:.2f}s")
+
+
 def run(
     root: Path,
     base: str,
@@ -290,6 +295,7 @@ def run(
     branch: str = "",
     required: bool = False,
 ) -> int:
+    began = time.monotonic()
     stamp = stamp_path(root)
     stamp.unlink(missing_ok=True)
     if _git(root, "status", "--porcelain", "--untracked-files=no"):
@@ -302,6 +308,7 @@ def run(
     failed = []
     with tempfile.TemporaryDirectory() as grade:
         for name, command in plan(root, base, Path(grade), branch):
+            started = time.monotonic()
             requires = name == FRAGMENT_STEP and (required or _pull_request_open(root, command[-1]))
             print(f"ci_prepush: {name}")
             sys.stdout.flush()
@@ -310,6 +317,8 @@ def run(
                 failed.append(name)
             elif execute(command, cwd=root, env=pull_request if requires else env).returncode != 0:
                 failed.append(name)
+            _took(name, started)
+    _took("the gate", began)
     if failed:
         print(f"ci_prepush: {', '.join(failed)} failed; fix them, commit and run again before pushing.")
         return 1

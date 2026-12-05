@@ -28,16 +28,26 @@ $V/python -m scripts.ci_prepush
 
 ```text
 ci_prepush: ruff check
+ci_prepush: ruff check took 0.17s
 ci_prepush: ruff format
+ci_prepush: ruff format took 0.13s
 ci_prepush: size limits
 412 units over a limit, 412 on the base allowlist, 0 errors
+ci_prepush: size limits took 6.94s
 ci_prepush: Python comments
+ci_prepush: Python comments took 1.71s
 ci_prepush: changelog fragments
 Changelog fragments: 1 added, 0 problems
+ci_prepush: changelog fragments took 0.58s
 ci_prepush: strict types
 10 type errors in 2 files, 10 allowed, 0 errors
+ci_prepush: strict types took 160.95s
+ci_prepush: the gate took 178.00s
 ci_prepush: every cheap gate passed on 1a2b3c4d5e6f; push it.
 ```
+
+Each `took` line gives the wall seconds of the stage above it, read from a
+monotonic clock; `the gate took` is the whole run, before the final line.
 
 A pass writes the graded commit to `ci_prepush` in the repository's git
 directory. A failure names the failed stages:
@@ -165,9 +175,10 @@ allowlist, where the entry still reads 340, and the push passes.
 ## Where real growth is still refused
 
 The pre push gate never sees units `dev` changed after the branch was cut. The
-pull request tier of the Tests workflow grades them: it checks out
-`pull_request.base.sha` as the base and the pull request's merged tree as the
-head, and runs the grader from the protected base copy:
+pull request tier of the Tests workflow grades them: it checks out the first
+parent of the test merge commit GitHub built for the pull request as the base
+and the pull request's merged tree as the head, and runs the grader from the
+protected base copy:
 
 ```bash
 python -m scripts.size_limits --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE"

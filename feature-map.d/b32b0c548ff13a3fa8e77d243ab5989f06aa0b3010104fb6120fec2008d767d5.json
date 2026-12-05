@@ -1,0 +1,10 @@
+{
+  "id": "prepush-stage-times",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-stage-times",
+  "behaviour": "The prepush gate prints, after each stage's command returns, the stage name with the wall seconds it took on a monotonic clock, so the line follows the command's own output, and before the pass or failed line the whole gate's wall seconds, so a recorded run names the costliest stage.",
+  "seam": "scripts.ci_prepush.run on a temporary git repository with an execute that sleeps a known time per stage",
+  "tests": [
+    "tests/test_ci_prepush.py::test_run_prints_each_stage_time_and_the_total"
+  ]
+}
