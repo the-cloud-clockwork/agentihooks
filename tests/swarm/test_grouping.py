@@ -325,6 +325,7 @@ def test_pairing_reads_each_task_a_bounded_number_of_times_when_nothing_is_near(
     assert len(CountedTask.reads) <= 50 * len(tasks)
 
 
+@pytest.mark.feature("dispatcher-group-bounded")
 def test_group_pass_reads_no_group_past_the_third_fresh_one(
     asked: Any, store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
