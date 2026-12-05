@@ -596,6 +596,7 @@ def test_plan_grades_fragments_with_the_base_tip_checker_over_the_merge_base_fra
     steps = dict(ci_prepush.plan(repo, "base", grade))
 
     base = grade / "fragments-base"
+    head = grade / "fragments-head"
     assert steps["changelog fragments"] == [
         sys.executable,
         "-I",
@@ -603,13 +604,17 @@ def test_plan_grades_fragments_with_the_base_tip_checker_over_the_merge_base_fra
         "--base",
         str(base),
         "--head",
-        str(repo),
+        str(head),
         "--branch",
         "eng/one",
     ]
     assert (grade / "ci_changelog_fragments.py").read_text() == "TIP = 1\n"
     assert sorted(path.relative_to(base).as_posix() for path in base.rglob("*") if path.is_file()) == [
         "changelog.d/README.md"
+    ]
+    assert sorted(path.relative_to(head).as_posix() for path in head.rglob("*") if path.is_file()) == [
+        "changelog.d/README.md",
+        "changelog.d/eng-one.md",
     ]
     assert _git(repo, "status", "--porcelain") == ""
 
@@ -805,6 +810,55 @@ def test_run_requires_the_fragment_of_the_named_branch_when_asked(
         "pull request from the branch eng/one adds no fragment at this path\n" in capfd.readouterr().out
     )
     assert [env.get("GITHUB_EVENT_NAME") for env in environments] == [None, None, None, "pull_request"]
+
+
+@pytest.mark.feature("prepush-fragments-committed-head")
+def test_run_refuses_a_required_fragment_left_untracked(repo: Path, capfd: pytest.CaptureFixture[str]) -> None:
+    _fragments(repo)
+    _commit(repo, {"README.md": "No fragment committed.\n"}, "change")
+    (repo / "changelog.d" / "eng-one.md").write_text("### Fixed\n\n- Left untracked.\n")
+
+    assert ci_prepush.run(repo, "base", _check_fragments, branch="eng/one", required=True) == 1
+
+    assert not ci_prepush.passed(repo)
+    assert (
+        "ci_prepush: changelog fragments\nChangelog fragments: 0 added, 1 problems\n::error::changelog.d/eng-one.md: a "
+        "pull request from the branch eng/one adds no fragment at this path\n" in capfd.readouterr().out
+    )
+
+
+@pytest.mark.feature("prepush-fragments-committed-head")
+def test_run_passes_a_committed_fragment_beside_an_untracked_malformed_one(
+    repo: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    _fragments(repo)
+    _commit(repo, {"changelog.d/eng-one.md": "### Fixed\n\n- Committed.\n"}, "fragment")
+    (repo / "changelog.d" / "stray.md").write_text("- Opens without a section heading.\n")
+
+    assert ci_prepush.run(repo, "base", _check_fragments, branch="eng/one", required=True) == 0
+
+    assert ci_prepush.passed(repo)
+    head = _git(repo, "rev-parse", "HEAD")
+    assert capfd.readouterr().out.endswith(
+        "ci_prepush: changelog fragments\nChangelog fragments: 1 added, 0 problems\n"
+        f"ci_prepush: every cheap gate passed on {head[:12]}; push it.\n"
+    )
+
+
+@pytest.mark.feature("prepush-fragments-committed-head")
+def test_run_refuses_a_head_that_removes_the_changelog_folder_the_merge_base_holds(
+    repo: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    _fragments(repo)
+    _git(repo, "rm", "-q", "-r", "changelog.d")
+    _git(repo, "commit", "-q", "-m", "drop the changelog folder")
+
+    assert ci_prepush.run(repo, "base", _check_fragments) == 1
+
+    assert not ci_prepush.passed(repo)
+    out = capfd.readouterr().out
+    assert " carries no changelog.d folder, so the check graded no fragment\n" in out
+    assert out.endswith("ci_prepush: changelog fragments failed; fix them, commit and run again before pushing.\n")
 
 
 @pytest.mark.feature("prepush-changelog-fragments")

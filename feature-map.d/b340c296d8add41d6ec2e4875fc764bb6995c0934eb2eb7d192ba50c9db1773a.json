@@ -1,0 +1,12 @@
+{
+  "id": "prepush-fragments-committed-head",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-fragment-committed-head",
+  "behaviour": "The prepush gate's changelog fragment stage grades the fragments the committed HEAD holds, never untracked files in the checkout, as the pull request run grades only committed files: an untracked fragment named after the branch does not satisfy --require-fragment, an untracked malformed fragment does not refuse a valid committed head, and a head that removes the changelog folder the merge base holds stays refused.",
+  "seam": "scripts.ci_prepush.run on a temporary git repository with untracked files in its changelog folder",
+  "tests": [
+    "tests/test_ci_prepush.py::test_run_refuses_a_required_fragment_left_untracked",
+    "tests/test_ci_prepush.py::test_run_passes_a_committed_fragment_beside_an_untracked_malformed_one",
+    "tests/test_ci_prepush.py::test_run_refuses_a_head_that_removes_the_changelog_folder_the_merge_base_holds"
+  ]
+}

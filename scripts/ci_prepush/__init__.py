@@ -104,7 +104,7 @@ def _fragment_branch(root: Path, base: str) -> str:
     return tracked.removeprefix("refs/heads/")
 
 
-def _dependency_fragments(root: Path, base: str, branch: str, folder: Path) -> None:
+def _dependency_fragments(root: Path, base: str, branch: str, folder: Path, head: Path) -> None:
     """Write into folder the fragment each open dependency of HEAD adds under its own name, so it counts as base.
 
     An open dependency is an origin branch base has not merged, other than the pushed branch and the remote branch the
@@ -119,7 +119,7 @@ def _dependency_fragments(root: Path, base: str, branch: str, folder: Path) -> N
         name = ref.removeprefix("refs/remotes/origin/")
         if name != branch and ref != tracked:
             owners[expected_name(name)] = ref
-    for path in sorted((root / FRAGMENTS).glob("*.md")):
+    for path in sorted((head / FRAGMENTS).glob("*.md")):
         fragment = f"{FRAGMENTS}/{path.name}"
         if fragment in owners and not (folder / fragment).is_file():
             point = _git(root, "merge-base", owners[fragment], "HEAD")
@@ -131,9 +131,10 @@ def _dependency_fragments(root: Path, base: str, branch: str, folder: Path) -> N
 def _fragment_step(root: Path, base: str, revision: str, grade: Path, branch: str) -> list[tuple[str, list[str]]]:
     """Return the changelog fragment step graded as CI's lint job grades a pull request.
 
-    The checker comes from the base tip, as the lint job runs the dev tip copy, and grades the head against a snapshot
-    of the merge base fragments, so fragments the base gained or lost since the branch point count as neither added
-    nor changed. The fragment is named after branch, else the branch the checkout pushes to.
+    The checker comes from the base tip, as the lint job runs the dev tip copy, and grades a snapshot of the committed
+    HEAD fragments, as the pull request checkout holds no untracked file, against a snapshot of the merge base
+    fragments, so fragments the base gained or lost since the branch point count as neither added nor changed. The
+    fragment is named after branch, else the branch the checkout pushes to.
     """
     if not _git(root, "ls-tree", base, FRAGMENT_GRADER):
         return []
@@ -150,8 +151,9 @@ def _fragment_step(root: Path, base: str, revision: str, grade: Path, branch: st
     grader = grade / "ci_changelog_fragments.py"
     grader.write_text(_git(root, "show", f"{base}:{FRAGMENT_GRADER}") + "\n")
     folder = _snapshot(root, revision, grade / "fragments-base", FRAGMENTS)
-    _dependency_fragments(root, base, branch, folder)
-    command = [sys.executable, "-I", str(grader), "--base", str(folder), "--head", str(root)]
+    head = _snapshot(root, "HEAD", grade / "fragments-head", FRAGMENTS)
+    _dependency_fragments(root, base, branch, folder, head)
+    command = [sys.executable, "-I", str(grader), "--base", str(folder), "--head", str(head)]
     return [(FRAGMENT_STEP, [*command, "--branch", branch])]
 
 
