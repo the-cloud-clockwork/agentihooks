@@ -5462,6 +5462,13 @@ helm template proof deploy/helm/agentihooks-swarm -f my-hives.yaml \
 No output means every worker hive in the release can schedule on any node. The chart's other components set their
 own affinity in their own values keys; a match the grep shows outside a `-worker-hive` Deployment is theirs.
 
+The swarm control pods take their own values: `ledger.priorityClassName`, `controller.priorityClassName`,
+`hub.priorityClassName`, `api.priorityClassName`, `redis.priorityClassName`, `githubWebhook.priorityClassName` and
+`hive.join.priorityClassName`. Each sets the `priorityClassName` of its component's pod and of no other, so a cluster
+can rank the ledger, the controller and the services beside them above CI runners. The same rules hold: the class must
+already exist, and empty, the default, leaves the pod without one. The auth Deployment, off by default behind
+`auth.enabled`, has no such value and always renders without a class.
+
 **Raising agents step by step.** Raise `maxAgents` on one hive at a time, so each step proves the new agents launch
 before the next one:
 

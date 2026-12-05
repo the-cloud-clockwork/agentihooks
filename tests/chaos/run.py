@@ -10,7 +10,7 @@ from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
 from scripts.hub import lease
 from scripts.swarm import readiness
-from tests.chaos import audit
+from tests.chaos import audit, hive
 from tests.chaos.hub import REACTOR
 from tests.chaos.journal import Journal, now_ms, read
 from tests.chaos.server import NatsServer
@@ -81,19 +81,7 @@ class Chaos:
         if self.offering and time.monotonic() >= self.next_offer:
             self.sequence += 1
             task = f"t{self.sequence:04d}"
-            self.unsent.append(
-                Envelope(
-                    id=readiness.offer_id(self.args.swarm, {"id": task, "claim_generation": 1}),
-                    type="task.ready",
-                    swarm=self.args.swarm,
-                    entity="task",
-                    key=task,
-                    version=1,
-                    time=now_ms(),
-                    author="chaos",
-                    data={"lane": LANE, "generation": 1},
-                )
-            )
+            self.unsent.append(hive.ready_offer(self.args.swarm, task, 1, now_ms()))
             self.next_offer = time.monotonic() + self.args.offer_s
         queue = self._bus().queue(readiness.queue_name(self.args.swarm, LANE), QueuePolicy())
         while self.unsent:
