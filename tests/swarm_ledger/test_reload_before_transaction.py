@@ -1,15 +1,20 @@
+import json
 import sqlite3
 import threading
 import types
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
+from unittest.mock import Mock
 
 import pytest
 
 from scripts.swarm_ledger import request_metrics
+from scripts.swarm_ledger.api import mutations
+from scripts.swarm_ledger.api.services import Services
 from scripts.swarm_ledger.ledger_locks import LedgerLock
 from scripts.swarm_ledger.repository import postgres, sqlite
 from tests.swarm_ledger.test_sqlite import CONTENT, chat, store
@@ -187,3 +192,53 @@ def test_preparation_does_not_hold_the_loading_lock_while_waiting_for_a_pool_slo
         state, rejected = writer.result(timeout=30)
     assert rejected == []
     assert state["chat"][0]["id"] == "m1"
+
+
+@pytest.mark.feature("ledger-reload-before-transaction")
+@pytest.mark.parametrize("kind", ["mutation", "current", "get_document", "encoded_view"])
+def test_api_and_reader_entry_wait_for_the_reload_before_starting_a_transaction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    repository = store(tmp_path)
+    repository.create("ledger", CONTENT)
+    repository.forget()
+    loading, release, begun = threading.Event(), threading.Event(), threading.Event()
+    original = sqlite.load
+
+    def blocked(connection: Any, slug: str) -> object:
+        loading.set()
+        assert release.wait(10)
+        return original(connection, slug)
+
+    def trace(statement: str) -> None:
+        if loading.is_set() and statement in (sqlite.BEGIN, sqlite.BEGIN_IMMEDIATE):
+            begun.set()
+
+    operations = [chat(1)]
+    services = cast(Services, types.SimpleNamespace(repository=repository))
+    monkeypatch.setattr(mutations, "checked", Mock(return_value=({"ops": operations}, operations)))
+    monkeypatch.setattr(mutations, "gated", Mock(return_value=(None, None)))
+    monkeypatch.setattr(mutations, "published", Mock())
+    actions: dict[str, Callable[[], Any]] = {
+        "mutation": partial(mutations.apply, services, "ledger", "", {"ops": operations}),
+        "current": partial(repository.current, "ledger"),
+        "get_document": partial(repository.get_document, "ledger"),
+        "encoded_view": partial(repository.encoded_view, "ledger", json.dumps),
+    }
+    monkeypatch.setattr(sqlite, "load", blocked)
+    monkeypatch.setattr(repository, "trace", trace)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        reader = pool.submit(repository.export_document, "ledger")
+        assert loading.wait(10)
+        pending = pool.submit(actions[kind])
+        try:
+            assert not begun.wait(0.3)
+        finally:
+            release.set()
+        reader.result(timeout=10)
+        result = pending.result(timeout=10)
+    assert begun.is_set()
+    if kind == "mutation":
+        assert result["applied"] == ["m1"]
+    else:
+        assert result is not None
