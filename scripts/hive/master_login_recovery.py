@@ -2,7 +2,8 @@ import threading
 import time
 from collections.abc import Mapping
 
-from scripts import master_claude_login, openbao_kv
+from scripts import master_claude_login
+from scripts.openbao_kv import from_env
 
 RETRY_SECONDS = 60.0
 CACHE_SECONDS = 300.0
@@ -12,8 +13,8 @@ _snapshot: tuple[float, dict[int, str]] = (0.0, {})
 def refresh(environ: Mapping[str, str]) -> None:
     global _snapshot
 
-    offered = {}
-    bao = openbao_kv.from_env(environ)
+    offered = dict[int, str]()
+    bao = from_env(environ)
     if bao is not None and not master_claude_login.unusable():
         for number in master_claude_login.numbers():
             copy = master_claude_login.stored(bao, number)
@@ -34,7 +35,7 @@ def start(
     now = time.monotonic() if now is None else now
     if worker is not None and worker.is_alive():
         return worker, attempted_at
-    if now - attempted_at < RETRY_SECONDS or master_claude_login.unusable() or openbao_kv.from_env(environ) is None:
+    if now - attempted_at < RETRY_SECONDS or master_claude_login.unusable() or from_env(environ) is None:
         return worker, attempted_at
     worker = threading.Thread(target=refresh, args=(environ,), daemon=True)
     worker.start()
