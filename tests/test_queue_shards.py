@@ -801,6 +801,47 @@ def test_the_queue_planner_splits_with_the_workers_a_queue_shard_runs(
     assert {used for used, _ in priced} == {workers}
 
 
+@pytest.mark.feature("queue-shards-test-step-margin")
+@pytest.mark.parametrize("total_seconds", [15245.9, 15952.0, 18077.4])
+def test_recorded_queue_workloads_fit_the_existing_runner_pool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, total_seconds: float
+) -> None:
+    from tests.queue_shards import STEP_SECONDS, matrix
+
+    path = tmp_path / "tests/test_recorded.py"
+    path.parent.mkdir()
+    path.write_text("")
+    measured = {f"tests/test_recorded.py::test_{index}": total_seconds / 4000 for index in range(4000)}
+    priced = _priced_partitions(monkeypatch)
+
+    planned = matrix(tmp_path, {"3.12": measured}, {"3.12": 24}, cpu_request=1.85)
+
+    assert STEP_SECONDS == 720
+    assert len(planned) == 24
+    assert planned[0]["predicted_seconds"] < 600
+    assert {workers for workers, _ in priced} == {2}
+
+
+@pytest.mark.feature("queue-shards-test-step-margin")
+@pytest.mark.parametrize(
+    ("total_seconds", "expected_shards"), [(15245.9, 24), (15952.0, 24), (18077.4, 24), (100.0, 12)]
+)
+def test_recorded_queue_workloads_add_capacity_for_runner_variation(
+    tmp_path: Path, total_seconds: float, expected_shards: int
+) -> None:
+    from tests.queue_shards import matrix
+
+    path = tmp_path / "tests/test_recorded.py"
+    path.parent.mkdir()
+    path.write_text("")
+    measured = {f"tests/test_recorded.py::test_{index}": total_seconds / 4000 for index in range(4000)}
+
+    planned = matrix(tmp_path, {"3.12": measured}, cpu_request=1.85)
+
+    assert len(planned) == expected_shards
+    assert {entry["total"] for entry in planned} == {expected_shards}
+
+
 @pytest.mark.feature("queue-shards-balance-wall-seconds")
 @pytest.mark.parametrize(
     ("queue_shards", "shards"),
