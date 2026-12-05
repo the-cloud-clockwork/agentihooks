@@ -57,7 +57,7 @@ def test_the_post_step_hands_the_poster_a_minted_lab_app_token_and_never_the_wor
     steps = workflow()["jobs"]["post"]["steps"]
     mint, post = steps[-2], steps[-1]
     assert steps[0]["with"] == {"persist-credentials": False}
-    assert mint.get("id") == "lab-app"
+    assert mint.get("id") == "app-token"
     assert mint.get("uses") == "actions/create-github-app-token@v3.2.0"
     assert mint.get("with") == {
         "client-id": "${{ secrets.TCC_CI_CLIENT_ID }}",
@@ -67,7 +67,7 @@ def test_the_post_step_hands_the_poster_a_minted_lab_app_token_and_never_the_wor
         "permission-checks": "write",
     }
     assert post["run"] == "python -m scripts.ci_lab.checks"
-    assert post["env"] == {"LAB_APP_TOKEN": "${{ steps.lab-app.outputs.token }}"}
+    assert post["env"] == {"LAB_APP_TOKEN": "${{ steps.app-token.outputs.token }}"}
     text = (ROOT / ".github/workflows/lab-check.yml").read_text()
     assert "github.token" not in text
     assert "GITHUB_TOKEN" not in text

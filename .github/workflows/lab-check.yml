@@ -32,7 +32,7 @@ jobs:
       - name: Install the check poster dependencies
         run: python -m pip install --quiet --constraint .github/test-requirements.lock requests==2.34.2 PyJWT==2.15.1 jsonschema==4.26.0 PyYAML==6.0.3 orjson==3.13.0
       - name: Mint a lab App token with checks write
-        id: lab-app
+        id: app-token
         uses: actions/create-github-app-token@v3.2.0
         with:
           client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
@@ -42,5 +42,5 @@ jobs:
           permission-checks: write
       - name: Post the lab check run the dispatch carries
         env:
-          LAB_APP_TOKEN: ${{ steps.lab-app.outputs.token }}
+          LAB_APP_TOKEN: ${{ steps.app-token.outputs.token }}
         run: python -m scripts.ci_lab.checks
