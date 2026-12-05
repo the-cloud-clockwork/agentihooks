@@ -12,7 +12,7 @@ import pytest
 from scripts import ci_prepush
 from scripts.ci_prepush import tracked
 from scripts.gates import push_stop
-from tests.gates.test_push_stop import FLOOR_S, RESERVE_S, git, install_gate
+from tests.gates.test_push_stop import FLOOR_S, RESERVE_S, git, gone, install_gate
 from tests.gates.test_push_stop import rig as rig
 
 
@@ -86,8 +86,8 @@ def test_a_second_stop_observes_the_same_running_gate(monkeypatch: pytest.Monkey
 def controlled_gate(rig: Any) -> tuple[Path, Path, Path]:
     release, started = rig.root / "release", rig.root / "started"
     stage = (
-        "from pathlib import Path\nimport time\n"
-        f"Path({str(started)!r}).touch()\n"
+        "from pathlib import Path\nimport os\nimport time\n"
+        f"Path({str(started)!r}).write_text(str(os.getpid()))\n"
         f"while not Path({str(release)!r}).exists():\n    time.sleep(0.01)\n"
     )
     source = str(Path(ci_prepush.__file__).resolve())
@@ -111,6 +111,21 @@ def until_finished(root: Path) -> None:
     while len(state.read_text().split()) < 3 and time.monotonic() < deadline:
         time.sleep(0.01)
     assert len(state.read_text().split()) == 3
+
+
+def stage_pid(started: Path) -> int:
+    until_exists(started)
+    deadline = time.monotonic() + 10
+    while not started.read_text() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return int(started.read_text())
+
+
+def until_lines(log: Path, count: int) -> None:
+    deadline = time.monotonic() + 10
+    while len(log.read_text().splitlines()) < count and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert len(log.read_text().splitlines()) == count
 
 
 @pytest.mark.feature("prepush-stop-tracked-run")
@@ -162,6 +177,59 @@ def test_a_new_commit_invalidates_a_running_or_finished_run(
             until_finished(rig.tree)
             assert not ci_prepush.passed(rig.tree)
         assert rig.remote_head() == ""
+        monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", 10)
+        assert rig.stop().allowed
+        assert rig.remote_head() == head
+        assert len(log.read_text().splitlines()) == 2
+    finally:
+        release.touch()
+        until_finished(rig.tree)
+
+
+@pytest.mark.feature("prepush-stop-stale-commit-run")
+def test_a_stop_on_the_same_commit_keeps_its_running_gate(monkeypatch: pytest.MonkeyPatch, rig: Any) -> None:
+    rig.ledger.task["pr_url"] = "https://github.com/o/r/pull/7"
+    release, started, log = controlled_gate(rig)
+    monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", RESERVE_S + FLOOR_S)
+    try:
+        rig.ticks[:] = [0.0]
+        assert not rig.stop(started=0.0).allowed
+        stage = stage_pid(started)
+        rig.ticks[:] = [0.0]
+        assert not rig.stop(started=0.0).allowed
+        assert not gone(stage)
+        assert len(log.read_text().splitlines()) == 1
+        release.touch()
+        until_finished(rig.tree)
+        assert ci_prepush.passed(rig.tree)
+    finally:
+        release.touch()
+        until_finished(rig.tree)
+
+
+@pytest.mark.feature("prepush-stop-stale-commit-run")
+def test_a_stop_on_a_new_commit_stops_the_older_run_and_grades_the_new_commit(
+    monkeypatch: pytest.MonkeyPatch, rig: Any
+) -> None:
+    rig.ledger.task["pr_url"] = "https://github.com/o/r/pull/7"
+    release, started, log = controlled_gate(rig)
+    state = ci_prepush.stamp_path(rig.tree).with_name("ci_prepush.run")
+    monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", RESERVE_S + FLOOR_S)
+    try:
+        rig.ticks[:] = [0.0]
+        assert not rig.stop(started=0.0).allowed
+        older = stage_pid(started)
+        started.unlink()
+        head = rig.commit("later")
+        rig.ticks[:] = [0.0]
+        assert not rig.stop(started=0.0).allowed
+        assert state.read_text().split() == [head]
+        assert gone(older)
+        assert not gone(stage_pid(started))
+        until_lines(log, 2)
+        release.touch()
+        until_finished(rig.tree)
+        assert ci_prepush.passed(rig.tree)
         monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", 10)
         assert rig.stop().allowed
         assert rig.remote_head() == head

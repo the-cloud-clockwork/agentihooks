@@ -1,0 +1,11 @@
+{
+  "id": "prepush-stop-stale-commit-run",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-stop-stale-commit-run",
+  "behaviour": "A Stop on a new commit stops the older commit's tracked prepush run and starts grading the new commit in the same call, while a Stop on the same commit keeps its running gate.",
+  "seam": "scripts.ci_prepush.tracked.observe",
+  "tests": [
+    "tests/gates/test_prepush_tracked.py::test_a_stop_on_the_same_commit_keeps_its_running_gate",
+    "tests/gates/test_prepush_tracked.py::test_a_stop_on_a_new_commit_stops_the_older_run_and_grades_the_new_commit"
+  ]
+}
