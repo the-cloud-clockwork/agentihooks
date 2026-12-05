@@ -161,7 +161,7 @@ class Timing:
             or self.value(ast.Call(func=clock, args=[], keywords=[]), function)
         ):
             return False
-        return any(
+        return not self.uses_pool(function) or any(
             ast.dump(node.value) == ast.dump(clock)
             for node in ast.walk(function)
             if isinstance(node, ast.Assign)
@@ -188,7 +188,6 @@ class Timing:
             isinstance(node, ast.Attribute)
             and isinstance(node.value, ast.Attribute)
             and qualified(node).endswith(".deadline.remaining")
-            and self.uses_pool(function)
         ):
             return 0 if self.injected(node.value.value, function) else 2
         if isinstance(node, ast.BinOp):
