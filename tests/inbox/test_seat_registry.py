@@ -149,6 +149,21 @@ def test_agent_seats_leave_out_matches_the_full_read_and_held_seats_its_seat_set
     assert seats.held_seats("nobody") == set()
 
 
+@pytest.mark.feature("exits-sweep-unsettled-records")
+def test_agent_seats_skips_a_listed_name_without_a_record(seats: SeatRegistry) -> None:
+    from scripts.swarm.naming import NameRegistry
+
+    names = NameRegistry(seats.redis)
+    code = names.mint_code("rig", "rig", "/repo")
+    minted = names.next("rig", "eng", at=1)
+    lost = f"engineer@{code}-0009"
+    seats.redis.rpush(NameRegistry.key("names", code), lost)
+    seats.occupy("eng-1@rig", minted, at=1)
+    seats.occupy("eng-2@rig", lost, at=2)
+    assert seats.agent_seats("rig") == [(minted, "eng-1@rig")]
+    assert seats.agent_seats("rig", {minted}) == []
+
+
 def test_exits_reads_every_recorded_exit_at_once(seats, monkeypatch):
     seats.record_exit("rig-eng-1", "eng-1@rig", "exited")
     mget = seats.redis.mget

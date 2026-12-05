@@ -126,7 +126,7 @@ class SeatRegistry:
         """Each agent name of the swarm that holds a seat pointer, with that seat; a name in leave_out is dropped
         before its alias, record or pointer is read."""
         old = [name for name in self._legacy_names(slug) if name not in leave_out]
-        named = [row["name"] for row in naming.NameRegistry(self.redis).names(slug, leave_out)]
+        named = [row["name"] for row in naming.NameRegistry(self.redis).names(slug, leave_out) if row]
         seats = self._known_seats(old + named)
         legacy = [(name, seat) for name, seat in zip(old, seats[: len(old)]) if seat]
         seated = [(name, seat) for name, seat in zip(named, seats[len(old) :]) if seat]
