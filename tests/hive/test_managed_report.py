@@ -1,37 +1,86 @@
 import json
-from dataclasses import replace
+from dataclasses import asdict, replace
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
 
-from scripts.codex_session.binding import CONNECTED
+from scripts.codex_session.binding import CONNECTED, RECORDS, BindingStore, TransportRecord
 from scripts.hive import daemon, reports
 from scripts.swarm import live_binding
-from tests.swarm.test_managed_lifecycle import SLUG
-from tests.swarm.test_managed_lifecycle import rig as rig
+from scripts.swarm.store import APP_SERVER_TRANSPORT, AgentRecord, RedisStore, SwarmConfig
+
+SLUG = "fixture"
 
 pytestmark = pytest.mark.feature("hive-departed-managed-name-recovery")
 
 
 @pytest.fixture
-def member(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+def member(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    import fakeredis
+
+    from scripts import terminate_agent
+    from scripts.codex_session import protocol, supervisor
     from scripts.hive import registry
-    from scripts.swarm import commands
+    from scripts.swarm import commands, runtime
     from scripts.swarm_v2.runtime import process
 
     monkeypatch.setattr("socket.gethostname", lambda: "current-pod")
     monkeypatch.setattr(commands, "hive_id", lambda: "owning-hive")
     monkeypatch.setattr(daemon.time, "time", lambda: 1300)
     monkeypatch.setattr(process, "started_ms", lambda: 900_001)
-    rig.members = {"current-pod": {"heartbeat_at": 1_000_000}}
-    monkeypatch.setattr(registry, "show", lambda *args: {"members": rig.members})
-    rig.agent = replace(rig.agent, hive="owning-hive", started_at=900_000, launched_at=900_000)
-    rig.store.put_agent(SLUG, rig.agent)
-    rig.record = replace(rig.record, state=CONNECTED, host_id="departed-pod")
-    rig.bindings.put(SLUG, rig.record)
-    return rig
+    members = {"current-pod": {"heartbeat_at": 1_300_000}}
+    monkeypatch.setattr(registry, "show", lambda *args: {"members": members})
+    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store.create(SwarmConfig(SLUG, "agentihooks", 1, 0))
+    agent = store.start_execution(
+        SLUG,
+        AgentRecord(
+            store.next_name(SLUG, "eng"),
+            "eng",
+            "task",
+            hive="owning-hive",
+            harness="codex",
+            seat=f"eng-1@{SLUG}",
+            transport=APP_SERVER_TRANSPORT,
+            started_at=900_000,
+            launched_at=900_000,
+        ),
+    )
+    bindings = BindingStore(store)
+    record = bindings.reserve(
+        SLUG,
+        TransportRecord(
+            agent.execution_id,
+            agent.generation,
+            agent.seat,
+            agent.name,
+            agent.task,
+            "unix:///run/managed/server.sock",
+            state=CONNECTED,
+            host_id="departed-pod",
+            server_pid=123,
+            server_start_identity=456,
+            thread_id="thread",
+        ),
+    )
+    connection = Mock()
+    connection.request.return_value = {"thread": {"id": "thread", "turns": []}}
+    monkeypatch.setattr(protocol, "connect", Mock(return_value=(connection, {})))
+    monkeypatch.setattr(supervisor, "start_time", lambda pid: 456 if pid == 123 else None)
+    monkeypatch.setattr(runtime, "connect", lambda: store)
+    monkeypatch.setattr(terminate_agent, "sessions", lambda: [])
+    monkeypatch.setattr(live_binding, "read", Mock(return_value={"process": True}))
+    monkeypatch.setattr("scripts.herdr_panes.load", lambda environ: [])
+    return SimpleNamespace(
+        store=store,
+        agent=agent,
+        bindings=bindings,
+        record=record,
+        members=members,
+        runner=runtime.HerdrRuntime(herdr=Mock()),
+    )
 
 
 @pytest.mark.parametrize(
@@ -54,16 +103,12 @@ def test_only_a_validated_departed_member_of_this_hive_loses_its_live_name(
     valid: bool,
     kept: bool,
 ) -> None:
-    member.agent = replace(member.agent, hive=hive)
-    member.store.put_agent(SLUG, member.agent)
     member.members.clear()
     member.members.update({name: {"heartbeat_at": 1_000_000} for name in members})
-    member.bindings.put(
-        SLUG,
-        replace(member.record, host_id=host, execution_generation=member.agent.generation + int(not valid)),
-    )
+    record = replace(member.record, host_id=host, execution_generation=member.agent.generation + int(not valid))
+    member.store.redis.hset(member.store.key(SLUG, RECORDS), record.execution_id, json.dumps(asdict(record)))
 
-    report = daemon.execution_report(member.store.redis, "owning-hive", member.runner)
+    report = daemon.execution_report(member.store.redis, hive, member.runner)
 
     assert (member.agent.name in report["names"]) is kept
     assert live_binding.server_alive(member.bindings.get(SLUG, member.agent.execution_id)) is not False
