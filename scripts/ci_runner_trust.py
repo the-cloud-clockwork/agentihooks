@@ -538,7 +538,7 @@ def _refusal(source: Source, pool: str, api: Api, actors: Collection[str]) -> st
 
 
 def admit(source: Source, pool: str, api: Api, actors: Collection[str]) -> Admission:
-    refusal = _refusal(source, pool, _budgeted(api), actors)
+    refusal = None if pool else _refusal(source, pool, _budgeted(api), actors)
     if refusal:
         return Admission(HOSTED, source.repository, source.sha, refusal)
     runner = CLASS_POOLS[pool]
