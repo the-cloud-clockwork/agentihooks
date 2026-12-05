@@ -1988,11 +1988,14 @@ GitHub's check run text limit, counted as the characters it takes in the JSON bo
 and its failed unit log tails at most half of that, because GitHub refuses a dispatch body of 64 KB
 or more and a full limit listing of a large grade, or log tails full of escaped characters, passes
 it. The `Lab check` workflow
-(`.github/workflows/lab-check.yml`) runs on that dispatch with `checks: write` and `contents: read`
-and runs `python -m scripts.ci_lab.checks`. That entry reads the dispatch from the event file,
-refuses a head that is not a full sha, a name outside `lab/` and `lab-shadow/` and a bad status or
-conclusion, and posts with the workflow token. `Checks` takes `GITHUB_TOKEN` whenever
-`GITHUB_ACTIONS` is `true` and keeps the App token everywhere else. The post is an upsert: it lists
+(`.github/workflows/lab-check.yml`) runs on that dispatch with `contents: read`, mints an installation
+token of the tcc-main-ci App, the lab App whose slug `AGENTIHOOKS_LAB_APP` names for the lab verdict,
+for its own repository with checks write only, and runs `python -m scripts.ci_lab.checks` with that
+token as `LAB_APP_TOKEN`. That entry reads the dispatch from the event file, refuses a head that is
+not a full sha, a name outside `lab/` and `lab-shadow/` and a bad status or conclusion, and posts as
+the lab App, so the lab verdict counts the relayed run; the workflow token never reaches it.
+`Checks` takes `LAB_APP_TOKEN` whenever it is set, else `GITHUB_TOKEN` whenever `GITHUB_ACTIONS` is
+`true`, and keeps the App token everywhere else. The post is an upsert: it lists
 the head's check runs of that name and advances the one whose external id is `lab:<sha>`, else
 creates it, stamping a completed run with its completed time. Every dispatch and every rerun for one
 head and name therefore leaves one check run, and the workflow's concurrency group per head sha
