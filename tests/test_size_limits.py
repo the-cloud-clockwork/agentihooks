@@ -494,5 +494,6 @@ def test_size_refuses_a_dev_without_its_grader(tmp_path):
 
 @pytest.mark.feature("merge-queue-grades-size-limits-on-the-combined-tree")
 def test_the_checked_out_tree_holds_the_size_limits() -> None:
-    recorded = size_limits.load(_ROOT)
-    assert size_limits.grade(recorded or {}, size_limits.measure(_ROOT), recorded) == []
+    tree = _ROOT.parent if _ROOT.name == "mutants" else _ROOT
+    recorded = size_limits.load(tree)
+    assert size_limits.grade(recorded or {}, size_limits.measure(tree), recorded) == []
