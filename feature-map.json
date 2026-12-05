@@ -7437,13 +7437,14 @@
     {
       "id": "inbox-close-outcomes",
       "origin": "inventory",
-      "behaviour": "Closing an item needs an outcome naming where the work went, a reply answers the sender and closes the item done, and history keeps every transition.",
+      "behaviour": "Closing an item needs an outcome naming where the work went, a reply answers the sender and closes the item done, a reply to a ledger or doctor timer notice closes it done with no address check, and history keeps every transition.",
       "seam": "agentihooks msg close and msg reply over the inbox store",
       "tests": [
         "tests/inbox/test_store.py::test_closing_without_a_reason_is_refused",
         "tests/inbox/test_store.py::test_handoff_and_blocked_need_their_detail",
         "tests/inbox/test_store.py::test_reply_goes_to_the_sender_and_closes_the_original_done",
-        "tests/inbox/test_store.py::test_history_keeps_every_transition_in_order"
+        "tests/inbox/test_store.py::test_history_keeps_every_transition_in_order",
+        "tests/inbox/test_cli.py::test_a_reply_to_a_ledger_or_doctor_timer_notice_closes_it_without_an_address_check"
       ]
     },
     {
@@ -7458,12 +7459,14 @@
     {
       "id": "inbox-addresses",
       "origin": "inventory",
-      "behaviour": "A message to an unregistered address is refused, names the sender's swarm addresses and stores nothing; names, seats, the operator and session ids are accepted.",
+      "behaviour": "A message to an unregistered address is refused, names the sender's swarm addresses from its names and its seat set without a keyspace scan, and stores nothing; names, seats, the operator and session ids are accepted.",
       "seam": "The inbox address check",
       "tests": [
         "tests/inbox/test_addresses.py::test_unknown_destination_is_refused_with_sender_swarm_addresses_and_nothing_stored",
         "tests/inbox/test_addresses.py::test_real_names_seats_operator_and_session_ids_still_accept_messages",
-        "tests/inbox/test_addresses.py::test_the_valid_address_list_is_unchanged_for_a_fixed_store"
+        "tests/inbox/test_addresses.py::test_the_valid_address_list_is_unchanged_for_a_fixed_store",
+        "tests/inbox/test_addresses.py::test_an_unknown_address_check_issues_no_scan_and_the_same_redis_calls_at_any_keyspace_size",
+        "tests/inbox/test_seat_registry.py::test_occupy_indexes_each_seat_under_its_own_swarm"
       ]
     },
     {

@@ -189,6 +189,12 @@ class SeatRegistry:
         agents = sorted(f"{PREFIX}-of:{name}" for name in self.agent_names(slug))
         return sorted(keys) + agents + [f"{key}:exit" for key in agents if self.redis.exists(f"{key}:exit")]
 
+    def seat_index(self, slug: str) -> str:
+        raise NotImplementedError
+
+    def swarm_seats(self, slug: str) -> list[str]:
+        raise NotImplementedError
+
 
 def _learned_cap() -> int:
     try:
