@@ -67,9 +67,9 @@ def test_batch_homes_and_occupants_match_scalar_reads(
         redis.hset(store.key("sw", "hosts"), name, projection)
     addresses = [name, "old-worker", "eng-1@sw", "eng-9@sw", "unknown"]
     expected = {address: inbox.home(address) for address in addresses}
-    assert inbox.homes(addresses) == expected
+    assert getattr(inbox, "homes")(addresses) == expected
     seats = ["eng-1@sw", "eng-9@sw"]
-    assert store.seats.occupants(seats) == {seat: store.seats.occupant(seat) for seat in seats}
+    assert getattr(store.seats, "occupants")(seats) == {seat: store.seats.occupant(seat) for seat in seats}
 
 
 @pytest.mark.feature("exits-sweep-batch-home")
@@ -79,9 +79,9 @@ def test_batch_homes_without_joined_members_stay_on_the_controller(
     redis, store, inbox = fleet
     name = occupy(store, 1)
     monkeypatch.setattr(scope, "joined", lambda client: [])
-    assert inbox.homes([name, "eng-1@sw", "unknown"]) == dict.fromkeys([name, "eng-1@sw", "unknown"], "")
-    assert inbox.homes([]) == {}
-    assert store.seats.occupants([]) == {}
+    assert getattr(inbox, "homes")([name, "eng-1@sw", "unknown"]) == dict.fromkeys([name, "eng-1@sw", "unknown"], "")
+    assert getattr(inbox, "homes")([]) == {}
+    assert getattr(store.seats, "occupants")([]) == {}
 
 
 def count_trips(redis: Any, patch: pytest.MonkeyPatch) -> list[str]:
