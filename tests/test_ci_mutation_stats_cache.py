@@ -1600,7 +1600,7 @@ def test_a_measured_record_parses_each_closure_source_once(
                 "tests": {},
                 "durations": {node: 1},
                 "cpu": 1,
-                "dependencies": {node: ["scripts/helper.py"] if route == "measured" else []},
+                **({"dependencies": {node: ["scripts/helper.py"]}} if route == "measured" else {}),
                 "files": chosen,
                 "modules": [*chosen, "scripts/helper.py"],
             }
