@@ -6,7 +6,6 @@ from importlib import import_module
 from pathlib import Path
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.hive import auth, scope
@@ -33,6 +32,8 @@ def outage_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _swarm() -> RedisStore:
+    import fakeredis
+
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     store.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     return store
