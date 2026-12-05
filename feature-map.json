@@ -2,6 +2,18 @@
   "fragments": true,
   "features": [
     {
+      "id": "required-gate-current-lab-verdicts",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-verdict-stale-outputs",
+      "behaviour": "The required pull request gate grades current trusted lab checks for the exact head while retaining original job failures.",
+      "seam": "The Tests workflow required aggregation over recorded job results and exact head lab check responses",
+      "tests": [
+        "tests/test_ci_lab_verdict_refresh.py::test_required_gate_uses_late_green_checks_after_the_reader_timed_out",
+        "tests/test_ci_lab_verdict_refresh.py::test_required_gate_refuses_current_checks_despite_captured_success",
+        "tests/test_ci_lab_verdict_refresh.py::test_current_green_checks_preserve_other_gate_failures"
+      ]
+    },
+    {
       "id": "swarm-stacked-claim-real-branch",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-stacked-claim-real-branch",
