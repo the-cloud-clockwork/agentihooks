@@ -109,7 +109,7 @@ def test_track_outages_judges_owners_without_reading_the_whole_fencing_document(
     assert resume.recovery_pending(store, "sw", agent)
     assert ("claims",) in asked
     assert all("archive" not in names for names in asked)
-    assert resume._recovery_identity(store, "sw", agent) == [
+    assert resume._recovery_identity(agent, fencing.read_claims(store, "sw")) == [
         agent.task,
         agent.seat,
         agent.execution_id,

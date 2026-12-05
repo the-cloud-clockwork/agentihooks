@@ -53,6 +53,9 @@
    "hive-roll",
    "running"
   ],
+  "recover outages": [
+   "running"
+  ],
   "review pass": [
    "running"
   ],
@@ -70,6 +73,9 @@
    "thin-accepted"
   ],
   "tick master": [
+   "running"
+  ],
+  "track outages": [
    "running"
   ],
   "view wait": [
@@ -144,7 +150,6 @@
   "quota notice",
   "reboot pass",
   "recover master",
-  "recover outages",
   "refresh job",
   "release alert",
   "retire idle master",
@@ -160,7 +165,6 @@
   "strays",
   "tick view",
   "time left",
-  "track outages",
   "urgent hold",
   "verification notices",
   "verify",

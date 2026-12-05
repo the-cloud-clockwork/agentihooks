@@ -401,7 +401,14 @@ STEPS = (
     CallStep("exits sweep", "observe", partial(_run, step_exits_sweep)),
     CallStep("master start watch", "observe", partial(_run, step_master_start_watch), CONFIGURED, CONFIG),
     CallStep("launch checks", "observe", partial(_run, step_launch_checks), LISTED, pass_domains("rows", "doc")),
-    CallStep("track outages", "observe", partial(_run, step_track_outages), LISTED, ROWS),
+    CallStep(
+        "track outages",
+        "observe",
+        partial(_run, step_track_outages),
+        LISTED,
+        ROWS,
+        feature="swarm-tick-observe-track-outages",
+    ),
     CallStep("verify", "observe", partial(_run, step_verify), LISTED, ROWS),
 )
 
