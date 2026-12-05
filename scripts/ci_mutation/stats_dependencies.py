@@ -106,6 +106,27 @@ def resource_reads(result: dict[str, Any]) -> list[str] | None:
     return sorted(found)
 
 
+def read_failures(reasons: object, complete: bool, valid: bool) -> set[tuple[str, str]]:
+    failures = set[tuple[str, str]]()
+    if not valid:
+        failures.add(("invalid-files", ""))
+    if not complete:
+        for reason in cast(list[Any], reasons) if isinstance(reasons, list) else []:
+            if (
+                isinstance(reason, list)
+                and len(cast(list[Any], reason)) == 3
+                and isinstance(reason[0], str)
+                and isinstance(reason[1], str)
+            ):
+                if reason[0] != "importlib":
+                    failures.add((reason[0], reason[1]))
+            else:
+                failures.add(("invalid-reasons", ""))
+        if not failures:
+            failures.add(("unknown-escape", ""))
+    return failures
+
+
 def measured_resource_reads(
     folder: Path, nodeids: list[str], tracked: set[str]
 ) -> tuple[dict[str, list[str] | None], dict[str, list[str]]]:
@@ -135,24 +156,7 @@ def measured_resource_reads(
             valid = isinstance(files, list) and all(isinstance(name, str) for name in cast(list[Any], files))
             paths = {name for name in cast(list[str], files) if name in tracked} if valid else set[str]()
             observed.setdefault(node, set[str]()).update(paths)
-            failures = set[tuple[str, str]]()
-            if not valid:
-                failures.add(("invalid-files", ""))
-            if not complete:
-                for reason in cast(list[Any], reasons) if isinstance(reasons, list) else []:
-                    if (
-                        isinstance(reason, list)
-                        and len(cast(list[Any], reason)) == 3
-                        and isinstance(reason[0], str)
-                        and isinstance(reason[1], str)
-                    ):
-                        if reason[0] != "importlib":
-                            failures.add((reason[0], reason[1]))
-                    else:
-                        failures.add(("invalid-reasons", ""))
-                if not failures:
-                    failures.add(("unknown-escape", ""))
-            for failure in failures:
+            for failure in read_failures(reasons, complete, valid):
                 incomplete.setdefault(failure, set[str]()).add(node)
             if not complete or not valid:
                 found[node] = None
