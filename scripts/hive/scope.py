@@ -5,7 +5,7 @@ import os
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from scripts.hive import registry
 from scripts.swarm.keyspace import ROOT
@@ -45,6 +45,33 @@ def host(redis: "Redis", slug: str, name: str) -> str:
     if placed is None:
         placed = store.execution_registry.hive(slug, name)
     return placed if placed in hosts else ""
+
+
+def host_many(redis: Any, slug: str, names: list[str]) -> dict[str, str]:
+    from scripts.swarm import fencing
+    from scripts.swarm.store import RedisStore
+
+    if not names:
+        return {}
+    hosts = joined(redis)
+    if not hosts:
+        return dict.fromkeys(names, "")
+    store = RedisStore(redis)
+    placed = (
+        dict(zip(names, redis.hmget(store.key(slug, "hosts"), names)))
+        if os.getenv("SWARM_HOST_PROJECTION_ENABLED", "true").strip().lower() not in {"false", "0", "no", "off"}
+        else dict.fromkeys(names)
+    )
+    missing = [name for name in names if placed[name] is None]
+    if missing:
+        listed = store.listed(slug)
+        loaded = fencing.records(store, slug).sections(slug, ("by-name", "executions"))
+        for name in missing:
+            head = loaded["by-name"].get(name)
+            row = loaded["executions"].get(cast(str, head.value)) if head is not None else None
+            hive = cast(dict[str, Any], row.value).get("hive") if row is not None and name in listed else None
+            placed[name] = hive if isinstance(hive, str) else ""
+    return {name: world if world in hosts else "" for name, world in placed.items()}
 
 
 def joined(redis: "Redis") -> list[str]:

@@ -59,6 +59,9 @@
   "seat alarm": [
    "running"
   ],
+  "session models": [
+   "running"
+  ],
   "status publish": [
    "running"
   ],
@@ -149,7 +152,6 @@
   "release alert",
   "retire idle master",
   "run window",
-  "session models",
   "settle",
   "size pass",
   "sleeping",

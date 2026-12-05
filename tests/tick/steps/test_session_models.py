@@ -29,7 +29,8 @@ def _join(redis: Any, member: str) -> None:
 def _agent(store: RedisStore, hive: str = "m1") -> str:
     name = store.next_name("fixture", "eng")
     store.start_execution(
-        "fixture", AgentRecord(
+        "fixture",
+        AgentRecord(
             name,
             "eng",
             "task",
@@ -38,7 +39,7 @@ def _agent(store: RedisStore, hive: str = "m1") -> str:
             started_at=1,
             hive=hive,
             seat=f"eng-{name.rsplit('-', 1)[-1]}@fixture",
-        )
+        ),
     )
     return name
 
