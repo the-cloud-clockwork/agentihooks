@@ -8,6 +8,7 @@
     "tests/test_ci_prepush.py::test_run_refuses_a_branch_whose_open_pull_request_adds_no_fragment_of_its_own",
     "tests/test_ci_prepush.py::test_run_passes_a_branch_whose_open_pull_request_adds_its_own_fragment",
     "tests/test_ci_prepush.py::test_run_passes_a_branch_without_a_fragment_before_its_pull_request_opens_or_when_github_cannot_answer",
-    "tests/test_ci_prepush.py::test_run_asked_to_require_the_fragment_reads_no_pull_request"
+    "tests/test_ci_prepush.py::test_run_asked_to_require_the_fragment_reads_no_pull_request",
+    "tests/test_ci_prepush.py::test_run_reads_no_pull_request_for_a_remote_outside_github"
   ]
 }

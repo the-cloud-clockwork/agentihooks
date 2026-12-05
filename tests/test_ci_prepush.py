@@ -961,6 +961,21 @@ def test_run_asked_to_require_the_fragment_reads_no_pull_request(
     )
 
 
+@pytest.mark.feature("prepush-changelog-fragment-required-on-open-pull-request")
+def test_run_reads_no_pull_request_for_a_remote_outside_github(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    _fragments(repo)
+    _git(repo, "remote", "add", "origin", "https://gitlab.com/the-cloud-clockwork/agentihooks.git")
+    _commit(repo, {"README.md": "No fragment yet.\n"}, "change")
+    reads = _pull_requests(monkeypatch, [PULL])
+
+    assert ci_prepush.run(repo, "base", _check_fragments) == 0
+
+    assert reads == []
+    assert "ci_prepush: changelog fragments\nChangelog fragments: 0 added, 0 problems\n" in capfd.readouterr().out
+
+
 def test_snapshot_stops_when_the_revision_cannot_be_read(repo: Path, tmp_path: Path) -> None:
     with pytest.raises(subprocess.CalledProcessError) as raised:
         ci_prepush._snapshot(repo, "no-such-revision", tmp_path / "snapshot")

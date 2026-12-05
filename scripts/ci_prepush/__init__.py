@@ -117,7 +117,8 @@ def _pull_request_open(root: Path, branch: str) -> bool:
     repository = publish_queue.github(_git(root, "ls-remote", "--get-url", "origin"))
     if repository is None:
         return False
-    variables = {"owner": repository[0], "name": repository[1], "branch": branch}
+    owner, name = repository
+    variables = {"owner": owner, "name": name, "branch": branch}
     try:
         data = merge_queue.graphql(publish_queue.QUERY, variables, timeout=PULL_READ_TIMEOUT)
     except SwarmError as exc:
