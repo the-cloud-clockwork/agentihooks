@@ -189,6 +189,16 @@ def test_a_wait_spends_only_the_budget_left(monkeypatch, clock, capsys):
     assert "GitHub API rate limit reached; waiting 100 seconds for the reset\n" in capsys.readouterr().err
 
 
+@pytest.mark.feature("collect-planner-shares-one-rate-limit-wait")
+def test_a_wait_spends_only_what_the_planner_processes_left_of_their_shared_budget(
+    monkeypatch: pytest.MonkeyPatch, clock: list[float]
+) -> None:
+    monkeypatch.setenv("CI_BUDGET_WAIT_SINCE", "150")
+    monkeypatch.setattr(rate_limit.subprocess, "run", _gh(iter([LIMITED, b"{}"]), []))
+    rate_limit.gh_api(["repos/x"], timeout=60)
+    assert clock == [50.0]
+
+
 def test_report_names_the_caller_and_its_count(monkeypatch, capsys):
     monkeypatch.setattr(rate_limit, "calls", 3)
     rate_limit.report("Queue verification")

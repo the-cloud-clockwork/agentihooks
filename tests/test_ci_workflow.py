@@ -16,6 +16,7 @@ import yaml
 from _pytest.config import default_plugins
 
 from scripts import ci_gate_queue
+from scripts.ci_budget import rate_limit
 from tests import refresh_durations
 from tests.refresh_durations import ci_run_ids, ci_samples, median_durations
 
@@ -1186,6 +1187,21 @@ def test_the_collection_wait_outlasts_the_count_job_timeout(tmp_path):
     slept = sum(int(line) for line in (tmp_path / "slept").read_text().split())
     jobs = _workflow()["jobs"]
     assert jobs["collect"]["timeout-minutes"] * 60 <= slept <= (jobs["split"]["timeout-minutes"] - 5) * 60
+
+
+@pytest.mark.feature("collect-outlasts-a-full-rate-limit-wait")
+def test_the_collect_job_keeps_three_minutes_after_a_full_rate_limit_wait() -> None:
+    assert _workflow()["jobs"]["collect"]["timeout-minutes"] * 60 - rate_limit.MAX_WAIT >= 180
+
+
+@pytest.mark.feature("collect-planner-shares-one-rate-limit-wait")
+def test_the_collect_planner_starts_its_shared_rate_limit_budget_before_its_first_call() -> None:
+    plan = next(
+        step["run"]
+        for step in _workflow()["jobs"]["collect"]["steps"]
+        if step.get("name") == "Plan the tests whose inputs did not change"
+    )
+    assert plan.index(f'export {rate_limit.SINCE}="$(date +%s)"') < plan.index("-m scripts.ci_budget.rate_limit")
 
 
 @pytest.mark.parametrize("ready", [0, 25, 400, None])
