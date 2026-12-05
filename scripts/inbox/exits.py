@@ -24,22 +24,19 @@ def settle(
     seat: str,
     exit_text: str,
     worlds: "_WorldPass | None" = None,
-    agents: "list[AgentRecord] | None" = None,
 ) -> None:
     """seat is where the work goes on, '' when nobody takes it up. A master's mail passes to its successor, or waits
     for one while none is spawned yet. worlds is the sweep's pass, which skips a world whose Redis stops answering."""
     inbox.seats.record_exit(name, seat, exit_text)
     if worlds is None:
         for world in inbox.worlds():
-            _settle_world(world, name, seat, exit_text, agents)
+            _settle_world(world, name, seat, exit_text)
         return
     for world in list(worlds.up):
-        worlds.run(world, lambda w: _settle_world(w, name, seat, exit_text, agents))
+        worlds.run(world, lambda w: _settle_world(w, name, seat, exit_text))
 
 
-def _settle_world(
-    inbox: "InboxStore", name: str, seat: str, exit_text: str, agents: "list[AgentRecord] | None" = None
-) -> None:
+def _settle_world(inbox: "InboxStore", name: str, seat: str, exit_text: str) -> None:
     from scripts.inbox.store import CLOSED
     from scripts.swarm.naming import NameRegistry
 
@@ -54,7 +51,7 @@ def _settle_world(
             inbox.settle(item.id, item.sender, "done", ended)
         elif successor:
             inbox.redirect(item.id, BY, successor, f"{name} {exit_text}; passed to {successor}, its successor", name)
-        elif seat and _task_continues(inbox, item, seat, agents):
+        elif seat and _task_continues(inbox, item, seat):
             inbox.redirect(item.id, BY, seat, f"{name} {exit_text}; moved to {seat} for its next occupant", name)
         elif names.entry(name).get("type") == "master":
             continue
@@ -63,7 +60,7 @@ def _settle_world(
         ):
             inbox.send(BY, notice_address(inbox, item), _told(item, name, exit_text), fyi=True)
     if names.entry(name).get("type") != "master":
-        _settle_taken_seat_mail(inbox, name, exit_text, bool(seat), agents)
+        _settle_taken_seat_mail(inbox, name, exit_text, bool(seat))
 
 
 def _return_pool_mail(inbox: "InboxStore", name: str) -> None:
@@ -73,15 +70,13 @@ def _return_pool_mail(inbox: "InboxStore", name: str) -> None:
             inbox.return_to_pool(item.id, held, name)
 
 
-def _settle_taken_seat_mail(
-    inbox: "InboxStore", name: str, exit_text: str, goes_on: bool, agents: "list[AgentRecord] | None" = None
-) -> None:
+def _settle_taken_seat_mail(inbox: "InboxStore", name: str, exit_text: str, goes_on: bool) -> None:
     held = inbox.seats.known_seat(name)
     if not held:
         return
     for item in inbox.open_items(held):
         if item.state != "pending" and _taker(inbox, item) == name:
-            _settle_taken(inbox, item, held, name, exit_text, goes_on, agents)
+            _settle_taken(inbox, item, held, name, exit_text, goes_on)
 
 
 def _settle_taken(
@@ -91,10 +86,9 @@ def _settle_taken(
     name: str,
     exit_text: str,
     goes_on: bool,
-    agents: "list[AgentRecord] | None" = None,
 ) -> None:
     """Seat mail a gone life took: back to pending for the seat's next occupant when the work goes on, else closed."""
-    if goes_on and not _task_continues(inbox, item, held, agents):
+    if goes_on and not _task_continues(inbox, item, held):
         exit_text = f"left its seat and task {item.task}"
         goes_on = False
     if ended := _life_notice_end(item, name, exit_text):
@@ -108,15 +102,11 @@ def _settle_taken(
         inbox.send(BY, notice_address(inbox, item), _told(item, name, exit_text), fyi=True)
 
 
-def _task_continues(inbox: "InboxStore", item: "Item", seat: str, agents: "list[AgentRecord] | None" = None) -> bool:
+def _task_continues(inbox: "InboxStore", item: "Item", seat: str) -> bool:
     from scripts.swarm.store import RedisStore
 
     occupant = inbox.names.resolve(inbox.seats.occupant(seat).occupant)
-    rows = agents if agents is not None else RedisStore(inbox.redis).agents(seat.split("@", 1)[1])
-    task = next(
-        (agent.task for agent in rows if agent.name == occupant and agent.seat == seat and agent.state != "finished"),
-        "",
-    )
+    task = RedisStore(inbox.redis).execution_registry.current_task(seat.split("@", 1)[1], occupant, seat)
     return item.fyi or not item.task or not task or item.task == task
 
 
@@ -162,7 +152,7 @@ def _close_world(inbox: "InboxStore", slug: str) -> None:
                 inbox.withdraw(item.id, BY, f"cancelled: swarm closed; {address} has no further work", address)
 
 
-def notice_address(inbox: "InboxStore", item) -> str:
+def notice_address(inbox: "InboxStore", item: "Item") -> str:
     from scripts.inbox.seats import is_seat, master_of
     from scripts.inbox.store import OPERATOR
     from scripts.swarm.store import RedisStore
@@ -178,7 +168,7 @@ def notice_address(inbox: "InboxStore", item) -> str:
     store = RedisStore(inbox.redis)
     if not store.seats.known_seat(sender):
         return sender
-    if any(agent.name == sender and agent.state != "finished" for agent in store.agents(slug)):
+    if store.execution_registry.current_task(slug, sender) is not None:
         return sender
     return master
 
@@ -198,6 +188,15 @@ def sweep(inbox: "InboxStore", slug: str, store: "RedisStore", live_rows: "Calla
         active = {agent.name for agent in live}
         tasks = {row.get("claimed_by"): row for row in live_rows().values()}
         gone = [(name, seat) for name, seat in seats if name not in active and name not in settled]
+        if not gone:
+            candidates = held | {agent.seat for agent in live if agent.seat}
+            quiets = [
+                q
+                for world in list(worlds.up)
+                if (q := worlds.run(world, lambda w: w.quiet(sorted(candidates)))) is not None
+            ]
+            if all(candidates <= quiet for quiet in quiets):
+                return worlds.skipped
         outcomes = store.seats.exits([name for name, _ in gone])
         pending = gone
         quiets = [
@@ -213,7 +212,7 @@ def sweep(inbox: "InboxStore", slug: str, store: "RedisStore", live_rows: "Calla
             pending = [entry for entry in pending if entry not in due]
             for name, seat in due:
                 goes_to, exit_text = _gone_exit(seat, tasks.get(name, {}).get("state"), outcomes[name])
-                settle(inbox, name, goes_to, exit_text, worlds, live)
+                settle(inbox, name, goes_to, exit_text, worlds)
             quiets = [
                 q
                 for world in list(worlds.up)

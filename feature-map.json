@@ -18206,7 +18206,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-exits-sweep-batch-home",
       "behaviour": "An exits sweep reuses one agent snapshot and batches occupants and inbox homes in fixed read rounds while preserving home fallbacks and same sweep successor mail settlement.",
-      "seam": "scripts.inbox.exits.sweep, InboxStore.homes and SeatRegistry.occupants",
+      "seam": "scripts.inbox.exits.sweep, InboxStore.homes, InboxStore.receiver_task, SeatRegistry.occupants and ExecutionRegistry.current_task",
       "tests": [
         "tests/inbox/test_exits_batch.py::test_scalar_home_fallbacks_preserve_the_current_routing",
         "tests/inbox/test_exits_batch.py::test_batch_homes_and_occupants_match_scalar_reads",
@@ -18217,7 +18217,8 @@
         "tests/tick/steps/test_exits_sweep.py::test_exits_sweep",
         "tests/inbox/test_exits_batch.py::test_settled_taken_seat_mail_reuses_the_sweep_agents",
         "tests/inbox/test_exits_batch.py::test_occupant_replacement_keeps_task_decisions_current",
-        "tests/inbox/test_exits_batch.py::test_nonquiet_sweep_read_round_trips_do_not_grow_with_live_agents"
+        "tests/inbox/test_exits_batch.py::test_nonquiet_sweep_read_round_trips_do_not_grow_with_live_agents",
+        "tests/inbox/test_exits_batch.py::test_current_task_preserves_active_projection_identity"
       ]
     }
   ],

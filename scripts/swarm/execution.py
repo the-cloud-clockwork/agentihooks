@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import threading
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, replace
@@ -185,6 +186,15 @@ class ExecutionRegistry:
             row["desired_route_kind"] = desired.get(name) or heads.get(name, {}).get("desired_route_kind", "")
             result.append(_record(row))
         return result
+
+    def current_task(self, slug: str, name: str, seat: str | None = None) -> str | None:
+        raw = self.store.redis.hget(self.store.key(slug, "agents"), name)
+        if raw is None:
+            return None
+        agent = _record(json.loads(raw))
+        if agent.name != name or agent.state == "finished" or (seat is not None and agent.seat != seat):
+            return None
+        return agent.task
 
     def put(self, slug: str, agent: AgentRecord) -> None:
         managed = _has_identity(agent) or self.managed(slug, agent.name)

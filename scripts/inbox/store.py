@@ -225,14 +225,8 @@ class InboxStore:
         if not master:
             return ""
         receiver = self.seats.occupant(address).occupant if is_seat(address) else address
-        return next(
-            (
-                agent.task
-                for agent in RedisStore(self.redis).agents(master.split("@", 1)[1])
-                if agent.name == receiver and agent.state != "finished" and agent.task != MASTER
-            ),
-            "",
-        )
+        task = RedisStore(self.redis).execution_registry.current_task(master.split("@", 1)[1], receiver)
+        return task if task and task != MASTER else ""
 
     def send(
         self, sender: str, address: str, text: str, ref: str = "", fyi: bool = False, task: str = "", item_id: str = ""

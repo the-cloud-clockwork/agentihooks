@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable
 from typing import Any
 
@@ -244,6 +245,29 @@ def test_occupant_replacement_keeps_task_decisions_current(fleet: tuple[Any, Red
 
     exits.sweep(inbox, "sw", store, tasks)
     assert source.get(item.id).state == "cancelled"
+
+
+@pytest.mark.feature("exits-sweep-batch-home")
+@pytest.mark.parametrize(
+    ("changes", "seat", "expected"),
+    [
+        ({}, None, "t1"),
+        ({"task": ""}, None, ""),
+        ({"task": "MASTER"}, None, "MASTER"),
+        ({"state": "finished"}, None, None),
+        ({"name": "other"}, None, None),
+        ({}, "eng-1@sw", "t1"),
+        ({}, "eng-2@sw", None),
+    ],
+)
+def test_current_task_preserves_active_projection_identity(
+    fleet: tuple[Any, RedisStore, InboxStore], changes: dict[str, str], seat: str | None, expected: str | None
+) -> None:
+    redis, store, _ = fleet
+    row = {"name": "current", "lane": "eng", "task": "t1", "seat": "eng-1@sw", **changes}
+    redis.hset(store.key("sw", "agents"), "current", json.dumps(row))
+    assert store.execution_registry.current_task("sw", "current", seat) == expected
+    assert store.execution_registry.current_task("sw", "absent", seat) is None
 
 
 @pytest.mark.feature("exits-sweep-batch-home")
