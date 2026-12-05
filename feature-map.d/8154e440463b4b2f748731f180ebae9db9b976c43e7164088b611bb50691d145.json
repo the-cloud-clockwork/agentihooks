@@ -27,6 +27,7 @@
     "tests/test_ci_execution_transfer.py::test_restore_keys_stay_prefixes_of_their_key",
     "tests/test_ci_execution_transfer.py::test_transfer_composites_run_only_from_the_protected_checkout",
     "tests/test_ci_execution_transfer.py::test_transfers_recipe_round_trips_bytes_through_native_actions",
-    "tests/test_ci_execution_transfer.py::test_transfers_recipe_plants_are_red"
+    "tests/test_ci_execution_transfer.py::test_transfers_recipe_plants_are_red",
+    "tests/test_ci_pattern_download.py::test_an_artifact_listed_without_a_digest_is_never_fetched_or_extracted"
   ]
 }
