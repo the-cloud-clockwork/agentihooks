@@ -86,6 +86,7 @@ class SeatRegistry:
                     entry = {"generation": generation, "occupant": occupant, "at": at}
                     pipe.rpush(f"{key}:history", json.dumps(entry))
                     pipe.set(f"{PREFIX}-of:{occupant}", address)
+                    pipe.sadd(self.seat_index(address.rpartition("@")[2]), address)
                     if legacy := naming.legacy_slug(occupant):
                         pipe.sadd(f"{PREFIX}-legacy:{legacy}", occupant)
                     pipe.execute()
@@ -190,10 +191,11 @@ class SeatRegistry:
         return sorted(keys) + agents + [f"{key}:exit" for key in agents if self.redis.exists(f"{key}:exit")]
 
     def seat_index(self, slug: str) -> str:
-        raise NotImplementedError
+        """The set of every seat address of the swarm that an occupant ever took, written as it is taken."""
+        return f"{PREFIX}-index:{slug}"
 
     def swarm_seats(self, slug: str) -> list[str]:
-        raise NotImplementedError
+        return sorted(self.redis.smembers(self.seat_index(slug)))
 
 
 def _learned_cap() -> int:
