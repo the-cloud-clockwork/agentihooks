@@ -201,6 +201,12 @@ def dev_push_only(workflow: object) -> bool:
     return set(on) == {"push"} and set(push) <= {"branches", *PATH_FILTERS} and push.get("branches") == ["dev"]
 
 
+def target_only(workflow: object) -> bool:
+    found = events(mapping(workflow))
+    on = found[0] if len(found) == 1 else None
+    return on in ("pull_request_target", ["pull_request_target"]) or set(mapping(on)) == {"pull_request_target"}
+
+
 def dev_push_group(block: object, workflow: object) -> bool:
     found = mapping(block)
     if found.get("cancel-in-progress") not in (None, False):
@@ -228,18 +234,13 @@ def dev_push_group(block: object, workflow: object) -> bool:
 
 def problems(workflow: object, baseline: object = None, ancestor: object = None) -> list[str]:
     proofs: dict[Any, Any] = mapping(baseline) if dispatched_proofs(workflow) else {}
+    target_trusted = target_only(workflow) and target_only(baseline)
     if not isinstance(workflow, dict):
         return ["is not a workflow mapping"]
     jobs = cast(dict[Any, Any], workflow).get("jobs") or cast(dict[Any, Any], {})
     if not isinstance(jobs, dict):
         return ["has no jobs mapping"]
-    found_events = events(cast(dict[Any, Any], workflow))
-    on = found_events[0] if len(found_events) == 1 else None
-    if (
-        on == "pull_request_target"
-        or isinstance(on, (list, dict))
-        and list(cast("list[Any] | dict[Any, Any]", on)) == ["pull_request_target"]
-    ):
+    if target_trusted:
         return []
     trusted = (
         cast(dict[Any, Any], baseline)

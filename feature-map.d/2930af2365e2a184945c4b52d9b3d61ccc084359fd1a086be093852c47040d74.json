@@ -2,10 +2,14 @@
   "id": "branch-lanes-trust-target-base",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-branch-lanes-trust-pr-target",
-  "behaviour": "Branch lane validation admits workflows triggered only by pull request target because GitHub runs the base copy, including trigger and job edits. Mixed or missing triggers still require a shared hosted lane.",
+  "behaviour": "Branch lane validation admits a workflow triggered only by pull request target when its base copy is also triggered only by pull request target, because GitHub runs the base copy, including trigger and job edits. A new target only workflow, or one whose base copy runs on other events, is graded on the shared hosted lanes. Mixed or missing triggers still require a shared hosted lane.",
   "seam": "ci_branch_lanes.problems",
   "tests": [
     "tests/test_ci_branch_lanes.py::test_a_target_only_workflow_trusts_the_base_execution_context",
-    "tests/test_ci_branch_lanes.py::test_target_with_head_events_keeps_lane_validation"
+    "tests/test_ci_branch_lanes.py::test_target_with_head_events_keeps_lane_validation",
+    "tests/test_ci_branch_lanes.py::test_a_new_target_only_workflow_with_an_off_lane_job_is_refused",
+    "tests/test_ci_branch_lanes.py::test_a_workflow_target_only_on_both_sides_is_trusted",
+    "tests/test_ci_branch_lanes.py::test_a_base_copy_on_other_events_with_a_target_only_head_is_graded",
+    "tests/test_ci_branch_lanes.py::test_a_head_on_other_events_with_a_target_only_base_is_graded"
   ]
 }
