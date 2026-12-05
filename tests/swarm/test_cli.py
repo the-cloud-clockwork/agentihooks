@@ -2250,7 +2250,7 @@ def test_the_tick_turns_an_engineer_follow_up_into_a_master_inbox_item(env):
     }
     ledger.log = [added]
     actions = cli.run_tick(store, "sw", ledger, rt, FakeHerdr({"m1": "working"}))
-    [item] = InboxStore(store.redis).inbox("master@sw")
+    [item] = [i for i in InboxStore(store.redis).inbox("master@sw") if not i.ref.startswith("sw:master-loop:")]
     assert (item.sender, item.state) == ("swarm", "pending") and "cap retries" in item.text
     assert any("followups/f1" in action for action in actions)
 
@@ -2323,7 +2323,7 @@ def test_a_page_line_to_the_master_becomes_an_item_and_the_reply_closes_the_loop
     }
     operator_mail.relay(box, store, "sw", {}, [said], line)
     cli.run_tick(store, "sw", ledger, rt, FakeHerdr({"m1": "working"}))
-    [item] = box.inbox("master@sw")
+    [item] = [i for i in box.inbox("master@sw") if not i.ref.startswith("sw:master-loop:")]
     assert (item.sender, item.state) == ("operator", "pending") and "how far" in item.text
     answer = box.reply(item.id, "master@a1b2c3-0001", "two tasks left")
     cli.run_tick(store, "sw", ledger, rt, FakeHerdr({"m1": "working"}))

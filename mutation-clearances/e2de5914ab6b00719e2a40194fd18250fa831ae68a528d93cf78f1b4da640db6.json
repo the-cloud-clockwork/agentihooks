@@ -1,0 +1,6 @@
+{
+  "scripts/ci_gate_queue.py:scripts.ci_gate_queue.x_normalize:0e97312b6dafb39ac895c85b8251114b67c4429b80cdfd0b24b405fbd0177c70": {
+    "reader": "standards-reader",
+    "reason": "The out-of-context queue-admission guard still rejects the same graph with ValueError. Decoration or initial capitalization of its message does not change the required context, exception type or structured rejection. The existing diagnostic matcher uses the unchanged reviewed queue context pair substring; no admission or consumer behavior changes."
+  }
+}
