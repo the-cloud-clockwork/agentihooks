@@ -1,11 +1,13 @@
 import argparse
+import fcntl
 import importlib.util
 import json
 import os
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from pathlib import Path
 
 from scripts.ci_changelog_fragments import expected_name
@@ -312,4 +314,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--require-fragment", action="store_true")
     args = parser.parse_args(argv)
     root = Path(_git(Path.cwd(), "rev-parse", "--show-toplevel"))
-    return run(root, args.base, branch=args.branch, required=args.require_fragment)
+    with held(root):
+        return run(root, args.base, branch=args.branch, required=args.require_fragment)
+
+
+@contextmanager
+def held(root: Path) -> Generator[None]:
+    """Hold the gate lock for a run outside the tracked worker, waiting for a tracked run to end first; the worker's
+    own gate run, marked by AGENTIHOOKS_PREPUSH_HEAD, already holds it."""
+    if os.environ.get("AGENTIHOOKS_PREPUSH_HEAD"):
+        yield
+        return
+    stamp = stamp_path(root)
+    with stamp.with_name("ci_prepush.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(f"ci_prepush: waiting for the tracked run; its output is in {stamp.with_name('ci_prepush.log')}")
+            sys.stdout.flush()
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield

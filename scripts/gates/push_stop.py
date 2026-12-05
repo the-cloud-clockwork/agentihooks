@@ -48,6 +48,7 @@ GATE_FAILED = (
 )
 GATE_SLOW = (
     "The pre push gate is still running in {path}, so the stop hook did not push it. "
+    "Its output is in {log}. "
     "A later stop reads its result, or starts a run for a newer commit once it ends."
 )
 GATE_LATE = (
@@ -104,7 +105,7 @@ def trees(root, name):
 def gate_refusal(tree: Tree, budget: "Callable[[], float]") -> str | None:
     if not (tree.path / PREPUSH).is_file():
         return None
-    from scripts.ci_prepush import passed
+    from scripts.ci_prepush import passed, stamp_path
     from scripts.ci_prepush.tracked import observe
 
     if passed(tree.path):
@@ -116,7 +117,7 @@ def gate_refusal(tree: Tree, budget: "Callable[[], float]") -> str | None:
     if passed(tree.path):
         return None
     if status == "running":
-        return GATE_SLOW.format(path=tree.path)
+        return GATE_SLOW.format(path=tree.path, log=stamp_path(tree.path).with_name("ci_prepush.log"))
     return GATE_FAILED.format(path=tree.path)
 
 

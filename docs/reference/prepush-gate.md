@@ -184,13 +184,19 @@ keeps three files beside the stamp in the repository's git directory:
 
 | File | Holds |
 |---|---|
-| `ci_prepush.lock` | A lock the running gate holds. While it is held, Stop reports the gate still running and starts nothing. |
-| `ci_prepush.run` | The commit the run grades, then its exit code and seconds once it ends. A record without all three is unfinished, and the next Stop runs the gate again. |
-| `ci_prepush.log` | The run's output. |
+| `ci_prepush.lock` | A lock the running gate holds. While it is held, Stop waits for the run until its budget ends, then reports the gate still running and starts nothing. A run of `python -m scripts.ci_prepush` by hand or by `swarm publish` takes the same lock, so it waits for a tracked run to end before it grades. |
+| `ci_prepush.run` | The commit the run grades. While the worker runs, `running:<pid>:<start epoch>` follows it. Once the run ends, the record holds its result and seconds instead. The result is the gate's exit code, or 1 when the gate exited 0 without keeping a stamp for that commit. A record without all three fields is unfinished, and the next Stop runs the gate again. A result of 0 whose stamp is gone also runs the gate again. |
+| `ci_prepush.log` | The run's output. The still running Stop text names this file. |
 
 The stamp in `ci_prepush` stays the only pass. A run that ends with tracked
 changes in the tree records no result and keeps no stamp, and the worker
 removes a stamp that names a commit other than the one it graded.
+
+The worker runs every git command with `GIT_OPTIONAL_LOCKS=0`, so its status
+checks never write `index.lock` while the agent adds or commits in the same
+worktree. It runs the gate in its own process group. When the gate runs past
+ten minutes (`DEADLINE_S`), the worker kills that group and records no result,
+so the next Stop runs the gate again.
 
 ## How the changelog fragment stage grades a branch
 
@@ -256,7 +262,9 @@ where the branch was cut before `changelog.d` existed; and on a detached
 | `ci_prepush: HEAD changed before the tracked run started; run again on the current commit.` | A commit landed between the Stop that started the run and the run itself. | Let the next Stop run the gate on the new commit, or run it by hand. |
 | `ci_prepush: HEAD changed during the run; run again on the current commit.` | A commit landed while the gates graded. | Run the gate again on the new commit. |
 | `ci_prepush: tracked files changed during the run; commit or set them aside and run again.` | Files changed while the gates read them, so the result names no commit. | Commit or set the changes aside, then run the gate again. |
-| `The pre push gate is still running in <path>, so the stop hook did not push it.` | A run started by an earlier Stop still holds `ci_prepush.lock`. | Read `ci_prepush.log` in the git directory; a later Stop reads the result, or starts a run for a newer commit once this one ends. |
+| `The pre push gate is still running in <path>, so the stop hook did not push it. Its output is in <log>.` | A run started by an earlier Stop, or a run by hand, still held `ci_prepush.lock` when the Stop's budget ended. | Read the named log; a later Stop reads the result, or starts a run for a newer commit once this one ends. |
+| `ci_prepush: waiting for the tracked run; its output is in <log>` | A run started by a Stop holds `ci_prepush.lock` while you run the gate by hand or publish. | Let it wait: the gate grades once the tracked run ends, at most ten minutes later. |
+| `ci_prepush: the gate ran past 600 seconds and was stopped; the next Stop runs it again.` in `ci_prepush.log` | A gate stage or `git fetch` hung past the worker deadline. | Read the log above that line for the stage that stalled; the next Stop starts a fresh run. |
 
 ## Proof
 

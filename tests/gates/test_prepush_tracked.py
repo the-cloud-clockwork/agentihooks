@@ -221,7 +221,7 @@ def test_observe_reports_a_run_holding_the_lock_as_running_and_starts_none(rig: 
     stamp = ci_prepush.stamp_path(rig.tree)
     with stamp.with_name("ci_prepush.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        assert tracked.observe(rig.tree, 10) == "running"
+        assert tracked.observe(rig.tree, 0.2) == "running"
     assert not log.exists()
     assert not stamp.with_name("ci_prepush.run").exists()
 
@@ -318,7 +318,7 @@ def test_work_grades_its_commit_in_the_tree_holding_the_lock_and_records_the_res
             ),
         )
         head = git(rig.tree, "rev-parse", "HEAD")
-        monkeypatch.setattr(tracked, "time", SimpleNamespace(monotonic=iter([10.0, 12.5]).__next__))
+        monkeypatch.setattr(tracked, "time", SimpleNamespace(monotonic=iter([10.0, 12.5]).__next__, time=lambda: 0.0))
         assert tracked.work(rig.tree, head, state, descriptor) == 3
     finally:
         os.close(descriptor)
@@ -371,7 +371,8 @@ def test_work_keeps_neither_a_stamp_nor_a_result_when_the_tree_ends_dirty(
         os.close(descriptor)
 
     assert not stamp.exists()
-    assert state.read_text() == head
+    assert state.read_text().split()[0] == head
+    assert len(state.read_text().split()) != 3
 
 
 @pytest.mark.feature("prepush-stop-tracked-run")
