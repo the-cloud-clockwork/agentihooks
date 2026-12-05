@@ -21,7 +21,7 @@ def test_ready_first_entries_apply_the_review_gate_to_the_actual_head_and_claima
 ) -> None:
     gate = import_module("scripts.review.gate")
     metadata = store()
-    monkeypatch.setattr(metadata, "config", lambda slug: SimpleNamespace(gates={"review": mode}))
+    monkeypatch.setattr(metadata, "config", lambda slug: SimpleNamespace(gates={"review": mode}, merge_groups=0))
     reviewed_record = Record(URL, HEAD, (Finding("f1", "Finding", "comment", REVIEWER, "r1", "read", "", (AUTHOR,)),))
     reads: list[tuple[str, str, str]] = []
     rows: list[log.Row] = []
@@ -113,7 +113,7 @@ def test_each_command_caller_checks_the_task_authors_independent_read(
     )
     metadata = swarm_of(caller.lane)
     metadata.agents = lambda slug: [caller]
-    metadata.config = lambda slug: SimpleNamespace(gates={"review": mode})
+    metadata.config = lambda slug: SimpleNamespace(gates={"review": mode}, merge_groups=0)
     monkeypatch.setattr(cli, "connect", lambda: metadata)
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", caller.name)
     monkeypatch.setattr(cli, "_hotfix_master", lambda *args: route == "hotfix")

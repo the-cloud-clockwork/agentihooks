@@ -71,9 +71,8 @@ jobs:
         if: steps.classify.outputs.requeue == 'true' && vars.QUEUE_RETRY_ENFORCE != 'false'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          NODE: ${{ steps.classify.outputs.node }}
+          PULL: ${{ steps.classify.outputs.pull }}
           HEAD: ${{ steps.classify.outputs.head }}
         run: >-
-          gh api graphql
-          -f query='mutation($pull: ID!, $head: GitObjectID!) { enqueuePullRequest(input: {pullRequestId: $pull, expectedHeadOid: $head}) { mergeQueueEntry { position } } }'
-          -f pull="$NODE" -f head="$HEAD"
+          python -m scripts.ci_queue_retry --repo "$GITHUB_REPOSITORY"
+          --pull "$PULL" --enqueue --head "$HEAD"
