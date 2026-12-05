@@ -7,6 +7,7 @@
   "tests": [
     "tests/inbox/test_exits.py::test_new_mail_at_a_seat_held_only_by_a_settled_life_above_the_cap_is_withdrawn",
     "tests/inbox/test_exits.py::test_the_sweep_reads_aliases_and_records_only_of_unsettled_names",
+    "tests/inbox/test_exits.py::test_the_sweep_settles_as_the_full_seat_read_would",
     "tests/inbox/test_seat_registry.py::test_agent_seats_leave_out_matches_the_full_read_and_held_seats_its_seat_set",
     "tests/swarm/test_naming_names.py::test_names_leave_a_name_out_before_its_record_is_read_and_minted_reads_no_record"
   ]

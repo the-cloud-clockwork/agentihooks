@@ -196,16 +196,21 @@ def test_names_leave_a_name_out_before_its_record_is_read_and_minted_reads_no_re
         client.hset(_legacy("name", old), mapping=_record("engineer", n, n))
         client.rpush(_legacy("names", "abcdef"), old)
     late = [names.next("sw", "eng", at=10 + n) for n in range(3)]
+    client.rpush(_legacy("names", "abcdef"), "engineer@abcdef-0009")
+    names.alias("engineer@abcdef-0009", late[1])
     full = names.names("sw")
     asked, get_many = [], names.names_state.get_many
     monkeypatch.setattr(
-        names.names_state, "get_many", lambda kind, parts, legacy: asked.extend(parts) or get_many(kind, parts, legacy)
+        names.names_state,
+        "get_many",
+        lambda kind, parts, legacy: asked.extend((kind, part) for part in parts) or get_many(kind, parts, legacy),
     )
-    left = {listed[0], late[2]}
+    left = {listed[0], late[1], late[2]}
     assert names.names("sw", left) == [row for row in full if row["name"] not in left]
-    assert asked and not left & set(asked)
+    assert [part for _, part in asked] and not {("alias", name) for name in left} & set(asked)
+    assert not {("name", name) for name in left} & set(asked)
     asked.clear()
-    assert names.minted("sw") == [*listed, late[2]]
+    assert names.minted("sw") == [*listed, "engineer@abcdef-0009", late[2]]
     assert names.minted("missing") == []
     assert asked == []
 

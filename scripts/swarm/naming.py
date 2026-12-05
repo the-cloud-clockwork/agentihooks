@@ -521,12 +521,13 @@ class NameRegistry:
 
     def names(self, slug: str, leave_out: Set[str] = frozenset()) -> list[dict[str, Any]]:
         """The legacy name list first, then names the counters minted since, in spawn order; a name in leave_out is
-        dropped before its alias or record is read."""
+        dropped before its alias is read, and a name whose alias resolves into leave_out before its record is read."""
         listed, counted = ([name for name in part if name not in leave_out] for part in self._minted(slug))
+        resolved = self.resolve_many([*listed, *counted])
+        listed, counted = ([name for name in part if resolved[name] not in leave_out] for part in (listed, counted))
         every = [*listed, *counted]
         if not every:
             return []
-        resolved = self.resolve_many(every)
         rows = self.names_state.get_many("name", [resolved[name] for name in every], self._legacy_names)
         found = [{"name": resolved[name], **raw} if raw else {} for name, raw in zip(every, rows)]
         spawned = sorted((raw for raw in found[len(listed) :] if raw), key=lambda raw: raw["spawned_at"])

@@ -1149,13 +1149,15 @@ def test_new_mail_at_a_seat_held_only_by_a_settled_life_above_the_cap_is_withdra
 def _sweep_reads(monkeypatch: pytest.MonkeyPatch, settled: int) -> tuple[int, set[str], set[str]]:
     import fakeredis
 
-    from scripts.swarm import name_state
+    from scripts.swarm import name_state, naming
 
     redis = fakeredis.FakeRedis(decode_responses=True)
     store, inbox = RedisStore(redis), InboxStore(redis)
     store.create(SwarmConfig("sw", "/repo", 1, 0))
     gone, unseated = store.next_name("sw", "eng"), store.next_name("sw", "eng")
-    left = [store.next_name("sw", "eng") for _ in range(settled)]
+    code = store.names.code_of("sw")
+    store.names.names_state.amend("seq", code, lambda seq: {**seq, "engineer": settled + 2}, lambda client: None)
+    left = [naming.build("engineer", code, n) for n in range(3, settled + 3)]
     store.seats.occupy("eng-1@sw", gone, 1)
     store.seats.occupy("eng-2@sw", left[0], 2)
     inbox.mark_exits_settled(left)
@@ -1175,6 +1177,7 @@ def _sweep_reads(monkeypatch: pytest.MonkeyPatch, settled: int) -> tuple[int, se
         return pipe
 
     with monkeypatch.context() as patch:
+        patch.setattr(naming, "NAMES_PAGE", 2)
         patch.setattr(name_state.NameState, "get_many", read)
         patch.setattr(redis, "execute_command", lambda *args, **kw: trips.append(args[0]) or command(*args, **kw))
         patch.setattr(redis, "pipeline", counted)
@@ -1188,6 +1191,57 @@ def test_the_sweep_reads_aliases_and_records_only_of_unsettled_names(monkeypatch
     many_trips, many_asked, many_unsettled = _sweep_reads(monkeypatch, 40)
     assert (few_asked, many_asked) == (few_unsettled, many_unsettled)
     assert many_trips == few_trips
+
+
+def _swept(monkeypatch: pytest.MonkeyPatch, full_read: bool) -> tuple[dict[str, tuple[str, str, str]], set[str]]:
+    import itertools
+
+    import fakeredis
+
+    from scripts.inbox import store as inbox_store
+    from scripts.swarm import naming
+    from scripts.swarm.store import AgentRecord
+
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    store, inbox = RedisStore(redis), InboxStore(redis)
+    ids = itertools.count(1)
+    with monkeypatch.context() as patch:
+        patch.setattr(naming, "_mint", lambda: "abcdef")
+        patch.setattr(inbox_store, "new_item_id", lambda: f"item{next(ids)}")
+        if full_read:
+            seated = store.seats.agent_seats
+            patch.setattr(store.seats, "agent_seats", lambda slug, *rest: seated(slug))
+            patch.setattr(store.seats, "held_seats", lambda slug: {seat for _, seat in seated(slug)})
+        store.create(SwarmConfig("sw", "/repo", 1, 0))
+        settled, gone, live = (store.next_name("sw", "eng") for _ in range(3))
+        store.seats.occupy("eng-2@sw", settled, 1)
+        store.seats.occupy("eng-3@sw", "sw-eng-9", 2)
+        exits.sweep(inbox, "sw", store, dict)
+        exits.sweep(inbox, "sw", store, dict)
+        store.put_agent("sw", AgentRecord(name=live, lane="eng", task="t1", seat="eng-1@sw"))
+        store.seats.occupy("eng-1@sw", gone, 3)
+        store.seats.occupy("eng-1@sw", live, 4)
+        for address in (settled, gone, live, "eng-1@sw", "eng-2@sw", "eng-3@sw", "sw-eng-9"):
+            inbox.send("sender", address, f"contract for {address}")
+        exits.sweep(inbox, "sw", store, dict)
+        exits.sweep(inbox, "sw", store, dict)
+    keys = [
+        key
+        for key in redis.scan_iter(match=inbox.key("item", "*"))
+        if key.count(":") == inbox.key("item", "").count(":")
+    ]
+    items = [inbox.get(key.rsplit(":", 1)[1]) for key in keys]
+    return {item.id: (item.address, item.state, item.reason) for item in items}, inbox.settled_exits()
+
+
+@pytest.mark.feature("exits-sweep-unsettled-records")
+def test_the_sweep_settles_as_the_full_seat_read_would(monkeypatch: pytest.MonkeyPatch) -> None:
+    outcomes, settled = _swept(monkeypatch, full_read=False)
+    assert (outcomes, settled) == _swept(monkeypatch, full_read=True)
+    assert "cancelled: eng-2@sw can get no successor: the eng lane cap is 1" in {
+        reason for *_, reason in outcomes.values()
+    }
+    assert "sw-eng-9" in settled
 
 
 def test_an_agent_the_sweep_had_to_settle_stays_unmarked_until_a_sweep_finds_it_quiet(redis: Any) -> None:
