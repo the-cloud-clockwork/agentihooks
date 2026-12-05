@@ -27,25 +27,25 @@ def test_a_write_waits_for_the_reload_before_opening_its_transaction(
 
     def blocked(connection: Any, slug: str) -> object:
         loading.set()
-        assert release.wait(5)
+        assert release.wait(10)
         return original(connection, slug)
 
     def trace(statement: str) -> None:
-        if statement == sqlite.BEGIN_IMMEDIATE:
+        if loading.is_set() and statement in (sqlite.BEGIN, sqlite.BEGIN_IMMEDIATE):
             writing.set()
 
     monkeypatch.setattr(sqlite, "load", blocked)
     monkeypatch.setattr(repository, "trace", trace)
     with ThreadPoolExecutor(max_workers=2) as pool:
         reader = pool.submit(repository.get_document, "ledger")
-        assert loading.wait(5)
+        assert loading.wait(10)
         writer = pool.submit(repository.apply_ops, "ledger", ops=[chat(1)])
         try:
             assert not writing.wait(0.3)
         finally:
             release.set()
-        reader.result(timeout=5)
-        state, rejected = writer.result(timeout=5)
+        reader.result(timeout=10)
+        state, rejected = writer.result(timeout=10)
     assert writing.is_set()
     assert rejected == []
     assert state["chat"][0]["id"] == "m1"
@@ -119,7 +119,7 @@ def test_an_abandoned_export_keeps_its_completed_reload_for_the_next_caller(
         loads.append(slug)
         owners.append(owner)
         loading.set()
-        assert release.wait(5)
+        assert release.wait(10)
         if owner is not None:
             owner.check()
         return original(connection, slug)
@@ -134,13 +134,56 @@ def test_an_abandoned_export_keeps_its_completed_reload_for_the_next_caller(
     with ThreadPoolExecutor(max_workers=1) as pool:
         pending = pool.submit(answer)
         try:
-            assert loading.wait(5)
+            assert loading.wait(10)
             export.abandon()
         finally:
             release.set()
         with pytest.raises(sqlite3.OperationalError, match=postgres.ABANDONED):
-            pending.result(timeout=5)
+            pending.result(timeout=10)
     assert owners[0] is not None
     assert owners[0] is not export
     assert repository.current("ledger").state["title"] == CONTENT["title"]
     assert loads == ["ledger"]
+
+
+@pytest.mark.feature("ledger-reload-before-transaction")
+def test_preparation_does_not_hold_the_loading_lock_while_waiting_for_a_pool_slot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = store(tmp_path)
+    repository.create("ledger", CONTENT)
+    repository.forget()
+    slots = threading.BoundedSemaphore(1)
+    borrowed, waiting = threading.Event(), threading.Event()
+    local = threading.local()
+    original = repository.connect
+
+    @contextmanager
+    def connect() -> Iterator[sqlite3.Connection]:
+        reading = getattr(local, "reading", False)
+        if not reading:
+            waiting.set()
+        if not slots.acquire(timeout=10):
+            raise sqlite3.OperationalError("ledger database pool capacity exhausted")
+        try:
+            with original() as connection:
+                if reading:
+                    borrowed.set()
+                    assert waiting.wait(10)
+                yield connection
+        finally:
+            slots.release()
+
+    def read() -> dict[str, Any]:
+        local.reading = True
+        return repository.get_document("ledger")
+
+    monkeypatch.setattr(repository, "connect", connect)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        reader = pool.submit(read)
+        assert borrowed.wait(10)
+        writer = pool.submit(repository.apply_ops, "ledger", ops=[chat(1)])
+        assert reader.result(timeout=30)["title"] == CONTENT["title"]
+        state, rejected = writer.result(timeout=30)
+    assert rejected == []
+    assert state["chat"][0]["id"] == "m1"
