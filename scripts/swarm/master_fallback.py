@@ -114,7 +114,7 @@ def forced(slug: str, at: int, environ: Mapping[str, str]) -> None:
         printed = carried(error)
         if printed:
             print(json.dumps({"swarm": slug, "forced_at": at, "printed": printed}), flush=True)
-        code, output = -1, f"{printed}\n{type(error).__name__}: {error}"
+        code, output = -1, "\n".join(part for part in (printed, f"{type(error).__name__}: {error}") if part)
     try:
         store: Any = connect()
         line = master_critical.ended(store, slug, at, code, output, int(time.time() * 1000))

@@ -409,13 +409,13 @@ def test_run_logs_a_timed_out_pass_and_goes_on(monkeypatch, capsys):
 def test_run_waits_on_the_local_clock_when_the_redis_wait_fails_and_goes_on(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from redis.exceptions import TimeoutError as ReadTimeout
+    from redis.exceptions import TimeoutError as RedisTimeout
 
     from scripts.scheduler import process_timer
 
     runs: list[list[str]] = []
     slept: list[float] = []
-    waits = iter([ReadTimeout("Timeout reading from socket"), Done()])
+    waits = iter([RedisTimeout("Timeout reading from socket"), Done()])
 
     def run(command: list[str], check: bool, timeout: int) -> None:
         runs.append(command)
@@ -438,7 +438,7 @@ def test_run_waits_on_the_local_clock_when_the_redis_wait_fails_and_goes_on(
     )
 
 
-@pytest.mark.parametrize("ceiling, took", [(300, 246), (300, 659), (900, 899)])
+@pytest.mark.parametrize("ceiling, took", [(300, 246), (300, 659), (900, 899), (900, 930)])
 @pytest.mark.feature("master-fallback-reboot-hardening")
 def test_the_forced_master_up_bound_sits_above_the_launch_ceiling(
     monkeypatch: pytest.MonkeyPatch, ceiling: int, took: int
