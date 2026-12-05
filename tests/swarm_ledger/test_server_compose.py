@@ -97,6 +97,7 @@ def test_adoption_sends_start_and_stop_to_the_bundle_swarm_service(tmp_path, mon
     assert server_compose.start(folder, environ, run) == ""
     assert server_compose.stop(folder, environ, run) == ""
     assert [argv for argv, _ in calls] == [
+        stack_init.compose(stack, *HIVE_LISTING),
         stack_init.compose(stack, "pull", "swarm", "api", "controller"),
         stack_init.compose(stack, "up", "-d", "swarm"),
         stack_init.compose(stack, "up", "-d", "api", "controller"),
@@ -143,7 +144,8 @@ def test_an_adopted_stack_update_pulls_and_recreates_every_swarm_image_service(
     assert {"swarm", "api", "controller"} <= set(expected)
     assert "hive" in profiled
     prefix = len(stack_init.compose(stack))
-    pull, up, side, stop = calls
+    listing, pull, up, side, stop = calls
+    assert listing == stack_init.compose(stack, *HIVE_LISTING)
     assert pull[prefix] == "pull" and sorted(pull[prefix + 1 :]) == sorted(expected)
     assert up[prefix:] == ["up", "-d", "swarm"] and side[prefix : prefix + 2] == ["up", "-d"]
     assert sorted(["swarm", *side[prefix + 2 :]]) == sorted(expected)
@@ -263,6 +265,7 @@ def test_adoption_is_read_from_the_agentihooks_home_the_caller_names(tmp_path, m
 
     assert server_compose.start(folder, environ, run) == ""
     assert calls == [
+        stack_init.compose(stack, *HIVE_LISTING),
         stack_init.compose(stack, "pull", "swarm", "api", "controller"),
         stack_init.compose(stack, "up", "-d", "swarm"),
         stack_init.compose(stack, "up", "-d", "api", "controller"),
@@ -313,6 +316,7 @@ def test_an_adopted_ledger_restart_never_restores_the_old_service(tmp_path, monk
     spawn.assert_not_called()
     assert calls == [
         stack_init.compose(stack, "stop", "swarm"),
+        stack_init.compose(stack, *HIVE_LISTING),
         stack_init.compose(stack, "pull", "swarm", "api", "controller"),
         stack_init.compose(stack, "up", "-d", "swarm"),
         stack_init.compose(stack, "up", "-d", "api", "controller"),
