@@ -17,7 +17,7 @@ def profile_components(folder: Path) -> list[dict[str, Any]]:
     rows = []
     for path in sorted(folder.glob("cpu-*.prof")):
         profile = pstats.Stats(str(path))
-        stats = cast(dict[tuple[str, int, str], tuple[int, int, float, float, Any]], profile.stats)
+        stats = cast(dict[tuple[str, int, str], tuple[int, int, float, float, Any]], getattr(profile, "stats"))
         for (filename, line, name), (primitive, calls, exclusive, inclusive, _) in stats.items():
             if filename.endswith(("/tests/dep_inputs.py", "/tests/dep_child.py")):
                 rows.append(
