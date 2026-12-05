@@ -222,10 +222,11 @@ class DepInputs:
         if isinstance(path, os.PathLike):
             path = os.fspath(path)
         if isinstance(path, (str, bytes)) and (mode is None or not set(str(mode)) & set("wax")):
-            if os.fsdecode(path).startswith("<frozen ") and os.fsdecode(path).endswith(">"):
+            decoded = os.fsdecode(path)
+            if os.path.basename(decoded).startswith("<frozen ") and decoded.endswith(">"):
                 return
             try:
-                opened = os.path.abspath(os.fsdecode(path))
+                opened = os.path.abspath(decoded)
             except OSError:
                 return
             if opened.startswith(self.own):
