@@ -311,7 +311,7 @@ def test_a_removed_group_waits_for_cancellation_without_failing_or_admitting(
     assert sleeps == [15, 15]
     assert queue["calls"] == [endpoint]
     output = capsys.readouterr().out
-    assert "removed; waiting for workflow cancellation" in output
+    assert "The queue group has been removed; waiting for workflow cancellation" in output.splitlines()
     assert "admitting this group" not in output
 
 

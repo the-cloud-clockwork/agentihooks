@@ -102,7 +102,7 @@ def admitted(repository: str, base: str, ref: str, head: str, plans: dict[tuple[
     except subprocess.CalledProcessError as error:
         if "(HTTP 404)" not in str(error.stderr):
             raise
-        print("The queue group has been removed; waiting for workflow cancellation", flush=True)
+        print("The queue group has been removed; waiting for workflow cancellation")
         return False
     if current["ref"] != ref or current["object"]["sha"] != head:
         raise ValueError("The queue group is no longer current")
