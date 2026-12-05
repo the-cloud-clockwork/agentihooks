@@ -15,7 +15,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 |---|---|---|---|---|---|---|---|
 | failed panes | agents | slow | 2 | 120 | none | none | none |
 | reap | agents | tick | 22 | 60 | automated cleanup, ledger state, stopped branch | inbox, ledger, runtime | swarm-tick-agents-reap |
-| recover outages | agents | tick | 2 | 60 | automated cleanup, ledger state, stopped branch | none | none |
+| recover outages | agents | tick | 2 | 60 | automated cleanup, ledger state, stopped branch | none | swarm-tick-agents-recover-outages |
 | strays | agents | slow | 2 | 120 | drained resume | none | none |
 | ledger health | before | tick | 2 | 60 | none | none | none |
 | ledger probe | before | tick | 7 | 120 | ledger watchdog | none | none |
@@ -53,7 +53,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | master start watch | observe | tick | 2 | 60 | stopped branch | none | none |
 | pane evidence | observe | slow | 2 | 120 | none | none | none |
 | recover master | observe | tick | 2 | 60 | stopped branch | none | none |
-| track outages | observe | tick | 6 | 60 | automated cleanup, ledger state, stopped branch | none | none |
+| track outages | observe | tick | 6 | 60 | automated cleanup, ledger state, stopped branch | none | swarm-tick-observe-track-outages |
 | verify | observe | tick | 2 | 60 | automated cleanup, ledger state, stopped branch | none | none |
 | pass budget | pass setup | tick | 2 | 60 | none | none | none |
 | spawn hold clear | pass setup | tick | 2 | 60 | none | none | none |
