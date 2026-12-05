@@ -35,7 +35,7 @@ PRODUCER = (
 FAILING = "printf 'failed=true\\n' >> \"$GITHUB_OUTPUT\"\nexit 1"
 LEGS = {
     "pass": "printf 'legs=pass\\n' >> \"$GITHUB_OUTPUT\"",
-    "fail": "printf 'legs=fail\\n' >> \"$GITHUB_OUTPUT\"\nexit 1",
+    "fail": "exit 1",
 }
 EXPECTED = {
     ("state", "result"): "success",
@@ -147,7 +147,7 @@ def text(workflow: Mapping[str, Any]) -> str:
     """The workflow file text, with the trigger key written bare so YAML readers see it as on."""
     import yaml
 
-    return yaml.safe_dump(dict(workflow), sort_keys=False, width=4096).replace("\n'on':\n", "\non:\n", 1)
+    return yaml.safe_dump(dict(workflow), sort_keys=False, width=sys.maxsize).replace("\n'on':\n", "\non:\n")
 
 
 def write(folder: Path) -> list[Path]:
@@ -157,7 +157,7 @@ def write(folder: Path) -> list[Path]:
         path = folder / name
         path.write_text(text(workflow))
         paths.append(path)
-    return sorted(paths)
+    return paths
 
 
 def _shown(value: str) -> str:

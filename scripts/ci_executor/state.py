@@ -17,10 +17,12 @@ STATUS = frozenset({"success()", "failure()", "always()", "cancelled()"})
 NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
 STEP = re.compile(r"steps\.(?P<id>[A-Za-z_][A-Za-z0-9_-]*)\.(?:outcome|conclusion|outputs\.[A-Za-z_][A-Za-z0-9_-]*)")
 INPUT = re.compile(r"inputs\.(?P<name>[A-Za-z_][A-Za-z0-9_-]*)")
-TOKEN = re.compile(r"\s*(&&|\|\||==|!=|!|\(|\)|'[^']*'|[A-Za-z_][A-Za-z0-9_.-]*(?:\(\))?)\s*")
-EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}", re.DOTALL)
+TOKEN = re.compile(r"\s*(&&|\|\||==|!=|!|\(|\)|'[^'{}]*'|[A-Za-z_][A-Za-z0-9_.-]*(?:\(\))?)\s*")
+EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}")
 ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-REFUSED_ENV = re.compile(r"(?:GITHUB|RUNNER|LD)_.*|NODE_OPTIONS|BASH_ENV|ENV|PATH")
+REFUSED_ENV = re.compile(
+    r"(?:GITHUB|RUNNER|LD)_.*|NODE_OPTIONS|BASH_ENV|ENV|PATH|SHELLOPTS|BASHOPTS|PS4|IFS|PROMPT_COMMAND|PYTHON(?:PATH|STARTUP|HOME)"
+)
 
 
 @dataclass(frozen=True)

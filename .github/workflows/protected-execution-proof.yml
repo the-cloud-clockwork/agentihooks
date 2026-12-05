@@ -37,9 +37,7 @@ jobs:
         - leg: pass
           command: printf 'legs=pass\n' >> "$GITHUB_OUTPUT"
         - leg: fail
-          command: 'printf ''legs=fail\n'' >> "$GITHUB_OUTPUT"
-
-            exit 1'
+          command: exit 1
     uses: ./.github/workflows/protected-execution-fixture.yml
     with:
       pool: light

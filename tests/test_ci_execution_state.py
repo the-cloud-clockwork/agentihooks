@@ -1,5 +1,6 @@
 import hashlib
 import json
+from datetime import date
 from importlib import import_module
 from pathlib import Path
 from typing import Any
@@ -79,7 +80,9 @@ def _stateless(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _current(contract: dict[str, Any]) -> dict[str, Any]:
     contract["on"]["workflow_call"].pop("outputs", None)
-    contract["jobs"].pop("execute_state", None)
+    kept = {"admission", "execute", "execute_toolchain", "execute_comparison", "execute_composites"}
+    for name in [name for name in contract["jobs"] if name not in kept]:
+        del contract["jobs"][name]
     for name, job in contract["jobs"].items():
         if name != "admission":
             job.pop("outputs", None)
@@ -206,6 +209,7 @@ def test_step_state_renders_native_keys_only_when_declared() -> None:
         "steps.first.outputs.x==''",
         "  always()  ",
         "!(steps.first.outcome == 'cancelled')",
+        "!steps.first.outcome == 'failure'",
     ],
 )
 def test_conditions_read_status_functions_and_earlier_step_results(condition: str) -> None:
@@ -232,6 +236,9 @@ def test_conditions_read_status_functions_and_earlier_step_results(condition: st
         "steps.first.outcome = 'failure'",
         "(steps.first.outcome == 'failure'",
         "steps.first.outcome == 'failure')",
+        "(steps.first.outcome == 'failure' 'x')",
+        "steps.first.outcome == '}}'",
+        "steps.first.outcome == '{x}'",
         "${{ always() }}",
         "always() &&",
         "&& always()",
@@ -293,6 +300,8 @@ def test_step_state_accepts_well_formed_ids_and_the_job_deadline() -> None:
         render_steps(_recipe(api.RunStep("true", state=api.StepState("a")), api.RunStep("x", state=api.StepState("a"))))
     with pytest.raises(ValueError):
         render_steps(_recipe(api.RunStep("true", state=api.StepState("self", "steps.self.outcome == 'success'"))))
+    with pytest.raises(ValueError):
+        render_steps(_recipe(api.RunStep("true", state=None)))
 
 
 @pytest.mark.feature("protected-execution-step-state")
@@ -329,6 +338,15 @@ def test_run_scripts_take_caller_and_step_values_only_through_env() -> None:
         {"GITHUB_OUTPUT": "x"},
         {"RUNNER_TEMP": "x"},
         {"PATH": "x"},
+        {"SHELLOPTS": "x"},
+        {"BASHOPTS": "x"},
+        {"PS4": "x"},
+        {"IFS": "x"},
+        {"PROMPT_COMMAND": "x"},
+        {"PYTHONPATH": "x"},
+        {"PYTHONSTARTUP": "x"},
+        {"PYTHONHOME": "x"},
+        {"VALUE": "${{\ninputs.command\n}}"},
         {"bad-name": "x"},
         {"9START": "x"},
         {"VALUE": "${{ github.event.pull_request.title }}"},
@@ -349,7 +367,20 @@ def test_recipe_env_refuses_loader_runner_and_unordered_values(env: dict[str, An
 
 
 @pytest.mark.feature("protected-execution-step-state")
-@pytest.mark.parametrize("name", ["ENVIRONMENT", "MY_PATH", "XLD_PRELOAD", "PATHS", "NODE_OPTION", "_private", "lower"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "ENVIRONMENT",
+        "MY_PATH",
+        "XLD_PRELOAD",
+        "PATHS",
+        "NODE_OPTION",
+        "_private",
+        "lower",
+        "PYTHONUNBUFFERED",
+        "MY_IFS",
+    ],
+)
 def test_recipe_env_accepts_ordinary_names(name: str) -> None:
     api = _api()
     steps = render_steps(_recipe(api.RunStep("true", {name: "value"})))
@@ -514,6 +545,10 @@ def test_step_state_plants_are_red(plant: str) -> None:
         ("${{ needs.select.outputs[ 'state_cleanup' ] }}", False),
         ("${{ needs.select.result }}", False),
         ("${{ fromJSON(needs.select.outputs.shards || '[]') }}", False),
+        ("${{ toJSON(needs.select.outputs) }}", False),
+        ("${{ needs['select'].outputs.shards }}", False),
+        ("${{ needs[ 'select' ].outputs['undeclared'] }}", True),
+        ("${{ needs['select'].outputs.undeclared }}", True),
         ("${{ needs.select.outputs.undeclared }}", True),
         ("${{ needs.select.outputs['undeclared-name'] }}", True),
         ("${{ needs.select.outputs.shards }} ${{ needs.select.outputs.missing }}", True),
@@ -541,6 +576,9 @@ def test_matrix_and_state_recipe_callers_keep_their_declared_reads() -> None:
     unneeded = _caller("${{ needs.select.outputs.undeclared }}")
     del unneeded["jobs"]["consume"]["needs"]
     assert ci_runner_trust.check({"caller.yml": unneeded}) == []
+    dated = _caller("${{ needs.select.outputs.shards }}")
+    dated["jobs"]["consume"]["env"] = {"WHEN": date(2026, 12, 5)}
+    assert ci_runner_trust.check({"caller.yml": dated}) == []
 
 
 @pytest.mark.feature("protected-execution-step-state")
@@ -559,6 +597,7 @@ def test_the_fixture_is_the_candidate_with_hosted_admission_and_runners() -> Non
     assert "secrets." not in json.dumps(admission) and "${{" not in admission["steps"][2]["run"]
     for name in _declared(contract):
         assert hosted["jobs"][name] == contract["jobs"][name] | {"runs-on": "ubuntu-latest"}, name
+    assert "secrets." not in json.dumps(hosted["jobs"])
     assert ci_runner_trust.check(fixture.workflows()) == []
 
 
@@ -598,42 +637,72 @@ def test_the_proof_verify_step_reads_every_expected_observation() -> None:
     assert fixture.variable("state", "lab_type-gate") == "OBSERVED_STATE_LAB_TYPE_GATE"
 
 
-@pytest.mark.feature("protected-execution-step-state")
 def test_the_proof_verify_accepts_the_expected_observations_and_names_each_difference(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     fixture = import_module("scripts.ci_executor.fixture")
+    assert fixture.EXPECTED == {
+        ("state", "result"): "success",
+        ("state", "shards"): '["a","b"]',
+        ("state", "lab_type-gate"): "success",
+        ("state", "queue_312"): "x" * 16384,
+        ("state", "state_notes"): "first line\nsecond line",
+        ("state", "state_env"): "env",
+        ("state", "state_path"): "path",
+        ("state", "state_scope"): "job/step",
+        ("state", "state_soft"): "failure/success",
+        ("state", "state_cleanup"): "env",
+        ("failed", "result"): "failure",
+        ("failed", "failed"): "true",
+        ("failed", "state_cleanup"): "env",
+        ("matrix", "result"): "failure",
+        ("matrix", "legs"): "pass",
+        ("skipped", "result"): "skipped",
+        ("skipped", "legs"): "",
+    }
     observed = {fixture.variable(job, key): value for (job, key), value in fixture.EXPECTED.items()}
     assert fixture.verify(observed) == []
-    assert fixture.EXPECTED[("state", "queue_312")] == "x" * 16384
-    assert fixture.EXPECTED[("failed", "state_cleanup")] == "env"
-    assert fixture.EXPECTED[("matrix", "legs")] == "pass"
-    assert fixture.EXPECTED[("skipped", "result")] == "skipped"
     wrong = observed | {
         fixture.variable("failed", "state_cleanup"): "",
         fixture.variable("matrix", "legs"): "fail",
+        fixture.variable("state", "queue_312"): "y" * 100,
     }
     del wrong[fixture.variable("state", "state_notes")]
-    problems = fixture.verify(wrong)
-    assert len(problems) == 3
-    assert any("failed" in problem and "state_cleanup" in problem for problem in problems)
-    assert any("matrix" in problem and "legs" in problem for problem in problems)
+    assert fixture.verify(wrong) == [
+        "state queue_312: expected 16384 characters starting 'xxxxxxxxxxxxxxxxxxxx', "
+        "observed 100 characters starting 'yyyyyyyyyyyyyyyyyyyy'",
+        "state state_notes: expected 'first line\\nsecond line', observed ''",
+        "failed state_cleanup: expected 'env', observed ''",
+        "matrix legs: expected 'pass', observed 'fail'",
+    ]
+    assert fixture.verify(observed | {fixture.variable("state", "state_env"): "x" * 80}) == [
+        "state state_env: expected 'env', observed '" + "x" * 80 + "'"
+    ]
     for name, value in observed.items():
         monkeypatch.setenv(name, value)
     assert fixture.main([]) == 0
+    assert capsys.readouterr().out == "Every returned output and result matches\n"
     monkeypatch.setenv(fixture.variable("matrix", "legs"), "fail")
     assert fixture.main([]) == 1
-    assert "legs" in capsys.readouterr().out
+    assert capsys.readouterr().out == "matrix legs: expected 'pass', observed 'fail'\n"
     with pytest.raises(ValueError):
         fixture.main(["--unknown"])
+    with pytest.raises(ValueError):
+        fixture.main(["--write"])
 
 
-@pytest.mark.feature("protected-execution-step-state")
 def test_the_fixture_writer_regenerates_both_workflows(tmp_path: Path) -> None:
     fixture = import_module("scripts.ci_executor.fixture")
-    assert fixture.write(tmp_path) == sorted(tmp_path.iterdir())
+    names = ["protected-execution-fixture.yml", "protected-execution-proof.yml"]
+    assert fixture.write(tmp_path) == [tmp_path / name for name in names]
     for name, workflow in fixture.workflows().items():
         assert (tmp_path / name).read_text() == fixture.text(workflow)
     assert fixture.text(fixture.workflows()["protected-execution-proof.yml"]).startswith(
         "name: Protected execution proof\non:\n"
     )
+    written = tmp_path / "written"
+    written.mkdir()
+    assert fixture.main(["--write", str(written)]) == 0
+    assert sorted(path.name for path in written.iterdir()) == names
+    words = " ".join(["word"] * 120)
+    assert fixture.text({"name": "x", "run": words}) == "name: x\nrun: " + words + "\n"
