@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Callable, Iterator
+from os import environ
 from pathlib import Path
 
 import pytest
@@ -494,6 +495,8 @@ def test_size_refuses_a_dev_without_its_grader(tmp_path):
 
 @pytest.mark.feature("merge-queue-grades-size-limits-on-the-combined-tree")
 def test_the_checked_out_tree_holds_the_size_limits() -> None:
-    tree = _ROOT.parent if _ROOT.name == "mutants" else _ROOT
+    tree = _ROOT
+    if tree.name == "mutants":
+        tree = Path(environ.get("MUTATION_STATS_ROOT") or environ["GITHUB_WORKSPACE"])
     recorded = size_limits.load(tree)
     assert size_limits.grade(recorded or {}, size_limits.measure(tree), recorded) == []
