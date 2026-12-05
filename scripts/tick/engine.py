@@ -627,8 +627,7 @@ def _placing(step: Step) -> bool:
 
 
 def _kept_first(steps: Iterable[Step]) -> list[Step]:
-    """Return ``steps`` with the kept ones first, each part in its given order, so a kept placing step never queues on
-    the pass's one placement worker behind a sibling that became ready in the same sweep."""
+    """Return ``steps`` with the kept ones first, each part in its given order."""
     return sorted(steps, key=lambda step: not _kept(step))
 
 
@@ -677,6 +676,22 @@ def _expire(
             records[step.name] = _ended(found, left)
 
 
+def _submit(
+    found: pool.Pass,
+    run: Callable[[frozenset[str], Step, Context, pool.Pass, _Start], StepRecord],
+    earlier: frozenset[str],
+    step: Step,
+    ctx: Context,
+    start: _Start,
+) -> Future[StepRecord]:
+    """Submit ``run`` of ``step`` under this thread's copied context to the workers the step runs on; a placing step
+    that is not kept starts on the pass's one placement worker before every kept step queued there, so it starts
+    inside its lane."""
+    if _placing(step) and not _kept(step):
+        return found.placer.first(copy_context().run, run, earlier, step, ctx, found, start)
+    return found.executor(step.name, _placing(step)).submit(copy_context().run, run, earlier, step, ctx, found, start)
+
+
 def _eager(
     ordered: tuple[Step, ...],
     ctx: Context,
@@ -690,8 +705,9 @@ def _eager(
     that another schedule of the pass runs included.
 
     Each finished step's writes are applied through ``apply`` on this scheduling thread before its dependents start.
-    The kept steps ready in one sweep are submitted before its other ready steps, so a kept placing step never waits
-    on the one placement worker for a sibling that became ready with it.
+    The kept steps ready in one sweep are submitted before its other ready steps. A placing step that is not kept starts
+    on the pass's one placement worker before every kept step queued there, so it starts inside its lane; each kind
+    starts in the order it was submitted.
     A step in ``rest`` starts no thread and ends at once for its dependents. A kept step starts even after its lane
     expired or a step it needs was dropped, bounded by its own budget and the pass deadline. A sweep that ends a step
     without a thread sweeps again at once, so a step whose needs that ended starts before the running steps end.
@@ -727,18 +743,14 @@ def _eager(
                 elif _kept(step):
                     earlier = _earlier(step, names, found, awaited)
                     start = _Start(clock)
-                    future = found.executor(step.name, _placing(step)).submit(
-                        copy_context().run, _kept_after, earlier, step, ctx, found, start
-                    )
+                    future = _submit(found, _kept_after, earlier, step, ctx, start)
                     submitted.append(future)
                     running[future] = (step, start, ctx.deadline)
                 else:
                     earlier = _earlier(step, names, found, awaited)
                     lane_ctx = _lane_context(lane, ctx)
                     start = _Start(clock)
-                    future = found.executor(step.name, _placing(step)).submit(
-                        copy_context().run, _after, earlier, step, lane_ctx, found, start
-                    )
+                    future = _submit(found, _after, earlier, step, lane_ctx, start)
                     submitted.append(future)
                     running[future] = (step, start, lane)
             ended = [0.0] if any(step.name in records for step in ready) else []
