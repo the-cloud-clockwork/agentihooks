@@ -14,7 +14,7 @@ import pytest
 import scripts.swarm.cli  # noqa: F401
 from hooks.context import broadcast
 from scripts.hub import lifecycle  # noqa: F401
-from scripts.swarm import idle, ledger_client, master_critical, master_fallback, master_launch
+from scripts.swarm import idle, ledger_client, master_critical, master_fallback, master_launch, master_lock
 from scripts.swarm import runtime as runtime_module
 from scripts.swarm import store as store_module
 from scripts.swarm.status import status_report
@@ -312,6 +312,11 @@ def front_door(held: RedisStore, state: str = "working", seat: str = f"{MASTER}@
     return name
 
 
+def held_off() -> int:
+    """How long a forced start with no outcome holds off the next one: the launch bound and a minute."""
+    return int(master_lock.launch_bound_s() * 1000) + MINUTE
+
+
 def test_the_critical_minutes_default_to_thirty_and_follow_the_env() -> None:
     assert master_critical.minutes({}) == 30
     assert master_critical.minutes({master_critical.MINUTES: ""}) == 30
@@ -390,7 +395,7 @@ def test_a_forced_start_with_no_bound_master_by_the_retry_counts_as_failed(
     at = critical(store, forced)
     if code is not None:
         master_critical.ended(store, "sw", at, code, '{"master": "master@a1b2c3-0002"}\n', at + MINUTE)
-    retry = at + master_critical.RETRY_MS
+    retry = at + (held_off() if code is None else master_critical.RETRY_MS)
 
     assert watch(store, retry, forced) == [
         f"forced master up of swarm sw at 1970-01-01 00:30Z failed: {reason}",
@@ -406,6 +411,25 @@ def test_a_forced_start_with_no_bound_master_by_the_retry_counts_as_failed(
         master_critical.STILL.format(slug="sw", at="1970-01-01 00:30Z", reason=reason),
     )
     assert alerts.cleared == ["alert-1"]
+
+
+@pytest.mark.feature("master-fallback-reboot-hardening")
+def test_a_forced_start_with_no_outcome_is_not_replaced_before_its_runners_bound_and_a_minute(
+    store: RedisStore,  # noqa: F811
+    alerts: Alerts,
+) -> None:
+    forced = Forced()
+    at = critical(store, forced)
+    due = at + held_off()
+
+    watch(store, due - 1, forced)
+    assert forced.calls == [("sw", at)]
+    assert watch(store, due, forced) == [
+        f"forced master up of swarm sw at 1970-01-01 00:30Z failed: {master_critical.NO_OUTCOME}",
+        "forced master up of swarm sw: runner 3",
+        RAISED,
+    ]
+    assert forced.calls == [("sw", at), ("sw", due)]
 
 
 @pytest.mark.feature("swarm-master-critical")
@@ -992,7 +1016,7 @@ def test_the_forced_runner_runs_master_up_replace_bounded_with_the_launch_env(
     assert options == {
         "capture_output": True,
         "text": True,
-        "timeout": 240,
+        "timeout": 720,
         "env": master_fallback.launch_env(environ),
         "check": False,
     }
@@ -1034,6 +1058,47 @@ def test_the_forced_runner_records_a_launch_that_could_not_run(
     [attempt] = master_critical.read(store, "sw")["attempts"]
     assert (attempt["reason"], attempt["code"]) == (reason, -1)
     assert capsys.readouterr().out == f"forced master up of swarm sw at 1970-01-01 00:30Z failed: {reason}\n"
+
+
+@pytest.mark.parametrize(
+    "printed, errors",
+    [
+        (b"routing the master\nwaiting for the bind\n", b"slow login \xff\n"),
+        ("routing the master\nwaiting for the bind\n", "slow login �\n"),
+    ],
+)
+@pytest.mark.feature("master-fallback-reboot-hardening")
+def test_a_timed_out_forced_runner_prints_the_partial_output_and_keeps_the_timeout_as_reason(
+    store: RedisStore,  # noqa: F811
+    alerts: Alerts,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    printed: bytes | str,
+    errors: bytes | str,
+) -> None:
+    at = critical(store, Forced())
+    reason = "TimeoutExpired: Command '['master']' timed out after 360 seconds"
+
+    def run(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        raise subprocess.TimeoutExpired(["master"], 360, output=printed, stderr=errors)
+
+    monkeypatch.setattr(store_module, "connect", lambda: store)
+    monkeypatch.setattr(
+        master_fallback, "subprocess", SimpleNamespace(run=run, SubprocessError=subprocess.SubprocessError)
+    )
+    monkeypatch.setattr(master_fallback.time, "time", lambda: (at + MINUTE) / 1000)
+
+    master_fallback.forced("sw", at, {})
+
+    [attempt] = master_critical.read(store, "sw")["attempts"]
+    assert (attempt["reason"], attempt["code"]) == (reason, -1)
+    partial, ended = capsys.readouterr().out.splitlines()
+    assert json.loads(partial) == {
+        "swarm": "sw",
+        "forced_at": at,
+        "printed": "routing the master\nwaiting for the bind\n\nslow login �",
+    }
+    assert ended == f"forced master up of swarm sw at 1970-01-01 00:30Z failed: {reason}"
 
 
 @pytest.mark.feature("swarm-master-critical")
