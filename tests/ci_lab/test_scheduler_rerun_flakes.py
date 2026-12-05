@@ -21,8 +21,10 @@ from tests.ci_lab.test_scheduler import (
     HEAD_A,
     HEAD_B,
     OTHER_TEST,
+    REPO,
     SECOND_TEST,
     TREE,
+    Expander,
     Inbox,
     Lab,
     Run,
@@ -32,6 +34,7 @@ from tests.ci_lab.test_scheduler import (
 )
 from tests.ci_lab.test_scheduler import lab as _lab
 from tests.ci_lab.test_scheduler_retire import MergeGroups, _retired
+from tests.ci_lab.test_scheduler_stale_heads import Listed, Wanted, _deliver, _pull
 
 lab = _lab
 RERUN = Policy(failed=1)
@@ -300,6 +303,25 @@ def test_an_ejected_merge_group_removes_the_kept_rows_of_its_rerun_test_job(tmp_
     assert kept(run) == [f"lab/uploads/{first.job}/failed.jsonl"]
     groups.gone.add(HEAD_A)
     assert _retired(live, 1) in run.tick(1200)
+    assert run.engine.queue.pending() == []
+    assert kept(run) == []
+
+
+@pytest.mark.feature("lab-rerun-flake-rows")
+def test_a_closed_pull_request_removes_the_kept_rows_of_its_rerun_test_job(tmp_path: Path) -> None:
+    item = batch()
+    expander = Expander({HEAD_A: plan({"unit": (item,)})})
+    state = Listed(fake_redis(), LocalObjects(tmp_path / "objects"), Inbox(), expander, wanted=Wanted())
+    run = Run(state, state.build(0, RERUN))
+    _deliver(run, _pull("opened", HEAD_A))
+    run.tick(1000)
+    live = run.grade(HEAD_A).run
+    (first,) = run.lease()
+    run.finish(first, scheduler.FAILED, REPORT)
+    run.tick(1100)
+    assert kept(run) == [f"lab/uploads/{first.job}/failed.jsonl"]
+    _deliver(run, _pull("closed", HEAD_A))
+    assert f"closed feature of {REPO}: retired {live}, dropped 1 pending units" in run.tick(1200)
     assert run.engine.queue.pending() == []
     assert kept(run) == []
 
