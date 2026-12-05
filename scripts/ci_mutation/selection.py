@@ -564,6 +564,8 @@ def collect_stats_with_flake_ledger(
 def load_or_collect_stats(runner: Any, test_runner: Any, paths: list[str], mode: str, stats: tuple[str, ...]) -> None:
     if mode not in ("", "collect", "reuse"):
         raise ValueError(f"unknown mutation stats mode {mode!r}")
+    if mode == "collect":
+        report(f"{PHASE} collector startup {STARTED - PROCESS_STARTED:.2f} s")
     for path in paths:
         data = runner.SourceFileMutationData(path=Path(path))
         data.load()
@@ -585,7 +587,6 @@ def load_or_collect_stats(runner: Any, test_runner: Any, paths: list[str], mode:
     workers = worker_count(len(os.sched_getaffinity(0)))
     try:
         if mode == "collect":
-            report(f"{PHASE} collector startup {STARTED - PROCESS_STARTED:.2f} s")
             phase("mutant generation", STARTED)
             output, key, index, total = Path(stats[0]), stats[1], int(stats[2]), int(stats[3])
             files = config.pytest_add_cli_args_test_selection

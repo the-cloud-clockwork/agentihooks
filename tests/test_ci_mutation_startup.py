@@ -52,7 +52,7 @@ def test_stats_and_shards_report_startup_before_their_first_selection_output(
 
 @pytest.mark.feature("mutation-stats-startup-accounting")
 @pytest.mark.parametrize("mutants", [False, True])
-def test_collector_startup_is_separate_from_mutant_generation(mutants: bool) -> None:
+def test_collector_startup_is_separate_from_mutant_generation(tmp_path: Path, mutants: bool) -> None:
     codes = "{'mutant': 1}" if mutants else "{}"
     script = "\n".join(
         [
@@ -72,7 +72,7 @@ def test_collector_startup_is_separate_from_mutant_generation(mutants: bool) -> 
             "patch.object(selection, 'collect_stats_with_flake_ledger', return_value=[]), "
             "patch.object(selection, 'write_part'):",
             "    try:",
-            "        selection.load_or_collect_stats(runner, Mock(), ['module.py'], 'collect', ('part.json', 'key', '0', '1'))",
+            f"        selection.load_or_collect_stats(runner, Mock(), ['module.py'], 'collect', ({str(tmp_path / 'part.json')!r}, 'key', '0', '1'))",
             "    except SystemExit as error:",
             "        assert error.code == 0",
         ]
