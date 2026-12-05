@@ -6,16 +6,30 @@ from scripts.session_bands import Seat
 NOW = 1_800_000_000
 
 
-@pytest.mark.parametrize(
-    ("five_left", "seats"),
-    [(100, 6), (60, 6), (59.9, 4), (40, 4), (39.9, 3), (10, 3), (9.9, 2), (5, 2), (4.9, 0), (0, 0)],
-)
-def test_the_five_hour_window_alone_sets_the_cap(five_left, seats):
+OPEN = session_bands.OPEN
+
+
+def _cap(five_left: float, week_left: float) -> int:
+    cap = session_bands.cap(five_left, week_left)
+    assert cap is not None
+    return cap
+
+
+@pytest.mark.feature("no-account-session-cap")
+@pytest.mark.parametrize(("five_left", "seats"), [(100, OPEN), (60, OPEN), (50, OPEN), (9.9, OPEN), (5, OPEN)])
+def test_an_account_with_five_hour_room_has_no_session_cap(five_left: float, seats: int) -> None:
     assert session_bands.cap(five_left, 50) == seats
 
 
-@pytest.mark.parametrize(("week_left", "seats"), [(5, 6), (4.9, 0), (0, 0)])
-def test_a_week_under_five_percent_takes_no_new_session(week_left, seats):
+@pytest.mark.feature("no-account-session-cap")
+@pytest.mark.parametrize("five_left", [4.9, 0])
+def test_an_account_under_the_five_hour_floor_takes_no_new_session(five_left: float) -> None:
+    assert session_bands.cap(five_left, 50) == 0
+
+
+@pytest.mark.feature("no-account-session-cap")
+@pytest.mark.parametrize(("week_left", "seats"), [(5, OPEN), (4.9, 0), (0, 0)])
+def test_a_week_under_five_percent_takes_no_new_session(week_left: float, seats: int) -> None:
     assert session_bands.cap(100, week_left) == seats
     assert session_bands.week_cap(week_left) == seats
 
@@ -27,8 +41,29 @@ def test_a_missing_week_reading_has_no_cap():
 
 
 def test_a_missing_five_hour_window_caps_from_the_week_alone():
-    assert session_bands.cap(None, 50) == session_bands.TOP_BAND
+    assert session_bands.cap(None, 50) == OPEN
     assert session_bands.cap(None, 4.9) == 0
+
+
+@pytest.mark.feature("no-account-session-cap")
+def test_an_account_at_half_its_five_hour_window_with_ten_sessions_takes_another() -> None:
+    seat = Seat("claude", "busy", _cap(50, 80), 10)
+    assert seat.free > 0
+    assert session_bands.pick([seat]) == seat
+
+
+@pytest.mark.feature("no-account-session-cap")
+def test_an_exhausted_account_takes_no_session_whatever_its_sessions() -> None:
+    for five_left, week_left in ((4.9, 80), (80, 4.9), (0, 0)):
+        seat = Seat("claude", "spent", _cap(five_left, week_left), 0)
+        assert seat.free == 0
+        assert session_bands.pick([seat]) is None
+
+
+@pytest.mark.feature("no-account-session-cap")
+def test_the_fewest_sessions_still_wins_among_uncapped_accounts() -> None:
+    seats = [Seat("claude", "a", _cap(90, 90), 12), Seat("claude", "b", _cap(20, 30), 7)]
+    assert session_bands.pick(seats) == seats[1]
 
 
 def test_todays_claude_accounts_and_codex():
@@ -40,13 +75,13 @@ def test_todays_claude_accounts_and_codex():
         "tccgma": (80, 19),
     }
     assert {name: session_bands.cap(*left) for name, left in today.items()} == {
-        "ncgma": 6,
-        "nchotma": 6,
+        "ncgma": OPEN,
+        "nchotma": OPEN,
         "ncsmgma": 0,
-        "nctcc": 6,
-        "tccgma": 6,
+        "nctcc": OPEN,
+        "tccgma": OPEN,
     }
-    assert session_bands.week_cap(26) == 6
+    assert session_bands.week_cap(26) == OPEN
 
 
 def test_a_passed_reset_reads_as_a_full_window():

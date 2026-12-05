@@ -46,11 +46,12 @@ class MasterTasks:
         return None
 
 
-def spokes(store, bus, runtime, hive: str, held: dict[str, Spoke]) -> list[Spoke]:
+def spokes(store: Any, bus: Any, runtime: Any, hive: str, held: dict[str, Spoke]) -> list[Spoke]:
     slugs = store.slugs()
     for slug in slugs:
         if slug not in held:
-            held[slug] = Spoke(SpokeConfig(store.config(slug), LANE, hive), bus, runtime, MasterTasks(store.config))
+            config = SpokeConfig(store.config(slug), LANE, hive, room_at_launch=False)
+            held[slug] = Spoke(config, bus, runtime, MasterTasks(store.config))
     return [held[slug] for slug in slugs]
 
 

@@ -1,0 +1,6 @@
+{
+  "scripts/ci_gate_queue.py:scripts.ci_gate_queue.x__ordered:4942fdd5238fc7454825823edb680b7c97efa4c456d3315433230868e7d5fc17": {
+    "reader": "standards-reader",
+    "reason": "The alternate absent-if default XXXX does not contain needs.queue-order, just as the old empty-string default does not. Present values never use the default. The substring result and every control-flow branch therefore remain identical."
+  }
+}
