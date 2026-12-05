@@ -1,0 +1,12 @@
+{
+  "id": "ledger-reload-before-transaction",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-reload-before-txn",
+  "behaviour": "A ledger write waits for a current warm copy before opening its transaction and retries preparation outside the transaction if the locked generation changed. A reload started by an abandoned export finishes and serves the next caller.",
+  "seam": "SQLiteLedgerRepository.apply_ops and export_document with Postgres export cancellation ownership",
+  "tests": [
+    "tests/swarm_ledger/test_reload_before_transaction.py::test_a_write_waits_for_the_reload_before_opening_its_transaction",
+    "tests/swarm_ledger/test_reload_before_transaction.py::test_a_generation_race_reloads_outside_the_write_transaction",
+    "tests/swarm_ledger/test_reload_before_transaction.py::test_an_abandoned_export_keeps_its_completed_reload_for_the_next_caller"
+  ]
+}
