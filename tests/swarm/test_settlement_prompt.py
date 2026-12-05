@@ -5,12 +5,12 @@ from scripts.swarm import prompt
 pytestmark = pytest.mark.unit
 
 
-def test_master_startup_requires_explicit_work_settlement_and_information_receipts():
+def test_master_startup_requires_explicit_work_settlement_and_information_receipts() -> None:
     text = prompt.build_master("sw", "/repo", "master", {})
     assert (
         "Information closes on read or confirmed receipt. "
-        "After handling a confirmed work item, explicitly reply or close it with where the work went; "
-        "keep unresolved work and proof checks open."
+        "After handling a confirmed agent work item, explicitly reply or close it with where the work went; "
+        "keep unresolved agent work and proof checks open."
     ) in text
 
 
