@@ -5,6 +5,10 @@
   "behaviour": "Each handoff transfers pass removes from the transfers hash the rows of one scan page whose binding ended, live or absent, longer ago than the seven day retention window, at most one batch per pass, and carries its scan position to the next pass until a sweep covers the hash. Pending rows, rows inside the window, rows whose predecessor or successor is a current agent and rows a restore decision names stay, and a pass makes the same round trips however many rows the hash holds.",
   "seam": "scripts.handoff.transfers.prune over a fake Redis, and the handoff transfers tick step wrapper scripts.tick.steps.agents._transfers",
   "tests": [
-    "tests/tick/steps/test_handoff_transfers.py::test_a_pass_keeps_pending_recent_agent_linked_and_restore_named_rows"
+    "tests/tick/steps/test_handoff_transfers.py::test_a_pass_keeps_pending_recent_agent_linked_and_restore_named_rows",
+    "tests/tick/steps/test_handoff_transfers.py::test_a_pass_removes_a_row_whose_binding_ended_past_the_retention_window",
+    "tests/handoff/test_transfers_prune.py::test_prune_removes_rows_whose_binding_ended_past_the_window_and_keeps_every_guarded_row",
+    "tests/handoff/test_transfers_prune.py::test_prune_removes_at_most_one_batch_a_call_and_sweeps_the_whole_hash_across_calls",
+    "tests/handoff/test_transfers_prune.py::test_prune_makes_the_same_round_trips_however_many_rows_the_hash_holds"
   ]
 }

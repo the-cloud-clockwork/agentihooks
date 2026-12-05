@@ -99,3 +99,15 @@ def test_a_pass_keeps_pending_recent_agent_linked_and_restore_named_rows(monkeyp
     _pass(store)
 
     assert transfers.list_transfers(store, "sw") == before
+
+
+@pytest.mark.feature("swarm-handoff-transfer-prune")
+def test_a_pass_removes_a_row_whose_binding_ended_past_the_retention_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = _store()
+    monkeypatch.setattr(transfers, "now_ms", lambda: NOW)
+    _put(store, "recent", "live", NOW - DAY)
+    _put(store, "ended", "absent", 1)
+
+    _pass(store)
+
+    assert [row["id"] for row in transfers.list_transfers(store, "sw")] == ["recent"]
