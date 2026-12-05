@@ -438,11 +438,32 @@ def test_run_waits_on_the_local_clock_when_the_redis_wait_fails_and_goes_on(
     )
 
 
+@pytest.mark.parametrize("ceiling, took", [(300, 246), (300, 659), (900, 899)])
 @pytest.mark.feature("master-fallback-reboot-hardening")
-def test_the_forced_master_up_bound_sits_above_the_launch_ceiling() -> None:
-    from scripts.swarm.runtime import SPAWN_TIMEOUT_S
+def test_the_forced_master_up_bound_sits_above_the_launch_ceiling(
+    monkeypatch: pytest.MonkeyPatch, ceiling: int, took: int
+) -> None:
+    from scripts.swarm import runtime, store
 
-    assert master_fallback.FORCE_TIMEOUT_S > SPAWN_TIMEOUT_S
+    ended: list[tuple[int, str]] = []
+
+    def run(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        if options["timeout"] < took:
+            raise subprocess.TimeoutExpired(command, options["timeout"])
+        return subprocess.CompletedProcess(command, 0, "bound\n", "")
+
+    def record(held: object, slug: str, at: int, code: int, output: str, now_ms: int) -> str:
+        ended.append((code, output))
+        return "ended"
+
+    monkeypatch.setattr(runtime, "SPAWN_TIMEOUT_S", ceiling)
+    monkeypatch.setattr(master_fallback.subprocess, "run", run)
+    monkeypatch.setattr(store, "connect", lambda: None)
+    monkeypatch.setattr(master_critical, "ended", record)
+
+    master_fallback.forced("sw", 0, {})
+
+    assert ended == [(0, "bound\n\n")]
 
 
 def test_a_pass_starts_a_master_and_saves_its_state(

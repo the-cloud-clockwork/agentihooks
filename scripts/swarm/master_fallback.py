@@ -25,7 +25,7 @@ SWARMS = "AGENTIHOOKS_MASTER_FALLBACK_SWARMS"
 DEFAULT_MINUTES = 20.0
 INTERVAL_S = 60
 PASS_TIMEOUT_S = 50
-FORCE_TIMEOUT_S = 240
+FORCE_MARGIN_S = 60
 SYSTEMCTL_TIMEOUT_S = 60
 MODULE = "scripts.swarm.master_fallback"
 UNIT = "agentihooks-master-fallback"
@@ -78,6 +78,15 @@ def launch_env(environ: Mapping[str, str]) -> dict[str, str]:
     return {**environ, "PATH": os.pathsep.join(folders)}
 
 
+def force_timeout() -> float:
+    """The forced master up's bound: the larger spawn ceiling a front door master launch can take, ordinary or on the
+    master login route, plus a minute for the steps master up runs around the spawn."""
+    from scripts.master_login_chain import BUDGET
+    from scripts.swarm.runtime import SPAWN_TIMEOUT_S
+
+    return max(SPAWN_TIMEOUT_S, BUDGET.spawn) + FORCE_MARGIN_S
+
+
 def force(slug: str, at: int) -> int:
     """Start the forced master up of a critical swarm in its own session, whose runner records its own outcome;
     returns the runner process id."""
@@ -85,9 +94,10 @@ def force(slug: str, at: int) -> int:
 
 
 def forced(slug: str, at: int, environ: Mapping[str, str]) -> None:
-    """Run master up --replace for a critical swarm, bounded by a timeout, and record its exit status and last
-    output against the forced start made at `at`; a record that Redis or the record lock refuses is printed instead,
-    and the pass fails that start at its next retry."""
+    """Run master up --replace for a critical swarm, bounded above the spawn ceiling of the launch it runs, and record
+    its exit status and last output against the forced start made at `at`; a launch error that carries output logs
+    what the launch printed first, and a record that Redis or the record lock refuses is printed instead, and the pass
+    fails that start at its next retry."""
     from scripts.swarm.store import connect  # pyright: ignore[reportUnknownVariableType]
 
     try:
@@ -95,19 +105,30 @@ def forced(slug: str, at: int, environ: Mapping[str, str]) -> None:
             master_up(slug, "--replace"),
             capture_output=True,
             text=True,
-            timeout=FORCE_TIMEOUT_S,
+            timeout=force_timeout(),
             env=launch_env(environ),
             check=False,
         )
         code, output = done.returncode, f"{done.stdout}\n{done.stderr}"
     except (OSError, subprocess.SubprocessError) as error:
-        code, output = -1, f"{type(error).__name__}: {error}"
+        printed = carried(error)
+        if printed:
+            print(json.dumps({"swarm": slug, "forced_at": at, "printed": printed}), flush=True)
+        code, output = -1, f"{printed}\n{type(error).__name__}: {error}"
     try:
         store: Any = connect()
         line = master_critical.ended(store, slug, at, code, output, int(time.time() * 1000))
     except RedisError as error:
         line = json.dumps({"swarm": slug, "forced_at": at, "error": f"{type(error).__name__}: {error}"})
     print(line)
+
+
+def carried(error: BaseException) -> str:
+    """The output a launch error carries from what the launch printed before it ended, decoded, or empty; a timeout
+    carries bytes even when the launch ran in text mode."""
+    parts = (getattr(error, "stdout", None), getattr(error, "stderr", None))
+    printed = [part.decode(errors="replace") if isinstance(part, bytes) else part for part in parts if part]
+    return "\n".join(printed).strip()
 
 
 def critical(store: Any, ledger: Any, environ: Mapping[str, str], live: set[str], now_ms: int) -> list[str]:
@@ -151,7 +172,8 @@ def check(
 
 def run(environ: Mapping[str, str]) -> None:
     """Run one fallback pass a minute, each in its own process with a hard timeout, so a hung herdr or Redis call
-    can never stop the loop; the wait between passes is bounded the same way."""
+    can never stop the loop; the wait between passes is bounded the same way, and a Redis error in it waits the
+    interval on the local clock instead of ending the loop."""
     from scripts.scheduler import process_timer
 
     while True:
@@ -159,7 +181,12 @@ def run(environ: Mapping[str, str]) -> None:
             subprocess.run([sys.executable, "-P", "-m", MODULE, "pass"], check=False, timeout=PASS_TIMEOUT_S)
         except subprocess.TimeoutExpired:
             print(json.dumps({"error": f"pass timed out after {PASS_TIMEOUT_S}s"}), flush=True)
-        process_timer.wait(INTERVAL_S, timeout=2 * INTERVAL_S)
+        try:
+            process_timer.wait(INTERVAL_S, timeout=2 * INTERVAL_S)
+        except RedisError as error:
+            failed = f"the wait between passes failed, waiting on the local clock: {type(error).__name__}: {error}"
+            print(json.dumps({"error": failed}), flush=True)
+            time.sleep(INTERVAL_S)
 
 
 def pass_once(environ: Mapping[str, str], state: Path = STATE) -> None:

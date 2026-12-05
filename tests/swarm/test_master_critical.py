@@ -992,7 +992,7 @@ def test_the_forced_runner_runs_master_up_replace_bounded_with_the_launch_env(
     assert options == {
         "capture_output": True,
         "text": True,
-        "timeout": 240,
+        "timeout": 720,
         "env": master_fallback.launch_env(environ),
         "check": False,
     }
@@ -1039,8 +1039,8 @@ def test_the_forced_runner_records_a_launch_that_could_not_run(
 @pytest.mark.parametrize(
     "printed, errors",
     [
-        (b"routing the master\nwaiting for the bind\n", b"slow login\n"),
-        ("routing the master\nwaiting for the bind\n", "slow login\n"),
+        (b"routing the master\nwaiting for the bind\n", b"slow login \xff\n"),
+        ("routing the master\nwaiting for the bind\n", "slow login �\n"),
     ],
 )
 @pytest.mark.feature("master-fallback-reboot-hardening")
@@ -1072,7 +1072,7 @@ def test_a_timed_out_forced_runner_prints_the_partial_output_and_keeps_the_timeo
     assert json.loads(partial) == {
         "swarm": "sw",
         "forced_at": at,
-        "printed": "routing the master\nwaiting for the bind\nslow login",
+        "printed": "routing the master\nwaiting for the bind\n\nslow login �",
     }
     assert ended == f"forced master up of swarm sw at 1970-01-01 00:30Z failed: {reason}"
 
