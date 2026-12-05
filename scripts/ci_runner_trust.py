@@ -323,13 +323,18 @@ def _calls_executor(uses: str) -> bool:
 
 
 def _executor_call(job: dict[Any, Any]) -> bool:
+    from scripts.ci_executor import RECIPE_NAMES
+
     called = job.get("with")
     if job.get("uses") != EXECUTOR or not isinstance(called, dict):
         return False
     inputs = cast(dict[Any, Any], called)
     secrets = {name: "${{ secrets." + name + " }}" for name in EXECUTOR_SECRETS}
     return (
-        frozenset(inputs) == EXECUTOR_INPUTS
+        frozenset(inputs) in (EXECUTOR_INPUTS, EXECUTOR_INPUTS | {"recipe"})
+        and isinstance(inputs["command"], str)
+        and isinstance(inputs.get("recipe", "command"), str)
+        and inputs.get("recipe", "command") in RECIPE_NAMES
         and inputs["pool"] in tuple(CLASS_POOLS)
         and job.get("secrets") in ("inherit", secrets)
     )
@@ -340,13 +345,15 @@ def _executor_job(file: str, job: dict[Any, Any]) -> bool:
 
 
 def _executor_problems(workflows: dict[str, dict[Any, Any]]) -> list[str]:
+    from scripts.ci_executor import is_candidate
+
     problems: list[str] = []
     if EXECUTOR_FILE in workflows:
         executor = dict(workflows[EXECUTOR_FILE])
         executor.pop("name", None)
         if True in executor:
             executor["on"] = executor.pop(True)
-        if executor != executor_contract():
+        if executor != executor_contract() and not is_candidate(executor):
             problems.append(
                 f"{EXECUTOR_FILE}: protected execution may only run the admitted runner on the admitted commit"
             )
