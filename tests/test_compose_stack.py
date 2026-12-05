@@ -87,6 +87,7 @@ def test_swarm_init_ships_the_repository_stack_byte_for_byte():
         "compose.yaml",
         "deploy/compose/adopt.yaml",
         "deploy/compose/ledger-front.conf",
+        "deploy/compose/ledger-local-front.conf.template",
         "deploy/compose/ledger-tailnet.conf.template",
         "deploy/compose/redis/healthcheck.sh",
         "deploy/compose/redis/start.sh",

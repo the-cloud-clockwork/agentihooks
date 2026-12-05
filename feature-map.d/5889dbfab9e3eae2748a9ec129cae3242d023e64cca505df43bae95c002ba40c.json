@@ -1,0 +1,12 @@
+{
+  "id": "inbox-wake-hub-wiring",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2938",
+  "behaviour": "The configured hub runs the inbox wake, deadline expiry and timer reactors as singletons on its clock, waking a message and waking it again one window later while a standby hub stays idle, and the default wake reactor uses the ledger's service identity while every wake reactor keeps its wake state in the inbox-wake state bucket.",
+  "seam": "scripts.hub.registry.configured and scripts.hub.runner.HubRunner running InboxWake.reactor, InboxWake.expiry_reactor and the scripts.hub.timers.Timers reactor, and the InboxWake default constructor, on the in memory event bus with a fakeredis inbox store and fake herdr and ledger",
+  "tests": [
+    "tests/hub/test_inbox_wake.py::test_production_reactors_drive_wakes_through_hub_delivery",
+    "tests/hub/test_inbox_wake.py::test_configured_hub_routes_arrivals_and_expiry_using_its_clock",
+    "tests/hub/test_inbox_wake.py::test_default_hub_ledger_uses_service_identity_and_stable_timer_namespace"
+  ]
+}
