@@ -41,15 +41,15 @@ def _graph(release: Event, ran: list[str]) -> tuple[Step, ...]:
 
 @pytest.mark.feature("tick-live-set-step")
 def test_overrun_pass_and_master_loop_run_when_the_lane_end_cuts_stall_watch() -> None:
-    """A pass whose stall watch still runs at the tick lane end records stall watch cut, and overrun pass and master
-    loop, built with the needs they are registered with, run on the live set before that end."""
+    """A pass whose stall watch still runs at the tick lane end stops waiting on stall watch, and overrun pass and
+    master loop, built with the needs they are registered with, run on the live set before that end."""
     release = Event()
     ran: list[str] = []
     try:
         with pool.running(workers=6, critical_s=1.0, slow_s=1.0):
             records = engine.run_graph(_graph(release, ran), context())
         outcomes = {row.name: row.outcome for row in records}
-        assert outcomes.get("stall watch") == engine.CUT
+        assert [row.lost for row in records if row.name == "stall watch"] == [True]
         assert (outcomes.get("overrun pass"), outcomes.get("master loop")) == (engine.OK, engine.OK)
         assert {"live agents", "overrun pass", "master loop"} <= set(ran)
     finally:
