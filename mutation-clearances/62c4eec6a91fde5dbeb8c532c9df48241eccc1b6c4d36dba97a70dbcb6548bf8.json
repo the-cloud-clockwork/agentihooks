@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_order.py:scripts.ci_queue_order.x_main:b5275c78a4ba439655faea6516b4942228b2efbf98f686b6b5d3168b6f5c7884": {
+    "reader": "standards-reader",
+    "reason": "Only the decoration or capitalization of optional waiting-progress text changes. Polling, sleep, admission and the exact allocation witness remain unchanged; no parser consumes the changed progress text."
+  }
+}

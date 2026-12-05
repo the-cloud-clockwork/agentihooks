@@ -21,7 +21,7 @@ def stripped(found: dict[str, Any]) -> dict[str, Any]:
     carrying: dict[str, dict[str, Any]] = {}
     for name, value in found.items():
         if name.startswith(scheduler.GRADES):
-            document = json.loads(value)
+            document = scheduler.grade_document(value)
             if any("manifest" in slot for slot in document["units"].values()):
                 carrying[name.removeprefix(scheduler.GRADES)] = document
             for slot in document["units"].values():
@@ -44,7 +44,7 @@ def stripped(found: dict[str, Any]) -> dict[str, Any]:
 
 def parsed(found: dict[str, Any]) -> dict[str, Any]:
     return {
-        name: json.loads(value)
+        name: scheduler.grade_document(value)
         if name.startswith(scheduler.GRADES)
         else {run: json.loads(text) for run, text in value.items()}
         if name == scheduler.RECORDS
@@ -102,7 +102,7 @@ def embedded(run: Run, units: tuple[Unit, ...]) -> None:
         run.lab.objects.remove(unit_path(unit.kind, unit.key, "manifest"))
     for name, value in records(run.lab.client).items():
         if name.startswith(scheduler.GRADES):
-            document = json.loads(value)
+            document = scheduler.grade_document(value)
             for slot in document["units"].values():
                 slot["manifest"] = texts.get(slot["key"], "")
             run.lab.client.set(name, json.dumps(document))
@@ -202,7 +202,7 @@ def test_compaction_slices_nothing_for_a_grade_state_stored_before_it_kept_a_man
     run, _, unit = started(lab)
     legacy(run, unit, "", slots=False, jobs=False)
     (grade,) = run.grades()
-    document = json.loads(run.lab.client.get(scheduler.GRADES + grade.run))
+    document = scheduler.grade_document(run.lab.client.hgetall(scheduler.GRADES + grade.run))
     del document["manifest"]
     run.lab.client.set(scheduler.GRADES + grade.run, json.dumps(document))
     assert compact.compact(run.lab.client, run.lab.objects) == Counter()
@@ -308,7 +308,7 @@ def test_compaction_bumps_the_revision_and_rewrites_the_record_of_each_grade_it_
     client = run.lab.client
     carrying, plain = run.grade(HEAD_A).run, run.grade(HEAD_B).run
     name = scheduler.GRADES + carrying
-    document = json.loads(client.get(name))
+    document = scheduler.grade_document(client.hgetall(name))
     for slot in document["units"].values():
         slot["manifest"] = json.dumps({"tests": {}})
     client.set(name, json.dumps(document))
@@ -317,7 +317,7 @@ def test_compaction_bumps_the_revision_and_rewrites_the_record_of_each_grade_it_
     plain_record = client.hget(scheduler.RECORDS, plain)
     assert compact.compact(client, run.lab.objects)["grades stripped"] == 1
     revisions = client.hgetall(scheduler.REVISIONS)
-    graded = scheduler._parse(client.get(name))
+    graded = scheduler._parse(client.hgetall(name))
     jobs = [slot.job for slot in graded.units.values() if slot.job]
     assert revisions == {**before, carrying: str(int(before[carrying]) + 1)}
     assert json.loads(client.hget(scheduler.RECORDS, carrying)) == {
