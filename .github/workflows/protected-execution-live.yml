@@ -12,14 +12,14 @@ concurrency:
   queue: max
 
 jobs:
-  full-ref:
-    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@refs/heads/diffcheck/t2940-executor-live
+  branch-ref:
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@diffcheck/t2940-executor-live
     with:
       pool: light
       command: git rev-parse HEAD
     secrets: inherit
-  short-ref:
-    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@diffcheck/t2940-executor-live
+  commit-ref:
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@0533b38af4470034c224dcf0ab416f9a76b04d5b
     with:
       pool: light
       command: git rev-parse HEAD

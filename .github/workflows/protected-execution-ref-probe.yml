@@ -1,0 +1,16 @@
+name: Protected execution full ref probe
+
+on:
+  push:
+    branches: [diffcheck/t2940-executor-caller]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ format('hosted-lane-{0}', ((endsWith(github.run_id, '0') || endsWith(github.run_id, '1') || endsWith(github.run_id, '2')) && 'a') || ((endsWith(github.run_id, '3') || endsWith(github.run_id, '4') || endsWith(github.run_id, '5')) && 'b') || 'c') }}
+  queue: max
+
+jobs:
+  main-full-ref:
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/runner-trust.yml@refs/heads/main
