@@ -248,7 +248,7 @@ def test_downloads_read_only_this_run(selection: dict[str, Any]) -> None:
 
 @pytest.mark.feature("protected-execution-artifact-cache")
 @pytest.mark.parametrize("name", ["", "${{ inputs.name }}", "report/../x", "-report", "r" * 101, 7])
-def test_artifact_names_are_protected_literals(name: object) -> None:
+def test_artifact_names_are_protected_literals(name: Any) -> None:
     for step in (
         ActionStep(UPLOAD, REPORT | {"name": name}),
         _composite("retry-download", {"name": name, "path": "source/received"}),
