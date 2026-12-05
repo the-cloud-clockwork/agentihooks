@@ -237,6 +237,7 @@ def whole_reload(*_: object) -> Any:
     raise AssertionError("a host reloaded the whole ledger")
 
 
+@pytest.mark.feature("ledger-stamp-retention")
 def test_a_prune_of_over_five_thousand_stamps_writes_several_path_changes_and_never_a_whole_change(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
