@@ -726,7 +726,7 @@ lines of a metric with no sample, so Prometheus stores no series for it until th
 | `ci_lab_cache_hits_total`, `ci_lab_cache_misses_total` | `CILabCacheMissRatioHigh`, Cache hit ratio | `Scheduler._place` counts the `verdict` cache and `metrics.observe_unit` counts the `git` and `uv` lookups a unit report carries |
 | `ci_lab_unit_duration_seconds` | No alert or panel | `metrics.observe_unit`, from the report's `seconds` |
 | `ci_lab_units_redelivered_total`, `ci_lab_units_lost_total` | No alert or panel; the [Worker loss drill](#worker-loss-drill) reads them | `Scheduler._reap`, one for each expired lease it requeues or marks lost |
-| `ci_lab_verdict_mismatch_total` | `CILabVerdictMismatch`, Shadow mismatches per gate | No service. `shadow.Shadow` counts it on the registry its caller passes, and no service builds a `Shadow`, so the alert cannot fire and the panel stays empty |
+| `ci_lab_verdict_mismatch_total` | `CILabVerdictMismatch`, Shadow mismatches per gate | `shadow.Shadow.record`, on the scheduler's registry once `AGENTIHOOKS_LAB_APP` names the lab App, each time a gate and head turn into a mismatch |
 | `ci_lab_mirror_age_seconds` | No alert or panel | `metrics.observe_mirror`, on every scheduler scrape, from its local mirror's `fetched-at` stamp. A missing or invalid stamp removes the sample |
 | `ci_lab_node_mirror_age_seconds` | No alert or panel | `metrics.observe_mirror` with the worker's `CI_LAB_NODE_NAME`, on every worker scrape, from the node mirror's `fetched-at` stamp. A missing or invalid stamp removes the sample; a worker without a node name sets none |
 | `ci_lab_load_age_seconds` | No alert or panel | `metrics.observe_age`, on every scheduler scrape, from the start of the build of the load snapshot the port serves |
@@ -5276,9 +5276,8 @@ and head. `Shadow.observe(payload)` takes each `check_run.completed` delivery: a
 `github-actions` app gives the Actions verdict of the gate its job name maps to, and a
 `lab-shadow/<gate>` check run from the lab's own GitHub App gives the lab verdict and the grader
 revision its summary names. `Sources(static, lab_app)` names that App's slug; a `lab-shadow/` run
-from any other app, a workflow token included, is ignored. Its caller observes deliveries one at a
-time, from one scheduler once a scheduler feeds it. Until then the recorder is a library with no
-live caller.
+from any other app, a workflow token included, is ignored. The scheduler feeds it the completed
+checks of its repository one at a time once `AGENTIHOOKS_LAB_APP` names the lab App.
 
 ### Gates
 
@@ -5308,7 +5307,7 @@ grader)` writes:
 |---|---|
 | Redis `agentihooks-ci:shadow:<gate>:<head>` | A hash with one `lab:<check run>` or `github-actions:<check run>` field per check run, and `head`, `gate`, `grader`, `lab_verdict`, `actions_verdict`, `mismatch` (`0` or `1`) |
 | `lab/shadow/<gate>/<head>/<lab>-<actions>.json` | The row, written once per verdict pair |
-| ClickHouse `swarm.lab_shadow` | One row per gate, head and verdict pair through the metrics outbox |
+| ClickHouse `swarm.lab_shadow` | One row per gate, head and verdict pair. The scheduler's root filesystem is read only, so `scripts.ci_lab.memory_sink` keeps the rows in memory under their event ids, at most ten thousand, and posts them every second in inserts of at most a thousand rows when `AGENTIHOOKS_METRICS_URL` and `AGENTIHOOKS_METRICS_USER` name the writer; a refused post keeps its rows for the next flush. An error a flush raises is logged with its traceback and stops the flushes until the scheduler restarts. Rows still waiting when the scheduler restarts are lost from ClickHouse only. Without the writer settings the rows are dropped |
 | `ci_lab_verdict_mismatch_total{gate}` | Plus one each time a gate and head turn into a mismatch |
 
 ### Report
