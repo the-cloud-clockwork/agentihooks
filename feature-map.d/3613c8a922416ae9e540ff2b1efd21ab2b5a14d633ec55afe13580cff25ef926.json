@@ -1,0 +1,25 @@
+{
+  "id": "prepush-import-parse-cache",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-import-parse-cache",
+  "behaviour": "Strict type selection caches parsed imports by source path and content hash in one file per user cache, shared by every checkout and selector process. Cached and uncached direct and transitive importer sets are identical, relative imports retain path context, unchanged trees and fresh checkouts of the same tree reparse nothing, alternating checkouts reparse only the sources they differ in, changed bytes reparse only their source even with unchanged metadata, a changed grader or Python version reparses every source once, deleted sources disappear, malformed records, entries and unwritable storage fall back to parsing, writes stay inside the cache folder, and test selections without a cache override cache only inside the isolated test home.",
+  "seam": "scripts.type_gate.importers",
+  "tests": [
+    "tests/test_type_gate_import_cache.py::test_importer_sets_are_identical_with_and_without_cached_parses",
+    "tests/test_type_gate_import_cache.py::test_unchanged_tree_reparses_no_sources",
+    "tests/test_type_gate_import_cache.py::test_changed_content_reparses_only_its_source_despite_unchanged_metadata",
+    "tests/test_type_gate_import_cache.py::test_cached_imports_survive_a_new_selector_process",
+    "tests/test_type_gate_import_cache.py::test_deleted_sources_leave_the_cached_importer_set",
+    "tests/test_type_gate_import_cache.py::test_corrupt_cache_reparses_without_changing_importers",
+    "tests/test_type_gate_import_cache.py::test_unwritable_cache_keeps_uncached_selection",
+    "tests/test_type_gate_import_cache.py::test_a_second_checkout_of_the_same_tree_reparses_no_sources",
+    "tests/test_type_gate_import_cache.py::test_alternating_checkouts_reparse_only_the_sources_they_differ_in",
+    "tests/test_type_gate_import_cache.py::test_default_cache_is_one_file_in_an_existing_user_cache_folder",
+    "tests/test_type_gate_import_cache.py::test_selection_without_a_cache_override_caches_only_inside_the_isolated_home",
+    "tests/test_type_gate_import_cache.py::test_cache_writes_stay_inside_the_cache_folder",
+    "tests/test_type_gate_import_cache.py::test_a_changed_grader_reparses_every_source_once",
+    "tests/test_type_gate_import_cache.py::test_another_python_version_reparses_every_source_once",
+    "tests/test_type_gate_import_cache.py::test_malformed_cached_entry_reparses_only_its_source",
+    "tests/test_type_gate_import_cache.py::test_cached_sources_that_are_not_a_mapping_reparse_every_source"
+  ]
+}

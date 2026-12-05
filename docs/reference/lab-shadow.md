@@ -70,14 +70,15 @@ The same check on a hive, where `gh` needs the fresh App token:
 python -m scripts.github_app_cli exec -- python -m scripts.ci_lab shadow report --gate lint --app "$AGENTIHOOKS_LAB_APP"
 ```
 
-Judge the unit and mutation gates on merge group heads, the runs the merge queue grades. An
-ordinary pull request head carries no lab unit verdict: the lab expands test units only for merge
-group, promotion, backfill and plant pull request heads, so a pull request report of `tests` reads
-every head `missing`:
+Judge the unit gate on merge group heads, the runs the merge queue grades. An ordinary pull request
+head carries no lab unit verdict: the lab expands test units only for merge group, promotion,
+backfill and plant pull request heads, so a pull request report of `tests` reads every head
+`missing`. Judge the mutation gate on pull request heads, the default event: the lab expands
+mutation units for hotfix and ordinary pull request heads, and a merge group head gets none:
 
 ```bash
 python -m scripts.ci_lab shadow report --gate tests --event merge_group
-python -m scripts.ci_lab shadow report --gate mutation --event merge_group
+python -m scripts.ci_lab shadow report --gate mutation
 ```
 
 Look at the newest three heads only, a quick check that the lab posts verdicts at all:

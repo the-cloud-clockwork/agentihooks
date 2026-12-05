@@ -279,6 +279,7 @@ def _isolate_real_user_paths(
     monkeypatch.setenv("HERDR_SOCKET_PATH", str(tmp_path / "_run" / "herdr.sock"))
     monkeypatch.delenv("HERDR_CONFIG_PATH", raising=False)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(fake_home / ".config"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(fake_home / ".cache"))
     monkeypatch.setenv("KUBECONFIG", str(tmp_path / "_kube" / "config"))
     monkeypatch.delenv("VAULT_ROOT", raising=False)
     monkeypatch.setattr(swarm_v2_isolation, "FIXTURE_ROOT", tmp_path.resolve())
