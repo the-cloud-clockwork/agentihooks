@@ -2,7 +2,7 @@
 list it reads in bulk, and the round trips it makes for rows whose binding does not change."""
 
 import json
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import asdict, replace
 from itertools import count
 from typing import Any
@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from scripts.handoff import transfers
+from scripts.inbox.seats import Occupancy
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
 pytestmark = pytest.mark.unit
@@ -145,6 +146,25 @@ def test_the_transfer_list_holds_every_row_in_time_then_id_order_past_one_scan_p
     assert transfers.list_transfers(store, "sw") == sorted(rows, key=lambda row: (row["at"], row["id"]))
 
 
+@pytest.mark.feature("swarm-handoff-binding")
+@pytest.mark.parametrize("taker", ["sw-other", "sw-new-taken"])
+def test_a_seat_taken_after_the_pass_read_it_leaves_its_transfer_unbound(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, taker: str
+) -> None:
+    row = _handed(store, "taken")
+    read = store.seats.occupants
+
+    def then_taken(addresses: Iterable[str]) -> dict[str, Occupancy]:
+        found = read(addresses)
+        store.seats.occupy("eng-taken@sw", taker, 3)
+        return found
+
+    monkeypatch.setattr(store.seats, "occupants", then_taken)
+    transfers.observe(store, "sw", {"sw-new-taken"})
+
+    assert transfers.get(store, "sw", row["id"])["binding"] == {"state": "pending"}
+
+
 def _quiet_rows(store: RedisStore, numbers: range) -> None:
     """Rows a pass leaves as they are once settled: local and hive successors gone absent, and superseded seats."""
     for number in numbers:
@@ -165,7 +185,7 @@ def _settled_pass_trips(store: RedisStore, trips: list[tuple[Any, ...]]) -> list
 
 
 @pytest.mark.feature("swarm-handoff-hive-binding")
-def test_rows_whose_binding_does_not_change_cost_the_same_round_trips_however_many_there_are(
+def test_rows_whose_binding_does_not_change_add_no_round_trips_within_one_scan_page(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     clock: Iterator[int] = count(1000, 1000)
@@ -177,5 +197,7 @@ def test_rows_whose_binding_does_not_change_cost_the_same_round_trips_however_ma
     _quiet_rows(store, range(2, 14))
     many = _settled_pass_trips(store, trips)
 
-    assert len(many) == len(few)
+    assert ("PIPELINE",) in few
+    assert ("HSCAN", store.key("sw", "transfers")) in few
     assert ("HGETALL", store.key("sw", "transfers")) not in few + many
+    assert len(many) == len(few)

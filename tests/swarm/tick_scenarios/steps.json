@@ -19,6 +19,9 @@
   "focus unclaimed": [
    "running"
   ],
+  "handoff transfers": [
+   "running"
+  ],
   "hive drain notice": [
    "running"
   ],

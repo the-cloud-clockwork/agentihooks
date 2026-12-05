@@ -105,13 +105,11 @@ class SeatRegistry:
     def occupants(self, addresses: Iterable[str]) -> dict[str, Occupancy]:
         """The occupancy of each seat address, all read in one pipelined round trip."""
         wanted = list(dict.fromkeys(addresses))
-        if not wanted:
-            return {}
-        with self.redis.pipeline(transaction=False) as pipe:
+        with self.redis.pipeline() as pipe:
             for address in wanted:
                 pipe.hgetall(self.key(address))
-            found = pipe.execute()
-        return {address: _occupancy(raw) for address, raw in zip(wanted, found, strict=True)}
+            replies = iter(pipe.execute())
+        return {address: _occupancy(next(replies)) for address in wanted}
 
     def seat_of(self, name: str, reader: Any = None) -> str:
         reader = reader if reader is not None else self.redis
