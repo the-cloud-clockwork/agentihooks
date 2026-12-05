@@ -13,8 +13,6 @@ from scripts.swarm.store import APP_SERVER_TRANSPORT, AgentRecord, RedisStore, S
 
 SLUG = "fixture"
 
-pytestmark = pytest.mark.feature("hive-departed-managed-name-recovery")
-
 
 PUBLISH_HEADROOM = daemon.publish_headroom
 
@@ -103,6 +101,7 @@ def member(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> S
         ("departed-pod", "owning-hive", ["current-pod"], False, True),
     ],
 )
+@pytest.mark.feature("hive-departed-managed-name-recovery")
 def test_only_a_validated_departed_member_of_this_hive_loses_its_live_name(
     member: SimpleNamespace,
     host: str,
@@ -123,6 +122,7 @@ def test_only_a_validated_departed_member_of_this_hive_loses_its_live_name(
 
 
 @pytest.mark.parametrize("member", [{"transport": ""}, {"target": {"host_id": "owning-hive"}}], indirect=True)
+@pytest.mark.feature("hive-departed-managed-name-recovery")
 def test_a_transport_cannot_remove_a_host_targeted_or_unmanaged_execution(
     member: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -141,6 +141,7 @@ def test_a_transport_cannot_remove_a_host_targeted_or_unmanaged_execution(
     assert member.agent.name in report["names"]
 
 
+@pytest.mark.feature("hive-departed-managed-name-recovery")
 def test_a_departed_managed_member_releases_its_record_task_and_slot_within_two_passes(
     member: SimpleNamespace,
 ) -> None:
@@ -204,6 +205,7 @@ def test_a_departed_managed_member_releases_its_record_task_and_slot_within_two_
         bus.close()
 
 
+@pytest.mark.feature("hive-departed-managed-name-recovery")
 def test_headroom_keeps_member_visible_while_beat_is_blocked(monkeypatch: pytest.MonkeyPatch) -> None:
     import threading
 
