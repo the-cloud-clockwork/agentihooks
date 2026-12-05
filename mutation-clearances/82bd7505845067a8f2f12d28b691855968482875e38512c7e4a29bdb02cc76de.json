@@ -1,0 +1,6 @@
+{
+  "scripts/ci_runner_trust.py:scripts.ci_runner_trust.x__executor_job:00ccfdaeaf2dfa028ce297c0491067c119a0287716bb44dde53a02cdf0fe5997": {
+    "reader": "standards_reader",
+    "reason": "_calls_executor returns False for both \"\" and \"XXXX\" because neither ends with /.github/workflows/protected-execution.yml, so _executor_job takes the same branch either way."
+  }
+}

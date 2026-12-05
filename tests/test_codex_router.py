@@ -1127,6 +1127,15 @@ def test_a_codex_launch_with_the_pool_off_uses_the_bare_login_without_probing_th
     assert not launch_preference.path({}).exists()
 
 
+@pytest.mark.feature("quota-pool-toggle")
+def test_an_explicit_codex_route_wins_over_the_pool_off_toggle(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(router, "_native_default_account", _refuse_pool)
+    environ = {**ENV, "AGENTIHOOKS_QUOTA_POOL": "false"}
+    rc, seen, report = _launch(monkeypatch, tmp_path, environ, ["--route", "beta"], {"alpha": _quota(10.0)})
+    assert rc == 0 and seen["env"]["CODEX_ACCESS_TOKEN"] == ENV["AH_CX_TOKEN_beta"]
+    assert report.read_text() == "status=routed\naccount=beta\nplacement=forced\n"
+
+
 def test_a_forced_route_to_an_unknown_account_never_lists_refused_credentials(monkeypatch, tmp_path):
     environ = {"HOME": "/home/u", "AH_CX_TOKEN_keyed": "sk-proj-value"}
     rc, seen, report = _launch(monkeypatch, tmp_path, environ, ["--route", "ghost"])
