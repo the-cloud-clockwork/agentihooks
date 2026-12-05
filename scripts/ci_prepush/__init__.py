@@ -127,6 +127,17 @@ def _pull_request_open(root: Path, branch: str) -> bool:
     return bool(data["repository"]["pullRequests"]["nodes"])
 
 
+def _adds_own_fragment(command: list[str]) -> bool:
+    """Return whether the head adds the fragment named for the step's branch, which the step's base folder lacks.
+
+    The checker counts it as added whether or not it requires one, so an open pull request cannot change the grade.
+    """
+    base = Path(command[command.index("--base") + 1])
+    head = Path(command[command.index("--head") + 1])
+    fragment = expected_name(command[-1])
+    return (head / fragment).is_file() and not (base / fragment).is_file()
+
+
 def _dependency_fragments(root: Path, base: str, branch: str, folder: Path) -> None:
     """Write into folder the fragment each open dependency of HEAD adds under its own name, so it counts as base.
 
@@ -286,7 +297,9 @@ def run(
     failed = []
     with tempfile.TemporaryDirectory() as grade:
         for name, command in plan(root, base, Path(grade), branch):
-            requires = name == FRAGMENT_STEP and (required or _pull_request_open(root, command[-1]))
+            requires = name == FRAGMENT_STEP and (
+                required or (not _adds_own_fragment(command) and _pull_request_open(root, command[-1]))
+            )
             print(f"ci_prepush: {name}")
             sys.stdout.flush()
             if command[1] == "-m" and importlib.util.find_spec(command[2]) is None:

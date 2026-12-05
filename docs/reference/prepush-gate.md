@@ -165,7 +165,9 @@ open from it, and then fails the same way instead of having its pull request
 run cancelled. The gate learns whether one is open with one GitHub GraphQL
 read of the open pull requests whose head is the branch, in the repository the
 `origin` remote names, through the swarm's GitHub read path with a 3 second
-timeout; with the option it makes no read. A remote outside GitHub counts as
+timeout. It makes no read with the option, or when the head already adds
+`changelog.d/<branch>.md` and the merge base does not hold it, since the
+answer could not change the grade. A remote outside GitHub counts as
 no pull request without a read, and so does a read GitHub cannot answer, which
 prints
 `ci_prepush: changelog fragments graded as before a pull request; GitHub did not answer: <reason>`.
