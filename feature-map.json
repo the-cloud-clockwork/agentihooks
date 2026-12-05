@@ -2,6 +2,19 @@
   "fragments": true,
   "features": [
     {
+      "id": "master-reply-in-place",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-reply-in-place",
+      "behaviour": "Masters answer ledger chat and comments first under the same message and answer pane messages only in the pane.",
+      "seam": "Installed master profile and instruction files, master spawn prompt, and bundle master overlay",
+      "tests": [
+        "tests/swarm/test_master_reply_in_place.py::test_each_master_instruction_source_has_the_same_reply_routes",
+        "tests/swarm/test_master_reply_in_place.py::test_every_installed_master_instruction_has_the_same_reply_routes",
+        "tests/swarm/test_master_reply_in_place.py::test_master_spawn_prompt_replies_at_the_message_source",
+        "tests/swarm/test_master_reply_in_place.py::test_runtime_reply_guidance_answers_first_on_the_originating_item"
+      ]
+    },
+    {
       "id": "swarm-stacked-claim-real-branch",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-stacked-claim-real-branch",
