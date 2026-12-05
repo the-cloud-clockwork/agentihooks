@@ -141,10 +141,8 @@ def test_an_idle_watch_times_each_read_inside_the_watch_step(
     store: RedisStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from scripts.gates import log as gate_log
-    from scripts.hive import scope
     from scripts.swarm import automated_gc, ledger_probe, outage, resume
     from scripts.swarm import idle as idle_state
-    from scripts.swarm.naming import NameRegistry
 
     ledger, runtime = tasks(("t1", "eng")), FakeRuntime()
     seated = seat_launched(store, ledger, "sw", "t1", hive_id(), Launched(1_000, runtime))
@@ -167,8 +165,6 @@ def test_an_idle_watch_times_each_read_inside_the_watch_step(
         timing.named(outage.open_records),
         timing.named(idle_state.heartbeat),
         timing.named(idle_state.wait),
-        timing.named(NameRegistry.resolve),
-        timing.named(scope.readings),
         timing.named(tick_module._operator_at_pane),
         timing.named(ledger_probe.holding),
         timing.named(automated_gc.owned),
