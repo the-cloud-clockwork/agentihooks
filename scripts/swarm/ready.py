@@ -487,10 +487,10 @@ def _requeue(run: Pass, row: dict[str, Any], found: dict[str, Any], head: str) -
         except SwarmError as exc:
             save(run.store, run.slug, task_id, found)
             return [f"could not read the merge group runs of {url} for task {task_id}: {exc}"]
+        if failures is None:
+            return _reopen(run, row, found, UNREAD_EXIT)
         verdict = found["dropped"] = {"head": head, "since": found["queued_at"], "failures": failures}
         save(run.store, run.slug, task_id, found)
-    if verdict["failures"] is None:
-        return _reopen(run, row, found, UNREAD_EXIT)
     if verdict["failures"]:
         return _reopen(run, row, found, OWN_RED)
     if found.get("requeues", 0) >= QUEUE_TRIES:

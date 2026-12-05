@@ -160,3 +160,19 @@ def test_an_unfinished_merge_group_read_is_read_again_on_the_next_pass(merging: 
     for minutes in (3, 4):
         assert passing(merging, room(2), NOW + minutes * MINUTE) == []
     assert merging.exits.calls == [(URL, NOW)] * 2 and merging.rows["t1"]["state"] == "pr"
+
+
+@pytest.mark.feature("merge-pass-room-first")
+def test_an_incomplete_merge_group_listing_is_not_kept_and_is_read_again_while_its_owner_works(
+    merging: SimpleNamespace, capsys: pytest.CaptureFixture[str]
+) -> None:
+    left_queue_green(merging)
+    _holds(capsys)
+    merging.store.put_agent("sw", AgentRecord(AGENT, "eng", "t1", state="working"))
+    merging.exits.failures = None
+    assert passing(merging, room(2), NOW + 2 * MINUTE) == []
+    assert _holds(capsys) == [HOLD + ready.OWNED]
+    merging.exits.failures = []
+    assert passing(merging, room(2), NOW + 3 * MINUTE) == []
+    assert _holds(capsys) == [HOLD + FULL.format(building=2)]
+    assert merging.exits.calls == [(URL, NOW)] * 2 and merging.rows["t1"]["state"] == "pr"
