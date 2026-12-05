@@ -28,16 +28,28 @@ $V/python -m scripts.ci_prepush
 
 ```text
 ci_prepush: ruff check
+ci_prepush: ruff check took 0.17s
 ci_prepush: ruff format
+ci_prepush: ruff format took 0.13s
 ci_prepush: size limits
 412 units over a limit, 412 on the base allowlist, 0 errors
+ci_prepush: size limits took 6.94s
 ci_prepush: Python comments
+ci_prepush: Python comments took 1.71s
 ci_prepush: changelog fragments
 Changelog fragments: 1 added, 0 problems
+ci_prepush: changelog fragments took 0.58s
 ci_prepush: strict types
 10 type errors in 2 files, 10 allowed, 0 errors
+ci_prepush: strict types took 160.95s
+ci_prepush: the gate took 178.00s
 ci_prepush: every cheap gate passed on 1a2b3c4d5e6f; push it.
 ```
+
+After each stage the gate prints the wall seconds that stage took, read from a
+monotonic clock, and before its last line the whole gate's time, which also
+counts the `origin dev` fetch and the base snapshots taken before the first
+stage.
 
 A pass writes the graded commit to `ci_prepush` in the repository's git
 directory. A failure names the failed stages:
