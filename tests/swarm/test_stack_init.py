@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import re
 import shlex
 import stat
 import subprocess
@@ -24,6 +25,7 @@ HEALTHY = [
 STACK_FILES = [
     "compose.yaml",
     "deploy/compose/adopt.yaml",
+    "deploy/compose/ledger-local-front.conf.template",
     "deploy/compose/redis/healthcheck.sh",
     "deploy/compose/redis/start.sh",
     "deploy/compose/redis/users.acl.template",
@@ -341,8 +343,8 @@ def test_the_adopted_stack_renders_the_front_and_api_on_the_host_network(tmp_pat
     for name in ("HOME", "PYTHONPATH", "LEDGER_DIR", "AGENTIHOOKS_SWARM_REDIS_URL", "AGENTIHOOKS_BUS"):
         assert api["environment"][name] == swarm["environment"][name], name
     templates = {mount["target"]: mount["source"] for mount in front["volumes"]}
-    assert templates["/etc/nginx/templates/default.conf.template"] == (
-        "/adopted/code/deploy/compose/ledger-local-front.conf.template"
+    assert templates["/etc/nginx/templates/default.conf.template"] == str(
+        stack_init.BUNDLED / "deploy/compose/ledger-local-front.conf.template"
     )
     for filename in ("cert.pem", "key.pem"):
         assert templates[f"/etc/nginx/tls/{filename}"] == (f"/adopted/home/{filename}" if tls else "/dev/null")
@@ -351,6 +353,22 @@ def test_the_adopted_stack_renders_the_front_and_api_on_the_host_network(tmp_pat
     assert front["healthcheck"]["test"][0] == "CMD-SHELL"
     assert "then scheme=https" in front["healthcheck"]["test"][1]
     assert "127.0.0.1:$${LEDGER_PORT}/healthz" in front["healthcheck"]["test"][1]
+
+
+@pytest.mark.feature("adopted-front-template-ships-with-the-stack")
+def test_the_adopted_front_renders_every_template_variable_from_the_stack_copy() -> None:
+    front = compose_file(stack_init.BUNDLED / stack_init.ADOPTION)["services"]["front"]
+    volume = next(volume for volume in front["volumes"] if ":/etc/nginx/templates/default.conf.template" in volume)
+    source = volume.split(":")[0]
+    assert source.startswith("./"), source
+    template = (stack_init.BUNDLED / source).read_text()
+    allowed = re.compile(front["environment"]["NGINX_ENVSUBST_FILTER"].replace("$$", "$"))
+    command = "\n".join(front["command"])
+    names = sorted(set(re.findall(r"\$\{(\w+)\}", template)))
+    assert names
+    for name in names:
+        assert allowed.match(name), name
+        assert name in front["environment"] or f"export {name}=" in command, name
 
 
 def test_adopt_refuses_without_a_prepared_client_and_records_nothing(home):
