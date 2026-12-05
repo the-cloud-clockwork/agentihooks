@@ -11,6 +11,7 @@ import pytest
 from scripts.swarm import cli, merge_queue, queue_priority, ready
 from scripts.swarm.store import SwarmError
 from tests.swarm.test_merge_queue_priority import URL
+from tests.swarm.test_merge_queue_priority import unlimited_admission as unlimited_admission
 from tests.swarm.test_queue_priority import priority
 
 _fixture = priority
