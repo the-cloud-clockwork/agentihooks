@@ -1598,7 +1598,9 @@ def hive_admission(store: Any, slug: str) -> dict[str, Any]:
 def cmd_status(store: Any, args: Any) -> None:
     if args.json:
         store.config(args.slug)
-        print(json.dumps(status_report(store, args.slug, LedgerClient().state(args.slug), HerdrRuntime())))
+        doc = LedgerClient().state(args.slug)
+        view = ledger_events.tick_view(InboxStore(store.redis), store, args.slug, doc)
+        print(json.dumps(status_report(store, args.slug, doc, HerdrRuntime(), view)))
         return
     outage.show(args.slug, False)
     config = store.config(args.slug)
@@ -1607,7 +1609,8 @@ def cmd_status(store: Any, args: Any) -> None:
     doc = ledger.state(args.slug)
     tasks = doc["tasks"]
     counts = task_counts(tasks)
-    found = findings(store, args.slug, config, tasks, ledger.events(args.slug))
+    view = ledger_events.tick_view(InboxStore(store.redis), store, args.slug, doc)
+    found = findings(store, args.slug, config, tasks, ledger.events(args.slug), view)
     print(
         f"{naming.swarm_name(config.code) or '-'}  {config.slug}  {config.state}  eng {config.max_eng}  ci {config.max_ci}  plan {config.max_plan}  review {config.max_review}  masters step {config.masters_step}  scaling {config.scaling}  focus weight {config.focus_weight}  effort {config.effort_min} to {config.effort_max}  repo {config.repo}"
     )

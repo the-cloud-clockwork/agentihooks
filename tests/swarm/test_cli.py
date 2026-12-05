@@ -18,7 +18,6 @@ from scripts.gates.verdicts import Verdicts
 from scripts.inbox import wake
 from scripts.inbox.store import InboxStore
 from scripts.swarm import cli, commands, dispatcher, fencing, lease, metrics, model_catalog, publish, runtime, timer
-from scripts.swarm.health import checks
 from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.resume import Outcome
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, SwarmError
@@ -2441,19 +2440,15 @@ def test_status_skips_idle_with_claim_while_the_pull_request_waits_on_checks(env
     store, ledger, _ = env
     _idle_finding(env, monkeypatch, tmp_path)
     ledger.rows["t1"].update(state="pr", pr_url="https://github.com/o/r/pull/7")
-    monkeypatch.setattr(checks, "pending", lambda url, read=None, approval=False: url.endswith("/7"))
+    ledger.pulls["https://github.com/o/r/pull/7"] = PullRequest("OPEN", None, None, False, checks_pending=True)
     assert _findings(capsys) == []
 
 
 def test_status_skips_idle_only_when_green_checks_wait_for_operator_approval(env, capsys, monkeypatch, tmp_path):
-    from functools import partial
-
-    from tests.swarm.test_health_checks import PASSED, runner
-
     _, ledger, _ = env
     _idle_finding(env, monkeypatch, tmp_path)
     ledger.rows["t1"].update(state="pr", pr_url="https://github.com/o/r/pull/7")
-    monkeypatch.setattr(checks, "cached", partial(checks.cached, read=runner(PASSED)))
+    ledger.pulls["https://github.com/o/r/pull/7"] = PullRequest("OPEN", None, None, False, checks_passed=True)
     for autonomy, expected in [
         ("assist", []),
         ("delegate", ["idle with claim"]),
@@ -2471,17 +2466,17 @@ def test_status_skips_idle_only_when_green_checks_wait_for_operator_approval(env
 def test_assist_still_reports_idle_when_checks_are_failed_or_unknown(
     env: tuple, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, case: str
 ) -> None:
-    from functools import partial
-
-    from tests.swarm.test_health_checks import FAILED, raising, runner
-
-    read = {"failed": runner((FAILED,)), "empty": runner(()), "unreadable": raising}[case]
+    view = {
+        "failed": PullRequest("OPEN", None, None, True, failed=("unit",)),
+        "empty": PullRequest("OPEN", None, None, False),
+        "unreadable": None,
+    }[case]
 
     _, ledger, _ = env
     _idle_finding(env, monkeypatch, tmp_path)
     run("sw", "set", "autonomy=assist")
     ledger.rows["t1"].update(state="pr", pr_url="https://github.com/o/r/pull/7")
-    monkeypatch.setattr(checks, "cached", partial(checks.cached, read=read))
+    ledger.pulls["https://github.com/o/r/pull/7"] = view
     assert [f["kind"] for f in _findings(capsys)] == ["idle with claim"]
 
 
