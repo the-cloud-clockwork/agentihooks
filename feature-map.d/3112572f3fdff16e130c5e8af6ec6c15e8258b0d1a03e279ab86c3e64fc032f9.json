@@ -1,0 +1,17 @@
+{
+  "id": "runner-trust-admit-command",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2940",
+  "behaviour": "python -m scripts.ci_runner_trust --admit reads only the runner environment, the event file and the protected actor list of its own policy checkout, asks the GitHub API with the App token as a bearer header and a ten second timeout without following redirects, appends runner, repository and commit to GITHUB_OUTPUT and prints its reason. With no token, an HTTP error or redirect answer, an event file that is missing or not a JSON object, a missing or invalid actor list, or a missing runner variable it appends ubuntu-latest.",
+  "seam": "scripts.ci_runner_trust.main with --admit through admit_command and _github",
+  "tests": [
+    "tests/test_ci_runner_trust.py::test_the_admit_command_writes_the_admission_outputs",
+    "tests/test_ci_runner_trust.py::test_the_admit_command_falls_back_to_hosted_without_proof",
+    "tests/test_ci_runner_trust.py::test_the_admit_command_falls_back_to_hosted_without_an_event_object",
+    "tests/test_ci_runner_trust.py::test_the_admit_command_falls_back_to_hosted_without_the_protected_actor_list",
+    "tests/test_ci_runner_trust.py::test_the_admit_command_falls_back_to_hosted_when_a_variable_is_missing",
+    "tests/test_ci_runner_trust.py::test_the_admit_command_reads_the_pushed_ref_of_a_queue_push",
+    "tests/test_ci_runner_trust.py::test_the_admit_command_reads_no_working_directory_file_without_an_event_path",
+    "tests/test_ci_runner_trust.py::test_the_admission_client_answers_a_redirect_without_following_it"
+  ]
+}
