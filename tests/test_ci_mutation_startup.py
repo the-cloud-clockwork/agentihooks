@@ -55,19 +55,24 @@ def test_collector_startup_is_separate_from_mutant_generation() -> None:
     script = "\n".join(
         [
             "import time",
-            "from pathlib import Path",
-            "from unittest.mock import patch",
+            "from types import SimpleNamespace",
+            "from unittest.mock import Mock, patch",
             "time.monotonic = lambda: 10.0",
             "import scripts.ci_mutation",
             "time.monotonic = lambda: 20.0",
-            "from scripts.ci_mutation import selection, stats_cache",
+            "from scripts.ci_mutation import selection",
             "time.monotonic = lambda: 30.0",
-            "with patch.object(selection, 'keep_node_ids', side_effect=SystemExit):",
+            "config = SimpleNamespace(source_paths=[], pytest_add_cli_args_test_selection=[])",
+            "data = SimpleNamespace(load=Mock(), exit_code_by_key={'mutant': 1})",
+            "runner = SimpleNamespace(SourceFileMutationData=Mock(return_value=data), Config=SimpleNamespace(get=lambda: config))",
+            "with patch.object(selection, 'worker_count', return_value=1), "
+            "patch.object(selection, 'split_files', return_value=[[]]), "
+            "patch.object(selection, 'collect_stats_with_flake_ledger', return_value=[]), "
+            "patch.object(selection, 'write_part'):",
             "    try:",
-            "        selection.run_selected(Path('unused'), (0, 1), 'collect')",
-            "    except SystemExit:",
-            "        pass",
-            "stats_cache.phase('mutant generation', selection.STARTED)",
+            "        selection.load_or_collect_stats(runner, Mock(), ['module.py'], 'collect', ('part.json', 'key', '0', '1'))",
+            "    except SystemExit as error:",
+            "        assert error.code == 0",
         ]
     )
     result = subprocess.run(

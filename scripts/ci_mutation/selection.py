@@ -26,7 +26,7 @@ from scripts.ci_mutation.probe import SHARD_PLAN, read_probe_results, reuse_kill
 from scripts.ci_mutation.report import mutation_lines
 from scripts.ci_mutation.scope import selects, test_file
 from scripts.ci_mutation.stats import split_key, write_part
-from scripts.ci_mutation.stats_cache import phase
+from scripts.ci_mutation.stats_cache import PHASE, phase, report
 from scripts.ci_mutation.stats_dependencies import records_within
 from scripts.ci_mutation.timeouts import retry_timeouts
 
@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 GROUP = re.compile(r"xdist_group\(\s*(?:name\s*=\s*)?[\"']([^\"']+)[\"']")
 # This group only loads fakeredis once per xdist worker; it guards no shared resource.
 IMPORT_GROUPS = {"fakeredis"}
-STARTED = PROCESS_STARTED
+STARTED = monotonic()
 
 
 def changed_mutations(
@@ -585,6 +585,7 @@ def load_or_collect_stats(runner: Any, test_runner: Any, paths: list[str], mode:
     workers = worker_count(len(os.sched_getaffinity(0)))
     try:
         if mode == "collect":
+            report(f"{PHASE} collector startup {STARTED - PROCESS_STARTED:.2f} s")
             phase("mutant generation", STARTED)
             output, key, index, total = Path(stats[0]), stats[1], int(stats[2]), int(stats[3])
             files = config.pytest_add_cli_args_test_selection

@@ -217,16 +217,16 @@ def loaded_inputs(
     static: dict[str, str],
     path: str,
     fresh: list[dict],
-    graph: tuple[dict, dict, dict],
+    graph: tuple[dict, dict, dict, dict[str, set[str]]],
     check: Callable[[str], list],
 ) -> dict[str, list]:
-    modules, records, resources = graph
+    modules, records, resources, discovered = graph
     chosen = [result for result in fresh if path in result.get("files", ())] or fresh
     names = set(modules.values())
     if all("modules" in result for result in chosen):
         collected = {test_file(item) for result in chosen for item in result.get("files", ())} - static.keys()
         names &= {name for result in chosen for name in result["modules"]} - collected
-    closure = test_inputs(root, sorted(names), modules, records, resources, False) if names else {}
+    closure = test_inputs(root, sorted(names), modules, records, resources, False, discovered) if names else {}
     return {name: check(name) for name in closure}
 
 
@@ -254,7 +254,12 @@ class StatsInputs:
         if covered == [] and fresh is not None and any(self.records[measured][name][2] for name in inputs):
             check = functools.partial(current_input, self.root, self.changes, {})
             loaded = loaded_inputs(
-                self.root, inputs, path, fresh, (self.modules, self.records[measured], self.resources), check
+                self.root,
+                inputs,
+                path,
+                fresh,
+                (self.modules, self.records[measured], self.resources, self.discovered),
+                check,
             )
             inputs.update({name: value[0] for name, value in loaded.items()})
         if covered:
@@ -268,7 +273,15 @@ class StatsInputs:
             changed := sorted(self.changes.keys() & self.resources)
         ):
             inputs.update(
-                test_inputs(self.root, changed, self.modules, self.records[measured], self.resources, not measured)
+                test_inputs(
+                    self.root,
+                    changed,
+                    self.modules,
+                    self.records[measured],
+                    self.resources,
+                    not measured,
+                    self.discovered,
+                )
             )
         return inputs
 
@@ -286,6 +299,7 @@ class StatsInputs:
             if source not in self.discovered:
                 text = (self.root / source).read_text()
                 nodes, names = parsed_source(text, Path(source).parent.parts)
+                names.update(plugin_names(nodes))
                 self.discovered[source] = discovery_inputs(nodes, names, self.resources)
             paths.update(self.discovered[source])
         digest = hashlib.sha256(encode(sorted(paths)).encode()).hexdigest()
