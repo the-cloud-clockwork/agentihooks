@@ -1,0 +1,6 @@
+{
+  "scripts/ci_branch_lanes.py:scripts.ci_branch_lanes.x_problems:a24b2c4fb73de5c75439073b99e9f54c543e2b8f05371556d32b92ef33e4a1cf": {
+    "reader": "standards-reader",
+    "reason": "Equivalent: this mutant uppercases only the quoted first argument of typing.cast. LIST, ANY and DICT remain characters in an ignored string rather than runtime name lookups. typing.cast returns the same on object and the list conversion and event comparison are unchanged. There is no runtime behavior gap for a test to detect."
+  }
+}

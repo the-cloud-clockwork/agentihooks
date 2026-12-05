@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_retry.py:scripts.ci_queue_retry.x_enqueue:8e092c44238f53f6a42d45b9f84925ae78b1431af8b52dfae4cc67bdaf39313a": {
+    "reader": "standards-reader",
+    "reason": "Only the query flag changes from raw to typed. The fixed GraphQL text is neither a typed scalar, placeholder nor file reference, so gh sends the identical string. Variable flags remain unchanged."
+  }
+}

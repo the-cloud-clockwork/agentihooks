@@ -17,7 +17,9 @@ def jobs():
     return yaml.safe_load((root / ".github/workflows/test.yml").read_text())["jobs"]
 
 
-@pytest.mark.parametrize("command", ["ruff check", "ruff format --check", "scripts.size_limits"])
+@pytest.mark.parametrize(
+    "command", ["ruff check", "ruff format --check", "scripts.size_limits", "scripts.ci_changelog_fragments"]
+)
 def test_pull_request_selection_waits_for_each_cheap_check(jobs, command):
     steps = jobs["select"]["steps"]
     selection = next(i for i, step in enumerate(steps) if step.get("id") == "select")
