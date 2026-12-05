@@ -354,6 +354,13 @@ def test_only_the_exact_lab_watcher_dependency_and_environment_are_admitted(defe
     expected = copy.deepcopy(head)
     expected["test.yml"]["jobs"]["gate-required"]["name"] = gate_protected.GATE
     expected["test.yml"]["jobs"]["queue-fail-fast"]["name"] = "queue-fail-fast"
+    expected_jobs = expected["test.yml"]["jobs"]
+    expected_jobs.pop("queue-order")
+    for name in ("select", "collect", "test-count", "split", "unit"):
+        expected_jobs[name]["needs"].remove("queue-order")
+        expected_jobs[name]["if"] = expected_jobs[name]["if"].replace(
+            "(github.event_name != 'merge_group' || needs.queue-order.result == 'success') && ", "", 1
+        )
     assert ci_gate_queue.normalize(head) == expected
     assert gate_protected.grade(workflows, config, head, config, actors) == []
     assert head == before

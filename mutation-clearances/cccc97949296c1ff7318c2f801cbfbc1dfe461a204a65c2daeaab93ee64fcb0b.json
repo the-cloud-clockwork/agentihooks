@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_order.py:scripts.ci_queue_order.x_admitted:01bdc2ca5415644b5635bb1931dc59ac9658286fe9468243d69bbc3e360b69c4": {
+    "reader": "standards-reader",
+    "reason": "A stale own ref or mismatched head still raises ValueError before any admission decision. Only the diagnostic spelling changes, with no exact-message consumer."
+  }
+}
