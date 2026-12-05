@@ -169,6 +169,13 @@ CLASSED = {
     ("lost-runner.yml", "watch"),
     ("writer-lock.yml", "lab-sandbox"),
     ("changelog.yml", "explain"),
+    ("protected-execution-fixture.yml", "admission"),
+    ("protected-execution-fixture.yml", "execute"),
+    ("protected-execution-fixture.yml", "execute_toolchain"),
+    ("protected-execution-fixture.yml", "execute_comparison"),
+    ("protected-execution-fixture.yml", "execute_composites"),
+    ("protected-execution-fixture.yml", "execute_state"),
+    ("protected-execution-proof.yml", "verify"),
 }
 
 HOSTED = OIDC | PROTECTED | TARGET | CLASSED

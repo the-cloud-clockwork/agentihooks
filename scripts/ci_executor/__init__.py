@@ -3,20 +3,124 @@ import json
 from copy import deepcopy
 from typing import Any, cast
 
+from .state import INPUTS as INPUTS
+from .state import STEP_MINUTES as STEP_MINUTES
+from .state import StepState as StepState
+from .state import call_outputs as call_outputs
 from .steps import ActionStep as ActionStep
 from .steps import CheckoutStep as CheckoutStep
 from .steps import Recipe as Recipe
 from .steps import Revision as Revision
 from .steps import RunStep as RunStep
+from .steps import render_job as render_job
 from .steps import render_steps as render_steps
 
-RECIPE_NAMES = ("command", "toolchain", "comparison", "composites")
+RECIPE_NAMES = ("command", "toolchain", "comparison", "composites", "state")
+OUTPUTS = (
+    "analysis",
+    "attempt",
+    "authoritative",
+    "base",
+    "bases",
+    "branch",
+    "browser",
+    "collected",
+    "commit",
+    "count",
+    "due",
+    "durations",
+    "events",
+    "failed",
+    "features",
+    "forwarded",
+    "grader",
+    "hit",
+    "hive_join",
+    "key",
+    "lab_docs",
+    "lab_lint",
+    "lab_mutation",
+    "lab_sandbox",
+    "lab_semgrep",
+    "lab_shard-check",
+    "lab_sonar",
+    "lab_test-count",
+    "lab_type-gate",
+    "lab_unit",
+    "lab_unit-selected",
+    "lab_writer-lock",
+    "legs",
+    "matrix",
+    "paths",
+    "probe",
+    "probe_shards",
+    "promote",
+    "queue_312",
+    "queue_legs",
+    "queued",
+    "reused",
+    "run",
+    "scope",
+    "selection",
+    "shards",
+    "sonar",
+    "source",
+    "stats_parts",
+    "tick",
+)
+EXPORT = (
+    'mkdir -p "$RUNNER_TEMP/state-bin"\n'
+    "printf '#!/usr/bin/env bash\\necho path\\n' > \"$RUNNER_TEMP/state-bin/state-tool\"\n"
+    'chmod +x "$RUNNER_TEMP/state-bin/state-tool"\n'
+    'echo "$RUNNER_TEMP/state-bin" >> "$GITHUB_PATH"\n'
+    'echo "STATE_EXPORTED=env" >> "$GITHUB_ENV"\n'
+    "printf 'state_notes<<STATE_EOF\\nfirst line\\nsecond line\\nSTATE_EOF\\n' >> \"$GITHUB_OUTPUT\"\n"
+)
+OBSERVE = (
+    "printf 'state_env=%s\\nstate_path=%s\\nstate_scope=%s/%s\\n' "
+    '"$STATE_EXPORTED" "$(state-tool)" "$STATE_JOB" "$STATE_SCOPE" >> "$GITHUB_OUTPUT"\n'
+)
+JUDGE = 'printf \'state_soft=%s/%s\\n\' "$OUTCOME" "$CONCLUSION" >> "$GITHUB_OUTPUT"\n'
+CLEANUP = 'printf \'state_cleanup=%s\\n\' "${STATE_EXPORTED:-missing}" >> "$GITHUB_OUTPUT"\n'
+
+
+def _state_recipe(command: RunStep, relay: dict[str, str]) -> Recipe:
+    return Recipe(
+        "state",
+        (
+            RunStep(EXPORT, state=StepState("export")),
+            RunStep(OBSERVE, {"STATE_SCOPE": "step"}, state=StepState("observe", timeout_minutes=5)),
+            RunStep("exit 1", state=StepState("soft", continue_on_error=True)),
+            RunStep(
+                JUDGE,
+                {"OUTCOME": "${{ steps.soft.outcome }}", "CONCLUSION": "${{ steps.soft.conclusion }}"},
+                state=StepState("judged", "steps.soft.outcome == 'failure'"),
+            ),
+            command,
+            RunStep(CLEANUP, state=StepState("cleanup", "always()")),
+        ),
+        {"STATE_JOB": "job", "STATE_SCOPE": "job"},
+        relay
+        | {
+            "state_notes": "steps.export.outputs.state_notes",
+            "state_env": "steps.observe.outputs.state_env",
+            "state_path": "steps.observe.outputs.state_path",
+            "state_scope": "steps.observe.outputs.state_scope",
+            "state_soft": "steps.judged.outputs.state_soft",
+            "state_cleanup": "steps.cleanup.outputs.state_cleanup",
+        },
+    )
 
 
 def recipe(name: str) -> Recipe:
-    command = RunStep('bash --noprofile --norc -eo pipefail -c "$COMMAND"', {"COMMAND": "${{ inputs.command }}"})
+    command = RunStep(
+        'bash --noprofile --norc -eo pipefail -c "$COMMAND"',
+        {"COMMAND": "${{ inputs.command }}"},
+        state=StepState("command"),
+    )
+    relay = {output: "steps.command.outputs." + output for output in OUTPUTS}
     recipes = {
-        "command": Recipe("command", (command,)),
+        "command": Recipe("command", (command,), outputs=relay),
         "toolchain": Recipe(
             "toolchain",
             (
@@ -29,6 +133,7 @@ def recipe(name: str) -> Recipe:
                 ),
                 command,
             ),
+            outputs=relay,
         ),
         "comparison": Recipe(
             "comparison",
@@ -42,6 +147,7 @@ def recipe(name: str) -> Recipe:
                 ),
                 command,
             ),
+            outputs=relay,
         ),
         "composites": Recipe(
             "composites",
@@ -53,7 +159,9 @@ def recipe(name: str) -> Recipe:
                 ),
                 command,
             ),
+            outputs=relay,
         ),
+        "state": _state_recipe(command, relay),
     }
     if name not in RECIPE_NAMES:
         raise ValueError(f"Unknown protected recipe: {name}")
@@ -83,14 +191,19 @@ def candidate_contract() -> dict[str, Any]:
     admission["outputs"].update({name: "${{ steps.select.outputs." + name + " }}" for name in ("recipe", "base")})
     execute = contract["jobs"]["execute"]
     execute["if"] = "${{ needs.admission.outputs.recipe == 'command' }}"
+    execute["steps"][-1]["id"] = "command"
+    execute["outputs"] = render_job(recipe("command"))["outputs"]
     for name in RECIPE_NAMES[1:]:
         contract["jobs"]["execute_" + name] = {
             "needs": "admission",
             "if": "${{ needs.admission.outputs.recipe == '" + name + "' }}",
             "runs-on": execute["runs-on"],
             "timeout-minutes": execute["timeout-minutes"],
-            "steps": render_steps(recipe(name)),
+            **render_job(recipe(name)),
         }
+    contract["on"]["workflow_call"]["outputs"] = call_outputs(
+        {name: job["outputs"] for name, job in contract["jobs"].items() if name != "admission"}
+    )
     return contract
 
 

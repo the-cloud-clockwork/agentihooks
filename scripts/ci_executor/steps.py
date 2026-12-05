@@ -5,6 +5,8 @@ from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import Any
 
+from .state import StepState, check_env, check_values, job_outputs, native
+
 Scalar = str | bool | int | float
 NATIVE_ACTIONS = frozenset(
     {"actions/setup-python@v5", "astral-sh/setup-uv@v10.2.0", "azure/setup-helm@v4", "docker/setup-buildx-action@v3"}
@@ -37,6 +39,7 @@ class RunStep:
     env: Mapping[str, str] = field(default_factory=dict[str, str])
     shell: str = "bash"
     working_directory: str = "source"
+    state: StepState = field(default_factory=StepState)
 
 
 @dataclass(frozen=True)
@@ -45,6 +48,7 @@ class ActionStep:
     inputs: Mapping[str, Scalar] = field(default_factory=dict[str, Scalar])
     revision: Revision | None = None
     checkout: str = ""
+    state: StepState = field(default_factory=StepState)
 
 
 @dataclass(frozen=True)
@@ -58,6 +62,8 @@ class CheckoutStep:
 class Recipe:
     name: str
     steps: tuple[RunStep | ActionStep | CheckoutStep, ...]
+    env: Mapping[str, str] = field(default_factory=dict[str, str])
+    outputs: Mapping[str, str] = field(default_factory=dict[str, str])
 
 
 def _path(value: str) -> str:
@@ -123,9 +129,22 @@ def _action(step: ActionStep, checkouts: Mapping[str, Revision]) -> dict[str, An
     return {"uses": uses, "with": dict(step.inputs)}
 
 
+def _run(step: RunStep, seen: set[str]) -> dict[str, Any]:
+    path = _path(step.working_directory)
+    if path != "source" and not path.startswith("source/"):
+        raise ValueError("Run steps must keep the guarded execution root")
+    if "${{" in step.run:
+        raise ValueError("Run scripts take caller and step values only through env")
+    check_env(step.env)
+    check_values(step.env.values(), seen)
+    keys = native(step.state, seen)
+    return keys | {"run": step.run, "env": dict(step.env), "shell": step.shell, "working-directory": path}
+
+
 def render_steps(recipe: Recipe) -> list[dict[str, Any]]:
     checkouts = {"source": Revision.HEAD}
     steps = _checkout(CheckoutStep(Revision.HEAD, "source"))
+    seen: set[str] = set()
     for step in recipe.steps:
         if isinstance(step, CheckoutStep):
             path = _path(step.path)
@@ -137,10 +156,19 @@ def render_steps(recipe: Recipe) -> list[dict[str, Any]]:
             steps.extend(_checkout(step))
             checkouts[path] = step.revision
         elif isinstance(step, ActionStep):
-            steps.append(_action(step, checkouts))
+            check_values(step.inputs.values(), seen)
+            steps.append(native(step.state, seen) | _action(step, checkouts))
         else:
-            path = _path(step.working_directory)
-            if path != "source" and not path.startswith("source/"):
-                raise ValueError("Run steps must keep the guarded execution root")
-            steps.append({"run": step.run, "env": dict(step.env), "shell": step.shell, "working-directory": path})
+            steps.append(_run(step, seen))
     return steps
+
+
+def render_job(recipe: Recipe) -> dict[str, Any]:
+    """The job env, declared outputs and native steps of one recipe; outputs read any step id the recipe declares."""
+    steps = render_steps(recipe)
+    check_env(recipe.env)
+    check_values(recipe.env.values(), ())
+    job: dict[str, Any] = {"env": dict(recipe.env)} if recipe.env else {}
+    if recipe.outputs:
+        job["outputs"] = job_outputs(recipe.outputs, [step["id"] for step in steps if "id" in step])
+    return job | {"steps": steps}

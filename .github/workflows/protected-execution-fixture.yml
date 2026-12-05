@@ -1,0 +1,672 @@
+name: Protected execution fixture
+on:
+  workflow_call:
+    inputs:
+      pool:
+        type: string
+        required: true
+      command:
+        type: string
+        required: true
+      recipe:
+        type: string
+        required: false
+        default: command
+    secrets:
+      TCC_CI_CLIENT_ID:
+        required: false
+      TCC_CI_APP_PRIVATE_KEY:
+        required: false
+    outputs:
+      analysis:
+        value: ${{ jobs.execute.outputs.analysis || jobs.execute_toolchain.outputs.analysis || jobs.execute_comparison.outputs.analysis || jobs.execute_composites.outputs.analysis || jobs.execute_state.outputs.analysis }}
+      attempt:
+        value: ${{ jobs.execute.outputs.attempt || jobs.execute_toolchain.outputs.attempt || jobs.execute_comparison.outputs.attempt || jobs.execute_composites.outputs.attempt || jobs.execute_state.outputs.attempt }}
+      authoritative:
+        value: ${{ jobs.execute.outputs.authoritative || jobs.execute_toolchain.outputs.authoritative || jobs.execute_comparison.outputs.authoritative || jobs.execute_composites.outputs.authoritative || jobs.execute_state.outputs.authoritative }}
+      base:
+        value: ${{ jobs.execute.outputs.base || jobs.execute_toolchain.outputs.base || jobs.execute_comparison.outputs.base || jobs.execute_composites.outputs.base || jobs.execute_state.outputs.base }}
+      bases:
+        value: ${{ jobs.execute.outputs.bases || jobs.execute_toolchain.outputs.bases || jobs.execute_comparison.outputs.bases || jobs.execute_composites.outputs.bases || jobs.execute_state.outputs.bases }}
+      branch:
+        value: ${{ jobs.execute.outputs.branch || jobs.execute_toolchain.outputs.branch || jobs.execute_comparison.outputs.branch || jobs.execute_composites.outputs.branch || jobs.execute_state.outputs.branch }}
+      browser:
+        value: ${{ jobs.execute.outputs.browser || jobs.execute_toolchain.outputs.browser || jobs.execute_comparison.outputs.browser || jobs.execute_composites.outputs.browser || jobs.execute_state.outputs.browser }}
+      collected:
+        value: ${{ jobs.execute.outputs.collected || jobs.execute_toolchain.outputs.collected || jobs.execute_comparison.outputs.collected || jobs.execute_composites.outputs.collected || jobs.execute_state.outputs.collected }}
+      commit:
+        value: ${{ jobs.execute.outputs.commit || jobs.execute_toolchain.outputs.commit || jobs.execute_comparison.outputs.commit || jobs.execute_composites.outputs.commit || jobs.execute_state.outputs.commit }}
+      count:
+        value: ${{ jobs.execute.outputs.count || jobs.execute_toolchain.outputs.count || jobs.execute_comparison.outputs.count || jobs.execute_composites.outputs.count || jobs.execute_state.outputs.count }}
+      due:
+        value: ${{ jobs.execute.outputs.due || jobs.execute_toolchain.outputs.due || jobs.execute_comparison.outputs.due || jobs.execute_composites.outputs.due || jobs.execute_state.outputs.due }}
+      durations:
+        value: ${{ jobs.execute.outputs.durations || jobs.execute_toolchain.outputs.durations || jobs.execute_comparison.outputs.durations || jobs.execute_composites.outputs.durations || jobs.execute_state.outputs.durations }}
+      events:
+        value: ${{ jobs.execute.outputs.events || jobs.execute_toolchain.outputs.events || jobs.execute_comparison.outputs.events || jobs.execute_composites.outputs.events || jobs.execute_state.outputs.events }}
+      failed:
+        value: ${{ jobs.execute.outputs.failed || jobs.execute_toolchain.outputs.failed || jobs.execute_comparison.outputs.failed || jobs.execute_composites.outputs.failed || jobs.execute_state.outputs.failed }}
+      features:
+        value: ${{ jobs.execute.outputs.features || jobs.execute_toolchain.outputs.features || jobs.execute_comparison.outputs.features || jobs.execute_composites.outputs.features || jobs.execute_state.outputs.features }}
+      forwarded:
+        value: ${{ jobs.execute.outputs.forwarded || jobs.execute_toolchain.outputs.forwarded || jobs.execute_comparison.outputs.forwarded || jobs.execute_composites.outputs.forwarded || jobs.execute_state.outputs.forwarded }}
+      grader:
+        value: ${{ jobs.execute.outputs.grader || jobs.execute_toolchain.outputs.grader || jobs.execute_comparison.outputs.grader || jobs.execute_composites.outputs.grader || jobs.execute_state.outputs.grader }}
+      hit:
+        value: ${{ jobs.execute.outputs.hit || jobs.execute_toolchain.outputs.hit || jobs.execute_comparison.outputs.hit || jobs.execute_composites.outputs.hit || jobs.execute_state.outputs.hit }}
+      hive_join:
+        value: ${{ jobs.execute.outputs.hive_join || jobs.execute_toolchain.outputs.hive_join || jobs.execute_comparison.outputs.hive_join || jobs.execute_composites.outputs.hive_join || jobs.execute_state.outputs.hive_join }}
+      key:
+        value: ${{ jobs.execute.outputs.key || jobs.execute_toolchain.outputs.key || jobs.execute_comparison.outputs.key || jobs.execute_composites.outputs.key || jobs.execute_state.outputs.key }}
+      lab_docs:
+        value: ${{ jobs.execute.outputs.lab_docs || jobs.execute_toolchain.outputs.lab_docs || jobs.execute_comparison.outputs.lab_docs || jobs.execute_composites.outputs.lab_docs || jobs.execute_state.outputs.lab_docs }}
+      lab_lint:
+        value: ${{ jobs.execute.outputs.lab_lint || jobs.execute_toolchain.outputs.lab_lint || jobs.execute_comparison.outputs.lab_lint || jobs.execute_composites.outputs.lab_lint || jobs.execute_state.outputs.lab_lint }}
+      lab_mutation:
+        value: ${{ jobs.execute.outputs.lab_mutation || jobs.execute_toolchain.outputs.lab_mutation || jobs.execute_comparison.outputs.lab_mutation || jobs.execute_composites.outputs.lab_mutation || jobs.execute_state.outputs.lab_mutation }}
+      lab_sandbox:
+        value: ${{ jobs.execute.outputs.lab_sandbox || jobs.execute_toolchain.outputs.lab_sandbox || jobs.execute_comparison.outputs.lab_sandbox || jobs.execute_composites.outputs.lab_sandbox || jobs.execute_state.outputs.lab_sandbox }}
+      lab_semgrep:
+        value: ${{ jobs.execute.outputs.lab_semgrep || jobs.execute_toolchain.outputs.lab_semgrep || jobs.execute_comparison.outputs.lab_semgrep || jobs.execute_composites.outputs.lab_semgrep || jobs.execute_state.outputs.lab_semgrep }}
+      lab_shard-check:
+        value: ${{ jobs.execute.outputs.lab_shard-check || jobs.execute_toolchain.outputs.lab_shard-check || jobs.execute_comparison.outputs.lab_shard-check || jobs.execute_composites.outputs.lab_shard-check || jobs.execute_state.outputs.lab_shard-check }}
+      lab_sonar:
+        value: ${{ jobs.execute.outputs.lab_sonar || jobs.execute_toolchain.outputs.lab_sonar || jobs.execute_comparison.outputs.lab_sonar || jobs.execute_composites.outputs.lab_sonar || jobs.execute_state.outputs.lab_sonar }}
+      lab_test-count:
+        value: ${{ jobs.execute.outputs.lab_test-count || jobs.execute_toolchain.outputs.lab_test-count || jobs.execute_comparison.outputs.lab_test-count || jobs.execute_composites.outputs.lab_test-count || jobs.execute_state.outputs.lab_test-count }}
+      lab_type-gate:
+        value: ${{ jobs.execute.outputs.lab_type-gate || jobs.execute_toolchain.outputs.lab_type-gate || jobs.execute_comparison.outputs.lab_type-gate || jobs.execute_composites.outputs.lab_type-gate || jobs.execute_state.outputs.lab_type-gate }}
+      lab_unit:
+        value: ${{ jobs.execute.outputs.lab_unit || jobs.execute_toolchain.outputs.lab_unit || jobs.execute_comparison.outputs.lab_unit || jobs.execute_composites.outputs.lab_unit || jobs.execute_state.outputs.lab_unit }}
+      lab_unit-selected:
+        value: ${{ jobs.execute.outputs.lab_unit-selected || jobs.execute_toolchain.outputs.lab_unit-selected || jobs.execute_comparison.outputs.lab_unit-selected || jobs.execute_composites.outputs.lab_unit-selected || jobs.execute_state.outputs.lab_unit-selected }}
+      lab_writer-lock:
+        value: ${{ jobs.execute.outputs.lab_writer-lock || jobs.execute_toolchain.outputs.lab_writer-lock || jobs.execute_comparison.outputs.lab_writer-lock || jobs.execute_composites.outputs.lab_writer-lock || jobs.execute_state.outputs.lab_writer-lock }}
+      legs:
+        value: ${{ jobs.execute.outputs.legs || jobs.execute_toolchain.outputs.legs || jobs.execute_comparison.outputs.legs || jobs.execute_composites.outputs.legs || jobs.execute_state.outputs.legs }}
+      matrix:
+        value: ${{ jobs.execute.outputs.matrix || jobs.execute_toolchain.outputs.matrix || jobs.execute_comparison.outputs.matrix || jobs.execute_composites.outputs.matrix || jobs.execute_state.outputs.matrix }}
+      paths:
+        value: ${{ jobs.execute.outputs.paths || jobs.execute_toolchain.outputs.paths || jobs.execute_comparison.outputs.paths || jobs.execute_composites.outputs.paths || jobs.execute_state.outputs.paths }}
+      probe:
+        value: ${{ jobs.execute.outputs.probe || jobs.execute_toolchain.outputs.probe || jobs.execute_comparison.outputs.probe || jobs.execute_composites.outputs.probe || jobs.execute_state.outputs.probe }}
+      probe_shards:
+        value: ${{ jobs.execute.outputs.probe_shards || jobs.execute_toolchain.outputs.probe_shards || jobs.execute_comparison.outputs.probe_shards || jobs.execute_composites.outputs.probe_shards || jobs.execute_state.outputs.probe_shards }}
+      promote:
+        value: ${{ jobs.execute.outputs.promote || jobs.execute_toolchain.outputs.promote || jobs.execute_comparison.outputs.promote || jobs.execute_composites.outputs.promote || jobs.execute_state.outputs.promote }}
+      queue_312:
+        value: ${{ jobs.execute.outputs.queue_312 || jobs.execute_toolchain.outputs.queue_312 || jobs.execute_comparison.outputs.queue_312 || jobs.execute_composites.outputs.queue_312 || jobs.execute_state.outputs.queue_312 }}
+      queue_legs:
+        value: ${{ jobs.execute.outputs.queue_legs || jobs.execute_toolchain.outputs.queue_legs || jobs.execute_comparison.outputs.queue_legs || jobs.execute_composites.outputs.queue_legs || jobs.execute_state.outputs.queue_legs }}
+      queued:
+        value: ${{ jobs.execute.outputs.queued || jobs.execute_toolchain.outputs.queued || jobs.execute_comparison.outputs.queued || jobs.execute_composites.outputs.queued || jobs.execute_state.outputs.queued }}
+      reused:
+        value: ${{ jobs.execute.outputs.reused || jobs.execute_toolchain.outputs.reused || jobs.execute_comparison.outputs.reused || jobs.execute_composites.outputs.reused || jobs.execute_state.outputs.reused }}
+      run:
+        value: ${{ jobs.execute.outputs.run || jobs.execute_toolchain.outputs.run || jobs.execute_comparison.outputs.run || jobs.execute_composites.outputs.run || jobs.execute_state.outputs.run }}
+      scope:
+        value: ${{ jobs.execute.outputs.scope || jobs.execute_toolchain.outputs.scope || jobs.execute_comparison.outputs.scope || jobs.execute_composites.outputs.scope || jobs.execute_state.outputs.scope }}
+      selection:
+        value: ${{ jobs.execute.outputs.selection || jobs.execute_toolchain.outputs.selection || jobs.execute_comparison.outputs.selection || jobs.execute_composites.outputs.selection || jobs.execute_state.outputs.selection }}
+      shards:
+        value: ${{ jobs.execute.outputs.shards || jobs.execute_toolchain.outputs.shards || jobs.execute_comparison.outputs.shards || jobs.execute_composites.outputs.shards || jobs.execute_state.outputs.shards }}
+      sonar:
+        value: ${{ jobs.execute.outputs.sonar || jobs.execute_toolchain.outputs.sonar || jobs.execute_comparison.outputs.sonar || jobs.execute_composites.outputs.sonar || jobs.execute_state.outputs.sonar }}
+      source:
+        value: ${{ jobs.execute.outputs.source || jobs.execute_toolchain.outputs.source || jobs.execute_comparison.outputs.source || jobs.execute_composites.outputs.source || jobs.execute_state.outputs.source }}
+      state_cleanup:
+        value: ${{ jobs.execute_state.outputs.state_cleanup }}
+      state_env:
+        value: ${{ jobs.execute_state.outputs.state_env }}
+      state_notes:
+        value: ${{ jobs.execute_state.outputs.state_notes }}
+      state_path:
+        value: ${{ jobs.execute_state.outputs.state_path }}
+      state_scope:
+        value: ${{ jobs.execute_state.outputs.state_scope }}
+      state_soft:
+        value: ${{ jobs.execute_state.outputs.state_soft }}
+      stats_parts:
+        value: ${{ jobs.execute.outputs.stats_parts || jobs.execute_toolchain.outputs.stats_parts || jobs.execute_comparison.outputs.stats_parts || jobs.execute_composites.outputs.stats_parts || jobs.execute_state.outputs.stats_parts }}
+      tick:
+        value: ${{ jobs.execute.outputs.tick || jobs.execute_toolchain.outputs.tick || jobs.execute_comparison.outputs.tick || jobs.execute_composites.outputs.tick || jobs.execute_state.outputs.tick }}
+concurrency:
+  group: ${{ github.workflow == 'Protected execution fixture' && format('hosted-lane-{0}', ((endsWith(github.run_id, '0') || endsWith(github.run_id, '1') || endsWith(github.run_id, '2')) && 'a') || ((endsWith(github.run_id, '3') || endsWith(github.run_id, '4') || endsWith(github.run_id, '5')) && 'b') || 'c') || format('protected-execution-fixture-{0}', github.run_id) }}
+  queue: ${{ github.workflow == 'Protected execution fixture' && 'max' || 'single' }}
+permissions:
+  contents: read
+jobs:
+  admission:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      runner: ${{ steps.admit.outputs.runner }}
+      repository: ${{ steps.admit.outputs.repository }}
+      commit: ${{ steps.admit.outputs.commit }}
+      recipe: ${{ steps.select.outputs.recipe }}
+      base: ${{ steps.select.outputs.base }}
+    steps:
+    - name: Read the protected admission policy
+      uses: actions/checkout@v4
+      with:
+        repository: the-cloud-clockwork/agentihooks
+        ref: ${{ job.workflow_sha }}
+        path: policy
+        sparse-checkout: '/scripts/__init__.py
+
+          /scripts/gh_config.py
+
+          /scripts/ci_runner_trust.py
+
+          /.github/workflows/trusted-actors.json
+
+          /scripts/ci_executor/
+
+          '
+        sparse-checkout-cone-mode: false
+        persist-credentials: false
+    - name: Select the reviewed recipe before admission
+      id: select
+      working-directory: policy
+      env:
+        RECIPE: ${{ inputs.recipe }}
+        BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+      run: python3 -m scripts.ci_executor "$RECIPE"
+    - name: Admit the hosted fixture runner and this run's commit
+      id: admit
+      env:
+        REPOSITORY: ${{ github.repository }}
+        COMMIT: ${{ github.sha }}
+      run: printf 'runner=ubuntu-latest\nrepository=%s\ncommit=%s\n' "$REPOSITORY" "$COMMIT" >> "$GITHUB_OUTPUT"
+  execute:
+    needs: admission
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+    - name: Check out the admitted commit
+      uses: actions/checkout@v4
+      with:
+        repository: ${{ needs.admission.outputs.repository }}
+        ref: ${{ needs.admission.outputs.commit }}
+        persist-credentials: false
+    - name: Refuse any commit but the admitted one
+      env:
+        ADMITTED: ${{ needs.admission.outputs.commit }}
+      run: test "$(git rev-parse HEAD)" = "$ADMITTED"
+    - name: Run the admitted command
+      env:
+        COMMAND: ${{ inputs.command }}
+      run: bash --noprofile --norc -eo pipefail -c "$COMMAND"
+      id: command
+    if: ${{ needs.admission.outputs.recipe == 'command' }}
+    outputs:
+      analysis: ${{ steps.command.outputs.analysis }}
+      attempt: ${{ steps.command.outputs.attempt }}
+      authoritative: ${{ steps.command.outputs.authoritative }}
+      base: ${{ steps.command.outputs.base }}
+      bases: ${{ steps.command.outputs.bases }}
+      branch: ${{ steps.command.outputs.branch }}
+      browser: ${{ steps.command.outputs.browser }}
+      collected: ${{ steps.command.outputs.collected }}
+      commit: ${{ steps.command.outputs.commit }}
+      count: ${{ steps.command.outputs.count }}
+      due: ${{ steps.command.outputs.due }}
+      durations: ${{ steps.command.outputs.durations }}
+      events: ${{ steps.command.outputs.events }}
+      failed: ${{ steps.command.outputs.failed }}
+      features: ${{ steps.command.outputs.features }}
+      forwarded: ${{ steps.command.outputs.forwarded }}
+      grader: ${{ steps.command.outputs.grader }}
+      hit: ${{ steps.command.outputs.hit }}
+      hive_join: ${{ steps.command.outputs.hive_join }}
+      key: ${{ steps.command.outputs.key }}
+      lab_docs: ${{ steps.command.outputs.lab_docs }}
+      lab_lint: ${{ steps.command.outputs.lab_lint }}
+      lab_mutation: ${{ steps.command.outputs.lab_mutation }}
+      lab_sandbox: ${{ steps.command.outputs.lab_sandbox }}
+      lab_semgrep: ${{ steps.command.outputs.lab_semgrep }}
+      lab_shard-check: ${{ steps.command.outputs.lab_shard-check }}
+      lab_sonar: ${{ steps.command.outputs.lab_sonar }}
+      lab_test-count: ${{ steps.command.outputs.lab_test-count }}
+      lab_type-gate: ${{ steps.command.outputs.lab_type-gate }}
+      lab_unit: ${{ steps.command.outputs.lab_unit }}
+      lab_unit-selected: ${{ steps.command.outputs.lab_unit-selected }}
+      lab_writer-lock: ${{ steps.command.outputs.lab_writer-lock }}
+      legs: ${{ steps.command.outputs.legs }}
+      matrix: ${{ steps.command.outputs.matrix }}
+      paths: ${{ steps.command.outputs.paths }}
+      probe: ${{ steps.command.outputs.probe }}
+      probe_shards: ${{ steps.command.outputs.probe_shards }}
+      promote: ${{ steps.command.outputs.promote }}
+      queue_312: ${{ steps.command.outputs.queue_312 }}
+      queue_legs: ${{ steps.command.outputs.queue_legs }}
+      queued: ${{ steps.command.outputs.queued }}
+      reused: ${{ steps.command.outputs.reused }}
+      run: ${{ steps.command.outputs.run }}
+      scope: ${{ steps.command.outputs.scope }}
+      selection: ${{ steps.command.outputs.selection }}
+      shards: ${{ steps.command.outputs.shards }}
+      sonar: ${{ steps.command.outputs.sonar }}
+      source: ${{ steps.command.outputs.source }}
+      stats_parts: ${{ steps.command.outputs.stats_parts }}
+      tick: ${{ steps.command.outputs.tick }}
+  execute_toolchain:
+    needs: admission
+    if: ${{ needs.admission.outputs.recipe == 'toolchain' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      analysis: ${{ steps.command.outputs.analysis }}
+      attempt: ${{ steps.command.outputs.attempt }}
+      authoritative: ${{ steps.command.outputs.authoritative }}
+      base: ${{ steps.command.outputs.base }}
+      bases: ${{ steps.command.outputs.bases }}
+      branch: ${{ steps.command.outputs.branch }}
+      browser: ${{ steps.command.outputs.browser }}
+      collected: ${{ steps.command.outputs.collected }}
+      commit: ${{ steps.command.outputs.commit }}
+      count: ${{ steps.command.outputs.count }}
+      due: ${{ steps.command.outputs.due }}
+      durations: ${{ steps.command.outputs.durations }}
+      events: ${{ steps.command.outputs.events }}
+      failed: ${{ steps.command.outputs.failed }}
+      features: ${{ steps.command.outputs.features }}
+      forwarded: ${{ steps.command.outputs.forwarded }}
+      grader: ${{ steps.command.outputs.grader }}
+      hit: ${{ steps.command.outputs.hit }}
+      hive_join: ${{ steps.command.outputs.hive_join }}
+      key: ${{ steps.command.outputs.key }}
+      lab_docs: ${{ steps.command.outputs.lab_docs }}
+      lab_lint: ${{ steps.command.outputs.lab_lint }}
+      lab_mutation: ${{ steps.command.outputs.lab_mutation }}
+      lab_sandbox: ${{ steps.command.outputs.lab_sandbox }}
+      lab_semgrep: ${{ steps.command.outputs.lab_semgrep }}
+      lab_shard-check: ${{ steps.command.outputs.lab_shard-check }}
+      lab_sonar: ${{ steps.command.outputs.lab_sonar }}
+      lab_test-count: ${{ steps.command.outputs.lab_test-count }}
+      lab_type-gate: ${{ steps.command.outputs.lab_type-gate }}
+      lab_unit: ${{ steps.command.outputs.lab_unit }}
+      lab_unit-selected: ${{ steps.command.outputs.lab_unit-selected }}
+      lab_writer-lock: ${{ steps.command.outputs.lab_writer-lock }}
+      legs: ${{ steps.command.outputs.legs }}
+      matrix: ${{ steps.command.outputs.matrix }}
+      paths: ${{ steps.command.outputs.paths }}
+      probe: ${{ steps.command.outputs.probe }}
+      probe_shards: ${{ steps.command.outputs.probe_shards }}
+      promote: ${{ steps.command.outputs.promote }}
+      queue_312: ${{ steps.command.outputs.queue_312 }}
+      queue_legs: ${{ steps.command.outputs.queue_legs }}
+      queued: ${{ steps.command.outputs.queued }}
+      reused: ${{ steps.command.outputs.reused }}
+      run: ${{ steps.command.outputs.run }}
+      scope: ${{ steps.command.outputs.scope }}
+      selection: ${{ steps.command.outputs.selection }}
+      shards: ${{ steps.command.outputs.shards }}
+      sonar: ${{ steps.command.outputs.sonar }}
+      source: ${{ steps.command.outputs.source }}
+      stats_parts: ${{ steps.command.outputs.stats_parts }}
+      tick: ${{ steps.command.outputs.tick }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        repository: ${{ needs.admission.outputs.repository }}
+        ref: ${{ needs.admission.outputs.commit }}
+        path: source
+        persist-credentials: false
+    - run: test "$(git rev-parse HEAD)" = "$ADMITTED"
+      env:
+        ADMITTED: ${{ needs.admission.outputs.commit }}
+      working-directory: source
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - uses: astral-sh/setup-uv@v10.2.0
+      with:
+        version: 0.12.23
+        enable-cache: false
+    - uses: azure/setup-helm@v4
+      with:
+        version: v3.18.6
+    - uses: docker/setup-buildx-action@v3
+      with:
+        driver: docker-container
+        driver-opts: 'network=host
+
+          image=moby/buildkit:buildx-stable-1'
+    - id: command
+      run: bash --noprofile --norc -eo pipefail -c "$COMMAND"
+      env:
+        COMMAND: ${{ inputs.command }}
+      shell: bash
+      working-directory: source
+  execute_comparison:
+    needs: admission
+    if: ${{ needs.admission.outputs.recipe == 'comparison' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      analysis: ${{ steps.command.outputs.analysis }}
+      attempt: ${{ steps.command.outputs.attempt }}
+      authoritative: ${{ steps.command.outputs.authoritative }}
+      base: ${{ steps.command.outputs.base }}
+      bases: ${{ steps.command.outputs.bases }}
+      branch: ${{ steps.command.outputs.branch }}
+      browser: ${{ steps.command.outputs.browser }}
+      collected: ${{ steps.command.outputs.collected }}
+      commit: ${{ steps.command.outputs.commit }}
+      count: ${{ steps.command.outputs.count }}
+      due: ${{ steps.command.outputs.due }}
+      durations: ${{ steps.command.outputs.durations }}
+      events: ${{ steps.command.outputs.events }}
+      failed: ${{ steps.command.outputs.failed }}
+      features: ${{ steps.command.outputs.features }}
+      forwarded: ${{ steps.command.outputs.forwarded }}
+      grader: ${{ steps.command.outputs.grader }}
+      hit: ${{ steps.command.outputs.hit }}
+      hive_join: ${{ steps.command.outputs.hive_join }}
+      key: ${{ steps.command.outputs.key }}
+      lab_docs: ${{ steps.command.outputs.lab_docs }}
+      lab_lint: ${{ steps.command.outputs.lab_lint }}
+      lab_mutation: ${{ steps.command.outputs.lab_mutation }}
+      lab_sandbox: ${{ steps.command.outputs.lab_sandbox }}
+      lab_semgrep: ${{ steps.command.outputs.lab_semgrep }}
+      lab_shard-check: ${{ steps.command.outputs.lab_shard-check }}
+      lab_sonar: ${{ steps.command.outputs.lab_sonar }}
+      lab_test-count: ${{ steps.command.outputs.lab_test-count }}
+      lab_type-gate: ${{ steps.command.outputs.lab_type-gate }}
+      lab_unit: ${{ steps.command.outputs.lab_unit }}
+      lab_unit-selected: ${{ steps.command.outputs.lab_unit-selected }}
+      lab_writer-lock: ${{ steps.command.outputs.lab_writer-lock }}
+      legs: ${{ steps.command.outputs.legs }}
+      matrix: ${{ steps.command.outputs.matrix }}
+      paths: ${{ steps.command.outputs.paths }}
+      probe: ${{ steps.command.outputs.probe }}
+      probe_shards: ${{ steps.command.outputs.probe_shards }}
+      promote: ${{ steps.command.outputs.promote }}
+      queue_312: ${{ steps.command.outputs.queue_312 }}
+      queue_legs: ${{ steps.command.outputs.queue_legs }}
+      queued: ${{ steps.command.outputs.queued }}
+      reused: ${{ steps.command.outputs.reused }}
+      run: ${{ steps.command.outputs.run }}
+      scope: ${{ steps.command.outputs.scope }}
+      selection: ${{ steps.command.outputs.selection }}
+      shards: ${{ steps.command.outputs.shards }}
+      sonar: ${{ steps.command.outputs.sonar }}
+      source: ${{ steps.command.outputs.source }}
+      stats_parts: ${{ steps.command.outputs.stats_parts }}
+      tick: ${{ steps.command.outputs.tick }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        repository: ${{ needs.admission.outputs.repository }}
+        ref: ${{ needs.admission.outputs.commit }}
+        path: source
+        persist-credentials: false
+    - run: test "$(git rev-parse HEAD)" = "$ADMITTED"
+      env:
+        ADMITTED: ${{ needs.admission.outputs.commit }}
+      working-directory: source
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+        filter: blob:none
+        repository: ${{ needs.admission.outputs.repository }}
+        ref: ${{ needs.admission.outputs.commit }}
+        path: head
+        persist-credentials: false
+    - run: test "$(git rev-parse HEAD)" = "$ADMITTED"
+      env:
+        ADMITTED: ${{ needs.admission.outputs.commit }}
+      working-directory: head
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 2
+        repository: ${{ needs.admission.outputs.repository }}
+        ref: ${{ needs.admission.outputs.base }}
+        path: base
+        persist-credentials: false
+    - run: test "$(git rev-parse HEAD)" = "$ADMITTED"
+      env:
+        ADMITTED: ${{ needs.admission.outputs.base }}
+      working-directory: base
+    - uses: actions/checkout@v4
+      with:
+        sparse-checkout: 'scripts
+
+          tests/fixtures/ci_executor'
+        sparse-checkout-cone-mode: false
+        repository: the-cloud-clockwork/agentihooks
+        ref: ${{ job.workflow_sha }}
+        path: protected
+        persist-credentials: false
+    - run: test "$(git rev-parse HEAD)" = "$ADMITTED"
+      env:
+        ADMITTED: ${{ job.workflow_sha }}
+      working-directory: protected
+    - id: command
+      run: bash --noprofile --norc -eo pipefail -c "$COMMAND"
+      env:
+        COMMAND: ${{ inputs.command }}
+      shell: bash
+      working-directory: source
+  execute_composites:
+    needs: admission
+    if: ${{ needs.admission.outputs.recipe == 'composites' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      analysis: ${{ steps.command.outputs.analysis }}
+      attempt: ${{ steps.command.outputs.attempt }}
+      authoritative: ${{ steps.command.outputs.authoritative }}
+      base: ${{ steps.command.outputs.base }}
+      bases: ${{ steps.command.outputs.bases }}
+      branch: ${{ steps.command.outputs.branch }}
+      browser: ${{ steps.command.outputs.browser }}
+      collected: ${{ steps.command.outputs.collected }}
+      commit: ${{ steps.command.outputs.commit }}
+      count: ${{ steps.command.outputs.count }}
+      due: ${{ steps.command.outputs.due }}
+      durations: ${{ steps.command.outputs.durations }}
+      events: ${{ steps.command.outputs.events }}
+      failed: ${{ steps.command.outputs.failed }}
+      features: ${{ steps.command.outputs.features }}
+      forwarded: ${{ steps.command.outputs.forwarded }}
+      grader: ${{ steps.command.outputs.grader }}
+      hit: ${{ steps.command.outputs.hit }}
+      hive_join: ${{ steps.command.outputs.hive_join }}
+      key: ${{ steps.command.outputs.key }}
+      lab_docs: ${{ steps.command.outputs.lab_docs }}
+      lab_lint: ${{ steps.command.outputs.lab_lint }}
+      lab_mutation: ${{ steps.command.outputs.lab_mutation }}
+      lab_sandbox: ${{ steps.command.outputs.lab_sandbox }}
+      lab_semgrep: ${{ steps.command.outputs.lab_semgrep }}
+      lab_shard-check: ${{ steps.command.outputs.lab_shard-check }}
+      lab_sonar: ${{ steps.command.outputs.lab_sonar }}
+      lab_test-count: ${{ steps.command.outputs.lab_test-count }}
+      lab_type-gate: ${{ steps.command.outputs.lab_type-gate }}
+      lab_unit: ${{ steps.command.outputs.lab_unit }}
+      lab_unit-selected: ${{ steps.command.outputs.lab_unit-selected }}
+      lab_writer-lock: ${{ steps.command.outputs.lab_writer-lock }}
+      legs: ${{ steps.command.outputs.legs }}
+      matrix: ${{ steps.command.outputs.matrix }}
+      paths: ${{ steps.command.outputs.paths }}
+      probe: ${{ steps.command.outputs.probe }}
+      probe_shards: ${{ steps.command.outputs.probe_shards }}
+      promote: ${{ steps.command.outputs.promote }}
+      queue_312: ${{ steps.command.outputs.queue_312 }}
+      queue_legs: ${{ steps.command.outputs.queue_legs }}
+      queued: ${{ steps.command.outputs.queued }}
+      reused: ${{ steps.command.outputs.reused }}
+      run: ${{ steps.command.outputs.run }}
+      scope: ${{ steps.command.outputs.scope }}
+      selection: ${{ steps.command.outputs.selection }}
+      shards: ${{ steps.command.outputs.shards }}
+      sonar: ${{ steps.command.outputs.sonar }}
+      source: ${{ steps.command.outputs.source }}
+      stats_parts: ${{ steps.command.outputs.stats_parts }}
+      tick: ${{ steps.command.outputs.tick }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        repository: ${{ needs.admission.outputs.repository }}
+        ref: ${{ needs.admission.outputs.commit }}
+        path: source
+        persist-credentials: false
+    - run: test "$(git rev-parse HEAD)" = "$ADMITTED"
+      env:
+        ADMITTED: ${{ needs.admission.outputs.commit }}
+      working-directory: source
+    - uses: actions/checkout@v4
+      with:
+        repository: the-cloud-clockwork/agentihooks
+        ref: ${{ job.workflow_sha }}
+        path: protected
+        persist-credentials: false
+    - run: test "$(git rev-parse HEAD)" = "$ADMITTED"
+      env:
+        ADMITTED: ${{ job.workflow_sha }}
+      working-directory: protected
+    - uses: ./source/tests/fixtures/ci_executor/local
+      with:
+        message: admitted
+    - uses: ./protected/tests/fixtures/ci_executor/local
+      with:
+        message: protected
+    - id: command
+      run: bash --noprofile --norc -eo pipefail -c "$COMMAND"
+      env:
+        COMMAND: ${{ inputs.command }}
+      shell: bash
+      working-directory: source
+  execute_state:
+    needs: admission
+    if: ${{ needs.admission.outputs.recipe == 'state' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      STATE_JOB: job
+      STATE_SCOPE: job
+    outputs:
+      analysis: ${{ steps.command.outputs.analysis }}
+      attempt: ${{ steps.command.outputs.attempt }}
+      authoritative: ${{ steps.command.outputs.authoritative }}
+      base: ${{ steps.command.outputs.base }}
+      bases: ${{ steps.command.outputs.bases }}
+      branch: ${{ steps.command.outputs.branch }}
+      browser: ${{ steps.command.outputs.browser }}
+      collected: ${{ steps.command.outputs.collected }}
+      commit: ${{ steps.command.outputs.commit }}
+      count: ${{ steps.command.outputs.count }}
+      due: ${{ steps.command.outputs.due }}
+      durations: ${{ steps.command.outputs.durations }}
+      events: ${{ steps.command.outputs.events }}
+      failed: ${{ steps.command.outputs.failed }}
+      features: ${{ steps.command.outputs.features }}
+      forwarded: ${{ steps.command.outputs.forwarded }}
+      grader: ${{ steps.command.outputs.grader }}
+      hit: ${{ steps.command.outputs.hit }}
+      hive_join: ${{ steps.command.outputs.hive_join }}
+      key: ${{ steps.command.outputs.key }}
+      lab_docs: ${{ steps.command.outputs.lab_docs }}
+      lab_lint: ${{ steps.command.outputs.lab_lint }}
+      lab_mutation: ${{ steps.command.outputs.lab_mutation }}
+      lab_sandbox: ${{ steps.command.outputs.lab_sandbox }}
+      lab_semgrep: ${{ steps.command.outputs.lab_semgrep }}
+      lab_shard-check: ${{ steps.command.outputs.lab_shard-check }}
+      lab_sonar: ${{ steps.command.outputs.lab_sonar }}
+      lab_test-count: ${{ steps.command.outputs.lab_test-count }}
+      lab_type-gate: ${{ steps.command.outputs.lab_type-gate }}
+      lab_unit: ${{ steps.command.outputs.lab_unit }}
+      lab_unit-selected: ${{ steps.command.outputs.lab_unit-selected }}
+      lab_writer-lock: ${{ steps.command.outputs.lab_writer-lock }}
+      legs: ${{ steps.command.outputs.legs }}
+      matrix: ${{ steps.command.outputs.matrix }}
+      paths: ${{ steps.command.outputs.paths }}
+      probe: ${{ steps.command.outputs.probe }}
+      probe_shards: ${{ steps.command.outputs.probe_shards }}
+      promote: ${{ steps.command.outputs.promote }}
+      queue_312: ${{ steps.command.outputs.queue_312 }}
+      queue_legs: ${{ steps.command.outputs.queue_legs }}
+      queued: ${{ steps.command.outputs.queued }}
+      reused: ${{ steps.command.outputs.reused }}
+      run: ${{ steps.command.outputs.run }}
+      scope: ${{ steps.command.outputs.scope }}
+      selection: ${{ steps.command.outputs.selection }}
+      shards: ${{ steps.command.outputs.shards }}
+      sonar: ${{ steps.command.outputs.sonar }}
+      source: ${{ steps.command.outputs.source }}
+      stats_parts: ${{ steps.command.outputs.stats_parts }}
+      tick: ${{ steps.command.outputs.tick }}
+      state_notes: ${{ steps.export.outputs.state_notes }}
+      state_env: ${{ steps.observe.outputs.state_env }}
+      state_path: ${{ steps.observe.outputs.state_path }}
+      state_scope: ${{ steps.observe.outputs.state_scope }}
+      state_soft: ${{ steps.judged.outputs.state_soft }}
+      state_cleanup: ${{ steps.cleanup.outputs.state_cleanup }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        repository: ${{ needs.admission.outputs.repository }}
+        ref: ${{ needs.admission.outputs.commit }}
+        path: source
+        persist-credentials: false
+    - run: test "$(git rev-parse HEAD)" = "$ADMITTED"
+      env:
+        ADMITTED: ${{ needs.admission.outputs.commit }}
+      working-directory: source
+    - id: export
+      run: 'mkdir -p "$RUNNER_TEMP/state-bin"
+
+        printf ''#!/usr/bin/env bash\necho path\n'' > "$RUNNER_TEMP/state-bin/state-tool"
+
+        chmod +x "$RUNNER_TEMP/state-bin/state-tool"
+
+        echo "$RUNNER_TEMP/state-bin" >> "$GITHUB_PATH"
+
+        echo "STATE_EXPORTED=env" >> "$GITHUB_ENV"
+
+        printf ''state_notes<<STATE_EOF\nfirst line\nsecond line\nSTATE_EOF\n'' >> "$GITHUB_OUTPUT"
+
+        '
+      env: {}
+      shell: bash
+      working-directory: source
+    - id: observe
+      timeout-minutes: 5
+      run: 'printf ''state_env=%s\nstate_path=%s\nstate_scope=%s/%s\n'' "$STATE_EXPORTED" "$(state-tool)" "$STATE_JOB" "$STATE_SCOPE" >> "$GITHUB_OUTPUT"
+
+        '
+      env:
+        STATE_SCOPE: step
+      shell: bash
+      working-directory: source
+    - id: soft
+      continue-on-error: true
+      run: exit 1
+      env: {}
+      shell: bash
+      working-directory: source
+    - id: judged
+      if: ${{ steps.soft.outcome == 'failure' }}
+      run: 'printf ''state_soft=%s/%s\n'' "$OUTCOME" "$CONCLUSION" >> "$GITHUB_OUTPUT"
+
+        '
+      env:
+        OUTCOME: ${{ steps.soft.outcome }}
+        CONCLUSION: ${{ steps.soft.conclusion }}
+      shell: bash
+      working-directory: source
+    - id: command
+      run: bash --noprofile --norc -eo pipefail -c "$COMMAND"
+      env:
+        COMMAND: ${{ inputs.command }}
+      shell: bash
+      working-directory: source
+    - id: cleanup
+      if: ${{ always() }}
+      run: 'printf ''state_cleanup=%s\n'' "${STATE_EXPORTED:-missing}" >> "$GITHUB_OUTPUT"
+
+        '
+      env: {}
+      shell: bash
+      working-directory: source

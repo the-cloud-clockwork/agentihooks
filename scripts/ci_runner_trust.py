@@ -344,6 +344,28 @@ def _executor_job(file: str, job: dict[Any, Any]) -> bool:
     return _calls_executor(job.get("uses", "")) or file == EXECUTOR_FILE and job.get("runs-on") == ADMITTED_RUNNER
 
 
+def _undeclared_reads(file: str, workflow: dict[Any, Any]) -> list[str]:
+    from scripts.ci_executor import candidate_contract
+
+    jobs = cast(dict[str, dict[Any, Any]], workflow.get("jobs") or {})
+    callers = [name for name, job in jobs.items() if _calls_executor(job.get("uses", ""))]
+    if not callers:
+        return []
+    declared = candidate_contract()["on"]["workflow_call"]["outputs"]
+    problems: list[str] = []
+    for name, job in jobs.items():
+        needs = job.get("needs") or []
+        text = json.dumps(job, default=str)
+        for caller in [caller for caller in callers if caller in ([needs] if isinstance(needs, str) else needs)]:
+            pattern = r"needs\." + re.escape(caller) + r"\.outputs(?:\.([A-Za-z_][A-Za-z0-9_-]*)|\[\s*'([^']*)'\s*\])"
+            problems += [
+                f"{file}/{name}: reads output {read} of {caller}, which the protected executor does not declare"
+                for read in ("".join(found) for found in re.findall(pattern, text))
+                if read not in declared
+            ]
+    return problems
+
+
 def _executor_problems(workflows: dict[str, dict[Any, Any]]) -> list[str]:
     from scripts.ci_executor import is_candidate
 
@@ -357,12 +379,16 @@ def _executor_problems(workflows: dict[str, dict[Any, Any]]) -> list[str]:
             problems.append(
                 f"{EXECUTOR_FILE}: protected execution may only run the admitted runner on the admitted commit"
             )
-    return problems + [
-        f"{file}/{name}: protected execution is called only at {EXECUTOR} with a class pool and the App secrets"
-        for file, workflow in workflows.items()
-        for name, job in workflow.get("jobs", {}).items()
-        if _calls_executor(job.get("uses", "")) and not _executor_call(job)
-    ]
+    return (
+        problems
+        + [
+            f"{file}/{name}: protected execution is called only at {EXECUTOR} with a class pool and the App secrets"
+            for file, workflow in workflows.items()
+            for name, job in workflow.get("jobs", {}).items()
+            if _calls_executor(job.get("uses", "")) and not _executor_call(job)
+        ]
+        + [problem for file, workflow in workflows.items() for problem in _undeclared_reads(file, workflow)]
+    )
 
 
 def _events(workflow: dict[Any, Any]) -> Any:

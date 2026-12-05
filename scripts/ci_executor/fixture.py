@@ -1,0 +1,190 @@
+"""Hosted fixture of the protected executor candidate and its proof caller.
+
+The fixture is the candidate with only its admission decision replaced by a hosted one that admits ubuntu-latest and
+the run's own commit, so every recipe job runs its generated native steps on a hosted runner. The proof calls it in
+sequence as a producer, a failing producer, a two leg matrix with one failing leg and a skipped caller, then compares
+every returned output and result with the expected ones. Regenerate both workflows with --write .github/workflows.
+"""
+
+import os
+import re
+import sys
+from collections.abc import Mapping
+from copy import deepcopy
+from pathlib import Path
+from typing import Any
+
+from . import candidate_contract
+
+HOSTED = "ubuntu-latest"
+FIXTURE = "protected-execution-fixture.yml"
+PROOF = "protected-execution-proof.yml"
+FIXTURE_NAME = "Protected execution fixture"
+PROOF_NAME = "Protected execution proof"
+PROOF_BRANCHES = "diffcheck/protected-execution-*"
+ADMIT = {
+    "name": "Admit the hosted fixture runner and this run's commit",
+    "id": "admit",
+    "env": {"REPOSITORY": "${{ github.repository }}", "COMMIT": "${{ github.sha }}"},
+    "run": 'printf \'runner=ubuntu-latest\\nrepository=%s\\ncommit=%s\\n\' "$REPOSITORY" "$COMMIT" >> "$GITHUB_OUTPUT"',
+}
+PRODUCER = (
+    'printf \'shards=["a","b"]\\nlab_type-gate=success\\nqueue_312=%s\\n\' '
+    '"$(head -c 16384 /dev/zero | tr \'\\0\' x)" >> "$GITHUB_OUTPUT"'
+)
+FAILING = "printf 'failed=true\\n' >> \"$GITHUB_OUTPUT\"\nexit 1"
+LEGS = {
+    "pass": "printf 'legs=pass\\n' >> \"$GITHUB_OUTPUT\"",
+    "fail": "printf 'legs=fail\\n' >> \"$GITHUB_OUTPUT\"\nexit 1",
+}
+EXPECTED = {
+    ("state", "result"): "success",
+    ("state", "shards"): '["a","b"]',
+    ("state", "lab_type-gate"): "success",
+    ("state", "queue_312"): "x" * 16384,
+    ("state", "state_notes"): "first line\nsecond line",
+    ("state", "state_env"): "env",
+    ("state", "state_path"): "path",
+    ("state", "state_scope"): "job/step",
+    ("state", "state_soft"): "failure/success",
+    ("state", "state_cleanup"): "env",
+    ("failed", "result"): "failure",
+    ("failed", "failed"): "true",
+    ("failed", "state_cleanup"): "env",
+    ("matrix", "result"): "failure",
+    ("matrix", "legs"): "pass",
+    ("skipped", "result"): "skipped",
+    ("skipped", "legs"): "",
+}
+
+
+def fixture_contract() -> dict[str, Any]:
+    """The candidate with its admission decision and admitted runner labels replaced by hosted ones."""
+    from scripts.ci_branch_lanes import LANE
+    from scripts.ci_runner_trust import ADMITTED_RUNNER
+
+    contract = candidate_contract()
+    admission = contract["jobs"]["admission"]
+    admission["steps"] = [*admission["steps"][:2], deepcopy(ADMIT)]
+    for job in contract["jobs"].values():
+        if job["runs-on"] == ADMITTED_RUNNER:
+            job["runs-on"] = HOSTED
+    called = "${{ github.workflow == '" + FIXTURE_NAME + "' && "
+    return {
+        "name": FIXTURE_NAME,
+        "on": contract["on"],
+        "concurrency": {
+            "group": called + LANE + " || format('protected-execution-fixture-{0}', github.run_id) }}",
+            "queue": called + "'max' || 'single' }}",
+        },
+        "permissions": contract["permissions"],
+        "jobs": contract["jobs"],
+    }
+
+
+def variable(job: str, key: str) -> str:
+    """The verify step env name that carries one caller's result or output."""
+    return "OBSERVED_" + re.sub(r"[^A-Za-z0-9]", "_", f"{job}_{key}").upper()
+
+
+def _call(recipe: str, command: str) -> dict[str, Any]:
+    return {"uses": f"./.github/workflows/{FIXTURE}", "with": {"pool": "light", "recipe": recipe, "command": command}}
+
+
+def proof_workflow() -> dict[str, Any]:
+    """The dispatch and diffcheck push proof that calls the fixture in sequence and verifies what callers receive."""
+    from scripts.ci_branch_lanes import GROUP
+
+    observed = {
+        variable(job, key): "${{ needs." + job + "." + ("result" if key == "result" else "outputs." + key) + " }}"
+        for job, key in EXPECTED
+    }
+    legs = [{"leg": leg, "command": command} for leg, command in LEGS.items()]
+    checkout = {
+        "sparse-checkout": "/scripts/__init__.py\n/scripts/ci_executor/\n",
+        "sparse-checkout-cone-mode": False,
+        "persist-credentials": False,
+    }
+    return {
+        "name": PROOF_NAME,
+        "on": {"workflow_dispatch": None, "push": {"branches": [PROOF_BRANCHES]}},
+        "concurrency": {"group": GROUP, "queue": "max", "cancel-in-progress": False},
+        "permissions": {"contents": "read"},
+        "jobs": {
+            "state": _call("state", PRODUCER),
+            "failed": {"needs": "state", "if": "${{ !cancelled() }}", **_call("state", FAILING)},
+            "matrix": {
+                "needs": "failed",
+                "if": "${{ !cancelled() }}",
+                "strategy": {"fail-fast": False, "matrix": {"include": legs}},
+                **_call("command", "${{ matrix.command }}"),
+            },
+            "skipped": {"if": "${{ false }}", **_call("state", PRODUCER)},
+            "verify": {
+                "needs": ["state", "failed", "matrix", "skipped"],
+                "if": "${{ !cancelled() }}",
+                "runs-on": HOSTED,
+                "timeout-minutes": 5,
+                "steps": [
+                    {"uses": "actions/checkout@v4", "with": checkout},
+                    {
+                        "name": "Compare every returned output and result with the expected ones",
+                        "env": observed,
+                        "run": "python3 -m scripts.ci_executor.fixture",
+                    },
+                ],
+            },
+        },
+    }
+
+
+def workflows() -> dict[str, dict[str, Any]]:
+    """Both generated workflow documents by file name."""
+    return {FIXTURE: fixture_contract(), PROOF: proof_workflow()}
+
+
+def text(workflow: Mapping[str, Any]) -> str:
+    """The workflow file text, with the trigger key written bare so YAML readers see it as on."""
+    import yaml
+
+    return yaml.safe_dump(dict(workflow), sort_keys=False, width=4096).replace("\n'on':\n", "\non:\n", 1)
+
+
+def write(folder: Path) -> list[Path]:
+    """Regenerate both workflow files in folder and return their paths."""
+    paths: list[Path] = []
+    for name, workflow in workflows().items():
+        path = folder / name
+        path.write_text(text(workflow))
+        paths.append(path)
+    return sorted(paths)
+
+
+def _shown(value: str) -> str:
+    return repr(value) if len(value) <= 80 else f"{len(value)} characters starting {value[:20]!r}"
+
+
+def verify(environ: Mapping[str, str]) -> list[str]:
+    """Every caller result or output in environ that differs from the expected one."""
+    problems: list[str] = []
+    for (job, key), expected in EXPECTED.items():
+        observed = environ.get(variable(job, key), "")
+        if observed != expected:
+            problems.append(f"{job} {key}: expected {_shown(expected)}, observed {_shown(observed)}")
+    return problems
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    if len(args) == 2 and args[0] == "--write":
+        write(Path(args[1]))
+        return 0
+    if args:
+        raise ValueError("Run with no arguments to verify the proof, or with --write FOLDER to regenerate it")
+    problems = verify(os.environ)
+    print("\n".join(problems) or "Every returned output and result matches")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

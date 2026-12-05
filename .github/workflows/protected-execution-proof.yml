@@ -1,0 +1,93 @@
+name: Protected execution proof
+on:
+  workflow_dispatch: null
+  push:
+    branches:
+    - diffcheck/protected-execution-*
+concurrency:
+  group: ${{ format('hosted-lane-{0}', ((endsWith(github.run_id, '0') || endsWith(github.run_id, '1') || endsWith(github.run_id, '2')) && 'a') || ((endsWith(github.run_id, '3') || endsWith(github.run_id, '4') || endsWith(github.run_id, '5')) && 'b') || 'c') }}
+  queue: max
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  state:
+    uses: ./.github/workflows/protected-execution-fixture.yml
+    with:
+      pool: light
+      recipe: state
+      command: printf 'shards=["a","b"]\nlab_type-gate=success\nqueue_312=%s\n' "$(head -c 16384 /dev/zero | tr '\0' x)" >> "$GITHUB_OUTPUT"
+  failed:
+    needs: state
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/protected-execution-fixture.yml
+    with:
+      pool: light
+      recipe: state
+      command: 'printf ''failed=true\n'' >> "$GITHUB_OUTPUT"
+
+        exit 1'
+  matrix:
+    needs: failed
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - leg: pass
+          command: printf 'legs=pass\n' >> "$GITHUB_OUTPUT"
+        - leg: fail
+          command: 'printf ''legs=fail\n'' >> "$GITHUB_OUTPUT"
+
+            exit 1'
+    uses: ./.github/workflows/protected-execution-fixture.yml
+    with:
+      pool: light
+      recipe: command
+      command: ${{ matrix.command }}
+  skipped:
+    if: ${{ false }}
+    uses: ./.github/workflows/protected-execution-fixture.yml
+    with:
+      pool: light
+      recipe: state
+      command: printf 'shards=["a","b"]\nlab_type-gate=success\nqueue_312=%s\n' "$(head -c 16384 /dev/zero | tr '\0' x)" >> "$GITHUB_OUTPUT"
+  verify:
+    needs:
+    - state
+    - failed
+    - matrix
+    - skipped
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        sparse-checkout: '/scripts/__init__.py
+
+          /scripts/ci_executor/
+
+          '
+        sparse-checkout-cone-mode: false
+        persist-credentials: false
+    - name: Compare every returned output and result with the expected ones
+      env:
+        OBSERVED_STATE_RESULT: ${{ needs.state.result }}
+        OBSERVED_STATE_SHARDS: ${{ needs.state.outputs.shards }}
+        OBSERVED_STATE_LAB_TYPE_GATE: ${{ needs.state.outputs.lab_type-gate }}
+        OBSERVED_STATE_QUEUE_312: ${{ needs.state.outputs.queue_312 }}
+        OBSERVED_STATE_STATE_NOTES: ${{ needs.state.outputs.state_notes }}
+        OBSERVED_STATE_STATE_ENV: ${{ needs.state.outputs.state_env }}
+        OBSERVED_STATE_STATE_PATH: ${{ needs.state.outputs.state_path }}
+        OBSERVED_STATE_STATE_SCOPE: ${{ needs.state.outputs.state_scope }}
+        OBSERVED_STATE_STATE_SOFT: ${{ needs.state.outputs.state_soft }}
+        OBSERVED_STATE_STATE_CLEANUP: ${{ needs.state.outputs.state_cleanup }}
+        OBSERVED_FAILED_RESULT: ${{ needs.failed.result }}
+        OBSERVED_FAILED_FAILED: ${{ needs.failed.outputs.failed }}
+        OBSERVED_FAILED_STATE_CLEANUP: ${{ needs.failed.outputs.state_cleanup }}
+        OBSERVED_MATRIX_RESULT: ${{ needs.matrix.result }}
+        OBSERVED_MATRIX_LEGS: ${{ needs.matrix.outputs.legs }}
+        OBSERVED_SKIPPED_RESULT: ${{ needs.skipped.result }}
+        OBSERVED_SKIPPED_LEGS: ${{ needs.skipped.outputs.legs }}
+      run: python3 -m scripts.ci_executor.fixture
