@@ -7501,7 +7501,8 @@
         "tests/inbox/test_addresses.py::test_real_names_seats_operator_and_session_ids_still_accept_messages",
         "tests/inbox/test_addresses.py::test_the_valid_address_list_is_unchanged_for_a_fixed_store",
         "tests/inbox/test_addresses.py::test_an_unknown_address_check_issues_no_scan_and_the_same_redis_calls_at_any_keyspace_size",
-        "tests/inbox/test_seat_registry.py::test_occupy_indexes_each_seat_under_its_own_swarm"
+        "tests/inbox/test_seat_registry.py::test_occupy_indexes_each_seat_under_its_own_swarm",
+        "tests/inbox/test_seat_registry.py::test_occupy_indexes_a_seat_under_the_swarm_after_its_last_at_sign"
       ]
     },
     {
