@@ -18,7 +18,7 @@
     "jq": "1.6-2.1+deb12u1",
     "tini": "0.19.0-1+b3"
   },
-  "requirements_sha256": "ad77c35a64a5aace14880c9ce2878b79a8e874564d9667a2b322459ce41a307d",
+  "requirements_sha256": "eba3043472df2a88dfd7163ef1442ab303f906c59f2adc92590b0c1b9d5052bf",
   "tools": {
     "herdr": {
       "version": "0.9.1",
