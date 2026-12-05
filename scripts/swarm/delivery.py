@@ -123,12 +123,16 @@ def apply_say(inbox, sender, entry):
     return [a.name for a in found]
 
 
-def relay_to_page(inbox, slug, agents, ledger):
+def relay_to_page(inbox: Any, slug: str, agents: list[Any], ledger: Any) -> int:
     names = {a.name for a in agents}
+    pending = inbox.pending_items(OPERATOR)
+    senders = inbox.names.resolve_many([item.sender for item in pending])
+    outside = sorted(set(senders.values()) - names)
+    slugs = inbox.names.slugs_of(outside) if outside else {}
     shown = 0
-    for item in inbox.inbox(OPERATOR):
-        sender = inbox.names.resolve(item.sender)
-        if item.state != "pending" or (sender not in names and inbox.names.slug_of(sender) != slug):
+    for item in pending:
+        sender = senders[item.sender]
+        if item.state != "pending" or (sender not in names and slugs[sender] != slug):
             continue
         write = functools.partial(
             show, ledger, slug, item, sender, inbox.entry_of(item.id), operator_line(inbox, slug, item)

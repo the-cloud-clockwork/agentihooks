@@ -91,7 +91,6 @@
   "step outbox migration: no reads",
   "step outbox migration: no writes",
   "step page relay: no effects",
-  "step page relay: no feature",
   "step page relay: no lane",
   "step page relay: no needs",
   "step page relay: no reads",
