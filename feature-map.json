@@ -2,6 +2,20 @@
   "fragments": true,
   "features": [
     {
+      "id": "protected-current-lab-verdict-transport",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-verdict-stale-outputs",
+      "behaviour": "The protected grader admits only the exact current lab verdict transport while preserving its prior aggregation and original dependencies.",
+      "seam": "scripts.gate_protected.grade over the Tests required gate and its trusted current verdict prefix",
+      "tests": [
+        "tests/test_gate_protected_lab_refresh.py::test_the_exact_current_lab_transport_and_its_revert_are_admitted",
+        "tests/test_gate_protected_lab_refresh.py::test_modified_current_lab_transports_are_refused",
+        "tests/test_gate_protected_lab_refresh.py::test_current_lab_transport_retains_every_original_gate_dependency",
+        "tests/test_gate_protected_lab_refresh.py::test_current_lab_transport_does_not_admit_additional_steps_or_a_longer_timeout",
+        "tests/test_gate_protected_lab_refresh.py::test_current_lab_transport_keeps_the_protected_reader_and_read_only_token"
+      ]
+    },
+    {
       "id": "swarm-stacked-claim-real-branch",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-stacked-claim-real-branch",
