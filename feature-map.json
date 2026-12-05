@@ -2022,7 +2022,7 @@
       "id": "compose-ledger-start-pulls-image",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2576",
-      "behaviour": "Starting the compose ledger service pulls its image before compose up, for the adopted stack swarm service and the legacy ledger service, so up recreates the container on a newer image instead of rerunning mounted code on a stale local one; a failed pull still runs up on the local image.",
+      "behaviour": "Starting the compose ledger service pulls its image before compose up, for every adopted stack service on the swarm image (swarm, api and controller) and the legacy ledger service, so up recreates the container on a newer image instead of rerunning mounted code on a stale local one; a failed pull still runs up on the local image.",
       "seam": "server_compose.start, the docker compose commands it runs",
       "tests": [
         "tests/swarm_ledger/test_server_compose.py::test_adoption_sends_start_and_stop_to_the_bundle_swarm_service",
@@ -2033,7 +2033,7 @@
       "id": "compose-ledger-ensure-starts-front-and-api",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2695",
-      "behaviour": "Legacy local Compose ledger ensure pulls and starts the ledger, write API and front together, so the published front port can answer. Stopping the legacy ledger stops all three services. Adopted stacks keep their swarm service commands.",
+      "behaviour": "Legacy local Compose ledger ensure pulls and starts the ledger, write API and front together, so the published front port can answer. Stopping the legacy ledger stops all three services. Adopted stacks pull and bring up every swarm image service and stop only the swarm service.",
       "seam": "server_compose.start and stop, the docker compose command list",
       "tests": [
         "tests/swarm_ledger/test_server_compose.py::test_compose_runs_with_the_folder_the_code_and_this_user"
