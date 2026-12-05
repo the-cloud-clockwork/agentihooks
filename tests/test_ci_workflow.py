@@ -16,6 +16,7 @@ import yaml
 from _pytest.config import default_plugins
 
 from scripts import ci_gate_queue
+from scripts.ci_budget import rate_limit
 from tests import refresh_durations
 from tests.refresh_durations import ci_run_ids, ci_samples, median_durations
 
@@ -1190,8 +1191,6 @@ def test_the_collection_wait_outlasts_the_count_job_timeout(tmp_path):
 
 @pytest.mark.feature("collect-outlasts-a-full-rate-limit-wait")
 def test_the_collect_job_keeps_three_minutes_after_a_full_rate_limit_wait() -> None:
-    from scripts.ci_budget import rate_limit
-
     assert _workflow()["jobs"]["collect"]["timeout-minutes"] * 60 - rate_limit.MAX_WAIT >= 180
 
 
