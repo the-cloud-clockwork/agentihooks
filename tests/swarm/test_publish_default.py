@@ -119,7 +119,6 @@ def test_explicit_lab_refusal_still_leaves_origin_untouched(
     assert test_publish._origin(publication) == ""
 
 
-@pytest.mark.feature("lab-remote-in-workspaces")
 @pytest.mark.feature("publish-refusal-keeps-lab-route")
 @pytest.mark.parametrize("after_lab", [False, True])
 def test_default_publish_retry_does_not_add_route_flags(
