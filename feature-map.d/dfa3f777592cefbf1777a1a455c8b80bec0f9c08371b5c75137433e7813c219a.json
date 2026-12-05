@@ -8,6 +8,7 @@
     "tests/swarm_ledger/test_reload_before_transaction.py::test_a_write_waits_for_the_reload_before_opening_its_transaction",
     "tests/swarm_ledger/test_reload_before_transaction.py::test_a_generation_race_reloads_outside_the_write_transaction",
     "tests/swarm_ledger/test_reload_before_transaction.py::test_an_abandoned_export_keeps_its_completed_reload_for_the_next_caller",
-    "tests/swarm_ledger/test_reload_before_transaction.py::test_preparation_does_not_hold_the_loading_lock_while_waiting_for_a_pool_slot"
+    "tests/swarm_ledger/test_reload_before_transaction.py::test_preparation_does_not_hold_the_loading_lock_while_waiting_for_a_pool_slot",
+    "tests/swarm_ledger/test_sqlite_mutants.py::test_apply_ops_begins_an_immediate_transaction"
   ]
 }
