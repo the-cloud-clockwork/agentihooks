@@ -65,6 +65,8 @@ def member(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             thread_id="thread",
         ),
     )
+    record = replace(record, state=CONNECTED)
+    bindings.put(SLUG, record)
     connection = Mock()
     connection.request.return_value = {"thread": {"id": "thread", "turns": []}}
     monkeypatch.setattr(protocol, "connect", Mock(return_value=(connection, {})))

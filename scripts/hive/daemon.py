@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from scripts.events.bus import StateStore
     from scripts.hive.orders import Consumer
     from scripts.swarm.runtime import HerdrRuntime
+    from scripts.swarm.store import AgentRecord, RedisStore
     from scripts.swarm_v2.runtime.local import LocalHerdrRuntime
 
 BEAT_SECONDS = 15
@@ -777,6 +778,26 @@ def _pane_ids(herdr: "HerdrRuntime") -> list[str] | None:
         return None
 
 
+def _departed_managed_names(
+    store: "RedisStore", local_id: str, records: list[tuple[str, "AgentRecord"]]
+) -> set[str]:
+    from scripts.swarm import live_binding
+
+    members = (registry.show(store.redis, local_id) or {}).get("members", {})
+    if not members:
+        return set()
+    return {
+        agent.name
+        for _, agent in records
+        if agent.hive == local_id
+        and not agent.runtime_target
+        and live_binding.managed(agent)
+        and (record := live_binding.transport(store, agent)) is not None
+        and record.host_id
+        and record.host_id not in members
+    }
+
+
 def execution_report(redis: "Redis", local_id: str, herdr: "HerdrRuntime") -> dict:
     from dataclasses import asdict
 
@@ -789,7 +810,8 @@ def execution_report(redis: "Redis", local_id: str, herdr: "HerdrRuntime") -> di
     hosted = [(slug, agent) for slug, agent in records if agent.runtime_target.get("host_id") == local_id]
     from scripts.swarm_v2.runtime.process import local_namespace, started_ms
 
-    report = {"names": sorted(herdr.live_names()), "panes": {}, "executions": {}}
+    names = herdr.live_names() - _departed_managed_names(store, local_id, records)
+    report = {"names": sorted(names), "panes": {}, "executions": {}}
     report["observed_at"] = int(time.time() * 1000)
     report["started_at"] = started_ms()
     admitted = [agent for _, agent in records if not agent.runtime_target and agent.hive == local_id]
