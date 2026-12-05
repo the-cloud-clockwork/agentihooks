@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1391 · 2026-12-05
+
+### 2026-12-05 · 7135cf5ef445 · #14933 · @agenticore-app
+
+**Use shallow checkouts for focused test proofs**
+
+Focused test checkouts now default to a single commit instead of full history, cutting checkout time from 16–23 seconds to 6 seconds in measured runs, while still fetching full branch history automatically when a selected test file calls git history commands like show, log, or blame, or when `full_history=true` is passed. Coverage carry and operations receipts keep full history as before, and coverage replay now explicitly fetches its pinned baseline before reading it, since a shallow full checkout can still miss commits outside live branches and tags. This speeds up routine focused test runs without breaking history-dependent proofs.
+
+### 2026-12-05 · 888b526ac728 · #14948 · @agenticore-app
+
+**Pre push gate runs the changelog fragment heading and name check**
+
+This change folds the changelog-fragment heading and filename checks into the pre-push gate, so a mis-named fragment or one missing its level-three heading is caught before a push rather than after opening a pull request. Swarm publish now passes the destination branch and enables the missing-fragment rule, stacked branches are graded only on their own fragment while treating open dependencies' fragments as already part of the base, and pushes against a merge base older than the changelog.d folder skip the check with a clear notice instead of failing. The reference documentation is updated to list all six pipeline stages.
+
 ## v2.17.1390 · 2026-12-05
 
 ### 2026-12-05 · 2baf47444ef6 · #15034 · @agenticore-app
