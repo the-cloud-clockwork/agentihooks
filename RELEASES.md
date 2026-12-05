@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1397 · 2026-12-05
+
+### 2026-12-05 · 5707dd6d73a7 · #15070 · @agenticore-app
+
+**JetStream part for the swarm backup: capture, restore into an empty server, verify**
+
+This change adds `scripts.swarm_v2.backup_jetstream`, completing the swarm backup by covering streams and KV buckets alongside the existing non-JetStream backup. Capture reads every owned stream and bucket with read-only APIs, writing chunked messages and a manifest to the shared archive. Restore refuses to overwrite an existing server unless forced, recreates streams at the configured replica count, republishes messages with gap-filling fillers to preserve sequences and KV revisions, and restores consumers and configs. Verify and drill compare the restored server against the manifest, reporting verified, partial, or failed, giving operators confidence that JetStream state can be reliably backed up and recovered.
+
 ## v2.17.1396 · 2026-12-05
 
 ### 2026-12-05 · d257a7ce1b83 · #15075 · @agenticore-app
