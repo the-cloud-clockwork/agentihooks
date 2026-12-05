@@ -100,3 +100,24 @@ def test_live_agents_stores_the_runtime_live_names_and_every_agent_outside_the_l
     state = {"box": box, "agents": agents, "runtime": SimpleNamespace(live_names=lambda: {"engineer@pane"})}
     assert found.call(None, state.__getitem__) == []
     assert box.box["live"] == {"engineer@pane", "engineer@hive"}
+
+
+@pytest.mark.feature("tick-live-set-step")
+def test_live_agents_lists_the_unfinished_agents_itself_when_page_relay_stored_none() -> None:
+    """A page relay held or left past its budget stores no agents, so the step lists the swarm's unfinished agents
+    itself, as the wrapper view hook does, and still stores the live set."""
+    found = _registered().get("live agents")
+    assert found is not None
+    agents = [
+        SimpleNamespace(name="engineer@hive", runtime_backend="hive", state="working"),
+        SimpleNamespace(name="engineer@done", runtime_backend="hive", state="finished"),
+    ]
+    box = DeclaredBox({}, "live agents", declared_keys(found.reads | found.writes))
+    state = {
+        "box": box,
+        "slug": "sw",
+        "store": SimpleNamespace(agents=lambda slug: agents if slug == "sw" else []),
+        "runtime": SimpleNamespace(live_names=lambda: {"engineer@pane"}),
+    }
+    assert found.call(None, state.get) == []
+    assert box.box == {"live": {"engineer@pane", "engineer@hive"}}
