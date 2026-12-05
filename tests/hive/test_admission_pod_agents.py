@@ -4,7 +4,7 @@ import pytest
 
 from scripts.hive import admission
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-admission-pod-agents")]
+pytestmark = pytest.mark.unit
 
 
 @pytest.fixture
@@ -20,6 +20,7 @@ def measured(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     }
 
 
+@pytest.mark.feature("hive-admission-pod-agents")
 @pytest.mark.parametrize("first", [False, True])
 @pytest.mark.parametrize(
     ("agents", "pending", "expected"),
@@ -38,6 +39,7 @@ def test_admitted_agents_fill_the_pod_cpu_line_on_a_quiet_reading(
         assert admission.refusal(found) == f"cpu: {found.detail}"
 
 
+@pytest.mark.feature("hive-admission-pod-agents")
 def test_measured_pod_load_still_binds_before_the_agent_count(
     measured: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
