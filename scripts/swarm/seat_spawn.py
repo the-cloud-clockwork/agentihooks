@@ -77,7 +77,8 @@ def place_seat(
         placed = replace(placed, execution=admitted) if admitted.execution_id else placed
         spawn_counts.completed(store, slug, admitted, runtime)
     except Exception as exc:
-        tick._release_hive_launch(slug, store, record)
+        if not (isinstance(exc, tick.SpawnError) and exc.status == "pending"):
+            tick._release_hive_launch(slug, store, record)
         raise SeatFailed(record, exc) from exc
     tick._spend_local(store, admitted, now_ms)
     return record, placed
