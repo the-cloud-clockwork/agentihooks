@@ -18216,7 +18216,8 @@
         "tests/inbox/test_exits_batch.py::test_forwarded_mail_crosses_quiet_gone_successors_in_one_sweep",
         "tests/tick/steps/test_exits_sweep.py::test_exits_sweep",
         "tests/inbox/test_exits_batch.py::test_settled_taken_seat_mail_reuses_the_sweep_agents",
-        "tests/inbox/test_exits_batch.py::test_occupant_replacement_keeps_task_decisions_current"
+        "tests/inbox/test_exits_batch.py::test_occupant_replacement_keeps_task_decisions_current",
+        "tests/inbox/test_exits_batch.py::test_nonquiet_sweep_read_round_trips_do_not_grow_with_live_agents"
       ]
     }
   ],

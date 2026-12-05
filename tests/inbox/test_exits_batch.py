@@ -244,3 +244,28 @@ def test_occupant_replacement_keeps_task_decisions_current(fleet: tuple[Any, Red
 
     exits.sweep(inbox, "sw", store, tasks)
     assert source.get(item.id).state == "cancelled"
+
+
+@pytest.mark.feature("exits-sweep-batch-home")
+def test_nonquiet_sweep_read_round_trips_do_not_grow_with_live_agents(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(scope, "member", lambda: "")
+    totals = []
+    for count in (1, 42):
+        redis = fakeredis.FakeRedis(decode_responses=True)
+        store, inbox = RedisStore(redis), InboxStore(redis)
+        store.create(SwarmConfig("sw", "/repo", 50, 0))
+        redis.hset(f"{auth.PREFIX}:member:m1", mapping={"name": "m1", "ledger": "digest"})
+        redis.sadd(auth.INDEX, "m1")
+        for number in range(1, count + 1):
+            occupy(store, number)
+        source = inbox.home_store("eng-1@sw")
+        item = source.send("sender", "eng-1@sw", "keep this open")
+        exits.sweep(inbox, "sw", store, dict)
+        with monkeypatch.context() as patch:
+            trips = count_trips(redis, patch)
+            assert exits.sweep(inbox, "sw", store, dict) == []
+        totals.append(len(trips))
+        assert source.get(item.id).state == "pending"
+    assert totals[0] == totals[1], totals
