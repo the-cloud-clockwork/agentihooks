@@ -32,7 +32,8 @@ TOLD = "For your information: the swarm grouped tasks {members} under task {lead
 
 def group_pass(slug: str, config: SwarmConfig, store: RedisStore, ledger: Any, doc: dict[str, Any]) -> list[str]:
     seen = store.key(slug, SEEN)
-    fresh = list(islice((g for g in candidates(doc) if not store.redis.hexists(seen, key(g))), PER_TICK))
+    asked = set(store.redis.hkeys(seen))
+    fresh = list(islice((g for g in candidates(doc) if key(g) not in asked), PER_TICK))
     if not fresh:
         return []
     verdicts = confirm(fresh, doc)
@@ -163,8 +164,11 @@ def _propose(slug, ledger, mail, group):
     return [f"proposed grouping tasks {', '.join(members)} under {lead}"]
 
 
-def _eligible(task, known):
-    return not task.get("out_of_scope") and not ledger_groups.refusal([task], known)
+def _eligible(task: dict[str, Any], known: dict[str, dict[str, Any]]) -> bool:
+    """Whether ``task`` can be in a group: in scope, groupable alone, and within the ceiling beside the smallest task,
+    so a task that every group would refuse never enters the pool."""
+    room = ledger_groups.CEILING - ledger_groups.MINUTES["S"]
+    return not task.get("out_of_scope") and not ledger_groups.refusal([task], known, room)
 
 
 @dataclass(frozen=True)

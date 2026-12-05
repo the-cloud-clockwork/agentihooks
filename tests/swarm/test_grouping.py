@@ -1,4 +1,5 @@
 import random
+from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any
 
@@ -324,18 +325,23 @@ def test_pairing_reads_each_task_a_bounded_number_of_times_when_nothing_is_near(
     assert len(CountedTask.reads) <= 50 * len(tasks)
 
 
-@pytest.mark.feature("dispatcher-group-bounded")
 def test_group_pass_reads_no_group_past_the_third_fresh_one(
     asked: Any, store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     asked(0.1, 0.1, 0.1)
     tasks = [task(f"{area}{n}", territory=[area]) for area in "pqrst" for n in range(2)]
     store.redis.hset(store.key("sw", grouping.SEEN), "p0,p1", "declined")
-    checked: list[str] = []
-    hexists = store.redis.hexists
-    monkeypatch.setattr(store.redis, "hexists", lambda name, field: checked.append(field) or hexists(name, field))
+    read: list[str] = []
+    candidates = grouping.candidates
+
+    def counted(ledger: dict[str, Any]) -> Iterator[list[dict[str, Any]]]:
+        for group in candidates(ledger):
+            read.append(grouping.key(group))
+            yield group
+
+    monkeypatch.setattr(grouping, "candidates", counted)
     grouping.group_pass("sw", store.config("sw"), store, GroupLedger([]), doc(*tasks))
-    assert checked == ["p0,p1", "q0,q1", "r0,r1", "s0,s1"]
+    assert read == ["p0,p1", "q0,q1", "r0,r1", "s0,s1"]
 
 
 @pytest.mark.feature("dispatcher-group-bounded")
@@ -347,6 +353,7 @@ def test_group_pass_reads_the_groupings_hash_once_when_every_group_is_seen(
     tasks = [task(f"{area}{n}", territory=[area]) for area in "pqrst" for n in range(2)]
     for area in "pqrst":
         store.redis.hset(seen, f"{area}0,{area}1", "declined")
+    config = store.config("sw")
     reads: list[tuple[str, str]] = []
     for name in ("hexists", "hget", "hgetall", "hkeys", "hmget"):
         command = getattr(store.redis, name)
@@ -355,7 +362,7 @@ def test_group_pass_reads_the_groupings_hash_once_when_every_group_is_seen(
             name,
             lambda key, *rest, name=name, command=command: reads.append((name, key)) or command(key, *rest),
         )
-    assert grouping.group_pass("sw", store.config("sw"), store, GroupLedger([]), doc(*tasks)) == []
+    assert grouping.group_pass("sw", config, store, GroupLedger([]), doc(*tasks)) == []
     assert reads == [("hkeys", seen)]
     assert calls == []
 
