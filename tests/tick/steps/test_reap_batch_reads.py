@@ -3,14 +3,17 @@ pass, the single reads answer from that snapshot what they answer from Redis, an
 as the agent count grows."""
 
 import json
-from importlib import import_module
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import fakeredis
 import pytest
 
+from scripts.events.config import BusConfig
 from scripts.hive import auth, scope
-from scripts.swarm import fencing, idle, resume, tick
+from scripts.hub import owned_leases, reconciler
+from scripts.swarm import agent_reads, fencing, idle, resume, tick
 from scripts.swarm.naming import NameRegistry
 from scripts.swarm.pane import PaneObservation
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
@@ -154,7 +157,6 @@ def _count(redis: Any, monkeypatch: pytest.MonkeyPatch) -> list[Any]:
 def test_the_pass_snapshot_answers_what_the_single_reads_answer(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch, placement: str
 ) -> None:
-    agent_reads: Any = import_module("scripts.swarm.agent_reads")
     listed = _population(store, monkeypatch, placement)
     with scope.one_pass():
         scope.joined(store.redis)
@@ -199,7 +201,6 @@ def test_reap_round_trips_stay_fixed_as_agents_grow(
 
 @pytest.mark.feature("swarm-tick-agents-reap")
 def test_reap_judges_the_same_with_and_without_the_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
-    agent_reads: Any = import_module("scripts.swarm.agent_reads")
     judged: list[Any] = []
     for batched in (True, False):
         fresh = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
@@ -214,3 +215,15 @@ def test_reap_judges_the_same_with_and_without_the_snapshot(monkeypatch: pytest.
                 actions = agents._reap(SLUG, fresh, ledger, _Absent(), rows, NOW + 1_000)
         judged.append((actions, ledger.updates, [(agent.name, agent.state) for agent in fresh.agents(SLUG)]))
     assert judged[0] == judged[1]
+
+
+@pytest.mark.feature("swarm-tick-agents-reap")
+def test_a_pass_lists_the_agents_once_for_lease_renewal_and_admission(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(BusConfig, "from_environ", lambda: SimpleNamespace(backend="nats"))
+    listed = [AgentRecord("legacy", "eng", "t1"), AgentRecord("owned", "eng", "t2")]
+    fake = SimpleNamespace(agents=Mock(return_value=listed), refresh=Mock())
+    with agent_reads.one_pass(fake, SLUG):
+        owned_leases.renew(fake, SLUG, listed[:1], 5)
+        assert reconciler.admitted_agents(fake, SLUG, listed[:1]) == listed[1:]
+    fake.agents.assert_called_once_with(SLUG)
+    fake.refresh.assert_called_once_with(SLUG, "t2", "owned", 5)

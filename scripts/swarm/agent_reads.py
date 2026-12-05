@@ -23,9 +23,9 @@ class _Pass:
     slug: str
     agents: list[Any] | None = None
     redis: Any = None
-    fields: dict[tuple[str, str], Any] = field(default_factory=dict[tuple[str, str], Any])
-    values: dict[str, Any] = field(default_factory=dict[str, Any])
-    names: dict[str, tuple[str, str]] = field(default_factory=dict[str, tuple[str, str]])
+    fields: dict[tuple[str, str], Any] = field(default_factory=dict)
+    values: dict[str, Any] = field(default_factory=dict)
+    names: dict[str, tuple[str, str]] = field(default_factory=dict)
 
 
 PASS: ContextVar[_Pass | None] = ContextVar("agent_reads_pass", default=None)
@@ -52,28 +52,36 @@ def listed(store: Any, slug: str) -> list[Any]:
 
 
 def load(store: Any, slug: str) -> None:
-    """Read the launch and recovery records of every agent the pass listed in one pipeline, then their names,
-    session readings prefixes, heartbeats and waits in batches; nothing when the pass listed no agent."""
-    from scripts.swarm import idle
-    from scripts.swarm.resume import RECOVERY
-
+    """Read the values of every agent the pass listed: launch and recovery records, then names, readings prefix,
+    heartbeat and wait; nothing when the pass listed no agent."""
     found = PASS.get()
     if found is None or found.store is not store or found.slug != slug or not found.agents:
         return
     names = [agent.name for agent in found.agents]
+    found.fields = _records(store, slug, names)
+    found.names = resolutions(store.redis, slug, names)
+    found.values = _sessions(store.redis, slug, found.names)
+    found.redis = store.redis
+
+
+def _records(store: Any, slug: str, names: list[str]) -> dict[tuple[str, str], Any]:
+    """Each name's launch and outage recovery record, by hash key and name, from one pipeline of two HMGETs."""
+    from scripts.swarm.resume import RECOVERY
+
     hashes = [store.key(slug, LAUNCHES), store.key(slug, RECOVERY)]
     with store.redis.pipeline() as pipe:
         for hashed in hashes:
             pipe.hmget(hashed, names)
         rows = pipe.execute()
-    resolved = resolutions(store.redis, slug, names)
-    keys = [
-        idle.key(slug, kind, target, prefix) for target, prefix in resolved.values() for kind in ("heartbeat", "wait")
-    ]
-    found.fields = {(hashed, name): value for hashed, row in zip(hashes, rows) for name, value in zip(names, row)}
-    found.values = dict(zip(keys, store.redis.mget(keys)))
-    found.names = resolved
-    found.redis = store.redis
+    return {(hashed, name): value for hashed, row in zip(hashes, rows) for name, value in zip(names, row)}
+
+
+def _sessions(redis: Any, slug: str, resolved: dict[str, tuple[str, str]]) -> dict[str, Any]:
+    """The heartbeat and wait value of each resolved name, by key, from one MGET."""
+    from scripts.swarm import idle
+
+    keys = [idle.key(slug, kind, name, prefix) for name, prefix in resolved.values() for kind in ("heartbeat", "wait")]
+    return dict(zip(keys, redis.mget(keys)))
 
 
 def resolutions(redis: Any, slug: str, names: list[str]) -> dict[str, tuple[str, str]]:
