@@ -348,6 +348,7 @@ def test_work_keeps_a_stamp_only_when_it_names_the_graded_commit(
 
     assert stamp.exists() is current
     assert ci_prepush.passed(rig.tree) is current
+    assert stamp.with_name("ci_prepush.run").read_text().split()[1] == ("0" if current else "1")
 
 
 @pytest.mark.feature("prepush-stop-tracked-run")
@@ -371,8 +372,8 @@ def test_work_keeps_neither_a_stamp_nor_a_result_when_the_tree_ends_dirty(
         os.close(descriptor)
 
     assert not stamp.exists()
-    assert state.read_text().split()[0] == head
-    assert len(state.read_text().split()) != 3
+    fields = state.read_text().split()
+    assert fields[0] == head and fields[1].startswith("running:") and len(fields) == 2
 
 
 @pytest.mark.feature("prepush-stop-tracked-run")
