@@ -20,7 +20,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | close space | close | tick | 2 | 60 | drained resume | none | none |
 | conversations | close | slow | 2 | 120 | none | none | none |
 | handoff transfers | close | tick | 2 | 60 | none | none | swarm-handoff-binding |
-| session models | close | slow | 2 | 120 | none | none | none |
+| session models | close | slow | 2 | 120 | none | none | swarm-tick-agents-session-models |
 | settle | close | tick | 2 | 60 | launch checks, orphans, overrun pass, quiet pass, reap, track outages, verify | none | none |
 | heartbeat | closing | closing | 2 | 60 | none | none | none |
 | last tick | closing | closing | 2 | 60 | none | none | none |
@@ -42,7 +42,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | retire idle master | masters | slow | 2 | 60 | launch checks, orphans, overrun pass, quiet pass, reap, track outages, verify | none | none |
 | automated cleanup | observe | tick | 2 | 60 | ledger state | none | none |
 | execution reconcile | observe | tick | 2 | 60 | none | none | none |
-| exits sweep | observe | tick | 10 | 60 | none | none | none |
+| exits sweep | observe | tick | 10 | 60 | none | none | exits-sweep-batch-home |
 | lab capacity | observe | slow | 3 | 60 | none | metrics | lab-capacity-reader |
 | launch checks | observe | tick | 2 | 60 | automated cleanup, ledger state, stopped branch | none | none |
 | ledger state | observe | tick | 3 | 60 | none | none | none |

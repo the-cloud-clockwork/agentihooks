@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, fields, replace
 from typing import Any
 
-from scripts.inbox.seats import SeatRegistry, is_seat, master_of
+from scripts.inbox.seats import Occupancy, SeatRegistry, is_seat, master_of
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.naming import NameRegistry
 
@@ -176,6 +176,30 @@ class InboxStore:
         receiver = self.names.resolve(self.seats.occupant(address).occupant if is_seat(address) else address)
         slug = self.names.slug_of(receiver)
         return scope.host(self.redis, slug, receiver) if slug else ""
+
+    def homes(self, addresses: list[str], occupants: dict[str, Occupancy] | None = None) -> dict[str, str]:
+        from scripts.hive import scope
+
+        if not addresses:
+            return {}
+        held = (
+            self.seats.occupants(address for address in addresses if is_seat(address))
+            if occupants is None
+            else occupants
+        )
+        receivers = {address: held[address].occupant if is_seat(address) else address for address in addresses}
+        resolved = self.names.resolve_many(list(dict.fromkeys(receivers.values())))
+        slugs = self.names.slugs_of(list(dict.fromkeys(resolved.values())))
+        grouped: dict[str, list[str]] = {}
+        for name, slug in slugs.items():
+            if slug:
+                grouped.setdefault(slug, []).append(name)
+        placements = {
+            name: world
+            for slug, names in grouped.items()
+            for name, world in scope.host_many(self.redis, slug, names).items()
+        }
+        return {address: placements.get(resolved[receiver], "") for address, receiver in receivers.items()}
 
     def worlds(self) -> list["InboxStore"]:
         """This inbox and, for the controller's, each joined hive member's, which holds the mail of the agents that

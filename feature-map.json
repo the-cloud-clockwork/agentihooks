@@ -18213,7 +18213,8 @@
         "tests/inbox/test_exits_batch.py::test_batch_homes_without_joined_members_stay_on_the_controller",
         "tests/inbox/test_exits_batch.py::test_quiet_sweep_round_trips_do_not_grow_with_live_agents",
         "tests/inbox/test_exits_batch.py::test_sweep_reads_agents_once_across_worlds_and_task_settlement",
-        "tests/inbox/test_exits_batch.py::test_forwarded_mail_crosses_quiet_gone_successors_in_one_sweep"
+        "tests/inbox/test_exits_batch.py::test_forwarded_mail_crosses_quiet_gone_successors_in_one_sweep",
+        "tests/tick/steps/test_exits_sweep.py::test_exits_sweep"
       ]
     }
   ],

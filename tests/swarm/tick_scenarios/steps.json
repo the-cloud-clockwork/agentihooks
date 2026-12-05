@@ -9,6 +9,9 @@
   "doc items map": [
    "running"
   ],
+  "exits sweep": [
+   "running"
+  ],
   "expert seats": [
    "running"
   ],
@@ -101,7 +104,6 @@
   "done recheck",
   "drained resume",
   "execution reconcile",
-  "exits sweep",
   "failed panes",
   "findings pass",
   "fleet red notice",
