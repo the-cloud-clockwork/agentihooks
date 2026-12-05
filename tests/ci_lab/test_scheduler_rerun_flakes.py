@@ -1,6 +1,6 @@
 """A test unit the lab scheduler reruns after a failed run: a pass on the rerun grades it flaky and writes one flake row
 per batch test with the unit key as run, which the flake budget counts once from the lab; a red rerun and a pass after a
-lost lease write none."""
+lost lease write none. The scheduler keeps those rows through scripts.ci_lab.rerun_rows."""
 
 import json
 from collections.abc import Callable
