@@ -234,6 +234,43 @@ def test_observe_names_the_result_of_the_current_commit_run(rig: Any, code: int,
 
 
 @pytest.mark.feature("prepush-stop-tracked-run")
+@pytest.mark.parametrize("record", ["", "{head}"])
+def test_observe_reruns_an_unfinished_record_for_the_current_commit(rig: Any, record: str) -> None:
+    log = install_gate(rig, 0)
+    head = git(rig.tree, "rev-parse", "HEAD")
+    state = ci_prepush.stamp_path(rig.tree).with_name("ci_prepush.run")
+    state.write_text(record.format(head=head))
+
+    assert tracked.observe(rig.tree, 10) == "passed"
+    assert state.read_text().split()[:2] == [head, "0"]
+    assert len(log.read_text().splitlines()) == 1
+
+
+@pytest.mark.feature("prepush-stop-tracked-run")
+def test_a_gate_stamping_the_head_it_reads_last_cannot_stamp_a_commit_made_during_the_run(rig: Any) -> None:
+    release = rig.root / "release"
+    install_gate(
+        rig,
+        1,
+        before=(
+            "import time\n"
+            f"while not Path({str(release)!r}).exists():\n    time.sleep(0.01)\n"
+            + stamp_code()
+            + "raise SystemExit(0)\n"
+        ),
+    )
+    try:
+        assert tracked.observe(rig.tree, 0.05) == "running"
+        rig.commit("later")
+    finally:
+        release.touch()
+        until_finished(rig.tree)
+
+    assert not ci_prepush.passed(rig.tree)
+    assert not ci_prepush.stamp_path(rig.tree).exists()
+
+
+@pytest.mark.feature("prepush-stop-tracked-run")
 def test_the_tracked_worker_leaves_the_callers_session_streams_and_directory(rig: Any) -> None:
     probe = rig.root / "probe"
     install_gate(
@@ -286,6 +323,28 @@ def test_work_grades_its_commit_in_the_tree_holding_the_lock_and_records_the_res
     assert state.read_text() == f"{head} 3 2.500000"
     assert probe.read_text() == head
     assert log.read_text() == f"{rig.tree} \n"
+
+
+@pytest.mark.feature("prepush-stop-tracked-run")
+@pytest.mark.parametrize("current", [False, True])
+def test_work_keeps_a_stamp_only_when_it_names_the_graded_commit(
+    monkeypatch: pytest.MonkeyPatch, rig: Any, current: bool
+) -> None:
+    monkeypatch.delenv("AGENTIHOOKS_PREPUSH_HEAD", raising=False)
+    stamp = ci_prepush.stamp_path(rig.tree)
+    written = "head" if current else repr("0" * 40)
+    install_gate(rig, 1, before=f"Path({str(stamp)!r}).write_text({written})\nraise SystemExit(0)\n")
+    descriptor = os.open(rig.root / "lock", os.O_WRONLY | os.O_CREAT)
+    try:
+        assert (
+            tracked.work(rig.tree, git(rig.tree, "rev-parse", "HEAD"), stamp.with_name("ci_prepush.run"), descriptor)
+            == 0
+        )
+    finally:
+        os.close(descriptor)
+
+    assert stamp.exists() is current
+    assert ci_prepush.passed(rig.tree) is current
 
 
 def one_step(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -342,4 +401,24 @@ def test_run_leaves_no_stamp_when_head_moves_during_the_gates(
     assert not ci_prepush.stamp_path(rig.tree).exists()
     assert capsys.readouterr().out == (
         "ci_prepush: controlled\nci_prepush: HEAD changed during the run; run again on the current commit.\n"
+    )
+
+
+@pytest.mark.feature("prepush-stop-tracked-run")
+def test_run_leaves_no_stamp_when_tracked_files_change_during_the_gates(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, rig: Any
+) -> None:
+    one_step(monkeypatch)
+    monkeypatch.delenv("AGENTIHOOKS_PREPUSH_HEAD", raising=False)
+
+    def edit_during(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        (rig.tree / "readme").write_text("edited\n")
+        return passing(command)
+
+    assert ci_prepush.run(rig.tree, "base", edit_during) == 1
+
+    assert not ci_prepush.stamp_path(rig.tree).exists()
+    assert capsys.readouterr().out == (
+        "ci_prepush: controlled\n"
+        "ci_prepush: tracked files changed during the run; commit or set them aside and run again.\n"
     )

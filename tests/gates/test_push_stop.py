@@ -1,3 +1,4 @@
+import fcntl
 import subprocess
 import time
 from pathlib import Path
@@ -754,7 +755,7 @@ def test_a_pre_push_gate_past_its_timeout_keeps_running_with_its_children_off_or
         decision = rig.stop(started=0.0)
         assert (decision.allowed, decision.reason) == (
             False,
-            f"{TEMPLATE} {GATE_SLOW.format(path=rig.tree, seconds=2.3)}",
+            f"{TEMPLATE} {GATE_SLOW.format(path=rig.tree)}",
         )
         assert rig.remote_head() == ""
         assert not gone(int(pid.read_text()))
@@ -793,7 +794,7 @@ def slow_origin(rig, seconds):
 def test_under_a_slow_push_a_later_gate_keeps_running_with_the_reserve_inside_the_stop_condition(
     monkeypatch: pytest.MonkeyPatch, rig: Any
 ) -> None:
-    from scripts.ci_prepush import tracked
+    from scripts.ci_prepush import stamp_path, tracked
 
     rig.ledger.task["pr_url"] = "https://github.com/o/r/pull/7"
     second_tree_with_work(rig)
@@ -820,9 +821,11 @@ def test_under_a_slow_push_a_later_gate_keeps_running_with_the_reserve_inside_th
         assert git(rig.seed, "ls-remote", str(rig.origin), f"refs/heads/{BRANCH}-2")
         assert rig.remote_head() == ""
         assert log.read_text() == f"{rig.tree} \n"
-        assert decision.reason == f"{TEMPLATE} {GATE_SLOW.format(path=rig.tree, seconds=round(observed[0], 1))}"
+        assert decision.reason == f"{TEMPLATE} {GATE_SLOW.format(path=rig.tree)}"
         assert FLOOR_S <= observed[0] <= timeout - RESERVE_S - 2
         assert 2 <= took <= timeout - RESERVE_S + 0.5
+        with stamp_path(rig.tree).with_name("ci_prepush.lock").open("a") as lock, pytest.raises(BlockingIOError):
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     finally:
         release_gate(rig, release)
 
@@ -858,7 +861,7 @@ def test_a_gate_left_exactly_the_floor_is_started_with_that_budget(monkeypatch: 
 
     monkeypatch.setattr(tracked, "observe", observe)
     tree = push_stop.Tree(rig.tree, BRANCH, False, 1, 1)
-    assert push_stop.gate_refusal(tree, lambda: FLOOR_S) == GATE_SLOW.format(path=rig.tree, seconds=FLOOR_S)
+    assert push_stop.gate_refusal(tree, lambda: FLOOR_S) == GATE_SLOW.format(path=rig.tree)
     assert waits == [FLOOR_S]
     assert push_stop.gate_refusal(tree, lambda: FLOOR_S - 0.01) == GATE_LATE.format(path=rig.tree)
     assert waits == [FLOOR_S]
