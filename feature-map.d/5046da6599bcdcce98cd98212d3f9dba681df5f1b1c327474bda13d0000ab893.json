@@ -1,6 +1,10 @@
 {
   "id": "tick-live-set-step",
-  "origin": "inventory",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2974",
+  "rules": [
+    "tick-step-needs-stall-watch-for-live-set"
+  ],
   "behaviour": "The tick step live agents stores the pass live agent set, the runtime's live names and every agent outside the local runtime, right after page relay; it is the only writer of that set, and overrun pass, master loop and stall watch need it, so overrun pass and master loop run when the tick lane end cuts stall watch.",
   "seam": "scripts.tick.steps.live_agents._live_agents registered as tick step live agents in group wrapper relay, and the needs of the tick steps overrun pass, master loop and stall watch",
   "tests": [

@@ -1,0 +1,15 @@
+rules:
+  - id: tick-step-needs-stall-watch-for-live-set
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A tick step that needs the stall watch is skipped in every pass whose tick lane end cuts the stall watch, which
+      starts late and runs long. A step that reads the live agent set needs the live agents step, which stores that set
+      right after page relay.
+    paths:
+      include:
+        - /scripts/tick/steps/
+        - tick-step-needs-stall-watch-for-live-set.py
+    pattern-either:
+      - pattern: CallStep($NAME, $GROUP, $CALL, <... "stall watch" ...>, ...)
+      - pattern: $STEP(..., needs=<... "stall watch" ...>, ...)

@@ -8512,7 +8512,7 @@ no nudge.
 
 The [stale nudge](#stale-nudge) and the [stall watchdog](#stall-watchdog) notice an agent that goes silent. The
 overrun report notices the opposite case: an agent that keeps working on one task but never finishes it. Every tick,
-the `overrun pass` step (group `wrapper events`, after the stall watch) measures how long each live agent has held its
+the `overrun pass` step (group `wrapper events`, after the live agents step) measures how long each live agent has held its
 task. At **90 minutes** it sends one inbox item, so a master sees the task while there is still time to unblock it.
 
 The item reads:
