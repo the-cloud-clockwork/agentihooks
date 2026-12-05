@@ -164,6 +164,7 @@ MUTANT_JOB = "mutation"
 PULL_MUTATION = ("mutation-plan", STATS_JOB, MUTANT_JOB)
 MUTATION_KINDS = frozenset({"stats", "mutant"})
 MANIFEST_KINDS = (expand_tests.KIND, "mutant")
+MUTATION_BUILD_ERRORS = (subprocess.CalledProcessError, ValueError, KeyError, SyntaxError)
 ALWAYS_SKIPPABLE = frozenset({"unit-lost", "unit-rerun", "queue-baseline", "unit-selected"})
 PUSH_SKIPPABLE = frozenset({"type-gate", "lint", "lint-actions", "semgrep", "test-count", "collect"})
 HEAD_FIELDS = tuple(item.name for item in fields(HeadEvent) if item.default is MISSING)
@@ -2477,9 +2478,7 @@ class MirrorExpander:
             if request.tier >= Priority.PROMOTION:
                 gates.update(self._mutation(mirror, request, manifest, contents, request.base))
             elif request.plant:
-                gates.update(
-                    self._pulled_mutation(mirror, request, head, merge_base or request.base, manifest, contents)
-                )
+                gates.update(self._planted_mutation(mirror, request, manifest, contents, merge_base or request.base))
         elif request.tier < Priority.QUEUE:
             gates.update(self._pulled_mutation(mirror, request, head, merge_base or request.base))
         listed = frozenset[str]()
@@ -2647,24 +2646,32 @@ class MirrorExpander:
         return {job: list(units) for job, units in ((STATS_JOB, stats), (MUTANT_JOB, named)) if units}
 
     def _pulled_mutation(
+        self, mirror: Mirror, request: GradeRequest, head: Mapping[str, str], since: str
+    ) -> dict[str, list[Unit]]:
+        """Return the mutation units of a hotfix or ordinary pull request head, or none when they cannot be built
+        without waiting or failing: no dependency manifest stored on the base's first parent chain, its fetch still
+        running or unanswered, or an error that would leave any other head unexpanded, so mutation never holds the
+        grade of the head's other gates nor leaves it unexpanded."""
+        try:
+            manifest = self._manifest(mirror, request)
+            return self._mutation(mirror, request, manifest, self._contents(mirror, head), since)
+        except MUTATION_BUILD_ERRORS:
+            return {}
+
+    def _planted_mutation(
         self,
         mirror: Mirror,
         request: GradeRequest,
-        head: Mapping[str, str],
+        manifest: dict[str, Any],
+        contents: Mapping[str, bytes],
         since: str,
-        manifest: dict[str, Any] | None = None,
-        contents: Mapping[str, bytes] | None = None,
     ) -> dict[str, list[Unit]]:
-        """Return the mutation units of a hotfix, ordinary or plant pull request head, or none when they cannot be
-        built without waiting or failing: no dependency manifest stored on the base's first parent chain, its fetch
-        still running or unanswered, or an error that would leave any other head unexpanded, so mutation never holds
-        the grade of the head's other gates nor leaves it unexpanded. A plant passes the manifest and file contents
-        its test units read."""
+        """Return the mutation units of a plant pull request head from the manifest and file contents its test units
+        read, or none when building them raises an error that would leave any other head unexpanded, so the plant
+        keeps its test units."""
         try:
-            found = manifest if manifest is not None else self._manifest(mirror, request)
-            read = contents if contents is not None else self._contents(mirror, head)
-            return self._mutation(mirror, request, found, read, since)
-        except (subprocess.CalledProcessError, ValueError, KeyError, SyntaxError):
+            return self._mutation(mirror, request, manifest, contents, since)
+        except MUTATION_BUILD_ERRORS:
             return {}
 
     @contextmanager
