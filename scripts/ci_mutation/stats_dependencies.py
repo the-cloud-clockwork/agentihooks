@@ -156,7 +156,7 @@ def measured_resource_reads(
             valid = isinstance(files, list) and all(isinstance(name, str) for name in cast(list[Any], files))
             paths = {name for name in cast(list[str], files) if name in tracked} if valid else set[str]()
             observed.setdefault(node, set[str]()).update(paths)
-            for failure in read_failures(reasons, complete, valid):
+            for failure in read_failures(cast(object, reasons), complete, valid):
                 incomplete.setdefault(failure, set[str]()).add(node)
             if not complete or not valid:
                 found[node] = None
