@@ -165,7 +165,7 @@ def members(client) -> dict[str, dict]:
     return {member_id: found for member_id in hive_state.index(client) if (found := member(client, member_id))}
 
 
-def mint(redis, name: str, redis_url: str) -> dict:
+def mint(redis: Any, name: str, redis_url: str) -> dict:
     member_id = secrets.token_hex(8)
     password = secrets.token_urlsafe()
     ledger = secrets.token_urlsafe()
@@ -196,7 +196,7 @@ def member_of(redis, credential: str) -> str | None:
         raise _refused(exc, "the member lookup") from exc
 
 
-def refresh(redis, credential: str, redis_url: str) -> dict:
+def refresh(redis: Any, credential: str, redis_url: str) -> dict:
     password = secrets.token_urlsafe()
     try:
         member_id = ledger_member(redis, credential)
