@@ -143,6 +143,7 @@ def test_a_newer_refused_protected_grade_refuses_the_head(monkeypatch: pytest.Mo
 def test_a_skipped_protected_run_leaves_the_grade_before_it_deciding(monkeypatch: pytest.MonkeyPatch) -> None:
     runs = [_run("Gate — Protected", 2), _run("Gate — Protected", 5, conclusion="skipped"), _run("Gate — Required", 9)]
     assert _report(monkeypatch, runs).state() == "success"
+    assert gate_required_status.protected_result("acme/repo", HEAD, polls=1) == "success"
 
 
 @pytest.mark.feature("gate-protected-grades-an-edited-body")
