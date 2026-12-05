@@ -57,6 +57,21 @@ def test_default_publish_pushes_the_lab_grade_then_origin_without_polling(
 
 
 @pytest.mark.feature("lab-remote-in-workspaces")
+def test_default_route_uses_the_selected_worktree_instead_of_the_cli_repository(
+    publication: SimpleNamespace, lab: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    primary = publication.repo
+    other = tmp_path / "other"
+    git(tmp_path, "init", "-q", str(other))
+    git(other, "remote", "add", "origin", str(tmp_path / "other.git"))
+    publication.repo = other
+    monkeypatch.setattr(publish, "publishing_root", lambda *args: (publication.root, primary, publication.task))
+    result = default_publish(publication, monkeypatch)
+    assert result["lab_grade"] == f"http://lab.invalid/grades/{result['head']}"
+    assert git(lab, "rev-parse", "refs/grade/t1") == result["head"]
+
+
+@pytest.mark.feature("lab-remote-in-workspaces")
 @pytest.mark.parametrize("configured", [False, True], ids=["unset", "another-repository"])
 def test_default_publish_without_a_matching_lab_pushes_only_origin(
     publication: SimpleNamespace, lab: Path, monkeypatch: pytest.MonkeyPatch, configured: bool

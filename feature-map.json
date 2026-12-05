@@ -16534,7 +16534,8 @@
         "tests/swarm/test_publish_default.py::test_default_lab_refusal_is_recorded_and_origin_still_receives_the_head",
         "tests/swarm/test_publish_default.py::test_explicit_lab_refusal_still_leaves_origin_untouched",
         "tests/swarm/test_publish_default.py::test_default_publish_retry_does_not_add_route_flags",
-        "tests/swarm/test_publish_default.py::test_engineer_instructions_record_a_draft_the_lab_relay_opened"
+        "tests/swarm/test_publish_default.py::test_engineer_instructions_record_a_draft_the_lab_relay_opened",
+        "tests/swarm/test_publish_default.py::test_default_route_uses_the_selected_worktree_instead_of_the_cli_repository"
       ]
     },
     {
