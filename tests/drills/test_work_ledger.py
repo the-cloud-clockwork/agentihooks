@@ -8,7 +8,10 @@ from unittest.mock import patch
 import nats
 import pytest
 
+from scripts.drills.work_compare import compare_snapshots
 from scripts.drills.work_ledger import compare, main, snapshot
+from scripts.drills.work_registry import registry_work
+from scripts.drills.work_sources import event_summary
 from scripts.events.config import BusConfig
 from scripts.events.dead import dead_letter
 from scripts.events.envelope import Envelope
@@ -17,8 +20,6 @@ from scripts.events.subjects import stream_name, subject
 from scripts.inbox.store import PREFIX as INBOX
 from scripts.swarm.store import PREFIX
 from tests.events.nats_server import running
-
-pytestmark = pytest.mark.feature("drill-work-ledger")
 
 
 def event(kind: str, key: str, **data: Any) -> Envelope:
@@ -72,6 +73,7 @@ def seed(bus: NatsBus, redis: Any) -> None:
     )
 
 
+@pytest.mark.feature("drill-work-ledger")
 def test_snapshot_reads_live_sources_without_mutation(live: tuple[NatsBus, Any, str]) -> None:
     bus, redis, url = live
     seed(bus, redis)
@@ -107,6 +109,7 @@ def test_snapshot_reads_live_sources_without_mutation(live: tuple[NatsBus, Any, 
 
 
 @pytest.mark.parametrize("fault", ["lost", "duplicate", "dead"])
+@pytest.mark.feature("drill-work-ledger")
 def test_planted_faults_fail_comparison_and_cli(
     live: tuple[NatsBus, Any, str], tmp_path: Path, capsys: pytest.CaptureFixture[str], fault: str
 ) -> None:
@@ -142,6 +145,7 @@ def test_planted_faults_fail_comparison_and_cli(
     assert json.loads(capsys.readouterr().out)[field] == result[field]
 
 
+@pytest.mark.feature("drill-work-ledger")
 def test_terminal_evidence_and_new_claim_generation_are_classified(live: tuple[NatsBus, Any, str]) -> None:
     bus, redis, url = live
     seed(bus, redis)
@@ -162,6 +166,7 @@ def test_terminal_evidence_and_new_claim_generation_are_classified(live: tuple[N
     assert any(row["kind"] == "task" for row in compare(before, done)["settled"])
 
 
+@pytest.mark.feature("drill-work-ledger")
 def test_start_revisions_and_dead_payload_parts_are_not_duplicates(live: tuple[NatsBus, Any, str]) -> None:
     bus, redis, url = live
     scoped = bus.for_swarm("drill")
@@ -178,6 +183,7 @@ def test_start_revisions_and_dead_payload_parts_are_not_duplicates(live: tuple[N
     assert result["duplicates"] == result["dead_grew"] == []
 
 
+@pytest.mark.feature("drill-work-ledger")
 def test_snapshot_does_not_skip_records_after_deleted_sequences(live: tuple[NatsBus, Any, str]) -> None:
     bus, redis, url = live
     store = bus.for_swarm("drill").state("spoke-work")
@@ -196,6 +202,7 @@ def test_snapshot_does_not_skip_records_after_deleted_sequences(live: tuple[Nats
     assert {row["key"] for row in rows if row["kind"] == "spoke-work"} == {"first", "last"}
 
 
+@pytest.mark.feature("drill-work-ledger")
 def test_missing_sources_and_incompatible_snapshots_fail(live: tuple[NatsBus, Any, str]) -> None:
     _, redis, url = live
     with patch.object(redis, "scan_iter", side_effect=RuntimeError("Redis unreadable")):
@@ -205,6 +212,7 @@ def test_missing_sources_and_incompatible_snapshots_fail(live: tuple[NatsBus, An
         compare({"version": 2}, {"version": 1})
 
 
+@pytest.mark.feature("drill-work-ledger")
 def test_published_start_and_exit_are_evidence_after_state_loss(live: tuple[NatsBus, Any, str]) -> None:
     from scripts.hive.execution_events import started
 
@@ -229,6 +237,7 @@ def test_published_start_and_exit_are_evidence_after_state_loss(live: tuple[Nats
     assert any(row["kind"] == "execution-starts" for row in compare(before, capture(url, redis))["settled"])
 
 
+@pytest.mark.feature("drill-work-ledger")
 def test_snapshot_cli_writes_new_file_and_compare_passes(
     live: tuple[NatsBus, Any, str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -251,6 +260,7 @@ def test_snapshot_cli_writes_new_file_and_compare_passes(
     assert json.loads(capsys.readouterr().out)["lost"] == []
 
 
+@pytest.mark.feature("drill-work-ledger")
 def test_overwritten_start_cannot_hide_a_duplicate_or_lost_execution(live: tuple[NatsBus, Any, str]) -> None:
     bus, redis, url = live
     store = bus.for_swarm("drill").state("execution-starts")
@@ -273,6 +283,7 @@ async def purge_source(url: str, resource: str) -> None:
 
 
 @pytest.mark.parametrize("source", ["stream", "marker"])
+@pytest.mark.feature("drill-work-ledger")
 def test_stream_only_execution_loss_and_orphan_markers_are_visible(live: tuple[NatsBus, Any, str], source: str) -> None:
     bus, redis, url = live
     scoped = bus.for_swarm("drill")
@@ -289,6 +300,7 @@ def test_stream_only_execution_loss_and_orphan_markers_are_visible(live: tuple[N
     assert any(row["kind"] == kind for row in result["lost"])
 
 
+@pytest.mark.feature("drill-work-ledger")
 def test_pending_launch_clear_preserves_work(live: tuple[NatsBus, Any, str]) -> None:
     bus, redis, url = live
     seed(bus, redis)
@@ -315,6 +327,7 @@ def test_pending_launch_clear_preserves_work(live: tuple[NatsBus, Any, str]) -> 
     assert any(row["kind"] == "spoke-pending" for row in result["settled"])
 
 
+@pytest.mark.feature("drill-work-ledger")
 def test_production_started_record_has_recoverable_execution_identity(live: tuple[NatsBus, Any, str]) -> None:
     bus, redis, url = live
     scoped = bus.for_swarm("drill")
@@ -338,6 +351,7 @@ def test_production_started_record_has_recoverable_execution_identity(live: tupl
 
 
 @pytest.mark.parametrize("completed_generation", [1, 2])
+@pytest.mark.feature("drill-work-ledger")
 def test_only_matching_task_generation_settles_missing_execution(
     live: tuple[NatsBus, Any, str], completed_generation: int
 ) -> None:
@@ -365,6 +379,7 @@ def test_only_matching_task_generation_settles_missing_execution(
         assert any(row["kind"] == "spoke-work" for row in result["lost"])
 
 
+@pytest.mark.feature("drill-work-ledger")
 def test_scoped_snapshot_excludes_unrelated_inbox_items(live: tuple[NatsBus, Any, str]) -> None:
     bus, redis, url = live
     seed(bus, redis)
@@ -383,6 +398,7 @@ def test_scoped_snapshot_excludes_unrelated_inbox_items(live: tuple[NatsBus, Any
     "missing",
     ["work", "starts", "events", "dead", "streams", "swarms", "buckets", "reclaims", "captured_ms", "stream", "bucket"],
 )
+@pytest.mark.feature("drill-work-ledger")
 def test_incomplete_snapshots_are_refused(live: tuple[NatsBus, Any, str], missing: str) -> None:
     _, redis, url = live
     before = capture(url, redis)
@@ -397,6 +413,7 @@ def test_incomplete_snapshots_are_refused(live: tuple[NatsBus, Any, str], missin
         compare(before, incomplete)
 
 
+@pytest.mark.feature("drill-work-ledger")
 def test_empty_snapshot_scope_is_refused() -> None:
     empty = {
         "version": 1,
@@ -412,9 +429,10 @@ def test_empty_snapshot_scope_is_refused() -> None:
         "dead": {},
     }
     with pytest.raises(ValueError, match="scope"):
-        compare(empty, empty)
+        compare_snapshots(empty, empty)
 
 
+@pytest.mark.feature("drill-work-ledger")
 def test_restored_older_pending_tombstone_does_not_settle_offer(live: tuple[NatsBus, Any, str]) -> None:
     bus, redis, url = live
     pending = bus.for_swarm("drill").state("spoke-pending")
@@ -429,6 +447,7 @@ def test_restored_older_pending_tombstone_does_not_settle_offer(live: tuple[Nats
 
 
 @pytest.mark.parametrize("recorded", [True, False])
+@pytest.mark.feature("drill-work-ledger")
 def test_successor_claim_needs_recorded_continuation_to_reclaim_execution(
     live: tuple[NatsBus, Any, str], recorded: bool
 ) -> None:
@@ -463,6 +482,7 @@ def test_successor_claim_needs_recorded_continuation_to_reclaim_execution(
 
 
 @pytest.mark.parametrize("state", ["read", "confirmed"])
+@pytest.mark.feature("drill-work-ledger")
 def test_confirmed_receipt_does_not_settle_missing_inbox_work(
     live: tuple[NatsBus, Any, str], tmp_path: Path, state: str
 ) -> None:
@@ -488,6 +508,7 @@ def test_confirmed_receipt_does_not_settle_missing_inbox_work(
 
 
 @pytest.mark.parametrize("backend", ["redis", "bus"])
+@pytest.mark.feature("drill-work-ledger")
 def test_live_execution_registry_loss_is_not_hidden_by_start_history(
     live: tuple[NatsBus, Any, str], monkeypatch: pytest.MonkeyPatch, backend: str
 ) -> None:
@@ -526,6 +547,7 @@ def test_live_execution_registry_loss_is_not_hidden_by_start_history(
 
 
 @pytest.mark.parametrize("generation", [1, 2])
+@pytest.mark.feature("drill-work-ledger")
 def test_registry_archive_settlement_requires_matching_execution_generation(
     live: tuple[NatsBus, Any, str], generation: int
 ) -> None:
@@ -567,6 +589,7 @@ def test_registry_archive_settlement_requires_matching_execution_generation(
 
 
 @pytest.mark.parametrize("layout", ["legacy", "records"])
+@pytest.mark.feature("drill-work-ledger")
 def test_registry_layouts_are_observed_without_writes(live: tuple[NatsBus, Any, str], layout: str) -> None:
     from scripts.tick.adapters.records_redis import LAYOUT, META, fence_key
 
@@ -602,6 +625,7 @@ def test_registry_layouts_are_observed_without_writes(live: tuple[NatsBus, Any, 
 
 
 @pytest.mark.parametrize("matching", [True, False])
+@pytest.mark.feature("drill-work-ledger")
 def test_pending_slot_reuse_keeps_only_the_matching_started_offer(
     live: tuple[NatsBus, Any, str], matching: bool
 ) -> None:
@@ -628,3 +652,53 @@ def test_pending_slot_reuse_keeps_only_the_matching_started_offer(
     result = compare(before, capture(url, redis))
     expected = "present" if matching else "lost"
     assert any(row["kind"] == "spoke-pending" for row in result[expected])
+
+
+@pytest.mark.feature("drill-work-ledger")
+def test_event_summary_preserves_cause_without_private_payload() -> None:
+    raw = {
+        "id": "start-one",
+        "type": "execution.started",
+        "swarm": "drill",
+        "key": "execution-one",
+        "version": 1,
+        "author": "hive-one",
+        "cause": "offer-one",
+        "data": {"generation": 2, "input_prompt": "private payload"},
+    }
+    assert event_summary(raw) == {
+        "id": "start-one",
+        "type": "execution.started",
+        "swarm": "drill",
+        "key": "execution-one",
+        "version": 1,
+        "author": "hive-one",
+        "cause": "offer-one",
+        "data": {"generation": 2},
+    }
+
+
+@pytest.mark.feature("drill-work-ledger")
+def test_registry_summary_fences_execution_identity_without_private_payload() -> None:
+    rows = registry_work(
+        "drill",
+        {
+            "old": {
+                "execution_id": "execution-one",
+                "generation": 1,
+                "state": "ended",
+                "input_prompt": "private payload",
+            },
+            "new": {
+                "execution_id": "execution-one",
+                "generation": 2,
+                "state": "working",
+                "input_prompt": "private payload",
+            },
+        },
+    )
+    assert {row["execution"] for row in rows} == {"execution-one"}
+    assert {(row["generation"], row["state"]) for row in rows} == {(1, "settled"), (2, "working")}
+    assert len({row["id"] for row in rows}) == 2
+    assert all(json.loads(row["key"]) == ["execution-one", row["generation"]] for row in rows)
+    assert "private payload" not in json.dumps(rows)
