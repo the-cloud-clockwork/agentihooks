@@ -55,7 +55,6 @@ def test_until_enforced_issue_backfills_and_logs_a_legacy_member_once_even_with_
     client: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     grant = _legacy(client, "laptop")
-    capsys.readouterr()
     monkeypatch.setenv("AGENTIHOOKS_AUTH_LEGACY", "off")
     monkeypatch.delenv("AGENTIHOOKS_HIVE_HOLDERS", raising=False)
 
@@ -78,7 +77,6 @@ def test_until_enforced_an_unmapped_member_is_logged_and_refused(
 ) -> None:
     grant = _legacy(client, "laptop")
     auth.hive_state.amend(auth._store(client), f"ledger.{auth._digest(grant['ledger_credential'])}", lambda _: None)
-    capsys.readouterr()
     monkeypatch.setenv("AGENTIHOOKS_AUTH_LEGACY", "on")
     monkeypatch.delenv("AGENTIHOOKS_HIVE_HOLDERS", raising=False)
 

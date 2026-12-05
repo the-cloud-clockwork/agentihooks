@@ -1,5 +1,6 @@
 import hashlib
 import json
+import logging
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -7,7 +8,7 @@ from urllib.parse import urlsplit
 import pytest
 import yaml
 
-from scripts.hive import auth, hive_state
+from scripts.hive import auth, cli, grant_writes, hive_state, server
 from scripts.swarm.keyspace import ROOT
 
 pytestmark = pytest.mark.unit
@@ -37,8 +38,13 @@ def _streamed(admin: Any) -> list[dict[str, Any]]:
     return [json.loads(fields["record"]) for _, fields in admin.xrange(STREAM)]
 
 
-def _logged(capsys: pytest.CaptureFixture[str]) -> list[dict[str, Any]]:
-    return [json.loads(line) for line in capsys.readouterr().err.splitlines() if EVENT in line]
+@pytest.fixture(autouse=True)
+def grant_log(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger=grant_writes.LOG.name)
+
+
+def _logged(caplog: pytest.LogCaptureFixture) -> list[dict[str, Any]]:
+    return [json.loads(record.getMessage()) for record in caplog.records if record.name == grant_writes.LOG.name]
 
 
 def _fields(value: object) -> set[str]:
@@ -80,14 +86,14 @@ def _narrow(admin: Any, member_id: str) -> None:
 
 @pytest.mark.feature("hive-grant-replace-record")
 def test_mint_and_refresh_each_record_their_grant_replacement_without_secrets(
-    admin: Any, capsys: pytest.CaptureFixture[str]
+    admin: Any, caplog: pytest.LogCaptureFixture
 ) -> None:
     grant = auth.mint(admin, "laptop", PUBLIC)
     minted_rules = _rules(admin, f"hive-{grant['id']}")
     refreshed = auth.refresh(admin, grant["ledger_credential"], PUBLIC)
 
     streamed = _streamed(admin)
-    assert _logged(capsys) == streamed
+    assert _logged(caplog) == streamed
     assert [record["writer"] for record in streamed] == ["mint", "refresh"]
     minted, renewed = streamed
     user = f"hive-{grant['id']}"
@@ -103,26 +109,26 @@ def test_mint_and_refresh_each_record_their_grant_replacement_without_secrets(
 
     record = auth.grant(admin, grant["id"], "rotated", "refresh")
 
-    assert record == _streamed(admin)[-1] == _logged(capsys)[0]
+    assert record == _streamed(admin)[-1] == _logged(caplog)[-1]
     _secret_free(record, ["rotated", hashlib.sha256(b"rotated").hexdigest()])
 
 
 @pytest.mark.feature("hive-grant-replace-record")
 def test_startup_regrant_records_every_indexed_member_with_its_rules_before_and_after(
-    admin: Any, capsys: pytest.CaptureFixture[str]
+    admin: Any, caplog: pytest.LogCaptureFixture
 ) -> None:
     grants = [auth.mint(admin, name, PUBLIC) for name in ("laptop", "desk")]
     full = {f"hive-{grant['id']}": _rules(admin, f"hive-{grant['id']}") for grant in grants}
     for grant in grants:
         _narrow(admin, grant["id"])
     narrowed = {user: _rules(admin, user) for user in full}
-    capsys.readouterr()
+    caplog.clear()
 
     record = auth.regrant(admin)
 
     regranted = _streamed(admin)[-1]
     assert record == regranted
-    assert _logged(capsys) == [regranted]
+    assert _logged(caplog) == [regranted]
     assert regranted["event"] == EVENT
     assert regranted["writer"] == "regrant"
     assert regranted["revision"] == REVISION
@@ -130,6 +136,36 @@ def test_startup_regrant_records_every_indexed_member_with_its_rules_before_and_
     assert {member["user"]: member["before"] for member in regranted["members"]} == narrowed
     assert {member["user"]: member["after"] for member in regranted["members"]} == full
     _secret_free(regranted, _secrets(*grants))
+
+
+@pytest.mark.feature("hive-grant-replace-record")
+def test_serve_logs_the_startup_regrant_record_with_the_indexed_member_count(
+    admin: Any, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    for name in ("laptop", "desk"):
+        auth.mint(admin, name, PUBLIC)
+    grant_writes.LOG.setLevel(logging.NOTSET)
+    caplog.clear()
+    configured: list[dict[str, Any]] = []
+
+    class Endpoint:
+        server_address = ("127.0.0.1", 8770)
+
+        def serve_forever(self) -> None:
+            return None
+
+    monkeypatch.setattr(logging, "basicConfig", lambda **kwargs: configured.append(kwargs))
+    monkeypatch.setattr(cli, "redis_client", lambda: admin)
+    monkeypatch.setattr(cli.ledger_ca, "served", lambda: None)
+    monkeypatch.setattr(server, "make_server", lambda *args, **kwargs: Endpoint())
+
+    assert cli.main(["serve", "--redis-url", PUBLIC]) == 0
+
+    assert configured == [{"format": "%(message)s"}]
+    assert grant_writes.LOG.level == logging.INFO
+    logged = _logged(caplog)
+    assert [record["writer"] for record in logged] == ["regrant"]
+    assert logged[0]["member_count"] == len(hive_state.index(admin)) == 2
 
 
 @pytest.mark.feature("hive-grant-replace-record")

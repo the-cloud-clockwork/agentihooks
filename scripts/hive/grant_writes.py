@@ -1,8 +1,8 @@
-"""Hive member grant writes: every Redis ACL replacement leaves one secret free record on stderr and a bounded stream."""
+"""Hive member grant writes: every Redis ACL replacement leaves one secret free record on the log and a bounded stream."""
 
 import json
+import logging
 import os
-import sys
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -14,6 +14,7 @@ STREAM = f"{ROOT}-hive:grant-writes"
 LIMIT = 512
 REVISION = "AGENTIHOOKS_REVISION"
 UNKNOWN = "unknown"
+LOG = logging.getLogger(__name__)
 
 
 def _member(client: Any, user: str, write: Callable[[], object]) -> dict[str, Any]:
@@ -32,6 +33,6 @@ def replaced(client: Any, writer: str, writes: Mapping[str, Callable[[], object]
         "members": [_member(client, user, write) for user, write in writes.items()],
     }
     line = json.dumps(record, sort_keys=True)
-    print(line, file=sys.stderr, flush=True)
+    LOG.info(line)
     client.xadd(STREAM, {"record": line}, maxlen=LIMIT, approximate=False)
     return record
