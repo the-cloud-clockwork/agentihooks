@@ -1109,7 +1109,33 @@ def _hive_recovered(redis, environ, refused):
 
 @lru_cache(maxsize=8)
 def _pooled_client(factory: Callable[..., Any], url: str, _pid: int) -> Any:
-    return factory(url, decode_responses=True, socket_connect_timeout=3, socket_timeout=10)
+    import redis
+
+    client = factory(url, decode_responses=True, socket_connect_timeout=3, socket_timeout=10)
+    return _counted(client) if isinstance(client, redis.Redis) else client
+
+
+def _counted(client: Any) -> Any:
+    """Return ``client`` with every connection its pool makes counting each send that reaches Redis as one round trip
+    of the tick steps running in the sending context: a plain command, a whole pipeline or transaction, each command
+    a watching pipeline sends at once, and the handshake of a connection opened inside a step; a send that raises
+    counts nothing."""
+    pool = client.connection_pool
+    make = pool.make_connection
+
+    def counted_connection() -> Any:
+        connection = make()
+        send = connection.send_packed_command
+
+        def send_packed_command(*args: Any, **kwargs: Any) -> None:
+            send(*args, **kwargs)
+            timing.round_trip()
+
+        connection.send_packed_command = send_packed_command
+        return connection
+
+    pool.make_connection = counted_connection
+    return client
 
 
 def _pinged(redis, url):
