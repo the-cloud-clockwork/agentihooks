@@ -88,6 +88,43 @@ URL or path rather than a configured remote is not spaced. A bare `--all`
 or `--tags` push spaces the current branch's `@{push}` branch; with a named
 remote it spaces the current branch on that remote.
 
+## Feature marker stage
+
+When the repository holds `feature-map.json` and `scripts/feature_map.py` and
+the branch added, changed, renamed or deleted at least one test file since its
+merge base with the base (a `.py` file under `tests/` named `test_*.py` or
+`*_test.py`), the gate adds a `feature markers` stage after the lint steps:
+
+```bash
+python -m scripts.feature_map --root <repo root> --files <changed test files>
+```
+
+It gives the full feature map validator's marker and test verdicts for those
+files, reading only them and the map: a `@pytest.mark.feature` id that is not a
+quoted, nonempty string, a marker on a class, a marked test no feature entry
+lists, an entry test gone from its file (renamed or deleted files included) or
+carrying another marker, and a mapped test that is skipped, xfailed or returns
+early. The validator's checks on the entries themselves (provenance, rules,
+live checks, retired records) stay with CI. A pass prints
+`Feature markers: <n> tests in <m> test files match the feature map`. With no
+changed test file the stage is left out of the plan, so it costs nothing.
+
+On the workstation on 3 December,
+`python -m scripts.feature_map --root . --files tests/test_feature_map.py`
+took 0.14 to 0.15 seconds over three runs, and the gate's stage took 0.12
+seconds on two changed test files, against 24 seconds for
+`python -m scripts.feature_map --root .`, the full validator CI's lint job
+still runs on every pull request.
+`test_the_files_option_checks_one_repository_test_file_in_under_a_second` in
+`tests/test_feature_map.py` holds the one file check under one second in CI.
+
+| Refusal | Action |
+|---|---|
+| `<test>: feature marker requires an id` | Write the feature id as a quoted string in the marker, not a constant. |
+| `unmapped feature test: [...]` | List the test in its feature entry under `feature-map.d`, or drop the marker. |
+| `<feature>: behaviour test requires matching feature marker` | Mark the listed test with that feature's id. |
+| `<feature>: missing behaviour test <test>` | Update the entry to the test's new name. |
+
 ## How the size stage picks its base
 
 The gate computes `git merge-base <base> HEAD` and copies two files from that

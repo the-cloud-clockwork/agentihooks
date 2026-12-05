@@ -1450,6 +1450,10 @@ def _check_shell_guards(payload: dict[str, Any]) -> None:
     check_local_tests(payload)
     check_github_watch(payload)
     check_approval(payload)
+    from hooks.context.session_cron_guard import refusal as _session_cron_refusal
+
+    if _cron_refusal := _session_cron_refusal(payload):
+        raise BlockAction(_cron_refusal)
     from hooks.context.blocker_window import checked as _blocker_checked
 
     if _blocker_block := _blocker_checked(payload):

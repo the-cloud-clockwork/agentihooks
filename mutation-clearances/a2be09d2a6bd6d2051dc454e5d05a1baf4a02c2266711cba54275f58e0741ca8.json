@@ -1,0 +1,6 @@
+{
+  "scripts/swarm_v2/backup_jetstream.py:scripts.swarm_v2.backup_jetstream.x__restored:2bde21db36461be7c34f9e960ba471b32f0865a37687843b082ffb5b387f6617": {
+    "reader": "standards-reader",
+    "reason": "With first_seq unset the staging stream starts at 1, so _fill publishes fillers 1 to first_seq - 1 on the gap subject that purge_stream removes, max_msgs and max_bytes are lifted so fillers cannot evict, and the final update_stream applies the same captured config, leaving identical messages, sequences, first and last sequence, consumers and config; only the filler publish count differs."
+  }
+}
