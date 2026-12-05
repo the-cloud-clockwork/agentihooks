@@ -190,14 +190,15 @@ def test_main_verdict_fails_a_gate_the_lab_lost_a_unit_of_and_names_the_rereques
     )
 
 
+@pytest.mark.feature("lab-verdict-poll-minute")
 def test_pending_then_success_polls_until_complete() -> None:
     clock = Clock()
     fetch, asked = scripted(
         {"lab/lint": [[run(1, "queued")], [run(1, "in_progress")], [run(1, "completed", "success")]]}
     )
-    assert verdict.verdicts({"lint": "lab/lint"}, fetch, LAB, 60, clock, clock.sleep) == {"lint": "success"}
+    assert verdict.verdicts({"lint": "lab/lint"}, fetch, LAB, 240, clock, clock.sleep) == {"lint": "success"}
     assert asked == ["lab/lint"] * 3
-    assert clock.slept == [15.0, 15.0]
+    assert clock.slept == [60.0, 60.0]
 
 
 def test_failure_is_published() -> None:
@@ -229,19 +230,21 @@ def test_verdict_refuses_an_unnamed_app_before_polling(tmp_path: Path, monkeypat
     assert not (tmp_path / "out").exists()
 
 
+@pytest.mark.feature("lab-verdict-poll-minute")
 def test_absent_verdict_fails_at_the_deadline() -> None:
     clock = Clock()
     fetch, asked = scripted({"lab/lint": [[]]})
-    assert verdict.verdicts({"lint": "lab/lint"}, fetch, LAB, 30, clock, clock.sleep) == {"lint": "failure"}
-    assert clock.slept == [15.0, 15.0]
+    assert verdict.verdicts({"lint": "lab/lint"}, fetch, LAB, 120, clock, clock.sleep) == {"lint": "failure"}
+    assert clock.slept == [60.0, 60.0]
     assert len(asked) == 3
 
 
+@pytest.mark.feature("lab-verdict-poll-minute")
 def test_pending_verdict_fails_at_the_deadline() -> None:
     clock = Clock()
     fetch, _ = scripted({"lab/lint": [[run(1, "in_progress")]]})
-    assert verdict.verdicts({"lint": "lab/lint"}, fetch, LAB, 20, clock, clock.sleep) == {"lint": "failure"}
-    assert clock.slept == [15.0, 15.0]
+    assert verdict.verdicts({"lint": "lab/lint"}, fetch, LAB, 80, clock, clock.sleep) == {"lint": "failure"}
+    assert clock.slept == [60.0, 60.0]
 
 
 def test_completed_gates_are_not_asked_again() -> None:

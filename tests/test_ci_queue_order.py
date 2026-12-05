@@ -278,7 +278,7 @@ def test_the_admission_entrypoint_waits_without_holding_a_queue_runner(
 
     monkeypatch.setattr(order.time, "sleep", sleep)
     order.main()
-    assert sleeps == [15]
+    assert sleeps == [60]
 
 
 @pytest.mark.feature("queue-head-runner-admission")
