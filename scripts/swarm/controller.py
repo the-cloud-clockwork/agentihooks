@@ -45,6 +45,7 @@ WORKSTATION = "the workstation hive spawns {lane} work"
 DISABLED = "the {backend} runtime is disabled on this controller"
 OVERFLOW = "the local machine takes {lane} work"
 AGENT_CHANGES = frozenset(["retire", "reap_name", "close_space", "close_pane", "resume"])
+LISTING = "live names listing"
 
 
 def deployment_for(config: SwarmConfig, environ: Mapping[str, str]) -> str:

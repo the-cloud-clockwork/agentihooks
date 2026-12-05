@@ -4671,7 +4671,7 @@
       "id": "fenced-live-names-listing",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/tc-g6",
-      "behaviour": "The fenced runtime lists live agent names once per tick pass, keeps that listing on the pass's process model shared by every fenced runtime of the pass, lists again after a fenced spawn, collect, expire, retire, reap, close or resume, and lists on every call outside a pass.",
+      "behaviour": "The fenced runtime lists live agent names once per tick pass, keeps that listing on the pass's process model shared by every fenced runtime and step thread of the pass, lists again after a fenced spawn, collect, expire, retire, reap, close or resume, and lists on every call outside a pass. Each real listing is recorded as one live names listing step record of its pass; a read the pass listing serves records nothing.",
       "seam": "scripts.swarm.controller.FencedRuntime.live_names and scripts.swarm.cli.run_tick with the running scenario",
       "tests": [
         "tests/swarm/test_controller_live_names.py::test_live_names_lists_once_per_pass_and_serves_copies",
@@ -4681,6 +4681,8 @@
         "tests/swarm/test_controller_live_names.py::test_spawn_drops_the_pass_listing",
         "tests/swarm/test_controller_live_names.py::test_spawn_drops_the_pass_listing_when_it_fails",
         "tests/swarm/test_controller_live_names.py::test_a_change_through_one_fenced_runtime_drops_the_listing_of_another",
+        "tests/swarm/test_controller_live_names.py::test_step_threads_of_one_pass_record_one_listing",
+        "tests/swarm/test_controller_live_names.py::test_a_listing_after_an_agent_change_records_again",
         "tests/swarm/tick_scenarios/test_characterisation.py::test_running_pass_lists_live_names_once_plus_once_per_launch"
       ]
     },
