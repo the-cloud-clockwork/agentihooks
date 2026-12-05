@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from importlib import import_module
 from typing import Any, cast
 
-from scripts.swarm import seat_heads, waits
+from scripts.swarm import agent_reads, seat_heads, waits
 from scripts.swarm.store import AgentRecord, RedisStore
 from scripts.tick import registry
 from scripts.tick.adapters.calls import LedgerCalls, RuntimeCalls
@@ -23,6 +23,21 @@ ENDED = "ended"
 
 
 def _reap(
+    slug: str,
+    store: Any,
+    ledger: Any,
+    runtime: Any,
+    rows: dict[str, dict[str, Any]],
+    now_ms: int,
+    deadline: Deadline | None = None,
+) -> list[str]:
+    """Judge every agent of the swarm inside one agent reads pass: the agents are listed once and their launch,
+    recovery, heartbeat and wait values read in one batched snapshot before any agent is judged."""
+    with agent_reads.one_pass(store, slug):
+        return _reap_pass(slug, store, ledger, runtime, rows, now_ms, deadline)
+
+
+def _reap_pass(
     slug: str,
     store: Any,
     ledger: Any,
@@ -46,6 +61,7 @@ def _reap(
     agents = list(tick.timing.timed(legacy_agents, store, slug))
     tick.timing.timed(owned_leases.renew, store, slug, agents, tick.LEASE_MS)
     admitted = list(tick.timing.timed(admitted_agents, store, slug, agents))
+    tick.timing.timed(agent_reads.load, store, slug)
     hub_owned = {agent.name for agent in admitted}
     agents += admitted
     by_task: dict[str, list[int]] = {}
