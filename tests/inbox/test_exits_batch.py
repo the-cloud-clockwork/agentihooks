@@ -171,8 +171,18 @@ def test_forwarded_mail_crosses_quiet_gone_successors_in_one_sweep(
         settled.append(args[1])
         return settle(*args, **kwargs)
 
+    quiet_by_world: dict[str, int] = {}
+    quiet = InboxStore.quiet
+
+    def counted_quiet(box: InboxStore, addresses: list[str]) -> set[str]:
+        if addresses and set(addresses) <= set(masters[:-1]):
+            quiet_by_world[box.world] = quiet_by_world.get(box.world, 0) + 1
+        return quiet(box, addresses)
+
+    monkeypatch.setattr(InboxStore, "quiet", counted_quiet)
     monkeypatch.setattr(exits, "settle", counted)
     exits.sweep(inbox, "sw", store, dict)
+    assert quiet_by_world == {"": 1, "m1": 1}
     assert inbox.get(item.id).address == masters[-1]
     assert set(settled) == set(masters[:-1])
     assert len(settled) == 3
