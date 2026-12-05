@@ -751,7 +751,7 @@ def test_github_backoff_reads_and_holds_the_shared_swarm_backoff(
 ) -> None:
     holds: list[str] = []
 
-    def hold(endpoint: str) -> float:
+    def hold(endpoint: str, deadline: Deadline | None = None) -> float:
         holds.append(endpoint)
         return 0.0
 
@@ -763,6 +763,24 @@ def test_github_backoff_reads_and_holds_the_shared_swarm_backoff(
     assert holds == []
     provider.hold("graphql", deadline=_deadline())
     assert holds == ["graphql"]
+
+
+@pytest.mark.feature("swarm-tick-source-control-port")
+@pytest.mark.parametrize(("step", "bound"), [(600.0, 20.0), (5.0, 5.0)])
+def test_github_hold_reads_the_reset_within_the_step_deadline_and_twenty_seconds(
+    step: float, bound: float, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: list[tuple[str, float]] = []
+
+    def hold(endpoint: str, deadline: Deadline) -> float:
+        seen.append((endpoint, deadline.remaining))
+        return 0.0
+
+    monkeypatch.setattr(github.run_wait, "hold", hold)
+    provider = github.GitHubSourceControl("owner/project", tmp_path, "dev")
+
+    provider.hold("graphql", deadline=Deadline.after(step, clock=lambda: 0.0))
+    assert seen == [("graphql", bound)]
 
 
 @pytest.mark.feature("swarm-tick-source-control-port")

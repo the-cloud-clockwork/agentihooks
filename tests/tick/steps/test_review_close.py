@@ -620,6 +620,12 @@ class Refusing:
         self.held.append((endpoint, deadline))
 
 
+class SpentHold(Refusing):
+    def hold(self, endpoint: str, *, deadline: Deadline) -> None:
+        super().hold(endpoint, deadline=deadline)
+        raise TimeoutError("tool deadline expired")
+
+
 def untracked_group(found: Any, number: int) -> dict[str, Any]:
     head = f"head{number}"
     record.remember_group(found, SLUG, record.Group(REPO, head, "dev", number))
@@ -815,6 +821,19 @@ def test_rate_limited_github_read_holds_the_graphql_backoff_under_the_step_deadl
     assert source.held == [("graphql", deadline)]
     assert ledger.writes == []
     assert source.asked == [(ONE_PULL, {"u0": f"{REPO}/pull/17"})]
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_a_rate_limit_hold_that_finds_the_deadline_spent_keeps_the_batch_cleanup() -> None:
+    bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
+    first, second = untracked_group(found, 17), untracked_group(found, 18)
+    hub, url = task("pr", {"url": f"{REPO}/pull/19"}), f"{REPO}/pull/19"
+    bus.state(pulls.BUCKET).create(pulls.key(url), json.dumps({"url": url, "state": "merged"}).encode())
+    source = SpentHold(subprocess.CalledProcessError(1, ["gh"], output=PARTIAL, stderr="API rate limit exceeded"))
+    actions = backfill(bus, ledger, found, source, *by_id(first, second, hub))
+    assert f"scoped out {hub['id']}: The tracked pull request has merged or closed." in actions
+    assert scoped(ledger) == {f"tasks/{hub['id']}/out_of_scope"}
+    assert [endpoint for endpoint, _ in source.held] == ["graphql"]
 
 
 class Timed:

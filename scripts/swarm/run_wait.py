@@ -91,7 +91,7 @@ def _core_reset(now: float) -> float:
     return core.reset if core.remaining == 0 and core.reset > now else now + SECONDARY_BACKOFF_S
 
 
-def hold(endpoint: str) -> float:
+def hold(endpoint: str, deadline: Deadline | None = None) -> float:
     now = _now()
     until = max(_core_reset(now), _held_until())
     home = _backoff_home()

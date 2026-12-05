@@ -9,6 +9,7 @@ import pytest
 from scripts.swarm import cli, idle, run_wait, waits
 from scripts.swarm.ledger_events import head as pull_head
 from scripts.swarm.ledger_events import view as pull_view
+from scripts.tick.deadline import Deadline
 from tests.helpers.seat import SLUG, seat_agent
 from tests.swarm.test_cli import env, run  # noqa: F401
 from tests.swarm.test_waits import ME
@@ -21,6 +22,7 @@ PULL = "repos/org/repo/pulls/7"
 LIMITED = b"gh: API rate limit exceeded for user ID 31187725. (HTTP 403)"
 NOW = 1_792_561_000.0
 RESET = 1_792_561_590
+GRAPHQL_RESET = RESET + 600
 
 
 @pytest.fixture
@@ -30,9 +32,11 @@ def github(monkeypatch, tmp_path):
         now=NOW,
         limited=True,
         core={"remaining": 0, "reset": RESET},
+        graphql={"remaining": 0, "reset": RESET},
         run={"status": "in_progress", "conclusion": None},
         jobs_limited=False,
         asked=[],
+        timeouts=[],
         home=tmp_path,
     )
     monkeypatch.setattr(run_wait, "_now", lambda: state.now)
@@ -44,12 +48,18 @@ def github(monkeypatch, tmp_path):
         check = kwargs.pop("check", False)
         assert check == (args[2] in ("graphql", "rate_limit"))
         assert kwargs.pop("cwd", None) == (Path.cwd() if port else None)
-        assert 0 < kwargs.pop("timeout") <= 20
+        state.timeouts.append(kwargs.pop("timeout"))
+        assert 0 < state.timeouts[-1] <= 20
         assert kwargs == {"capture_output": True}
         endpoint = args[2]
         state.asked.append(endpoint)
         if endpoint == "rate_limit":
-            body = {"resources": {"core": {"used": 5000 - state.core["remaining"], **state.core}}}
+            body = {
+                "resources": {
+                    name: {"used": 5000 - quota["remaining"], **quota}
+                    for name, quota in (("core", state.core), ("graphql", state.graphql))
+                }
+            }
             return completed(args, 0, json.dumps(body), "")
         if (state.limited or (state.jobs_limited and "/jobs?" in endpoint)) and check:
             raise subprocess.CalledProcessError(1, args, "", LIMITED.decode())
@@ -237,6 +247,34 @@ def test_a_missing_or_malformed_hold_never_backs_off(github):
     assert not run_wait.backing_off()
     (github.home / "github-backoff.json").write_text(json.dumps({"until": "soon"}))
     assert not run_wait.backing_off()
+
+
+@pytest.mark.parametrize(
+    ("core", "graphql", "endpoint", "until"),
+    [
+        (4000, 0, "graphql", GRAPHQL_RESET),
+        (4000, 0, RUN, NOW + 60),
+        (0, 4000, "graphql", NOW + 60),
+        (0, 4000, RUN, RESET),
+    ],
+)
+def test_a_hold_ends_at_the_reset_of_the_bucket_that_refused(github, core, graphql, endpoint, until):
+    github.core = {"remaining": core, "reset": RESET}
+    github.graphql = {"remaining": graphql, "reset": GRAPHQL_RESET}
+    assert run_wait.hold(endpoint) == until
+    assert github.asked == ["rate_limit"]
+
+
+def test_a_hold_reads_the_reset_within_the_callers_deadline(github):
+    github.graphql = {"remaining": 0, "reset": GRAPHQL_RESET}
+    assert run_wait.hold("graphql", Deadline.after(0.5)) == GRAPHQL_RESET
+    assert github.asked == ["rate_limit"]
+    assert 0 < github.timeouts[0] <= 0.5
+
+
+def test_a_spent_deadline_holds_one_minute_without_reading_the_reset(github):
+    assert run_wait.hold("graphql", Deadline.after(-1)) == NOW + 60
+    assert github.asked == []
 
 
 def test_a_core_reset_already_due_backs_off_one_minute(github):
