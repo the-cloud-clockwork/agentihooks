@@ -18,7 +18,7 @@ from types import FrameType
 import pytest
 
 ESCAPES = {"subprocess.Popen", "os.posix_spawn", "os.system", "os.exec", "os.spawn", "os.fork", "os.forkpty"}
-SKIPPED = (".git/", ".venv/", ".playwright/", ".pytest_cache/", "node_modules/")
+SKIPPED = (".git/", ".venv/", ".playwright/", ".pytest_cache/", "pytest-cache-files-", "node_modules/")
 HELPERS = (f"{os.sep}pathlib.py", f"{os.sep}tokenize.py")
 LOADERS = (
     "<frozen importlib",
@@ -46,14 +46,16 @@ def digesting(frame: FrameType | None) -> bool:
 
 
 def dynamic_importer(text: str) -> bool:
+    if "__import__" not in text:
+        return False
     return any(
         isinstance(node, ast.Name)
-        and node.id == "__import__"
+        and node.id in {"__import__", "builtins", "__builtins__"}
         or isinstance(node, ast.Attribute)
         and node.attr == "__import__"
         or isinstance(node, ast.alias)
-        and node.name == "__import__"
-        or isinstance(node, ast.Call)
+        and node.name in {"__import__", "builtins"}
+        or isinstance(node, (ast.Call, ast.Subscript))
         and any(
             isinstance(part, ast.Constant) and isinstance(part.value, str) and "__import__" in part.value
             for part in ast.walk(node)
@@ -228,7 +230,9 @@ class DepInputs:
                 return
             if digesting(frame):
                 return
-            if opened.endswith((".py", ".pyc")) and loading(frame):
+            if (
+                opened.endswith((".py", ".pyc")) or os.path.basename(opened).startswith("<") and opened.endswith(">")
+            ) and loading(frame):
                 return
             if (
                 opened.startswith(self.roots)
