@@ -1,0 +1,11 @@
+{
+  "id": "type-env-worker-floor",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-type-checks-serial",
+  "behaviour": "The CI type environment runner, which the pre push strict types stage runs, hands the type gate AGENTIHOOKS_TYPE_WORKERS set to four when the caller's environment names no worker count, so the gate checks up to four runs at once under any workstation load instead of one after another. A worker count the caller already set reaches the gate unchanged, with and without direct importers.",
+  "seam": "scripts.type_env.main through the environment it passes to the type gate subprocess",
+  "tests": [
+    "tests/test_type_env.py::test_a_worker_count_the_caller_set_reaches_the_grader_unchanged",
+    "tests/test_type_env.py::test_the_grader_checks_four_runs_at_once_when_the_caller_names_no_worker_count"
+  ]
+}
