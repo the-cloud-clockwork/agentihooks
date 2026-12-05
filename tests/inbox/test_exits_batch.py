@@ -131,12 +131,15 @@ def test_quiet_sweep_round_trips_do_not_grow_with_live_agents(monkeypatch: pytes
 
 
 @pytest.mark.feature("exits-sweep-batch-home")
+@pytest.mark.parametrize("registered_sender", [False, True])
 def test_sweep_reads_agents_once_across_worlds_and_task_settlement(
-    fleet: tuple[Any, RedisStore, InboxStore], monkeypatch: pytest.MonkeyPatch
+    fleet: tuple[Any, RedisStore, InboxStore], monkeypatch: pytest.MonkeyPatch, registered_sender: bool
 ) -> None:
     redis, store, inbox = fleet
     gone = occupy(store, 1)
-    item = inbox.send("sender", gone, "work", task="old")
+    source = inbox.home_store(gone)
+    sender = occupy(store, 2) if registered_sender else "sender"
+    item = source.send(sender, gone, "work", task="old")
     previous = next(agent.execution_id for agent in store.agents("sw") if agent.name == gone)
     store.drop_agent("sw", gone)
     occupy(store, 1, previous_execution_id=previous)
@@ -150,7 +153,7 @@ def test_sweep_reads_agents_once_across_worlds_and_task_settlement(
     monkeypatch.setattr(RedisStore, "agents", counted)
     exits.sweep(inbox, "sw", store, dict)
     assert reads == ["sw"]
-    assert inbox.get(item.id).state == "cancelled"
+    assert source.get(item.id).state == "cancelled"
 
 
 @pytest.mark.feature("exits-sweep-batch-home")
@@ -189,3 +192,55 @@ def test_forwarded_mail_crosses_quiet_gone_successors_in_one_sweep(
     assert inbox.get(item.id).address == masters[-1]
     assert set(settled) == set(masters[:-1])
     assert len(settled) == 3
+
+
+@pytest.mark.feature("exits-sweep-batch-home")
+def test_settled_taken_seat_mail_reuses_the_sweep_agents(
+    fleet: tuple[Any, RedisStore, InboxStore], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    redis, store, inbox = fleet
+    gone = occupy(store, 1)
+    seat = "eng-1@sw"
+    source = inbox.home_store(seat)
+    item = source.send("sender", seat, "old task", task="old")
+    source.deliver(item.id, gone)
+    previous = next(agent.execution_id for agent in store.agents("sw") if agent.name == gone)
+    store.drop_agent("sw", gone)
+    occupy(store, 1, previous_execution_id=previous)
+    store.seats.record_exit(gone, seat, "handed off")
+    for world in inbox.worlds():
+        world.mark_exits_settled([gone])
+        assert gone in world.settled_exits()
+    agents = RedisStore.agents
+    reads = []
+
+    def counted(client: RedisStore, slug: str) -> list[AgentRecord]:
+        reads.append(slug)
+        return agents(client, slug)
+
+    monkeypatch.setattr(RedisStore, "agents", counted)
+    exits.sweep(inbox, "sw", store, dict)
+    assert reads == ["sw"]
+    assert source.get(item.id).state == "cancelled"
+
+
+@pytest.mark.feature("exits-sweep-batch-home")
+def test_occupant_replacement_keeps_task_decisions_current(fleet: tuple[Any, RedisStore, InboxStore]) -> None:
+    redis, store, inbox = fleet
+    gone = occupy(store, 1)
+    source = inbox.home_store(gone)
+    item = source.send("sender", gone, "old task", task="t1")
+    previous = next(agent.execution_id for agent in store.agents("sw") if agent.name == gone)
+    store.drop_agent("sw", gone)
+    live = occupy(store, 1, previous_execution_id=previous)
+    previous = next(agent.execution_id for agent in store.agents("sw") if agent.name == live)
+
+    def tasks() -> dict[str, dict[str, str]]:
+        store.drop_agent("sw", live)
+        current = store.next_name("sw", "eng")
+        store.start_execution("sw", AgentRecord(current, "eng", "new", seat="eng-1@sw", hive="m1"), previous)
+        store.seats.occupy("eng-1@sw", current, 4)
+        return {"t1": {"id": "t1", "claimed_by": gone, "state": "claimed"}}
+
+    exits.sweep(inbox, "sw", store, tasks)
+    assert source.get(item.id).state == "cancelled"
