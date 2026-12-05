@@ -6,13 +6,17 @@ from typing import Any
 from scripts.tick import registry
 from scripts.tick.step import Lane
 from scripts.tick.steps import CallStep, pass_domains
-from scripts.tick.steps.host import Get, held
+from scripts.tick.steps.host import Get, held, listed
 
 
 def _live_agents(cli: Any, get: Get) -> list[str]:
-    """Store the live agent names of the pass: the runtime's live names and every agent outside the local runtime."""
+    """Store the live agent names of the pass: the runtime's live names and every agent outside the local runtime,
+    listing the unfinished agents itself when page relay stored none."""
+    agents = get("agents")
+    if agents is None:
+        agents = listed(get("store"), get("slug"))
     get("box")["live"] = get("runtime").live_names() | {
-        agent.name for agent in get("agents") if agent.runtime_backend != "local"
+        agent.name for agent in agents if agent.runtime_backend != "local"
     }
     return []
 
