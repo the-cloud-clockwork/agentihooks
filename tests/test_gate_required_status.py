@@ -201,6 +201,30 @@ def test_the_announced_protected_workflow_reports_through_the_resolver() -> None
     assert candidate["permissions"]["checks"] == "read"
 
 
+@pytest.mark.feature("gate-protected-cancelled-run-posts-no-verdict")
+@pytest.mark.parametrize(
+    ("blob", "base"),
+    [
+        ("ee101f23c48b976855ae8adffc9c8eaab69a0df7", "2d3e310562c019e0af1d66efce7ad83d27d9aa8a"),
+        ("9d6917e5d3afc8533d269e5a6006b690f1723a31", "4e5b07a57c6af4acfc5a7d2e3f35ecceb14daaff"),
+    ],
+)
+def test_an_announced_cancel_candidate_skips_the_report_on_a_cancelled_run(blob: str, base: str) -> None:
+    accepted = json.loads((ROOT / "tests/registry/FROZEN_GATES.json").read_text())[
+        ".github/workflows/gate-protected.yml"
+    ]
+    stored = ROOT / "tests/registry/FROZEN_CANDIDATES"
+    assert blob in accepted
+    candidate = (stored / blob).read_text()
+    report = next(
+        step
+        for step in yaml.safe_load(candidate)["jobs"]["grade"]["steps"]
+        if step.get("name") == "Report Gate Required on the head"
+    )
+    assert report["if"] == "${{ !cancelled() }}"
+    assert candidate == (stored / base).read_text().replace("if: ${{ always() }}", "if: ${{ !cancelled() }}")
+
+
 @pytest.mark.parametrize(
     "argv",
     [
