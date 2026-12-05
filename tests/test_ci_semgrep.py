@@ -207,7 +207,7 @@ def test_the_outage_step_passes_and_counts_when_every_rule_test_passes(tmp_path:
     code, output, calls = _run_outage_rules(tmp_path, _outage_report())
     assert code == 0, output
     assert "2/2 outage rule tests passed in 2 rule files" in output
-    assert calls == ["test --json rules"]
+    assert calls == ["test --json --strict rules"]
 
 
 TEST_RULES = "Outage rules for tests hold on every test file"
