@@ -1988,11 +1988,14 @@ GitHub's check run text limit, counted as the characters it takes in the JSON bo
 and its failed unit log tails at most half of that, because GitHub refuses a dispatch body of 64 KB
 or more and a full limit listing of a large grade, or log tails full of escaped characters, passes
 it. The `Lab check` workflow
-(`.github/workflows/lab-check.yml`) runs on that dispatch with `checks: write` and `contents: read`
-and runs `python -m scripts.ci_lab.checks`. That entry reads the dispatch from the event file,
-refuses a head that is not a full sha, a name outside `lab/` and `lab-shadow/` and a bad status or
-conclusion, and posts with the workflow token. `Checks` takes `GITHUB_TOKEN` whenever
-`GITHUB_ACTIONS` is `true` and keeps the App token everywhere else. The post is an upsert: it lists
+(`.github/workflows/lab-check.yml`) runs on that dispatch with `contents: read`, mints an installation
+token of the tcc-main-ci App, the lab App whose slug `AGENTIHOOKS_LAB_APP` names for the lab verdict,
+for its own repository with checks write only, and runs `python -m scripts.ci_lab.checks` with that
+token as `LAB_APP_TOKEN`. That entry reads the dispatch from the event file, refuses a head that is
+not a full sha, a name outside `lab/` and `lab-shadow/` and a bad status or conclusion, and posts as
+the lab App, so the lab verdict counts the relayed run; the workflow token never reaches it.
+`Checks` takes `LAB_APP_TOKEN` whenever it is set, else `GITHUB_TOKEN` whenever `GITHUB_ACTIONS` is
+`true`, and keeps the App token everywhere else. The post is an upsert: it lists
 the head's check runs of that name and advances the one whose external id is `lab:<sha>`, else
 creates it, stamping a completed run with its completed time. Every dispatch and every rerun for one
 head and name therefore leaves one check run, and the workflow's concurrency group per head sha
@@ -2749,16 +2752,23 @@ tick, and the first tick after the hold relays the held heads again. The hold li
 memory, as the scheduler's repository post hold does, so a restarted service tries the held heads
 on its first tick.
 
-A grade's state is one JSON document at `agentihooks-ci:grade:<run>`, where `<run>` is the grade
-key of the repository, head, base, class and grader revision. Live grades sit in
+A grade's state is the hash at `agentihooks-ci:grade:<run>`, where `<run>` is the grade
+key of the repository, head, base, class and grader revision. Each top level key of the state
+document is a field holding that key's JSON value, the `units` field holds the unit refs in order
+and each unit slot is the field `unit:<ref>`, so readers rebuild the units in that order whatever
+order the hash returns its fields in. A save reads the fields inside its transaction and writes
+only the fields whose value changed, removing those the state no longer holds: a pass that finishes
+one unit writes that unit's field alone, and a save that changes nothing writes no field. A grade
+stored as one JSON string, by a release before fields or by an audit's result, reads the same, and
+its next save replaces the string with the fields. Live grades sit in
 `agentihooks-ci:grades`, held heads in `agentihooks-ci:waiting`, a lane's latest run at
 `agentihooks-ci:lane:<repository>|<lane>|<class>`, a passing merge group grade at
 `agentihooks-ci:tree:<repository>|<tree>` and each head a [reconciliation](#reconciliation) took in
 at `agentihooks-ci:reconciled:<repository>|<head>` for a day. Every save of a live grade, and every compaction of one,
 increments its revision in the `agentihooks-ci:revisions` hash and writes the demand record of that
 revision, a JSON object of its revision, tier, hits and job ids, to the `agentihooks-ci:records`
-hash, both under `<run>` and in one transaction with the document. A grade leaving the live set
-leaves both hashes with it, and a save of a closed grade removes both with its document write. A
+hash, both under `<run>` and in one transaction with its field writes. A grade leaving the live set
+leaves both hashes with it, and a save of a closed grade removes both with its field writes. A
 rerequested check run grades the head again under `<run>-<now_ms>`, bypassing negative verdicts in
 the store.
 

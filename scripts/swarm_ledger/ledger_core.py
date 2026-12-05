@@ -81,7 +81,7 @@ CHAT_KEPT = 500
 SYNC_COOLDOWN_MS = 5 * 60 * 1000
 SYNC_KINDS = {"sync": "sync requested", "stats_sync": "stats sync requested"}
 DEFAULT_CHAT_INSTRUCTIONS = (
-    "Answer the inbox message this write sent you with agentihooks msg reply; the answer lands "
+    "First answer the inbox message this write sent you with agentihooks msg reply; the answer lands "
     "under his comment or chat line. Plain words for the operator: no times, ids, hashes, paths "
     "or capital labels. Under 100 words unless the operator asks, in a separate message, to expand."
 )

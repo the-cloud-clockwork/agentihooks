@@ -108,7 +108,9 @@ def test_recorded_pull_request_carry_against_rerun(tmp_path: Path, run: int) -> 
             shutil.copytree(folder, template / f"coverage-3.12-{leg}")
         assert set(latest) == set(range(1, len(latest) + 1))
         baseline = tmp_path / "baseline.py"
-        baseline.write_text(_command(["git", "show", "d90d56fc06fa:scripts/reused_coverage.py"], root))
+        baseline_revision = "d90d56fc06fa7e67876f3b5bbe782ff06b47c1d5"
+        _command(["git", "fetch", "--no-tags", "origin", baseline_revision], root)
+        baseline.write_text(_command(["git", "show", f"{baseline_revision}:scripts/reused_coverage.py"], root))
         clock = tmp_path / "clock"
         clock.mkdir()
         (clock / "sitecustomize.py").write_text(

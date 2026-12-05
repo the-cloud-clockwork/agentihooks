@@ -746,7 +746,7 @@ def test_a_grade_document_with_no_ref_gives_an_origin_with_an_empty_ref(lab: Cal
     run = _queued(lab, unit(1))
     live = run.grade(HEAD_A).run
     recorded = _origins(run)
-    document = json.loads(run.lab.client.get(scheduler.GRADES + live))
+    document = scheduler.grade_document(run.lab.client.hgetall(scheduler.GRADES + live))
     del document["ref"]
     run.lab.client.set(scheduler.GRADES + live, json.dumps(document))
     run.lab.client.delete(scheduler.ORIGINS)
@@ -782,8 +782,8 @@ def test_a_pass_reads_a_grade_document_for_the_origins_only_when_a_live_grade_ha
     lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run = _queued(lab, unit(1))
-    read = Mock(wraps=run.lab.client.get)
-    monkeypatch.setattr(run.lab.client, "get", read)
+    read = Mock(wraps=run.lab.client.hgetall)
+    monkeypatch.setattr(run.lab.client, "hgetall", read)
     run.tick(1100)
     steady = read.call_count
     run.lab.client.delete(scheduler.ORIGINS)

@@ -85,20 +85,32 @@ def with_entry(text: str, entry: dict[str, Any]) -> str:
     return text[:begin] + _encoded(text, begin, entry) + "," + text[start + 1 : begin] + text[begin:]
 
 
+def is_test_file(name: str) -> bool:
+    """Whether the validator reads ``name``, a path relative to the root, as a test module."""
+    path = Path(name)
+    named = path.name.startswith("test_") or path.name.endswith("_test.py")
+    return path.parts[:1] == ("tests",) and path.suffix == ".py" and named
+
+
+def _marked(root: Path, name: str) -> dict[str, str | None]:
+    marked: dict[str, str | None] = {}
+    for test_id, node in _suite_nodes(ast.parse((root / name).read_text()).body, name).items():
+        marked[test_id] = None
+        for decorator in filter(_is_feature, node.decorator_list):
+            literal = decorator.args and isinstance(decorator.args[0], ast.Constant)
+            value = decorator.args[0].value if literal else None
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{test_id}: feature marker requires an id")
+            marked[test_id] = value
+    return marked
+
+
 def _tests(root: Path) -> dict[str, str | None]:
     marked = {}
     for path in sorted((root / "tests").rglob("*.py")):
-        if not (path.name.startswith("test_") or path.name.endswith("_test.py")):
-            continue
-        nodes = _suite_nodes(ast.parse(path.read_text()).body, path.relative_to(root).as_posix())
-        for test_id, node in nodes.items():
-            marked[test_id] = None
-            for decorator in filter(_is_feature, node.decorator_list):
-                literal = decorator.args and isinstance(decorator.args[0], ast.Constant)
-                value = decorator.args[0].value if literal else None
-                if not isinstance(value, str) or not value.strip():
-                    raise ValueError(f"{test_id}: feature marker requires an id")
-                marked[test_id] = value
+        name = path.relative_to(root).as_posix()
+        if is_test_file(name):
+            marked.update(_marked(root, name))
     return marked
 
 
@@ -303,14 +315,41 @@ def validate(root: Path, map_path: Path, base: Path | None = None) -> int:
     return len(entries)
 
 
+def check_files(root: Path, map_path: Path, names: list[str]) -> int:
+    """Give the verdicts ``validate`` gives on the tests of the named test files, reading only those files and the map.
+
+    A named file that no longer exists holds no tests. Return the number of tests the files hold.
+    """
+    tests: dict[str, str | None] = {}
+    for name in names:
+        if (root / name).is_file():
+            tests.update(_marked(root, name))
+    owned: set[str] = set()
+    for entry in load(map_path)["features"]:
+        feature = _require(entry, "id")
+        for node_id in _nodes(entry, feature):
+            owned.add(node_id)
+            if node_id.partition("::")[0] in names:
+                _behaviour_test(node_id, feature, tests)
+    if missing := sorted(node_id for node_id, marker in tests.items() if marker is not None and node_id not in owned):
+        raise ValueError(f"unmapped feature test: {missing}")
+    _disabled(root, owned & tests.keys())
+    return len(tests)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--base", type=Path)
     parser.add_argument("--record")
+    parser.add_argument("--files", nargs="+")
     args = parser.parse_args()
     if args.record:
         print(entry_path(Path("feature-map.json"), args.record).as_posix())
+        return
+    if args.files:
+        count = check_files(args.root, args.root / "feature-map.json", args.files)
+        print(f"Feature markers: {count} tests in {len(args.files)} test files match the feature map")
         return
     base = args.base / "feature-map.json" if args.base else None
     count = validate(args.root, args.root / "feature-map.json", base)
