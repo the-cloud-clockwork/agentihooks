@@ -4157,6 +4157,28 @@
       ]
     },
     {
+      "id": "session-cron-block",
+      "origin": "regression",
+      "ordered_at": "2026-12-04",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2936",
+      "behaviour": "No agent creates a recurring schedule owned by its own session. The pre tool hook refuses, on every harness, a native CronCreate call that is recurring or leaves recurring unset (wrapped names included), the agentihooks scheduler tool cron_add aimed at a session, and a shell agentihooks cron add given a session target in any spelling, naming the durable seat cron instead; the scheduler refuses a cron aimed at a session inbox before saving anything, so the command line, the tool server and workflow scheduling all hold the same boundary. Seat crons, one shot CronCreate and ScheduleWakeup calls, session timers such as the quota wait timer, swarm waits and text that only mentions cron keep working.",
+      "seam": "hooks.hook_manager.on_pre_tool_use on each harness, observed as BlockAction or a pass; scripts.scheduler.commands.add_cron through agentihooks cron add and the cron_add tool, observed as the refusal and an empty scheduler",
+      "tests": [
+        "tests/context/test_session_cron_guard.py::test_a_recurring_schedule_aimed_at_the_session_is_refused",
+        "tests/context/test_session_cron_guard.py::test_seat_crons_one_shot_wakes_and_plain_mentions_pass",
+        "tests/context/test_session_cron_guard.py::test_each_harness_gets_its_refusal_envelope_and_exit_code",
+        "tests/context/test_session_cron_guard.py::test_the_session_option_is_refused_wherever_it_sits",
+        "tests/context/test_session_cron_guard.py::test_a_call_the_guard_cannot_read_passes_to_the_other_guards",
+        "tests/context/test_session_cron_guard.py::test_a_session_outside_any_swarm_keeps_its_session_crons",
+        "tests/scheduler/test_commands.py::test_a_cron_aimed_at_a_session_is_refused_before_it_is_saved",
+        "tests/scheduler/test_commands.py::test_a_cron_aimed_at_a_seat_and_a_timer_aimed_at_a_session_still_arm",
+        "tests/scheduler/test_commands.py::test_a_session_outside_any_swarm_keeps_its_own_cron",
+        "tests/scheduler/test_cli.py::test_cron_add_refuses_a_session_and_saves_nothing",
+        "tests/scheduler/test_cli.py::test_cron_add_on_a_seat_and_timer_add_on_a_session_still_arm",
+        "tests/scheduler/test_mcp_tools.py::test_cron_add_refuses_a_named_session_and_saves_nothing"
+      ]
+    },
+    {
       "id": "master-launch-swarm-model",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2711",
@@ -14331,7 +14353,7 @@
       "id": "lab-check-actions-token",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2678",
-      "behaviour": "The CI lab check run poster sends the workflow token GitHub Actions hands a run as its bearer when GITHUB_ACTIONS is true and GITHUB_TOKEN is set, and mints no App token there; in any other environment, outside Actions or without a workflow token, it keeps the App token scoped to the repository with checks write.",
+      "behaviour": "Without a minted lab App token in LAB_APP_TOKEN, the CI lab check run poster sends the workflow token GitHub Actions hands a run as its bearer when GITHUB_ACTIONS is true and GITHUB_TOKEN is set, and mints no App token there; in any other environment, outside Actions or without a workflow token, it keeps the App token scoped to the repository with checks write.",
       "seam": "scripts.ci_lab.checks.token and scripts.ci_lab.checks.Checks built without an auth on mocked requests",
       "tests": [
         "tests/ci_lab/test_checks.py::test_inside_actions_the_poster_sends_the_workflow_token_and_mints_no_app_token",
@@ -14384,14 +14406,13 @@
       "id": "lab-check-workflow",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2678",
-      "behaviour": "The Lab check workflow runs only on the lab-check repository dispatch, grants checks write and contents read to its one post job, queues every run of one head sha behind the last without cancelling any, holds its post job on the shared hosted lane so the branch lane gate passes it, and runs the check poster entry with the workflow token.",
+      "behaviour": "The Lab check workflow runs only on the lab-check repository dispatch, grants its one post job contents read alone, queues every run of one head sha behind the last without cancelling any, and holds its post job on the shared hosted lane so the branch lane gate passes it.",
       "seam": ".github/workflows/lab-check.yml parsed as YAML and graded by scripts.ci_branch_lanes.grade",
       "tests": [
         "tests/test_ci_lab_check.py::test_the_lab_check_workflow_runs_only_on_the_lab_check_dispatch",
-        "tests/test_ci_lab_check.py::test_the_post_job_alone_holds_checks_write_beside_contents_read",
+        "tests/test_ci_lab_check.py::test_the_post_job_holds_contents_read_alone",
         "tests/test_ci_lab_check.py::test_runs_for_one_head_queue_behind_each_other_and_none_is_cancelled",
-        "tests/test_ci_lab_check.py::test_the_post_job_waits_on_the_shared_hosted_lane_and_the_branch_lane_gate_passes_it",
-        "tests/test_ci_lab_check.py::test_the_post_step_runs_the_poster_entry_with_the_workflow_token"
+        "tests/test_ci_lab_check.py::test_the_post_job_waits_on_the_shared_hosted_lane_and_the_branch_lane_gate_passes_it"
       ]
     },
     {
