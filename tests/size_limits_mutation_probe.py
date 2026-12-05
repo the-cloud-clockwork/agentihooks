@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -19,7 +20,7 @@ def test_statistics_cache_collects_with_the_whole_tree_size_test(
     monkeypatch.setenv("MUTATION_STATS_ROOT", str(root))
     (root / ".mutation-selection.json").write_text(json.dumps({source: tests}))
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
-    folder = tmp_path / "statistics"
+    folder = Path(os.environ["PROOF_REPORT_DIR"]) / "size-limits-mutation"
 
     report: dict[str, Any] = runner.run_gate(
         root,
@@ -33,6 +34,17 @@ def test_statistics_cache_collects_with_the_whole_tree_size_test(
         print(log.read_text())
     assert not report["failed"], report
     part = json.loads((folder / "group-0/part-0.json").read_text())
+    print(
+        json.dumps(
+            {
+                "statistics_source": source,
+                "whole_tree_size_seconds": [
+                    result["durations"].get("tests/test_size_limits.py::test_the_checked_out_tree_holds_the_size_limits")
+                    for result in part["results"]
+                ],
+            }
+        )
+    )
     assert part["results"]
     assert all(result["status"] == 0 for result in part["results"])
     assert any(
