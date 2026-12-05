@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1400 · 2026-12-05
+
+### 2026-12-05 · 4c3698a6546a · #15050 · @nestorcolt
+
+**Answer master ledger messages in place first**
+
+This change rewires how the master agent responds to incoming ledger messages: instead of routing a ledger chat or comment through a swarm "say" step and replying only after that result returns, the master now answers in place on the original message first, while pane-origin messages continue to get a pane-only reply. The updated prompt text, routing logic, and regression tests all reflect this stricter message-origin behavior, closing out issue #15049 and removing a source of delayed or misrouted replies in ledger conversations.
+
+### 2026-12-05 · 22bcbaed61ef · #14963 · @agenticore-app
+
+**Cache source import parses for strict type selection**
+
+This change adds a shared, per-user cache of parsed import data used during strict type selection, so repeated runs across checkouts reuse unchanged source parses instead of reparsing everything. Entries are keyed by source path, content digest, grader bytes, and Python version, with a single cache file validated via a TypeGuard rather than casts, avoiding unbounded per-checkout cache files. Measured runs show selection dropping from roughly 16 seconds cold to under a second warm on a 4547-source tree while selecting the same files, with test isolation fixed so test runs no longer read or corrupt a real user cache.
+
 ## v2.17.1397 · 2026-12-05
 
 ### 2026-12-05 · 5707dd6d73a7 · #15070 · @agenticore-app
