@@ -11,6 +11,6 @@
     "tests/swarm/test_controller_wait.py::test_tick_wait_propagates_other_failures",
     "tests/swarm/test_controller_wait.py::test_standby_retries_after_bus_unavailable",
     "tests/swarm/test_controller_wait.py::test_tick_wait_selects_errors_from_the_effective_scheduler_backend",
-    "tests/swarm/test_controller_wait.py::test_tick_wait_survives_retiring_a_dropped_abandoned_timer"
+    "tests/scheduler/test_process_timer.py::test_tick_wait_survives_retiring_a_dropped_abandoned_timer"
   ]
 }
