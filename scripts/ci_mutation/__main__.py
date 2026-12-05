@@ -4,10 +4,13 @@ import json
 import os
 import subprocess
 from pathlib import Path
+from time import monotonic
 
+from scripts.ci_mutation import STARTED
 from scripts.ci_mutation.runner import run_gate
 from scripts.ci_mutation.scope import blob, discover_changes, is_test_file
 from scripts.ci_mutation.stats import SharedStats
+from scripts.ci_mutation.stats_cache import phase
 
 
 def test_units(source: bytes | None) -> dict[str, str]:
@@ -75,7 +78,14 @@ def main() -> int:
     if os.environ.get("MUTATION_STATS_CACHE"):
         os.environ["MUTATION_STATS_ROOT"] = str(root)
     bases: list[str] | str = args.bases.split(",") if args.bases is not None else args.base
+    if args.stats_part is not None:
+        phase("gate startup", STARTED)
+    else:
+        print(f"Mutation shard startup: {monotonic() - STARTED:.2f} s", flush=True)
+    started = monotonic()
     changes = discover_changes(root, bases, args.head)
+    if args.stats_part is not None:
+        phase("change discovery", started)
     print(f"Changed Python files: {len(changes)}", flush=True)
     first = branch_tests(root, bases[0] if isinstance(bases, list) else bases, args.head) if changes else ()
     print(f"Tests new or changed on the branch, run first: {len(first)}")
