@@ -125,7 +125,7 @@ def _action(step: ActionStep, checkouts: Mapping[str, Revision]) -> dict[str, An
 
 def render_steps(recipe: Recipe) -> list[dict[str, Any]]:
     checkouts = {"source": Revision.HEAD}
-    steps = _checkout(CheckoutStep(Revision.HEAD, "source"))
+    steps = _checkout(CheckoutStep(Revision.HEAD, "source"))[:1]
     for step in recipe.steps:
         if isinstance(step, CheckoutStep):
             path = _path(step.path)
