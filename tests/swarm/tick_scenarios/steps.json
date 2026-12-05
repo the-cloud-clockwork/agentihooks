@@ -46,6 +46,9 @@
   "orphans": [
    "orphan"
   ],
+  "page relay": [
+   "running"
+  ],
   "progress heads": [
    "running"
   ],
@@ -132,7 +135,6 @@
   "outage probes",
   "outbox migration",
   "overrun pass",
-  "page relay",
   "pane evidence",
   "pass budget",
   "planning after phase",

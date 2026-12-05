@@ -340,7 +340,13 @@ STEPS = (
     ),
     CallStep("reboot pass", "wrapper reboot", held(_reboot_pass)),
     CallStep("outbox migration", "wrapper relay", held(_outbox_migration)),
-    CallStep("page relay", "wrapper relay", held(_page_relay), writes=pass_domains("agents")),
+    CallStep(
+        "page relay",
+        "wrapper relay",
+        held(_page_relay),
+        writes=pass_domains("agents"),
+        feature="swarm-tick-host-page-relay",
+    ),
     CallStep(
         "tick view",
         "wrapper view",
