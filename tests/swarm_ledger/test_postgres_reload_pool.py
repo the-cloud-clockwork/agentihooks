@@ -36,7 +36,8 @@ def test_abandoned_reload_releases_postgres_pool_ownership(tmp_path: Path, monke
 
     cursor.fetchone.side_effect = row
     raw.close.side_effect = close
-    monkeypatch.setattr(psycopg2, "connect", Mock(return_value=raw))
+    driver = Mock(return_value=raw)
+    monkeypatch.setattr(psycopg2, "connect", driver)
     monkeypatch.setattr(postgres, "POOLS", {})
     monkeypatch.setenv("AGENTIHOOKS_LEDGER_POOL_SHARE", "0.02")
     connections = postgres.pool(repository.address)
@@ -45,7 +46,7 @@ def test_abandoned_reload_releases_postgres_pool_ownership(tmp_path: Path, monke
     reloads: list[postgres.Connection] = []
     loads: list[str] = []
 
-    def blocked(connection: postgres.Connection, slug: str) -> dict[str, Any]:
+    def blocked(connection: postgres.Connection, slug: str) -> object:
         reloads.append(connection)
         loads.append(slug)
         loading.set()
@@ -91,5 +92,6 @@ def test_abandoned_reload_releases_postgres_pool_ownership(tmp_path: Path, monke
     raw.close.assert_not_called()
     assert repository.current("ledger").state["title"] == CONTENT["title"]
     assert loads == ["ledger"]
+    assert driver.call_count == 1
     assert connections.idle == [raw]
     assert connections.exporting == 0
