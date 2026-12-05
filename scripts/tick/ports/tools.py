@@ -68,6 +68,7 @@ _OPERATIONS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
                 SourceControl.workflow_runs.__name__,
                 SourceControl.download.__name__,
                 SourceControl.graph.__name__,
+                SourceControl.backing_off.__name__,
             ]
         ),
         frozenset(
@@ -77,6 +78,7 @@ _OPERATIONS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
                 SourceControl.comment.__name__,
                 SourceControl.close_issue.__name__,
                 SourceControl.cancel_run.__name__,
+                SourceControl.hold.__name__,
             ]
         ),
     ),

@@ -1,4 +1,6 @@
 import json
+import subprocess
+from collections.abc import Mapping
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -9,9 +11,10 @@ from scripts.events.config import BusConfig
 from scripts.events.memory import MemoryBus, open_bus
 from scripts.hub import pulls
 from scripts.review import record
+from scripts.swarm import github_reads
 from scripts.swarm.ledger_client import LedgerRefused
 from scripts.tick.adapters.coordination import StoreCoordination
-from scripts.tick.adapters.fakes import FakeCoordination, fake_tools
+from scripts.tick.adapters.fakes import FakeCoordination, FakeSourceControl, fake_tools
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports.contracts import UndeclaredEffect
 from tests.review.fakes import store
@@ -185,7 +188,7 @@ def test_backfill_bounds_state_reads_and_writes_and_reaches_beyond_open_pulls(mo
 
 
 @pytest.mark.feature("swarm-review-close")
-def test_terminal_pull_matches_url_case_and_preserves_unresolved_or_foreign_groups() -> None:
+def test_terminal_pull_closes_url_case_and_title_named_reviews_and_keeps_foreign_or_unlinked_groups() -> None:
     bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
     own = task("pr", {"url": PULL.upper()})
     foreign = task("mq", {"repository": f"{REPO}-other", "head": "shared", "number": 7})
@@ -194,8 +197,8 @@ def test_terminal_pull_matches_url_case_and_preserves_unresolved_or_foreign_grou
     record.remember_group(found, SLUG, record.Group(REPO, "shared", "dev", 7))
     record.remember_group(found, SLUG, record.Group(REPO, "unlinked", "dev", 0))
     publish(bus, "pull.merged", {"url": PULL})
-    assert len(run(bus, ledger, doc(own, foreign, unknown, unlinked), found)) == 1
-    assert scoped(ledger) == {f"tasks/{own['id']}/out_of_scope"}
+    assert len(run(bus, ledger, doc(own, foreign, unknown, unlinked), found)) == 2
+    assert scoped(ledger) == {f"tasks/{own['id']}/out_of_scope", f"tasks/{unknown['id']}/out_of_scope"}
 
 
 @pytest.mark.feature("swarm-review-close")
@@ -495,7 +498,7 @@ def test_group_records_resolve_once_per_review_pass(monkeypatch: pytest.MonkeyPa
 @pytest.mark.parametrize("initial", [None, 8])
 def test_group_resolution_refreshes_between_passes_with_reused_state(initial: int | None) -> None:
     bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
-    own = task("mq", {"repository": REPO, "head": "changing", "number": 7})
+    own = task("mq", {"repository": REPO, "head": "changing", "number": initial})
     if initial is not None:
         record.remember_group(found, SLUG, record.Group(REPO, "changing", "dev", initial))
     state = review().ReviewState(bus.state(pulls.BUCKET), FakeCoordination(), Deadline.after(60))
@@ -537,6 +540,10 @@ def test_merge_group_identity_requires_its_kind_and_complete_commit_url() -> Non
     unrelated = {"id": "review-other-head", "description": f"Review {REPO}/commit/head."}
     assert module._pull_of(unrelated, found, SLUG) == ""
     assert module._pull_of({"id": "review-mq-head", "description": f"Review {REPO}/tree/head."}, found, SLUG) == ""
+    titled = task("mq", {"repository": REPO, "head": "head", "number": 7})
+    for head in ("", "head/extra"):
+        invalid = {**titled, "description": f"Review {REPO}/commit/{head}."}
+        assert module._pull_of(invalid, found, SLUG) == ""
 
 
 @pytest.mark.feature("swarm-review-close")
@@ -583,3 +590,376 @@ def test_backfill_fallback_deadline_limits_cursor_writes(monkeypatch: pytest.Mon
     with pytest.raises(TimeoutError, match="tool deadline expired"):
         run(bus, ledger, doc(task("pr", {"url": PULL})), found)
     assert ledger.writes == []
+
+
+UNTRACKED = "The pull request has merged or closed."
+ONE_PULL = "query($u0: URI!) { p0: resource(url: $u0) { ... on PullRequest { state } } }"
+TWO_PULLS = (
+    "query($u0: URI!, $u1: URI!) { p0: resource(url: $u0) { ... on PullRequest { state } } "
+    "p1: resource(url: $u1) { ... on PullRequest { state } } }"
+)
+PARTIAL = json.dumps(
+    {"data": {"p0": {"state": "MERGED"}, "p1": None}, "errors": [{"path": ["p1"], "type": "NOT_FOUND"}]}
+)
+
+
+class Refusing:
+    def __init__(self, error: BaseException) -> None:
+        self.error = error
+        self.asked: list[tuple[str, Mapping[str, str]]] = []
+        self.held: list[tuple[str, Deadline]] = []
+
+    def graph(self, document: str, variables: Mapping[str, str], *, deadline: Deadline) -> Any:
+        self.asked.append((document, variables))
+        raise self.error
+
+    def backing_off(self, *, deadline: Deadline) -> bool:
+        return False
+
+    def hold(self, endpoint: str, *, deadline: Deadline) -> None:
+        self.held.append((endpoint, deadline))
+
+
+class SpentHold(Refusing):
+    def hold(self, endpoint: str, *, deadline: Deadline) -> None:
+        super().hold(endpoint, deadline=deadline)
+        raise TimeoutError("tool deadline expired")
+
+
+def untracked_group(found: Any, number: int) -> dict[str, Any]:
+    head = f"head{number}"
+    record.remember_group(found, SLUG, record.Group(REPO, head, "dev", number))
+    return task("mq", {"repository": REPO, "head": head, "number": number})
+
+
+def graphs(source: FakeSourceControl) -> list[tuple[object, ...]]:
+    return [call.args for call in source.calls if call.operation == "graph"]
+
+
+def backfill(
+    bus: MemoryBus,
+    ledger: ClosingLedger,
+    found: Any,
+    source: Any,
+    *rows: dict[str, Any],
+    deadline: Deadline | None = None,
+) -> list[str]:
+    module = review()
+    coordination = StoreCoordination(found, SLUG, "swarm")
+    state = module.ReviewState(bus.state(pulls.BUCKET), coordination, deadline or Deadline.after(60), source)
+    return module.review_pass(bus, SLUG, doc(*rows), ledger, NOW, found, state)
+
+
+def by_id(*rows: dict[str, Any]) -> list[dict[str, Any]]:
+    return sorted(rows, key=lambda row: row["id"])
+
+
+@pytest.mark.feature("swarm-review-close")
+@pytest.mark.parametrize("github", ["MERGED", "CLOSED"])
+def test_step_closes_merge_group_reviews_of_pulls_the_hub_does_not_track(
+    github: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module, bus, ledger, found = review(), open_bus(BusConfig()), ClosingLedger(), store()
+    monkeypatch.setattr(module, "_bus", lambda: bus)
+    monkeypatch.setattr(module, "_hub_bus", lambda: bus)
+    monkeypatch.setattr(found, "config", lambda slug: SimpleNamespace(state="running", max_review=1))
+    group = untracked_group(found, 17)
+    providers = fake_tools()
+    source = cast(FakeSourceControl, providers.source_control)
+    source.answers["graph"] = {"data": {"p0": {"state": github}}}
+    values = {
+        "store": found,
+        "slug": SLUG,
+        "doc": doc(group),
+        "ledger": ledger,
+        "tools": providers.for_effects(frozenset({"coordination", "source_control"})),
+        "deadline": Deadline.after(10),
+    }
+    actions = module._review_pass(SimpleNamespace(now_ms=lambda: NOW), values.__getitem__)
+    assert actions == [f"scoped out {group['id']}: {UNTRACKED}"]
+    assert scoped(ledger) == {f"tasks/{group['id']}/out_of_scope"}
+    assert graphs(source) == [(ONE_PULL, {"u0": f"{REPO}/pull/17"})]
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_backfill_asks_github_only_for_merge_group_pulls_without_hub_state() -> None:
+    bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
+    untracked, tracked = untracked_group(found, 17), untracked_group(found, 18)
+    pull = task("pr", {"url": f"{REPO}/pull/19"})
+    url = f"{REPO}/pull/18"
+    bus.state(pulls.BUCKET).create(pulls.key(url), json.dumps({"url": url, "state": "open"}).encode())
+    source = FakeSourceControl({"graph": {"data": {"p0": {"state": "OPEN"}}}})
+    assert backfill(bus, ledger, found, source, untracked, tracked, pull) == []
+    assert ledger.writes == []
+    assert graphs(source) == [(ONE_PULL, {"u0": f"{REPO}/pull/17"})]
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_backfill_without_untracked_merge_group_pulls_asks_github_nothing() -> None:
+    bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
+    tracked, pull = untracked_group(found, 18), task("pr", {"url": f"{REPO}/pull/19"})
+    url = f"{REPO}/pull/18"
+    bus.state(pulls.BUCKET).create(pulls.key(url), json.dumps({"url": url, "state": "merged"}).encode())
+    source = FakeSourceControl()
+    actions = backfill(bus, ledger, found, source, tracked, pull)
+    assert actions == [f"scoped out {tracked['id']}: The tracked pull request has merged or closed."]
+    assert graphs(source) == []
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_backfill_asks_github_for_at_most_ten_untracked_pulls_in_one_document() -> None:
+    bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
+    rows = {number: untracked_group(found, number) for number in range(20, 31)}
+    source = FakeSourceControl({"graph": {"data": {f"p{index}": {"state": "MERGED"} for index in range(11)}}})
+    assert len(backfill(bus, ledger, found, source, *rows.values())) == 10
+    [(document, variables)] = graphs(source)
+    assert variables == {f"u{index}": f"{REPO}/pull/{number}" for index, number in enumerate(range(20, 30))}
+    assert cast(str, document).count("resource(url:") == 10
+    assert scoped(ledger) == {f"tasks/{rows[number]['id']}/out_of_scope" for number in range(20, 30)}
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_open_untracked_pulls_rotate_through_the_ten_pull_cap_across_passes() -> None:
+    bus, found = open_bus(BusConfig()), store()
+    rows = [untracked_group(found, number) for number in range(20, 31)]
+    source = FakeSourceControl({"graph": {"data": {f"p{index}": {"state": "OPEN"} for index in range(10)}}})
+    for _ in range(3):
+        assert backfill(bus, ClosingLedger(), found, source, *rows) == []
+    asked = [list(cast(Mapping[str, str], variables).values()) for _, variables in graphs(source)]
+    first = [f"{REPO}/pull/{number}" for number in range(20, 30)]
+    assert asked == [first, [f"{REPO}/pull/30"], first]
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_github_cursor_reaches_every_pull_across_multiple_backfill_windows() -> None:
+    bus, found, ledger = open_bus(BusConfig()), store(), ClosingLedger()
+    numbers = [*range(1000, 1050), *range(2000, 2050)]
+    rows = [{**untracked_group(found, number), "id": f"review-mq-{index:03d}"} for index, number in enumerate(numbers)]
+    source = FakeSourceControl({"graph": {"data": {f"p{index}": {"state": "OPEN"} for index in range(10)}}})
+    for _ in range(10):
+        assert backfill(bus, ledger, found, source, *rows) == []
+    asked = [set(cast(Mapping[str, str], variables).values()) for _, variables in graphs(source)]
+    assert all(len(batch) <= 10 for batch in asked)
+    assert set().union(*asked) == {f"{REPO}/pull/{number}" for number in numbers}
+    source.answers["graph"] = {"data": {f"p{index}": {"state": "MERGED"} for index in range(10)}}
+    for _ in range(10):
+        backfill(bus, ledger, found, source, *rows)
+    assert scoped(ledger) == {f"tasks/{row['id']}/out_of_scope" for row in rows}
+
+
+def cursor_keys(found: Any) -> list[str]:
+    return sorted(found.redis.scan_iter(match="*review-github*"))
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_github_cursor_keeps_rotating_when_a_window_head_closes_and_stays_one_bounded_key() -> None:
+    bus, found = open_bus(BusConfig()), store()
+    numbers = [*range(1000, 1050), *range(2000, 2025)]
+    rows = [{**untracked_group(found, number), "id": f"review-mq-{index:03d}"} for index, number in enumerate(numbers)]
+    source = FakeSourceControl({"graph": {"data": {f"p{index}": {"state": "OPEN"} for index in range(10)}}})
+    for _ in range(3):
+        assert backfill(bus, ClosingLedger(), found, source, *rows) == []
+    assert backfill(bus, ClosingLedger(), found, source, *rows[1:50], *rows[51:]) == []
+    asked = [list(cast(Mapping[str, str], variables).values()) for _, variables in graphs(source)]
+    assert asked[1] == [f"{REPO}/pull/{number}" for number in range(2000, 2010)]
+    assert asked[3] == [f"{REPO}/pull/{number}" for number in range(2010, 2020)]
+    [key] = cursor_keys(found)
+    assert json.loads(found.redis.get(key)) == {"0": f"{REPO}/pull/1019", "1": f"{REPO}/pull/2019"}
+    assert backfill(bus, ClosingLedger(), found, source, *rows[:10]) == []
+    assert cursor_keys(found) == [key]
+    assert json.loads(found.redis.get(key)) == {"0": f"{REPO}/pull/1009"}
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_a_backfill_batch_starting_twenty_five_reviews_in_shares_the_first_windows_github_cursor() -> None:
+    bus, found = open_bus(BusConfig()), store()
+    numbers = [*range(3000, 3025), *range(2000, 2050)]
+    rows = [{**untracked_group(found, number), "id": f"review-mq-{index:03d}"} for index, number in enumerate(numbers)]
+    source = FakeSourceControl({"graph": {"data": {f"p{index}": {"state": "OPEN"} for index in range(10)}}})
+    assert backfill(bus, ClosingLedger(), found, source, *rows[:25]) == []
+    for _ in range(2):
+        assert backfill(bus, ClosingLedger(), found, source, *rows) == []
+    asked = [list(cast(Mapping[str, str], variables).values()) for _, variables in graphs(source)]
+    assert asked == [
+        [f"{REPO}/pull/{number}" for number in range(3000, 3010)],
+        [f"{REPO}/pull/{number}" for number in range(2000, 2010)],
+        [f"{REPO}/pull/{number}" for number in range(2010, 2020)],
+    ]
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_last_backfill_window_keeps_its_github_cursor_when_the_review_count_rounds_down() -> None:
+    bus, found = open_bus(BusConfig()), store()
+    rows = [{**untracked_group(found, 1000 + index), "id": f"review-mq-{index:03d}"} for index in range(125)]
+    source = FakeSourceControl({"graph": {"data": {f"p{index}": {"state": "OPEN"} for index in range(10)}}})
+    for _ in range(6):
+        assert backfill(bus, ClosingLedger(), found, source, *rows) == []
+    asked = [list(cast(Mapping[str, str], variables).values()) for _, variables in graphs(source)]
+    assert asked == [
+        [f"{REPO}/pull/{number}" for number in range(first, first + 10)]
+        for first in (1000, 1050, 1100, 1010, 1060, 1110)
+    ]
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_backfill_reads_nothing_from_github_and_keeps_its_cursor_during_a_backoff() -> None:
+    bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
+    source = FakeSourceControl({"backing_off": True, "graph": {"data": {"p0": {"state": "MERGED"}}}})
+    assert backfill(bus, ledger, found, source, untracked_group(found, 17)) == []
+    assert [call.operation for call in source.calls] == ["backing_off"]
+    assert ledger.writes == []
+    assert cursor_keys(found) == []
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_rate_limited_github_read_holds_the_graphql_backoff_under_the_step_deadline_and_closes_nothing() -> None:
+    bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
+    answer = json.dumps({"data": {"p0": {"state": "MERGED"}}})
+    source = Refusing(subprocess.CalledProcessError(1, ["gh"], output=answer, stderr="API rate limit exceeded"))
+    deadline = Deadline.after(60)
+    assert backfill(bus, ledger, found, source, untracked_group(found, 17), deadline=deadline) == []
+    assert source.held == [("graphql", deadline)]
+    assert ledger.writes == []
+    assert source.asked == [(ONE_PULL, {"u0": f"{REPO}/pull/17"})]
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_a_rate_limit_hold_that_finds_the_deadline_spent_keeps_the_batch_cleanup() -> None:
+    bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
+    first, second = untracked_group(found, 17), untracked_group(found, 18)
+    hub, url = task("pr", {"url": f"{REPO}/pull/19"}), f"{REPO}/pull/19"
+    bus.state(pulls.BUCKET).create(pulls.key(url), json.dumps({"url": url, "state": "merged"}).encode())
+    source = SpentHold(subprocess.CalledProcessError(1, ["gh"], output=PARTIAL, stderr="API rate limit exceeded"))
+    actions = backfill(bus, ledger, found, source, *by_id(first, second, hub))
+    assert f"scoped out {hub['id']}: The tracked pull request has merged or closed." in actions
+    assert scoped(ledger) == {f"tasks/{hub['id']}/out_of_scope"}
+    assert [endpoint for endpoint, _ in source.held] == ["graphql"]
+
+
+class Timed:
+    def __init__(self) -> None:
+        self.seen: list[tuple[str, float]] = []
+
+    def graph(self, document: str, variables: Mapping[str, str], *, deadline: Deadline) -> Any:
+        self.seen.append((github_reads.CALLER.get(), deadline.remaining))
+        return {"data": {"p0": {"state": "OPEN"}}}
+
+    def backing_off(self, *, deadline: Deadline) -> bool:
+        return False
+
+
+@pytest.mark.feature("swarm-review-close")
+@pytest.mark.parametrize(("step", "bound"), [(600.0, 20.0), (5.0, 5.0)])
+def test_github_read_names_its_caller_and_waits_at_most_twenty_seconds(step: float, bound: float) -> None:
+    bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
+    source = Timed()
+    deadline = Deadline.after(step, clock=lambda: 0.0)
+    assert backfill(bus, ledger, found, source, untracked_group(found, 17), deadline=deadline) == []
+    assert source.seen == [("tick.review.untracked", bound)]
+    assert github_reads.CALLER.get() == "swarm.rest"
+
+
+@pytest.mark.feature("swarm-review-close")
+@pytest.mark.parametrize(
+    ("error", "closes"),
+    [
+        (subprocess.CalledProcessError(1, ["gh"], output=PARTIAL), True),
+        (subprocess.CalledProcessError(1, ["gh"], output="not json"), False),
+        (subprocess.CalledProcessError(1, ["gh"]), False),
+        (TimeoutError("tool deadline expired"), False),
+        (subprocess.TimeoutExpired(["gh"], 1), False),
+        (OSError("gh is missing"), False),
+        (ValueError("Expecting value: line 1 column 1 (char 0)"), False),
+    ],
+)
+def test_refused_github_reads_close_only_what_their_body_shows_and_keep_the_pass(
+    error: BaseException, closes: bool
+) -> None:
+    bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
+    first, second = untracked_group(found, 17), untracked_group(found, 18)
+    hub, url = task("pr", {"url": f"{REPO}/pull/19"}), f"{REPO}/pull/19"
+    bus.state(pulls.BUCKET).create(pulls.key(url), json.dumps({"url": url, "state": "merged"}).encode())
+    source = Refusing(error)
+    actions = backfill(bus, ledger, found, source, *by_id(first, second, hub))
+    assert f"scoped out {hub['id']}: The tracked pull request has merged or closed." in actions
+    closed = {f"tasks/{first['id']}/out_of_scope"} if closes else set()
+    assert scoped(ledger) == {f"tasks/{hub['id']}/out_of_scope", *closed}
+    assert source.asked == [(TWO_PULLS, {"u0": f"{REPO}/pull/17", "u1": f"{REPO}/pull/18"})]
+
+
+@pytest.mark.feature("swarm-review-close")
+@pytest.mark.parametrize(
+    "body",
+    [None, [], {}, {"data": None}, {"data": {"p0": None}}, {"data": {"p0": {"state": "OPEN"}}}, {"data": {"p1": {}}}],
+)
+def test_github_bodies_without_a_terminal_state_close_nothing(body: object) -> None:
+    bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
+    source = FakeSourceControl({"graph": body})
+    assert backfill(bus, ledger, found, source, untracked_group(found, 17)) == []
+    assert ledger.writes == []
+    assert len(graphs(source)) == 1
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_merge_group_reviews_without_a_group_record_resolve_the_pull_their_title_names() -> None:
+    module, found = review(), store()
+    titled = task("mq", {"repository": REPO, "head": "gone", "number": 17})
+    other = {**titled, "title": "Review the merge queue group for pull request 17 of gadgets"}
+    unnumbered = task("mq", {"repository": REPO, "head": "gone", "number": None})
+    untitled = dict(titled)
+    del untitled["title"]
+    record.remember_group(found, SLUG, record.Group(REPO, "kept", "dev", 0))
+    kept = task("mq", {"repository": REPO, "head": "kept", "number": 18})
+    assert module._pull_of(titled, found, SLUG) == f"{REPO}/pull/17"
+    for title in (titled["title"].lower(), titled["title"].upper()):
+        assert module._pull_of({**titled, "title": title}, found, SLUG) == f"{REPO}/pull/17"
+    assert module._pull_of(titled, found, SLUG, from_title=False) == ""
+    assert module._pull_of(untitled, found, SLUG) == ""
+    assert module._pull_of(other, found, SLUG) == module._pull_of(unnumbered, found, SLUG) == ""
+    assert module._pull_of(kept, found, SLUG) == ""
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_backfill_closes_a_merge_group_review_without_a_group_record_whose_pull_merged() -> None:
+    bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
+    gone = task("mq", {"repository": REPO, "head": "gone", "number": 17})
+    source = FakeSourceControl({"graph": {"data": {"p0": {"state": "MERGED"}}}})
+    assert backfill(bus, ledger, found, source, gone) == [f"scoped out {gone['id']}: {UNTRACKED}"]
+    assert graphs(source) == [(ONE_PULL, {"u0": f"{REPO}/pull/17"})]
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_backfill_queries_both_scheme_casings_in_its_first_window() -> None:
+    bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
+    upper = REPO.replace("https://", "HTTPS://", 1)
+    rows = [
+        task("mq", {"repository": upper, "head": "upper", "number": 17}),
+        task("mq", {"repository": REPO, "head": "lower", "number": 18}),
+    ]
+    source = FakeSourceControl({"graph": {"data": {"p0": {"state": "MERGED"}, "p1": {"state": "CLOSED"}}}})
+    assert set(backfill(bus, ledger, found, source, *rows)) == {f"scoped out {row['id']}: {UNTRACKED}" for row in rows}
+    assert graphs(source) == [(TWO_PULLS, {"u0": f"{upper}/pull/17", "u1": f"{REPO}/pull/18"})]
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_expired_records_of_distinct_open_pulls_do_not_supersede_each_other() -> None:
+    bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
+    rows = [task("mq", {"repository": REPO, "head": f"gone{number}", "number": number}) for number in (17, 18)]
+    source = FakeSourceControl({"graph": {"data": {"p0": {"state": "OPEN"}, "p1": {"state": "OPEN"}}}})
+    assert backfill(bus, ledger, found, source, *rows) == []
+    assert graphs(source) == [(TWO_PULLS, {"u0": f"{REPO}/pull/17", "u1": f"{REPO}/pull/18"})]
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_incomplete_commit_links_preserve_titled_reviews_without_graph_reads() -> None:
+    bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
+    rows = [
+        {
+            **task("mq", {"repository": REPO, "head": f"gone{index}", "number": 17 + index}),
+            "description": f"Review {REPO}/commit/{head}.",
+        }
+        for index, head in enumerate(("", "gone/extra"))
+    ]
+    source = FakeSourceControl({"graph": {"data": {"p0": {"state": "MERGED"}, "p1": {"state": "MERGED"}}}})
+    assert backfill(bus, ledger, found, source, *rows) == []
+    assert graphs(source) == []
