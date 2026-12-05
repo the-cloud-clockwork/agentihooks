@@ -390,7 +390,7 @@ def test_a_forced_start_with_no_bound_master_by_the_retry_counts_as_failed(
     at = critical(store, forced)
     if code is not None:
         master_critical.ended(store, "sw", at, code, '{"master": "master@a1b2c3-0002"}\n', at + MINUTE)
-    retry = at + master_critical.RETRY_MS
+    retry = at + (13 * MINUTE if code is None else master_critical.RETRY_MS)
 
     assert watch(store, retry, forced) == [
         f"forced master up of swarm sw at 1970-01-01 00:30Z failed: {reason}",

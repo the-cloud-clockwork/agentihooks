@@ -18,14 +18,13 @@ from typing import Any
 
 from redis.exceptions import RedisError
 
-from scripts.swarm import master_critical
+from scripts.swarm import master_critical, master_lock
 
 MINUTES = "AGENTIHOOKS_MASTER_FALLBACK_MINUTES"
 SWARMS = "AGENTIHOOKS_MASTER_FALLBACK_SWARMS"
 DEFAULT_MINUTES = 20.0
 INTERVAL_S = 60
 PASS_TIMEOUT_S = 50
-FORCE_MARGIN_S = 60
 SYSTEMCTL_TIMEOUT_S = 60
 MODULE = "scripts.swarm.master_fallback"
 UNIT = "agentihooks-master-fallback"
@@ -78,15 +77,6 @@ def launch_env(environ: Mapping[str, str]) -> dict[str, str]:
     return {**environ, "PATH": os.pathsep.join(folders)}
 
 
-def force_timeout() -> float:
-    """The forced master up's bound: the larger spawn ceiling a front door master launch can take, ordinary or on the
-    master login route, plus a minute for the steps master up runs around the spawn."""
-    from scripts.master_login_chain import BUDGET
-    from scripts.swarm.runtime import SPAWN_TIMEOUT_S
-
-    return max(SPAWN_TIMEOUT_S, BUDGET.spawn) + FORCE_MARGIN_S
-
-
 def force(slug: str, at: int) -> int:
     """Start the forced master up of a critical swarm in its own session, whose runner records its own outcome;
     returns the runner process id."""
@@ -105,7 +95,7 @@ def forced(slug: str, at: int, environ: Mapping[str, str]) -> None:
             master_up(slug, "--replace"),
             capture_output=True,
             text=True,
-            timeout=force_timeout(),
+            timeout=master_lock.launch_bound_s(),
             env=launch_env(environ),
             check=False,
         )
