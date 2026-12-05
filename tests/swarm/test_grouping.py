@@ -7,7 +7,7 @@ import pytest
 from hooks.classifier import Answer, ClassifierUnavailable, DecisionResult, YesNo
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import InboxStore
-from scripts.swarm import grouping
+from scripts.swarm import difficulty, grouping
 from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.store import MASTER, RedisStore, SwarmConfig
 from scripts.swarm.tick import _claimable, _overlaps, tick
@@ -194,6 +194,7 @@ AREAS = (
     "/rooted/file.py",
     "",
     PAGE,
+    f"./{PAGE}",
     "scripts/swarm_ledger/static/css/tasks.css",
     "scripts/swarm_ledger/static",
 )
@@ -223,7 +224,7 @@ def synthetic(seed: int, count: int = 240) -> dict[str, Any]:
 
 def reference_candidates(ledger: dict[str, Any]) -> list[list[dict[str, Any]]]:
     known = {t["id"]: t for t in ledger["tasks"]}
-    pool = sorted((t for t in known.values() if grouping._eligible(t, known)), key=ledger_rank.order)
+    pool = sorted((t for t in known.values() if reference_eligible(t, known)), key=ledger_rank.order)
     used: set[str] = set()
     groups: list[list[dict[str, Any]]] = []
     for lead in pool:
@@ -247,7 +248,15 @@ def reference_near(lead: dict[str, Any], other: dict[str, Any]) -> bool:
     mine, theirs = lead.get("territory") or [], other.get("territory") or []
     if not mine and not theirs:
         return bool(lead.get("phase")) and lead.get("phase") == other.get("phase")
-    return _overlaps(mine, theirs) or (grouping._on_page(mine) and grouping._on_page(theirs))
+    return _overlaps(mine, theirs) or (reference_on_page(mine) and reference_on_page(theirs))
+
+
+def reference_on_page(territory: list[str]) -> bool:
+    return bool(territory) and all(difficulty.on_page(str(area)) for area in territory)
+
+
+def reference_eligible(candidate: dict[str, Any], known: dict[str, dict[str, Any]]) -> bool:
+    return not candidate.get("out_of_scope") and not ledger_groups.refusal([candidate], known)
 
 
 @pytest.mark.feature("dispatcher-group-bounded")
@@ -268,7 +277,7 @@ def test_candidates_normalise_each_territory_entry_once(monkeypatch: pytest.Monk
     monkeypatch.setattr(tick_module, "_area", lambda entry: seen.append(entry) or area(entry))
     tasks = [task(f"t{n}", territory=[f"area{n}/one", f"area{n}/two"], difficulty="M") for n in range(60)]
     assert ids(grouping.candidates(doc(*tasks))) == []
-    assert len(seen) <= sum(len(t["territory"]) for t in tasks)
+    assert sorted(seen) == sorted(entry for t in tasks for entry in t["territory"])
 
 
 @pytest.mark.feature("dispatcher-group-bounded")
@@ -284,6 +293,28 @@ def test_the_first_group_pairs_only_its_lead_with_its_neighbours(monkeypatch: py
     first = next(iter(grouping.candidates(doc(*tasks))))
     assert ids([first]) == [["alpha0", "alpha1"]]
     assert [size for size in sizes if size > 1] == [2]
+
+
+class CountedTask(dict[str, Any]):
+    reads: list[str] = []
+
+    def __getitem__(self, name: str) -> Any:
+        self.reads.append(name)
+        return super().__getitem__(name)
+
+    def get(self, name: str, default: Any = None) -> Any:
+        self.reads.append(name)
+        return super().get(name, default)
+
+
+@pytest.mark.feature("dispatcher-group-bounded")
+def test_pairing_reads_each_task_a_bounded_number_of_times_when_nothing_is_near(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(CountedTask, "reads", [])
+    tasks = [CountedTask(task(f"t{n}", territory=[f"area{n}"])) for n in range(200)]
+    assert ids(grouping.candidates(doc(*tasks))) == []
+    assert len(CountedTask.reads) <= 50 * len(tasks)
 
 
 @pytest.mark.feature("dispatcher-group-bounded")
