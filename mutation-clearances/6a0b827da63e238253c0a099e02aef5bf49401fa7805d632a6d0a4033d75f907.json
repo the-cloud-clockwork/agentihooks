@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_order.py:scripts.ci_queue_order.x_predecessor:47c87750fd1accd678e9b3cb653383ebf96aa46a9cca650495f523c5294327d9": {
+    "reader": "standards-reader",
+    "reason": "predecessor changes only the type argument to typing.cast. It is not evaluated or used for runtime validation, so the exact API pages, predecessor identity filters and newest-run choice remain unchanged."
+  }
+}

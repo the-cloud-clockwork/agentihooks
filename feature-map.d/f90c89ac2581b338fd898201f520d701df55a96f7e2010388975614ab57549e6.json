@@ -1,0 +1,10 @@
+{
+  "id": "control-pods-take-optional-priority-class",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-control-priority-knob",
+  "behaviour": "The swarm chart takes an optional priorityClassName on each control component, ledger, controller, hub, api, redis, githubWebhook and hive.join, and renders it as the priorityClassName of that component's pod and of no other. Left empty, the default, it renders nothing, so the chart output stays as it was, and the hive pods, the ordinary worker and the controller's runtime worker pod policy never take it.",
+  "seam": "Each control component's priorityClassName value to the pod spec of its own workload in the swarm chart templates",
+  "tests": [
+    "tests/test_swarm_chart_control_priority.py::test_each_control_pod_spec_renders_only_its_own_optional_priority_class"
+  ]
+}

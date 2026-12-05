@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_order.py:scripts.ci_queue_order.x_assigned:52dae048c9beb4e58050793fb18224cee845bca4e5ad293b9fc4e67eda58b6d4": {
+    "reader": "standards-reader",
+    "reason": "The support filter uses only split element zero. maxsplit=2 and maxsplit=1 always yield the same prefix; additional components are ignored."
+  }
+}
