@@ -10,6 +10,8 @@ import pytest
 
 from scripts import type_env
 
+_WORKERS = "AGENTIHOOKS_TYPE_WORKERS"
+
 
 def _root(tmp_path: Path) -> Path:
     root = tmp_path / "repo"
@@ -321,13 +323,15 @@ def test_main_runs_the_grader_with_the_environment_python_under_its_shared_lock(
         seen.append((command, cwd, env))
         return subprocess.CompletedProcess(command, 3)
 
+    monkeypatch.delenv(_WORKERS, raising=False)
     monkeypatch.setattr(type_env, "environment", lambda given: python if given == root else None)
     monkeypatch.setattr(type_env.subprocess, "run", run)
 
     code = type_env.main(["--grader", str(tmp_path / "gate.py"), "--root", str(root), "--base", "b", "--head", "h"])
 
     assert code == 3
-    assert seen == [([str(python), "-I", str(tmp_path / "gate.py"), "--base", "b", "--head", "h"], root, None)]
+    command = [str(python), "-I", str(tmp_path / "gate.py"), "--base", "b", "--head", "h"]
+    assert seen == [(command, root, {**os.environ, _WORKERS: "4"})]
 
 
 def test_direct_importers_reach_the_grader_as_its_setting_not_its_arguments(
@@ -337,6 +341,7 @@ def test_direct_importers_reach_the_grader_as_its_setting_not_its_arguments(
     python = tmp_path / "home" / "env" / "bin" / "python"
     python.parent.mkdir(parents=True)
     seen: list[tuple[list[str], dict[str, str] | None]] = []
+    monkeypatch.delenv(_WORKERS, raising=False)
     monkeypatch.setattr(type_env, "environment", lambda given: python)
     monkeypatch.setattr(
         type_env.subprocess,
@@ -348,8 +353,45 @@ def test_direct_importers_reach_the_grader_as_its_setting_not_its_arguments(
 
     [(command, env)] = seen
     assert command[3:] == ["--base", "b"]
-    assert env is not None and env[type_env.DIRECT_IMPORTERS] == "1"
-    assert {name: value for name, value in env.items() if name != type_env.DIRECT_IMPORTERS} == dict(os.environ)
+    assert env == {**os.environ, type_env.DIRECT_IMPORTERS: "1", _WORKERS: "4"}
+
+
+def _grader_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: list[str]) -> dict[str, str]:
+    root = _root(tmp_path)
+    python = tmp_path / "home" / "env" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    seen: list[dict[str, str]] = []
+    monkeypatch.setattr(type_env, "environment", lambda given: python)
+    monkeypatch.setattr(
+        type_env.subprocess,
+        "run",
+        lambda command, cwd, env: seen.append(env) or subprocess.CompletedProcess(command, 0),
+    )
+
+    assert type_env.main(["--grader", "g.py", "--root", str(root), *flags]) == 0
+
+    [env] = seen
+    return env
+
+
+@pytest.mark.feature("type-env-worker-floor")
+@pytest.mark.parametrize("flags", [[], ["--direct-importers"]])
+def test_a_worker_count_the_caller_set_reaches_the_grader_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: list[str]
+) -> None:
+    monkeypatch.setenv(_WORKERS, "2")
+
+    assert _grader_env(tmp_path, monkeypatch, flags)[_WORKERS] == "2"
+
+
+@pytest.mark.feature("type-env-worker-floor")
+@pytest.mark.parametrize("flags", [[], ["--direct-importers"]])
+def test_the_grader_checks_four_runs_at_once_when_the_caller_names_no_worker_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: list[str]
+) -> None:
+    monkeypatch.delenv(_WORKERS, raising=False)
+
+    assert _grader_env(tmp_path, monkeypatch, flags).get(_WORKERS) == "4"
 
 
 def test_main_defaults_to_the_current_repository_and_its_gate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
