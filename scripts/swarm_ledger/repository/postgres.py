@@ -570,6 +570,14 @@ class PostgresLedgerRepository(SQLiteLedgerRepository):
     def _reader(self):
         return self.connect()
 
+    def _prepare(self, slug: str) -> Entry:
+        owner = EXPORT.get()
+        if owner is None:
+            return super()._prepare(slug)
+        owner.check()
+        with exporting(Export()):
+            return super()._prepare(slug)
+
     def token(self, slug: str) -> str | None:
         with Database(self.address).read_only() as connection:
             if connection.execute("SELECT to_regclass('ledgers')").fetchone()[0] is None:
