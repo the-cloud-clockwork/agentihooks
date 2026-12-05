@@ -405,6 +405,46 @@ def test_run_logs_a_timed_out_pass_and_goes_on(monkeypatch, capsys):
     assert capsys.readouterr().out == '{"error": "pass timed out after 50s"}\n'
 
 
+@pytest.mark.feature("master-fallback-reboot-hardening")
+def test_run_waits_on_the_local_clock_when_the_redis_wait_fails_and_goes_on(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from redis.exceptions import TimeoutError as ReadTimeout
+
+    from scripts.scheduler import process_timer
+
+    runs: list[list[str]] = []
+    slept: list[float] = []
+    waits = iter([ReadTimeout("Timeout reading from socket"), Done()])
+
+    def run(command: list[str], check: bool, timeout: int) -> None:
+        runs.append(command)
+
+    def wait(delay: int, timeout: int) -> None:
+        raise next(waits)
+
+    monkeypatch.setattr(master_fallback.subprocess, "run", run)
+    monkeypatch.setattr(process_timer, "wait", wait)
+    monkeypatch.setattr(master_fallback.time, "sleep", slept.append)
+
+    with pytest.raises(Done):
+        master_fallback.run({})
+
+    assert runs == [[sys.executable, "-P", "-m", "scripts.swarm.master_fallback", "pass"]] * 2
+    assert slept == [60]
+    assert capsys.readouterr().out == (
+        '{"error": "the wait between passes failed, waiting on the local clock: '
+        'TimeoutError: Timeout reading from socket"}\n'
+    )
+
+
+@pytest.mark.feature("master-fallback-reboot-hardening")
+def test_the_forced_master_up_bound_sits_above_the_launch_ceiling() -> None:
+    from scripts.swarm.runtime import SPAWN_TIMEOUT_S
+
+    assert master_fallback.FORCE_TIMEOUT_S > SPAWN_TIMEOUT_S
+
+
 def test_a_pass_starts_a_master_and_saves_its_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

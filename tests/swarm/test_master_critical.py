@@ -1036,6 +1036,47 @@ def test_the_forced_runner_records_a_launch_that_could_not_run(
     assert capsys.readouterr().out == f"forced master up of swarm sw at 1970-01-01 00:30Z failed: {reason}\n"
 
 
+@pytest.mark.parametrize(
+    "printed, errors",
+    [
+        (b"routing the master\nwaiting for the bind\n", b"slow login\n"),
+        ("routing the master\nwaiting for the bind\n", "slow login\n"),
+    ],
+)
+@pytest.mark.feature("master-fallback-reboot-hardening")
+def test_a_timed_out_forced_runner_prints_the_partial_output_and_keeps_the_timeout_as_reason(
+    store: RedisStore,  # noqa: F811
+    alerts: Alerts,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    printed: bytes | str,
+    errors: bytes | str,
+) -> None:
+    at = critical(store, Forced())
+    reason = "TimeoutExpired: Command '['master']' timed out after 360 seconds"
+
+    def run(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        raise subprocess.TimeoutExpired(["master"], 360, output=printed, stderr=errors)
+
+    monkeypatch.setattr(store_module, "connect", lambda: store)
+    monkeypatch.setattr(
+        master_fallback, "subprocess", SimpleNamespace(run=run, SubprocessError=subprocess.SubprocessError)
+    )
+    monkeypatch.setattr(master_fallback.time, "time", lambda: (at + MINUTE) / 1000)
+
+    master_fallback.forced("sw", at, {})
+
+    [attempt] = master_critical.read(store, "sw")["attempts"]
+    assert (attempt["reason"], attempt["code"]) == (reason, -1)
+    partial, ended = capsys.readouterr().out.splitlines()
+    assert json.loads(partial) == {
+        "swarm": "sw",
+        "forced_at": at,
+        "printed": "routing the master\nwaiting for the bind\nslow login",
+    }
+    assert ended == f"forced master up of swarm sw at 1970-01-01 00:30Z failed: {reason}"
+
+
 @pytest.mark.feature("swarm-master-critical")
 def test_a_forced_runner_refused_the_record_lock_prints_the_refusal_and_leaves_the_start_to_the_retry(
     store: RedisStore,  # noqa: F811

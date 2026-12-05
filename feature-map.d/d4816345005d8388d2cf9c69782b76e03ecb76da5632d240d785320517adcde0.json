@@ -1,0 +1,12 @@
+{
+  "id": "master-fallback-reboot-hardening",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-fallback-reboot-hardening",
+  "behaviour": "After a workstation reboot the master fallback keeps forcing a master back. The forced master up is bounded above the spawn ceiling of the launch it runs, so a slow start that binds inside its own launch ceiling is not killed first. A Redis error in the wait between passes is logged and the loop waits the interval on the local clock and makes its next pass instead of ending. A forced master up that times out logs the output it had already printed, decoded from bytes or text, as one JSON line, while its attempt reason and broadcast still name the timeout.",
+  "seam": "scripts.swarm.master_fallback.run with the pass subprocess, the process timer wait and the local sleep stubbed, scripts.swarm.master_fallback.forced over the Redis store fixture with master up raising a timeout that carries output, and the forced master up bound read against scripts.swarm.runtime.SPAWN_TIMEOUT_S",
+  "tests": [
+    "tests/swarm/test_master_fallback.py::test_run_waits_on_the_local_clock_when_the_redis_wait_fails_and_goes_on",
+    "tests/swarm/test_master_fallback.py::test_the_forced_master_up_bound_sits_above_the_launch_ceiling",
+    "tests/swarm/test_master_critical.py::test_a_timed_out_forced_runner_prints_the_partial_output_and_keeps_the_timeout_as_reason"
+  ]
+}
