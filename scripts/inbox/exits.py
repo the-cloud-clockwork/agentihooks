@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     from types import SimpleNamespace
 
     from scripts.inbox.store import InboxStore, Item
-    from scripts.swarm.store import RedisStore, SwarmConfig
+    from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
 BY = "swarm"
 UNKNOWN_OWNER = "the agent it was sent to is unknown, so no branch was checked"
@@ -18,7 +18,13 @@ LANE_SEAT = re.compile(r"(eng|ci|plan|review)-(\d+)@.+")
 MOVING_SEAT = re.compile(r"((eng|ci|plan|review|expert)-\d+|dispatcher)@.+")
 
 
-def settle(inbox, name, seat, exit_text, worlds=None):
+def settle(
+    inbox: "InboxStore",
+    name: str,
+    seat: str,
+    exit_text: str,
+    worlds: "_WorldPass | None" = None,
+) -> None:
     """seat is where the work goes on, '' when nobody takes it up. A master's mail passes to its successor, or waits
     for one while none is spawned yet. worlds is the sweep's pass, which skips a world whose Redis stops answering."""
     inbox.seats.record_exit(name, seat, exit_text)
@@ -73,7 +79,14 @@ def _settle_taken_seat_mail(inbox: "InboxStore", name: str, exit_text: str, goes
             _settle_taken(inbox, item, held, name, exit_text, goes_on)
 
 
-def _settle_taken(inbox: "InboxStore", item: "Item", held: str, name: str, exit_text: str, goes_on: bool) -> None:
+def _settle_taken(
+    inbox: "InboxStore",
+    item: "Item",
+    held: str,
+    name: str,
+    exit_text: str,
+    goes_on: bool,
+) -> None:
     """Seat mail a gone life took: back to pending for the seat's next occupant when the work goes on, else closed."""
     if goes_on and not _task_continues(inbox, item, held):
         exit_text = f"left its seat and task {item.task}"
@@ -89,18 +102,11 @@ def _settle_taken(inbox: "InboxStore", item: "Item", held: str, name: str, exit_
         inbox.send(BY, notice_address(inbox, item), _told(item, name, exit_text), fyi=True)
 
 
-def _task_continues(inbox: "InboxStore", item, seat: str) -> bool:
+def _task_continues(inbox: "InboxStore", item: "Item", seat: str) -> bool:
     from scripts.swarm.store import RedisStore
 
     occupant = inbox.names.resolve(inbox.seats.occupant(seat).occupant)
-    task = next(
-        (
-            agent.task
-            for agent in RedisStore(inbox.redis).agents(seat.split("@", 1)[1])
-            if agent.name == occupant and agent.seat == seat and agent.state != "finished"
-        ),
-        "",
-    )
+    task = RedisStore(inbox.redis).execution_registry.current_task(seat.split("@", 1)[1], occupant, seat)
     return item.fyi or not item.task or not task or item.task == task
 
 
@@ -146,7 +152,7 @@ def _close_world(inbox: "InboxStore", slug: str) -> None:
                 inbox.withdraw(item.id, BY, f"cancelled: swarm closed; {address} has no further work", address)
 
 
-def notice_address(inbox: "InboxStore", item) -> str:
+def notice_address(inbox: "InboxStore", item: "Item") -> str:
     from scripts.inbox.seats import is_seat, master_of
     from scripts.inbox.store import OPERATOR
     from scripts.swarm.store import RedisStore
@@ -162,39 +168,64 @@ def notice_address(inbox: "InboxStore", item) -> str:
     store = RedisStore(inbox.redis)
     if not store.seats.known_seat(sender):
         return sender
-    if any(agent.name == sender and agent.state != "finished" for agent in store.agents(slug)):
+    if store.execution_registry.current_task(slug, sender) is not None:
         return sender
     return master
 
 
 def sweep(inbox: "InboxStore", slug: str, store: "RedisStore", live_rows: "Callable[[], dict]") -> list[str]:
     """live_rows reads the ledger's tasks at sweep time: a task closed after the tick's own read settles as closed.
-    Returns a line for each world skipped this pass because its Redis timed out or dropped."""
-    seats = store.seats.agent_seats(slug)
-    live = [agent for agent in store.agents(slug) if agent.state != "finished"]
-    active = {agent.name for agent in live}
-    tasks = {row.get("claimed_by"): row for row in live_rows().values()}
-    worlds = _WorldPass(inbox.worlds())
-    settled = _settled_everywhere(worlds)
-    gone = [(name, seat) for name, seat in seats if name not in active and name not in settled]
-    outcomes = store.seats.exits([name for name, _ in gone])
-    pending = gone
-    for _ in range(len(gone)):
-        names = [name for name, _ in pending]
-        quiets = [q for world in list(worlds.up) if (q := worlds.run(world, lambda w: w.quiet(names))) is not None]
+    Returns a line for each world skipped this pass because its Redis timed out or dropped.
+    """
+    from scripts.hive import scope
+
+    with scope.one_pass():
+        worlds = _WorldPass(inbox.worlds())
+        settled = _settled_everywhere(worlds)
+        seats = store.seats.agent_seats(slug, settled)
+        held = store.seats.held_seats(slug)
+        live = [agent for agent in store.agents(slug) if agent.state != "finished"]
+        active = {agent.name for agent in live}
+        tasks = {row.get("claimed_by"): row for row in live_rows().values()}
+        gone = [(name, seat) for name, seat in seats if name not in active and name not in settled]
+        if not gone:
+            candidates = held | {agent.seat for agent in live if agent.seat}
+            quiets = [
+                q
+                for world in list(worlds.up)
+                if (q := worlds.run(world, lambda w: w.quiet(sorted(candidates)))) is not None
+            ]
+            if all(candidates <= quiet for quiet in quiets):
+                return worlds.skipped
+        outcomes = store.seats.exits([name for name, _ in gone])
+        pending = gone
+        quiets = [
+            q
+            for world in list(worlds.up)
+            if gone and (q := worlds.run(world, lambda w: w.quiet([name for name, _ in gone]))) is not None
+        ]
         quiet = set.intersection(*quiets) if quiets else set()
-        due = [(name, seat) for name, seat in pending if not (outcomes[name] and name in quiet)]
-        if not due:
-            break
-        pending = [entry for entry in pending if entry not in due]
-        for name, seat in due:
-            goes_to, exit_text = _gone_exit(seat, tasks.get(name, {}).get("state"), outcomes[name])
-            settle(inbox, name, goes_to, exit_text, worlds)
-    _mark_settled(worlds, [name for name, _ in pending])
-    _move_seat_mail(inbox, worlds, live)
-    for world in list(worlds.up):
-        worlds.run(world, lambda w: _settle_world_seats(w, slug, store, seats, live, active))
-    return worlds.skipped
+        for _ in range(len(gone)):
+            due = [(name, seat) for name, seat in pending if not (outcomes[name] and name in quiet)]
+            if not due:
+                break
+            pending = [entry for entry in pending if entry not in due]
+            for name, seat in due:
+                goes_to, exit_text = _gone_exit(seat, tasks.get(name, {}).get("state"), outcomes[name])
+                settle(inbox, name, goes_to, exit_text, worlds)
+            quiets = [
+                q
+                for world in list(worlds.up)
+                if pending
+                and (q := worlds.run(world, lambda w: {name for name, _ in pending if not w.open_items(name)}))
+                is not None
+            ]
+            quiet = set.intersection(*quiets) if quiets else set()
+        _mark_settled(worlds, [name for name, _ in pending])
+        _move_seat_mail(inbox, worlds, live)
+        for world in list(worlds.up):
+            worlds.run(world, lambda w: _settle_world_seats(w, slug, store, held, live, active))
+        return worlds.skipped
 
 
 def _settled_everywhere(worlds: "_WorldPass") -> set[str]:
@@ -209,17 +240,16 @@ def _mark_settled(worlds: "_WorldPass", names: list[str]) -> None:
         worlds.run(world, lambda w: w.mark_exits_settled(names))
 
 
-def _move_seat_mail(inbox: "InboxStore", worlds: "_WorldPass", live: list) -> None:
+def _move_seat_mail(inbox: "InboxStore", worlds: "_WorldPass", live: "list[AgentRecord]") -> None:
     """A lane or dispatcher seat's open mail follows its live occupant into the world of the host it runs on; a master
-    seat's mail stays with the master pool of its world."""
+    seat's mail stays with the master pool of its world.
+    """
     by_world = {world.world: world for world in worlds.up}
-    moves = [
-        (agent, by_world[home])
-        for agent in live
-        if MOVING_SEAT.fullmatch(agent.seat)
-        and inbox.seats.occupant(agent.seat).occupant == agent.name
-        and (home := inbox.home(agent.seat)) in by_world
-    ]
+    moving = [agent for agent in live if MOVING_SEAT.fullmatch(agent.seat)]
+    occupants = inbox.seats.occupants(agent.seat for agent in moving)
+    current = [agent for agent in moving if occupants[agent.seat].occupant == agent.name]
+    homes = inbox.homes([agent.seat for agent in current], occupants)
+    moves = [(agent, by_world[homes[agent.seat]]) for agent in current if homes[agent.seat] in by_world]
     for world in list(worlds.up):
         candidates = [(agent, home) for agent, home in moves if world is not home and home in worlds.up]
         if candidates:
@@ -267,12 +297,12 @@ class _WorldPass:
 
 
 def _settle_world_seats(
-    inbox: "InboxStore", slug: str, store: "RedisStore", seats: list, live: list, active: set
+    inbox: "InboxStore", slug: str, store: "RedisStore", held: set[str], live: "list[AgentRecord]", active: set[str]
 ) -> None:
-    _settle_seat_notices(inbox, {seat for _, seat in seats if seat}, active)
-    _settle_peer_mail(inbox, slug, store, active)
+    _settle_seat_notices(inbox, held, active)
+    _settle_peer_mail(inbox, slug, store, active, live)
     if slug in store.slugs():
-        empty = {seat for _, seat in seats} - {agent.seat for agent in live}
+        empty = held - {agent.seat for agent in live}
         _settle_unfillable(inbox, store.config(slug), empty)
 
 
@@ -319,10 +349,13 @@ def _settle_left_behind(inbox: "InboxStore", item, seat: str, active: set) -> No
         _settle_taken(inbox, item, seat, taker, outcome["reason"], bool(outcome["seat"]))
 
 
-def _settle_peer_mail(inbox: "InboxStore", slug: str, store: "RedisStore", active: set) -> None:
+def _settle_peer_mail(
+    inbox: "InboxStore", slug: str, store: "RedisStore", active: set[str], agents: "list[AgentRecord] | None" = None
+) -> None:
     from scripts.inbox.store import CLOSED
 
-    candidates = [agent for agent in store.agents(slug) if agent.name in active and agent.seat]
+    rows = agents if agents is not None else store.agents(slug)
+    candidates = [agent for agent in rows if agent.name in active and agent.seat]
     quiet = inbox.quiet([agent.seat for agent in candidates]) if candidates else set()
     for agent in candidates:
         if agent.seat in quiet:

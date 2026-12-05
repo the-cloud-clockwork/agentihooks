@@ -6631,11 +6631,19 @@
     {
       "id": "swarm-handoff-binding",
       "origin": "inventory",
-      "behaviour": "The tick records binding when the successor attaches to the seat, separate from continuity.",
+      "behaviour": "The tick records binding when the successor attaches to the seat, separate from continuity. A binding whose state and session stay the same is not rewritten, so an absent binding keeps its first stamp.",
       "seam": "scripts.handoff.transfers binding records",
       "tests": [
         "tests/handoff/test_transfers.py::test_tick_binds_a_successor_without_claiming_continuity",
-        "tests/handoff/test_transfers.py::test_binding_is_stamped_when_the_successor_attaches_not_at_tick_start"
+        "tests/handoff/test_transfers.py::test_binding_is_stamped_when_the_successor_attaches_not_at_tick_start",
+        "tests/handoff/test_transfers_batch.py::test_one_pass_gives_each_kind_of_transfer_row_the_binding_it_gets_today",
+        "tests/handoff/test_transfers_batch.py::test_the_bulk_seat_read_gives_each_seat_what_its_single_read_gives",
+        "tests/handoff/test_transfers_batch.py::test_the_scanned_transfer_list_equals_the_single_read_past_one_scan_page",
+        "tests/handoff/test_transfers_batch.py::test_a_seat_taken_after_the_pass_read_it_leaves_its_transfer_unbound",
+        "tests/handoff/test_transfers_batch.py::test_a_seat_taken_while_its_binding_is_written_refuses_the_write",
+        "tests/handoff/test_transfers_batch.py::test_an_absent_binding_that_stays_absent_keeps_its_first_stamp",
+        "tests/handoff/test_transfers_batch.py::test_a_confirmation_written_after_the_pass_read_its_row_survives_the_binding_write",
+        "tests/tick/steps/test_handoff_transfers.py::test_handoff_transfers"
       ]
     },
     {
@@ -6644,7 +6652,8 @@
       "behaviour": "A hive successor binds live only while its hive report lists its execution at its generation and its name among the hive's live names.",
       "seam": "scripts.handoff.transfers.observe",
       "tests": [
-        "tests/handoff/test_transfers.py::test_a_hive_successor_is_bound_by_its_hive_execution_report"
+        "tests/handoff/test_transfers.py::test_a_hive_successor_is_bound_by_its_hive_execution_report",
+        "tests/handoff/test_transfers_batch.py::test_unchanged_rows_add_no_round_trips_and_the_hash_adds_one_per_scan_page"
       ]
     },
     {
@@ -18193,6 +18202,26 @@
       "tests": [
         "tests/test_ci_mutation_fixture_candidates.py::test_shared_fixture_candidates_are_checked_once_without_losing_inputs",
         "tests/test_ci_mutation_fixture_candidates.py::test_a_shared_candidate_never_hides_later_new_fixture_inputs"
+      ]
+    },
+    {
+      "id": "exits-sweep-batch-home",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-exits-sweep-batch-home",
+      "behaviour": "An exits sweep reuses one agent snapshot and batches occupants and inbox homes in fixed read rounds while preserving home fallbacks and same sweep successor mail settlement.",
+      "seam": "scripts.inbox.exits.sweep, InboxStore.homes, InboxStore.receiver_task, SeatRegistry.occupants and ExecutionRegistry.current_task",
+      "tests": [
+        "tests/inbox/test_exits_batch.py::test_scalar_home_fallbacks_preserve_the_current_routing",
+        "tests/inbox/test_exits_batch.py::test_batch_homes_and_occupants_match_scalar_reads",
+        "tests/inbox/test_exits_batch.py::test_batch_homes_without_joined_members_stay_on_the_controller",
+        "tests/inbox/test_exits_batch.py::test_quiet_sweep_round_trips_do_not_grow_with_live_agents",
+        "tests/inbox/test_exits_batch.py::test_sweep_reads_agents_once_across_worlds_and_task_settlement",
+        "tests/inbox/test_exits_batch.py::test_forwarded_mail_crosses_quiet_gone_successors_in_one_sweep",
+        "tests/tick/steps/test_exits_sweep.py::test_exits_sweep",
+        "tests/inbox/test_exits_batch.py::test_settled_taken_seat_mail_reuses_the_sweep_agents",
+        "tests/inbox/test_exits_batch.py::test_occupant_replacement_keeps_task_decisions_current",
+        "tests/inbox/test_exits_batch.py::test_nonquiet_sweep_read_round_trips_do_not_grow_with_live_agents",
+        "tests/inbox/test_exits_batch.py::test_current_task_preserves_active_projection_identity"
       ]
     }
   ],

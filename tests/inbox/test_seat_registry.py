@@ -123,6 +123,47 @@ def test_a_legacy_name_whose_pointer_is_gone_leaves_the_listing(seats: SeatRegis
     assert seats.agent_seats("rig") == [("rig-eng-1", "eng-1@rig")]
 
 
+@pytest.mark.feature("exits-sweep-unsettled-records")
+def test_agent_seats_leave_out_matches_the_full_read_and_held_seats_its_seat_set(seats: SeatRegistry) -> None:
+    from scripts.swarm.naming import NameRegistry
+
+    names = NameRegistry(seats.redis)
+    names.mint_code("rig", "rig", "/repo")
+    eng = [names.next("rig", "eng", at=n) for n in range(1, 5)]
+    ci, master = names.next("rig", "ci", at=5), names.next("rig", "master", at=6)
+    seats.occupy("eng-1@rig", eng[0], at=1)
+    seats.occupy("eng-2@rig", eng[1], at=2)
+    seats.occupy("eng-5@rig", eng[1], at=3)
+    seats.occupy("ci-1@rig", ci, at=4)
+    seats.occupy("master@rig", master, at=5)
+    seats.occupy("eng-3@rig", "rig-eng-9", at=6)
+    seats.occupy("eng-4@rig", "rig-eng-7", at=7)
+    names.alias("rig-eng-7", eng[2])
+    seats.occupy("eng-4@rig", eng[2], at=8)
+    names.retire(eng[0], at=9)
+    full = seats.agent_seats("rig")
+    assert {seat for _, seat in full} == {"eng-1@rig", "eng-3@rig", "eng-4@rig", "eng-5@rig", "ci-1@rig", "master@rig"}
+    for leave_out in (set(), {eng[0]}, {"rig-eng-9", ci}, {"rig-eng-7", eng[3]}, {name for name, _ in full}):
+        assert seats.agent_seats("rig", leave_out) == [pair for pair in full if pair[0] not in leave_out]
+    assert seats.held_seats("rig") == {seat for _, seat in full}
+    assert seats.held_seats("nobody") == set()
+
+
+@pytest.mark.feature("exits-sweep-unsettled-records")
+def test_agent_seats_skips_a_listed_name_without_a_record(seats: SeatRegistry) -> None:
+    from scripts.swarm.naming import NameRegistry
+
+    names = NameRegistry(seats.redis)
+    code = names.mint_code("rig", "rig", "/repo")
+    minted = names.next("rig", "eng", at=1)
+    lost = f"engineer@{code}-0009"
+    seats.redis.rpush(NameRegistry.key("names", code), lost)
+    seats.occupy("eng-1@rig", minted, at=1)
+    seats.occupy("eng-2@rig", lost, at=2)
+    assert seats.agent_seats("rig") == [(minted, "eng-1@rig")]
+    assert seats.agent_seats("rig", {minted}) == []
+
+
 def test_exits_reads_every_recorded_exit_at_once(seats, monkeypatch):
     seats.record_exit("rig-eng-1", "eng-1@rig", "exited")
     mget = seats.redis.mget

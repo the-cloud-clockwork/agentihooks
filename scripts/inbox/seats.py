@@ -8,6 +8,7 @@ Each swarm keeps one culture text that every occupant of every seat reads.
 import json
 import os
 import re
+from collections.abc import Iterable, Set
 from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
@@ -101,6 +102,15 @@ class SeatRegistry:
     def occupant(self, address):
         return _occupancy(self.redis.hgetall(self.key(address)))
 
+    def occupants(self, addresses: Iterable[str]) -> dict[str, Occupancy]:
+        """The occupancy of each seat address, all read in one pipelined round trip."""
+        wanted = list(dict.fromkeys(addresses))
+        with self.redis.pipeline() as pipe:
+            for address in wanted:
+                pipe.hgetall(self.key(address))
+            replies = iter(pipe.execute())
+        return {address: _occupancy(next(replies)) for address in wanted}
+
     def seat_of(self, name: str, reader: Any = None) -> str:
         reader = reader if reader is not None else self.redis
         name = naming.NameRegistry(self.redis).resolve(name, reader)
@@ -121,13 +131,20 @@ class SeatRegistry:
         """Every agent the swarm seated: its registered names, and names from before the registry."""
         return [name for name, _ in self.agent_seats(slug)]
 
-    def agent_seats(self, slug: str) -> list[tuple[str, str]]:
-        old = self._legacy_names(slug)
-        named = [row["name"] for row in naming.NameRegistry(self.redis).names(slug)]
+    def agent_seats(self, slug: str, leave_out: Set[str] = frozenset()) -> list[tuple[str, str]]:
+        """Each agent name of the swarm that holds a seat pointer, with that seat; a name in leave_out is dropped
+        before its alias, record or pointer is read."""
+        old = [name for name in self._legacy_names(slug) if name not in leave_out]
+        named = [row["name"] for row in naming.NameRegistry(self.redis).names(slug, leave_out) if row]
         seats = self._known_seats(old + named)
         legacy = [(name, seat) for name, seat in zip(old, seats[: len(old)]) if seat]
         seated = [(name, seat) for name, seat in zip(named, seats[len(old) :]) if seat]
         return legacy + seated
+
+    def held_seats(self, slug: str) -> set[str]:
+        """Every seat a name of the swarm points to, read from the pointers alone: no alias or record is read."""
+        names = [*self._legacy_names(slug), *naming.NameRegistry(self.redis).minted(slug)]
+        return {seat for seat in self._known_seats(names) if seat}
 
     def _legacy_names(self, slug: str) -> list[str]:
         """The swarm's names from before the registry: scanned from the keyspace once, then kept in a set that

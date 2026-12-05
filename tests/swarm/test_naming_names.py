@@ -1,4 +1,5 @@
 import json
+from typing import Any
 
 import pytest
 
@@ -184,6 +185,34 @@ def test_legacy_name_records_are_read_in_plain_pipelines(client, names, monkeypa
     monkeypatch.setattr(client, "pipeline", lambda **kwargs: opened.append(kwargs) or real(**kwargs))
     assert [row["name"] for row in names.names("sw")] == ["engineer@abcdef-0001"]
     assert opened.count({"transaction": False}) == 1
+
+
+@pytest.mark.feature("exits-sweep-unsettled-records")
+def test_names_leave_a_name_out_before_its_record_is_read_and_minted_reads_no_record(
+    client: Any, names: naming.NameRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    listed = [f"engineer@abcdef-000{n}" for n in (1, 2)]
+    for n, old in enumerate(listed, 1):
+        client.hset(_legacy("name", old), mapping=_record("engineer", n, n))
+        client.rpush(_legacy("names", "abcdef"), old)
+    late = [names.next("sw", "eng", at=10 + n) for n in range(3)]
+    client.rpush(_legacy("names", "abcdef"), "engineer@abcdef-0009")
+    names.alias("engineer@abcdef-0009", late[1])
+    full = names.names("sw")
+    asked, get_many = [], names.names_state.get_many
+    monkeypatch.setattr(
+        names.names_state,
+        "get_many",
+        lambda kind, parts, legacy: asked.extend((kind, part) for part in parts) or get_many(kind, parts, legacy),
+    )
+    left = {listed[0], late[1], late[2]}
+    assert names.names("sw", left) == [row for row in full if row["name"] not in left]
+    assert [part for _, part in asked] and not {("alias", name) for name in left} & set(asked)
+    assert not {("name", name) for name in left} & set(asked)
+    asked.clear()
+    assert names.minted("sw") == [*listed, "engineer@abcdef-0009", late[2]]
+    assert names.minted("missing") == []
+    assert asked == []
 
 
 def test_successor_skips_missing_and_retired_names_and_stops_at_the_last_spawned(client, names):

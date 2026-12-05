@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import threading
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, replace
@@ -49,6 +50,11 @@ def records_of(doc: dict) -> list[AgentRecord]:
         for row in doc[section].values():
             rows.setdefault(row["execution_id"], _record(row))
     return sorted(rows.values(), key=lambda a: (a.seat, a.generation))
+
+
+def hive_of(row: Any) -> str:
+    hive = cast(dict[str, Any], row.value).get("hive") if row is not None else None
+    return hive if isinstance(hive, str) else ""
 
 
 def occupants_of(doc: dict) -> dict[str, AgentRecord]:
@@ -159,8 +165,7 @@ class ExecutionRegistry:
         port = fencing.records(self.store, slug)
         head = port.record(slug, "by-name", name)
         row = port.record(slug, "executions", cast(str, head.value)) if head is not None else None
-        hive = cast(dict[str, Any], row.value).get("hive") if row is not None else None
-        return hive if isinstance(hive, str) else ""
+        return hive_of(row)
 
     def agents(self, slug: str) -> list[AgentRecord]:
         projections, desired = self.store.projections(slug)
@@ -181,6 +186,15 @@ class ExecutionRegistry:
             row["desired_route_kind"] = desired.get(name) or heads.get(name, {}).get("desired_route_kind", "")
             result.append(_record(row))
         return result
+
+    def current_task(self, slug: str, name: str, seat: str | None = None) -> str | None:
+        raw = cast(Any, self.store).redis.hget(self.store.key(slug, "agents"), name)
+        if raw is None:
+            return None
+        agent = _record(json.loads(raw))
+        if agent.name != name or agent.state == "finished" or (seat is not None and agent.seat != seat):
+            return None
+        return agent.task
 
     def put(self, slug: str, agent: AgentRecord) -> None:
         managed = _has_identity(agent) or self.managed(slug, agent.name)

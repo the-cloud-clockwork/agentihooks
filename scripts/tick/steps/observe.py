@@ -398,7 +398,7 @@ STEPS = (
     CallStep("recover master", "observe", partial(_run, step_recover_master), CONFIGURED, CONFIG),
     CallStep("ledger state", "observe", partial(_run, step_ledger_state), writes=pass_domains("doc", "rows")),
     CallStep("automated cleanup", "observe", partial(_run, step_automated_cleanup), frozenset({"ledger state"}), ROWS),
-    CallStep("exits sweep", "observe", partial(_run, step_exits_sweep)),
+    CallStep("exits sweep", "observe", partial(_run, step_exits_sweep), feature="exits-sweep-batch-home"),
     CallStep("master start watch", "observe", partial(_run, step_master_start_watch), CONFIGURED, CONFIG),
     CallStep("launch checks", "observe", partial(_run, step_launch_checks), LISTED, pass_domains("rows", "doc")),
     CallStep("track outages", "observe", partial(_run, step_track_outages), LISTED, ROWS),

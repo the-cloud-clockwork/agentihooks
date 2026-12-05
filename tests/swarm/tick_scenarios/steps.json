@@ -9,6 +9,9 @@
   "doc items map": [
    "running"
   ],
+  "exits sweep": [
+   "running"
+  ],
   "expert seats": [
    "running"
   ],
@@ -17,6 +20,9 @@
    "interval-slow"
   ],
   "focus unclaimed": [
+   "running"
+  ],
+  "handoff transfers": [
    "running"
   ],
   "hive drain notice": [
@@ -59,6 +65,9 @@
   "seat alarm": [
    "running"
   ],
+  "session models": [
+   "running"
+  ],
   "status publish": [
    "running"
   ],
@@ -95,12 +104,10 @@
   "done recheck",
   "drained resume",
   "execution reconcile",
-  "exits sweep",
   "failed panes",
   "findings pass",
   "fleet red notice",
   "grouping release",
-  "handoff transfers",
   "health findings",
   "heartbeat",
   "hive ledger",
@@ -149,7 +156,6 @@
   "release alert",
   "retire idle master",
   "run window",
-  "session models",
   "settle",
   "size pass",
   "sleeping",
