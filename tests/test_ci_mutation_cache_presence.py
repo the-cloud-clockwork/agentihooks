@@ -65,6 +65,8 @@ def test_inline_cache_save_requires_fresh_records(plan_steps: list[dict[str, Any
     probe = next(step for step in plan_steps if step.get("name") == "Keep only the test stats the parts wrote")
     eligibility = "steps.collect.outputs.collected == 'true' && steps.plan.outputs.stats_parts == '[0]'"
     assert probe.get("id") == "fresh-stats"
+    assert probe.get("shell") == "bash"
+    assert probe.get("timeout-minutes") == 1
     assert probe["if"] == "steps.collect.outputs.collected == 'true'"
     assert save["if"] == f"{eligibility} && steps.fresh-stats.outputs.found == 'true'"
     assert "hashFiles" not in save["if"]

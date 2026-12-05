@@ -1560,7 +1560,10 @@ def test_measured_stats_trace_every_covered_source_in_one_walk(tmp_path, monkeyp
 
 
 @pytest.mark.feature("mutation-stats-single-parse")
-def test_a_measured_record_parses_each_closure_source_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("route", ["measured", "loaded", "resource"])
+def test_a_measured_record_parses_each_closure_source_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: str
+) -> None:
     from typing import Any
 
     from scripts.ci_mutation import stats_cache
@@ -1571,6 +1574,8 @@ def test_a_measured_record_parses_each_closure_source_once(tmp_path: Path, monke
         "scripts/helper.py": "from scripts.scan import names\n",
         "tests/test_measured.py": "def test_names():\n    assert True\n",
     }
+    if route == "loaded":
+        sources["tests/test_measured.py"] = "import importlib\nimport sys\nimportlib.import_module(sys.argv[0])\n"
     _repository(root, {**sources, "data/a.json": "{}\n"})
     node = "tests/test_measured.py::test_names"
     parsed: Counter[str] = Counter()
@@ -1590,13 +1595,22 @@ def test_a_measured_record_parses_each_closure_source_once(tmp_path: Path, monke
     def collect(chosen: list[str]) -> list[dict[str, object]]:
         calls.append(chosen)
         return [
-            {"status": 0, "tests": {}, "durations": {node: 1}, "cpu": 1, "dependencies": {node: ["scripts/helper.py"]}}
+            {
+                "status": 0,
+                "tests": {},
+                "durations": {node: 1},
+                "cpu": 1,
+                "dependencies": {node: ["scripts/helper.py"] if route == "measured" else []},
+                "files": chosen,
+                "modules": [*chosen, "scripts/helper.py"],
+            }
         ]
 
     cache = tmp_path / "cache"
     for _ in range(2):
         parsed.clear()
-        stats_cache.collect_cached_stats(root, cache, {}, ["tests/test_measured.py"], [], collect)
+        changes = {"scripts/helper.py": [1]} if route == "resource" else {}
+        stats_cache.collect_cached_stats(root, cache, changes, ["tests/test_measured.py"], [], collect)
         assert {path: parsed[text] for path, text in sources.items()} == dict.fromkeys(sources, 1)
     assert calls == [["tests/test_measured.py"]]
 
@@ -1642,6 +1656,25 @@ def test_runtime_loaded_package_scanners_keep_relative_package_discovery(tmp_pat
     subprocess.run(["git", "add", "--", "plugins/nested/second.py"], cwd=root, check=True)
     collect_cached_stats(root, cache, {}, [path], [], collect)
     assert calls == [[path], [path]]
+
+
+@pytest.mark.feature("mutation-stats-single-parse")
+def test_plugin_discovery_digest_is_independent_of_the_first_walk(tmp_path: Path) -> None:
+    from scripts.ci_mutation.stats_cache import StatsInputs
+
+    path = "tests/test_plugins.py"
+    (tmp_path / "tests").mkdir()
+    (tmp_path / path).write_text(
+        "import pkgutil\npytest_plugins = ['plugins']\nlist(pkgutil.iter_modules(package.__path__))\n"
+    )
+    modules = {"tests.test_plugins": path}
+    resources = {"plugins/": {"plugins/a.py"}, "elsewhere/": {"elsewhere/a.py"}}
+    warm = StatsInputs(tmp_path, modules, resources, {})
+    cold = StatsInputs(tmp_path, modules, resources, {})
+    inputs = warm.for_test(path, [])
+
+    assert warm.discovery(inputs) == cold.discovery(inputs)
+    assert cold.discovered[path] == warm.discovered[path] == {"plugins/a.py"}
 
 
 def _walked_lists(walked: list[str | list[str]]) -> list[list[str]]:
