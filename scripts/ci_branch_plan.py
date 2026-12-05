@@ -308,6 +308,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
+    if (left := rate_limit.shared_left()) is not None:
+        args.wait_seconds = max(0, min(args.wait_seconds, int(left)))
     try:
         chosen = branch_plan(args)
     except UNUSABLE as error:
