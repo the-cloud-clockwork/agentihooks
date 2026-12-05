@@ -187,12 +187,15 @@ def test_a_seat_taken_while_its_binding_is_written_refuses_the_write(
 
 
 def _quiet_rows(store: RedisStore, numbers: range) -> None:
-    """Rows a pass leaves as they are once settled: local and hive successors gone absent, and superseded seats."""
+    """Rows a pass leaves as they are once settled: local and hive successors gone absent, superseded seats, and seats
+    their successor holds at a later generation than it attached at."""
     for number in numbers:
         _handed(store, f"local{number}")
         _handed(store, f"hive{number}", execution_id=f"x{number}", **HIVE)
         _handed(store, f"superseded{number}")
         store.seats.occupy(f"eng-superseded{number}@sw", f"sw-third{number}", 3)
+        _handed(store, f"stale{number}")
+        store.seats.occupy(f"eng-stale{number}@sw", f"sw-new-stale{number}", 3)
 
 
 def _settled_pass_trips(store: RedisStore, trips: list[tuple[Any, ...]]) -> list[tuple[Any, ...]]:
