@@ -205,6 +205,18 @@ def test_default_cache_is_one_file_in_an_existing_user_cache_folder(
 
 
 @pytest.mark.feature("prepush-import-parse-cache")
+def test_selection_without_a_cache_override_caches_only_inside_the_isolated_home(tmp_path: Path) -> None:
+    head = tmp_path / "head"
+    (head / "hooks").mkdir(parents=True)
+    (head / "hooks/lib.py").write_text("")
+    (head / "hooks/user.py").write_text("from .lib import size\n")
+    cache = Path.home() / ".cache"
+    assert os.environ.get("XDG_CACHE_HOME") == str(cache)
+    assert type_gate.importers(head, type_gate.sources(head), {"hooks.lib"}) == {"hooks/user.py"}
+    assert (cache / "agentihooks/type-imports/imports.json").is_file()
+
+
+@pytest.mark.feature("prepush-import-parse-cache")
 def test_cache_writes_stay_inside_the_cache_folder(
     tree: Path, tmp_path: Path, parsed: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
