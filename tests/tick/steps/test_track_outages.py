@@ -1,0 +1,211 @@
+"""The track outages tick step records outage recovery for owners from one fixed set of Redis reads per pass."""
+
+import json
+from dataclasses import replace
+from importlib import import_module
+from pathlib import Path
+from typing import Any
+
+import fakeredis
+import pytest
+
+from scripts.hive import auth, scope
+from scripts.swarm import fencing, idle, outage, resume
+from scripts.swarm.naming import NameRegistry
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from scripts.tick import registry as tick_registry
+from tests.helpers.seat import seat_owner
+from tests.swarm.test_outage_resume import RecoveringRuntime, rows_of
+from tests.swarm.test_tick import tasks
+
+MINUTE = 60_000
+NOW = 10 * MINUTE
+OUTAGE = [["provider", MINUTE]]
+ROUND_TRIPS = 10
+
+
+@pytest.fixture(autouse=True)
+def outage_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keeps outage records in the test folder and reads hive placements as the controller does."""
+    monkeypatch.setattr(outage, "HOME", tmp_path)
+    monkeypatch.delenv("AGENTIHOOKS_HIVE_ID", raising=False)
+    monkeypatch.setenv("SWARM_HOST_PROJECTION_ENABLED", "true")
+
+
+def _swarm() -> RedisStore:
+    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
+    return store
+
+
+def _owners(store: RedisStore, count: int) -> tuple[Any, RecoveringRuntime, list[AgentRecord]]:
+    """Seats ``count`` working owners on t1 onward, each idle in a live pane, ordered by task."""
+    store.update("sw", max_eng=count)
+    ledger = tasks(*((f"t{index}", "eng") for index in range(1, count + 1)))
+    runtime = RecoveringRuntime()
+    for index in range(1, count + 1):
+        seat_owner(store, ledger, runtime, f"t{index}", 1_000, conversation_id=f"conversation-{index}")
+    store.update("sw", state="paused")
+    found = sorted(
+        (agent for agent in store.agents("sw") if agent.lane == "eng"), key=lambda agent: int(agent.task[1:])
+    )
+    for agent in found:
+        runtime.statuses[agent.name] = idle.IDLE
+    return ledger, runtime, found
+
+
+def _join(store: RedisStore, member: str, agents: list[AgentRecord]) -> None:
+    store.redis.hset(f"{auth.PREFIX}:member:{member}", mapping={"name": member, "ledger": "digest"})
+    store.redis.sadd(auth.INDEX, member)
+    for agent in agents:
+        store.redis.hset(store.key("sw", "hosts"), agent.name, member)
+
+
+def _record(agent: AgentRecord, generation: int, state: str) -> dict[str, Any]:
+    identity = [agent.task, agent.seat, agent.execution_id, agent.generation, generation]
+    return {"identity": identity, "episodes": OUTAGE, "attempts": 0, "state": state, "last_at": 0}
+
+
+def _authority(agent: AgentRecord) -> dict[str, Any]:
+    return {
+        "state": "active",
+        "holder": agent.name,
+        "execution_id": agent.execution_id,
+        "execution_generation": agent.generation,
+        "generation": 1,
+        "lease_deadline_ms": 20 * MINUTE,
+    }
+
+
+def _keyspace(redis: Any) -> dict[str, Any]:
+    readers = {
+        "string": redis.get,
+        "hash": redis.hgetall,
+        "set": lambda key: sorted(redis.smembers(key)),
+        "list": lambda key: redis.lrange(key, 0, -1),
+        "zset": lambda key: redis.zrange(key, 0, -1, withscores=True),
+        "stream": redis.xrange,
+    }
+    return {key: readers[redis.type(key)](key) for key in sorted(redis.keys("*"))}
+
+
+def _fixed_state(store: RedisStore, ended: bool) -> tuple[RecoveringRuntime, dict[str, Any], dict[str, Any]]:
+    """Six owners covering every recovery outcome, the pass rows, and the recovery records the pass must leave.
+
+    The first owner runs on a joined hive and beat working after the outage; the second beat idle late through its
+    old name; the third restarted after the outage with a pending record; the fourth finished its task with a stale
+    record; the fifth holds its claim in the fencing claims section; the sixth works in its pane."""
+    ledger, runtime, agents = _owners(store, 6)
+    placed, renamed, restarted, finished, fenced, working = agents
+    _join(store, "m1", [placed])
+    idle.beat(store.redis, "sw", placed.name, idle.WORKING, NOW)
+    store.redis.set(NameRegistry.key("alias", "legacy-owner"), renamed.name)
+    idle.beat(store.redis, "sw", "legacy-owner", idle.IDLE, 9 * MINUTE + MINUTE // 2)
+    store.put_agent("sw", replace(restarted, launched_at=NOW))
+    restarted = next(agent for agent in store.agents("sw") if agent.name == restarted.name)
+    fencing.write(store, "sw", lambda doc: doc["claims"].update({fenced.task: _authority(fenced)}))
+    runtime.statuses[working.name] = idle.WORKING
+    outage.observe("sw", "provider", ["provider unavailable"], MINUTE)
+    if ended:
+        outage.observe("sw", "provider", [], 9 * MINUTE)
+    rows = rows_of(ledger)
+    rows[finished.task]["done"] = True
+    pending = _record(restarted, 0, "pending")
+    key = store.key("sw", resume.RECOVERY)
+    store.redis.hset(key, restarted.name, json.dumps(pending))
+    store.redis.hset(key, finished.name, json.dumps(_record(finished, 0, "pending")))
+    expected = (
+        {
+            restarted.name: {**pending, "state": "done"},
+            fenced.name: _record(fenced, 1, "pending"),
+            working.name: _record(working, 0, "done"),
+        }
+        if ended
+        else {
+            renamed.name: _record(renamed, 0, "pending"),
+            restarted.name: pending,
+            fenced.name: _record(fenced, 1, "pending"),
+        }
+    )
+    return runtime, rows, expected
+
+
+def _counted(redis: Any, monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """Every Redis round trip of ``redis`` from now on: one entry per command and one per pipeline execution."""
+    issued: list[Any] = []
+    direct = redis.execute_command
+    opened = redis.pipeline
+
+    def command(*args: Any, **options: Any) -> Any:
+        issued.append(args[0])
+        return direct(*args, **options)
+
+    def pipeline(*args: Any, **options: Any) -> Any:
+        pipe = opened(*args, **options)
+        run = pipe.execute
+
+        def execute(*inner: Any, **more: Any) -> Any:
+            issued.append([entry[0][0] for entry in pipe.command_stack])
+            return run(*inner, **more)
+
+        monkeypatch.setattr(pipe, "execute", execute)
+        return pipe
+
+    monkeypatch.setattr(redis, "execute_command", command)
+    monkeypatch.setattr(redis, "pipeline", pipeline)
+    return issued
+
+
+def _unchanged_pass(count: int, monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """The round trips of a pass over ``count`` hive placed owners whose recovery records the pass leaves as they are."""
+    store = _swarm()
+    ledger, runtime, agents = _owners(store, count)
+    _join(store, "m1", agents)
+    rows = rows_of(ledger)
+    with scope.one_pass():
+        resume.track_outages("sw", store, runtime, rows, NOW)
+        recorded = store.redis.hgetall(store.key("sw", resume.RECOVERY))
+        assert sorted(recorded) == sorted(agent.name for agent in agents)
+        with monkeypatch.context() as counting:
+            issued = _counted(store.redis, counting)
+            resume.track_outages("sw", store, runtime, rows, NOW)
+    assert store.redis.hgetall(store.key("sw", resume.RECOVERY)) == recorded
+    return issued
+
+
+@pytest.mark.feature("swarm-tick-observe-track-outages")
+def test_track_outages() -> None:
+    """The track outages step runs in the observe group on the listed agents and the pass rows."""
+    observe = import_module("scripts.tick.steps.observe")
+    found = {step.name: step for step in tick_registry.steps()}["track outages"]
+    assert (found.group, found.needs, found.reads) == ("observe", observe.LISTED, observe.ROWS)
+
+
+@pytest.mark.feature("swarm-tick-observe-track-outages")
+@pytest.mark.parametrize("ended", [True, False], ids=["closed outage", "open outage"])
+def test_a_pass_writes_only_the_recovery_records_its_owners_need(ended: bool) -> None:
+    """Over a fixed Redis state the pass changes no key but the recovery hash, which ends as the outcomes require."""
+    store = _swarm()
+    runtime, rows, expected = _fixed_state(store, ended)
+    key = store.key("sw", resume.RECOVERY)
+    before = _keyspace(store.redis)
+    before.pop(key)
+
+    resume.track_outages("sw", store, runtime, rows, NOW)
+
+    after = _keyspace(store.redis)
+    recorded = after.pop(key, {})
+    assert after == before
+    assert {name: json.loads(raw) for name, raw in recorded.items()} == expected
+
+
+@pytest.mark.feature("swarm-tick-observe-track-outages")
+def test_unchanged_owners_take_the_same_round_trips_however_many_work(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A pass over owners with no changed outage episode makes a fixed few Redis round trips at any owner count."""
+    outage.observe("sw", "provider", ["provider unavailable"], MINUTE)
+    outage.observe("sw", "provider", [], 9 * MINUTE)
+    few = _unchanged_pass(2, monkeypatch)
+    many = _unchanged_pass(8, monkeypatch)
+
+    assert len(few) == len(many), (few, many)
+    assert len(many) <= ROUND_TRIPS, many
