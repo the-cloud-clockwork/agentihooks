@@ -27,6 +27,8 @@
     "tests/drills/test_work_ledger.py::test_live_execution_registry_loss_is_not_hidden_by_start_history",
     "tests/drills/test_work_ledger.py::test_pending_slot_reuse_keeps_only_the_matching_started_offer",
     "tests/drills/test_work_ledger.py::test_registry_archive_settlement_requires_matching_execution_generation",
-    "tests/drills/test_work_ledger.py::test_registry_layouts_are_observed_without_writes"
+    "tests/drills/test_work_ledger.py::test_registry_layouts_are_observed_without_writes",
+    "tests/drills/test_work_ledger.py::test_event_summary_preserves_cause_without_private_payload",
+    "tests/drills/test_work_ledger.py::test_registry_summary_fences_execution_identity_without_private_payload"
   ]
 }
