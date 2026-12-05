@@ -159,4 +159,5 @@ def relay_trips(closed: int) -> tuple[int, int, list[str]]:
 def test_page_relay_round_trips_do_not_grow_with_closed_operator_items() -> None:
     fresh, history = relay_trips(0), relay_trips(150)
     assert fresh[0] == 2 and fresh[2] == ["the slow job is fixed", "the docs are merged"]
+    assert fresh[1] > 0
     assert history == fresh
