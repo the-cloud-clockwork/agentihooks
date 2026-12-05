@@ -1,0 +1,6 @@
+{
+  "scripts/ci_mutation/stats_dependencies.py:scripts.ci_mutation.stats_dependencies.x_measured_resource_reads:10e2b6284fcb3b16dd2623c8e15e165fa873455b9ee51e2f946602d1fb402d37": {
+    "reader": "standards-reader",
+    "reason": "typing.cast returns its second argument unchanged. Mutating its type argument has no runtime effect."
+  }
+}
