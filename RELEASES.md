@@ -2,6 +2,32 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1392 · 2026-12-05
+
+### 2026-12-05 · ac7e5adc9434 · #14977 · @agenticore-app
+
+**Read mutation dependency maps in one coverage query**
+
+This change rewrites how mutation statistics read the coverage dependency map, replacing repeated per-file queries and redundant path resolution with a single relation query per bucket plus one normalization per distinct path. The output map is byte identical to the previous reader, verified against identity fixtures, but CPU cost drops sharply: line reads fall about 90% and branch reads about 55% in paired measurements. This cuts CI compute cost without altering behavior, ordering, or downstream caching that depends on this map, while leaving coverage schema assumptions and read-only connection handling unchanged.
+
+### 2026-12-05 · 20d8018e530c · #15069 · @nestorcolt
+
+**Bring the chaos harness stand-ins up to the event offer seat hold**
+
+This change fixes the local chaos harness (`tests/chaos`), which had silently stopped working after the event offer seat hold landed in #13694: spokes were built without an `accounts` reader, so every offer read the runner's real (empty) quota and got held, and offers lacked the `quota` descriptor `readiness.offer` now always sends, so nothing ever launched. The harness now gives spokes a free Claude seat reader and includes an empty quota descriptor on chaos offers, restoring the drill's ability to exercise hive kill, NATS restart, and hub kill scenarios. No product code changed; only test harness files were touched.
+
+### 2026-12-05 · 65623700765b · #15112 · @agenticore-app
+
+**Swarm chart: optional priority class for each control pod**
+
+This change adds an optional `priorityClassName` value for each control component of the swarm Helm chart—ledger, controller, hub, api, redis, githubWebhook, and hive.join—mirroring the existing hive worker knob. When set, the value applies only to that component's pod spec; when unset, the chart renders identically to before, verified byte-for-byte across all values files. This lets antoncore rank swarm control pods above CI runners on home lab compute via Kubernetes priority and preemption, without affecting the hive, NATS, or test pods, and without any risk to existing unconfigured deployments.
+
+### 2026-12-05 · e1eb070cac5f · #15043 · @nestorcolt
+
+**Report inline mutation stats phases as the longest parallel part**
+
+This fix corrects how the CI timing report computes `internal_collection_seconds` for inline mutation stats jobs that run multiple stats parts in parallel within one collection step. Previously each phase's time was summed across all parallel parts, letting the reported total exceed the actual wall-clock duration of the step (for example, 351 s reported against a 145 s step). Now, for inline jobs with more than one part, each phase reports the longest single part's time instead, giving a realistic figure; matrix jobs and single-part inline jobs keep the original summing behavior.
+
 ## v2.17.1391 · 2026-12-05
 
 ### 2026-12-05 · 7135cf5ef445 · #14933 · @agenticore-app
