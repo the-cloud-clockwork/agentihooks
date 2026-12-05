@@ -64,6 +64,33 @@ def test_scan_keeps_the_reusable_workflow_steps() -> None:
     assert _jobs()["scan"]["timeout-minutes"] == 5
 
 
+PARALLEL = "Scan own rules and new findings in parallel"
+WORKER = _ROOT / ".github/ci-tools/semgrep-parallel.sh"
+
+
+def _mode(name: str) -> str:
+    found = re.search(rf"^{name}\(\) \{{\n(.*?)^\}}$", WORKER.read_text(), re.DOTALL | re.MULTILINE)
+    assert found is not None, name
+    return found.group(1)
+
+
+@pytest.mark.feature("semgrep-strict-workers-concurrent")
+def test_the_scan_job_runs_both_strict_scans_through_one_bounded_coordinator_step() -> None:
+    scan = _jobs()["scan"]
+    coordinator = scan["steps"][-1]
+    assert coordinator["name"] == PARALLEL
+    assert coordinator["run"] == "exec bash .github/ci-tools/semgrep-parallel.sh parallel"
+    assert coordinator["timeout-minutes"] == 4 < scan["timeout-minutes"]
+    assert {name: coordinator["env"][name] for name in ("RULES", "TIMEOUT", "WORKER_SECONDS", "WORKER_GRACE")} == {
+        "RULES": ".semgrep",
+        "TIMEOUT": "30",
+        "WORKER_SECONDS": "180",
+        "WORKER_GRACE": "5",
+    }
+    parallel = _mode("parallel")
+    assert parallel.index("start own") < parallel.index("start baseline") < parallel.index("wait -n")
+
+
 def test_scan_grades_new_findings_against_the_caller_base():
     document = _semgrep()
     base = document[True]["workflow_call"]["inputs"]["base"]
@@ -539,6 +566,59 @@ def test_scan_excludes_only_the_mutable_action_tag_rule():
     assert _jobs()["scan"]["steps"][-1]["env"]["EXCLUDE_RULES"].split() == [
         "yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag"
     ]
+
+
+FINDINGS = "Fail on findings new against the base"
+FINDINGS_STUB = r"""#!/usr/bin/env bash
+echo "$*" >> "$STUBS/calls"
+for arg in "$@"; do
+  case "$arg" in --json-output=*) report="${arg#--json-output=}" ;; esac
+done
+if [[ "$(wc -l < "$STUBS/calls")" == 1 ]]; then
+  printf '%s' "$FIRST_REPORT" > "$report"
+  exit "$FIRST_EXIT"
+fi
+printf '%s' '{"results": [], "errors": []}' > "$report"
+"""
+TIMEOUTS_ONLY = json.dumps({"results": [], "errors": [{"type": "Timeout", "rule_id": "slow", "path": "a.py"}]})
+
+
+def _findings(tmp_path: Path, report: str, first_exit: int) -> tuple[int, int]:
+    step = next(step for step in _jobs()["scan"]["steps"] if step.get("name") == FINDINGS)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "semgrep").write_text(FINDINGS_STUB)
+    (bin_dir / "semgrep").chmod(0o755)
+    env = {
+        **os.environ,
+        **step["env"],
+        "BASE": "base",
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path),
+        "STUBS": str(tmp_path),
+        "FIRST_REPORT": report,
+        "FIRST_EXIT": str(first_exit),
+    }
+    done = subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True)
+    return done.returncode, len((tmp_path / "calls").read_text().splitlines())
+
+
+@pytest.mark.feature("semgrep-strict-worker-failure")
+@pytest.mark.parametrize(
+    ("report", "first_exit", "code", "scans"),
+    [
+        (TIMEOUTS_ONLY, 1, 0, 2),
+        (TIMEOUTS_ONLY, 0, 0, 1),
+        ("not json", 1, 1, 1),
+        (json.dumps({"results": [], "errors": []}), 1, 1, 1),
+        (json.dumps({"results": [], "errors": [{"type": "Timeout"}, {"type": "SemgrepError"}]}), 1, 1, 1),
+        (json.dumps({"results": [{"check_id": "found"}], "errors": [{"type": "Timeout"}]}), 1, 1, 1),
+    ],
+)
+def test_findings_against_the_base_scan_once_more_only_when_the_report_holds_nothing_but_timeouts(
+    tmp_path: Path, report: str, first_exit: int, code: int, scans: int
+) -> None:
+    assert _findings(tmp_path, report, first_exit) == (code, scans)
 
 
 def test_scan_reads_the_domain_rules_folder_that_holds_rule_files() -> None:
