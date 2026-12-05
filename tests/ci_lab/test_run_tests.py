@@ -3,7 +3,9 @@ import inspect
 import json
 import os
 import shutil
+import subprocess
 import sys
+import sysconfig
 from pathlib import Path
 
 import coverage
@@ -88,6 +90,17 @@ def _lab(tmp_path: Path, manifest: dict[str, object], whitelist: dict[str, str])
         timeout=120,
         net=True,
     )
+
+
+def _venv(tmp_path: Path) -> tuple[Path, Path]:
+    venv = tmp_path / "venv"
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(venv)], check=True)
+    query = "import sysconfig; print(sysconfig.get_path('purelib'))"
+    found = subprocess.run([str(venv / "bin" / "python"), "-c", query], capture_output=True, text=True, check=True)
+    purelib = Path(found.stdout.strip())
+    outer = sysconfig.get_path("purelib")
+    (purelib / "ci_lab_outer.pth").write_text(f"import site; site.addsitedir({outer!r})\n")
+    return venv, purelib
 
 
 @pytest.mark.feature("lab-report-flake-rows")
@@ -345,3 +358,101 @@ def test_fail_once_falls_back_to_the_pytest_temp_root_outside_the_lab(
     fail_once.fail_once(node, tmp_path)
 
     assert len(list(tmp_path.glob("fail-once-*"))) == 1
+
+
+IMPORTS = """from ci_lab_fixture_only import VALUE
+
+
+def test_imports_a_venv_package():
+    assert VALUE == "fixture venv"
+"""
+WRITES = """import sysconfig
+from pathlib import Path
+
+
+def test_writes_purelib():
+    (Path(sysconfig.get_path("purelib")) / "ci-lab-written.txt").write_text("written")
+"""
+ISOLATED = """import os
+import sysconfig
+from pathlib import Path
+
+
+def test_isolated():
+    written = Path(sysconfig.get_path("purelib")) / "ci-lab-attempt.txt"
+    assert not written.exists(), "an earlier attempt's purelib write is visible"
+    written.write_text("written")
+    mark = Path(os.environ["FLAKE_MARK"])
+    if not mark.exists():
+        mark.write_text("seen")
+        assert False, "first attempt fails"
+"""
+CHILD = """import os
+import subprocess
+import sys
+from pathlib import Path
+
+
+def test_child():
+    folder = Path(os.environ["TMPDIR"]) / "child"
+    folder.mkdir()
+    (folder / "test_sample.py").write_text("def test_sample():\\n    assert True\\n")
+    env = {{**os.environ, "PYTHONPATH": {root!r}, "DEP_INPUTS_DIR": str(folder / "deps"), "PYTEST_ADDOPTS": ""}}
+    argv = [sys.executable, "-m", "pytest", "-q", "-p", "tests.dep_inputs", "-p", "no:cacheprovider", "test_sample.py"]
+    child = subprocess.run(argv, cwd=folder, env=env, capture_output=True, text=True)
+    assert child.returncode == 0, child.stdout + child.stderr
+"""
+
+
+@pytest.mark.feature("lab-test-unit-private-venv-view")
+def test_a_batch_runs_on_the_packages_of_the_venv_it_is_given(tmp_path: Path) -> None:
+    test = "tests/test_imports.py::test_imports_a_venv_package"
+    venv, purelib = _venv(tmp_path)
+    (purelib / "ci_lab_fixture_only.py").write_text('VALUE = "fixture venv"\n')
+    tree = _tree(tmp_path / "tree", {"tests/test_imports.py": IMPORTS})
+    lab = _lab(tmp_path, _manifest({test: []}), {})
+
+    verdict = run_tests.run((test,), tree, venv, 1, lab)
+
+    assert (verdict.outcome, verdict.attempts) == ("passed", 1), verdict.log.read_text()
+
+
+@pytest.mark.feature("lab-test-unit-private-venv-view")
+def test_a_purelib_write_passes_and_leaves_the_shared_venv_unchanged(tmp_path: Path) -> None:
+    test = "tests/test_writes.py::test_writes_purelib"
+    venv, purelib = _venv(tmp_path)
+    before = sorted(path.name for path in purelib.iterdir())
+    tree = _tree(tmp_path / "tree", {"tests/test_writes.py": WRITES})
+    lab = _lab(tmp_path, _manifest({test: []}), {})
+
+    verdict = run_tests.run((test,), tree, venv, 1, lab)
+
+    assert (verdict.outcome, verdict.attempts) == ("passed", 1), verdict.log.read_text()
+    assert sorted(path.name for path in purelib.iterdir()) == before
+    assert not (verdict.coverage.parent / "venv").exists()
+
+
+@pytest.mark.feature("lab-test-unit-private-venv-view")
+def test_a_retry_does_not_see_the_purelib_write_of_the_first_attempt(tmp_path: Path) -> None:
+    test = "tests/test_isolated.py::test_isolated"
+    venv, purelib = _venv(tmp_path)
+    tree = _tree(tmp_path / "tree", {"tests/test_isolated.py": ISOLATED})
+    lab = _lab(tmp_path, _manifest({test: []}), {"FLAKE_MARK": str(tmp_path / "mark")})
+
+    verdict = run_tests.run((test,), tree, venv, 1, lab)
+
+    assert (verdict.outcome, verdict.flaky, verdict.attempts) == ("passed", True, 2), verdict.log.read_text()
+    assert not (purelib / "ci-lab-attempt.txt").exists()
+
+
+@pytest.mark.feature("lab-test-unit-private-venv-view")
+def test_a_child_pytest_with_the_dep_inputs_plugin_starts_on_a_read_only_venv(tmp_path: Path) -> None:
+    test = "tests/test_child.py::test_child"
+    venv, purelib = _venv(tmp_path)
+    purelib.chmod(0o555)
+    tree = _tree(tmp_path / "tree", {"tests/test_child.py": CHILD.format(root=str(ROOT))})
+    lab = _lab(tmp_path, _manifest({test: []}), {})
+
+    verdict = run_tests.run((test,), tree, venv, 1, lab)
+
+    assert (verdict.outcome, verdict.attempts) == ("passed", 1), verdict.log.read_text()
