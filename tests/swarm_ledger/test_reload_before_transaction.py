@@ -1,5 +1,6 @@
 import sqlite3
 import threading
+import types
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -9,6 +10,7 @@ from typing import Any
 import pytest
 
 from scripts.swarm_ledger import request_metrics
+from scripts.swarm_ledger.ledger_locks import LedgerLock
 from scripts.swarm_ledger.repository import postgres, sqlite
 from tests.swarm_ledger.test_sqlite import CONTENT, chat, store
 
@@ -55,7 +57,9 @@ def test_a_generation_race_reloads_outside_the_write_transaction(
 ) -> None:
     repository = store(tmp_path)
     repository.create("ledger", CONTENT)
-    peer = store(tmp_path)
+    domain = types.SimpleNamespace(**vars(repository.domain))
+    domain.LOCK = LedgerLock()
+    peer = sqlite.SQLiteLedgerRepository(repository.path, domain)
     opening = request_metrics.begin_ledger
     refreshing = repository._refreshed
     writes: list[Any] = []
@@ -94,6 +98,7 @@ def test_an_abandoned_export_keeps_its_completed_reload_for_the_next_caller(
     export = postgres.Export()
     loading, release = threading.Event(), threading.Event()
     loads: list[str] = []
+    owners: list[postgres.Export | None] = []
     original = sqlite.load
 
     @contextmanager
@@ -112,6 +117,7 @@ def test_an_abandoned_export_keeps_its_completed_reload_for_the_next_caller(
     def blocked(connection: Any, slug: str) -> dict:
         owner = postgres.EXPORT.get()
         loads.append(slug)
+        owners.append(owner)
         loading.set()
         assert release.wait(5)
         if owner is not None:
@@ -134,5 +140,7 @@ def test_an_abandoned_export_keeps_its_completed_reload_for_the_next_caller(
             release.set()
         with pytest.raises(sqlite3.OperationalError, match=postgres.ABANDONED):
             pending.result(timeout=5)
+    assert owners[0] is not None
+    assert owners[0] is not export
     assert repository.current("ledger").state["title"] == CONTENT["title"]
     assert loads == ["ledger"]
