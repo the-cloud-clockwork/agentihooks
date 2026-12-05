@@ -234,13 +234,13 @@ def dev_push_group(block: object, workflow: object) -> bool:
 
 def problems(workflow: object, baseline: object = None, ancestor: object = None) -> list[str]:
     proofs: dict[Any, Any] = mapping(baseline) if dispatched_proofs(workflow) else {}
-    target = target_only(workflow) and target_only(baseline)
+    target_trusted = target_only(workflow) and target_only(baseline)
     if not isinstance(workflow, dict):
         return ["is not a workflow mapping"]
     jobs = cast(dict[Any, Any], workflow).get("jobs") or cast(dict[Any, Any], {})
     if not isinstance(jobs, dict):
         return ["has no jobs mapping"]
-    if target:
+    if target_trusted:
         return []
     trusted = (
         cast(dict[Any, Any], baseline)

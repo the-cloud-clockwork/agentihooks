@@ -1626,11 +1626,30 @@ def test_a_new_target_only_workflow_with_an_off_lane_job_is_refused(key: object,
 
 
 @pytest.mark.feature("branch-lanes-trust-target-base")
+@pytest.mark.parametrize("head_key", ["on", True])
+@pytest.mark.parametrize("head_trigger", TARGET_ONLY)
 @pytest.mark.parametrize("key", ["on", True])
 @pytest.mark.parametrize("trigger", TARGET_ONLY)
-def test_a_workflow_target_only_on_both_sides_is_trusted(key: object, trigger: object) -> None:
+def test_a_workflow_target_only_on_both_sides_is_trusted(
+    key: object, trigger: object, head_key: object, head_trigger: object
+) -> None:
     baseline = {**_target_head(key, trigger), "concurrency": {"group": "protected", "cancel-in-progress": True}}
-    assert lanes.problems(_target_head(), baseline) == []
+    assert lanes.problems(_target_head(head_key, head_trigger), baseline) == []
+
+
+@pytest.mark.feature("branch-lanes-trust-target-base")
+@pytest.mark.parametrize(
+    "triggers",
+    [
+        {"on": "push"},
+        {"on": {"pull_request_target": None, "push": None}},
+        {True: ["pull_request_target", "pull_request"]},
+    ],
+)
+def test_a_head_on_other_events_with_a_target_only_base_is_graded(triggers: dict[object, object]) -> None:
+    baseline = _target_head()
+    head = {**triggers, "name": "Replay", "concurrency": baseline["concurrency"], "jobs": baseline["jobs"]}
+    assert lanes.problems(head, baseline) == OFF_LANE
 
 
 @pytest.mark.feature("branch-lanes-trust-target-base")

@@ -9,6 +9,7 @@
     "tests/test_ci_branch_lanes.py::test_target_with_head_events_keeps_lane_validation",
     "tests/test_ci_branch_lanes.py::test_a_new_target_only_workflow_with_an_off_lane_job_is_refused",
     "tests/test_ci_branch_lanes.py::test_a_workflow_target_only_on_both_sides_is_trusted",
-    "tests/test_ci_branch_lanes.py::test_a_base_copy_on_other_events_with_a_target_only_head_is_graded"
+    "tests/test_ci_branch_lanes.py::test_a_base_copy_on_other_events_with_a_target_only_head_is_graded",
+    "tests/test_ci_branch_lanes.py::test_a_head_on_other_events_with_a_target_only_base_is_graded"
   ]
 }
