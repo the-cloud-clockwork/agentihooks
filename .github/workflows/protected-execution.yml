@@ -1,0 +1,80 @@
+name: Protected execution
+
+on:
+  workflow_call:
+    inputs:
+      pool:
+        type: string
+        required: true
+      command:
+        type: string
+        required: true
+    secrets:
+      TCC_CI_CLIENT_ID: {required: false}
+      TCC_CI_APP_PRIVATE_KEY: {required: false}
+
+permissions:
+  contents: read
+
+jobs:
+  admission:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      runner: ${{ steps.admit.outputs.runner }}
+      repository: ${{ steps.admit.outputs.repository }}
+      commit: ${{ steps.admit.outputs.commit }}
+    steps:
+      - name: Read the protected admission policy
+        uses: actions/checkout@v4
+        with:
+          repository: the-cloud-clockwork/agentihooks
+          ref: ${{ job.workflow_sha }}
+          path: policy
+          sparse-checkout: |
+            /scripts/__init__.py
+            /scripts/gh_config.py
+            /scripts/ci_runner_trust.py
+            /.github/workflows/trusted-actors.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Mint the organization App token
+        id: token
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: read
+          permission-members: read
+          permission-pull-requests: read
+      - name: Decide admission from event and API provenance
+        id: admit
+        working-directory: policy
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          JOB_WORKFLOW_REF: ${{ job.workflow_ref }}
+          POOL: ${{ inputs.pool }}
+        run: python3 -m scripts.ci_runner_trust --admit
+
+  execute:
+    needs: admission
+    runs-on: ${{ needs.admission.outputs.runner }}
+    timeout-minutes: 60
+    steps:
+      - name: Check out the admitted commit
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ needs.admission.outputs.repository }}
+          ref: ${{ needs.admission.outputs.commit }}
+          persist-credentials: false
+      - name: Refuse any commit but the admitted one
+        env:
+          ADMITTED: ${{ needs.admission.outputs.commit }}
+        run: test "$(git rev-parse HEAD)" = "$ADMITTED"
+      - name: Run the admitted command
+        env:
+          COMMAND: ${{ inputs.command }}
+        run: bash --noprofile --norc -eo pipefail -c "$COMMAND"
