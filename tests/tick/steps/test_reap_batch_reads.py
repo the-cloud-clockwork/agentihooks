@@ -13,7 +13,7 @@ import pytest
 from scripts.events.config import BusConfig
 from scripts.hive import auth, scope
 from scripts.hub import owned_leases, reconciler
-from scripts.swarm import agent_reads, fencing, idle, resume, tick
+from scripts.swarm import agent_reads, fencing, idle, naming, resume, tick
 from scripts.swarm.naming import NameRegistry
 from scripts.swarm.pane import PaneObservation
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
@@ -201,6 +201,7 @@ def test_reap_round_trips_stay_fixed_as_agents_grow(
 
 @pytest.mark.feature("swarm-tick-agents-reap")
 def test_reap_judges_the_same_with_and_without_the_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(naming, "_mint", lambda: "a1b2c3")
     judged: list[Any] = []
     for batched in (True, False):
         fresh = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
