@@ -51,8 +51,8 @@ def emit(stream, line: str) -> None:
 
 def round_trip() -> None:
     """Count one Redis round trip for every step running in this context, the innermost and each one around it."""
-    for trips in TRIPS.get():
-        next(trips)
+    for trip_count in TRIPS.get():
+        next(trip_count)
 
 
 @contextmanager
@@ -269,8 +269,8 @@ def step(name: str, report: bool = True) -> Iterator[dict[str, Any] | None]:
     if (agent := AGENT.get()) is not None:
         record["agent"] = agent
     emit(sys.stderr, json.dumps(record))
-    trips = count()
-    counting = TRIPS.set((*TRIPS.get(), trips))
+    trip_count = count()
+    counting = TRIPS.set((*TRIPS.get(), trip_count))
     outcome = "success"
     try:
         yield record
@@ -297,7 +297,7 @@ def step(name: str, report: bool = True) -> Iterator[dict[str, Any] | None]:
             wall_s=ended - started,
             own_cpu_s=(own_end.ru_utime - own.ru_utime) + (own_end.ru_stime - own.ru_stime),
             reaped_child_cpu_s=(child_end.ru_utime - child.ru_utime) + (child_end.ru_stime - child.ru_stime),
-            redis_trips=next(trips),
+            redis_trips=next(trip_count),
         )
         emit(sys.stderr, json.dumps(record))
         tick_metrics.step_finished(slug, record)

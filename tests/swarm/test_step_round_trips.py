@@ -130,12 +130,15 @@ def test_the_tick_report_prints_the_median_and_most_round_trips_of_each_counted_
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     passed = {"pass_id": "a", "start_ms": 1000, "end_ms": 2000, "wall_s": 1.0}
     store.redis.xadd(store.key("sw", "tick:passes"), {"record": json.dumps(passed)})
-    rows = [("reap", 3), ("reap", 5), ("reap", 4), ("verify", None)]
+    rows = [("reap", 3), ("reap", 5), ("reap", 4), ("verify", 2), ("verify", 4), ("exits sweep", None)]
     for name, trips in rows:
         row = {"pass_id": "a", "step": name, "wall_s": 1.0, "own_cpu_s": 0.5, "reaped_child_cpu_s": 0.0}
         if trips is not None:
             row["redis_trips"] = trips
         store.redis.xadd(store.key("sw", "tick:steps"), {"record": json.dumps(row)})
-    assert tick_report.read(store, "sw", 1)["round_trips"] == [{"step": "reap", "median": 4, "most": 5}]
+    assert tick_report.read(store, "sw", 1)["round_trips"] == [
+        {"step": "reap", "median": 4, "most": 5},
+        {"step": "verify", "median": 4, "most": 4},
+    ]
     tick_report.command(store, argparse.Namespace(slug="sw", passes=1))
-    assert "Step  Round trips median  Round trips most\nreap  4  5\n" in capsys.readouterr().out
+    assert "Step  Round trips median  Round trips most\nreap  4  5\nverify  4  4\nCPU share" in capsys.readouterr().out

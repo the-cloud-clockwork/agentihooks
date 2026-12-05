@@ -4,7 +4,7 @@ import math
 import time
 from collections import defaultdict
 from collections.abc import Iterable
-from statistics import median
+from statistics import median, median_high
 from typing import Any
 
 from scripts.swarm.timing import HISTORY_LIMIT, pass_errors
@@ -127,7 +127,7 @@ def round_trips(steps: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     for row in steps:
         if "redis_trips" in row:
             counted[row["step"]].append(row["redis_trips"])
-    return [{"step": name, "median": median(trips), "most": max(trips)} for name, trips in sorted(counted.items())]
+    return [{"step": name, "median": median_high(trips), "most": max(trips)} for name, trips in sorted(counted.items())]
 
 
 def read(store: Any, slug: str, passes: int) -> dict[str, Any]:
