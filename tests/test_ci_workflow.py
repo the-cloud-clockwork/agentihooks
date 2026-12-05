@@ -1194,6 +1194,16 @@ def test_the_collect_job_keeps_three_minutes_after_a_full_rate_limit_wait() -> N
     assert _workflow()["jobs"]["collect"]["timeout-minutes"] * 60 - rate_limit.MAX_WAIT >= 180
 
 
+@pytest.mark.feature("collect-planner-shares-one-rate-limit-wait")
+def test_the_collect_planner_starts_its_shared_rate_limit_budget_before_its_first_call() -> None:
+    plan = next(
+        step["run"]
+        for step in _workflow()["jobs"]["collect"]["steps"]
+        if step.get("name") == "Plan the tests whose inputs did not change"
+    )
+    assert plan.index('export CI_BUDGET_WAIT_SINCE="$(date +%s)"') < plan.index("-m scripts.ci_budget.rate_limit")
+
+
 @pytest.mark.parametrize("ready", [0, 25, 400, None])
 def test_the_collection_wait_downloads_once_the_artifact_lands_and_stays_red_when_it_never_does(tmp_path, ready):
     outcomes, clock, tried = {}, 0, []
