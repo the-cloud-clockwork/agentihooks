@@ -1,6 +1,0 @@
-{
-  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__untracked_terminal:6ed4414881f3a962fcaf67cba361d38f302f3a83d11b1ebdd85abe01f03f6ea7": {
-    "reader": "standards-reader (/root/standards_reader)",
-    "reason": "Independent Standards ruling on Tests 47102108563 at 14051dbb11: typing.cast(None, body) returns the identical body object, just like cast(dict[str, Any], body). The isinstance guard and get(data) call are unchanged, so all runtime results and effects are identical."
-  }
-}

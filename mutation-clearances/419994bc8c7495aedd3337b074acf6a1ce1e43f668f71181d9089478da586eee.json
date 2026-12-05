@@ -1,6 +1,0 @@
-{
-  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__untracked_terminal:145e4a6abb8eaf4e46a2de59a1e6c8d170bf0b8f3293416a1092b94d882237ac": {
-    "reader": "standards-reader (/root/standards_reader)",
-    "reason": "Independent Standards ruling on Tests 47102108563 at 14051dbb11: typing.cast returns data unchanged at runtime regardless of its first argument. The preceding isinstance(data, dict) guard, alias accesses, returned URL set and side effects are identical."
-  }
-}

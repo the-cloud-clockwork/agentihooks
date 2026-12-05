@@ -1,6 +1,0 @@
-{
-  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__untracked_terminal:27222ab054bd75a2cf258e96597ee8fa083ab8c7f58fe79dea91f5e7328f5ad7": {
-    "reader": "standards-reader (/root/standards_reader)",
-    "reason": "Independent Standards ruling on Tests 47102108563 at 14051dbb11: typing.cast returns its second argument unchanged at runtime. Changing the first argument from dict[str, Any] to None preserves value, get(state), terminal membership, returned URLs and all preceding calls."
-  }
-}

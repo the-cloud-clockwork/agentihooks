@@ -205,7 +205,7 @@ class FakeSourceControl:
     def close_issue(self, reference: ChangeRef, *, deadline: Deadline) -> str:
         return _record(self, "close_issue", (reference,), deadline)
 
-    def rate_limit(self, *, deadline: Deadline) -> RateLimit:
+    def rate_limit(self, *, deadline: Deadline, resource: str = "core") -> RateLimit:
         return _record(self, "rate_limit", (), deadline)
 
     def issues_enabled(self, *, deadline: Deadline) -> bool:

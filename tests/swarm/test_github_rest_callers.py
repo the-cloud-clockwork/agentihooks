@@ -119,7 +119,7 @@ class Quota(FakeSourceControl):
         self.used = used
         self.deadlines: list[Deadline] = []
 
-    def rate_limit(self, *, deadline: Deadline) -> RateLimit:
+    def rate_limit(self, *, deadline: Deadline, resource: str = "core") -> RateLimit:
         assert 29 < deadline.remaining <= github_sampler.RATE_LIMIT_SECONDS == 30
         self.deadlines.append(deadline)
         return RateLimit(next(self.used), 1, 5)

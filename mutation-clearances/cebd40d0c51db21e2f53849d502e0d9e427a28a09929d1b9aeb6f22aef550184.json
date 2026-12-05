@@ -1,6 +1,0 @@
-{
-  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__untracked_terminal:b985f9e3c8bc75225b970ee79ec99cf18c375ea5689f409bb870f22b367d60c6": {
-    "reader": "standards-reader (/root/standards_reader)",
-    "reason": "Independent Standards ruling on Tests 47102108563 at 14051dbb11: For a truthy CalledProcessError.stdout, original and mutant parse the identical body. For falsey stdout, original parses {} then finds no data and returns an empty set; mutant parses invalid XX{}XX, catches ValueError and returns an empty set. The coordination cursor was already marked before graph and is identical on both paths. No return value, graph call, cursor write or ledger action changes."
-  }
-}

@@ -1,6 +1,7 @@
 """The review steps of the tick: queue one review lane task per pull request, merge queue group and release a swarm
 sees on the events bus, keyed by the change so a repeated event adds nothing."""
 
+import contextlib
 import hashlib
 import json
 import os
@@ -340,6 +341,12 @@ def _backfill_batch(state: ReviewState, tasks: list[dict[str, Any]]) -> list[dic
     return batch
 
 
+def _hold_graphql(source_control: SourceControl, deadline: Deadline) -> set[str]:
+    with contextlib.suppress(OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        source_control.hold("graphql", deadline=deadline)
+    return set()
+
+
 def _github_states(source_control: SourceControl, batch: list[str], deadline: Deadline) -> set[str]:
     variables = {f"u{index}": url for index, url in enumerate(batch)}
     parameters = ", ".join(f"${name}: URI!" for name in variables)
@@ -352,8 +359,7 @@ def _github_states(source_control: SourceControl, batch: list[str], deadline: De
             body = source_control.graph(document, variables, deadline=deadline.child(run_wait.READ_SECONDS))
     except subprocess.CalledProcessError as exc:
         if run_wait.rate_limited(exc.stderr):
-            source_control.hold("graphql", deadline=deadline)
-            return set()
+            return _hold_graphql(source_control, deadline)
         try:
             body = json.loads(exc.stdout or "{}")
         except (ValueError, TypeError):

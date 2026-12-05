@@ -83,17 +83,18 @@ def _held_until() -> float:
     return until if isinstance(until, (int, float)) else 0
 
 
-def _core_reset(now: float) -> float:
+def _quota_reset(now: float, endpoint: str, deadline: Deadline) -> float:
+    resource = "graphql" if endpoint == "graphql" else "core"
     try:
-        core = stack.login_source_control().rate_limit(deadline=Deadline.after(READ_SECONDS))
+        quota = stack.login_source_control().rate_limit(deadline=deadline, resource=resource)
     except (*stack.PORT_ERRORS, TypeError):
         return now + SECONDARY_BACKOFF_S
-    return core.reset if core.remaining == 0 and core.reset > now else now + SECONDARY_BACKOFF_S
+    return quota.reset if quota.remaining == 0 and quota.reset > now else now + SECONDARY_BACKOFF_S
 
 
 def hold(endpoint: str, deadline: Deadline | None = None) -> float:
     now = _now()
-    until = max(_core_reset(now), _held_until())
+    until = max(_quota_reset(now, endpoint, deadline or Deadline.after(READ_SECONDS)), _held_until())
     home = _backoff_home()
     try:
         home.mkdir(parents=True, exist_ok=True)
