@@ -634,7 +634,7 @@ class SQLiteLedgerRepository:
         return entry
 
     def _prepare(self, slug: str) -> Entry:
-        with request_metrics.locked(self._loading(slug)), self.connect() as connection, connection:
+        with self.connect() as connection, request_metrics.locked(self._loading(slug)), connection:
             connection.execute(BEGIN)
             return self._loaded(connection, slug)
 
