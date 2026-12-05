@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1396 · 2026-12-05
+
+### 2026-12-05 · d257a7ce1b83 · #15075 · @agenticore-app
+
+**Store a focus on a plan task on the work it plans**
+
+When a planner focuses a plan lane task, the focus now attaches to the actual work it plans, its phase or the task it enhances, rather than to the plan task itself. Previously, because planner-added tasks live under the phase and not the plan task, a plan task focus stopped covering them once that plan task finished, leaving real work unexpectedly unfocused and reporting "a focus elsewhere holds it." The planners' first rule and swarm documentation are updated to match, and two follow-on performance regressions in ledger clearing introduced along the way have been fixed and pinned with tests.
+
 ## v2.17.1395 · 2026-12-05
 
 ### 2026-12-05 · cb0cc21cc88c · #14976 · @nestorcolt
