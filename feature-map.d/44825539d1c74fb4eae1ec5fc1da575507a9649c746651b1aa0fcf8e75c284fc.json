@@ -1,0 +1,12 @@
+{
+ "id": "lab-check-app-token",
+ "origin": "regression",
+ "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-check-posts-as-app",
+ "behaviour": "The Lab check workflow mints a tcc-main-ci installation token for its own repository with checks write only and hands it to the check poster as LAB_APP_TOKEN, never the workflow token; the poster sends that token as its bearer ahead of the workflow token and the App fallback, inside Actions or outside, so relayed lab check runs carry the lab App slug the lab verdict counts.",
+ "seam": "scripts.ci_lab.checks.token and scripts.ci_lab.checks.main on mocked requests, and .github/workflows/lab-check.yml parsed as YAML",
+ "tests": [
+  "tests/ci_lab/test_checks.py::test_the_poster_takes_the_minted_lab_app_token_ahead_of_the_workflow_token_and_mints_none",
+  "tests/ci_lab/test_checks.py::test_the_entry_posts_the_dispatched_check_run_with_the_minted_lab_app_token",
+  "tests/test_ci_lab_check.py::test_the_post_step_hands_the_poster_a_minted_lab_app_token_and_never_the_workflow_token"
+ ]
+}
