@@ -5,6 +5,7 @@ import subprocess
 import sys
 import zipfile
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -40,10 +41,10 @@ ACTIONS_SETUP = [
 ]
 
 
-def _workflow():
-    from scripts import ci_gate_queue
+def _workflow() -> dict[Any, Any]:
+    from scripts import ci_gate_queue, ci_wiring
 
-    workflow = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
+    workflow = yaml.load((_ROOT / ".github/workflows/test.yml").read_text(), Loader=ci_wiring.LOADER)
     return ci_gate_queue.normalize({"test.yml": workflow})["test.yml"]
 
 
@@ -145,10 +146,11 @@ def test_required_gate_runs_after_parallel_unit_and_lint() -> None:
             "lab-verdict",
             "docs",
             "type-gate",
+            "sonar-prepare",
         }
     )
     assert gate["if"] == "${{ always() }}"
-    assert jobs["unit"]["needs"] == ["split", "select", "reuse", "admission", "lab-verdict"]
+    assert jobs["unit"]["needs"] == ["split", "select", "reuse", "admission", "lab-authority"]
     assert jobs["split"]["needs"] in (
         ["durations", "select", "reuse", "admission"],
         ["select", "reuse", "admission"],
@@ -1129,7 +1131,7 @@ def test_chart_proof_input_key_covers_every_file_the_swarm_image_copies():
     )
 
 
-def test_unit_and_lint_run_on_every_event_and_feed_the_required_gate():
+def test_unit_and_lint_run_on_every_event_and_feed_the_required_gate() -> None:
     jobs = _workflow()["jobs"]
     every_event = "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && (github.event_name != 'merge_group' || needs.reuse.outputs.reused != 'true') }}"
     expected = {
@@ -1139,8 +1141,9 @@ def test_unit_and_lint_run_on_every_event_and_feed_the_required_gate():
     }
     for name in ("unit", "lint"):
         job = jobs[name]
+        authority = "lab-authority" if name == "unit" else "lab-verdict"
         assert job["if"].replace(
-            f" && fromJSON(needs.lab-verdict.outputs.authoritative || '{{}}')['{name}'] != true", ""
+            f" && fromJSON(needs.{authority}.outputs.authoritative || '{{}}')['{name}'] != true", ""
         ) in (
             expected[name],
             "${{ !cancelled() && (github.event_name != 'merge_group' || needs.reuse.outputs.reused != 'true') }}",

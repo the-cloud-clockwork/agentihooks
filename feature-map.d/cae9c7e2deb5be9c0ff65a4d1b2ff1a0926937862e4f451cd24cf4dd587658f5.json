@@ -1,0 +1,12 @@
+{
+  "id": "focused-tests-proof-keeps-one-verdict-job-named-tests",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-compat-contracts-parallel",
+  "behaviour": "A Proofs dispatch of the tests proof keeps exactly one job whose name is tests, a single job and never a matrix leg, gated on the tests proof. Staged compatibility reads that job as the contract verdict: it admits a candidate only from a completed successful job named exactly tests on the candidate head and refuses a leg or matrix name. The tests-docker and coverage-carry proofs stay single jobs without needs.",
+  "seam": "the Proofs workflow jobs and scripts.swarm.staged_compatibility.contracts",
+  "tests": [
+    "tests/test_ci_proofs.py::test_the_tests_proof_keeps_one_single_job_named_tests_as_its_verdict",
+    "tests/test_ci_proofs.py::test_staged_compatibility_admits_only_a_successful_job_named_exactly_tests",
+    "tests/test_ci_proofs.py::test_the_docker_and_coverage_carry_proofs_stay_single_jobs"
+  ]
+}

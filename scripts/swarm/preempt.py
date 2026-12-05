@@ -96,18 +96,55 @@ def probe(runtime, lane: str, task: dict) -> str:
         return f"profile unresolved: {exc}"
 
 
+@dataclass(frozen=True)
+class LaneSnapshot:
+    full: dict[str, tuple[list[dict[str, Any]], list[AgentRecord]]]
+    occupancy: tuple[tuple[str, int, int], ...]
+
+
+@dataclass(frozen=True)
+class Decision:
+    occupancy: tuple[tuple[str, int, int], ...]
+    holder_focused: bool
+    holder_rank: str | None
+    waiting_rank: str | None
+
+
+def _capture(
+    snapshot: LaneSnapshot, holder: dict[str, Any], waiting: dict[str, Any], doc: dict[str, Any], graph: dict[str, Any]
+) -> Decision:
+    chain = freeze.ancestry(holder, graph)
+    focused = any(r["verb"] == "focus" and freeze.covers(r["target"], holder, chain) for r in doc.get("freezes") or [])
+    return Decision(snapshot.occupancy, focused, holder.get("rank"), waiting.get("rank"))
+
+
+def _decision(decision: Decision) -> str:
+    return json.dumps(
+        {
+            "lanes": {lane: {"held": held, "cap": cap} for lane, held, cap in decision.occupancy},
+            "holder_focused": decision.holder_focused,
+            "holder_rank": decision.holder_rank,
+            "waiting_rank": decision.waiting_rank,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
 def run(slug: str, config: Any, store: Any, doc: dict, now_ms: int, seats: Seats) -> list[str]:
     from scripts.swarm import capacity
 
     caps = capacity.caps(capacity.read(store, slug), config)
     dispatched, agents, full = yielding(store, slug, doc, dispatcher.claim_key(config, doc)), store.agents(slug), {}
     claims = None
+    occupancy = []
     for lane, cap in caps.items():
         holders = [a for a in agents if a.lane == lane and seats.holds(a)]
+        occupancy.append((lane, len(holders), cap))
         if cap and len(holders) >= cap:
             claims = claims if claims is not None else seats.claim_view(slug, store, doc, dispatched)
             full[lane] = (seats.claimable(slug, store, doc, lane, dispatched, claims), holders)
-    return step(slug, store, seats.rows, doc, full, now_ms, seats.placement)
+    return step(slug, store, seats.rows, doc, LaneSnapshot(full, tuple(occupancy)), now_ms, seats.placement)
 
 
 def yielding(store, slug: str, doc: dict, dispatched):
@@ -139,20 +176,27 @@ def preferred(task: dict, doc: dict, graph: dict, back: set[str] | None = None) 
 
 
 def step(
-    slug: str, store: RedisStore, rows: dict, doc: dict, full: dict, now_ms: int, placement: Placement = Placement()
+    slug: str,
+    store: RedisStore,
+    rows: dict,
+    doc: dict,
+    full: dict | LaneSnapshot,
+    now_ms: int,
+    placement: Placement = Placement(),
 ) -> list[str]:
     """full maps each lane whose every seat is busy to its claimable tasks in claim order and its live holders;
     placement probes each waiting task and the holders whose hives could take it."""
     from scripts.hive import placement_waits
     from scripts.swarm import claim_order
 
+    snapshot = full if isinstance(full, LaneSnapshot) else LaneSnapshot(full, ())
     back = claim_order.deferred(doc)
     graph, redis = hierarchy.project(doc)[0], store.redis
-    holding = {a.name for _, holders in full.values() for a in holders}
+    holding = {a.name for _, holders in snapshot.full.values() for a in holders}
     seen, asked = redis.smembers(store.key(slug, WAITING)), hash_pages.picked(redis, store.key(slug, ASKED), holding)
     refused = placement_waits.read(store, slug)
     waiting, actions = set(), []
-    for lane, (ready, holders) in full.items():
+    for lane, (ready, holders) in snapshot.full.items():
         for task in (t for t in ready if preferred(t, doc, graph, back)):
             waiting.add(task["id"])
             if task["id"] not in seen or _pending(redis, store.key(slug, EPISODE, task["id"]), now_ms):
@@ -169,13 +213,17 @@ def step(
                 task.get("rank") == URGENT,
             )
             if victim is not None and not placement.probe(lane, task):
+                decision = _capture(snapshot, rows[victim.task], task, doc, graph)
                 asked[victim.name] = json.dumps([task["id"], now_ms])
                 redis.hset(store.key(slug, ASKED), victim.name, asked[victim.name])
                 redis.hset(store.key(slug, VICTIMS), victim.name, task["id"])
                 redis.set(store.key(slug, EPISODE, task["id"]), now_ms, px=ANSWER_MS)
                 redis.set(store.key(slug, LANE, task["id"]), lane, px=ANSWER_MS)
                 redis.set(store.key(slug, RECENT, victim.task), now_ms, px=VICTIM_MS)
-                actions += _ask(inbox_store.InboxStore(redis), slug, lane, victim, task["id"], now_ms)
+                actions += [
+                    f"{action} decision={_decision(decision)}"
+                    for action in _ask(inbox_store.InboxStore(redis), slug, lane, victim, task["id"], now_ms)
+                ]
     for task_id in seen - waiting:
         still_open = rows.get(task_id, {}).get("state") == "open"
         if still_open and _pending(redis, store.key(slug, EPISODE, task_id), now_ms):

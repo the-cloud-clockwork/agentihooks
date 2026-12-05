@@ -1,6 +1,7 @@
 import copy
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -10,7 +11,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def legacy(workflows: dict[str, dict]) -> dict[str, dict]:
+def legacy(workflows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     base = ci_gate_queue.normalize(workflows)
     jobs = base["test.yml"]["jobs"]
     jobs.pop("type-gate", None)
@@ -39,10 +40,14 @@ def legacy(workflows: dict[str, dict]) -> dict[str, dict]:
     jobs["gate-required"]["steps"] = ci_reuse.split_required(
         ci_reuse.gate_steps(queue_tier=True, promotion=True, docs="docs" in jobs["gate-required"]["needs"])
     )
+    if "sonar-prepare" in jobs["gate-required"]["needs"]:
+        prepared = ci_reuse.sonar_preparation(jobs["gate-required"]["steps"])
+        assert prepared is not None
+        jobs["gate-required"]["steps"] = prepared
     return base
 
 
-def combined(base: dict[str, dict], promotion: bool = True) -> dict[str, dict]:
+def combined(base: dict[str, dict[str, Any]], promotion: bool = True) -> dict[str, dict[str, Any]]:
     head = copy.deepcopy(base)
     jobs = head["test.yml"]["jobs"]
     durations = jobs.pop("durations")
@@ -62,6 +67,11 @@ def combined(base: dict[str, dict], promotion: bool = True) -> dict[str, dict]:
         .replace('["durations", "split",', '["select", "split",')
         .replace('["durations", "select",', '["select",')
     )
+    gate = head["test.yml"]["jobs"]["gate-required"]
+    if "sonar-prepare" in gate["needs"]:
+        prepared = ci_reuse.sonar_preparation(gate["steps"])
+        assert prepared is not None
+        gate["steps"] = prepared
     return head
 
 

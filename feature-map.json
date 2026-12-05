@@ -2,6 +2,43 @@
   "fragments": true,
   "features": [
     {
+      "id": "swarm-stacked-claim-real-branch",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-stacked-claim-real-branch",
+      "behaviour": "Stacked claims wait until the dependency branch exists remotely with commits beyond dev in the dependent repository.",
+      "seam": "scripts.swarm_ledger.task_dependencies.ready and the tick and ledger claim guards",
+      "tests": [
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_invalid_dependency_branch_leaves_the_dependent_waiting",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_remote_dependency_commits_keep_the_dependent_claimable",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_completed_dependencies_need_no_remote_branch",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_tasks_without_dependencies_need_no_remote_branch",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_repository_aliases_use_the_matching_published_branch",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_an_unavailable_remote_comparison_keeps_the_dependent_waiting",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_an_undeclared_repository_uses_the_swarm_origin",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_published_commits_unblock_after_the_short_comparison_cache_expires",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_remote_comparison_requires_a_positive_integer_commit_count",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_branch_names_are_encoded_in_the_dependent_repository_comparison",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_one_unpublished_dependency_keeps_the_task_waiting",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_the_remote_comparison_is_one_bounded_checked_text_read",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_a_repository_branch_map_alone_publishes_the_dependency_branch",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_a_branch_recorded_for_another_repository_is_never_compared",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_a_branch_map_for_another_repository_alone_publishes_nothing",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_the_swarm_origin_is_read_again_once_the_comparison_window_passes",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_an_empty_swarm_name_resolves_no_origin",
+        "tests/swarm_ledger/test_stacked_branch_readiness.py::test_an_unreadable_swarm_origin_resolves_no_origin",
+        "tests/swarm_ledger/test_stacked_branch_swarm_name.py::test_each_readiness_layer_hands_its_swarm_name_to_the_branch_check",
+        "tests/swarm_ledger/test_stacked_branch_swarm_name.py::test_the_focus_view_keeps_its_fix_phase_and_swarm_name",
+        "tests/swarm_ledger/test_stacked_branch_swarm_name.py::test_the_orders_read_views_the_ledger_under_its_swarm_name",
+        "tests/swarm_ledger/test_stacked_branch_swarm_name.py::test_the_rank_pass_judges_each_undeferred_task_under_the_swarm_name",
+        "tests/swarm_ledger/test_stacked_branch_swarm_name.py::test_the_rank_decision_hands_its_swarm_name_to_the_claimable_set",
+        "tests/swarm_ledger/test_stacked_branch_swarm_name.py::test_the_metrics_pass_judges_claimable_work_under_the_swarm_name",
+        "tests/swarm_ledger/test_stacked_branch_swarm_name.py::test_the_master_envelope_reads_open_orders_under_its_swarm_name",
+        "tests/swarm_ledger/test_stacked_branch_swarm_name.py::test_the_orders_route_judges_orders_under_the_swarm_name",
+        "tests/swarm_ledger/test_stacked_branch_swarm_name.py::test_the_urgent_hold_finding_judges_urgent_tasks_under_the_swarm_name",
+        "tests/swarm_ledger/test_stacked_branch_swarm_name.py::test_the_focus_and_order_findings_read_the_ledger_under_the_swarm_name"
+      ]
+    },
+    {
       "id": "lab-metrics-no-budget",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-budget-remove",
@@ -3952,7 +3989,7 @@
       "id": "hub-admission-hive-asks-again",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2542",
-      "behaviour": "A hive whose admit ask the hub leaves unanswered keeps the offer as its own pending admission, its claim asked by that hive, and asks the hub again on its next poll with no wait for a redelivery, so an admission the hub kept past the hive's wait launches even after the hub readiness pass withdrew the offer, without the hub launch check freeing it and raising the claim generation by two. It asks on every poll for as long as the hub leaves the ask unanswered, with no delivery cap, because a restarting hub answers no responders at once and a cap would dead letter offers still open, and the launch needs no second room reading because its take already passed one; a held answer to the repeat ask returns the offer, a refusal withdraws it, and a pending admission another hive now asks for is dropped. The hub answers a repeat ask from the same hive with that hive's own admission of the offer once the admission leaves the hive's turn, holds the answer while the admission outlasts the turn wait, keeps holding it while that admission is still claiming after the hive's turn key lapsed or another admission for the hive took the turn key, and gives another hive none; a claim that ends without an admission leaves no hold behind and never clears a mark another hive wrote. An asked claim keeps other hives off the offer until its hive is lost.",
+      "behaviour": "A hive whose admit ask the hub leaves unanswered keeps the offer as its own pending admission, its claim asked by that hive, and asks the hub again on its next poll with no wait for a redelivery, so an admission the hub kept past the hive's wait launches even after the hub readiness pass withdrew the offer, without the hub launch check freeing it and raising the claim generation by two. It asks on every poll for as long as the hub leaves the ask unanswered, with no delivery cap, because a restarting hub answers no responders at once and a cap would dead letter offers still open, and the launch reads room again when the kept admission arrives, since the take's reading is minutes old by then; a held answer to the repeat ask returns the offer, a refusal withdraws it, and a pending admission another hive now asks for is dropped. The hub answers a repeat ask from the same hive with that hive's own admission of the offer once the admission leaves the hive's turn, holds the answer while the admission outlasts the turn wait, keeps holding it while that admission is still claiming after the hive's turn key lapsed or another admission for the hive took the turn key, and gives another hive none; a claim that ends without an admission leaves no hold behind and never clears a mark another hive wrote. An asked claim keeps other hives off the offer until its hive is lost.",
       "seam": "Spoke.poll and LaneTasks.request on the hive, and Admission.admit on the hub",
       "rules": [
         "hive-unanswered-admit-waits-for-redelivery"
@@ -3964,7 +4001,7 @@
         "tests/hive/test_spoke.py::test_a_spoke_asking_again_logs_each_unanswered_ask_and_takes_no_new_offer",
         "tests/hive/test_spoke.py::test_a_pending_admission_another_hive_now_asks_for_is_dropped",
         "tests/hive/test_spoke.py::test_an_admission_the_hub_leaves_unanswered_keeps_asking_past_the_delivery_cap",
-        "tests/hive/test_spoke.py::test_an_admission_asked_again_launches_without_measuring_room_again",
+        "tests/hive/test_spoke.py::test_an_admission_asked_again_gives_its_claim_back_when_the_launch_reading_has_no_room",
         "tests/hive/test_spoke.py::test_lost_hive_work_redelivers_and_changes_the_old_claim_fence",
         "tests/hive/test_spoke.py::test_a_fresh_hive_keeps_its_claim_until_presence_expires",
         "tests/hive/test_lanes.py::test_a_held_answer_naming_the_hives_own_admission_in_progress_raises_unanswered",
@@ -3976,6 +4013,39 @@
         "tests/hub/test_admission.py::test_a_repeat_ask_waiting_on_the_hives_turn_answers_its_own_admission_once_it_leaves_the_turn",
         "tests/hub/test_admission.py::test_a_repeat_ask_that_read_the_offer_claimed_by_its_own_finished_admission_answers_that_admission",
         "tests/hub/test_admission.py::test_a_late_kept_admission_launches_on_the_hives_next_ask_after_readiness_withdrew_its_offer"
+      ]
+    },
+    {
+      "id": "hive-spoke-launch-time-room",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-root-launch-burst-proof",
+      "behaviour": "A hive lane spoke launches an admission only on a room reading taken when the hub's answer arrives, a late answer asked again on a later poll included, so admissions taken together while a reading had room no longer launch one per pass minutes later onto a host whose reading has none; with no room at launch the spoke gives the admission back with a plain reopen, so the hub holds nothing and the hive's take time reading alone decides when it takes the offer again; each such refusal spends one delivery of the offer, and a refusal on the last delivery dead letters it, which reopens the task at the hub. A workstation master spoke, whose admission is local and immediate and whose reopen does nothing, launches on its take reading with no second one, so a master offer never spends its deliveries on launch time refusals.",
+      "seam": "Spoke._spawn on the hive, through Spoke._apply and Spoke._ask_again",
+      "tests": [
+        "tests/hive/test_spoke.py::test_an_admission_answered_in_time_gives_its_claim_back_when_the_launch_reading_has_no_room",
+        "tests/hive/test_lanes.py::test_a_burst_of_late_admissions_launches_only_while_the_host_reading_has_room",
+        "tests/hive/test_workstation.py::test_a_master_spoke_launches_on_its_take_reading_with_no_second_reading",
+        "tests/hive/test_spoke.py::test_a_launch_time_room_refusal_on_the_last_delivery_dead_letters_the_offer"
+      ]
+    },
+    {
+      "id": "hive-spoke-committed-launches",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-root-launch-burst-proof",
+      "behaviour": "The lane spokes of one hive share what they have committed, across every events swarm the hive serves: before a lane takes an offer the room its reading allows is reduced by the offers the hive's other lanes hold and the launches the hive started since that lane's previous reading, and when it launches one only by those launches, so lanes polling in one beat with room for one admit exactly one and a lane's admission is never refused at launch for offers other lanes still hold; a lane whose pending read fails, such as another swarm's state stream mid migration, counts as holding one offer and never fails another lane's take.",
+      "seam": "Spoke._room on the hive, shared by the lane spokes lanes.spokes builds for one hive",
+      "tests": [
+        "tests/hive/test_lanes.py::test_three_lanes_polling_in_one_beat_with_room_for_one_admit_exactly_one",
+        "tests/hive/test_lanes.py::test_offers_other_lanes_hold_never_refuse_the_first_late_admission_at_launch",
+        "tests/hive/test_lanes.py::test_two_swarms_polling_in_one_beat_with_room_for_one_admit_exactly_one",
+        "tests/hive/test_lanes.py::test_an_offer_held_by_a_swarm_the_hive_no_longer_serves_never_cuts_another_take",
+        "tests/hive/test_spoke.py::test_a_hive_count_keeps_only_the_launches_some_spoke_has_not_read_since",
+        "tests/hive/test_spoke.py::test_a_spoke_counts_offers_only_other_spokes_hold_and_only_before_a_take",
+        "tests/hive/test_spoke.py::test_an_offer_another_spoke_holds_never_refuses_this_spokes_launch",
+        "tests/hive/test_spoke.py::test_a_spoke_that_never_read_counts_every_launch_its_hive_recorded",
+        "tests/hive/test_spoke.py::test_a_sibling_whose_pending_read_fails_counts_as_one_held_offer_and_never_fails_the_take",
+        "tests/hive/test_spoke.py::test_a_spoke_holds_an_offer_only_while_its_pending_record_carries_one",
+        "tests/hive/test_lanes.py::test_a_swarm_whose_pending_store_fails_never_stops_another_swarms_take"
       ]
     },
     {
@@ -6923,13 +6993,13 @@
       "id": "agenti-operator-launch-overflow",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-agenti-work-launch",
-      "behaviour": "An agentihooks claude launch outside a swarm and outside a hive slot takes the open account with the most room when swarm agents on other hives fill every account's session cap, instead of refusing while the accounts still have quota. It still skips an account under 5% of its five hour window or week, and when every account is closed it names each account's real refusal. Swarm and hive slot launches keep the cap.",
+      "behaviour": "An agentihooks claude launch outside a swarm and outside a hive slot takes the open account with the most room when swarm agents on other hives fill every account's session cap, instead of refusing while the accounts still have quota. It still skips an account under 5% of its five hour window or week, and when every account is closed it names each account's real refusal. With no per account session cap, every launch, swarm and hive slot launches included, takes the open account with the fewest live sessions however busy it is, so the overflow applies only when every open account is excluded.",
       "seam": "scripts.claude_quota_balancer.select_launch_credential",
       "tests": [
-        "tests/test_claude_quota_balancer.py::test_an_operator_launch_takes_the_open_account_with_most_room_when_swarm_agents_fill_every_seat",
-        "tests/test_claude_quota_balancer.py::test_a_swarm_or_hive_launch_keeps_the_session_cap_when_every_seat_is_full",
+        "tests/test_claude_quota_balancer.py::test_an_operator_launch_takes_the_account_with_the_fewest_sessions_however_busy",
+        "tests/test_claude_quota_balancer.py::test_a_swarm_or_hive_launch_takes_a_busy_account_while_its_quota_lasts",
         "tests/test_claude_quota_balancer.py::test_an_operator_launch_takes_a_free_seat_the_normal_way",
-        "tests/test_claude_quota_balancer.py::test_agenti_outside_a_swarm_launches_on_the_open_account_when_swarm_agents_fill_every_seat",
+        "tests/test_claude_quota_balancer.py::test_agenti_outside_a_swarm_launches_on_the_account_with_the_fewest_sessions_when_every_account_is_busy",
         "tests/test_claude_quota_balancer.py::test_an_operator_launch_skips_an_account_under_five_percent_of_its_five_hour_window",
         "tests/test_claude_quota_balancer.py::test_an_operator_launch_names_each_account_s_real_refusal_when_every_account_is_closed",
         "tests/test_claude_quota_balancer.py::test_the_launch_selector_forwards_every_option_to_the_selector_it_picks",
@@ -10867,8 +10937,8 @@
       "id": "controller-busy-node-probes",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2429",
-      "behaviour": "The controller uses shallow kubelet HTTP startup and liveness probes, Redis bounded readiness, a loopback Host header and a schedulable 250m CPU reservation.",
-      "seam": "Controller Helm probes and the open health readiness route",
+      "behaviour": "The controller uses shallow kubelet HTTP startup and liveness probes, Redis readiness shared by overlapping requests within each caller deadline, a loopback Host header and a schedulable 250m CPU reservation.",
+      "seam": "Controller Helm probes, Probe.check and the open health readiness route",
       "tests": [
         "tests/test_swarm_chart_controller_probes.py::test_controller_api_probes_use_kubelet_http",
         "tests/test_swarm_chart_controller_probes.py::test_controller_reserves_its_measured_cpu",
@@ -10876,7 +10946,17 @@
         "tests/test_swarm_chart_controller_probes.py::test_kind_checks_the_rendered_http_probes",
         "tests/test_swarm_v2_readiness.py::test_readiness_is_open_and_reports_redis_without_deep_diagnostics",
         "tests/test_swarm_v2_readiness.py::test_readiness_redis_uses_bounded_sockets_without_retries",
-        "tests/test_swarm_v2_readiness.py::test_readiness_deadline_covers_stalled_setup_without_spawning_more_checks"
+        "tests/test_swarm_v2_readiness.py::test_readiness_deadline_covers_stalled_setup_without_spawning_more_checks",
+        "tests/test_swarm_v2_readiness.py::test_overlapping_readiness_calls_share_one_ping",
+        "tests/test_swarm_v2_readiness.py::test_readiness_checks_start_a_fresh_generation",
+        "tests/test_swarm_v2_readiness.py::test_independent_readiness_probes_do_not_share_workers",
+        "tests/test_swarm_v2_readiness.py::test_overlapping_readiness_deadlines_keep_the_worker_until_exit",
+        "tests/test_swarm_v2_readiness.py::test_readiness_coordination_wait_uses_the_request_deadline",
+        "tests/test_swarm_v2_readiness.py::test_readiness_waiter_keeps_its_generation_outcome",
+        "tests/test_swarm_v2_readiness.py::test_readiness_worker_setup_failure_is_unavailable"
+      ],
+      "rules": [
+        "swarm-readiness-overlap"
       ]
     },
     {
@@ -11214,11 +11294,14 @@
       "id": "hive-admission-guard-own-cpu",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-empty-hive-admission",
-      "behaviour": "The host CPU line's five minute load guard refuses a hive only while the hive's own CPU, its pod load when the reading carries one and otherwise the node's CPU used, is at or above the swarm share, so an empty pod hive on a node whose other pods raise the load average and CPU used gets the used CPU line's room instead of none.",
-      "seam": "admission.room over a headroom reading with node used_cpus and the pod's pod_load",
+      "behaviour": "The host CPU line's five minute load guard refuses a hive only while the hive's own CPU, its pod load when the reading carries one and otherwise the node's CPU used or its five minute average of CPU used when that is higher, is at or above the swarm share, so one quiet reading does not release the guard, and a reading chain's first average starts from the five minute load capped at the CPUs when that is higher, so a restarted chain opens no room the load still holds shut; an empty pod hive on a node whose other pods raise the load average and CPU used gets the used CPU line's room instead of none.",
+      "seam": "admission.room over a headroom reading with node used_cpus, the used_cpus5 average headroom.measure chains and the pod's pod_load",
       "tests": [
         "tests/hive/test_admission.py::test_an_empty_pod_hive_on_a_busy_node_gets_the_used_cpu_room",
-        "tests/hive/test_admission.py::test_the_load_average_guard_binds_on_a_pod_hive_once_its_own_load_reaches_the_swarm_share"
+        "tests/hive/test_admission.py::test_the_load_average_guard_binds_on_a_pod_hive_once_its_own_load_reaches_the_swarm_share",
+        "tests/hive/test_admission.py::test_one_quiet_cpu_reading_opens_no_room_while_the_five_minute_cpu_used_holds_the_guard",
+        "tests/hive/test_headroom.py::test_measure_smooths_cpu_used_with_the_five_minute_load_time_constant",
+        "tests/hive/test_headroom.py::test_a_fresh_reading_chain_seeds_the_five_minute_cpu_used_from_the_load_so_one_quiet_reading_opens_no_room"
       ],
       "rules": [
         "hive-guard-reads-node-cpu-used"
@@ -13451,15 +13534,15 @@
       "id": "swarm-park-unpushed-dependency-on-dev",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2634",
-      "behaviour": "Swarm park stacks a task on origin dev and records dev's merge base as its stacked base when an unclaimed dependency records a branch that origin answers it does not hold; a dependency branch origin holds keeps the merge base with origin's copy, and a missing branch on a claimed dependency or an unanswered origin probe still refuses the park.",
+      "behaviour": "Swarm park stacks a task on origin dev and records dev's merge base as its stacked base when an open dependency, claimed, in a pull request or unclaimed, records a branch that origin answers it does not hold; a dependency branch origin holds keeps the merge base with origin's copy, and only an unanswered origin probe, or a failed fetch of a branch origin holds, still refuses the park.",
       "seam": "swarm park in scripts.swarm.stack",
       "rules": [
         "park-fetches-unpushed-dependency-branch"
       ],
       "tests": [
-        "tests/swarm/test_stack.py::test_park_stacks_on_dev_when_an_unclaimed_dependency_records_a_branch_origin_lacks",
+        "tests/swarm/test_stack.py::test_park_stacks_on_dev_when_a_dependency_records_a_branch_origin_lacks",
         "tests/swarm/test_stack.py::test_park_keeps_the_dependency_base_when_origin_holds_an_unclaimed_dependency_branch",
-        "tests/swarm/test_stack.py::test_park_refuses_a_missing_dependency_branch_unless_origin_answers_for_an_unclaimed_dependency"
+        "tests/swarm/test_stack.py::test_park_refuses_a_missing_dependency_branch_when_the_origin_probe_gets_no_answer"
       ]
     },
     {
@@ -18038,6 +18121,91 @@
         "tests/test_ci_pr_cheap_fail_fast.py::test_selected_tests_keep_parallel_dependencies_and_independent_failure_signal",
         "tests/test_ci_pr_cheap_fail_fast.py::test_only_the_three_named_cheap_checks_can_cancel",
         "tests/test_ci_pr_cheap_fail_fast.py::test_the_behavior_remains_registered_as_an_active_feature"
+      ]
+    },
+    {
+      "id": "ci-deadline-clock-bounds",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-spawn-room-lane-clock",
+      "behaviour": "The wall clock check detects direct and helper collected deadline remaining bounds in real pool lanes, while explicit lane clocks, marked bounds and functional remaining values stay accepted.",
+      "seam": "scripts.ci_wall_clock.Timing",
+      "tests": [
+        "tests/test_ci_wall_clock.py::test_deadline_bounds_follow_the_pool_lane_clock",
+        "tests/test_ci_wall_clock.py::test_deadline_clock_provenance_across_context_forms",
+        "tests/test_ci_wall_clock.py::test_deadline_bounds_follow_module_aliases_in_test_helpers"
+      ]
+    },
+    {
+      "id": "mutation-stats-timing-report",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-startup-measure",
+      "behaviour": "Mutation statistics timing reports retain complete job boundaries and every part, separate inline and matrix routes and attempts, count a single part inline run without the stats cache as collected from its one of one part line and test run phase line, sum logged internal phase seconds per phase across parts, and expose exclusions and unknown intervals.",
+      "seam": "scripts.ci_budget.mutation_stats.summarize",
+      "tests": [
+        "tests/test_ci_mutation_stats_timing.py::test_three_complete_records_keep_every_part_and_group_wall_metrics",
+        "tests/test_ci_mutation_stats_timing.py::test_inline_and_attempts_never_mix_with_matrix_groups",
+        "tests/test_ci_mutation_stats_timing.py::test_non_success_jobs_are_explicit_exclusions",
+        "tests/test_ci_mutation_stats_timing.py::test_empty_collection_is_excluded_and_missing_logs_are_incomplete",
+        "tests/test_ci_mutation_stats_timing.py::test_missing_job_timestamps_cannot_produce_a_complete_report",
+        "tests/test_ci_mutation_stats_timing.py::test_skipped_inline_collection_never_becomes_a_measured_route",
+        "tests/test_ci_mutation_stats_timing.py::test_overlapping_steps_are_rejected_instead_of_hiding_negative_residual",
+        "tests/test_ci_mutation_stats_timing.py::test_incomplete_or_reversed_step_boundaries_are_incomplete",
+        "tests/test_ci_mutation_stats_timing.py::test_a_log_without_selection_evidence_cannot_be_a_measured_run",
+        "tests/test_ci_mutation_stats_timing.py::test_an_absent_queue_timestamp_stays_unknown",
+        "tests/test_ci_mutation_stats_timing.py::test_saved_pages_and_archived_logs_reconcile_every_job",
+        "tests/test_ci_mutation_stats_timing.py::test_missing_or_duplicate_pages_cannot_grade_partial_metadata",
+        "tests/test_ci_mutation_stats_timing.py::test_a_saved_archive_without_the_collection_log_is_incomplete",
+        "tests/test_ci_mutation_stats_timing.py::test_no_eligible_jobs_cannot_be_a_complete_measurement",
+        "tests/test_ci_mutation_stats_timing.py::test_nested_proof_job_names_keep_the_same_matrix_metric",
+        "tests/test_ci_mutation_stats_timing.py::test_before_and_after_proof_legs_have_separate_medians",
+        "tests/test_ci_mutation_stats_timing.py::test_a_partial_matrix_never_reports_complete",
+        "tests/test_ci_mutation_stats_timing.py::test_post_setup_steps_remain_upload_cleanup_time",
+        "tests/test_ci_mutation_stats_timing.py::test_saved_nested_job_names_match_actions_archive_names",
+        "tests/test_ci_mutation_stats_timing.py::test_saved_archive_cannot_attribute_logs_to_multiple_attempts",
+        "tests/test_ci_mutation_stats_timing.py::test_complete_row_preserves_runner_labels_and_every_step_category",
+        "tests/test_ci_mutation_stats_timing.py::test_empty_and_skipped_routes_do_not_hide_later_complete_jobs",
+        "tests/test_ci_mutation_stats_timing.py::test_rejected_step_boundaries_keep_the_exact_exclusion_reason",
+        "tests/test_ci_mutation_stats_timing.py::test_an_unfinished_job_without_a_conclusion_is_explicitly_incomplete",
+        "tests/test_ci_mutation_stats_timing.py::test_archive_uses_only_the_matching_root_job_log",
+        "tests/test_ci_mutation_stats_timing.py::test_a_single_part_inline_run_without_the_stats_cache_counts_as_collected",
+        "tests/test_ci_mutation_stats_timing.py::test_internal_phase_seconds_sum_every_part_of_the_job",
+        "tests/test_ci_mutation_stats_timing.py::test_phase_lines_without_a_test_run_are_not_collection_evidence",
+        "tests/test_ci_mutation_stats_timing.py::test_cache_counts_win_over_phase_lines_in_a_cached_run",
+        "tests/test_ci_mutation_stats_timing.py::test_phase_lines_count_only_for_a_single_part_inline_run"
+      ]
+    },
+    {
+      "id": "mutation-stats-yaml-setup",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-startup-measure",
+      "behaviour": "Workflow discovery parses with the native safe YAML loader when libyaml is present and the pure safe loader otherwise, preserving boolean keys, anchors, fresh mutable values and parser failures.",
+      "seam": "scripts.ci_wiring.load",
+      "tests": [
+        "tests/test_ci_mutation_yaml_setup.py::test_workflow_setup_uses_the_module_loader_and_keeps_fresh_values",
+        "tests/test_ci_mutation_yaml_setup.py::test_safe_workflow_setup_still_rejects_invalid_yaml",
+        "tests/test_ci_mutation_yaml_setup.py::test_workflow_setup_falls_back_to_the_pure_loader_without_libyaml"
+      ]
+    },
+    {
+      "id": "mutation-stats-proof-before-leg",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-single-part-evidence",
+      "behaviour": "The mutation statistics proof selects its setup files from the merge base for the before leg and from HEAD for every other leg, and refuses a before leg whose setup files match HEAD.",
+      "seam": "the run text of the step Select the measured workflow setup implementation of the mutation-stats job in proofs.yml, run in bash over a temporary git repository",
+      "tests": [
+        "tests/test_ci_proofs.py::test_the_before_leg_refuses_setup_files_equal_to_head",
+        "tests/test_ci_proofs.py::test_the_before_leg_selects_merge_base_setup_files_that_differ"
+      ]
+    },
+    {
+      "id": "mutation-fixture-candidate-once",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-startup-measure",
+      "behaviour": "Mutation workspace fixture discovery checks each shared candidate path once while preserving the complete selected fixture inputs.",
+      "seam": "scripts.ci_mutation.runner.fixture_files",
+      "tests": [
+        "tests/test_ci_mutation_fixture_candidates.py::test_shared_fixture_candidates_are_checked_once_without_losing_inputs",
+        "tests/test_ci_mutation_fixture_candidates.py::test_a_shared_candidate_never_hides_later_new_fixture_inputs"
       ]
     }
   ],

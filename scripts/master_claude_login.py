@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
+from typing import cast
 
 from hooks import config as hooks_config
 from hooks.context import profile_chain
@@ -16,7 +17,7 @@ from hooks.context.account_sessions import API_MARKER, INTERACTIVE_PREFIX, TOKEN
 from scripts import aicode_tokens, openbao_kv
 from scripts.claude_config import claude_home, claude_json
 from scripts.profiles import binding
-from scripts.routing import master_account
+from scripts.routing import launch_override, master_account
 from scripts.routing.settings import SettingsStore, open_store
 
 ROUTE = "master-login"
@@ -29,6 +30,7 @@ CONFIG = ".claude.json"
 ACCOUNT = "oauthAccount"
 GRANT = "claudeAiOauth"
 MANIFESTS = ("claude.sources.json", "claude.mounts.json")
+RUNTIME_SETTINGS = ("modelSettings",)
 RENDERS = "renders.json"
 OWNER = "owner.json"
 FAILED = "failed.json"
@@ -267,6 +269,46 @@ def _rebuild(folder: Path, rendered: Path, linked: tuple[str, ...] = (), config:
     staging.rename(target)
     (folder / RENDERS).unlink(missing_ok=True)
     return target
+
+
+def _rendered_settings(target: Path) -> Path | None:
+    from scripts.profiles import render
+
+    profile = cast("dict[str, object]", _read(target / binding.FILE)).get("profile")
+    rendered = render.profile_dir(*render.split_key(profile)) if isinstance(profile, str) else None
+    return rendered / "claude" / "settings.json" if rendered else None
+
+
+def refresh_settings() -> list[Path]:
+    """Rewrites each existing master login home's settings from its fresh profile render, keeping the runtime keys."""
+    refreshed: list[Path] = []
+    for number in numbers():
+        path = home(number) / "settings.json"
+        if not path.is_file():
+            continue
+        with _locked(root(number)):
+            source = _rendered_settings(home(number))
+            rendered = cast("dict[str, object]", _read(source)) if source is not None else {}
+            if not path.is_file() or not rendered:
+                continue
+            current = cast("dict[str, object]", _read(path))
+            kept = {key: current[key] for key in RUNTIME_SETTINGS if key in current}
+            staged = path.with_name(".settings.json.staging")
+            staged.write_text(json.dumps({**kept, **rendered}, indent=2) + "\n")
+            staged.replace(path)
+            refreshed.append(path)
+    return refreshed
+
+
+def rerender(target: str) -> list[Path]:
+    """Re-renders the target's profile homes, then refreshes every master login home from the claude render."""
+    from scripts.profiles import render
+
+    render.rerender(target)
+    refreshed = refresh_settings() if target == "claude" else []
+    for path in refreshed:
+        print(f"[OK] Refreshed the master login settings in {path.parent}")
+    return refreshed
 
 
 def _copy_newer(source: str, destination: str) -> None:
@@ -805,7 +847,7 @@ def launch_token(binary: str, args: list[str], environ: Mapping[str, str], repor
                 report, status="routed", account=decision.account, placement="fallback", remote_control="off"
             )
             print(f"[agenti] account={decision.account} route=token-fallback remote-control=off", flush=True)
-            os.execvpe(binary, _claude_command(binary, _token_args(args)), env)
+            launch_override.execvpe("claude", _claude_command(binary, _token_args(args)), env)
 
         try:
             execute("claude", decision.account, child_env, invoke, master=True)
@@ -833,5 +875,5 @@ def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], repo
         "claude",
         found,
         child(environ, target, found),
-        lambda env: os.execvpe(binary, _claude_command(binary, [*SETTINGS, *args]), env),
+        lambda env: launch_override.execvpe("claude", _claude_command(binary, [*SETTINGS, *args]), env),
     )

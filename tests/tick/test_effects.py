@@ -125,6 +125,7 @@ def test_only_the_reap_and_spawn_steps_declare_their_effects_yet() -> None:
         "review pass": frozenset({"ledger", "coordination", "source_control"}),
         "thin task pass": frozenset({"inbox", "ledger"}),
         "focus id push": frozenset({"coordination", "inbox"}),
+        "master loop": frozenset({"coordination", "inbox"}),
     }
 
 

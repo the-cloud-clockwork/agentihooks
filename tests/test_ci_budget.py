@@ -218,6 +218,12 @@ def test_the_longest_chain_of_budgets_to_gate_required_fits_fifteen_minutes() ->
     collected = {**ci_budget.BUDGETS, **ci_budget.COLLECTED_BUDGETS, **skipped}
 
     def chain(job: str, budgets: dict[str, int]) -> int:
+        if (
+            job == ci_budget.SELF
+            and jobs[job]["if"]
+            == "${{ always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}"
+        ):
+            return 0
         needs = jobs[job].get("needs", [])
         needs = [needs] if isinstance(needs, str) else needs
         return budgets[job] + max((chain(need, budgets) for need in needs), default=0)
@@ -291,10 +297,10 @@ def test_cli_requires_both_files(tmp_path, dropped):
         main(args[:index] + args[index + 2 :])
 
 
-def test_stage_budget_runs_after_every_gate_need_and_gate_required_needs_it():
+def test_stage_budget_runs_after_every_gate_need_and_gate_required_needs_it() -> None:
     jobs = _workflow_jobs()
     job, gate = jobs[ci_budget.SELF], jobs["gate-required"]
-    assert set(job["needs"]) == set(gate["needs"]) - {ci_budget.SELF, ci_budget.WATCHER}
+    assert set(job["needs"]) == (set(gate["needs"]) - {ci_budget.SELF, ci_budget.WATCHER}) | {"sonar-after-unit"}
     assert ci_budget.SELF in gate["needs"]
     assert job["if"] in (
         "${{ always() }}",
