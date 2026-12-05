@@ -1,0 +1,13 @@
+{
+  "id": "hive-grant-replace-record",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-grant-replace-record",
+  "behaviour": "Every hive member Redis ACL replacement, the full reset at member mint or refresh and the keys and channels regrant at hive join server startup, logs one JSON record, shown on the hive join server log, and appends it to a bounded stream under the hive credential prefix. The record names the writer kind, the writer revision baked into the swarm image, the member count it iterated and each member's user with its key, channel, category and command rules before and after, and never a password, digest, ledger credential or Redis URL.",
+  "seam": "scripts.hive.auth.grant for mint and refresh, scripts.hive.auth.regrant at hive join server startup, observed through their returned record, the grant writes stream and the grant writes logger, which the hive join server shows at startup; the swarm image Dockerfile and its build workflow for the revision",
+  "tests": [
+    "tests/hive/test_grant_writes.py::test_mint_and_refresh_each_record_their_grant_replacement_without_secrets",
+    "tests/hive/test_grant_writes.py::test_startup_regrant_records_every_indexed_member_with_its_rules_before_and_after",
+    "tests/hive/test_grant_writes.py::test_serve_logs_the_startup_regrant_record_with_the_indexed_member_count",
+    "tests/hive/test_grant_writes.py::test_the_swarm_image_bakes_the_commit_it_was_built_from_as_the_writer_revision"
+  ]
+}

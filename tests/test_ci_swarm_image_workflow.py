@@ -85,6 +85,7 @@ def test_swarm_publish_builds_locally_and_pushes_the_existing_tags_and_cache(tmp
         "file": "Dockerfile",
         "push": True,
         "tags": "${{ steps.tags.outputs.tags }}",
+        "build-args": "REVISION=${{ github.sha }}\n",
         "cache-from": "type=gha,scope=swarm",
         "cache-to": "type=gha,mode=max,scope=swarm",
     }
