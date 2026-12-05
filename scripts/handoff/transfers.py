@@ -40,7 +40,13 @@ def record(store, slug: str, agent, reason: str, text: str, at: int, avoid_harne
     return row
 
 
-def list_transfers(store: RedisStore, slug: str) -> list[dict[str, Any]]:
+def list_transfers(store, slug: str) -> list[dict]:
+    rows = [json.loads(v) for v in store.redis.hgetall(store.key(slug, "transfers")).values()]
+    return sorted(rows, key=lambda row: (row["at"], row["id"]))
+
+
+def scan_transfers(store: RedisStore, slug: str) -> list[dict[str, Any]]:
+    """Every transfer row in time then id order, read in counted hash scan pages for per pass tick code."""
     rows = [json.loads(v) for v in hash_pages.fields(store.redis, store.key(slug, "transfers")).values()]
     return sorted(rows, key=lambda row: (row["at"], row["id"]))
 
@@ -157,7 +163,7 @@ def _held(store: RedisStore, slug: str, agents: dict[str, AgentRecord]) -> list[
     unlaunched = {name for name, agent in agents.items() if agent.state in ("starting", "launching")}
     rows = [
         row
-        for row in list_transfers(store, slug)
+        for row in scan_transfers(store, slug)
         if row["successor"] and row["binding"]["state"] != "live" and row["successor"] not in unlaunched
     ]
     seats = store.seats.occupants(row["seat"] for row in rows)

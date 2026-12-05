@@ -708,7 +708,7 @@ STEPS = (
     ),
     CallStep("conversations", "close", _conversations_step, lane=SLOW),
     CallStep("session models", "close", _session_models_step, lane=SLOW),
-    CallStep("handoff transfers", "close", _transfers, feature="swarm-handoff-hive-binding"),
+    CallStep("handoff transfers", "close", _transfers, feature="swarm-handoff-binding"),
 )
 
 for _step in STEPS:

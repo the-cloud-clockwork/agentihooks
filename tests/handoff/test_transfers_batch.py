@@ -137,13 +137,15 @@ def test_the_bulk_seat_read_gives_each_seat_what_its_single_read_gives(store: Re
 
 
 @pytest.mark.feature("swarm-handoff-binding")
-def test_the_transfer_list_holds_every_row_in_time_then_id_order_past_one_scan_page(store: RedisStore) -> None:
+def test_the_scanned_transfer_list_equals_the_single_read_past_one_scan_page(store: RedisStore) -> None:
     from scripts.swarm import hash_pages
 
     rows = [{"id": f"{number:04x}", "at": number % 7, "task": "t1"} for number in range(hash_pages.PAGE * 2 + 50)]
     store.redis.hset(store.key("sw", "transfers"), mapping={row["id"]: json.dumps(row) for row in rows})
+    ordered = sorted(rows, key=lambda row: (row["at"], row["id"]))
 
-    assert transfers.list_transfers(store, "sw") == sorted(rows, key=lambda row: (row["at"], row["id"]))
+    assert transfers.scan_transfers(store, "sw") == ordered
+    assert transfers.list_transfers(store, "sw") == ordered
 
 
 @pytest.mark.feature("swarm-handoff-binding")
@@ -203,10 +205,16 @@ def _settled_pass_trips(store: RedisStore, trips: list[tuple[Any, ...]]) -> list
     return made
 
 
+def _scans(trips: list[tuple[Any, ...]]) -> int:
+    return sum(1 for trip in trips if trip[0] == "HSCAN")
+
+
 @pytest.mark.feature("swarm-handoff-hive-binding")
-def test_rows_whose_binding_does_not_change_add_no_round_trips_within_one_scan_page(
+def test_unchanged_rows_add_no_round_trips_and_the_hash_adds_one_per_scan_page(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from scripts.swarm import hash_pages
+
     clock: Iterator[int] = count(1000, 1000)
     monkeypatch.setattr(transfers, "now_ms", lambda: next(clock))
     _report(store, [], {})
@@ -215,8 +223,52 @@ def test_rows_whose_binding_does_not_change_add_no_round_trips_within_one_scan_p
     few = _settled_pass_trips(store, trips)
     _quiet_rows(store, range(2, 14))
     many = _settled_pass_trips(store, trips)
+    filler = [
+        {"id": f"f{number:04x}", "at": 1, "task": "t-filler", "successor": "", "binding": {"state": "pending"}}
+        for number in range(hash_pages.PAGE * 2)
+    ]
+    store.redis.hset(store.key("sw", "transfers"), mapping={row["id"]: json.dumps(row) for row in filler})
+    paged = _settled_pass_trips(store, trips)
 
     assert ("PIPELINE",) in few
     assert ("HSCAN", store.key("sw", "transfers")) in few
-    assert ("HGETALL", store.key("sw", "transfers")) not in few + many
-    assert len(many) == len(few)
+    assert ("HGETALL", store.key("sw", "transfers")) not in few + many + paged
+    assert many == few
+    assert [trip for trip in paged if trip[0] != "HSCAN"] == [trip for trip in few if trip[0] != "HSCAN"]
+    assert _scans(paged) >= _scans(few) + 2
+
+
+@pytest.mark.feature("swarm-handoff-binding")
+def test_an_absent_binding_that_stays_absent_keeps_its_first_stamp(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock: Iterator[int] = count(1000, 1000)
+    monkeypatch.setattr(transfers, "now_ms", lambda: next(clock))
+    row = _handed(store, "gone")
+    transfers.observe(store, "sw", set())
+    first = transfers.get(store, "sw", row["id"])["binding"]
+    transfers.observe(store, "sw", set())
+
+    assert first["state"] == "absent"
+    assert transfers.get(store, "sw", row["id"])["binding"] == first
+
+
+@pytest.mark.feature("swarm-handoff-binding")
+def test_a_confirmation_written_after_the_pass_read_its_row_survives_the_binding_write(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row = _handed(store, "confirmed")
+    successor = AgentRecord("sw-new-confirmed", "eng", "t-confirmed", seat="eng-confirmed@sw")
+    read = store.seats.occupants
+
+    def then_confirmed(addresses: Iterable[str]) -> dict[str, Occupancy]:
+        found = read(addresses)
+        transfers.confirm(store, "sw", row["id"], successor, transfers.first_next(DOC), 90)
+        return found
+
+    monkeypatch.setattr(store.seats, "occupants", then_confirmed)
+    transfers.observe(store, "sw", {"sw-new-confirmed"})
+    written = transfers.get(store, "sw", row["id"])
+
+    assert written["continuity"]["state"] == "confirmed"
+    assert written["binding"]["state"] == "live"
