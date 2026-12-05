@@ -1,0 +1,10 @@
+{
+  "id": "mutation-stats-read-evidence",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2968",
+  "behaviour": "Mutation statistics report every reason read evidence is incomplete once per selected node, keep failed absent repository reads incomplete, and retain complete observed read evidence where it is sound.",
+  "seam": "measured_resource_reads and DepInputs read attribution and row emission",
+  "tests": [
+    "tests/test_ci_mutation_read_evidence.py::test_read_evidence_reports_every_incomplete_reason_once_per_node"
+  ]
+}
