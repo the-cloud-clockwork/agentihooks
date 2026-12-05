@@ -5871,6 +5871,19 @@
       ]
     },
     {
+      "id": "swarm-tick-observe-verify",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-verify-batch-agent-reads",
+      "behaviour": "The tick verify step lists the swarm's agents once inside the reap agent snapshot pass and answers each agent's launch, heartbeat and wait reads from that snapshot, the herdr runtime reads every local managed agent's transport record in one batch per swarm for its bindings and live names, and verify stores every live binding report it judged in one write, even when a later agent fails; for agents that need no change the step's round trips stay fixed as the agent count grows, and its actions, ledger updates, agent states and stored reports match the single reads.",
+      "seam": "scripts.tick.steps.observe._verify, scripts.swarm.runtime.HerdrRuntime.bindings and live_names, and scripts.swarm.live_binding.transports",
+      "tests": [
+        "tests/tick/steps/test_verify_batch_reads.py::test_batched_transport_reads_answer_what_the_single_reads_answer",
+        "tests/tick/steps/test_verify_batch_reads.py::test_verify_judges_the_same_with_and_without_the_snapshot",
+        "tests/tick/steps/test_verify_batch_reads.py::test_verify_round_trips_stay_fixed_as_agents_grow",
+        "tests/tick/steps/test_verify_batch_reads.py::test_runtime_binding_reads_stay_fixed_as_managed_agents_grow"
+      ]
+    },
+    {
       "id": "hive-listed-agent-no-local-process-fact",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-binding-no-process",

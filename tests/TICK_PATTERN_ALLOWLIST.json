@@ -240,7 +240,6 @@
   "step track outages: no lane",
   "step track outages: no writes",
   "step verify: no effects",
-  "step verify: no feature",
   "step verify: no lane",
   "step verify: no writes"
  ],

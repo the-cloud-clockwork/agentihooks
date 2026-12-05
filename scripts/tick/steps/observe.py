@@ -403,7 +403,7 @@ STEPS = (
     CallStep("master start watch", "observe", partial(_run, step_master_start_watch), CONFIGURED, CONFIG),
     CallStep("launch checks", "observe", partial(_run, step_launch_checks), LISTED, pass_domains("rows", "doc")),
     CallStep("track outages", "observe", partial(_run, step_track_outages), LISTED, ROWS),
-    CallStep("verify", "observe", partial(_run, step_verify), LISTED, ROWS),
+    CallStep("verify", "observe", partial(_run, step_verify), LISTED, ROWS, feature="swarm-tick-observe-verify"),
 )
 
 list(map(registry.register, STEPS))
