@@ -502,7 +502,7 @@ def test_single_part_and_matrix_phase_seconds_keep_the_plain_sum(route: str, lin
 
 @pytest.mark.feature("mutation-stats-timing-report")
 def test_phase_lines_without_a_test_run_are_not_collection_evidence() -> None:
-    log = "Mutation stats phase: workspace preparation 0.42 s\nMutation stats phase: mutant generation 1.61 s"
+    log = "Mutation stats part: 1 of 1\nMutation stats phase: workspace preparation 0.42 s\nMutation stats phase: mutant generation 1.61 s"
     report = summarize([job(0, route="inline")], {"0": log})
     assert report["complete"] is False
     assert report["excluded"] == [{"job_id": 0, "reason": "missing selection counts"}]
