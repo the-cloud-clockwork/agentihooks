@@ -101,7 +101,9 @@ def test_default_lab_refusal_is_recorded_and_origin_still_receives_the_head(
     result = default_publish(
         publication, monkeypatch, accepted=lambda head, url: pytest.fail("a refused lab push recorded a wait")
     )
-    assert "the lab push named no grade url" in result["lab_refused"]
+    assert result["lab_refused"] == (
+        "the lab push failed" if hook == "pre-receive" else "the lab push named no grade url"
+    )
     assert "lab_grade" not in result
     assert test_publish._origin(publication).split()[0] == result["head"]
 
@@ -118,15 +120,25 @@ def test_explicit_lab_refusal_still_leaves_origin_untouched(
 
 
 @pytest.mark.feature("lab-remote-in-workspaces")
+@pytest.mark.feature("publish-refusal-keeps-lab-route")
+@pytest.mark.parametrize("after_lab", [False, True])
 def test_default_publish_retry_does_not_add_route_flags(
-    publication: SimpleNamespace, lab: Path, monkeypatch: pytest.MonkeyPatch
+    publication: SimpleNamespace, lab: Path, monkeypatch: pytest.MonkeyPatch, after_lab: bool
 ) -> None:
-    monkeypatch.setenv("PUBLISH_GATE_FAIL", "1")
+    if after_lab:
+        hook = Path(git(publication.root, "remote", "get-url", "origin")) / "hooks" / "pre-receive"
+        hook.write_text("#!/bin/sh\ncat >/dev/null\nexit 1\n")
+        hook.chmod(0o755)
+    else:
+        monkeypatch.setenv("PUBLISH_GATE_FAIL", "1")
     with pytest.raises(SwarmError) as refused:
         default_publish(publication, monkeypatch)
     retry = str(refused.value).split("Next: ")[1]
     assert "--via" not in retry
     assert "--direct" not in retry
+    if after_lab:
+        assert git(lab, "rev-parse", "refs/grade/t1") == git(publication.root, "rev-parse", "HEAD")
+        assert test_publish._origin(publication) == ""
 
 
 @pytest.mark.feature("lab-remote-in-workspaces")
