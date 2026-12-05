@@ -77,6 +77,24 @@ def test_a_connection_opened_inside_a_step_counts_its_handshake_for_that_step(
 
 
 @pytest.mark.feature("swarm-tick-step-round-trips")
+def test_a_send_that_raises_before_reaching_redis_counts_no_round_trip(capsys: pytest.CaptureFixture[str]) -> None:
+    import fakeredis
+    import redis
+
+    server = fakeredis.FakeServer()
+    client = swarm_store._pooled_client(
+        lambda url, **options: fakeredis.FakeRedis(server=server, decode_responses=True),
+        "redis://trips/failed",
+        os.getpid(),
+    )
+    connection = client.connection_pool.get_connection()
+    server.connected = False
+    with timing.tick("sw"), timing.step("fails"), pytest.raises(redis.ConnectionError):
+        connection.send_command("GET", "a")
+    assert finished(capsys.readouterr().err, "fails")["redis_trips"] == 0
+
+
+@pytest.mark.feature("swarm-tick-step-round-trips")
 def test_a_watched_pipeline_counts_each_command_it_sends_at_once_and_its_unwatch(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -107,6 +125,28 @@ def test_a_thread_carrying_the_step_context_counts_for_it_and_a_plain_thread_for
         plain.start()
         plain.join()
     assert finished(capsys.readouterr().err, "fan")["redis_trips"] == 1
+
+
+@pytest.mark.feature("swarm-tick-step-round-trips")
+def test_a_step_run_on_a_lane_worker_thread_counts_its_own_trips_apart_from_the_scheduling_step(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    client = pooled("redis://trips/lane")
+
+    def twice() -> None:
+        client.get("a")
+        client.get("b")
+
+    with timing.tick("sw"):
+        worker = Thread(
+            target=copy_context().run, args=(timing.within, 5.0, twice), kwargs={"lane": "slow", "name": "lane"}
+        )
+        with timing.step("scheduling"):
+            worker.start()
+            client.get("a")
+            worker.join()
+    err = capsys.readouterr().err
+    assert (finished(err, "lane")["redis_trips"], finished(err, "scheduling")["redis_trips"]) == (2, 1)
 
 
 @pytest.mark.feature("swarm-tick-step-round-trips")
@@ -159,8 +199,9 @@ def test_the_tick_report_prints_the_median_and_most_round_trips_of_each_counted_
             row["redis_trips"] = trips
         store.redis.xadd(store.key("sw", "tick:steps"), {"record": json.dumps(row)})
     assert tick_report.read(store, "sw", 1)["round_trips"] == [
-        {"step": "reap", "median": 4, "most": 5},
-        {"step": "verify", "median": 4, "most": 4},
+        {"step": "reap", "upper_median": 4, "most": 5},
+        {"step": "verify", "upper_median": 4, "most": 4},
     ]
     tick_report.command(store, argparse.Namespace(slug="sw", passes=1))
-    assert "Step  Round trips median  Round trips most\nreap  4  5\nverify  4  4\nCPU share" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Step  Round trips upper median  Round trips most\nreap  4  5\nverify  4  4\nCPU share" in out
