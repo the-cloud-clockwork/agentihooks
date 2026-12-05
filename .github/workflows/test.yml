@@ -1215,6 +1215,7 @@ jobs:
           ENVIRONMENT: ${{ steps.day.outputs.key }}
           PYTHONUNBUFFERED: "1"
         run: |
+          export CI_BUDGET_WAIT_SINCE="$(date +%s)"
           git worktree add --detach "$RUNNER_TEMP/planner" "$GRADER"
           export GITHUB_OUTPUT="$RUNNER_TEMP/plan-outputs.txt"
           : > "$GITHUB_OUTPUT"
