@@ -542,6 +542,7 @@ def test_the_running_record_names_the_worker_and_its_start(rig: Any) -> None:
     assert abs(int(running[2]) - time.time()) < 60
 
 
+@pytest.mark.wall_clock
 @pytest.mark.feature("prepush-stop-tracked-run")
 def test_a_gate_past_the_deadline_is_stopped_with_its_group_and_leaves_no_result(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, rig: Any
