@@ -22,7 +22,7 @@ UNIT = {DURATION_JOB, "split", "unit", "shard-check", "test-count", "collect", "
     if "test-summary" in yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     else set()
 )
-QUEUE = UNIT | {"queue-fail-fast", "lab-verdict", "lab-authority"}
+QUEUE = UNIT | {"queue-fail-fast", "lab-verdict", "lab-authority", "queue-order"}
 PULL_REQUEST = (
     UNIT
     | {

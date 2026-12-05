@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_order.py:scripts.ci_queue_order.x_record:5de13bdadd826cd8fb007fa5ee23e52de000534d7284a7056bafca9f4ffbaf15": {
+    "reader": "standards-reader",
+    "reason": "record changes only the type argument to typing.cast. cast returns the same API object without evaluating its type string, including when that argument is None; the endpoint read and first-page indexing are unchanged."
+  }
+}
