@@ -233,9 +233,9 @@ class DepInputs:
             if (
                 opened.startswith(self.roots)
                 and (available is False or available is None and not os.path.exists(opened))
-                and self.kept({opened})
+                and (missing := self.kept({opened}))
             ):
-                self.escape(test[1], "read.failed", frame)
+                self.escape(test[1], f"read.failed:{next(iter(missing.values()))}", frame)
             if opened.endswith(".py") and test is self.shared:
                 return
             owner = None
