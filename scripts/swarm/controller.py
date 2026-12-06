@@ -608,7 +608,7 @@ def _tick_wait(seconds: float) -> None:
     Redis grace window and not the wait decides whether a Redis outage ends the controller."""
     try:
         scheduled_wait(seconds)
-    except store_errors() + unavailable({state.BACKEND_ENV: scheduler_state.backend()}) as exc:
+    except (KeyError,) + store_errors() + unavailable({state.BACKEND_ENV: scheduler_state.backend()}) as exc:
         print(f"controller: the scheduled wait failed, waiting on the local clock: {exc}", file=sys.stderr)
         sleep(seconds)
 
