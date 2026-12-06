@@ -1,0 +1,21 @@
+{
+  "id": "worker-refused-on-master-login-past-reservation",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-restore-master-worker-reservation",
+  "behaviour": "A Claude or Codex worker is refused a declared master login account, on each harness's first slot and on Claude slots two to five, once that account's week use reaches the line for its live masters (70 percent with one, 60 with two, 50 with three or more), and the quota hook hands a worker off at that line; a worker still routes just below the line, and a master still routes on that login and stays on it past the line.",
+  "seam": "claude_quota_balancer.select_credential, codex_router.select and hooks.context.quota_policy.evaluate over a declared master login account",
+  "rules": [
+    "worker-routing-without-master-reservation"
+  ],
+  "tests": [
+    "tests/routing/test_master_login_ceiling.py::test_a_worker_is_refused_on_every_master_login_at_its_reservation_line",
+    "tests/routing/test_master_login_ceiling.py::test_a_worker_routes_on_a_master_login_just_below_its_reservation_line",
+    "tests/routing/test_master_login_ceiling.py::test_a_master_still_routes_on_its_login_past_the_reservation_line",
+    "tests/routing/test_master_login_ceiling.py::test_the_quota_hook_hands_a_worker_off_its_master_login_at_the_reservation_line",
+    "tests/routing/test_reservation_hooks.py::test_capacity_accounts_reserve_the_declared_account_per_harness",
+    "tests/routing/test_reservation_hooks.py::test_claude_token_source_caps_workers_on_the_master_account",
+    "tests/routing/test_reservation_hooks.py::test_codex_source_caps_workers_on_the_master_account",
+    "tests/routing/test_reservation_hooks.py::test_claude_routing_skips_the_master_account_for_workers_only",
+    "tests/routing/test_reservation_hooks.py::test_codex_routing_skips_the_master_account_for_workers_only"
+  ]
+}
