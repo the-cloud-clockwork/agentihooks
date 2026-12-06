@@ -1251,15 +1251,20 @@ class HerdrRuntime:
         found = self._get(herdr_target(name)) or {}
         return Placed(pane_id=found.get("pane_id", ""), harness=found.get("agent", ""))
 
-    def live_names(self):
+    def live_names(self) -> set[str]:
+        import socket
+
         from scripts.terminate_agent import sessions
 
         ordinary = {s.name for s in sessions() if s.name}
         managed = self._managed_agents()
+        here = socket.gethostname()
+        records = {name: self._managed_record(agent) for name, agent in managed.items()}
         names = (ordinary - managed.keys()) | {
             name
-            for name, agent in managed.items()
-            if live_binding.server_alive(self._managed_record(agent)) is not False
+            for name, record in records.items()
+            if not (record is not None and record.host_id and record.host_id != here)
+            and live_binding.server_alive(record) is not False
         }
         return names | self.hive.names() if self.hive is not None else names
 
