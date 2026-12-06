@@ -800,3 +800,28 @@ def test_kind_proof_sets_up_redis_and_tls_while_the_cluster_starts_and_posts_the
 def test_every_release_hive_job_queues_behind_the_last_one_in_one_group() -> None:
     hive = yaml.safe_load((ROOT / ".github/workflows/swarm-node-image.yml").read_text())["jobs"]["hive"]
     assert hive["concurrency"] == {"group": "hive-worker-release", "queue": "max", "cancel-in-progress": False}
+
+
+@pytest.mark.feature("hive-readonly-cluster-access")
+def test_the_worker_image_locks_cluster_clients_and_their_version_arguments() -> None:
+    lock = json.loads((ROOT / "docker/swarm-node/versions.lock").read_text())
+    assert lock["tools"]["kubectl"]["version_args"] == ["version", "--client", "-o", "json"]
+    assert lock["tools"]["argocd"]["version_args"] == ["version", "--client", "--short"]
+
+
+@pytest.mark.feature("hive-readonly-cluster-access")
+def test_cluster_clients_report_versions_without_connecting_to_a_server(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.swarm_v2.worker_image import tool_versions
+
+    calls = []
+
+    def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, stdout="client-version\n")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    lock = {"tools": {"kubectl": {"version_args": ["version", "--client"], "version_output": "client-version"}}}
+    assert tool_versions(lock, tmp_path) == {"kubectl": "client-version"}
+    assert calls == [[str(tmp_path / "kubectl"), "version", "--client"]]

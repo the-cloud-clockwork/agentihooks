@@ -2,6 +2,19 @@
   "fragments": true,
   "features": [
     {
+      "id": "hive-readonly-cluster-access",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-readonly-kube",
+      "behaviour": "Hives receive optional read only cluster credentials from OpenBao and use installed Kubernetes and ArgoCD clients with separate ArgoCD authorization.",
+      "seam": "Worker hive chart credentials and worker image client version reporting",
+      "tests": [
+        "tests/test_swarm_chart_auth.py::test_the_cluster_reader_is_optional_and_preserves_automatic_token_isolation",
+        "tests/test_swarm_chart_auth.py::test_the_cluster_credentials_are_external_secret_references",
+        "tests/deployment/test_worker_hive_image.py::test_the_worker_image_locks_cluster_clients_and_their_version_arguments",
+        "tests/deployment/test_worker_hive_image.py::test_cluster_clients_report_versions_without_connecting_to_a_server"
+      ]
+    },
+    {
       "id": "master-reply-in-place",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-reply-in-place",
