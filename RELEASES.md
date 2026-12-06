@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1416 · 2026-12-06
+
+### 2026-12-06 · 96cea229cd6d · #15363 · @agenticore-app
+
+**Master fallback records a watch error on a malformed hive report**
+
+When a hive's report is malformed JSON, not an object, or lists non-string names, master_fallback now stamps master_critical.beat with the error on every watched swarm and prints one line each, then stops before making any start decision. This closes a gap where the error used to escape unseen, leaving status showing only a stale watch five minutes late. It also prevents the fallback from quietly trusting local names and forcing a master up with replace over a live master elsewhere on the hive, since one bad report now makes the whole live name set untrusted for that pass.
+
 ## v2.17.1415 · 2026-12-06
 
 ### 2026-12-06 · e73a3f2d06c3 · #15380 · @agenticore-app
