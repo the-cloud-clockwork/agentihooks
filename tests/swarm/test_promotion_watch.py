@@ -1794,7 +1794,7 @@ def test_a_green_promotion_with_no_red_before_it_still_tells_the_master_of_its_r
     assert len(master_items(store)) == 1
 
 
-UNTAKEN_RUNS = "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=dev&event=push&per_page=30"
+UNTAKEN_RUNS = "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=dev&event=push&per_page=100"
 MINUTE = 60_000
 UNTAKEN_CHECK_MS = 10 * MINUTE
 
@@ -1935,6 +1935,22 @@ def test_a_cancelled_run_already_inspected_is_not_read_again(store: RedisStore) 
         "repos/{owner}/{repo}/actions/runs/980/jobs?per_page=100"
     ]
     assert calls.count(UNTAKEN_RUNS) == 2
+
+
+@pytest.mark.feature("promotion-untaken-job-files-fixer")
+def test_a_covered_newer_run_does_not_hide_an_older_cancelled_run_no_runner_took(store: RedisStore) -> None:
+    store.redis.set(promotion_watch.key(SLUG, "seen"), 901)
+    runs = [lane_run(991, "in_progress", None, 120), lane_run(990, "completed", "cancelled", 300)]
+    jobs = {
+        991: [lane_job(9101, "sonar", "queued", None, None, 100, None)],
+        990: [lane_job(9001, "helm-kind", "completed", "cancelled", None, 300, 200)],
+    }
+    ledger: Any = Ledger(
+        tasks=[{"id": "promo-991-9101", "title": "Promotion red: sonar", "state": "open"}],
+        alerts=[{"id": "al-0", "source": "promotion", "text": "Dev promotion is red: push run 991", "state": "open"}],
+    )
+    refresh(store, ledger, lanes(runs, jobs, []))
+    assert [fields["task"] for _, fields, _ in ledger.added] == ["promo-990-9001"]
 
 
 @pytest.mark.feature("promotion-untaken-job-files-fixer")

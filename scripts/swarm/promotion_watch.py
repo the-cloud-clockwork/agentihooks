@@ -95,7 +95,7 @@ NEWER_RUNS = f"repos/{{owner}}/{{repo}}/actions/workflows/{dev_red.WORKFLOW}/run
 NEWER_JQ = ".workflow_runs[] | {id, head_sha} | @json"
 CONTAINS = ("ahead", "identical")
 REPAIRED = "dev push run {run_id} failed only on checks a newer dev push run already passed"
-UNTAKEN_RUNS = f"repos/{{owner}}/{{repo}}/actions/workflows/{dev_red.WORKFLOW}/runs?branch=dev&event=push&per_page=30"
+UNTAKEN_RUNS = f"repos/{{owner}}/{{repo}}/actions/workflows/{dev_red.WORKFLOW}/runs?branch=dev&event=push&per_page=100"
 UNTAKEN_RUNS_JQ = ".workflow_runs[] | {id, status, conclusion, head_sha, html_url, created_at} | @json"
 UNTAKEN_JOBS_JQ = ".jobs[] | {id, name, status, conclusion, runner_name, labels, created_at, completed_at} | @json"
 ACTIVE = ("queued", "in_progress", "pending", "requested", "waiting")
@@ -442,7 +442,7 @@ def _refresh(
     return actions
 
 
-def untaken(job: dict[str, Any], now_ms: int) -> int:
+def _job_wait_ms(job: dict[str, Any], now_ms: int) -> int:
     if job.get("runner_name") or not (job.get("status") in WAITING or job.get("conclusion") == "cancelled"):
         return 0
     ended = iso_ms(job["completed_at"]) if job.get("completed_at") else now_ms
@@ -480,7 +480,7 @@ def _untaken(
             )
             if cancelled:
                 redis.sadd(read, str(last["id"]))
-            idle = [(job, waited) for job in found if (waited := untaken(job, now_ms))]
+            idle = [(job, waited) for job in found if (waited := _job_wait_ms(job, now_ms))]
             if idle:
                 causes = [
                     (
@@ -491,7 +491,8 @@ def _untaken(
                     for job, waited in idle
                 ]
                 ids = [int(job["id"]) for job, _ in idle]
-                return _red(slug, store, ledger, doc, {**last, UNTAKEN_IDS: ids}, causes, config.repo)
+                if actions := _red(slug, store, ledger, doc, {**last, UNTAKEN_IDS: ids}, causes, config.repo):
+                    return actions
     except dev_red.READ_ERRORS as exc:
         error = getattr(exc, "stderr", None) or str(exc)
         print(f"promotion watch skipped untaken jobs, reading dev push runs failed: {error}", file=sys.stderr)
