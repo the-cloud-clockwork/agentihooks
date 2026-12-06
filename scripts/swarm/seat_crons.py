@@ -241,7 +241,7 @@ def _refresh(on: Scheduler, view: dict[str, Any], text: str) -> None:
             pending.setdefault("payload", entry["payload"])
         entry["owner"], entry["payload"] = OWNER, text
 
-    source.update(view["id"], refresh)
+    source.update(view["id"], refresh)  # pyright: ignore[reportUnknownMemberType]
 
 
 def _settle(on: Scheduler, seat: str, cron: SeatCron, text: str, found: list[dict[str, Any]]) -> None:
@@ -250,7 +250,7 @@ def _settle(on: Scheduler, seat: str, cron: SeatCron, text: str, found: list[dic
     seen: set[str] = set()
     for view in by_hand:
         source: Scheduler = view.get("_scheduler", on)
-        record = source.get(view["id"]).record
+        record: dict[str, Any] = source.get(view["id"]).record  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
         intent = json.dumps(
             {key: record.get(key) for key in ("owner", "payload", "expression", "timezone", "due", "pending")}
             | {"slots": [{key: value for key, value in slot.items() if key != "id"} for slot in record["slots"]]},
