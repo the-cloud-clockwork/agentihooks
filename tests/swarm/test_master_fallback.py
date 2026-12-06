@@ -405,6 +405,81 @@ def test_run_logs_a_timed_out_pass_and_goes_on(monkeypatch, capsys):
     assert capsys.readouterr().out == '{"error": "pass timed out after 50s"}\n'
 
 
+@pytest.mark.feature("master-fallback-reboot-hardening")
+def test_run_waits_on_the_local_clock_when_the_redis_wait_fails_and_goes_on(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from redis.exceptions import TimeoutError as RedisTimeout
+
+    from scripts.scheduler import process_timer
+
+    runs: list[list[str]] = []
+    slept: list[float] = []
+    waits = iter([RedisTimeout("Timeout reading from socket"), Done()])
+
+    def run(command: list[str], check: bool, timeout: int) -> None:
+        runs.append(command)
+
+    def wait(delay: int, timeout: int) -> None:
+        raise next(waits)
+
+    monkeypatch.setattr(master_fallback.subprocess, "run", run)
+    monkeypatch.setattr(process_timer, "wait", wait)
+    monkeypatch.setattr(master_fallback.time, "sleep", slept.append)
+
+    with pytest.raises(Done):
+        master_fallback.run({})
+
+    assert runs == [[sys.executable, "-P", "-m", "scripts.swarm.master_fallback", "pass"]] * 2
+    assert slept == [60]
+    assert capsys.readouterr().out == (
+        '{"error": "the wait between passes failed, waiting on the local clock: '
+        'TimeoutError: Timeout reading from socket"}\n'
+    )
+
+
+@pytest.mark.parametrize(
+    "ceiling, browser, took, code",
+    [
+        (300, 300, 246, 0),
+        (300, 300, 659, 0),
+        (300, 300, 721, -1),
+        (900, 300, 899, 0),
+        (900, 300, 930, 0),
+        (900, 300, 961, -1),
+        (300, 420, 839, 0),
+        (300, 420, 841, -1),
+    ],
+)
+@pytest.mark.feature("master-fallback-reboot-hardening")
+def test_the_forced_master_up_bound_sits_above_the_launch_ceiling(
+    monkeypatch: pytest.MonkeyPatch, ceiling: int, browser: int, took: int, code: int
+) -> None:
+    from scripts import master_login_chain
+    from scripts.swarm import runtime, store
+
+    ended: list[int] = []
+
+    def run(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        if options["timeout"] < took:
+            raise subprocess.TimeoutExpired(command, options["timeout"])
+        return subprocess.CompletedProcess(command, 0, "bound\n", "")
+
+    def record(held: object, slug: str, at: int, code: int, output: str, now_ms: int) -> str:
+        ended.append(code)
+        return "ended"
+
+    monkeypatch.setattr(runtime, "SPAWN_TIMEOUT_S", ceiling)
+    monkeypatch.setattr(master_login_chain, "BUDGET", master_login_chain.LoginBudget(browser=browser))
+    monkeypatch.setattr(master_fallback.subprocess, "run", run)
+    monkeypatch.setattr(store, "connect", lambda: None)
+    monkeypatch.setattr(master_critical, "ended", record)
+
+    master_fallback.forced("sw", 0, {})
+
+    assert ended == [code]
+
+
 def test_a_pass_starts_a_master_and_saves_its_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

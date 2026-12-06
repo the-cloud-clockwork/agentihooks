@@ -1,6 +1,7 @@
 """The master launch lock of a swarm: one Redis set if absent key with a lease, taken by every master starter before
 it launches, released when its launch ends and never released by a holder that lost it."""
 
+import time
 from typing import Any
 
 import pytest
@@ -41,6 +42,105 @@ def test_the_lock_is_the_swarm_key_set_if_absent_with_its_lease_and_holder(swarm
             assert second == "the master launch lock of swarm sw is held by tick master, so no second master starts"
         assert str(held_by(store)).startswith("tick master ")
     assert held_by(store) is None
+
+
+@pytest.mark.feature("master-fallback-reboot-hardening")
+def test_a_held_lock_renews_its_lease_while_its_launch_runs(
+    swarm: tuple[Any, ResumingRuntime], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, _ = swarm
+    monkeypatch.setattr(master_lock, "RENEW_S", 0.01, raising=False)
+    with master_lock.held(store, "sw", "master up"):
+        store.redis.pexpire(master_lock.key(store, "sw"), 1000)
+        assert renewed(store, LEASE_MS - 1000, 2.0)
+
+
+@pytest.mark.feature("master-fallback-reboot-hardening")
+def test_a_lock_that_changed_hands_is_never_renewed_by_its_old_holder(
+    swarm: tuple[Any, ResumingRuntime], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, _ = swarm
+    monkeypatch.setattr(master_lock, "RENEW_S", 0.01, raising=False)
+    with master_lock.held(store, "sw", "tick master"):
+        store.redis.set(master_lock.key(store, "sw"), "master up 1", px=1000)
+        assert not renewed(store, 1000, 0.2)
+    assert held_by(store) == "master up 1"
+
+
+@pytest.mark.feature("master-fallback-reboot-hardening")
+def test_a_redis_error_in_one_renewal_leaves_the_next_renewal_to_run(
+    swarm: tuple[Any, ResumingRuntime], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from redis.exceptions import TimeoutError as RedisTimeout
+
+    store, _ = swarm
+    renew, failed = master_lock._renew, []
+
+    def flaky(held: Any, name: str, token: str) -> bool:
+        if not failed:
+            failed.append(name)
+            raise RedisTimeout("Timeout reading from socket")
+        return renew(held, name, token)
+
+    monkeypatch.setattr(master_lock, "RENEW_S", 0.01)
+    monkeypatch.setattr(master_lock, "_renew", flaky)
+    with master_lock.held(store, "sw", "master up"):
+        store.redis.pexpire(master_lock.key(store, "sw"), 1000)
+        assert renewed(store, LEASE_MS - 1000, 2.0)
+    assert failed == [master_lock.key(store, "sw")]
+
+
+@pytest.mark.feature("master-fallback-reboot-hardening")
+def test_the_lock_renews_its_five_minute_lease_every_minute() -> None:
+    assert (master_lock.RENEW_S, master_lock.LEASE_MS) == (60, LEASE_MS)
+
+
+class Conflicted:
+    """A store whose lock key changes between the renewal's watch and its write."""
+
+    def __init__(self) -> None:
+        self.redis = self
+
+    def pipeline(self) -> "Conflicted":
+        return self
+
+    def __enter__(self) -> "Conflicted":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def watch(self, name: str) -> None:
+        return None
+
+    def get(self, name: str) -> str:
+        return "master up 1"
+
+    def multi(self) -> None:
+        return None
+
+    def pexpire(self, name: str, ms: int) -> None:
+        return None
+
+    def execute(self) -> None:
+        from redis.exceptions import WatchError
+
+        raise WatchError("the lock changed during the renewal")
+
+
+@pytest.mark.feature("master-fallback-reboot-hardening")
+def test_a_renewal_whose_lock_changes_during_its_write_stops_renewing() -> None:
+    assert master_lock._renew(Conflicted(), "lock", "master up 1") is False
+
+
+def renewed(store: Any, above: int, within: float) -> bool:
+    """Whether swarm sw's master launch lock lease climbs above ``above`` milliseconds within ``within`` seconds."""
+    deadline = time.monotonic() + within
+    while time.monotonic() < deadline:
+        if store.redis.pttl(master_lock.key(store, "sw")) > above:
+            return True
+        time.sleep(0.01)
+    return False
 
 
 @pytest.mark.feature("master-launch-lock")
