@@ -157,6 +157,38 @@ def test_no_stored_decision_writes_nothing(store: RedisStore, monkeypatch: pytes
 
 
 @pytest.mark.feature("quota-pace-samples")
+def test_decision_without_accounts_writes_nothing(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A stored decision that carries no accounts field samples nothing."""
+    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({}))
+    assert _pass(store, monkeypatch) == []
+    assert store.redis.keys(quota_samples.key("*", "*")) == []
+
+
+@pytest.mark.feature("quota-pace-samples")
+def test_api_account_with_a_week_reading_is_skipped(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An api account is skipped even when its row carries a week reading."""
+    _decide(store, [{**CLAUDE, "name": "key", "kind": "api"}])
+    _pass(store, monkeypatch)
+    assert not store.redis.exists(quota_samples.key("claude", "key"))
+
+
+@pytest.mark.feature("quota-pace-samples")
+def test_repeat_of_the_newest_of_many_samples_writes_nothing(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A reading equal to the newest of several stored samples is deduplicated against the newest one."""
+    for index in range(3):
+        _decide(store, [{**CLAUDE, "observed_at": NOW_S + float(index)}])
+        _pass(store, monkeypatch, NOW_S + index)
+    _pass(store, monkeypatch, NOW_S + 10)
+    assert [sample["observed_at"] for sample in _samples(store, "claude", "one")] == [
+        NOW_S + 0.0,
+        NOW_S + 1.0,
+        NOW_S + 2.0,
+    ]
+
+
+@pytest.mark.feature("quota-pace-samples")
 @pytest.mark.parametrize(
     ("row", "expected"),
     [
