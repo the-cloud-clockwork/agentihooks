@@ -5,7 +5,7 @@ from pathlib import Path
 
 def file_reads(line: str, cwd: Path, roots: tuple[str, ...], output: Path) -> set[str] | None:
     call = re.search(
-        r"\b(open|openat|openat2|newfstatat|stat|statx|lstat|access|faccessat|faccessat2|readlink|readlinkat)\(",
+        r"\b(open|openat|openat2|newfstatat|stat|statx|lstat|access|faccessat|faccessat2|readlink|readlinkat|mkdir|mkdirat|unlink|unlinkat|rename|renameat|renameat2|rmdir|chmod|fchmodat|utimensat|link|linkat|symlink|symlinkat)\(",
         line,
     )
     if call is None:
@@ -21,11 +21,74 @@ def file_reads(line: str, cwd: Path, roots: tuple[str, ...], output: Path) -> se
     full = str(path.resolve())
     if not full.startswith(roots) or path.is_relative_to(output):
         return set()
+    if call.group(1) in {
+        "mkdir",
+        "mkdirat",
+        "unlink",
+        "unlinkat",
+        "rename",
+        "renameat",
+        "renameat2",
+        "rmdir",
+        "chmod",
+        "fchmodat",
+        "utimensat",
+        "link",
+        "linkat",
+        "symlink",
+        "symlinkat",
+    }:
+        return None
     if ".git" in path.parts or " = -1 " in line or not path.exists():
         return None
     if call.group(1).startswith("open") and any(flag in line for flag in ("O_WRONLY", "O_RDWR", "O_CREAT", "O_TRUNC")):
         return None
     return {full} if path.is_file() else set()
+
+
+def known_line(line: str) -> bool:
+    syscall = re.match(r"^\d+\s+([a-z0-9_]+)\(", line)
+    return (
+        syscall is not None
+        and syscall.group(1)
+        in {
+            "execve",
+            "execveat",
+            "open",
+            "openat",
+            "openat2",
+            "newfstatat",
+            "stat",
+            "statx",
+            "lstat",
+            "access",
+            "faccessat",
+            "faccessat2",
+            "readlink",
+            "readlinkat",
+            "chdir",
+            "getcwd",
+            "getdents64",
+            "exit",
+            "exit_group",
+            "mkdir",
+            "mkdirat",
+            "unlink",
+            "unlinkat",
+            "rename",
+            "renameat",
+            "renameat2",
+            "rmdir",
+            "chmod",
+            "fchmodat",
+            "utimensat",
+            "link",
+            "linkat",
+            "symlink",
+            "symlinkat",
+        }
+        and not any(word in line for word in ("<unfinished", "resumed>"))
+    )
 
 
 def native_reads(trace: Path, cwd: Path, roots: tuple[str, ...], output: Path) -> set[str] | None:
@@ -35,21 +98,14 @@ def native_reads(trace: Path, cwd: Path, roots: tuple[str, ...], output: Path) -
     if not lines or not any("exit_group(" in line for line in lines):
         return None
     found = set[str]()
+    executions = 0
     for line in lines:
-        if any(
-            word in line
-            for word in (
-                "<unfinished",
-                "resumed>",
-                "clone(",
-                "clone3(",
-                "fork(",
-                "vfork(",
-                "socket(",
-                "connect(",
-                "fchdir(",
-            )
-        ):
+        if "execve(" in line or "execveat(" in line:
+            executions += 1
+            if executions > 1:
+                return None
+            continue
+        if not known_line(line):
             return None
         if "chdir(" in line:
             changed = re.search(r'chdir\(("(?:[^"\\\\]|\\\\.)*")\) = 0', line)
