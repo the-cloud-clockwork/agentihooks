@@ -7,6 +7,9 @@ rules:
       server_alive returns None for another host, and counting that as live kept every Codex agent whose hive pod
       restarted listed on every hive, so the tick never retired it and its inbox sat undelivered for hours.
     patterns:
+      - pattern-inside: |
+          class HerdrRuntime:
+            ...
       - pattern: |
           def live_names(self, ...):
             ...
@@ -15,8 +18,7 @@ rules:
             ...
             $HERE = socket.gethostname()
             ...
-      - pattern-inside: |
-          class HerdrRuntime:
+            <... $RECORD.host_id != $HERE ...>
             ...
     paths:
       include:
