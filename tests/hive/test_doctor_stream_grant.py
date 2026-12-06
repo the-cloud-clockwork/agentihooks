@@ -1,6 +1,7 @@
 import asyncio
 import threading
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -9,7 +10,7 @@ from nats.js.errors import NotFoundError
 from scripts.doctor.priming import doctor_slug
 from scripts.events import nats, subjects
 from scripts.events.config import BusConfig
-from scripts.events.nats_names import legacy_stream_name
+from scripts.events.resource_names import legacy_stream_name
 from scripts.hive import lanes, nats_grant
 
 pytestmark = pytest.mark.unit
@@ -55,7 +56,7 @@ def test_every_stream_opened_by_the_spokes_has_a_stream_info_grant(
             raise NotFoundError
         return SimpleNamespace()
 
-    root = object.__new__(nats.NatsBus)
+    root: Any = object.__new__(nats.NatsBus)
     root._config = BusConfig(scoped=True, provision=False)
     root._loop = SimpleNamespace(run=asyncio.run, closed=False)
     root._js = SimpleNamespace(stream_info=AsyncMock(side_effect=stream_info))
