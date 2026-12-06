@@ -43,7 +43,7 @@ def test_inherited_cancel_declaration_requires_a_gated_plan_in_both_revisions() 
     base, head, config = _inherited(["mutation-plan"])
     for workflow in (base, head):
         workflow["jobs"]["gate"]["needs"].remove("mutation-plan")
-        workflow["jobs"]["mutation-plan"]["if"] = False
+        del workflow["jobs"]["mutation-plan"]
     problems = gate_protected.grade({"test.yml": base}, config, {"test.yml": head}, deepcopy(config))
     assert problems == ["test.yml/mutation-baseline-cancel runs on pull requests but is not a need of Gate — Required."]
 
