@@ -14,6 +14,17 @@
       ]
     },
     {
+      "id": "master-fallback-malformed-hive-report",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-fallback-malformed-report",
+      "behaviour": "A malformed hive report, invalid JSON or names that are not a list of strings, makes the workstation master fallback record a master watch error for every watched swarm and start no forced or ordinary master; a well formed report keeps the hive master bound with a clean watch.",
+      "seam": "master_fallback.pass_once through HerdrRuntime.live_names, hive Reports and master_critical.findings",
+      "tests": [
+        "tests/swarm/test_master_fallback_malformed.py::test_a_malformed_hive_report_records_a_watch_error_and_forces_no_start",
+        "tests/swarm/test_master_fallback_malformed.py::test_a_well_formed_hive_report_keeps_the_bound_master_with_a_clean_watch"
+      ]
+    },
+    {
       "id": "master-reply-in-place",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-reply-in-place",
