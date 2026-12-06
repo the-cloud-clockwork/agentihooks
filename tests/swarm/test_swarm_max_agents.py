@@ -3,7 +3,6 @@
 import json
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.swarm import autoscale, capacity
@@ -113,6 +112,8 @@ def test_manual_scaling_trims_the_stored_caps_to_max_agents_by_demand() -> None:
 
 @pytest.mark.feature("swarm-max-agents-setting")
 def test_the_store_reads_max_agents_back_and_zero_for_a_swarm_stored_without_it() -> None:
+    import fakeredis
+
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     store.create(SwarmConfig(SLUG, "/repo", 2, 2, max_agents=7))
     assert store.config(SLUG).max_agents == 7
