@@ -396,9 +396,11 @@ def test_the_previous_lookup_reads_each_retired_masters_execution_by_id_not_the_
 
     monkeypatch.setattr(execution_module.ExecutionRegistry, "records", refused)
 
-    assert master_launch._ended(store, "sw", known_row) == store.execution("sw", known.execution_id)
+    assert master_launch._ended(store, "sw", known_row) == store.execution_or_none("sw", known.execution_id)
     unknown_agent = AgentRecord(**{k: v for k, v in unknown_row.items() if k in master_launch.RECORD_FIELDS})
+    conflicts_before = store.execution_identity_conflicts_total("sw")
     assert master_launch._ended(store, "sw", unknown_row) == unknown_agent
+    assert store.execution_identity_conflicts_total("sw") == conflicts_before
     mismatched_row = {**known_row, "seat": "master-other@sw"}
     mismatched_agent = AgentRecord(**{k: v for k, v in mismatched_row.items() if k in master_launch.RECORD_FIELDS})
     assert master_launch._ended(store, "sw", mismatched_row) == mismatched_agent
