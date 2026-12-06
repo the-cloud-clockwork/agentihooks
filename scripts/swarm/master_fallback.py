@@ -14,10 +14,11 @@ import sys
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from redis.exceptions import RedisError
 
+from scripts.hive.reports import Reports
 from scripts.swarm import master_critical
 
 MINUTES = "AGENTIHOOKS_MASTER_FALLBACK_MINUTES"
@@ -128,6 +129,30 @@ def critical(store: Any, ledger: Any, environ: Mapping[str, str], live: set[str]
     return lines
 
 
+def halted(store: Any, environ: Mapping[str, str], now_ms: int, error: str) -> list[str]:
+    """Stamp the watch beat of every watched swarm with a hive report error, so status names it as a master watch
+    finding, and return one line per swarm."""
+    lines: list[str] = []
+    for slug in swarms(environ):
+        master_critical.beat(store, slug, now_ms, error)
+        lines.append(json.dumps({"swarm": slug, "error": error}))
+    return lines
+
+
+class CheckedReports(Reports):
+    """Live hive reports whose names refuse a report that does not list its names as strings, naming the hive."""
+
+    def names(self) -> set[str]:
+        found: set[str] = set()
+        reports = cast("dict[str, object]", self.live())  # pyright: ignore[reportUnknownMemberType]
+        for hive, report in reports.items():
+            listed = cast("dict[str, object]", report).get("names") if isinstance(report, dict) else None
+            if not isinstance(listed, list) or not all(isinstance(name, str) for name in cast("list[object]", listed)):
+                raise ValueError(f"hive {hive} reported names that are not a list of strings: {listed!r}")
+            found.update(cast("list[str]", listed))
+        return found
+
+
 def check(
     store: Any,
     environ: Mapping[str, str],
@@ -164,8 +189,8 @@ def run(environ: Mapping[str, str]) -> None:
 
 def pass_once(environ: Mapping[str, str], state: Path = STATE) -> None:
     """One fallback pass: run the critical no master watch first, then start a master where the window ran out and
-    save the outage starts."""
-    from scripts.hive.reports import Reports
+    save the outage starts. A malformed hive report halts the pass with a watch error on every watched swarm, so no
+    master is started from local names alone."""
     from scripts.swarm.ledger_client import LedgerClient
     from scripts.swarm.runtime import HerdrRuntime
     from scripts.swarm.store import connect  # pyright: ignore[reportUnknownVariableType]
@@ -174,9 +199,15 @@ def pass_once(environ: Mapping[str, str], state: Path = STATE) -> None:
     try:
         runtime: Any = HerdrRuntime()
         store: Any = connect()
-        runtime.hive = Reports(store.redis)
+        runtime.hive = CheckedReports(store.redis)
         now_ms = int(time.time() * 1000)
-        for line in critical(store, LedgerClient(), environ, runtime.live_names(), now_ms):
+        try:
+            live = runtime.live_names()
+        except ValueError as failure:
+            for line in halted(store, environ, now_ms, f"hive reports unreadable: {type(failure).__name__}: {failure}"):
+                print(line, flush=True)
+            return
+        for line in critical(store, LedgerClient(), environ, live, now_ms):
             print(line, flush=True)
         for line in check(store, environ, runtime.live_names, now_ms, down_since, start):
             print(line, flush=True)
