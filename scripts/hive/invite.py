@@ -34,6 +34,7 @@ class Request:
     swarms: tuple[str, ...] = ()
     sync: str | None = None
     minted: Callable[[str], None] | None = None
+    master: bool = False
 
 
 def default_path(label: str) -> str:
@@ -61,7 +62,9 @@ def invite(
     }
     entries = {key: value for key, value in entries.items() if value}
     signer = _scoped_signer(bao, request.signer_path)
-    grant = auth.mint(redis, request.label, request.redis_url or sample.get(REDIS_URL) or local_redis_url)
+    grant = auth.mint(
+        redis, request.label, request.redis_url or sample.get(REDIS_URL) or local_redis_url, request.master
+    )
     if request.minted is not None:
         request.minted(f"{grant['id']}")
     member_settings = {"AGENTIHOOKS_SWARM_URL": entries.get(SWARM_URL)}

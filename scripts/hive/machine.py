@@ -36,6 +36,7 @@ class Delivery:
     url: str
     redis_url: str
     ledger_ca: str | None = None
+    master: bool = False
 
 
 def hive_name(ordinal: int) -> str:
@@ -107,7 +108,7 @@ def add(
     removal(redis, label, None)
     if member:
         return {"id": member, "name": label}
-    grant = auth.mint(redis, label, delivery.redis_url)
+    grant = auth.mint(redis, label, delivery.redis_url, delivery.master)
     try:
         run_checked(
             run, ["ssh", "-o", "BatchMode=yes", target, DELIVER], auth.env_text(delivery.url, grant), SSH_TIMEOUT_S

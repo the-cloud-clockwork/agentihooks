@@ -4,11 +4,10 @@ import hashlib
 import hmac
 import json
 import os
-import re
 import secrets
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Sequence
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -77,9 +76,7 @@ WORKER_KEYS = (
     "instruction-register:*",
 )
 INDEX = hive_state.LEGACY_INDEX
-MASTERS = "masters"
-MASTERS_ENV = "AGENTIHOOKS_HIVE_MASTER_MEMBERS"
-MEMBER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,62}")
+MASTER = "master"
 MASTER_FAMILIES = (
     "swarm",
     "seat",
@@ -181,14 +178,15 @@ def members(client) -> dict[str, dict]:
     return {member_id: found for member_id in hive_state.index(client) if (found := member(client, member_id))}
 
 
-def mint(redis, name: str, redis_url: str) -> dict:
+def mint(redis: Any, name: str, redis_url: str, master: bool = False) -> dict:
     member_id = secrets.token_hex(8)
     password = secrets.token_urlsafe()
     ledger = secrets.token_urlsafe()
     digest = _digest(ledger)
     store = _store(redis)
+    entry = {"name": name, "ledger": digest, "agents": {}, **({MASTER: True} if master else {})}
     try:
-        hive_state.amend(store, f"member.{member_id}", lambda _: {"name": name, "ledger": digest, "agents": {}})
+        hive_state.amend(store, f"member.{member_id}", lambda _: entry)
         hive_state.amend(store, f"ledger.{digest}", lambda _: member_id)
         hive_state.amend(store, f"holder.{member_id}", lambda _: digest)
         hive_state.indexed(redis, member_id, True)
@@ -232,7 +230,7 @@ def refresh(redis, credential: str, redis_url: str) -> dict:
 
 
 def _set_user(client: Any, member_id: str, password: str) -> None:
-    keys = _acl_keys(member_id, member_id in masters(client))
+    keys = _acl_keys(member_id, is_master(client, member_id))
     redis_acl.set_user(client, f"hive-{member_id}", _digest(password), ACL_CATEGORIES, keys, ACL_PATTERNS)
 
 
@@ -253,38 +251,27 @@ def _acl_keys(member_id: str, master: bool = False) -> tuple[str, ...]:
 
 
 def regrant(redis: Any) -> None:
-    capable = masters(redis)
     for member_id in hive_state.index(redis):
-        keys = _acl_keys(member_id, member_id in capable)
+        keys = _acl_keys(member_id, is_master(redis, member_id))
         redis_acl.regrant(redis, f"hive-{member_id}", ACL_CATEGORIES, keys, ACL_PATTERNS)
     redis_acl.save(redis)
 
 
-def masters(client: Any) -> frozenset[str]:
-    """The member ids the hive endpoint last settled as master capable, read from the credential store."""
-    return frozenset(hive_state.read(_store(client), MASTERS) or ())
+def is_master(client: Any, member_id: str) -> bool:
+    """Whether the member's entry in the hive credential store carries the master flag set at mint."""
+    return bool((hive_state.read(_store(client), f"member.{member_id}") or {}).get(MASTER))
 
 
-def listed_masters(environ: Mapping[str, str]) -> tuple[str, ...] | None:
-    """The master capable member ids the deployment names, or None when it names no list at all."""
-    listed = environ.get(MASTERS_ENV)
-    if listed is None:
-        return None
-    named = tuple(sorted({name.strip() for name in listed.split(",") if name.strip()}))
-    for name in named:
-        if not MEMBER_ID.fullmatch(name):
-            raise HiveError(f"{MASTERS_ENV} takes hive member ids, not {name!r}")
-    return named
-
-
-def settle_masters(redis: Any, environ: Mapping[str, str]) -> None:
-    """Store the deployment's master capable members when it names them, then regrant every member from the store."""
-    named = listed_masters(environ)
-    if named is not None:
-        try:
-            hive_state.amend(_store(redis), MASTERS, lambda _: list(named))
-        except _refusals() as exc:
-            raise _refused(exc, "the master capable members") from exc
+def flag_masters(redis: Any, member_ids: Sequence[str]) -> None:
+    """Flag existing members as master hosts in the credential store, then regrant every member."""
+    for member_id in member_ids:
+        if member(redis, member_id) is None:
+            raise HiveError(f"no hive member {member_id}")
+    try:
+        for member_id in member_ids:
+            hive_state.amend(_store(redis), f"member.{member_id}", lambda found: {**found, MASTER: True})
+    except _refusals() as exc:
+        raise _refused(exc, "the master flag") from exc
     regrant(redis)
 
 

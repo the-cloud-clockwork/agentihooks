@@ -1,4 +1,4 @@
-"""agentihooks hive add|invite|scope|create|refresh|revoke|remove|controller|serve|set|show|list|run|install|bundle-origin|setup."""
+"""agentihooks hive add|invite|masters|scope|create|refresh|revoke|remove|controller|serve|set|show|list|run|install|bundle-origin|setup."""
 
 import argparse
 import contextlib
@@ -119,7 +119,7 @@ def _add(args: argparse.Namespace, redis: "Redis", label: str) -> dict:
         hive_id(),
         args.target,
         label,
-        machine.Delivery(args.url, args.redis_url or redis_url(os.environ), ledger_ca.served()),
+        machine.Delivery(args.url, args.redis_url or redis_url(os.environ), ledger_ca.served(), args.master),
     )
 
 
@@ -142,6 +142,7 @@ def _invite(args: argparse.Namespace) -> str:
         args.swarm_url,
         ledger_ca.served(),
         bus_url=args.bus_url,
+        master=args.master,
     )
     redis = redis_client()
     if signer_path := member_swarms.signer_path(os.environ):
@@ -354,7 +355,7 @@ def _serve(args: argparse.Namespace) -> int:
         raise auth.HiveError("--tls-cert and --tls-key go together")
     tls = (args.tls_cert, args.tls_key) if args.tls_cert else None
     redis = redis_client()
-    auth.settle_masters(redis, os.environ)
+    auth.regrant(redis)
     _signer()
     httpd = server.make_server(
         redis,
@@ -378,6 +379,7 @@ def _parser() -> argparse.ArgumentParser:
     add.add_argument("target", help="SSH target herdr machine add dials, such as ssh://worker@host:2222")
     add.add_argument("--url", required=True, help="this hive's endpoint as the machine reaches it, for hive refresh")
     add.add_argument("--redis-url", help="Redis URL the machine connects to; defaults to this host's")
+    add.add_argument("--master", action="store_true", help="grant the member the Redis keys master commands write")
     invited = sub.add_parser("invite", help="Mint a hive member and write its credential into an OpenBao record")
     invited.add_argument("label", help="hive member name")
     invited.add_argument("--path", help="OpenBao record under the secret mount; defaults to k8s/agentihooks-hive-LABEL")
@@ -385,6 +387,7 @@ def _parser() -> argparse.ArgumentParser:
     invited.add_argument("--url", help="this hive's endpoint as the new hive reaches it, for hive refresh")
     invited.add_argument("--redis-url", help="Redis URL the new hive connects to")
     invited.add_argument("--swarm-url", help="ledger address the new hive reaches")
+    invited.add_argument("--master", action="store_true", help="grant the member the Redis keys master commands write")
     invited.add_argument(
         "--bus-url",
         help="NATS address the new hive reaches; copied from --like, else the hub signer record, when omitted",
@@ -409,6 +412,8 @@ def _parser() -> argparse.ArgumentParser:
     joined.add_argument("invite", type=Path, help="private member invite file shared with Kubernetes workers")
     sub.add_parser("refresh", help="Mint a new Redis credential for this hive through its hive endpoint")
     sub.add_parser("revoke", help="Delete a member's ledger credential and Redis user").add_argument("id")
+    flagged = sub.add_parser("masters", help="Flag existing members as master hosts and regrant every member")
+    flagged.add_argument("ids", nargs="+", help="hive member ids")
     sub.add_parser("holders", help="Write the holder record of every member minted before holder records")
     removed = sub.add_parser(
         "remove", help="Drain a hive, then delete it from Redis, herdr, known hosts, OpenBao and antoncore"
@@ -675,6 +680,9 @@ def _run(args: argparse.Namespace) -> int:
                 member_id = join.enroll(args.invite, os.environ) if args.command == "join" else refresh_env(os.environ)
             action = "joined" if args.command == "join" else "refreshed the Redis credential of"
             print(f"{action} hive member {member_id}; it is in {registry.home() / auth.ENV_FILE}")
+        elif args.command == "masters":
+            auth.flag_masters(redis_client(), args.ids)
+            print(f"flagged {', '.join(args.ids)} as master hosts and regranted every member")
         elif args.command in ("revoke", "remove", "drain", "holders"):
             print(_retire(args))
         elif args.command in ("run", "install"):

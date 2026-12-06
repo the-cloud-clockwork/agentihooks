@@ -4,9 +4,9 @@ rules:
     severity: ERROR
     message: >-
       A master on a cluster hive must write every key its master commands write while worker members stay narrow.
-      A member grant takes master capability only from auth.masters, the credential store list
-      the hive endpoint settles from its deployment: pass it to _acl_keys and never read the hive registry, which the
-      member's own login writes.
+      A member grant takes master capability only from auth.is_master, the flag minted into the
+      hive credential store: pass it to _acl_keys and never read the hive registry, which the member's own login
+      writes.
     paths:
       include:
         - /scripts/hive/auth.py

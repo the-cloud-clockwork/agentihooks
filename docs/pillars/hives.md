@@ -709,24 +709,27 @@ redis-cli -u "$AGENTIHOOKS_HIVE_REDIS_URL" HSET agentihooks:swarm:<slug>:config 
 #### Master members
 
 A member that hosts master seats needs the keys master commands write: the masters channel, the swarm settings
-record, seats, culture, names and the inbox. The hive endpoint grants them, on top of the worker keys, to the member
-ids its deployment lists:
+record, seats, culture, names and the inbox. A member gets them on top of the worker keys only when it carries the
+master flag, which `hive invite --master` and `hive add --master` write into the member's entry in the hive credential
+store at mint:
 
-```yaml
-hive:
-  join:
-    masterMembers: ["3f2a9c41d07b6e15"]
+```bash
+agentihooks hive invite worker-7 --master
 ```
 
-The chart passes the list to the hive-join Deployment as `AGENTIHOOKS_HIVE_MASTER_MEMBERS`. At start `hive serve`
-stores it in the hive credential store under `<root>-hive`, which no member user can read or write, then rewrites
-every member's user from it; `hive join` and `hive refresh` read the stored list too. A master member gets
-`~<root>:<family>:*` for each family in `scripts.hive.auth.MASTER_FAMILIES`. The `swarm` family includes the
-`swarm:state:` buckets, so a master member can write other hives' registry, scheduler and fencing state, as the
-controller can; list only hives you trust with that. Every other member keeps the worker
-keys, whatever its own registry record says about exclusions, master swarms or capabilities. An endpoint started
-without the variable keeps the stored list; an empty list removes every master grant. A member id is the
-`AGENTIHOOKS_HIVE_ID` in its `hive.env`, or the id column of `agentihooks hive list`.
+The entry lives under `<root>-hive`, which no member user can read or write, so a member can not grant itself the
+flag. A master member gets `~<root>:<family>:*` for each family in `scripts.hive.auth.MASTER_FAMILIES`. The `swarm`
+family includes the `swarm:state:` buckets, so a master member can write other hives' registry, scheduler and fencing
+state, as the controller can; flag only hives you trust. Mint and regrant read the flag from that entry and nothing
+else: never the hive's own record, whose exclusions and settings the member's login writes. `hive refresh` keeps the
+flag. A member minted before the flag is flagged by an operator with the admin command, which also regrants every
+member:
+
+```bash
+agentihooks hive masters <member id> [<member id> ...]
+```
+
+A member id is the `AGENTIHOOKS_HIVE_ID` in its `hive.env`, or the id column of `agentihooks hive list`.
 
 ### Mail across members
 

@@ -232,17 +232,17 @@ from scripts.hive import auth
 from scripts.swarm.store import RedisStore, SwarmConfig, redis_client, redis_url
 client = redis_client()
 RedisStore(client).create(SwarmConfig("proof", "/repo", 1, 1, state="running"))
-g = auth.mint(client, "master", redis_url(os.environ))
+g = auth.mint(client, "master", redis_url(os.environ), master=True)
 print(g["id"])
 print(auth.env_text("https://'"$run-hive"':8770", g), end="")
 ')"
 master_id="$(head -n1 <<< "$master_env")"
 docker rm -f "$run-hive" >/dev/null
-start_hive -e AGENTIHOOKS_HIVE_MASTER_MEMBERS="$master_id"
+start_hive
 start_member "$run-master"
 tail -n +2 <<< "$master_env" | save_env "$run-master"
 unset master_env
-printf 'master container: minted member %s; the restarted hive endpoint lists it as a master\n' "$master_id"
+printf 'master container: minted member %s; it was minted with the master flag\n' "$master_id"
 docker exec "$run-master" "${hive[@]}" refresh
 docker exec "$run-master" python -c 'import sys; from scripts.swarm.cli import typed; sys.exit(typed(sys.argv[1:]))' \
   proof set effort-min=low effort-max=max
