@@ -102,6 +102,7 @@ ACTIVE = ("queued", "in_progress", "pending", "requested", "waiting")
 WAITING = ("queued", "pending")
 UNTAKEN_MS = 3_600_000
 UNTAKEN_CHECK_MS = 600_000
+UNTAKEN_IDS = "untaken_job_ids"
 
 
 def key(slug: str, part: str) -> str:
@@ -307,11 +308,10 @@ def _red(
     last: dict[str, Any],
     causes: list[tuple[str, str]],
     repo: str,
-    ids: list[int] | None = None,
 ) -> list[str]:
     redis, run_id, sha, url = store.redis, last["id"], last["head_sha"], last["html_url"]
     held, present = _held_causes(redis, slug, doc), {t["id"] for t in doc.get("tasks", [])}
-    alerted = _alerted(doc, run_id)
+    alerted, ids = _alerted(doc, run_id), last.get(UNTAKEN_IDS)
     for previous in promotion_owner.history(repo, redis) - {slug}:
         state = pass_state(ledger, previous)
         held.update(_held_causes(redis, previous, state))
@@ -491,7 +491,7 @@ def _untaken(
                     for job, waited in idle
                 ]
                 ids = [int(job["id"]) for job, _ in idle]
-                return _red(slug, store, ledger, doc, last, causes, config.repo, ids=ids)
+                return _red(slug, store, ledger, doc, {**last, UNTAKEN_IDS: ids}, causes, config.repo)
     except dev_red.READ_ERRORS as exc:
         error = getattr(exc, "stderr", None) or str(exc)
         print(f"promotion watch skipped untaken jobs, reading dev push runs failed: {error}", file=sys.stderr)
