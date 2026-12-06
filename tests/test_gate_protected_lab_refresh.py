@@ -4,6 +4,7 @@ import copy
 import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -91,19 +92,96 @@ def test_current_lab_transport_does_not_admit_additional_steps_or_a_longer_timeo
 @pytest.mark.feature("protected-current-lab-verdict-transport")
 def test_current_lab_transport_keeps_the_protected_reader_and_read_only_token() -> None:
     steps = gate_protected._lab_refresh_steps()
+    condition = "${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.lab-verdict.result == 'success' && needs.lab-verdict.outputs.authoritative != '{}' && needs.lab-verdict.outputs.authoritative != '' }}"
+    assert all(step["if"] == condition for step in steps)
+    assert steps[0]["uses"] == "actions/checkout@v4"
     assert steps[0]["with"] == {
         "ref": "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}",
         "path": "grader",
         "persist-credentials": False,
     }
+    assert steps[1]["uses"] == "actions/setup-python@v5"
+    assert steps[1]["with"] == {"python-version": "3.12"}
+    assert steps[2]["run"] == "python -m pip install --quiet PyYAML==6.0.3 jsonschema==4.25.1"
+    assert steps[3]["uses"] == "actions/create-github-app-token@v3.2.0"
+    assert steps[3]["id"] == "current-lab-token"
     assert steps[3]["with"] == {
         "client-id": "${{ secrets.TCC_CI_CLIENT_ID }}",
         "private-key": "${{ secrets.TCC_CI_APP_PRIVATE_KEY }}",
         "repositories": "${{ github.event.repository.name }}",
         "permission-checks": "read",
     }
+    assert steps[4]["id"] == "current-lab-verdict"
     assert steps[4]["working-directory"] == "${{ github.workspace }}/grader"
-    assert steps[4]["env"]["HEAD"] == "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}"
-    assert steps[4]["env"]["LAB_APP"] == "${{ vars.AGENTIHOOKS_LAB_APP }}"
+    assert steps[4]["env"] == {
+        "GH_TOKEN": "${{ steps.current-lab-token.outputs.token }}",
+        "NEEDS": "${{ toJSON(needs) }}",
+        "HEAD": "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}",
+        "LAB_APP": "${{ vars.AGENTIHOOKS_LAB_APP }}",
+    }
     assert "from scripts.ci_lab_verdict import fetcher, lab_outputs" in steps[4]["run"]
     assert "app, 0)" in steps[4]["run"]
+
+
+@pytest.mark.feature("protected-current-lab-verdict-transport")
+@pytest.mark.parametrize("app", ["trusted-app", ""])
+def test_current_lab_transport_preserves_original_results_and_refuses_a_missing_app(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, app: str
+) -> None:
+    authority = json.dumps({"lint": True, "type-gate": True, "test-count": True})
+    needs = {
+        "lab-verdict": {
+            "result": "success",
+            "outputs": {
+                "authoritative": authority,
+                "lab_lint": "failure",
+                "lab_type_gate": "failure",
+                "lab_test_count": "failure",
+                "retained": "original",
+            },
+        },
+        "docs": {"result": "failure", "outputs": {"retained": "original"}},
+    }
+    checks = object()
+    fetch = Mock(return_value=checks)
+    reader = Mock(
+        return_value={
+            "lab_lint": "success",
+            "lab_type_gate": "success",
+            "lab_test_count": "success",
+            "authoritative": "forged",
+            "retained": "forged",
+        }
+    )
+    monkeypatch.setattr("scripts.ci_lab_verdict.fetcher", fetch)
+    monkeypatch.setattr("scripts.ci_lab_verdict.lab_outputs", reader)
+    output = tmp_path / "output"
+    monkeypatch.setenv("NEEDS", json.dumps(needs))
+    monkeypatch.setenv("HEAD", "a" * 40)
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repository")
+    monkeypatch.setenv("LAB_APP", app)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    run = gate_protected._lab_refresh_steps()[4]["run"]
+    code = compile(run.removeprefix("python - <<'PY'\n").removesuffix("PY\n"), "<current-lab-verdict>", "exec")
+    if not app:
+        with pytest.raises(ValueError, match="no lab App is named"):
+            exec(code, {})
+        fetch.assert_not_called()
+        reader.assert_not_called()
+        assert not output.exists()
+        return
+    exec(code, {})
+    fetch.assert_called_once_with("owner/repository", "a" * 40)
+    reader.assert_called_once_with(Path("."), authority, checks, "trusted-app", 0)
+    lines = output.read_text().splitlines()
+    assert len(lines) == 1
+    key, value = lines[0].split("=", 1)
+    assert key == "needs"
+    needs["lab-verdict"]["outputs"].update(
+        {
+            "lab_lint": "success",
+            "lab_type_gate": "success",
+            "lab_test_count": "success",
+        }
+    )
+    assert json.loads(value) == needs
