@@ -5,7 +5,7 @@ import pytest
 
 from scripts.gates import intent
 from scripts.gates.verdicts import Verdicts
-from scripts.inbox.store import InboxError, InboxStore, Item
+from scripts.inbox.store import Gone, InboxError, InboxStore, Item
 from scripts.swarm import cli, idle, merge_queue, waits
 from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.ledger_events import head as github_head
@@ -2287,6 +2287,8 @@ def test_a_member_scoped_waits_pass_holds_a_reply_wait_whose_only_copy_it_sees_w
     store, waiter, item = _relayed_ask(monkeypatch)
     monkeypatch.setattr(scope, "member", lambda environ=None: "m1")
     member = InboxStore(store.redis)
+    with pytest.raises(Gone, match=f"^no message {item.id}$"):
+        member.receiving(item.id)
 
     assert waits.end_pass(store, "sw", {}, member, {}.get, 5_000, {}.get) == []
     held = idle.wait(store.redis, "sw", waiter)
