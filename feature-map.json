@@ -14,7 +14,9 @@
         "tests/test_gate_protected_lab_refresh.py::test_current_lab_transport_does_not_admit_additional_steps_or_a_longer_timeout",
         "tests/test_gate_protected_lab_refresh.py::test_current_lab_transport_keeps_the_protected_reader_and_read_only_token",
         "tests/test_gate_protected_lab_refresh.py::test_current_lab_transport_acceptance_survives_workflow_adoption",
-        "tests/test_gate_protected_lab_refresh.py::test_current_lab_transport_preserves_original_results_and_refuses_a_missing_app"
+        "tests/test_gate_protected_lab_refresh.py::test_current_lab_transport_preserves_original_results_and_refuses_a_missing_app",
+        "tests/test_gate_protected_lab_refresh.py::test_current_lab_transport_names_every_named_step_exactly",
+        "tests/test_gate_protected_lab_refresh.py::test_the_refresh_prefix_is_stripped_only_from_the_exact_shape"
       ]
     },
     {

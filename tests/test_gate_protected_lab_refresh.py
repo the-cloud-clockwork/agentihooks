@@ -186,3 +186,32 @@ def test_current_lab_transport_preserves_original_results_and_refuses_a_missing_
             }
         )
         assert json.loads(value) == expected
+
+
+@pytest.mark.feature("protected-current-lab-verdict-transport")
+def test_current_lab_transport_names_every_named_step_exactly() -> None:
+    steps = gate_protected._lab_refresh_steps()
+    assert [step.get("name") for step in steps] == [
+        None,
+        None,
+        "Install the current lab verdict dependencies",
+        "Mint a current lab checks read token",
+        "Read current authoritative lab verdicts",
+    ]
+    assert [step.get("id") for step in steps] == [None, None, None, "current-lab-token", "current-lab-verdict"]
+
+
+@pytest.mark.feature("protected-current-lab-verdict-transport")
+def test_the_refresh_prefix_is_stripped_only_from_the_exact_shape() -> None:
+    prefix = gate_protected._lab_refresh_steps()
+    aggregate = {"name": "Require", "env": {"NEEDS": CURRENT_NEEDS}}
+    stripped = gate_protected._without_lab_refresh([*prefix, aggregate])
+    assert stripped == [{"name": "Require", "env": {"NEEDS": "${{ toJSON(needs) }}"}}]
+    assert aggregate["env"]["NEEDS"] == CURRENT_NEEDS
+    for steps in (None, "steps", [], [aggregate], [*prefix[:-1], aggregate]):
+        assert gate_protected._without_lab_refresh(steps) is steps
+    changed = [{**prefix[0], "if": "true"}, *prefix[1:], aggregate]
+    assert gate_protected._without_lab_refresh(changed) is changed
+    for last in ("aggregate", {"name": "Require"}, {"env": "NEEDS"}, {"env": {"NEEDS": "${{ toJSON(needs) }}"}}):
+        steps = [*prefix, last]
+        assert gate_protected._without_lab_refresh(steps) is steps
