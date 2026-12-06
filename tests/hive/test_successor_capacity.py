@@ -311,3 +311,29 @@ def test_a_refused_successor_account_names_the_session_cap_without_invoking_the_
         account_slots.execute("claude", "a", env, invoke)
     invoke.assert_not_called()
     bus.close.assert_called_once()
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+@pytest.mark.parametrize("registered", [False, True])
+def test_a_live_quick_successor_counts_after_pending_claims_are_gone_without_counting_a_ledger_agent_twice(
+    setup: Any, monkeypatch: pytest.MonkeyPatch, registered: bool
+) -> None:
+    slug = setup.config.slug
+    old = SimpleNamespace(session_id="quick-session", name="quick", target="claude", process=SimpleNamespace(pid=7))
+    monkeypatch.setattr(guard, "connect", lambda env: setup.store)
+    monkeypatch.setattr(guard, "sessions", lambda: [old])
+    monkeypatch.setattr(guard, "agent_environ", lambda *args: (slug, "eng"))
+    monkeypatch.setattr(guard, "hive_id", lambda: "workstation")
+    monkeypatch.setattr(guard, "_host_limits", lambda *args: ([guard.Limit("local slots", 1, 10)], 10))
+    monkeypatch.setattr(local_slots, "live", lambda: {"quick"})
+    monkeypatch.setattr(
+        setup.store, "config", lambda name: SimpleNamespace(max_eng=2 if registered else 1, max_agents=0)
+    )
+    record = AgentRecord("quick", "eng", "task", hive="workstation")
+    monkeypatch.setattr(setup.store, "agents", lambda name: [record] if registered else [])
+    env = {guard.SWARM: slug, guard.LANE: "eng", guard.SESSION: "not-a-predecessor"}
+    if registered:
+        guard.check(env, "next", "claude", dry_run=True)
+    else:
+        with pytest.raises(RuntimeError, match="eng lane cap"):
+            guard.check(env, "next", "claude", dry_run=True)

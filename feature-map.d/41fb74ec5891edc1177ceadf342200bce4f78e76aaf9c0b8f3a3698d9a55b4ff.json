@@ -26,6 +26,7 @@
     "tests/hive/test_successor_capacity.py::test_handoff_dry_run_checks_a_full_host_and_credits_only_a_live_predecessor",
     "tests/hive/test_successor_capacity.py::test_real_successor_admission_sets_a_fresh_account_identity_and_owns_failure_cleanup",
     "tests/hive/test_successor_capacity.py::test_successor_exec_exposes_its_reservation_without_leaking_the_launch_frame",
-    "tests/hive/test_successor_capacity.py::test_a_refused_successor_account_names_the_session_cap_without_invoking_the_harness"
+    "tests/hive/test_successor_capacity.py::test_a_refused_successor_account_names_the_session_cap_without_invoking_the_harness",
+    "tests/hive/test_successor_capacity.py::test_a_live_quick_successor_counts_after_pending_claims_are_gone_without_counting_a_ledger_agent_twice"
   ]
 }
