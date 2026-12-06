@@ -1165,14 +1165,21 @@ def hive_configured() -> bool:
     return isinstance(seeded, str) and bool(HIVE_ID.fullmatch(seeded))
 
 
+def _root_bundle_repo() -> str:
+    """The git top level of the root bundle, or an empty string when no root bundle is linked."""
+    layer, directory = target_dir("global")
+    if layer != "bundle":
+        return ""
+    return _git_out(next(p for p in (directory, *directory.parents) if p.is_dir()), "rev-parse", "--show-toplevel")
+
+
 def _layer_reason(source: str, path: Path) -> str:
     """Why a hive never loads the *source* layer at *path*, or an empty string when it clones that layer from git."""
     if source in ("bundle", "directory"):
         return ""
     if source.startswith("profile:"):
-        bundle = profile_chain.bundle_path(profile_chain.read_state())
-        inside = bundle is not None and path.resolve().is_relative_to(Path(bundle).resolve())
-        return "" if inside else "linked profile"
+        root = _root_bundle_repo()
+        return "" if root and path.resolve().is_relative_to(Path(root).resolve()) else "linked profile"
     return _NEVER_ON_A_HIVE.get(source, source)
 
 
