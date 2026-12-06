@@ -1,6 +1,7 @@
 {
   "id": "successor-launch-holds-agent-caps",
   "origin": "operator",
+  "operator_words": "Every agent cap holds at handoff and successor launch",
   "ledger_item": "ledger:rig-grade-swarm/tasks/rg-cap-handoff",
   "behaviour": "Handoff and quick successor launches check each capacity limit before launching or retiring the predecessor. Only a verified predecessor in the same scope provides replacement credit.",
   "seam": "init agent handoff dry run, quick relaunch and successor admission limits",

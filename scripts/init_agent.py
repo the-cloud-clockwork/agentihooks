@@ -1215,9 +1215,9 @@ def main(
             exclude = _handoff_exclude(agent, active_env)
             if not prompt:
                 raise ValueError("--handoff needs the handoff document as --prompt-file")
-        _check_successor(args, active_env, name, agent)
         _bind_brain(active_env)
         claude_args = _prepare_profile(args, agent, claude_args, active_env)
+        _check_successor(args, active_env, name, agent)
         claude_args = effort_range.launch_args(agent, claude_args, active_env)
         if not args.dry_run:
             from scripts.scheduler.service import ensure_running
