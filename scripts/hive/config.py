@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from scripts.hive import registry
+from scripts.hive import config_probes, registry
 
 if TYPE_CHECKING:
     from redis import Redis
@@ -14,7 +14,8 @@ if TYPE_CHECKING:
 TOKEN_PREFIXES = ("AH_CC_TOKEN_", "AH_CX_TOKEN_")
 HIVE_ENV = "hive.env"
 REDIS_URL_ENV = "AGENTIHOOKS_HIVE_REDIS_URL"
-SECTIONS = ("accounts", "settings", "bundle", "profiles", "rules", "skills", "mcp", "deps", "repos")
+PROBED = ("herdr", "gws", "openbao", "conditions", "crons")
+SECTIONS = ("accounts", "settings", "bundle", "profiles", "rules", "skills", "mcp", "deps", "repos", *PROBED)
 TTL_SECONDS = 900
 REFRESH_SECONDS = 60
 
@@ -40,6 +41,7 @@ def snapshot(
         "mcp": sorted(installed.get("managed_mcp_servers", [])),
         "deps": _deps(),
         "repos": sorted(repo for repo in repos if not repo.startswith("/")),
+        **config_probes.sections(environ),
         "required": required(environ, (state / HIVE_ENV).is_file() or bool(environ.get("AGENTIHOOKS_HIVE_ID"))),
     }
 
