@@ -162,6 +162,7 @@ class SwarmConfig:
     review_share: int = DEFAULT_REVIEW_SHARE
     focus_push_minutes: int = DEFAULT_FOCUS_PUSH_MINUTES
     merge_groups: int = DEFAULT_MERGE_GROUPS
+    master_hives: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if self.tick_mode not in TICK_MODES:
@@ -180,6 +181,7 @@ class SwarmConfig:
             raise SwarmError("placement-nodes takes a whole number of hives, 0 for no limit")
         if self.engine != EVENTS_ENGINE:
             raise SwarmError("engine must be events")
+        _check_master_hives(self.master_hives)
 
 
 def scaling_refusal(config):
@@ -359,6 +361,7 @@ class RedisStore:
             int(raw.get("review_share", DEFAULT_REVIEW_SHARE)),
             int(raw.get("focus_push_minutes", DEFAULT_FOCUS_PUSH_MINUTES)),
             int(raw.get("merge_groups", DEFAULT_MERGE_GROUPS)),
+            json.loads(raw.get("master_hives") or "[]"),
         )
 
     def update(self, slug: str, **changes: Any) -> SwarmConfig:
@@ -974,6 +977,14 @@ def _fields(config):
 
 def _whole(raw):
     return int(raw) if raw else None
+
+
+def _check_master_hives(hives: list[str]) -> None:
+    """Refuse a master hive list with a malformed or repeated hive name."""
+    from scripts.hive.registry import HIVE_ID
+
+    if any(not HIVE_ID.fullmatch(hive) for hive in hives) or len(set(hives)) != len(hives):
+        raise SwarmError("master hives must be distinct hive names")
 
 
 _DECODE: dict[str, Callable[[Any], Any]] = {
