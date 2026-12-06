@@ -98,6 +98,8 @@ class DepInputs:
         self.logs = {}
         self.commands = {}
         self.native_traces = {}
+        self.native_processes = {}
+        self.native_arguments = {}
         self.collection_commands = {}
         self.finished = folder / "finished" / f"{os.getpid()}.jsonl"
         self.own = str(folder) + os.sep
@@ -144,7 +146,18 @@ class DepInputs:
             environment.pop(os.fsencode(self.hint), None)
             environment[os.fsencode(self.hint) if binary else self.hint] = os.fsencode(log) if binary else str(log)
             bound.arguments["env"] = environment
+            original = bound.arguments.get("args")
+            directory = Path(bound.arguments.get("cwd") or os.getcwd())
             self.native_probe(bound.arguments, log)
+            wrapped = bound.arguments.get("args")
+            trace = None
+            if wrapped is not original:
+                trace = Path(wrapped[wrapped.index("-o") + 1])
+                self.native_arguments[str(trace)] = original
+            known = (
+                isinstance(original, (list, tuple)) and original and os.path.basename(os.fsdecode(original[0])) == "git"
+            )
+            self.native_processes.setdefault(log, []).append((process, trace if known else None, directory))
             initialize(*bound.args, **bound.kwargs)
 
         self.metadata_patches.setattr(subprocess.Popen, "__init__", start)
@@ -153,6 +166,13 @@ class DepInputs:
         import shutil
 
         folder = os.environ.get("DEP_INPUTS_NATIVE_TRACE_REPORT")
+        native_git = (
+            isinstance(options.get("args"), (list, tuple))
+            and bool(options["args"])
+            and os.path.basename(os.fsdecode(options["args"][0])) == "git"
+        )
+        if not folder and native_git:
+            folder = str(self.folder / "native")
         arguments = options.get("args")
         if (
             not folder
@@ -181,7 +201,7 @@ class DepInputs:
             "-s",
             "4096",
             "-e",
-            "trace=open,openat,openat2,newfstatat,stat,statx,lstat,access,faccessat,faccessat2,readlink,readlinkat,chdir,fchdir,getcwd",
+            "trace=%file,%process,%network,getdents64",
             "-o",
             str(trace),
             "--",
@@ -408,6 +428,10 @@ class DepInputs:
         return event, executable, arguments, cwd
 
     def escape(self, reasons: set[Reason], event: str, frame: FrameType | None, args: tuple = ()) -> None:
+        if event == "subprocess.Popen" and len(args) >= 3 and isinstance(args[1], (list, tuple)):
+            argv = args[1]
+            if "-o" in argv and (original := self.native_arguments.get(str(argv[argv.index("-o") + 1]))):
+                args = (original[0], original, *args[2:])
         owners = self.fixture_owners(frame)
         if event.startswith(("subprocess.", "os.")):
             log = self.child_destination(event, args)
@@ -569,6 +593,23 @@ class DepInputs:
     def relative(self, opened: set[str]) -> list[str]:
         return sorted({relative for full, relative in self.kept(opened).items() if os.path.isfile(full)})
 
+    def native_inputs(self, logs: set[Path]) -> set[str] | None:
+        from scripts.ci_mutation.native_reads import native_reads
+
+        reads = set()
+        for log in logs:
+            children = self.native_processes.get(log, [])
+            if self.commands.get(log) and not children:
+                return None
+            for process, trace, cwd in children:
+                if trace is None or process.poll() is None:
+                    return None
+                found = native_reads(trace, cwd, self.roots, self.folder)
+                if found is None:
+                    return None
+                reads.update(found)
+        return reads
+
     def line(self, test: str, shared: set[str], include_commands: bool = False) -> str:
         opened, reasons = self.tests[test]
         fixtures = self.fixture_inputs.get(test, ())
@@ -580,11 +621,16 @@ class DepInputs:
             *(fixture[1] for fixture in fixtures),
             *(self.escaping[fixture] for fixture in self.fixtures[test] & self.escaping.keys()),
         )
-        found = {"test": test, "files": sorted(shared.union(self.relative(opened))), "escapes": bool(reasons)}
         logs = {self.children / f"{os.getpid()}-shared"}
         if test in self.logs:
             logs.add(self.logs[test])
         logs.update(log for fixture in fixtures for log in fixture[2])
+        if (native := self.native_inputs(logs)) is not None:
+            opened.update(native)
+            reasons = {
+                reason for reason in reasons if reason[0] != "subprocess.Popen" or reason in self.collection_commands
+            }
+        found = {"test": test, "files": sorted(shared.union(self.relative(opened))), "escapes": bool(reasons)}
         commands = set().union(*(self.commands.get(log, set()) for log in logs))
         commands.update(*(self.collection_commands.get(reason, set()) for reason in reasons))
         if include_commands and (traces := set().union(*(self.native_traces.get(log, set()) for log in logs))):
