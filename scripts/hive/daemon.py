@@ -14,7 +14,7 @@ from hooks.context import account_sessions, broadcast, profile_chain
 from scripts import claude_quota_balancer as balancer
 from scripts import codex_router, github_app_cli, master_claude_login, session_bands, updater
 from scripts.ci_lab.remote import checkout
-from scripts.hive import bundle_refresh, dispatch, quota_refresh, registry
+from scripts.hive import bundle_refresh, dispatch, master_login_recovery, quota_refresh, registry
 from scripts.routing import claude_api, codex_api
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.scheduler.service import revision
@@ -117,7 +117,7 @@ def _master_login_inventory() -> list[dict[str, Any]]:
 
     if master_claude_login.unusable():
         return []
-    offered = master_claude_login.logins()
+    offered = {**master_login_recovery.logins(), **master_claude_login.logins()}
     now = time.time()
     ranks = master_claude_login.preferred()
     marker = master_claude_login.slot()
@@ -355,6 +355,7 @@ def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
     carry_lab(os.environ)
     quota_refresh.refresh(os.environ)
     worker, attempted_at = None, time.time()
+    recovery_worker, recovery_at = None, -master_login_recovery.RETRY_SECONDS
     renewed = bundled = time.time()
     failures = 0
     while True:
@@ -367,6 +368,7 @@ def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
                 started = time.monotonic()
                 _keep_helpers(helpers, (redis, waiter, local_id, stop))
                 worker, attempted_at = quota_refresh.start(os.environ, worker, attempted_at)
+                recovery_worker, recovery_at = master_login_recovery.start(os.environ, recovery_worker, recovery_at)
                 renewed = github_app_cli.renew(renewed, time.time())
                 bundled = bundle_refresh.refresh(bundled, time.time(), os.environ)
                 if writes.step("beat", lambda: beat(redis, local_id)):
