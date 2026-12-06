@@ -1,0 +1,10 @@
+{
+  "id": "mutation-stats-subprocess-reads",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-subprocess-reads",
+  "behaviour": "Mutation statistics attribute child commands without exposing argument values and retain unknown child incompleteness.",
+  "seam": "DepInputs child evidence and mutation statistics reuse",
+  "tests": [
+    "tests/ci_mutation/test_subprocess_reads.py::test_child_commands_keep_node_and_fixture_ownership_without_argument_values"
+  ]
+}
