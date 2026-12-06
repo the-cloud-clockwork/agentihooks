@@ -26,6 +26,7 @@ RUN_FILE_AGE_S = 24 * 3600
 RUN_SUFFIXES = (".sh", ".route", ".prompt", ".started")
 SHELLS = frozenset({"bash", "zsh", "sh", "dash", "fish", "ksh", "tcsh", "csh"})
 SHELL_TYPED = re.compile(r"[$#%>]\s+\S")
+SWEPT_TAB = re.compile(rf"{naming.PATTERNS['pane'].pattern}|{naming.TYPES['master']}-\d+-[a-z0-9]+(?:-[a-z0-9]+)*")
 STARTED_ROUTES = ("routed", "bare", "direct")
 CLOSE, KEEP, FORGET = "close", "keep", "forget"
 NO_SWARM, LIVE, RETIRED, STOPPED, REMOVED, UNKNOWN = "none", "live", "retired", "stopped", "removed", "unknown"
@@ -276,7 +277,9 @@ def sweep(
     return found + (_close_emptied(closed, herdr) if act and closed else [])
 
 
-def close_dead_tabs(environ: dict[str, str], now_ms: int, herdr: Herdr, live: set[str]) -> list[str]:
+def close_dead_tabs(
+    environ: dict[str, str], now_ms: int, herdr: Herdr, live: set[str], recorded: frozenset[str] = frozenset()
+) -> list[str]:
     alive = {herdr_host.agent_name(name) for name in live}
     panes = herdr.list_panes()
     fresh = {
@@ -288,10 +291,10 @@ def close_dead_tabs(environ: dict[str, str], now_ms: int, herdr: Herdr, live: se
     closed = []
     for tab in herdr.tabs():
         label, tab_id = tab["label"], tab["tab_id"]
-        if not naming.PATTERNS["pane"].fullmatch(label) or label in alive or tab_id in fresh:
+        if not SWEPT_TAB.fullmatch(label) or label in alive or tab_id in fresh:
             continue
         held = [pane_id for pane_id, pane in panes.items() if pane["tab_id"] == tab_id]
-        if held and all(bare_shell(herdr.process_info(pane_id)) for pane_id in held):
+        if held and recorded.isdisjoint(held) and all(bare_shell(herdr.process_info(pane_id)) for pane_id in held):
             herdr.close_tab(tab_id)
             closed.append(tab_id)
     return closed

@@ -5,11 +5,14 @@ import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
 from scripts import herdr_gc, herdr_panes
 from scripts.herdr_host import Placement
+from scripts.swarm import naming
+from scripts.swarm_v2 import masters
 
 MIN = 60_000
 NOW = 100 * MIN
@@ -1065,3 +1068,45 @@ def test_a_kept_tab_does_not_stop_the_tabs_after_it(env):
     restored(herdr, "w1:p1", "engineer-323133-2505")
     later = restored(herdr, "w1:p2", "engineer-323133-2506")
     assert herdr_gc.close_dead_tabs(env, NOW, herdr, {"engineer@323133-2505"}) == [later]
+
+
+def master_tab(number: int) -> str:
+    slug = "rig-grade-swarm"
+    return naming.pane_label(masters.title(slug, f"{masters.seat(number)}@{slug}"))
+
+
+@pytest.mark.feature("herdr-dead-master-tab-sweep")
+@pytest.mark.parametrize("number", [1, 2])
+def test_a_restored_master_seat_tab_with_no_live_session_closes(env: dict[str, str], number: int) -> None:
+    herdr = FakeHerdr()
+    tab = restored(herdr, "w1:p1", master_tab(number))
+    assert herdr_gc.close_dead_tabs(env, NOW, cast(herdr_gc.Herdr, herdr), set()) == [tab]
+    assert herdr.closed == [("tab", tab)]
+
+
+@pytest.mark.feature("herdr-dead-master-tab-sweep")
+@pytest.mark.parametrize("info", [CLAUDE, LAUNCHER])
+def test_a_master_seat_tab_whose_session_runs_is_kept(env: dict[str, str], info: dict[str, object]) -> None:
+    herdr = FakeHerdr()
+    restored(herdr, "w1:p1", master_tab(1), info)
+    assert herdr_gc.close_dead_tabs(env, NOW, cast(herdr_gc.Herdr, herdr), set()) == []
+    assert herdr.closed == []
+
+
+@pytest.mark.feature("herdr-dead-master-tab-sweep")
+def test_a_relaunched_master_keeps_its_tab_while_its_restored_twin_closes(env: dict[str, str]) -> None:
+    herdr = FakeHerdr()
+    restored(herdr, "w1:p1", master_tab(1), CLAUDE)
+    twin = restored(herdr, "w1:p2", master_tab(1))
+    assert herdr_gc.close_dead_tabs(env, NOW, cast(herdr_gc.Herdr, herdr), set()) == [twin]
+    assert herdr.closed == [("tab", twin)]
+
+
+@pytest.mark.feature("herdr-dead-master-tab-sweep")
+@pytest.mark.parametrize("label", [master_tab(1), "engineer-323133-2505"])
+def test_a_bare_tab_holding_a_recorded_agent_pane_is_kept(env: dict[str, str], label: str) -> None:
+    herdr = FakeHerdr()
+    restored(herdr, "w1:p1", label)
+    later = restored(herdr, "w1:p2", label)
+    assert herdr_gc.close_dead_tabs(env, NOW, cast(herdr_gc.Herdr, herdr), set(), frozenset({"w1:p1"})) == [later]
+    assert herdr.closed == [("tab", later)]

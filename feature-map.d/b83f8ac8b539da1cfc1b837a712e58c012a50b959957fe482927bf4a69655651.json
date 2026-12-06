@@ -1,0 +1,14 @@
+{
+  "id": "type-env-worker-floor",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-type-checks-serial",
+  "behaviour": "The CI type environment runner, which the pre push strict types stage runs, hands the type gate AGENTIHOOKS_TYPE_WORKERS set to the gate's own load sized count raised to a floor of two, never above the CPUs the process may use: its allowed CPUs, or every host CPU where affinity is unavailable, bounded by the cgroup CPU quota. A loaded host checks two runs at once instead of one after another; a process allowed one CPU, or a quota under two, keeps one. A worker count the caller already set reaches the gate unchanged and the floor is not sized.",
+  "seam": "scripts.type_env.workers and scripts.type_env.main through the environment it passes to the type gate subprocess",
+  "tests": [
+    "tests/test_type_env.py::test_a_worker_count_the_caller_set_reaches_the_grader_unchanged",
+    "tests/test_type_env.py::test_the_runner_hands_the_grader_its_workers_count_when_the_caller_names_none",
+    "tests/test_type_env.py::test_a_caller_worker_count_reaches_the_grader_without_sizing_the_floor",
+    "tests/test_type_env.py::test_workers_raise_the_gate_count_to_two_within_the_cpus_the_process_may_use",
+    "tests/test_type_env.py::test_workers_count_every_host_cpu_when_affinity_is_unavailable"
+  ]
+}
