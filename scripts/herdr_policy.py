@@ -3,7 +3,7 @@ import json
 import subprocess
 import tomllib
 from pathlib import Path
-from typing import Any, cast, cast
+from typing import Any, cast
 
 
 def load() -> dict[str, Any]:
@@ -48,8 +48,8 @@ def check(exe: str | None, path: Path) -> int:
     except (OSError, tomllib.TOMLDecodeError):
         print("config=missing-or-invalid")
         return 1
-    session = cast(dict[str, Any], config.get("session"))
-    if isinstance(session, dict) and isinstance(session.get("resume_agents_on_restore"), bool):
+    session = config.get("session")
+    if isinstance(session, dict) and isinstance(cast(dict[str, Any], session).get("resume_agents_on_restore"), bool):
         print(f"config.full={fingerprint(config)}")
         print("override.session.resume_agents_on_restore=preserved")
         del session["resume_agents_on_restore"]
