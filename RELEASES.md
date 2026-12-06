@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1408 · 2026-12-06
+
+### 2026-12-06 · 8c44ab7cbf27 · #15334 · @agenticore-app
+
+**Pace account seats from weekly quota burn and reset time**
+
+This change adds the calculation that paces account seats by estimating weekly quota burn from session samples and spreading the remaining balance across the time left until weekly reset, capped at the existing band limit. It's pure math with no runtime callers yet, so nothing currently wired up changes behavior, but it supplies the budget logic the upcoming scaling work depends on. Test coverage and dead-code gating were tightened to ensure both calculation seams are exercised and exported correctly.
+
+### 2026-12-06 · cff6f4d4f6be · #15296 · @agenticore-app
+
+**A reply wait on an ask relayed to another hive holds until the receiver replies**
+
+This fix stops reply waits from ending early when an ask is relayed to a seat on another hive. Because the inbox relay leaves a cancelled copy with reason relay.RELAYED behind on the sender's member, and locate() picked whichever world sorted first, a wait could read that stale cancelled copy and resolve as cancelled while the real receiver still held the item. The resolution and wait-ends readers now use a new receiving() lookup that walks every world and skips relay copies, so the wait holds until the actual receiver replies. Genuine refusals (FOREIGN_SENDER) still end the wait as before.
+
 ## v2.17.1405 · 2026-12-06
 
 ### 2026-12-06 · 4d0e600b0075 · #15288 · @agenticore-app
