@@ -68,7 +68,7 @@ def test_a_new_ill_typed_function_is_red(tmp_path: Path, capsys: pytest.CaptureF
     assert "::error::hooks/planted.py has 1 type errors, more than the 0 the base allows\n" in out
     assert (
         f"::error::{type_gate.BASELINE} records 0 type errors in hooks/planted.py, the head has 1; "
-        "run python -m scripts.type_gate --write\n"
+        "run python -m scripts.ci_prepush --refresh-types\n"
     ) in out
 
 
@@ -181,17 +181,21 @@ def test_grade_holds_drift_only_on_touched_files_and_edited_entries() -> None:
     assert type_gate.grade({"a.py": 2}, {"a.py": 1}, {"a.py": 2}, {"a.py"}) == []
     assert type_gate.grade({"a.py": 3}, {"a.py": 1}, {"a.py": 2}, set()) == []
     assert type_gate.grade({"a.py": 2}, {"a.py": 1}, {"a.py": 3}, set()) == [
-        f"{type_gate.BASELINE} records 3 type errors in a.py, the head has 1; run python -m scripts.type_gate --write"
+        f"{type_gate.BASELINE} records 3 type errors in a.py, the head has 1; "
+        "run python -m scripts.ci_prepush --refresh-types"
     ]
     assert type_gate.grade({}, {}, {"a.py": 1}, set()) == [
-        f"{type_gate.BASELINE} records 1 type errors in a.py, the head has 0; run python -m scripts.type_gate --write"
+        f"{type_gate.BASELINE} records 1 type errors in a.py, the head has 0; "
+        "run python -m scripts.ci_prepush --refresh-types"
     ]
     assert type_gate.grade({"a.py": 1}, {"a.py": 1}, {}, set()) == [
-        f"{type_gate.BASELINE} records 0 type errors in a.py, the head has 1; run python -m scripts.type_gate --write"
+        f"{type_gate.BASELINE} records 0 type errors in a.py, the head has 1; "
+        "run python -m scripts.ci_prepush --refresh-types"
     ]
     assert type_gate.grade({"a.py": 2}, {"a.py": 3}, {"a.py": 2}, {"a.py"}) == [
         "a.py has 3 type errors, more than the 2 the base allows",
-        f"{type_gate.BASELINE} records 2 type errors in a.py, the head has 3; run python -m scripts.type_gate --write",
+        f"{type_gate.BASELINE} records 2 type errors in a.py, the head has 3; "
+        "run python -m scripts.ci_prepush --refresh-types",
     ]
 
 
@@ -203,7 +207,8 @@ def test_grade_holds_growth_only_on_touched_files() -> None:
 def test_grade_reports_only_growth_for_a_new_file_absent_from_both_baselines() -> None:
     assert type_gate.grade({}, {"a.py": 1}, {}, {"a.py"}) == [
         "a.py has 1 type errors, more than the 0 the base allows",
-        f"{type_gate.BASELINE} records 0 type errors in a.py, the head has 1; run python -m scripts.type_gate --write",
+        f"{type_gate.BASELINE} records 0 type errors in a.py, the head has 1; "
+        "run python -m scripts.ci_prepush --refresh-types",
     ]
 
 
@@ -232,7 +237,7 @@ def test_a_refresh_raising_an_entry_past_the_measurement_is_red(
         1,
         "1 type errors in 1 files, 0 allowed, 1 errors\n"
         f"::error::{type_gate.BASELINE} records 5 type errors in hooks/service.py, the head has 1; "
-        "run python -m scripts.type_gate --write\n",
+        "run python -m scripts.ci_prepush --refresh-types\n",
     )
 
 
@@ -293,7 +298,7 @@ def test_a_changed_signature_reds_an_untouched_importer(tmp_path: Path, capsys: 
         "1 type errors in 1 files, 0 allowed, 2 errors\n"
         "::error::hooks/user.py has 1 type errors, more than the 0 the base allows\n"
         f"::error::{type_gate.BASELINE} records 0 type errors in hooks/user.py, the head has 1; "
-        "run python -m scripts.type_gate --write\n",
+        "run python -m scripts.ci_prepush --refresh-types\n",
     )
 
 
