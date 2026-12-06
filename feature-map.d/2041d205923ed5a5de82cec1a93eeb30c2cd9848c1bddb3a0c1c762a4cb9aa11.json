@@ -6,7 +6,7 @@
   "seam": "scripts.gate_protected.grade over the head workflows and wiring config, through its non gate admissions and scripts.ci_wiring.check",
   "tests": [
     "tests/test_gate_protected_baseline_cancel.py::test_the_consumer_cancel_job_declared_only_in_the_head_grades_clean",
-    "tests/test_gate_protected_baseline_cancel.py::test_job_names_outside_named_admissions_stay_refused",
+    "tests/test_gate_protected_baseline_cancel.py::test_near_miss_names_of_the_cancel_job_stay_refused",
     "tests/test_gate_protected_baseline_cancel.py::test_the_cancel_job_needing_other_producers_stays_refused",
     "tests/test_gate_protected_baseline_cancel.py::test_the_cancel_job_stays_refused_while_a_producer_is_no_gate_need",
     "tests/test_gate_protected_baseline_cancel.py::test_the_cancel_job_stays_refused_without_its_own_declaration",
