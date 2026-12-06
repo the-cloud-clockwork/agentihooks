@@ -130,7 +130,10 @@ def tool_versions(lock: dict, destination: Path) -> dict:
             versions[name] = f"{name} {artifact['version']} sha256:{checksum(destination / name)}"
         else:
             result = subprocess.run(
-                [str(destination / name), *cast(list[str], cast(dict[str, object], artifact).get("version_args", ["--version"]))],
+                [
+                    str(destination / name),
+                    *cast(list[str], cast(dict[str, object], artifact).get("version_args", ["--version"])),
+                ],
                 check=True,
                 capture_output=True,
                 text=True,
