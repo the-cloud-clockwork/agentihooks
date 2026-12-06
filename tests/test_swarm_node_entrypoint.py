@@ -14,7 +14,9 @@ import pytest
         (["cat", "/opt/swarm-node/supervisor.py"], "tini"),
     ],
 )
-def test_entrypoint_executes_supervisor_directly_and_keeps_tini_for_other_commands(tmp_path, arguments, route):
+def test_entrypoint_executes_supervisor_directly_and_keeps_tini_for_other_commands(
+    tmp_path: Path, arguments: list[str], route: str
+) -> None:
     root = Path(__file__).resolve().parents[1]
     tini = tmp_path / "tini"
     tini.write_text('#!/usr/bin/env bash\nprintf "tini\\n"\n')
@@ -27,6 +29,8 @@ def test_entrypoint_executes_supervisor_directly_and_keeps_tini_for_other_comman
         (root / "docker/swarm-node/entrypoint.sh")
         .read_text()
         .replace("/opt/swarm-node/ssh/start.sh", "true")
+        .replace("agentihooks herdr configure", "true")
+        .replace("agentihooks herdr check", "true")
         .replace("/usr/bin/tini", str(tini))
     )
     result = subprocess.run(

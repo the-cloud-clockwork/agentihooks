@@ -236,7 +236,8 @@ def main(argv: list[str] | None = None) -> int:
         return check(binary(), config_path())
     if args.action == "status":
         return status()
-    record(True)
+    if args.action == "enable":
+        record(True)
     if args.action == "install" or binary() is None:
         rc = install()
         if rc != 0:

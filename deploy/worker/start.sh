@@ -179,6 +179,8 @@ if (( ! ${#bundle[@]} )); then
   agentihooks bundle unlink
   agentihooks init
 fi
+agentihooks herdr configure
+agentihooks herdr check
 place_ledger_ca
 unset LEDGER_CA_PEM
 agentihooks deps ensure \
