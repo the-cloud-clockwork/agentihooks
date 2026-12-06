@@ -31,6 +31,7 @@ def test_original_statistics_read_evidence() -> None:
             "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
             "PYTHONDONTWRITEBYTECODE": "1",
             "DEP_INPUTS_COMMAND_REPORT": str(folder / "commands"),
+            "DEP_INPUTS_NATIVE_TRACE_REPORT": str(folder / "native"),
         },
     ):
         report = runner.run_gate(

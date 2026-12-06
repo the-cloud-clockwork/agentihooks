@@ -97,6 +97,7 @@ class DepInputs:
         self.metadata_patches = pytest.MonkeyPatch()
         self.logs = {}
         self.commands = {}
+        self.native_traces = {}
         self.collection_commands = {}
         self.finished = folder / "finished" / f"{os.getpid()}.jsonl"
         self.own = str(folder) + os.sep
@@ -141,9 +142,45 @@ class DepInputs:
             environment.pop(os.fsencode(self.hint), None)
             environment[os.fsencode(self.hint) if binary else self.hint] = os.fsencode(log) if binary else str(log)
             bound.arguments["env"] = environment
+            self.native_probe(bound.arguments, log)
             initialize(*bound.args, **bound.kwargs)
 
         self.metadata_patches.setattr(subprocess.Popen, "__init__", start)
+
+    def native_probe(self, options: dict[str, object], log: Path) -> None:
+        import shutil
+
+        folder = os.environ.get("DEP_INPUTS_NATIVE_TRACE_REPORT")
+        arguments = options.get("args")
+        if (
+            not folder
+            or not isinstance(arguments, (list, tuple))
+            or not arguments
+            or options.get("shell")
+            or options.get("executable") is not None
+            or not (tracer := shutil.which("strace"))
+        ):
+            return
+        destination = Path(folder)
+        destination.mkdir(parents=True, exist_ok=True)
+        trace = destination / f"{uuid.uuid4().hex}.trace"
+        command = self.command("subprocess.Popen", (arguments[0], arguments, options.get("cwd"), {}))
+        trace.with_suffix(".json").write_text(json.dumps({"command": command, "owner": log.name}))
+        self.native_traces.setdefault(log, set()).add(str(trace))
+        options["args"] = [
+            tracer,
+            "-f",
+            "-qq",
+            "-yy",
+            "-s",
+            "4096",
+            "-e",
+            "trace=open,openat,openat2,newfstatat,stat,statx,lstat,access,faccessat,faccessat2,readlink,readlinkat,chdir,fchdir,getcwd",
+            "-o",
+            str(trace),
+            "--",
+            *arguments,
+        ]
 
     def metadata(self, operation: Callable[..., object], path: object, *args: object, **options: object) -> object:
         source = isinstance(path, (str, bytes, os.PathLike)) and os.fsdecode(path).endswith((".py", ".pyc"))
@@ -544,6 +581,8 @@ class DepInputs:
         logs.update(log for fixture in fixtures for log in fixture[2])
         commands = set().union(*(self.commands.get(log, set()) for log in logs))
         commands.update(*(self.collection_commands.get(reason, set()) for reason in reasons))
+        if include_commands and (traces := set().union(*(self.native_traces.get(log, set()) for log in logs))):
+            found["native_traces"] = sorted(traces)
         if commands and include_commands:
             found["commands"] = [
                 {"event": event, "executable": executable, "arguments": arguments, "cwd": cwd}
