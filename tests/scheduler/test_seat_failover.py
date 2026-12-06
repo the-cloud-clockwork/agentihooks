@@ -44,7 +44,7 @@ async def test_surviving_host_dispatches_a_workstation_seat_cron_without_recreat
     monkeypatch.setattr("scripts.scheduler.core.time.time", lambda: 180.0)
     await service.run(survivor, stop)
 
-    items = InboxStore(redis).pending_items(occupant)
+    items = InboxStore(redis).pending_mail(occupant)
     assert [item.text for item in items] == ["retained manual duty"]
     after = source.get(cron.id).record
     assert after["due"] == 240

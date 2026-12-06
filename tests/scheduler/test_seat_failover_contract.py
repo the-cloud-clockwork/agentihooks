@@ -69,7 +69,7 @@ def test_every_inventoried_cron_retains_its_intent_and_routes_to_the_new_occupan
     survivor = host(redis, "hive-one")
     assert SeatDispatch(survivor.state).run_due(now=now + 3600) == 10
     inbox = InboxStore(redis)
-    items = inbox.pending_items(successor)
+    items = inbox.pending_mail(successor)
     assert {item.text for item in items} == {label for label, _ in inventory if label != "lab unfreeze"}
     assert not inbox.acts_for(OCCUPANT, ADDRESS)
     for item in items:
@@ -85,7 +85,7 @@ def test_every_inventoried_cron_retains_its_intent_and_routes_to_the_new_occupan
             for field in ("id", "owner", "payload", "expression", "timezone", "slots", "started_at"):
                 assert current[field] == record[field]
     assert SeatDispatch(host(redis, "hive-two").state).run_due(now=now + 3600) == 0
-    assert inbox.pending_items(successor) == []
+    assert inbox.pending_mail(successor) == []
     assert survivor.records() == []
 
 
@@ -107,7 +107,7 @@ def test_contending_hosts_share_the_source_fence_and_keep_both_host_gc_callbacks
         assert entry.record == before
     assert SeatDispatch(survivor.state).run_due(now=110) == 1
     assert callbacks == []
-    assert len(InboxStore(redis).pending_items(OCCUPANT)) == 1
+    assert len(InboxStore(redis).pending_mail(OCCUPANT)) == 1
     assert source.run_due(now=110) == 1
     assert survivor.run_due(now=110) == 1
     assert callbacks == ["workstation gc", "hive gc"]
@@ -133,12 +133,12 @@ def test_successor_replays_the_same_inbox_receipt_after_delivery_acceptance_and_
     assert pending["scheduled_at"] == 101
     assert pending["delivered"] == []
     inbox = InboxStore(redis)
-    accepted = inbox.pending_items(OCCUPANT)
+    accepted = inbox.pending_mail(OCCUPANT)
     assert len(accepted) == 1
     leases.free(source)
     assert SeatDispatch(host(redis, "hive-two").state).run_due(now=110) == 0
     assert entry.state == "fired"
-    assert [item.id for item in inbox.pending_items(OCCUPANT)] == [accepted[0].id]
+    assert [item.id for item in inbox.pending_mail(OCCUPANT)] == [accepted[0].id]
 
 
 @pytest.mark.feature("scheduler-seat-failover")
@@ -165,7 +165,7 @@ def test_successor_keeps_acknowledged_slots_when_the_old_owner_cannot_finish(
     monkeypatch.setattr(InboxSlot, "deliver", lambda *_args: pytest.fail("acknowledged slot replayed"))
     assert SeatDispatch(host(redis, "hive-two").state).run_due(now=110) == 0
     assert entry.state == "fired"
-    assert len(InboxStore(redis).pending_items(OCCUPANT)) == 1
+    assert len(InboxStore(redis).pending_mail(OCCUPANT)) == 1
 
 
 @pytest.mark.asyncio
@@ -180,11 +180,11 @@ async def test_a_drained_runner_starts_no_shared_occurrence_and_a_survivor_resum
     monkeypatch.setattr(survivor, "collect_runs", lambda: stop.set())
     await service.run(survivor, stop)
     assert entry.state == "active"
-    assert InboxStore(redis).pending_items(OCCUPANT) == []
+    assert InboxStore(redis).pending_mail(OCCUPANT) == []
     assert SeatDispatch(host(redis, "hive-two").state).run_due(now=110) == 1
     assert entry.state == "fired"
     await service.run(survivor, stop)
-    assert len(InboxStore(redis).pending_items(OCCUPANT)) == 1
+    assert len(InboxStore(redis).pending_mail(OCCUPANT)) == 1
 
 
 @pytest.mark.feature("scheduler-seat-failover")
@@ -198,4 +198,4 @@ def test_a_survivor_neither_claims_nor_reaps_an_abandoned_workstation_process_ti
     assert SeatDispatch(host(redis, "hive-one").state).run_due(now=10000) == 1
     assert entry.state == "fired"
     assert source.get(orphan.id).record == before
-    assert len(InboxStore(redis).pending_items(OCCUPANT)) == 1
+    assert len(InboxStore(redis).pending_mail(OCCUPANT)) == 1
