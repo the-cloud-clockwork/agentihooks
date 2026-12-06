@@ -1,0 +1,18 @@
+rules:
+  - id: feature-hive-doctor-stream-info
+    languages: [python]
+    severity: ERROR
+    message: Scoped hive members need doctor child stream metadata grants when constructing their spokes.
+    patterns:
+      - pattern: |
+          def member_claims(...):
+            ...
+      - pattern-not: |
+          def member_claims(...):
+            ...
+            publish += [subject for swarm in swarms for subject in doctor_publish(swarm)]
+            ...
+    paths:
+      include:
+        - /scripts/hive/nats_grant.py
+        - '*.test.py'
