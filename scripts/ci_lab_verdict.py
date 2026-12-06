@@ -34,7 +34,7 @@ LOST = (
     "::error::The lab lost a unit of {check} and posted no verdict: "
     "run agentihooks ci lab rerequest on the {check} check run url to grade it again."
 )
-POLL_S = 15.0
+POLL_S = 60.0
 WAIT_S = 1200.0
 TIMEOUT_S = 30.0
 

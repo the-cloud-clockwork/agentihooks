@@ -35,6 +35,7 @@ from scripts.swarm_ledger import ledger_comments
 from scripts.swarm_v2 import master_fence
 
 SWARM = "swarm"
+NOTICE_SENDERS = frozenset({SWARM, "ledger", "doctor-timer"})
 
 
 FYI = "--fyi"
@@ -165,7 +166,7 @@ def _apply_reply(store: InboxStore, me: str, record: dict[str, Any]) -> dict[str
     args = record["args"]
     item = store.get(args["id"])
     sender = item.sender
-    if sender == SWARM:
+    if sender in NOTICE_SENDERS:
         close = {"kind": "done", "detail": args["text"]}
         return _apply_close(store, me, {**record, "item": args["id"], "args": close})
     check_address(store, me, sender)
