@@ -62,6 +62,17 @@ function capValues(sw) {
   return { ...sw.config, focus_weight: sw.config.focus_weight ?? 50, compact_limit: sw.compact_limit, master_agent: affinityValue(sw) };
 }
 
+function heldCeiling(config, cap, ceiling) {
+  if (!config.caps_pinned || !(cap in config)) return ceiling;
+  return Math.min(ceiling, cap === "max_plan" ? Math.max(config[cap], Math.min(ceiling, 1)) : config[cap]);
+}
+
+function ceilingTip(config, cap) {
+  const parts = [config.caps_pinned ? `set cap ${config[cap]}` : "autoscale"];
+  if (cap === "max_plan") parts.push("plan floor 1");
+  return parts.join(" · ");
+}
+
 function pageLimits() {
   const limits = meta.limits || {};
   return { capacity: limits.capacity || {}, efforts: limits.efforts || [] };
@@ -186,7 +197,8 @@ export function renderControls() {
   if (swarm) renderModels(capCurrent());
   for (const input of $("capacity-box").querySelectorAll("[data-cap]")) {
     input.readOnly = auto && input.dataset.cap in ceilings;
-    if (input.readOnly) input.value = ceilings[input.dataset.cap];
+    input.dataset.tip = input.readOnly ? ceilingTip(config, input.dataset.cap) : "";
+    if (input.readOnly) input.value = heldCeiling(config, input.dataset.cap, ceilings[input.dataset.cap]);
     else if (swarm && !(input.dataset.cap in capDraft)) input.value = capValues(swarm)[input.dataset.cap] ?? "";
     input.setAttribute("aria-invalid", String(input.dataset.cap in capDraft && !!capChanges({}, { [input.dataset.cap]: capDraft[input.dataset.cap] }, pageLimits(), models).bad.length));
     input.disabled = !swarm || pending === "apply";

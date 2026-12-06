@@ -9,5 +9,6 @@
     "tests/swarm/test_pinned_caps_hold.py::test_a_pinned_zero_plan_cap_still_gets_one_seat_while_plan_work_is_ready",
     "tests/swarm/test_pinned_caps_hold.py::test_the_view_returns_the_set_cap_before_the_next_tick",
     "tests/swarm/test_pinned_caps_hold.py::test_smoke_a_cap_set_in_auto_reads_back_and_holds_after_ticks"
-  ]
+  ],
+  "semgrep_rule": "feature-swarm-pinned-caps-hold"
 }
