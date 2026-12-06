@@ -18333,6 +18333,18 @@
         "tests/hive/test_master_login_recovery.py::test_recovery_refresh_retries_only_after_its_interval",
         "tests/hive/test_master_login_recovery.py::test_a_blocked_recovery_reader_does_not_hold_heartbeat_or_start_another_reader"
       ]
+    },
+    {
+      "id": "hive-doctor-stream-info",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/hp-nats-doctor-stream",
+      "behaviour": "Scoped hive members can read current and legacy doctor child events and dead stream metadata without gaining message or consumer access to those streams or access to foreign swarms. Every stream opened by actual hive spoke construction has a stream info grant.",
+      "seam": "member_claims and lanes.spokes through NatsBus.for_swarm and JetStream stream_info",
+      "tests": [
+        "tests/hive/test_doctor_stream_grant.py::test_a_scoped_hive_can_read_only_its_doctor_stream_metadata",
+        "tests/hive/test_doctor_stream_grant.py::test_every_stream_opened_by_the_spokes_has_a_stream_info_grant",
+        "tests/hive/test_doctor_stream_grant.py::test_an_unscoped_or_unassigned_hive_gets_no_doctor_specific_grants"
+      ]
     }
   ],
   "unmapped_rules": [
