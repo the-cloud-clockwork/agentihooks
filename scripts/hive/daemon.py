@@ -118,14 +118,14 @@ def _master_login_inventory() -> list[dict[str, Any]]:
     if master_claude_login.unusable():
         return []
     offered = master_claude_login.logins()
-    now = time.time()
+    now, leaves = time.time(), reservation.master_leaves()
     ranks = master_claude_login.preferred()
     marker = master_claude_login.slot()
     ordered = sorted(
         offered,
         key=lambda number: (
             master_claude_login.failed(number),
-            master_logins.usage(offered[number], now)[1] >= reservation.MASTER_LEAVES,
+            master_logins.usage(offered[number], now)[1] >= leaves,
             ranks.get(offered[number], len(ranks)),
             -master_logins.left(offered[number], now),
             number != marker,
