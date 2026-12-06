@@ -13,7 +13,7 @@ read -r image revision <<< "$found"
 git fetch -q --depth=1 origin "$revision" \
   || undetermined "the published worker base revision $revision cannot be fetched"
 status=0
-git diff --quiet "$revision" HEAD -- docker/swarm-node scripts/swarm_v2/worker_image.py profiles docs/swarm-v2/schemas || status=$?
+git diff --quiet "$revision" HEAD -- docker/swarm-node scripts/swarm_v2/worker_image.py scripts/packaging/herdr.json profiles docs/swarm-v2/schemas || status=$?
 if [[ "$status" == 0 ]]; then
   printf '%s\n' "$image" > "$pinned"
   exit 0
