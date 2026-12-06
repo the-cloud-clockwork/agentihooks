@@ -719,7 +719,7 @@ def prepare_launch(environ: Mapping[str, str], cwd: Path) -> tuple[Path, str] | 
 
     target, reported = None, None
 
-    def current():
+    def current() -> tuple[Path, str] | None:
         nonlocal target
         try:
             if target is None:
