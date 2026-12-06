@@ -196,3 +196,91 @@ def report(records: list[dict]) -> dict:
         "final": final,
         "contract_met": clean and not (unsettled or final["duplicate_claims"] or lost),
     }
+
+
+RESTORED = "verified"
+
+
+def reruns(runs: list[dict]) -> list[dict]:
+    """Every run of a task that began after an earlier run of it exited: completed work done again."""
+    completed: defaultdict[str, list[float]] = defaultdict(list)
+    for run in runs:
+        if run["how"] == "exited":
+            completed[run["task"]].append(run["end"])
+    return [
+        {"task": run["task"], "hive": run["hive"], "at": run["start"]}
+        for run in runs
+        if any(end <= run["start"] for end in completed[run["task"]])
+    ]
+
+
+def _last(records: list[dict], kind: str) -> dict:
+    return next((record for record in reversed(records) if record["kind"] == kind), {})
+
+
+def _between(start: int | None, end: int | None) -> float | None:
+    return None if start is None else _seconds(start, end)
+
+
+def restore_measures(records: list[dict]) -> dict:
+    """The restore's verify status, restored stream count, lost streams and error, its duration from the wipe until
+    the streams were restored, the capture's age when they were, and how long after the reconcile request a reconciler
+    pass was observed, in seconds or None when not observed."""
+    captured, wiped, restored = _last(records, "captured"), _last(records, "wiped"), _last(records, "restored")
+    verified, requested = _last(records, "verified"), _last(records, "reconcile-requested")
+    reconciled = _last(records, "reconciled")
+    return {
+        "status": verified.get("status"),
+        "streams": restored.get("streams"),
+        "lost_streams": verified.get("lost"),
+        "restore_error": restored.get("error"),
+        "restore_s": _between(wiped.get("t"), restored.get("t")),
+        "capture_age_s": _between(captured.get("at"), restored.get("t")),
+        "reconcile_s": _between(requested.get("t"), reconciled.get("t")),
+    }
+
+
+STAGES = ("captured", "wiped", "restored", "verified", "reconcile-requested", "reconciled")
+
+
+def staged(records: list[dict]) -> bool:
+    """Whether every restore stage was journalled, the capture's own time first, in drill order."""
+    stamps = [_last(records, "captured").get("at"), *(_last(records, kind).get("t") for kind in STAGES)]
+    times = [stamp for stamp in stamps if stamp is not None]
+    return len(times) == len(stamps) and times == sorted(times)
+
+
+def unfinished(records: list[dict], runs: list[dict], at: int) -> dict[str, str]:
+    """Every offered task with no completed run by ``at``, with its state: lost work when the drill has ended."""
+    offered = {r["task"] for r in records if r["kind"] == "offered"}
+    found = {task: state(task, runs, at) for task in sorted(offered)}
+    return {task: why for task, why in found.items() if why != "completed"}
+
+
+def restore_report(records: list[dict]) -> dict:
+    """The restore drill's verdict over its merged journals: met only when every restore stage was journalled in drill
+    order with no restore error and the set verified, work was offered and launched, and every offered task completed
+    once, with no task claimed twice, launched again after it completed or left with an exit no hub handled."""
+    final_at = records[-1]["t"]
+    runs = executions(records)
+    lost = unfinished(records, runs, final_at)
+    handled = settles(records, -math.inf, final_at + SETTLE_GRACE_MS)
+    measures = restore_measures(records)
+    final = {
+        "offered": sum(1 for r in records if r["kind"] == "offered"),
+        "launches": len(runs),
+        "duplicate_claims": len(duplicates(runs)),
+        "reruns": len(reruns(runs)),
+        "orphans": len(lost),
+        "orphaned": lost,
+        "exit_events_handled_twice": len(handled["handled_twice"]),
+        "exit_events_never_handled": len(handled["never_handled"]),
+    }
+    restored = staged(records) and measures["status"] == RESTORED and measures["restore_error"] is None
+    worked = bool(final["offered"] and final["launches"])
+    doubled = final["duplicate_claims"] or final["reruns"]
+    return {
+        "restore": measures,
+        "final": final,
+        "contract_met": restored and worked and not (doubled or lost or final["exit_events_never_handled"]),
+    }

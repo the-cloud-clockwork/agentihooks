@@ -1,0 +1,15 @@
+{
+  "id": "inbox-wake-timer-fencing",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2938",
+  "behaviour": "A message's wake advances once per genuine deadline, so a restarted reactor, a duplicate or unrelated arrival, a closed item and a stale, forged, unrelated or replayed expiry never repeat or advance it, and a replayed expiry whose next deadline failed to publish republishes that saved deadline.",
+  "seam": "scripts.hub.inbox_wake.InboxWake handle and its persisted wake state, with a restarted InboxWake and scripts.hub.timers.Timers, on the in memory event bus with a fakeredis inbox store and fake herdr and ledger",
+  "tests": [
+    "tests/hub/test_inbox_wake.py::test_timer_restart_and_duplicate_arrival_do_not_repeat_wakes",
+    "tests/hub/test_inbox_wake.py::test_persisted_next_deadline_is_republished_after_publish_failure",
+    "tests/hub/test_inbox_wake.py::test_stale_expiry_and_duplicate_arrival_preserve_the_next_timer",
+    "tests/hub/test_inbox_wake.py::test_unknown_expiry_cause_or_version_cannot_advance_a_message",
+    "tests/hub/test_inbox_wake.py::test_non_inbox_deadlines_and_wrong_arrival_entities_are_ignored",
+    "tests/hub/test_inbox_wake.py::test_closed_item_and_unrelated_deadline_never_advance_ladder"
+  ]
+}
