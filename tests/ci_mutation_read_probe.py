@@ -59,10 +59,10 @@ def test_original_statistics_read_evidence() -> None:
                 commands.setdefault(key, set()).add(node)
     import shutil
 
-    summary["native_tracer"] = shutil.which("strace")
     (folder / "command-summary.json").write_text(
         json.dumps(
             {
+                "native_tracer": shutil.which("strace"),
                 "commands": [
                     {
                         "command": json.loads(command),
