@@ -1887,7 +1887,7 @@
       "id": "conditions-local-only-detected",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/rg-conditions-guard",
-      "behaviour": "Hives load conditions only from the root bundle in git. agentihooks conditions --local-only names every active condition whose file is in the runtime store, a user bundle, or a bundle, profile or repo file that is untracked, modified or unpushed, and exits 1 when any exist and 0 when none do. A global condition_set while a hive is configured (hive id or URL in the environment, a saved hive env file or a seeded hive id) refuses the runtime store fallback and names agentihooks init --bundle; without a hive the fallback stays and clearing a global condition is never refused.",
+      "behaviour": "Hives load conditions only from the root bundle in git. agentihooks conditions --local-only names every active condition whose file is in the runtime store, a shared or user bundle or a linked profile, or a bundle, profile or repo file that is untracked, modified or not on origin's default branch, and exits 1 when any exist and 0 when none do; it refuses --step, --tool and --command with exit 2. A condition_set while a hive is configured (hive id or URL in the environment, a saved hive env file or a valid seeded hive id) refuses every layer a hive never loads, the runtime store fallback included, and names agentihooks init --bundle; without a hive the fallback stays and clearing a global condition is never refused.",
       "seam": "conditions.local_only over conditions.inventory, conditions.hive_configured, conditions.create_condition scope global, and the install conditions command",
       "semgrep_rule": "feature-conditions-target-dir",
       "tests": [
@@ -1908,7 +1908,12 @@
         "tests/test_conditions_local_only.py::TestCommand::test_the_local_only_option_parses_and_defaults_off",
         "tests/test_conditions_local_only.py::TestCommand::test_the_report_names_each_condition_and_returns_one",
         "tests/test_conditions_local_only.py::TestCommand::test_an_empty_report_returns_zero",
-        "tests/test_conditions_local_only_smoke.py::test_the_smoke_lists_a_runtime_condition_then_passes_once_it_is_gone"
+        "tests/test_conditions_local_only_smoke.py::test_the_smoke_lists_a_runtime_condition_then_passes_once_it_is_gone",
+        "tests/test_conditions_local_only.py::TestCommand::test_local_only_refuses_the_step_and_tool_filters",
+        "tests/test_conditions_local_only.py::TestHiveRefusal::test_a_malformed_seeded_hive_id_is_not_a_hive",
+        "tests/test_conditions_local_only.py::TestHiveRefusal::test_a_shared_scope_write_with_a_hive_is_refused",
+        "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_a_condition_pushed_only_to_a_feature_branch_is_listed",
+        "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_a_pushed_shared_bundle_condition_is_listed"
       ]
     },
     {
@@ -12281,7 +12286,7 @@
       "id": "launch-hotfix-promotion",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-stall-hotfix-route",
-      "behaviour": "A dev push of a pull request labelled launch hotfix when it entered the merge queue, whose own Gate \u2014 Required passed on its head promotes once the unit suite passes, even when unrelated promotion checks are red, and the red run still files its fixer tasks; an unlabelled pull request, a pull request whose own grade did not pass or a red unit suite never takes the route.",
+      "behaviour": "A dev push of a pull request labelled launch hotfix when it entered the merge queue, whose own Gate — Required passed on its head promotes once the unit suite passes, even when unrelated promotion checks are red, and the red run still files its fixer tasks; an unlabelled pull request, a pull request whose own grade did not pass or a red unit suite never takes the route.",
       "seam": "the Tests workflow launch-hotfix job through scripts.ci_launch_hotfix, the promote job condition, and promotion_watch.refresh",
       "tests": [
         "tests/contracts/promotion/test_workflow.py::test_a_launch_hotfix_promotes_past_a_red_promotion_dependency_in_hotfix_mode",
