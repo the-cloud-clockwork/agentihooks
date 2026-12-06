@@ -9,7 +9,6 @@ import subprocess
 import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import cast
 
 from scripts import openbao_kv
 
@@ -20,6 +19,7 @@ FILES = dict(zip(FIELDS, NAMES, strict=True))
 ENCODED = FIELDS[2]
 STATUS = ["gws", "auth", "status"]
 STATUS_TIMEOUT_S = 30
+NO_JSON = "gws: gws auth status printed no JSON object"
 
 
 def folder(home: Path) -> Path:
@@ -45,10 +45,10 @@ def write(target: Path, files: Mapping[str, bytes]) -> None:
     target.chmod(0o700)
     for name, data in files.items():
         temp = target / f"{name}.next"
-        handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        temp.unlink(missing_ok=True)
+        handle = os.open(temp, os.O_WRONLY | os.O_CREAT, 0o600)
         with os.fdopen(handle, "wb") as out:
             out.write(data)
-        temp.chmod(0o600)
         temp.replace(target / name)
 
 
@@ -74,7 +74,7 @@ def status(argv: list[str]) -> str:
     return subprocess.run(argv, capture_output=True, text=True, timeout=STATUS_TIMEOUT_S, check=False).stdout
 
 
-def check(run: Callable[[list[str]], str] = status) -> str:
+def check(run: Callable[[list[str]], str]) -> str:
     """Empty when gws auth status reads token_valid true, otherwise why not."""
     try:
         output = run(STATUS)
@@ -85,10 +85,11 @@ def check(run: Callable[[list[str]], str] = status) -> str:
     try:
         found = json.loads(output)
     except json.JSONDecodeError:
-        found = None
+        return NO_JSON
     if not isinstance(found, dict):
-        return "gws: gws auth status printed no JSON object"
-    if cast(dict[str, object], found).get("token_valid") is not True:
+        return NO_JSON
+    fields: dict[str, object] = found  # pyright: ignore[reportUnknownVariableType]
+    if fields.get("token_valid") is not True:
         return "gws: gws auth status does not read token_valid true"
     return ""
 
@@ -101,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
         problem = install(os.environ, Path.home())
         done = f"gws: installed {', '.join(NAMES)} in {folder(Path.home())}"
     else:
-        problem = check(lambda command: status(command))
+        problem = check(status)
         done = "gws: signed in"
     if problem:
         print(problem, file=sys.stderr)
