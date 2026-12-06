@@ -135,8 +135,8 @@ def test_current_lab_transport_preserves_original_results_and_refuses_a_missing_
             "outputs": {
                 "authoritative": authority,
                 "lab_lint": "failure",
-                "lab_type_gate": "failure",
-                "lab_test_count": "failure",
+                "lab_type-gate": "failure",
+                "lab_test-count": "failure",
                 "retained": "original",
             },
         },
@@ -147,8 +147,8 @@ def test_current_lab_transport_preserves_original_results_and_refuses_a_missing_
     reader = Mock(
         return_value={
             "lab_lint": "success",
-            "lab_type_gate": "success",
-            "lab_test_count": "success",
+            "lab_type-gate": "success",
+            "lab_test-count": "success",
             "authoritative": "forged",
             "retained": "forged",
         }
@@ -169,19 +169,20 @@ def test_current_lab_transport_preserves_original_results_and_refuses_a_missing_
         fetch.assert_not_called()
         reader.assert_not_called()
         assert not output.exists()
-        return
-    exec(code, {})
-    fetch.assert_called_once_with("owner/repository", "a" * 40)
-    reader.assert_called_once_with(Path("."), authority, checks, "trusted-app", 0)
-    lines = output.read_text().splitlines()
-    assert len(lines) == 1
-    key, value = lines[0].split("=", 1)
-    assert key == "needs"
-    needs["lab-verdict"]["outputs"].update(
-        {
-            "lab_lint": "success",
-            "lab_type_gate": "success",
-            "lab_test_count": "success",
-        }
-    )
-    assert json.loads(value) == needs
+    else:
+        exec(code, {})
+        fetch.assert_called_once_with("owner/repository", "a" * 40)
+        reader.assert_called_once_with(Path("."), authority, checks, "trusted-app", 0)
+        lines = output.read_text().splitlines()
+        assert len(lines) == 1
+        key, value = lines[0].split("=", 1)
+        assert key == "needs"
+        expected = json.loads(json.dumps(needs))
+        expected["lab-verdict"]["outputs"].update(
+            {
+                "lab_lint": "success",
+                "lab_type-gate": "success",
+                "lab_test-count": "success",
+            }
+        )
+        assert json.loads(value) == expected
