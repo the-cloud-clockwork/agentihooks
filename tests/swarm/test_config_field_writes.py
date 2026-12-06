@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from scripts.swarm import cli
-from scripts.swarm.store import RedisStore, SwarmConfig
+from scripts.swarm.store import RedisStore, SwarmConfig, _written
 from tests.swarm.test_cli import env, run
 from tests.swarm.test_delivery import FakeHerdr
 
@@ -62,6 +62,13 @@ def test_an_update_writes_only_the_fields_it_changes(store: RedisStore, monkeypa
     store.update("sw", max_eng=3)
     store.update("sw")
     assert written == [{"max_eng": "3"}]
+
+
+@pytest.mark.feature("swarm-settings-survive-concurrent-writes")
+@pytest.mark.parametrize("field", ["lanes", "effort_min", "effort_max"])
+def test_a_lane_or_effort_change_also_writes_both_effort_edges(field: str) -> None:
+    config = SwarmConfig("sw", "/repo", 2, 1, "running")
+    assert set(_written(config, {field: getattr(config, field)})) == {field, "effort_min", "effort_max"}
 
 
 @pytest.mark.feature("swarm-settings-survive-concurrent-writes")
