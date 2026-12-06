@@ -1,0 +1,13 @@
+{
+  "id": "semgrep-strict-worker-cleanup",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-semgrep-scans-parallel",
+  "behaviour": "On a worker deadline, on SIGINT or SIGTERM to the coordinator and on any exit, the Semgrep coordinator signals and reaps both worker process groups with every descendant and removes the baseline worker's private worktree.",
+  "seam": "the exit, interrupt and terminate traps of the parallel mode of .github/scripts/semgrep-parallel.sh",
+  "tests": [
+    "tests/test_ci_semgrep_workers.py::test_a_worker_deadline_reaps_every_worker_descendant",
+    "tests/test_ci_semgrep_workers.py::test_cancelling_the_coordinator_reaps_both_workers_and_removes_the_private_tree",
+    "tests/test_ci_semgrep_workers.py::test_cancelling_the_coordinator_kills_descendants_that_ignore_the_terminate_signal",
+    "tests/test_ci_semgrep_workers.py::test_the_private_tree_is_removed_after_a_pass_and_a_failure"
+  ]
+}

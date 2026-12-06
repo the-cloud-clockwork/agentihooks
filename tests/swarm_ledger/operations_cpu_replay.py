@@ -6,8 +6,11 @@ import json
 import os
 import pstats
 import resource
+import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -17,6 +20,7 @@ from scripts.swarm_ledger.api import mutations, resources, schemas
 from scripts.swarm_ledger.api.errors import APIError
 from scripts.swarm_ledger.events import Hub, patch
 from scripts.swarm_ledger.events.publishing import Publishing
+from scripts.swarm_ledger.repository import fragments, rows
 from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
 from tests.swarm_ledger import operations_relay
 
@@ -43,7 +47,36 @@ def timed(method, name, phases):
     return invoke
 
 
-def replay(tmp_path, monkeypatch, profiled=False):
+def serializing(
+    write: Callable[..., Any], serialized: dict[str, int], monkeypatch: pytest.MonkeyPatch
+) -> Callable[..., Any]:
+    """``write`` counting into ``serialized`` the values the ledger row encoder and orjson serialize, and the bytes
+    they encode them to, while it runs on the calling thread."""
+    writing: set[int] = set()
+
+    def counted(serialize: Callable[..., Any]) -> Callable[..., Any]:
+        def invoke(*args: Any, **kwargs: Any) -> Any:
+            text = serialize(*args, **kwargs)
+            if threading.get_ident() in writing:
+                serialized["calls"] += 1
+                serialized["bytes"] += len(text if isinstance(text, bytes) else text.encode())
+            return text
+
+        return invoke
+
+    def invoke(*args: Any, **kwargs: Any) -> Any:
+        writing.add(threading.get_ident())
+        try:
+            return write(*args, **kwargs)
+        finally:
+            writing.discard(threading.get_ident())
+
+    monkeypatch.setattr(fragments.orjson, "dumps", counted(fragments.orjson.dumps))
+    monkeypatch.setattr(rows.ENCODER, "encode", counted(rows.ENCODER.encode))
+    return invoke
+
+
+def replay(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, profiled: bool = False) -> dict[str, Any]:
     recorded = corpus()
     implementation = Path(patch.__file__).resolve().parents[3]
     assert implementation == Path.cwd().resolve(), "Replay imported a different revision"
@@ -69,6 +102,8 @@ def replay(tmp_path, monkeypatch, profiled=False):
         (server.HUB, "publish_snapshot" if hasattr(server.HUB, "publish_snapshot") else "publish", "stream_publish"),
     ):
         monkeypatch.setattr(instance, method, timed(getattr(instance, method), name, phases))
+    serialized = {"calls": 0, "bytes": 0}
+    monkeypatch.setattr(repository, "_write", serializing(repository._write, serialized, monkeypatch))
     memory_before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     outputs, seconds = [], []
     profiler = cProfile.Profile(timer=time.thread_time)
@@ -121,6 +156,8 @@ def replay(tmp_path, monkeypatch, profiled=False):
         "peak_rss_kib_after_replay": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
         "cpu_seconds": seconds,
         "phase_cpu_seconds_per_request": {name: value / len(seconds) for name, value in phases.items()},
+        "storage_write_serializations": serialized["calls"],
+        "storage_write_serialized_bytes": serialized["bytes"],
         "outputs": outputs,
         "profile": stream.getvalue(),
     }

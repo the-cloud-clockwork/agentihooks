@@ -1012,3 +1012,43 @@ def test_digest_covers_the_closure_files_and_nothing_else(tmp_path: Path) -> Non
     assert grader.digest(root, ["scripts.gate"]) == before
     (root / "scripts" / "deep" / "leaf.py").write_text("VALUE = 2\n")
     assert grader.digest(root, ["scripts.gate"]) != before
+
+
+def _keyed(path: str, paths: tuple[str, ...]) -> bool:
+    return any(entry == "." or path == entry or path.startswith(entry.removesuffix("/") + "/") for entry in paths)
+
+
+def _real_gates() -> dict[str, StaticGate]:
+    registry = json.loads((ROOT / static_gates.REGISTRY).read_text())
+    workflow = (ROOT / static_gates.WORKFLOW).read_text()
+    return {gate.name: gate for gate in static_gates.discover(workflow, registry, ci_wiring.load(ROOT))}
+
+
+@pytest.mark.feature("lab-static-semgrep-scan-worker-gates")
+def test_the_real_coordinator_keeps_the_own_rules_gate_offline_with_its_plant_and_excludes_only_the_baseline() -> None:
+    gates = _real_gates()
+    own = gates["semgrep/scan/own-rules-hold-on-their-fixtures-and-the-code"]
+    baseline = gates["semgrep/scan/fail-on-findings-new-against-the-base"]
+    excluded = static_exclusions.read((ROOT / static_exclusions.PATH).read_text())
+    assert (own.run, own.producers, own.missing, own.rewrites_tree) == (
+        f'bash "$RUNNER_TEMP/grader/{COORDINATOR}" own',
+        (),
+        (),
+        False,
+    )
+    assert own.name not in excluded
+    assert (ROOT / "tests/ci_lab/plants" / f"{own.name.replace('/', '.')}.json").is_file()
+    assert (baseline.run, baseline.rewrites_tree) == (f'bash "$RUNNER_TEMP/grader/{COORDINATOR}" baseline', True)
+    assert [producer.id for producer in baseline.producers] == ["baseline"]
+    assert baseline.name in excluded
+
+
+@pytest.mark.feature("lab-static-semgrep-scan-worker-gates")
+def test_each_real_worker_gate_keys_its_verdict_on_the_coordinator_script() -> None:
+    gates = _real_gates()
+    for name in (
+        "semgrep/scan/own-rules-hold-on-their-fixtures-and-the-code",
+        "semgrep/scan/fail-on-findings-new-against-the-base",
+    ):
+        assert COORDINATOR in gates[name].run
+        assert _keyed(COORDINATOR, gates[name].paths)

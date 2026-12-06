@@ -4481,7 +4481,7 @@
       "id": "ledger-write-partial-rebuild",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2778",
-      "behaviour": "A warm ledger point write rebuilds only the document fragments and writer copy branches its operations change: writer copy leaves are tracked containers that hold the stored fragment they equal until any write method changes them or anything inside them, so untouched leaves keep their stored fragment and writer object without being serialized or compared again, a cold write copy built from stored fragments starts tracked, copies of tracked leaves are plain, and on the recorded operations corpus the warm path stores, publishes and relays byte for byte what a full rebuild does while a write past the write methods turns that comparison red, with less storage write CPU inside the ledger lock, measured on a fresh warm and full replay pair on each rerun.",
+      "behaviour": "A warm ledger point write rebuilds only the document fragments and writer copy branches its operations change: writer copy leaves are tracked containers that hold the stored fragment they equal until any write method changes them or anything inside them, so untouched leaves keep their stored fragment and writer object without being serialized or compared again, a cold write copy built from stored fragments starts tracked, copies of tracked leaves are plain, and on the recorded operations corpus the warm path stores, publishes and relays byte for byte what a full rebuild does while a write past the write methods turns that comparison red, and serializes fewer values and encoded bytes inside the storage write than the full rebuild.",
       "seam": "scripts.swarm_ledger.repository.writer_copy.written and detached, scripts.swarm_ledger.repository.fragments.leaf, scripts.swarm_ledger.repository.tracked, scripts.swarm_ledger.repository.entry.Entry.for_write, and the recorded corpus replay through the ledger API write path",
       "tests": [
         "tests/swarm_ledger/test_partial_rebuild.py::test_a_warm_point_write_serializes_as_many_values_on_four_thousand_untouched_tasks_as_on_two_thousand",
@@ -4506,8 +4506,8 @@
         "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_the_warm_write_replay_answers_every_recorded_write",
         "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_warm_writes_store_publish_and_relay_what_the_full_rebuild_does_on_the_recorded_corpus",
         "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_a_write_into_an_untouched_writer_task_past_the_write_methods_turns_the_equivalence_red",
-        "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_a_rerun_of_the_storage_write_cpu_test_measures_its_own_warm_and_full_pair",
-        "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_warm_writes_spend_less_storage_write_cpu_than_the_full_rebuild_on_the_recorded_corpus"
+        "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_warm_writes_serialize_fewer_values_inside_the_storage_write_than_the_full_rebuild_on_the_recorded_corpus",
+        "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_warm_writes_encode_fewer_bytes_inside_the_storage_write_than_the_full_rebuild_on_the_recorded_corpus"
       ]
     },
     {
@@ -5615,7 +5615,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-semgrep-test-strict",
       "behaviour": "Every Semgrep test mode command in the workflows runs with --strict, so a rule config whose engine run errors fails its fixture step instead of dropping out of the pass count while the step exits 0.",
-      "seam": "the run text of the steps 'Own rules hold on their fixtures and the code' of job scan, 'Operator feature regressions and passing fixtures' and 'Outage rules fire on their planted faults and pass their clean cases' of job feature-tests in the Semgrep workflow, and every other workflow step run text that calls semgrep with --test or its test subcommand",
+      "seam": "the own mode of .github/scripts/semgrep-parallel.sh that the step 'Scan own rules and new findings in parallel' of job scan runs, the run text of the steps 'Operator feature regressions and passing fixtures' and 'Outage rules fire on their planted faults and pass their clean cases' of job feature-tests in the Semgrep workflow, and every other workflow step run text that calls semgrep with --test or its test subcommand",
       "tests": [
         "tests/test_ci_semgrep.py::test_every_semgrep_test_mode_command_runs_strict"
       ]
@@ -7109,13 +7109,20 @@
       "id": "reply-wait-reads-every-inbox-world",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2152",
-      "behaviour": "A swarm wait on a reply reads its item by id from every inbox world the tick reaches, holds while the item is pending in a hive member's world, holds on a member scoped tick that cannot see the item's world, and ends only when the item is replied, closed or gone from every world.",
-      "seam": "waits.end_pass resolving a reply wait through InboxStore.locate",
+      "behaviour": "A swarm wait on a reply reads its item by id from every inbox world the tick reaches, holds while the item is pending in a hive member's world, holds on a member scoped tick that cannot see the item's world, follows the receiving item past the cancelled copy a sending hive member keeps once the relay sent the item to a seat on another hive, and ends only when the item is replied, closed or gone from every world.",
+      "seam": "waits.end_pass and the hub reply wake resolving a reply wait through InboxStore.receiving",
+      "rules": [
+        "wait-reads-one-inbox-world",
+        "wait-reads-relay-copy"
+      ],
       "tests": [
         "tests/swarm/test_waits.py::test_a_hive_members_reply_wait_holds_while_its_item_is_pending_and_ends_on_the_reply",
         "tests/swarm/test_waits.py::test_a_reply_wait_on_a_master_seat_holds_while_pending_there_and_ends_on_the_masters_reply",
         "tests/swarm/test_waits.py::test_a_reply_wait_ends_when_its_item_is_gone_from_the_inbox",
-        "tests/swarm/test_waits.py::test_a_member_scoped_tick_holds_a_reply_wait_on_an_item_its_world_cannot_see"
+        "tests/swarm/test_waits.py::test_a_member_scoped_tick_holds_a_reply_wait_on_an_item_its_world_cannot_see",
+        "tests/swarm/test_waits.py::test_a_reply_wait_on_an_ask_relayed_to_a_master_on_another_hive_holds_until_the_master_replies",
+        "tests/swarm/test_waits.py::test_a_member_scoped_waits_pass_holds_a_reply_wait_whose_only_copy_it_sees_was_relayed",
+        "tests/swarm/test_waits.py::test_a_reply_wake_on_an_ask_relayed_to_another_hive_is_redelivered_until_the_receiving_item_closes"
       ]
     },
     {
