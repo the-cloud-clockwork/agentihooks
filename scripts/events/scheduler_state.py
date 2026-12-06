@@ -132,7 +132,9 @@ def wake(state: StateStore, key: str, delivery_id: str) -> None:
 
 
 def scheduler_documents(state: StateStore) -> Iterator[tuple[StateStore, StateEntry]]:
-    from .redis_state import RedisStateStore, _entry
+    from itertools import islice
+
+    from .redis_state import RedisStateStore
 
     if not isinstance(state, RedisStateStore):
         return
@@ -141,8 +143,11 @@ def scheduler_documents(state: StateStore) -> Iterator[tuple[StateStore, StateEn
         key = raw_key.decode() if isinstance(raw_key, bytes) else raw_key
         bucket = key.removeprefix(f"{prefix}:state:").removesuffix(":current")
         source = RedisStateStore(state.redis, bucket, prefix=prefix)
-        for raw_name, raw in state.redis.hscan_iter(key, match="*.entries", count=256):
-            name = raw_name.decode() if isinstance(raw_name, bytes) else raw_name
-            stored = _entry(name, raw)
-            if stored is not None:
-                yield source, stored
+        names = (
+            raw_name.decode() if isinstance(raw_name, bytes) else raw_name
+            for raw_name, _ in state.redis.hscan_iter(key, match="*.entries", count=256)
+        )
+        while batch := list(islice(names, 128)):
+            for stored in source.get_many(batch):
+                if stored is not None:
+                    yield source, stored

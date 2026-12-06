@@ -103,7 +103,8 @@ async def run(scheduler: Scheduler, stop: asyncio.Event | None = None) -> bool:
     stopped = stop if stop is not None else _on_signals()
     silent_since: float | None = None
     scratch = PROOF_RE.fullmatch(str(os.environ.get("AGENTIHOOKS_SWARM"))) is not None
-    seats = SeatDispatch(scheduler.state) if isinstance(scheduler, Scheduler) else None
+    state_store = getattr(scheduler, "state", None)
+    seats = SeatDispatch(state_store) if state_store is not None else None
     with machine_lock("runner"):
         while not stopped.is_set():
             try:

@@ -7,7 +7,7 @@ from typing import Any
 from scripts.events.bus import StateEntry, StateStore
 from scripts.events.redis_state import RedisStateStore
 from scripts.events.scheduler_state import scheduler_documents
-from scripts.inbox.seats import is_seat
+from scripts.inbox.seats import is_seat  # pyright: ignore[reportUnknownVariableType]
 from scripts.scheduler.core import Scheduler
 from scripts.scheduler.lease import Busy, LostLock
 
