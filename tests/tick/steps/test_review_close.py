@@ -620,10 +620,14 @@ class Refusing:
         self.held.append((endpoint, deadline))
 
 
-class SpentHold(Refusing):
+class RefusedHold(Refusing):
+    def __init__(self, error: BaseException, refusal: BaseException) -> None:
+        super().__init__(error)
+        self.refusal = refusal
+
     def hold(self, endpoint: str, *, deadline: Deadline) -> None:
         super().hold(endpoint, deadline=deadline)
-        raise TimeoutError("tool deadline expired")
+        raise self.refusal
 
 
 def untracked_group(found: Any, number: int) -> dict[str, Any]:
@@ -824,12 +828,23 @@ def test_rate_limited_github_read_holds_the_graphql_backoff_under_the_step_deadl
 
 
 @pytest.mark.feature("swarm-review-close")
-def test_a_rate_limit_hold_that_finds_the_deadline_spent_keeps_the_batch_cleanup() -> None:
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        TimeoutError("tool deadline expired"),
+        subprocess.SubprocessError("hold refused"),
+        ValueError("hold refused"),
+        KeyError("hold refused"),
+        TypeError("hold refused"),
+    ],
+)
+def test_a_refused_rate_limit_hold_keeps_the_batch_cleanup(refusal: BaseException) -> None:
     bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
     first, second = untracked_group(found, 17), untracked_group(found, 18)
     hub, url = task("pr", {"url": f"{REPO}/pull/19"}), f"{REPO}/pull/19"
     bus.state(pulls.BUCKET).create(pulls.key(url), json.dumps({"url": url, "state": "merged"}).encode())
-    source = SpentHold(subprocess.CalledProcessError(1, ["gh"], output=PARTIAL, stderr="API rate limit exceeded"))
+    limited = subprocess.CalledProcessError(1, ["gh"], output=PARTIAL, stderr="API rate limit exceeded")
+    source = RefusedHold(limited, refusal)
     actions = backfill(bus, ledger, found, source, *by_id(first, second, hub))
     assert f"scoped out {hub['id']}: The tracked pull request has merged or closed." in actions
     assert scoped(ledger) == {f"tasks/{hub['id']}/out_of_scope"}

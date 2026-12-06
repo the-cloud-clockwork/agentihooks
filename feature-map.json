@@ -212,7 +212,7 @@
         "tests/tick/steps/test_review_close.py::test_last_backfill_window_keeps_its_github_cursor_when_the_review_count_rounds_down",
         "tests/tick/steps/test_review_close.py::test_backfill_reads_nothing_from_github_and_keeps_its_cursor_during_a_backoff",
         "tests/tick/steps/test_review_close.py::test_rate_limited_github_read_holds_the_graphql_backoff_under_the_step_deadline_and_closes_nothing",
-        "tests/tick/steps/test_review_close.py::test_a_rate_limit_hold_that_finds_the_deadline_spent_keeps_the_batch_cleanup",
+        "tests/tick/steps/test_review_close.py::test_a_refused_rate_limit_hold_keeps_the_batch_cleanup",
         "tests/tick/steps/test_review_close.py::test_github_read_names_its_caller_and_waits_at_most_twenty_seconds",
         "tests/tick/steps/test_review_close.py::test_refused_github_reads_close_only_what_their_body_shows_and_keep_the_pass",
         "tests/tick/steps/test_review_close.py::test_github_bodies_without_a_terminal_state_close_nothing",
