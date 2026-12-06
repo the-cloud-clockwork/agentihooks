@@ -8,7 +8,15 @@
       "behaviour": "Surviving schedulers dispatch seat cron occurrences from the original durable host document under its fence while preserving schedules and leaving host callbacks local.",
       "seam": "scheduler service run, shared scheduler state discovery and fenced due dispatch",
       "tests": [
-        "tests/scheduler/test_seat_failover.py::test_surviving_host_dispatches_a_workstation_seat_cron_without_recreating_it"
+        "tests/scheduler/test_seat_failover.py::test_surviving_host_dispatches_a_workstation_seat_cron_without_recreating_it",
+        "tests/scheduler/test_seat_failover_contract.py::test_every_inventoried_cron_retains_its_intent_and_routes_to_the_new_occupant",
+        "tests/scheduler/test_seat_failover_contract.py::test_contending_hosts_share_the_source_fence_and_keep_both_host_gc_callbacks_local",
+        "tests/scheduler/test_seat_failover_contract.py::test_successor_replays_the_same_inbox_receipt_after_delivery_acceptance_and_owner_loss",
+        "tests/scheduler/test_seat_failover_contract.py::test_successor_keeps_acknowledged_slots_when_the_old_owner_cannot_finish",
+        "tests/scheduler/test_seat_failover_contract.py::test_a_drained_runner_starts_no_shared_occurrence_and_a_survivor_resumes_it",
+        "tests/scheduler/test_seat_failover_contract.py::test_a_survivor_neither_claims_nor_reaps_an_abandoned_workstation_process_timer",
+        "tests/swarm/test_seat_crons.py::test_a_master_join_on_another_host_keeps_the_existing_seat_schedule_records",
+        "tests/swarm/test_seat_crons.py::test_distinct_manual_reminders_sharing_an_expression_keep_both_payloads"
       ]
     },
     {
