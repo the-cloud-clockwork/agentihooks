@@ -843,7 +843,22 @@ def test_a_client_whose_output_names_another_version_first_is_refused() -> None:
         "version": "1.34.3",
         "url": "https://dl.k8s.io/release/v1.34.3/bin/linux/amd64/kubectl",
         "sha256": "a" * 64,
+        "version_args": ["version", "--client"],
         "version_output": "go1.24.11 v1.34.3",
     }
     with pytest.raises(ValueError, match="invalid artifact lock: kubectl"):
         validate_artifact("kubectl", artifact, {})
+
+
+@pytest.mark.feature("hive-readonly-cluster-access")
+def test_a_tool_without_version_arguments_must_name_only_its_locked_version() -> None:
+    from scripts.swarm_v2.worker_image import validate_artifact
+
+    artifact = {
+        "version": "1.2.3",
+        "url": "https://example.test/1.2.3/herdr",
+        "sha256": "a" * 64,
+        "version_output": "herdr 1.2.3 go1.24.11",
+    }
+    with pytest.raises(ValueError, match="invalid artifact lock: herdr"):
+        validate_artifact("herdr", artifact, {})

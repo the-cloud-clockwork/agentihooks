@@ -165,8 +165,9 @@ spec:
             - name: ARGOCD_AUTH_TOKEN
               valueFrom:
                 secretKeyRef:
-                  name: {{ $root.Values.clusterAccess.secretName }}
+                  name: {{ $root.Values.clusterAccess.secretName }}-argocd
                   key: argocd-token
+                  optional: true
             {{- end }}
             {{- include "swarm.databaseEnv" (dict "root" $root "env" (dict) "secretEnv" (list) "skip" (gt (len ($workers.envFromSecrets | default list)) 0)) | nindent 12 }}
             {{- if $brain.secretName }}
@@ -285,6 +286,7 @@ spec:
           secret:
             secretName: {{ $root.Values.clusterAccess.secretName }}
             defaultMode: 0440
+            optional: true
             items:
               - key: config
                 path: config

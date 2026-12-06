@@ -33,7 +33,10 @@ def validate_artifact(name: str, artifact: dict, tools: dict) -> None:
         or not re.fullmatch(r"[a-f0-9]{64}", artifact.get("sha256") or "")
         or not artifact.get("url", "").startswith("https://")
         or version not in re.findall(r"[0-9]+\.[0-9]+\.[0-9]+", artifact["url"])
-        or re.findall(r"[0-9]+\.[0-9]+\.[0-9]+", str(source.get("version_output")))[:1] != [version]
+        or re.findall(r"[0-9]+\.[0-9]+\.[0-9]+", str(source.get("version_output")))[
+            : 1 if "version_args" in source else None
+        ]
+        != [version]
     ):
         raise ValueError(f"invalid artifact lock: {name}")
 

@@ -13,7 +13,8 @@
         "tests/deployment/test_worker_hive_image.py::test_the_worker_image_locks_cluster_clients_and_their_version_arguments",
         "tests/deployment/test_worker_hive_image.py::test_cluster_clients_report_versions_without_connecting_to_a_server",
         "tests/deployment/test_worker_hive_image.py::test_the_committed_lock_accepts_a_client_whose_output_names_bundled_versions_after_its_own",
-        "tests/deployment/test_worker_hive_image.py::test_a_client_whose_output_names_another_version_first_is_refused"
+        "tests/deployment/test_worker_hive_image.py::test_a_client_whose_output_names_another_version_first_is_refused",
+        "tests/deployment/test_worker_hive_image.py::test_a_tool_without_version_arguments_must_name_only_its_locked_version"
       ]
     },
     {

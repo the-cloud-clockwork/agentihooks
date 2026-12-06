@@ -40,6 +40,9 @@ def test_the_cluster_reader_is_optional_and_preserves_automatic_token_isolation(
     assert "ARGOCD_SERVER" in template
     assert "ARGOCD_AUTH_TOKEN" in template
     assert "name: cluster-access" in template
+    env, _, volumes = (part.split("{{- end }}")[0] for part in template.split("clusterAccess.enabled")[1:])
+    assert "optional: true" in env
+    assert "optional: true" in volumes
 
 
 @pytest.mark.feature("hive-readonly-cluster-access")
@@ -51,3 +54,8 @@ def test_the_cluster_credentials_are_external_secret_references() -> None:
     assert "property: token" in template
     assert "property: ca.crt" in template
     assert "property: argocd-token" in template
+    reader, argocd = template.split("clusterAccess.enabled")[1].split(
+        "{{ .Values.clusterAccess.secretName }}-argocd", 1
+    )
+    assert "argocd-token" not in reader
+    assert "property: argocd-token" in argocd
