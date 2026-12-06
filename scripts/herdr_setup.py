@@ -75,6 +75,7 @@ def integration_files() -> dict[str, bytes | None]:
 
 def install() -> int:
     import platform
+    from tempfile import TemporaryDirectory
 
     from scripts.herdr_policy import load
     from scripts.swarm_v2.worker_image import install_tools
@@ -83,10 +84,13 @@ def install() -> int:
         print("[herdr] the shared artifact requires Linux amd64", file=sys.stderr)
         return 1
     exe = binary()
-    destination = Path(exe).parent if exe and os.access(exe, os.W_OK) else Path.home() / ".local" / "bin"
+    destination = Path(exe).parent if exe and os.access(Path(exe).parent, os.W_OK) else Path.home() / ".local" / "bin"
     destination.mkdir(parents=True, exist_ok=True)
     try:
-        install_tools({"tools": {"herdr": load()["artifact"]}}, destination)
+        with TemporaryDirectory(prefix=".herdr-", dir=destination) as folder:
+            staged = Path(folder)
+            install_tools({"tools": {"herdr": load()["artifact"]}}, staged)
+            (staged / "herdr").replace(destination / "herdr")
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"[herdr] installation failed: {error}", file=sys.stderr)
         return 1
