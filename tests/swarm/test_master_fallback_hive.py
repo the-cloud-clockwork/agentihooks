@@ -18,7 +18,7 @@ from tests.swarm.test_master_critical import (
 )
 from tests.swarm.test_tick import store  # noqa: F401
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("master-fallback-hive-master")]
+pytestmark = pytest.mark.unit
 HIVE = "remote-hive"
 
 
@@ -32,6 +32,7 @@ def hive_master(watched: Watched, monkeypatch: pytest.MonkeyPatch) -> Watched:  
     return watched
 
 
+@pytest.mark.feature("master-fallback-hive-master")
 def test_a_hive_master_clears_critical_seat_alerts_without_a_replacement(
     hive_master: Watched, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -55,6 +56,7 @@ def test_a_hive_master_clears_critical_seat_alerts_without_a_replacement(
     assert master_fallback.master_live(held.store, "sw", held.herdr.live_names()) is True
 
 
+@pytest.mark.feature("master-fallback-hive-master")
 def test_a_hive_master_resets_the_ordinary_fallback_outage(hive_master: Watched) -> None:
     held = hive_master
     name = front_door(held.store)
@@ -71,6 +73,7 @@ def test_a_hive_master_resets_the_ordinary_fallback_outage(hive_master: Watched)
     assert master_fallback.master_live(held.store, "sw", held.herdr.live_names()) is True
 
 
+@pytest.mark.feature("master-fallback-hive-master")
 def test_a_master_without_a_hive_report_or_local_presence_still_turns_critical(
     hive_master: Watched, capsys: pytest.CaptureFixture[str]
 ) -> None:
