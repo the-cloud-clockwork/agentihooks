@@ -1,0 +1,19 @@
+{
+  "id": "type-baseline-scoped-refresh",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-type-baseline-scoped-refresh",
+  "behaviour": "A type baseline refresh given a base rewrites only the entries the pull request type gate grades: the sources the head changes against it, their direct importers and every entry the head's baseline edits against the base's, each counted in the full refresh's checker runs and never above the base's entry, keeps every other entry byte for byte save the trailing comma of an entry that becomes the shared baseline's last line, and the pre push gate runs it against the merge base in the CI matched environment. The gate's drift error names this refresh.",
+  "seam": "scripts.type_gate.main with --write and --base, and scripts.ci_prepush.refresh_types and main with --refresh-types",
+  "tests": [
+    "tests/test_type_gate_scoped_refresh.py::test_a_scoped_refresh_keeps_every_other_shared_baseline_entry_byte_identical",
+    "tests/test_type_gate_scoped_refresh.py::test_a_scoped_refresh_that_drops_the_last_shared_baseline_entry_changes_only_the_comma_before_it",
+    "tests/test_type_gate_scoped_refresh.py::test_a_scoped_refresh_keeps_every_other_record_byte_identical",
+    "tests/test_type_gate_scoped_refresh.py::test_a_scoped_refresh_writes_the_full_refresh_counts_from_the_same_checker_runs",
+    "tests/test_type_gate_scoped_refresh.py::test_a_scoped_refresh_never_raises_an_entry_past_the_base",
+    "tests/test_type_gate_scoped_refresh.py::test_a_scoped_refresh_clears_the_drift_the_gate_grades_on_an_entry_the_branch_edits",
+    "tests/test_type_gate_scoped_refresh.py::test_a_scoped_refresh_without_a_base_or_head_baseline_is_refused",
+    "tests/test_ci_prepush.py::test_refresh_types_writes_the_scoped_baseline_against_a_merge_base_snapshot",
+    "tests/test_ci_prepush.py::test_refresh_types_fetches_origin_dev_for_the_default_base",
+    "tests/test_ci_prepush.py::test_main_refreshes_types_in_the_repository_top_level"
+  ]
+}
