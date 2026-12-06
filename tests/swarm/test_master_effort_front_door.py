@@ -3,6 +3,7 @@
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -78,7 +79,7 @@ def test_the_handoff_envelope_carries_high_for_a_second_master_and_xhigh_at_the_
     seat: str, expected: str
 ) -> None:
     config = SwarmConfig("sw", "/repo", 0, 0, effort_min="medium", effort_max="high")
-    store = SimpleNamespace(config=lambda slug: config)
+    store: Any = SimpleNamespace(config=lambda slug: config)
     agent = AgentRecord(
         "master@sw-0002", "master", "master", harness="claude", profile="master", model="opus", effort="max", seat=seat
     )
