@@ -99,8 +99,19 @@ def _ceilings(live: dict[str, int], demand: dict[str, int], total: int, held: He
 
 
 def trimmed(caps: Mapping[str, int], live: Mapping[str, int], demand: Mapping[str, int], total: int) -> dict[str, int]:
-    """The lane caps cut to a total of agents; zero is no total."""
-    return dict(caps)
+    """The lane caps cut to a total of agents, zero being no total: each lane keeps its live agents up to its cap, a
+    ready plan task takes the next seat while the plan lane runs none, and the room left goes one seat at a time to
+    the lowest ceiling, first up to each lane's ready work and then up to its cap."""
+    if not total:
+        return dict(caps)
+    kept = {lane: min(cap, live.get(lane, 0)) for lane, cap in caps.items()}
+    room = max(0, total - sum(kept.values()))
+    if room and demand.get("plan") and caps["plan"] and not kept["plan"]:
+        kept["plan"] = 1
+        room -= 1
+    room = _fill(kept, {lane: min(cap, live.get(lane, 0) + demand.get(lane, 0)) for lane, cap in caps.items()}, room)
+    _fill(kept, dict(caps), room)
+    return kept
 
 
 def calculate(

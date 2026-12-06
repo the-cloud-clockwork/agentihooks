@@ -89,6 +89,7 @@ DEFAULT_REVIEW_SHARE = 20
 DEFAULT_FOCUS_PUSH_MINUTES = 60
 MIN_FOCUS_PUSH_MINUTES = 30
 DEFAULT_MERGE_GROUPS = 2
+MAX_AGENTS = 50
 EVENTS_ENGINE = "events"
 MAX_LOAD = 10.0
 CODEX_TRANSPORTS = ("legacy", "app_server")
@@ -169,6 +170,8 @@ class SwarmConfig:
             raise SwarmError(f"tick mode must be one of {', '.join(TICK_MODES)}")
         if type(self.focus_weight) is not int or not 0 <= self.focus_weight <= 100:
             raise SwarmError("focus weight must be a whole number from 0 to 100")
+        if type(self.max_agents) is not int or not 0 <= self.max_agents <= MAX_AGENTS:
+            raise SwarmError(f"max agents must be a whole number from 0 to {MAX_AGENTS}, 0 for no cap")
         if type(self.review_share) is not int or self.review_share not in range(101):
             raise SwarmError("review share must be a whole number from 0 to 100")
         if type(self.focus_push_minutes) is not int or (
@@ -360,6 +363,7 @@ class RedisStore:
             int(raw.get("review_share", DEFAULT_REVIEW_SHARE)),
             int(raw.get("focus_push_minutes", DEFAULT_FOCUS_PUSH_MINUTES)),
             int(raw.get("merge_groups", DEFAULT_MERGE_GROUPS)),
+            int(raw.get("max_agents", 0)),
         )
 
     def update(self, slug: str, **changes: Any) -> SwarmConfig:

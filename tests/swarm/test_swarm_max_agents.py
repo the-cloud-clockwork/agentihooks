@@ -92,6 +92,7 @@ def test_auto_scaling_caps_the_lane_ceilings_at_max_agents() -> None:
     _, open_decision, _ = scaled([], BACKLOG, AUTO_SCALING, (6, 4, 0), 0)
     assert open_decision is not None
     assert sum(open_decision["ceilings"].values()) > 3
+    assert "swarm max agents" not in open_decision["reason"]
     config, decision, placed = scaled([], BACKLOG, AUTO_SCALING, (6, 4, 0), 3)
     assert lanes(config) == (2, 1, 0, 0)
     assert decision is not None
