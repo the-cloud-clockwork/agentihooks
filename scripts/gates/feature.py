@@ -37,8 +37,7 @@ def refusal(task: dict, feature: str, maps: Callable[[], list[dict | None]]) -> 
         return MISSING
     found = maps()
     entries = [entry for read in found if read is not None for entry in _features(read) if entry.get("id") == wanted]
-    tested = [entry for entry in entries if entry.get("tests")]
-    lacking = [_unprotected(entry) if ledger_kinds.regression(task) else [] for entry in tested]
+    lacking = _lacking(task, entries)
     if [] in lacking:
         return ""
     if None in found:
@@ -99,5 +98,7 @@ def _features(found: dict) -> list[dict]:
     return [entry for entry in entries if isinstance(entry, dict)] if isinstance(entries, list) else []
 
 
-def _unprotected(entry: dict) -> list[str]:
-    return [field for field in PROTECTIONS if not entry.get(field)]
+def _lacking(task: Any, entries: Any) -> list[list[str]]:
+    flagged = ledger_kinds.regression(task)
+    tested: list[dict[str, Any]] = [entry for entry in entries if entry.get("tests")]
+    return [[field for field in PROTECTIONS if not entry.get(field)] if flagged else [] for entry in tested]

@@ -30,8 +30,20 @@ def refusal(task: dict, feature: str, maps) -> str:
 def refusal(task: dict, feature: str, maps) -> str:
     found = maps()
     entries = [entry for read in found if read is not None for entry in _features(read) if entry.get("id") == feature]
-    tested = [entry for entry in entries if entry.get("tests")]
-    lacking = [_unprotected(entry) if ledger_kinds.regression(task) else [] for entry in tested]
+    lacking = _lacking(task, entries)
     if [] in lacking:
         return ""
     return "unmapped"
+
+
+# ruleid: feature-regression-task-four-protections
+def _lacking(task, entries) -> list[list[str]]:
+    tested = [entry for entry in entries if entry.get("tests")]
+    return [[] for entry in tested]
+
+
+# ok: feature-regression-task-four-protections
+def _lacking(task, entries) -> list[list[str]]:
+    flagged = ledger_kinds.regression(task)
+    tested = [entry for entry in entries if entry.get("tests")]
+    return [[field for field in PROTECTIONS if not entry.get(field)] if flagged else [] for entry in tested]

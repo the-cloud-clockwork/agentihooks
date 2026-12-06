@@ -188,18 +188,16 @@ def _nodes(entry: dict, name: str) -> list[str]:
         nodes = [*nodes, _require(entry, "behaviour_test")]
     if not nodes:
         raise ValueError(f"{name}: requires tests")
-    for field in PROTECTION_TESTS:
-        nodes = [*nodes, *_protection_nodes(entry, name, field)]
-    return nodes
+    return [*nodes, *(node for field in PROTECTION_TESTS for node in _protection_nodes(entry, name, field))]
 
 
-def _protection_nodes(entry: dict, name: str, field: str) -> list[str]:
+def _protection_nodes(entry: Any, name: str, field: str) -> list[str]:
     if field not in entry:
         return []
-    nodes = entry[field]
-    if not isinstance(nodes, list) or not nodes or not all(isinstance(node, str) and node.strip() for node in nodes):
+    listed: Any = entry[field]
+    if not isinstance(listed, list) or not listed or not all(isinstance(n, str) and n.strip() for n in entry[field]):
         raise ValueError(f"{name}: {field} must be a nonempty list of test node ids")
-    return nodes
+    return entry[field]
 
 
 def _behaviour_test(node_id: str, name: str, tests: dict[str, str | None]) -> None:

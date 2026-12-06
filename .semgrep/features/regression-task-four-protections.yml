@@ -23,7 +23,16 @@ rules:
               - pattern-not: |
                   def refusal(...):
                     ...
-                    $LACKING = <... ledger_kinds.regression($TASK) ...>
+                    $LACKING = _lacking($TASK, $ENTRIES)
+                    ...
+          - patterns:
+              - pattern: |
+                  def _lacking(...):
+                    ...
+              - pattern-not: |
+                  def _lacking(...):
+                    ...
+                    $FLAGGED = ledger_kinds.regression($TASK)
                     ...
     paths:
       include:

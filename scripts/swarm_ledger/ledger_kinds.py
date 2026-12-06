@@ -1,6 +1,7 @@
 """Task kinds and their proof contracts: what a task of each kind must carry before it can be marked done."""
 
 import re
+from typing import Any
 
 KINDS = ("code", "ci", "ops", "troubleshoot", "tune", "research", "plan", "workflow", "review")
 BRANCHED = ("code", "ci")
@@ -42,14 +43,16 @@ def after(task):
     return kind(task) in BRANCHED and (task.get("contract") or {}).get("after") == "yes"
 
 
-def regression(task: dict) -> bool:
+def regression(task: dict[str, Any]) -> bool:
     """Whether the task carries the regression contract: it closes only with all four protections mapped."""
-    return (task.get("contract") or {}).get("regression") == "yes"
+    contract: Any = task.get("contract") or {}
+    return contract.get("regression") == "yes"
 
 
-def phase_contract(contract: dict, phase: dict) -> dict:
+def phase_contract(contract: dict[str, str], phase: dict[str, Any]) -> dict[str, str]:
     """The task contract with the regression flag set when its phase names regressions and the add left it unset."""
-    named = REGRESSION_PHASE.search(f"{phase.get('title', '')} {phase.get('description', '')}")
+    text: Any = f"{phase.get('title', '')} {phase.get('description', '')}"
+    named = REGRESSION_PHASE.search(text)
     return {**contract, "regression": "yes"} if named and "regression" not in contract else contract
 
 
