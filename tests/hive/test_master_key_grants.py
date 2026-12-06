@@ -81,7 +81,7 @@ def _writes(admin: fakeredis.FakeRedis, member_id: str, suffix: str) -> bool:
     granted = admin.acl_getuser(f"hive-{member_id}")
     assert isinstance(granted, dict)
     return any(
-        fnmatchcase(f"{ROOT}:{suffix}", pattern.removeprefix("~"))
+        fnmatchcase(f"{ROOT}:{suffix}", pattern.removeprefix("~").replace("[^", "[!"))
         for pattern in cast(list[str], granted["keys"])
         if pattern.startswith("~")
     )
@@ -183,13 +183,22 @@ def test_a_master_capable_member_writes_the_traced_master_keys_only(
     for suffix in MASTER_SUFFIXES:
         assert _writes(admin, "m1", suffix), suffix
         assert member.set(f"{ROOT}:{suffix}", "write")
-    for suffix in ("hive:m2:inbox:item:private", "hive:members", "hives", "unrelated:private"):
+    for suffix in (
+        "hive:m2:inbox:item:private",
+        "hive:members",
+        "hives",
+        "unrelated:private",
+        "swarm:state:hive-m2:current",
+        "swarm:state:scheduler-m2:current",
+        "swarm:state:fencing-m2:current",
+    ):
+        assert not _writes(admin, "m1", suffix), suffix
         with pytest.raises(NoPermissionError):
             member.set(f"{ROOT}:{suffix}", "write")
     with pytest.raises(NoPermissionError):
         member.set("outside:private", "write")
     with pytest.raises(NoPermissionError):
-        member.set(f"{auth.PREFIX}:state:credentials:{auth.MASTERS}", "[]")
+        member.set(f"{auth.PREFIX}:state:credentials:current", "[]")
     with pytest.raises(NoPermissionError):
         member.acl_setuser("unrelated", enabled=True, nopass=True)
 

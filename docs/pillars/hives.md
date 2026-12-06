@@ -715,13 +715,15 @@ ids its deployment lists:
 ```yaml
 hive:
   join:
-    masterMembers: [3f2a9c41d07b6e15]
+    masterMembers: ["3f2a9c41d07b6e15"]
 ```
 
 The chart passes the list to the hive-join Deployment as `AGENTIHOOKS_HIVE_MASTER_MEMBERS`. At start `hive serve`
 stores it in the hive credential store under `<root>-hive`, which no member user can read or write, then rewrites
 every member's user from it; `hive join` and `hive refresh` read the stored list too. A master member gets
-`~<root>:<family>:*` for each family in `scripts.hive.auth.MASTER_FAMILIES`. Every other member keeps the worker
+`~<root>:<family>:*` for each family in `scripts.hive.auth.MASTER_FAMILIES` and every swarm key outside the
+`swarm:state:` buckets apart from the names bucket (`scripts.hive.auth.MASTER_SWARM_KEYS`), so it never writes another
+hive's registry record, scheduler or fencing state. Every other member keeps the worker
 keys, whatever its own registry record says about exclusions, master swarms or capabilities. An endpoint started
 without the variable keeps the stored list; an empty list removes every master grant. A member id is the
 `AGENTIHOOKS_HIVE_ID` in its `hive.env`, or the id column of `agentihooks hive list`.

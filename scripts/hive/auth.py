@@ -80,7 +80,16 @@ INDEX = hive_state.LEGACY_INDEX
 MASTERS = "masters"
 MASTERS_ENV = "AGENTIHOOKS_HIVE_MASTER_MEMBERS"
 MEMBER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,62}")
-MASTER_FAMILIES = ("swarm", "seat", "seat-of", "seat-legacy", "seat-learned", "culture", "names", "inbox")
+MASTER_FAMILIES = ("seat", "seat-of", "seat-legacy", "seat-learned", "culture", "names", "inbox")
+MASTER_SWARM_KEYS = (
+    "swarm:[^s]*",
+    "swarm:s[^t]*",
+    "swarm:st[^a]*",
+    "swarm:sta[^t]*",
+    "swarm:stat[^e]*",
+    "swarm:state[^:]*",
+    "swarm:state:names:*",
+)
 ENV_FILE = "hive.env"
 NATS_CREDS_FILE = "hive.creds"
 # Below the home, where the hooks' *.env autoload never puts it into other processes.
@@ -230,7 +239,7 @@ def _acl_keys(member_id: str, master: bool = False) -> tuple[str, ...]:
     own = f"{ROOT}:hive:{member_id}"
     record = f"{ROOT}:swarm:state:hive-{member_id}:*"
     scheduler = f"~{ROOT}:swarm:state:scheduler-{member_id}:*"
-    granted = MASTER_FAMILIES if master else ()
+    granted = (*MASTER_SWARM_KEYS, *(f"{family}:*" for family in MASTER_FAMILIES)) if master else ()
     return (
         f"%R~{ROOT}:*",
         f"~{own}",
@@ -238,7 +247,7 @@ def _acl_keys(member_id: str, master: bool = False) -> tuple[str, ...]:
         f"~{record}",
         scheduler,
         *(f"~{ROOT}:{key}" for key in WORKER_KEYS),
-        *(f"~{ROOT}:{family}:*" for family in granted),
+        *(f"~{ROOT}:{key}" for key in granted),
     )
 
 

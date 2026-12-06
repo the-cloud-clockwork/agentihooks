@@ -267,7 +267,7 @@ print("masters channel: the listed master member posts and reads")
 for command in (
     ("ACL", "LIST"),
     ("SET", "outside", "1"),
-    ("SET", f"{auth.PREFIX}:state:credentials:{auth.MASTERS}", "[]"),
+    ("SET", f"{auth.PREFIX}:state:credentials:current", "[]"),
 ):
     try:
         client.execute_command(*command)
