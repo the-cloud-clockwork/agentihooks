@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1414 · 2026-12-06
+
+### 2026-12-06 · abb61016303c · #15378 · @agenticore-app
+
+**Hive config snapshot reports required environment keys; hive compare --required**
+
+Each hive's configuration snapshot now includes a `required` section listing the OpenBao address and token keys, plus the hive join keys for member hives, each marked only as `set` or `missing`, never exposing actual values. The new `agentihooks hive compare --required` command prints this status per live hive and exits 1 if any required key is missing anywhere, giving operators a quick way to confirm every hive has the environment and OpenBao access it needs, per the 6 December directive. Plain `hive compare` output is unchanged.
+
 ## v2.17.1413 · 2026-12-06
 
 ### 2026-12-06 · 7954084b1589 · #15387 · @agenticore-app
