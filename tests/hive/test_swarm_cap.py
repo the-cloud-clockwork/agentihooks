@@ -18,7 +18,7 @@ def test_swarm_ceiling_is_separate_from_the_hive_share(count: int, ceiling: int,
     measured = reading()
     if not ram:
         measured.pop("total_mb")
-    result = cast(Any, admission.room)(measured, swarm_agents=count, max_agents=50, swarm_max_agents=ceiling)
+    result = cast(Any, admission.room)(measured, swarm_running=count, swarm_max_agents=ceiling)
     assert (result.room > 0) is allowed
     if not allowed:
         assert result.reason == admission.MAX_AGENTS
@@ -62,6 +62,13 @@ def test_a_spoke_below_its_cap_launches_the_last_admitted_slot(rig: Any, ceiling
     rig.spoke.config = replace(rig.config, swarm_room=swarm_room)
     assert rig.spoke.poll() == "started"
     rig.runtime.spawn.assert_called_once()
+
+
+@pytest.mark.feature("hive-spawn-swarm-max-agents")
+def test_a_positive_ceiling_below_cap_preserves_the_spokes_resource_room(rig: Any) -> None:
+    before = rig.spoke._room(take=True)
+    rig.spoke.config = replace(rig.config, swarm_room=lambda _exclude: (200, 201))
+    assert rig.spoke._room(take=True) == before
 
 
 @pytest.mark.feature("hive-spawn-swarm-max-agents")
