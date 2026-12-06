@@ -1734,7 +1734,7 @@ def test_the_hub_holds_an_offer_whose_lane_or_role_the_asking_hive_excludes(
 
     admitted = rig.admitter.admit(SLUG, ask(task=asked, lane=lane))
 
-    reason = f"the hive excludes the {named} lane"
+    reason = f"the hive excludes {named}"
     assert admitted == {"held": reason}
     assert rig.store.claimant(SLUG, asked) is None
     assert rig.store.agents(SLUG) == []

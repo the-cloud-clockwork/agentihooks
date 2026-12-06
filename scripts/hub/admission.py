@@ -274,7 +274,7 @@ class Admission:
         excluded = set(cast(list[str], record.get("excluded") or []))
         roles = [role for role, runs in ROLE_PROFILES.items() if runs == lane]
         if named := [name for name in (lane, *roles) if name in excluded]:
-            return f"the hive excludes the {named[0]} lane"
+            return f"the hive excludes {named[0]}"
         if not readiness.placeable(row, hive, readiness.declared(self.store, hive)):
             return "the task is workstation off the root hive, pinned to another hive or needs what the hive lacks"
         return ""
