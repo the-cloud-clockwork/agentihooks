@@ -2,9 +2,13 @@
 
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from scripts.handoff import envelope
+from scripts.swarm import effort_range, master_launch
+from scripts.swarm.store import AgentRecord, SwarmConfig
 from tests.swarm.test_runtime import SEAT_TASKS, _launched, _passed, _resuming
 
 
@@ -26,7 +30,37 @@ def test_a_resumed_master_runs_xhigh_only_in_the_front_door_seat(
     tmp_path: Path, seat: str, expected: str, saved: str
 ) -> None:
     runtime, config, agent, seen = _resuming(tmp_path, "c0ffee")
-    config.effort_min, config.effort_max = "medium", "max"
+    config.effort_min, config.effort_max = "medium", "high"
     master = replace(agent, lane="master", task="master", profile="master", model="opus", effort=saved, seat=seat)
     runtime.resume(config, master, "Continue the restored master")
     assert _passed(seen["runs"][0])[-4:] == ["--model", "opus", "--effort", expected]
+
+
+@pytest.mark.feature("master-effort-front-door")
+@pytest.mark.parametrize("configured", [("medium", "high"), ("low", "medium"), ("medium", "max")])
+def test_bounds_hold_a_second_master_at_high_and_lift_the_front_door_to_xhigh(configured: tuple[str, str]) -> None:
+    config = SwarmConfig("sw", "/repo", 0, 0, effort_min=configured[0], effort_max=configured[1])
+    assert effort_range.bounds(config, "master", False) == ("high", "high")
+    assert effort_range.rank(effort_range.bounds(config, "master")[0]) == effort_range.rank("xhigh")
+
+
+@pytest.mark.feature("master-effort-front-door")
+@pytest.mark.parametrize("harness", ["claude", "codex"])
+@pytest.mark.parametrize("saved", ["", "low", "xhigh", "max"])
+def test_fill_gives_a_second_master_high_and_the_front_door_xhigh(harness: str, saved: str) -> None:
+    config = SwarmConfig("sw", "/repo", 0, 0, effort_min="medium", effort_max="high")
+    assert master_launch.fill({"harness": harness, "effort": saved}, config, False)["effort"] == "high"
+    assert master_launch.fill({"harness": harness, "effort": saved}, config)["effort"] == "xhigh"
+
+
+@pytest.mark.feature("master-effort-front-door")
+@pytest.mark.parametrize("seat,expected", [("master-2@sw", "high"), ("master@sw", "xhigh"), ("", "xhigh")])
+def test_the_handoff_envelope_carries_high_for_a_second_master_and_xhigh_at_the_front_door(
+    seat: str, expected: str
+) -> None:
+    config = SwarmConfig("sw", "/repo", 0, 0, effort_min="medium", effort_max="high")
+    store = SimpleNamespace(config=lambda slug: config)
+    agent = AgentRecord(
+        "master@sw-0002", "master", "master", harness="claude", profile="master", model="opus", effort="max", seat=seat
+    )
+    assert envelope._launch(store, "sw", agent)["effort"] == expected

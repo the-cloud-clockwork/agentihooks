@@ -155,9 +155,9 @@ def _model_args(agent, chosen, environ, bounds, preserve=False):
         and chosen.get("model") == model_pick.SONNET
         and effort != model_pick.SONNET_EFFORT
     ):
-        raise SpawnError("unsupported automatic Sonnet: the swarm range must allow xhigh", "unsupported")
-    if preserve and effort_range.rank(effort) != effort_range.rank(effort_range.named(agent, saved)):
-        raise SpawnError("unsupported transfer: saved effort is outside the current swarm range", "unsupported")
+        raise SpawnError(
+            f"unsupported automatic Sonnet: the swarm range must allow {model_pick.SONNET_EFFORT}", "unsupported"
+        )
     return model_flags(agent, _set(chosen.get("model")) or model, effort)
 
 
@@ -965,7 +965,7 @@ class HerdrRuntime:
                         agent,
                         picked.__dict__,
                         environ,
-                        effort_range.bounds(config, lane),
+                        effort_range.bounds(config, lane, front),
                         preserve=preserves_effort(bool(saved), lane),
                     ),
                     *mode,
@@ -1043,13 +1043,13 @@ class HerdrRuntime:
             agent.harness,
             picked.__dict__,
             dict(os.environ),
-            effort_range.bounds(config, agent.lane),
+            effort_range.bounds(config, agent.lane, front),
             preserve=preserves_effort(bool(agent.effort), agent.lane),
         )
         kind = "interactive" if login else agent.route_kind
         rc = remote_control.decision(agent.lane, agent.harness, kind, config.slug, login) if front else {}
         argv += ["--resume", agent.conversation_id, "--", *route, *remote_control.arguments(rc), *model]
-        placed = timing.call(self._launch, config, agent.lane, agent.task, agent.name, argv)
+        placed = timing.call(self._launch, config, agent.lane, agent.task, agent.name, argv, front=front)
         if not self._holds(placed.pane_id, agent.conversation_id):
             self.retire(
                 replace(agent, pane_id=placed.pane_id, profile_decision=placed.profile_decision),
@@ -1118,6 +1118,7 @@ class HerdrRuntime:
             argv,
             predecessor=_predecessor(task),
             controller_epoch=task.get("controller_epoch"),
+            front=front_door.holds(config.slug, task.get("seat", "")),
         )
 
     def _holds(self, pane_id, conversation_id):
@@ -1158,7 +1159,7 @@ class HerdrRuntime:
         argv += [arg for overlay in worn for arg in ("--overlay", overlay)]
         return [*argv, "--profile", profile, "--prompt-file", str(path)]
 
-    def _launch(self, config, lane, task_id, name, argv, predecessor=None, controller_epoch=None):
+    def _launch(self, config, lane, task_id, name, argv, predecessor=None, controller_epoch=None, front=True):
         if controller_epoch is not None:
             from scripts.swarm import lease
 
@@ -1194,7 +1195,7 @@ class HerdrRuntime:
                     "AGENTIHOOKS_SWARM_AUTONOMY": config.autonomy,
                     "AGENTIHOOKS_SWARM_SPAWN": "1",
                     "AGENTIHOOKS_AGENT_NAME": name,
-                    effort_range.VARIABLE: ":".join(effort_range.bounds(config, lane)),
+                    effort_range.VARIABLE: ":".join(effort_range.bounds(config, lane, front)),
                     **({"AGENTIHOOKS_COMPACT_LIMIT": str(config.compact_limit)} if config.compact_limit else {}),
                 },
             )

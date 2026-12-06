@@ -15,6 +15,7 @@ from scripts.swarm.health import order_check
 from scripts.swarm.ledger_events import RED
 from scripts.swarm.naming import plain
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmError
+from scripts.swarm_v2 import front_door
 
 REASONS = ("recycle", "quota", "succession", "takeover", "reopen", "restore", "inbox", "exit", "operator")
 UNKNOWN, NONE = "unknown", "none"
@@ -85,7 +86,9 @@ def _launch(store, slug, agent):
     launch = {key: getattr(agent, key) for key in LAUNCH}
     if agent.lane == MASTER and agent.harness in effort_range.EFFORTS:
         launch["effort"] = effort_range.clamp(
-            agent.harness, agent.effort, effort_range.bounds(store.config(slug), MASTER)
+            agent.harness,
+            agent.effort,
+            effort_range.bounds(store.config(slug), MASTER, front_door.holds(slug, agent.seat)),
         )
     return launch
 

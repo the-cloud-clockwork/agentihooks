@@ -309,16 +309,10 @@ def continuation(args: list[str], target: str, environ: dict[str, str] | None = 
     environ = environ or {}
     named = cast(Callable[[str, str], str], effort_range.named)(target, effort)
     flags = model_flags(target, model, named)
-    _, bounded, _ = _native_options(
-        target,
-        cast(Callable[[str, list[str], dict[str, str]], list[str]], effort_range.launch_args)(target, flags, environ),
-    )
-    if (
-        cast(Callable[[str], int | None], effort_range.rank)(bounded)
-        != cast(Callable[[str], int | None], effort_range.rank)(named)
-        and environ.get("AGENTIHOOKS_SWARM_LANE") != MASTER
-    ):
-        raise ValueError("unsupported quota transfer: saved effort is outside the current swarm range")
+    if environ.get("AGENTIHOOKS_SWARM_LANE") != MASTER:
+        flags = cast(Callable[[str, list[str], dict[str, str]], list[str]], effort_range.launch_args)(
+            target, flags, environ
+        )
     return [*flags, *remaining]
 
 

@@ -5,8 +5,9 @@ from typing import Any
 from scripts.swarm import expert_launch
 
 EFFORTS = {"claude": ("low", "medium", "high", "xhigh", "max"), "codex": ("low", "medium", "high", "xhigh")}
-DEFAULT = ("medium", "xhigh")
+DEFAULT = ("medium", "high")
 MASTER_FLOOR = "xhigh"
+OTHER_MASTER = "high"
 VARIABLE = "AGENTIHOOKS_SWARM_EFFORT_RANGE"
 
 
@@ -36,13 +37,15 @@ def of(config):
     return getattr(config, "effort_min", DEFAULT[0]), getattr(config, "effort_max", DEFAULT[1])
 
 
-def bounds(config: Any, lane: str) -> tuple[str, ...]:
-    """The swarm range, lifted for masters so they never start below xhigh; an expert's own range whatever it is."""
+def bounds(config: Any, lane: str, front: bool = True) -> tuple[str, ...]:
+    """The swarm range; the front door master lifted to xhigh, every other master held at high; an expert's own."""
     if lane == expert_launch.LANE:
         return expert_launch.EFFORTS
     found = of(config)
     if lane != "master":
         return found
+    if not front:
+        return OTHER_MASTER, OTHER_MASTER
     return tuple(max(edge, MASTER_FLOOR, key=rank) for edge in found)
 
 
@@ -65,6 +68,18 @@ def refusal(bounds, lanes):
         if found is not None and not rank(low) <= found <= rank(high):
             return f"lane {name} effort {lane['effort']} is outside the swarm effort range {low} to {high}"
     return None
+
+
+def lowered(bounds: tuple[str, str], lanes: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """The lanes with every set effort moved inside a valid range; an auto or empty effort and a broken range stay."""
+    if refusal(bounds, {}) is not None:
+        return lanes
+    return {
+        name: {**lane, "effort": clamp("claude", lane["effort"], bounds)}
+        if rank(lane.get("effort")) is not None
+        else lane
+        for name, lane in lanes.items()
+    }
 
 
 def parse(text):

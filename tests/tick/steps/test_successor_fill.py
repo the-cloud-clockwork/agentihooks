@@ -6,7 +6,7 @@ from dataclasses import replace
 import pytest
 
 from scripts.hub import admission
-from scripts.swarm import effort_range, model_catalog, profile_choice, store, successor_fill, tick
+from scripts.swarm import effort_range, model_catalog, profile_choice, store, successor_fill
 from tests.helpers.seat import seat_agent
 from tests.swarm.test_tick import tasks
 
@@ -53,14 +53,14 @@ def test_a_successor_from_a_saved_launch_with_neither_field_launches_on_the_lane
     assert "launch_assignment" not in admitted
 
 
-def test_a_filled_saved_effort_passes_the_preserved_effort_check_an_empty_one_fails() -> None:
+def test_a_filled_saved_effort_passes_the_preserved_effort_check_an_empty_one_launches_at_the_edge() -> None:
     from scripts.swarm import runtime
 
     config = swarm({"eng": {"model": "sonnet-lane"}}).config("sw")
     bounds = effort_range.bounds(config, "eng")
     environ = {"AGENTIHOOKS_CLAUDE_EFFORT": "max"}
-    with pytest.raises(tick.SpawnError, match="saved effort is outside the current swarm range"):
-        runtime._model_args("claude", {"model": "sonnet-lane", "effort": ""}, environ, bounds, preserve=True)
+    flags = runtime._model_args("claude", {"model": "sonnet-lane", "effort": ""}, environ, bounds, preserve=True)
+    assert flags == ["--model", "sonnet-lane", "--effort", "xhigh"]
     launch = successor_fill.filled(SAVED, config, "eng")
     flags = runtime._model_args("claude", launch, environ, bounds, preserve=True)
     assert flags == ["--model", "sonnet-lane", "--effort", "high"]

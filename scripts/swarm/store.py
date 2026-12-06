@@ -380,6 +380,8 @@ class RedisStore:
             ):
                 raise SwarmError(refused)
         config = replace(previous, **changes)
+        if {"effort_min", "effort_max"} & set(changes):
+            config = replace(config, lanes=effort_range.lowered((config.effort_min, config.effort_max), config.lanes))
         if {"lanes", "effort_min", "effort_max"} & set(changes):
             refused = effort_range.refusal((config.effort_min, config.effort_max), config.lanes)
             if refused:

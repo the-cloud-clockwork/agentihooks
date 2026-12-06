@@ -35,7 +35,10 @@ def test_new_and_handoff_master_launches_pass_xhigh_to_the_harness(
     task = {"id": "master", "description": "Coordinate the swarm"}
     if handoff:
         task["handoff"] = "Continue the master seat"
-    assert _launched(tmp_path, monkeypatch, "master", task, harness=harness)[-len(expected) :] == expected
+    assert (
+        _launched(tmp_path, monkeypatch, "master", task, harness=harness, seat="master@sw")[-len(expected) :]
+        == expected
+    )
 
 
 @pytest.mark.feature("master-effort-xhigh")
