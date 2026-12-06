@@ -1324,6 +1324,9 @@ def test_restack_registers_the_successor_branch_before_returning(stacked_repo):
     assert task["parked_on"] == []
 
 
+PULL = "https://github.com/org/repo/pull/7"
+
+
 def _descends(repo: Path, ancestor: str) -> bool:
     done = subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", ancestor, "HEAD"], timeout=10)
     return done.returncode == 0
@@ -1335,15 +1338,14 @@ def test_restack_keeps_the_open_pull_request_branch(
     stacked_repo: Parked, monkeypatch: pytest.MonkeyPatch, lookup: str
 ) -> None:
     _, ledger, repo, _ = stacked_repo
-    url = "https://github.com/org/repo/pull/7"
-    ledger.rows["t1"].update({"pr_url": url, "repository_branches": {str(repo): "parked"}})
+    ledger.rows["t1"].update({"pr_url": PULL, "repository_branches": {str(repo): "parked"}})
     _git(repo, "fetch", "origin")
     _git(repo, "branch", "--set-upstream-to=origin/parked")
     if lookup == "github":
-        monkeypatch.setattr(publish_queue, "open_head", lambda remote, pull: "parked" if pull == url else "")
+        monkeypatch.setattr(publish_queue, "open_head", lambda remote, pull: "parked" if pull == PULL else "")
     else:
-        pull = ChangeState(ChangeRef("org/repo", 7), "open", "", "", False, url, "parked", head_repository="org/repo")
-        monkeypatch.setattr(stack, "change", lambda found, refused: pull if found == url else None)
+        pull = ChangeState(ChangeRef("org/repo", 7), "open", "", "", False, PULL, "parked", head_repository="org/repo")
+        monkeypatch.setattr(stack, "change", lambda found, refused: pull if found == PULL else None)
     assert restack() == 0
     task = ledger.rows["t1"]
     assert task["branch"] == "parked"
@@ -1359,8 +1361,14 @@ def test_restack_keeps_the_open_pull_request_branch(
 
 
 @pytest.mark.feature("swarm-restack-keeps-pull-request-branch")
-def test_restack_without_an_open_pull_request_records_the_successor_branch(stacked_repo: Parked) -> None:
+@pytest.mark.parametrize("head", ["", "other"])
+def test_restack_without_a_pull_request_on_the_recorded_branch_records_the_successor_branch(
+    stacked_repo: Parked, monkeypatch: pytest.MonkeyPatch, head: str
+) -> None:
     _, ledger, repo, _ = stacked_repo
+    if head:
+        ledger.rows["t1"]["pr_url"] = PULL
+        monkeypatch.setattr(publish_queue, "open_head", lambda remote, pull: head)
     _git(repo, "fetch", "origin")
     _git(repo, "branch", "--set-upstream-to=origin/parked")
     assert restack() == 0
@@ -1370,6 +1378,39 @@ def test_restack_without_an_open_pull_request_records_the_successor_branch(stack
     assert subprocess.run(["git", "-C", str(repo), "rev-parse", "@{upstream}"], capture_output=True).returncode != 0
     assert not _descends(repo, "origin/parked")
     assert _git(repo, "rev-parse", "HEAD^") == _git(repo, "rev-parse", "origin/dev")
+
+
+@pytest.mark.feature("swarm-restack-keeps-pull-request-branch")
+@pytest.mark.parametrize(
+    ("command", "message"),
+    [
+        (["git", "merge"], "cannot join the pull request branch"),
+        (["git", "branch", "--set-upstream-to=origin/parked"], "cannot track the pull request branch"),
+    ],
+)
+def test_restack_reports_a_pull_request_branch_it_cannot_keep(
+    stacked_repo: Parked,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+    message: str,
+) -> None:
+    _, ledger, _, _ = stacked_repo
+    ledger.rows["t1"]["pr_url"] = PULL
+    monkeypatch.setattr(publish_queue, "open_head", lambda remote, pull: "parked")
+    real_shell = stack.shell
+
+    def failed(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        if argv[: len(command)] == command:
+            return subprocess.CompletedProcess(argv, 1, stdout="", stderr="git failure\n")
+        return real_shell(argv)
+
+    monkeypatch.setattr(stack, "shell", failed)
+    capsys.readouterr()
+    assert restack() == 1
+    assert capsys.readouterr().err == f"swarm: {message}: git failure\n"
+    assert ledger.updates == []
+    assert ledger.rows["t1"]["parked_on"] == ["a"]
 
 
 def test_restack_finds_a_parked_branch_kept_only_in_the_local_checkout(stacked_repo):
