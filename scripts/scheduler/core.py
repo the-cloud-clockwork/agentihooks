@@ -135,9 +135,12 @@ class Entry:
 
 
 class Scheduler:
-    def __init__(self, state: "StateStore | None" = None, *, machine: str | None = None) -> None:
+    def __init__(
+        self, state: "StateStore | None" = None, *, machine: str | None = None, namespace: str | None = None
+    ) -> None:
         self._state = state
         self.machine = machine or socket.gethostname()
+        self._namespace = namespace
 
     @property
     def state(self) -> "StateStore":
@@ -148,6 +151,8 @@ class Scheduler:
         return self._state
 
     def key(self, suffix: str) -> str:
+        if self._namespace is not None:
+            return f"{self._namespace.replace('.', ':')}:{suffix}"
         from scripts.swarm_ledger import ledger_link
 
         if not ledger_link.local_mode(os.environ):
@@ -159,6 +164,8 @@ class Scheduler:
         return redis_key("scheduler", f"{self.machine}:{suffix}")
 
     def name(self, suffix: str) -> str:
+        if self._namespace is not None:
+            return f"{self._namespace}.{suffix}"
         return self.key(suffix).replace(":", ".")
 
     def document(self) -> dict:
@@ -285,9 +292,13 @@ class Scheduler:
         return Entry(self, entry_id)
 
     @staticmethod
-    def _claim(document: dict, now: float) -> int:
+    def _claim(document: dict[str, Any], now: float, only_seats: bool = False) -> int:
+        from scripts.scheduler.seats import aimed
+
         fired = 0
         for entry in document["entries"].values():
+            if only_seats and not aimed(entry):
+                continue
             if entry["state"] != "active" or entry["due"] > now:
                 continue
             entry["pending"] = {
@@ -369,26 +380,33 @@ class Scheduler:
         self.change(reap, lease=lease)
 
     @staticmethod
-    def _has_work(document: dict[str, Any], now: float) -> bool:
+    def _has_work(document: dict[str, Any], now: float, only_seats: bool = False) -> bool:
         """True when an entry is due or pending, or a retired entry waits to be reaped."""
-        if document["retired"]:
+        from scripts.scheduler.seats import aimed
+
+        if not only_seats and document["retired"]:
             return True
         return any(
-            entry["state"] == "pending" or (entry["state"] == "active" and entry["due"] <= now) or abandoned(entry, now)
+            entry["state"] == "pending"
+            or (entry["state"] == "active" and entry["due"] <= now)
+            or (not only_seats and abandoned(entry, now))
             for entry in document["entries"].values()
+            if not only_seats or aimed(entry)
         )
 
-    def run_due(self, *, now: float | None = None) -> int:
-        """Dispatch due entries under the dispatch lease; a pass with nothing due, pending or retired writes nothing."""
+    def run_due(self, *, now: float | None = None, only_seats: bool = False) -> int:
+        from scripts.scheduler.seats import aimed
+
         now = time.time() if now is None else now
-        if not self._has_work(self._read()[0], now):
+        if not self._has_work(self._read()[0], now, only_seats):
             return 0
         with dispatch_lock(self.state, self.name("entries")) as lease:
-            fired = self.change(lambda document: self._claim(document, now), lease=lease)
+            fired = self.change(lambda document: self._claim(document, now, only_seats), lease=lease)
             for entry_id, entry in self.document()["entries"].items():
-                if entry["state"] == "pending":
+                if entry["state"] == "pending" and (not only_seats or aimed(entry)):
                     self._deliver(entry_id, now, lease)
-            self._reap(lease, now)
+            if not only_seats:
+                self._reap(lease, now)
             return fired
 
     def collect_runs(self) -> int:

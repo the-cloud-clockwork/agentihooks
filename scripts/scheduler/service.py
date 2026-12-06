@@ -94,6 +94,7 @@ async def run(scheduler: Scheduler, stop: asyncio.Event | None = None) -> bool:
     """
     from scripts.events import state
     from scripts.scheduler.lease import Busy, LostLock
+    from scripts.scheduler.seats import SeatDispatch
     from scripts.swarm.naming import PROOF_RE
 
     transient = state.unavailable()
@@ -102,11 +103,14 @@ async def run(scheduler: Scheduler, stop: asyncio.Event | None = None) -> bool:
     stopped = stop if stop is not None else _on_signals()
     silent_since: float | None = None
     scratch = PROOF_RE.fullmatch(str(os.environ.get("AGENTIHOOKS_SWARM"))) is not None
+    seats = SeatDispatch(scheduler.state) if isinstance(scheduler, Scheduler) else None
     with machine_lock("runner"):
         while not stopped.is_set():
             try:
                 await asyncio.to_thread(scheduler.run_due)
                 await asyncio.to_thread(scheduler.collect_runs)
+                if seats is not None and not stopped.is_set():
+                    await asyncio.to_thread(seats.run_due)
                 silent_since = None
             except (LostLock, Busy) as exc:
                 silent_since = None
