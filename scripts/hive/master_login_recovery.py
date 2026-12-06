@@ -1,0 +1,41 @@
+import threading
+from collections.abc import Mapping
+from time import monotonic
+
+from scripts import master_claude_login, openbao_kv
+
+RETRY_SECONDS = 60.0
+CACHE_SECONDS = 300.0
+_snapshot: tuple[float, dict[int, str]] = (0.0, {})
+
+
+def refresh(environ: Mapping[str, str]) -> None:
+    global _snapshot
+
+    offered = dict[int, str]()
+    bao = openbao_kv.from_env(environ)
+    if bao is not None and not master_claude_login.unusable():
+        for number in master_claude_login.numbers():
+            copy = master_claude_login.stored(bao, number)
+            if copy.get("grant") and (account := master_claude_login.login_account(number, copy)):
+                offered[number] = account
+    _snapshot = (monotonic(), offered)
+
+
+def logins(now: float | None = None) -> dict[int, str]:
+    now = monotonic() if now is None else now
+    refreshed_at, offered = _snapshot
+    return dict(offered) if now - refreshed_at < CACHE_SECONDS else {}
+
+
+def start(
+    environ: Mapping[str, str], worker: threading.Thread | None, attempted_at: float, now: float | None = None
+) -> tuple[threading.Thread | None, float]:
+    now = monotonic() if now is None else now
+    if worker is not None and worker.is_alive():
+        return worker, attempted_at
+    if now - attempted_at < RETRY_SECONDS or master_claude_login.unusable() or openbao_kv.from_env(environ) is None:
+        return worker, attempted_at
+    worker = threading.Thread(target=refresh, args=(environ,), daemon=True)
+    worker.start()
+    return worker, now
