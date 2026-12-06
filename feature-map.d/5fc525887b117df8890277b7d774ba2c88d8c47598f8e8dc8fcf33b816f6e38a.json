@@ -4,6 +4,9 @@
   "behaviour": "One git owned herdr version and configuration is shared by native setup and hive images; a read only check fails when installed version or shared settings drift.",
   "seam": "scripts.herdr_setup main check, apply_config and install; scripts.swarm_v2.worker_image load_lock",
   "tests": [
-    "tests/test_herdr_policy.py::test_a_matching_host_passes_the_read_only_check"
+    "tests/test_herdr_policy.py::test_a_matching_host_passes_the_read_only_check",
+    "tests/test_herdr_policy.py::test_the_check_rejects_host_drift",
+    "tests/test_herdr_policy.py::test_the_check_lists_every_difference_without_printing_values",
+    "tests/test_herdr_policy.py::test_an_unavailable_version_fails_the_check"
   ]
 }

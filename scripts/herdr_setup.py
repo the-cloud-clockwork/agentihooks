@@ -198,13 +198,17 @@ def status() -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="agentihooks herdr", description="Install and configure herdr")
-    parser.add_argument("action", nargs="?", choices=("status", "install", "configure", "enable"))
+    parser.add_argument("action", nargs="?", choices=("status", "install", "configure", "enable", "check"))
     args = parser.parse_args(argv)
     if args.action is None:
         if binary() is None and sys.stdin.isatty():
             answer = input("herdr is not installed. Install it now? [Y/n] ").strip().lower()
             init_step("no" if answer in ("n", "no") else "yes", interactive=False)
         return status()
+    if args.action == "check":
+        from scripts.herdr_policy import check
+
+        return check(binary(), config_path())
     if args.action == "status":
         return status()
     record(True)
