@@ -1,6 +1,6 @@
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
@@ -18,7 +18,7 @@ def test_swarm_ceiling_is_separate_from_the_hive_share(count: int, ceiling: int,
     measured = reading()
     if not ram:
         measured.pop("total_mb")
-    result = admission.room(measured, swarm_agents=count, max_agents=50, swarm_max_agents=ceiling)
+    result = cast(Any, admission.room)(measured, swarm_agents=count, max_agents=50, swarm_max_agents=ceiling)
     assert (result.room > 0) is allowed
     if not allowed:
         assert result.reason == admission.MAX_AGENTS
@@ -98,13 +98,13 @@ def test_kept_lane_spokes_read_live_counts_and_settings_across_hives() -> None:
     bus.for_swarm.return_value = bus
     held: dict[Any, Any] = {}
     first = lanes.spokes(store, bus, Mock(), "hive-a", ("eng",), held)
-    assert first[0].config.swarm_room("") == (2, 3)
-    assert first[0].config.swarm_room("two") == (1, 3)
+    assert cast(Any, first[0].config).swarm_room("") == (2, 3)
+    assert cast(Any, first[0].config).swarm_room("two") == (1, 3)
     store.agents.assert_called_with("a")
     configs["a"] = replace(configs["a"], max_agents=1)
     agents.append(AgentRecord("three", "plan", "", hive="hive-c"))
     second = lanes.spokes(store, bus, Mock(), "hive-a", ("eng",), held)
     assert second[0] is first[0]
-    assert second[0].config.swarm_room("") == (3, 1)
-    assert second[1].config.swarm_room("") == (3, 3)
+    assert cast(Any, second[0].config).swarm_room("") == (3, 1)
+    assert cast(Any, second[1].config).swarm_room("") == (3, 3)
     store.agents.assert_called_with("b")
