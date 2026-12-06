@@ -16,7 +16,6 @@ from scripts.swarm_ledger import api_service
 from tests.swarm.test_cli import env, run  # noqa: F401
 from tests.swarm.test_runtime import SEAT_TASKS, _launched, _passed, _resuming
 
-FEATURE = pytest.mark.feature("worker-effort-ceiling")
 HANDOFF = "# Handoff\n<!-- handoff complete -->"
 
 
@@ -25,13 +24,13 @@ def _handoff(lane: str, effort: str) -> dict[str, Any]:
     return {**SEAT_TASKS[lane], "handoff": HANDOFF, "handoff_envelope": {"launch": launch}}
 
 
-@FEATURE
+@pytest.mark.feature("worker-effort-ceiling")
 def test_the_default_swarm_range_is_medium_to_high() -> None:
     config = SwarmConfig("sw", "/repo", 0, 0)
     assert (config.effort_min, config.effort_max) == ("medium", "high")
 
 
-@FEATURE
+@pytest.mark.feature("worker-effort-ceiling")
 @pytest.mark.parametrize("lane", ["eng", "ci", "plan"])
 @pytest.mark.parametrize("saved", ["xhigh", "max"])
 def test_a_lane_successor_with_a_saved_effort_above_the_range_launches_at_high(
@@ -40,7 +39,7 @@ def test_a_lane_successor_with_a_saved_effort_above_the_range_launches_at_high(
     assert _launched(tmp_path, monkeypatch, lane, _handoff(lane, saved)) == ["--model", "opus", "--effort", "high"]
 
 
-@FEATURE
+@pytest.mark.feature("worker-effort-ceiling")
 @pytest.mark.parametrize("saved", ["xhigh", "max"])
 @pytest.mark.parametrize("configured", [None, ("medium", "high"), ("low", "medium")])
 def test_a_resumed_worker_with_a_saved_effort_above_the_range_is_lowered_into_it(
@@ -54,7 +53,7 @@ def test_a_resumed_worker_with_a_saved_effort_above_the_range_is_lowered_into_it
     assert _passed(seen["runs"][0])[-4:] == ["--model", "opus", "--effort", expected]
 
 
-@FEATURE
+@pytest.mark.feature("worker-effort-ceiling")
 @pytest.mark.parametrize("saved", ["xhigh", "max"])
 def test_a_worker_quota_transfer_above_the_range_continues_at_its_edge(
     monkeypatch: pytest.MonkeyPatch, saved: str
@@ -65,7 +64,7 @@ def test_a_worker_quota_transfer_above_the_range_continues_at_its_edge(
     assert binding.continuation([], "claude", swarm) == ["--model", "opus", "--effort", "high"]
 
 
-@FEATURE
+@pytest.mark.feature("worker-effort-ceiling")
 def test_lowering_the_range_lowers_the_lane_efforts_above_it(env: Any) -> None:  # noqa: F811
     store, _, _ = env
     run("sw", "create", "--repo", "/repo")
@@ -76,7 +75,7 @@ def test_lowering_the_range_lowers_the_lane_efforts_above_it(env: Any) -> None: 
     assert (lanes["eng"]["effort"], lanes["ci"]["effort"], lanes["plan"]["effort"]) == ("high", "high", "medium")
 
 
-@FEATURE
+@pytest.mark.feature("worker-effort-ceiling")
 def test_the_panel_lowers_the_range_below_a_lane_effort_and_still_refuses_a_broken_range(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -86,7 +85,7 @@ def test_the_panel_lowers_the_range_below_a_lane_effort_and_still_refuses_a_brok
     assert api_service.effort_refusal("sw", {"action": "set", "effort_min": "xhigh", "effort_max": "high"})
 
 
-@FEATURE
+@pytest.mark.feature("worker-effort-ceiling")
 def test_no_model_pick_band_step_runs_above_high() -> None:
     high = effort_range.rank("high")
     assert effort_range.rank(model_pick.SONNET_EFFORT) == high
@@ -98,13 +97,13 @@ def test_no_model_pick_band_step_runs_above_high() -> None:
                 assert all((effort_range.rank(o.effort) or 0) <= (high or 0) for o in options)
 
 
-@FEATURE
+@pytest.mark.feature("worker-effort-ceiling")
 def test_every_troubleshooting_crew_stage_runs_at_high_by_default() -> None:
     crew = troubleshooting_crew.Crew()
     assert [stage.effort for stage in (crew.scouts, crew.fixers, crew.critics)] == ["high", "high", "high"]
 
 
-@FEATURE
+@pytest.mark.feature("worker-effort-ceiling")
 def test_a_crew_stage_above_high_is_refused_without_the_operators_words(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as refused:
         troubleshooting_crew.main(["plan", "sw", "--problem", "stuck", "--scouts-effort", "max"])
@@ -112,7 +111,7 @@ def test_a_crew_stage_above_high_is_refused_without_the_operators_words(capsys: 
     assert capsys.readouterr().out == ""
 
 
-@FEATURE
+@pytest.mark.feature("worker-effort-ceiling")
 def test_the_operators_words_raise_a_crew_stage_and_the_range_and_are_recorded(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

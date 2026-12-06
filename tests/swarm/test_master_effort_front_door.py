@@ -7,10 +7,8 @@ import pytest
 
 from tests.swarm.test_runtime import SEAT_TASKS, _launched, _passed, _resuming
 
-FEATURE = pytest.mark.feature("master-effort-front-door")
 
-
-@FEATURE
+@pytest.mark.feature("master-effort-front-door")
 @pytest.mark.parametrize("handoff", [None, "# Handoff\n<!-- handoff complete -->"])
 def test_a_second_master_seat_launches_at_high(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, handoff: str | None
@@ -19,7 +17,7 @@ def test_a_second_master_seat_launches_at_high(
     assert _launched(tmp_path, monkeypatch, "master", task) == ["--model", "opus", "--effort", "high"]
 
 
-@FEATURE
+@pytest.mark.feature("master-effort-front-door")
 @pytest.mark.parametrize(
     "seat,expected", [("master-2@sw", "high"), ("master-3@sw", "high"), ("master@sw", "xhigh"), ("", "xhigh")]
 )
