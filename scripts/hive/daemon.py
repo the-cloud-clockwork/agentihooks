@@ -107,7 +107,7 @@ def beat(redis: "Redis", local_id: str) -> None:
     except _slot_errors() as exc:
         print(f"hive account slot heartbeat failed ({type(exc).__name__}: {exc}); retrying next beat", file=sys.stderr)
     publish_config(redis, local_id, report["repos"])
-    close_dead_tabs(set(hosted["names"]))
+    close_dead_tabs(set(hosted["names"]), redis)
     registry.finished(redis, local_id, int(time.time() * 1000))
 
 
@@ -821,13 +821,28 @@ def execution_report(redis: "Redis", local_id: str, herdr: "HerdrRuntime") -> di
     return report
 
 
-def close_dead_tabs(live: set[str]) -> list[str]:
+def close_dead_tabs(live: set[str], redis: Any) -> list[str]:
     from scripts import herdr_gc, herdr_host
 
     environ = dict(os.environ)
     if not herdr_host.binary() or not herdr_host.server_running(environ):
         return []
     try:
-        return herdr_gc.close_dead_tabs(environ, int(time.time() * 1000), herdr_gc.Herdr(environ), live)
+        now_ms, herdr = int(time.time() * 1000), herdr_gc.Herdr(environ)
+        return herdr_gc.close_dead_tabs(environ, now_ms, herdr, live, recorded_panes(redis))
     except herdr_gc.READ_ERRORS:
         return []
+
+
+def recorded_panes(redis: Any) -> frozenset[str]:
+    """The herdr pane ids recorded on every unfinished swarm agent, the panes a reboot resume reopens its agent in."""
+    from scripts.swarm.execution import TERMINAL_STATES
+    from scripts.swarm.store import RedisStore
+
+    store = RedisStore(redis)
+    held: set[str] = set()
+    slugs: list[str] = store.slugs()
+    for slug in slugs:
+        agents = store.execution_registry.agents(slug)
+        held.update(agent.pane_id for agent in agents if agent.pane_id and agent.state not in TERMINAL_STATES)
+    return frozenset(held)

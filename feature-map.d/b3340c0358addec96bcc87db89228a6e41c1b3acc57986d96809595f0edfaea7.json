@@ -1,0 +1,12 @@
+{
+  "id": "inbox-wake-seat-binding",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2938",
+  "behaviour": "Mail for a seat with no occupant waits for a receiver to bind before any wake or escalation and times its window from the binding, while a stopped swarm's seat mail raises the operator inbox alert by the end of its window instead of waiting for a successor.",
+  "seam": "scripts.hub.inbox_wake.InboxWake handle for seat addresses, with seat occupancy and swarm state in the fakeredis stores, on the in memory event bus with fake herdr and ledger",
+  "tests": [
+    "tests/hub/test_inbox_wake.py::test_unoccupied_seat_waits_for_binding_before_wake_and_escalation",
+    "tests/hub/test_inbox_wake.py::test_seat_binding_mid_window_uses_the_binding_clock",
+    "tests/hub/test_inbox_wake.py::test_stopped_swarm_seat_mail_does_not_wait_for_an_unavailable_successor"
+  ]
+}

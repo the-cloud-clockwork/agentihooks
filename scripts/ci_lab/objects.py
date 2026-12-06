@@ -17,6 +17,7 @@ __all__ = [
     "Objects",
     "S3Objects",
     "Uploads",
+    "failed_path",
     "flakes_path",
     "grade_prefix",
     "is_report",
@@ -68,6 +69,12 @@ def grade_prefix(run: str) -> str:
 def upload_path(job: str, name: str) -> str:
     """Return where a worker uploads a leased job's report or log."""
     return f"{ROOT}uploads/{job}/{FILES[name]}"
+
+
+def failed_path(job: str) -> str:
+    """Return where the scheduler keeps the flake rows of a test job's failed run until the job ends, beside its
+    uploads under a name no worker may upload."""
+    return f"{ROOT}uploads/{job}/failed.jsonl"
 
 
 def manifest_folder(slug: str) -> str:
