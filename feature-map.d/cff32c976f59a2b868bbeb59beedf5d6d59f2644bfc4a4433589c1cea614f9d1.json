@@ -7,5 +7,6 @@
   "tests": [
     "tests/test_claude_login_master.py::test_a_second_login_and_a_master_launch_are_refused_while_the_native_login_runs",
     "tests/test_claude_login_master.py::test_the_login_slot_is_free_while_the_openbao_store_prompt_waits"
-  ]
+  ],
+  "semgrep_rule": "master-login-slot-scope"
 }

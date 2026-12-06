@@ -51,7 +51,8 @@ def test_master_mode_runs_the_native_login_in_the_private_home_only(ah, capsys):
     out = capsys.readouterr().out
     assert f"Sign in to the master claude ai account in the browser; the login stays in {home}" in out
     owner = json.loads((login.root() / login.OWNER).read_text())
-    assert owner["holders"] == {claude_login.PROG: os.getpid()}
+    assert owner["holders"] == {}
+    assert "alone" not in owner
 
 
 def test_master_mode_reports_a_failed_login_and_stores_nothing(ah, monkeypatch, capsys):
