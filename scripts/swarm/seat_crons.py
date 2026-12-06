@@ -243,7 +243,7 @@ def _settle(on: Scheduler, seat: str, cron: SeatCron, text: str, found: list[dic
         kept.append(current[0])
     _drop(on, [view for view in found if not any(view is chosen for chosen in kept)])
     if not kept:
-        commands.add_cron(on, OWNER, InboxSlot(seat), text, expression=cron.expression)
+        commands.add_cron(on, OWNER, InboxSlot(seat), text, expression=cron.expression)  # pyright: ignore[reportUnknownMemberType]
 
 
 def ensure(on: Scheduler, config: SwarmConfig, home: Path) -> list[str]:
