@@ -1,4 +1,8 @@
+import io
+import json
 import subprocess
+import tomllib
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -96,3 +100,55 @@ def test_an_unavailable_version_fails_the_check(
 
     monkeypatch.setattr(herdr_setup.subprocess, "run", run)
     assert herdr_setup.main(["check"]) == 1
+
+
+@pytest.mark.feature("herdr-host-policy")
+def test_native_install_rejects_an_artifact_outside_the_shared_pin(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    target = tmp_path / "herdr"
+    target.write_bytes(b"previous-binary")
+    monkeypatch.setattr(herdr_setup, "binary", lambda: str(target))
+    downloads: list[str] = []
+
+    def download(url: str, **kwargs: object) -> io.BytesIO:
+        downloads.append(url)
+        return io.BytesIO(b"wrong-download")
+
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(command, 0, "herdr 0.9.1", "")
+
+    monkeypatch.setattr(urllib.request, "urlopen", download)
+    monkeypatch.setattr(herdr_setup.subprocess, "run", run)
+    assert herdr_setup.install() == 1
+    assert target.read_bytes() == b"previous-binary"
+    assert downloads == ["https://github.com/herdrdev/herdr/releases/download/v0.9.1/herdr-linux-x86_64"]
+
+
+@pytest.mark.feature("herdr-host-policy")
+def test_setup_applies_the_shared_settings_and_preserves_host_data(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    config = tmp_path / "herdr.toml"
+    config.write_text("[ui]\ncopy_on_select = true\n[theme]\nname = 'terminal'\n")
+    herdr_setup.apply_config(config)
+    result = tomllib.loads(config.read_text())
+    assert result["ui"]["copy_on_select"] is False
+    assert result["update"] == {"version_check": False, "manifest_check": False}
+    assert result["theme"]["name"] == "terminal"
+
+
+@pytest.mark.feature("herdr-host-policy")
+def test_image_install_resolves_the_same_policy_as_native_setup(tmp_path: Path) -> None:
+    from scripts.swarm_v2 import worker_image
+
+    root = Path(__file__).resolve().parents[1]
+    lock = json.loads((root / "docker/swarm-node/versions.lock").read_text())
+    lock["tools"]["herdr"] = {"policy": "herdr.json"}
+    path = tmp_path / "versions.lock"
+    path.write_text(json.dumps(lock))
+    (tmp_path / "requirements.lock").write_bytes((root / "docker/swarm-node/requirements.lock").read_bytes())
+    (tmp_path / "herdr.json").write_bytes((root / "scripts/packaging/herdr.json").read_bytes())
+    artifact = worker_image.load_lock(path, "amd64")["tools"]["herdr"]
+    assert artifact["version"] == "0.9.1"
+    assert artifact["sha256"] == "2a02fed16beb651ef006e1d43f048f652ca4dc58ad053cd2d44450563d5c54b7"
