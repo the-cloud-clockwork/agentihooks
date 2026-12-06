@@ -96,8 +96,11 @@ def start(folder: Path, environ: dict = os.environ, run: Run = subprocess.run) -
     if adopted(folder, environ) and (error := _compose(["up", "-d", "--no-deps"], folder, environ, run, SIDE_SERVICES)):
         line = f"api and controller were not brought up: {error}"
         print(line, file=sys.stderr)
-        with (folder / SERVER_LOG).open("a", encoding="utf-8") as log:
-            log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {line}\n")
+        try:
+            with (folder / SERVER_LOG).open("a", encoding="utf-8") as log:
+                log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {line}\n")
+        except OSError as exc:
+            print(f"could not retain auxiliary startup warning: {exc}", file=sys.stderr)
     return ""
 
 
