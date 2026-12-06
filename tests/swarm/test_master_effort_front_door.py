@@ -53,6 +53,7 @@ def test_bounds_hold_a_second_master_at_high_and_lift_the_front_door_to_xhigh(co
         (["--model", "opus", "--effort", "high"], ("high", "high")),
         (["--model", "opus", "--effort", "xhigh"], ("xhigh", "xhigh")),
         (["-m", "gpt-6.1-sol", "-c", 'model_reasoning_effort="high"'], ("high", "high")),
+        (["-m", "gpt-6.1-sol", "-c", 'model_reasoning_effort="xhigh"'], ("xhigh", "xhigh")),
         (["--model", "opus"], ("high", "high")),
     ],
 )
