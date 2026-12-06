@@ -4,11 +4,19 @@
   "ledger_item": "ledger:rig-grade-swarm/tasks/rg-cap-handoff",
   "behaviour": "Handoff and quick successor launches check each capacity limit before launching or retiring the predecessor. Only a verified predecessor in the same scope provides replacement credit.",
   "seam": "init agent handoff dry run, quick relaunch and successor admission limits",
-  "rules": [],
+  "rules": [
+    "successor-launch-skips-admission"
+  ],
   "tests": [
     "tests/test_successor_admission.py::test_full_cap_admits_only_a_verified_replacement",
     "tests/test_successor_admission.py::test_replacement_does_not_hide_an_already_exceeded_cap",
     "tests/test_successor_admission.py::test_handoff_dry_run_smoke_refuses_a_full_fake_host",
-    "tests/test_successor_admission.py::test_quick_relaunch_refuses_a_full_fake_host_without_starting"
+    "tests/test_successor_admission.py::test_quick_relaunch_refuses_a_full_fake_host_without_starting",
+    "tests/hive/test_successor_capacity.py::test_atomic_host_claim_credits_only_the_named_predecessor",
+    "tests/hive/test_successor_capacity.py::test_lane_replacement_credit_stays_in_its_swarm_and_lane",
+    "tests/hive/test_successor_capacity.py::test_session_credit_requires_the_same_harness_and_account",
+    "tests/hive/test_successor_capacity.py::test_account_reservation_at_capacity_swaps_but_cannot_add_an_execution",
+    "tests/hive/test_successor_capacity.py::test_standalone_reservation_is_observed_once_and_a_foreign_one_is_ignored",
+    "tests/hive/test_successor_capacity.py::test_refused_handoff_does_not_launch_or_retire_its_predecessor"
   ]
 }

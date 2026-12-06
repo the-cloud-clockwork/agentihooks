@@ -16,6 +16,8 @@ ENDED = frozenset({"exited", "dead"})
 
 HIVE_ENV = "AGENTIHOOKS_SLOT_HIVE"
 EXECUTION_ENV = "AGENTIHOOKS_SLOT_EXECUTION"
+ADMITTED_HIVE = "AGENTIHOOKS_ADMITTED_HIVE"
+ADMITTED_EXECUTION = "AGENTIHOOKS_ADMITTED_EXECUTION"
 UNBOUND = "hive"
 REQUEST_TIMEOUT_MS = 10_000
 LAUNCH_DECISION = ("harness", "profile", "account", "model", "effort")
@@ -113,9 +115,9 @@ class Slots:
                 now = self.clock()
                 _live(value, now)
                 holder = value["holders"].get(execution)
-                if holder:
-                    return holder["hive"] == self.hive
                 cap = min(row["cap"] for row in value["hives"].values())
+                if holder:
+                    return holder["hive"] == self.hive and cap > 0 and (master or _used(value) <= cap)
                 if master:
                     if cap <= 0 or any(row.get("master") for row in value["holders"].values()):
                         return False
@@ -146,7 +148,7 @@ class Slots:
         except Exception as exc:
             raise Unavailable("Account slot admission failed") from exc
         if account is None:
-            raise Unavailable("No account slot available")
+            raise Unavailable("session ceiling cap: no account slot available")
         try:
             return invoke(account)
         except Exception as exc:
@@ -227,7 +229,9 @@ def execute(
 ) -> Any:
     from scripts.events.config import BusConfig
     from scripts.events.factory import open_bus
+    from scripts.launch_admission import check_account
 
+    check_account(harness, account, environ)
     child = {name: value for name, value in environ.items() if name not in (HIVE_ENV, EXECUTION_ENV)}
     hive = environ.get(HIVE_ENV)
     if not hive:
@@ -236,7 +240,14 @@ def execute(
     bus = open_bus(config)
     try:
         slots = _slots(bus, config.backend, hive, lambda: _reading(hive), environ)
-        return slots.launch(environ[EXECUTION_ENV], harness, account, lambda selected: invoke(child), master=master)
+        child.update({ADMITTED_HIVE: hive, ADMITTED_EXECUTION: environ[EXECUTION_ENV]})
+        return slots.launch(
+            environ[EXECUTION_ENV],
+            harness,
+            account,
+            lambda selected: invoke(child),
+            master=master or environ.get("AGENTIHOOKS_SUCCESSOR_MASTER") == "1",
+        )
     finally:
         bus.close()
 

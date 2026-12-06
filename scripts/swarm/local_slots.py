@@ -12,6 +12,15 @@ STARTING = "starting"
 Records = dict[str, tuple[str, AgentRecord]]
 
 
+@dataclass(frozen=True)
+class Successor:
+    machine: str
+    slug: str
+    name: str
+    maximum: int
+    predecessor: str = ""
+
+
 @dataclass
 class PassCache:
     """One placement pass's reads, each made once and shared by every launch thread of that pass."""
@@ -88,6 +97,34 @@ def _journal(slug: str, machine: str, task: str, name: str, local_max: int, take
         + ", ".join(sorted(taken)),
         flush=True,
     )
+
+
+def occupants(store: RedisStore, machine: str) -> set[str]:
+    taken, _ = _held(store, hash_pages.fields(store.redis, key(machine)), None, lease.now_ms(store))
+    return {name.split("/", 1)[-1] for name in taken}
+
+
+def claim_successor(store: RedisStore, request: Successor) -> int:
+    from redis.exceptions import WatchError
+
+    while True:
+        with store.redis.pipeline() as pipe:
+            try:
+                pipe.watch(key(request.machine))
+                now = lease.now_ms(store)
+                taken, settled = _held(store, hash_pages.fields(pipe, key(request.machine)), None, now)
+                names = {name.split("/", 1)[-1] for name in taken}
+                names.discard(request.predecessor)
+                if len(names) >= request.maximum:
+                    return len(names)
+                pipe.multi()
+                if settled:
+                    pipe.hdel(key(request.machine), *settled)
+                pipe.hset(key(request.machine), f"{request.slug}/{request.name}", now)
+                pipe.execute()
+                return len(names)
+            except WatchError:
+                continue
 
 
 def release(store: RedisStore, machine: str, slug: str, name: str) -> None:

@@ -226,9 +226,10 @@ def _swarm_exports(environ: dict[str, str]) -> str:
 
 def _quick_exports(environ: dict[str, str]) -> str:
     """A quick swarm seat's variables, which a pane it did not create cannot receive from herdr."""
+    from scripts.launch_admission import EXPORTS
     from scripts.quick.member import DIR_ENV, QUICK_ENV, SEAT_ENV
 
-    names = (QUICK_ENV, SEAT_ENV, DIR_ENV)
+    names = (QUICK_ENV, SEAT_ENV, DIR_ENV, *EXPORTS)
     return "".join(f"export {name}={shlex.quote(environ[name])}\n" for name in names if environ.get(name))
 
 
@@ -1203,6 +1204,11 @@ def main(
             exclude = _handoff_exclude(agent, active_env)
             if not prompt:
                 raise ValueError("--handoff needs the handoff document as --prompt-file")
+        if args.handoff or active_env.get("AGENTIHOOKS_SUCCESSOR_ADMISSION"):
+            from scripts import launch_admission
+
+            launch_admission.check(active_env, name, agent, dry_run=args.dry_run)
+            active_env["AGENTIHOOKS_SUCCESSOR_ADMISSION"] = "1"
         _bind_brain(active_env)
         claude_args = _prepare_profile(args, agent, claude_args, active_env)
         claude_args = effort_range.launch_args(agent, claude_args, active_env)
