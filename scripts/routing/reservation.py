@@ -43,6 +43,14 @@ def master_week_floor(environ: Mapping[str, str]) -> float:
     return max(primary_reserve_pct(environ), 100.0 - config.QUOTA_HANDOFF_WEEK_PCT)
 
 
+def master_leaves() -> float:
+    """The week used percent at which a master leaves any claude ai login: the master ceiling or the quota hook's
+    week handoff line, whichever comes first."""
+    from hooks import config
+
+    return min(MASTER_LEAVES, config.QUOTA_HANDOFF_WEEK_PCT)
+
+
 def primary_reserved(slug: str, week_left: float | None, environ: Mapping[str, str]) -> bool:
     """Whether `slug` is the primary claude ai login with its week at or under the master week floor: nothing new
     places there."""

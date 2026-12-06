@@ -64,7 +64,10 @@ TODAY = {
 }
 EDGES = (
     ("reap", "orphans"),
-    ("stall watch", "overrun pass"),
+    ("page relay", "live agents"),
+    ("live agents", "stall watch"),
+    ("live agents", "overrun pass"),
+    ("live agents", "master loop"),
     ("health findings", "findings pass"),
     ("health findings", "metrics record"),
     ("sleeping", "drained resume"),
