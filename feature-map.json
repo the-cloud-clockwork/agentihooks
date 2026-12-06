@@ -18340,6 +18340,7 @@
       "ledger_item": "ledger:rig-grade-swarm/tasks/hp-nats-doctor-stream",
       "behaviour": "Scoped hive members can read current and legacy doctor child events and dead stream metadata without gaining message or consumer access to those streams or access to foreign swarms. Every stream opened by actual hive spoke construction has a stream info grant.",
       "seam": "member_claims and lanes.spokes through NatsBus.for_swarm and JetStream stream_info",
+      "semgrep_rule": "feature-hive-doctor-stream-info",
       "tests": [
         "tests/hive/test_doctor_stream_grant.py::test_a_scoped_hive_can_read_only_its_doctor_stream_metadata",
         "tests/hive/test_doctor_stream_grant.py::test_every_stream_opened_by_the_spokes_has_a_stream_info_grant",
