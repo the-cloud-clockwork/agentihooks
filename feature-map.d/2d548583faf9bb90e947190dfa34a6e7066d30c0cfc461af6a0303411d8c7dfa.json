@@ -1,0 +1,12 @@
+{
+  "id": "lab-verdict-poll-minute",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2965",
+  "behaviour": "The pull request lab verdict reader reads each pending lab gate's check run once a minute, so its twenty minute wait spends at most twenty one reads per gate of the shared tcc-main-ci installation instead of eighty one. A gate that completes ends its reads at once. The last read lands on the first whole minute at or after the wait, so the reader returns at most one minute past it.",
+  "seam": "scripts.ci_lab_verdict.verdicts over a scripted check run fetch and a fake clock",
+  "tests": [
+    "tests/test_ci_lab_verdict.py::test_pending_then_success_polls_until_complete",
+    "tests/test_ci_lab_verdict.py::test_absent_verdict_fails_at_the_deadline",
+    "tests/test_ci_lab_verdict.py::test_pending_verdict_fails_at_the_deadline"
+  ]
+}

@@ -4000,7 +4000,7 @@ its details link. It prints `posted lab/<gate> skipped on <head>`. A red grade r
 named by `AGENTIHOOKS_LAB_APP` on the head, `lab/<gate>` with the base's `check_prefix: lab`.
 `success` and `skipped` publish as posted (`PASSED`); any other completed conclusion publishes
 `failure`. A check run that is absent, from another App or still
-running is polled every 15 seconds (`POLL_S`) until the 1200 second wait (`WAIT_S`) ends, then
+running is polled every 60 seconds (`POLL_S`) until the 1200 second wait (`WAIT_S`) ends, then
 publishes `failure`. The step prints one `lab_<gate>=<result>` line per gate.
 
 On a `pull_request` run `Gate — Required` replaces the result of each authoritative job with its
