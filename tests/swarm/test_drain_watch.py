@@ -75,6 +75,37 @@ def test_an_agent_still_working_on_a_closed_account_past_its_warning_is_a_findin
     assert found[0].id == "working-on-drain/engineer@abc-0001"
 
 
+@pytest.mark.feature("front-door-login-drain-warning")
+@pytest.mark.parametrize(("route", "placement", "found"), [("master-login", "", 0), ("subscription", "", 1)])
+def test_the_drain_finding_skips_a_front_door_master_pinned_to_the_login(
+    route: str, placement: str, found: int
+) -> None:
+    from scripts.inbox.seats import seat_address
+
+    store = _drain_swarm()
+    name = "master@abc-0002"
+    store.put_agent(
+        SLUG,
+        AgentRecord(
+            name,
+            "master",
+            "t2",
+            harness="claude",
+            account="alpha",
+            state="working",
+            seat=seat_address(SLUG, "master"),
+            route_kind=route,
+            placement=placement,
+        ),
+    )
+    inbox = InboxStore(store.redis)
+    item = inbox.send("swarm", name, "QUOTA HANDOFF WARNING")
+    store.redis.hset(inbox.key("item", item.id), "created_at", 1_000_000)
+    store.redis.hset(store.key(SLUG, "quota-warnings"), name, item.id)
+    agents = [finding.subject for finding in drain_watch.findings(store, SLUG, Limits(), 1_000_000 + 12 * MINUTE)]
+    assert agents.count(name) == found
+
+
 @pytest.mark.feature("swarm-health-drain")
 def test_an_open_account_with_ten_percent_or_less_routing_left_counts_as_draining():
     assert drain_watch.draining(_read(row("a", "OPEN", five=40.0, week=10.0)), Limits(), 100.0)

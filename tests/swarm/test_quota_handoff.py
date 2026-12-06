@@ -131,6 +131,54 @@ def test_a_front_door_master_is_warned_only_at_its_master_floor(
     assert quota_handoff.warn("sw", storage, {}) == expected
 
 
+@pytest.mark.feature("front-door-login-drain-warning")
+@pytest.mark.parametrize(
+    ("seat", "route", "placement", "warned"),
+    [
+        ("master", "master-login", "", False),
+        ("master", "interactive", "", False),
+        ("", "master-login", "", False),
+        ("master", "master-login", "fallback", True),
+        ("master", "subscription", "", True),
+        ("master-2", "master-login", "", True),
+    ],
+)
+def test_the_drain_warning_skips_a_front_door_master_pinned_to_the_login(
+    monkeypatch: pytest.MonkeyPatch, seat: str, route: str, placement: str, warned: bool
+) -> None:
+    import fakeredis
+
+    from scripts.inbox.seats import seat_address
+    from scripts.routing.reservation import PRIMARY_RESERVE_ENV
+
+    monkeypatch.setenv(PRIMARY_RESERVE_ENV, "2")
+    storage = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    held = seat_address("sw", seat) if seat else ""
+    agent = AgentRecord(
+        "agent", "master", "task", harness="claude", account="login", seat=held, route_kind=route, placement=placement
+    )
+    storage.put_agent("sw", agent)
+    rows = [account("login", five=99, week=98).__dict__]
+    storage.redis.set(storage.key("sw", "quota-capacity"), json.dumps({"accounts": rows}))
+    expected = ["early quota handoff warning sent to agent"] if warned else []
+    assert quota_handoff.warn("sw", storage, {}) == expected
+
+
+@pytest.mark.feature("front-door-login-drain-warning")
+def test_a_front_door_master_quota_successor_lands_on_an_account_above_the_drain_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rt = runtime.HerdrRuntime(home=tmp_path)
+    rt._quota_accounts = [
+        account("login", five=10, week=91),
+        account("thin", five=10, week=92),
+        account("room", five=10, week=40),
+    ]
+    monkeypatch.setattr(runtime.plugins, "claude_only", lambda _: False)
+    saved = {"profile": "master", "harness": "claude", "model": "opus", "effort": "high", "account": "login"}
+    assert rt._quota_transfer(saved, "master", {}, "master", "") == {**saved, "account": "room"}
+
+
 @pytest.mark.parametrize(
     "window,used,field",
     [("week", {"week": 91}, "week_resets_at"), ("five hour", {"five": 96, "week": 10}, "five_resets_at")],

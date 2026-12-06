@@ -1,0 +1,12 @@
+{
+  "id": "front-door-login-drain-warning",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-drain-route",
+  "behaviour": "The tick quota handoff warning and the working on drain finding skip a front door master pinned to the Claude login, whose successor relaunches on the login chain, so a warning never repeats a handoff onto the same login; a front door master on a token route, on a token fallback, or a master seat two and up is still warned, and a front door master quota handoff on a token route lands its successor on an account above the drain line.",
+  "seam": "quota_handoff.warn and drain_watch.findings through front_door.landed, and HerdrRuntime._quota_transfer for the master lane",
+  "tests": [
+    "tests/swarm/test_quota_handoff.py::test_the_drain_warning_skips_a_front_door_master_pinned_to_the_login",
+    "tests/swarm/test_quota_handoff.py::test_a_front_door_master_quota_successor_lands_on_an_account_above_the_drain_line",
+    "tests/swarm/test_drain_watch.py::test_the_drain_finding_skips_a_front_door_master_pinned_to_the_login"
+  ]
+}
