@@ -63,7 +63,7 @@ from scripts.ci_lab import (
     static_exclusions,
 )
 from scripts.ci_lab.capacity import Load
-from scripts.ci_lab.checks import Checks, MoveRefused, Output, PostRefused, Token
+from scripts.ci_lab.checks import GATE_REQUIRED, Checks, MoveRefused, Output, PostRefused, Token
 from scripts.ci_lab.delivery import CLASSES, DELIVERY, DELIVERY_SCHEMA, load_runtime
 from scripts.ci_lab.digests import LOCKFILE, GradeInputs, StaticInputs, Toolchain, digest, grade_key, static_key
 from scripts.ci_lab.intake import RECONCILE, GradeRequest, admit, named, served, serves
@@ -113,6 +113,7 @@ __all__ = [
     "listen",
     "main",
     "no_merges",
+    "posts_gate_required",
     "serve",
     "stage_grade",
     "storage",
@@ -372,8 +373,8 @@ class Plan:
     units are keyed on, empty when it keys none, the authoritative gates a hotfix or pull request grade runs no unit
     of, each posted as a skipped check, the gates the grader's delivery.yaml lists as authoritative for the head's
     class, the merge base of the head and its base that its static units diff against, empty when the base is
-    that merge base, and the test merge GitHub built for the pull request the plan grades, empty when the request
-    named none or none was resolved."""
+    that merge base, the test merge GitHub built for the pull request the plan grades, empty when the request
+    named none or none was resolved, and whether the grade posts its required check as `Gate — Required`."""
 
     tree: str
     grader: str
@@ -387,6 +388,7 @@ class Plan:
     merge_base: str = ""
     graded_commit: str = ""
     required: tuple[str, ...] = ()
+    gate_required: bool = False
 
 
 class Inbox(Protocol):
@@ -518,7 +520,8 @@ class State:
     base is that merge base, the test merge GitHub built for a pull request grade, empty when it named none or none
     was resolved, whether such a grade gave up waiting for one and graded the bare head against its event base
     instead, its pull request number, 0 for every other grade, and how many tries of its own merge resolution a
-    required-frame regrade of it has spent across passes, kept at 0 once a merge resolves."""
+    required-frame regrade of it has spent across passes, kept at 0 once a merge resolves, and whether it posts its
+    required check as `Gate — Required`."""
 
     run: str
     repo: str
@@ -548,6 +551,7 @@ class State:
     required: list[str] = field(default_factory=list[str])
     pull_number: int = 0
     unmerged: int = 0
+    gate_required: bool = False
 
 
 UNIT_FIELD = "unit:"
@@ -1700,6 +1704,7 @@ class Scheduler:
             merge_fallback=fallback,
             required=list(plan.required),
             pull_number=request.pull_number,
+            gate_required=plan.gate_required,
         )
         source = self._merge_group(request, plan.tree)
         misses: list[Unit] = []
@@ -1984,7 +1989,8 @@ class Scheduler:
 
     def _post(self, state: State, now_ms: int) -> list[str]:
         """Post each check run whose target moved since its last post; a completed check run never moves again. A gate
-        the grade lists as authoritative posts as lab/<gate> and every other check as lab-shadow/<gate>. A check run
+        the grade lists as authoritative posts as lab/<gate> and every other check as lab-shadow/<gate>, but the
+        required check of a grade whose plan carries gate_required posts as `Gate — Required`. A check run that
         the grade already holds seeds the poster first, so a restarted scheduler advances it in place. One the grade
         holds no id of is forgotten by the poster first, so a grade started again under the run name of a grade the
         scheduler forgot opens new check runs instead of meeting the statuses of the forgotten one. A grade of a
@@ -2005,13 +2011,14 @@ class Scheduler:
         actions: list[str] = []
         for check, status, conclusion in moved:
             shadow = check not in state.authoritative
+            gate = GATE_REQUIRED if check == REQUIRED and state.gate_required else check
             if check in state.runs:
-                poster.seed(state.head, check, state.run, state.runs[check], str(state.posted[check][0]), shadow)
+                poster.seed(state.head, gate, state.run, state.runs[check], str(state.posted[check][0]), shadow)
             else:
-                poster.forget(state.head, check, state.run, shadow)
+                poster.forget(state.head, gate, state.run, shadow)
             output = self._output(state, check, status)
             try:
-                state.runs[check] = poster.post(state.head, check, status, conclusion, output, shadow)
+                state.runs[check] = poster.post(state.head, gate, status, conclusion, output, shadow)
             except (GitAuthRefused, PostRefused, OSError) as error:
                 until = now_ms + POST_HOLD_MS
                 if isinstance(error, PostRefused):
@@ -2144,6 +2151,12 @@ def authoritative_gates(block: Mapping[str, Any], tier: Priority) -> frozenset[s
         queue: Mapping[str, Any] = block.get("queue", {})
         return frozenset(queue.get("authoritative", ()))
     return frozenset(block["authoritative"])
+
+
+def posts_gate_required(block: Mapping[str, Any], tier: Priority, plant: bool) -> bool:
+    """Return whether a grade posts its required check as `Gate — Required`: a hotfix or pull request grade that is
+    no plant, whose grader's delivery.yaml lab block sets gate_required."""
+    return tier < Priority.QUEUE and not plant and bool(block.get("gate_required"))
 
 
 def _frame_required(tier: int, scope: str) -> tuple[str, ...]:
@@ -2493,10 +2506,11 @@ class MirrorExpander:
                 gates.update(self._plant_mutation(mirror, request, manifest, contents, merge_base or request.base))
         elif request.tier < Priority.QUEUE:
             gates.update(self._pulled_mutation(mirror, request, head, merge_base or request.base))
-        listed = frozenset[str]()
+        listed, gated = frozenset[str](), False
         if request.tier < Priority.PROMOTION:
-            listed = authoritative_gates(_lab_block(self._git(mirror, "show", f"{grader}:{DELIVERY}")), request.tier)
-            listed = frozenset(static_exclusions.authority(listed, excluded))
+            block = _lab_block(self._git(mirror, "show", f"{grader}:{DELIVERY}"))
+            listed = frozenset(static_exclusions.authority(authoritative_gates(block, request.tier), excluded))
+            gated = posts_gate_required(block, request.tier, request.plant)
         tree = self._git(mirror, "rev-parse", f"{reading}^{{tree}}").strip()
         plan = frame(
             request.tier,
@@ -2506,7 +2520,9 @@ class MirrorExpander:
             sorted(listed),
             request.plant,
         )
-        return replace(plan, manifest=commit, merge_base=merge_base, graded_commit=request.graded_commit)
+        return replace(
+            plan, manifest=commit, merge_base=merge_base, graded_commit=request.graded_commit, gate_required=gated
+        )
 
     def _graded_base(self, mirror: Mirror, graded_commit: str) -> tuple[str, dict[str, str]]:
         """Return the first parent of a resolved test merge, already fetched into the mirror, and its files, which
