@@ -483,6 +483,7 @@ def launch(monkeypatch, tmp_path):
     monkeypatch.setattr(init_agent, "_launch_command", lambda *args: ("linux", ["terminal"]))
     monkeypatch.setattr(init_agent.agent_choice, "choose", lambda requested, environ: (requested, "rotation"))
     monkeypatch.setattr(init_agent, "_handoff_exclude", lambda agent, environ: "")
+    monkeypatch.setattr(init_agent, "_check_successor", lambda *args: None)
     monkeypatch.setattr(binding, "continuation", lambda flags, agent, environ=None: flags)
     _absent(monkeypatch, brain_binding.VARIABLE)
     seen = []
