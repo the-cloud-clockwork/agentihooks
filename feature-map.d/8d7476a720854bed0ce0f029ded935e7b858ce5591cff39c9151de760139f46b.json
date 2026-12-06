@@ -1,0 +1,17 @@
+{
+  "id": "hive-scheduler-orphan-wake-reap",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/hp-hive-wake-drain",
+  "behaviour": "Hourly scheduler reap drains persistent orphan wake lists in its own hive and machine prefix in batches of at most one thousand, rechecking expiry and live timer references before unlink.",
+  "seam": "Scheduler.run_due over RedisStateStore and the hive member Redis grant",
+  "tests": [
+    "tests/scheduler/test_wake_reap.py::test_idle_reap_drains_a_backlog_in_bounded_batches",
+    "tests/scheduler/test_wake_reap.py::test_reap_preserves_expiring_live_and_foreign_keys",
+    "tests/scheduler/test_wake_reap.py::test_reap_preserves_lists_that_gain_expiry_before_unlink",
+    "tests/scheduler/test_wake_reap.py::test_reap_refreshes_timer_references_after_discovery",
+    "tests/scheduler/test_wake_reap.py::test_reap_rechecks_ownership_even_if_scan_returns_a_foreign_key",
+    "tests/scheduler/test_wake_reap.py::test_idle_wake_maintenance_runs_at_the_hour_boundary",
+    "tests/scheduler/test_wake_reap.py::test_lost_dispatch_lease_prevents_wake_deletion",
+    "tests/scheduler/test_wake_reap.py::test_member_grant_allows_only_its_own_scheduler_unlink"
+  ]
+}
