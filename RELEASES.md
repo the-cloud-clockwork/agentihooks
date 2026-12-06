@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1411 · 2026-12-06
+
+### 2026-12-06 · 88d5b8894791 · #15336 · @agenticore-app
+
+**Count hive masters as live in workstation fallback**
+
+This change fixes a gap in the ordinary workstation fallback check where pass_once was not reading hive Reports, causing it to treat live hive masters as absent and trigger unnecessary replacement when the workstation scales to zero. It now attaches Reports from the connected store, matching the same liveness contract already used by the routed hive_controller, so masters confirmed live via hive reports are correctly counted as live. Local discovery, critical thresholds, and existing fallback timing are unchanged; malformed report handling is tracked as a follow-up with planned regression coverage.
+
 ## v2.17.1410 · 2026-12-06
 
 ### 2026-12-06 · 6a534dd4200b · #15321 · @agenticore-app
