@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1405 · 2026-12-06
+
+### 2026-12-06 · 4d0e600b0075 · #15288 · @agenticore-app
+
+**List a swarm's seats from a set written on occupy, not a keyspace scan**
+
+This change replaces the address check's costly Redis keyspace scan with a lookup against a per-swarm set of taken seats, populated whenever `SeatRegistry.occupy` runs. Previously, resolving an unknown address scanned the entire shared Redis instance (around 1.67 million keys), taking several minutes and causing replies to ledger or doctor timer notices to hang in that scan. Now the check reads a small, bounded set instead, closing those replies correctly and cutting the address check from minutes to a near-instant lookup, with export/restore and existing valid-address behaviour unchanged.
+
 ## v2.17.1402 · 2026-12-06
 
 ### 2026-12-05 · e72ac416e7d7 · #15093 · @agenticore-app
